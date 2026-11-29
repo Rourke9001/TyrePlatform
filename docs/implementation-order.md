@@ -1,8 +1,9 @@
 # Implementation order
 
-Re-verified **17 Nov 2026** against `develop` @ `98d61d27` and the board
-(TYRE-486): every open ticket without the `post-poc` label was read with its
-links and comments. The plan is the pilot audit's
+Re-verified **29 Nov 2026** against `develop` @ `2d65f72` and the board:
+every open ticket without the `post-poc` label was read, and the PRs merged
+to `develop` since 13 Oct were counted from GitHub. The plan is the pilot
+audit's
 of 21 Oct 2026 (TYRE-452), which the owner approved that day: U145 (the
 Tread rework), U146 (a bug found on a branch is fixed there) and U147 (the
 board changes, the product answers and the pilot date). U156 moved the
@@ -10,8 +11,10 @@ Tread rework ahead of it on 26 Oct. On 3 Nov the owner placed TYRE-455,
 457 and 458 (U162), and the rulings U161 and U163 raised 459, 460 and 461,
 whose sprints are a default the owner can move. From 9 to 17 Nov the
 pipeline ran the design audit's tickets and its own (TYRE-471 to 485), so
-the sprints below did not advance. The run queue is the order work launches
-in.
+the sprints did not advance. On 29 Nov the owner had the rest of the
+queue cut into one-week sprints at five or six large tickets a week, with
+25 to 31 Dec worked from a cloud session, which moves the measured window
+from 2 Dec 2026 to 25 Jan 2027 (U256, The pilot plan). The run queue is the order work launches in.
 
 **Jira is the live authority.** This page exists so a session working in the
 repo can see the shape of the queue without leaving the codebase. Where this
@@ -83,14 +86,12 @@ TYRE-460 and TYRE-480 are certain small fixes; 457, 461, 115, 363, 311 and
 380 read as small fixes from their tickets. Every other open ticket needs a
 migration, an endpoint, a route or a screen, or is several defects.
 
-**Sprint 1, what is left**
+Each heading below is a one-week sprint on the board, Monday to Sunday,
+named the same (29 Nov re-plan, The pilot plan). A sprint holds its rows'
+launch keys and carried keys. TYRE-243 and TYRE-152 sit in the sprint of
+their first PR and move forward with each later one.
 
-| # | Launch | Carries | Lane | Before it starts |
-|---|---|---|---|---|
-| 2 | `make pipeline T=TYRE-371` | merged in PR #229, the runner half only; email moved to TYRE-243 (U233) | infrastructure, database, API | the owner's staging steps in `environment-release.md`, The daily job (the job's daily run on staging) |
-| 3 | `make pipeline T=TYRE-438` | fold 437's fix | infrastructure | the owner's call to narrow `id-tyre-deploy-prod` or re-accept it; a platform apply. It merges before BAC onboards (B43) |
-
-**Sprint 2**
+**Pilot build 1, 30 Nov to 6 Dec**
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
@@ -100,17 +101,22 @@ migration, an endpoint, a route or a screen, or is several defects.
 | 12 | `make pipeline T=TYRE-287` | none | database, API, web | none. Row 24's FR-RPT-030 report links to it |
 | 13 | `make pipeline T=TYRE-109` | 286 | API, web, database | none. BAC's answer on operating groups shapes the seed, not the build |
 | 14 | `make pipeline T=TYRE-292` | 270 | database | none |
-| 15 | `make pipeline T=TYRE-100` | 372; fold 365 | database, API, web | none |
 
-**Sprint 3**
+**Pilot build 2, 7 to 13 Dec**
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
+| 15 | `make pipeline T=TYRE-100` | 372; fold 365 | database, API, web | none |
 | 16 | `make pipeline T=TYRE-448` | 285, 152's photo screens and 319's Today screen: the capture slice (U145) | web, capture, API, database | row 11 merged. It merges before driver training |
 | 17 | `make pipeline T="TYRE-457 TYRE-460 TYRE-461"` | a small-fix bundle | web | none |
 | 18 | `make pipeline T=TYRE-458` | none | API, web, capture | none. The field needs no migration, because `api/internal/httpapi/capture.go` reads positions in its own query, so the lead may call it a small fix |
 | 19 | `make pipeline T=TYRE-168` | 190's F10, with 189's F4 | database | none. It merges before row 20 |
 | 20 | `make pipeline T=TYRE-322` | none | database, tooling, web | BAC's fuel export; row 19 merged |
+
+**Pilot build 3, 14 to 20 Dec**
+
+| # | Launch | Carries | Lane | Before it starts |
+|---|---|---|---|---|
 | 21 | `make pipeline T=TYRE-133` | none | database, API, web | row 2 merged, for the daily job |
 | 22 | `make pipeline T=TYRE-243` | slice 2, notifications | database, API, web | row 2 merged; row 9's state directory and branch deleted |
 | 23 | `make pipeline T=TYRE-284` | none | database, API | none |
@@ -118,9 +124,13 @@ migration, an endpoint, a route or a screen, or is several defects.
 | 25 | `make pipeline T=TYRE-354` | 363 and 367: the dashboard residuals PR; folds 362 and 355 | API, web, database tests | none |
 | 26 | `make pipeline T=TYRE-459` | none | database | none. It and TYRE-105 in row 33 both restate `app.set_vehicle_status`; the second one rebases |
 
-**Raised since the plan, at Medium.** These have no sprint and sit here by
-default. U173, U180 and U188 say before the pilot for 462, 465 and 466.
-TYRE-464, 468 and 479 have no ruling on timing, only the board's Medium:
+**Pilot build 4, 21 to 27 Dec.** Rows 27 to 32 were raised after the
+21 Oct plan, at Medium. U173, U180 and U188 say before the pilot for 462,
+465 and 466; 464, 468 and 479 have only the board's Medium. Rows 43 and 44
+were raised after 17 Nov and are placed here by default, before pilot data
+exists (Two ordering rules); the owner can move them. Half the rows are
+small. The owner is on the PC to 24 Dec, and work goes on in a cloud
+session from 25 Dec (U256); row 43's live check waits for the PC:
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
@@ -130,24 +140,51 @@ TYRE-464, 468 and 479 have no ruling on timing, only the board's Medium:
 | 30 | `make pipeline T=TYRE-462` | none (U173) | database, API, web | none |
 | 31 | `make pipeline T=TYRE-468` | none (U189) | database | none |
 | 32 | `make pipeline T=TYRE-479` | none | process | none |
+| 43 | `make pipeline T=TYRE-496` | none | database | a check of staging's and production's fitment rows for overlaps before the migration, if the fix is the exclusion constraint |
+| 44 | `make pipeline T=TYRE-490` | none (U238) | database tests | none |
 
-**Sprint 4**
+**Pilot build 5, 28 Dec to 3 Jan, the cloud week.** The owner is away to
+31 Dec, so this week runs in a cloud session and holds only database and
+API rows with no live step (U256). Row 45 was raised on 25 Nov and is
+placed here by default:
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
 | 33 | `make pipeline T=TYRE-123` | 120, 121, 244, 131, 113 and 105: the register batch, one migration and one valuation-verifier pass; folds 221, 360 and 310's item 2 | database, API | none. It merges before the measured window |
 | 34 | `make pipeline T=TYRE-245` | 112: the suite PR; folds 246, 294, 316 and 375, 62's suite half and one assertion of 248 | database tests | none |
+| 45 | `make pipeline T=TYRE-495` | none | database, API | none. One valuation-verifier pass |
+
+**Pilot build 6, 4 to 10 Jan**
+
+| # | Launch | Carries | Lane | Before it starts |
+|---|---|---|---|---|
 | 35 | `make pipeline T=TYRE-140` | 115; fold 141 | web | none |
 | 36 | `make pipeline T=TYRE-159` | none | web | none |
 | 37 | `make pipeline T=TYRE-434` | none | API, database, infrastructure | row 3 merged |
 | 38 | `make pipeline T=TYRE-377` | none | API, database | none |
 | 39 | `make pipeline T=TYRE-76` | none | database, API, web | none. An ADR-0006 amendment rides in the PR |
 | 40 | `make pipeline T=TYRE-441` | 455: one spec (U162) | database, API, web, capture | none. 455's SRS errata paste blocks its close |
+
+**Pilot build 7, 11 to 17 Jan.** The rest of the week takes the tickets
+earlier runs raised. If the cloud week ran at full pace, this sprint folds
+into build 6 and readiness moves a week earlier:
+
+| # | Launch | Carries | Lane | Before it starts |
+|---|---|---|---|---|
 | 41 | `make pipeline T=TYRE-243` | slice 3, rule administration | database, API, web | row 22's state directory and branch deleted |
 | 42 | `make pipeline T=TYRE-366` | none | API, web | only if BAC runs two or more operating groups; rows 13 and 14 merged |
 
-**Not a pipeline run.** Each waits on the owner or a live step:
+**Not a pipeline run.** Each waits on the owner or a live step. On the
+board TYRE-371, 472 and 381 sit in Pilot build 1, and 438, 321, 398 and 493
+in Pilot readiness, 18 to 24 Jan:
 
+- TYRE-371 (row 2): merged as #229, the runner half; email moved to
+  TYRE-243 (U233). It closes on the owner's staging steps in
+  `environment-release.md`, The daily job. Production takes them at its
+  next promotion.
+- TYRE-438 (row 3): merged as #231. Staging's deploy identity was narrowed
+  on 19 Nov; production runs the same record at its next promotion (U241),
+  before BAC onboards (B43).
 - TYRE-472: merged as #221. It closes on the owner's report that release
   step 4's queries match on staging, at the first release that carries
   000061.
@@ -157,27 +194,67 @@ TYRE-464, 468 and 479 have no ruling on timing, only the board's Medium:
   production and the 7-day live run.
 - TYRE-398: narrowed to a signed-in release step in
   `docs/runbooks/environment-release.md` (B35), written with a release.
+- TYRE-493: the owner's one pass over the design audit candidates, before
+  the pilot release (owner, 24 Nov 2026).
 - TYRE-453: during the pilot, after rows 10, 19 and 20, once BAC has keyed
   its sheets.
 
 **Open with no place yet.** Raised since 1 Nov with no sprint and no ruling
 on timing, all Low, for the owner to place: TYRE-467 (designed after
 ADR-0024, which #221 landed), TYRE-469 (U189), TYRE-480 (a small fix,
-`make pipeline T=TYRE-480`) and TYRE-483 (needs a spec).
+`make pipeline T=TYRE-480`), TYRE-483 (needs a spec) and TYRE-489 (U229,
+ADR-0024's shape for the price columns). TYRE-487 collects the Minors
+that runs leave open and has no run of its own.
 
 ## The pilot plan
 
-BAC's measured window is targeted for about **2 Dec 2026** (U147), after a
-readiness week from 25 Nov. The dates below are estimates from the pace since
-13 Oct (12 code PRs merged in 9 days); the order is the commitment. A window
-from 2 Dec runs into the December holidays; if the date moves earlier, the
-first things out are TYRE-441, 76, 366 and 377. At 1 Nov, past sprint 1's
-dates, trips and Tread had merged and the rest of sprint 1's row had not. At
-17 Nov sprint 1's row still has the run queue's rows 2 to 5 to go, and the
-queue holds 41 runs; the dates have not been re-planned.
+**Re-planned 29 Nov 2026 (U256).** BAC's measured window was targeted for
+about 2 Dec 2026 (U147). Rows 9 to 45 hold 37 runs, about 25 of them large;
+the rest are small fixes, small batches and row 42's conditional run. The
+owner had them cut into one-week sprints at five or six large tickets a
+week, and is away from the PC from 25 to 31 Dec, when work goes on in a
+cloud session. The pace behind that figure: seven ticket PRs merged from
+17 to 23 Nov (#227, #229, #231, #232, #234, #236, #238) and two from 24 to
+29 Nov (#248, and #255 after a long review loop), while 9 to 16 Nov moved
+no queue row because the pipeline ran its own tickets. The order is the
+commitment; the dates are an estimate.
 
-The table is the 21 Oct plan, kept as the record of what each sprint was to
-unlock; the run queue above decides the order. Its two lanes touch disjoint
+| Sprint | Dates | Rows | Unlocks | Waits on the owner or BAC |
+|---|---|---|---|---|
+| Pilot build 1 | 30 Nov to 6 Dec | 9 to 14 | The exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the upload ADR and the photos role assignment (row 11); the staging steps for 371, 381 and 472 |
+| Pilot build 2 | 7 to 13 Dec | 15 to 20 | Transfers without a fitment; the capture slice drivers are trained on; distance coverage; the odometer import | BAC's fuel export (row 20) |
+| Pilot build 3 | 14 to 20 Dec | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
+| Pilot build 4 | 21 to 27 Dec | 27 to 32, 43, 44 | Capture's failure words and keypad; manager writes safe to retry; the fitment overlap and the grant check's gap closed | the overlap check on live fitment rows (row 43), after 31 Dec |
+| Pilot build 5, the cloud week | 28 Dec to 3 Jan | 33, 34, 45 | Money and dates right per tenant; the suite covering exceptions | none; the cloud set-up below |
+| Pilot build 6 | 4 to 10 Jan | 35 to 40 | Hardening; the production deploy sees its database; suspending a user; depot capture; the driver's trip tyre change | none |
+| Pilot build 7 | 11 to 17 Jan | 41, 42 | Rule administration; the tickets earlier runs raised | BAC's answer on operating groups (row 42) |
+| Pilot readiness | 18 to 24 Jan | TYRE-321 | Production migrated and promoted, BAC onboarded live (U139), driver training, the 7-day live run (M6) | the production steps for 371 and 438; the pass over TYRE-493 |
+| Measured window | 25 Jan to 21 Feb 2027 | | Agreement 11.2's four weeks on BAC's live fleet | |
+
+What moves the dates:
+
+- The table is drawn at five large tickets a week, with Pilot build 7 as
+  the margin for the week away and for new tickets: each run so far has
+  raised one or two. If the cloud week runs at full pace, build 7 folds
+  into build 6 and the window opens 18 Jan.
+- A row launches only after the row before it merges, so a gate not met
+  stops the queue. Have each gate ready before its sprint starts, or move
+  the row.
+- The cloud week holds only rows with no live step, because Azure, staging
+  and the device checks need the PC. A cloud session has no Docker daemon,
+  so `make check` does not run there as written. On 29 Nov the database
+  suite, the privileged controls, the Go tests and the web unit tests all
+  passed in a cloud session against the container's own Postgres 16, set
+  up by hand; that set-up is not yet repeatable. The pipeline's plan and
+  implement stages also name a user-scope plugin a cloud session does not
+  load (`docs/lessons.md`, 2026-10-20). Both are settled before 25 Dec, or
+  builds 4 and 5 take only what the manual path can carry.
+- If the window has to open earlier, the first rows out are 40, 39, 42 and
+  38 (TYRE-441, 76, 366 and 377).
+
+The table below is the 21 Oct plan, kept as the record of what each sprint
+was to unlock. Its dates are superseded by the table above, and the run
+queue decides the order. Its two lanes touch disjoint
 files. The database lane runs one PR after another, because each takes the
 next migration number and suite section: the next free pair is **000068 and
 section 84**, taken by whichever database branch is cut first.
@@ -277,7 +354,8 @@ tenant, created at TYRE-321's live onboarding (U139).
 
 ## Blocked on people, not code
 
-**The owner:** decide `id-tyre-deploy-prod`'s role for row 3; run TYRE-381's device check,
+**The owner:** run TYRE-371's staging steps (`environment-release.md`, The
+daily job), TYRE-381's device check,
 TYRE-472's staging check (The run queue, Not a pipeline run) and TYRE-154's
 iPhone and Android checks on staging (merged in #234). Also have
 the SRS Cowork agent paste U166's errata for
