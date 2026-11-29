@@ -43,6 +43,30 @@ citation that matches no entry here points at a deleted one, and
 `git log -p -S "<yyyy-mm-dd or title words>" -- docs/lessons.md` finds the
 commit that deleted it.
 
+## 2026-11-29 - In a cloud session the suite runs on the container's own Postgres, and two settings fail it or fake a pass (TYRE-321)
+
+**What happened:** with no Docker daemon (2026-10-20), the container's
+Ubuntu Postgres 16 ran `make db-test`, `make db-test-privileged` and the Go
+integration tests, all green. Two things fooled the first attempt. The
+cluster's `timezone` is `Etc/UTC`, so check 56 failed on a server the
+Docker image would have passed. And `go test` without the `TEST_*` URLs
+skipped every integration test and still printed `ok`, httpapi in 0.04 s
+against 25 s with them.
+
+**The rule:** in a cloud session, start the cluster on port 5433 with
+`timezone = 'UTC'` and `log_timezone = 'UTC'` in
+`/etc/postgresql/16/main/postgresql.conf`, set `postgres`'s password to
+`postgres`, create `tyre`, and install `migrate` at the compose pin with
+`GOTOOLCHAIN=auto go install -tags postgres` (v4.20.1 needs Go 1.25).
+Run the targets with the host clients: `make -o db-up db-reset` with
+`PSQL_SUPER` and `MIGRATE` pointed at `localhost:5433`, then set
+`app_login`'s and `app_job`'s passwords to `dev` and run `db-test` with
+`PSQL_APP`. Run `go test` from `api/` with `TEST_DATABASE_URL`,
+`TEST_ADMIN_DATABASE_URL` and `TEST_JOB_DATABASE_URL` set as `GO_DOCKER`
+sets them, and count `--- SKIP` in `-v` output before calling it green.
+This is not `make check`: lint, e2e and the production bundle still need
+Docker or CI, and the container's Node is 22 where the repo pins 24.
+
 ## 2026-11-25 - A lock or a check inside a function did not hold a rule between rows, and each fix drew the next finding (TYRE-240, #255)
 
 **What happened:** TYRE-240 kept two rules in plpgsql guards: no two fitments
