@@ -102,7 +102,7 @@ week away (U256):
 | 46 | `make pipeline T=TYRE-497` | none | tooling, process | none. Its last check runs in a cloud session on the TyrePlatform environment |
 | 9 | `make pipeline T=TYRE-243` | slice 1, the lifecycle | database, API, web | none |
 | 10 | `make pipeline T=TYRE-432` | fold 425 | database | none. It merges before BAC's tenant is provisioned (Two ordering rules) |
-| 11 | `make pipeline T=TYRE-152` | its first PR: the server, the queue and the office read | infrastructure, API, web | an ADR first (upload through the API); a role assignment on the photos container |
+| 11 | `make pipeline T=TYRE-152` | its first PR: the server, the queue and the office read | infrastructure, API, web | a role assignment on the photos container. Its ADR is ADR-0026, accepted (U257) |
 | 12 | `make pipeline T=TYRE-287` | none | database, API, web | none. Row 24's FR-RPT-030 report links to it |
 | 13 | `make pipeline T=TYRE-109` | 286 | API, web, database | none. BAC's answer on operating groups shapes the seed, not the build |
 | 14 | `make pipeline T=TYRE-292` | 270 | database | none |
@@ -226,7 +226,7 @@ commitment; the dates are an estimate.
 
 | Sprint | Dates | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|---|
-| Pilot build 1 | 30 Nov to 6 Dec | 46, then 9 to 14 | `make check`'s cloud path; the exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the upload ADR and the photos role assignment (row 11); the staging steps for 371, 381 and 472 |
+| Pilot build 1 | 30 Nov to 6 Dec | 46, then 9 to 14 | `make check`'s cloud path; the exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the photos role assignment (row 11); the staging steps for 371, 381 and 472 |
 | Pilot build 2 | 7 to 13 Dec | 15 to 20 | Transfers without a fitment; the capture slice drivers are trained on; distance coverage; the odometer import | BAC's fuel export (row 20) |
 | Pilot build 3 | 14 to 20 Dec | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
 | Pilot build 4 | 21 to 27 Dec | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | none to launch; row 43's overlap check on live rows before its migration reaches them |

@@ -52,9 +52,10 @@ Carry these without being reminded. Violating one is a bug even if tests pass.
    threshold, stop.
 6. **Timestamps stored UTC**, displayed in tenant timezone.
 7. **Online-first, with a durable submit outbox** (ADR-0009). Reads are
-   fetched live; the one thing protected on-device is the in-progress
-   inspection, held durably until the server acknowledges it. Do not build an
-   offline sync engine, and do not depend on background sync.
+   fetched live; what is protected on-device is the in-progress inspection,
+   held durably until the server acknowledges it, and its photographs, each
+   held until the API acknowledges it (ADR-0026). Do not build an offline
+   sync engine, and do not depend on background sync.
 8. **`rand_per_mm` lives on the individual tyre**, not on the pattern or size.
    The same pattern appears at R205.71/mm and R284.38/mm in real data.
 
