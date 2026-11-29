@@ -151,6 +151,8 @@ jobs:
         run: make pipeline-review-test
       - name: Pipeline wait cases
         run: make pipeline-wait-test
+      - name: Pipeline usage sum cases
+        run: make pipeline-usage-test
       - name: Hook cases
         run: make hooks-test
       - name: Guard check cases

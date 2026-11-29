@@ -361,6 +361,14 @@ pipeline-wait: ## Wait S whole seconds, 1 to 600: the pipeline lead's bounded wa
 pipeline-wait-test: ## The wait's refusals and a 1 s wait, direct and through make (TYRE-478)
 	bash scripts/pipeline-wait.test.sh
 
+.PHONY: pipeline-usage
+pipeline-usage: ## A run's token usage per agent, from its session transcripts: make pipeline-usage A="--since 2026-11-25T05:00:00Z --until 2026-11-25T16:00:00Z" (TYRE-498)
+	@node scripts/pipeline-usage.mjs $(A)
+
+.PHONY: pipeline-usage-test
+pipeline-usage-test: ## The usage sum on planted transcripts: one count per reply, advisor calls, cache writes by lifetime, cold calls, its refusals (TYRE-498)
+	node scripts/pipeline-usage.test.mjs
+
 .PHONY: hooks-install
 hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main (TYRE-473)
 	@git config core.hooksPath .githooks
@@ -447,7 +455,7 @@ lint: py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bi
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test hooks-test guard-check-test ## Every test in the repo
+test: db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test ## Every test in the repo
 
 .PHONY: check
 check: hooks-install fmt lint test ## What CI runs. Run this before you commit.
