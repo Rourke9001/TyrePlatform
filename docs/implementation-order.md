@@ -93,10 +93,13 @@ named the same (29 Nov re-plan, The pilot plan). A sprint holds its rows'
 launch keys and carried keys. TYRE-243 and TYRE-152 sit in the sprint of
 their first PR and move forward with each later one.
 
-**Pilot build 1, 30 Nov to 6 Dec**
+**Pilot build 1, 30 Nov to 6 Dec.** Row 46 was raised on 29 Nov and is
+placed first by default, so a cloud session can run the gates before the
+week away (U256):
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
+| 46 | `make pipeline T=TYRE-497` | none | tooling, process | none. Its last check runs in a cloud session on the TyrePlatform environment |
 | 9 | `make pipeline T=TYRE-243` | slice 1, the lifecycle | database, API, web | none |
 | 10 | `make pipeline T=TYRE-432` | fold 425 | database | none. It merges before BAC's tenant is provisioned (Two ordering rules) |
 | 11 | `make pipeline T=TYRE-152` | its first PR: the server, the queue and the office read | infrastructure, API, web | an ADR first (upload through the API); a role assignment on the photos container |
@@ -210,7 +213,7 @@ that runs leave open and has no run of its own.
 ## The pilot plan
 
 **Re-planned 29 Nov 2026 (U256).** BAC's measured window was targeted for
-about 2 Dec 2026 (U147). Rows 9 to 45 hold 37 runs. By this page's rule
+about 2 Dec 2026 (U147). Rows 9 to 46 hold 38 runs. By this page's rule
 nearly all are large: row 17 is a small-fix bundle, row 18 may be called
 one, and row 42 runs only if BAC needs it. The owner had them cut into
 one-week sprints at five or six large tickets a week, and is away from the
@@ -223,7 +226,7 @@ commitment; the dates are an estimate.
 
 | Sprint | Dates | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|---|
-| Pilot build 1 | 30 Nov to 6 Dec | 9 to 14 | The exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the upload ADR and the photos role assignment (row 11); the staging steps for 371, 381 and 472 |
+| Pilot build 1 | 30 Nov to 6 Dec | 46, then 9 to 14 | `make check`'s cloud path; the exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the upload ADR and the photos role assignment (row 11); the staging steps for 371, 381 and 472 |
 | Pilot build 2 | 7 to 13 Dec | 15 to 20 | Transfers without a fitment; the capture slice drivers are trained on; distance coverage; the odometer import | BAC's fuel export (row 20) |
 | Pilot build 3 | 14 to 20 Dec | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
 | Pilot build 4 | 21 to 27 Dec | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | none to launch; row 43's overlap check on live rows before its migration reaches them |
@@ -235,25 +238,27 @@ commitment; the dates are an estimate.
 
 What moves the dates:
 
-- The table holds six runs a week in builds 1 to 4 and 6, five in the
-  cloud week, and two in build 7, the margin for the week away and for new
+- The table holds seven runs in build 1, six a week in builds 2 to 4 and
+  6, five in the cloud week, and two in build 7, the margin for the week
+  away and for new
   tickets: each run so far has raised one or two. If the cloud week runs at
   full pace, build 7 folds into build 6 and the window opens 18 Jan.
 - A row launches only after the row before it merges, so a gate not met
   stops the queue. Have each gate ready before its sprint starts, or move
   the row.
 - The cloud week holds only rows with no live step, because Azure, staging
-  and the device checks need the PC. A cloud session has no Docker daemon,
-  so `make check` does not run there as written. On 29 Nov the database
-  suite, the privileged controls, the Go tests and the web unit tests all
-  passed in a cloud session against the container's own Postgres 16, set
-  up by hand (`docs/lessons.md`, 2026-11-29); that set-up is not yet
-  repeatable. CI runs on a pull request, not on a push to a session branch,
-  so a cloud run gets the full gate only once its PR is open. The
-  pipeline's plan and implement stages also name a user-scope plugin a
-  cloud session does not load (`docs/lessons.md`, 2026-10-20). Both are
-  settled before 25 Dec, or builds 4 and 5 take only what the manual path
-  can carry. Each row still waits on the owner's merge of the one before.
+  and the device checks need the PC. Cloud sessions start on the
+  "TyrePlatform" environment, whose setup script gives each fresh
+  container Postgres 16, `migrate`, Node 24 and the superpowers plugin the
+  pipeline's plan and implement stages name. On 29 Nov, after that script
+  ran, the database suite, the privileged controls, the Go and web tests
+  and `make web-bundle` passed in a cloud session, and a fresh session on
+  the environment listed the plugin's skills (`docs/lessons.md`,
+  2026-11-29 and 2026-10-20). A cloud
+  session still has no Docker daemon, so `make check` does not run as
+  written until row 46 (TYRE-497) merges, and CI runs on a pull request,
+  not on a push to a session branch. Each row still waits on the owner's
+  merge of the one before.
 - If the window has to open earlier, the first rows out are 40, 39, 42 and
   38 (TYRE-441, 76, 366 and 377).
 

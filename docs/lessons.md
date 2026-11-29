@@ -51,21 +51,21 @@ integration tests, all green. Two things fooled the first attempt. The
 cluster's `timezone` is `Etc/UTC`, so check 56 failed on a server the
 Docker image would have passed. And `go test` without the `TEST_*` URLs
 skipped every integration test and still printed `ok`, httpapi in 0.04 s
-against 25 s with them.
+against 25 s with them. The personal cloud environment "TyrePlatform" now
+builds each fresh container with the cluster set up (port 5433, UTC, local
+connections trusted, `tyre` created, left stopped), `migrate` at the
+compose pin, Node 24, ruff and the plugins, and sets `PSQL_SUPER`,
+`PSQL_APP`, `MIGRATE` and the three `TEST_*` URLs.
 
-**The rule:** in a cloud session, start the cluster on port 5433 with
-`timezone = 'UTC'` and `log_timezone = 'UTC'` in
-`/etc/postgresql/16/main/postgresql.conf`, set `postgres`'s password to
-`postgres`, create `tyre`, and install `migrate` at the compose pin with
-`GOTOOLCHAIN=auto go install -tags postgres` (v4.20.1 needs Go 1.25).
-Run the targets with the host clients: `make -o db-up db-reset` with
-`PSQL_SUPER` and `MIGRATE` pointed at `localhost:5433`, then set
-`app_login`'s and `app_job`'s passwords to `dev` and run `db-test` with
-`PSQL_APP`. Run `go test` from `api/` with `TEST_DATABASE_URL`,
-`TEST_ADMIN_DATABASE_URL` and `TEST_JOB_DATABASE_URL` set as `GO_DOCKER`
-sets them, and count `--- SKIP` in `-v` output before calling it green.
-This is not `make check`: lint, e2e and the production bundle still need
-Docker or CI, and the container's Node is 22 where the repo pins 24.
+**The rule:** on that environment, run `pg_ctlcluster 16 main start`
+first, then `make -o db-up db-reset`, `make db-test` and
+`make db-test-privileged`, and `go test -count=1 -tags devheader ./...`
+from `api/`; count `--- SKIP` in `-v` output before calling the Go tests
+green. On any other environment, copy its setup script's Postgres steps
+(`get_environment` on "TyrePlatform" shows them) rather than set the
+cluster up by hand. This is not `make check`: lint's Go steps,
+`api-release-check`, `infra-lint`, `db-provision-test`, `web-production`
+and e2e still need Docker or the PR's CI until TYRE-497 lands.
 
 ## 2026-11-25 - A lock or a check inside a function did not hold a rule between rows, and each fix drew the next finding (TYRE-240, #255)
 
@@ -447,11 +447,13 @@ no skill was listed and `~/.claude/plugins/installed_plugins.json` was
 empty. Skills vendored under `.claude/skills/` did load.
 
 **The rule:** before planning stage 4 or `make check` in a cloud session,
-run `docker info`. If it fails, do the ticket locally or have the owner
-start the daemon in the environment's setup script; never start it from
-the session. Do not count on a plugin (superpowers at user scope,
-`ui-ux-pro-max` at project scope) in a cloud session; vendor the skill under
-`.claude/skills/` or run the ticket locally.
+run `docker info`. If it fails, never start the daemon from the session:
+run the gates the container can run natively (2026-11-29) and let the PR's
+CI run the rest, or do the ticket locally. Start TyrePlatform cloud
+sessions on the "TyrePlatform" environment, whose setup script installs
+superpowers and `ui-ux-pro-max` at user scope; a fresh session there listed
+both plugins' skills on 29 Nov. On any other environment, do not count on a
+plugin; vendor the skill under `.claude/skills/` or run the ticket locally.
 
 ## 2026-10-20 - Another session moved the shared checkout between two release blocks (TYRE-397)
 
