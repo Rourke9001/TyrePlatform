@@ -73,7 +73,10 @@ make check          # hooks-install + fmt + lint + test. Run before every commit
 make pipeline T=TYRE-123  # one job (a ticket, or T="TYRE-1 TYRE-2" for a small-fix bundle) to a reviewed PR
 ```
 
-`make help` lists the rest.
+`make help` lists the rest. In a cloud session `make check` takes its cloud
+path by itself (`CLAUDE_CODE_REMOTE=true`, or `CLOUD=1`): it runs every gate
+that needs no Docker, names each one it leaves to CI, and the PR's CI is the
+full gate (TYRE-497).
 
 `make db-test` is the important one. It asserts tenant isolation, append-only
 grants, `security_invoker` on every view, all 15 Appendix E valuations to the

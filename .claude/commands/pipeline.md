@@ -458,6 +458,9 @@ passes, the PR's "Set aside" list for the rest (U130). Then shut
 `implementer` down (Shutting a teammate down) before the review loop, so
 two writers are never in the checkout together.
 
+In a cloud session the implementer's `make check` is its cloud set
+(The gates in a cloud session).
+
 ## Review loop (you)
 
 It runs on the local branch before the push, so the PR opens already
@@ -495,7 +498,8 @@ and `<HHMMSS>` into the make call literally, never as `$(...)`.
 with `git rev-parse HEAD` for the `Gate:` line. `<HHMMSS>` is what
 `date -u +%H%M%S` prints just before the step starts, a fresh reading each
 time a step runs, so a second gate of the same head, or the web-test
-timeout re-run, never overwrites a log a fix input names.
+timeout re-run, never overwrites a log a fix input names. In a cloud session
+the gate is the cloud set (The gates in a cloud session).
 
 A step's result is its `gate log <log>: exit <code>` line, which on red
 ends `, last 40 lines:` and is followed by those lines; the code recorded
@@ -813,6 +817,20 @@ Give each fixer this brief verbatim, its placeholders filled:
 
 > You fix review findings for <keys> on branch `<branch>`, in place, in this checkout. The job is <a large ticket, spec `<spec path>` | a small-fix bundle>. The findings file is `<input path>`; read it yourself, it is the brief. Fix every finding it marks `introduced` or `on-path`, and every Critical or Important finding it flags `spec`, and nothing else. An owner answer under a finding is the owner's ruling on it: follow it. For each: write a regression test that fails first, then the fix. A Minor reaches you unverified. Report it `not reproduced`, with what you tried, only when you cannot show it is true: for code, the test that should fail does not; for a comment, doc or playbook line, the line is true when you read it against the code or file it describes. A false line you fix, and your report says no test can fail first for a prose line. Then probe your fix on inputs the findings file does not list, the NULL or empty case included, and say which you tried. One commit per finding, naming its key. Never amend, rebase or revert a commit you did not author. Do not dispatch subagents. Do not push. Business rules go in SQL with a test in `db/tests/`; transport and auth go in Go (CLAUDE.md). Run `make fmt`, then the tests your fixes touch and every command the findings file names as failing, each in the foreground, unpiped, with the Bash timeout up to 600000 ms, and read each exit code; tests that reset the local database are expected. The lead runs the full gate after you. If the formatter changed files, commit them, and end with an empty `git status --porcelain`. For a blocking finding (Critical or Important, or flagged `rule 1-3` or `spec`): if the job is a small-fix bundle and its fix would break the small-fix definition (`docs/how-work-runs.md`, Small fixes), or its fix would contradict the spec, or needs a live environment step or a decision you cannot make, stop and report that instead of fixing. For a Minor, those reasons are reported `not fixed, <why>` and you go on with the rest, still `STATUS: done`. Write your whole report to `<reply path>` (if it exists, read it first, then write over it): each finding with its commit and its test, or `not reproduced` with what you tried, or `not fixed, <why>`; the probes you ran; each command you ran with its exit code; and one Decisions line per fix for the PR body. End the file with one line: `STATUS: done` or `STATUS: stopped, <why>`. Then reply with only `<reply path>` and that same last line. If the write fails, reply with the whole report instead, ending with that line.
 
+## The gates in a cloud session
+
+In a cloud session `make check`, `make lint` and `make test` take their cloud
+path by themselves: they run the gates that need no Docker and print one
+`SKIPPED in a cloud session` line for each one they leave to CI (`make help`,
+TYRE-497). The PR's CI is then the full gate, and the work is not ready for
+the merge until CI is green on the pushed head; CI there is the first run of
+the gates the lead's gate skipped, and a red is handled as the Review loop
+already says. When the gate ran in a cloud session, the PR body's "How it
+ran" lists its skip lines, read with
+`rg -n '^SKIPPED in a cloud session' <lint log> <test log>`. Launching a run
+in a cloud session is TYRE-499. This section changes no step, no brief and no
+command.
+
 ## Hand-over (you)
 
 1. Run the gate (Review loop) yourself on every run, loop or no loop, unless a
@@ -857,7 +875,9 @@ Give each fixer this brief verbatim, its placeholders filled:
    Record the PR number at once, and stage `PR opened`.
 4. Wait for CI on the pushed head the way close-out waits
    (`.claude/commands/close-out.md`, step 2), never with
-   `gh pr checks --watch` (docs/lessons.md, 2026-09-16). Record the push's
+   `gh pr checks --watch` (docs/lessons.md, 2026-09-16). After a cloud
+   session's gate, this wait is the first run of the gates it skipped
+   (The gates in a cloud session). Record the push's
    UTC time under `Waits:` as `push <sha>`. The 60 minute clock below runs
    from it, or from a later `rerun` record for this head, or, on a resume
    with neither recorded for this head, from the resume; read it with
