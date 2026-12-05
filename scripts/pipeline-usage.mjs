@@ -112,7 +112,7 @@ const promptText = (content) => {
 };
 
 // A user entry is a prompt, text or not, unless it is only tool results,
-// which answer a reply.
+// which answer a reply (TYRE-498).
 const isPrompt = (content) =>
   typeof content === 'string' ||
   (Array.isArray(content) && content.some((b) => b?.type !== 'tool_result'));
