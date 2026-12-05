@@ -211,21 +211,28 @@ db-test-privileged: ## Negative controls that need a superuser to STAGE (db/test
 
 # The test's contract is a psql naming no database and a migrate with no
 # -database (scripts/provision-tenant.test.sh), so cloud mode names its own
-# rather than the environment's, as CI's database job does (TYRE-497).
+# psql and host, as CI's database job does (TYRE-497).
+# Cloud mode's migrate is the command word of the environment's MIGRATE,
+# whose binary need not be on PATH, and never a bare migrate (TYRE-497, the
+# spec's lead's call 13).
 ifeq ($(CLOUD_SWITCH),)
 PROVISION_PSQL = docker exec -i $(PG_CONTAINER) psql -U postgres
 PROVISION_MIGRATE = docker compose run --rm migrate -path=/migrations
 PROVISION_HOSTPORT = postgres:5432
 else
 PROVISION_PSQL = psql -h localhost -p $(PG_PORT) -U postgres
-PROVISION_MIGRATE = migrate -path=db/migrations
+PROVISION_MIGRATE = $(firstword $(MIGRATE)) -path=db/migrations
 PROVISION_HOSTPORT = localhost:$(PG_PORT)
 endif
 
 # Databases of its own, never tyre, so the suite's pins and its tenant
-# sweep stay defined on the fixture (TYRE-374).
+# sweep stay defined on the fixture (TYRE-374). The test word-splits MIGRATE,
+# so a leading NAME=value would run as a command: the cloud check stops on one.
 .PHONY: db-provision-test
 db-provision-test: db-up ## Tenant provisioning, activation and the demonstration load on fresh databases (TYRE-374)
+ifneq ($(CLOUD_SWITCH),)
+	@bash scripts/cloud-preflight.sh migrate
+endif
 	PSQL="$(PROVISION_PSQL)" \
 	MIGRATE="$(PROVISION_MIGRATE)" \
 	PG_HOSTPORT=$(PROVISION_HOSTPORT) PYTHON="$(PYTHON)" bash scripts/provision-tenant.test.sh
