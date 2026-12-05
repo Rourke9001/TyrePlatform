@@ -255,10 +255,12 @@ What moves the dates:
   and `make web-bundle` passed in a cloud session, and a fresh session on
   the environment listed the plugin's skills (`docs/lessons.md`,
   2026-11-29 and 2026-10-20). A cloud
-  session still has no Docker daemon, so `make check` does not run as
-  written until row 46 (TYRE-497) merges, and CI runs on a pull request,
-  not on a push to a session branch. Each row still waits on the owner's
-  merge of the one before.
+  session has no Docker daemon, so `make check` there runs the gates that
+  need no Docker and names the four it leaves to CI, and a row's PR has the
+  full gate once its CI is green (TYRE-497). CI runs on a pull request,
+  not on a push to a session branch. Launching `make pipeline` in a cloud
+  session is TYRE-499. Each row still waits on the owner's merge of the
+  one before.
 - If the window has to open earlier, the first rows out are 40, 39, 42 and
   38 (TYRE-441, 76, 366 and 377).
 
