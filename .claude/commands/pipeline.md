@@ -603,11 +603,13 @@ that gate stands and is not run again.
    count the verifier reports; take the counts from its class words. Leave
    out its `## Sources in force` section, which holds no finding and is
    carried for the next verifier (TYRE-498, U259):
-   `rg -n -e '^## Sources in force$' -e '^## Cited files$' "<state dir>/review-<k>.md"`
-   prints the two headings' lines; read the report up to the first, then
-   from the second to the end, which holds the `Scope:` line. Read it whole
-   when either heading is missing or printed twice, or `## Cited files`
-   comes first. Every
+   `rg -n --crlf '^## ' "<state dir>/review-<k>.md"` lists the report's
+   headings with their line numbers (`--crlf`, since a report can end its
+   lines in CRLF). Read every line except those from the
+   `## Sources in force` line up to the next heading's line, so everything
+   after the section, the `Scope:` line included, is read. Read the report
+   whole when it has no `## Sources in force` heading, more than one, or no
+   heading after it. Every
    item in `findings-<k>.md`, whatever its severity and whoever gave it
    (`/code-review`, an auditor or the implementer), must appear in the
    report as kept with its severity and class, as dropped with a reason,

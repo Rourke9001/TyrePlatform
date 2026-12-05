@@ -157,7 +157,9 @@ does not use step 2: it runs the review and the auditors in place by
    the newer ticket comments step 1 read. Either way, add to the owner
    rulings each owner answer its caller gives, as its U-number, or its time
    when it has none, and one line. Add only what the section does not
-   already hold.
+   already hold. The section has no `## ` heading inside it, and nothing
+   else goes between it and `## Cited files`, because `/pipeline` skips a
+   report from this heading to the next.
 
    Last, under the heading `## Cited files`, list each cited file that is
    not in `git diff --name-only <range>`, and end the report with the line
