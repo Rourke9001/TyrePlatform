@@ -108,6 +108,12 @@ after=$(snap "$plan")
 if [ "$rc" -eq 1 ] && [ -z "$line" ] && [[ "$err" == *fatal:* ]] && [[ "$after" == plan=* ]]; then
   pass "a git failure prints no line"; else fail "a git failure prints no line: rc=$rc out=$line err=$err after=$after"; fi
 
+iso git init -q "$work/unborn"
+line=$(cd "$work/unborn" && iso bash "$script" x 2>"$work/err"); rc=$?
+err=$(<"$work/err")
+if [ "$rc" -eq 1 ] && [ -z "$line" ] && [[ "$err" == *fatal:* ]]; then
+  pass "an unborn HEAD prints no line"; else fail "an unborn HEAD prints no line: rc=$rc out=$line err=$err"; fi
+
 refused() {
   local label=$1 err code; shift
   err=$(cd "$repo" && iso bash "$script" "$@" 2>&1 >/dev/null); code=$?
