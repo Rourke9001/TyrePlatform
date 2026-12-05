@@ -26,7 +26,7 @@ ok() {
 # Every make here starts as a top-level make in a local session does, so a
 # caller's own cloud-mode make test cannot change what a case expects.
 cleared=(-u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD -u CLAUDE_CODE_REMOTE
-  -u PSQL_SUPER -u PSQL_APP -u MIGRATE
+  -u PSQL_SUPER -u PSQL_APP -u MIGRATE -u PG_PORT -u PG_CONTAINER -u PG_DB
   -u TEST_DATABASE_URL -u TEST_ADMIN_DATABASE_URL -u TEST_JOB_DATABASE_URL)
 names=(PSQL_SUPER PSQL_APP MIGRATE TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL)
 
@@ -138,6 +138,9 @@ done
 lacks "S2 local mode announces nothing" "$base" 'Cloud mode ('
 lacks "S2 local mode runs no cloud check" "$base" 'cloud-preflight.sh'
 [ "$(MAKEFLAGS=' -- CLOUD=1' CLAUDE_CODE_REMOTE=true PSQL_SUPER=psql dry -- check)" = "$base" ]; ok "L1 the caller's make state and cloud environment do not reach a local case"
+[ "$(PG_PORT=5499 PG_CONTAINER=other-pg PG_DB=other dry -- check)" = "$base" ] &&
+  [ "$(PG_PORT=5499 PG_CONTAINER=other-pg PG_DB=other dry -- check CLOUD=1)" = "$(dry -- check CLOUD=1)" ]
+ok "L2 the caller's PG_PORT, PG_CONTAINER and PG_DB do not reach a case"
 
 out=$(dry -- check CLOUD=1)
 [ "$(nth "$out" 1)" = 'git config core.hooksPath .githooks' ]; ok "A1 hooks-install runs first"
