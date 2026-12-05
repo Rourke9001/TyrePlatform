@@ -168,7 +168,11 @@ this way (`ci-<id>.log`).
 `scripts/pipeline-gate-log.test.sh`, as `make pipeline-gate-log-test` in
 `make test` and in CI, runs the script on stub commands: a green command
 prints one line and exits 0 with its output in the log; a red one prints
-the log's last 40 lines and exits with its own code; the refusals.
+the log's last 40 lines and exits with its own code; the refusals, and a
+refusal for no command creates no log. It also reads each target's recipe
+under `make -n`: `pipeline-lint-log` runs `make lint` and
+`pipeline-test-log` runs `make test` with `VITEST_MAX_WORKERS=4`, and the
+dry run starts neither and creates no log.
 
 ### 2. One script per timer wake
 
@@ -217,8 +221,9 @@ the hash of a failed call's empty output would read as a clean tree.
 and ledger print `absent`; a plan file prints its time; a new commit
 changes `head`; an edit changes `tree` and `numstat`; two runs on an
 unchanged tree print the same line; a ledger is found only when its first
-line names the plan, and the newest of two is the one printed; and the
-refusals.
+line names the plan, and the newest of two is the one printed; a git call
+that fails (a corrupt index) and a repository with no commit each exit 1
+and print no line; and the refusals.
 
 ### 3. Fixers write their own report files
 
