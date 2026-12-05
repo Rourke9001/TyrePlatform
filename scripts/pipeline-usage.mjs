@@ -165,9 +165,9 @@ function read(dir, opts) {
   const files = [];
   let skippedLines = 0;
   for (const path of transcripts(dir)) {
-    // A session is named by the prompt its first reply answered, so a meta
-    // entry (a caveat, a skill's expanded text), a local command's output and
-    // a local command such as /clear before that prompt never name it.
+    // A session is named by the first prompt a reply answered, so a meta
+    // entry (a caveat, a skill's expanded text), a compaction summary, a local
+    // command's output and a local command such as /clear never name it.
     const file = { path, session: null, prompt: null, firstPrompt: null };
     files.push(file);
     for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -181,14 +181,15 @@ function read(dir, opts) {
         continue;
       }
       if (typeof entry.sessionId === 'string') file.session ??= entry.sessionId;
-      if (entry.type === 'user' && file.firstPrompt === null && entry.isMeta !== true) {
+      const said = entry.isMeta !== true && entry.isCompactSummary !== true;
+      if (entry.type === 'user' && file.firstPrompt === null && said) {
         const text = promptText(entry.message?.content);
         if (text && !LOCAL_COMMAND_TEXT.test(text)) file.prompt = text;
       }
       const m = entry.message;
       if (entry.type !== 'assistant' || !m?.usage || typeof m.id !== 'string') continue;
       if (typeof m.model !== 'string' || m.model.startsWith('<')) continue;
-      file.firstPrompt ??= file.prompt ?? '';
+      file.firstPrompt ??= file.prompt;
       const at = Date.parse(entry.timestamp);
       // A reply is written once per content block with the same usage, and a
       // streamed partial can carry a smaller output count, so each id counts

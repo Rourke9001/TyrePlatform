@@ -177,6 +177,17 @@ writeFileSync(
   join(labels, BROKEN, 'subagents', 'agent-y.meta.json'),
   JSON.stringify({ agentType: 'general-purpose', description: 'Fix\r\nround\t2 |gate|' }),
 );
+// A continued session: a reply before any prompt, then the prompt and the
+// compaction summary Claude Code writes, which is not marked meta.
+const continued = join(root, 'continued');
+mkdirSync(continued, { recursive: true });
+const GOON = '34343434-0000-4000-8000-000000000009';
+write(join(continued, `${GOON}.jsonl`), [
+  assistant(GOON, 0, 'g0', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
+  user(GOON, 5, 'Carry on with the review'),
+  { ...user(GOON, 6, 'This session is continued from a previous one.'), isCompactSummary: true },
+  assistant(GOON, 10, 'g1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
+]);
 
 // Fast mode, which a reply records as `usage.speed`, in its own folder.
 const fast = join(root, 'fast');
@@ -358,6 +369,11 @@ try {
     'Sum the usage of the last run',
   );
   eq('a command keeps its name over its expanded text', agentOf(LEAD2), '/pipeline TYRE-2');
+  eq(
+    'a reply before any prompt waits for the first prompt a reply answers',
+    JSON.parse(run('--dir', continued, '--json', ...SINCE).out).rows[0]?.agent,
+    'Carry on with the review',
+  );
   const agentOn = (model) => named.rows.find((r) => r.session === '12121212' && r.model === model);
   eq(
     'a line break in command arguments is a space',
