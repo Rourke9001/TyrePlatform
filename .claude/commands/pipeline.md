@@ -498,11 +498,15 @@ case that fits:
 - **The call moved to the background**, past the Bash limit: it is still
   running. Wait to be woken by its exit, as for the review script (Review
   loop step 3), then find the verdict with
-  `rg -n '^gate log .*: exit [0-9]+$' "<log>"` and take the last match.
+  `rg -n '^gate log .*: exit [0-9]+$' "<log>"` and take the last match as
+  the step's result. You have not read its tail, so on red its fix input
+  holds that line and the log's path, and the fixer reads the log.
   Never start a gate while another may still be running: both reset the one
-  shared database.
-- **Any other call with no verdict line**, such as one killed after its log
-  was written: run the step again.
+  shared database. When the `rg` finds no verdict, the next case applies.
+- **A log was written and has no verdict line**, from a call cut off in the
+  foreground or one woken from the background: stop (The run cannot go
+  on), naming the log. Never run the step again, since its orphaned `make`
+  may still be running (docs/lessons.md, 2026-10-01).
 
 A web-test timeout in a file the branch did not touch is re-run once
 before it counts as red. On red the call has printed the log's last 40
@@ -745,7 +749,7 @@ matches; each ends in one action.
 | C   | `STATUS: stopped`: a blocking finding's fix would contradict the spec, or needs a live environment step or a decision the fixer cannot make | Stop (Live step or decision) on that finding, unless an answer for it is already recorded. Record the answer under the finding's ID. An answer that orders or shapes a fix keeps the finding open, so the next input file carries it with the answer (step 7); one that leaves the finding as it is closes it (step 6). Then go on from row D.                                                                                         |
 | D   | `git status --porcelain` prints anything                                                                                                    | Stop (The run cannot go on) for the owner's keep-or-discard call. The owner commits or discards the edits; once the tree is clean, close the round again from row D.                                                                                                                                                                                                                                                                   |
 | E   | `git rev-list <before>..HEAD` prints nothing                                                                                                | Close with `after=<before>`, re-review `none`, and go to step 6. An empty range has nothing to re-review (U196).                                                                                                                                                                                                                                                                                                                       |
-| F   | The gate (Review loop, above, which says when a recorded one stands), run now, is red                                                       | In round 1, 2, 3, `owner-<n>` or `minor` with no `fix-<id>-gate-input.md` yet: write it, holding each failing command (`make lint`, or `VITEST_MAX_WORKERS=4 make test`), its exit code, its log's path and the lines the step printed, as one finding marked `on-path (red gate, <UTC time>)`, and a line telling the fixer to read the log itself; dispatch one fresh fixer with it and `git log <before>..HEAD`, and close the round again. Otherwise it is a second red (a `gate` or `ci` round's first red is its second): stop (Red gate), and do what the owner answers. |
+| F   | The gate (Review loop, above, which says when a recorded one stands), run now, is red                                                       | In round 1, 2, 3, `owner-<n>` or `minor` with no `fix-<id>-gate-input.md` yet: write it, holding each failing command (`make lint`, or `VITEST_MAX_WORKERS=4 make test`), its exit code, its log's path and the lines the step printed, or its verdict line alone when the verdict came from the log, as one finding marked `on-path (red gate, <UTC time>)`, and a line telling the fixer to read the log itself; dispatch one fresh fixer with it and `git log <before>..HEAD`, and close the round again. Otherwise it is a second red (a `gate` or `ci` round's first red is its second): stop (Red gate), and do what the owner answers. |
 | G   | The gate is green                                                                                                                           | Close with `after=<HEAD>` and both exit codes, and go to Re-review `<id>` (step 8).                                                                                                                                                                                                                                                                                                                                                    |
 
 Closing (rows E and G) fills the same fields on every `Fix <id>:` line:
@@ -772,7 +776,8 @@ Give each fixer this brief verbatim, its placeholders filled:
    Non-zero: a gate fix (round `gate`, stage `gate fix`). Write
    `<state dir>/gate-fix.md` with each failing command (`make lint`, or
    `VITEST_MAX_WORKERS=4 make test`), its exit code, its log's path and the
-   lines the step printed, each as one finding marked
+   lines the step printed, or its verdict line alone when the verdict came
+   from the log, each as one finding marked
    `on-path (red gate, <UTC time>)`, and a line telling the fixer to read
    the log itself. Run it as a round outside the two (Review loop), that
    file being its input file.
@@ -921,7 +926,8 @@ Give each fixer this brief verbatim, its placeholders filled:
   (Close a round, row D); a finder (the review script included), verifier
   or fixer that returns nothing twice (above, and row A); a red team whose
   second dispatch also returns nothing, is declined or gives no verdict
-  (Red team step 1). Shutting a
+  (Red team step 1); a gate step that wrote its log and has no verdict
+  line, named by its log (Review loop, the paragraph on the gate). Shutting a
   teammate down adds three: a teammate still listed after `TaskStop`, a
   failed teammate's checkout that has not settled in six reads, and an
   implementer whose HEAD moved or tree went dirty while it shut down. Hand-over
