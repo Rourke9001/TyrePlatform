@@ -72,10 +72,19 @@ CLOUD_TEST_PRE := cloud-mode cloud-env-check
 CLOUD_API_PRE := cloud-env-check
 endif
 
+# A skip's line is all it does, and it exits 0. rg -n '^SKIPPED in a cloud
+# session' finds every one in a log. No argument may hold a comma, since call
+# splits on it (TYRE-497).
+cloud_skip = SKIPPED in a cloud session: $(1): $(2). CI runs it: $(3), $(4).
+
 PG_CONTAINER ?= tyre-pg
 PG_PORT      ?= 5433
 PG_DB        ?= tyre
 
+# Cloud mode defines none of these three: the "TyrePlatform" environment sets
+# them, and a default nobody runs is untested (TYRE-497, the spec's lead's
+# call 4).
+ifeq ($(CLOUD_SWITCH),)
 # psql runs inside the container (no host psql on Windows); override
 # PSQL_SUPER/PSQL_APP for a host client. The suite MUST run as app_login:
 # superusers bypass RLS (000001_init.up.sql DEPLOYMENT NOTE). The one
@@ -90,6 +99,7 @@ PSQL_APP   ?= docker exec -i $(PG_CONTAINER) psql -U app_login -d $(PG_DB)
 MIGRATE ?= MSYS_NO_PATHCONV=1 docker compose run --rm migrate \
              -path=/migrations \
              -database "postgres://postgres:postgres@postgres:5432/$(PG_DB)?sslmode=disable"
+endif
 
 # python3 on stock Windows is a Microsoft Store stub that opens a browser.
 PYTHON ?= $(shell python3 -c "print()" >/dev/null 2>&1 && echo python3 || echo python)
@@ -200,13 +210,26 @@ db-test: ## Run the verification suite as a NON-SUPERUSER (the only valid way)
 db-test-privileged: ## Negative controls that need a superuser to STAGE (db/tests/005_privileged.sql)
 	set -o pipefail; cat db/tests/helpers.sql db/tests/005_privileged.sql | $(PSQL_SUPER) -v ON_ERROR_STOP=1
 
+# The test's contract is a psql naming no database and a migrate with no
+# -database (scripts/provision-tenant.test.sh), so cloud mode names its own
+# rather than the environment's, as CI's database job does (TYRE-497).
+ifeq ($(CLOUD_SWITCH),)
+PROVISION_PSQL = docker exec -i $(PG_CONTAINER) psql -U postgres
+PROVISION_MIGRATE = docker compose run --rm migrate -path=/migrations
+PROVISION_HOSTPORT = postgres:5432
+else
+PROVISION_PSQL = psql -h localhost -p $(PG_PORT) -U postgres
+PROVISION_MIGRATE = migrate -path=db/migrations
+PROVISION_HOSTPORT = localhost:$(PG_PORT)
+endif
+
 # Databases of its own, never tyre, so the suite's pins and its tenant
 # sweep stay defined on the fixture (TYRE-374).
 .PHONY: db-provision-test
 db-provision-test: db-up ## Tenant provisioning, activation and the demonstration load on fresh databases (TYRE-374)
-	PSQL="docker exec -i $(PG_CONTAINER) psql -U postgres" \
-	MIGRATE="docker compose run --rm migrate -path=/migrations" \
-	PG_HOSTPORT=postgres:5432 PYTHON="$(PYTHON)" bash scripts/provision-tenant.test.sh
+	PSQL="$(PROVISION_PSQL)" \
+	MIGRATE="$(PROVISION_MIGRATE)" \
+	PG_HOSTPORT=$(PROVISION_HOSTPORT) PYTHON="$(PYTHON)" bash scripts/provision-tenant.test.sh
 
 .PHONY: db-shell
 db-shell: ## Interactive psql as the application role
@@ -275,14 +298,32 @@ GO_DOCKER = $(GO_RUN) --network tyreplatform_default \
   -e TEST_JOB_DATABASE_URL="postgres://app_job:dev@tyre-pg:5432/tyre?sslmode=disable" \
   $(GO_IMAGE)
 
+# In a cloud session Go runs on the host in api/, where it switches to the
+# toolchain api/go.mod pins when the installed one is older, and the gofmt on
+# PATH stays the installed one, so cloud mode calls the selected toolchain's
+# own (the spec's lead's call 12; TYRE-379, TYRE-497).
+ifeq ($(CLOUD_SWITCH),)
+GO_API = $(GO_RUN) $(GO_IMAGE)
+GOFMT = gofmt
+else
+GO_API = cd api &&
+GOFMT = "$$(go env GOROOT)/bin/gofmt"
+endif
+
 # No -race locally: the race detector needs cgo and a C toolchain, which
 # golang:*-alpine does not carry. CI's ubuntu runner adds `-race`, so a data
 # race is the one failure a green `make check` can still hand to CI.
 # -tags devheader on every Go command but the release image (U103).
+# -count=1 in a cloud session: a host run reuses a cached result, which a
+# fresh container never had (TYRE-497).
 .PHONY: api-test
-api-test: $(CLOUD_API_PRE) ## Go tests (docker; needs db-up for the integration tests)
+api-test: $(CLOUD_API_PRE) ## Go tests (docker; needs db-up for the integration tests). In a cloud session, on the host in api/ with the environment's TEST_* URLs (TYRE-497)
 	echo "ALTER ROLE app_login PASSWORD 'dev'; ALTER ROLE app_job PASSWORD 'dev';" | $(PSQL_SUPER) -q
+ifeq ($(CLOUD_SWITCH),)
 	$(GO_DOCKER) go test -tags devheader ./...
+else
+	cd api && go test -count=1 -tags devheader ./...
+endif
 
 # --env-file keeps the credentials out of the Makefile and out of git; the
 # file's own comments say what belongs in it. Module cache volume means the
@@ -296,9 +337,15 @@ api-run: ## Run the API locally on :8080 (needs db-up and a .env file)
 # U103: the check runs in api/Dockerfile's build stage, on the binary the
 # image ships. cacheonly keeps the stage from being exported as an image on
 # every lint.
+# A cloud session has no Docker, and a native copy of the stage could drift
+# from the image, so there it is skipped (U103, TYRE-497).
 .PHONY: api-release-check
 api-release-check: ## The release binary names no dev header (U103)
+ifeq ($(CLOUD_SWITCH),)
 	docker build --target build --output type=cacheonly api
+else
+	@echo "$(call cloud_skip,api-release-check,the check is the image's own build stage,Go,Release binary names no dev header)"
+endif
 
 # Bicep's binary and actionlint are pinned by digest (TYRE-79). Renovate
 # tracks ACTIONLINT_IMAGE through renovate.json; the Bicep version is bumped
@@ -315,12 +362,16 @@ api-release-check: ## The release binary names no dev header (U103)
 #
 # The timeout and token-job checks read the workflows by line, self-test first
 # (TYRE-49, TYRE-478, TYRE-438).
+#
+# Bicep and actionlint run from Docker images, so a cloud session skips them
+# and keeps the workflow checks (TYRE-497).
 BICEP_IMAGE ?= tyre-bicep:0.47.16
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 BICEP_RUN = MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
 .PHONY: infra-lint
 infra-lint: ## Bicep lint on both templates (warnings fail), every param file builds, actionlint on the workflows, every runs-on job has a timeout (TYRE-478), no job with the OIDC token runs npm and the web build's artifact outlives an approval (TYRE-438)
+ifeq ($(CLOUD_SWITCH),)
 	docker build -q -t $(BICEP_IMAGE) -f infra/bicep.Dockerfile infra
 	@for f in platform.bicep app.bicep acr-pull.bicep; do \
 	  out=$$($(BICEP_RUN) lint $$f 2>&1); st=$$?; echo "$$out"; \
@@ -335,6 +386,10 @@ infra-lint: ## Bicep lint on both templates (warnings fail), every param file bu
 	    || { echo "bicep build-params $$p.bicepparam failed"; exit 1; }; \
 	done
 	MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR):/repo" -w /repo $(ACTIONLINT_IMAGE) -color
+else
+	@echo "$(call cloud_skip,Bicep lint and build-params,the Bicep CLI runs from a Docker image,Infrastructure and workflows,Bicep and workflow lint)"
+	@echo "$(call cloud_skip,actionlint,actionlint runs from a Docker image,Infrastructure and workflows,Bicep and workflow lint)"
+endif
 	node scripts/check-workflow-timeouts.mjs --self-test
 	node scripts/check-workflow-timeouts.mjs
 	node scripts/check-workflow-token-jobs.mjs --self-test
@@ -347,9 +402,15 @@ web-test: ## Frontend tests
 # Builds dist and serves it with vite preview on 4173, so it needs no stack:
 # every identity provider and API call is stubbed (web/CLAUDE.md, Browser
 # tests).
+# A cloud session's network does not allow Playwright's Chromium download,
+# so there it is skipped (TYRE-497).
 .PHONY: web-production
 web-production: ## The production bundle in Chromium under its CSP and config.json (TYRE-51)
+ifeq ($(CLOUD_SWITCH),)
 	cd web && npx playwright install chromium && npm run e2e:production
+else
+	@echo "$(call cloud_skip,web-production,the cloud's network does not allow Playwright's Chromium download,Browser smoke,Production bundle under its CSP)"
+endif
 
 .PHONY: deploy-gate-test
 deploy-gate-test: ## The deploy gate's pass and fail cases, with stub az and curl (TYRE-79)
@@ -524,8 +585,8 @@ npm-release-age-check:
 	echo "min-release-age=$$age enforced by npm $$have"
 
 .PHONY: fmt
-fmt: $(CLOUD_PRE) py-tools-check ## Format everything
-	$(GO_RUN) $(GO_IMAGE) gofmt -w .
+fmt: $(CLOUD_PRE) py-tools-check ## Format everything. In a cloud session gofmt is the toolchain's own, read in api/ (TYRE-497)
+	$(GO_API) $(GOFMT) -w .
 	cd web && npm run format
 	$(RUFF) format db/seeds
 
@@ -540,10 +601,10 @@ fmt: $(CLOUD_PRE) py-tools-check ## Format everything
 # proven it could have (rule 2, TYRE-36). Its web half is an ESLint rule and
 # rides `npm run lint` above.
 .PHONY: lint
-lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, bundle
-	$(GO_RUN) $(GO_IMAGE) sh -c 'test -z "$$(gofmt -l .)" || { gofmt -l .; echo "run make fmt"; exit 1; }'
-	$(GO_RUN) $(GO_IMAGE) go vet -tags devheader ./...
-	$(GO_RUN) $(GO_IMAGE) go tool staticcheck -tags devheader ./...
+lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, bundle. In a cloud session the Go steps run on the host and the three Docker gates are skipped and named (TYRE-497)
+	$(GO_API) sh -c 'test -z "$$($(GOFMT) -l .)" || { $(GOFMT) -l .; echo "run make fmt"; exit 1; }'
+	$(GO_API) go vet -tags devheader ./...
+	$(GO_API) go tool staticcheck -tags devheader ./...
 	$(MAKE) api-release-check
 	$(MAKE) infra-lint
 	cd web && npm run format:check && npm run lint && npm run lint:css && npm run typecheck
@@ -560,7 +621,7 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ## Every test in the repo
+test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ## Every test in the repo. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
 
 .PHONY: check
-check: hooks-install fmt lint test ## What CI runs. Run this before you commit.
+check: hooks-install fmt lint test ## What CI runs. Run this before you commit. In a cloud session it runs the gates that need no Docker and names the rest, which the PR's CI runs (TYRE-497)
