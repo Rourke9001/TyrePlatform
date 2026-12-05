@@ -207,7 +207,10 @@ MAKEFLAGS, MFLAGS and MAKELEVEL before it starts the lead, so the lead's
 make calls run as top-level makes, and its launcher test pins that.
 
 The script refuses with exit 2 and a usage line when it gets no argument or
-more than one, and exits 1 when it is not run inside a git work tree.
+more than one, and exits 1 when it is not run inside a git work tree. It
+also exits 1 with no line when a git call it makes fails, such as on a
+corrupt index or an unborn HEAD, leaving git's message on stderr, since
+the hash of a failed call's empty output would read as a clean tree.
 
 `scripts/pipeline-snapshot.test.sh`, as `make pipeline-snapshot-test` in
 `make test` and in CI, plants a git repository and checks: a missing plan
