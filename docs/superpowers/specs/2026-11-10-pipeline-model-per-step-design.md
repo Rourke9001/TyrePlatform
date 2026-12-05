@@ -37,6 +37,10 @@ settings hold.
 
 ## Non-goals
 
+*Superseded in part on 5 Dec 2026 (TYRE-498, U258): every agent of a run
+now has its effort set by the run, not by the owner's settings. ADR-0023
+holds the current table.*
+
 - The effort of any agent but the lead. Opus and Sonnet agents keep the
   effort the owner's user settings give each model.
 - `/review-pr` in a separate session and `/code-review ultra`. Each runs on

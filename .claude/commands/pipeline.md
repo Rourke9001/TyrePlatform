@@ -316,8 +316,9 @@ agent to `docs/HANDOFF_srs_errata_<key>_<date>.md`, and go on.
 
 ## Plan (planner)
 
-Spawn a teammate named `planner` (general-purpose, model `opus`: it reads
-the code the plan touches, and a gap it leaves costs a fix round) with:
+Spawn a teammate named `planner` (general-purpose, model `opus` and
+`effort: "xhigh"`: it reads the code the plan touches, and a gap it leaves
+costs a fix round, TYRE-498, U258) with:
 
 > You are the planner for <keys>. The spec is `<spec path>`. Use
 > superpowers:writing-plans to write
@@ -394,7 +395,8 @@ no trigger met>`. A respawn or a resume that finds that line spawns on its
 model and does not judge again.
 
 Spawn a teammate named `implementer` (general-purpose, on the model the
-`Implementer model:` line records) with:
+`Implementer model:` line records, with `effort: "high"` on either model:
+it follows a red-teamed plan, TYRE-498, U258) with:
 
 > You implement `<plan path>` for <keys> with superpowers:executing-plans,
 > inline; the spec is `<spec path>` (a small fix has none). Do not dispatch
@@ -861,9 +863,9 @@ Give each fixer this brief verbatim, its placeholders filled:
   `.superpowers/sdd/`), since a reply can arrive late.
 - A teammate errors, stops early, or has failed by Waiting for a teammate's
   message: shut it down (Shutting a teammate down), so two never work in
-  this checkout at once, then spawn a new one from the state file once, on
-  the model its spawn line names, or for the implementer the model its
-  `Implementer model:` line records. End its spawn prompt with: "A gate the
+  this checkout at once, then spawn a new one from the state file once, at
+  the effort its spawn line names, on the model that line names or, for the
+  implementer, the model its `Implementer model:` line records. End its spawn prompt with: "A gate the
   teammate before you started may still be running, so run a failing
   baseline once more before you stop and ask." If that fails too, stop and
   tell the owner.

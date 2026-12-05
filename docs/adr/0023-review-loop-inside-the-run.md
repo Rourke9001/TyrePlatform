@@ -206,15 +206,15 @@ variable.
 | Step | Model | Where it is set |
 | --- | --- | --- |
 | Lead: triage, spec, orchestration | Fable, effort high | `scripts/pipeline.sh` |
-| Spec builder check | Opus | `.claude/commands/pipeline.md`, its dispatch |
-| Planner teammate | Opus | `pipeline.md`, its spawn line |
-| Red team of the plan | Opus, effort high, for both dispatches (U219) | `.claude/agents/plan-red-team.md` frontmatter |
-| Implementer teammate | Sonnet, or Opus when the plan's files meet an auditor's trigger | `pipeline.md`, Implementation |
+| Spec builder check | Opus, effort high (U258) | `.claude/commands/pipeline.md`, its dispatch; the effort from `scripts/pipeline.sh` |
+| Planner teammate | Opus, effort xhigh (U258) | `pipeline.md`, its spawn line |
+| Red team of the plan | Opus, effort xhigh, for both dispatches (U219, U258) | `.claude/agents/plan-red-team.md` frontmatter |
+| Implementer teammate | Sonnet, or Opus when the plan's files meet an auditor's trigger; effort high on either (U258) | `pipeline.md`, Implementation |
 | Code review | Opus | `scripts/pipeline-review.sh` |
-| Auditors | Opus | their frontmatter |
-| Verifier | Opus | `pipeline.md`, its dispatch |
-| Fixers, every round | Opus | `pipeline.md`, each fixer dispatch |
-| Anything the playbook does not name | Opus | `CLAUDE_CODE_SUBAGENT_MODEL`, exported by `scripts/pipeline.sh` |
+| Auditors | Opus, effort xhigh (U258) | their frontmatter |
+| Verifier | Opus, effort high (U258) | `pipeline.md`, its dispatch; the effort from `scripts/pipeline.sh` |
+| Fixers, every round | Opus, effort high (U258) | `pipeline.md`, each fixer dispatch; the effort from `scripts/pipeline.sh` |
+| Anything the playbook does not name | Opus, effort high (U258) | `CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_EFFORT`, exported by `scripts/pipeline.sh` |
 | Close-out routine | Sonnet | the cloud routine, set by the owner |
 
 U205's reasons: Fable where the text is short and the decision is big, Opus
@@ -299,3 +299,23 @@ the round's two files. The spike saw none read a narrower diff. On the
 spike's result, U222 drops the transcript check with its rerun and its
 stop, and the upstream ref, its assertions and the push rule go with it.
 This amends U221; TYRE-488 holds the spike's figures.
+
+**Amended 2026-12-05 (TYRE-498, U258):** a run sets every agent's effort,
+where before it set only the lead's and the red team's. The TYRE-240 run,
+summed per agent from its transcripts (TYRE-498), ran every other Opus agent
+at xhigh, the level the owner's user settings save for Opus: 1,667 of its
+2,200 calls and about two thirds of its list-price cost. The red team, the
+planner and the three auditors now run at xhigh, since a gap in a plan or a
+missed rule 1 to 3 finding costs a fix round or worse. The implementer,
+fixers, verifier, builder check and any agent the playbook does not name run
+at high, since each works from a checked plan or a report and has a checker
+after it. The red team's line amends U215 and U219. The agent files pin
+their level. `scripts/pipeline.sh` exports `CLAUDE_CODE_SUBAGENT_EFFORT=high`
+for a subagent whose dispatch and file name none. A spike on Claude Code
+2.1.337 (5 Dec 2026) proved both: with the variable set, an Opus subagent with
+no level ran at high, and one whose file names xhigh ran at xhigh. The two
+teammates get theirs from the Agent tool's `effort` on the spawn. The
+sub-agents page documents that parameter for subagents only
+(https://code.claude.com/docs/en/sub-agents.md, Choose an effort level). The
+in-process teammate code of 2.1.337 applies it, and the next run's
+`make pipeline-usage` effort column is the check.
