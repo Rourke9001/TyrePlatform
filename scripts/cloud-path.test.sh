@@ -105,7 +105,7 @@ probe() {
 
 # Stubs start #!$BASH, expanded here, so they run on a PATH of stubs alone,
 # and are made executable at once: Git Bash runs a #! file whatever its mode,
-# Linux does not (scripts/pipeline-wait.test.sh).
+# and Linux does not (TYRE-497).
 mkdir -p "$work/stub-go" "$work/empty" "$work/goroot/bin" "$work/goroot-bare" "$work/stub-make"
 cat >"$work/stub-go/go" <<EOF
 #!$BASH
@@ -284,7 +284,7 @@ preflight "$work/empty" -- env
 # ---------------------------------------------------------------- the gate log
 
 # make exports a command-line variable to a recipe, so the switch reaches the
-# gate pipeline-gate-log.sh starts after it clears MAKEFLAGS (spec section 1).
+# gate pipeline-gate-log.sh starts after it clears MAKEFLAGS (TYRE-497).
 sm="$work/stub-make"
 if ! probe "$sm" make || ! resolves "$sm:$PATH" make "$sm/make"; then
   fail "P the stub make does not resolve inside a recipe, so P1 to P4 did not run"

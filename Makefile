@@ -121,9 +121,8 @@ help: ## Show this help
 
 ## ---------------------------------------------------------------- database
 
-# In a cloud session the environment leaves the container's own cluster
-# stopped, and the container keeps nothing that was only running, so db-up
-# starts it (TYRE-497).
+# Why a cloud session starts its own cluster: scripts/cloud-db-up.sh
+# (TYRE-497).
 .PHONY: db-up
 db-up: ## Start Postgres 16 in docker, or in a cloud session the container's own cluster (TYRE-497)
 ifeq ($(CLOUD_SWITCH),)
@@ -555,7 +554,7 @@ py-tools-check:
 # A cloud gate checks what it relies on before its first step, so a wrong Go
 # or a missing variable stops it by name rather than as a false pass: without
 # the TEST_* URLs the Go tests skip and print ok (docs/lessons.md, 2026-11-29;
-# TYRE-497). Neither target exists in local mode.
+# TYRE-497).
 ifneq ($(CLOUD_SWITCH),)
 .PHONY: cloud-mode
 cloud-mode:

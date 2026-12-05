@@ -8,8 +8,7 @@
 # down and up again there, and probes the daily job's tenant listing under
 # that owner (TYRE-472, TYRE-99, TYRE-371).
 #
-# Environment, set by each caller (make db-provision-test locally and in a
-# cloud session, and the CI database job):
+# Environment, set by each caller:
 #   PSQL         a superuser psql command naming no database; SQL goes in on
 #                stdin, because the container cannot see host paths
 #   MIGRATE      a golang-migrate command with its -path and no -database
