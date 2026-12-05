@@ -421,7 +421,7 @@ Engineering questions the lead settled, each with its source.
    defaults for them.** Source: `docs/lessons.md`, 2026-11-29, the false
    `ok`. A default nobody runs is untested code. The provisioning test's
    three inputs are not among the six, and the Makefile names them
-   (section 4), as `ci.yml:109` does.
+   (section 4), as `ci.yml:109` does. Amended by call 13.
 5. **Native Go is refused on another minor.** Source:
    `scripts/check-go-pins.mjs:2-6` (TYRE-379). Amended by call 12.
 6. **`go test` takes `-count=1` in cloud mode.** Source: TYRE-497 comment
@@ -465,6 +465,20 @@ Engineering questions the lead settled, each with its source.
     and `gofmt`, while `command -v gofmt` stayed `/usr/local/go/bin/gofmt`.
     With `GOTOOLCHAIN=local` the same image printed `go1.24.7` and
     `go vet` stopped with "go.mod requires go >= 1.27".
+13. **The provisioning test's migrate is the environment's own binary,
+    not a `migrate` on `PATH`** (added 5 Dec 2026, after approval and
+    after the PR opened; amends call 4 and the `db-provision-test` row
+    of section 4). The first cloud run of `make test` on the
+    "TyrePlatform" environment, that day, passed every gate but this
+    one: `scripts/provision-tenant.test.sh:109` stopped with "migrate:
+    command not found". The environment sets `MIGRATE` to
+    `/root/go/bin/migrate -path=db/migrations -database <the tyre URL>`,
+    and `/root/go/bin` is not on `PATH`. Cloud mode now gives the test
+    the command word of the environment's `MIGRATE` with
+    `-path=db/migrations` and no `-database`. The test's psql and its
+    host and port stay as section 4 names them, which the same run
+    showed working over `localhost`. Source: the owner's cloud run and
+    its `MIGRATE` value, both recorded on TYRE-497.
 
 ## Left to the builder
 
