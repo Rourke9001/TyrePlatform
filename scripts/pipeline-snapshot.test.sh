@@ -139,6 +139,11 @@ make_refused() {
 make_refused "no PLAN"
 make_refused "an empty PLAN" PLAN=
 
+# A PLAN the caller's shell exports, with no PLAN= typed, never reaches the
+# recipe (TYRE-498).
+out=$(env -u LOG -u MAKEFLAGS -u MFLAGS -u MAKELEVEL PLAN=no-such-plan.md timeout 10 make -s -C "$here/.." pipeline-snapshot 2>&1); code=$?
+if [ "$code" -eq 0 ] || [[ "$out" != *"$usage"* ]]; then fail "make refused an inherited PLAN: exit $code: $out"; else pass "make refused an inherited PLAN"; fi
+
 make_ok() {
   local label=$1 out code; shift
   out=$(make_run "$@"); code=$?

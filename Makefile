@@ -20,17 +20,22 @@ export S
 endif
 
 # LOG, where a gate step's output goes, is held as T is, so a path with make
-# syntax in it reaches the script as data (TYRE-470, TYRE-498).
+# syntax in it reaches the script as data (TYRE-470, TYRE-498). A LOG from the
+# caller's environment is not exported, so the script refuses rather than
+# writing over the file it names.
 ifeq ($(origin LOG),command line)
 override LOG := $(value LOG)
 export LOG
+else
+unexport LOG
 endif
 
-# PLAN, the plan file a wake watches, is held as T is, so a path with make
-# syntax in it reaches the script as data (TYRE-470, TYRE-498).
+# PLAN, the plan file a wake watches, is held as LOG is (TYRE-470, TYRE-498).
 ifeq ($(origin PLAN),command line)
 override PLAN := $(value PLAN)
 export PLAN
+else
+unexport PLAN
 endif
 
 PG_CONTAINER ?= tyre-pg
