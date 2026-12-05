@@ -93,5 +93,18 @@ for t in pipeline-lint-log pipeline-test-log; do
   make_refused "$t" "a make function" 'LOG=no-such-dir/x$(shell echo INJECTED >&2)'
 done
 
+# The gate each target runs, read with make -n: the recipe's make is literal,
+# so a dry run prints it and starts no lint or test (Makefile, the note on
+# pipeline-lint-log), and the log is never created (TYRE-498).
+dry() {
+  env -u LOG -u PLAN -u MAKEFLAGS -u MFLAGS -u MAKELEVEL timeout 10 make -n -s -C "$here/.." "$1" LOG="$work/dry.log" 2>&1
+}
+out=$(dry pipeline-lint-log); code=$?
+if [ "$code" -eq 0 ] && [[ "$out" == *" make lint" ]] && [ ! -e "$work/dry.log" ]; then
+  echo "PASS: pipeline-lint-log runs make lint"; else fail "pipeline-lint-log runs make lint: exit $code: $out"; fi
+out=$(dry pipeline-test-log); code=$?
+if [ "$code" -eq 0 ] && [[ "$out" == *VITEST_MAX_WORKERS=4\ * ]] && [[ "$out" == *" make test" ]] && [ ! -e "$work/dry.log" ]; then
+  echo "PASS: pipeline-test-log runs make test with VITEST_MAX_WORKERS=4"; else fail "pipeline-test-log runs make test: exit $code: $out"; fi
+
 [ "$fails" -eq 0 ] || exit 1
 echo "ALL PIPELINE GATE LOG CASES PASSED"
