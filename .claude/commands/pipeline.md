@@ -138,18 +138,18 @@ wait for the approval: a teammate's message reaches you only after your
 turn ends, and can come long after (docs/lessons.md, 2026-11-11, shutdown
 approval). Record the approval if it arrives; never wait for it.
 
-1. Record under `Waits:` in the state file what the teammate leaves.
-   Take the one case that fits, and keep it through step 5:
-   - **`planner` that reported:** the plan file's path (for a bundle,
-     `<state dir>/small-fix-plan.md`) and its time,
-     `date -u -r <path> +%FT%T.%NZ`, or `absent`;
-   - **`implementer` that reported ready:** `git rev-parse HEAD`, and
-     `git status --porcelain`, which prints nothing once it is ready
+1. Run the snapshot now (Waiting for a teammate's message, step 1), never
+   reusing a line a wait recorded, and record the line it prints under
+   `Waits:` in the state file, with the UTC time: it is what the teammate
+   leaves. Take the one case that fits, and keep it through step 5. The
+   fields it names are the record:
+   - **`planner` that reported:** the `plan` field, the plan file's time;
+   - **`implementer` that reported ready:** the `head` and `tree` fields,
+     `tree` being `0:e3b0c44298fc`, an empty listing, once it is ready
      (Implementation);
    - **a teammate that failed, whichever it is** (When something fails):
-     `git rev-parse HEAD`, and the `git status --porcelain` and
-     `git diff HEAD --numstat` output as they stand, and for `planner` the
-     plan file's time too.
+     the whole line. Also record, once, the full `git status --porcelain`
+     and `git diff HEAD --numstat` output as they stand, for the owner.
 2. If the listing already does not list the teammate, record `absent
    before the request` and go to step 5: a message to a name that has
    left can start it again. Otherwise send the shutdown request, and
@@ -162,24 +162,26 @@ approval). Record the approval if it arrives; never wait for it.
    gitignored, so a clean tree says nothing about the planner, and the
    listing is a status, which can lag. This is evidence on the listing and
    the disk, not silence read as an answer (Teammates).
-5. Once it has left, read step 1's record again, in step 1's case:
-   - **`planner` that reported:** if the plan file's time changed, read
-     the plan again before the next stage. That is not a stop.
-   - **`implementer` that reported ready:** if HEAD moved or the tree is
-     dirty, the checkout is not in the state the run recorded. Stop (The
-     run cannot go on).
+5. Once it has left, in step 1's case:
+   - **`planner` that reported:** run the snapshot again. If its `plan`
+     field differs from step 1's, read the plan again before the next
+     stage. That is not a stop.
+   - **`implementer` that reported ready:** run the snapshot again. If its
+     `head` or `tree` field differs from step 1's, the checkout is not in
+     the state the run recorded. Stop (The run cannot go on).
    - **a teammate that failed, whichever it is:** it may finish a tool
      call while it shuts down, and a command it started can outlive it
-     (docs/lessons.md, 2026-10-01). Read what step 1 recorded, run
-     `make pipeline-wait S=30`, and read it again, until two reads running
-     match, six reads at most. The numstat is read because porcelain
-     prints the same line for a file changed once or changed again. Spawn
-     its replacement only then. No match after six reads: stop (The run
-     cannot go on). Some writes are not seen: a command that writes
-     nothing to the tree, such as an orphaned gate, a rewrite of an
-     untracked file, and a second edit that leaves a file's line counts
-     the same. That is an accepted risk, and the replacement's spawn
-     prompt says a gate may still be running (When something fails).
+     (docs/lessons.md, 2026-10-01). Run the snapshot, run
+     `make pipeline-wait S=30`, and run the snapshot again, until two
+     snapshots in a row print the same line, six reads at most. The
+     `numstat` field is compared because porcelain prints the same line
+     for a file changed once or changed again. Spawn its replacement only
+     then. No match after six reads: stop (The run cannot go on). Some
+     writes are not seen: a command that writes nothing to the tree, such
+     as an orphaned gate, a rewrite of an untracked file, and a second
+     edit that leaves a file's line counts the same. That is an accepted
+     risk, and the replacement's spawn prompt says a gate may still be
+     running (When something fails).
 6. Still listed after the sixth read: stop it with `TaskStop`, giving its
    name, run `make pipeline-wait S=30` once more, and read the listing.
    Gone: step 5 applies. Still listed: stop (The run cannot go on). A
@@ -195,23 +197,20 @@ ready", and a report you have asked for again. A teammate's message reaches
 you only after your turn ends, and an idle lead can be left unwoken
 (docs/lessons.md, 2026-11-11, shutdown approval).
 
-1. Before you end the turn, record a baseline under `Waits:`: the UTC
-   time and five values. They are the plan file's
-   `date -u -r <path> +%FT%T.%NZ` (for a bundle,
-   `<state dir>/small-fix-plan.md`), `git rev-parse HEAD`,
-   `git status --porcelain`, `git diff HEAD --numstat`, and the
-   `date -u -r` time of the executing-plans ledger. The ledger is the
+1. Before you end the turn, run the snapshot,
+   `make pipeline-snapshot PLAN=<plan path>` (for a bundle,
+   `<state dir>/small-fix-plan.md`), and record the line it prints under
+   `Waits:`, as printed, with the UTC time: that is the baseline. Its five
+   fields are `plan`, the plan file's time or `absent`; `head`, HEAD's
+   sha; `tree` and `numstat`, the line count and a short hash of
+   `git status --porcelain` and of `git diff HEAD --numstat`; and
+   `ledger`, the time of the executing-plans ledger, the newest
    `progress.md` under `.superpowers/sdd/` whose first line names the
-   plan; `rg -l --no-ignore -F <plan file name> .superpowers/sdd -g progress.md`
-   lists the candidates (`.superpowers/` is gitignored, so `rg` without
-   `--no-ignore` skips it). On this host `rg` prints the path with
-   backslashes, which Git Bash drops from an unquoted argument, so give
-   `date -u -r` the path with forward slashes and in double quotes. Either
-   time is `absent` when its file is; a "No such file" for a path `rg` has
-   just listed is a typing error to fix, not `absent`. Then,
-   unless a timer is already running, start `make pipeline-wait S=300` as
-   a background Bash call, record its task id, and end the turn. Run one
-   timer at a time.
+   plan's file name, or `absent`. A snapshot that printed no `plan=` line
+   was refused: correct the call if it was typed wrong, and run it once
+   more. Then, unless a timer is already running, start
+   `make pipeline-wait S=300` as a background Bash call, record its task
+   id, and end the turn. Run one timer at a time.
 2. Woken by the message the stage waits for: stop the timer with
    `TaskStop` and its task id, and go on. Woken by anything else, such as
    an idle notice or another teammate's message: deal with it, and end the
@@ -219,11 +218,13 @@ you only after your turn ends, and an idle lead can be left unwoken
    running timer: if the timer's exit has surfaced while you dealt with
    something, take step 3 before ending the turn.
 3. Woken by the timer's exit without that message: read the listing with
-   `ListAgents` and the five values step 1 records. Record the UTC time,
-   the listing's word for the teammate (`running`, `idle` or absent) and
-   what moved. A value moved when it differs from the last record; a
-   ledger that appears or disappears has moved. A wake where nothing moved
-   is quiet. Take the first case that fits:
+   `ListAgents` and run the snapshot as in step 1, once more if it printed
+   no `plan=` line. Record the UTC time, the listing's word for the
+   teammate (`running`, `idle` or absent), the fields that moved, and the
+   snapshot line. A field moved when it differs from the last line
+   recorded, the baseline's or the last wake's; a ledger that appears or
+   disappears is the `ledger` field changing to or from `absent`. A wake
+   where nothing moved is quiet. Take the first case that fits:
    - **Not listed, and no report:** it stopped early (When something
      fails).
    - **Something moved, or this is the first quiet wake in a row:** start
@@ -966,7 +967,7 @@ Give each fixer this brief verbatim, its placeholders filled:
 - Set aside: <finding ID>: <reason>
 - PR: #<n>; CI <result> @ <head sha>
 - Waits:
-  - <UTC time>: <teammate | CI>: <baseline <values> | timer <task id> | wake: <running | idle | absent>, <moved <what> | quiet <n> in a row>[, asked] | shutdown request | absent before the request | gone at read <n> | TaskStop | settled at read <n> | push <sha> | rerun <run id> | cancel <run id>>
+  - <UTC time>: <teammate | CI>: <baseline <snapshot line> | timer <task id> | wake: <running | idle | absent>, <moved <fields> | quiet <n> in a row>[, asked]; <snapshot line> | shutdown request | absent before the request | gone at read <n> | TaskStop | settled at read <n> | push <sha> | rerun <run id> | cancel <run id>>
 - Owner answers:
   - <UTC time>: <stop>[, <finding ID>][, audit <path>]: <answer verbatim>
 ```
