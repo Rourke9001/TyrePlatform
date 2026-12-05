@@ -195,6 +195,9 @@ it is about to rely on, and fails with one line per problem:
   `docker`. The message names the variable and says to start the session
   on the "TyrePlatform" environment. `fmt` and `lint` need none of the
   six.
+- _Amended 5 Dec 2026, after approval (lead's call 12): the check reads
+  the toolchain Go selects for `api/`, not the installed one, and gofmt
+  is that toolchain's own. The bullet below is the approved text._
 - Before all three: the installed Go's minor is the one `api/go.mod`'s
   `go` line names. The message prints both. `fmt` is included because it
   rewrites `api/` with the host's gofmt before `lint` runs.
@@ -420,7 +423,7 @@ Engineering questions the lead settled, each with its source.
    three inputs are not among the six, and the Makefile names them
    (section 4), as `ci.yml:109` does.
 5. **Native Go is refused on another minor.** Source:
-   `scripts/check-go-pins.mjs:2-6` (TYRE-379).
+   `scripts/check-go-pins.mjs:2-6` (TYRE-379). Amended by call 12.
 6. **`go test` takes `-count=1` in cloud mode.** Source: TYRE-497 comment
    14426 ran it that way; https://pkg.go.dev/cmd/go#hdr-Testing_flags
    says a cached result is reused unless `-count=1` is given.
@@ -438,6 +441,30 @@ Engineering questions the lead settled, each with its source.
     lead's gate runs `lint` and `test` apart; the builder check raised it.
 11. **The Go minor check also runs before `fmt`.** Source: Constraints,
     the Go pin; the builder check raised it.
+12. **The Go that cloud mode checks and runs is the toolchain Go selects
+    for `api/go.mod`, not the installed one** (added 5 Dec 2026, after
+    approval). The owner's probe of the "TyrePlatform" environment that
+    day printed an installed `go1.24.7` against the pin's 1.27, so call 5
+    as first written refused every cloud run. Cloud mode now does three
+    things:
+    - It compares the minor of `go env GOVERSION`, run in `api/`, with
+      the `go` line's. Go's own switch supplies the pinned toolchain when
+      the installed one is older, and a host that cannot switch still
+      reports its installed version and is refused.
+    - It runs gofmt as `$(go env GOROOT)/bin/gofmt`, read in `api/`,
+      because the `gofmt` on `PATH` stays the installed one after a
+      switch.
+    - It leaves `GOTOOLCHAIN` as the host has it.
+
+    Source: https://go.dev/doc/toolchain ("the `go` command uses its own
+    bundled toolchain when that toolchain is at least as new as the `go`
+    or `toolchain` lines", and switches when the line is newer). Two
+    runs on the PC on 5 Dec 2026 showed the rest. `golang:1.24.7-alpine`
+    with `GOTOOLCHAIN=auto` in `api/` printed `go1.27.0` and a `GOROOT`
+    under `golang.org/toolchain@v0.0.1-go1.27.0.linux-amd64` holding `go`
+    and `gofmt`, while `command -v gofmt` stayed `/usr/local/go/bin/gofmt`.
+    With `GOTOOLCHAIN=local` the same image printed `go1.24.7` and
+    `go vet` stopped with "go.mod requires go >= 1.27".
 
 ## Left to the builder
 
