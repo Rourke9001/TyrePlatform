@@ -500,7 +500,6 @@ for want in \
   'cd api && go tool staticcheck -tags devheader ./...' \
   'cd api && go test -count=1 -tags devheader ./...' \
   'PSQL="psql -h localhost -p 5433 -U postgres"' \
-  'MIGRATE="migrate -path=db/migrations"' \
   'PG_HOSTPORT=localhost:5433 PYTHON=' \
   'bash scripts/provision-tenant.test.sh' \
   'node scripts/check-workflow-timeouts.mjs --self-test' \
@@ -557,6 +556,66 @@ else
   [ "$rc" -eq 1 ] && [[ "$out" == *bad.go* && "$out" == *'run make fmt'* ]]; ok "C7 a gofmt that lists a file fails and names it"
   fmt_check "$work/goroot-broken"
   [ "$rc" -eq 1 ] && [[ "$out" == *'expected package'* && "$out" != *'run make fmt'* ]]; ok "C7 a gofmt that fails with nothing on stdout fails the check"
+fi
+
+# ---------------------------------------------------------------- the provisioning test's migrate
+
+# The value the "TyrePlatform" environment sets, its binary off PATH
+# (owner's cloud run, 5 Dec 2026; the spec's lead's call 13).
+env_migrate='/root/go/bin/migrate -path=db/migrations -database postgres://postgres@localhost:5433/tyre?sslmode=disable'
+out=$(dry MIGRATE="$env_migrate" -- check CLOUD=1)
+has "M1 the environment's migrate binary reaches the provisioning test" "$out" 'MIGRATE="/root/go/bin/migrate -path=db/migrations"'
+lacks "M1 the provisioning test never takes a bare migrate" "$out" 'MIGRATE="migrate '
+in_order "M2 the provisioning test checks MIGRATE before it runs" "$(dry -- db-provision-test CLOUD=1)" \
+  'bash scripts/cloud-db-up.sh 5433' 'bash scripts/cloud-preflight.sh migrate' 'bash scripts/provision-tenant.test.sh'
+lacks "M2 the local provisioning test runs no cloud check" "$(dry -- db-provision-test)" 'cloud-preflight'
+
+preflight "$work/empty" MIGRATE="$env_migrate" -- migrate
+[ "$rc" -eq 0 ] && [ -z "$out" ]; ok "M3 a MIGRATE that starts with its binary passes silently"
+for v in unset '' '   '; do
+  if [ "$v" = unset ]; then preflight "$work/empty" -- migrate; else preflight "$work/empty" MIGRATE="$v" -- migrate; fi
+  [ "$rc" -eq 1 ] && [ "$(count_of "$out" '')" -eq 1 ] && [[ "$out" == *MIGRATE* && "$out" == *'unset or empty'* ]]
+  ok "M4 MIGRATE '$v' stops on one line naming it"
+done
+preflight "$work/empty" MIGRATE="MSYS_NO_PATHCONV=1 $env_migrate" -- migrate
+[ "$rc" -eq 1 ] && [ "$(count_of "$out" '')" -eq 1 ] && [[ "$out" == *MIGRATE* && "$out" == *MSYS_NO_PATHCONV=1* ]]
+ok "M5 a MIGRATE that starts with an assignment stops naming MIGRATE and the assignment"
+preflight "$work/empty" MIGRATE='docker compose run --rm migrate -path=/migrations' -- migrate
+[ "$rc" -eq 1 ] && [[ "$out" == *MIGRATE* && "$out" == *docker* ]]; ok "M5 a docker MIGRATE stops"
+
+# A real make db-provision-test CLOUD=1 up to the test's first migrate. Each
+# stub records its arguments to <name>.rec; the environment's binary, off
+# PATH, records to env.rec and fails, so the test stops at step 3.
+m="$work/mig"
+mkdir -p "$m/path" "$m/bin"
+stub() { printf '#!%s\nprintf "%%s\\n" "$*" >>"%s"\nexit %s\n' "$BASH" "$2" "$3" >"$1" && chmod +x "$1"; }
+for t in pg_isready psql migrate python; do stub "$m/path/$t" "$m/$t.rec" 0; done
+stub "$m/bin/migrate" "$m/env.rec" 1
+if ! probe "$m/path" migrate || ! probe "$m/path" psql || ! probe "$m/path" pg_isready; then
+  fail "M6 the stubs do not resolve inside a recipe, so M6 did not run"
+elif [ "$(nth "$(dry -- db-provision-test CLOUD=1)" 1)" != 'bash scripts/cloud-db-up.sh 5433' ]; then
+  fail "M6 not run: the local db-provision-test recipe runs docker"
+else
+  stub_path="$m/path"
+  # m_run [MIGRATE=value]: sets out, rc and the three records.
+  m_run() {
+    rm -f "$m"/*.rec
+    run_make PYTHON="$m/path/python" "$@" -- db-provision-test CLOUD=1
+    env_rec=$(cat "$m/env.rec" 2>/dev/null)
+    bare_rec=$(cat "$m/migrate.rec" 2>/dev/null)
+    psql_rec=$(cat "$m/psql.rec" 2>/dev/null)
+  }
+  m_run MIGRATE="$m/bin/migrate -path=db/migrations -database postgres://postgres@localhost:5433/tyre?sslmode=disable"
+  [ "$rc" -ne 0 ] && [[ "$out" == *'FAIL 3'* ]] && [ -z "$bare_rec" ] && [ -n "$psql_rec" ] &&
+    [ "$(nth "$env_rec" 1)" = '-path=db/migrations -database postgres://postgres:postgres@localhost:5433/tyre_provision?sslmode=disable up' ]
+  ok "M6 make db-provision-test CLOUD=1 runs the environment's migrate binary, off PATH"
+  m_run MIGRATE="MSYS_NO_PATHCONV=1 $m/bin/migrate -path=db/migrations"
+  [ "$rc" -ne 0 ] && [[ "$out" == *MIGRATE* ]] && [ -z "$env_rec$bare_rec$psql_rec" ]
+  ok "M6 a MIGRATE that starts with an assignment stops before the test"
+  m_run
+  [ "$rc" -ne 0 ] && [[ "$out" == *MIGRATE* ]] && [ -z "$env_rec$bare_rec$psql_rec" ]
+  ok "M6 an unset MIGRATE stops before the test and never runs a bare migrate"
+  unset stub_path
 fi
 
 if [ "$fails" -ne 0 ]; then

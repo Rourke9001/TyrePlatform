@@ -11,7 +11,9 @@
 # Environment, set by each caller:
 #   PSQL         a superuser psql command naming no database; SQL goes in on
 #                stdin, because the container cannot see host paths
-#   MIGRATE      a golang-migrate command with its -path and no -database
+#   MIGRATE      a golang-migrate command with its -path and no -database;
+#                in a cloud session the environment's own binary, which need
+#                not be on PATH (Makefile, PROVISION_MIGRATE)
 #   PG_HOSTPORT  where migrate reaches Postgres
 #   PYTHON       default python3
 #   PROVISION_TEST_DB_ONLY=1 skips the unit tests, only to prove a database

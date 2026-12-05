@@ -5,12 +5,14 @@
 # (Makefile, GOFMT).
 # env: the six database variables come from the environment, since cloud mode
 # defines no default for them (TYRE-497).
+# migrate: MIGRATE starts with its command word, which the provisioning test
+# takes alone (Makefile, PROVISION_MIGRATE; the spec's lead's call 13).
 # Builtins and go only: its tests run it on a PATH of stubs.
-# usage: bash scripts/cloud-preflight.sh <go|env>
+# usage: bash scripts/cloud-preflight.sh <go|env|migrate>
 set -uo pipefail
 
 usage() {
-  echo "usage: bash scripts/cloud-preflight.sh <go|env>" >&2
+  echo "usage: bash scripts/cloud-preflight.sh <go|env|migrate>" >&2
   exit 2
 }
 [ "$#" -eq 1 ] || usage
@@ -57,9 +59,10 @@ check_go() {
   fi
 }
 
+# check_env <name...>
 check_env() {
   local name value words i problems=0
-  for name in PSQL_SUPER PSQL_APP MIGRATE TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL; do
+  for name in "$@"; do
     value=${!name-}
     read -ra words <<<"$value"
     i=0
@@ -87,8 +90,19 @@ check_env() {
   [ "$problems" -eq 0 ]
 }
 
+check_migrate() {
+  local words
+  read -ra words <<<"${MIGRATE-}"
+  if [ "${#words[@]}" -gt 0 ] && [[ "${words[0]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+    echo "cloud mode: MIGRATE starts with the assignment ${words[0]}, and the provisioning test runs its first word as the migrate binary. Start MIGRATE with the binary." >&2
+    return 1
+  fi
+  check_env MIGRATE
+}
+
 case $1 in
   go) check_go ;;
-  env) check_env ;;
+  env) check_env PSQL_SUPER PSQL_APP MIGRATE TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL ;;
+  migrate) check_migrate ;;
   *) usage ;;
 esac
