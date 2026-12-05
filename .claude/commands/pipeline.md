@@ -207,8 +207,10 @@ you only after your turn ends, and an idle lead can be left unwoken
    `ledger`, the time of the executing-plans ledger, the newest
    `progress.md` under `.superpowers/sdd/` whose first line names the
    plan's file name, or `absent`. A snapshot that printed no `plan=` line
-   was refused: correct the call if it was typed wrong, and run it once
-   more. Then, unless a timer is already running, start
+   was refused or hit a git error, which it printed: correct the call if it
+   was typed wrong, and run it once more. A second with no `plan=` line:
+   stop (The run cannot go on). Then, unless a timer is already running,
+   start
    `make pipeline-wait S=300` as a background Bash call, record its task
    id, and end the turn. Run one timer at a time.
 2. Woken by the message the stage waits for: stop the timer with
@@ -219,7 +221,8 @@ you only after your turn ends, and an idle lead can be left unwoken
    something, take step 3 before ending the turn.
 3. Woken by the timer's exit without that message: read the listing with
    `ListAgents` and run the snapshot as in step 1, once more if it printed
-   no `plan=` line. Record the UTC time, the listing's word for the
+   no `plan=` line, and if the second prints none either, stop (The run
+   cannot go on). Record the UTC time, the listing's word for the
    teammate (`running`, `idle` or absent), the fields that moved, and the
    snapshot line. A field moved when it differs from the last line
    recorded, the baseline's or the last wake's; a ledger that appears or
@@ -958,7 +961,9 @@ Give each fixer this brief verbatim, its placeholders filled:
   or fixer that returns nothing twice (above, and row A); a red team whose
   second dispatch also returns nothing, is declined or gives no verdict
   (Red team step 1); a gate step that wrote its log and has no verdict
-  line, named by its log (Review loop, the paragraph on the gate). Shutting a
+  line, named by its log (Review loop, the paragraph on the gate); a
+  snapshot that printed no `plan=` line twice (Waiting for a teammate's
+  message, step 1). Shutting a
   teammate down adds three: a teammate still listed after `TaskStop`, a
   failed teammate's checkout that has not settled in six reads, and an
   implementer whose HEAD moved or tree went dirty while it shut down. Hand-over
