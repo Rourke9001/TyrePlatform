@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # What a cloud-mode gate checks before its first step (TYRE-497).
 # go: the Go that api/ selects is on api/go.mod's minor, since another minor
-# formats and vets differently (TYRE-379), and its own gofmt is there, since
-# the gofmt on PATH stays the installed one after a switch (the spec's lead's
-# call 12).
+# formats and vets differently (TYRE-379), and has the gofmt cloud mode runs
+# (Makefile, GOFMT).
 # env: the six database variables come from the environment, since cloud mode
 # defines no default for them (TYRE-497).
 # Builtins and go only: its tests run it on a PATH of stubs.
