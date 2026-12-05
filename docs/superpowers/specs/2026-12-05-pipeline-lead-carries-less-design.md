@@ -245,9 +245,10 @@ cannot still be writing once the session that dispatched it has ended.
 `.claude/agents/plan-red-team.md` replaces "Check `docs/lessons.md` for every
 tool or technique the plan relies on" with: list the entry titles with
 `rg -n '^## ' docs/lessons.md`; read in full each entry whose title names a
-tool, command or technique the plan relies on; then search the file for each
-of those names (`rg -n -i -F '<name>' docs/lessons.md`) and read any further
-entry it finds. Never read the register end to end. CLAUDE.md asks the same
+tool, command, technique or failure mode the plan relies on or could hit; then
+search the file (`rg -n -i -F '<name>' docs/lessons.md`) for every tool,
+command and technique the plan relies on, whether or not a title names it, and
+read each further entry the search finds. Never read the register end to end. CLAUDE.md asks the same
 of the SRS.
 
 ### 5. A re-review's verifier reads the previous report
