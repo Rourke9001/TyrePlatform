@@ -26,6 +26,13 @@ override LOG := $(value LOG)
 export LOG
 endif
 
+# PLAN, the plan file a wake watches, is held as T is, so a path with make
+# syntax in it reaches the script as data (TYRE-470, TYRE-498).
+ifeq ($(origin PLAN),command line)
+override PLAN := $(value PLAN)
+export PLAN
+endif
+
 PG_CONTAINER ?= tyre-pg
 PG_PORT      ?= 5433
 PG_DB        ?= tyre
@@ -390,6 +397,14 @@ pipeline-test-log: ## make test into LOG, printing only the verdict and, on red,
 pipeline-gate-log-test: ## The gate log's verdict, red tail, cleared environment and refusals, direct and through make (TYRE-498)
 	bash scripts/pipeline-gate-log.test.sh
 
+.PHONY: pipeline-snapshot
+pipeline-snapshot: ## One line of the five values a wake compares: plan time, HEAD, tree, numstat, ledger time. Not pipeline-wait, the timer (TYRE-498)
+	@bash scripts/pipeline-snapshot.sh "$$PLAN"
+
+.PHONY: pipeline-snapshot-test
+pipeline-snapshot-test: ## The snapshot's five values on an isolated repo, its refusals, and PLAN through make (TYRE-498)
+	bash scripts/pipeline-snapshot.test.sh
+
 .PHONY: hooks-install
 hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main (TYRE-473)
 	@git config core.hooksPath .githooks
@@ -476,7 +491,7 @@ lint: py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bi
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test hooks-test guard-check-test ## Every test in the repo
+test: db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test ## Every test in the repo
 
 .PHONY: check
 check: hooks-install fmt lint test ## What CI runs. Run this before you commit.

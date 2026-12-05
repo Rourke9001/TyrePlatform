@@ -155,6 +155,8 @@ jobs:
         run: make pipeline-usage-test
       - name: Pipeline gate log cases
         run: make pipeline-gate-log-test
+      - name: Pipeline snapshot cases
+        run: make pipeline-snapshot-test
       - name: Hook cases
         run: make hooks-test
       - name: Guard check cases
