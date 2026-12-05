@@ -38,6 +38,14 @@ else
 unexport PLAN
 endif
 
+# A, the usage script's arguments, is held as LOG is (TYRE-470, TYRE-498).
+ifeq ($(origin A),command line)
+override A := $(value A)
+export A
+else
+unexport A
+endif
+
 PG_CONTAINER ?= tyre-pg
 PG_PORT      ?= 5433
 PG_DB        ?= tyre
@@ -380,12 +388,15 @@ pipeline-wait: ## Wait S whole seconds, 1 to 600: the pipeline lead's bounded wa
 pipeline-wait-test: ## The wait's refusals and a 1 s wait, direct and through make (TYRE-478)
 	bash scripts/pipeline-wait.test.sh
 
+# A is split into arguments at whitespace, with globbing off and no other
+# shell parsing, so a quote in it is a literal character and a path with a
+# space in it goes to the script by `node scripts/pipeline-usage.mjs` instead.
 .PHONY: pipeline-usage
 pipeline-usage: ## A run's token usage per agent, from its session transcripts: make pipeline-usage A="--since 2026-11-25T05:00:00Z --until 2026-11-25T16:00:00Z" (TYRE-498)
-	@node scripts/pipeline-usage.mjs $(A)
+	@set -f; node scripts/pipeline-usage.mjs $$A
 
 .PHONY: pipeline-usage-test
-pipeline-usage-test: ## The usage sum on planted transcripts: one count per reply, advisor calls, cache writes by lifetime, cold calls, its refusals (TYRE-498)
+pipeline-usage-test: ## The usage sum on planted transcripts: one count per reply, advisor calls, cache writes by lifetime, cold calls, its refusals, and A through make (TYRE-498)
 	node scripts/pipeline-usage.test.mjs
 
 # Literal make, not $(MAKE): make runs a $(MAKE) line even under make -n, and
