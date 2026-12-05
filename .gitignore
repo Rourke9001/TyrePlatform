@@ -68,6 +68,11 @@ docs/HANDOFF_*.md
 # per-machine, never documentation.
 .superpowers/
 
+# The usage test's make cases, whose transcripts sit in the repo while they
+# run, since make splits A at whitespace and a temp path can hold a space
+# (TYRE-498). Ignored so a wake's snapshot of the tree never sees them.
+/.pipeline-usage-*/
+
 # A person's Claude Code settings, the gh token among them
 # (docs/runbooks/github-access.md, TYRE-473).
 .claude/settings.local.json

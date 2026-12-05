@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 // TYRE-498. Cases for pipeline-usage.mjs on transcripts planted in a temp
-// folder. Each expected number is worked out by hand in a comment beside it,
-// never read back from the script, so a wrong sum cannot agree with itself.
+// folder, and in a folder in the repo for the make cases. Each expected number
+// is worked out by hand in a comment beside it, never read back from the
+// script, so a wrong sum cannot agree with itself.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const SCRIPT = join(fileURLToPath(new URL('.', import.meta.url)), 'pipeline-usage.mjs');
-const root = mkdtempSync(join(tmpdir(), 'pipeline-usage-'));
+// The space stands for a temp path that holds one, on every host.
+const root = mkdtempSync(join(tmpdir(), 'pipeline usage-'));
 const dir = join(root, 'transcripts');
 
 const LEAD = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -229,11 +231,14 @@ const SINCE = ['--since', '2026-11-25T07:00:00Z', '--until', '2026-11-25T09:00:0
 
 // make pipeline-usage, as the owner types it, under a cleared make
 // environment. Its folder has a $ in its name and forward slashes, so a
-// make or shell expansion of A is the only thing that can change it.
+// make or shell expansion of A is the only thing that can change it. The
+// recipe splits A at whitespace, so the folder is named relative to the
+// repo, where make runs the recipe, and never by a temp path (TYRE-498).
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const dollar = join(root, 'cost$x').replace(/\\/g, '/');
-mkdirSync(dollar, { recursive: true });
-write(join(dollar, `${FAST}.jsonl`), [
+const inRepo = mkdtempSync(join(REPO, '.pipeline-usage-'));
+const dollar = `${basename(inRepo)}/cost$x`;
+mkdirSync(join(REPO, dollar), { recursive: true });
+write(join(REPO, dollar, `${FAST}.jsonl`), [
   user(FAST, 0, 'A session in a folder with a $ in its name'),
   assistant(FAST, 10, 'd1', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
 ]);
@@ -431,6 +436,7 @@ try {
   eq('with the script refusing no arguments', inherited.err.includes('give --since'), true);
 } finally {
   rmSync(root, { recursive: true, force: true });
+  rmSync(inRepo, { recursive: true, force: true });
 }
 
 if (failed) {
