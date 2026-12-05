@@ -57,15 +57,17 @@ connections trusted, `tyre` created, left stopped), `migrate` at the
 compose pin, Node 24, ruff and the plugins, and sets `PSQL_SUPER`,
 `PSQL_APP`, `MIGRATE` and the three `TEST_*` URLs.
 
-**The rule:** on that environment, run `pg_ctlcluster 16 main start`
-first, then `make -o db-up db-reset`, `make db-test` and
-`make db-test-privileged`, and `go test -count=1 -tags devheader ./...`
-from `api/`; count `--- SKIP` in `-v` output before calling the Go tests
-green. On any other environment, copy its setup script's Postgres steps
-(`get_environment` on "TyrePlatform" shows them) rather than set the
-cluster up by hand. This is not `make check`: lint's Go steps,
-`api-release-check`, `infra-lint`, `db-provision-test`, `web-production`
-and e2e still need Docker or the PR's CI until TYRE-497 lands.
+**The rule:** in a cloud session, run the gates through `make`
+(`make check`, `make test`, `make db-test` and the rest), never the bare
+commands. On the "TyrePlatform" environment `make db-up` and the targets
+that depend on it (`db-reset`, `make test`, `make check`) start the
+cluster when it is down, while `make db-test`, `make db-test-privileged`
+and `make api-test` alone need it running (`make db-up` first).
+`make api-test` and `make test` refuse the Go tests without their three
+`TEST_*` URLs, while a bare `go test` still skips them and prints `ok`
+(TYRE-497). On any other environment, copy its setup script's Postgres
+steps (`get_environment` on "TyrePlatform" shows them) rather than set the
+cluster up by hand.
 
 ## 2026-11-25 - A lock or a check inside a function did not hold a rule between rows, and each fix drew the next finding (TYRE-240, #255)
 
@@ -446,10 +448,10 @@ containment escape. In the same session, `ui-ux-pro-max`, enabled in
 no skill was listed and `~/.claude/plugins/installed_plugins.json` was
 empty. Skills vendored under `.claude/skills/` did load.
 
-**The rule:** before planning stage 4 or `make check` in a cloud session,
-run `docker info`. If it fails, never start the daemon from the session:
-run the gates the container can run natively (2026-11-29) and let the PR's
-CI run the rest, or do the ticket locally. Start TyrePlatform cloud
+**The rule:** in a cloud session, never start the Docker daemon from the
+session: run `make check`, which takes its cloud path there by itself,
+runs every gate that needs no Docker, and names each one it leaves to the
+PR's CI (2026-11-29, TYRE-497). Start TyrePlatform cloud
 sessions on the "TyrePlatform" environment, whose setup script installs
 superpowers and `ui-ux-pro-max` at user scope; a fresh session there listed
 both plugins' skills on 29 Nov. On any other environment, do not count on a
