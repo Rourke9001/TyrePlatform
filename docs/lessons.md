@@ -2102,3 +2102,19 @@ target with its own exit code and no pipe: `make hooks-install` first
 (TYRE-473), then `make fmt`, `make lint`, then
 `VITEST_MAX_WORKERS=4 make test`. Report each exit code. If `make test` alone
 passes the limit, run its prerequisites one target per call.
+
+## 2026-12-05 — A cold call in a run's transcript is not always a wait
+
+**What happened:** measuring the TYRE-240 run (TYRE-498), the lead's two
+cold calls were put down to the owner's wait at the spec stop, and that
+claim went on the ticket as evidence for a fresh lead. The spec was approved
+three minutes after its commit. One cold call followed the run's 5-hour
+usage limit (a `rate_limit` reply at 10:39Z, the next real call at 12:00Z),
+and the other was auto-compaction, the prompt falling from 563k to 172k
+tokens. The implementer's and planner's cold calls after a wait were the
+same usage-limit gap.
+
+**The rule:** before naming why a call went cold, read the transcript around
+it: an `isApiErrorMessage` reply with `error: "rate_limit"` before the gap
+is a usage-limit pause, and a prompt that falls by more than half on the
+cold call is a compaction. Only a gap with neither is a wait.
