@@ -51,7 +51,12 @@ Work ticket **$ARGUMENTS** through the five stages in
     finding, is a fresh session given the review report's path and the brief
     under "The fixer brief" in `.claude/commands/pipeline.md`; open Minors
     alone get one Minor batch session the same way, which adds a
-    `Minor batch: <before>..<after>` Decisions line. The brief runs only the
+    `Minor batch: <before>..<after>` Decisions line. In the brief,
+    `<input path>` is the review report's path and `<reply path>` is
+    `fixer-<short head sha>.md`, for the head the session starts from, in
+    the same `.superpowers/sdd/<date>-review-pr<n>/` directory of the main
+    checkout, so the session writes its report there and replies with that
+    path and its `STATUS:` line. The brief runs only the
     tests a fix touches, so when that work is done the same session runs
     `make lint` and `make test`, comments each `unrelated` finding's evidence on
     its ticket (an `unrelated` Minor's line marked unverified, and one with
