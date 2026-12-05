@@ -26,16 +26,33 @@ does not use step 2: it runs the review and the auditors in place by
    `git merge-base origin/develop HEAD`. Then `CLAUDE.md`,
    `docs/how-work-runs.md`, the `CLAUDE.md`
    of each directory the diff touches, `docs/comments.md`, the spec the PR
-   body names and any ADR it cites. Read each ticket and its
-   comments in Jira and the SRS IDs it cites in Confluence. Read the earlier
+   body names and any ADR it cites. Read the earlier
    review reports for this PR under `.superpowers/sdd/*-review-pr<n>/` in
    the main checkout, or the previous report a verifier's caller gives. For
    a PR a `/pipeline` run opened, also read the run's reports: the
    `review-*.md` files in the `.superpowers/sdd/*-pipeline-*/` directory
    of the main checkout whose `state.md` has a `PR:` line naming `#<n>`,
    and that file's
-   `Owner answers`. A
-   deviation that an owner ruling covers is not a finding, unless you show
+   `Owner answers`.
+
+   For the tickets and the SRS, only two kinds of review have a previous
+   report: a verifier whose caller gives one, and a review with `from`,
+   whose previous report is the one written last, by its file's
+   modification time, of the reports read above. A review with none, a full review included, reads each ticket and
+   its comments in Jira and the SRS IDs it cites in Confluence. A review
+   with one reads that report's `## Sources in force` (step 5) and the owner
+   answers its caller gives in place of Jira and Confluence, because the
+   first review wrote down what is in force (TYRE-498, U259); it still reads
+   everything else this step names. It looks up a ticket or an SRS ID only
+   when a finding rests on a ticket line or a requirement the section
+   lacks, and then only that ticket or that ID. With `from`, it also reads
+   the ticket comments created no earlier than a day before its previous
+   report was last modified, so that a ruling made during or since that
+   review is read. With `from` and no report to read, or a previous report
+   with no `## Sources in force`, read the tickets and the SRS as a review
+   with none does.
+
+   A deviation that an owner ruling covers is not a finding, unless you show
    that the ruling itself is wrong.
 2. **Review.** Without `from`, run `/code-review <level> <n>` (default
    `high`). For a stacked PR, review its own diff (`gh pr diff <n>`), not its
@@ -120,13 +137,37 @@ does not use step 2: it runs the review and the auditors in place by
    `- <the mechanism in plain words>; files: <path>[, <path>]; findings: <ID>[, <ID>]; fixed <n> times (<the rounds or PRs that fixed it>)`,
    where `<n>` counts the earlier fixes you can show: this PR's fix rounds,
    from the previous report and the range's commits, and the earlier PRs you
-   name. Last, list each cited file that is not in
-   `git diff --name-only <range>`, and end with the line
+   name.
+
+   Then, under the heading `## Sources in force`, write what the change is
+   judged against, so that a re-review need not read Jira and Confluence
+   again (TYRE-498, U259):
+   - each key's definition of done, quoted from its ticket with every item
+     kept, or `<key>: no definition of done` when its ticket has none;
+   - each owner ruling on the tickets that bears on the change, as its
+     U-number and one line, or the word `none`;
+   - each SRS ID the spec or a ticket cites, with one line on what it
+     requires, or the word `none`.
+
+   A quoted line keeps the rule on class words above: write `introduced`,
+   `on-path`, `unrelated` or `not a bug` in it as its meaning in square
+   brackets. A review that read the tickets and the SRS in step 1 writes
+   the section from them; one that read a previous report's Sources in
+   force instead copies that section and, with `from`, adds each ruling in
+   the newer ticket comments step 1 read. Either way, add to the owner
+   rulings each owner answer its caller gives, as its U-number, or its time
+   when it has none, and one line. Add only what the section does not
+   already hold.
+
+   Last, under the heading `## Cited files`, list each cited file that is
+   not in `git diff --name-only <range>`, and end the report with the line
    `Scope: <n> files cited, <m> outside the range`, where `<n>` here is the
    number of distinct files the report cites and `<m>` the number in the
-   list just above it. The range is `origin/<base branch>...<PR head>` for a
-   full review, `<sha>...<PR head>` for a re-review, and the verifier's range
-   from step 1.
+   list just above it. A path that appears only under Sources in force is
+   not a cited file. The `Scope:` line stays the report's last line, because
+   `/pipeline` records its count. The range is
+   `origin/<base branch>...<PR head>` for a full review, `<sha>...<PR head>`
+   for a re-review, and the verifier's range from step 1.
 
 Reply with the counts by severity and by class, the merge verdict (merge,
 merge after fixes, or do not merge) and the report path. A blocking finding open
