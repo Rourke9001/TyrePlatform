@@ -498,7 +498,10 @@ is that line's. For a call with no such line in its output, take the first
 case that fits:
 
 - **No log was written**, after a refusal of the log path or a typo in the
-  call: fix the call and run it again.
+  call: fix the call and run it again. Tell this case from the last one
+  with `rg -n '^gate log .*: exit [0-9]+$' "<log>"`, the search the next
+  case uses: an error that the file cannot be found means no log was
+  written, and no match means a log with no verdict line.
 - **The call moved to the background**, past the Bash limit: it is still
   running. Wait to be woken by its exit, as for the review script (Review
   loop step 3), then find the verdict with
