@@ -27,8 +27,10 @@ does not use step 2: it runs the review and the auditors in place by
    `docs/how-work-runs.md`, the `CLAUDE.md`
    of each directory the diff touches, `docs/comments.md`, the spec the PR
    body names and any ADR it cites. Read the earlier
-   review reports for this PR under `.superpowers/sdd/*-review-pr<n>/` in
-   the main checkout, or the previous report a verifier's caller gives. For
+   review reports for this PR, the `report-*.md` files under
+   `.superpowers/sdd/*-review-pr<n>/` in the main checkout, or the previous
+   report a verifier's caller gives. A `fixer-*.md` there is a fix
+   session's report, never a review report. For
    a PR a `/pipeline` run opened, also read the run's reports: the
    `review-*.md` files in the `.superpowers/sdd/*-pipeline-*/` directory
    of the main checkout whose `state.md` has a `PR:` line naming `#<n>`,
@@ -38,7 +40,8 @@ does not use step 2: it runs the review and the auditors in place by
    For the tickets and the SRS, only two kinds of review have a previous
    report: a verifier whose caller gives one, and a review with `from`,
    whose previous report is the one written last, by its file's
-   modification time, of the reports read above. A review with none, a full review included, reads each ticket and
+   modification time, of the `report-*.md` and `review-*.md` files read
+   above. A review with none, a full review included, reads each ticket and
    its comments in Jira and the SRS IDs it cites in Confluence. A review
    with one reads that report's `## Sources in force` (step 5) and the owner
    answers its caller gives in place of Jira and Confluence, because the
@@ -106,7 +109,7 @@ does not use step 2: it runs the review and the auditors in place by
    commit as the `<before>` of a `Minor batch: <before>..<after>` line in the
    PR's Decisions whose `<after>` is a different commit (`git rev-parse` of
    each), this is the Minor batch's re-review: its first line is `Review: Minor batch, <range>`,
-   and it is not a fix round, so it does not count toward `<k>`. Count the fix-round reports already under
+   and it is not a fix round, so it does not count toward `<k>`. Count the fix-round reports among the `report-*.md` files already under
    `.superpowers/sdd/*-review-pr<n>/` in the main checkout, a fix-round report being one whose
    first line starts `Review: fix round`, and, for a PR a `/pipeline` run
    opened, the `Fix 1:`, `Fix 2:` and `Fix 3:` lines in the `state.md` step
@@ -186,7 +189,8 @@ this session to add them. A verifier replies as its caller's brief says.
 
 For a PR, each fix round runs in a fresh session, and its re-review runs here
 as `/review-pr <n> <level> from <sha>` (`docs/how-work-runs.md`, The review loop, U192, U212),
-where `<sha>` is the short head sha in the previous report's filename. A
+where `<sha>` is the short head sha in the previous review report's
+filename, `report-<sha>.md`. A
 re-review takes that round's range and does not look outside it; a verified
 finding that arrives from outside it anyway is classified like any other.
 After the second fix round's re-review, a later one, or the Minor batch's, a
