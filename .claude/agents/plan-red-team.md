@@ -18,8 +18,12 @@ comment count, not the comments, and a ticket's later parts can be comments.
 Pass `cloudId` `rourke9001.atlassian.net` to every connector call. Read the SRS
 requirements the spec cites with `searchConfluence` and `getConfluenceContent`
 in Confluence, never from `docs/spec/`, and search the SRS rather than reading
-it end to end. Check
-`docs/lessons.md` for every tool or technique the plan relies on.
+it end to end. Search the
+lessons register for every tool or technique the plan relies on: list the
+entry titles with `rg -n '^## ' docs/lessons.md`, read in full each entry whose
+title names a tool, command or technique the plan relies on, then run
+`rg -n -i -F '<name>' docs/lessons.md` for each such name and read any further
+entry it finds. Never read the register end to end (TYRE-498, U259).
 
 Attack each of these and report per item:
 
