@@ -200,6 +200,12 @@ teammate down, step 1), the full porcelain and numstat listings are still
 written once, since the owner may need them; the settling reads in step 5
 compare the script's lines.
 
+The lead runs inside `make pipeline`'s recipe, so every make call it runs
+is a nested make, which prints `Entering directory` lines around its
+output and inherits the launch's MAKEFLAGS. `scripts/pipeline.sh` clears
+MAKEFLAGS, MFLAGS and MAKELEVEL before it starts the lead, so the lead's
+make calls run as top-level makes, and its launcher test pins that.
+
 The script refuses with exit 2 and a usage line when it gets no argument or
 more than one, and exits 1 when it is not run inside a git work tree.
 
@@ -260,9 +266,10 @@ report (`.claude/commands/review-pr.md` step 5) holds a section
 The lead counts the report's class words, so a class word inside a quoted
 line is written as its meaning in brackets, and the section's paths do not
 count toward the `Scope:` line. The section comes just before the
-cited-file list, so `Scope:` stays the report's last line, which the lead
-reads; the lead's step 4 skips the section, and `/design-audit` reads the
-findings as before.
+cited-file list, which gets its own heading, `## Cited files`, so the
+section has an end and `Scope:` stays the report's last line, which the
+lead reads. The lead's step 4 skips from one heading to the other, and
+`/design-audit` reads the findings as before.
 
 **Each later report carries it forward.** A review that has a previous
 report (a verifier whose caller gives one, or `from`) copies that report's
