@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const SCRIPT = join(fileURLToPath(new URL('.', import.meta.url)), 'pipeline-usage.mjs');
-// The space stands for a temp path that holds one, on every host.
+// The space stands for a temp path that holds one, on every host (TYRE-498).
 const root = mkdtempSync(join(tmpdir(), 'pipeline usage-'));
 const dir = join(root, 'transcripts');
 
