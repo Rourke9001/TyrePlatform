@@ -111,10 +111,17 @@ help: ## Show this help
 
 ## ---------------------------------------------------------------- database
 
+# In a cloud session the environment leaves the container's own cluster
+# stopped, and the container keeps nothing that was only running, so db-up
+# starts it (TYRE-497).
 .PHONY: db-up
-db-up: ## Start Postgres 16 in docker
+db-up: ## Start Postgres 16 in docker, or in a cloud session the container's own cluster (TYRE-497)
+ifeq ($(CLOUD_SWITCH),)
 	docker compose up -d postgres
 	@until docker exec $(PG_CONTAINER) pg_isready -U postgres -q; do sleep 0.5; done
+else
+	@bash scripts/cloud-db-up.sh $(PG_PORT)
+endif
 	@echo "postgres ready on $(PG_PORT)"
 
 .PHONY: db-down
