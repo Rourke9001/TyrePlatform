@@ -280,7 +280,7 @@ A `make pipeline` run waits for the owner at these points and no others:
 | The cap                   | The review loop reaches its cap, or a round outside the two, the Minor batch included, leaves a blocking finding open.                                                                                                                   |
 | Red gate                  | A gate is red a second time, inside a fix round or after the loop (The review loop).                                                                                                                                                     |
 | A teammate's stop-and-ask | A destructive step, a broken plan, failing baseline tests.                                                                                                                                                                               |
-| The run cannot go on      | A check, a review or an agent fails twice, or the checkout is not in the state the run recorded (wrong branch, dirty tree, a ref that moved). `/pipeline`, When something fails, lists each.                                             |
+| The run cannot go on      | A check, a review, an agent or a snapshot fails twice, a gate log has no verdict line, or the checkout is not in the state the run recorded (wrong branch, dirty tree, a ref that moved). `/pipeline`, When something fails, lists each. |
 | The merge                 | Always the owner's.                                                                                                                                                                                                                      |
 
 The push that opens the PR is not a stop (U193, owner, 9 Nov 2026).
