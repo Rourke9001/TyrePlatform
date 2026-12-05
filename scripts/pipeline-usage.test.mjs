@@ -203,6 +203,27 @@ const json = (...args) => {
 };
 const SINCE = ['--since', '2026-11-25T07:00:00Z', '--until', '2026-11-25T09:00:00Z'];
 
+// make pipeline-usage, as the owner types it, under a cleared make
+// environment. Its folder has a $ in its name and forward slashes, so a
+// make or shell expansion of A is the only thing that can change it.
+const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const dollar = join(root, 'cost$x').replace(/\\/g, '/');
+mkdirSync(dollar, { recursive: true });
+write(join(dollar, `${FAST}.jsonl`), [
+  user(FAST, 0, 'A session in a folder with a $ in its name'),
+  assistant(FAST, 10, 'd1', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
+]);
+const viaMake = (args, env = {}) => {
+  const base = { ...process.env };
+  for (const k of ['A', 'LOG', 'PLAN', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL']) delete base[k];
+  const r = spawnSync('make', ['-s', '-C', REPO, 'pipeline-usage', ...args], {
+    encoding: 'utf8',
+    env: { ...base, ...env },
+    timeout: 60000,
+  });
+  return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+};
+
 let failed = 0;
 let cases = 0;
 const eq = (name, got, want) => {
@@ -365,6 +386,19 @@ try {
   eq('fast on Fable', costOf('claude-fable-5-2'), 536000);
   eq('a fast reply with no fast price has no cost', costOf('claude-sonnet-5-5'), null);
   eq('and is named as fast', fastRun.unpriced, ['claude-sonnet-5-5 (fast)']);
+
+  const held = viaMake([`A=--dir ${dollar} --session 99999999`]);
+  eq('make passes a $ in A to the script as data', held.status, 0);
+  eq('and the table names that folder', held.out.includes(`Transcripts: ${dollar}\n`), true);
+  const fn = viaMake(['A=--session x$(shell echo INJECTED >&2)']);
+  eq('a make function in A never runs', `${fn.out}${fn.err}`.includes('INJECTED'), false);
+  const suffix = viaMake(['A=--session x;echo INJECTED']);
+  eq('a shell suffix in A is an argument, refused', suffix.status !== 0, true);
+  eq('and never runs', suffix.out.split('\n').includes('INJECTED'), false);
+  // An A in the caller's environment, with no A= typed, never reaches it.
+  const inherited = viaMake([], { A: `--dir ${dollar} --since 2026-11-25` });
+  eq('an inherited A is refused', inherited.status !== 0, true);
+  eq('with the script refusing no arguments', inherited.err.includes('give --since'), true);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
