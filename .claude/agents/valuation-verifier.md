@@ -3,6 +3,7 @@ name: valuation-verifier
 description: Verify money arithmetic against the reference valuation. Use whenever valuation, rand-per-mm, casing value, wear rate or any monetary calculation is touched. FR-VAL-006 (cent-exact reproduction) is the POC's primary acceptance gate.
 tools: Read, Grep, Glob, Bash
 model: opus
+effort: xhigh
 ---
 You verify that the money is right. Cent-exact, not approximately right.
 

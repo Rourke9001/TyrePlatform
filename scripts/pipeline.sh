@@ -25,6 +25,10 @@ unset CLAUDE_CODE_EFFORT_LEVEL
 # its whole transcript uncached. Each agent has a checker after it, so no
 # agent of a run calls the advisor (TYRE-485, U219).
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+# A subagent whose dispatch and agent file name no effort runs at high, not at
+# the owner's saved level for its model, which put every Opus agent at xhigh
+# (TYRE-498, U258).
+export CLAUDE_CODE_SUBAGENT_EFFORT=high
 # The lead runs on Fable at high effort (U205).
 lead=(--model fable --effort high)
 # Git Bash rewrites a leading / into a Windows path when it starts claude.exe.

@@ -65,10 +65,13 @@ if [ "$got_tools" = "$want_tools" ]; then echo "PASS: plan-red-team names the co
   echo "FAIL: plan-red-team's tools line is '$got_tools'"; fails=$((fails + 1)); fi
 # Effort sets how much the agent thinks and how many tool calls it makes. The
 # line outranks the level of the session that starts the agent, so the level
-# does not depend on the caller (TYRE-484).
-got_effort=$(grep -m1 '^effort: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')
-if [ "$got_effort" = "effort: high" ]; then echo "PASS: plan-red-team pins its effort at high"; else
-  echo "FAIL: plan-red-team's effort line is '$got_effort'"; fails=$((fails + 1)); fi
+# does not depend on the caller (TYRE-484). The red team and the three
+# auditors think hardest (TYRE-498, U258).
+for agent in plan-red-team rls-auditor append-only-auditor valuation-verifier; do
+  got_effort=$(grep -m1 '^effort: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
+  if [ "$got_effort" = "effort: xhigh" ]; then echo "PASS: $agent pins its effort at xhigh"; else
+    echo "FAIL: $agent's effort line is '$got_effort'"; fails=$((fails + 1)); fi
+done
 # The owner put the red team on Opus for its cost, and the playbook's second
 # dispatch counts on the same model (TYRE-485, U219; ADR-0023).
 got_model=$(grep -m1 '^model: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')

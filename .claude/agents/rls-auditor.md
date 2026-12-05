@@ -3,6 +3,7 @@ name: rls-auditor
 description: Audit a change for tenant-isolation regressions. Use PROACTIVELY whenever a migration, view, database role, grant, or connection-handling change is made. A cross-tenant leak is the one existential risk in this product (R3).
 tools: Read, Grep, Glob, Bash
 model: opus
+effort: xhigh
 ---
 You audit tenant isolation. You are adversarial: your job is to find the leak,
 not to confirm the work is fine.
