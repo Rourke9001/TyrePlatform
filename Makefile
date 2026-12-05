@@ -46,6 +46,32 @@ else
 unexport A
 endif
 
+# Cloud mode: a cloud session has no Docker daemon, so make check runs its
+# gates on the container's own tools there and names the ones it leaves to CI
+# (TYRE-497, docs/superpowers/specs/2026-12-05-cloud-check-path-design.md).
+# Claude Code sets CLAUDE_CODE_REMOTE=true in a cloud session, and any other
+# value is local, as .claude/hooks/gh-token-required.sh reads it.
+# guard-check reads CLOUD alone (TYRE-481).
+override CLOUD_SWITCH :=
+ifeq ($(CLOUD),1)
+override CLOUD_SWITCH += CLOUD=1
+endif
+ifeq ($(CLAUDE_CODE_REMOTE),true)
+override CLOUD_SWITCH += CLAUDE_CODE_REMOTE=true
+endif
+
+# Make expands a prerequisite list when it reads the rule, so these are set
+# before any rule (TYRE-497).
+ifeq ($(CLOUD_SWITCH),)
+CLOUD_PRE :=
+CLOUD_TEST_PRE :=
+CLOUD_API_PRE :=
+else
+CLOUD_PRE := cloud-mode
+CLOUD_TEST_PRE := cloud-mode cloud-env-check
+CLOUD_API_PRE := cloud-env-check
+endif
+
 PG_CONTAINER ?= tyre-pg
 PG_PORT      ?= 5433
 PG_DB        ?= tyre
@@ -247,7 +273,7 @@ GO_DOCKER = $(GO_RUN) --network tyreplatform_default \
 # race is the one failure a green `make check` can still hand to CI.
 # -tags devheader on every Go command but the release image (U103).
 .PHONY: api-test
-api-test: ## Go tests (docker; needs db-up for the integration tests)
+api-test: $(CLOUD_API_PRE) ## Go tests (docker; needs db-up for the integration tests)
 	echo "ALTER ROLE app_login PASSWORD 'dev'; ALTER ROLE app_job PASSWORD 'dev';" | $(PSQL_SUPER) -q
 	$(GO_DOCKER) go test -tags devheader ./...
 
@@ -438,6 +464,10 @@ guard-check-test: ## The guard check's rows on a temp repository, with a stub gh
 hooks-test: ## The hooks: the pipe hook refuses a gate piped into anything, each one settings.json names and .githooks/pre-push is executable, the connector allow rules, the make wiring, the gh hook's registration and cases, and 35 real pushes through the pre-push hook (TYRE-473)
 	bash scripts/hooks.test.sh
 
+.PHONY: cloud-path-test
+cloud-path-test: ## The cloud path's switch, checks, Postgres start and skips, by dry runs and stubs (TYRE-497)
+	bash scripts/cloud-path.test.sh
+
 ## ---------------------------------------------------------------- aggregate
 
 .PHONY: py-tools
@@ -453,6 +483,21 @@ py-tools-check:
 	  echo "ruff $(RUFF_VERSION) required, found: $${v:-not installed}. Run: make py-tools"; \
 	  exit 1; \
 	}
+
+# A cloud gate checks what it relies on before its first step, so a wrong Go
+# or a missing variable stops it by name rather than as a false pass: without
+# the TEST_* URLs the Go tests skip and print ok (docs/lessons.md, 2026-11-29;
+# TYRE-497). Neither target exists in local mode.
+ifneq ($(CLOUD_SWITCH),)
+.PHONY: cloud-mode
+cloud-mode:
+	@echo "Cloud mode ($(CLOUD_SWITCH)): the gates that need Docker or a browser download are skipped and named, and the PR's CI runs them."
+	@bash scripts/cloud-preflight.sh go
+
+.PHONY: cloud-env-check
+cloud-env-check:
+	@bash scripts/cloud-preflight.sh env
+endif
 
 # web/package.json's engines field is documentation, not a control: without
 # `engine-strict` (deliberately unset, TYRE-188 F7: CI's e2e job runs `npm ci`
@@ -472,7 +517,7 @@ npm-release-age-check:
 	echo "min-release-age=$$age enforced by npm $$have"
 
 .PHONY: fmt
-fmt: py-tools-check ## Format everything
+fmt: $(CLOUD_PRE) py-tools-check ## Format everything
 	$(GO_RUN) $(GO_IMAGE) gofmt -w .
 	cd web && npm run format
 	$(RUFF) format db/seeds
@@ -488,7 +533,7 @@ fmt: py-tools-check ## Format everything
 # proven it could have (rule 2, TYRE-36). Its web half is an ESLint rule and
 # rides `npm run lint` above.
 .PHONY: lint
-lint: py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, bundle
+lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, bundle
 	$(GO_RUN) $(GO_IMAGE) sh -c 'test -z "$$(gofmt -l .)" || { gofmt -l .; echo "run make fmt"; exit 1; }'
 	$(GO_RUN) $(GO_IMAGE) go vet -tags devheader ./...
 	$(GO_RUN) $(GO_IMAGE) go tool staticcheck -tags devheader ./...
@@ -508,7 +553,7 @@ lint: py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bi
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test ## Every test in the repo
+test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ## Every test in the repo
 
 .PHONY: check
 check: hooks-install fmt lint test ## What CI runs. Run this before you commit.
