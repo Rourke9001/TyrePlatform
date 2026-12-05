@@ -162,7 +162,12 @@ approval). Record the approval if it arrives; never wait for it.
    gitignored, so a clean tree says nothing about the planner, and the
    listing is a status, which can lag. This is evidence on the listing and
    the disk, not silence read as an answer (Teammates).
-5. Once it has left, in step 1's case:
+5. Once it has left, take step 1's case below. A snapshot in any of the
+   three that prints no `plan=` line is not a read: not a changed `head`
+   or `tree`, and not a line that differs from the one before. Run it once
+   more, as in Waiting for a teammate's message, step 1; the line the
+   second prints is the read, and a second with no `plan=` line is that
+   step's stop (The run cannot go on).
    - **`planner` that reported:** run the snapshot again. If its `plan`
      field differs from step 1's, read the plan again before the next
      stage. That is not a stop.
@@ -498,10 +503,12 @@ is that line's. For a call with no such line in its output, take the first
 case that fits:
 
 - **No log was written**, after a refusal of the log path or a typo in the
-  call: fix the call and run it again. Tell this case from the last one
-  with `rg -n '^gate log .*: exit [0-9]+$' "<log>"`, the search the next
-  case uses: an error that the file cannot be found means no log was
-  written, and no match means a log with no verdict line.
+  call: fix the call and run it again. Such a call ends in the foreground,
+  so a call that moved to the background is the next case, never this
+  one. For a call that ended in the foreground, tell this case from the
+  last one with `rg -n '^gate log .*: exit [0-9]+$' "<log>"`, the search
+  the next case uses: an error that the file cannot be found means no log
+  was written, and no match means a log with no verdict line.
 - **The call moved to the background**, past the Bash limit: it is still
   running. Wait to be woken by its exit, as for the review script (Review
   loop step 3), then find the verdict with
