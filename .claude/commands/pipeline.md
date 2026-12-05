@@ -579,7 +579,8 @@ that gate stands and is not run again.
    > from its `REVIEW: ok` line>; at 0 the lead has read its whole reply
    > as a clean review (Review loop step 3), so say that after the report's
    > first line. Previous report: <the path of the latest `review-<j>.md`
-   > written before review <k>, or none for review 0>; with one, step 1's
+   > written before review <k>, or none when no earlier `review-<j>.md`
+   > exists>; with one, step 1's
    > Sources in force stand in for the tickets and the SRS.
    > Owner answers so far: <from the state file>. Give every raw item a
    > severity by `docs/how-work-runs.md`, Severity, before anything else. Give
