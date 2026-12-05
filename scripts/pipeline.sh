@@ -26,8 +26,8 @@ unset CLAUDE_CODE_EFFORT_LEVEL
 # agent of a run calls the advisor (TYRE-485, U219).
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 # A subagent whose dispatch and agent file name no effort runs at high, not at
-# the owner's saved level for its model, which put every Opus agent at xhigh
-# (TYRE-498, U258).
+# the level the owner's user settings save for its model (TYRE-498, U258;
+# ADR-0023).
 export CLAUDE_CODE_SUBAGENT_EFFORT=high
 # Cleared so the lead's make calls run as top-level makes, not nested ones (TYRE-498).
 unset MAKEFLAGS MFLAGS MAKELEVEL

@@ -15,7 +15,7 @@ fail() { echo "FAIL: $1"; fails=$((fails + 1)); }
 pass() { echo "PASS: $1"; }
 
 # The script and git run under an isolated HOME, so a developer's global
-# excludes cannot hide a file (the rovo_git pattern in scripts/hooks.test.sh).
+# excludes cannot hide a file (TYRE-498).
 iso_home="$work/home"
 mkdir -p "$iso_home"
 iso() { HOME="$iso_home" XDG_CONFIG_HOME="$iso_home" GIT_CONFIG_NOSYSTEM=1 "$@"; }
