@@ -25,15 +25,17 @@ mtime() { date -u -r "$1" +%FT%T.%NZ 2>/dev/null; }
 # count:hash over the exact output; the sentinel keeps trailing newlines.
 digest() {
   local out
-  out=$("$@"; echo x)
+  out=$("$@" && echo x) || return 1
   out=${out%x}
   printf '%s:%s' "$(printf '%s' "$out" | wc -l | tr -d ' ')" \
     "$(printf '%s' "$out" | sha256sum | cut -c1-12)"
 }
 
 plan_time=$(mtime "$plan") || plan_time=absent
-tree=$(digest git --no-optional-locks status --porcelain)
-numstat=$(digest git --no-optional-locks diff HEAD --numstat)
+# A failed git call prints no line, since the hash of its empty output would
+# read as a clean tree; git's message is on stderr (TYRE-498).
+tree=$(digest git --no-optional-locks status --porcelain) || exit 1
+numstat=$(digest git --no-optional-locks diff HEAD --numstat) || exit 1
 
 base=$(basename -- "$plan")
 ledger=absent

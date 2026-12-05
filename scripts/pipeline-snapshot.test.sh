@@ -97,6 +97,17 @@ echo y >"$repo/plans/a b/q.md"; touch -d 2026-06-07T08:09:10Z "$repo/plans/a b/q
 line=$(snap "$repo/plans/a b/q.md")
 if [ "$(field plan "$line")" = 2026-06-07T08:09:10.000000000Z ]; then pass "space in plan path"; else fail "space in plan path: $line"; fi
 
+# A corrupt index fails git status and git diff; the fixture's index is put
+# back before the next case.
+cp "$repo/.git/index" "$work/index"
+printf garbage >"$repo/.git/index"
+line=$(snap "$plan" 2>"$work/err"); rc=$?
+err=$(<"$work/err")
+cp "$work/index" "$repo/.git/index"
+after=$(snap "$plan")
+if [ "$rc" -eq 1 ] && [ -z "$line" ] && [[ "$err" == *fatal:* ]] && [[ "$after" == plan=* ]]; then
+  pass "a git failure prints no line"; else fail "a git failure prints no line: rc=$rc out=$line err=$err after=$after"; fi
+
 refused() {
   local label=$1 err code; shift
   err=$(cd "$repo" && iso bash "$script" "$@" 2>&1 >/dev/null); code=$?
