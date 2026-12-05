@@ -116,6 +116,49 @@ write(join(dir, `${OTHER}.jsonl`), [
   assistant(OTHER, 310, 'o1', 'claude-opus-5-5', 'high', usage(9, 0, 900, 0, 90)),
 ]);
 
+// Session labels, in their own folder so the sums above stay as worked out.
+// Each session opens as Claude Code writes one: a meta caveat before a
+// command Claude Code ran itself, a local command's output, a skill's
+// expanded text marked meta.
+const labels = join(root, 'labels');
+mkdirSync(labels, { recursive: true });
+const meta = (entry) => ({ ...entry, isMeta: true });
+const CAVEAT =
+  '<local-command-caveat>Caveat: the command below ran in Claude Code.</local-command-caveat>';
+// A command Claude Code ran itself, as it writes one.
+const local = (name) =>
+  `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n` +
+  '<command-args></command-args>';
+const REVIEW = 'dddddddd-0000-4000-8000-000000000004';
+const CLEARED = 'eeeeeeee-0000-4000-8000-000000000005';
+const LEAD2 = 'ffffffff-0000-4000-8000-000000000006';
+write(join(labels, `${REVIEW}.jsonl`), [
+  meta(user(REVIEW, 0, CAVEAT)),
+  user(REVIEW, 1, local('model')),
+  user(REVIEW, 2, '<local-command-stdout>Set model to x</local-command-stdout>'),
+  meta(user(REVIEW, 3, CAVEAT)),
+  user(REVIEW, 4, '/code-review high --max-findings default 1111111111...2222222222'),
+  assistant(REVIEW, 10, 'r1', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
+]);
+write(join(labels, `${CLEARED}.jsonl`), [
+  meta(user(CLEARED, 0, CAVEAT)),
+  user(CLEARED, 1, local('clear')),
+  meta(user(CLEARED, 2, '<system-reminder>A fresh session.</system-reminder>')),
+  user(CLEARED, 3, 'Sum the usage of the last run'),
+  assistant(CLEARED, 10, 'c1', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
+  user(CLEARED, 20, 'A later prompt'),
+  assistant(CLEARED, 30, 'c2', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
+]);
+write(join(labels, `${LEAD2}.jsonl`), [
+  user(
+    LEAD2,
+    0,
+    '<command-message>pipeline</command-message>\n<command-name>/pipeline</command-name>\n<command-args>TYRE-2</command-args>',
+  ),
+  meta(user(LEAD2, 1, 'You are the lead for TYRE-2.')),
+  assistant(LEAD2, 10, 'l1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
+]);
+
 const run = (...args) => {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
   return { status: r.status, out: r.stdout, err: r.stderr };
@@ -245,6 +288,22 @@ try {
   eq('and named', missing.err.includes(join(root, 'nowhere')), true);
   const empty = run('--dir', dir, '--since', '2027-01-01');
   eq('a window with no call is an error, not an empty table', empty.status, 1);
+
+  // A session is named by the prompt its first reply answered.
+  const named = JSON.parse(run('--dir', labels, '--json', ...SINCE).out);
+  const agentOf = (s) => named.rows.find((r) => s.startsWith(r.session))?.agent;
+  // The first 48 characters of the command a caveat introduced.
+  eq(
+    'a caveat, a local command and its output are passed over',
+    agentOf(REVIEW),
+    '/code-review high --max-findings default 1111111',
+  );
+  eq(
+    'a local command gives way to the prompt after it',
+    agentOf(CLEARED),
+    'Sum the usage of the last run',
+  );
+  eq('a command keeps its name over its expanded text', agentOf(LEAD2), '/pipeline TYRE-2');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
