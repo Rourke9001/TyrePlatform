@@ -66,7 +66,7 @@ if [ "$got_tools" = "$want_tools" ]; then echo "PASS: plan-red-team names the co
 # Effort sets how much the agent thinks and how many tool calls it makes. The
 # line outranks the level of the session that starts the agent, so the level
 # does not depend on the caller (TYRE-484). The red team and the three
-# auditors think hardest (TYRE-498, U258).
+# auditors run at xhigh; ADR-0023 holds why (TYRE-498, U258).
 for agent in plan-red-team rls-auditor append-only-auditor valuation-verifier; do
   got_effort=$(grep -m1 '^effort: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
   if [ "$got_effort" = "effort: xhigh" ]; then echo "PASS: $agent pins its effort at xhigh"; else
