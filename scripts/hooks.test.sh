@@ -125,6 +125,24 @@ token_case "T7 gh hook refuses an empty CLAUDE_CODE_REMOTE" 2 CLAUDE_CODE_REMOTE
 token_case "T8 gh hook refuses CLAUDE_CODE_REMOTE=false" 2 CLAUDE_CODE_REMOTE=false
 token_case "T9 gh hook refuses CLAUDE_CODE_REMOTE=1" 2 CLAUDE_CODE_REMOTE=1
 
+# The pipe hook: a gate piped into another command is refused, including the
+# pipeline's gate-log targets, whose own status is the one the lead reads
+# (TYRE-498).
+pipe_case() {
+  local label=$1 want=$2 cmd=$3 rc json
+  json=$(jq -n --arg c "$cmd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}')
+  bash "$root/.claude/hooks/gate-not-piped.sh" <<<"$json" >"$work/pipe.out" 2>"$work/pipe.err"
+  rc=$?
+  if [ "$rc" -ne "$want" ]; then
+    echo "FAIL: $label exited $rc, not $want"; fails=$((fails + 1)); return
+  fi
+  echo "PASS: $label"
+}
+pipe_case "P1 pipe hook blocks pipeline-test-log piped" 2 'make pipeline-test-log LOG=x | tail -5'
+pipe_case "P2 pipe hook blocks pipeline-lint-log piped" 2 'make pipeline-lint-log LOG=x | tail -5'
+pipe_case "P3 pipe hook allows pipeline-test-log unpiped" 0 'make pipeline-test-log LOG=x'
+pipe_case "P4 pipe hook blocks make lint piped" 2 'make lint | tail -5'
+
 # Real pushes to a bare remote through .githooks/pre-push, installed the way
 # make hooks-install installs it (TYRE-473). The hook judges the remote ref git
 # resolves, so no spelling of the command matters.

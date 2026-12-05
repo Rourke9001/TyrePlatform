@@ -12,7 +12,7 @@ case "$cmd" in
   *PIPESTATUS*|*pipefail*) exit 0 ;;
 esac
 
-gate='(^|[[:space:]])(make[[:space:]]+(-[^[:space:]]+[[:space:]]+)*(check|lint|fmt|test|e2e|db-test|db-test-privileged)|npm[[:space:]]+(run[[:space:]]+)?(test|lint|typecheck)|go[[:space:]]+test)([[:space:]]|$)'
+gate='(^|[[:space:]])(make[[:space:]]+(-[^[:space:]]+[[:space:]]+)*(check|lint|fmt|test|e2e|db-test|db-test-privileged|pipeline-lint-log|pipeline-test-log)|npm[[:space:]]+(run[[:space:]]+)?(test|lint|typecheck)|go[[:space:]]+test)([[:space:]]|$)'
 
 # Judge each segment alone, so "make check > log 2>&1; tail log" stays allowed:
 # that redirects, it does not pipe, and the gate's own status still stands.

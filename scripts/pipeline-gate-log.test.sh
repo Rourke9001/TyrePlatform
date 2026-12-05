@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Cases for scripts/pipeline-gate-log.sh (TYRE-498): the verdict line, the red
+# tail, the cleared make environment and every refusal, direct and through make.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+script="$here/pipeline-gate-log.sh"
+work=$(cd "$(mktemp -d)" && pwd)
+trap 'rm -rf "$work"' EXIT
+fails=0
+usage="usage: make pipeline-lint-log LOG=<log> | make pipeline-test-log LOG=<log>"
+
+fail() { echo "FAIL: $1"; fails=$((fails + 1)); }
+
+# run_case <label> <log> <command...>: sets out, rc.
+run_case() {
+  out=$(bash "$script" "$2" "${@:3}" 2>"$work/err")
+  rc=$?
+}
+
+log="$work/g.log"
+run_case green "$log" echo noise
+want="gate log $log: exit 0"
+if [ "$rc" -eq 0 ] && [ "$out" = "$want" ] && [ "$(head -n 1 "$log")" = noise ] && [ "$(tail -n 1 "$log")" = "$want" ]; then
+  echo "PASS: green"; else fail "green: rc=$rc out=$out"; fi
+
+log="$work/r.log"
+run_case red "$log" bash -c 'seq 1 100; exit 3'
+want=$(printf 'gate log %s: exit 3, last 40 lines:\n%s' "$log" "$(seq 61 100)")
+if [ "$rc" -eq 3 ] && [ "$out" = "$want" ] \
+  && [ "$(printf '%s\n' "$(seq 1 100)" "gate log $log: exit 3")" = "$(cat "$log")" ]; then
+  echo "PASS: red tail"; else fail "red tail: rc=$rc out=$out"; fi
+
+log="$work/s.log"
+run_case short "$log" bash -c 'echo one; exit 1'
+want=$(printf 'gate log %s: exit 1, last 40 lines:\none' "$log")
+if [ "$rc" -eq 1 ] && [ "$out" = "$want" ]; then echo "PASS: red short log"; else fail "red short log: rc=$rc out=$out"; fi
+
+log="$work/e.log"
+run_case stderr "$log" bash -c 'echo err >&2; exit 4'
+if [ "$rc" -eq 4 ] && grep -qx err "$log"; then echo "PASS: stderr captured"; else fail "stderr captured: rc=$rc"; fi
+
+mkdir -p "$work/a b"
+log="$work/a b/g.log"
+run_case space "$log" echo noise
+if [ "$rc" -eq 0 ] && [ "$out" = "gate log $log: exit 0" ]; then echo "PASS: space in path"; else fail "space in path: rc=$rc out=$out"; fi
+
+log="$work/c.log"
+out=$(LOG=outer MAKEFLAGS=' LOG=outer' MAKELEVEL=1 VITEST_MAX_WORKERS=4 bash "$script" "$log" \
+  bash -c 'echo "LOG=${LOG-unset} MAKEFLAGS=${MAKEFLAGS-unset} MAKELEVEL=${MAKELEVEL-unset} V=${VITEST_MAX_WORKERS-unset}"' 2>&1)
+if [ "$(head -n 1 "$log")" = "LOG=unset MAKEFLAGS=unset MAKELEVEL=unset V=4" ]; then
+  echo "PASS: outer make cleared"; else fail "outer make cleared: $(head -n 1 "$log")"; fi
+
+log="$work/n.log"
+run_case nonl "$log" bash -c 'printf x; exit 2'
+if [ "$rc" -eq 2 ] && [ "$(tail -n 1 "$log")" = "gate log $log: exit 2" ] && [ "$(head -n 1 "$log")" = x ]; then
+  echo "PASS: no trailing newline"; else fail "no trailing newline: $(cat "$log")"; fi
+
+refused() {
+  local label=$1 err; shift
+  err=$(bash "$script" "$@" 2>&1 >/dev/null)
+  local code=$?
+  if [ "$code" -ne 2 ] || [ "$err" != "$usage" ] || [ -e "$work/ran" ]; then
+    fail "refused $label: exit $code: $err"
+  else
+    echo "PASS: refused $label"
+  fi
+}
+refused "no argument"
+refused "a log and no command" "$work/x.log"
+refused "an empty log path" "" touch "$work/ran"
+refused "a missing directory" "$work/no-such-dir/x.log" touch "$work/ran"
+if [ -e "$work/no-such-dir" ]; then fail "missing directory was created"; else echo "PASS: nothing created"; fi
+mkdir "$work/adir"
+refused "a directory as log" "$work/adir" touch "$work/ran"
+
+# Through make, as the lead types it, under the cleared environment. A value
+# names a missing directory, so the refusal comes before any lint or test.
+make_refused() {
+  local target=$1 label=$2 out code; shift 2
+  out=$(env -u LOG -u PLAN -u MAKEFLAGS -u MFLAGS -u MAKELEVEL timeout 10 make -s -C "$here/.." "$target" "$@" 2>&1)
+  code=$?
+  if [ "$code" -eq 0 ] || [[ "$out" == *INJECTED* ]] || [[ "$out" != *"$usage"* ]] || [ -e "$here/../no-such-dir" ]; then
+    fail "make $target did not refuse $label: $out"
+  else
+    echo "PASS: make $target refused $label"
+  fi
+}
+for t in pipeline-lint-log pipeline-test-log; do
+  make_refused "$t" "no LOG"
+  make_refused "$t" "an empty LOG" LOG=
+  make_refused "$t" "a shell suffix" 'LOG=no-such-dir/x;echo INJECTED'
+  make_refused "$t" "a make function" 'LOG=no-such-dir/x$(shell echo INJECTED >&2)'
+done
+
+[ "$fails" -eq 0 ] || exit 1
+echo "ALL PIPELINE GATE LOG CASES PASSED"

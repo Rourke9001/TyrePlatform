@@ -19,6 +19,13 @@ override S := $(value S)
 export S
 endif
 
+# LOG, where a gate step's output goes, is held as T is, so a path with make
+# syntax in it reaches the script as data (TYRE-470, TYRE-498).
+ifeq ($(origin LOG),command line)
+override LOG := $(value LOG)
+export LOG
+endif
+
 PG_CONTAINER ?= tyre-pg
 PG_PORT      ?= 5433
 PG_DB        ?= tyre
@@ -369,6 +376,20 @@ pipeline-usage: ## A run's token usage per agent, from its session transcripts: 
 pipeline-usage-test: ## The usage sum on planted transcripts: one count per reply, advisor calls, cache writes by lifetime, cold calls, its refusals (TYRE-498)
 	node scripts/pipeline-usage.test.mjs
 
+# Literal make, not $(MAKE): make runs a $(MAKE) line even under make -n, and
+# the script clears MAKEFLAGS, so a dry run would start a real gate (TYRE-498).
+.PHONY: pipeline-lint-log
+pipeline-lint-log: ## make lint into LOG, printing only the verdict and, on red, the last 40 lines (TYRE-498)
+	@bash scripts/pipeline-gate-log.sh "$$LOG" make lint
+
+.PHONY: pipeline-test-log
+pipeline-test-log: ## make test into LOG, printing only the verdict and, on red, the last 40 lines (TYRE-498)
+	@VITEST_MAX_WORKERS=4 bash scripts/pipeline-gate-log.sh "$$LOG" make test
+
+.PHONY: pipeline-gate-log-test
+pipeline-gate-log-test: ## The gate log's verdict, red tail, cleared environment and refusals, direct and through make (TYRE-498)
+	bash scripts/pipeline-gate-log.test.sh
+
 .PHONY: hooks-install
 hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main (TYRE-473)
 	@git config core.hooksPath .githooks
@@ -382,7 +403,7 @@ guard-check-test: ## The guard check's rows on a temp repository, with a stub gh
 	bash scripts/guard-check.test.sh
 
 .PHONY: hooks-test
-hooks-test: ## The hooks: each one settings.json names and .githooks/pre-push is executable, the connector allow rules, the make wiring, the gh hook's registration and cases, and 35 real pushes through the pre-push hook (TYRE-473)
+hooks-test: ## The hooks: the pipe hook refuses a gate piped into anything, each one settings.json names and .githooks/pre-push is executable, the connector allow rules, the make wiring, the gh hook's registration and cases, and 35 real pushes through the pre-push hook (TYRE-473)
 	bash scripts/hooks.test.sh
 
 ## ---------------------------------------------------------------- aggregate
@@ -455,7 +476,7 @@ lint: py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bi
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test ## Every test in the repo
+test: db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test hooks-test guard-check-test ## Every test in the repo
 
 .PHONY: check
 check: hooks-install fmt lint test ## What CI runs. Run this before you commit.
