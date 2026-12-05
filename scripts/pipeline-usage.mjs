@@ -111,6 +111,12 @@ const promptText = (content) => {
   return content.find((b) => b?.type === 'text' && typeof b.text === 'string')?.text ?? '';
 };
 
+// A user entry is a prompt, text or not, unless it is only tool results,
+// which answer a reply.
+const isPrompt = (content) =>
+  typeof content === 'string' ||
+  (Array.isArray(content) && content.some((b) => b?.type !== 'tool_result'));
+
 // A local command's caveat and its output, which no reply answers.
 const LOCAL_COMMAND_TEXT = /^\s*<local-command-(caveat|stdout|stderr)>/;
 
@@ -166,8 +172,9 @@ function read(dir, opts) {
   let skippedLines = 0;
   for (const path of transcripts(dir)) {
     // A session is named by the first prompt a reply answered, so a meta
-    // entry (a caveat, a skill's expanded text), a compaction summary, a local
-    // command's output and a local command such as /clear never name it.
+    // entry (a caveat, a skill's expanded text), a compaction summary and a
+    // local command's output never name it, and a local command such as /clear
+    // gives way to the prompt after it, text or not.
     const file = { path, session: null, prompt: null, firstPrompt: null };
     files.push(file);
     for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -182,9 +189,10 @@ function read(dir, opts) {
       }
       if (typeof entry.sessionId === 'string') file.session ??= entry.sessionId;
       const said = entry.isMeta !== true && entry.isCompactSummary !== true;
-      if (entry.type === 'user' && file.firstPrompt === null && said) {
-        const text = promptText(entry.message?.content);
-        if (text && !LOCAL_COMMAND_TEXT.test(text)) file.prompt = text;
+      const content = entry.message?.content;
+      if (entry.type === 'user' && file.firstPrompt === null && said && isPrompt(content)) {
+        const text = promptText(content);
+        if (!LOCAL_COMMAND_TEXT.test(text)) file.prompt = text;
       }
       const m = entry.message;
       if (entry.type !== 'assistant' || !m?.usage || typeof m.id !== 'string') continue;
