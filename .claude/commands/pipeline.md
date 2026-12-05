@@ -471,17 +471,51 @@ line is `Fix <id>:`.
 The classes
 are `docs/how-work-runs.md`'s, Which bugs a branch fixes (U191), and severity
 is its Severity; the flags `rule 1-3`
-and `spec` are defined in `/review-pr` step 5. Run the gate,
-here and in Hand-over, as `make lint`, then `VITEST_MAX_WORKERS=4 make test`,
+and `spec` are defined in `/review-pr` step 5.
+
+Run the gate, here and in Hand-over, as
+`make pipeline-lint-log LOG=<state dir>/gate-<short sha>-<HHMMSS>-lint.log`,
+then
+`make pipeline-test-log LOG=<state dir>/gate-<short sha>-<HHMMSS>-test.log`,
 each in the foreground, unpiped, Bash timeout 600000 ms (docs/lessons.md,
-2026-10-01); never `make fmt`, which rewrites files. A web-test timeout in
-a file the branch did not touch is re-run once before it counts as red.
-Record every gate you run as `Gate: <full sha>; lint exit <code>, test exit
-<code | n/a>; <UTC time>`, the sha from `git rev-parse HEAD`, and `n/a` when
-lint was red and the test did not run. A head is gated once: where this
-playbook runs the gate, first read the `Gate:` lines; when one records lint
-exit 0 and test exit 0 for HEAD's full sha and `git status --porcelain` prints
-nothing, that gate stands and is not run again.
+2026-10-01); never `make fmt`, which rewrites files. Each step writes its
+output to its log and prints only a verdict, because the lead carries every
+gate's output for the rest of the run (TYRE-498, U259). Type `<short sha>`
+and `<HHMMSS>` into the make call literally, never as `$(...)`.
+`<short sha>` is the first 12 characters of HEAD's full sha, the one read
+with `git rev-parse HEAD` for the `Gate:` line. `<HHMMSS>` is what
+`date -u +%H%M%S` prints just before the step starts, a fresh reading each
+time a step runs, so a second gate of the same head, or the web-test
+timeout re-run, never overwrites a log a fix input names.
+
+A step's result is its `gate log <log>: exit <code>` line, which on red
+ends `, last 40 lines:` and is followed by those lines; the code recorded
+is that line's. For a call with no such line in its output, take the first
+case that fits:
+
+- **No log was written**, after a refusal of the log path or a typo in the
+  call: fix the call and run it again.
+- **The call moved to the background**, past the Bash limit: it is still
+  running. Wait to be woken by its exit, as for the review script (Review
+  loop step 3), then find the verdict with
+  `rg -n '^gate log .*: exit [0-9]+$' "<log>"` and take the last match.
+  Never start a gate while another may still be running: both reset the one
+  shared database.
+- **Any other call with no verdict line**, such as one killed after its log
+  was written: run the step again.
+
+A web-test timeout in a file the branch did not touch is re-run once
+before it counts as red. On red the call has printed the log's last 40
+lines. Read nothing more, unless the web-test timeout rule needs every
+failing test file and those lines do not show them all: then list them
+with `rg -n` on the test log for vitest's failure lines. Record every gate
+you run as `Gate: <full sha>; lint exit <code>, test exit <code | n/a>; logs <lint log>[, <test log>]; <UTC time>`,
+the sha from `git rev-parse HEAD`, the logs being those of the runs whose
+exit codes it records, and `n/a`, with no test log, when lint was red and
+the test did not run. A head is gated once: where this playbook runs the
+gate, first read the `Gate:` lines; when one records lint exit 0 and test
+exit 0 for HEAD's full sha and `git status --porcelain` prints nothing,
+that gate stands and is not run again.
 
 1. `base=$(git merge-base origin/develop HEAD)`; record it as
    `Review base:`. A docs-only diff `base...HEAD`, by the definition in
@@ -711,7 +745,7 @@ matches; each ends in one action.
 | C   | `STATUS: stopped`: a blocking finding's fix would contradict the spec, or needs a live environment step or a decision the fixer cannot make | Stop (Live step or decision) on that finding, unless an answer for it is already recorded. Record the answer under the finding's ID. An answer that orders or shapes a fix keeps the finding open, so the next input file carries it with the answer (step 7); one that leaves the finding as it is closes it (step 6). Then go on from row D.                                                                                         |
 | D   | `git status --porcelain` prints anything                                                                                                    | Stop (The run cannot go on) for the owner's keep-or-discard call. The owner commits or discards the edits; once the tree is clean, close the round again from row D.                                                                                                                                                                                                                                                                   |
 | E   | `git rev-list <before>..HEAD` prints nothing                                                                                                | Close with `after=<before>`, re-review `none`, and go to step 6. An empty range has nothing to re-review (U196).                                                                                                                                                                                                                                                                                                                       |
-| F   | The gate (Review loop, above, which says when a recorded one stands), run now, is red                                                       | In round 1, 2, 3, `owner-<n>` or `minor` with no `fix-<id>-gate-input.md` yet: write it, holding each failing command, its exit code and its output as one finding marked `on-path (red gate, <UTC time>)`, dispatch one fresh fixer with it and `git log <before>..HEAD`, and close the round again. Otherwise it is a second red (a `gate` or `ci` round's first red is its second): stop (Red gate), and do what the owner answers. |
+| F   | The gate (Review loop, above, which says when a recorded one stands), run now, is red                                                       | In round 1, 2, 3, `owner-<n>` or `minor` with no `fix-<id>-gate-input.md` yet: write it, holding each failing command (`make lint`, or `VITEST_MAX_WORKERS=4 make test`), its exit code, its log's path and the lines the step printed, as one finding marked `on-path (red gate, <UTC time>)`, and a line telling the fixer to read the log itself; dispatch one fresh fixer with it and `git log <before>..HEAD`, and close the round again. Otherwise it is a second red (a `gate` or `ci` round's first red is its second): stop (Red gate), and do what the owner answers. |
 | G   | The gate is green                                                                                                                           | Close with `after=<HEAD>` and both exit codes, and go to Re-review `<id>` (step 8).                                                                                                                                                                                                                                                                                                                                                    |
 
 Closing (rows E and G) fills the same fields on every `Fix <id>:` line:
@@ -736,10 +770,12 @@ Give each fixer this brief verbatim, its placeholders filled:
 1. Run the gate (Review loop) yourself on every run, loop or no loop, unless a
    `Gate:` line already stands for HEAD (Review loop, above).
    Non-zero: a gate fix (round `gate`, stage `gate fix`). Write
-   `<state dir>/gate-fix.md` with each failing command, its exit code and
-   its output, each as one finding marked
-   `on-path (red gate, <UTC time>)`, and run it as a round outside the two
-   (Review loop), that file being its input file.
+   `<state dir>/gate-fix.md` with each failing command (`make lint`, or
+   `VITEST_MAX_WORKERS=4 make test`), its exit code, its log's path and the
+   lines the step printed, each as one finding marked
+   `on-path (red gate, <UTC time>)`, and a line telling the fixer to read
+   the log itself. Run it as a round outside the two (Review loop), that
+   file being its input file.
 2. Write `<state dir>/pr-body.md` from `.github/pull_request_template.md`:
    one `Closes` line per key; "How it ran" with the spec path, or each
    key's small-fix plan with the reason for its call, the red-team verdict
@@ -918,7 +954,7 @@ Give each fixer this brief verbatim, its placeholders filled:
 - Review <k>: <from>...<to>; code review <model keys>, <n> findings; introduced <n>, on-path <n>, spec <n>, unrelated <n>, not a bug <n>; rule 1-3 <n>; scope <m> outside; report <path>
 - Unrelated: <finding>: <ticket>, commented | raised
 - Fix <id>: before=<sha>; started | after=<sha>; lint exit <code | n/a>, test exit <code | n/a>; reports <path>[, <retry path>][, <gate report path>][, <gate retry path>]; re-review <path | none>[; net done]
-- Gate: <full sha>; lint exit <code>, test exit <code | n/a>; <UTC time>
+- Gate: <full sha>; lint exit <code>, test exit <code | n/a>; logs <lint log>[, <test log>]; <UTC time>
 - Minors left open: <finding ID>, <file:line>, <what is wrong>
 - Design audit candidates: <mechanism>; files: <paths>; findings: <IDs>; fixed <n> times (<where>); report <paths>
 - Set aside: <finding ID>: <reason>
