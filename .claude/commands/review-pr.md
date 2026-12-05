@@ -45,7 +45,8 @@ does not use step 2: it runs the review and the auditors in place by
    first review wrote down what is in force (TYRE-498, U259); it still reads
    everything else this step names. It looks up a ticket or an SRS ID only
    when a finding rests on a ticket line or a requirement the section
-   lacks, and then only that ticket or that ID. With `from`, it also reads
+   lacks, or holds too briefly to judge the finding, and then only that
+   ticket or that ID. With `from`, it also reads
    the ticket comments created no earlier than a day before its previous
    report was last modified, so that a ruling made during or since that
    review is read. With `from` and no report to read, or a previous report
