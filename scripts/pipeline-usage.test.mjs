@@ -158,6 +158,16 @@ write(join(labels, `${LEAD2}.jsonl`), [
   meta(user(LEAD2, 1, 'You are the lead for TYRE-2.')),
   assistant(LEAD2, 10, 'l1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
 ]);
+// A local command, then a prompt that is an image with no text.
+const PICTURE = '56565656-0000-4000-8000-000000000010';
+const IMAGE = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBO' } };
+write(join(labels, `${PICTURE}.jsonl`), [
+  meta(user(PICTURE, 0, CAVEAT)),
+  user(PICTURE, 1, local('model')),
+  user(PICTURE, 2, '<local-command-stdout>Set model to x</local-command-stdout>'),
+  user(PICTURE, 3, [IMAGE]),
+  assistant(PICTURE, 10, 'i1', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
+]);
 // Line breaks and a tab in a command's arguments and a subagent's description.
 const BROKEN = '12121212-0000-4000-8000-000000000008';
 write(join(labels, `${BROKEN}.jsonl`), [
@@ -177,13 +187,16 @@ writeFileSync(
   join(labels, BROKEN, 'subagents', 'agent-y.meta.json'),
   JSON.stringify({ agentType: 'general-purpose', description: 'Fix\r\nround\t2 |gate|' }),
 );
-// A continued session: a reply before any prompt, then the prompt and the
-// compaction summary Claude Code writes, which is not marked meta.
+// A continued session: a reply, its tool's result and the reply after it
+// before any prompt, then the prompt and the compaction summary Claude Code
+// writes, which is not marked meta.
 const continued = join(root, 'continued');
 mkdirSync(continued, { recursive: true });
 const GOON = '34343434-0000-4000-8000-000000000009';
 write(join(continued, `${GOON}.jsonl`), [
   assistant(GOON, 0, 'g0', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
+  user(GOON, 1, [{ type: 'tool_result', tool_use_id: 't0', content: 'done' }]),
+  assistant(GOON, 2, 'g2', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
   user(GOON, 5, 'Carry on with the review'),
   { ...user(GOON, 6, 'This session is continued from a previous one.'), isCompactSummary: true },
   assistant(GOON, 10, 'g1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
@@ -369,6 +382,7 @@ try {
     'Sum the usage of the last run',
   );
   eq('a command keeps its name over its expanded text', agentOf(LEAD2), '/pipeline TYRE-2');
+  eq('a local command gives way to a prompt with no text', agentOf(PICTURE), '(no prompt)');
   eq(
     'a reply before any prompt waits for the first prompt a reply answers',
     JSON.parse(run('--dir', continued, '--json', ...SINCE).out).rows[0]?.agent,
@@ -385,9 +399,9 @@ try {
     agentOn('claude-sonnet-5-5')?.agent,
     'general-purpose: Fix round 2 |gate|',
   );
-  // Five rows, the header, its rule and the total, each on one line.
+  // Six rows, the header, its rule and the total, each on one line.
   const rowLines = run('--dir', labels, ...SINCE).out.split('\n').filter((l) => l.includes('|'));
-  eq('each table row is one line', rowLines.length, 8);
+  eq('each table row is one line', rowLines.length, 9);
   eq('and every one starts the row', rowLines.every((l) => l.startsWith('| ')), true);
 
   // Fast mode per token in nano-USD, the cache multipliers on top: Opus
