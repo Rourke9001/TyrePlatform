@@ -237,7 +237,7 @@ Each row is a gate of the local `make check`, in its order.
 | `lint`: `infra-lint`, the two workflow checks and their self-tests | unchanged |
 | `lint`: web format, eslint, stylelint, typecheck, ruff, comment style, Go pins, money paths, job log contract, `web-bundle` | unchanged |
 | `test`: `db-reset`, `db-test`, `db-test-privileged` | unchanged recipes, on the environment's commands, after section 3's `db-up` |
-| `test`: `db-provision-test` | `scripts/provision-tenant.test.sh` with `PSQL="psql -h localhost -p $(PG_PORT) -U postgres"`, `MIGRATE="migrate -path=db/migrations"` and `PG_HOSTPORT=localhost:$(PG_PORT)` |
+| `test`: `db-provision-test` | `scripts/provision-tenant.test.sh` with `PSQL="psql -h localhost -p $(PG_PORT) -U postgres"`, `MIGRATE="migrate -path=db/migrations"` and `PG_HOSTPORT=localhost:$(PG_PORT)` _Amended by lead's call 13: the migrate is the command word of the environment's `MIGRATE`, not a `migrate` on `PATH`._ |
 | `test`: `api-test` | `go test -count=1 -tags devheader ./...` in `api/`, with the three `TEST_*` URLs the environment set |
 | `test`: `web-test` | unchanged |
 | `test`: `web-production` | skipped and named |
