@@ -53,7 +53,10 @@ Work ticket **$ARGUMENTS** through the five stages in
     alone get one Minor batch session the same way, which adds a
     `Minor batch: <before>..<after>` Decisions line. In the brief,
     `<input path>` is the review report's path and `<reply path>` is
-    `fixer-<short head sha>.md`, for the head the session starts from, in
+    `fixer-<short head sha>-<HHMMSS>.md`, for the head the session starts
+    from and the UTC time it starts (`<HHMMSS>` as the gate logs read it,
+    `.claude/commands/pipeline.md`, Review loop), so a second session from
+    the same head never writes over the first one's report. It goes in
     the same `.superpowers/sdd/<date>-review-pr<n>/` directory of the main
     checkout, so the session writes its report there and replies with that
     path and its `STATUS:` line. The brief runs only the
