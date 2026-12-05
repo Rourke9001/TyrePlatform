@@ -63,10 +63,17 @@ check_env() {
     value=${!name-}
     read -ra words <<<"$value"
     i=0
-    while [ "$i" -lt "${#words[@]}" ] && [[ "${words[$i]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
-      i=$((i + 1))
-    done
-    if [ -z "$value" ]; then
+    # A command's first word follows its assignments; a URL may be a libpq
+    # keyword/value DSN, all NAME=value words, so its first word is read.
+    case $name in
+      TEST_*) ;;
+      *)
+        while [ "$i" -lt "${#words[@]}" ] && [[ "${words[$i]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+          i=$((i + 1))
+        done
+        ;;
+    esac
+    if [ "${#words[@]}" -eq 0 ]; then
       echo "cloud mode: $name is unset or empty. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
       problems=$((problems + 1))
     elif [ "$i" -ge "${#words[@]}" ]; then
