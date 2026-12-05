@@ -325,13 +325,16 @@ check_case "Q7 no hooksPath fails row 1 in cloud mode" 1 F1 --cloud
 good
 check_case "U1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra U1 "no usage line"; }
 
-# The make contract: CLOUD=1, not --cloud.
-mk_last() { make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
+# The make contract: CLOUD=1, not --cloud. A caller's CLOUD=1, as a
+# cloud-mode make test hands it down, is cleared or it reaches M2 (TYRE-497).
+mk_last() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
 out=""
 got=$(mk_last guard-check CLOUD=1)
 case "$got" in *"guard-check.sh --cloud") echo "PASS: M1 make guard-check CLOUD=1 passes --cloud" ;; *) fail_case M1 "printed '$got'" ;; esac
 got=$(mk_last guard-check)
 case "$got" in *"--cloud"*) fail_case M2 "printed '$got'" ;; *"guard-check.sh") echo "PASS: M2 make guard-check passes no argument" ;; *) fail_case M2 "printed '$got'" ;; esac
+got=$(CLOUD=1 MAKEFLAGS=' -- CLOUD=1' mk_last guard-check)
+case "$got" in *"--cloud"*) fail_case M3 "printed '$got'" ;; *"guard-check.sh") echo "PASS: M3 the make cases ignore a caller's CLOUD" ;; *) fail_case M3 "printed '$got'" ;; esac
 
 if [ "$fails" -ne 0 ]; then
   echo "$fails GUARD CHECK CASE(S) FAILED"
