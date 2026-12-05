@@ -516,7 +516,8 @@ A web-test timeout in a file the branch did not touch is re-run once
 before it counts as red. On red the call has printed the log's last 40
 lines. Read nothing more, unless the web-test timeout rule needs every
 failing test file and those lines do not show them all: then list them
-with `rg -n` on the test log for vitest's failure lines. Record every gate
+with `rg -n -F ' FAIL ' "<test log>"`, which matches the line vitest prints
+for each failing test, ` FAIL  <file> > <test>`. Record every gate
 you run as `Gate: <full sha>; lint exit <code>, test exit <code | n/a>; logs <lint log>[, <test log>]; <UTC time>`,
 the sha from `git rev-parse HEAD`, the logs being those of the runs whose
 exit codes it records, and `n/a`, with no test log, when lint was red and
