@@ -574,7 +574,9 @@ that gate stands and is not run again.
    > `<state dir>/findings-<k>.md`. The code review's own count is <n,
    > from its `REVIEW: ok` line>; at 0 the lead has read its whole reply
    > as a clean review (Review loop step 3), so say that after the report's
-   > first line. Previous report: `<path>`, or none.
+   > first line. Previous report: <the path of the latest `review-<j>.md`
+   > written before review <k>, or none for review 0>; with one, step 1's
+   > Sources in force stand in for the tickets and the SRS.
    > Owner answers so far: <from the state file>. Give every raw item a
    > severity by `docs/how-work-runs.md`, Severity, before anything else. Give
    > the full pass of steps 4 and 5, the disproof against the code and the
@@ -598,7 +600,14 @@ that gate stands and is not run again.
    review (Before anything, step 5), so it is written only in step 4, after
    the verifier.
 4. **Read `review-<k>.md` yourself.** You decide on its text, never on a
-   count the verifier reports; take the counts from its class words. Every
+   count the verifier reports; take the counts from its class words. Leave
+   out its `## Sources in force` section, which holds no finding and is
+   carried for the next verifier (TYRE-498, U259):
+   `rg -n -e '^## Sources in force$' -e '^## Cited files$' "<state dir>/review-<k>.md"`
+   prints the two headings' lines; read the report up to the first, then
+   from the second to the end, which holds the `Scope:` line. Read it whole
+   when either heading is missing or printed twice, or `## Cited files`
+   comes first. Every
    item in `findings-<k>.md`, whatever its severity and whoever gave it
    (`/code-review`, an auditor or the implementer), must appear in the
    report as kept with its severity and class, as dropped with a reason,
