@@ -2,17 +2,18 @@
 # Tenant provisioning, activation and the demonstration load, proved on two
 # fresh databases of their own, never tyre, so the suite's pins and its tenant
 # sweep stay defined on the fixture (TYRE-374). make db-provision-test runs it
-# locally and the CI database job runs it last. Step 16 replays 000060's data
-# step on a third (TYRE-326). Step 17 migrates a fourth as a stand-in for
-# tyreadmin, proves 000061 to 000063 up, down and up again there, and probes
-# the daily job's tenant listing under that owner (TYRE-472, TYRE-99,
-# TYRE-371).
+# locally and in a cloud session (TYRE-497), and the CI database job runs it
+# last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
+# migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 up,
+# down and up again there, and probes the daily job's tenant listing under
+# that owner (TYRE-472, TYRE-99, TYRE-371).
 #
-# Environment, set by both callers:
+# Environment, set by each caller (make db-provision-test locally and in a
+# cloud session, and the CI database job):
 #   PSQL         a superuser psql command naming no database; SQL goes in on
 #                stdin, because the container cannot see host paths
-#   MIGRATE      golang-migrate up to -path=/migrations
-#   PG_HOSTPORT  where the migrate container reaches Postgres
+#   MIGRATE      a golang-migrate command with its -path and no -database
+#   PG_HOSTPORT  where migrate reaches Postgres
 #   PYTHON       default python3
 #   PROVISION_TEST_DB_ONLY=1 skips the unit tests, only to prove a database
 #                check can fail on a mutation they would also catch

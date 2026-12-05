@@ -446,6 +446,83 @@ ok "D10 db-reset starts Postgres the cloud way"
 [ "$(nth "$(dry -- db-up)" 1)" = 'docker compose up -d postgres' ]
 ok "D11 local db-up still runs docker"
 
+# ---------------------------------------------------------------- the gates
+
+skip1="SKIPPED in a cloud session: api-release-check: the check is the image's own build stage. CI runs it: Go, Release binary names no dev header."
+skip2="SKIPPED in a cloud session: Bicep lint and build-params: the Bicep CLI runs from a Docker image. CI runs it: Infrastructure and workflows, Bicep and workflow lint."
+skip3="SKIPPED in a cloud session: actionlint: actionlint runs from a Docker image. CI runs it: Infrastructure and workflows, Bicep and workflow lint."
+skip4="SKIPPED in a cloud session: web-production: the cloud's network does not allow Playwright's Chromium download. CI runs it: Browser smoke, Production bundle under its CSP."
+
+has "C1 local db-up runs docker" "$base" 'docker compose up -d postgres'
+has_line_with "C1 local fmt runs docker" "$base" 'docker run' 'gofmt -w .'
+has_line_with "C1 local gofmt check runs docker" "$base" 'docker run' 'gofmt -l .'
+has_line_with "C1 local vet runs docker" "$base" 'docker run' 'go vet -tags devheader ./...'
+has_line_with "C1 local staticcheck runs docker" "$base" 'docker run' 'go tool staticcheck -tags devheader ./...'
+has_line_with "C1 local go test runs docker" "$base" 'docker run' 'go test -tags devheader ./...'
+has "C1 local release check builds the image stage" "$base" 'docker build --target build --output type=cacheonly api'
+has "C1 local Bicep builds its image" "$base" 'docker build -q -t tyre-bicep:'
+has "C1 local actionlint runs its image" "$base" 'rhysd/actionlint'
+has "C1 local provisioning test uses the container's psql" "$base" 'PSQL="docker exec -i tyre-pg psql -U postgres"'
+has "C1 local web-production downloads Chromium" "$base" 'npx playwright install chromium'
+lacks "C1 local mode skips nothing" "$base" 'SKIPPED in a cloud session'
+
+for v in 'check CLOUD=1' 'CLOUD=1 check' 'CLAUDE_CODE_REMOTE=true check'; do
+  case $v in
+    'check CLOUD=1') out=$(dry -- check CLOUD=1) ;;
+    'CLOUD=1 check') out=$(dry CLOUD=1 -- check) ;;
+    *) out=$(dry CLAUDE_CODE_REMOTE=true -- check) ;;
+  esac
+  st=$?
+  rest=$(grep -v -e '^echo "SKIPPED in a cloud session: ' -e '^echo "Cloud mode (' <<<"$out")
+  [ "$st" -eq 0 ] && ! grep -qiw docker <<<"$rest" && [[ "$rest" != *'npx playwright'* ]]
+  ok "C2 $v runs no docker command and no browser download"
+done
+
+cloud=$(dry -- check CLOUD=1)
+selected_gofmt='"$(go env GOROOT)/bin/gofmt"'
+for want in \
+  "cd api && $selected_gofmt -w ." \
+  "cd api && sh -c 'test -z \"\$($selected_gofmt -l .)\" || { $selected_gofmt -l .; echo \"run make fmt\"; exit 1; }'" \
+  'cd api && go vet -tags devheader ./...' \
+  'cd api && go tool staticcheck -tags devheader ./...' \
+  'cd api && go test -count=1 -tags devheader ./...' \
+  'PSQL="psql -h localhost -p 5433 -U postgres"' \
+  'MIGRATE="migrate -path=db/migrations"' \
+  'PG_HOSTPORT=localhost:5433 PYTHON=' \
+  'bash scripts/provision-tenant.test.sh' \
+  'node scripts/check-workflow-timeouts.mjs --self-test' \
+  'cd web && npm test'; do
+  has "C3 the cloud run holds: $want" "$cloud" "$want"
+done
+
+lint=$(dry -- lint CLOUD=1)
+[ "$(count_of "$lint" 'SKIPPED in a cloud session: ')" -eq 3 ]
+ok "C4 make lint skips three"
+in_order "C4 the lint skips hold CI's order" "$lint" 'go tool staticcheck' "$skip1" "$skip2" "$skip3" \
+  'node scripts/check-workflow-timeouts.mjs --self-test' 'cd web && npm run format:check'
+t=$(dry -- test CLOUD=1)
+[ "$(count_of "$t" 'SKIPPED in a cloud session: ')" -eq 1 ]
+ok "C4 make test skips one"
+in_order "C4 the test skip holds its place" "$t" 'cd web && npm test' "$skip4" 'bash scripts/deploy-gate.test.sh'
+for pair in "api-release-check:$skip1" "web-production:$skip4"; do
+  target=${pair%%:*}
+  want=${pair#*:}
+  if [ "$(dry -- "$target" CLOUD=1)" != "echo \"$want\"" ]; then
+    fail "C4 not run: make -n $target CLOUD=1 is not its skip line alone, and the local recipe is real"
+  else
+    run_make -- "$target" CLOUD=1
+    [ "$rc" -eq 0 ] && [ "$out" = "$want" ]
+    ok "C4 make $target CLOUD=1 prints its skip line and passes"
+  fi
+done
+
+in_order "C5 the URL check comes before the database and the Go tests" "$t" \
+  'bash scripts/cloud-preflight.sh env' 'bash scripts/cloud-db-up.sh 5433' 'cd api && go test -count=1'
+
+gofmt_lines=$(grep -F gofmt <<<"$cloud")
+[ "$(count_of "$gofmt_lines" '')" -eq 2 ] && [[ "${gofmt_lines//$selected_gofmt/}" != *gofmt* ]]
+ok "C6 the cloud run never calls the gofmt on PATH"
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails CLOUD PATH CASE(S) FAILED"
   exit 1
