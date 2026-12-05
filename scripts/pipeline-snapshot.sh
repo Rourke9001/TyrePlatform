@@ -18,7 +18,6 @@ if ! top=$(git rev-parse --show-toplevel 2>/dev/null); then
   echo "pipeline-snapshot: not inside a git work tree" >&2
   exit 1
 fi
-head=$(git rev-parse HEAD 2>/dev/null) || head=none
 
 mtime() { date -u -r "$1" +%FT%T.%NZ 2>/dev/null; }
 
@@ -34,6 +33,7 @@ digest() {
 plan_time=$(mtime "$plan") || plan_time=absent
 # A failed git call prints no line, since the hash of its empty output would
 # read as a clean tree; git's message is on stderr (TYRE-498).
+head=$(git rev-parse HEAD) || exit 1
 tree=$(digest git --no-optional-locks status --porcelain) || exit 1
 numstat=$(digest git --no-optional-locks diff HEAD --numstat) || exit 1
 
