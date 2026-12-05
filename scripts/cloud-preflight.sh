@@ -50,7 +50,7 @@ check_go() {
     echo "cloud mode: go env GOROOT failed in api/; a failed toolchain download prints Go's own error above this line" >&2
     return 1
   fi
-  # lint's gofmt check passes when the binary is missing, so it stops here.
+  # lint's gofmt check would stop on the shell's own error; this names the path.
   if [ ! -x "$goroot/bin/gofmt" ]; then
     echo "cloud mode: no executable gofmt at $goroot/bin/gofmt, the toolchain Go selects in api/" >&2
     return 1
