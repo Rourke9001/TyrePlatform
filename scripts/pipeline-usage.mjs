@@ -103,6 +103,9 @@ const promptText = (content) => {
   return content.find((b) => b?.type === 'text' && typeof b.text === 'string')?.text ?? '';
 };
 
+// A local command's caveat and its output, which no reply answers.
+const LOCAL_COMMAND_TEXT = /^\s*<local-command-(caveat|stdout|stderr)>/;
+
 function label(path, firstPrompt) {
   if (basename(dirname(path)) === 'subagents') {
     const meta = path.replace(/\.jsonl$/, '.meta.json');
@@ -149,7 +152,10 @@ function read(dir, opts) {
   const files = [];
   let skippedLines = 0;
   for (const path of transcripts(dir)) {
-    const file = { path, session: null, firstPrompt: null };
+    // A session is named by the prompt its first reply answered, so a meta
+    // entry (a caveat, a skill's expanded text), a local command's output and
+    // a local command such as /clear before that prompt never name it.
+    const file = { path, session: null, prompt: null, firstPrompt: null };
     files.push(file);
     for (const line of readFileSync(path, 'utf8').split('\n')) {
       if (!line.trim()) continue;
@@ -162,13 +168,14 @@ function read(dir, opts) {
         continue;
       }
       if (typeof entry.sessionId === 'string') file.session ??= entry.sessionId;
-      if (entry.type === 'user' && file.firstPrompt === null) {
+      if (entry.type === 'user' && file.firstPrompt === null && entry.isMeta !== true) {
         const text = promptText(entry.message?.content);
-        if (text) file.firstPrompt = text;
+        if (text && !LOCAL_COMMAND_TEXT.test(text)) file.prompt = text;
       }
       const m = entry.message;
       if (entry.type !== 'assistant' || !m?.usage || typeof m.id !== 'string') continue;
       if (typeof m.model !== 'string' || m.model.startsWith('<')) continue;
+      file.firstPrompt ??= file.prompt ?? '';
       const at = Date.parse(entry.timestamp);
       // A reply is written once per content block with the same usage, and a
       // streamed partial can carry a smaller output count, so each id counts
