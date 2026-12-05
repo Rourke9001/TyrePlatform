@@ -136,7 +136,10 @@ path and walks the stages by hand.
    `superpowers:executing-plans` instead, because a teammate cannot collect
    its subagents' results (ADR-0018, ADR-0023), and runs `/comment-audit`'s
    pass on its own comments and fixes them before it reports ready (U219).
-   Run `make check`. Under
+   Run `make check`. In a cloud session `make check` runs the gates that
+   need no Docker and names each one it leaves to CI; the PR's CI is then
+   the full gate, and the work is not ready for the merge until CI is green
+   on the pushed head (TYRE-497). Under
    `/ticket` the PR opens now; under `make pipeline` it opens after the
    review loop.
 5. **Code review.** Every PR that is not docs-only gets this stage. A diff
@@ -200,7 +203,9 @@ inside a fix round, the Minor batch included, a red gate gets one more fresh
 fixer in that round. A second red stops for the owner. The lead gates each head
 once: a head whose gate passed is not gated again. An out-of-round fix (an
 owner-ordered fix, a gate fix or a CI fix) that leaves a blocking finding open
-stops for the owner.
+stops for the owner. In a cloud session the lead's own gate is `make check`'s
+cloud set, so CI on the pushed head is the first run of the gates it skipped,
+and a red there is handled as above (TYRE-497).
 
 ### The Minor batch
 

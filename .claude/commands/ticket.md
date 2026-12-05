@@ -44,7 +44,9 @@ Work ticket **$ARGUMENTS** through the five stages in
     through the schedule test (`docs/how-work-runs.md`, Which bugs a branch
     fixes, U130): a ticket linked to this one if it passes, a line under "Set
     aside" in the PR body if it does not (U130).
-12. `make check`, then open the PR. Stop there. The code review is stage 5,
+12. `make check`, then open the PR. In a cloud session the PR's CI is the
+    full gate, so wait for it green on the pushed head before you tell the
+    owner the PR is ready for review (TYRE-497). Stop there. The code review is stage 5,
     and it runs in a separate session: tell the owner to run
     `/review-pr <n>` in a new session. Its fix rounds follow
     `docs/how-work-runs.md`, The review loop. A fix round, for a blocking
