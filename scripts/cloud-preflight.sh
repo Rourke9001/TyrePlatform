@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# What a cloud-mode gate checks before its first step (TYRE-497).
+# go: the Go that api/ selects is on api/go.mod's minor, since another minor
+# formats and vets differently (TYRE-379), and its own gofmt is there, since
+# the gofmt on PATH stays the installed one after a switch (the spec's lead's
+# call 12).
+# env: the six database variables come from the environment, since cloud mode
+# defines no default for them (TYRE-497).
+# Builtins and go only: its tests run it on a PATH of stubs.
+# usage: bash scripts/cloud-preflight.sh <go|env>
+set -uo pipefail
+
+usage() {
+  echo "usage: bash scripts/cloud-preflight.sh <go|env>" >&2
+  exit 2
+}
+[ "$#" -eq 1 ] || usage
+
+case ${BASH_SOURCE[0]} in
+  */*) here=${BASH_SOURCE[0]%/*} ;;
+  *) here=. ;;
+esac
+root=$(cd "$here/.." && pwd)
+
+check_go() {
+  local line want="" found goroot
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "${line%$'\r'}" =~ ^go[[:space:]]+([0-9]+\.[0-9]+)([^0-9]|$) ]]; then
+      want=${BASH_REMATCH[1]}
+      break
+    fi
+  done <"$root/api/go.mod"
+  if [ -z "$want" ]; then
+    echo "cloud mode: api/go.mod has no go line to check Go against" >&2
+    return 1
+  fi
+  cd "$root/api" || return 1
+  if ! command -v go >/dev/null 2>&1; then
+    echo "cloud mode needs Go $want for api/ (api/go.mod), found: no go on PATH" >&2
+    return 1
+  fi
+  if ! found=$(go env GOVERSION) || [ -z "$found" ]; then
+    echo "cloud mode: go env GOVERSION failed in api/; a failed toolchain download prints Go's own error above this line" >&2
+    return 1
+  fi
+  if ! [[ "$found" =~ ^go([0-9]+\.[0-9]+)([^0-9]|$) ]] || [ "${BASH_REMATCH[1]}" != "$want" ]; then
+    echo "cloud mode needs Go $want for api/ (api/go.mod), found: $found; a Go that cannot switch toolchains (GOTOOLCHAIN=local) reports its installed version here" >&2
+    return 1
+  fi
+  if ! goroot=$(go env GOROOT) || [ -z "$goroot" ]; then
+    echo "cloud mode: go env GOROOT failed in api/; a failed toolchain download prints Go's own error above this line" >&2
+    return 1
+  fi
+  # lint's gofmt check passes when the binary is missing, so it stops here.
+  if [ ! -x "$goroot/bin/gofmt" ]; then
+    echo "cloud mode: no executable gofmt at $goroot/bin/gofmt, the toolchain Go selects in api/" >&2
+    return 1
+  fi
+}
+
+check_env() {
+  local name value words i problems=0
+  for name in PSQL_SUPER PSQL_APP MIGRATE TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL; do
+    value=${!name-}
+    read -ra words <<<"$value"
+    i=0
+    while [ "$i" -lt "${#words[@]}" ] && [[ "${words[$i]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+      i=$((i + 1))
+    done
+    if [ -z "$value" ]; then
+      echo "cloud mode: $name is unset or empty. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
+      problems=$((problems + 1))
+    elif [ "$i" -ge "${#words[@]}" ]; then
+      echo "cloud mode: $name is not a command. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
+      problems=$((problems + 1))
+    elif [ "${words[$i]}" = docker ]; then
+      echo "cloud mode: $name is a docker command, and a cloud session has no Docker daemon. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
+      problems=$((problems + 1))
+    fi
+  done
+  [ "$problems" -eq 0 ]
+}
+
+case $1 in
+  go) check_go ;;
+  env) check_env ;;
+  *) usage ;;
+esac

@@ -161,6 +161,8 @@ jobs:
         run: make hooks-test
       - name: Guard check cases
         run: make guard-check-test
+      - name: Cloud path cases
+        run: make cloud-path-test
 
   api:
     name: Go
