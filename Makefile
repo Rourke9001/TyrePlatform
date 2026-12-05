@@ -601,7 +601,7 @@ fmt: $(CLOUD_PRE) py-tools-check ## Format everything. In a cloud session gofmt 
 # rides `npm run lint` above.
 .PHONY: lint
 lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, bundle. In a cloud session the Go steps run on the host and the three Docker gates are skipped and named (TYRE-497)
-	$(GO_API) sh -c 'test -z "$$($(GOFMT) -l .)" || { $(GOFMT) -l .; echo "run make fmt"; exit 1; }'
+	$(GO_API) sh -c 'out=$$($(GOFMT) -l .) || exit 1; test -z "$$out" || { echo "$$out"; echo "run make fmt"; exit 1; }'
 	$(GO_API) go vet -tags devheader ./...
 	$(GO_API) go tool staticcheck -tags devheader ./...
 	$(MAKE) api-release-check

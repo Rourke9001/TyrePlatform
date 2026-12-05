@@ -468,7 +468,7 @@ skip4="SKIPPED in a cloud session: web-production: the cloud's network does not 
 
 has "C1 local db-up runs docker" "$base" 'docker compose up -d postgres'
 has_line_with "C1 local fmt runs docker" "$base" 'docker run' 'gofmt -w .'
-has_line_with "C1 local gofmt check runs docker" "$base" 'docker run' 'gofmt -l .'
+has_line_with "C1 local gofmt check runs docker" "$base" 'docker run' "sh -c 'out=\$(gofmt -l .) || exit 1; test -z \"\$out\" || { echo \"\$out\"; echo \"run make fmt\"; exit 1; }'"
 has_line_with "C1 local vet runs docker" "$base" 'docker run' 'go vet -tags devheader ./...'
 has_line_with "C1 local staticcheck runs docker" "$base" 'docker run' 'go tool staticcheck -tags devheader ./...'
 has_line_with "C1 local go test runs docker" "$base" 'docker run' 'go test -tags devheader ./...'
@@ -495,7 +495,7 @@ cloud=$(dry -- check CLOUD=1)
 selected_gofmt='"$(go env GOROOT)/bin/gofmt"'
 for want in \
   "cd api && $selected_gofmt -w ." \
-  "cd api && sh -c 'test -z \"\$($selected_gofmt -l .)\" || { $selected_gofmt -l .; echo \"run make fmt\"; exit 1; }'" \
+  "cd api && sh -c 'out=\$($selected_gofmt -l .) || exit 1; test -z \"\$out\" || { echo \"\$out\"; echo \"run make fmt\"; exit 1; }'" \
   'cd api && go vet -tags devheader ./...' \
   'cd api && go tool staticcheck -tags devheader ./...' \
   'cd api && go test -count=1 -tags devheader ./...' \
@@ -535,6 +535,29 @@ in_order "C5 the URL check comes before the database and the Go tests" "$t" \
 gofmt_lines=$(grep -F gofmt <<<"$cloud")
 [ "$(count_of "$gofmt_lines" '')" -eq 2 ] && [[ "${gofmt_lines//$selected_gofmt/}" != *gofmt* ]]
 ok "C6 the cloud run never calls the gofmt on PATH"
+
+# The cloud lint's gofmt line, run on the stub go: a gofmt that fails with
+# nothing on stdout, as on a file it cannot parse, fails the check.
+mkdir -p "$work/goroot-lists/bin" "$work/goroot-broken/bin"
+printf '#!%s\necho bad.go\n' "$BASH" >"$work/goroot-lists/bin/gofmt"
+printf '#!%s\necho "bad.go:1:1: expected package" >&2\nexit 2\n' "$BASH" >"$work/goroot-broken/bin/gofmt"
+chmod +x "$work/goroot-lists/bin/gofmt" "$work/goroot-broken/bin/gofmt"
+check_line=$(grep -F -- ' -l .' <<<"$lint")
+if [ "$(count_of "$check_line" '')" -ne 1 ] || ! resolves "$sg:$PATH" go "$sg/go"; then
+  fail "C7 not run: no single gofmt check line in make -n lint CLOUD=1, or the stub go does not resolve"
+else
+  # fmt_check <GOROOT>: the line from the repo root with that GOROOT; sets out, rc.
+  fmt_check() {
+    out=$(cd "$root" && env "${cleared[@]}" PATH="$sg:$PATH" STUB_GOROOT="$1" bash -c "$check_line" 2>&1)
+    rc=$?
+  }
+  fmt_check "$work/goroot"
+  [ "$rc" -eq 0 ] && [ -z "$out" ]; ok "C7 a gofmt that lists nothing passes"
+  fmt_check "$work/goroot-lists"
+  [ "$rc" -eq 1 ] && [[ "$out" == *bad.go* && "$out" == *'run make fmt'* ]]; ok "C7 a gofmt that lists a file fails and names it"
+  fmt_check "$work/goroot-broken"
+  [ "$rc" -eq 1 ] && [[ "$out" == *'expected package'* && "$out" != *'run make fmt'* ]]; ok "C7 a gofmt that fails with nothing on stdout fails the check"
+fi
 
 if [ "$fails" -ne 0 ]; then
   echo "$fails CLOUD PATH CASE(S) FAILED"
