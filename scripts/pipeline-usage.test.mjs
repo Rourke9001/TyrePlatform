@@ -158,6 +158,25 @@ write(join(labels, `${LEAD2}.jsonl`), [
   meta(user(LEAD2, 1, 'You are the lead for TYRE-2.')),
   assistant(LEAD2, 10, 'l1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
 ]);
+// Line breaks and a tab in a command's arguments and a subagent's description.
+const BROKEN = '12121212-0000-4000-8000-000000000008';
+write(join(labels, `${BROKEN}.jsonl`), [
+  user(
+    BROKEN,
+    0,
+    '<command-message>review-pr</command-message>\n<command-name>/review-pr</command-name>\n<command-args>260\nhigh</command-args>',
+  ),
+  assistant(BROKEN, 10, 'k1', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
+]);
+mkdirSync(join(labels, BROKEN, 'subagents'), { recursive: true });
+write(join(labels, BROKEN, 'subagents', 'agent-y.jsonl'), [
+  user(BROKEN, 11, 'You fix review findings for TYRE-2'),
+  assistant(BROKEN, 12, 'k2', 'claude-sonnet-5-5', 'high', usage(1, 0, 0, 0, 1)),
+]);
+writeFileSync(
+  join(labels, BROKEN, 'subagents', 'agent-y.meta.json'),
+  JSON.stringify({ agentType: 'general-purpose', description: 'Fix\r\nround\t2 |gate|' }),
+);
 
 // Fast mode, which a reply records as `usage.speed`, in its own folder.
 const fast = join(root, 'fast');
@@ -318,6 +337,21 @@ try {
     'Sum the usage of the last run',
   );
   eq('a command keeps its name over its expanded text', agentOf(LEAD2), '/pipeline TYRE-2');
+  const agentOn = (model) => named.rows.find((r) => r.session === '12121212' && r.model === model);
+  eq(
+    'a line break in command arguments is a space',
+    agentOn('claude-opus-5-5')?.agent,
+    '/review-pr 260 high',
+  );
+  eq(
+    'a line break and a tab in a description are spaces',
+    agentOn('claude-sonnet-5-5')?.agent,
+    'general-purpose: Fix round 2 |gate|',
+  );
+  // Five rows, the header, its rule and the total, each on one line.
+  const rowLines = run('--dir', labels, ...SINCE).out.split('\n').filter((l) => l.includes('|'));
+  eq('each table row is one line', rowLines.length, 8);
+  eq('and every one starts the row', rowLines.every((l) => l.startsWith('| ')), true);
 
   // Fast mode per token in nano-USD, the cache multipliers on top: Opus
   // input 8000, 5 min write 10000, read 400, output 40000; Fable input

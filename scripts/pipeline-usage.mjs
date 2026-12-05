@@ -114,13 +114,18 @@ const promptText = (content) => {
 // A local command's caveat and its output, which no reply answers.
 const LOCAL_COMMAND_TEXT = /^\s*<local-command-(caveat|stdout|stderr)>/;
 
+// A label is one table cell, so each run of whitespace in it, a line break
+// included, is one space.
+const flat = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
+
 function label(path, firstPrompt) {
   if (basename(dirname(path)) === 'subagents') {
     const meta = path.replace(/\.jsonl$/, '.meta.json');
     if (existsSync(meta)) {
       try {
         const m = JSON.parse(readFileSync(meta, 'utf8'));
-        if (m.agentType) return [m.agentType, m.description].filter(Boolean).join(': ');
+        if (flat(m.agentType))
+          return [m.agentType, m.description].map(flat).filter(Boolean).join(': ');
       } catch {
         // An unreadable meta file costs the row its name, not its numbers.
       }
@@ -128,9 +133,9 @@ function label(path, firstPrompt) {
     return basename(path, '.jsonl');
   }
   const name = /<command-name>([^<]*)<\/command-name>/.exec(firstPrompt)?.[1];
-  if (name)
-    return `${name} ${/<command-args>([^<]*)<\/command-args>/.exec(firstPrompt)?.[1] ?? ''}`.trim();
-  return firstPrompt.replace(/\s+/g, ' ').trim().slice(0, LABEL_CHARS) || '(no prompt)';
+  if (flat(name))
+    return flat(`${name} ${/<command-args>([^<]*)<\/command-args>/.exec(firstPrompt)?.[1] ?? ''}`);
+  return flat(firstPrompt).slice(0, LABEL_CHARS) || '(no prompt)';
 }
 
 const count = (u) => ({
