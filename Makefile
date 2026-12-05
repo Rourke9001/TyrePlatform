@@ -390,7 +390,8 @@ pipeline-wait-test: ## The wait's refusals and a 1 s wait, direct and through ma
 
 # A is split into arguments at whitespace, with globbing off and no other
 # shell parsing, so a quote in it is a literal character and a path with a
-# space in it goes to the script by `node scripts/pipeline-usage.mjs` instead.
+# space in it goes to the script by `node scripts/pipeline-usage.mjs` instead
+# (TYRE-498).
 .PHONY: pipeline-usage
 pipeline-usage: ## A run's token usage per agent, from its session transcripts: make pipeline-usage A="--since 2026-11-25T05:00:00Z --until 2026-11-25T16:00:00Z" (TYRE-498)
 	@set -f; node scripts/pipeline-usage.mjs $$A
