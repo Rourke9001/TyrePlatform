@@ -667,7 +667,9 @@ that gate stands and is not run again.
    and severity and, under it, each owner answer recorded for it, verbatim
    with its time. Dispatch a fresh unnamed
    general-purpose subagent with `model: "opus"` and the fixer brief
-   below, that file being its `<report path>`. Then Close a round `<k>`.
+   below, that file being its `<input path>` and
+   `<state dir>/fixer-<k>-report.md` its `<reply path>`. Then Close a
+   round `<k>`.
 8. **Re-review `<k>`** over `<before>...<after>` as in steps 2 to 5, when
    Close a round sends it here; then step 6.
 9. **The cap:** run `/design-audit <mechanism>` (report only) on the open
@@ -690,8 +692,9 @@ a name without the key.
 
 **A round outside the two** (`owner-<n>`, `gate`, `ci`, `minor`): record its
 `Fix <id>: before=<HEAD>; started` line if it is not there yet, dispatch
-one fresh fixer as in step 7 with that round's input file, then Close a
-round `<id>`. Its judge (step 6) reads only its own input file, fixer
+one fresh fixer as in step 7, that round's input file being its
+`<input path>` and `<state dir>/fixer-<id>-report.md` its `<reply path>`,
+then Close a round `<id>`. Its judge (step 6) reads only its own input file, fixer
 reports and re-review, step 6's three cases do not apply to it, and for
 `minor` The Minor batch's net is its judge. A blocking finding open: the cap
 (step 9). An `introduced` or `on-path` Minor open: once the loop has ended (the
@@ -733,24 +736,38 @@ Then its net, in place of step 6, in this order, recording each line once:
 ### Close a round `<id>`
 
 Every round runs this once its fixer replies, and a resume runs it on an
-open `Fix <id>:` line. Save each reply verbatim: the first fixer's to
-`fixer-<id>-report.md`, a gate fixer's (row F) to
-`fixer-<id>-gate-report.md`, and a row A retry of either to
-`fixer-<id>-retry-report.md` or `fixer-<id>-gate-retry-report.md`. The
-reply judged is the latest dispatch's: the gate fixer's when
+open `Fix <id>:` line. Each dispatch's `<reply path>` is its own report
+file: `<state dir>/fixer-<id>-report.md` for the first fixer,
+`<state dir>/fixer-<id>-gate-report.md` for a gate fixer (row F), and for
+a row A retry of either `<state dir>/fixer-<id>-retry-report.md` or
+`<state dir>/fixer-<id>-gate-retry-report.md`. The fixer writes that file
+and replies with only its path and its `STATUS:` line, since a lead that
+saves each reply types every report out again and carries it in its
+context (TYRE-498, U259). Read the file with the Read tool. When a reply
+holds the whole report, as the brief asks when the fixer's write fails,
+and the file is missing or does not end with the reply's `STATUS:` line,
+write the reply to that path yourself, over a retry's `dispatched` line
+too, as for the verifier (When something fails), and only then judge the
+round. Otherwise write nothing: the file is the report.
+The reply judged is the latest dispatch's: the gate fixer's when
 `fix-<id>-gate-input.md` exists, else the first fixer's, and its retry's
-when that retry file exists. A missing report file, or a retry file that
-holds only its `dispatched` line, is no reply. Take the first row that
-matches; each ends in one action.
+when that retry file exists. There is no reply when the fixer returned
+none, when its reply has no `STATUS:` line, or when its report file is
+missing or does not end with the reply's `STATUS:` line; a retry file that
+holds only its `dispatched` line is still no reply. On a resume there is
+no reply in hand: the judged dispatch's report file is its reply when its
+last line is a `STATUS:` line, and there is no reply when that file is
+missing or ends any other way. Take the first row that matches; each ends
+in one action.
 
 | Row | The lead finds                                                                                                                              | Next                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A   | No reply, no `STATUS:` line, or `STATUS: stopped` for a reason rows B and C do not name                                                     | If the judged reply is already a retry's, stop (The run cannot go on). Otherwise write that fixer's retry file holding `dispatched <UTC time>`, which records the retry, dispatch it again with the same input file and `git log <before>..HEAD`, save its reply over that line, and close the round again.                                                                                                                            |
+| A   | No reply, no `STATUS:` line, or `STATUS: stopped` for a reason rows B and C do not name                                                     | If the judged reply is already a retry's, stop (The run cannot go on). Otherwise write that fixer's retry file holding `dispatched <UTC time>`, which records the retry, dispatch it again with the same `<input path>`, `git log <before>..HEAD` and the retry file as its `<reply path>`, which the retry fixer writes over, and close the round again.                                                                              |
 | B   | `STATUS: stopped`: a blocking finding's fix would break the small-fix definition                                                            | Stop (Not a small fix). Once the owner is told, End the run, whatever answer is recorded.                                                                                                                                                                                                                                                                                                                                              |
 | C   | `STATUS: stopped`: a blocking finding's fix would contradict the spec, or needs a live environment step or a decision the fixer cannot make | Stop (Live step or decision) on that finding, unless an answer for it is already recorded. Record the answer under the finding's ID. An answer that orders or shapes a fix keeps the finding open, so the next input file carries it with the answer (step 7); one that leaves the finding as it is closes it (step 6). Then go on from row D.                                                                                         |
 | D   | `git status --porcelain` prints anything                                                                                                    | Stop (The run cannot go on) for the owner's keep-or-discard call. The owner commits or discards the edits; once the tree is clean, close the round again from row D.                                                                                                                                                                                                                                                                   |
 | E   | `git rev-list <before>..HEAD` prints nothing                                                                                                | Close with `after=<before>`, re-review `none`, and go to step 6. An empty range has nothing to re-review (U196).                                                                                                                                                                                                                                                                                                                       |
-| F   | The gate (Review loop, above, which says when a recorded one stands), run now, is red                                                       | In round 1, 2, 3, `owner-<n>` or `minor` with no `fix-<id>-gate-input.md` yet: write it, holding each failing command (`make lint`, or `VITEST_MAX_WORKERS=4 make test`), its exit code, its log's path and the lines the step printed, or its verdict line alone when the verdict came from the log, as one finding marked `on-path (red gate, <UTC time>)`, and a line telling the fixer to read the log itself; dispatch one fresh fixer with it and `git log <before>..HEAD`, and close the round again. Otherwise it is a second red (a `gate` or `ci` round's first red is its second): stop (Red gate), and do what the owner answers. |
+| F   | The gate (Review loop, above, which says when a recorded one stands), run now, is red                                                       | In round 1, 2, 3, `owner-<n>` or `minor` with no `fix-<id>-gate-input.md` yet: write it, holding each failing command (`make lint`, or `VITEST_MAX_WORKERS=4 make test`), its exit code, its log's path and the lines the step printed, or its verdict line alone when the verdict came from the log, as one finding marked `on-path (red gate, <UTC time>)`, and a line telling the fixer to read the log itself; dispatch one fresh fixer with it as its `<input path>`, `<state dir>/fixer-<id>-gate-report.md` as its `<reply path>` and `git log <before>..HEAD`, and close the round again. Otherwise it is a second red (a `gate` or `ci` round's first red is its second): stop (Red gate), and do what the owner answers. |
 | G   | The gate is green                                                                                                                           | Close with `after=<HEAD>` and both exit codes, and go to Re-review `<id>` (step 8).                                                                                                                                                                                                                                                                                                                                                    |
 
 Closing (rows E and G) fills the same fields on every `Fix <id>:` line:
@@ -768,7 +785,7 @@ inside its re-review range.
 
 Give each fixer this brief verbatim, its placeholders filled:
 
-> You fix review findings for <keys> on branch `<branch>`, in place, in this checkout. The job is <a large ticket, spec `<spec path>` | a small-fix bundle>. The report is `<report path>`; read it yourself, it is the brief. Fix every finding it marks `introduced` or `on-path`, and every Critical or Important finding it flags `spec`, and nothing else. An owner answer under a finding is the owner's ruling on it: follow it. For each: write a regression test that fails first, then the fix. A Minor reaches you unverified. Report it `not reproduced`, with what you tried, only when you cannot show it is true: for code, the test that should fail does not; for a comment, doc or playbook line, the line is true when you read it against the code or file it describes. A false line you fix, and your report says no test can fail first for a prose line. Then probe your fix on inputs the report does not list, the NULL or empty case included, and say which you tried. One commit per finding, naming its key. Never amend, rebase or revert a commit you did not author. Do not dispatch subagents. Do not push. Business rules go in SQL with a test in `db/tests/`; transport and auth go in Go (CLAUDE.md). Run `make fmt`, then the tests your fixes touch and every command the report names as failing, each in the foreground, unpiped, with the Bash timeout up to 600000 ms, and read each exit code; tests that reset the local database are expected. The lead runs the full gate after you. If the formatter changed files, commit them, and end with an empty `git status --porcelain`. For a blocking finding (Critical or Important, or flagged `rule 1-3` or `spec`): if the job is a small-fix bundle and its fix would break the small-fix definition (`docs/how-work-runs.md`, Small fixes), or its fix would contradict the spec, or needs a live environment step or a decision you cannot make, stop and report that instead of fixing. For a Minor, those reasons are reported `not fixed, <why>` and you go on with the rest, still `STATUS: done`. Report: each finding with its commit and its test, or `not reproduced` with what you tried, or `not fixed, <why>`; the probes you ran; each command you ran with its exit code; and one Decisions line per fix for the PR body. End your reply with one line: `STATUS: done` or `STATUS: stopped, <why>`.
+> You fix review findings for <keys> on branch `<branch>`, in place, in this checkout. The job is <a large ticket, spec `<spec path>` | a small-fix bundle>. The findings file is `<input path>`; read it yourself, it is the brief. Fix every finding it marks `introduced` or `on-path`, and every Critical or Important finding it flags `spec`, and nothing else. An owner answer under a finding is the owner's ruling on it: follow it. For each: write a regression test that fails first, then the fix. A Minor reaches you unverified. Report it `not reproduced`, with what you tried, only when you cannot show it is true: for code, the test that should fail does not; for a comment, doc or playbook line, the line is true when you read it against the code or file it describes. A false line you fix, and your report says no test can fail first for a prose line. Then probe your fix on inputs the findings file does not list, the NULL or empty case included, and say which you tried. One commit per finding, naming its key. Never amend, rebase or revert a commit you did not author. Do not dispatch subagents. Do not push. Business rules go in SQL with a test in `db/tests/`; transport and auth go in Go (CLAUDE.md). Run `make fmt`, then the tests your fixes touch and every command the findings file names as failing, each in the foreground, unpiped, with the Bash timeout up to 600000 ms, and read each exit code; tests that reset the local database are expected. The lead runs the full gate after you. If the formatter changed files, commit them, and end with an empty `git status --porcelain`. For a blocking finding (Critical or Important, or flagged `rule 1-3` or `spec`): if the job is a small-fix bundle and its fix would break the small-fix definition (`docs/how-work-runs.md`, Small fixes), or its fix would contradict the spec, or needs a live environment step or a decision you cannot make, stop and report that instead of fixing. For a Minor, those reasons are reported `not fixed, <why>` and you go on with the rest, still `STATUS: done`. Write your whole report to `<reply path>` (if it exists, read it first, then write over it): each finding with its commit and its test, or `not reproduced` with what you tried, or `not fixed, <why>`; the probes you ran; each command you ran with its exit code; and one Decisions line per fix for the PR body. End the file with one line: `STATUS: done` or `STATUS: stopped, <why>`. Then reply with only `<reply path>` and that same last line. If the write fails, reply with the whole report instead, ending with that line.
 
 ## Hand-over (you)
 
@@ -913,8 +930,10 @@ Give each fixer this brief verbatim, its placeholders filled:
   tell the owner.
 - A finder, verifier or fixer that returns nothing, or whose hand-back
   does not end with its terminal line (`VERDICT:` for the verifier,
-  `STATUS:` for a fixer, and exit 0 with a last line `REVIEW: ok` for the
-  review script, whose reply at `findings 0` must also have reviewed, by
+  `STATUS:` for a fixer, whose hand-back is both its reply and its report
+  file's last line, by Close a round, and exit 0 with a last line
+  `REVIEW: ok` for the review script, whose reply at `findings 0` must
+  also have reviewed, by
   Review loop step 3), is dispatched again once, on the same model, then
   the owner. Gate
   on that line, never on a file existing (docs/lessons.md, 2026-09-03 and
