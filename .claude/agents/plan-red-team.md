@@ -21,9 +21,10 @@ in Confluence, never from `docs/spec/`, and search the SRS rather than reading
 it end to end. Search the
 lessons register for every tool or technique the plan relies on: list the
 entry titles with `rg -n '^## ' docs/lessons.md`, read in full each entry whose
-title names a tool, command or technique the plan relies on, then run
-`rg -n -i -F '<name>' docs/lessons.md` for each such name and read any further
-entry it finds. Never read the register end to end (TYRE-498, U259).
+title names a tool, command, technique or failure mode the plan relies on or
+could hit, then run `rg -n -i -F '<name>' docs/lessons.md` for every tool,
+command and technique the plan relies on, whether or not a title names it, and
+read each further entry the search finds. Never read the register end to end (TYRE-498, U259).
 
 Attack each of these and report per item:
 
