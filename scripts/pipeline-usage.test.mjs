@@ -159,6 +159,20 @@ write(join(labels, `${LEAD2}.jsonl`), [
   assistant(LEAD2, 10, 'l1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
 ]);
 
+// Fast mode, which a reply records as `usage.speed`, in its own folder.
+const fast = join(root, 'fast');
+mkdirSync(fast, { recursive: true });
+const FAST = '99999999-0000-4000-8000-000000000007';
+const sped = (seconds, id, model, speed, use) =>
+  assistant(FAST, seconds, id, model, 'high', { ...use, speed });
+write(join(fast, `${FAST}.jsonl`), [
+  user(FAST, 0, 'A fast session'),
+  sped(10, 'f1', 'claude-opus-5-5', 'fast', usage(10, 100, 0, 1000, 20)),
+  sped(20, 'f2', 'claude-opus-5-5', 'standard', usage(10, 0, 0, 1000, 20)),
+  sped(30, 'f3', 'claude-fable-5-2', 'fast', usage(1, 0, 10, 100, 2)),
+  sped(40, 'f4', 'claude-sonnet-5-5', 'fast', usage(1, 0, 0, 0, 1)),
+]);
+
 const run = (...args) => {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
   return { status: r.status, out: r.stdout, err: r.stderr };
@@ -304,6 +318,19 @@ try {
     'Sum the usage of the last run',
   );
   eq('a command keeps its name over its expanded text', agentOf(LEAD2), '/pipeline TYRE-2');
+
+  // Fast mode per token in nano-USD, the cache multipliers on top: Opus
+  // input 8000, 5 min write 10000, read 400, output 40000; Fable input
+  // 16000, 1 h write 32000, read 400, output 80000.
+  const fastRun = JSON.parse(run('--dir', fast, '--json', ...SINCE).out);
+  const costOf = (model) => fastRun.rows.find((r) => r.model === model)?.nanoUsd;
+  // f1 fast: 10*8000 + 100*10000 + 1000*400 + 20*40000 = 2280000.
+  // f2 standard: 10*4000 + 1000*200 + 20*20000 = 640000.
+  eq('a fast reply is priced at the fast rate', costOf('claude-opus-5-5'), 2920000);
+  // 1*16000 + 10*32000 + 100*400 + 2*80000 = 536000.
+  eq('fast on Fable', costOf('claude-fable-5-2'), 536000);
+  eq('a fast reply with no fast price has no cost', costOf('claude-sonnet-5-5'), null);
+  eq('and is named as fast', fastRun.unpriced, ['claude-sonnet-5-5 (fast)']);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

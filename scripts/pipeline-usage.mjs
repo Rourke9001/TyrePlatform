@@ -32,8 +32,16 @@ const PRICES = {
   'claude-opus-5-5': { input: 4000, output: 20000, read: 200 },
   'claude-sonnet-5-5': { input: 2000, output: 10000, read: 100 },
 };
-const price = (model) => {
-  const p = PRICES[Object.keys(PRICES).find((k) => model.startsWith(k))];
+// A reply whose usage.speed is "fast" is priced at fast mode's rates, with the
+// cache multipliers on top (the same page, Fast mode pricing). A model with no
+// row here shows a fast reply's tokens and no cost.
+const FAST_PRICES = {
+  'claude-fable-5-2': { input: 16000, output: 80000, read: 400 },
+  'claude-opus-5-5': { input: 8000, output: 40000, read: 400 },
+};
+const price = (model, speed) => {
+  const table = speed === 'fast' ? FAST_PRICES : PRICES;
+  const p = table[Object.keys(table).find((k) => model.startsWith(k))];
   return p && { ...p, write5m: (p.input * 5) / 4, write1h: p.input * 2 };
 };
 
@@ -215,8 +223,8 @@ const ZERO = {
   advisorOutput: 0,
 };
 
-function cost(model, c) {
-  const p = price(model);
+function cost(model, c, speed) {
+  const p = price(model, speed);
   if (!p) return null;
   const writes = c.write5m * p.write5m + c.write1h * p.write1h;
   return c.input * p.input + writes + c.read * p.read + c.output * p.output;
@@ -228,10 +236,10 @@ function sum(replies) {
   const unpriced = new Set();
   // A row on a model with no price has no cost. An advisor on one leaves the
   // row its own cost, and the model is named under the table either way.
-  const charge = (row, model, c, own) => {
-    const v = cost(model, c);
+  const charge = (row, model, c, own, speed) => {
+    const v = cost(model, c, speed);
     if (v === null) {
-      unpriced.add(model);
+      unpriced.add(speed === 'fast' ? `${model} (fast)` : model);
       if (own) row.nanoUsd = null;
     } else if (row.nanoUsd !== null) row.nanoUsd += v;
   };
@@ -265,7 +273,7 @@ function sum(replies) {
       last.set(r.file.path, { prompt, at: r.at });
       row.calls += 1;
       for (const k of Object.keys(c)) row[k] += c[k];
-      charge(row, r.model, c, true);
+      charge(row, r.model, c, true, r.usage.speed);
       row.peak = Math.max(row.peak, prompt);
     });
     for (const a of advisor) {
