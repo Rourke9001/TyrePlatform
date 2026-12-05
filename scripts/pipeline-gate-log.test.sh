@@ -67,6 +67,7 @@ refused() {
 }
 refused "no argument"
 refused "a log and no command" "$work/x.log"
+if [ -e "$work/x.log" ]; then fail "a log and no command created its log"; else echo "PASS: a log and no command created no log"; fi
 refused "an empty log path" "" touch "$work/ran"
 refused "a missing directory" "$work/no-such-dir/x.log" touch "$work/ran"
 if [ -e "$work/no-such-dir" ]; then fail "missing directory was created"; else echo "PASS: nothing created"; fi
