@@ -29,6 +29,8 @@ export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 # the owner's saved level for its model, which put every Opus agent at xhigh
 # (TYRE-498, U258).
 export CLAUDE_CODE_SUBAGENT_EFFORT=high
+# Cleared so the lead's make calls run as top-level makes, not nested ones (TYRE-498).
+unset MAKEFLAGS MFLAGS MAKELEVEL
 # The lead runs on Fable at high effort (U205).
 lead=(--model fable --effort high)
 # Git Bash rewrites a leading / into a Windows path when it starts claude.exe.

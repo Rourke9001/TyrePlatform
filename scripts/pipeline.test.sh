@@ -14,7 +14,8 @@ cat >"$work/bin/claude" <<'EOF'
 printf '%s\n' "$#" "$@" "${CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS:-unset}" \
   "${MSYS2_ARG_CONV_EXCL:-unset}" "${CLAUDE_CODE_SUBAGENT_MODEL-unset}" \
   "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE-unset}" "${CLAUDE_CODE_EFFORT_LEVEL-unset}" \
-  "${CLAUDE_CODE_DISABLE_ADVISOR_TOOL-unset}" "${CLAUDE_CODE_SUBAGENT_EFFORT-unset}" >"$STUB_DIR/called"
+  "${CLAUDE_CODE_DISABLE_ADVISOR_TOOL-unset}" "${CLAUDE_CODE_SUBAGENT_EFFORT-unset}" \
+  "${MAKEFLAGS-unset}" "${MFLAGS-unset}" "${MAKELEVEL-unset}" >"$STUB_DIR/called"
 EOF
 chmod +x "$work/bin/claude"
 
@@ -28,6 +29,9 @@ unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS MSYS2_ARG_CONV_EXCL
 # (TYRE-498, U258).
 export CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0 CLAUDE_CODE_SUBAGENT_EFFORT=low
+# Values make pipeline's recipe holds, which the launcher clears (TYRE-498).
+# Each make case below gives its own T, which outranks this one.
+export MAKEFLAGS='s -- T=TYRE-1' MFLAGS=-s MAKELEVEL=1
 fails=0
 
 refused() {
@@ -61,8 +65,8 @@ refused "a leading zero" "TYRE-012"
 
 # The stub's record: the argument count, each argument, then the agent-teams
 # flag, the path exclusion, the backstop model, FORCE, EFFORT_LEVEL, the
-# advisor switch and the subagent effort.
-shape() { printf '%s\n' 5 --model fable --effort high "/pipeline $1" 1 '/pipeline ' opus unset unset 1 high; }
+# advisor switch, the subagent effort, MAKEFLAGS, MFLAGS and MAKELEVEL.
+shape() { printf '%s\n' 5 --model fable --effort high "/pipeline $1" 1 '/pipeline ' opus unset unset 1 high unset unset unset; }
 want=$(shape TYRE-412)
 rm -f "$work/called"
 if bash "$launcher" TYRE-412 && [ "$(cat "$work/called")" = "$want" ]; then
