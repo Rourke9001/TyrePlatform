@@ -75,7 +75,7 @@ On the TYRE-240 run, at API list price ($224 in all):
   (docs/lessons.md, 2026-09-03 and 2026-11-09).
 - `rg` on this host prints paths with backslashes, which Git Bash drops from
   an unquoted argument (`.claude/commands/pipeline.md`, Waiting for a
-  teammate's message, step 1). The wake script owns that trap from now on.
+  teammate's message, step 1). The snapshot script owns that trap from now on.
 - `.superpowers/` is gitignored, so `rg` needs `--no-ignore` to see a
   ledger.
 - Every command the lead runs must match an allow rule in
@@ -134,22 +134,31 @@ reads the ticket's comments newer than the previous report.
 ### 1. Gate output to a file
 
 `scripts/pipeline-gate-log.sh <log> <command...>` runs the command with
-its output in `<log>` and exits with the command's exit code. Green, it
-prints one line naming the log. Red, it prints the log's last 40 lines,
-since make stops at the first failing recipe and its error is at the end.
-Two Makefile targets call it for the gate's two steps:
+its output in `<log>` and exits with the command's exit code. It clears the
+outer make's variables from the command's environment, so the inner make
+starts as a top-level `make lint` or `make test` does today, and the log
+path never reaches a nested make. Green, it prints one verdict line naming
+the log and the exit code. Red, it prints that line and the log's last 40
+lines, since make stops at the first failing recipe and its error is at
+the end. Either way it appends the verdict line to the log, so a call cut
+off by the Bash tool's limit can still be judged from the log. Two Makefile
+targets call it for the gate's two steps, with `LOG` held as data as T and
+S are:
 
-- `make pipeline-lint-log L=<log>` runs `make lint`;
-- `make pipeline-test-log L=<log>` runs `make test` with
-  `VITEST_MAX_WORKERS=4`. Everywhere
-`.claude/commands/pipeline.md` runs the gate (Review loop, the paragraph on
-the gate; Close a round, row F; Hand-over step 1), the lead runs these two
-in the foreground, with the Bash timeout at 600000 ms, with `<log>` as
-`<state dir>/gate-<short sha>-lint.log` and `-test.log`. The `Gate:` line
-gains the log paths. A web test timeout re-run (the paragraph on the gate)
-writes `gate-<short sha>-test-rerun.log`. To apply that rule, when the tail
-does not show every failing test file, the lead lists them with
-`rg -n` on the log for the failure lines.
+- `make pipeline-lint-log LOG=<log>` runs `make lint`;
+- `make pipeline-test-log LOG=<log>` runs `make test` with
+  `VITEST_MAX_WORKERS=4`.
+
+Everywhere `.claude/commands/pipeline.md` runs the gate (Review loop, the
+paragraph on the gate; Close a round, row F; Hand-over step 1), the lead
+runs these two in the foreground, with the Bash timeout at 600000 ms, each
+with its own log in `<state dir>` named by the short sha, the step and the
+UTC time, so a second gate of the same head never overwrites a log a fix
+input names. A step's result is its verdict line. A call that moved to the
+background is waited for, never started again, and its verdict found in
+the log with `rg`. The `Gate:` line gains the log paths. To apply the web
+test timeout rule, when the tail does not show every failing test file,
+the lead lists them with `rg -n` on the log for the failure lines.
 
 The fix input (row F's `fix-<id>-gate-input.md`, Hand-over's `gate-fix.md`)
 holds each failing command, its exit code, the log's path and the 40
@@ -163,8 +172,10 @@ the log's last 40 lines and exits with its own code; the refusals.
 
 ### 2. One script per timer wake
 
-`scripts/pipeline-wake.sh <plan path>`, reached as
-`make pipeline-wake P=<plan path>`, prints one line:
+`scripts/pipeline-snapshot.sh <plan path>`, reached as
+`make pipeline-snapshot PLAN=<plan path>` with `PLAN` held as data, prints
+one line (named apart from `pipeline-wait`, the timer, so one is never
+started for the other):
 
 ```
 plan=<UTC time | absent> head=<sha> tree=<lines>:<hash> numstat=<lines>:<hash> ledger=<UTC time | absent>
@@ -192,7 +203,7 @@ compare the script's lines.
 The script refuses with exit 2 and a usage line when it gets no argument or
 more than one, and exits 1 when it is not run inside a git work tree.
 
-`scripts/pipeline-wake.test.sh`, as `make pipeline-wake-test` in
+`scripts/pipeline-snapshot.test.sh`, as `make pipeline-snapshot-test` in
 `make test` and in CI, plants a git repository and checks: a missing plan
 and ledger print `absent`; a plan file prints its time; a new commit
 changes `head`; an edit changes `tree` and `numstat`; two runs on an
@@ -237,17 +248,21 @@ of the SRS.
 
 **The first review writes what is in force.** A review with no previous
 report reads the tickets, their comments and the SRS IDs as today, and its
-report (`.claude/commands/review-pr.md` step 5) ends with a section
+report (`.claude/commands/review-pr.md` step 5) holds a section
 `## Sources in force`:
 
-- each key's definition of done, quoted from its ticket;
+- each key's definition of done, quoted from its ticket, every item kept;
 - each owner ruling on the tickets that bears on the change, as its
   U-number and one line;
 - each SRS ID the spec or a ticket cites, with one line on what it
   requires.
 
-The section is last, so the lead's step 4 and `/design-audit`, which read
-the findings and their class words, read the report as before.
+The lead counts the report's class words, so a class word inside a quoted
+line is written as its meaning in brackets, and the section's paths do not
+count toward the `Scope:` line. The section comes just before the
+cited-file list, so `Scope:` stays the report's last line, which the lead
+reads; the lead's step 4 skips the section, and `/design-audit` reads the
+findings as before.
 
 **Each later report carries it forward.** A review that has a previous
 report (a verifier whose caller gives one, or `from`) copies that report's
@@ -273,7 +288,7 @@ only by naming the section.
 
 ## How we will know it worked
 
-- `make pipeline-wake-test` and `make pipeline-gate-log-test` pass and run
+- `make pipeline-snapshot-test` and `make pipeline-gate-log-test` pass and run
   in `make test` and in CI.
 - `make check` exits 0.
 - The next large run is measured with `make pipeline-usage`, and its table
