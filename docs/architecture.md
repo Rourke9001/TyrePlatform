@@ -179,6 +179,8 @@ live schema (ADR-0012):
 | TY027 | 000059, 000062 | a consent record refused; no route can reach it, so no entry exists |
 | TY028 | 000060 | a trip write refused: a start or an end, including a due inspection not done on a unit the trip would cover (U148) |
 | TY029 | 000064 | a scoped submit that cites no inspection task, a task not in this fleet, or one on a unit it does not cover |
+| TY030 | 000068 | an exception move refused: a move its state does not allow, a closed record changed, a close by hand with no note or no one bound, a system close whose reason does not hold, or the pass with no fleet bound |
+| TY031 | 000068 | an exception assigned to someone who is not a controller, an org admin or a depot manager of the unit's depot, or not active |
 
 `httpapi.unitSource` is the one place a fleet handler chooses its relation
 for a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every
