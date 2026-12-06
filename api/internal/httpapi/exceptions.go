@@ -165,9 +165,9 @@ func listExceptions(s *store.Store) http.HandlerFunc {
 
 // loadExceptions composes the scope predicate and the filters onto the
 // record view. The severity is bound as $2::app.severity so an unknown value
-// is judged by the cast (22P02, the canned 422), as listDepots does with
-// ?type=. Position code orders by length then text so '10' follows '9'
-// (NFR-USE-012); a closed record and its successor order newest first.
+// is judged by the cast (22P02, the canned 422). Position code orders by
+// length then text so '10' follows '9' (NFR-USE-012); a closed record and
+// its successor order newest first.
 func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFilter) ([]exceptionJSON, error) {
 	var assignee *uuid.UUID
 	if f.mine {

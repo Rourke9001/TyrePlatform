@@ -36,8 +36,8 @@ export function useExceptionRecord(id: string) {
 // After any move or refusal the page reads the record again (D9), and the
 // list, the dashboard's count and the unit's condition go stale with it.
 // useFormMutation invalidates on success only, so a refusal invalidates the
-// same keys itself and rethrows, as useVoidInspection does for TY019: a
-// second tap or a stale page then shows the record as it now stands.
+// same keys itself and rethrows: a second tap or a stale page then shows the
+// record as it now stands.
 // onDone runs after a move the server accepted, so the page can close its
 // dialog.
 export function useExceptionMove(id: string, onDone: () => void) {
