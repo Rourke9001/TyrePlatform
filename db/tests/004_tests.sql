@@ -18461,6 +18461,35 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 84e. the moves, part C: off a voided sheet a record moves only to the unit''s latest standing sheet (review 1 R1-2; spec, lead''s call 18; D2 C4; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac   constant uuid := '11111111-1111-1111-1111-111111111111';
+  insp0 constant uuid := md5('insp0')::uuid;
+  insp1 constant uuid := md5('insp1')::uuid;
+  veh1  constant uuid := md5('veh1')::uuid;
+  tread uuid; old uuid;
+  move  constant text := 'UPDATE app.exception SET inspection_id = %L WHERE id = %L';
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', '', true);
+  SELECT e.id INTO tread FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE er.code = 'FR-EXC-020' AND e.tyre_id = md5('tyre7')::uuid;
+  old := pg_temp.t84_sheet(veh1, (SELECT submitted_at FROM app.inspection WHERE id = insp0) - interval '30 days',
+                           '{"7": {"treads": [1.0, 1.0, 1.0]}}');
+  UPDATE app.inspection SET state = 'VOIDED', void_reason = '84e probe' WHERE id = insp1;
+  IF (SELECT inspection_id FROM app.v_latest_unit_inspection WHERE vehicle_id = veh1) IS DISTINCT FROM insp0 THEN
+    RAISE EXCEPTION 'FAIL 84e: with insp1 voided veh1''s latest sheet is not insp0';
+  END IF;
+  -- R1-2 P2: a standing sheet of the unit older than its latest.
+  PERFORM pg_temp.t84_says('84e a repoint off a voided sheet to an older standing sheet', format(move, old, tread),
+    'TY030 %moves only to%');
+  PERFORM pg_temp.t84_says('84e a repoint off a voided sheet to the unit''s latest', format(move, insp0, tread), 'ok');
+  RAISE NOTICE 'PASS  84e off a voided sheet a record moves to the unit''s latest standing sheet and no other';
+END $$;
+ROLLBACK;
+
 \echo '== 84b. the fixture''s records are the view''s unresolved rows, raised from the Appendix J sheet by the system (test 1; FR-EXC-001, D10; sections 8 and 59 pin the view)'
 DO $$
 DECLARE t uuid; n int; got text;
