@@ -45,10 +45,13 @@ default, and `auth.ScopeTenant` is the only thing that widens it — see
 `listVehicles`.
 
 `internal/store.InTenantTx` is for tenant-scoped work with no actor to
-resolve. Its one caller is the daily job (`internal/job`), which binds each
-tenant with no actor. No handler uses it: every handler binds an actor
-through `withActor`. Do not reach for `InTenantTx` to skip a capability
-check.
+resolve. Its callers are the daily job (`internal/job`), which binds each
+tenant with no actor, and the after-event exception pass
+(`internal/httpapi/evaluate.go`), which submit, void, remove and rotate run
+only after their own actor transaction has passed its capability check and
+committed. It binds no actor, so its closes read as the system's (TYRE-243
+D3). Every other handler binds an actor through `withActor`. Do not reach
+for `InTenantTx` to skip a capability check.
 
 If you find yourself querying `pool` directly inside a request, stop. That
 query runs with no tenant context and returns nothing — which looks like a
@@ -117,16 +120,19 @@ starts a server inside a job (ADR-0025). `api job daily` lives in
 pool of 2 set in code, lists the ACTIVE tenants through
 `app.active_tenant_ids()`, the one statement it runs with no tenant bound,
 and runs each tenant's steps in one `InTenantTx` behind a per-tenant
-advisory lock. Under the lock it asks the listing again and skips a
-tenant the listing does not name, one that left ACTIVE after the first
-read.
+advisory lock, each step in a savepoint of its own, so a failed step rolls
+back only itself and the tenant is still logged as failed (TYRE-243 D3).
+The steps are `generate_inspection_tasks` and `evaluate_exceptions`.
+Under the lock it asks the listing again and skips a tenant the listing
+does not name, one that left ACTIVE after the first read.
 
 Every line it writes is JSON with `job` and `event` fields, and
 `scripts/check-job-log-contract.mjs` holds the success line to the alert's
 query in `infra/platform.bicep`. Nothing outside `internal/job` writes a
 line with a `job` field. A failure line carries the SQLSTATE and
 constraint, or the Go type, never the error's text, which in this schema
-can name a person (NFR-PRV-007). A new daily step is an entry in
+can name a person (NFR-PRV-007); `store.FailureAttrs` names it, for the job
+and the after-event pass alike. A new daily step is an entry in
 `DailySteps`: one SQL statement that returns the rows it created. Which
 day it is for a tenant stays in SQL.
 

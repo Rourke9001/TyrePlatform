@@ -251,10 +251,12 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
+		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
+			tenant = a.TenantID
 			if _, err := tx.Exec(ctx,
 				`SELECT app.remove_tyre($1, $2, $3::numeric, $4, $5::timestamptz, $6, $7::date)`,
 				fitmentID, body.Reason, treadMm, body.Odometer,
@@ -266,6 +268,7 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		evaluateAfter(ctx, s, tenant)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -455,10 +458,12 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		}
 
 		moves := []rotateMoveResult{}
+		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
+			tenant = a.TenantID
 			// Depot scope for the write (FR-AUT-008, TYRE-226); fitments.go's
 			// fitTyre carries why it locks.
 			if a.Scope() != auth.ScopeTenant {
@@ -502,6 +507,7 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		evaluateAfter(ctx, s, tenant)
 		writeStatus(ctx, w, http.StatusCreated, rotateResponse{Moves: moves})
 	}
 }

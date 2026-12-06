@@ -13,19 +13,23 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// Step is one statement run inside a tenant's transaction, returning one row
-// of one int: the rows it created. TYRE-243's exception pass is a second
-// entry in DailySteps.
+// Step is one statement run inside a tenant's transaction, in a savepoint of
+// its own, returning one row of one int: the rows it created.
 type Step struct {
 	Name string // logged as `step`
 	SQL  string
 }
 
 // DailySteps is what the daily run does for each tenant. The tenant's day
-// comes from SQL in the tenant's own zone, never from Go (rule 6).
+// comes from SQL in the tenant's own zone, never from Go (rule 6). The
+// exception pass is the net for an after-event pass that failed, timed out
+// or was never called (TYRE-243 D3, FR-EXC-002).
 var DailySteps = []Step{{
 	Name: "generate_inspection_tasks",
 	SQL:  `SELECT app.generate_inspection_tasks(app.tenant_today((SELECT timezone FROM app.tenant)))`,
+}, {
+	Name: "evaluate_exceptions",
+	SQL:  `SELECT app.evaluate_exceptions()`,
 }}
 
 // Daily is one run over the tenants Tenants lists. Tenants is a function so
@@ -57,7 +61,7 @@ func (d Daily) Run(ctx context.Context) error {
 	log.Info(EventStarted, "event", EventStarted)
 	ids, err := d.Tenants(ctx)
 	if err != nil {
-		log.Error(EventFailed, append([]any{"event", EventFailed, "stage", "list"}, failureAttrs(err)...)...)
+		log.Error(EventFailed, append([]any{"event", EventFailed, "stage", "list"}, store.FailureAttrs(err)...)...)
 		return fmt.Errorf("listing tenants: %w", err)
 	}
 	ids = slices.Clone(ids)
@@ -65,20 +69,30 @@ func (d Daily) Run(ctx context.Context) error {
 
 	failed, created := 0, 0
 	for _, id := range ids {
-		counts, active, step, err := d.visit(ctx, id)
+		v, step, err := d.visit(ctx, id)
 		if err != nil {
 			failed++
 			log.Error(EventTenantFailed, append([]any{"event", EventTenantFailed, "tenant_id", id.String(), "step", step},
-				failureAttrs(err)...)...)
+				store.FailureAttrs(err)...)...)
 			continue
 		}
-		if !active {
+		if !v.active {
 			log.Info(EventTenantSkipped, "event", EventTenantSkipped, "tenant_id", id.String())
 			continue
 		}
+		stepFailed := false
 		for i, s := range d.Steps {
-			log.Info(EventTenantDone, "event", EventTenantDone, "tenant_id", id.String(), "step", s.Name, "created", counts[i])
-			created += counts[i]
+			if v.errs[i] != nil {
+				stepFailed = true
+				log.Error(EventTenantFailed, append([]any{"event", EventTenantFailed, "tenant_id", id.String(), "step", s.Name},
+					store.FailureAttrs(v.errs[i])...)...)
+				continue
+			}
+			log.Info(EventTenantDone, "event", EventTenantDone, "tenant_id", id.String(), "step", s.Name, "created", v.counts[i])
+			created += v.counts[i]
+		}
+		if stepFailed {
+			failed++
 		}
 	}
 	if failed > 0 {
@@ -96,38 +110,69 @@ func (d Daily) Run(ctx context.Context) error {
 // FR-TEN-009, ADR-0025).
 const stillActive = `SELECT EXISTS (SELECT 1 FROM app.active_tenant_ids() AS id WHERE id = app.current_tenant_id())`
 
-// visit runs every step for one tenant in one transaction, so a later step's
-// failure rolls an earlier one back with it. It reports what each step
-// created and whether the tenant was still ACTIVE, or the stage that failed:
-// a step's name, `lock`, `state`, or `transaction` for the begin, the tenant
-// binding or the commit.
-func (d Daily) visit(ctx context.Context, tenant uuid.UUID) ([]int, bool, string, error) {
+// visited is one tenant's visit: whether it was still ACTIVE, and what each
+// step created or the error that stopped it.
+type visited struct {
+	active bool
+	counts []int
+	errs   []error
+}
+
+// visit runs every step for one tenant in one transaction, each in its own
+// savepoint, so a failed step rolls back only itself and the later steps
+// still run (TYRE-243 D3). pgx's Begin on a Tx is a savepoint. It returns
+// the tenant's visit, or the stage whose failure took the whole transaction:
+// a step's name when its savepoint could not be rolled back or released,
+// `lock`, `state`, or `transaction` for the begin, the tenant binding or the
+// commit.
+func (d Daily) visit(ctx context.Context, tenant uuid.UUID) (visited, string, error) {
 	stage := "transaction"
-	counts := make([]int, len(d.Steps))
-	active := false
+	v := visited{counts: make([]int, len(d.Steps)), errs: make([]error, len(d.Steps))}
 	err := d.Store.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
 		stage = "lock"
 		if err := lockTenant(ctx, tx, tenant); err != nil {
 			return err
 		}
 		stage = "state"
-		if err := tx.QueryRow(ctx, stillActive).Scan(&active); err != nil {
+		if err := tx.QueryRow(ctx, stillActive).Scan(&v.active); err != nil {
 			return fmt.Errorf("re-reading tenant state: %w", err)
 		}
-		if !active {
+		if !v.active {
 			stage = "transaction"
 			return nil
 		}
 		for i, s := range d.Steps {
 			stage = s.Name
-			if err := tx.QueryRow(ctx, s.SQL).Scan(&counts[i]); err != nil {
-				return fmt.Errorf("step %s: %w", s.Name, err)
+			if err := runStep(ctx, tx, s, &v.counts[i], &v.errs[i]); err != nil {
+				return err
 			}
 		}
 		stage = "transaction"
 		return nil
 	})
-	return counts, active, stage, err
+	return v, stage, err
+}
+
+// runStep runs one step in a savepoint. The step's own failure lands in
+// stepErr and rolls back only the savepoint; a savepoint that cannot be
+// opened, rolled back or released is the transaction's failure, returned.
+func runStep(ctx context.Context, tx pgx.Tx, s Step, count *int, stepErr *error) error {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("step %s: opening savepoint: %w", s.Name, err)
+	}
+	if err := sp.QueryRow(ctx, s.SQL).Scan(count); err != nil {
+		*count = 0
+		*stepErr = fmt.Errorf("step %s: %w", s.Name, err)
+		if rbErr := sp.Rollback(ctx); rbErr != nil {
+			return fmt.Errorf("step %s: rolling back savepoint: %w", s.Name, rbErr)
+		}
+		return nil
+	}
+	if err := sp.Commit(ctx); err != nil {
+		return fmt.Errorf("step %s: releasing savepoint: %w", s.Name, err)
+	}
+	return nil
 }
 
 // ListActiveTenants is the one statement the job runs with no tenant bound

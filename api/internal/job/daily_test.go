@@ -169,13 +169,18 @@ func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 		require.Equal(t, "daily", l["job"])
 	}
 	require.Len(t, withEvent(got, EventStarted), 1)
+	// One done line per tenant per step: the tasks, then the exception pass,
+	// which raises nothing on a fleet with no readings (TYRE-243 D3).
 	done := withEvent(got, EventTenantDone)
-	require.Len(t, done, 2)
-	require.ElementsMatch(t, []any{west.String(), east.String()}, []any{done[0]["tenant_id"], done[1]["tenant_id"]})
+	require.Len(t, done, 4)
+	var steps []any
 	for _, l := range done {
-		require.Equal(t, "generate_inspection_tasks", l["step"])
-		require.EqualValues(t, 1, l["created"])
+		steps = append(steps, fmt.Sprint(l["tenant_id"], " ", l["step"], " ", l["created"]))
 	}
+	require.ElementsMatch(t, []any{
+		west.String() + " generate_inspection_tasks 1", west.String() + " evaluate_exceptions 0",
+		east.String() + " generate_inspection_tasks 1", east.String() + " evaluate_exceptions 0",
+	}, steps)
 	ok := withEvent(got, EventSucceeded)
 	require.Len(t, ok, 1)
 	require.EqualValues(t, 2, ok[0]["tenants"])
@@ -222,7 +227,9 @@ func TestDailyCarriesOnPastAFailingTenant(t *testing.T) {
 		Steps: append(append([]Step{}, DailySteps...), probe), Log: logInto(&buf)}.Run(ctx)
 	require.Error(t, err)
 
-	require.Zero(t, taskCount(t, ctx, admin, first), "the failing tenant's earlier step rolled back with it")
+	// Each step runs in its own savepoint, so a failing step keeps the
+	// earlier steps' rows (TYRE-243 D3).
+	require.Equal(t, 1, taskCount(t, ctx, admin, first), "the failing tenant's earlier step kept its task")
 	require.Equal(t, 1, taskCount(t, ctx, admin, second))
 	require.NotContains(t, buf.String(), name)
 	got := lines(t, &buf)
@@ -232,9 +239,14 @@ func TestDailyCarriesOnPastAFailingTenant(t *testing.T) {
 	require.Equal(t, "probe", failed[0]["step"])
 	require.Equal(t, "22P02", failed[0]["sqlstate"])
 	require.NotContains(t, failed[0], "constraint")
+	var firstDone []any
 	for _, l := range withEvent(got, EventTenantDone) {
-		require.Equal(t, second.String(), l["tenant_id"], "no done line claims the rolled-back tenant")
+		if l["tenant_id"] == first.String() {
+			firstDone = append(firstDone, l["step"])
+		}
 	}
+	require.ElementsMatch(t, []any{"generate_inspection_tasks", "evaluate_exceptions"}, firstDone,
+		"the failing tenant's done lines name the steps that held, and never the probe")
 	require.Empty(t, withEvent(got, EventSucceeded))
 	f := withEvent(got, EventFailed)
 	require.Len(t, f, 1)
@@ -302,8 +314,11 @@ func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 
 	require.Equal(t, 1, taskCount(t, ctx, admin, tenant))
 	done := withEvent(lines(t, &buf), EventTenantDone)
-	require.Len(t, done, 1)
-	require.EqualValues(t, 0, done[0]["created"])
+	require.Len(t, done, 2)
+	for i, step := range []string{"generate_inspection_tasks", "evaluate_exceptions"} {
+		require.Equal(t, step, done[i]["step"])
+		require.EqualValues(t, 0, done[i]["created"])
+	}
 }
 
 func TestDailyWithNoTenantsSucceeds(t *testing.T) {
@@ -342,8 +357,11 @@ func TestDailySkipsATenantThatLeftActiveBeforeItsTurn(t *testing.T) {
 	}
 	got := lines(t, &buf)
 	done := withEvent(got, EventTenantDone)
-	require.Len(t, done, 1)
-	require.Equal(t, active.String(), done[0]["tenant_id"])
+	require.Len(t, done, 2)
+	for i, step := range []string{"generate_inspection_tasks", "evaluate_exceptions"} {
+		require.Equal(t, active.String(), done[i]["tenant_id"])
+		require.Equal(t, step, done[i]["step"])
+	}
 	skipped := withEvent(got, EventTenantSkipped)
 	require.Len(t, skipped, len(left))
 	var skippedIDs []any
@@ -414,4 +432,100 @@ func TestDailyLogsNoSuccessWhenListingFails(t *testing.T) {
 	require.Equal(t, "list", f[0]["stage"])
 	require.Equal(t, "*errors.errorString", f[0]["error_type"])
 	require.Empty(t, withEvent(got, EventSucceeded))
+}
+
+// A failed later step leaves an earlier step's rows in place: each
+// step runs in its own savepoint (TYRE-243 D3, pgx's nested Begin).
+func TestDailyKeepsAnEarlierStepWhenALaterOneFails(t *testing.T) {
+	ctx := context.Background()
+	s, admin := jobFixtures(t, ctx)
+	tenant := plantFleet(t, ctx, admin, "Africa/Johannesburg")
+	var buf bytes.Buffer
+	err := Daily{Store: s, Tenants: given(tenant),
+		Steps: []Step{DailySteps[0], {Name: "evaluate_exceptions", SQL: "SELECT 1/0"}}, Log: logInto(&buf)}.Run(ctx)
+	require.Error(t, err)
+	require.Equal(t, 1, taskCount(t, ctx, admin, tenant))
+	got := lines(t, &buf)
+	failed := withEvent(got, EventTenantFailed)
+	require.Len(t, failed, 1)
+	require.Equal(t, "evaluate_exceptions", failed[0]["step"])
+	require.Equal(t, "22012", failed[0]["sqlstate"])
+	done := withEvent(got, EventTenantDone)
+	require.Len(t, done, 1)
+	require.Equal(t, "generate_inspection_tasks", done[0]["step"])
+	require.Empty(t, withEvent(got, EventSucceeded))
+}
+
+// The second daily step raises a planted fleet's record, and a second run
+// raises nothing: also the proof that app_job holds what the pass needs.
+func TestDailyRaisesExceptionRecords(t *testing.T) {
+	ctx := context.Background()
+	s, admin := jobFixtures(t, ctx)
+	tenant := plantTenant(t, ctx, admin, "Africa/Johannesburg")
+	var configID, vehicleID, positionID, tyreID, userID, inspID, readingID uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.axle_configuration (tenant_id, code, name, axle_count)
+		 VALUES ($1, 'JOBEXC', 'job exception rig', 1) RETURNING id`, tenant).Scan(&configID))
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number, axle_class, side, slot, is_spare)
+		 VALUES ($1, $2, '1', 1, 1, 'STEER'::app.axle_class, 'LEFT'::app.side, 'SINGLE'::app.fitment_slot, false)
+		 RETURNING id`, tenant, configID).Scan(&positionID))
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
+		 VALUES ($1, 'JOB-EXC', $2, 'HORSE'::app.unit_kind) RETURNING id`, tenant, configID).Scan(&vehicleID))
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.tyre (tenant_id, display_code, new_tread_mm, state)
+		 VALUES ($1, 'JOB-EXC-TYRE', 14.0, 'FITTED') RETURNING id`, tenant).Scan(&tyreID))
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.app_user (tenant_id, email, display_name, role)
+		 VALUES ($1, $2, 'Job Driver', 'DRIVER') RETURNING id`,
+		tenant, "job-exc-"+uuid.NewString()[:8]+"@example.invalid").Scan(&userID))
+	for _, sql := range []string{
+		`INSERT INTO app.threshold_policy (tenant_id, retread_threshold_mm, warning_threshold_mm, max_retreads, effective_from)
+		 VALUES ($1, 4.0, 6.0, 2, '-infinity')`,
+		`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity, cleared_by)
+		 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING')`,
+	} {
+		_, err := admin.Exec(ctx, sql, tenant)
+		require.NoError(t, err)
+	}
+	_, err := admin.Exec(ctx,
+		`INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer)
+		 VALUES ($1, $2, $3, $4, now() - interval '90 days', 0)`, tenant, tyreID, vehicleID, positionID)
+	require.NoError(t, err)
+	// One transaction: reading_sealed (TY020) refuses a reading whose
+	// inspection committed earlier, and 000046 judges a set per statement.
+	tx, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	require.NoError(t, tx.QueryRow(ctx,
+		`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+		 VALUES ($1, $2, $3, $4, now() - interval '30 days', now() - interval '30 days', 50000) RETURNING id`,
+		tenant, vehicleID, userID, uuid.New()).Scan(&inspID))
+	require.NoError(t, tx.QueryRow(ctx,
+		`INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id)
+		 VALUES ($1, $2, $3, $4, $5) RETURNING id`, tenant, inspID, vehicleID, positionID, tyreID).Scan(&readingID))
+	_, err = tx.Exec(ctx,
+		`INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known)
+		 VALUES ($1, $2, 1, 'OUTER'::app.tread_position, 3.0, true),
+		        ($1, $2, 2, 'CENTRE'::app.tread_position, 3.5, true),
+		        ($1, $2, 3, 'INNER'::app.tread_position, 4.0, true)`, tenant, readingID)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+
+	for _, want := range []int{1, 0} {
+		var buf bytes.Buffer
+		require.NoError(t, Daily{Store: s, Tenants: given(tenant), Steps: DailySteps, Log: logInto(&buf)}.Run(ctx))
+		var created any = "absent"
+		for _, l := range withEvent(lines(t, &buf), EventTenantDone) {
+			if l["step"] == "evaluate_exceptions" {
+				created = l["created"]
+			}
+		}
+		require.EqualValues(t, want, created)
+	}
+	var n int
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT count(*) FROM app.exception WHERE tenant_id = $1 AND tyre_id = $2 AND state = 'RAISED'`,
+		tenant, tyreID).Scan(&n))
+	require.Equal(t, 1, n)
 }

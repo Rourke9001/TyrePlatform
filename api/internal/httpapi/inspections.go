@@ -47,10 +47,12 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 			refuseInvalid(w, r, invalid("reason", "is too long"))
 			return
 		}
+		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.VoidInspection); err != nil {
 				return err
 			}
+			tenant = a.TenantID
 			if err := lockInspectionInScope(ctx, tx, a, inspectionID); err != nil {
 				return err
 			}
@@ -62,6 +64,7 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		evaluateAfter(ctx, s, tenant)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
