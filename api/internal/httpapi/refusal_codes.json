@@ -313,11 +313,15 @@
   "TY023": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a threshold policy row edited, or dated before the transaction that writes it; the one earlier instant allowed is an empty scope's first row at -infinity (U69, U70, FR-CFG-051)",
-    "note": "no route writes app.threshold_policy, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
+    "meaning": "a threshold policy, configuration or target_pressure row edited, or dated before the transaction that writes it; the one earlier instant allowed is a first row at -infinity under its table's rule (U69, U70, U268, FR-CFG-051)",
+    "note": "no route writes app.threshold_policy, app.configuration or app.target_pressure, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
     "raisedBy": [
       "app.threshold_policy_is_written_once",
-      "app.threshold_policy_is_not_backdated"
+      "app.threshold_policy_is_not_backdated",
+      "app.configuration_is_written_once",
+      "app.configuration_is_not_backdated",
+      "app.target_pressure_is_written_once",
+      "app.target_pressure_is_not_backdated"
     ]
   },
   "TY024": {

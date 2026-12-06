@@ -3006,8 +3006,6 @@ DECLARE
   v_atomic      uuid;   -- the atomicity claim needs a probe whose FIRST
   pos_atomic    uuid;    -- reading is valid and whose SECOND is refused.
   pos_atomic2   uuid;
-  v_gran        uuid;   -- the granularity fallback needs a submit that lands.
-  pos_gran      uuid;
   v_taskb       uuid;   -- I1: a task on one vehicle, a submit of another.
   pos_taskb     uuid;
   v_taskc       uuid;
@@ -3020,7 +3018,6 @@ DECLARE
   t2_veh        uuid;
   t2_pos        uuid;
   a_reading     uuid;
-  gran          numeric;
   probe         jsonb;  -- one entry of a table-driven refusal set
 BEGIN
   PERFORM set_config('app.tenant_id', t_id::text, true);
@@ -3064,9 +3061,6 @@ BEGIN
     (gen_random_uuid(), t_id, 'SEC31-ATOMIC', md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid, 'TRAILER')
     RETURNING id INTO v_atomic;
   INSERT INTO app.vehicle (id, tenant_id, fleet_number, configuration_id, unit_kind) VALUES
-    (gen_random_uuid(), t_id, 'SEC31-GRAN',   md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid, 'TRAILER')
-    RETURNING id INTO v_gran;
-  INSERT INTO app.vehicle (id, tenant_id, fleet_number, configuration_id, unit_kind) VALUES
     (gen_random_uuid(), t_id, 'SEC31-TASK-B', md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid, 'TRAILER')
     RETURNING id INTO v_taskb;
   INSERT INTO app.vehicle (id, tenant_id, fleet_number, configuration_id, unit_kind) VALUES
@@ -3079,9 +3073,6 @@ BEGIN
   SELECT p.id INTO pos_atomic2 FROM app.position p
     JOIN app.vehicle v ON v.configuration_id = p.configuration_id
    WHERE v.id = v_atomic AND NOT p.is_spare ORDER BY p.sequence OFFSET 1 LIMIT 1;
-  SELECT p.id INTO pos_gran FROM app.position p
-    JOIN app.vehicle v ON v.configuration_id = p.configuration_id
-   WHERE v.id = v_gran AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
   SELECT p.id INTO pos_taskb FROM app.position p
     JOIN app.vehicle v ON v.configuration_id = p.configuration_id
    WHERE v.id = v_taskb AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
@@ -3535,41 +3526,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL: reading accepted a 5000 kPa pressure (got %)', COALESCE(got, 'no error');
   END IF;
 
-  -- tread_reading_count is tenant config, unconstrained (CR-011 maps 1 or 3
-  -- positions only). 4 overflows the width array into a NOT NULL violation;
-  -- 2 silently mislabels the far edge as CENTRE, compensable but never
-  -- correctable (DR-014a); unconfigured hits NULL NOT IN (1,3) IS NULL.
-  -- A plpgsql EXCEPTION block is a savepoint, so these three run against the
-  -- shared tenant without disturbing what follows.
-  FOR probe IN SELECT * FROM jsonb_array_elements(jsonb_build_array(
-      jsonb_build_object('cfg', '4'::jsonb,    'treads', jsonb_build_array(7.0, 7.0, 7.0, 7.0)),
-      jsonb_build_object('cfg', '2'::jsonb,    'treads', jsonb_build_array(7.0, 7.0)),
-      jsonb_build_object('cfg', 'null'::jsonb, 'treads', '[]'::jsonb)
-    )) LOOP
-    got := NULL;
-    BEGIN
-      INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-      VALUES (t_id, 'tread_reading_count', probe -> 'cfg', t_now - interval '1 minute');
-      PERFORM app.submit_inspection(jsonb_build_object(
-        'client_uuid', gen_random_uuid(), 'vehicle_id', v_probe,
-        'started_at', t_now, 'submitted_at', t_now,
-        'readings', jsonb_build_array(
-          jsonb_build_object('vehicle_id', v_probe, 'position_id', pos_probe,
-                             'pressure_kpa', 750, 'treads', probe -> 'treads'))));
-    EXCEPTION WHEN SQLSTATE 'TY005' THEN got := 'TY005';
-    END;
-    IF got IS DISTINCT FROM 'TY005' THEN
-      RAISE EXCEPTION 'FAIL: tread_reading_count = % was not refused with TY005 (got %)',
-        probe ->> 'cfg', COALESCE(got, 'no error');
-    END IF;
-  END LOOP;
-
-  -- ... and the tenant's real configuration survived all three, which is what
-  -- makes every probe after this one sound.
-  IF (app.config_for(t_id, 'tread_reading_count', now()) #>> '{}')::int <> 3 THEN
-    RAISE EXCEPTION 'FAIL: the tread_reading_count probes left the tenant configured at %',
-      app.config_for(t_id, 'tread_reading_count', now());
-  END IF;
+  -- A tread_reading_count of 4, 2 or none is db/tests/005_privileged.sql P38:
+  -- the submit reads it at now(), and since 000069 no row is dated earlier.
 
   -- Atomicity, which no probe above reaches: every refusal so far fires on
   -- the FIRST reading, so none of them can show that an accepted reading is
@@ -3652,26 +3610,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL: a position from a superseded version of the vehicle''s OWN configuration was refused';
   END IF;
 
-  -- ADR-0010 provenance: granularity_mm claims which gauge took the reading,
-  -- on an append-only table, so a wrong value is permanent and silently
-  -- degrades every later analysis. The client omits the field, easy to since
-  -- it is session reference data, and must inherit the tenant's configured
-  -- capture granularity rather than a literal fallback that would stamp
-  -- 1.0mm precision on a 0.1mm tenant's measurement.
-  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-  VALUES (t_id, 'tread_capture_granularity_mm', '0.1'::jsonb, t_now - interval '1 minute');
-  SELECT * INTO res FROM app.submit_inspection(jsonb_build_object(
-    'client_uuid', gen_random_uuid(), 'vehicle_id', v_gran,
-    'started_at', t_now, 'submitted_at', t_now,
-    'readings', jsonb_build_array(
-      jsonb_build_object('vehicle_id', v_gran, 'position_id', pos_gran,
-                         'pressure_kpa', 750, 'treads', jsonb_build_array(7.4, 7.1, 6.9)))));
-  SELECT DISTINCT m.granularity_mm INTO gran
-    FROM app.reading_measurement m JOIN app.reading rd ON rd.id = m.reading_id
-   WHERE rd.inspection_id = res.inspection_id;
-  IF gran IS DISTINCT FROM 0.1 THEN
-    RAISE EXCEPTION 'FAIL: a payload omitting granularity_mm recorded % mm, not the tenant''s configured 0.1', gran;
-  END IF;
+  -- ADR-0010's granularity fallback is db/tests/005_privileged.sql P39: the
+  -- submit reads it at now(), and since 000069 no row is dated earlier.
 
   -- TY010 is ADR-0011's invariant-breach backstop: a submit missing tenant or
   -- actor is unmapped on purpose (api/internal/httpapi/httpapi.go), so it
@@ -7802,7 +7742,6 @@ DECLARE
   posa uuid;
   v2   uuid;
   v3   uuid;
-  v4   uuid;
   m    text;
   ok   boolean := false;
 BEGIN
@@ -7813,16 +7752,14 @@ BEGIN
    WHERE p.configuration_id = md5(t_id::text || 'HORSE_6X4')::uuid
      AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
 
-  -- Three units beyond the fixture's t2veh1, one per probe below, so
+  -- Two units beyond the fixture's t2veh1, one per probe below, so
   -- FR-INS-038's per-unit window never explains a result this section means
   -- to attribute to the future-side bound instead.
   INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, status) VALUES
     (md5('t2veh49b')::uuid, t_id, 'SEC49-B', 'CAA494901', md5(t_id::text || 'HORSE_6X4')::uuid, 'HORSE', 'ACTIVE'),
-    (md5('t2veh49c')::uuid, t_id, 'SEC49-C', 'CAA494902', md5(t_id::text || 'HORSE_6X4')::uuid, 'HORSE', 'ACTIVE'),
-    (md5('t2veh49d')::uuid, t_id, 'SEC49-D', 'CAA494903', md5(t_id::text || 'HORSE_6X4')::uuid, 'HORSE', 'ACTIVE');
+    (md5('t2veh49c')::uuid, t_id, 'SEC49-C', 'CAA494902', md5(t_id::text || 'HORSE_6X4')::uuid, 'HORSE', 'ACTIVE');
   v2 := md5('t2veh49b')::uuid;
   v3 := md5('t2veh49c')::uuid;
-  v4 := md5('t2veh49d')::uuid;
 
   -- control: a device four minutes fast is inside the seeded five and lands
   PERFORM app.submit_inspection(jsonb_build_object(
@@ -7854,16 +7791,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 49: the refusal does not name the tenant allowance: %', m;
   END IF;
 
-  -- rule 5: the allowance is the tenant's, not a literal. Widen it and the
-  -- same shape of payload lands
-  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-  VALUES (t_id, 'submitted_at_future_skew_minutes', '10'::jsonb, now() - interval '1 second');
-  PERFORM app.submit_inspection(jsonb_build_object(
-    'client_uuid', gen_random_uuid(), 'vehicle_id', v4,
-    'started_at', now() - interval '150 seconds', 'submitted_at', now() + interval '6 minutes',
-    'readings', jsonb_build_array(
-      jsonb_build_object('vehicle_id', v4, 'position_id', posa,
-                         'pressure_kpa', 750, 'treads', jsonb_build_array(7.0, 7.0, 7.0)))));
+  -- Rule 5's widened allowance is db/tests/005_privileged.sql P40: the submit
+  -- reads it at now(), and since 000069 no row is dated earlier.
   RAISE NOTICE 'PASS  submitted_at is bounded above by now() plus the tenant skew, open below';
 END $$;
 ROLLBACK;
@@ -9540,17 +9469,8 @@ BEGIN
   IF cov IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'FAIL 59e: five days after the sheet the horse reads uncovered'; END IF;
 
-  -- Staleness comes from reading_staleness_days, the FR-VAL-021 key, not a
-  -- constant: the seeded 28 leaves nothing stale nine days after the sheet,
-  -- while tightening it to seven turns all three units stale that same day.
-  -- effective_from is dated ahead of the as-at bound, not a minute back,
-  -- since the function resolves the key at (p_as_at + 1), not now(): a row
-  -- stamped now() is not in force on 1 Aug 2026 and would move nothing.
-  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-  VALUES ('11111111-1111-1111-1111-111111111111', 'reading_staleness_days', '7'::jsonb, TIMESTAMPTZ '2026-07-01');
-  SELECT count(*) FILTER (WHERE stale) INTO st FROM app.unit_inspection_status('2026-08-01');
-  IF st IS DISTINCT FROM 3 THEN
-    RAISE EXCEPTION 'FAIL 59e: on a seven day staleness threshold % of three units read stale at 2026-08-01, expected 3', st; END IF;
+  -- Staleness tightened to seven days is db/tests/005_privileged.sql P41: the
+  -- status reads it at a past as-at day, and since 000069 no row is dated earlier.
 
   -- FR-DSH-009's horizon is a key, and the count is read off the resolved
   -- value. Judged at a fixed as-at day, as the two status reads above are:
@@ -14701,14 +14621,8 @@ BEGIN
      OR app.capture_window_between(now(), now() - interval '1 hour') IS DISTINCT FROM tstzrange(now() - interval '1 hour', now() - interval '1 hour', '[]') THEN
     RAISE EXCEPTION 'FAIL 76i: capture_window_between disagrees with the payload window';
   END IF;
-  -- Dated a second back: config_for reads rows strictly before its instant
-  -- (lesson 2026-09-11).
-  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-  VALUES (bac, 'inspection_max_duration_hours', '2'::jsonb, now() - interval '1 second');
-  w := app.capture_window(p);
-  IF w IS DISTINCT FROM tstzrange(now() - interval '2 hours', now(), '[]') THEN
-    RAISE EXCEPTION 'FAIL 76i: the tenant setting of 2 hours judged the capture over %', w;
-  END IF;
+  -- The tenant setting of 2 hours is db/tests/005_privileged.sql P42: the
+  -- window reads it at now(), and since 000069 no row is dated earlier.
   BEGIN
     PERFORM app.capture_window(p - 'started_at');
     RAISE EXCEPTION 'FAIL 76i: a payload with no started_at was given a window';
@@ -15226,33 +15140,8 @@ BEGIN
 END $$;
 ROLLBACK;
 
-BEGIN;
-DO $$
-DECLARE
-  bac constant uuid := '11111111-1111-1111-1111-111111111111';
-  ctl constant uuid := md5('t76c')::uuid;
-  h5 constant uuid := md5('t76h5')::uuid;
-  tz text; today date; n int; got text;
-BEGIN
-  PERFORM set_config('app.tenant_id', bac::text, true);
-  PERFORM set_config('app.actor_id', ctl::text, true);
-  PERFORM pg_temp.t76_units();
-  SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = bac;
-  today := app.tenant_today(tz);
-  PERFORM pg_temp.t76_due(h5, (today::timestamp AT TIME ZONE tz) - interval '1 microsecond');
-  -- Dated a second back: config_for reads rows strictly before its instant
-  -- (lesson 2026-09-11).
-  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-  VALUES (bac, 'due_inspection_blocks_trip', 'false'::jsonb, now() - interval '1 second');
-  SELECT count(*) INTO n FROM app.trip_start_blockers(h5);
-  IF n <> 0 THEN RAISE EXCEPTION 'FAIL 76l: with the setting off trip_start_blockers returns % rows', n; END IF;
-  got := pg_temp.t76_try(format('SELECT app.start_trip(%L, %L)', h5, md5('t76d1')::uuid));
-  IF got IS DISTINCT FROM 'ok' THEN
-    RAISE EXCEPTION 'FAIL 76l: with the setting off the start answered %', got;
-  END IF;
-  RAISE NOTICE 'PASS  76l with the tenant''s setting off nothing blocks';
-END $$;
-ROLLBACK;
+-- The tenant's setting off is db/tests/005_privileged.sql P43: the start
+-- reads it at now(), and since 000069 no row is dated earlier.
 
 BEGIN;
 DO $$
@@ -19231,7 +19120,132 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 85g. the catalogue: both constraints, the triggers enabled and invoker with the pin, and no UPDATE on either table'
+\echo '== 85c. a past instant is refused on each table, in a held scope and an empty one; now() and later are accepted'
+BEGIN;
+DO $$
+DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
+        sz1    constant uuid := md5('sz1')::uuid;
+        c_past constant text := 'TY023 a configuration row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
+        p_past constant text := 'TY023 a target_pressure row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
+        k text; r record;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  -- A key BAC holds and one it never has: -infinity is the only past
+  -- instant, whatever the scope holds (Review Focus 5).
+  FOREACH k IN ARRAY ARRAY['tread_bands', 't85c_probe'] LOOP
+    PERFORM pg_temp.t85_expect('85c configuration ' || k || ' a microsecond back',
+      format('INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, now() - interval %L)',
+             bac, k, '1', '1 microsecond'),
+      c_past);
+  END LOOP;
+  FOR r IN SELECT * FROM (VALUES (NULL::uuid, 'DRIVE'::app.axle_class), (sz1, NULL)) v(s, c) LOOP
+    PERFORM pg_temp.t85_expect(format('85c target_pressure (%s, %s) a microsecond back', COALESCE(r.s::text, 'no size'), COALESCE(r.c::text, 'no class')),
+      format('INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, %L, 760, now() - interval %L)',
+             bac, r.s, r.c, '1 microsecond'),
+      p_past);
+  END LOOP;
+  -- The controls: DEFAULT now() and a later instant.
+  PERFORM pg_temp.t85_expect('85c configuration DEFAULT now()',
+    format('INSERT INTO app.configuration (tenant_id, key, value) VALUES (%L, %L, %L)', bac, 'tread_bands', '[[0,7],[8,null]]'), 'ok');
+  PERFORM pg_temp.t85_expect('85c configuration an hour on',
+    format('INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, now() + interval %L)',
+           bac, 'tread_bands', '[[0,7],[8,null]]', '1 hour'), 'ok');
+  PERFORM pg_temp.t85_expect('85c target_pressure DEFAULT now()',
+    format('INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa) VALUES (%L, %L, 760)', bac, 'DRIVE'), 'ok');
+  PERFORM pg_temp.t85_expect('85c target_pressure an hour on',
+    format('INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, 760, now() + interval %L)',
+           bac, 'DRIVE', '1 hour'), 'ok');
+  RAISE NOTICE 'PASS  85c a row a microsecond back is refused on each table, held scope or empty; now() and later are accepted';
+END $$;
+ROLLBACK;
+
+\echo '== 85d. configuration at -infinity: a key''s first row only, a key held only in the future included; another fleet''s row is refused by RLS'
+BEGIN;
+DO $$
+DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
+        t2     constant uuid := '22222222-2222-2222-2222-222222222222';
+        c_base constant text := 'TY023 this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later (FR-CFG-051, SRS 5.1 errata E1)';
+        ins    constant text := 'INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, %L)';
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM pg_temp.t85_expect('85d a held key at -infinity',
+    format(ins, bac, 'tread_bands', '[[0,7],[8,null]]', '-infinity'), c_base);
+  PERFORM pg_temp.t85_expect('85d a new key''s first row at -infinity',
+    format(ins, bac, 't85d_new', '1', '-infinity'), 'ok');
+  PERFORM pg_temp.t85_expect('85d the new key''s second -infinity row',
+    format(ins, bac, 't85d_new', '1', '-infinity'), c_base);
+  -- Review Focus 4: a key whose only row lies ahead is held.
+  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+  VALUES (bac, 't85d_later', '1', now() + interval '1 hour');
+  PERFORM pg_temp.t85_expect('85d -infinity under a future row',
+    format(ins, bac, 't85d_later', '1', '-infinity'), c_base);
+  -- The check runs with invoker rights, so another fleet's row is refused by
+  -- WITH CHECK, never by the trigger (70c's case). Second Fleet holds the key.
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  IF NOT EXISTS (SELECT 1 FROM app.configuration WHERE tenant_id = t2 AND key = 'tread_bands') THEN
+    RAISE EXCEPTION 'FAIL 85d: Second Fleet holds no tread_bands row, so the RLS case below proves nothing';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM pg_temp.t85_expect('85d another fleet''s -infinity row',
+    format(ins, t2, 'tread_bands', '[[0,7],[8,null]]', '-infinity'),
+    '42501 new row violates row-level security policy for table "configuration"');
+  RAISE NOTICE 'PASS  85d -infinity is a key''s first row only, once, and never over a future row; another fleet''s is refused by RLS';
+END $$;
+ROLLBACK;
+
+\echo '== 85e. target_pressure at -infinity over BAC''s four class rows: a size row, a size-and-class row and a tenant-wide row are each refused (U268); another fleet''s is refused by RLS'
+BEGIN;
+DO $$
+DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
+        t2     constant uuid := '22222222-2222-2222-2222-222222222222';
+        sz1    constant uuid := md5('sz1')::uuid;
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051, U268)';
+        ins    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, %L, 800, %L)';
+        r record;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  FOR r IN SELECT * FROM (VALUES (sz1, NULL::app.axle_class), (sz1, 'STEER'), (NULL, NULL)) v(s, c) LOOP
+    PERFORM pg_temp.t85_expect(format('85e (%s, %s) at -infinity', COALESCE(r.s::text, 'no size'), COALESCE(r.c::text, 'no class')),
+      format(ins, bac, r.s, r.c, '-infinity'), p_base);
+  END LOOP;
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  IF NOT EXISTS (SELECT 1 FROM app.target_pressure WHERE tenant_id = t2 AND axle_class = 'STEER') THEN
+    RAISE EXCEPTION 'FAIL 85e: Second Fleet holds no STEER target, so the RLS case below proves nothing';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM pg_temp.t85_expect('85e another fleet''s -infinity row',
+    format(ins, t2, NULL, 'STEER', '-infinity'),
+    '42501 new row violates row-level security policy for table "target_pressure"');
+  RAISE NOTICE 'PASS  85e no -infinity target overlaps BAC''s class rows; another fleet''s is refused by RLS';
+END $$;
+ROLLBACK;
+
+\echo '== 85f. prospective only: a size row for the size BAC''s tyres carry moves no past judgement (U268)'
+BEGIN;
+DO $$
+DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
+        sz1  constant uuid := md5('sz1')::uuid;
+        tp   constant uuid := md5('11111111-1111-1111-1111-111111111111tgtp-STEER')::uuid;
+        -- After the fixture's last capture, 2026-07-23.
+        past constant timestamptz := '2026-07-24 00:00:00+00';
+        got uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  INSERT INTO app.target_pressure (id, tenant_id, size_id, target_kpa)
+  VALUES (md5('t85f')::uuid, bac, sz1, 900);
+  got := (app.target_pressure_for(bac, sz1, 'STEER', past)).id;
+  IF got IS DISTINCT FROM tp THEN
+    RAISE EXCEPTION 'FAIL 85f: at % the STEER position read target %, not BAC''s class row %', past, got, tp;
+  END IF;
+  got := (app.target_pressure_for(bac, sz1, 'STEER', now() + interval '1 second')).id;
+  IF got IS DISTINCT FROM md5('t85f')::uuid THEN
+    RAISE EXCEPTION 'FAIL 85f: after now() the STEER position read target %, not the size row %', got, md5('t85f')::uuid;
+  END IF;
+  RAISE NOTICE 'PASS  85f a size row dated now() governs from now on and leaves the past to the class row';
+END $$;
+ROLLBACK;
+
+\echo '== 85g. the catalogue: both constraints, the four triggers enabled and invoker with the pin, and no UPDATE on either table'
 DO $$
 DECLARE def text; t text; fn text; bad text;
 BEGIN
@@ -19251,9 +19265,15 @@ BEGIN
     IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %' || t || '_is_written_once()' THEN
       RAISE EXCEPTION 'FAIL 85g: %_written_once read %, not an enabled BEFORE UPDATE row trigger', t, COALESCE(def, 'absent');
     END IF;
+    SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
+     WHERE g.tgrelid = ('app.' || t)::regclass AND g.tgname = t || '_not_backdated' AND g.tgenabled = 'O';
+    IF def IS NULL OR def NOT LIKE '%BEFORE INSERT ON % FOR EACH ROW EXECUTE FUNCTION %' || t || '_is_not_backdated()' THEN
+      RAISE EXCEPTION 'FAIL 85g: %_not_backdated read %, not an enabled BEFORE INSERT row trigger', t, COALESCE(def, 'absent');
+    END IF;
   END LOOP;
   SELECT string_agg(f, ', ') INTO bad
-    FROM unnest(ARRAY['configuration_is_written_once', 'target_pressure_is_written_once']) f
+    FROM unnest(ARRAY['configuration_is_written_once', 'target_pressure_is_written_once',
+                      'configuration_is_not_backdated', 'target_pressure_is_not_backdated']) f
    WHERE NOT EXISTS (SELECT 1 FROM pg_proc p
                       WHERE p.pronamespace = 'app'::regnamespace AND p.proname = f
                         AND NOT p.prosecdef
@@ -19265,7 +19285,7 @@ BEGIN
      OR has_any_column_privilege(current_user, 'app.target_pressure'::regclass, 'UPDATE') THEN
     RAISE EXCEPTION 'FAIL 85g: the app role read an UPDATE right on configuration or target_pressure, not none';
   END IF;
-  RAISE NOTICE 'PASS  85g both constraints, the triggers enabled and invoker with the pin, and no UPDATE on either table';
+  RAISE NOTICE 'PASS  85g both constraints, the four triggers enabled and invoker with the pin, and no UPDATE on either table';
 END $$;
 
 \echo '== 85z. nothing section 85 staged outlives its rollback'
