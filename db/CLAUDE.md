@@ -30,7 +30,15 @@ ROLE`: the tenant listing, and that row security binds it (TYRE-371). P31
 plants grants, role settings and a parameter privilege on `app_job` and
 shows section 80's check of them names each, since check 4 sweeps the app
 login's table and column write rights alone and no suite file logs in as
-`app_job`. Both files load `db/tests/helpers.sql` first, a pg_temp prelude
+`app_job`. P34 edits and back-dates a `configuration` and a
+`target_pressure` row as `postgres`, which no grant binds, and P35 removes
+a configured key, which only a superuser can once rows are written once.
+P36 plants a fleet with no pressure targets and probes U268's first-row
+rule as `app_login`, and P37 proves each first-row check names its tenant,
+as `postgres`, since row security hides the other fleet from `app_login`.
+P38 to P43 hold the suite cases whose reader resolves at `now()` or a past
+as-at day, with the row staged as P8 stages its policy row (TYRE-432).
+Both files load `db/tests/helpers.sql` first, a pg_temp prelude
 of the helpers they share, so a section cut from either needs it too.
 
 What 005 proves: a block that runs as `postgres` proves nothing about
@@ -207,6 +215,17 @@ provisioning that writes a first row dated `DEFAULT now()` can never add a
 `-infinity` baseline afterwards, and the tenant's history before that row
 stays UNVALUED.
 
+`configuration` and `target_pressure` are written once too (000069,
+TYRE-432), by `threshold_policy`'s rules: `UPDATE` is revoked from
+`app_rw`, `configuration_written_once` and `target_pressure_written_once`
+refuse an `UPDATE` from any role, and `configuration_not_backdated` and
+`target_pressure_not_backdated` refuse an `effective_from` before `now()`
+(`TY023`). Each allows one earlier instant, `-infinity`: a `configuration`
+key the tenant has no row for, and a `target_pressure` row no row of the
+tenant overlaps, where two rows overlap when size and class each match or
+are NULL on either side (U268). Each holds one row per tenant, scope and
+instant.
+
 `tenant_consent` is written once too: `UPDATE` and `DELETE` are revoked
 from `app_rw` (000012), and `tenant_consent_written_once` refuses an
 `UPDATE` from any role (`TY027`, 000059), because the runbook connects as
@@ -312,8 +331,9 @@ The guarantee holds from the row's `COMMIT`, not its `BEGIN`. A row dated
 commits, so a read at an instant in between resolves without it and a later
 read of the same instant resolves to it. A rate stored or an exception
 judged inside that window can then re-resolve to another row (FR-VAL-020).
-The gap is bounded by the writing transaction, so a policy row is written
-by a transaction that does nothing else and commits at once (U131). The
+The gap is bounded by the writing transaction, so a `threshold_policy`,
+`configuration` or `target_pressure` row is written by a transaction that
+does nothing else and commits at once (U131). The
 transaction that inserts a tenant row is the exception: it may write that
 tenant's first policy rows beside everything else, because no other
 transaction can see the tenant before it commits (TYRE-374). A

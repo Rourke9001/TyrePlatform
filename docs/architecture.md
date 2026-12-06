@@ -184,7 +184,7 @@ live schema (ADR-0012):
 | TY020 | 000040 (widened 000066) | a reading, measurement, warning or absent spare offered to a sealed inspection; no route can reach it, so no entry exists |
 | TY021 | 000041 | the future-skew refusal |
 | TY022 | 000044 | a composition observation refused |
-| TY023 | 000054 | a threshold policy row edited, or dated before the transaction that writes it; no route can reach it, so no entry exists |
+| TY023 | 000054 (widened 000069) | a threshold policy, configuration or target_pressure row edited, or dated before the transaction that writes it; no route can reach it, so no entry exists |
 | TY024 | 000058 | a tenant's catalogue file refused; no route can reach it, so no entry exists |
 | TY025 | 000058 | a platform catalogue seed refused; no route can reach it, so no entry exists |
 | TY026 | 000059 | a receipt refused: a move its state does not allow, or a tyre's receipt changed |

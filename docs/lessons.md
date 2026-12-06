@@ -1329,9 +1329,11 @@ for a function that resolves at a historical as-at bound, stamp
 `effective_from` before that bound, not a minute back from `now()`. Check
 which instant the function resolves at before choosing the timestamp, and
 say so in the block's comment so the next author does not undo it.
-`app.threshold_policy` refuses a row dated before its own transaction
-(000054), except an empty scope's first row at `-infinity`: plant
-`-infinity` in an empty scope, or ask at an as-at bound after `now()`.
+All three policy tables refuse a row dated before its own transaction
+(000054, 000069), except a first row at `-infinity` under the table's rule:
+plant `-infinity` where the tenant holds nothing it overlaps, ask at an
+as-at bound after `now()`, or stage the row in `db/tests/005_privileged.sql`
+with the trigger disabled, as P8 and P38 to P43 do.
 
 ## 2026-09-09 - A green comment check is a floor: it reads only the files it is given and catches only the phrasings it names (2026-08-26, 2026-08-27; TYRE-4, TYRE-82, TYRE-237)
 
