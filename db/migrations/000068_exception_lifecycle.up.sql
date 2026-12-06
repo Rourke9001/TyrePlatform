@@ -169,10 +169,9 @@ SET search_path = app, pg_temp AS $$
                            WHERE v.tenant_id = e.tenant_id AND v.id = e.vehicle_id AND ud.user_id = u.id)))
 $$;
 
--- The guard holds the moves for every role, as inspection_task_closes_once
--- holds a task's close (000060:297-380). A column grant checks only the SET
--- list, so the guard writes the stamps and whatever a caller names for them
--- is overwritten (000060:388-392; spec D4).
+-- The guard holds the moves for every role (spec D4). A column grant checks
+-- only the SET list, so the guard writes the stamps and overwrites whatever
+-- a caller names for them.
 CREATE FUNCTION app.exception_moves_once() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $$
@@ -253,8 +252,7 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = 'TY030',
           MESSAGE = 'that event is not a removal or rotation of this tyre from this position';
       END IF;
-    -- A NULL citation is exception_close_is_explained's to refuse, as
-    -- inspection_task_closes_once leaves one to its CHECK (000060:316).
+    -- A NULL citation is exception_close_is_explained's to refuse.
     ELSIF NEW.closed_because = 'CLEARED' AND NEW.resolving_inspection_id IS NOT NULL THEN
       IF NEW.resolving_inspection_id = OLD.inspection_id
          OR NOT EXISTS (SELECT 1 FROM app.inspection i

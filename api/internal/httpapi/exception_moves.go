@@ -110,10 +110,9 @@ func assignException(s *store.Store) http.HandlerFunc {
 	})
 }
 
-// moveException is the void handler's shape (inspections.go): the body is
-// judged before a transaction opens (ADR-0013), then the capability, the
-// record within the actor's depots, the move, and the record as it now
-// reads, all in one transaction.
+// moveException judges the body before a transaction opens (ADR-0013),
+// then the capability, the record within the actor's depots, the move, and
+// the record as it now reads, all in one transaction.
 func moveException(s *store.Store, parse exceptionMove) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
