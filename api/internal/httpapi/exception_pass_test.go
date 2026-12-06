@@ -14,10 +14,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
+	"tyreplatform/api/internal/store"
 )
 
 // The after-event exception pass (TYRE-243 D3): submit, remove, rotate and
@@ -328,4 +330,171 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "BY_HAND", *r.ClosedBecause)
 	require.Empty(t, errorLines(t, buf), buf.String())
+}
+
+// sheetWriter is a connection or a transaction.
+type sheetWriter interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// plantSheet writes one inspection of VehicleA submitted ago before now,
+// reading TyreA at position 1 at mm, on w. The readings go in w's
+// transaction, since reading_sealed (TY020) refuses them after its commit.
+func plantSheet(t *testing.T, ctx context.Context, w sheetWriter, f depotFixture, driver uuid.UUID, ago time.Duration, mm float64) uuid.UUID {
+	t.Helper()
+	var insp, reading uuid.UUID
+	require.NoError(t, w.QueryRow(ctx,
+		`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+		 VALUES ($1, $2, $3, $4, now() - $5::interval, now() - $5::interval, 60000) RETURNING id`,
+		f.Tenant, f.VehicleA, driver, uuid.New(), fmt.Sprintf("%d seconds", int(ago.Seconds()))).Scan(&insp))
+	require.NoError(t, w.QueryRow(ctx,
+		`INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+		 SELECT $1, $2, $3, p.id, $4, 800 FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+		  WHERE v.id = $3 AND p.code = '1' RETURNING id`,
+		f.Tenant, insp, f.VehicleA, f.TyreA).Scan(&reading))
+	_, err := w.Exec(ctx,
+		`INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known)
+		 VALUES ($1, $2, 1, 'OUTER'::app.tread_position, $3, true),
+		        ($1, $2, 2, 'CENTRE'::app.tread_position, $3, true),
+		        ($1, $2, 3, 'INNER'::app.tread_position, $3, true)`,
+		f.Tenant, reading, mm)
+	require.NoError(t, err)
+	return insp
+}
+
+// passBesideARacingWrite runs the after-event pass while a second
+// transaction holds the record's row and does race, and commits that
+// transaction only once the pass waits on it. So race's writes commit after
+// the pass's statement took its snapshot and before the guard judges the
+// pass's write to the record (review 2 CR2-1).
+func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, admin *pgx.Conn, f depotFixture, record uuid.UUID, race func(tx pgx.Tx)) {
+	t.Helper()
+	tx, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(ctx) //nolint:errcheck // committed below
+	_, err = tx.Exec(ctx, `SELECT 1 FROM app.exception WHERE id = $1 FOR UPDATE`, record)
+	require.NoError(t, err)
+	race(tx)
+
+	done := make(chan struct{})
+	go func() {
+		httpapi.EvaluateAfter(ctx, s, f.Tenant)
+		close(done)
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		if err := tx.QueryRow(ctx,
+			`SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`).Scan(&waiting); err != nil {
+			return false
+		}
+		return waiting > 0
+	}, 5*time.Second, 20*time.Millisecond, "the pass never waited on the racing transaction")
+	require.NoError(t, tx.Commit(ctx))
+	<-done
+}
+
+// CR2-1: a clean sheet committed while the pass runs does not make the
+// guard refuse the pass's close, which cites the latest sheet its own
+// statement saw.
+func TestPassClosesBesideASheetCommittedWhileItRan(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "pass-close-race")
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	setup, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	clean := plantSheet(t, ctx, setup, f, driver, 2*time.Hour, 9.0)
+	require.NoError(t, setup.Commit(ctx))
+	buf := captureLog(t)
+
+	var racing uuid.UUID
+	passBesideARacingWrite(t, ctx, s, admin, f, record.ID, func(tx pgx.Tx) {
+		racing = plantSheet(t, ctx, tx, f, driver, time.Hour, 9.0)
+	})
+
+	require.Empty(t, errorLines(t, buf), buf.String())
+	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	require.Equal(t, record.ID, r.ID)
+	require.Equal(t, "CLOSED", r.State)
+	require.Equal(t, "CLEARED", *r.ClosedBecause)
+	require.Equal(t, &clean, r.ResolvingInspection, "the close cites the latest sheet the pass's statement saw")
+
+	// The racing submit's own pass then finds nothing to do on a clean sheet.
+	evaluateFor(t, ctx, admin, f.Tenant)
+	r = recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	require.Equal(t, record.ID, r.ID)
+	require.NotEqual(t, racing, r.Inspection)
+}
+
+// CR2-1: a breaching sheet committed while the pass runs does not make the
+// guard refuse the pass's repoint to the latest sheet its statement saw;
+// the racing submit's own pass then moves the record on.
+func TestPassRefreshesBesideASheetCommittedWhileItRan(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "pass-refresh-race")
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	setup, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	worse := plantSheet(t, ctx, setup, f, driver, 2*time.Hour, 1.0)
+	require.NoError(t, setup.Commit(ctx))
+	buf := captureLog(t)
+
+	var racing uuid.UUID
+	passBesideARacingWrite(t, ctx, s, admin, f, record.ID, func(tx pgx.Tx) {
+		racing = plantSheet(t, ctx, tx, f, driver, time.Hour, 2.0)
+	})
+
+	require.Empty(t, errorLines(t, buf), buf.String())
+	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	require.Equal(t, record.ID, r.ID)
+	require.Equal(t, "RAISED", r.State)
+	require.Equal(t, worse, r.Inspection, "the repoint goes to the latest sheet the pass's statement saw")
+
+	evaluateFor(t, ctx, admin, f.Tenant)
+	r = recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	require.Equal(t, record.ID, r.ID)
+	require.Equal(t, racing, r.Inspection, "the next pass moves the record to the racing sheet")
+}
+
+// CR2-1: a void of the sheet the pass's close cites, committed while the
+// pass runs, ends as if the void came after the pass: the close stands,
+// and the void's own pass raises the condition again from the sheet that
+// is now the latest standing one.
+func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "pass-void-race")
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	setup, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	clean := plantSheet(t, ctx, setup, f, driver, time.Hour, 9.0)
+	require.NoError(t, setup.Commit(ctx))
+	buf := captureLog(t)
+
+	passBesideARacingWrite(t, ctx, s, admin, f, record.ID, func(tx pgx.Tx) {
+		_, err := tx.Exec(ctx,
+			`UPDATE app.inspection SET state = 'VOIDED', void_reason = 'the wrong unit' WHERE id = $1`, clean)
+		require.NoError(t, err)
+	})
+
+	require.Empty(t, errorLines(t, buf), buf.String())
+	var because string
+	var resolving uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT closed_because::text, resolving_inspection_id FROM app.exception WHERE id = $1`, record.ID).
+		Scan(&because, &resolving))
+	require.Equal(t, "CLEARED", because)
+	require.Equal(t, clean, resolving)
+
+	// The pass's own Raise, a later statement, may already see the void.
+	evaluateFor(t, ctx, admin, f.Tenant)
+	again := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	require.NotEqual(t, record.ID, again.ID)
+	require.Equal(t, "RAISED", again.State)
+	require.Equal(t, record.RaisedInspection, again.Inspection)
 }
