@@ -18461,7 +18461,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84e. the moves, part C: off a voided sheet a record moves only to the unit''s latest standing sheet (review 1 R1-2; spec, lead''s call 18; D2 C4; as BAC, rolled back)'
+\echo '== 84e. the moves, part C: off a voided sheet a record moves only to the unit''s latest standing sheet, and a voided close cannot repoint (review 1 R1-2, R1-3; spec, lead''s call 18; D2 C4; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -18469,7 +18469,7 @@ DECLARE
   insp0 constant uuid := md5('insp0')::uuid;
   insp1 constant uuid := md5('insp1')::uuid;
   veh1  constant uuid := md5('veh1')::uuid;
-  tread uuid; old uuid;
+  tread uuid; old uuid; other uuid;
   move  constant text := 'UPDATE app.exception SET inspection_id = %L WHERE id = %L';
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
@@ -18485,8 +18485,24 @@ BEGIN
   -- R1-2 P2: a standing sheet of the unit older than its latest.
   PERFORM pg_temp.t84_says('84e a repoint off a voided sheet to an older standing sheet', format(move, old, tread),
     'TY030 %moves only to%');
-  PERFORM pg_temp.t84_says('84e a repoint off a voided sheet to the unit''s latest', format(move, insp0, tread), 'ok');
-  RAISE NOTICE 'PASS  84e off a voided sheet a record moves to the unit''s latest standing sheet and no other';
+  -- R1-3 P3: a voided close judged on the sheet it would cite, so it
+  -- cannot repoint in the same statement.
+  PERFORM pg_temp.t84_says('84e a repoint and an INSPECTION_VOIDED close in one statement',
+    format('UPDATE app.exception SET inspection_id = %L, state = ''CLOSED'', closed_because = ''INSPECTION_VOIDED'' WHERE id = %L',
+           insp0, tread),
+    'TY030 %the inspection it was last seen on is not voided%');
+  PERFORM pg_temp.t84_says('84e an INSPECTION_VOIDED close alone',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''INSPECTION_VOIDED'' WHERE id = %L', tread), 'ok');
+  IF (SELECT inspection_id FROM app.exception WHERE id = tread) IS DISTINCT FROM insp1 THEN
+    RAISE EXCEPTION 'FAIL 84e: the voided close does not cite the voided sheet';
+  END IF;
+  SELECT e.id INTO other FROM app.exception e
+   WHERE e.vehicle_id = veh1 AND e.inspection_id = insp1 AND e.state = 'RAISED' LIMIT 1;
+  IF other IS NULL THEN
+    RAISE EXCEPTION 'FAIL 84e: the fixture holds no other open veh1 record last seen on insp1';
+  END IF;
+  PERFORM pg_temp.t84_says('84e a repoint off a voided sheet to the unit''s latest', format(move, insp0, other), 'ok');
+  RAISE NOTICE 'PASS  84e off a voided sheet a record moves to the unit''s latest standing sheet and no other, and a voided close cites the voided sheet';
 END $$;
 ROLLBACK;
 
