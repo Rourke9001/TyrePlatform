@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { ApiError } from "../api/apiError";
@@ -80,6 +80,15 @@ export default function ExceptionRecord({ exceptionId }: { exceptionId: string }
 }
 
 type Opened = "action" | "close" | "assign" | null;
+type Moved = "acknowledge" | "action" | "close" | "assign";
+
+// NFR-USE-010: what the status line says once the server accepts a move.
+const SAID: Record<Moved, string> = {
+  acknowledge: "Acknowledged.",
+  action: "Marked actioned.",
+  close: "Closed.",
+  assign: "Assignment saved.",
+};
 
 function RecordBodyView({ record }: { record: RecordBody }) {
   const formatInstant = useTenantInstant();
@@ -87,14 +96,32 @@ function RecordBodyView({ record }: { record: RecordBody }) {
   // Each opening is a fresh dialog, so a note or a refusal from the last
   // one is not carried into the next.
   const [openings, setOpenings] = useState(0);
+  const [said, setSaid] = useState("");
+  const last = useRef<Moved>("acknowledge");
+  const moved = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const move = useExceptionMove(record.exception.id, () => {
+    moved.current = true;
+    setSaid(SAID[last.current]);
     setOpened(null);
   });
+  const send = (which: Moved) => {
+    last.current = which;
+    setSaid("");
+  };
+  // WCAG 2.4.3: a move removes the button it was made from, or the one a
+  // dialog hands focus back to. Focus left on nothing goes to the heading.
+  const e = record.exception;
+  useEffect(() => {
+    if (!moved.current || opened !== null) return;
+    moved.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) heading.current?.focus();
+  }, [opened, e.state, e.assigneeId]);
   const open = (which: Opened) => {
     setOpenings((n) => n + 1);
     setOpened(which);
   };
-  const e = record.exception;
   const closure = closureText(record, formatInstant);
 
   return (
@@ -102,6 +129,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
       <PageHeader
         title={recordHeading(record)}
         back={BACK}
+        headingRef={heading}
         description={recordSubject(record)}
         actions={
           <>
@@ -133,6 +161,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
             current={e.assigneeId}
             pending={move.assign.isPending}
             onChoose={(userId) => {
+              send("assign");
               move.assign.submit(userId);
             }}
           />
@@ -152,6 +181,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
               variant="primary"
               disabled={move.acknowledge.isPending}
               onClick={() => {
+                send("acknowledge");
                 move.acknowledge.submit();
               }}
             >
@@ -177,6 +207,9 @@ function RecordBodyView({ record }: { record: RecordBody }) {
             </Button>
           ) : null}
         </div>
+        <p className="record-said" role="status">
+          {said}
+        </p>
         <RefusalAlert error={move.acknowledge.error} wording={WORDING} />
         <RefusalAlert error={move.assign.error} wording={WORDING} />
       </Card>
@@ -193,6 +226,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           setOpened(null);
         }}
         onSubmit={(note) => {
+          send("action");
           move.action.submit(note);
         }}
       />
@@ -209,6 +243,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           setOpened(null);
         }}
         onSubmit={(note) => {
+          send("close");
           move.close.submit(note ?? "");
         }}
       />

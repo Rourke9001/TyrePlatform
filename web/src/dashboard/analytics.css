@@ -159,8 +159,20 @@
 /* ----------------------------------------------------------------- record */
 
 /* One exception record (TYRE-243 D9): its lines, its moves, its timeline. */
+/* A note is free text up to 200 characters, a long unbroken one included. */
+.record-line,
+.record-timeline li {
+  overflow-wrap: anywhere;
+}
+
 .record-line {
   margin: 0 0 var(--space-3);
+}
+
+/* Rendered while empty: a live region shown only once it has words is not
+   read out by every screen reader. */
+.record-said {
+  margin: 0;
 }
 
 .record-actions {

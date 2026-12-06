@@ -166,6 +166,33 @@ describe("ExceptionRecord", () => {
     });
   });
 
+  // NFR-USE-010 and WCAG 2.4.3: a move that lands is said in a status line,
+  // and focus left on the button the move removed goes to the heading.
+  it("says an accepted move and keeps focus off the body when its button goes", async () => {
+    const user = userEvent.setup();
+    const acked = exceptionRecord({
+      exception: { state: "ACKNOWLEDGED" },
+      moves: ["action", "close", "assign"],
+      assignees: OPEN.assignees,
+    });
+    stub(
+      [
+        { status: 200, body: OPEN },
+        { status: 200, body: acked },
+      ],
+      { status: 200, body: acked },
+    );
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Acknowledge" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Acknowledged.");
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    });
+  });
+
   it("says how a closed record closed and offers nothing", async () => {
     const closed: Record = exceptionRecord({
       exception: { state: "CLOSED", open: false, closedAt: "2026-12-06T11:00:00Z" },
