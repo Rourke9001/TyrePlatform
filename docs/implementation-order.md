@@ -93,14 +93,10 @@ named the same (29 Nov re-plan, The pilot plan). A sprint holds its rows'
 launch keys and carried keys. TYRE-243 and TYRE-152 sit in the sprint of
 their first PR and move forward with each later one.
 
-**Pilot build 1, 30 Nov to 6 Dec.** Row 46 was raised on 29 Nov and is
-placed first by default, so a cloud session can run the gates before the
-week away (U256):
+**Pilot build 1, 30 Nov to 6 Dec.**
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 46 | `make pipeline T=TYRE-497` | none | tooling, process | none. Its last check runs in a cloud session on the TyrePlatform environment |
-| 9 | `make pipeline T=TYRE-243` | slice 1, the lifecycle | database, API, web | none |
 | 10 | `make pipeline T=TYRE-432` | fold 425 | database | none. It merges before BAC's tenant is provisioned (Two ordering rules) |
 | 11 | `make pipeline T=TYRE-152` | its first PR: the server, the queue and the office read | infrastructure, API, web | a role assignment on the photos container. Its ADR is ADR-0026, accepted (U257) |
 | 12 | `make pipeline T=TYRE-287` | none | database, API, web | none. Row 24's FR-RPT-030 report links to it |
