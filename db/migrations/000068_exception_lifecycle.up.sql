@@ -249,8 +249,13 @@ $$;
 -- The guard holds the moves for every role (spec D4). A column grant checks
 -- only the SET list, so the guard writes the stamps and overwrites whatever
 -- a caller names for them.
+--
+-- STABLE, so the guard reads under the snapshot of the statement that fired
+-- it and judges the unit's latest sheet as that statement did: a sheet or a
+-- void that commits mid-statement cannot refuse the pass its own write
+-- (review 2 CR2-1). It writes nothing but NEW.
 CREATE FUNCTION app.exception_moves_once() RETURNS trigger
-LANGUAGE plpgsql
+LANGUAGE plpgsql STABLE
 SET search_path = app, pg_temp AS $$
 DECLARE
   who text;
