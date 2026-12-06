@@ -106,9 +106,9 @@ describe("the inspection API module", () => {
     ]);
   });
 
-  // A row on another inspection means a write landed between
+  // A row on an inspection neither read knows means a write landed between
   // the two reads. Read both again once, and never drop a row.
-  it("reads both again when an exception row names another inspection, and keeps every row", async () => {
+  it("reads both again when an exception row names an unknown inspection, and keeps every row", async () => {
     const stale = exceptionRow({ subjectId: "t1", inspectionId: "i1" });
     const fresh = exceptionRow({ subjectId: "t2", inspectionId: "i2" });
     const asked = serve({
@@ -124,30 +124,80 @@ describe("the inspection API module", () => {
     expect(condition.exceptions).toEqual([fresh]);
   });
 
-  it("fails rather than drop rows when the two reads disagree twice", async () => {
-    serve({
-      "/api/vehicles/u9/inspections": [page("i2")],
-      "/api/exceptions?vehicle=u9": [
-        exceptions(exceptionRow({ subjectId: "t1", inspectionId: "i1" })),
+  // Ruling R1 (TYRE-243): stored records are facts, so the fetcher compares
+  // no instant and never throws. The wire formats are the real ones: a
+  // record's observedAt carries fractions (exceptions.go), the page's
+  // submittedAt whole seconds (inspection_reads.go).
+  it("renders a record on the latest inspection with one read each, whatever the precision", async () => {
+    const row = exceptionRow({
+      subjectId: "t1",
+      inspectionId: "i2",
+      observedAt: "2026-12-06T09:14:03.512Z",
+    });
+    const asked = serve({
+      "/api/vehicles/u9/inspections": [
+        {
+          inspections: [
+            unitInspection({ inspectionId: "i2", submittedAt: "2026-12-06T09:14:03Z" }),
+          ],
+          nextAfter: null,
+          latestInspectionId: "i2",
+        },
       ],
+      "/api/exceptions?vehicle=u9": [exceptions(row)],
+      "/api/vehicles/u9/inspections/i2": [inspectionDetail()],
     });
 
-    await expect(fetchUnitCondition("u9")).rejects.toThrow(
-      "the unit's condition changed while it was read",
-    );
+    const condition = await fetchUnitCondition("u9");
+
+    expect(condition.exceptions).toEqual([row]);
+    expect(asked["/api/vehicles/u9/inspections"]).toBe(1);
+    expect(asked["/api/exceptions?vehicle=u9"]).toBe(1);
   });
 
-  it("counts a row while the unit has no latest inspection as a disagreement", async () => {
+  // Review Focus 2: a damage record after a clean sheet, a pressure record
+  // after one with no pressure, a position the latest sheet did not read.
+  it("renders a record last seen on an older inspection on the page with one read", async () => {
+    const row = exceptionRow({ subjectId: "t1", inspectionId: "i1" });
     const asked = serve({
-      "/api/vehicles/u9/inspections": [page(null)],
-      "/api/exceptions?vehicle=u9": [
-        exceptions(exceptionRow({ subjectId: "t1", inspectionId: "i1" })),
-      ],
+      "/api/vehicles/u9/inspections": [page("i2", "i2", "i1")],
+      "/api/exceptions?vehicle=u9": [exceptions(row)],
+      "/api/vehicles/u9/inspections/i2": [inspectionDetail()],
     });
 
-    await expect(fetchUnitCondition("u9")).rejects.toThrow(
-      "the unit's condition changed while it was read",
-    );
+    const condition = await fetchUnitCondition("u9");
+
+    expect(condition.exceptions).toEqual([row]);
+    expect(asked["/api/exceptions?vehicle=u9"]).toBe(1);
+  });
+
+  // An id neither read knows is the one sign the reads straddled a capture
+  // or a void, such as the voided sheet after a failed pass.
+  it("reads once more for an inspection neither read knows, then shows what it reads", async () => {
+    const unknown = exceptionRow({ subjectId: "t1", inspectionId: "i0" });
+    const asked = serve({
+      "/api/vehicles/u9/inspections": [page("i2", "i2"), page("i2", "i2")],
+      "/api/exceptions?vehicle=u9": [exceptions(unknown), exceptions(unknown)],
+      "/api/vehicles/u9/inspections/i2": [inspectionDetail()],
+    });
+
+    const condition = await fetchUnitCondition("u9");
+
+    expect(asked["/api/vehicles/u9/inspections"]).toBe(2);
+    expect(asked["/api/exceptions?vehicle=u9"]).toBe(2);
+    expect(condition.exceptions).toEqual([unknown]);
+  });
+
+  it("reads once more for a record on a unit with no latest inspection, and never fails", async () => {
+    const row = exceptionRow({ subjectId: "t1", inspectionId: "i1" });
+    const asked = serve({
+      "/api/vehicles/u9/inspections": [page(null)],
+      "/api/exceptions?vehicle=u9": [exceptions(row)],
+    });
+
+    const condition = await fetchUnitCondition("u9");
+
+    expect(condition).toEqual({ latest: null, exceptions: [row] });
     expect(asked["/api/exceptions?vehicle=u9"]).toBe(2);
   });
 

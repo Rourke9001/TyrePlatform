@@ -39,7 +39,7 @@ export function DashboardTiles({ body, depot }: { body: DashboardBody; depot?: s
         <p className="clock-note">{money.line(estate.total)}</p>
       </Card>
 
-      {/* U18: FR-DSH-003 counts v_exception rows and FR-DSH-004 is the
+      {/* U18: FR-DSH-003 counts records raised from v_exception and FR-DSH-004 is the
           register's count, judged at different clocks; the note says so,
           since on a fixture they agree and after a policy change they will
           not. */}

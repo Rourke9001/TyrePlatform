@@ -8,9 +8,8 @@ import { forceMatchMedia } from "../test/media";
 import Exceptions from "./Exceptions";
 
 // The BAC capture's own rules: a tread below threshold, irregular wear, a
-// dual-mate pair in mm and a pressure rule in %, and one row a fitment has
-// resolved since, which exceptions.go sends only when includeResolved is
-// set.
+// dual-mate pair in mm and a pressure rule in %, and one closed record,
+// which exceptions.go sends only for state closed or all (TYRE-243 D7).
 const rows = [
   exceptionRow({ subjectId: "a" }),
   exceptionRow({
@@ -52,7 +51,9 @@ const rows = [
     subjectId: "e",
     positionCode: "8",
     displayCode: "2102BAC8",
-    resolvedByFitment: true,
+    state: "CLOSED",
+    open: false,
+    closedAt: "2026-07-24T08:00:00Z",
   }),
 ];
 
@@ -65,12 +66,14 @@ function stubExceptions(served: ExceptionRow[] = rows, status = 200) {
         if (status !== 200) {
           return Promise.resolve(respond(status, { code: "internal", message: "no" }));
         }
-        const withResolved = url.includes("includeResolved=true");
+        const state = new URL(url, "http://test").searchParams.get("state") ?? "open";
         return Promise.resolve(
           respond(200, {
             scope: { level: "TENANT", depotCount: 0, depot: null },
             judgedAt: "SUBMITTED_AT",
-            exceptions: served.filter((r) => withResolved || !r.resolvedByFitment),
+            exceptions: served.filter((r) =>
+              state === "all" ? true : state === "closed" ? !r.open : r.open,
+            ),
           }),
         );
       }
@@ -109,7 +112,9 @@ describe("Exceptions", () => {
     expect(
       within(table).getAllByRole("cell", { name: "23 Jul 2026 07:46, 90 days ago" }),
     ).toHaveLength(4);
-    expect(within(table).getAllByRole("cell", { name: "No" })).toHaveLength(4);
+    // NFR-USE-009: the state is a word in its own column.
+    expect(within(table).getAllByRole("cell", { name: "Raised" })).toHaveLength(4);
+    expect(within(table).getAllByRole("cell", { name: "Nobody" })).toHaveLength(4);
     expect(screen.getByText("4 exceptions, as inspected")).toBeInTheDocument();
     // Rule 6: the zone is named once, under the table.
     expect(screen.getByText(/^Times are Africa\/Johannesburg\./)).toBeInTheDocument();
@@ -119,13 +124,49 @@ describe("Exceptions", () => {
     renderWithActor(<Exceptions />, {
       capabilities: ["ViewFleet"],
       withRouter: true,
-      initialEntries: ["/exceptions?severity=CRITICAL&rule=FR-EXC-020&resolved=true"],
+      initialEntries: ["/exceptions?severity=CRITICAL&rule=FR-EXC-020&status=closed&mine=true"],
     });
     await screen.findByRole("table", { name: "Exceptions" });
     const calls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
     expect(calls).toContain(
-      "/api/exceptions?severity=CRITICAL&rule=FR-EXC-020&includeResolved=true",
+      "/api/exceptions?severity=CRITICAL&rule=FR-EXC-020&state=closed&assignee=me",
     );
+    expect(screen.getByRole("checkbox", { name: "Assigned to me" })).toBeChecked();
+  });
+
+  // TYRE-243 D9: the Status picker and Assigned to me write the URL, and
+  // the request follows it.
+  it("filters by status and by who it is assigned to", async () => {
+    const user = userEvent.setup();
+    renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
+    await screen.findByText("4 exceptions, as inspected");
+    await user.click(screen.getByRole("checkbox", { name: "Assigned to me" }));
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
+      expect(calls.filter((u) => u.startsWith("/api/exceptions")).at(-1)).toBe(
+        "/api/exceptions?assignee=me",
+      );
+    });
+    const status = screen.getByRole("combobox", { name: "Status" });
+    status.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("option", { name: "Closed" }));
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
+      expect(calls.filter((u) => u.startsWith("/api/exceptions")).at(-1)).toBe(
+        "/api/exceptions?state=closed&assignee=me",
+      );
+    });
+  });
+
+  // Each row opens its record.
+  it("links each rule to its record", async () => {
+    renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
+    const table = await screen.findByRole("table", { name: "Exceptions" });
+    await waitFor(() => expect(table).not.toHaveAttribute("aria-busy"));
+    expect(
+      within(table).getByRole("link", { name: "Irregular wear across the tread FR-EXC-035" }),
+    ).toHaveAttribute("href", "/exceptions/x-b");
   });
 
   // NFR-USE-009: a critical row carries the critical edge beside its
@@ -140,19 +181,31 @@ describe("Exceptions", () => {
     expect(rowOf("Dual-mate mismatch FR-EXC-036")).not.toHaveAttribute("data-tone");
   });
 
-  // U14, FR-EXC-010: a row a fitment resolved is shown only when asked
-  // for, and says it was replaced.
-  it("shows a replaced row only when replaced rows are included", async () => {
+  // U264 item 6: a closed record leaves the default list and shows under
+  // All, saying it is closed.
+  it("shows a closed record only under All or Closed", async () => {
     renderWithActor(<Exceptions />, {
       capabilities: ["ViewFleet"],
       withRouter: true,
-      initialEntries: ["/exceptions?resolved=true"],
+      initialEntries: ["/exceptions?status=all"],
     });
     const table = await screen.findByRole("table", { name: "Exceptions" });
     await waitFor(() => expect(table).not.toHaveAttribute("aria-busy"));
     expect(within(table).getAllByRole("row")).toHaveLength(6);
-    expect(within(table).getByRole("cell", { name: "Yes" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Include replaced" })).toBeChecked();
+    expect(within(table).getByRole("cell", { name: "Closed" })).toBeInTheDocument();
+    expect(screen.getByText("5 exceptions, open and closed, as inspected")).toBeInTheDocument();
+  });
+
+  it("names an empty closed list", async () => {
+    stubExceptions(rows.filter((r) => r.open));
+    renderWithActor(<Exceptions />, {
+      capabilities: ["ViewFleet"],
+      withRouter: true,
+      initialEntries: ["/exceptions?status=closed"],
+    });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "No closed exceptions" }),
+    ).toBeInTheDocument();
   });
 
   // U17: a filter changed on a depot view keeps the depot.
@@ -262,7 +315,8 @@ describe("Exceptions observed age", () => {
       "Position",
       "Measure against threshold",
       "Last seen",
-      "Replaced since",
+      "Status",
+      "Assigned to",
     ]);
   });
 });

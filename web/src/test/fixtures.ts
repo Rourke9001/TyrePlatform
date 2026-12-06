@@ -495,10 +495,14 @@ export function exceptionRow(
   overrides: Partial<ExceptionRow> & { subjectId: string },
 ): ExceptionRow {
   return {
+    // One record per subject unless a test names another id (TYRE-243 D7).
+    id: `x-${overrides.subjectId}`,
     ruleCode: "FR-EXC-020",
     ruleName: "Tread below removal threshold",
     severity: "CRITICAL",
     urgent: true,
+    state: "RAISED",
+    open: true,
     subjectType: "TYRE",
     vehicleId: "v1",
     fleetNumber: "HORSE",
@@ -519,7 +523,12 @@ export function exceptionRow(
     thresholdMm: 4,
     thresholdPct: null,
     detail: {},
-    resolvedByFitment: false,
+    raisedAt: "2026-07-23T05:47:00Z",
+    assigneeId: null,
+    assigneeName: null,
+    acknowledgedAt: null,
+    actionedAt: null,
+    closedAt: null,
     ...overrides,
   };
 }

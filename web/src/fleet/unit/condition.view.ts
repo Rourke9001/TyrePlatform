@@ -4,8 +4,10 @@ import type { Unit } from "../../api/units";
 import type { Condition } from "../../ui/condition";
 
 // The unit screen's condition per position (TYRE-325 spec section 3), a pure
-// view model (ADR-0022). app.v_exception judges; this maps its rows onto the
-// plan and compares no measurement with any threshold (rule 5).
+// view model (ADR-0022). app.v_exception judges and the unit's open records
+// are raised from it (TYRE-243); this maps them onto the plan by position,
+// whichever inspection each was last seen on, and compares no measurement
+// with any threshold (rule 5).
 
 // A display mapping of the server's severity, not a judgement.
 export function severityCondition(severity: string): Condition | null {

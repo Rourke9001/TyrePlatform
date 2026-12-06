@@ -67,8 +67,8 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   }
 
   const selected = unit.data.positions.find((p) => p.id === selectedPositionId) ?? null;
-  // Judged by app.v_exception alone (TYRE-325 spec section 3); the plan
-  // carries no condition until the read lands.
+  // Judged by the records raised from app.v_exception alone (TYRE-325 spec
+  // section 3, TYRE-243); the plan carries no condition until the read lands.
   const states = condition.isSuccess ? positionStates(unit.data, condition.data) : undefined;
   const unitRules = condition.isSuccess ? unitLevelExceptions(condition.data) : [];
   const openRig = (rigs.data ?? []).find(
