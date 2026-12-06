@@ -18352,7 +18352,7 @@ BEGIN
   RAISE NOTICE 'PASS  84a two invoker views with tenant_id, and an invoker pass app_rw alone runs';
 END $$;
 
-\echo '== 84e. the moves, part B: a raw repoint and a raw CLEARED close meet the pass''s own tests, so neither closes a record for a reason that does not hold (review 0 F1; spec, lead''s call 18; D2 C4 and C5; as BAC, rolled back)'
+\echo '== 84e. the moves, part B: a raw CLEARED close must cite the unit''s latest standing sheet, later than the record''s, that read what the rule asks, and is not judged against the rule view, so the next pass raises a condition it falsely closed; a raw repoint meets the guard''s own tests (review 0 F1, review 1 R1-1; spec, lead''s call 18, U266; D2 C4 and C5; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -18361,7 +18361,7 @@ DECLARE
   insp1 constant uuid := md5('insp1')::uuid;
   veh1  constant uuid := md5('veh1')::uuid;
   veh2  constant uuid := md5('veh2')::uuid;
-  pair uuid; tread uuid; press uuid; dmg uuid; sheet uuid; x record;
+  pair uuid; tread uuid; press uuid; dmg uuid; sheet uuid; clean uuid; x record;
   clear constant text := 'UPDATE app.exception SET state = ''CLOSED'', closed_because = ''CLEARED'', resolving_inspection_id = %L WHERE id = %L';
   move  constant text := 'UPDATE app.exception SET inspection_id = %L WHERE id = %L';
 BEGIN
@@ -18429,6 +18429,23 @@ BEGIN
     RAISE EXCEPTION 'FAIL 84e: the clearing close read %/%/%/%', x.state, x.closed_because, x.resolving_inspection_id = sheet, x.closed_by;
   END IF;
 
+  -- R1-1 P4: a clean sheet a breaching one has since superseded clears
+  -- nothing, since the view judges the unit's latest sheet (lead's call 18).
+  clean := pg_temp.t84_sheet(veh1, now() + interval '7 minutes', '{"7": {"treads": [9.0, 9.0, 9.0]}}');
+  sheet := pg_temp.t84_sheet(veh1, now() + interval '8 minutes', '{"7": {"treads": [1.0, 1.0, 1.0]}}');
+  PERFORM pg_temp.t84_says('84e CLEARED citing a clean sheet a later breaching sheet superseded',
+    format(clear, clean, tread), 'TY030 %that inspection cannot clear this exception%');
+  -- The gap U266 accepted: the guard does not run the rule view, so a close
+  -- citing the latest sheet is admitted while that sheet shows the
+  -- condition, and the next pass raises the condition as a new record.
+  PERFORM pg_temp.t84_says('84e CLEARED citing the latest sheet while it breaches (U266)',
+    format(clear, sheet, tread), 'ok');
+  PERFORM pg_temp.t84_pass();
+  -- Its FR-EXC-035 record clears truly: the sheet's three readings are even.
+  IF pg_temp.t84_of('tyre7') IS DISTINCT FROM 'FR-EXC-020:CLOSED:CLEARED,FR-EXC-020:RAISED:-,FR-EXC-035:CLOSED:CLEARED' THEN
+    RAISE EXCEPTION 'FAIL 84e: after the false close the pass left tyre 7 at %, not a new FR-EXC-020 record', pg_temp.t84_of('tyre7');
+  END IF;
+
   -- The order the guard and the pass call later is v_latest_unit_inspection's.
   IF NOT app.inspection_follows(bac, insp1, insp0) OR app.inspection_follows(bac, insp0, insp1)
      OR app.inspection_follows(bac, insp1, insp1) OR app.inspection_follows(bac, insp1, NULL) THEN
@@ -18440,7 +18457,7 @@ BEGIN
               WHERE NOT app.inspection_follows(bac, l.inspection_id, r.inspection_id)) THEN
     RAISE EXCEPTION 'FAIL 84e: a unit''s latest inspection does not follow another standing sheet of the unit';
   END IF;
-  RAISE NOTICE 'PASS  84e a repoint and a CLEARED close are refused unless the pass''s own tests hold';
+  RAISE NOTICE 'PASS  84e a repoint and a CLEARED close are refused unless the guard''s tests hold, and the pass re-raises a condition falsely closed';
 END $$;
 ROLLBACK;
 
