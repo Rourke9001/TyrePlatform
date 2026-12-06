@@ -217,7 +217,8 @@ export function tilesView(body: DashboardBody, depot?: string): TilesView {
   const unknown = Object.keys(exceptions.bySeverity).filter((s) => !SEVERITY_CODES.includes(s));
   return {
     estate: estateView(body.estate, moneyVisible),
-    // FR-DSH-003 counts v_exception rows, judged as inspected (U18).
+    // FR-DSH-003 counts open records raised from v_exception, judged as
+    // inspected (U18, TYRE-243).
     exceptions: {
       value: formatCount(exceptions.open),
       tone: exceptions.urgent > 0 ? "critical" : "default",

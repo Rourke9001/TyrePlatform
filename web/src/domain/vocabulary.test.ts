@@ -6,6 +6,7 @@ import {
   basisLabel,
   conditionLabel,
   costSourceLabel,
+  exceptionStateLabel,
   distanceSourceLabel,
   INFLATION_BAND_KEYS,
   inflationBandLabel,
@@ -126,6 +127,22 @@ describe("inflationBandLabel", () => {
 
 // U48, NFR-PRO-002: an absence the wire sends as null has one rendering,
 // and none of them reads as a zero.
+// TYRE-243 D9: a record's state is a word, never colour alone (NFR-USE-009).
+describe("exceptionStateLabel", () => {
+  it("words each state and passes an unknown code through", () => {
+    expect(
+      ["RAISED", "ACKNOWLEDGED", "ACTIONED", "CLOSED", "SUPPRESSED"].map(exceptionStateLabel),
+    ).toEqual(["Raised", "Acknowledged", "Actioned", "Closed", "Suppressed"]);
+    expect(exceptionStateLabel("REOPENED")).toBe("REOPENED");
+  });
+
+  it("names nobody assigned and the empty closed and all lists", () => {
+    expect(absenceLabel("unassigned")).toBe("Nobody");
+    expect(absenceLabel("noClosedExceptions")).toBe("No closed exceptions");
+    expect(absenceLabel("noExceptions")).toBe("No exceptions");
+  });
+});
+
 describe("absenceLabel", () => {
   it("names every absence the dashboard pages render", () => {
     expect(absenceLabel("unclassifiedShare")).toBe("none classified");

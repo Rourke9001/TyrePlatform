@@ -126,20 +126,21 @@ async function readPair(unitId: string) {
     fetchUnitInspections(unitId),
     fetchExceptions({ vehicle: unitId }),
   ]);
-  return { latestId: page.latestInspectionId, exceptions: body.exceptions };
+  const known = new Set(page.inspections.map((i) => i.inspectionId));
+  if (page.latestInspectionId !== null) known.add(page.latestInspectionId);
+  return { latestId: page.latestInspectionId, known, exceptions: body.exceptions };
 }
 
-// app.v_exception judges every unit at its latest inspection (000045,
-// v_latest_reading), so a row naming another inspection means a capture or
-// a void landed between the two reads. Read once more, then fail: dropping
-// the row would show a judged position as ok (TYRE-325).
+// The unit's open records, raised from app.v_exception and stored
+// (TYRE-243), are facts, and a record last seen on an older sheet is still
+// open, so nothing here drops or rejects one (ruling R1). Ordering sheets
+// by instant here would copy SQL's latest-sheet rule (lessons 2026-11-05);
+// an inspection id neither read knows is the one sign the two reads
+// straddled a capture or a void, so that alone earns one more read.
 export async function fetchUnitCondition(unitId: string): Promise<UnitCondition> {
-  const agree = (pair: Awaited<ReturnType<typeof readPair>>) =>
-    pair.exceptions.every((row) => row.inspectionId === pair.latestId);
   let pair = await readPair(unitId);
-  if (!agree(pair)) {
+  if (pair.exceptions.some((row) => !pair.known.has(row.inspectionId))) {
     pair = await readPair(unitId);
-    if (!agree(pair)) throw new Error("the unit's condition changed while it was read");
   }
   const latest = pair.latestId === null ? null : await fetchUnitInspection(unitId, pair.latestId);
   return { latest, exceptions: pair.exceptions };

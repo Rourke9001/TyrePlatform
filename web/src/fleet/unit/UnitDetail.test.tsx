@@ -291,8 +291,8 @@ describe("the unit screen", () => {
 
     expect(screen.queryByText(/^In a rig with/)).toBeNull();
   });
-  // TYRE-325 spec section 3: condition from the latest inspection, judged by
-  // app.v_exception through GET /api/exceptions?vehicle=.
+  // TYRE-325 spec section 3: condition from the latest inspection and the
+  // records raised from app.v_exception, through GET /api/exceptions?vehicle=.
   it("marks a position Critical when the latest inspection read its tyre and a CRITICAL row names it", async () => {
     stubFetch(
       [],

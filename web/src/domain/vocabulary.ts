@@ -19,6 +19,20 @@ export function severityLabel(code: string): string {
   return SEVERITY_LABELS[code] ?? code;
 }
 
+// TYRE-243 D4: an exception record's state, always a word beside any
+// colour (NFR-USE-009).
+const EXCEPTION_STATE_LABELS: Record<string, string> = {
+  RAISED: "Raised",
+  ACKNOWLEDGED: "Acknowledged",
+  ACTIONED: "Actioned",
+  CLOSED: "Closed",
+  SUPPRESSED: "Suppressed",
+};
+
+export function exceptionStateLabel(code: string): string {
+  return EXCEPTION_STATE_LABELS[code] ?? code;
+}
+
 // U18: exceptions are judged at the inspection's submitted_at, the
 // register and value at risk today, unit status on the tenant's day. The
 // page says which beside every figure, from the wire's own judgedAt.
@@ -253,6 +267,11 @@ const ABSENCE_LABELS = {
   noOpenExceptions: "No open exceptions",
   noOpenExceptionsBody:
     "Nothing the configured rules flag at the latest inspection of any unit in this view.",
+  noClosedExceptions: "No closed exceptions",
+  noClosedExceptionsBody: "No exception in this view has been closed yet.",
+  noExceptions: "No exceptions",
+  noExceptionsBody: "The configured rules have raised nothing in this view.",
+  unassigned: "Nobody",
   unnamedDepot: "one depot",
   unlistedDepot: "Depot not listed",
 } as const;

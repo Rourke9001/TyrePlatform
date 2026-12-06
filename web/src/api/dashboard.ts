@@ -157,11 +157,16 @@ export interface DashboardParams {
   to?: string;
 }
 
+// One stored exception record (TYRE-243 D7). Instants are UTC strings the
+// page shows in the tenant's zone (rule 6).
 export interface ExceptionRow {
+  id: string;
   ruleCode: string;
   ruleName: string;
   severity: string;
   urgent: boolean;
+  state: string;
+  open: boolean;
   subjectType: string;
   subjectId: string;
   vehicleId: string;
@@ -184,7 +189,12 @@ export interface ExceptionRow {
   thresholdMm: number | null;
   thresholdPct: number | null;
   detail: unknown;
-  resolvedByFitment: boolean;
+  raisedAt: string;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  acknowledgedAt: string | null;
+  actionedAt: string | null;
+  closedAt: string | null;
 }
 
 export interface ExceptionsBody {
@@ -198,7 +208,8 @@ export interface ExceptionsParams {
   severity?: string;
   rule?: string;
   vehicle?: string;
-  includeResolved?: boolean;
+  state?: "open" | "closed" | "all";
+  assignee?: "me";
 }
 
 export interface TyreAtRisk {

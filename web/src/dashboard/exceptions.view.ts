@@ -1,6 +1,7 @@
 import type { ExceptionRow, ExceptionsParams } from "../api/dashboard";
 import {
   absenceLabel,
+  exceptionStateLabel,
   judgedAtLabel,
   SEVERITY_CODES,
   severityLabel,
@@ -10,25 +11,29 @@ import { formatMm, formatPct, plural } from "../format/numbers";
 import { formatTreadAge } from "../format/treadAge";
 
 // The exceptions list as the page shows it (ADR-0022): the filtered table
-// the dashboard's tiles link to, judged as inspected (U18).
+// of stored records the dashboard's tiles link to, judged as inspected
+// (U18, TYRE-243 D9).
 
 export interface Option {
   value: string;
   label: string;
 }
 
-// The URL spells includeResolved as resolved; this and
-// writeExceptionsParams are the only two places that know both spellings.
-// The order read is the order the request URL carries.
+// The URL spells state as status and assignee=me as mine=true, and an
+// absent status is the open list; this and writeExceptionsParams are the
+// only two places that know both spellings. The order read is the order the
+// request URL carries.
 export function readExceptionsParams(search: URLSearchParams): ExceptionsParams {
   const params: ExceptionsParams = {};
   const severity = search.get("severity");
   const rule = search.get("rule");
   const depot = search.get("depot");
+  const status = search.get("status");
   if (severity) params.severity = severity;
   if (rule) params.rule = rule;
   if (depot) params.depot = depot;
-  if (search.get("resolved") === "true") params.includeResolved = true;
+  if (status === "closed" || status === "all") params.state = status;
+  if (search.get("mine") === "true") params.assignee = "me";
   return params;
 }
 
@@ -37,7 +42,8 @@ export function writeExceptionsParams(params: ExceptionsParams): URLSearchParams
   if (params.severity) out.set("severity", params.severity);
   if (params.rule) out.set("rule", params.rule);
   if (params.depot) out.set("depot", params.depot);
-  if (params.includeResolved) out.set("resolved", "true");
+  if (params.state === "closed" || params.state === "all") out.set("status", params.state);
+  if (params.assignee === "me") out.set("mine", "true");
   return out;
 }
 
@@ -49,10 +55,25 @@ export function exceptionsLede(
   judgedAt: string,
   depot: string | undefined,
   depotName: string | undefined,
+  state?: ExceptionsParams["state"],
 ): string {
-  const parts = [plural(count, "exception", "exceptions"), judgedAtLabel(judgedAt)];
+  const parts =
+    state === "closed"
+      ? [plural(count, "closed exception", "closed exceptions"), judgedAtLabel(judgedAt)]
+      : state === "all"
+        ? [plural(count, "exception", "exceptions"), "open and closed", judgedAtLabel(judgedAt)]
+        : [plural(count, "exception", "exceptions"), judgedAtLabel(judgedAt)];
   if (depot !== undefined) parts.push(`at ${depotName ?? absenceLabel("unnamedDepot")}`);
   return parts.join(", ");
+}
+
+// U264 item 6: open is the default, so it takes the empty value.
+export function statusOptions(): Option[] {
+  return [
+    { value: "", label: "Open" },
+    { value: "closed", label: "Closed" },
+    { value: "all", label: "All" },
+  ];
 }
 
 export function severityOptions(): Option[] {
@@ -70,7 +91,10 @@ export function ruleOptions(rows: ExceptionRow[], rule: string | undefined): Opt
 }
 
 export interface ExceptionRowView {
+  // The record's id: a closed record and its successor share rule, subject
+  // and inspection under Status All (TYRE-243).
   key: string;
+  id: string;
   ruleName: string;
   ruleCode: string;
   severity: string;
@@ -81,12 +105,14 @@ export interface ExceptionRowView {
   position: string;
   measure: string;
   seen: string;
-  replaced: string;
+  status: string;
+  assignee: string;
 }
 
-// U18: every v_exception row carries the threshold it was judged against,
-// so the measure and its threshold share a unit and the row explains itself.
-function measure(row: ExceptionRow): string {
+// U18: every record carries the threshold it was judged against, so the
+// measure and its threshold share a unit and the row explains itself. The
+// record page words its measure through this too, so both read alike.
+export function measureText(row: ExceptionRow): string {
   if (row.measureMm !== null && row.thresholdMm !== null)
     return `${formatMm(row.measureMm)} of ${formatMm(row.thresholdMm)}`;
   if (row.measurePct !== null && row.thresholdPct !== null)
@@ -99,7 +125,8 @@ export function exceptionRows(
   formatInstant: (at: string) => string,
 ): ExceptionRowView[] {
   return rows.map((r) => ({
-    key: `${r.ruleCode}:${r.subjectId}:${r.inspectionId}`,
+    key: r.id,
+    id: r.id,
     ruleName: r.ruleName,
     ruleCode: r.ruleCode,
     severity: r.severity,
@@ -107,10 +134,11 @@ export function exceptionRows(
     vehicleId: r.vehicleId,
     fleetNumber: r.fleetNumber,
     position: subjectPositionLabel(r.subjectType, r.positionCode, r.positionCode2, r.isSpare),
-    measure: measure(r),
+    measure: measureText(r),
     // FR-TYR-017: the sheet's age joins its time in this cell, never a
     // column of its own.
     seen: `${formatInstant(r.observedAt)}, ${formatTreadAge(r.observedAgeDays)}`,
-    replaced: r.resolvedByFitment ? "Yes" : "No",
+    status: exceptionStateLabel(r.state),
+    assignee: r.assigneeName ?? absenceLabel("unassigned"),
   }));
 }

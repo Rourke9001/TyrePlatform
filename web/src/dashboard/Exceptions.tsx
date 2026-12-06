@@ -22,6 +22,7 @@ import {
   readExceptionsParams,
   ruleOptions,
   severityOptions,
+  statusOptions,
   writeExceptionsParams,
   type ExceptionRowView,
 } from "./exceptions.view";
@@ -35,9 +36,9 @@ const columns: Column<ExceptionRowView>[] = [
     // The code sits on its own line: it is what ties a row back to the
     // specification.
     render: (r) => (
-      <span className="cell-rule">
+      <Link className="cell-rule" to={`/exceptions/${r.id}`}>
         {r.ruleName} <span className="rule-code">{r.ruleCode}</span>
-      </span>
+      </Link>
     ),
   },
   { key: "severity", header: "Severity", render: (r) => <ExceptionSeverity code={r.severity} /> },
@@ -56,12 +57,20 @@ const columns: Column<ExceptionRowView>[] = [
     render: (r) => r.measure,
   },
   { key: "seen", header: "Last seen", render: (r) => r.seen },
-  { key: "resolved", header: "Replaced since", render: (r) => r.replaced },
+  { key: "status", header: "Status", render: (r) => r.status },
+  { key: "assignee", header: "Assigned to", render: (r) => r.assignee },
 ];
 
-// U18: the filtered table the dashboard's tiles link to. Its filters stay
-// the Severity and Rule pickers and "Include replaced": no tabs, search or
-// side sheet (TYRE-443 spec, what does not port).
+// The empty list's words for each status (U48).
+const EMPTY = {
+  open: ["noOpenExceptions", "noOpenExceptionsBody"],
+  closed: ["noClosedExceptions", "noClosedExceptionsBody"],
+  all: ["noExceptions", "noExceptionsBody"],
+} as const;
+
+// U18: the filtered table the dashboard's tiles link to. Its filters are
+// the Severity, Rule and Status pickers and "Assigned to me": no tabs,
+// search or side sheet (TYRE-443 spec, what does not port; TYRE-243 D9).
 export default function Exceptions() {
   const [search, setSearch] = useSearchParams();
   const params = readExceptionsParams(search);
@@ -70,6 +79,8 @@ export default function Exceptions() {
   const list = useExceptions(params);
   const depotName = useDepotName(params.depot);
   const rows = list.data?.exceptions ?? [];
+
+  const [emptyTitle, emptyBody] = EMPTY[params.state ?? "open"];
 
   function update(next: Partial<ExceptionsParams>) {
     setSearch(writeExceptionsParams({ ...params, ...next }));
@@ -81,7 +92,7 @@ export default function Exceptions() {
         title="Exceptions"
         description={
           list.data
-            ? exceptionsLede(rows.length, list.data.judgedAt, params.depot, depotName)
+            ? exceptionsLede(rows.length, list.data.judgedAt, params.depot, depotName, params.state)
             : undefined
         }
       />
@@ -102,11 +113,19 @@ export default function Exceptions() {
             options={ruleOptions(rows, params.rule)}
           />
         </Field>
+        <Field label="Status">
+          <Select
+            id="status"
+            value={params.state ?? ""}
+            onValueChange={(v) => update({ state: v === "closed" || v === "all" ? v : undefined })}
+            options={statusOptions()}
+          />
+        </Field>
         <Checkbox
-          id="resolved"
-          label="Include replaced"
-          checked={Boolean(params.includeResolved)}
-          onChange={(e) => update({ includeResolved: e.target.checked || undefined })}
+          id="mine"
+          label="Assigned to me"
+          checked={params.assignee === "me"}
+          onChange={(e) => update({ assignee: e.target.checked ? "me" : undefined })}
         />
       </FilterBar>
       {list.isError ? (
@@ -122,8 +141,8 @@ export default function Exceptions() {
             loading={list.isPending}
             cardHeadingLevel={2}
             empty={
-              <EmptyState title={absenceLabel("noOpenExceptions")} headingLevel={2}>
-                {absenceLabel("noOpenExceptionsBody")}
+              <EmptyState title={absenceLabel(emptyTitle)} headingLevel={2}>
+                {absenceLabel(emptyBody)}
               </EmptyState>
             }
           />
@@ -132,8 +151,8 @@ export default function Exceptions() {
       {/* Rule 6: every time above is the tenant's, and the zone is named
           once, here, rather than on each row. */}
       <p className="clock-note">
-        Times are {actor?.timezone ?? "UTC"}. Each row is judged at the inspection it was raised
-        from, so a row can be older than today's value at risk.
+        Times are {actor?.timezone ?? "UTC"}. Each row is judged at the inspection it was last seen
+        on, so a row can be older than today's value at risk.
       </p>
     </div>
   );
