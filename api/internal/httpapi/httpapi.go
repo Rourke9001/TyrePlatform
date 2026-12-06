@@ -123,6 +123,7 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		// B7.2, the analytics read API (TYRE-36): read-only relays of the
 		// B7.1 views. Nothing here computes a figure.
 		r.Get("/exceptions", listExceptions(s))
+		r.Get("/exceptions/{exceptionID}", getException(s))
 		r.Get("/valuation/at-risk", valueAtRisk(s))
 		r.Get("/valuation/estate", estateValuation(s))
 		r.Get("/analytics/tread-distribution", treadDistribution(s))

@@ -59,6 +59,11 @@ const (
 	// a role that may edit a unit's registration should not inherit by
 	// accident (ADR-0011).
 	VoidInspection Capability = "VoidInspection"
+	// ManageExceptions works an exception record: acknowledge, assign, mark
+	// actioned and close (FR-EXC-007, 008). Controllers and org admins act
+	// across the tenant and depot managers on their own depots, by the scope
+	// views; technicians see the list and cannot act (U264 items 1 and 5).
+	ManageExceptions Capability = "ManageExceptions"
 )
 
 // FR-AUT-005..009, D1. DEPOT_MANAGER holds everything CONTROLLER does;
@@ -68,9 +73,9 @@ const (
 var capabilities = map[Role][]Capability{
 	RoleDriver:       {CaptureInspection},
 	RoleTechnician:   {ViewFleet},
-	RoleController:   {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, InviteDriver, VoidInspection},
-	RoleDepotManager: {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, InviteDriver, VoidInspection},
-	RoleOrgAdmin:     {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, ManageUsers, ManageTemplates, VoidInspection},
+	RoleController:   {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, InviteDriver, VoidInspection, ManageExceptions},
+	RoleDepotManager: {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, InviteDriver, VoidInspection, ManageExceptions},
+	RoleOrgAdmin:     {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, ManageUsers, ManageTemplates, VoidInspection, ManageExceptions},
 }
 
 // Scope is how much of the tenant an actor reads. It is deliberately not a

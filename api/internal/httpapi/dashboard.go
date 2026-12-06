@@ -36,8 +36,9 @@ type dashboardBody struct {
 	IrregularWear             irregularWearSummaryJSON `json:"irregularWear"`
 }
 
-// exceptionSummaryJSON counts app.v_exception rows (FR-DSH-003): open is
-// NOT resolved_by_fitment (U14), total includes the resolved.
+// exceptionSummaryJSON counts the stored exception records the pass raises
+// from app.v_exception (FR-DSH-003, TYRE-243 D7): open is not closed, total
+// counts every record, open or closed.
 // rulesConfigured is the enabled catalogue, so a page can say "0 of 9 rules
 // fired" rather than a bare zero.
 type exceptionSummaryJSON struct {
@@ -258,10 +259,10 @@ func loadExceptionSummary(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *u
 	out.ByRule = []ruleCountJSON{}
 	rows, err := tx.Query(ctx, `
 		SELECT GROUPING(e.rule_code, e.severity), e.rule_code, e.rule_name, e.severity::text,
-		       count(*) FILTER (WHERE NOT e.resolved_by_fitment)::bigint,
+		       count(*) FILTER (WHERE e.open)::bigint,
 		       count(*)::bigint,
-		       count(*) FILTER (WHERE e.urgent AND NOT e.resolved_by_fitment)::bigint
-		  FROM app.v_exception e
+		       count(*) FILTER (WHERE e.urgent AND e.open)::bigint
+		  FROM app.v_exception_record e
 		 WHERE true`+unitScope(a, "e.vehicle_id")+`
 		 GROUP BY GROUPING SETS ((e.rule_code, e.rule_name, e.severity), (e.severity), ())
 		 ORDER BY e.severity NULLS LAST, e.rule_code NULLS LAST`, depot)
