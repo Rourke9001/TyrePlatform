@@ -474,6 +474,12 @@ def main():
     ]
     L.extend(fixture_body(FIXTURE, others=True))
     L.append("COMMIT;")
+    # TYRE-243 D10: the pass raises each fixture tenant's records, as it
+    # would after the first event, so the API and e2e pins read them.
+    for tid in (T, T2, T3):
+        L.append(
+            f"DO $$ BEGIN PERFORM set_config('app.tenant_id', '{tid}', true); PERFORM app.evaluate_exceptions(); END $$;"
+        )
     open("003_seed_fixture.sql", "w").write("\n".join(L) + "\n")
     print("fixture written")
 

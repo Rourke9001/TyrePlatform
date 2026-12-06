@@ -18260,7 +18260,681 @@ BEGIN
   RAISE NOTICE 'PASS  84q fourteen columns of app.exception, never at table level';
 END $$;
 
+-- One SYNCED inspection of p_unit by Melusi submitted at p_at, raw-inserted
+-- in the caller's transaction so the seal admits its readings (TY020). Each
+-- key of p_reads is a position code of the unit, and its value
+-- {"treads": [..], "pressure_kpa": n, "damage": bool, "note": text,
+-- "tyre": uuid}; the tyre defaults to the one fitted there. A tread list is
+-- one INSERT, since 000046 judges a set per statement.
+CREATE FUNCTION pg_temp.t84_sheet(p_unit uuid, p_at timestamptz, p_reads jsonb) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE insp uuid; k text; v jsonb; pos uuid; ty uuid; rd uuid;
+BEGIN
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, state)
+  VALUES (app.current_tenant_id(), p_unit, md5('driver1')::uuid, gen_random_uuid(),
+          p_at - interval '5 minutes', p_at, 'SYNCED')
+  RETURNING id INTO insp;
+  FOR k, v IN SELECT * FROM jsonb_each(p_reads) LOOP
+    SELECT p.id INTO pos FROM app.position p JOIN app.vehicle u ON u.configuration_id = p.configuration_id
+     WHERE u.id = p_unit AND p.code = k;
+    ty := COALESCE((v->>'tyre')::uuid,
+                   (SELECT f.tyre_id FROM app.fitment f
+                     WHERE f.vehicle_id = p_unit AND f.position_id = pos AND f.removed_at IS NULL));
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa, damage_flag, note)
+    VALUES (app.current_tenant_id(), insp, p_unit, pos, ty, (v->>'pressure_kpa')::int,
+            COALESCE((v->>'damage')::boolean, false), v->>'note')
+    RETURNING id INTO rd;
+    IF jsonb_array_length(COALESCE(v->'treads', '[]')) > 0 THEN
+      INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, orientation_known)
+      SELECT app.current_tenant_id(), rd, t.o, t.mm::numeric,
+             (ARRAY['OUTER', 'CENTRE', 'INNER'])[t.o]::app.tread_position, true
+        FROM jsonb_array_elements_text(v->'treads') WITH ORDINALITY t(mm, o);
+    END IF;
+  END LOOP;
+  RETURN insp;
+END $fn$;
+
+-- The open fitment of fixture tyre md5(p_tyre), and a position of a unit.
+CREATE FUNCTION pg_temp.t84_fit(p_tyre text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT f.id FROM app.fitment f WHERE f.tyre_id = md5(p_tyre)::uuid AND f.removed_at IS NULL;
+$fn$;
+CREATE FUNCTION pg_temp.t84_pos(p_unit uuid, p_code text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT p.id FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+   WHERE v.id = p_unit AND p.code = p_code;
+$fn$;
+
+-- The pass as the API runs it after an event: no actor bound, so its
+-- closes read as the system (spec, Lead's call 9).
+CREATE FUNCTION pg_temp.t84_pass() RETURNS int
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  PERFORM set_config('app.actor_id', '', true);
+  RETURN app.evaluate_exceptions();
+END $fn$;
+
+-- A record's rule, state, reason and citation, as one line per record.
+CREATE FUNCTION pg_temp.t84_of(p_tyre text) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT string_agg(er.code || ':' || e.state || ':' || COALESCE(e.closed_because::text, '-'), ','
+                    ORDER BY er.code, e.raised_at, e.state)
+    FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5(p_tyre)::uuid;
+$fn$;
+
+\echo '== 84a. the shape, part B: the two read views carry tenant_id and are invoker; the pass is invoker, pinned and run by app_rw alone (rule 1, check 8b; TYRE-243 D2, D6, D7)'
+DO $$
+DECLARE v text;
+BEGIN
+  FOREACH v IN ARRAY ARRAY['app.v_exception_record', 'app.v_exception_timeline'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass(v) AND c.relkind = 'v'
+                    AND c.reloptions @> ARRAY['security_invoker=true'])
+       OR NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass(v) AND a.attname = 'tenant_id') THEN
+      RAISE EXCEPTION 'FAIL 84a: % is missing, not security_invoker, or carries no tenant_id', v;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p
+                  WHERE p.oid = to_regprocedure('app.evaluate_exceptions()') AND NOT p.prosecdef
+                    AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+                    AND has_function_privilege('app_rw', p.oid, 'EXECUTE') AND p.proacl IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)) THEN
+    RAISE EXCEPTION 'FAIL 84a: app.evaluate_exceptions() is missing, a definer, unpinned, not run by app_rw, or run by PUBLIC';
+  END IF;
+  RAISE NOTICE 'PASS  84a two invoker views with tenant_id, and an invoker pass app_rw alone runs';
+END $$;
+
+\echo '== 84b. the fixture''s records are the view''s unresolved rows, raised from the Appendix J sheet by the system (test 1; FR-EXC-001, D10; sections 8 and 59 pin the view)'
+DO $$
+DECLARE t uuid; n int; got text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    SELECT count(*) INTO n FROM (
+      (SELECT er.code, e.subject_type, e.subject_id, e.vehicle_id, e.position_code, e.inspection_id
+         FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+        WHERE e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED')
+       EXCEPT
+       SELECT x.rule_code, x.subject_type, x.subject_id, x.vehicle_id, x.position_code, x.inspection_id
+         FROM app.v_exception x WHERE NOT x.resolved_by_fitment)
+      UNION ALL
+      (SELECT x.rule_code, x.subject_type, x.subject_id, x.vehicle_id, x.position_code, x.inspection_id
+         FROM app.v_exception x WHERE NOT x.resolved_by_fitment
+       EXCEPT
+       SELECT er.code, e.subject_type, e.subject_id, e.vehicle_id, e.position_code, e.inspection_id
+         FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+        WHERE e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED'))) d;
+    IF n <> 0 THEN
+      RAISE EXCEPTION 'FAIL 84b: tenant %''s open records and unresolved view rows differ by % rows', t, n;
+    END IF;
+  END LOOP;
+  PERFORM set_config('app.tenant_id', '33333333-3333-3333-3333-333333333333', true);
+  IF EXISTS (SELECT 1 FROM app.exception) THEN
+    RAISE EXCEPTION 'FAIL 84b: Sandbox Fleet holds an exception record with no readings';
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*) || '/' || count(*) FILTER (WHERE e.severity = 'CRITICAL') || '/'
+         || count(*) FILTER (WHERE er.code = 'FR-EXC-020') INTO got
+    FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED');
+  IF got IS DISTINCT FROM '19/11/9' THEN
+    RAISE EXCEPTION 'FAIL 84b: BAC''s open records read % (open/critical/FR-EXC-020), not 19/11/9', got;
+  END IF;
+  SELECT count(*) INTO n
+    FROM app.exception e
+    JOIN app.exception_rule er ON er.id = e.rule_id
+    JOIN app.inspection i ON i.id = md5('insp1')::uuid
+   WHERE e.state = 'RAISED' AND e.assignee_id IS NULL
+     AND e.raised_inspection_id = i.id AND e.inspection_id = i.id
+     AND e.severity = er.severity AND e.observed_at = i.submitted_at
+     AND EXISTS (SELECT 1 FROM app.audit_log a
+                  WHERE a.entity_type = 'exception' AND a.entity_id = e.id AND a.action = 'INSERT'
+                    AND a.actor_id IS NULL);
+  IF n <> 19 THEN
+    RAISE EXCEPTION 'FAIL 84b: % of BAC''s records are RAISED, unassigned, raised from and last seen on insp1 at its rule''s severity, and filed by the system, not 19', n;
+  END IF;
+  RAISE NOTICE 'PASS  84b each fixture tenant''s open records equal its unresolved view rows; BAC holds 19, 11 critical, 9 below the removal threshold';
+END $$;
+
+\echo '== 84c. a pass with nothing to do writes nothing, not even an audit row (test 2; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE n0 int; n1 int; u0 timestamptz; u1 timestamptz; got int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*) INTO n0 FROM app.audit_log WHERE entity_type = 'exception';
+  SELECT max(updated_at) INTO u0 FROM app.exception;
+  got := pg_temp.t84_pass();
+  SELECT count(*) INTO n1 FROM app.audit_log WHERE entity_type = 'exception';
+  SELECT max(updated_at) INTO u1 FROM app.exception;
+  IF got <> 0 OR n1 <> n0 OR u1 IS DISTINCT FROM u0 THEN
+    RAISE EXCEPTION 'FAIL 84c: a second pass raised %, audit rows % to %, last update % to %', got, n0, n1, u0, u1;
+  END IF;
+  RAISE NOTICE 'PASS  84c a pass with nothing to do raises 0 and writes nothing';
+END $$;
+ROLLBACK;
+
+\echo '== 84g. the tyre left: a removal, a rotation and a fitment closed with no event each close the record, citing the departure from its own position; a refitted tyre raises nothing from a sheet older than its removal (test 6; FR-EXC-010, D2 C1; as BAC, each case rolled back)'
+BEGIN;
+DO $$
+DECLARE ev uuid; n int; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.remove_tyre(pg_temp.t84_fit('tyre7'), 'damage', 9.0, 413000);
+  SELECT id INTO ev FROM app.tyre_event WHERE tyre_id = md5('tyre7')::uuid AND type = 'REMOVED';
+  n := pg_temp.t84_pass();
+  SELECT string_agg(er.code || ':' || e.state || ':' || e.closed_because || ':'
+                    || (e.resolving_event_id = ev) || ':' || (e.closed_by IS NULL), ',' ORDER BY er.code) INTO got
+    FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id WHERE e.tyre_id = md5('tyre7')::uuid;
+  IF n <> 0 OR got IS DISTINCT FROM 'FR-EXC-020:CLOSED:TYRE_LEFT:true:true,FR-EXC-035:CLOSED:TYRE_LEFT:true:true' THEN
+    RAISE EXCEPTION 'FAIL 84g: a removal read %, raised %', got, n;
+  END IF;
+  RAISE NOTICE 'PASS  84g a removal closes the tyre''s records citing it, by the system';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE ev uuid; got uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM pg_temp.t76_units();
+  PERFORM app.remove_tyre(pg_temp.t84_fit('tyre7'), 'damage', 9.0, 413000);
+  SELECT id INTO ev FROM app.tyre_event WHERE tyre_id = md5('tyre7')::uuid AND type = 'REMOVED';
+  PERFORM app.return_tyre_to_stock(md5('tyre7')::uuid);
+  PERFORM app.fit_tyre(md5('tyre7')::uuid, md5('t76h1')::uuid, pg_temp.t84_pos(md5('t76h1')::uuid, '1'),
+                       9.0, 'MARK_OUTBOARD', 1000);
+  PERFORM app.remove_tyre(pg_temp.t84_fit('tyre7'), 'damage', 9.0, 1001);
+  PERFORM pg_temp.t84_pass();
+  SELECT e.resolving_event_id INTO got FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre7')::uuid AND er.code = 'FR-EXC-020';
+  IF got IS DISTINCT FROM ev THEN
+    RAISE EXCEPTION 'FAIL 84g: after missed passes the record cites %, not the removal from its own position %', got, ev;
+  END IF;
+  RAISE NOTICE 'PASS  84g after missed passes the record cites the removal from its own position';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE n int; bad int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.rotate_tyres(md5('veh1')::uuid,
+    jsonb_build_array(
+      jsonb_build_object('tyre_id', md5('tyre7')::uuid, 'to_position_id', pg_temp.t84_pos(md5('veh1')::uuid, '8'), 'tread_mm', 6.0),
+      jsonb_build_object('tyre_id', md5('tyre8')::uuid, 'to_position_id', pg_temp.t84_pos(md5('veh1')::uuid, '7'), 'tread_mm', 6.0)),
+    jsonb_build_object(md5('veh1')::uuid::text, 413000));
+  n := pg_temp.t84_pass();
+  SELECT count(*) INTO bad
+    FROM app.exception e
+   WHERE e.tyre_id IN (md5('tyre7')::uuid, md5('tyre8')::uuid)
+     AND NOT (e.state = 'CLOSED' AND e.closed_because = 'TYRE_LEFT'
+              AND e.resolving_event_id = (SELECT te.id FROM app.tyre_event te
+                                           WHERE te.tyre_id = e.tyre_id AND te.type = 'ROTATED'));
+  IF n <> 0 OR bad <> 0 OR pg_temp.t84_of('tyre7') IS NULL THEN
+    RAISE EXCEPTION 'FAIL 84g: a swap left % records of tyres 7 and 8 not closed citing their rotation, and raised %', bad, n;
+  END IF;
+  RAISE NOTICE 'PASS  84g a rotation closes both tyres'' records citing each one''s rotation, and raises nothing';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  UPDATE app.fitment SET removed_at = now(), removal_reason = 'damage' WHERE id = pg_temp.t84_fit('tyre11');
+  PERFORM pg_temp.t84_pass();
+  SELECT string_agg(e.state || ':' || e.closed_because || ':' || (e.resolving_event_id IS NULL), ',') INTO got
+    FROM app.exception e WHERE e.tyre_id = md5('tyre11')::uuid;
+  IF got IS DISTINCT FROM 'CLOSED:TYRE_LEFT:true' THEN
+    RAISE EXCEPTION 'FAIL 84g: a fitment closed with no event left tyre 11''s record %', got;
+  END IF;
+  RAISE NOTICE 'PASS  84g a fitment closed with no event closes the record citing none, and the pass holds';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE n int; sheet uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.remove_tyre(pg_temp.t84_fit('tyre12'), 'damage', 9.0);
+  PERFORM pg_temp.t84_pass();
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.return_tyre_to_stock(md5('tyre12')::uuid);
+  PERFORM app.fit_tyre(md5('tyre12')::uuid, md5('veh2')::uuid, pg_temp.t84_pos(md5('veh2')::uuid, '2'), 9.0, 'MARK_OUTBOARD');
+  n := pg_temp.t84_pass();
+  IF n <> 0 OR pg_temp.t84_of('tyre12') IS DISTINCT FROM 'FR-EXC-020:CLOSED:TYRE_LEFT' THEN
+    RAISE EXCEPTION 'FAIL 84g: a refit raised % from the sheet before the removal, records %', n, pg_temp.t84_of('tyre12');
+  END IF;
+  sheet := pg_temp.t84_sheet(md5('veh2')::uuid, now() + interval '1 minute', '{"2": {"treads": [2.0, 2.5, 3.0]}}');
+  n := pg_temp.t84_pass();
+  SELECT string_agg(e.state::text, ',') INTO got FROM app.exception e
+   WHERE e.tyre_id = md5('tyre12')::uuid AND e.raised_inspection_id = sheet;
+  IF n <> 1 OR got IS DISTINCT FROM 'RAISED' THEN
+    RAISE EXCEPTION 'FAIL 84g: a sheet after the refit raised %, records from it %', n, got;
+  END IF;
+  RAISE NOTICE 'PASS  84g a refitted tyre raises nothing until a newer sheet, which raises it afresh';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE n int; rec uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  SELECT e.id INTO rec FROM app.exception e WHERE e.tyre_id = md5('tyre13')::uuid;
+  PERFORM app.close_exception(rec, '84g swapped');
+  PERFORM pg_temp.t84_sheet(md5('veh2')::uuid, now() - interval '1 minute', '{"3": {"treads": [2.0, 2.0, 2.0]}}');
+  PERFORM app.remove_tyre(pg_temp.t84_fit('tyre13'), 'damage', 9.0);
+  PERFORM app.return_tyre_to_stock(md5('tyre13')::uuid);
+  PERFORM app.fit_tyre(md5('tyre13')::uuid, md5('veh2')::uuid, pg_temp.t84_pos(md5('veh2')::uuid, '3'), 9.0, 'MARK_OUTBOARD');
+  n := pg_temp.t84_pass();
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 84g: a sheet older than a removal no pass saw raised %', n;
+  END IF;
+  PERFORM pg_temp.t84_sheet(md5('veh2')::uuid, now() + interval '1 minute', '{"3": {"treads": [2.0, 2.0, 2.0]}}');
+  n := pg_temp.t84_pass();
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 84g: a sheet newer than the removal raised %, not 1', n;
+  END IF;
+  RAISE NOTICE 'PASS  84g a removal no pass saw still keeps the older sheet from raising; a newer sheet raises';
+END $$;
+ROLLBACK;
+
+\echo '== 84h. a later inspection clears a record by its rule''s clearance, and only the rule it no longer fires (test 7; FR-EXC-010, D1, D2 C5 and C6; as BAC, each case rolled back)'
+BEGIN;
+DO $$
+DECLARE sheet uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  sheet := pg_temp.t84_sheet(md5('veh2')::uuid, now(), '{"4": {"treads": [15.0, 15.0, 15.0], "pressure_kpa": 750}}');
+  PERFORM pg_temp.t84_pass();
+  SELECT e.state || ':' || e.closed_because || ':' || (e.resolving_inspection_id = sheet) INTO got
+    FROM app.exception e WHERE e.tyre_id = md5('tyre14')::uuid;
+  IF got IS DISTINCT FROM 'CLOSED:CLEARED:true' THEN
+    RAISE EXCEPTION 'FAIL 84h: a tread sheet left tyre 14''s FR-EXC-021 record %', got;
+  END IF;
+  RAISE NOTICE 'PASS  84h a tread reading clears a tread record, citing the sheet';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE kpa int; v jsonb;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT (app.target_pressure_for(t.tenant_id, t.size_id, p.axle_class, now())).target_kpa INTO kpa
+    FROM app.tyre t JOIN app.fitment f ON f.tyre_id = t.id AND f.removed_at IS NULL
+    JOIN app.position p ON p.id = f.position_id
+   WHERE t.id = md5('tyre16')::uuid;
+  IF kpa IS NULL THEN
+    RAISE EXCEPTION 'FAIL 84h: tyre 16 resolves no target pressure, so the case proves nothing';
+  END IF;
+  v := jsonb_build_object('6', jsonb_build_object('treads', jsonb_build_array(15.0, 15.0, 15.0), 'pressure_kpa', kpa));
+  PERFORM pg_temp.t84_sheet(md5('veh2')::uuid, now(), v);
+  PERFORM pg_temp.t84_pass();
+  IF pg_temp.t84_of('tyre16') IS DISTINCT FROM 'FR-EXC-020:CLOSED:CLEARED,FR-EXC-022:CLOSED:CLEARED' THEN
+    RAISE EXCEPTION 'FAIL 84h: a sheet at the target pressure left tyre 16 at %', pg_temp.t84_of('tyre16');
+  END IF;
+  RAISE NOTICE 'PASS  84h a pressure reading clears a pressure record';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM pg_temp.t84_sheet(md5('veh2')::uuid, now(), '{"6": {"treads": [15.0, 15.0, 15.0]}}');
+  PERFORM pg_temp.t84_pass();
+  SELECT (e.inspection_id = md5('insp1')::uuid)::text INTO got FROM app.exception e
+    JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre16')::uuid AND er.code = 'FR-EXC-022';
+  IF pg_temp.t84_of('tyre16') IS DISTINCT FROM 'FR-EXC-020:CLOSED:CLEARED,FR-EXC-022:RAISED:-' OR got <> 'true' THEN
+    RAISE EXCEPTION 'FAIL 84h: a sheet with no pressure left tyre 16 at % (022 last seen on insp1: %)', pg_temp.t84_of('tyre16'), got;
+  END IF;
+  RAISE NOTICE 'PASS  84h a sheet with no pressure leaves the pressure record open and clears the tread one';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM pg_temp.t84_sheet(md5('veh1')::uuid, now(), '{"1": {"treads": [13.0, 13.0, 14.0]}}');
+  PERFORM pg_temp.t84_pass();
+  SELECT count(*) INTO n FROM app.exception e
+   WHERE e.vehicle_id = md5('veh1')::uuid AND NOT (e.state = 'RAISED' AND e.inspection_id = md5('insp1')::uuid);
+  IF n <> 0 OR NOT EXISTS (SELECT 1 FROM app.exception e WHERE e.vehicle_id = md5('veh1')::uuid) THEN
+    RAISE EXCEPTION 'FAIL 84h: a sheet that read none of their positions changed % of the HORSE''s records', n;
+  END IF;
+  RAISE NOTICE 'PASS  84h a sheet that did not read a record''s position leaves it open and unchanged';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE sheet uuid; n int; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  sheet := pg_temp.t84_sheet(md5('veh2')::uuid, now(), '{"4": {"treads": [2.0, 2.0, 2.0]}}');
+  n := pg_temp.t84_pass();
+  SELECT string_agg(e.state || ':' || e.severity || ':' || (e.assignee_id IS NULL) || ':' || (e.raised_inspection_id = sheet), ',')
+    INTO got FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre14')::uuid AND er.code = 'FR-EXC-020';
+  IF n < 1 OR pg_temp.t84_of('tyre14') NOT LIKE '%FR-EXC-021:CLOSED:CLEARED%' OR got IS DISTINCT FROM 'RAISED:CRITICAL:true:true' THEN
+    RAISE EXCEPTION 'FAIL 84h: a tyre worn into FR-EXC-020 left %, the new record %, raised %', pg_temp.t84_of('tyre14'), got, n;
+  END IF;
+  RAISE NOTICE 'PASS  84h a move between two rules of one family closes the first and raises the second';
+END $$;
+ROLLBACK;
+
+\echo '== 84i. a damage record stays open after a clean sheet, closes on a removal, and is not raised again on a refit (test 8; U264 item 3, lead''s call 14; as BAC, each case rolled back)'
+BEGIN;
+DO $$
+DECLARE sheet uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  sheet := pg_temp.t84_sheet(md5('veh1')::uuid, now(),
+    '{"1": {"treads": [13.0, 13.0, 14.0], "damage": true, "note": "84i cut"}}');
+  PERFORM pg_temp.t84_pass();
+  IF pg_temp.t84_of('tyre1') IS DISTINCT FROM 'FR-EXC-028:RAISED:-'
+     OR (SELECT severity FROM app.exception WHERE tyre_id = md5('tyre1')::uuid) <> 'WARNING' THEN
+    RAISE EXCEPTION 'FAIL 84i: a damage sheet left tyre 1 at %', pg_temp.t84_of('tyre1');
+  END IF;
+  PERFORM pg_temp.t84_sheet(md5('veh1')::uuid, now() + interval '1 minute', '{"1": {"treads": [13.0, 13.0, 14.0]}}');
+  PERFORM pg_temp.t84_pass();
+  SELECT e.state || ':' || (e.inspection_id = sheet) INTO got FROM app.exception e WHERE e.tyre_id = md5('tyre1')::uuid;
+  IF got IS DISTINCT FROM 'RAISED:true' THEN
+    RAISE EXCEPTION 'FAIL 84i: a clean sheet left the damage record %', got;
+  END IF;
+  RAISE NOTICE 'PASS  84i a clean sheet leaves a damage record open, last seen on the damage sheet';
+END $$;
+ROLLBACK;
+BEGIN;
+DO $$
+DECLARE n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM pg_temp.t84_sheet(md5('veh1')::uuid, now(), '{"1": {"treads": [13.0, 13.0, 14.0], "damage": true}}');
+  PERFORM pg_temp.t84_pass();
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.remove_tyre(pg_temp.t84_fit('tyre1'), 'damage', 9.0, 413000);
+  PERFORM pg_temp.t84_pass();
+  IF pg_temp.t84_of('tyre1') IS DISTINCT FROM 'FR-EXC-028:CLOSED:TYRE_LEFT' THEN
+    RAISE EXCEPTION 'FAIL 84i: a removal left the damage record %', pg_temp.t84_of('tyre1');
+  END IF;
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.return_tyre_to_stock(md5('tyre1')::uuid);
+  PERFORM app.fit_tyre(md5('tyre1')::uuid, md5('veh1')::uuid, pg_temp.t84_pos(md5('veh1')::uuid, '1'), 9.0,
+                       'MARK_OUTBOARD', 413000);
+  n := pg_temp.t84_pass();
+  IF n <> 0 OR pg_temp.t84_of('tyre1') IS DISTINCT FROM 'FR-EXC-028:CLOSED:TYRE_LEFT' THEN
+    RAISE EXCEPTION 'FAIL 84i: a refit raised %, records %', n, pg_temp.t84_of('tyre1');
+  END IF;
+  RAISE NOTICE 'PASS  84i a damage record closes on removal and is not raised again on a refit';
+END $$;
+ROLLBACK;
+
+\echo '== 84j. a persisting condition refreshes its one record and keeps its state, assignee and raise (test 9; FR-EXC-006, 015; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE rec uuid; sheet uuid; raised timestamptz; x record; n0 int; n1 int; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  SELECT e.id, e.raised_at INTO rec, raised FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre7')::uuid AND er.code = 'FR-EXC-020';
+  PERFORM app.acknowledge_exception(rec);
+  PERFORM app.assign_exception(rec, md5('controller1')::uuid);
+  sheet := pg_temp.t84_sheet(md5('veh1')::uuid, now(), '{"7": {"treads": [3.5, 3.5, 3.5]}}');
+  PERFORM pg_temp.t84_pass();
+  SELECT count(*) INTO n FROM app.exception e WHERE e.rule_id = (SELECT rule_id FROM app.exception WHERE id = rec)
+     AND e.tyre_id = md5('tyre7')::uuid AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED');
+  SELECT * INTO x FROM app.exception WHERE id = rec;
+  IF n <> 1 OR x.inspection_id <> sheet OR x.measure_mm <> 3.5 OR x.state <> 'ACKNOWLEDGED'
+     OR x.assignee_id IS DISTINCT FROM md5('controller1')::uuid OR x.raised_inspection_id <> md5('insp1')::uuid
+     OR x.raised_at <> raised THEN
+    RAISE EXCEPTION 'FAIL 84j: the refreshed record read %/%/%/%/%/% (% open)', x.inspection_id = sheet, x.measure_mm,
+      x.state, x.assignee_id, x.raised_inspection_id, x.raised_at = raised, n;
+  END IF;
+  SELECT count(*) INTO n0 FROM app.audit_log WHERE entity_type = 'exception';
+  n := pg_temp.t84_pass();
+  SELECT count(*) INTO n1 FROM app.audit_log WHERE entity_type = 'exception';
+  IF n <> 0 OR n1 <> n0 THEN
+    RAISE EXCEPTION 'FAIL 84j: a second pass raised % and wrote % audit rows', n, n1 - n0;
+  END IF;
+  RAISE NOTICE 'PASS  84j a persisting condition refreshes one record, its state, assignee and raise kept';
+END $$;
+ROLLBACK;
+
+\echo '== 84k. a record closed by hand is not raised again from the same sheet, and is from a newer one (test 10; U264 item 7; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE rec uuid; before text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  SELECT e.id INTO rec FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre7')::uuid AND er.code = 'FR-EXC-020';
+  PERFORM app.close_exception(rec, '84k swapped');
+  SELECT to_jsonb(e)::text INTO before FROM app.exception e WHERE e.id = rec;
+  n := pg_temp.t84_pass();
+  IF n <> 0 OR (SELECT count(*) FROM app.exception e WHERE e.rule_id = (SELECT rule_id FROM app.exception WHERE id = rec)
+                  AND e.tyre_id = md5('tyre7')::uuid) <> 1 THEN
+    RAISE EXCEPTION 'FAIL 84k: a pass after a hand close raised %', n;
+  END IF;
+  PERFORM pg_temp.t84_sheet(md5('veh1')::uuid, now(), '{"7": {"treads": [3.0, 3.0, 3.0]}}');
+  n := pg_temp.t84_pass();
+  IF n <> 1 OR (SELECT to_jsonb(e)::text FROM app.exception e WHERE e.id = rec) IS DISTINCT FROM before THEN
+    RAISE EXCEPTION 'FAIL 84k: a newer sheet raised %, or the closed record changed', n;
+  END IF;
+  RAISE NOTICE 'PASS  84k a hand close holds against its own sheet, and a newer sheet raises a new record';
+END $$;
+ROLLBACK;
+
+\echo '== 84l. a voided sheet closes its records or hands them to the sheet before it (test 11; D2 C4; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE ids uuid[]; kept int; voided int; bad int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT array_agg(id) INTO ids FROM app.exception WHERE state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED');
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.void_inspection(md5('insp1')::uuid, '84l the wrong rig');
+  PERFORM pg_temp.t84_pass();
+  SELECT count(*) FILTER (WHERE e.state = 'RAISED' AND e.inspection_id = md5('insp0')::uuid AND l.rule_code IS NOT NULL),
+         count(*) FILTER (WHERE e.state = 'CLOSED' AND e.closed_because = 'INSPECTION_VOIDED' AND l.rule_code IS NULL),
+         count(*) FILTER (WHERE NOT ((e.state = 'RAISED' AND e.inspection_id = md5('insp0')::uuid AND l.rule_code IS NOT NULL)
+                                     OR (e.state = 'CLOSED' AND e.closed_because = 'INSPECTION_VOIDED' AND l.rule_code IS NULL)))
+    INTO kept, voided, bad
+    FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+    LEFT JOIN app.v_exception l ON l.rule_code = er.code AND l.subject_type = e.subject_type
+                               AND l.subject_id = e.subject_id AND NOT l.resolved_by_fitment
+   WHERE e.id = ANY (ids);
+  IF kept < 1 OR voided < 1 OR bad <> 0
+     OR pg_temp.t84_of('tyreS') IS DISTINCT FROM 'FR-EXC-035:CLOSED:INSPECTION_VOIDED,FR-EXC-038:CLOSED:INSPECTION_VOIDED' THEN
+    RAISE EXCEPTION 'FAIL 84l: after the void % kept on insp0, % closed as voided, % neither; the spare reads %',
+      kept, voided, bad, pg_temp.t84_of('tyreS');
+  END IF;
+  RAISE NOTICE 'PASS  84l a void closes the records the earlier sheet does not show, and refreshes the ones it does';
+END $$;
+ROLLBACK;
+
+\echo '== 84m. a rule turned off closes its records, and turned on raises them afresh (test 12; D2 C3; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  UPDATE app.exception_rule SET enabled = false WHERE code = 'FR-EXC-021';
+  PERFORM pg_temp.t84_pass();
+  IF pg_temp.t84_of('tyre14') IS DISTINCT FROM 'FR-EXC-021:CLOSED:RULE_DISABLED' THEN
+    RAISE EXCEPTION 'FAIL 84m: turning FR-EXC-021 off left %', pg_temp.t84_of('tyre14');
+  END IF;
+  UPDATE app.exception_rule SET enabled = true WHERE code = 'FR-EXC-021';
+  n := pg_temp.t84_pass();
+  IF n <> 1 OR pg_temp.t84_of('tyre14') NOT LIKE '%FR-EXC-021:RAISED:-%' THEN
+    RAISE EXCEPTION 'FAIL 84m: turning it on again raised %, records %', n, pg_temp.t84_of('tyre14');
+  END IF;
+  RAISE NOTICE 'PASS  84m a rule turned off closes its records, and on again raises new ones';
+END $$;
+ROLLBACK;
+
+\echo '== 84n. the timeline: one row each for raise, acknowledge, assign, action and close, with actor and time; a refresh adds none (test 13; FR-EXC-011, D6; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE rec uuid; got text; first uuid; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT e.id INTO rec FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre7')::uuid AND er.code = 'FR-EXC-020';
+  PERFORM pg_temp.t84_sheet(md5('veh1')::uuid, now(), '{"7": {"treads": [3.5, 3.5, 3.5]}}');
+  PERFORM pg_temp.t84_pass();
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.acknowledge_exception(rec);
+  PERFORM app.assign_exception(rec, md5('controller1')::uuid);
+  PERFORM app.mark_exception_actioned(rec, '84n fitted new');
+  PERFORM app.close_exception(rec, '84n replaced');
+  SELECT string_agg(COALESCE(t.state_before::text, '-') || '/' || t.state_after || '/' || COALESCE(t.note, '-') || '/'
+                    || COALESCE(t.assignee_after_name, '-') || '/' || COALESCE(t.actor_name, 'System'), ', '
+                    ORDER BY t.at, t.entry_id),
+         (array_agg(t.inspection_id ORDER BY t.at, t.entry_id))[1],
+         count(*) FILTER (WHERE t.at IS NULL)
+    INTO got, first, n
+    FROM app.v_exception_timeline t WHERE t.exception_id = rec;
+  IF got IS DISTINCT FROM '-/RAISED/-/-/System, RAISED/ACKNOWLEDGED/-/-/Nomsa, ACKNOWLEDGED/ACKNOWLEDGED/-/Nomsa/Nomsa, '
+                          'ACKNOWLEDGED/ACTIONED/84n fitted new/Nomsa/Nomsa, ACTIONED/CLOSED/84n replaced/Nomsa/Nomsa'
+     OR first IS DISTINCT FROM md5('insp1')::uuid OR n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 84n: the timeline read % (first cites %, % rows with no time)', got, first, n;
+  END IF;
+  RAISE NOTICE 'PASS  84n five timeline rows, one per move, and none for the refresh';
+END $$;
+ROLLBACK;
+
+\echo '== 84o. app.tyre_holds_position agrees with the view''s resolved_by_fitment on every row with a tyre (test 14; 000045:394-398)'
+BEGIN;
+DO $$
+DECLARE n int; bad int; t int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*), count(*) FILTER (WHERE x.resolved_by_fitment
+                                      IS DISTINCT FROM NOT app.tyre_holds_position(x.tenant_id, x.tyre_id, x.vehicle_id, x.position_code))
+    INTO n, bad FROM app.v_exception x WHERE x.tyre_id IS NOT NULL;
+  IF n = 0 OR bad <> 0 THEN
+    RAISE EXCEPTION 'FAIL 84o: on the fixture % of % rows disagree', bad, n;
+  END IF;
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  PERFORM app.remove_tyre(pg_temp.t84_fit('tyre7'), 'damage', 9.0, 413000);
+  SELECT count(*), count(*) FILTER (WHERE x.resolved_by_fitment
+                                      IS DISTINCT FROM NOT app.tyre_holds_position(x.tenant_id, x.tyre_id, x.vehicle_id, x.position_code)),
+         count(*) FILTER (WHERE x.resolved_by_fitment)
+    INTO n, bad, t FROM app.v_exception x WHERE x.tyre_id IS NOT NULL;
+  IF n = 0 OR bad <> 0 OR t = 0 THEN
+    RAISE EXCEPTION 'FAIL 84o: after a removal % of % rows disagree, % resolved', bad, n, t;
+  END IF;
+  RAISE NOTICE 'PASS  84o the helper and the view agree, before and after a removal';
+END $$;
+ROLLBACK;
+
+\echo '== 84p. a pass bound to one fleet writes nothing in another, and no move reaches another fleet''s record (test 15; rule 1; as BAC and Second Fleet, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  t2  constant uuid := '22222222-2222-2222-2222-222222222222';
+  n0 int; n1 int; insp uuid; theirs uuid; ours uuid; sig text; touched int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  UPDATE app.exception_rule SET enabled = false WHERE code = 'FR-EXC-021';
+  SELECT count(*) INTO n0 FROM app.audit_log WHERE entity_type = 'exception';
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  PERFORM pg_temp.t84_pass();
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  SELECT count(*) INTO n1 FROM app.audit_log WHERE entity_type = 'exception';
+  IF pg_temp.t84_of('tyre14') IS DISTINCT FROM 'FR-EXC-021:RAISED:-' OR n1 <> n0 THEN
+    RAISE EXCEPTION 'FAIL 84p: a pass bound to Second Fleet left BAC''s record % and wrote % audit rows', pg_temp.t84_of('tyre14'), n1 - n0;
+  END IF;
+  PERFORM pg_temp.t84_pass();
+  IF pg_temp.t84_of('tyre14') IS DISTINCT FROM 'FR-EXC-021:CLOSED:RULE_DISABLED' THEN
+    RAISE EXCEPTION 'FAIL 84p: the control pass as BAC left %', pg_temp.t84_of('tyre14');
+  END IF;
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  IF EXISTS ((SELECT er.code, e.subject_id FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+               WHERE e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED')
+              EXCEPT SELECT x.rule_code, x.subject_id FROM app.v_exception x WHERE NOT x.resolved_by_fitment)
+             UNION ALL
+             (SELECT x.rule_code, x.subject_id FROM app.v_exception x WHERE NOT x.resolved_by_fitment
+              EXCEPT SELECT er.code, e.subject_id FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+               WHERE e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED'))) THEN
+    RAISE EXCEPTION 'FAIL 84p: Second Fleet''s open records differ from its unresolved view rows';
+  END IF;
+
+  -- The moves across fleets (red team round 2 M6): a record that exists in
+  -- Second Fleet, since a random id cannot tell RLS from a missing row.
+  PERFORM set_config('app.actor_id', '', true);
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at)
+  VALUES (t2, md5('t2veh1')::uuid, md5('driver2')::uuid, gen_random_uuid(), now() - interval '5 minutes', now())
+  RETURNING id INTO insp;
+  INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id, position_code,
+                             is_spare, raised_inspection_id, inspection_id, observed_at)
+  SELECT t2, er.id, 'TYRE', gen_random_uuid(), er.severity, md5('t2veh1')::uuid, '1', false, insp, insp, now()
+    FROM app.exception_rule er WHERE er.code = 'FR-EXC-028'
+  RETURNING id INTO theirs;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  FOREACH sig IN ARRAY ARRAY['SELECT app.acknowledge_exception(%L)', 'SELECT app.mark_exception_actioned(%L, NULL)',
+                             'SELECT app.close_exception(%L, ''x'')', 'SELECT app.assign_exception(%L, NULL)'] LOOP
+    PERFORM pg_temp.t84_says('84p ' || sig || ' on Second Fleet''s record', format(sig, theirs),
+      'TY012 no such exception in this fleet');
+  END LOOP;
+  UPDATE app.exception SET assignee_id = NULL WHERE id = theirs;
+  GET DIAGNOSTICS touched = ROW_COUNT;
+  SELECT e.id INTO ours FROM app.exception e WHERE e.tyre_id = md5('tyre7')::uuid AND e.state = 'RAISED' LIMIT 1;
+  PERFORM app.acknowledge_exception(ours);
+  IF touched <> 0 THEN
+    RAISE EXCEPTION 'FAIL 84p: a raw UPDATE as BAC touched % of Second Fleet''s records', touched;
+  END IF;
+  RAISE NOTICE 'PASS  84p a pass and every move stay inside the bound fleet';
+END $$;
+ROLLBACK;
+
+\echo '== 84r. the pass with no fleet bound is refused (TYRE-243 D2; rule 1)'
+BEGIN;
+DO $$
+BEGIN
+  PERFORM set_config('app.tenant_id', '', true);
+  PERFORM pg_temp.t84_says('84r the pass with no fleet', 'SELECT app.evaluate_exceptions()', 'TY030 no fleet is bound%');
+  RAISE NOTICE 'PASS  84r the pass refuses to run with no fleet bound';
+END $$;
+ROLLBACK;
+
 \echo '== 84z. nothing section 84 staged outlives its rollback'
+DO $$
+DECLARE n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*) INTO n FROM app.exception WHERE state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED');
+  IF n <> 19 OR EXISTS (SELECT 1 FROM app.exception WHERE raised_inspection_id <> md5('insp1')::uuid) THEN
+    RAISE EXCEPTION 'FAIL 84z: BAC holds % open records, or one raised from a sheet other than insp1', n;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.vehicle WHERE fleet_number LIKE 'T76-%')
+     OR EXISTS (SELECT 1 FROM app.app_user WHERE display_name LIKE 'T76 %' OR display_name LIKE 'T84 %') THEN
+    RAISE EXCEPTION 'FAIL 84z: a T76 unit or a T76 or T84 user outlived its rollback';
+  END IF;
+  RAISE NOTICE 'PASS  84z BAC still holds its 19 records, all raised from insp1, and nothing staged remains';
+END $$;
+DROP FUNCTION pg_temp.t84_of(text);
+DROP FUNCTION pg_temp.t84_pass();
+DROP FUNCTION pg_temp.t84_pos(uuid, text);
+DROP FUNCTION pg_temp.t84_fit(text);
+DROP FUNCTION pg_temp.t84_sheet(uuid, timestamptz, jsonb);
 DROP FUNCTION pg_temp.t84_says(text, text, text);
 DROP FUNCTION pg_temp.t84_record(text, uuid);
 

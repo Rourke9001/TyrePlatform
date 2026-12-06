@@ -2526,5 +2526,39 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== P33. TYRE-243: under a role that bypasses RLS, the exception pass bound to one fleet writes nothing in another (rule 1, spec test 15)'
+BEGIN;
+DO $$
+DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
+        bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        n0 int; n1 int; got text;
+BEGIN
+  -- postgres bypasses RLS, as the Azure admin role may, so the tenant the
+  -- pass names in its own text is all that bounds it.
+  IF NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'FAIL P33: % neither is a superuser nor bypasses RLS, so this proves nothing', current_user;
+  END IF;
+  UPDATE app.exception_rule SET enabled = false WHERE tenant_id = bac AND code = 'FR-EXC-021';
+  SELECT count(*) INTO n0 FROM app.audit_log WHERE tenant_id = bac AND entity_type = 'exception';
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  PERFORM app.evaluate_exceptions();
+  SELECT count(*) INTO n1 FROM app.audit_log WHERE tenant_id = bac AND entity_type = 'exception';
+  SELECT e.state::text INTO got FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tenant_id = bac AND er.code = 'FR-EXC-021';
+  IF got IS DISTINCT FROM 'RAISED' OR n1 <> n0 THEN
+    RAISE EXCEPTION 'FAIL P33: a pass bound to Second Fleet left BAC''s FR-EXC-021 record % and wrote % BAC audit rows', got, n1 - n0;
+  END IF;
+  -- The control: bound to BAC, the same pass closes it.
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM app.evaluate_exceptions();
+  SELECT e.state || ':' || e.closed_because INTO got FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tenant_id = bac AND er.code = 'FR-EXC-021';
+  IF got IS DISTINCT FROM 'CLOSED:RULE_DISABLED' THEN
+    RAISE EXCEPTION 'FAIL P33: the control pass bound to BAC left its FR-EXC-021 record %', got;
+  END IF;
+  RAISE NOTICE 'PASS  P33 a pass that bypasses RLS writes only the fleet it is bound to';
+END $$;
+ROLLBACK;
+
 \echo ''
 \echo '================  PRIVILEGED CONTROLS PASSED  ================'
