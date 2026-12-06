@@ -193,6 +193,27 @@ describe("ExceptionRecord", () => {
     });
   });
 
+  // Review Focus 5: an assignee the server does not offer (deactivated)
+  // still shows as chosen, so choosing Nobody is a change that clears them.
+  it("clears an assignee the picker does not offer", async () => {
+    const user = userEvent.setup();
+    const held = exceptionRecord({
+      exception: { state: "ACKNOWLEDGED", assigneeId: "u9", assigneeName: "Gone User" },
+      moves: ["action", "close", "assign"],
+      assignees: OPEN.assignees,
+    });
+    stub([{ status: 200, body: held }], { status: 200, body: held });
+    render(MANAGE);
+    expect(await screen.findByText(/Assigned to Gone User/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    const picker = screen.getByRole("combobox", { name: "Assign to" });
+    expect(picker).toHaveDisplayValue("Gone User");
+    await user.selectOptions(picker, "");
+    await waitFor(() => {
+      expect(posts()).toEqual([["/api/exceptions/r1/assignee", { userId: null }]]);
+    });
+  });
+
   it("says how a closed record closed and offers nothing", async () => {
     const closed: Record = exceptionRecord({
       exception: { state: "CLOSED", open: false, closedAt: "2026-12-06T11:00:00Z" },

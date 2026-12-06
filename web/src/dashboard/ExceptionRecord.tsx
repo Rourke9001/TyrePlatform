@@ -159,6 +159,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           <AssignControl
             assignees={record.assignees}
             current={e.assigneeId}
+            currentName={e.assigneeName}
             pending={move.assign.isPending}
             onChoose={(userId) => {
               send("assign");
