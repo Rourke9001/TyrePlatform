@@ -233,9 +233,11 @@ table gains its trigger with its first write path.
 - `inspection_schedule`: no write path yet; TYRE-133 attaches the trigger
   with the path it adds.
 - Reference tables: `depot`, `operating_group`, `axle_configuration`,
-  `position`, `target_pressure`, `exception_rule`, `exception`,
-  `notification` and `photo`. No route writes them today. A ticket that adds
-  the first write path attaches the trigger, as U4 and U12 already require.
+  `position`, `target_pressure`, `exception_rule`, `notification` and
+  `photo`. No route writes them today. A ticket that adds the first write
+  path attaches the trigger, as U4 and U12 already require.
+- `exception` gained its trigger with its first write path (ADR-0027,
+  TYRE-243).
 
 A tag link and a valuation snapshot are deleted, and neither conflicts with
 DR-014: a tag link is a unit's current label, and a snapshot is a derived
