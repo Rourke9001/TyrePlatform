@@ -178,8 +178,11 @@ Every non-obvious rule should cite its requirement ID (`FR-VAL-006`,
   positions below the removal threshold**. The database computes them through
   one view, `app.v_exception` (migration 000045), judged at each unit's latest
   inspection; `db/tests/004_tests.sql` §59 pins the numbers and §8 the
-  position sets. The API relays that view (B7.2, `GET /api/exceptions`), and the
-  dashboard's e2e asserts the rendered counts against it
+  position sets. The pass `app.evaluate_exceptions()` (000068, ADR-0027)
+  stores a record for each of the view's rows, and the API relays those
+  stored records (`GET /api/exceptions`); §84 pins that the open records equal
+  the view's unresolved rows. The dashboard's e2e asserts the rendered counts
+  against them
   (`web/e2e/dashboard.spec.ts`, in the `bac-readonly` project). The
   capture app's leg never reads the view and, being online-first, never
   will: it warns per vehicle at entry from its own independent
