@@ -147,10 +147,55 @@ describe("positionStates", () => {
       severity: "WARNING",
       positionCode: "7",
       positionCode2: "8",
+      tyreId: "t7",
     });
     const states = positionStates(dual, { latest, exceptions: [row] });
     expect(at(states, "p7").condition).toBe("near");
     expect(at(states, "p8").condition).toBe("near");
+    // The outer tyre gone, a pass not yet run: neither end is judged by it.
+    const replaced = unit({
+      id: "u9",
+      positions: [
+        unitPosition({ id: "p7", code: "7", fitment: openFitment({ tyreId: "t9" }) }),
+        unitPosition({ id: "p8", code: "8", fitment: openFitment({ tyreId: "t8" }) }),
+      ],
+    });
+    const after = positionStates(replaced, { latest: null, exceptions: [row] });
+    expect(at(after, "p7").exceptions).toEqual([]);
+    expect(at(after, "p8").exceptions).toEqual([]);
+  });
+
+  // Review 0 CR-3: a departed tyre's record still open, because the pass
+  // after its removal and the next submit's both failed, does not judge the
+  // tyre fitted in its place (app.tyre_holds_position's test).
+  it("does not judge a replacement tyre by the departed tyre's open record", () => {
+    const replaced = unit({
+      id: "u9",
+      positions: [unitPosition({ id: "p1", code: "1", fitment: openFitment({ tyreId: "t2" }) })],
+    });
+    const latest = inspectionDetail({ readings: [{ ...READ, tyreId: "t2" }] });
+    const departed = exceptionRow({
+      subjectId: "t1",
+      tyreId: "t1",
+      vehicleId: "u9",
+      positionCode: "1",
+      severity: "CRITICAL",
+    });
+    const s = at(positionStates(replaced, { latest, exceptions: [departed] }), "p1");
+    expect(s.condition).toBe("ok");
+    expect(s.why).toBe("read");
+    expect(s.exceptions).toEqual([]);
+  });
+
+  it("keeps a row that names no tyre at its position", () => {
+    const row = exceptionRow({
+      subjectId: "t1",
+      tyreId: null,
+      vehicleId: "u9",
+      positionCode: "1",
+      severity: "WARNING",
+    });
+    expect(at(positionStates(UNIT, condition({ exceptions: [row] })), "p1").condition).toBe("near");
   });
 
   it("matches positions within the unit, so another unit's row at the same code never reaches it", () => {
