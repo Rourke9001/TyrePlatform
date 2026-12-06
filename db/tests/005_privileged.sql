@@ -79,13 +79,11 @@
 -- P32 plants a tenant in a zone whose offset once held seconds, which
 -- app_login cannot, and reads an instant in it as app_login (TYRE-240).
 --
--- P34 edits a configuration and a target_pressure row as postgres, which no
--- grant binds, to watch the written-once triggers refuse it (000069). P35
--- removes BAC's minimum distance key, which no role but a superuser can once
--- rows are written once, then probes as app_login (TYRE-432).
---
--- P34 also inserts a back-dated row in each table as postgres, to watch the
--- not-backdated triggers refuse it. P36 plants a fleet with no pressure
+-- P34 edits a configuration and a target_pressure row, and inserts one dated
+-- in the past, as postgres, which no grant binds, to watch the written-once
+-- and not-backdated triggers refuse it (000069). P35 removes BAC's minimum
+-- distance key, which no role but a superuser can once rows are written
+-- once, then probes as app_login. P36 plants a fleet with no pressure
 -- targets, which app_login cannot, and probes U268's first-row rule as
 -- app_login, then deletes the fleet. P37 proves each first-row check names
 -- its tenant as postgres, since under app_login row security hides the
@@ -2693,8 +2691,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL P36: the probe runs as %, so RLS is not on trial', current_user;
   END IF;
   PERFORM set_config('app.tenant_id', p36::text, true);
-  -- Review Focus 2: a row-level BEFORE trigger sees its statement's earlier
-  -- rows, so the class-wide second row is refused and nothing lands.
+  -- A row-level BEFORE trigger sees its statement's earlier rows, so the
+  -- class-wide second row is refused and nothing lands.
   got := pg_temp.t76_try(format(
     'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from)
      VALUES (%L, %L, %L, 800, %L), (%L, NULL, %L, 800, %L)',
@@ -2739,7 +2737,7 @@ RESET ROLE;
 DO $$
 DECLARE p36 constant uuid := md5('p36')::uuid;
 BEGIN
-  -- Review Focus 3: no guard refuses the cascade of a fleet's deletion.
+  -- No guard refuses the cascade of a fleet's deletion (DR-014).
   DELETE FROM app.tenant WHERE id = p36;
   IF EXISTS (SELECT 1 FROM app.configuration WHERE tenant_id = p36)
      OR EXISTS (SELECT 1 FROM app.target_pressure WHERE tenant_id = p36) THEN

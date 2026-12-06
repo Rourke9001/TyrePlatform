@@ -1930,9 +1930,9 @@ BEGIN
     RAISE EXCEPTION 'FAIL: % measured after the raised-minimum probe, expected 26', n; END IF;
 END $$;
 
--- No configured minimum is not a minimum of zero: db/tests/005_privileged.sql
--- P35. Rows are written once (000069), so only a superuser can remove a
--- configured tenant's key.
+-- No configured minimum is not a minimum of zero, which
+-- db/tests/005_privileged.sql P35 proves. Rows are written once (000069), so
+-- only a superuser can remove a configured tenant's key.
 
 DO $$
 DECLARE n int;
@@ -19131,7 +19131,7 @@ DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   -- A key BAC holds and one it never has: -infinity is the only past
-  -- instant, whatever the scope holds (Review Focus 5).
+  -- instant, whatever the scope holds (FR-CFG-051).
   FOREACH k IN ARRAY ARRAY['tread_bands', 't85c_probe'] LOOP
     PERFORM pg_temp.t85_expect('85c configuration ' || k || ' a microsecond back',
       format('INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, now() - interval %L)',
@@ -19174,7 +19174,7 @@ BEGIN
     format(ins, bac, 't85d_new', '1', '-infinity'), 'ok');
   PERFORM pg_temp.t85_expect('85d the new key''s second -infinity row',
     format(ins, bac, 't85d_new', '1', '-infinity'), c_base);
-  -- Review Focus 4: a key whose only row lies ahead is held.
+  -- A key whose only row lies ahead is held, so it has no first row to plant.
   INSERT INTO app.configuration (tenant_id, key, value, effective_from)
   VALUES (bac, 't85d_later', '1', now() + interval '1 hour');
   PERFORM pg_temp.t85_expect('85d -infinity under a future row',
