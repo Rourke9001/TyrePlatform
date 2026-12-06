@@ -99,21 +99,27 @@ function RecordBodyView({ record }: { record: RecordBody }) {
   const [said, setSaid] = useState("");
   const last = useRef<Moved>("acknowledge");
   const moved = useRef(false);
+  // The record as it stood when the move was sent.
+  const sentFrom = useRef<{ state: string; assigneeId: string | null } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const move = useExceptionMove(record.exception.id, () => {
     moved.current = true;
     setSaid(SAID[last.current]);
     setOpened(null);
   });
+  const e = record.exception;
   const send = (which: Moved) => {
     last.current = which;
+    sentFrom.current = { state: e.state, assigneeId: e.assigneeId };
     setSaid("");
   };
   // WCAG 2.4.3: a move removes the button it was made from, or the one a
-  // dialog hands focus back to. Focus left on nothing goes to the heading.
-  const e = record.exception;
+  // dialog hands focus back to, when the record reloads after the move
+  // lands. Focus left on nothing then goes to the heading.
   useEffect(() => {
     if (!moved.current || opened !== null) return;
+    const from = sentFrom.current;
+    if (from !== null && from.state === e.state && from.assigneeId === e.assigneeId) return;
     moved.current = false;
     const active = document.activeElement;
     if (active === null || active === document.body) heading.current?.focus();
