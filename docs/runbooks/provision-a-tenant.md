@@ -331,9 +331,14 @@ than the transaction that writes it. A later pressure target for a size
 outranks the class rows from its date on, and earlier judgements keep the
 row that was in force then.
 
-A row typed here skips the provisioning file's value checks, and the
-tables have no CHECK on the value. Read the accepted values in "The file"
-first: the Configuration table and the Target pressure bullet.
+A row typed here skips the provisioning file's value checks.
+`configuration` has no CHECK on its value. `threshold_policy` checks only
+that each threshold is above 0, the warning above the retread figure and
+`max_retreads` 0 or more; `target_pressure` only that `target_kpa` is 100
+to 1200, each percentage above 0 and each critical figure above its
+warning. Every other rule in "The file" is yours to keep, so read its
+Threshold policy and Target pressure bullets and its Configuration table
+first.
 
 Connect as **Before any SQL** says, then:
 
