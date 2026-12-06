@@ -195,8 +195,11 @@
     "httpStatus": 422,
     "meaning": "an invalid lifecycle transition, or a row this tenant cannot see. One message covers both so a missing row and another tenant's row stay indistinguishable under RLS",
     "raisedBy": [
+      "app.acknowledge_exception",
       "app.apply_composition_observation",
       "app.apply_receipt_list_price",
+      "app.assign_exception",
+      "app.close_exception",
       "app.create_combination_at",
       "app.create_inspection_task",
       "app.dismiss_composition_observation",
@@ -209,6 +212,7 @@
       "app.keep_receipt_estimate",
       "app.log_retread_return",
       "app.mark_code_on_sidewall",
+      "app.mark_exception_actioned",
       "app.nominate_for_task",
       "app.place_movement",
       "app.positions_free_at",
@@ -371,5 +375,24 @@
     "httpStatus": 422,
     "meaning": "a submit by an actor who is not tenant-wide that cites no inspection task, a task not in this fleet, or a task on a unit the submit does not cover or the actor could not capture during it (TYRE-319, FR-AUT-005 as amended)",
     "raisedBy": ["app.submit_cites_task"]
+  },
+  "TY030": {
+    "source": "db",
+    "httpStatus": 422,
+    "meaning": "an exception move refused: a move its state does not allow, a closed exception changed, a close by hand with no note or with no one bound to the request, a close by the system whose reason does not hold, a record born closed, assigned or with history, a move's note or resolution written outside its move, or the pass with no fleet bound (TYRE-243)",
+    "raisedBy": [
+      "app.acknowledge_exception",
+      "app.assign_exception",
+      "app.close_exception",
+      "app.evaluate_exceptions",
+      "app.exception_moves_once",
+      "app.mark_exception_actioned"
+    ]
+  },
+  "TY031": {
+    "source": "db",
+    "httpStatus": 422,
+    "meaning": "an exception assigned to a user who is not a controller, an org admin or a depot manager of the unit's home depot, or not active (TYRE-243, U264 item 1)",
+    "raisedBy": ["app.exception_moves_once"]
   }
 }

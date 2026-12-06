@@ -178,11 +178,11 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM app.position WHERE tenant_id = t) THEN
       RAISE EXCEPTION 'FAIL 4: tenant % positions differ from the fixture''s', t;
     END IF;
-    IF EXISTS ((SELECT code, name, enabled, severity FROM app.exception_rule WHERE tenant_id = t
-                EXCEPT SELECT code, name, enabled, severity FROM app.exception_rule WHERE tenant_id = bac)
+    IF EXISTS ((SELECT code, name, enabled, severity, cleared_by FROM app.exception_rule WHERE tenant_id = t
+                EXCEPT SELECT code, name, enabled, severity, cleared_by FROM app.exception_rule WHERE tenant_id = bac)
                UNION ALL
-               (SELECT code, name, enabled, severity FROM app.exception_rule WHERE tenant_id = bac
-                EXCEPT SELECT code, name, enabled, severity FROM app.exception_rule WHERE tenant_id = t))
+               (SELECT code, name, enabled, severity, cleared_by FROM app.exception_rule WHERE tenant_id = bac
+                EXCEPT SELECT code, name, enabled, severity, cleared_by FROM app.exception_rule WHERE tenant_id = t))
        OR NOT EXISTS (SELECT 1 FROM app.exception_rule WHERE tenant_id = t) THEN
       RAISE EXCEPTION 'FAIL 4: tenant % exception rules differ from the fixture''s', t;
     END IF;

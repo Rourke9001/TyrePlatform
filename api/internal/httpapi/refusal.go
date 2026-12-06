@@ -137,6 +137,11 @@ var submitStatus = map[string]int{
 	// Permanent, so the outbox hands it to the office (ADR-0012).
 	"TY029": http.StatusUnprocessableEntity,
 
+	// TY030 is an exception move refused, TY031 an assignee who cannot take
+	// the record (000068, TYRE-243). 422 like their neighbours.
+	"TY030": http.StatusUnprocessableEntity,
+	"TY031": http.StatusUnprocessableEntity,
+
 	// TY008 has no entry and never will unless configuration editing is
 	// reopened: the unit PATCH is what keeps it unreachable from the API
 	// (units.go's patchUnitRequest). An entry could carry no test able to
