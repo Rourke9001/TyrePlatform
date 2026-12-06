@@ -83,6 +83,17 @@
 -- grant binds, to watch the written-once triggers refuse it (000069). P35
 -- removes BAC's minimum distance key, which no role but a superuser can once
 -- rows are written once, then probes as app_login (TYRE-432).
+--
+-- P34 also inserts a back-dated row in each table as postgres, to watch the
+-- not-backdated triggers refuse it. P36 plants a fleet with no pressure
+-- targets, which app_login cannot, and probes U268's first-row rule as
+-- app_login, then deletes the fleet. P37 proves each first-row check names
+-- its tenant as postgres, since under app_login row security hides the
+-- other fleet's rows and the probe could not fail. P38 to P43 are suite
+-- cases whose reader resolves at the caller's now() or a past as-at day,
+-- which since 000069 no row may be dated before; postgres disables
+-- configuration_not_backdated for the one INSERT, as P8 does, and the probe
+-- runs as app_login (TYRE-432).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -2572,6 +2583,8 @@ DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
         tp  constant uuid := md5('11111111-1111-1111-1111-111111111111tgtp-STEER')::uuid;
         c_edit constant text := 'a configuration row is never edited; a change is a new row dated now or later (FR-CFG-051)';
         p_edit constant text := 'a target_pressure row is never edited; a change is a new row dated now or later (FR-CFG-051)';
+        c_past constant text := 'a configuration row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
+        p_past constant text := 'a target_pressure row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
         got text;
 BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
@@ -2614,7 +2627,27 @@ BEGIN
   IF got IS DISTINCT FROM c_edit THEN
     RAISE EXCEPTION 'FAIL P34: a superuser upsert read %, not TY023 %', COALESCE(got, 'accepted'), c_edit;
   END IF;
-  RAISE NOTICE 'PASS  P34 the written-once triggers refuse a superuser UPDATE of either table, an upsert included';
+
+  -- The not-backdated triggers bind a superuser too.
+  got := NULL;
+  BEGIN
+    INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+    VALUES (bac, 'tread_bands', '[[0,7],[8,null]]', now() - interval '1 day');
+  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  END;
+  IF got IS DISTINCT FROM c_past THEN
+    RAISE EXCEPTION 'FAIL P34: a superuser back-dated configuration row read %, not TY023 %', COALESCE(got, 'accepted'), c_past;
+  END IF;
+  got := NULL;
+  BEGIN
+    INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa, effective_from)
+    VALUES (bac, 'DRIVE', 760, now() - interval '1 day');
+  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  END;
+  IF got IS DISTINCT FROM p_past THEN
+    RAISE EXCEPTION 'FAIL P34: a superuser back-dated target_pressure row read %, not TY023 %', COALESCE(got, 'accepted'), p_past;
+  END IF;
+  RAISE NOTICE 'PASS  P34 the written-once and not-backdated triggers refuse a superuser on either table, an upsert included';
 END $$;
 ROLLBACK;
 
@@ -2635,6 +2668,430 @@ BEGIN
   IF n <> 27 THEN
     RAISE EXCEPTION 'FAIL P35: % rows report no minimum-distance policy, expected 27', n; END IF;
   RAISE NOTICE 'PASS  P35 the minimum separation is configuration; unconfigured means no rate, with the reason';
+END $$;
+ROLLBACK;
+
+\echo '== P36. TYRE-432 U268: on a fleet with no pressure targets a -infinity row is accepted where no row overlaps it and refused where one does, two overlapping rows in one statement included, and the fleet still closes (DR-014; as app_login) (staged here: a planted tenant)'
+BEGIN;
+INSERT INTO app.tenant (id, name, subdomain, state)
+VALUES (md5('p36')::uuid, 'P36 Targets', 'p36-targets', 'ACTIVE');
+INSERT INTO app.tyre_size (id, tenant_id, name) VALUES
+  (md5('p36-a')::uuid, md5('p36')::uuid, 'P36 A'),
+  (md5('p36-b')::uuid, md5('p36')::uuid, 'P36 B'),
+  (md5('p36-c')::uuid, md5('p36')::uuid, 'P36 C');
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE p36    constant uuid := md5('p36')::uuid;
+        a      constant uuid := md5('p36-a')::uuid;
+        b      constant uuid := md5('p36-b')::uuid;
+        c      constant uuid := md5('p36-c')::uuid;
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051, U268)';
+        ins    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, %L, 800, %L)';
+        got text; n int; r record;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P36: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', p36::text, true);
+  -- Review Focus 2: a row-level BEFORE trigger sees its statement's earlier
+  -- rows, so the class-wide second row is refused and nothing lands.
+  got := pg_temp.t76_try(format(
+    'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from)
+     VALUES (%L, %L, %L, 800, %L), (%L, NULL, %L, 800, %L)',
+    p36, a, 'STEER', '-infinity', p36, 'STEER', '-infinity'));
+  SELECT count(*) INTO n FROM app.target_pressure WHERE tenant_id = p36;
+  IF got IS DISTINCT FROM p_base OR n <> 0 THEN
+    RAISE EXCEPTION 'FAIL P36: two overlapping -infinity rows in one statement read % and left % rows, not % and none', got, n, p_base;
+  END IF;
+  -- From no rows: three that overlap nothing before them.
+  FOR r IN SELECT * FROM (VALUES (a, 'STEER'::app.axle_class), (b, 'STEER'), (a, 'DRIVE')) v(s, k) LOOP
+    got := pg_temp.t76_try(format(ins, p36, r.s, r.k, '-infinity'));
+    IF got IS DISTINCT FROM 'ok' THEN
+      RAISE EXCEPTION 'FAIL P36: (%, %) at -infinity read %, not ok', r.s, r.k, got;
+    END IF;
+  END LOOP;
+  -- Each of these overlaps a row above.
+  FOR r IN SELECT * FROM (VALUES (NULL::uuid, 'STEER'::app.axle_class), (a, NULL), (NULL, NULL)) v(s, k) LOOP
+    got := pg_temp.t76_try(format(ins, p36, r.s, r.k, '-infinity'));
+    IF got IS DISTINCT FROM p_base THEN
+      RAISE EXCEPTION 'FAIL P36: (%, %) at -infinity read %, not %', COALESCE(r.s::text, 'no size'), COALESCE(r.k::text, 'no class'), got, p_base;
+    END IF;
+  END LOOP;
+  -- An existing row with no class: (C, any class) overlaps it, though no
+  -- row above names size C.
+  got := pg_temp.t76_try(format(ins, p36, c, NULL, '-infinity'));
+  IF got IS DISTINCT FROM 'ok' THEN
+    RAISE EXCEPTION 'FAIL P36: (C, no class) at -infinity read %, not ok', got;
+  END IF;
+  got := pg_temp.t76_try(format(ins, p36, c, 'DRIVE', '-infinity'));
+  IF got IS DISTINCT FROM p_base THEN
+    RAISE EXCEPTION 'FAIL P36: (C, DRIVE) at -infinity read %, not %', got, p_base;
+  END IF;
+  SELECT count(*) INTO n FROM app.target_pressure WHERE tenant_id = p36;
+  IF n <> 4 THEN
+    RAISE EXCEPTION 'FAIL P36: the fleet holds % pressure targets, not 4', n;
+  END IF;
+  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+  VALUES (p36, 'p36_probe', '1', '-infinity');
+  RAISE NOTICE 'PASS  P36 a -infinity target is accepted only where no row overlaps it, one statement included';
+END $$;
+RESET ROLE;
+DO $$
+DECLARE p36 constant uuid := md5('p36')::uuid;
+BEGIN
+  -- Review Focus 3: no guard refuses the cascade of a fleet's deletion.
+  DELETE FROM app.tenant WHERE id = p36;
+  IF EXISTS (SELECT 1 FROM app.configuration WHERE tenant_id = p36)
+     OR EXISTS (SELECT 1 FROM app.target_pressure WHERE tenant_id = p36) THEN
+    RAISE EXCEPTION 'FAIL P36: a configuration or pressure target row outlived its fleet''s deletion';
+  END IF;
+  RAISE NOTICE 'PASS  P36 the fleet''s deletion cascades through both tables';
+END $$;
+ROLLBACK;
+
+\echo '== P37. TYRE-432: each first-row check names its tenant, so under a role row security does not bind another fleet''s key or class row does not refuse this fleet''s baseline (rule 1, U268)'
+BEGIN;
+DO $$
+DECLARE x      constant uuid := md5('p37x')::uuid;
+        y      constant uuid := md5('p37y')::uuid;
+        c_base constant text := 'TY023 this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later (FR-CFG-051, SRS 5.1 errata E1)';
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051, U268)';
+        cfg    constant text := 'INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, %L)';
+        tgt    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, NULL, %L, 800, %L)';
+        got text;
+BEGIN
+  -- Under app_login row security hides the other fleet's rows and this
+  -- probe could not fail; postgres sees every fleet's.
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'FAIL P37: % is not a superuser, so another fleet''s rows are hidden and this proves nothing', current_user;
+  END IF;
+  INSERT INTO app.tenant (id, name, subdomain, state) VALUES
+    (x, 'P37 X', 'p37-x', 'ACTIVE'),
+    (y, 'P37 Y', 'p37-y', 'ACTIVE');
+  -- Dated now(), so the plants pass whatever the first-row checks name and
+  -- only the probes below can fail.
+  INSERT INTO app.configuration (tenant_id, key, value) VALUES (y, 'p37_probe', '1');
+  INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa) VALUES (y, 'STEER', 800);
+  -- The controls: the checks see y's rows as postgres.
+  got := pg_temp.t76_try(format(cfg, y, 'p37_probe', '1', '-infinity'));
+  IF got IS DISTINCT FROM c_base THEN
+    RAISE EXCEPTION 'FAIL P37: y''s second p37_probe baseline read %, not %', got, c_base;
+  END IF;
+  got := pg_temp.t76_try(format(tgt, y, 'STEER', '-infinity'));
+  IF got IS DISTINCT FROM p_base THEN
+    RAISE EXCEPTION 'FAIL P37: y''s second STEER baseline read %, not %', got, p_base;
+  END IF;
+  -- The probe: y's rows do not refuse x's.
+  got := pg_temp.t76_try(format(cfg, x, 'p37_probe', '1', '-infinity'));
+  IF got IS DISTINCT FROM 'ok' THEN
+    RAISE EXCEPTION 'FAIL P37: x''s p37_probe baseline read %, not ok', got;
+  END IF;
+  got := pg_temp.t76_try(format(tgt, x, 'STEER', '-infinity'));
+  IF got IS DISTINCT FROM 'ok' THEN
+    RAISE EXCEPTION 'FAIL P37: x''s (no size, STEER) baseline read %, not ok', got;
+  END IF;
+  RAISE NOTICE 'PASS  P37 another fleet''s key or class row does not refuse this fleet''s baseline';
+END $$;
+ROLLBACK;
+
+\echo '== P38. TYRE-432, suite 31: a tread_reading_count of 4, of 2, or none is refused with TY005, and the tenant''s count of 3 survives (CR-011, rule 5; as BAC, rolled back) (staged here: each count dated before the submit''s now())'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'tread_reading_count', '4', now() - interval '3 minutes');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        veh constant uuid := md5('p38veh')::uuid;
+        pos uuid; got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P38: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P38: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, configuration_id, unit_kind)
+  VALUES (veh, bac, 'P38-PROBE', md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid, 'TRAILER');
+  SELECT p.id INTO pos FROM app.position p
+   WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
+     AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
+  -- 4 overflows the width array into a NOT NULL violation (CR-011 maps 1
+  -- or 3 positions only).
+  BEGIN
+    PERFORM app.submit_inspection(jsonb_build_object(
+      'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
+      'started_at', now(), 'submitted_at', now(),
+      'readings', jsonb_build_array(
+        jsonb_build_object('vehicle_id', veh, 'position_id', pos,
+                           'pressure_kpa', 750, 'treads', jsonb_build_array(7.0, 7.0, 7.0, 7.0)))));
+  EXCEPTION WHEN SQLSTATE 'TY005' THEN got := 'TY005';
+  END;
+  IF got IS DISTINCT FROM 'TY005' THEN
+    RAISE EXCEPTION 'FAIL P38: tread_reading_count = 4 was not refused with TY005 (got %)', COALESCE(got, 'no error');
+  END IF;
+END $$;
+RESET ROLE;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'tread_reading_count', '2', now() - interval '2 minutes');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        veh constant uuid := md5('p38veh')::uuid;
+        pos uuid; got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P38: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P38: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT p.id INTO pos FROM app.position p
+   WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
+     AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
+  -- 2 would silently mislabel the far edge as CENTRE, compensable but never
+  -- correctable (DR-014a).
+  BEGIN
+    PERFORM app.submit_inspection(jsonb_build_object(
+      'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
+      'started_at', now(), 'submitted_at', now(),
+      'readings', jsonb_build_array(
+        jsonb_build_object('vehicle_id', veh, 'position_id', pos,
+                           'pressure_kpa', 750, 'treads', jsonb_build_array(7.0, 7.0)))));
+  EXCEPTION WHEN SQLSTATE 'TY005' THEN got := 'TY005';
+  END;
+  IF got IS DISTINCT FROM 'TY005' THEN
+    RAISE EXCEPTION 'FAIL P38: tread_reading_count = 2 was not refused with TY005 (got %)', COALESCE(got, 'no error');
+  END IF;
+END $$;
+RESET ROLE;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'tread_reading_count', 'null', now() - interval '1 minute');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        veh constant uuid := md5('p38veh')::uuid;
+        pos uuid; got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P38: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P38: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT p.id INTO pos FROM app.position p
+   WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
+     AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
+  -- Unconfigured hits NULL NOT IN (1,3), which is NULL.
+  BEGIN
+    PERFORM app.submit_inspection(jsonb_build_object(
+      'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
+      'started_at', now(), 'submitted_at', now(),
+      'readings', jsonb_build_array(
+        jsonb_build_object('vehicle_id', veh, 'position_id', pos,
+                           'pressure_kpa', 750, 'treads', '[]'::jsonb))));
+  EXCEPTION WHEN SQLSTATE 'TY005' THEN got := 'TY005';
+  END;
+  IF got IS DISTINCT FROM 'TY005' THEN
+    RAISE EXCEPTION 'FAIL P38: tread_reading_count = null was not refused with TY005 (got %)', COALESCE(got, 'no error');
+  END IF;
+  RAISE NOTICE 'PASS  P38 a tread_reading_count of 4, of 2, or none is refused with TY005';
+END $$;
+ROLLBACK;
+DO $$
+BEGIN
+  IF (app.config_for('11111111-1111-1111-1111-111111111111', 'tread_reading_count', now()) #>> '{}')::int IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION 'FAIL P38: the tread_reading_count probes left BAC configured at %',
+      app.config_for('11111111-1111-1111-1111-111111111111', 'tread_reading_count', now());
+  END IF;
+  RAISE NOTICE 'PASS  P38 BAC''s tread_reading_count of 3 survived the three stagings';
+END $$;
+
+\echo '== P39. TYRE-432, suite 31: a payload omitting granularity_mm records the tenant''s configured capture granularity, never a literal (ADR-0010; as BAC, rolled back) (staged here: the granularity dated before the submit''s now())'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'tread_capture_granularity_mm', '0.1', now() - interval '1 minute');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        veh constant uuid := md5('p39veh')::uuid;
+        pos uuid; gran numeric; res record;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P39: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P39: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, configuration_id, unit_kind)
+  VALUES (veh, bac, 'P39-GRAN', md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid, 'TRAILER');
+  SELECT p.id INTO pos FROM app.position p
+   WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
+     AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
+  -- granularity_mm claims which gauge took the reading, on an append-only
+  -- table, so an omitted field inherits the tenant's setting rather than a
+  -- literal that would stamp 1.0mm precision on a 0.1mm tenant.
+  SELECT * INTO res FROM app.submit_inspection(jsonb_build_object(
+    'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
+    'started_at', now(), 'submitted_at', now(),
+    'readings', jsonb_build_array(
+      jsonb_build_object('vehicle_id', veh, 'position_id', pos,
+                         'pressure_kpa', 750, 'treads', jsonb_build_array(7.4, 7.1, 6.9)))));
+  SELECT DISTINCT m.granularity_mm INTO gran
+    FROM app.reading_measurement m JOIN app.reading rd ON rd.id = m.reading_id
+   WHERE rd.inspection_id = res.inspection_id;
+  IF gran IS DISTINCT FROM 0.1 THEN
+    RAISE EXCEPTION 'FAIL P39: a payload omitting granularity_mm recorded % mm, not the tenant''s configured 0.1', gran;
+  END IF;
+  RAISE NOTICE 'PASS  P39 a payload omitting granularity_mm records the tenant''s configured 0.1';
+END $$;
+ROLLBACK;
+
+\echo '== P40. TYRE-432, suite 49: the future-side allowance is the tenant''s, so widened to 10 minutes a submit 6 minutes ahead lands (TYRE-166, rule 5; as Second Fleet, rolled back) (staged here: the allowance dated before the submit''s now())'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('22222222-2222-2222-2222-222222222222', 'submitted_at_future_skew_minutes', '10', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE t_id constant uuid := '22222222-2222-2222-2222-222222222222';
+        veh  constant uuid := md5('p40veh')::uuid;
+        posa uuid;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P40: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P40: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', t_id::text, true);
+  PERFORM set_config('app.actor_id', md5('driver2')::text, true);
+  SELECT p.id INTO posa FROM app.position p
+   WHERE p.configuration_id = md5(t_id::text || 'HORSE_6X4')::uuid
+     AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
+  VALUES (veh, t_id, 'P40-D', 'CAA494904', md5(t_id::text || 'HORSE_6X4')::uuid, 'HORSE', 'ACTIVE');
+  PERFORM app.submit_inspection(jsonb_build_object(
+    'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
+    'started_at', now() - interval '150 seconds', 'submitted_at', now() + interval '6 minutes',
+    'readings', jsonb_build_array(
+      jsonb_build_object('vehicle_id', veh, 'position_id', posa,
+                         'pressure_kpa', 750, 'treads', jsonb_build_array(7.0, 7.0, 7.0)))));
+  RAISE NOTICE 'PASS  P40 widened to the tenant''s 10 minutes, a submit 6 minutes ahead lands';
+END $$;
+ROLLBACK;
+
+\echo '== P41. TYRE-432, suite 59e: staleness comes from reading_staleness_days, so tightened to 7 all three of BAC''s units read stale on 2026-08-01 (FR-VAL-021, rule 5; as BAC, rolled back) (staged here: the key dated before a past as-at day)'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'reading_staleness_days', '7', TIMESTAMPTZ '2026-07-01');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE st int;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P41: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P41: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  -- The function resolves the key at p_as_at + 1, so the row must predate
+  -- 2026-08-02; the seeded 28 leaves nothing stale that day (suite 59e).
+  SELECT count(*) FILTER (WHERE stale) INTO st FROM app.unit_inspection_status('2026-08-01');
+  IF st IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION 'FAIL P41: on a seven day staleness threshold % of three units read stale at 2026-08-01, expected 3', st;
+  END IF;
+  RAISE NOTICE 'PASS  P41 tightened to seven days, all three units read stale nine days after the sheet';
+END $$;
+ROLLBACK;
+
+\echo '== P42. TYRE-432, suite 76i: the tenant''s inspection_max_duration_hours of 2 judges a 14 hour capture over its last 2 hours (U148, rule 5; as BAC, rolled back) (staged here: the setting dated before the capture''s now())'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'inspection_max_duration_hours', '2', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE w tstzrange;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P42: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P42: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', '', true);
+  PERFORM pg_temp.t76_units();
+  w := app.capture_window(pg_temp.t76_capture(ARRAY[md5('t76h1')::uuid], now() - interval '14 hours', now()));
+  IF w IS DISTINCT FROM tstzrange(now() - interval '2 hours', now(), '[]') THEN
+    RAISE EXCEPTION 'FAIL P42: the tenant setting of 2 hours judged the capture over %', w;
+  END IF;
+  RAISE NOTICE 'PASS  P42 the tenant''s setting of 2 hours judges a 14 hour capture over its last 2';
+END $$;
+ROLLBACK;
+
+\echo '== P43. TYRE-432, suite 76l: with the tenant''s due_inspection_blocks_trip off nothing blocks, and the start answers ok (rule 5; as BAC, rolled back) (staged here: the setting dated before the start''s now())'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'due_inspection_blocks_trip', 'false', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  ctl constant uuid := md5('t76c')::uuid;
+  h5 constant uuid := md5('t76h5')::uuid;
+  tz text; today date; n int; got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P43: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P43: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', ctl::text, true);
+  PERFORM pg_temp.t76_units();
+  SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = bac;
+  today := app.tenant_today(tz);
+  PERFORM pg_temp.t76_due(h5, (today::timestamp AT TIME ZONE tz) - interval '1 microsecond');
+  SELECT count(*) INTO n FROM app.trip_start_blockers(h5);
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL P43: with the setting off trip_start_blockers returns % rows', n; END IF;
+  got := pg_temp.t76_try(format('SELECT app.start_trip(%L, %L)', h5, md5('t76d1')::uuid));
+  IF got IS DISTINCT FROM 'ok' THEN
+    RAISE EXCEPTION 'FAIL P43: with the setting off the start answered %', got;
+  END IF;
+  RAISE NOTICE 'PASS  P43 with the tenant''s setting off nothing blocks';
 END $$;
 ROLLBACK;
 
