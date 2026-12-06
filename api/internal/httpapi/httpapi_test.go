@@ -1098,8 +1098,8 @@ func plantDepotFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label
 		 VALUES ($1, 4.0, 6.0, 2, '-infinity')`,
 		`INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa, effective_from)
 		 VALUES ($1, 'STEER'::app.axle_class, 800, now() - interval '400 days')`,
-		`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity)
-		 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity)`,
+		`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity, cleared_by)
+		 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING')`,
 	} {
 		_, err := admin.Exec(ctx, sql, tenantID)
 		require.NoError(t, err)

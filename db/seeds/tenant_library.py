@@ -78,16 +78,19 @@ def build(axles):
     return rows
 
 
+# The fourth field says what later inspection clears a rule's records
+# (TYRE-243 D1): a damage report clears only when the tyre leaves (U264
+# item 3).
 EXCEPTION_RULES = [
-    ("FR-EXC-020", "Tread below removal threshold", "CRITICAL"),
-    ("FR-EXC-021", "Tread approaching threshold", "WARNING"),
-    ("FR-EXC-022", "Pressure dangerously under", "CRITICAL"),
-    ("FR-EXC-023", "Pressure under", "WARNING"),
-    ("FR-EXC-028", "Damage reported", "WARNING"),
-    ("FR-EXC-035", "Irregular wear across the tread", "WARNING"),
-    ("FR-EXC-036", "Dual-mate mismatch", "WARNING"),
-    ("FR-EXC-038", "Spare below removal threshold", "CRITICAL"),
-    ("FR-EXC-039", "Suspected pressure transcription", "INFO"),
+    ("FR-EXC-020", "Tread below removal threshold", "CRITICAL", "TREAD_READING"),
+    ("FR-EXC-021", "Tread approaching threshold", "WARNING", "TREAD_READING"),
+    ("FR-EXC-022", "Pressure dangerously under", "CRITICAL", "PRESSURE_READING"),
+    ("FR-EXC-023", "Pressure under", "WARNING", "PRESSURE_READING"),
+    ("FR-EXC-028", "Damage reported", "WARNING", "NEVER"),
+    ("FR-EXC-035", "Irregular wear across the tread", "WARNING", "TREAD_READING"),
+    ("FR-EXC-036", "Dual-mate mismatch", "WARNING", "TREAD_READING"),
+    ("FR-EXC-038", "Spare below removal threshold", "CRITICAL", "TREAD_READING"),
+    ("FR-EXC-039", "Suspected pressure transcription", "INFO", "ANY_INSPECTION"),
 ]
 
 
@@ -102,9 +105,9 @@ def library_lines(tid):
     L.append("-- errata row prepared). FR-EXC-032 has no row on purpose: it is the")
     L.append("-- money attribute of the 020 and 038 rows, served by v_tyre_at_risk")
     L.append("-- (spec U19). FR-EXC-037 has none because Appendix H.2 defers it.")
-    for code, name, sev in EXCEPTION_RULES:
+    for code, name, sev, cleared in EXCEPTION_RULES:
         L.append(
-            f"INSERT INTO app.exception_rule (id,tenant_id,code,name,enabled,severity) VALUES (md5('{tid}excr-{code}')::uuid,'{tid}','{code}',$${name}$$,true,'{sev}');"
+            f"INSERT INTO app.exception_rule (id,tenant_id,code,name,enabled,severity,cleared_by) VALUES (md5('{tid}excr-{code}')::uuid,'{tid}','{code}',$${name}$$,true,'{sev}','{cleared}');"
         )
     L.append("")
     for code, name, kind, status, axles in UNITS:

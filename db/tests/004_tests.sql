@@ -141,7 +141,7 @@ BEGIN
      AND has_any_column_privilege(current_user, c.oid, 'UPDATE')
      AND c.relname NOT IN (
        'app_user', 'axle_configuration', 'combination',
-       'configuration', 'depot', 'display_code_counter', 'exception',
+       'configuration', 'depot', 'display_code_counter',
        'exception_rule', 'fitment', 'inspection_schedule',
        'notification', 'operating_group', 'photo', 'position', 'retread_job',
        'target_pressure', 'tyre_brand', 'tyre_pattern',
@@ -157,6 +157,9 @@ BEGIN
        -- completed_inspection_id) alone, and inspection_task_closes_once
        -- holds its close (000060, section 76d).
        'inspection_task',
+       -- exception's grant is its move and refresh columns alone, and
+       -- exception_moves_once holds its moves (000068, section 84q).
+       'exception',
        -- tyre's grant is every column but brand_pending, which only
        -- app.mark_code_on_sidewall writes (000062); section 77a pins that shape.
        'tyre');
@@ -2657,15 +2660,28 @@ BEGIN
     END IF;
   END;
 
+  -- exception_moves_once lets one shape reach this CHECK: a clearing close
+  -- that cites no inspection (TYRE-243). The refusal rolls the planted
+  -- record back with this block.
   BEGIN
-    INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, state)
-    SELECT app.current_tenant_id(), er.id, 'TYRE', gen_random_uuid(), 'WARNING', 'CLOSED'
-      FROM app.exception_rule er WHERE er.tenant_id = app.current_tenant_id() LIMIT 1;
-    RAISE EXCEPTION 'FAIL: closure_is_explained accepted a CLOSED exception with no resolution (FR-EXC-009)';
+    INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id,
+                               position_code, is_spare, axle_class, tyre_id, raised_inspection_id,
+                               inspection_id, observed_at)
+    SELECT r.tenant_id, er.id, 'TYRE', r.tyre_id, er.severity, r.vehicle_id,
+           p.code, p.is_spare, p.axle_class, r.tyre_id, r.inspection_id, r.inspection_id, i.submitted_at
+      FROM app.reading r
+      JOIN app.position p ON p.tenant_id = r.tenant_id AND p.id = r.position_id
+      JOIN app.inspection i ON i.tenant_id = r.tenant_id AND i.id = r.inspection_id
+      JOIN app.exception_rule er ON er.tenant_id = r.tenant_id AND er.code = 'FR-EXC-028'
+     WHERE r.id = md5('rd1')::uuid;
+    UPDATE app.exception SET state = 'CLOSED', closed_because = 'CLEARED'
+     WHERE tenant_id = app.current_tenant_id() AND subject_id = md5('tyre1')::uuid AND state = 'RAISED'
+       AND rule_id = (SELECT er.id FROM app.exception_rule er WHERE er.code = 'FR-EXC-028');
+    RAISE EXCEPTION 'FAIL: exception_close_is_explained accepted a clearing close that cites no inspection (FR-EXC-010)';
   EXCEPTION WHEN check_violation THEN
     GET STACKED DIAGNOSTICS cn = CONSTRAINT_NAME;
-    IF cn IS DISTINCT FROM 'closure_is_explained' THEN
-      RAISE EXCEPTION 'FAIL: expected closure_is_explained, got %', cn;
+    IF cn IS DISTINCT FROM 'exception_close_is_explained' THEN
+      RAISE EXCEPTION 'FAIL: expected exception_close_is_explained, got %', cn;
     END IF;
   END;
 
@@ -11698,7 +11714,7 @@ BEGIN
   RETURN a;
 END $fn$;
 
-\echo '== 72a. the twenty-three audited tables call app.audit_row_change() AFTER each row, DELETE and an argument on the tag map alone, and the function keeps invoker rights and its pinned search_path (ADR-0014, db/CLAUDE.md)'
+\echo '== 72a. the twenty-four audited tables call app.audit_row_change() AFTER each row, DELETE and an argument on the tag map alone, and the function keeps invoker rights and its pinned search_path (ADR-0014, db/CLAUDE.md)'
 DO $$
 DECLARE r record; n int;
 BEGIN
@@ -11723,7 +11739,8 @@ BEGIN
       ('app.tyre_price_list', 'tyre_price_list_audited', 21),
       ('app.tyre_receipt', 'tyre_receipt_audited', 21),
       ('app.trip', 'trip_audited', 21),
-      ('app.inspection_task_nomination', 'inspection_task_nomination_audited', 21)
+      ('app.inspection_task_nomination', 'inspection_task_nomination_audited', 21),
+      ('app.exception', 'exception_audited', 21)
     ) v(tbl, tgname, tgtype)
   LOOP
     SELECT count(*) INTO n FROM pg_trigger t
@@ -11757,7 +11774,7 @@ BEGIN
   IF n <> 1 THEN
     RAISE EXCEPTION 'FAIL 72a: app.audit_row_change() lost its invoker rights or its pinned search_path';
   END IF;
-  RAISE NOTICE 'PASS  72a twenty-three audit triggers, AFTER each row, DELETE and vehicle_id on the tag map alone; the function is invoker with its search_path pinned';
+  RAISE NOTICE 'PASS  72a twenty-four audit triggers, AFTER each row, DELETE and vehicle_id on the tag map alone; the function is invoker with its search_path pinned';
 END $$;
 
 \echo '== 72b. each of the ten tables files a real write through the path that writes it: action, entity, before and after, under the bound tenant and actor; a seeded row is filed with no actor (FR-AUD-001; as BAC, rolled back)'
@@ -17803,6 +17820,449 @@ DROP FUNCTION pg_temp.t83_says(text, text, text);
 DROP FUNCTION pg_temp.t83_tyre(text, app.tyre_state);
 DROP FUNCTION pg_temp.t83_pos(text);
 DROP FUNCTION pg_temp.t83_units();
+
+\echo '== 84. TYRE-243: the stored exception record, its moves, the pass that raises and closes it, and its timeline (FR-EXC-001, 002, 006 to 011, 015, FR-CFG-051, FR-AUD-001, U264, ADR-0027; as BAC, staged cases rolled back)'
+
+-- A RAISED record of rule p_rule on the reading's tyre, shaped as the pass
+-- raises one: where the reading was, last seen on its inspection.
+CREATE FUNCTION pg_temp.t84_record(p_rule text, p_reading uuid) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id,
+                             position_code, is_spare, axle_class, tyre_id, raised_inspection_id,
+                             inspection_id, observed_at)
+  SELECT r.tenant_id, er.id, 'TYRE', r.tyre_id, er.severity, r.vehicle_id,
+         p.code, p.is_spare, p.axle_class, r.tyre_id, r.inspection_id, r.inspection_id, i.submitted_at
+    FROM app.reading r
+    JOIN app.position p ON p.tenant_id = r.tenant_id AND p.id = r.position_id
+    JOIN app.inspection i ON i.tenant_id = r.tenant_id AND i.id = r.inspection_id
+    JOIN app.exception_rule er ON er.tenant_id = r.tenant_id AND er.code = p_rule
+   WHERE r.id = p_reading
+  RETURNING id;
+$fn$;
+
+CREATE FUNCTION pg_temp.t84_says(p_case text, p_sql text, p_want text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text := pg_temp.t76_try(p_sql);
+BEGIN
+  IF got NOT LIKE p_want THEN
+    RAISE EXCEPTION 'FAIL %: read "%", not "%"', p_case, got, p_want;
+  END IF;
+END $fn$;
+
+\echo '== 84a. the shape: the clearance and closure types, the rule''s clearance per fixture tenant, the guard, and the new functions invoker, pinned and run by app_rw alone (TYRE-243 D1, D4, D5; db/CLAUDE.md, Adding a function)'
+DO $$
+DECLARE got text; t uuid; n int;
+  want_rules constant text := 'FR-EXC-020:TREAD_READING,FR-EXC-021:TREAD_READING,FR-EXC-022:PRESSURE_READING,'
+    'FR-EXC-023:PRESSURE_READING,FR-EXC-028:NEVER,FR-EXC-035:TREAD_READING,FR-EXC-036:TREAD_READING,'
+    'FR-EXC-038:TREAD_READING,FR-EXC-039:ANY_INSPECTION';
+  sig text;
+BEGIN
+  SELECT string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder) INTO got
+    FROM pg_enum e WHERE e.enumtypid = to_regtype('app.exception_clearance');
+  IF got IS DISTINCT FROM 'TREAD_READING,PRESSURE_READING,ANY_INSPECTION,NEVER' THEN
+    RAISE EXCEPTION 'FAIL 84a: app.exception_clearance read %, not TREAD_READING,PRESSURE_READING,ANY_INSPECTION,NEVER', got;
+  END IF;
+  SELECT string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder) INTO got
+    FROM pg_enum e WHERE e.enumtypid = to_regtype('app.exception_closure');
+  IF got IS DISTINCT FROM 'BY_HAND,TYRE_LEFT,CLEARED,RULE_DISABLED,INSPECTION_VOIDED' THEN
+    RAISE EXCEPTION 'FAIL 84a: app.exception_closure read %, not BY_HAND,TYRE_LEFT,CLEARED,RULE_DISABLED,INSPECTION_VOIDED', got;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = 'app.exception_rule'::regclass AND a.attname = 'cleared_by'
+                    AND a.attnotnull AND a.atttypid = to_regtype('app.exception_clearance')) THEN
+    RAISE EXCEPTION 'FAIL 84a: app.exception_rule.cleared_by is missing, nullable or not an exception_clearance';
+  END IF;
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    EXECUTE 'SELECT string_agg(code || '':'' || cleared_by, '','' ORDER BY code) FROM app.exception_rule'
+      INTO got;
+    IF got IS DISTINCT FROM want_rules THEN
+      RAISE EXCEPTION 'FAIL 84a: tenant %''s rules read %, not %', t, got, want_rules;
+    END IF;
+  END LOOP;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  -- tgtype bits: 1 ROW, 2 BEFORE, 4 INSERT, 16 UPDATE.
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger tg
+                  WHERE tg.tgrelid = 'app.exception'::regclass AND tg.tgname = 'exception_moves_once'
+                    AND tg.tgtype = 23 AND tg.tgenabled = 'O') THEN
+    RAISE EXCEPTION 'FAIL 84a: exception_moves_once is missing, disabled, or not BEFORE INSERT OR UPDATE FOR EACH ROW';
+  END IF;
+  FOREACH sig IN ARRAY ARRAY[
+      'app.exception_move_allowed(app.exception_state,app.exception_state)',
+      'app.tyre_holds_position(uuid,uuid,uuid,text)',
+      'app.tyre_departures(uuid,uuid,uuid,text)',
+      'app.exception_assignees(uuid)',
+      'app.acknowledge_exception(uuid)',
+      'app.mark_exception_actioned(uuid,text)',
+      'app.close_exception(uuid,text)',
+      'app.assign_exception(uuid,uuid)'] LOOP
+    SELECT count(*) INTO n FROM pg_proc p
+     WHERE p.oid = to_regprocedure(sig)
+       AND NOT p.prosecdef
+       AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+       AND has_function_privilege('app_rw', p.oid, 'EXECUTE')
+       AND p.proacl IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0);
+    IF n <> 1 THEN
+      RAISE EXCEPTION 'FAIL 84a: % is missing, a definer, unpinned, not run by app_rw, or run by PUBLIC', sig;
+    END IF;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'app.exception'::regclass
+              AND c.conname = 'closure_is_explained')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'app.exception'::regclass
+                     AND c.conname = 'exception_close_is_explained' AND c.contype = 'c') THEN
+    RAISE EXCEPTION 'FAIL 84a: closure_is_explained is still there or exception_close_is_explained is not';
+  END IF;
+  RAISE NOTICE 'PASS  84a the two types, nine rules with their clearance in each fixture tenant, the guard, and eight invoker functions app_rw alone runs';
+END $$;
+
+\echo '== 84d. one open record per rule and subject; a closed one makes way (FR-EXC-006; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE first uuid; cn text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  first := pg_temp.t84_record('FR-EXC-028', md5('rd1')::uuid);
+  BEGIN
+    PERFORM pg_temp.t84_record('FR-EXC-028', md5('rd1')::uuid);
+    RAISE EXCEPTION 'FAIL 84d: a second open record of one rule and subject was accepted';
+  EXCEPTION WHEN unique_violation THEN
+    GET STACKED DIAGNOSTICS cn = CONSTRAINT_NAME;
+    IF cn IS DISTINCT FROM 'one_open_exception_per_subject' THEN
+      RAISE EXCEPTION 'FAIL 84d: the second open record read %, not one_open_exception_per_subject', cn;
+    END IF;
+  END;
+  PERFORM app.close_exception(first, '84d replaced');
+  IF pg_temp.t84_record('FR-EXC-028', md5('rd1')::uuid) IS NULL THEN
+    RAISE EXCEPTION 'FAIL 84d: no record was raised once the first had closed';
+  END IF;
+  RAISE NOTICE 'PASS  84d a second open record is refused, and raised once the first is closed';
+END $$;
+ROLLBACK;
+
+\echo '== 84e. the moves: each allowed one with its stamps, a system close judged against the facts, and every other change refused by the guard or the grant (FR-EXC-007 to 010, U264 items 2 and 8, TYRE-243 D4; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac   constant uuid := '11111111-1111-1111-1111-111111111111';
+  nomsa constant uuid := md5('controller1')::uuid;
+  ra uuid; rb uuid; rc uuid; rd uuid; re uuid; rf uuid; rg uuid; rh uuid; ri uuid; rj uuid;
+  r1 uuid; r2 uuid; rt uuid; ev1 uuid; ev2 uuid; x record; sig text; col text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+
+  -- Allowed, with their stamps.
+  ra := pg_temp.t84_record('FR-EXC-028', md5('rd3')::uuid);
+  PERFORM app.acknowledge_exception(ra);
+  SELECT * INTO x FROM app.exception WHERE id = ra;
+  IF x.state <> 'ACKNOWLEDGED' OR x.acknowledged_at IS DISTINCT FROM now() OR x.actioned_at IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 84e: acknowledge read %/%/%, not ACKNOWLEDGED stamped now()', x.state, x.acknowledged_at, x.actioned_at;
+  END IF;
+  rb := pg_temp.t84_record('FR-EXC-028', md5('rd4')::uuid);
+  PERFORM app.acknowledge_exception(rb);
+  PERFORM app.mark_exception_actioned(rb, '84e fitted');
+  SELECT * INTO x FROM app.exception WHERE id = rb;
+  IF x.state <> 'ACTIONED' OR x.action_note IS DISTINCT FROM '84e fitted'
+     OR x.actioned_at IS DISTINCT FROM now() OR x.acknowledged_at IS DISTINCT FROM now() THEN
+    RAISE EXCEPTION 'FAIL 84e: mark actioned from acknowledged read %/%/%/%', x.state, x.action_note, x.actioned_at, x.acknowledged_at;
+  END IF;
+  rc := pg_temp.t84_record('FR-EXC-028', md5('rd5')::uuid);
+  PERFORM app.mark_exception_actioned(rc, '   ');
+  SELECT * INTO x FROM app.exception WHERE id = rc;
+  IF x.state <> 'ACTIONED' OR x.action_note IS NOT NULL
+     OR x.actioned_at IS DISTINCT FROM now() OR x.acknowledged_at IS DISTINCT FROM now() THEN
+    RAISE EXCEPTION 'FAIL 84e: mark actioned from raised with a blank note read %/%/%/%', x.state, x.action_note, x.actioned_at, x.acknowledged_at;
+  END IF;
+  rd := pg_temp.t84_record('FR-EXC-028', md5('rd6')::uuid);
+  re := pg_temp.t84_record('FR-EXC-028', md5('rd9')::uuid);
+  PERFORM app.acknowledge_exception(re);
+  rf := pg_temp.t84_record('FR-EXC-028', md5('rd10')::uuid);
+  PERFORM app.mark_exception_actioned(rf, NULL);
+  FOR x IN SELECT * FROM (VALUES (rd, 'raised'), (re, 'acknowledged'), (rf, 'actioned')) v(id, was) LOOP
+    PERFORM app.close_exception(x.id, ' 84e replaced ');
+  END LOOP;
+  FOR x IN SELECT e.*, v.was FROM (VALUES (rd, 'raised'), (re, 'acknowledged'), (rf, 'actioned')) v(id, was)
+             JOIN app.exception e ON e.id = v.id LOOP
+    IF x.state <> 'CLOSED' OR x.closed_because IS DISTINCT FROM 'BY_HAND'
+       OR x.resolution_note IS DISTINCT FROM '84e replaced' OR x.closed_at IS DISTINCT FROM now()
+       OR x.closed_by IS DISTINCT FROM nomsa OR x.acknowledged_at IS DISTINCT FROM now() THEN
+      RAISE EXCEPTION 'FAIL 84e: a close by hand from % read %/%/%/%/%/%', x.was, x.state, x.closed_because,
+        x.resolution_note, x.closed_at, x.closed_by, x.acknowledged_at;
+    END IF;
+  END LOOP;
+  rg := pg_temp.t84_record('FR-EXC-028', md5('rd11')::uuid);
+  PERFORM set_config('app.actor_id', '', true);
+  PERFORM pg_temp.t84_says('84e a close by hand with no one bound',
+    format('SELECT app.close_exception(%L, %L)', rg, '84e nobody'), 'TY030 %names who closed it%');
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+  PERFORM pg_temp.t84_says('84e the same close with Nomsa bound',
+    format('SELECT app.close_exception(%L, %L)', rg, '84e somebody'), 'ok');
+
+  -- A system close is judged against the facts (red team I2).
+  rh := pg_temp.t84_record('FR-EXC-028', md5('rd12')::uuid);
+  PERFORM pg_temp.t84_says('84e RULE_DISABLED while the rule is on',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''RULE_DISABLED'' WHERE id = %L', rh),
+    'TY030 %the rule is still turned on%');
+  PERFORM pg_temp.t84_says('84e INSPECTION_VOIDED while the inspection stands',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''INSPECTION_VOIDED'' WHERE id = %L', rh),
+    'TY030 %the inspection it was last seen on is not voided%');
+  PERFORM pg_temp.t84_says('84e TYRE_LEFT while the tyre holds',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''TYRE_LEFT'' WHERE id = %L', rh),
+    'TY030 %the tyre still holds its position%');
+  PERFORM pg_temp.t84_says('84e CLEARED citing its own last-seen inspection',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''CLEARED'', resolving_inspection_id = %L WHERE id = %L',
+           md5('insp1')::uuid, rh),
+    'TY030 %that inspection cannot clear this exception%');
+  PERFORM pg_temp.t76_units();
+  INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id, position_code,
+                             is_spare, raised_inspection_id, inspection_id, observed_at)
+  SELECT bac, er.id, 'TYRE', gen_random_uuid(), er.severity, md5('t76h1')::uuid, '1', false,
+         md5('insp1')::uuid, md5('insp1')::uuid, i.submitted_at
+    FROM app.exception_rule er, app.inspection i
+   WHERE er.code = 'FR-EXC-028' AND i.id = md5('insp1')::uuid
+  RETURNING id INTO rt;
+  PERFORM pg_temp.t84_says('84e CLEARED citing an inspection that never read the unit',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''CLEARED'', resolving_inspection_id = %L WHERE id = %L',
+           md5('insp0')::uuid, rt),
+    'TY030 %that inspection cannot clear this exception%');
+  r1 := pg_temp.t84_record('FR-EXC-028', md5('rd1')::uuid);
+  r2 := pg_temp.t84_record('FR-EXC-028', md5('rd2')::uuid);
+  PERFORM app.remove_tyre((SELECT f.id FROM app.fitment f WHERE f.tyre_id = md5('tyre1')::uuid AND f.removed_at IS NULL),
+                          'damage', 9.0, 413000);
+  PERFORM app.remove_tyre((SELECT f.id FROM app.fitment f WHERE f.tyre_id = md5('tyre2')::uuid AND f.removed_at IS NULL),
+                          'damage', 9.0, 413000);
+  SELECT id INTO ev1 FROM app.tyre_event WHERE tyre_id = md5('tyre1')::uuid AND type = 'REMOVED';
+  SELECT id INTO ev2 FROM app.tyre_event WHERE tyre_id = md5('tyre2')::uuid AND type = 'REMOVED';
+  PERFORM pg_temp.t84_says('84e TYRE_LEFT citing another tyre''s removal',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''TYRE_LEFT'', resolving_event_id = %L WHERE id = %L', ev2, r1),
+    'TY030 %that event is not a removal or rotation of this tyre%');
+  PERFORM pg_temp.t84_says('84e TYRE_LEFT citing its own tyre''s removal',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''TYRE_LEFT'', resolving_event_id = %L WHERE id = %L', ev1, r1),
+    'ok');
+  IF (SELECT closed_because::text || '/' || resolving_event_id::text FROM app.exception WHERE id = r1)
+     IS DISTINCT FROM 'TYRE_LEFT/' || ev1::text THEN
+    RAISE EXCEPTION 'FAIL 84e: tyre 1''s record did not close TYRE_LEFT citing its removal';
+  END IF;
+
+  -- Refused moves, each by a distinctive part of its message.
+  PERFORM pg_temp.t84_says('84e acknowledge from acknowledged', format('SELECT app.acknowledge_exception(%L)', ra),
+    'TY030 %only a raised exception is acknowledged%');
+  PERFORM pg_temp.t84_says('84e acknowledge from actioned', format('SELECT app.acknowledge_exception(%L)', rb),
+    'TY030 %only a raised exception is acknowledged%');
+  PERFORM pg_temp.t84_says('84e acknowledge from closed', format('SELECT app.acknowledge_exception(%L)', rd),
+    'TY030 %only a raised exception is acknowledged%');
+  PERFORM pg_temp.t84_says('84e mark actioned from actioned', format('SELECT app.mark_exception_actioned(%L, NULL)', rb),
+    'TY030 %only a raised or acknowledged exception is marked actioned%');
+  PERFORM pg_temp.t84_says('84e mark actioned from closed', format('SELECT app.mark_exception_actioned(%L, NULL)', rd),
+    'TY030 %only a raised or acknowledged exception is marked actioned%');
+  PERFORM pg_temp.t84_says('84e close from closed', format('SELECT app.close_exception(%L, %L)', rd, 'again'),
+    'TY030 %closed already%');
+  FOREACH col IN ARRAY ARRAY['''''', '''   ''', 'E''\t''', 'E''\n''', 'NULL'] LOOP
+    PERFORM pg_temp.t84_says('84e close with the note ' || col,
+      format('SELECT app.close_exception(%L, %s)', rh, col), 'TY030 %needs a note%');
+  END LOOP;
+  PERFORM pg_temp.t84_says('84e a raw close by hand with a tab for a note',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''BY_HAND'', resolution_note = E''\t'' WHERE id = %L', rh),
+    'TY030 %needs a note%');
+  PERFORM pg_temp.t84_says('84e a raw move to suppressed',
+    format('UPDATE app.exception SET state = ''SUPPRESSED'' WHERE id = %L', rh),
+    'TY030 %does not move from raised to suppressed%');
+  PERFORM pg_temp.t84_says('84e a raw move from acknowledged back to raised',
+    format('UPDATE app.exception SET state = ''RAISED'' WHERE id = %L', ra),
+    'TY030 %does not move from acknowledged to raised%');
+  PERFORM pg_temp.t84_says('84e a raw change of a closed record''s assignee',
+    format('UPDATE app.exception SET assignee_id = %L WHERE id = %L', nomsa, rd),
+    'TY030 %a closed exception never changes%');
+  PERFORM pg_temp.t84_says('84e a raw change of a closed record''s detail',
+    format('UPDATE app.exception SET detail = ''{}'' WHERE id = %L', rd),
+    'TY030 %a closed exception never changes%');
+  PERFORM pg_temp.t84_says('84e a raw action note on an acknowledged record',
+    format('UPDATE app.exception SET action_note = ''late'' WHERE id = %L', ra),
+    'TY030 %a note on mark actioned is written with the move%');
+  PERFORM pg_temp.t84_says('84e a raw resolution note on an open record',
+    format('UPDATE app.exception SET resolution_note = ''early'' WHERE id = %L', ra),
+    'TY030 %written with the close%');
+  FOR x IN SELECT * FROM (VALUES
+      ('born acknowledged', 'state', '''ACKNOWLEDGED'''),
+      ('born closed', 'state, closed_because, resolution_note', '''CLOSED'', ''BY_HAND'', ''planted'''),
+      ('born assigned', 'assignee_id', quote_literal(nomsa)),
+      ('born acknowledged at a time', 'acknowledged_at', 'now()')) v(what, cols, vals) LOOP
+    PERFORM pg_temp.t84_says('84e a raw INSERT ' || x.what,
+      format('INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id, '
+             'is_spare, raised_inspection_id, inspection_id, observed_at, %s) '
+             'SELECT %L, er.id, ''TYRE'', gen_random_uuid(), er.severity, %L, false, %L, %L, now(), %s '
+             'FROM app.exception_rule er WHERE er.code = ''FR-EXC-028''',
+             x.cols, bac, md5('veh1')::uuid, md5('insp1')::uuid, md5('insp1')::uuid, x.vals),
+      'TY030 %raised open and unassigned, with no history%');
+  END LOOP;
+
+  -- Refused by the grant (77a's way: the message tells a grant from a policy).
+  FOREACH col IN ARRAY ARRAY['acknowledged_at = now()', 'closed_at = now()', 'closed_by = NULL',
+      'raised_at = now()', 'rule_id = rule_id', 'subject_id = subject_id', 'severity = severity',
+      'vehicle_id = vehicle_id', 'tyre_id = tyre_id', 'position_code = position_code',
+      'raised_inspection_id = raised_inspection_id'] LOOP
+    PERFORM pg_temp.t84_says('84e a raw UPDATE SET ' || col,
+      format('UPDATE app.exception SET %s WHERE id = %L', col, ra), '42501 permission denied%');
+  END LOOP;
+
+  INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id, is_spare,
+                             raised_inspection_id, inspection_id, observed_at, raised_at)
+  SELECT bac, er.id, 'TYRE', gen_random_uuid(), er.severity, md5('veh1')::uuid, false,
+         md5('insp1')::uuid, md5('insp1')::uuid, now(), now() - interval '1 day'
+    FROM app.exception_rule er WHERE er.code = 'FR-EXC-028'
+  RETURNING id INTO rj;
+  IF (SELECT raised_at FROM app.exception WHERE id = rj) IS DISTINCT FROM now() THEN
+    RAISE EXCEPTION 'FAIL 84e: a raw INSERT naming raised_at a day back read %, not now()',
+      (SELECT raised_at FROM app.exception WHERE id = rj);
+  END IF;
+
+  FOREACH sig IN ARRAY ARRAY['SELECT app.acknowledge_exception(%L)', 'SELECT app.mark_exception_actioned(%L, NULL)',
+                             'SELECT app.close_exception(%L, ''x'')', 'SELECT app.assign_exception(%L, NULL)'] LOOP
+    PERFORM pg_temp.t84_says('84e ' || sig || ' on no record', format(sig, gen_random_uuid()),
+      'TY012 no such exception in this fleet');
+  END LOOP;
+
+  -- Control: with the rule turned off, a RULE_DISABLED close holds, and
+  -- names the bound actor or nobody.
+  UPDATE app.exception_rule SET enabled = false WHERE code = 'FR-EXC-028';
+  PERFORM pg_temp.t84_says('84e RULE_DISABLED citing an inspection',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''RULE_DISABLED'', resolving_inspection_id = %L WHERE id = %L',
+           md5('insp0')::uuid, rh),
+    'TY030 %cites%');
+  PERFORM pg_temp.t84_says('84e RULE_DISABLED with the rule off',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''RULE_DISABLED'' WHERE id = %L', rh), 'ok');
+  SELECT * INTO x FROM app.exception WHERE id = rh;
+  IF x.acknowledged_at IS NOT NULL OR x.closed_by IS DISTINCT FROM nomsa OR x.closed_at IS DISTINCT FROM now() THEN
+    RAISE EXCEPTION 'FAIL 84e: a RULE_DISABLED close read acknowledged %, closed by %, at %', x.acknowledged_at, x.closed_by, x.closed_at;
+  END IF;
+  ri := pg_temp.t84_record('FR-EXC-028', md5('rd13')::uuid);
+  PERFORM set_config('app.actor_id', '', true);
+  UPDATE app.exception SET state = 'CLOSED', closed_because = 'RULE_DISABLED' WHERE id = ri;
+  IF (SELECT closed_by FROM app.exception WHERE id = ri) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 84e: a RULE_DISABLED close with nobody bound names a closer';
+  END IF;
+  RAISE NOTICE 'PASS  84e each move with its stamps, a system close only when its reason holds, and every other change refused';
+END $$;
+ROLLBACK;
+
+\echo '== 84f. assignment: controllers, org admins and the unit''s depot managers, active and of this fleet; judged when made (U264 items 1 and 5, TYRE-243 D5; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac   constant uuid := '11111111-1111-1111-1111-111111111111';
+  nomsa constant uuid := md5('controller1')::uuid;
+  rec uuid; rt uuid; u record; ids uuid[];
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+  INSERT INTO app.depot (id, tenant_id, name, type) VALUES (md5('t84depot')::uuid, bac, 'T84 Other', 'DEPOT');
+  INSERT INTO app.app_user (id, tenant_id, email, display_name, role, active)
+  SELECT md5(v.k)::uuid, bac, v.k || '@example.invalid', v.n, v.r::app.user_role, v.a
+    FROM (VALUES ('t84ctl', 'T84 Controller', 'CONTROLLER', true), ('t84adm', 'T84 Admin', 'ORG_ADMIN', true),
+                 ('t84dmh', 'T84 Home Manager', 'DEPOT_MANAGER', true),
+                 ('t84dmo', 'T84 Other Manager', 'DEPOT_MANAGER', true),
+                 ('t84tec', 'T84 Technician', 'TECHNICIAN', true), ('t84drv', 'T84 Driver', 'DRIVER', true),
+                 ('t84cti', 'T84 Inactive', 'CONTROLLER', false)) v(k, n, r, a);
+  INSERT INTO app.user_depot (tenant_id, user_id, depot_id) VALUES
+    (bac, md5('t84dmh')::uuid, (SELECT home_depot_id FROM app.vehicle WHERE id = md5('veh1')::uuid)),
+    (bac, md5('t84dmo')::uuid, md5('t84depot')::uuid);
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  PERFORM set_config('app.actor_id', '', true);
+  INSERT INTO app.app_user (id, tenant_id, email, display_name, role, active)
+  VALUES (md5('t84t2c')::uuid, '22222222-2222-2222-2222-222222222222', 't84t2c@example.invalid', 'T84 Second Fleet',
+          'CONTROLLER', true);
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+
+  rec := pg_temp.t84_record('FR-EXC-028', md5('rd1')::uuid);
+  SELECT array_agg(a.user_id) INTO ids FROM app.exception_assignees(rec) a;
+  IF NOT ids @> ARRAY[md5('t84ctl'), md5('t84adm'), md5('t84dmh'), nomsa]::uuid[]
+     OR ids && ARRAY[md5('t84dmo'), md5('t84tec'), md5('t84drv'), md5('t84cti'), md5('t84t2c')]::uuid[] THEN
+    RAISE EXCEPTION 'FAIL 84f: the assignees of a HORSE record read %', ids;
+  END IF;
+  FOR u IN SELECT md5(k)::uuid AS id, k FROM unnest(ARRAY['t84ctl', 't84adm', 't84dmh']) k LOOP
+    PERFORM app.assign_exception(rec, u.id);
+    IF (SELECT state::text || '/' || assignee_id::text FROM app.exception WHERE id = rec)
+       IS DISTINCT FROM 'RAISED/' || u.id::text THEN
+      RAISE EXCEPTION 'FAIL 84f: assigning % did not leave the record RAISED and assigned to them', u.k;
+    END IF;
+  END LOOP;
+  PERFORM app.assign_exception(rec, NULL);
+  IF (SELECT assignee_id FROM app.exception WHERE id = rec) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 84f: assigning nobody did not clear the assignee';
+  END IF;
+  FOR u IN SELECT md5(k)::uuid AS id, k FROM unnest(ARRAY['t84dmo', 't84tec', 't84drv', 't84cti']) k LOOP
+    PERFORM pg_temp.t84_says('84f assigning ' || u.k, format('SELECT app.assign_exception(%L, %L)', rec, u.id),
+      'TY031 T84 % cannot be given this exception; it goes to a controller, an org admin or a depot manager of the unit''s depot');
+  END LOOP;
+  PERFORM pg_temp.t84_says('84f assigning another fleet''s controller',
+    format('SELECT app.assign_exception(%L, %L)', rec, md5('t84t2c')::uuid),
+    'TY031 that user cannot be given this exception%');
+  PERFORM pg_temp.t84_says('84f a raw UPDATE naming a technician',
+    format('UPDATE app.exception SET assignee_id = %L WHERE id = %L', md5('t84tec')::uuid, rec), 'TY031 %');
+
+  -- Judged when made: a later change of role leaves the assignment standing.
+  PERFORM app.assign_exception(rec, md5('t84ctl')::uuid);
+  UPDATE app.app_user SET role = 'TECHNICIAN' WHERE id = md5('t84ctl')::uuid;
+  UPDATE app.exception SET detail = detail WHERE id = rec;
+  IF (SELECT assignee_id FROM app.exception WHERE id = rec) IS DISTINCT FROM md5('t84ctl')::uuid THEN
+    RAISE EXCEPTION 'FAIL 84f: a later change of role undid the assignment';
+  END IF;
+
+  -- Review Focus 5: a unit with no home depot, and an assignee deactivated.
+  PERFORM pg_temp.t76_units();
+  INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id, position_code,
+                             is_spare, raised_inspection_id, inspection_id, observed_at)
+  SELECT bac, er.id, 'TYRE', gen_random_uuid(), er.severity, md5('t76h1')::uuid, '1', false,
+         md5('insp1')::uuid, md5('insp1')::uuid, now()
+    FROM app.exception_rule er WHERE er.code = 'FR-EXC-028'
+  RETURNING id INTO rt;
+  SELECT array_agg(a.user_id) INTO ids FROM app.exception_assignees(rt) a;
+  IF NOT ids @> ARRAY[nomsa] OR EXISTS (SELECT 1 FROM app.exception_assignees(rt) a WHERE a.role = 'DEPOT_MANAGER') THEN
+    RAISE EXCEPTION 'FAIL 84f: a unit with no home depot offered % (want Nomsa and no depot manager)', ids;
+  END IF;
+  PERFORM app.assign_exception(rt, md5('t76c')::uuid);
+  UPDATE app.app_user SET active = false WHERE id = md5('t76c')::uuid;
+  IF EXISTS (SELECT 1 FROM app.exception_assignees(rt) a WHERE a.user_id = md5('t76c')::uuid)
+     OR (SELECT assignee_id FROM app.exception WHERE id = rt) IS DISTINCT FROM md5('t76c')::uuid THEN
+    RAISE EXCEPTION 'FAIL 84f: a deactivated assignee is still offered, or the record no longer names them';
+  END IF;
+  RAISE NOTICE 'PASS  84f three kinds accepted, five refused, NULL clears, and eligibility judged when the assignment is made';
+END $$;
+ROLLBACK;
+
+\echo '== 84q. the app login updates only the move and refresh columns of app.exception (TYRE-243 D4; section 77a''s shape)'
+DO $$
+DECLARE got text; n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_attribute
+   WHERE attrelid = 'app.exception'::regclass AND attnum > 0 AND NOT attisdropped;
+  IF n < 25 THEN
+    RAISE EXCEPTION 'FAIL 84q: app.exception has only % columns; the sweep would prove nothing', n;
+  END IF;
+  IF has_table_privilege(current_user, 'app.exception', 'UPDATE') THEN
+    RAISE EXCEPTION 'FAIL 84q: the app login holds UPDATE on app.exception at table level';
+  END IF;
+  SELECT string_agg(a.attname, ', ' ORDER BY a.attname) INTO got
+    FROM pg_attribute a
+   WHERE a.attrelid = 'app.exception'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+     AND has_column_privilege(current_user, 'app.exception', a.attname, 'UPDATE');
+  IF got IS DISTINCT FROM 'action_note, assignee_id, closed_because, detail, inspection_id, measure_mm, measure_pct, '
+                          'observed_at, resolution_note, resolving_event_id, resolving_inspection_id, state, '
+                          'threshold_mm, threshold_pct' THEN
+    RAISE EXCEPTION 'FAIL 84q: the app login updates app.exception columns %', got;
+  END IF;
+  RAISE NOTICE 'PASS  84q fourteen columns of app.exception, never at table level';
+END $$;
+
+\echo '== 84z. nothing section 84 staged outlives its rollback'
+DROP FUNCTION pg_temp.t84_says(text, text, text);
+DROP FUNCTION pg_temp.t84_record(text, uuid);
 
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
