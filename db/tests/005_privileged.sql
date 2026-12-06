@@ -78,6 +78,11 @@
 --
 -- P32 plants a tenant in a zone whose offset once held seconds, which
 -- app_login cannot, and reads an instant in it as app_login (TYRE-240).
+--
+-- P34 edits a configuration and a target_pressure row as postgres, which no
+-- grant binds, to watch the written-once triggers refuse it (000069). P35
+-- removes BAC's minimum distance key, which no role but a superuser can once
+-- rows are written once, then probes as app_login (TYRE-432).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -2557,6 +2562,79 @@ BEGIN
     RAISE EXCEPTION 'FAIL P33: the control pass bound to BAC left its FR-EXC-021 record %', got;
   END IF;
   RAISE NOTICE 'PASS  P33 a pass that bypasses RLS writes only the fleet it is bound to';
+END $$;
+ROLLBACK;
+
+\echo '== P34. TYRE-432: the configuration and target_pressure triggers bind a superuser, which no grant does (U267, FR-CFG-051)'
+BEGIN;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        tp  constant uuid := md5('11111111-1111-1111-1111-111111111111tgtp-STEER')::uuid;
+        c_edit constant text := 'a configuration row is never edited; a change is a new row dated now or later (FR-CFG-051)';
+        p_edit constant text := 'a target_pressure row is never edited; a change is a new row dated now or later (FR-CFG-051)';
+        got text;
+BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'FAIL P34: % is not a superuser, so this proves nothing about the triggers', current_user;
+  END IF;
+  -- Both rows exist, so a refusal is the trigger on a row the UPDATE visited.
+  IF NOT EXISTS (SELECT 1 FROM app.configuration WHERE tenant_id = bac AND key = 'tread_bands')
+     OR NOT EXISTS (SELECT 1 FROM app.target_pressure WHERE id = tp) THEN
+    RAISE EXCEPTION 'FAIL P34: BAC''s tread_bands row or STEER target is missing, so the refusals below prove nothing';
+  END IF;
+
+  got := NULL;
+  BEGIN
+    UPDATE app.configuration SET value = value WHERE tenant_id = bac AND key = 'tread_bands';
+  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  END;
+  IF got IS DISTINCT FROM c_edit THEN
+    RAISE EXCEPTION 'FAIL P34: a superuser configuration UPDATE read %, not TY023 %', COALESCE(got, 'accepted'), c_edit;
+  END IF;
+
+  got := NULL;
+  BEGIN
+    UPDATE app.target_pressure SET target_kpa = target_kpa WHERE id = tp;
+  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  END;
+  IF got IS DISTINCT FROM p_edit THEN
+    RAISE EXCEPTION 'FAIL P34: a superuser target_pressure UPDATE read %, not TY023 %', COALESCE(got, 'accepted'), p_edit;
+  END IF;
+
+  -- The upsert onto a row at the same instant: its UPDATE arm fires the trigger.
+  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+  VALUES (bac, 'p34_probe', '"one"', now() + interval '1 day');
+  got := NULL;
+  BEGIN
+    INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+    VALUES (bac, 'p34_probe', '"two"', now() + interval '1 day')
+    ON CONFLICT ON CONSTRAINT configuration_one_row_per_instant DO UPDATE SET value = EXCLUDED.value;
+  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  END;
+  IF got IS DISTINCT FROM c_edit THEN
+    RAISE EXCEPTION 'FAIL P34: a superuser upsert read %, not TY023 %', COALESCE(got, 'accepted'), c_edit;
+  END IF;
+  RAISE NOTICE 'PASS  P34 the written-once triggers refuse a superuser UPDATE of either table, an upsert included';
+END $$;
+ROLLBACK;
+
+\echo '== P35. TYRE-432, suite 21: with no minimum distance policy every tyre reports NO_MIN_DISTANCE_POLICY, never a rate from a constant (FR-ANL-002, rule 5; as BAC, rolled back) (staged here: a configured key removed)'
+BEGIN;
+DELETE FROM app.configuration
+ WHERE tenant_id = '11111111-1111-1111-1111-111111111111' AND key = 'wear_rate_min_distance_km';
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE n int;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P35: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*) FILTER (WHERE wear_rate_status = 'NO_MIN_DISTANCE_POLICY')
+    INTO n FROM app.v_tyre_wear_rate;
+  IF n <> 27 THEN
+    RAISE EXCEPTION 'FAIL P35: % rows report no minimum-distance policy, expected 27', n; END IF;
+  RAISE NOTICE 'PASS  P35 the minimum separation is configuration; unconfigured means no rate, with the reason';
 END $$;
 ROLLBACK;
 
