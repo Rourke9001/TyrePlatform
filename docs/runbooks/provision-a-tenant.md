@@ -319,6 +319,31 @@ platform's defaults.
   (`tenant_pkey`), and generating from the same file again on the subdomain
   (`tenant_subdomain_key`). Nothing is written either way.
 
+## Change a policy figure later
+
+A change to a threshold, a configuration key or a pressure target after
+provisioning is a new row. It takes `DEFAULT now()` or a later date, in a
+transaction that writes it and nothing else and commits at once (U131).
+It is never an `UPDATE`: a trigger refuses one from every role, this one
+included (`TY023`, 000054 and 000069). It is never dated `-infinity` once
+the key or scope has a row, and never earlier than the transaction that
+writes it. A later pressure target for a size outranks the class rows from
+its date on, and earlier judgements keep the row that was in force then.
+
+A row typed here skips the provisioning file's value checks, and the
+tables have no CHECK on the value. Read the accepted values in "The file"
+first: the Configuration table and the Target pressure bullet.
+
+Connect as **Before any SQL** says, then:
+
+```sql
+BEGIN;
+SELECT set_config('app.tenant_id', '<tenant id>', true);
+INSERT INTO app.configuration (tenant_id, key, value)
+VALUES (app.current_tenant_id(), 'reading_staleness_days', '21'::jsonb);
+COMMIT;
+```
+
 ## The demonstration tenant (staging only)
 
 The fixture's Appendix E and J data under the name Demonstration Fleet, with
