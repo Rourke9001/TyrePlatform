@@ -1028,8 +1028,29 @@ END $$;
 
 \echo '== 18. As-at valuation and snapshot persistence (FR-VAL-020..022, UC-04)'
 -- Fixed dates only: the fixture captures are 2026-06-28 and 2026-07-23 and
--- the seeded policy is backdated to 2024-01-01, so every assertion here is
--- stable no matter when the suite runs.
+-- the seeded policy, configuration and pressure targets are dated -infinity
+-- (SRS 5.1 errata E1), as provisioning writes them, so every assertion here
+-- is stable no matter when the suite runs.
+BEGIN;
+DO $$
+DECLARE t uuid;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111',
+                           '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    IF EXISTS (SELECT 1 FROM app.configuration
+                WHERE tenant_id = t AND key <> 'branding' AND effective_from <> '-infinity')
+       OR EXISTS (SELECT 1 FROM app.target_pressure
+                   WHERE tenant_id = t AND effective_from <> '-infinity')
+       OR (SELECT count(*) FROM app.target_pressure WHERE tenant_id = t) <> 4 THEN
+      RAISE EXCEPTION 'FAIL 18: tenant % holds a seeded configuration or pressure target row not dated -infinity', t;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  18 the fixture''s configuration, branding aside, and its pressure targets are dated -infinity in all three tenants';
+END $$;
+ROLLBACK;
+
 DO $$
 DECLARE n int; v numeric; c numeric;
 BEGIN
@@ -1331,8 +1352,10 @@ DO $$
 DECLARE got text;
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  INSERT INTO app.configuration (tenant_id,key,value,effective_from)
-  VALUES ('11111111-1111-1111-1111-111111111111','tread_bands','[[0,7],[8,null]]'::jsonb,'2024-06-01T00:00:00Z');
+  -- Dated now(): the distribution reads the bands in force at the end of the
+  -- UTC day (000011:500), which follows it.
+  INSERT INTO app.configuration (tenant_id,key,value)
+  VALUES ('11111111-1111-1111-1111-111111111111','tread_bands','[[0,7],[8,null]]'::jsonb);
   SELECT string_agg(tyre_count::text, ',' ORDER BY band_ordinal) INTO got
     FROM app.v_tread_distribution WHERE level='TENANT' AND position_class='RUNNING';
   IF got IS DISTINCT FROM '15,11' THEN
@@ -1876,8 +1899,10 @@ DO $$
 DECLARE n int; st text; r numeric;
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  INSERT INTO app.configuration (tenant_id,key,value,effective_from)
-  VALUES ('11111111-1111-1111-1111-111111111111','wear_rate_min_distance_km','20000'::jsonb,'2026-07-01T00:00:00Z');
+  -- Dated now(): the wear rate reads the minimum in force at the end of the
+  -- UTC day (000011:607), which follows it.
+  INSERT INTO app.configuration (tenant_id,key,value)
+  VALUES ('11111111-1111-1111-1111-111111111111','wear_rate_min_distance_km','20000'::jsonb);
 
   SELECT count(*) FILTER (WHERE wear_rate_status = 'BELOW_MIN_DISTANCE')
     INTO n FROM app.v_tyre_wear_rate;
@@ -2856,6 +2881,10 @@ BEGIN;
 DO $$
 DECLARE
   t_id  constant uuid := '11111111-1111-1111-1111-111111111111';
+  -- The ceiling is read at the start of the day after the reading
+  -- (000021:28), which follows now(), so a row dated now() governs both days.
+  d1    constant date := (now() AT TIME ZONE 'UTC')::date;
+  d2    constant date := d1 + 1;
   v_id  uuid;
   got   text;
 BEGIN
@@ -2863,13 +2892,13 @@ BEGIN
   SELECT id INTO v_id FROM app.vehicle WHERE tenant_id = t_id ORDER BY fleet_number LIMIT 1;
 
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
-  VALUES (t_id, v_id, DATE '2026-01-01', 100000, 'MANUAL');
+  VALUES (t_id, v_id, d1, 100000, 'MANUAL');
 
   -- monotonicity is unconditional (BR-INS-002) and must be trappable by code
   got := NULL;
   BEGIN
     INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
-    VALUES (t_id, v_id, DATE '2026-01-02', 99000, 'MANUAL');
+    VALUES (t_id, v_id, d2, 99000, 'MANUAL');
   EXCEPTION WHEN SQLSTATE 'TY001' THEN got := 'TY001';
   END;
   IF got IS DISTINCT FROM 'TY001' THEN
@@ -2881,18 +2910,18 @@ BEGIN
   got := NULL;
   BEGIN
     INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
-    VALUES (t_id, v_id, DATE '2026-01-02', 105000, 'MANUAL');
+    VALUES (t_id, v_id, d2, 105000, 'MANUAL');
   EXCEPTION WHEN SQLSTATE 'TY002' THEN got := 'TY002';
   END;
   IF got IS DISTINCT FROM 'TY002' THEN
     RAISE EXCEPTION 'FAIL: an implausible odometer did not raise TY002 (got %)', COALESCE(got, 'no error');
   END IF;
 
-  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-  VALUES (t_id, 'odometer_max_daily_km', '6000'::jsonb, TIMESTAMPTZ '2025-01-01T00:00:00Z');
+  INSERT INTO app.configuration (tenant_id, key, value)
+  VALUES (t_id, 'odometer_max_daily_km', '6000'::jsonb);
 
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
-  VALUES (t_id, v_id, DATE '2026-01-02', 105000, 'MANUAL');
+  VALUES (t_id, v_id, d2, 105000, 'MANUAL');
 
   RAISE NOTICE 'PASS  the odometer ceiling is tenant configuration and its refusals carry TY001/TY002';
 END $$;
@@ -9205,22 +9234,22 @@ BEGIN
   -- Pressure: class row for a TRAILER; NULL for a spare even once a
   -- tenant-wide row exists (FR-CFG-013 errata E1, U10). The tenant-wide row
   -- is planted first so the spare's NULL is the rule, not the absence of data.
-  -- effective_from a minute ago, not the default now(): the resolver reads
-  -- effective_from < p_before and both would be transaction_timestamp()
-  ts_t := now() - interval '1 minute';
+  -- Dated now(), the earliest a tenant-wide row may carry beside BAC's class
+  -- rows (U268), so the reads ask a second later: the resolver is exclusive.
+  ts_t := now();
   INSERT INTO app.target_pressure (tenant_id, target_kpa, effective_from)
   VALUES (t1, 700, ts_t);
-  tgt := app.target_pressure_for(t1, NULL, 'TRAILER', now());
+  tgt := app.target_pressure_for(t1, NULL, 'TRAILER', ts_t + interval '1 second');
   IF tgt.target_kpa IS DISTINCT FROM 750 OR tgt.axle_class IS DISTINCT FROM 'TRAILER' THEN
     RAISE EXCEPTION 'FAIL 59a: TRAILER resolved to % (axle %), not its class row', tgt.target_kpa, tgt.axle_class;
   END IF;
-  tgt := app.target_pressure_for(t1, NULL, 'SPARE', now());
+  tgt := app.target_pressure_for(t1, NULL, 'SPARE', ts_t + interval '1 second');
   IF tgt.target_kpa IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL 59a: a spare resolved a pressure target (%)', tgt.target_kpa;
   END IF;
   -- A class-blind lookup passes over every class row and reaches the
   -- tenant-wide one, which is the fallback a caller with no axle to name gets.
-  tgt := app.target_pressure_for(t1, NULL, NULL, now());
+  tgt := app.target_pressure_for(t1, NULL, NULL, ts_t + interval '1 second');
   IF tgt.target_kpa IS DISTINCT FROM 700 THEN
     RAISE EXCEPTION 'FAIL 59a: the tenant-wide target row is unreachable (%)', tgt.target_kpa;
   END IF;
@@ -9556,11 +9585,11 @@ BEGIN
      AND earliest_removal_date <= DATE '2026-08-01' + horizon;
   IF due IS DISTINCT FROM 6 THEN
     RAISE EXCEPTION 'FAIL 59e: % tyres forecast within % days of 2026-08-01, expected 6', due, horizon; END IF;
-  -- effective_from a minute back: app.config_for reads effective_from strictly
-  -- before p_before, so a row stamped now() is not yet in force.
-  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-  VALUES ('11111111-1111-1111-1111-111111111111', 'forecast_horizon_days', '7'::jsonb, now() - interval '1 minute');
-  horizon := (app.config_for('11111111-1111-1111-1111-111111111111', 'forecast_horizon_days', now()) #>> '{}')::int;
+  -- Dated now(), the earliest a row may carry (000069), so the read asks a
+  -- second later: app.config_for reads effective_from strictly before p_before.
+  INSERT INTO app.configuration (tenant_id, key, value)
+  VALUES ('11111111-1111-1111-1111-111111111111', 'forecast_horizon_days', '7'::jsonb);
+  horizon := (app.config_for('11111111-1111-1111-1111-111111111111', 'forecast_horizon_days', now() + interval '1 second') #>> '{}')::int;
   SELECT count(*) INTO due FROM app.v_removal_forecast
    WHERE forecast_status = 'FORECAST' AND NOT is_spare
      AND earliest_removal_date <= DATE '2026-08-01' + horizon;
@@ -16825,7 +16854,7 @@ BEGIN
   SELECT p.id, p.axle_class, p.code INTO pos, cls, code
     FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
    WHERE v.id = md5('veh1')::uuid AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
-  -- The 800 below is BAC's STEER target from 2024-01-01 (seed policy); a
+  -- The 800 below is BAC's STEER baseline (seed policy); a
   -- seed change fails here by name rather than as a wrong figure.
   IF code IS DISTINCT FROM '1' OR cls IS DISTINCT FROM 'STEER' THEN
     RAISE EXCEPTION 'FAIL 82f: HORSE''s first running position is % on %, not 1 on STEER', code, cls;

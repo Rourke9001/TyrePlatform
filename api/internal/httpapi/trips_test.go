@@ -447,7 +447,7 @@ func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	// The setting off: nothing blocks.
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'due_inspection_blocks_trip', 'false'::jsonb, now() - interval '1 second')`, tenantID)
+		 VALUES ($1, 'due_inspection_blocks_trip', 'false'::jsonb, '-infinity')`, tenantID)
 	require.NoError(t, err)
 	require.Empty(t, blockers(path+"?addTrailers="+trailer.String()))
 	rec = post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
@@ -458,7 +458,7 @@ func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	plantDue(other, startOfTomorrow)
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'due_inspection_blocks_trip', 'true'::jsonb, now() - interval '500 milliseconds')`, tenantID)
+		 VALUES ($1, 'due_inspection_blocks_trip', 'true'::jsonb, now())`, tenantID)
 	require.NoError(t, err)
 	otherPath := "/api/vehicles/" + other.String() + "/trip-blockers"
 	require.Empty(t, blockers(otherPath))

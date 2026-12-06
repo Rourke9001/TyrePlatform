@@ -83,7 +83,7 @@ func plantRemovalReasons(t *testing.T, ctx context.Context, admin *pgx.Conn, ten
 	require.NoError(t, err)
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'removal_reasons', $2::jsonb, now() - interval '1 hour')`,
+		 VALUES ($1, 'removal_reasons', $2::jsonb, '-infinity')`,
 		tenantID, string(raw))
 	require.NoError(t, err)
 }
@@ -249,7 +249,7 @@ func TestGetUnitCarriesPositionsAndCurrentFitments(t *testing.T) {
 	plantRemovalReasons(t, ctx, admin, tenantID, "WORN", "DAMAGED")
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'removal_reason_labels', '{"WORN": "Worn out"}'::jsonb, now() - interval '1 hour')`,
+		 VALUES ($1, 'removal_reason_labels', '{"WORN": "Worn out"}'::jsonb, '-infinity')`,
 		tenantID)
 	require.NoError(t, err)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)

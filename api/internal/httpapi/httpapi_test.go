@@ -238,8 +238,8 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 	// duplicate_inspection_min_hours, which FR-INS-038's 409 needs,
 	// submitted_at_future_skew_minutes, which TYRE-166's future-side bound
 	// reads on every submit, and capture_spares, which cfg["captureSpares"]
-	// (TYRE-155) reads. Backdated: app.config_for resolves with a strict '<'
-	// against the instant passed in, and the handler passes now().
+	// (TYRE-155) reads. Dated -infinity, a fresh tenant's first row (000069),
+	// since app.config_for resolves with a strict '<' against the handler's now().
 	for _, cfg := range []struct{ key, value string }{
 		{"tread_reading_count", "3"},
 		{"width_spread_warn_mm", "2.0"},
@@ -252,7 +252,7 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 	} {
 		_, err = admin.Exec(ctx,
 			`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-			 VALUES ($1, $2, $3::jsonb, now() - interval '1 hour')`,
+			 VALUES ($1, $2, $3::jsonb, '-infinity')`,
 			tenantID, cfg.key, cfg.value)
 		require.NoError(t, err)
 	}
@@ -271,7 +271,7 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 	// 10/20% defaults (D4).
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa, effective_from)
-		 VALUES ($1, 'STEER'::app.axle_class, 800, now() - interval '1 hour')`,
+		 VALUES ($1, 'STEER'::app.axle_class, 800, '-infinity')`,
 		tenantID)
 	require.NoError(t, err)
 
@@ -471,12 +471,26 @@ func TestListVehiclesCarriesUnitKindAndStatus(t *testing.T) {
 	require.ElementsMatch(t, []string{"id", "fleetNumber", "registration"}, gotKeys)
 }
 
-func plantBranding(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, value string, effectiveOffset string) {
+// plantBranding plants a tenant's first branding row, the -infinity baseline
+// (000069).
+func plantBranding(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, value string) {
+	t.Helper()
+	_, err := admin.Exec(ctx,
+		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+		 VALUES ($1, 'branding', $2::jsonb, '-infinity')`,
+		tenantID, value,
+	)
+	require.NoError(t, err)
+}
+
+// plantBrandingFrom plants a later branding row at now() plus offset, which
+// 000069 requires to be zero or more.
+func plantBrandingFrom(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, value, offset string) {
 	t.Helper()
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
 		 VALUES ($1, 'branding', $2::jsonb, now() + $3::interval)`,
-		tenantID, value, effectiveOffset,
+		tenantID, value, offset,
 	)
 	require.NoError(t, err)
 }
@@ -501,8 +515,8 @@ func TestBrandingScopedToHeaderTenant(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	tenantA, _ := plantTenant(t, ctx, admin, "brand-a")
 	tenantB, _ := plantTenant(t, ctx, admin, "brand-b")
-	plantBranding(t, ctx, admin, tenantA, `{"displayName":"Fleet A","primaryColor":"#0B5394","logoUrl":null}`, "-1 hour")
-	plantBranding(t, ctx, admin, tenantB, `{"displayName":"Fleet B","primaryColor":"#7A2E8D","logoUrl":null}`, "-1 hour")
+	plantBranding(t, ctx, admin, tenantA, `{"displayName":"Fleet A","primaryColor":"#0B5394","logoUrl":null}`)
+	plantBranding(t, ctx, admin, tenantB, `{"displayName":"Fleet B","primaryColor":"#7A2E8D","logoUrl":null}`)
 	// DRIVER is deliberate: branding asserts no capability, and the narrowest
 	// role proves that.
 	userA := plantUser(t, ctx, admin, tenantA, auth.RoleDriver)
@@ -540,9 +554,9 @@ func TestBrandingLatestEffectiveWins(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "brand-dated")
-	plantBranding(t, ctx, admin, tenantID, `{"displayName":"Old","primaryColor":"#111111","logoUrl":null}`, "-2 hours")
-	plantBranding(t, ctx, admin, tenantID, `{"displayName":"Current","primaryColor":"#222222","logoUrl":null}`, "-1 hour")
-	plantBranding(t, ctx, admin, tenantID, `{"displayName":"Future","primaryColor":"#333333","logoUrl":null}`, "1 hour")
+	plantBranding(t, ctx, admin, tenantID, `{"displayName":"Old","primaryColor":"#111111","logoUrl":null}`)
+	plantBrandingFrom(t, ctx, admin, tenantID, `{"displayName":"Current","primaryColor":"#222222","logoUrl":null}`, "0 seconds")
+	plantBrandingFrom(t, ctx, admin, tenantID, `{"displayName":"Future","primaryColor":"#333333","logoUrl":null}`, "1 hour")
 	userID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -1088,16 +1102,16 @@ func plantDepotFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label
 		 RETURNING id`,
 		tenantID, configID).Scan(&pos))
 
-	// The policy is the tenant's -infinity baseline (SRS §5.1, errata E1) and
-	// the pressure target is backdated a year, so every resolver's strict
-	// "effective_from < at" holds at the planted inspections' submitted_at as
-	// well as at now(). The catalogue row is what makes v_exception emit
+	// The policy, the pressure target and the configuration are the tenant's
+	// -infinity baselines (SRS §5.1, errata E1; 000069), so every resolver's
+	// strict "effective_from < at" holds at the planted inspections'
+	// submitted_at as well as at now(). The catalogue row is what makes v_exception emit
 	// anything (000045 joins app.exception_rule AND enabled).
 	for _, sql := range []string{
 		`INSERT INTO app.threshold_policy (tenant_id, retread_threshold_mm, warning_threshold_mm, max_retreads, effective_from)
 		 VALUES ($1, 4.0, 6.0, 2, '-infinity')`,
 		`INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa, effective_from)
-		 VALUES ($1, 'STEER'::app.axle_class, 800, now() - interval '400 days')`,
+		 VALUES ($1, 'STEER'::app.axle_class, 800, '-infinity')`,
 		`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity, cleared_by)
 		 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING')`,
 	} {
@@ -1120,7 +1134,7 @@ func plantDepotFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label
 	} {
 		_, err := admin.Exec(ctx,
 			`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-			 VALUES ($1, $2, $3::jsonb, now() - interval '400 days')`,
+			 VALUES ($1, $2, $3::jsonb, '-infinity')`,
 			tenantID, cfg.key, cfg.value)
 		require.NoError(t, err)
 	}
