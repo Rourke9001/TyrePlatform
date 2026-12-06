@@ -284,7 +284,11 @@ standing sheet, later than the record's unless the record's was voided
 (`TY030`). It does not
 run the rule view, so a raw `CLEARED` close that cites the latest sheet
 while that sheet still shows the condition is admitted; the next pass
-raises the condition as a new record (spec, lead's call 18; U266). It
+raises the condition as a new record (spec, lead's call 18; U266). It does
+not guard the last-seen figures either: a pass rewrites any that differ
+from the view's row for the record, so a forged figure lasts until the
+next pass while the view raises the record, and stands while it does not
+(D2 C6). It
 refuses an assignee who is not a controller, an org admin or a depot
 manager of the unit's depot (`TY031`).
 It stamps `raised_at`, `acknowledged_at`, `actioned_at`, `closed_at` and

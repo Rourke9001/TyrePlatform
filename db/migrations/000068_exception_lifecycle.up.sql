@@ -578,9 +578,13 @@ BEGIN
 
   -- Refresh: an open record the view still raises from a newer inspection,
   -- or from the one before a voided one, takes its figures (FR-EXC-006,
-  -- 015), by the guard's own test. State, assignee and notes are not
-  -- named. UPDATE ... FROM a materialized CTE, so the view is not re-run
-  -- per record (red team round 2 M4).
+  -- 015), by the guard's own test. At the same inspection, figures that
+  -- differ from the view's are rewritten, so a forged one lasts until this
+  -- pass while the view raises the record; a record that matches is not
+  -- written (spec, Refresh; U266).
+  -- State, assignee and notes are not named. UPDATE ... FROM a
+  -- materialized CTE, so the view is not re-run per record (red team
+  -- round 2 M4).
   WITH live AS MATERIALIZED (
     SELECT er.id AS rule_id, x.*
       FROM app.v_exception x
@@ -593,7 +597,11 @@ BEGIN
     FROM live l
    WHERE e.tenant_id = v_tenant AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED')
      AND e.rule_id = l.rule_id AND e.subject_type = l.subject_type AND e.subject_id = l.subject_id
-     AND e.inspection_id <> l.inspection_id AND app.exception_may_move_to(e, l.inspection_id);
+     AND CASE WHEN e.inspection_id = l.inspection_id
+              THEN (e.observed_at, e.measure_mm, e.measure_pct, e.threshold_mm, e.threshold_pct, e.detail)
+                   IS DISTINCT FROM
+                   (l.observed_at, l.measure_mm, l.measure_pct, l.threshold_mm, l.threshold_pct, l.detail)
+              ELSE app.exception_may_move_to(e, l.inspection_id) END;
 
   -- Raise. A record closed by hand or because its tyre left blocks a raise
   -- from the inspection it was last seen on (U264 item 7, lead's call 14),
