@@ -220,7 +220,7 @@ func TestGetExceptionReadsOneRecord(t *testing.T) {
 	rec := get(t, h, "/api/exceptions/not-a-uuid", f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 
-	// Review Focus 5: a deactivated user is no longer offered.
+	// Review Focus 5: a deactivated user is not offered.
 	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, spare)
 	require.NoError(t, err)
 	body = read(controller)
