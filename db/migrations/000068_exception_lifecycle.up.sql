@@ -182,18 +182,19 @@ SET search_path = app, pg_temp AS $$
                         AND i.state = 'VOIDED'))
 $$;
 
--- D1: whether p_inspection clears the record by its rule's clearance: a
--- standing sheet of the unit, later than the one the record was last seen
--- on, that read what the clearance asks. The pass's C5 and the guard's
--- CLEARED both ask it, so a raw close meets the pass's own test (review 0
--- F1). "The view raises nothing" is the pass's join, not this function's.
+-- D1, C5: whether p_inspection clears the record by its rule's clearance:
+-- the unit's latest standing sheet, later than the one the record was last
+-- seen on, that read what the clearance asks. The pass and the guard's
+-- CLEARED both ask it. It does not ask the rule view, so a raw close citing
+-- the latest sheet passes while that sheet shows the condition, until the
+-- next pass raises it again (spec, lead's call 18; U266).
 CREATE FUNCTION app.inspection_clears_exception(p_exception app.exception, p_inspection uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
 SET search_path = app, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM app.inspection i
-                  WHERE i.tenant_id = p_exception.tenant_id AND i.id = p_inspection AND i.state <> 'VOIDED')
-     AND app.inspection_read_unit(p_exception.tenant_id, p_inspection, p_exception.vehicle_id)
+  SELECT EXISTS (SELECT 1 FROM app.v_latest_unit_inspection lt
+                  WHERE lt.tenant_id = p_exception.tenant_id AND lt.vehicle_id = p_exception.vehicle_id
+                    AND lt.inspection_id = p_inspection)
      AND app.inspection_follows(p_exception.tenant_id, p_inspection, p_exception.inspection_id)
      AND COALESCE((
        SELECT CASE er.cleared_by
@@ -306,9 +307,9 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = 'TY030',
           MESSAGE = 'a close by hand names who closed it, and no one is bound to this request';
       END IF;
-    -- A system close's reason must be true, so a raw statement cannot close
-    -- a record for a reason that does not hold (red team I2; review 0 F1;
-    -- spec D2).
+    -- A system close's reason is checked against the facts the guard can
+    -- read cheaply; a CLEARED close is not checked against the rule view
+    -- (spec D2, lead's call 18; U266).
     ELSIF NEW.closed_because = 'RULE_DISABLED' THEN
       IF NOT EXISTS (SELECT 1 FROM app.exception_rule er
                       WHERE er.tenant_id = OLD.tenant_id AND er.id = NEW.rule_id AND NOT er.enabled) THEN
@@ -338,7 +339,7 @@ BEGIN
     ELSIF NEW.closed_because = 'CLEARED' AND NEW.resolving_inspection_id IS NOT NULL THEN
       IF NOT app.inspection_clears_exception(NEW, NEW.resolving_inspection_id) THEN
         RAISE EXCEPTION USING ERRCODE = 'TY030',
-          MESSAGE = 'that inspection cannot clear this exception: it is voided, it is not later than the one the exception was last seen on, or it did not read what the rule needs from this unit';
+          MESSAGE = 'that inspection cannot clear this exception: it is not the unit''s latest inspection, it is not later than the one the exception was last seen on, or it did not read what the rule needs';
       END IF;
     END IF;
     IF (NEW.resolving_event_id IS NOT NULL AND NEW.closed_because IS DISTINCT FROM 'TYRE_LEFT')

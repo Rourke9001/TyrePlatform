@@ -274,13 +274,18 @@ detail); where and from what the record was raised are outside the grant.
 `exception_moves_once` refuses a move its state does not allow, any change
 to a closed record, a note or a close's reason written outside its move, a
 close by hand with no note or no one bound, a system close whose reason
-does not hold against the facts (the rule still on, the inspection not
-voided, the tyre still at its position, a cited event that is not the
-one, or a cited inspection that fails `app.inspection_clears_exception`,
-the pass's own clearance test), and a change of the inspection last seen
-on to anything but a later standing sheet of the unit, or the one before
-a voided one (`TY030`). It refuses an assignee who is not a
-controller, an org admin or a depot manager of the unit's depot (`TY031`).
+does not hold against the facts it reads (the rule still on, the
+inspection not voided, the tyre still at its position, a cited event that
+is not the one, or a cited inspection that fails
+`app.inspection_clears_exception`: not the unit's latest standing sheet,
+not later than the record's, or not a reading of what the rule asks), and
+a change of the inspection last seen on to anything but a later standing
+sheet of the unit, or the one before a voided one (`TY030`). It does not
+run the rule view, so a raw `CLEARED` close that cites the latest sheet
+while that sheet still shows the condition is admitted; the next pass
+raises the condition as a new record (spec, lead's call 18; U266). It
+refuses an assignee who is not a controller, an org admin or a depot
+manager of the unit's depot (`TY031`).
 It stamps `raised_at`, `acknowledged_at`, `actioned_at`, `closed_at` and
 `closed_by` itself, so no writer chooses them. `app.evaluate_exceptions()`
 closes, refreshes and raises against `app.v_exception` for the bound fleet,
