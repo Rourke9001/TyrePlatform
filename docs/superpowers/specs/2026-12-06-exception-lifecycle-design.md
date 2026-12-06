@@ -264,7 +264,9 @@ the latest inspection did not read.
 inspection than the record's last-seen one takes that inspection's figures
 (D1's last-seen columns). An open record whose last-seen figures differ
 from the view's at the same inspection is rewritten to the view's, so a
-figure a raw statement forged lasts until the next pass (U266). A pass over
+figure a raw statement forged lasts until the next pass (U266). The repair
+reaches only a record the view still raises: one kept open under C6 has no
+view row to repair from, and keeps a forged figure. A pass over
 records that already match writes nothing. Its state, assignee and notes do
 not change.
 
@@ -656,7 +658,7 @@ gate and nothing more.
     sheet shows the condition: the next pass raises a new record, and the
     false close stays in the audit log with no actor. The last-seen
     figures are not guarded: the pass rewrites any that differ from the
-    view's (Refresh). Making the pass the one writer of these columns
+    view's while the view raises the record (Refresh). Making the pass the one writer of these columns
     through a definer would close the class and needs its own ADR; it is
     on the run's design audit list. An earlier form of this call claimed
     the audit log names the actor of every raw write; with no actor bound
