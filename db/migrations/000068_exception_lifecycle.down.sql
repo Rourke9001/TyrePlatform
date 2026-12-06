@@ -1,5 +1,8 @@
 -- Reverses 000068 (TYRE-243).
 
+DROP VIEW app.v_exception_timeline;
+DROP VIEW app.v_exception_record;
+DROP FUNCTION app.evaluate_exceptions();
 DROP FUNCTION app.assign_exception(uuid, uuid);
 DROP FUNCTION app.close_exception(uuid, text);
 DROP FUNCTION app.mark_exception_actioned(uuid, text);

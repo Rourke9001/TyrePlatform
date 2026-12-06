@@ -23,7 +23,13 @@ SELECT line FROM (
                  ('app.acknowledge_exception(uuid)'),
                  ('app.mark_exception_actioned(uuid,text)'),
                  ('app.close_exception(uuid,text)'),
-                 ('app.assign_exception(uuid,uuid)')) f(sig)
+                 ('app.assign_exception(uuid,uuid)'),
+                 ('app.evaluate_exceptions()')) f(sig)
+  UNION ALL
+  SELECT format('view %s %s', v.name, COALESCE((
+           SELECT format('options=%s def=%s', c.reloptions, md5(pg_get_viewdef(c.oid)))
+             FROM pg_class c WHERE c.oid = to_regclass(v.name)), 'absent'))
+    FROM (VALUES ('app.v_exception_record'), ('app.v_exception_timeline')) v(name)
   UNION ALL
   SELECT format('trigger %s enabled=%s type=%s function=%s', t.tgname, t.tgenabled, t.tgtype, t.tgfoid::regprocedure)
     FROM pg_trigger t WHERE t.tgrelid = 'app.exception'::regclass AND NOT t.tgisinternal

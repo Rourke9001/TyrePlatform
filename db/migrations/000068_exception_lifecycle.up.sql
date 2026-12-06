@@ -424,3 +424,206 @@ GRANT EXECUTE ON FUNCTION app.acknowledge_exception(uuid) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.mark_exception_actioned(uuid, text) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.close_exception(uuid, text) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.assign_exception(uuid, uuid) TO app_rw;
+
+-- ---------------------------------------------------------------------------
+-- C. The pass (spec D2, ADR-0027)
+-- ---------------------------------------------------------------------------
+-- Makes the bound fleet's records agree with app.v_exception: closes what
+-- is resolved, refreshes what persists, raises what is new, and returns
+-- the number raised. Idempotent, so a missed or failed call is repaired by
+-- the next. Every statement names v_tenant, so a role that bypasses RLS
+-- still writes one fleet (rule 1, P33).
+CREATE FUNCTION app.evaluate_exceptions() RETURNS integer
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $$
+DECLARE
+  v_tenant uuid := app.current_tenant_id();
+  v_raised integer;
+BEGIN
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY030', MESSAGE = 'no fleet is bound, so there is nothing to evaluate';
+  END IF;
+  -- Passes take turns per fleet, in class 243 beside the job's 371. The job
+  -- takes 371 then 243 and the after-event pass 243 alone, so nothing takes
+  -- them the other way round.
+  PERFORM pg_advisory_xact_lock(243, hashtext(v_tenant::text));
+
+  -- Close: the first case of D2's table that fits; C2 and C6 leave the
+  -- record. Each UPDATE repeats the open states, so under READ COMMITTED a
+  -- record a manager closed while this waited is re-checked and skipped.
+  -- MATERIALIZED: one evaluation of the view, joined, never one per record
+  -- (red team I1).
+  WITH live AS MATERIALIZED (
+    SELECT er.id AS rule_id, x.subject_type, x.subject_id
+      FROM app.v_exception x
+      JOIN app.exception_rule er ON er.tenant_id = x.tenant_id AND er.code = x.rule_code
+     WHERE x.tenant_id = v_tenant AND NOT x.resolved_by_fitment),
+  decided AS (
+    SELECT e.id, e.tyre_id, e.vehicle_id, e.position_code, lt.inspection_id AS latest_id,
+           CASE
+             WHEN e.tyre_id IS NOT NULL
+                  AND NOT app.tyre_holds_position(v_tenant, e.tyre_id, e.vehicle_id, e.position_code)
+               THEN 'TYRE_LEFT'
+             WHEN l.rule_id IS NOT NULL THEN NULL
+             WHEN NOT er.enabled THEN 'RULE_DISABLED'
+             WHEN seen.state = 'VOIDED' THEN 'INSPECTION_VOIDED'
+             WHEN lt.inspection_id IS DISTINCT FROM e.inspection_id AND lt.inspection_id IS NOT NULL
+                  AND CASE er.cleared_by
+                        -- D1: the same tyre read at the same position with a
+                        -- governing tread, at both ends for FR-EXC-036.
+                        WHEN 'TREAD_READING' THEN
+                          EXISTS (SELECT 1 FROM app.reading r
+                                    JOIN app.position p ON p.tenant_id = v_tenant AND p.id = r.position_id
+                                   WHERE r.tenant_id = v_tenant AND r.inspection_id = lt.inspection_id
+                                     AND r.vehicle_id = e.vehicle_id AND p.code = e.position_code
+                                     AND r.tyre_id = e.tyre_id AND r.governing_tread_mm IS NOT NULL)
+                          AND (e.position_code_2 IS NULL
+                               OR EXISTS (SELECT 1 FROM app.reading r
+                                            JOIN app.position p ON p.tenant_id = v_tenant AND p.id = r.position_id
+                                           WHERE r.tenant_id = v_tenant AND r.inspection_id = lt.inspection_id
+                                             AND r.vehicle_id = e.vehicle_id AND p.code = e.position_code_2
+                                             AND r.governing_tread_mm IS NOT NULL))
+                        WHEN 'PRESSURE_READING' THEN
+                          EXISTS (SELECT 1 FROM app.reading r
+                                    JOIN app.position p ON p.tenant_id = v_tenant AND p.id = r.position_id
+                                   WHERE r.tenant_id = v_tenant AND r.inspection_id = lt.inspection_id
+                                     AND r.vehicle_id = e.vehicle_id AND p.code = e.position_code
+                                     AND r.tyre_id = e.tyre_id AND r.pressure_kpa IS NOT NULL)
+                        WHEN 'ANY_INSPECTION' THEN true
+                        -- U264 item 3: a damage report clears only when the
+                        -- tyre leaves.
+                        ELSE false
+                      END
+               THEN 'CLEARED'
+           END::app.exception_closure AS because
+      FROM app.exception e
+      JOIN app.exception_rule er ON er.tenant_id = v_tenant AND er.id = e.rule_id
+      JOIN app.inspection seen ON seen.tenant_id = v_tenant AND seen.id = e.inspection_id
+      LEFT JOIN live l ON l.rule_id = e.rule_id AND l.subject_type = e.subject_type AND l.subject_id = e.subject_id
+      LEFT JOIN app.v_latest_unit_inspection lt ON lt.tenant_id = v_tenant AND lt.vehicle_id = e.vehicle_id
+     WHERE e.tenant_id = v_tenant AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED'))
+  UPDATE app.exception e
+     SET state = 'CLOSED',
+         closed_because = d.because,
+         -- The departure from the record's own position (red team round 2
+         -- M8). A fitment closed outside the movement functions has none
+         -- (000032), so the close cites NULL and the pass does not fail.
+         resolving_event_id = CASE WHEN d.because = 'TYRE_LEFT' THEN (
+           SELECT x.event_id FROM app.tyre_departures(v_tenant, d.tyre_id, d.vehicle_id, d.position_code) x
+            ORDER BY x.recorded_at DESC, x.occurred_at DESC, x.event_id DESC LIMIT 1) END,
+         resolving_inspection_id = CASE WHEN d.because = 'CLEARED' THEN d.latest_id END
+    FROM decided d
+   WHERE e.id = d.id AND d.because IS NOT NULL
+     AND e.tenant_id = v_tenant AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED');
+
+  -- Refresh: an open record the view still raises from a newer inspection
+  -- takes its figures (FR-EXC-006, 015). State, assignee and notes are not
+  -- named. UPDATE ... FROM a materialized CTE, so the view is not re-run
+  -- per record (red team round 2 M4).
+  WITH live AS MATERIALIZED (
+    SELECT er.id AS rule_id, x.*
+      FROM app.v_exception x
+      JOIN app.exception_rule er ON er.tenant_id = x.tenant_id AND er.code = x.rule_code
+     WHERE x.tenant_id = v_tenant AND NOT x.resolved_by_fitment)
+  UPDATE app.exception e
+     SET inspection_id = l.inspection_id, observed_at = l.observed_at,
+         measure_mm = l.measure_mm, measure_pct = l.measure_pct,
+         threshold_mm = l.threshold_mm, threshold_pct = l.threshold_pct, detail = l.detail
+    FROM live l
+   WHERE e.tenant_id = v_tenant AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED')
+     AND e.rule_id = l.rule_id AND e.subject_type = l.subject_type AND e.subject_id = l.subject_id
+     AND e.inspection_id <> l.inspection_id;
+
+  -- Raise. A record closed by hand or because its tyre left blocks a raise
+  -- from the inspection it was last seen on (U264 item 7, lead's call 14),
+  -- and a tyre removed or rotated after the sheet raises nothing from it,
+  -- which covers a removal no pass saw (spec D2; red team round 2 M5).
+  -- Severity is the rule's now and fixed from here on (FR-CFG-051).
+  WITH live AS MATERIALIZED (
+    SELECT er.id AS rule_id, x.*
+      FROM app.v_exception x
+      JOIN app.exception_rule er ON er.tenant_id = x.tenant_id AND er.code = x.rule_code
+     WHERE x.tenant_id = v_tenant AND NOT x.resolved_by_fitment)
+  INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, detail, severity, vehicle_id,
+                             position_code, position_code_2, is_spare, axle_class, tyre_id,
+                             raised_inspection_id, inspection_id, observed_at, measure_mm, measure_pct,
+                             threshold_mm, threshold_pct)
+  SELECT DISTINCT ON (l.rule_id, l.subject_type, l.subject_id)
+         v_tenant, l.rule_id, l.subject_type, l.subject_id, l.detail, l.severity, l.vehicle_id,
+         l.position_code, l.position_code_2, l.is_spare, l.axle_class, l.tyre_id,
+         l.inspection_id, l.inspection_id, l.observed_at, l.measure_mm, l.measure_pct,
+         l.threshold_mm, l.threshold_pct
+    FROM live l
+   WHERE NOT EXISTS (SELECT 1 FROM app.exception e
+                      WHERE e.tenant_id = v_tenant AND e.rule_id = l.rule_id
+                        AND e.subject_type = l.subject_type AND e.subject_id = l.subject_id
+                        AND (e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED')
+                             OR (e.closed_because IN ('BY_HAND', 'TYRE_LEFT')
+                                 AND e.inspection_id = l.inspection_id)))
+     AND NOT (l.tyre_id IS NOT NULL
+              AND EXISTS (SELECT 1 FROM app.tyre_event te
+                           WHERE te.tenant_id = v_tenant AND te.tyre_id = l.tyre_id
+                             AND te.type IN ('REMOVED', 'ROTATED') AND te.recorded_at > l.observed_at))
+   ORDER BY l.rule_id, l.subject_type, l.subject_id, l.observed_at DESC;
+  GET DIAGNOSTICS v_raised = ROW_COUNT;
+  RETURN v_raised;
+END $$;
+
+REVOKE ALL ON FUNCTION app.evaluate_exceptions() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.evaluate_exceptions() TO app_rw;
+
+-- ---------------------------------------------------------------------------
+-- D. Reads (spec D6, D7)
+-- ---------------------------------------------------------------------------
+-- The stored record with its rule, unit, tyre and people joined at read
+-- time, never stored (D1).
+CREATE VIEW app.v_exception_record WITH (security_invoker = true) AS
+SELECT e.tenant_id, e.id, e.rule_id, er.code AS rule_code, er.name AS rule_name, e.severity,
+       (e.severity = 'CRITICAL') AS urgent, e.state, (e.state NOT IN ('CLOSED', 'SUPPRESSED')) AS open,
+       e.subject_type, e.subject_id, e.vehicle_id, v.fleet_number, p.unit_label, v.home_depot_id AS depot_id,
+       e.axle_class, e.position_code, e.position_code_2, e.is_spare, e.tyre_id, t.display_code,
+       e.raised_inspection_id, ri.submitted_at AS raised_inspection_at, e.inspection_id, e.observed_at,
+       e.measure_mm, e.measure_pct, e.threshold_mm, e.threshold_pct, e.detail, e.raised_at,
+       e.assignee_id, au.display_name AS assignee_name, e.acknowledged_at, e.actioned_at, e.action_note,
+       e.closed_at, e.closed_by, cu.display_name AS closed_by_name, e.closed_because, e.resolution_note,
+       e.resolving_event_id, te.type AS resolving_event_type, te.occurred_at AS resolving_event_at,
+       e.resolving_inspection_id, rsi.submitted_at AS resolving_inspection_at
+  FROM app.exception e
+  JOIN app.exception_rule er ON er.tenant_id = e.tenant_id AND er.id = e.rule_id
+  JOIN app.vehicle v ON v.tenant_id = e.tenant_id AND v.id = e.vehicle_id
+  LEFT JOIN app.position p ON p.tenant_id = e.tenant_id AND p.configuration_id = v.configuration_id
+                          AND p.code = e.position_code
+  LEFT JOIN app.tyre t ON t.tenant_id = e.tenant_id AND t.id = e.tyre_id
+  LEFT JOIN app.app_user au ON au.tenant_id = e.tenant_id AND au.id = e.assignee_id
+  LEFT JOIN app.app_user cu ON cu.tenant_id = e.tenant_id AND cu.id = e.closed_by
+  LEFT JOIN app.tyre_event te ON te.tenant_id = e.tenant_id AND te.id = e.resolving_event_id
+  JOIN app.inspection ri ON ri.tenant_id = e.tenant_id AND ri.id = e.raised_inspection_id
+  LEFT JOIN app.inspection rsi ON rsi.tenant_id = e.tenant_id AND rsi.id = e.resolving_inspection_id;
+
+-- A record's timeline is its audit log (spec, Lead's call 5): one row per
+-- entry in which the state or the assignee changed, the raise included, so
+-- a refresh adds none. The audit_by_entity index serves a read by
+-- (tenant_id, 'exception', id).
+CREATE VIEW app.v_exception_timeline WITH (security_invoker = true) AS
+SELECT a.tenant_id, a.entity_id AS exception_id, a.id AS entry_id, a.at, a.actor_id,
+       actor.display_name AS actor_name,
+       (a.before->>'state')::app.exception_state AS state_before,
+       (a.after->>'state')::app.exception_state AS state_after,
+       (a.before->>'assignee_id')::uuid AS assignee_before, bu.display_name AS assignee_before_name,
+       (a.after->>'assignee_id')::uuid AS assignee_after, au.display_name AS assignee_after_name,
+       CASE WHEN a.after->>'state' IS DISTINCT FROM a.before->>'state' THEN
+         CASE a.after->>'state' WHEN 'ACTIONED' THEN a.after->>'action_note'
+                                WHEN 'CLOSED' THEN a.after->>'resolution_note' END
+       END AS note,
+       CASE WHEN a.after->>'state' = 'CLOSED' AND a.before->>'state' IS DISTINCT FROM 'CLOSED'
+         THEN (a.after->>'closed_because')::app.exception_closure END AS closed_because,
+       (a.after->>'inspection_id')::uuid AS inspection_id, i.submitted_at AS inspection_at
+  FROM app.audit_log a
+  LEFT JOIN app.app_user actor ON actor.tenant_id = a.tenant_id AND actor.id = a.actor_id
+  LEFT JOIN app.app_user bu ON bu.tenant_id = a.tenant_id AND bu.id = (a.before->>'assignee_id')::uuid
+  LEFT JOIN app.app_user au ON au.tenant_id = a.tenant_id AND au.id = (a.after->>'assignee_id')::uuid
+  LEFT JOIN app.inspection i ON i.tenant_id = a.tenant_id AND i.id = (a.after->>'inspection_id')::uuid
+ WHERE a.entity_type = 'exception'
+   AND (a.action = 'INSERT'
+        OR a.before->>'state' IS DISTINCT FROM a.after->>'state'
+        OR a.before->>'assignee_id' IS DISTINCT FROM a.after->>'assignee_id');
