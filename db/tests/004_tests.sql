@@ -1033,7 +1033,7 @@ END $$;
 -- is stable no matter when the suite runs.
 BEGIN;
 DO $$
-DECLARE t uuid;
+DECLARE t uuid; n int;
 BEGIN
   FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111',
                            '22222222-2222-2222-2222-222222222222',
@@ -1042,9 +1042,12 @@ BEGIN
     IF EXISTS (SELECT 1 FROM app.configuration
                 WHERE tenant_id = t AND key <> 'branding' AND effective_from <> '-infinity')
        OR EXISTS (SELECT 1 FROM app.target_pressure
-                   WHERE tenant_id = t AND effective_from <> '-infinity')
-       OR (SELECT count(*) FROM app.target_pressure WHERE tenant_id = t) <> 4 THEN
+                   WHERE tenant_id = t AND effective_from <> '-infinity') THEN
       RAISE EXCEPTION 'FAIL 18: tenant % holds a seeded configuration or pressure target row not dated -infinity', t;
+    END IF;
+    SELECT count(*) INTO n FROM app.target_pressure WHERE tenant_id = t;
+    IF n <> 4 THEN
+      RAISE EXCEPTION 'FAIL 18: tenant % holds % pressure target rows, expected 4', t, n;
     END IF;
   END LOOP;
   RAISE NOTICE 'PASS  18 the fixture''s configuration, branding aside, and its pressure targets are dated -infinity in all three tenants';
