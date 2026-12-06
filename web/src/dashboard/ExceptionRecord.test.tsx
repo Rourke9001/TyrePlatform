@@ -193,6 +193,53 @@ describe("ExceptionRecord", () => {
     });
   });
 
+  // WCAG 2.4.3 through the note dialog (review 0 CR-2): the dialog hands
+  // focus back to its opener, which the reloaded record then removes.
+  it.each([
+    {
+      button: "Mark actioned",
+      confirm: "Mark actioned",
+      after: exceptionRecord({
+        exception: { state: "ACTIONED" },
+        moves: ["close", "assign"],
+        assignees: OPEN.assignees,
+      }),
+    },
+    {
+      button: "Close",
+      confirm: "Close exception",
+      after: exceptionRecord({
+        exception: { state: "CLOSED", open: false, closedAt: "2026-12-06T11:00:00Z" },
+        closedBecause: "BY_HAND",
+        closedByName: "T. Mokoena",
+        resolutionNote: "replaced",
+      }),
+    },
+  ])(
+    "moves focus to the heading after $button through the dialog",
+    async ({ button, confirm, after }) => {
+      const user = userEvent.setup();
+      stub(
+        [
+          { status: 200, body: OPEN },
+          { status: 200, body: after },
+        ],
+        { status: 200, body: after },
+      );
+      render(MANAGE);
+      await user.click(await screen.findByRole("button", { name: button }));
+      const dialog = await screen.findByRole("dialog");
+      await user.type(within(dialog).getByRole("textbox", { name: /What was done/ }), "done");
+      await user.click(within(dialog).getByRole("button", { name: confirm }));
+      await waitFor(() => {
+        expect(screen.queryByRole("button", { name: button })).toBeNull();
+      });
+      await waitFor(() => {
+        expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+      });
+    },
+  );
+
   // Review Focus 5: an assignee the server does not offer (deactivated)
   // still shows as chosen, so choosing Nobody is a change that clears them.
   it("clears an assignee the picker does not offer", async () => {
