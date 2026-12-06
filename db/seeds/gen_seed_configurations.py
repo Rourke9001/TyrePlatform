@@ -20,17 +20,17 @@ TENANTS = [
 def baseline_lines(tid):
     L = []
     L.append(f"SET LOCAL app.tenant_id = '{tid}';")
-    L.append("-- policy values (CR-005: never hard-coded). effective_from is a fixed")
+    L.append("-- policy values (CR-005: never hard-coded). Every baseline row is dated")
     L.append(
-        "-- backdate, not load time: as-at valuation (FR-VAL-020/021) resolves the"
+        "-- -infinity, as provision_tenant.py writes it, so it is in force at every"
     )
-    L.append("-- policy effective at the requested date, so policy must predate every")
     L.append(
-        "-- seeded reading or historical dates would value as 'no policy configured'."
+        "-- as-at date, the 2021 survey rows included; 000069 admits no other date"
     )
+    L.append("-- before the load (SRS 5.1 errata E1, the threshold note below).")
     for k, v in CONFIG_DEFAULTS:
         L.append(
-            f"INSERT INTO app.configuration (tenant_id,key,value,effective_from) VALUES ('{tid}','{k}','{json.dumps(v)}'::jsonb,'2024-01-01T00:00:00Z');"
+            f"INSERT INTO app.configuration (tenant_id,key,value,effective_from) VALUES ('{tid}','{k}','{json.dumps(v)}'::jsonb,'-infinity');"
         )
     L.append("")
     L.append("-- CHG-111: threshold_policy is the one threshold source; no")
@@ -95,7 +95,7 @@ def baseline_lines(tid):
             "INSERT INTO app.target_pressure (id,tenant_id,axle_class,target_kpa,warn_under_pct,critical_under_pct,warn_over_pct,critical_over_pct,effective_from)"
         )
         L.append(
-            f"  VALUES (md5('{tid}tgtp-{cls}')::uuid,'{tid}','{cls}',{kpa},{pcts},'2024-01-01T00:00:00Z');"
+            f"  VALUES (md5('{tid}tgtp-{cls}')::uuid,'{tid}','{cls}',{kpa},{pcts},'-infinity');"
         )
     L.append("")
     L.extend(library_lines(tid))

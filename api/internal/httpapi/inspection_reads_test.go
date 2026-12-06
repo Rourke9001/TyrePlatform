@@ -66,7 +66,7 @@ func plantTwoDepotRig(t *testing.T, ctx context.Context, admin *pgx.Conn, label 
 
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa, effective_from)
-		 VALUES ($1, 'STEER'::app.axle_class, 800, now() - interval '30 days')`, f.Tenant)
+		 VALUES ($1, 'STEER'::app.axle_class, 800, '-infinity')`, f.Tenant)
 	require.NoError(t, err)
 	return f
 }

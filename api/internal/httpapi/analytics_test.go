@@ -126,7 +126,7 @@ func TestTreadDistributionDividesByThePopulationNotTheBands(t *testing.T) {
 	f := plantDepotFixture(t, ctx, admin, "bands-gap")
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'tread_bands', '[[4,7],[7,null]]'::jsonb, now() - interval '300 days')`, f.Tenant)
+		 VALUES ($1, 'tread_bands', '[[4,7],[7,null]]'::jsonb, now())`, f.Tenant)
 	require.NoError(t, err)
 	plantBandedTyre(t, ctx, admin, f)
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
