@@ -1,0 +1,228 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { ApiError } from "../api/apiError";
+import type { ExceptionRecord as RecordBody } from "../api/exceptions";
+import type { RefusalWording } from "../api/refusal";
+import { absenceLabel, exceptionStateLabel } from "../domain/vocabulary";
+import { RefusalAlert } from "../fleet/RefusalAlert";
+import { useTenantInstant } from "../time/tenantTime";
+import { Badge } from "../ui/Badge";
+import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
+import { Card } from "../ui/Card";
+import { EmptyState } from "../ui/EmptyState";
+import { PageHeader } from "../ui/PageHeader";
+import { AssignControl } from "./AssignControl";
+import { ExceptionNoteDialog } from "./ExceptionNoteDialog";
+import { useExceptionMove, useExceptionRecord } from "./exceptionRecord.data";
+import {
+  can,
+  closureText,
+  recordHeading,
+  recordMeasureLine,
+  recordSubject,
+  timelineRows,
+} from "./exceptionRecord.view";
+import { ExceptionSeverity } from "./ExceptionSeverity";
+import "./analytics.css";
+
+// The server's own refusals, each shown as it reads: TY030 (a move the
+// state does not allow, or a closed record), TY031 (an assignee who cannot
+// take it), TY012 and not_found (gone, or outside the actor's depots).
+const WORDING: RefusalWording = {
+  speakable: ["TY030", "TY031", "TY012", "not_found"],
+  forbidden: "Only a controller, depot manager or org admin can act on an exception.",
+  fallback: "That did not go through. Check your connection and try again.",
+};
+
+const BACK = { label: "Exceptions", to: "/exceptions" };
+
+// One exception record (TYRE-243 D9): what it is and where, its moves for a
+// holder of ManageExceptions, how it closed, and its timeline.
+export default function ExceptionRecord({ exceptionId }: { exceptionId: string }) {
+  const read = useExceptionRecord(exceptionId);
+
+  if (read.isPending) return <p className="clock-note">Loading…</p>;
+
+  // A 404 answers the same next time, so it stands over a copy in hand.
+  if (read.error instanceof ApiError && read.error.status === 404) {
+    return (
+      <div className="analytics-page">
+        <PageHeader title="Exception" back={BACK} />
+        <EmptyState
+          headingLevel={2}
+          title="No such exception in this fleet."
+          action={<Link to="/exceptions">Back to exceptions</Link>}
+        />
+      </div>
+    );
+  }
+
+  if (read.data === undefined) {
+    return (
+      <div className="analytics-page">
+        <PageHeader title="Exception" back={BACK} />
+        <Banner
+          tone="critical"
+          title="The exception did not load."
+          action={
+            <Button variant="primary" onClick={() => void read.refetch()}>
+              Retry
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  return <RecordBodyView record={read.data} />;
+}
+
+type Opened = "action" | "close" | "assign" | null;
+
+function RecordBodyView({ record }: { record: RecordBody }) {
+  const formatInstant = useTenantInstant();
+  const [opened, setOpened] = useState<Opened>(null);
+  // Each opening is a fresh dialog, so a note or a refusal from the last
+  // one is not carried into the next.
+  const [openings, setOpenings] = useState(0);
+  const move = useExceptionMove(record.exception.id, () => {
+    setOpened(null);
+  });
+  const open = (which: Opened) => {
+    setOpenings((n) => n + 1);
+    setOpened(which);
+  };
+  const e = record.exception;
+  const closure = closureText(record, formatInstant);
+
+  return (
+    <div className="analytics-page">
+      <PageHeader
+        title={recordHeading(record)}
+        back={BACK}
+        description={recordSubject(record)}
+        actions={
+          <>
+            <ExceptionSeverity code={e.severity} />
+            <Badge>{exceptionStateLabel(e.state)}</Badge>
+          </>
+        }
+      />
+      <Card>
+        <p className="record-line">{recordMeasureLine(record, formatInstant)}</p>
+        {e.open ? (
+          <p className="record-line">
+            {`Assigned to ${e.assigneeName ?? absenceLabel("unassigned")}`}{" "}
+            {can(record, "assign") && record.assignees !== null && opened !== "assign" ? (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  open("assign");
+                }}
+              >
+                Change
+              </Button>
+            ) : null}
+          </p>
+        ) : null}
+        {opened === "assign" && record.assignees !== null ? (
+          <AssignControl
+            assignees={record.assignees}
+            current={e.assigneeId}
+            pending={move.assign.isPending}
+            onChoose={(userId) => {
+              move.assign.submit(userId);
+            }}
+          />
+        ) : null}
+        {closure === null ? null : (
+          <p className="record-line">
+            {closure.link === undefined ? (
+              closure.text
+            ) : (
+              <Link to={closure.link}>{closure.text}</Link>
+            )}
+          </p>
+        )}
+        <div className="record-actions">
+          {can(record, "acknowledge") ? (
+            <Button
+              variant="primary"
+              disabled={move.acknowledge.isPending}
+              onClick={() => {
+                move.acknowledge.submit();
+              }}
+            >
+              Acknowledge
+            </Button>
+          ) : null}
+          {can(record, "action") ? (
+            <Button
+              onClick={() => {
+                open("action");
+              }}
+            >
+              Mark actioned
+            </Button>
+          ) : null}
+          {can(record, "close") ? (
+            <Button
+              onClick={() => {
+                open("close");
+              }}
+            >
+              Close
+            </Button>
+          ) : null}
+        </div>
+        <RefusalAlert error={move.acknowledge.error} wording={WORDING} />
+        <RefusalAlert error={move.assign.error} wording={WORDING} />
+      </Card>
+      <ExceptionNoteDialog
+        key={`action-${String(openings)}`}
+        open={opened === "action"}
+        title="Mark this exception actioned?"
+        confirm="Mark actioned"
+        required={false}
+        pending={move.action.isPending}
+        error={move.action.error}
+        wording={WORDING}
+        onClose={() => {
+          setOpened(null);
+        }}
+        onSubmit={(note) => {
+          move.action.submit(note);
+        }}
+      />
+      <ExceptionNoteDialog
+        key={`close-${String(openings)}`}
+        open={opened === "close"}
+        title="Close this exception?"
+        confirm="Close exception"
+        required
+        pending={move.close.isPending}
+        error={move.close.error}
+        wording={WORDING}
+        onClose={() => {
+          setOpened(null);
+        }}
+        onSubmit={(note) => {
+          move.close.submit(note ?? "");
+        }}
+      />
+      <Card title="Timeline">
+        <ol className="record-timeline" aria-label="Timeline">
+          {timelineRows(record, formatInstant).map((t) => (
+            <li key={t.key}>
+              <span className="record-when">{t.at}</span>
+              <span className="record-who">{t.who}</span>
+              <span>{t.link === undefined ? t.what : <Link to={t.link}>{t.what}</Link>}</span>
+            </li>
+          ))}
+        </ol>
+      </Card>
+    </div>
+  );
+}

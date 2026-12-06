@@ -1,0 +1,198 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ExceptionRecord as Record } from "../api/exceptions";
+import {
+  exceptionRecord,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  sentBody,
+} from "../test/fixtures";
+import ExceptionRecord from "./ExceptionRecord";
+
+const MANAGE = ["ViewFleet", "ManageExceptions"];
+const OPEN = exceptionRecord({
+  moves: ["acknowledge", "action", "close", "assign"],
+  assignees: [
+    { userId: "u1", displayName: "T. Mokoena", role: "CONTROLLER" },
+    { userId: "u2", displayName: "Sandbox Controller", role: "CONTROLLER" },
+  ],
+});
+
+// Answers the record's read with each body in turn, and each move with the
+// status and body given.
+function stub(
+  reads: { status: number; body: unknown }[],
+  move?: { status: number; body: unknown },
+) {
+  let n = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestedUrl(input);
+      if (init?.method === "POST" && move) return Promise.resolve(respond(move.status, move.body));
+      if (url === "/api/exceptions/r1") {
+        const r = reads[Math.min(n, reads.length - 1)];
+        n += 1;
+        return Promise.resolve(respond(r.status, r.body));
+      }
+      return Promise.resolve(respond(404, { code: "not_found", message: "no" }));
+    }),
+  );
+}
+
+function reads(): string[] {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter((c) => c[1]?.method !== "POST")
+    .map((c) => requestedUrl(c[0]));
+}
+
+// The moves the page sent, as [path, body], in order.
+function posts(): [string, unknown][] {
+  return vi
+    .mocked(fetch)
+    .mock.calls.flatMap((c, i): [string, unknown][] =>
+      c[1]?.method === "POST" ? [[requestedUrl(c[0]), sentBody(i)]] : [],
+    );
+}
+
+function render(capabilities: string[]) {
+  return renderWithActor(<ExceptionRecord exceptionId="r1" />, { capabilities, withRouter: true });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("ExceptionRecord", () => {
+  it("shows the record with no actions to a reader without ManageExceptions", async () => {
+    stub([{ status: 200, body: { ...OPEN, moves: [], assignees: null } }]);
+    render(["ViewFleet"]);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Tread below removal threshold (FR-EXC-020)",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Raised", { selector: ".tr-badge, .tr-badge *" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    const timeline = screen.getByRole("list", { name: "Timeline" });
+    expect(within(timeline).getByText("System")).toBeInTheDocument();
+  });
+
+  it("offers the moves the server allows to a holder of ManageExceptions", async () => {
+    stub([{ status: 200, body: OPEN }]);
+    render(MANAGE);
+    expect(await screen.findByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark actioned" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  });
+
+  // FR-EXC-009: a close needs a note, refused in the field before any write.
+  it("refuses an empty close note in the field and sends the trimmed note", async () => {
+    const user = userEvent.setup();
+    const closed = exceptionRecord({
+      exception: { state: "CLOSED", open: false, closedAt: "2026-12-06T11:00:00Z" },
+      closedBecause: "BY_HAND",
+      closedByName: "T. Mokoena",
+      resolutionNote: "replaced",
+    });
+    stub([{ status: 200, body: OPEN }], { status: 200, body: closed });
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Close" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
+    expect(within(dialog).getByText("Say what was done.")).toBeInTheDocument();
+    expect(posts()).toEqual([]);
+    await user.type(within(dialog).getByRole("textbox", { name: "What was done" }), "  replaced  ");
+    await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
+    await waitFor(() => {
+      expect(posts()).toEqual([["/api/exceptions/r1/close", { note: "replaced" }]]);
+    });
+  });
+
+  // U264 item 2: the action note is optional, and an empty one is none.
+  it("sends null for an empty action note", async () => {
+    const user = userEvent.setup();
+    stub([{ status: 200, body: OPEN }], { status: 200, body: OPEN });
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Mark actioned" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Mark actioned" }));
+    await waitFor(() => {
+      expect(posts()).toEqual([["/api/exceptions/r1/action", { note: null }]]);
+    });
+  });
+
+  // Review Focus 4: a second tap, or a move from a stale page, shows the
+  // server's words and reads the record again (red team M4).
+  it("shows a TY030 refusal and reads the record again", async () => {
+    const user = userEvent.setup();
+    stub([{ status: 200, body: OPEN }], {
+      status: 422,
+      body: {
+        code: "TY030",
+        message: "this exception is acknowledged; only a raised exception is acknowledged",
+      },
+    });
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Acknowledge" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "this exception is acknowledged; only a raised exception is acknowledged",
+    );
+    await waitFor(() => expect(reads().filter((u) => u === "/api/exceptions/r1")).toHaveLength(2));
+  });
+
+  it("assigns through Change, Nobody first", async () => {
+    const user = userEvent.setup();
+    stub([{ status: 200, body: OPEN }], { status: 200, body: OPEN });
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Change" }));
+    const picker = screen.getByRole("combobox", { name: "Assign to" });
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Nobody", "T. Mokoena", "Sandbox Controller"]);
+    await user.selectOptions(picker, "u2");
+    await waitFor(() => {
+      expect(posts()).toEqual([["/api/exceptions/r1/assignee", { userId: "u2" }]]);
+    });
+  });
+
+  it("says how a closed record closed and offers nothing", async () => {
+    const closed: Record = exceptionRecord({
+      exception: { state: "CLOSED", open: false, closedAt: "2026-12-06T11:00:00Z" },
+      closedBecause: "BY_HAND",
+      closedByName: "T. Mokoena",
+      resolutionNote: "replaced",
+    });
+    stub([{ status: 200, body: closed }]);
+    render(MANAGE);
+    expect(
+      await screen.findByText("Closed by T. Mokoena on 06 Dec 2026 13:00: replaced"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+  });
+
+  it("says there is no such exception on a 404, with the way back", async () => {
+    stub([
+      { status: 404, body: { code: "not_found", message: "no such exception in this fleet" } },
+    ]);
+    render(MANAGE);
+    expect(
+      await screen.findByRole("heading", { name: "No such exception in this fleet." }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to exceptions" })).toHaveAttribute(
+      "href",
+      "/exceptions",
+    );
+  });
+});

@@ -33,6 +33,31 @@ export function exceptionStateLabel(code: string): string {
   return EXCEPTION_STATE_LABELS[code] ?? code;
 }
 
+// Why a record closed (TYRE-243 D1), lower case to follow "Closed: ".
+const EXCEPTION_CLOSURE_LABELS: Record<string, string> = {
+  BY_HAND: "closed by hand",
+  TYRE_LEFT: "the tyre left its position",
+  CLEARED: "no longer under this rule",
+  RULE_DISABLED: "the rule was turned off",
+  INSPECTION_VOIDED: "the inspection was voided",
+};
+
+export function exceptionClosureLabel(code: string): string {
+  return EXCEPTION_CLOSURE_LABELS[code] ?? code;
+}
+
+// A record's timeline in words (FR-EXC-011). An entry with no actor was
+// written by the pass, which binds none (TYRE-243 D3).
+export const TIMELINE_WORDS = {
+  system: "System",
+  raisedFrom: (when: string) => `Raised from the inspection of ${when}`,
+  acknowledged: "Acknowledged",
+  assignedTo: (name: string) => `Assigned to ${name}`,
+  unassigned: "Unassigned",
+  actioned: "Marked actioned",
+  closed: "Closed",
+} as const;
+
 // U18: exceptions are judged at the inspection's submitted_at, the
 // register and value at risk today, unit status on the tenant's day. The
 // page says which beside every figure, from the wire's own judgedAt.

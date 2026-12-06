@@ -8,6 +8,7 @@ import { ActorContext } from "../auth/actorContext";
 import type { Me } from "../auth/me";
 import type { FitmentHistoryRow, OpenFitment, Unit, UnitPosition } from "../api/units";
 import type { DashboardBody, ExceptionRow, SpareRow, TyreAtRisk } from "../api/dashboard";
+import type { ExceptionRecord } from "../api/exceptions";
 import type { InspectionDetail, InspectionReading, UnitInspection } from "../api/inspections";
 import type { Money } from "../api/money";
 import type { CaptureContext } from "../capture/captureContext";
@@ -618,5 +619,49 @@ export function captureContext(overrides: Partial<CaptureContext> = {}): Capture
     },
     cohortWearRateMmPerMonth: { "STEER:FIXED": 0.8 },
     ...overrides,
+  };
+}
+
+// One exception record as GET /api/exceptions/{id} answers it (TYRE-243 D7):
+// open, raised by the system from the sheet it was last seen on.
+export function exceptionRecord(
+  overrides: Omit<Partial<ExceptionRecord>, "exception"> & {
+    exception?: Partial<ExceptionRow>;
+  } = {},
+): ExceptionRecord {
+  const { exception, ...rest } = overrides;
+  return {
+    exception: exceptionRow({ subjectId: "t1", id: "r1", ...exception }),
+    raisedInspectionId: "i1",
+    raisedInspectionAt: "2026-07-23T05:46:30Z",
+    actionNote: null,
+    resolutionNote: null,
+    closedById: null,
+    closedByName: null,
+    closedBecause: null,
+    resolvingEventId: null,
+    resolvingEventType: null,
+    resolvingEventAt: null,
+    resolvingInspectionId: null,
+    resolvingInspectionAt: null,
+    moves: [],
+    assignees: null,
+    timeline: [
+      {
+        at: "2026-07-23T05:47:00Z",
+        actorId: null,
+        actorName: null,
+        stateBefore: null,
+        stateAfter: "RAISED",
+        assigneeBeforeName: null,
+        assigneeAfterId: null,
+        assigneeAfterName: null,
+        note: null,
+        closedBecause: null,
+        inspectionId: "i1",
+        inspectionAt: "2026-07-23T05:46:30Z",
+      },
+    ],
+    ...rest,
   };
 }

@@ -136,6 +136,11 @@ export function exceptionsKey(tenantKey: string, params: ExceptionsParams = {}):
   return ["exceptions", tenantKey, params];
 }
 
+// One exception record (TYRE-243), made stale by each move on it.
+export function exceptionRecordKey(tenantKey: string, id: string): QueryKey {
+  return ["exception", tenantKey, id];
+}
+
 export function atRiskKey(tenantKey: string, depot?: string): QueryKey {
   return ["at-risk", tenantKey, depot ?? null];
 }
