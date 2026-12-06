@@ -26,11 +26,17 @@ export interface PositionState {
   exceptions: ExceptionRow[];
 }
 
-function rowsAt(unitId: string, code: string, rows: ExceptionRow[]): ExceptionRow[] {
+function rowsAt(unit: Unit, code: string, rows: ExceptionRow[]): ExceptionRow[] {
   // A dual-mate row names both ends (positionCode2). Codes repeat across a
   // rig's units, so a row counts on its own unit only (lessons 2026-08-26).
+  // A record whose tyre has left its position stays open until a pass runs,
+  // and judges neither end in the meantime (app.tyre_holds_position's test).
+  const holds = (r: ExceptionRow) =>
+    r.tyreId === null ||
+    unit.positions.some((p) => p.code === r.positionCode && p.fitment?.tyreId === r.tyreId);
   return rows.filter(
-    (r) => r.vehicleId === unitId && (r.positionCode === code || r.positionCode2 === code),
+    (r) =>
+      r.vehicleId === unit.id && (r.positionCode === code || r.positionCode2 === code) && holds(r),
   );
 }
 
@@ -47,7 +53,7 @@ export function positionStates(unit: Unit, condition: UnitCondition): Map<string
   const { latest, exceptions } = condition;
   const states = new Map<string, PositionState>();
   for (const position of unit.positions) {
-    const rows = rowsAt(unit.id, position.code, exceptions);
+    const rows = rowsAt(unit, position.code, exceptions);
     const state = (
       why: PositionWhy,
       c: Condition | null,
