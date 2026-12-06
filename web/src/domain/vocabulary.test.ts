@@ -6,6 +6,7 @@ import {
   basisLabel,
   conditionLabel,
   costSourceLabel,
+  exceptionClosureLabel,
   exceptionStateLabel,
   distanceSourceLabel,
   INFLATION_BAND_KEYS,
@@ -134,6 +135,21 @@ describe("exceptionStateLabel", () => {
       ["RAISED", "ACKNOWLEDGED", "ACTIONED", "CLOSED", "SUPPRESSED"].map(exceptionStateLabel),
     ).toEqual(["Raised", "Acknowledged", "Actioned", "Closed", "Suppressed"]);
     expect(exceptionStateLabel("REOPENED")).toBe("REOPENED");
+  });
+
+  it("words why a record closed, and passes an unknown code through", () => {
+    expect(
+      ["BY_HAND", "TYRE_LEFT", "CLEARED", "RULE_DISABLED", "INSPECTION_VOIDED"].map(
+        exceptionClosureLabel,
+      ),
+    ).toEqual([
+      "closed by hand",
+      "the tyre left its position",
+      "no longer under this rule",
+      "the rule was turned off",
+      "the inspection was voided",
+    ]);
+    expect(exceptionClosureLabel("ARCHIVED")).toBe("ARCHIVED");
   });
 
   it("names nobody assigned and the empty closed and all lists", () => {

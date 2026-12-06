@@ -46,6 +46,7 @@ const FleetSettings = lazy(() =>
 );
 const Dashboard = lazy(() => import("./dashboard/Dashboard"));
 const Exceptions = lazy(() => import("./dashboard/Exceptions"));
+const ExceptionRecord = lazy(() => import("./dashboard/ExceptionRecord"));
 const AtRisk = lazy(() => import("./dashboard/AtRisk"));
 
 // FR-DSH-001: a ViewFleet actor lands on the dashboard, rendered here at
@@ -94,6 +95,14 @@ export function InspectionRoute() {
   return (
     <InspectionPage key={`${unitId}/${inspectionId}`} unitId={unitId} inspectionId={inspectionId} />
   );
+}
+
+// TYRE-243 D9: one exception record, keyed on its id so a dialog or a
+// refusal never carries over to another record.
+export function ExceptionRoute() {
+  const { exceptionId } = useParams();
+  if (!exceptionId) return <NotFound />;
+  return <ExceptionRecord key={exceptionId} exceptionId={exceptionId} />;
 }
 
 // A destination someone navigated to says why it is refused; a menu item
@@ -211,6 +220,14 @@ export function AppRoutes() {
           element={
             <AdminRoute capability="ViewFleet">
               <Exceptions />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/exceptions/:exceptionId"
+          element={
+            <AdminRoute capability="ViewFleet">
+              <ExceptionRoute />
             </AdminRoute>
           }
         />

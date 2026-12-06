@@ -16,6 +16,7 @@ import {
   requestedUrl,
   respond,
   testQueryClient,
+  exceptionRecord,
   unit,
   unitInspection,
   unitPosition,
@@ -135,6 +136,22 @@ describe("AppRoutes", () => {
     mockListsByPath();
     renderAt("/at-risk", actor(["ViewFleet", "ViewValuation"]));
     expect(await screen.findByRole("heading", { level: 1, name: "Value at risk" })).toBeDefined();
+  });
+
+  // TYRE-243 D9: a record opens from the list under the list's own gate.
+  it("opens /exceptions/:exceptionId for ViewFleet and refuses it out loud without", async () => {
+    mockFetchJson(200, exceptionRecord());
+    renderAt("/exceptions/r1", actor(["ViewFleet"]));
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Tread below removal threshold (FR-EXC-020)",
+      }),
+    ).toBeDefined();
+    cleanup();
+    mockFetchJson(200, exceptionRecord());
+    renderAt("/exceptions/r1", actor(["CaptureInspection"]));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission");
   });
 
   it("renders a not-found view for an unknown path", () => {
