@@ -638,10 +638,17 @@ gate and nothing more.
     only when a record cites an inspection it does not know, and a record
     last seen earlier shows at its position
     (`web/src/fleet/unit/condition.view.ts:27-80`).
-18. **The guard checks a system close's reason against the facts** (red
-    team round 1), so a raw statement cannot close a record with a reason
-    that is not true. The last-seen columns stay writable by the app role:
-    the audit log names the actor of every such write (`000056:14-85`).
+18. **The guard checks a system close's reason against the facts, and
+    holds the last-seen columns** (red team round 1; review 0, findings F1
+    and AOA-A). A raw statement cannot close a record with a reason that is
+    not true: the clearance test is one function the pass and the guard
+    both call, a rule that never clears is never closed as cleared, and the
+    inspection a record cites can only move to a standing sheet that read
+    its unit. The last-seen figures change only with the inspection they
+    come from, and the pass rewrites any that differ from the view's. An
+    earlier form of this call accepted raw writes to those columns because
+    the audit log would name their actor; with no actor bound it names
+    none, which is how the pass itself writes (`evaluate.go`).
 
 ## Left to the builder
 
