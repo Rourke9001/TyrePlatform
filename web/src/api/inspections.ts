@@ -134,9 +134,11 @@ async function readPair(unitId: string) {
 // The unit's open records, raised from app.v_exception and stored
 // (TYRE-243), are facts, and a record last seen on an older sheet is still
 // open, so nothing here drops or rejects one (ruling R1). Ordering sheets
-// by instant here would copy SQL's latest-sheet rule (lessons 2026-11-05);
-// an inspection id neither read knows is the one sign the two reads
-// straddled a capture or a void, so that alone earns one more read.
+// by instant here would copy SQL's latest-sheet rule (lessons 2026-11-05),
+// so an inspection id neither read knows earns one more read: the two reads
+// may have straddled a capture or a void. The list read is its first page
+// only, so a record last seen on a sheet older than that page earns the
+// same read on every load.
 export async function fetchUnitCondition(unitId: string): Promise<UnitCondition> {
   let pair = await readPair(unitId);
   if (pair.exceptions.some((row) => !pair.known.has(row.inspectionId))) {
