@@ -141,10 +141,10 @@ BEGIN
      AND has_any_column_privilege(current_user, c.oid, 'UPDATE')
      AND c.relname NOT IN (
        'app_user', 'axle_configuration', 'combination',
-       'configuration', 'depot', 'display_code_counter',
+       'depot', 'display_code_counter',
        'exception_rule', 'fitment', 'inspection_schedule',
        'notification', 'operating_group', 'photo', 'position', 'retread_job',
-       'target_pressure', 'tyre_brand', 'tyre_pattern',
+       'tyre_brand', 'tyre_pattern',
        'tyre_size', 'user_depot', 'valuation_snapshot',
        'vehicle', 'vehicle_tag', 'vehicle_tag_map',
        -- inspection's grant is (state, void_reason) alone (000040, FR-INS-012);
@@ -1930,25 +1930,9 @@ BEGIN
     RAISE EXCEPTION 'FAIL: % measured after the raised-minimum probe, expected 26', n; END IF;
 END $$;
 
--- No configured minimum is not the same as a minimum of zero: an
--- unconfigured tenant gets no rate and is told why, never a rate computed
--- from a hard-coded 1,000km that nobody chose. Same +infinity trick as the
--- no-policy valuation probe (DR-014a).
-BEGIN;
-DO $$
-DECLARE n int;
-BEGIN
-  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  UPDATE app.configuration SET effective_from = 'infinity'
-   WHERE tenant_id = '11111111-1111-1111-1111-111111111111'
-     AND key = 'wear_rate_min_distance_km';
-  SELECT count(*) FILTER (WHERE wear_rate_status = 'NO_MIN_DISTANCE_POLICY')
-    INTO n FROM app.v_tyre_wear_rate;
-  IF n <> 27 THEN
-    RAISE EXCEPTION 'FAIL: % rows report no minimum-distance policy, expected 27', n; END IF;
-  RAISE NOTICE 'PASS  the minimum separation is configuration; unconfigured means no rate, with the reason';
-END $$;
-ROLLBACK;
+-- No configured minimum is not a minimum of zero: db/tests/005_privileged.sql
+-- P35. Rows are written once (000069), so only a superuser can remove a
+-- configured tenant's key.
 
 DO $$
 DECLARE n int;
@@ -11968,8 +11952,9 @@ BEGIN
   END IF;
 
   -- threshold_policy and configuration have no route; their writers are the
-  -- seeds, migrations and the owning role, and app_rw holds the grants. The
-  -- policy row is dated a day ahead so nothing above prices under it.
+  -- seeds, migrations and the owning role. Both are written once (000054,
+  -- 000069), so an INSERT is the one write to file. The policy row is dated
+  -- a day ahead so nothing above prices under it.
   INSERT INTO app.threshold_policy (id, tenant_id, axle_class, retread_threshold_mm,
                                     max_retreads, effective_from)
   VALUES (tp, bac, 'DRIVE', 4.0, 2, now() + interval '1 day');
@@ -11983,12 +11968,6 @@ BEGIN
   a := pg_temp.t72_one('configuration', cf, 'INSERT', bac, act);
   IF a.before IS NOT NULL OR a.after->'value' IS DISTINCT FROM '"one"'::jsonb THEN
     RAISE EXCEPTION 'FAIL 72b: the configuration row is filed with before % and value %', a.before, a.after->'value';
-  END IF;
-  UPDATE app.configuration SET value = '"two"' WHERE id = cf;
-  a := pg_temp.t72_one('configuration', cf, 'UPDATE', bac, act);
-  IF a.before->'value' IS DISTINCT FROM '"one"'::jsonb
-     OR a.after->'value' IS DISTINCT FROM '"two"'::jsonb THEN
-    RAISE EXCEPTION 'FAIL 72b: the configuration edit is filed as % to %', a.before->'value', a.after->'value';
   END IF;
 
   -- vehicle_tag and the map: the unit edit's statements (units.go), with
@@ -19178,6 +19157,129 @@ DROP FUNCTION pg_temp.t84_fit(text);
 DROP FUNCTION pg_temp.t84_sheet(uuid, timestamptz, jsonb);
 DROP FUNCTION pg_temp.t84_says(text, text, text);
 DROP FUNCTION pg_temp.t84_record(text, uuid);
+
+\echo '== 85. TYRE-432: configuration and pressure target rows are written once, one per scope and instant, and never back-dated (U267, U268, FR-CFG-051, FR-VAL-020; as BAC, rolled back)'
+-- One statement through pg_temp.t76_try, failed by case name unless it reads
+-- exactly as wanted.
+CREATE FUNCTION pg_temp.t85_expect(p_case text, p_sql text, p_want text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text := pg_temp.t76_try(p_sql);
+BEGIN
+  IF got IS DISTINCT FROM p_want THEN
+    RAISE EXCEPTION 'FAIL %: read %, not %', p_case, got, p_want;
+  END IF;
+END $fn$;
+
+\echo '== 85a. the app role edits neither table, an upsert onto a row at the same instant included'
+BEGIN;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        tp  constant uuid := md5('11111111-1111-1111-1111-111111111111tgtp-STEER')::uuid;
+        cf  uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  SELECT c.id INTO cf FROM app.configuration c
+   WHERE c.tenant_id = bac AND c.key = 'tread_bands' ORDER BY c.effective_from DESC LIMIT 1;
+  IF cf IS NULL OR NOT EXISTS (SELECT 1 FROM app.target_pressure p WHERE p.id = tp) THEN
+    RAISE EXCEPTION 'FAIL 85a: BAC''s tread_bands row or STEER target is not visible, so the refusals below prove nothing';
+  END IF;
+  PERFORM pg_temp.t85_expect('85a configuration UPDATE',
+    format('UPDATE app.configuration SET value = value WHERE id = %L', cf),
+    '42501 permission denied for table configuration');
+  PERFORM pg_temp.t85_expect('85a target_pressure UPDATE',
+    format('UPDATE app.target_pressure SET target_kpa = target_kpa WHERE id = %L', tp),
+    '42501 permission denied for table target_pressure');
+  -- The upsert a hand-fixer reaches for once the constraint names the scope.
+  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+  VALUES (bac, 't85a_probe', '"one"', now() + interval '1 day');
+  PERFORM pg_temp.t85_expect('85a configuration upsert',
+    format('INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, now() + interval %L)
+            ON CONFLICT ON CONSTRAINT configuration_one_row_per_instant DO UPDATE SET value = EXCLUDED.value',
+           bac, 't85a_probe', '"two"', '1 day'),
+    '42501 permission denied for table configuration');
+  RAISE NOTICE 'PASS  85a an UPDATE of either table, and an upsert onto a configuration row, is refused for privilege';
+END $$;
+ROLLBACK;
+
+\echo '== 85b. two rows in one scope at one instant are refused, a NULL size included, and another class at that instant is not (TYRE-425)'
+BEGIN;
+DO $$
+DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
+        inst constant timestamptz := now() + interval '1 day';
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+  VALUES (bac, 'tread_bands', '[[0,7],[8,null]]', inst);
+  PERFORM pg_temp.t85_expect('85b configuration tie',
+    format('INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, %L)',
+           bac, 'tread_bands', '[[0,5],[6,null]]', inst),
+    '23505 duplicate key value violates unique constraint "configuration_one_row_per_instant"');
+  -- NULLS NOT DISTINCT: a NULL size is a scope of its own, which a plain
+  -- UNIQUE would let tie.
+  INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from)
+  VALUES (bac, NULL, 'DRIVE', 760, inst);
+  PERFORM pg_temp.t85_expect('85b target_pressure tie',
+    format('INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, NULL, %L, 770, %L)',
+           bac, 'DRIVE', inst),
+    '23505 duplicate key value violates unique constraint "target_pressure_one_row_per_instant"');
+  PERFORM pg_temp.t85_expect('85b control, another class at the instant',
+    format('INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, NULL, %L, 770, %L)',
+           bac, 'TRAILER', inst),
+    'ok');
+  RAISE NOTICE 'PASS  85b one row per scope and instant on both tables, the NULL size included; another class at the instant is accepted';
+END $$;
+ROLLBACK;
+
+\echo '== 85g. the catalogue: both constraints, the triggers enabled and invoker with the pin, and no UPDATE on either table'
+DO $$
+DECLARE def text; t text; fn text; bad text;
+BEGIN
+  SELECT pg_get_constraintdef(k.oid) INTO def FROM pg_constraint k
+   WHERE k.conrelid = 'app.configuration'::regclass AND k.conname = 'configuration_one_row_per_instant';
+  IF def IS DISTINCT FROM 'UNIQUE NULLS NOT DISTINCT (tenant_id, key, effective_from)' THEN
+    RAISE EXCEPTION 'FAIL 85g: configuration_one_row_per_instant read %, not UNIQUE NULLS NOT DISTINCT (tenant_id, key, effective_from)', COALESCE(def, 'absent');
+  END IF;
+  SELECT pg_get_constraintdef(k.oid) INTO def FROM pg_constraint k
+   WHERE k.conrelid = 'app.target_pressure'::regclass AND k.conname = 'target_pressure_one_row_per_instant';
+  IF def IS DISTINCT FROM 'UNIQUE NULLS NOT DISTINCT (tenant_id, size_id, axle_class, effective_from)' THEN
+    RAISE EXCEPTION 'FAIL 85g: target_pressure_one_row_per_instant read %, not UNIQUE NULLS NOT DISTINCT (tenant_id, size_id, axle_class, effective_from)', COALESCE(def, 'absent');
+  END IF;
+  FOREACH t IN ARRAY ARRAY['configuration', 'target_pressure'] LOOP
+    SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
+     WHERE g.tgrelid = ('app.' || t)::regclass AND g.tgname = t || '_written_once' AND g.tgenabled = 'O';
+    IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %' || t || '_is_written_once()' THEN
+      RAISE EXCEPTION 'FAIL 85g: %_written_once read %, not an enabled BEFORE UPDATE row trigger', t, COALESCE(def, 'absent');
+    END IF;
+  END LOOP;
+  SELECT string_agg(f, ', ') INTO bad
+    FROM unnest(ARRAY['configuration_is_written_once', 'target_pressure_is_written_once']) f
+   WHERE NOT EXISTS (SELECT 1 FROM pg_proc p
+                      WHERE p.pronamespace = 'app'::regnamespace AND p.proname = f
+                        AND NOT p.prosecdef
+                        AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false));
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 85g: % read absent, definer or unpinned, not invoker with the pin', bad;
+  END IF;
+  IF has_any_column_privilege(current_user, 'app.configuration'::regclass, 'UPDATE')
+     OR has_any_column_privilege(current_user, 'app.target_pressure'::regclass, 'UPDATE') THEN
+    RAISE EXCEPTION 'FAIL 85g: the app role read an UPDATE right on configuration or target_pressure, not none';
+  END IF;
+  RAISE NOTICE 'PASS  85g both constraints, the triggers enabled and invoker with the pin, and no UPDATE on either table';
+END $$;
+
+\echo '== 85z. nothing section 85 staged outlives its rollback'
+DO $$
+DECLARE n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*) INTO n FROM app.target_pressure;
+  IF n <> 4 OR EXISTS (SELECT 1 FROM app.configuration WHERE key LIKE 't85%') THEN
+    RAISE EXCEPTION 'FAIL 85z: BAC holds % pressure targets, not 4, or a t85 configuration key', n;
+  END IF;
+  RAISE NOTICE 'PASS  85z BAC still holds its 4 pressure targets and no t85 key';
+END $$;
+DROP FUNCTION pg_temp.t85_expect(text, text, text);
 
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
