@@ -317,9 +317,11 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = 'TY030',
           MESSAGE = 'this exception cannot close because its rule was turned off: the rule is still turned on';
       END IF;
+    -- NEW, so the stored close cites the voided sheet: a repoint in the
+    -- same statement can only name a standing one (review 1 R1-3).
     ELSIF NEW.closed_because = 'INSPECTION_VOIDED' THEN
       IF NOT EXISTS (SELECT 1 FROM app.inspection i
-                      WHERE i.tenant_id = OLD.tenant_id AND i.id = OLD.inspection_id AND i.state = 'VOIDED') THEN
+                      WHERE i.tenant_id = OLD.tenant_id AND i.id = NEW.inspection_id AND i.state = 'VOIDED') THEN
         RAISE EXCEPTION USING ERRCODE = 'TY030',
           MESSAGE = 'this exception cannot close as voided: the inspection it was last seen on is not voided';
       END IF;
