@@ -431,12 +431,13 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 			return
 		}
 
-		var id uuid.UUID
+		var id, tenant uuid.UUID
 		var created bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.CaptureInspection); err != nil {
 				return err
 			}
+			tenant = a.TenantID
 			// FR-AUT-005 on the write path, judged over the capture
 			// (FR-OFF-015 as amended; the owner's 20 Oct answer): a driver may
 			// submit a unit they held at some instant of the capture window,
@@ -479,6 +480,8 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		if created {
+			// A replay created nothing, so there is nothing new to evaluate.
+			evaluateAfter(r.Context(), s, tenant)
 			status = http.StatusCreated
 		}
 		writeStatus(r.Context(), w, status, map[string]string{"inspectionId": id.String()})

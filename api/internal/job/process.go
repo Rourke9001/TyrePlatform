@@ -37,7 +37,7 @@ func RunDaily(ctx context.Context, getenv func(string) string, out io.Writer) in
 	}
 	s, err := openStore(ctx, dsn)
 	if err != nil {
-		log.Error(EventFailed, append([]any{"event", EventFailed, "stage", "connect"}, failureAttrs(err)...)...)
+		log.Error(EventFailed, append([]any{"event", EventFailed, "stage", "connect"}, store.FailureAttrs(err)...)...)
 		return 1
 	}
 	defer s.Close()

@@ -1,8 +1,9 @@
 // Package store owns the database connection and the request-context
 // transaction pattern. A request's queries go through InActorTx, which binds
 // the tenant and the actor together and resolves the role from app_user; the
-// daily job's go through InTenantTx, which binds the tenant alone, for work
-// with no actor to resolve. A query on the bare pool has neither bound, and
+// daily job's and the after-event exception pass's go through InTenantTx,
+// which binds the tenant alone, for work with no actor to resolve. A query on
+// the bare pool has neither bound, and
 // RLS returns it nothing; the job's tenant listing is the one statement run
 // there (non-negotiable rule 1, api/CLAUDE.md, ADR-0025).
 package store
@@ -110,7 +111,9 @@ func (s *Store) Pool() *pgxpool.Pool {
 // InTenantTx runs fn with app.tenant_id bound for RLS via set_config(...,
 // true), the parameterisable SET LOCAL: the binding dies with the
 // transaction so a pooled connection cannot carry one tenant's context into
-// the next request (rule 1).
+// the next request (rule 1). Its callers are the daily job and the
+// after-event exception pass, which a handler runs only once its own actor
+// transaction has passed its capability check and committed (TYRE-243 D3).
 func (s *Store) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn func(pgx.Tx) error) error {
 	// READ COMMITTED is pinned: the daily job's statement after its per-tenant
 	// lock must see what the lock's last holder committed (ADR-0025).

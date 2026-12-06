@@ -1113,6 +1113,10 @@ func plantDepotFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label
 		{"axle_divergence_warn_mm", "3"},
 		{"reading_staleness_days", "28"},
 		{"wear_rate_min_distance_km", "1000"},
+		// app.submit_inspection refuses TY005 without the count (000060), and
+		// the exception pass tests submit on this fixture (TYRE-243).
+		{"tread_reading_count", "3"},
+		{"tread_capture_granularity_mm", "1.0"},
 	} {
 		_, err := admin.Exec(ctx,
 			`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
@@ -1173,7 +1177,25 @@ func plantDepotFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label
 		require.NoError(t, err)
 		require.NoError(t, tx.Commit(ctx))
 	}
+	// Each unit now carries one FR-EXC-020 record, as after the first pass
+	// in a deployed fleet (TYRE-243 D10).
+	evaluateFor(t, ctx, admin, tenantID)
 	return f
+}
+
+// evaluateFor runs the exception pass for one tenant in one admin
+// transaction, as the after-event pass does: the tenant bound and no actor,
+// so its writes read as the system's (TYRE-243 D3).
+func evaluateFor(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) {
+	t.Helper()
+	tx, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
+	_, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID.String())
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `SELECT app.evaluate_exceptions()`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
 }
 
 // assignDepot gives userID FR-AUT-006's depot scope: app.v_actor_depot reads

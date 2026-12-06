@@ -1,4 +1,4 @@
-package job
+package store_test
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/store"
 )
 
 // No error text reaches a failure line (NFR-PRV-007).
@@ -28,6 +30,6 @@ func TestFailureAttrsCarryNoErrorText(t *testing.T) {
 			[]any{"error_type", "context.deadlineExceededError"}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) { require.Equal(t, tt.want, failureAttrs(tt.err)) })
+		t.Run(tt.name, func(t *testing.T) { require.Equal(t, tt.want, store.FailureAttrs(tt.err)) })
 	}
 }
