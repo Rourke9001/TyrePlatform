@@ -232,7 +232,7 @@ The pass does three things, in this order.
 
 | # | Case | Result |
 |---|---|---|
-| C1 | The record has a tyre and the tyre no longer holds its position | CLOSED because the tyre left. `resolving_event_id` = the tyre's latest `REMOVED` or `ROTATED` event recorded at or after the record's `raised_at`, or NULL when there is none |
+| C1 | The record has a tyre and the tyre no longer holds its position | CLOSED because the tyre left. `resolving_event_id` = the latest `REMOVED` or `ROTATED` event that took this tyre off this unit and position, or NULL when there is none |
 | C2 | The view raises the same rule and subject and the tyre still holds | stays open (see Refresh) |
 | C3 | The rule is disabled | CLOSED because the rule was disabled |
 | C4 | The record's last-seen inspection is voided | CLOSED because the inspection was voided |
@@ -241,9 +241,9 @@ The pass does three things, in this order.
 
 C1 can find no event: a fitment can be closed outside the movement
 functions (`000032` leaves the app role that one `UPDATE`), and the pass
-must not fail on it. A removal recorded before the raise cannot be the one,
-because the view would have marked the row resolved and nothing would have
-been raised.
+must not fail on it. The event is found by the fitment it ended, not by
+its time: a removal can commit after a pass that began later, and a tyre
+can have left another unit since (red team round 2).
 
 In C5 and in D1's table, "the view raises nothing" means no row for this
 record's rule and subject. A rule is its own exception (FR-EXC-006), so a
@@ -267,7 +267,9 @@ inspection than the record's last-seen one takes that inspection's figures
 record for its rule and subject becomes a new RAISED record, with one
 exception: no record is raised while a record of the same rule and subject
 exists that closed by hand or because the tyre left, and whose last-seen
-inspection is the view row's inspection (U264 item 7). A record closed for
+inspection is the view row's inspection (U264 item 7), or while the tyre
+has a removal or rotation recorded after that inspection, which covers a
+removal no pass saw. A record closed for
 any other reason never blocks a raise, so a rule enabled again, or a void
 that brings an earlier sheet back as the latest, raises afresh. A tyre taken off
 and refitted to the same position, a repaired one included, raises nothing
@@ -315,7 +317,7 @@ tenant's inspection tasks from being generated.
 |---|---|---|---|
 | Acknowledge | RAISED | nothing | `acknowledged_at` |
 | Mark actioned | RAISED, ACKNOWLEDGED | optional note | `actioned_at`, `action_note`; `acknowledged_at` too if it was empty |
-| Close by hand | RAISED, ACKNOWLEDGED, ACTIONED | a note that is not blank | `closed_at`, `closed_by`, `closed_because`, `resolution_note`; `acknowledged_at` too if it was empty |
+| Close by hand | RAISED, ACKNOWLEDGED, ACTIONED | a note that is not blank, and a bound actor | `closed_at`, `closed_by`, `closed_because`, `resolution_note`; `acknowledged_at` too if it was empty |
 | Close by the pass | any open state | D2's reason, with its event or inspection | `closed_at`, `closed_because` |
 | Assign | any open state | an eligible user, or nobody (D5) | no state change |
 
@@ -628,6 +630,18 @@ gate and nothing more.
 16. **`closed_because` names the reason; the pass writes no note text**
     (builder check, 6 Dec), so the raise rule and the web read a code, and
     a close with no event on record (`000032`) still satisfies the CHECK.
+17. **The unit screen keeps working over stored records** (planner and
+    red team, 6 Dec). `fetchUnitCondition` failed on any row not from the
+    unit's latest inspection (`web/src/api/inspections.ts:132-146`,
+    TYRE-325), which a record last seen on an older sheet (C6) fails for
+    good. It now compares no instants and never fails: it reads once more
+    only when a record cites an inspection it does not know, and a record
+    last seen earlier shows at its position
+    (`web/src/fleet/unit/condition.view.ts:27-80`).
+18. **The guard checks a system close's reason against the facts** (red
+    team round 1), so a raw statement cannot close a record with a reason
+    that is not true. The last-seen columns stay writable by the app role:
+    the audit log names the actor of every such write (`000056:14-85`).
 
 ## Left to the builder
 
