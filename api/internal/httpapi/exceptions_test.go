@@ -17,15 +17,19 @@ type exceptionsBody struct {
 	Scope      map[string]any `json:"scope"`
 	JudgedAt   string         `json:"judgedAt"`
 	Exceptions []struct {
-		RuleCode          string          `json:"ruleCode"`
-		Severity          string          `json:"severity"`
-		Urgent            bool            `json:"urgent"`
-		SubjectType       string          `json:"subjectType"`
-		FleetNumber       string          `json:"fleetNumber"`
-		PositionCode      *string         `json:"positionCode"`
-		ThresholdMm       *float64        `json:"thresholdMm"`
-		Detail            json.RawMessage `json:"detail"`
-		ResolvedByFitment bool            `json:"resolvedByFitment"`
+		ID           *uuid.UUID      `json:"id"`
+		RuleCode     string          `json:"ruleCode"`
+		Severity     string          `json:"severity"`
+		Urgent       bool            `json:"urgent"`
+		SubjectType  string          `json:"subjectType"`
+		FleetNumber  string          `json:"fleetNumber"`
+		PositionCode *string         `json:"positionCode"`
+		ThresholdMm  *float64        `json:"thresholdMm"`
+		Detail       json.RawMessage `json:"detail"`
+		State        string          `json:"state"`
+		Open         bool            `json:"open"`
+		RaisedAt     *string         `json:"raisedAt"`
+		AssigneeID   *uuid.UUID      `json:"assigneeId"`
 	} `json:"exceptions"`
 }
 
@@ -80,8 +84,13 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 		if e.Urgent {
 			urgent++
 		}
-		require.False(t, e.ResolvedByFitment)
 		require.NotEmpty(t, e.Detail)
+		// Stored records (TYRE-243 D7): each row is one, raised and open.
+		require.NotNil(t, e.ID)
+		require.Equal(t, "RAISED", e.State)
+		require.True(t, e.Open)
+		require.NotNil(t, e.RaisedAt)
+		require.Nil(t, e.AssigneeID)
 	}
 	require.Equal(t, 11, urgent)
 	require.Equal(t, map[string]int{"FR-EXC-020": 9, "FR-EXC-021": 1, "FR-EXC-022": 1, "FR-EXC-035": 6, "FR-EXC-036": 1, "FR-EXC-038": 1}, byRule)
@@ -106,6 +115,117 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 	require.NotEmpty(t, body.Exceptions)
 	for _, e := range body.Exceptions {
 		require.Equal(t, "HORSE", e.FleetNumber)
+	}
+
+	// The status and assignee filters (TYRE-243 D7): open is the default.
+	for _, c := range []struct {
+		query string
+		want  int
+	}{{"?state=closed", 0}, {"?state=all", 19}, {"?state=open", 19}, {"?assignee=me", 0}} {
+		rec = get(t, h, "/api/exceptions"+c.query, bacTenant, nomsa)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Len(t, body.Exceptions, c.want, c.query)
+	}
+	for _, c := range []struct{ query, message string }{
+		{"?state=loud", "state must be open, closed or all"},
+		{"?assignee=you", "assignee must be me"},
+	} {
+		rec = get(t, h, "/api/exceptions"+c.query, bacTenant, nomsa)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "invalid_submission", ref.Code)
+		require.Equal(t, c.message, ref.Message)
+	}
+}
+
+type exceptionRecordBody struct {
+	Exception struct {
+		ID    uuid.UUID `json:"id"`
+		State string    `json:"state"`
+	} `json:"exception"`
+	Moves     []string `json:"moves"`
+	Assignees *[]struct {
+		UserID      uuid.UUID `json:"userId"`
+		DisplayName string    `json:"displayName"`
+		Role        string    `json:"role"`
+	} `json:"assignees"`
+	Timeline []struct {
+		StateBefore *string `json:"stateBefore"`
+		StateAfter  string  `json:"stateAfter"`
+		ActorName   *string `json:"actorName"`
+		Note        *string `json:"note"`
+	} `json:"timeline"`
+}
+
+func TestGetExceptionReadsOneRecord(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "exception-read")
+	other, _ := plantTenant(t, ctx, admin, "exception-read-other")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	spare := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
+	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	managerB := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
+	assignDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
+	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
+	var id uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT id FROM app.exception WHERE tenant_id = $1 AND vehicle_id = $2`, f.Tenant, f.VehicleA).Scan(&id))
+	path := "/api/exceptions/" + id.String()
+
+	read := func(user uuid.UUID) exceptionRecordBody {
+		rec := get(t, h, path, f.Tenant.String(), user.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body exceptionRecordBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		return body
+	}
+	body := read(controller)
+	require.Equal(t, id, body.Exception.ID)
+	require.Equal(t, "RAISED", body.Exception.State)
+	require.Len(t, body.Timeline, 1)
+	require.Equal(t, "RAISED", body.Timeline[0].StateAfter)
+	require.Nil(t, body.Timeline[0].ActorName, "the pass raised it, so the timeline names no one")
+	require.Equal(t, []string{"acknowledge", "action", "close", "assign"}, body.Moves)
+	require.NotNil(t, body.Assignees)
+	offered := map[uuid.UUID]bool{}
+	for _, a := range *body.Assignees {
+		offered[a.UserID] = true
+	}
+	require.True(t, offered[controller])
+	require.True(t, offered[spare])
+
+	body = read(technician)
+	require.Equal(t, []string{}, body.Moves)
+	require.Nil(t, body.Assignees)
+
+	for _, c := range []struct {
+		path, tenant string
+		user         uuid.UUID
+	}{
+		{path, f.Tenant.String(), managerB},
+		{path, other.String(), stranger},
+		{"/api/exceptions/" + uuid.NewString(), f.Tenant.String(), controller},
+	} {
+		rec := get(t, h, c.path, c.tenant, c.user.String())
+		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "not_found", ref.Code)
+	}
+	rec := get(t, h, "/api/exceptions/not-a-uuid", f.Tenant.String(), controller.String())
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+
+	// Review Focus 5: a deactivated user is no longer offered.
+	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, spare)
+	require.NoError(t, err)
+	body = read(controller)
+	for _, a := range *body.Assignees {
+		require.NotEqual(t, spare, a.UserID)
 	}
 }
 

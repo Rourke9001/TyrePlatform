@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -14,17 +15,20 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// GET /api/exceptions: app.v_exception relayed row for row (B7 spec B7.2).
-// Every row is judged at its own sheet's submitted_at, not at now (U18),
-// which is why the body says judgedAt SUBMITTED_AT and each row carries the
-// threshold it was judged against. Open means not resolved_by_fitment
-// (U14); resolved rows are served only on request, since a dashboard that
-// keeps shouting about a tyre replaced last week trains users to ignore it.
+// GET /api/exceptions: the stored exception records the pass raises from
+// app.v_exception, read through app.v_exception_record (TYRE-243 D7). Every
+// row is judged at the sheet it was last seen on, not at now (U18), which is
+// why the body says judgedAt SUBMITTED_AT and each row carries the threshold
+// it was judged against. Open is the default: a record leaves it once it
+// closes (U264 item 6).
 type exceptionJSON struct {
+	ID            uuid.UUID  `json:"id"`
 	RuleCode      string     `json:"ruleCode"`
 	RuleName      string     `json:"ruleName"`
 	Severity      string     `json:"severity"`
 	Urgent        bool       `json:"urgent"`
+	State         string     `json:"state"`
+	Open          bool       `json:"open"`
 	SubjectType   string     `json:"subjectType"`
 	SubjectID     uuid.UUID  `json:"subjectId"`
 	VehicleID     uuid.UUID  `json:"vehicleId"`
@@ -50,16 +54,61 @@ type exceptionJSON struct {
 	ThresholdPct *float64 `json:"thresholdPct"`
 	// Rule-specific (000045 lists the keys per rule); relayed as-is rather
 	// than typed, since one struct would have to lie about every other rule.
-	Detail            json.RawMessage `json:"detail"`
-	ResolvedByFitment bool            `json:"resolvedByFitment"`
+	Detail         json.RawMessage `json:"detail"`
+	RaisedAt       string          `json:"raisedAt"`
+	AssigneeID     *uuid.UUID      `json:"assigneeId"`
+	AssigneeName   *string         `json:"assigneeName"`
+	AcknowledgedAt *string         `json:"acknowledgedAt"`
+	ActionedAt     *string         `json:"actionedAt"`
+	ClosedAt       *string         `json:"closedAt"`
+}
+
+// exceptionColumns is what every read of one record selects, in
+// scanException's order.
+const exceptionColumns = `
+	e.id, e.rule_code, e.rule_name, e.severity::text, e.urgent, e.state::text, e.open,
+	e.subject_type, e.subject_id, e.vehicle_id, e.fleet_number, e.unit_label,
+	e.depot_id, e.axle_class::text, e.position_code, e.position_code_2, e.is_spare,
+	e.tyre_id, e.display_code, e.inspection_id, e.observed_at, app.tenant_days_since(e.observed_at),
+	e.measure_mm::float8, e.measure_pct::float8, e.threshold_mm::float8, e.threshold_pct::float8,
+	e.detail, e.raised_at, e.assignee_id, e.assignee_name, e.acknowledged_at, e.actioned_at, e.closed_at`
+
+func scanException(row pgx.Row, e *exceptionJSON, extra ...any) error {
+	var raised time.Time
+	var acknowledged, actioned, closed *time.Time
+	dest := append([]any{&e.ID, &e.RuleCode, &e.RuleName, &e.Severity, &e.Urgent, &e.State, &e.Open,
+		&e.SubjectType, &e.SubjectID, &e.VehicleID, &e.FleetNumber, &e.UnitLabel,
+		&e.DepotID, &e.AxleClass, &e.PositionCode, &e.PositionCode2, &e.IsSpare,
+		&e.TyreID, &e.DisplayCode, &e.InspectionID, &e.ObservedAt, &e.ObservedAgeDays,
+		&e.MeasureMm, &e.MeasurePct, &e.ThresholdMm, &e.ThresholdPct,
+		&e.Detail, &raised, &e.AssigneeID, &e.AssigneeName, &acknowledged, &actioned, &closed}, extra...)
+	if err := row.Scan(dest...); err != nil {
+		return err
+	}
+	e.RaisedAt = instant(raised)
+	e.AcknowledgedAt, e.ActionedAt, e.ClosedAt = instantOrNil(acknowledged), instantOrNil(actioned), instantOrNil(closed)
+	return nil
+}
+
+// instant writes a stored stamp as UTC RFC 3339; the web shows it in the
+// tenant's zone (rule 6).
+func instant(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func instantOrNil(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := instant(*t)
+	return &s
 }
 
 type exceptionFilter struct {
-	depot           *uuid.UUID
-	severity        *string
-	rule            *string
-	vehicle         *uuid.UUID
-	includeResolved bool
+	depot    *uuid.UUID
+	severity *string
+	rule     *string
+	vehicle  *uuid.UUID
+	state    string
+	mine     bool
 }
 
 func listExceptions(s *store.Store) http.HandlerFunc {
@@ -80,7 +129,22 @@ func listExceptions(s *store.Store) http.HandlerFunc {
 		if raw := q.Get("rule"); raw != "" {
 			f.rule = &raw
 		}
-		f.includeResolved = boolParam(q, "includeResolved")
+		switch f.state = q.Get("state"); f.state {
+		case "":
+			f.state = "open"
+		case "open", "closed", "all":
+		default:
+			refuseInvalid(w, r, invalid("state", "must be open, closed or all"))
+			return
+		}
+		switch q.Get("assignee") {
+		case "":
+		case "me":
+			f.mine = true
+		default:
+			refuseInvalid(w, r, invalid("assignee", "must be me"))
+			return
+		}
 
 		var out []exceptionJSON
 		var scope scopeJSON
@@ -99,25 +163,26 @@ func listExceptions(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// loadExceptions composes the scope predicate and the filters onto the view.
-// The severity is bound as $2::app.severity so an unknown value is judged by
-// the cast (22P02, the canned 422), as listDepots does with ?type=. Position
-// code orders by length then text so '10' follows '9' (NFR-USE-012).
+// loadExceptions composes the scope predicate and the filters onto the
+// record view. The severity is bound as $2::app.severity so an unknown value
+// is judged by the cast (22P02, the canned 422), as listDepots does with
+// ?type=. Position code orders by length then text so '10' follows '9'
+// (NFR-USE-012); a closed record and its successor order newest first.
 func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFilter) ([]exceptionJSON, error) {
+	var assignee *uuid.UUID
+	if f.mine {
+		assignee = &a.UserID
+	}
 	rows, err := tx.Query(ctx, `
-		SELECT e.rule_code, e.rule_name, e.severity::text, e.urgent,
-		       e.subject_type, e.subject_id, e.vehicle_id, e.fleet_number, e.unit_label,
-		       e.depot_id, e.axle_class::text, e.position_code, e.position_code_2, e.is_spare,
-		       e.tyre_id, e.display_code, e.inspection_id, e.observed_at, app.tenant_days_since(e.observed_at),
-		       e.measure_mm::float8, e.measure_pct::float8, e.threshold_mm::float8, e.threshold_pct::float8,
-		       e.detail, e.resolved_by_fitment
-		  FROM app.v_exception e
+		SELECT `+exceptionColumns+`
+		  FROM app.v_exception_record e
 		 WHERE ($2::app.severity IS NULL OR e.severity = $2::app.severity)
 		   AND ($3::text IS NULL OR e.rule_code = $3)
 		   AND ($4::uuid IS NULL OR e.vehicle_id = $4)
-		   AND ($5::boolean OR NOT e.resolved_by_fitment)`+unitScope(a, "e.vehicle_id")+`
-		 ORDER BY e.fleet_number, length(e.position_code), e.position_code, e.rule_code`,
-		f.depot, f.severity, f.rule, f.vehicle, f.includeResolved)
+		   AND CASE $5::text WHEN 'open' THEN e.open WHEN 'closed' THEN NOT e.open ELSE true END
+		   AND ($6::uuid IS NULL OR e.assignee_id = $6)`+unitScope(a, "e.vehicle_id")+`
+		 ORDER BY e.fleet_number, length(e.position_code), e.position_code, e.rule_code, e.raised_at DESC`,
+		f.depot, f.severity, f.rule, f.vehicle, f.state, assignee)
 	if err != nil {
 		return nil, fmt.Errorf("listing exceptions: %w", err)
 	}
@@ -126,15 +191,168 @@ func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFil
 	out := []exceptionJSON{}
 	for rows.Next() {
 		var e exceptionJSON
-		if err := rows.Scan(&e.RuleCode, &e.RuleName, &e.Severity, &e.Urgent,
-			&e.SubjectType, &e.SubjectID, &e.VehicleID, &e.FleetNumber, &e.UnitLabel,
-			&e.DepotID, &e.AxleClass, &e.PositionCode, &e.PositionCode2, &e.IsSpare,
-			&e.TyreID, &e.DisplayCode, &e.InspectionID, &e.ObservedAt, &e.ObservedAgeDays,
-			&e.MeasureMm, &e.MeasurePct, &e.ThresholdMm, &e.ThresholdPct,
-			&e.Detail, &e.ResolvedByFitment); err != nil {
+		if err := scanException(rows, &e); err != nil {
 			return nil, fmt.Errorf("scanning exception: %w", err)
 		}
 		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// GET /api/exceptions/{exceptionID}: one record, how it closed, its timeline
+// and, for a holder of ManageExceptions, the moves its state allows and who
+// it can go to (TYRE-243 D7, D8).
+type exceptionRecordJSON struct {
+	Exception             exceptionJSON           `json:"exception"`
+	RaisedInspectionID    uuid.UUID               `json:"raisedInspectionId"`
+	RaisedInspectionAt    string                  `json:"raisedInspectionAt"`
+	ActionNote            *string                 `json:"actionNote"`
+	ResolutionNote        *string                 `json:"resolutionNote"`
+	ClosedByID            *uuid.UUID              `json:"closedById"`
+	ClosedByName          *string                 `json:"closedByName"`
+	ClosedBecause         *string                 `json:"closedBecause"`
+	ResolvingEventID      *uuid.UUID              `json:"resolvingEventId"`
+	ResolvingEventType    *string                 `json:"resolvingEventType"`
+	ResolvingEventAt      *string                 `json:"resolvingEventAt"`
+	ResolvingInspectionID *uuid.UUID              `json:"resolvingInspectionId"`
+	ResolvingInspectionAt *string                 `json:"resolvingInspectionAt"`
+	Moves                 []string                `json:"moves"`
+	Assignees             []exceptionAssigneeJSON `json:"assignees"`
+	Timeline              []timelineEntryJSON     `json:"timeline"`
+}
+
+type exceptionAssigneeJSON struct {
+	UserID      uuid.UUID `json:"userId"`
+	DisplayName string    `json:"displayName"`
+	Role        string    `json:"role"`
+}
+
+type timelineEntryJSON struct {
+	At                 string     `json:"at"`
+	ActorID            *uuid.UUID `json:"actorId"`
+	ActorName          *string    `json:"actorName"`
+	StateBefore        *string    `json:"stateBefore"`
+	StateAfter         string     `json:"stateAfter"`
+	AssigneeBeforeName *string    `json:"assigneeBeforeName"`
+	AssigneeAfterID    *uuid.UUID `json:"assigneeAfterId"`
+	AssigneeAfterName  *string    `json:"assigneeAfterName"`
+	Note               *string    `json:"note"`
+	ClosedBecause      *string    `json:"closedBecause"`
+	InspectionID       *uuid.UUID `json:"inspectionId"`
+	InspectionAt       *string    `json:"inspectionAt"`
+}
+
+var errNoSuchException = refusalError{refusal{status: http.StatusNotFound, code: codeNotFound,
+	message: "no such exception in this fleet"}}
+
+func getException(s *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		id, ok := pathID(w, r, "exceptionID")
+		if !ok {
+			return
+		}
+		var out exceptionRecordJSON
+		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
+			if err := require(a, auth.ViewFleet); err != nil {
+				return err
+			}
+			var err error
+			out, err = loadExceptionRecord(ctx, tx, a, id)
+			return err
+		})
+		if !ok {
+			return
+		}
+		writeJSON(ctx, w, out)
+	}
+}
+
+// moveNames pairs each move's wire name with the state it reaches. Which
+// moves a state allows is app.exception_move_allowed's answer, never Go's.
+const moveNames = `(VALUES (1, 'acknowledge', 'ACKNOWLEDGED'::app.exception_state),
+	(2, 'action', 'ACTIONED'::app.exception_state), (3, 'close', 'CLOSED'::app.exception_state)) m(o, name, target)`
+
+// loadExceptionRecord reads one record within the actor's units; one
+// outside them, or in no fleet the actor can see, answers 404 as one that
+// does not exist (ADR-0011).
+func loadExceptionRecord(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID) (exceptionRecordJSON, error) {
+	var out exceptionRecordJSON
+	var raisedAt time.Time
+	var eventAt, resolvingAt *time.Time
+	err := scanException(tx.QueryRow(ctx, `
+		SELECT `+exceptionColumns+`, e.raised_inspection_id, e.raised_inspection_at, e.action_note,
+		       e.resolution_note, e.closed_by, e.closed_by_name, e.closed_because::text,
+		       e.resolving_event_id, e.resolving_event_type, e.resolving_event_at,
+		       e.resolving_inspection_id, e.resolving_inspection_at
+		  FROM app.v_exception_record e
+		 WHERE e.id = $2`+unitScope(a, "e.vehicle_id"), nil, id), &out.Exception,
+		&out.RaisedInspectionID, &raisedAt, &out.ActionNote, &out.ResolutionNote, &out.ClosedByID,
+		&out.ClosedByName, &out.ClosedBecause, &out.ResolvingEventID, &out.ResolvingEventType, &eventAt,
+		&out.ResolvingInspectionID, &resolvingAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, errNoSuchException
+	}
+	if err != nil {
+		return out, fmt.Errorf("reading exception %s: %w", id, err)
+	}
+	out.RaisedInspectionAt = instant(raisedAt)
+	out.ResolvingEventAt, out.ResolvingInspectionAt = instantOrNil(eventAt), instantOrNil(resolvingAt)
+
+	out.Moves = []string{}
+	if a.Can(auth.ManageExceptions) {
+		rows, err := tx.Query(ctx, `SELECT m.name FROM `+moveNames+`
+			 WHERE app.exception_move_allowed($1::app.exception_state, m.target) ORDER BY m.o`, out.Exception.State)
+		if err != nil {
+			return out, fmt.Errorf("reading exception %s's moves: %w", id, err)
+		}
+		if out.Moves, err = pgx.AppendRows(out.Moves, rows, pgx.RowTo[string]); err != nil {
+			return out, fmt.Errorf("reading exception %s's moves: %w", id, err)
+		}
+		if out.Exception.Open {
+			out.Moves = append(out.Moves, "assign")
+			rows, err := tx.Query(ctx, `
+				SELECT a.user_id, a.display_name, a.role::text
+				  FROM app.exception_assignees($1) a ORDER BY a.display_name, a.user_id`, id)
+			if err != nil {
+				return out, fmt.Errorf("reading exception %s's assignees: %w", id, err)
+			}
+			out.Assignees, err = pgx.CollectRows(rows, pgx.RowToStructByPos[exceptionAssigneeJSON])
+			if err != nil {
+				return out, fmt.Errorf("reading exception %s's assignees: %w", id, err)
+			}
+			if out.Assignees == nil {
+				out.Assignees = []exceptionAssigneeJSON{}
+			}
+		}
+	}
+
+	// Newest first. A transaction's entries share one at (now()), and
+	// entry_id is the audit row's bigserial, so it breaks the tie in write
+	// order (red team round 2 M11).
+	rows, err := tx.Query(ctx, `
+		SELECT t.at, t.actor_id, t.actor_name, t.state_before::text, t.state_after::text,
+		       t.assignee_before_name, t.assignee_after, t.assignee_after_name, t.note,
+		       t.closed_because::text, t.inspection_id, t.inspection_at
+		  FROM app.v_exception_timeline t
+		 WHERE t.exception_id = $1
+		 ORDER BY t.at DESC, t.entry_id DESC`, id)
+	if err != nil {
+		return out, fmt.Errorf("reading exception %s's timeline: %w", id, err)
+	}
+	defer rows.Close()
+	out.Timeline = []timelineEntryJSON{}
+	for rows.Next() {
+		var e timelineEntryJSON
+		var at time.Time
+		var inspectionAt *time.Time
+		if err := rows.Scan(&at, &e.ActorID, &e.ActorName, &e.StateBefore, &e.StateAfter,
+			&e.AssigneeBeforeName, &e.AssigneeAfterID, &e.AssigneeAfterName, &e.Note,
+			&e.ClosedBecause, &e.InspectionID, &inspectionAt); err != nil {
+			return out, fmt.Errorf("scanning exception %s's timeline: %w", id, err)
+		}
+		e.At, e.InspectionAt = instant(at), instantOrNil(inspectionAt)
+		out.Timeline = append(out.Timeline, e)
 	}
 	return out, rows.Err()
 }
