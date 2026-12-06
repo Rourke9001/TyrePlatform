@@ -107,8 +107,9 @@ measure stands on (§11.2, U147 B33).
 - A record that leaves the list with no trace of who or what closed it.
 - A hand-closed record that comes back every night from the same
   inspection. That is the permanently red dashboard §4.13 warns against.
-- A lifecycle write that a raw statement as the app role can use to skip
-  the rules below.
+- A move made through the API that skips the rules below. A raw statement
+  as the app role is held only as far as lead's call 18 says (owner, U266,
+  6 Dec 2026).
 - One tenant's pass reading or writing another tenant's records.
 
 ## Constraints
@@ -261,7 +262,11 @@ the latest inspection did not read.
 
 **Refresh.** An open record the view still raises from a different
 inspection than the record's last-seen one takes that inspection's figures
-(D1's last-seen columns). Its state, assignee and notes do not change.
+(D1's last-seen columns). An open record whose last-seen figures differ
+from the view's at the same inspection is rewritten to the view's, so a
+figure a raw statement forged lasts until the next pass (U266). A pass over
+records that already match writes nothing. Its state, assignee and notes do
+not change.
 
 **Raise.** Each view row that is not `resolved_by_fitment` and has no open
 record for its rule and subject becomes a new RAISED record, with one
@@ -638,17 +643,24 @@ gate and nothing more.
     only when a record cites an inspection it does not know, and a record
     last seen earlier shows at its position
     (`web/src/fleet/unit/condition.view.ts:27-80`).
-18. **The guard checks a system close's reason against the facts, and
-    holds the last-seen columns** (red team round 1; review 0, findings F1
-    and AOA-A). A raw statement cannot close a record with a reason that is
-    not true: the clearance test is one function the pass and the guard
-    both call, a rule that never clears is never closed as cleared, and the
-    inspection a record cites can only move to a standing sheet that read
-    its unit. The last-seen figures change only with the inspection they
-    come from, and the pass rewrites any that differ from the view's. An
-    earlier form of this call accepted raw writes to those columns because
-    the audit log would name their actor; with no actor bound it names
-    none, which is how the pass itself writes (`evaluate.go`).
+18. **What the guard holds against a raw statement as the app role, and
+    what it does not** (red team round 1; reviews 0 and 1, findings F1,
+    AOA-A, R1-1 and R1-2; owner, U266, 6 Dec 2026). The guard holds the
+    checks it can make from the row and one cheap read: a close cites a
+    reason; a rule that never clears is never closed as cleared; a cleared
+    close cites the unit's latest standing sheet, later than the record's
+    own, that read what the rule asks; a voided close needs the record's
+    sheet to be voided; and the inspection a record cites moves only to
+    the unit's latest standing sheet. It does not run the rule view, so a
+    raw statement can still close a record as cleared while the latest
+    sheet shows the condition: the next pass raises a new record, and the
+    false close stays in the audit log with no actor. The last-seen
+    figures are not guarded: the pass rewrites any that differ from the
+    view's (Refresh). Making the pass the one writer of these columns
+    through a definer would close the class and needs its own ADR; it is
+    on the run's design audit list. An earlier form of this call claimed
+    the audit log names the actor of every raw write; with no actor bound
+    it names none, which is how the pass itself writes (`evaluate.go`).
 
 ## Left to the builder
 
