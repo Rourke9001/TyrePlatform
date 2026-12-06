@@ -1326,6 +1326,21 @@ Production has real data, so it migrates first and is promoted after:
    az containerapp show -g $RG -n ca-api-$ENV --query "properties.template.containers[0].image" -o tsv
    ```
 
+6. **Optional, on the release that carries 000068: raise the exception
+   records** (TYRE-243). A record is raised by the pass after an event, or
+   by the daily job, so until one of them runs the exceptions list and the
+   dashboard's count read zero. Once this release's image is live (staging
+   after its migrate; production after Promote to production, since
+   production migrates before it promotes), start the daily job once by
+   hand, as The daily job does:
+
+   ```bash
+   az containerapp job start -g $RG -n caj-daily-$ENV -o none
+   ```
+
+   A start before the image is live runs the old image, whose job has no
+   exception step, and raises nothing.
+
 The suite (`db/tests/004_tests.sql`) never runs against a deployed
 environment (TYRE-374, U92).
 

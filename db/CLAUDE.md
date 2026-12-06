@@ -266,6 +266,25 @@ holds `UPDATE (state, cancelled_reason, completed_inspection_id)` on
 `INSERT`, `UPDATE` and `DELETE` revoked, and nothing reads it for a
 decision.
 
+An exception record moves forward once (000068, ADR-0027). `app_rw` holds
+`UPDATE` on the columns a move writes (state, assignee, the two notes and a
+close's reason and citations) and on the ones the pass refreshes (the
+inspection last seen on, its instant, the measure and threshold, and the
+detail); where and from what the record was raised are outside the grant.
+`exception_moves_once` refuses a move its state does not allow, any change
+to a closed record, a note or a close's reason written outside its move, a
+close by hand with no note or no one bound, and a system close whose reason
+does not hold against the facts: the rule still on, the inspection not
+voided, the tyre still at its position, or a cited event or inspection
+that is not the one (`TY030`). It refuses an assignee who is not a
+controller, an org admin or a depot manager of the unit's depot (`TY031`).
+It stamps `raised_at`, `acknowledged_at`, `actioned_at`, `closed_at` and
+`closed_by` itself, so no writer chooses them. `app.evaluate_exceptions()`
+closes, refreshes and raises against `app.v_exception` for the bound fleet,
+one pass at a time per fleet under advisory lock class 243 (the daily job
+takes 371 first). The record's timeline is its `app.audit_log` rows,
+written by `exception_audited`.
+
 `casing_estimate_by_size` and `tyre_price_list` are insert-only for
 `app_rw` (000058): a changed figure is a new row with a later
 `effective_from` (FR-CFG-042). `app.provision_catalogue` refuses an estimate

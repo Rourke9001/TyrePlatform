@@ -39,6 +39,18 @@ The manager dashboard reads `GET /api/dashboard`, one composed call in one
 transaction, and renders every figure as the wire sends it; the web leg of
 the three-way agreement is `web/e2e/dashboard.spec.ts`.
 
+The exception rules stay one view, `app.v_exception`. What a manager works
+is a stored record per row of it (ADR-0027): `app.evaluate_exceptions()`
+closes the records the view no longer holds, refreshes the ones it still
+does and raises the new ones. The API runs that pass after each submit,
+void, removal and rotation, in its own transaction with a 3-second bound,
+and the daily job runs it for every fleet; a pass that fails or times out
+is logged and leaves its records to the next. The list, the dashboard's
+count and a record's page read the stored records, and the four moves
+(acknowledge, assign, mark actioned, close) go through functions whose
+guard trigger is the only judge of what a state allows (`TY030`,
+`TY031`). A record's timeline is its audit log.
+
 ## Where logic lives, and why
 
 **The database is not a persistence layer here. It is the domain model.**
@@ -360,3 +372,4 @@ absence of its `daily_job_succeeded` line emails the owner (ADR-0025,
 | [0024](adr/0024-trip-writes-run-as-a-definer-rls-binds.md) | Trip and nomination writes run as a definer that row security binds | Accepted |
 | [0025](adr/0025-scheduled-work-runs-as-a-container-apps-job.md) | Scheduled work runs as a Container Apps job under its own database role | Accepted |
 | [0026](adr/0026-photos-move-through-the-api.md) | Photographs move through the API, never straight to blob storage | Accepted |
+| [0027](adr/0027-exception-records-reconciled-from-the-rule-view.md) | Exception records are reconciled from the rule view by one pass | Accepted |
