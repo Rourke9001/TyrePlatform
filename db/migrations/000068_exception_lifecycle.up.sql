@@ -164,18 +164,19 @@ SET search_path = app, pg_temp AS $$
                     WHERE a.tenant_id = p_tenant AND a.id = p_later), false)
 $$;
 
--- Whether a record may take p_inspection as the one it was last seen on: a
--- standing sheet that read its unit, later than the one it holds unless that
--- one was voided, when the pass hands the record to the sheet before (D2 C4).
--- The Refresh asks it and the guard refuses any other repoint, so a raw
--- statement cannot cite a sheet the record was never seen on (review 0 F1).
+-- Whether a record may take p_inspection as the one it was last seen on:
+-- the unit's latest standing sheet, the only one the view judges, later
+-- than the one it holds unless that one was voided (D2 C4). The Refresh
+-- asks it and the guard refuses any other repoint. It does not ask the rule
+-- view, so a raw repoint may still cite a latest sheet that does not show
+-- the condition (spec, lead's call 18; U266).
 CREATE FUNCTION app.exception_may_move_to(p_exception app.exception, p_inspection uuid)
 RETURNS boolean
 LANGUAGE sql STABLE
 SET search_path = app, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM app.inspection i
-                  WHERE i.tenant_id = p_exception.tenant_id AND i.id = p_inspection AND i.state <> 'VOIDED')
-     AND app.inspection_read_unit(p_exception.tenant_id, p_inspection, p_exception.vehicle_id)
+  SELECT EXISTS (SELECT 1 FROM app.v_latest_unit_inspection lt
+                  WHERE lt.tenant_id = p_exception.tenant_id AND lt.vehicle_id = p_exception.vehicle_id
+                    AND lt.inspection_id = p_inspection)
      AND (app.inspection_follows(p_exception.tenant_id, p_inspection, p_exception.inspection_id)
           OR EXISTS (SELECT 1 FROM app.inspection i
                       WHERE i.tenant_id = p_exception.tenant_id AND i.id = p_exception.inspection_id
@@ -292,7 +293,7 @@ BEGIN
   IF NEW.inspection_id IS DISTINCT FROM OLD.inspection_id
      AND NOT app.exception_may_move_to(OLD, NEW.inspection_id) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY030',
-      MESSAGE = 'an exception''s last-seen inspection moves only to a later inspection of its unit that is not voided, or back from a voided one';
+      MESSAGE = 'an exception''s last-seen inspection moves only to its unit''s latest inspection that is not voided, and only forward unless the one it holds was voided';
   END IF;
 
   IF NEW.state = 'CLOSED' THEN

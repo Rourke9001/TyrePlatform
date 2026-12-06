@@ -279,8 +279,9 @@ inspection not voided, the tyre still at its position, a cited event that
 is not the one, or a cited inspection that fails
 `app.inspection_clears_exception`: not the unit's latest standing sheet,
 not later than the record's, or not a reading of what the rule asks), and
-a change of the inspection last seen on to anything but a later standing
-sheet of the unit, or the one before a voided one (`TY030`). It does not
+a change of the inspection last seen on to anything but the unit's latest
+standing sheet, later than the record's unless the record's was voided
+(`TY030`). It does not
 run the rule view, so a raw `CLEARED` close that cites the latest sheet
 while that sheet still shows the condition is admitted; the next pass
 raises the condition as a new record (spec, lead's call 18; U266). It
