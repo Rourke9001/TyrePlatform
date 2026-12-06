@@ -18871,6 +18871,61 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 84j. part B: a pass rewrites last-seen figures a raw statement forged, at the same inspection, NULLs included, and adds no timeline row (review 0 AOA-A; spec, Refresh, lead''s call 18, U266; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE forged uuid; nulled uuid; t0 int; t1 int; n0 int; n1 int; n int; seen int := 0; x record;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
+  SELECT e.id INTO forged FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre7')::uuid AND er.code = 'FR-EXC-020';
+  SELECT e.id INTO nulled FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.tyre_id = md5('tyre16')::uuid AND er.code = 'FR-EXC-022';
+  PERFORM app.acknowledge_exception(forged);
+  PERFORM app.assign_exception(forged, md5('controller1')::uuid);
+  UPDATE app.exception
+     SET measure_mm = 9.9, measure_pct = 12, threshold_mm = 0.5, threshold_pct = 1, observed_at = '2020-01-01',
+         detail = '{"forged": true}'
+   WHERE id = forged;
+  UPDATE app.exception
+     SET measure_mm = NULL, measure_pct = NULL, threshold_mm = NULL, threshold_pct = NULL, detail = NULL
+   WHERE id = nulled;
+  SELECT count(*) INTO t0 FROM app.v_exception_timeline;
+  n := pg_temp.t84_pass();
+  SELECT count(*) INTO t1 FROM app.v_exception_timeline;
+  FOR x IN
+    SELECT e.id, e.state, e.assignee_id,
+           (e.inspection_id, e.observed_at, e.measure_mm, e.measure_pct, e.threshold_mm, e.threshold_pct, e.detail)
+             IS NOT DISTINCT FROM
+           (v.inspection_id, v.observed_at, v.measure_mm, v.measure_pct, v.threshold_mm, v.threshold_pct, v.detail) AS same
+      FROM app.exception e
+      JOIN app.exception_rule er ON er.id = e.rule_id
+      JOIN app.v_exception v ON v.rule_code = er.code AND v.subject_type = e.subject_type AND v.subject_id = e.subject_id
+     WHERE e.id IN (forged, nulled) AND NOT v.resolved_by_fitment
+  LOOP
+    seen := seen + 1;
+    IF NOT x.same THEN
+      RAISE EXCEPTION 'FAIL 84j: the pass left a forged figure on record %', x.id;
+    END IF;
+    IF x.id = forged AND (x.state <> 'ACKNOWLEDGED' OR x.assignee_id IS DISTINCT FROM md5('controller1')::uuid) THEN
+      RAISE EXCEPTION 'FAIL 84j: the repair moved the record to %, assignee %', x.state, x.assignee_id;
+    END IF;
+  END LOOP;
+  IF seen <> 2 OR n <> 0 OR t1 <> t0 THEN
+    RAISE EXCEPTION 'FAIL 84j: % of 2 records met a view row; the repairing pass raised % and added % timeline rows',
+      seen, n, t1 - t0;
+  END IF;
+  SELECT count(*) INTO n0 FROM app.audit_log WHERE entity_type = 'exception';
+  n := pg_temp.t84_pass();
+  SELECT count(*) INTO n1 FROM app.audit_log WHERE entity_type = 'exception';
+  IF n <> 0 OR n1 <> n0 THEN
+    RAISE EXCEPTION 'FAIL 84j: a pass after the repair raised % and wrote % audit rows', n, n1 - n0;
+  END IF;
+  RAISE NOTICE 'PASS  84j a pass rewrites forged last-seen figures to the view''s, and a pass after it writes nothing';
+END $$;
+ROLLBACK;
+
 \echo '== 84k. a record closed by hand is not raised again from the same sheet, and is from a newer one (test 10; U264 item 7; as BAC, rolled back)'
 BEGIN;
 DO $$
