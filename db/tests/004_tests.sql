@@ -17894,6 +17894,9 @@ BEGIN
       'app.exception_move_allowed(app.exception_state,app.exception_state)',
       'app.tyre_holds_position(uuid,uuid,uuid,text)',
       'app.tyre_departures(uuid,uuid,uuid,text)',
+      'app.inspection_follows(uuid,uuid,uuid)',
+      'app.exception_may_move_to(app.exception,uuid)',
+      'app.inspection_clears_exception(app.exception,uuid)',
       'app.exception_assignees(uuid)',
       'app.acknowledge_exception(uuid)',
       'app.mark_exception_actioned(uuid,text)',
@@ -17916,7 +17919,7 @@ BEGIN
                      AND c.conname = 'exception_close_is_explained' AND c.contype = 'c') THEN
     RAISE EXCEPTION 'FAIL 84a: closure_is_explained is still there or exception_close_is_explained is not';
   END IF;
-  RAISE NOTICE 'PASS  84a the two types, nine rules with their clearance in each fixture tenant, the guard, and eight invoker functions app_rw alone runs';
+  RAISE NOTICE 'PASS  84a the two types, nine rules with their clearance in each fixture tenant, the guard, and eleven invoker functions app_rw alone runs';
 END $$;
 
 \echo '== 84d. one open record per rule and subject; a closed one makes way (FR-EXC-006; as BAC, rolled back)'
@@ -18348,6 +18351,98 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  84a two invoker views with tenant_id, and an invoker pass app_rw alone runs';
 END $$;
+
+\echo '== 84e. the moves, part B: a raw repoint and a raw CLEARED close meet the pass''s own tests, so neither closes a record for a reason that does not hold (review 0 F1; spec, lead''s call 18; D2 C4 and C5; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac   constant uuid := '11111111-1111-1111-1111-111111111111';
+  insp0 constant uuid := md5('insp0')::uuid;
+  insp1 constant uuid := md5('insp1')::uuid;
+  veh1  constant uuid := md5('veh1')::uuid;
+  veh2  constant uuid := md5('veh2')::uuid;
+  pair uuid; tread uuid; press uuid; dmg uuid; sheet uuid; x record;
+  clear constant text := 'UPDATE app.exception SET state = ''CLOSED'', closed_because = ''CLEARED'', resolving_inspection_id = %L WHERE id = %L';
+  move  constant text := 'UPDATE app.exception SET inspection_id = %L WHERE id = %L';
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', '', true);
+  SELECT e.id INTO pair FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE er.code = 'FR-EXC-036';
+  SELECT e.id INTO tread FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE er.code = 'FR-EXC-020' AND e.tyre_id = md5('tyre7')::uuid;
+  SELECT e.id INTO press FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE er.code = 'FR-EXC-022' AND e.tyre_id = md5('tyre16')::uuid;
+  IF pair IS NULL OR tread IS NULL OR press IS NULL THEN
+    RAISE EXCEPTION 'FAIL 84e: the fixture lacks the FR-EXC-036, tyre 7 FR-EXC-020 or tyre 16 FR-EXC-022 record';
+  END IF;
+
+  -- CLEARED citing a sheet that would clear the pair but is older than the
+  -- one the record was last seen on.
+  sheet := pg_temp.t84_sheet(veh2, (SELECT submitted_at FROM app.inspection WHERE id = insp1) - interval '1 day',
+                             '{"7": {"treads": [9.0, 9.0, 9.0]}, "8": {"treads": [9.0, 9.0, 9.0]}}');
+  PERFORM pg_temp.t84_says('84e CLEARED citing a clearing sheet older than the last-seen one',
+    format(clear, sheet, pair), 'TY030 %that inspection cannot clear this exception%');
+
+  -- A damage record never clears, whatever a later sheet read (U264 item 3).
+  dmg := pg_temp.t84_record('FR-EXC-028', md5('rd1')::uuid);
+  sheet := pg_temp.t84_sheet(veh1, now() + interval '1 minute', '{"1": {"treads": [13.0, 13.0, 14.0], "pressure_kpa": 800}}');
+  PERFORM pg_temp.t84_says('84e CLEARED on a damage record',
+    format(clear, sheet, dmg), 'TY030 %that inspection cannot clear this exception%');
+
+  -- A pressure record is not cleared by a later sheet with no pressure.
+  sheet := pg_temp.t84_sheet(veh2, now() + interval '2 minutes', '{"6": {"treads": [15.0, 15.0, 15.0]}}');
+  PERFORM pg_temp.t84_says('84e CLEARED on a pressure record by a sheet with no pressure',
+    format(clear, sheet, press), 'TY030 %that inspection cannot clear this exception%');
+
+  -- A repoint: back to an earlier standing sheet, to a later voided one, to a
+  -- later sheet of another unit, and to a sheet of no record at all.
+  PERFORM pg_temp.t84_says('84e a repoint to an earlier sheet', format(move, insp0, tread),
+    'TY030 %moves only to%');
+  sheet := pg_temp.t84_sheet(veh1, now() + interval '3 minutes', '{"7": {"treads": [9.0, 9.0, 9.0]}}');
+  UPDATE app.inspection SET state = 'VOIDED', void_reason = '84e probe' WHERE id = sheet;
+  PERFORM pg_temp.t84_says('84e a repoint to a later voided sheet', format(move, sheet, tread),
+    'TY030 %moves only to%');
+  sheet := pg_temp.t84_sheet(veh2, now() + interval '4 minutes', '{"1": {"treads": [9.0, 9.0, 9.0]}}');
+  PERFORM pg_temp.t84_says('84e a repoint to a later sheet of another unit', format(move, sheet, tread),
+    'TY030 %moves only to%');
+  PERFORM pg_temp.t84_says('84e a repoint to no sheet', format(move, gen_random_uuid(), tread),
+    'TY030 %moves only to%');
+  -- The finding's chain, so with the repoint refused the void close is too.
+  PERFORM pg_temp.t84_says('84e INSPECTION_VOIDED after the refused repoints',
+    format('UPDATE app.exception SET state = ''CLOSED'', closed_because = ''INSPECTION_VOIDED'' WHERE id = %L', tread),
+    'TY030 %the inspection it was last seen on is not voided%');
+  SELECT * INTO x FROM app.exception WHERE id = tread;
+  IF x.state <> 'RAISED' OR x.inspection_id <> insp1 THEN
+    RAISE EXCEPTION 'FAIL 84e: the refused repoints left tyre 7''s record %, last seen on insp1: %', x.state, x.inspection_id = insp1;
+  END IF;
+
+  -- Controls: a later standing sheet of the unit takes a repoint, and a later
+  -- sheet that reads what the rule asks clears, closed by nobody.
+  sheet := pg_temp.t84_sheet(veh1, now() + interval '5 minutes', '{"7": {"treads": [3.0, 3.0, 3.0]}}');
+  PERFORM pg_temp.t84_says('84e a repoint to a later standing sheet of the unit', format(move, sheet, tread), 'ok');
+  sheet := pg_temp.t84_sheet(veh2, now() + interval '6 minutes',
+                             '{"7": {"treads": [9.0, 9.0, 9.0]}, "8": {"treads": [9.0, 9.0, 9.0]}}');
+  PERFORM pg_temp.t84_says('84e CLEARED citing a later clearing sheet', format(clear, sheet, pair), 'ok');
+  SELECT * INTO x FROM app.exception WHERE id = pair;
+  IF x.state <> 'CLOSED' OR x.closed_because <> 'CLEARED' OR x.resolving_inspection_id <> sheet OR x.closed_by IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 84e: the clearing close read %/%/%/%', x.state, x.closed_because, x.resolving_inspection_id = sheet, x.closed_by;
+  END IF;
+
+  -- The order the guard and the pass call later is v_latest_unit_inspection's.
+  IF NOT app.inspection_follows(bac, insp1, insp0) OR app.inspection_follows(bac, insp0, insp1)
+     OR app.inspection_follows(bac, insp1, insp1) OR app.inspection_follows(bac, insp1, NULL) THEN
+    RAISE EXCEPTION 'FAIL 84e: app.inspection_follows does not put insp1 after insp0 alone';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.v_latest_unit_inspection l
+               JOIN app.reading r ON r.vehicle_id = l.vehicle_id AND r.inspection_id <> l.inspection_id
+               JOIN app.inspection i ON i.id = r.inspection_id AND i.state <> 'VOIDED'
+              WHERE NOT app.inspection_follows(bac, l.inspection_id, r.inspection_id)) THEN
+    RAISE EXCEPTION 'FAIL 84e: a unit''s latest inspection does not follow another standing sheet of the unit';
+  END IF;
+  RAISE NOTICE 'PASS  84e a repoint and a CLEARED close are refused unless the pass''s own tests hold';
+END $$;
+ROLLBACK;
 
 \echo '== 84b. the fixture''s records are the view''s unresolved rows, raised from the Appendix J sheet by the system (test 1; FR-EXC-001, D10; sections 8 and 59 pin the view)'
 DO $$

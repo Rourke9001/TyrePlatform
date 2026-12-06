@@ -151,6 +151,81 @@ SET search_path = app, pg_temp AS $$
      AND COALESCE((e.payload->>'from_vehicle_id')::uuid, f.vehicle_id) = p_vehicle
 $$;
 
+-- Whether p_later sorts after p_earlier in v_latest_unit_inspection's order
+-- (000045:184): submitted_at, then received_at, then the lower id. The pass
+-- and the guard judge "later" by it alike (review 0 F1).
+CREATE FUNCTION app.inspection_follows(p_tenant uuid, p_later uuid, p_earlier uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = app, pg_temp AS $$
+  SELECT COALESCE((SELECT (a.submitted_at, a.received_at, b.id) > (b.submitted_at, b.received_at, a.id)
+                     FROM app.inspection a
+                     JOIN app.inspection b ON b.tenant_id = p_tenant AND b.id = p_earlier
+                    WHERE a.tenant_id = p_tenant AND a.id = p_later), false)
+$$;
+
+-- Whether a record may take p_inspection as the one it was last seen on: a
+-- standing sheet that read its unit, later than the one it holds unless that
+-- one was voided, when the pass hands the record to the sheet before (D2 C4).
+-- The Refresh asks it and the guard refuses any other repoint, so a raw
+-- statement cannot cite a sheet the record was never seen on (review 0 F1).
+CREATE FUNCTION app.exception_may_move_to(p_exception app.exception, p_inspection uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = app, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM app.inspection i
+                  WHERE i.tenant_id = p_exception.tenant_id AND i.id = p_inspection AND i.state <> 'VOIDED')
+     AND app.inspection_read_unit(p_exception.tenant_id, p_inspection, p_exception.vehicle_id)
+     AND (app.inspection_follows(p_exception.tenant_id, p_inspection, p_exception.inspection_id)
+          OR EXISTS (SELECT 1 FROM app.inspection i
+                      WHERE i.tenant_id = p_exception.tenant_id AND i.id = p_exception.inspection_id
+                        AND i.state = 'VOIDED'))
+$$;
+
+-- D1: whether p_inspection clears the record by its rule's clearance: a
+-- standing sheet of the unit, later than the one the record was last seen
+-- on, that read what the clearance asks. The pass's C5 and the guard's
+-- CLEARED both ask it, so a raw close meets the pass's own test (review 0
+-- F1). "The view raises nothing" is the pass's join, not this function's.
+CREATE FUNCTION app.inspection_clears_exception(p_exception app.exception, p_inspection uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = app, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM app.inspection i
+                  WHERE i.tenant_id = p_exception.tenant_id AND i.id = p_inspection AND i.state <> 'VOIDED')
+     AND app.inspection_read_unit(p_exception.tenant_id, p_inspection, p_exception.vehicle_id)
+     AND app.inspection_follows(p_exception.tenant_id, p_inspection, p_exception.inspection_id)
+     AND COALESCE((
+       SELECT CASE er.cleared_by
+                -- The same tyre read at the same position with a governing
+                -- tread, at both ends for FR-EXC-036.
+                WHEN 'TREAD_READING' THEN
+                  EXISTS (SELECT 1 FROM app.reading r
+                            JOIN app.position p ON p.tenant_id = p_exception.tenant_id AND p.id = r.position_id
+                           WHERE r.tenant_id = p_exception.tenant_id AND r.inspection_id = p_inspection
+                             AND r.vehicle_id = p_exception.vehicle_id AND p.code = p_exception.position_code
+                             AND r.tyre_id = p_exception.tyre_id AND r.governing_tread_mm IS NOT NULL)
+                  AND (p_exception.position_code_2 IS NULL
+                       OR EXISTS (SELECT 1 FROM app.reading r
+                                    JOIN app.position p ON p.tenant_id = p_exception.tenant_id AND p.id = r.position_id
+                                   WHERE r.tenant_id = p_exception.tenant_id AND r.inspection_id = p_inspection
+                                     AND r.vehicle_id = p_exception.vehicle_id AND p.code = p_exception.position_code_2
+                                     AND r.governing_tread_mm IS NOT NULL))
+                WHEN 'PRESSURE_READING' THEN
+                  EXISTS (SELECT 1 FROM app.reading r
+                            JOIN app.position p ON p.tenant_id = p_exception.tenant_id AND p.id = r.position_id
+                           WHERE r.tenant_id = p_exception.tenant_id AND r.inspection_id = p_inspection
+                             AND r.vehicle_id = p_exception.vehicle_id AND p.code = p_exception.position_code
+                             AND r.tyre_id = p_exception.tyre_id AND r.pressure_kpa IS NOT NULL)
+                WHEN 'ANY_INSPECTION' THEN true
+                -- U264 item 3: a damage report clears only when the tyre
+                -- leaves.
+                ELSE false
+              END
+         FROM app.exception_rule er
+        WHERE er.tenant_id = p_exception.tenant_id AND er.id = p_exception.rule_id), false)
+$$;
+
 -- U264 item 1: controllers, org admins, and depot managers of the unit's
 -- home depot, active, of the record's fleet. The picker and the guard both
 -- read it, so they cannot disagree.
@@ -213,6 +288,11 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'TY030',
       MESSAGE = 'a close''s reason, note and resolution are written with the close';
   END IF;
+  IF NEW.inspection_id IS DISTINCT FROM OLD.inspection_id
+     AND NOT app.exception_may_move_to(OLD, NEW.inspection_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY030',
+      MESSAGE = 'an exception''s last-seen inspection moves only to a later inspection of its unit that is not voided, or back from a voided one';
+  END IF;
 
   IF NEW.state = 'CLOSED' THEN
     IF NEW.closed_because = 'BY_HAND' THEN
@@ -227,7 +307,8 @@ BEGIN
           MESSAGE = 'a close by hand names who closed it, and no one is bound to this request';
       END IF;
     -- A system close's reason must be true, so a raw statement cannot close
-    -- a record for a reason that does not hold (red team I2; spec D2).
+    -- a record for a reason that does not hold (red team I2; review 0 F1;
+    -- spec D2).
     ELSIF NEW.closed_because = 'RULE_DISABLED' THEN
       IF NOT EXISTS (SELECT 1 FROM app.exception_rule er
                       WHERE er.tenant_id = OLD.tenant_id AND er.id = NEW.rule_id AND NOT er.enabled) THEN
@@ -252,15 +333,12 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = 'TY030',
           MESSAGE = 'that event is not a removal or rotation of this tyre from this position';
       END IF;
-    -- A NULL citation is exception_close_is_explained's to refuse.
+    -- A NULL citation is exception_close_is_explained's to refuse. NEW, so a
+    -- repoint in the same statement is judged with the close.
     ELSIF NEW.closed_because = 'CLEARED' AND NEW.resolving_inspection_id IS NOT NULL THEN
-      IF NEW.resolving_inspection_id = OLD.inspection_id
-         OR NOT EXISTS (SELECT 1 FROM app.inspection i
-                         WHERE i.tenant_id = OLD.tenant_id AND i.id = NEW.resolving_inspection_id
-                           AND i.state <> 'VOIDED')
-         OR NOT app.inspection_read_unit(OLD.tenant_id, NEW.resolving_inspection_id, OLD.vehicle_id) THEN
+      IF NOT app.inspection_clears_exception(NEW, NEW.resolving_inspection_id) THEN
         RAISE EXCEPTION USING ERRCODE = 'TY030',
-          MESSAGE = 'that inspection cannot clear this exception: it is voided, it is the one the exception was last seen on, or it did not read this unit';
+          MESSAGE = 'that inspection cannot clear this exception: it is voided, it is not later than the one the exception was last seen on, or it did not read what the rule needs from this unit';
       END IF;
     END IF;
     IF (NEW.resolving_event_id IS NOT NULL AND NEW.closed_because IS DISTINCT FROM 'TYRE_LEFT')
@@ -409,6 +487,9 @@ END $$;
 REVOKE ALL ON FUNCTION app.exception_move_allowed(app.exception_state, app.exception_state) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.tyre_holds_position(uuid, uuid, uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.tyre_departures(uuid, uuid, uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.inspection_follows(uuid, uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.exception_may_move_to(app.exception, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.inspection_clears_exception(app.exception, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.exception_assignees(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.acknowledge_exception(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.mark_exception_actioned(uuid, text) FROM PUBLIC;
@@ -417,6 +498,9 @@ REVOKE ALL ON FUNCTION app.assign_exception(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.exception_move_allowed(app.exception_state, app.exception_state) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.tyre_holds_position(uuid, uuid, uuid, text) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.tyre_departures(uuid, uuid, uuid, text) TO app_rw;
+GRANT EXECUTE ON FUNCTION app.inspection_follows(uuid, uuid, uuid) TO app_rw;
+GRANT EXECUTE ON FUNCTION app.exception_may_move_to(app.exception, uuid) TO app_rw;
+GRANT EXECUTE ON FUNCTION app.inspection_clears_exception(app.exception, uuid) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.exception_assignees(uuid) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.acknowledge_exception(uuid) TO app_rw;
 GRANT EXECUTE ON FUNCTION app.mark_exception_actioned(uuid, text) TO app_rw;
@@ -465,33 +549,7 @@ BEGIN
              WHEN l.rule_id IS NOT NULL THEN NULL
              WHEN NOT er.enabled THEN 'RULE_DISABLED'
              WHEN seen.state = 'VOIDED' THEN 'INSPECTION_VOIDED'
-             WHEN lt.inspection_id IS DISTINCT FROM e.inspection_id AND lt.inspection_id IS NOT NULL
-                  AND CASE er.cleared_by
-                        -- D1: the same tyre read at the same position with a
-                        -- governing tread, at both ends for FR-EXC-036.
-                        WHEN 'TREAD_READING' THEN
-                          EXISTS (SELECT 1 FROM app.reading r
-                                    JOIN app.position p ON p.tenant_id = v_tenant AND p.id = r.position_id
-                                   WHERE r.tenant_id = v_tenant AND r.inspection_id = lt.inspection_id
-                                     AND r.vehicle_id = e.vehicle_id AND p.code = e.position_code
-                                     AND r.tyre_id = e.tyre_id AND r.governing_tread_mm IS NOT NULL)
-                          AND (e.position_code_2 IS NULL
-                               OR EXISTS (SELECT 1 FROM app.reading r
-                                            JOIN app.position p ON p.tenant_id = v_tenant AND p.id = r.position_id
-                                           WHERE r.tenant_id = v_tenant AND r.inspection_id = lt.inspection_id
-                                             AND r.vehicle_id = e.vehicle_id AND p.code = e.position_code_2
-                                             AND r.governing_tread_mm IS NOT NULL))
-                        WHEN 'PRESSURE_READING' THEN
-                          EXISTS (SELECT 1 FROM app.reading r
-                                    JOIN app.position p ON p.tenant_id = v_tenant AND p.id = r.position_id
-                                   WHERE r.tenant_id = v_tenant AND r.inspection_id = lt.inspection_id
-                                     AND r.vehicle_id = e.vehicle_id AND p.code = e.position_code
-                                     AND r.tyre_id = e.tyre_id AND r.pressure_kpa IS NOT NULL)
-                        WHEN 'ANY_INSPECTION' THEN true
-                        -- U264 item 3: a damage report clears only when the
-                        -- tyre leaves.
-                        ELSE false
-                      END
+             WHEN lt.inspection_id IS NOT NULL AND app.inspection_clears_exception(e, lt.inspection_id)
                THEN 'CLEARED'
            END::app.exception_closure AS because
       FROM app.exception e
@@ -514,8 +572,9 @@ BEGIN
    WHERE e.id = d.id AND d.because IS NOT NULL
      AND e.tenant_id = v_tenant AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED');
 
-  -- Refresh: an open record the view still raises from a newer inspection
-  -- takes its figures (FR-EXC-006, 015). State, assignee and notes are not
+  -- Refresh: an open record the view still raises from a newer inspection,
+  -- or from the one before a voided one, takes its figures (FR-EXC-006,
+  -- 015), by the guard's own test. State, assignee and notes are not
   -- named. UPDATE ... FROM a materialized CTE, so the view is not re-run
   -- per record (red team round 2 M4).
   WITH live AS MATERIALIZED (
@@ -530,7 +589,7 @@ BEGIN
     FROM live l
    WHERE e.tenant_id = v_tenant AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED')
      AND e.rule_id = l.rule_id AND e.subject_type = l.subject_type AND e.subject_id = l.subject_id
-     AND e.inspection_id <> l.inspection_id;
+     AND e.inspection_id <> l.inspection_id AND app.exception_may_move_to(e, l.inspection_id);
 
   -- Raise. A record closed by hand or because its tyre left blocks a raise
   -- from the inspection it was last seen on (U264 item 7, lead's call 14),
