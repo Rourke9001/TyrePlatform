@@ -9,8 +9,8 @@
 -- docs/superpowers/specs/2026-12-07-photos-server-queue-office-read-design.md.
 
 -- The one SQL reader of the four photograph keys. A tenant with no row in
--- force reads the defaults seed_policy.py ships, as captureSpares is read
--- (spec D6); suite 86f pins the two together.
+-- force reads the defaults seed_policy.py ships (spec D6); suite 86f pins
+-- the two together.
 CREATE FUNCTION app.photo_settings(p_tenant uuid, p_at timestamptz) RETURNS jsonb
 LANGUAGE sql STABLE
 SET search_path = app, pg_temp AS $$
@@ -21,12 +21,11 @@ SET search_path = app, pg_temp AS $$
     'jpegQualityPct', COALESCE(app.config_for(p_tenant, 'photo_jpeg_quality_pct', p_at), '70'))
 $$;
 
--- Each provisioned tenant gets a first row of each key at -infinity, as
--- 000067 gave removal_reason_labels. The migrating role bypasses row
--- security (docs/runbooks/environment-release.md), make db-reset loads
--- seeds after migrations, which carry the keys themselves, and a key the
--- tenant already holds is skipped, since 000069 admits a -infinity row only
--- as a key's first.
+-- Each provisioned tenant gets a first row of each key at -infinity. The
+-- migrating role bypasses row security (docs/runbooks/environment-release.md),
+-- make db-reset loads seeds after migrations, which carry the keys
+-- themselves, and a key the tenant already holds is skipped, since 000069
+-- admits a -infinity row only as a key's first.
 INSERT INTO app.configuration (tenant_id, key, value, effective_from)
 SELECT t.tenant_id, k.key, app.photo_settings(t.tenant_id, '-infinity') -> k.field, '-infinity'::timestamptz
   FROM (SELECT DISTINCT c.tenant_id FROM app.configuration c) t
@@ -68,7 +67,7 @@ ALTER TABLE app.photo
 
 -- Evidence is written once (rule 3, DR-011, U271). The grant stops app_rw;
 -- the trigger stops the owner and a superuser, which no grant binds. The
--- 000017 stamp trigger stays, unreachable, as on the 000069 tables.
+-- 000017 stamp trigger stays, unreachable.
 REVOKE UPDATE ON app.photo FROM app_rw;
 
 CREATE FUNCTION app.photo_is_written_once() RETURNS trigger
@@ -193,8 +192,7 @@ GRANT EXECUTE ON FUNCTION app.record_photo(uuid, uuid, uuid, uuid, timestamptz, 
 
 -- Every read of a photograph goes through this view; it carries no
 -- storage_key, which only the read route selects, from the table (spec D2).
--- vehicle_id is the unit that owns the position (FR-INS-061), as
--- app.v_inspection_reading has it.
+-- vehicle_id is the unit that owns the position (FR-INS-061).
 CREATE VIEW app.v_reading_photo WITH (security_invoker = true) AS
 SELECT p.tenant_id,
        p.id AS photo_id,

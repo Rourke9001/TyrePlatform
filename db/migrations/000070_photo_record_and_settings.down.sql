@@ -1,7 +1,7 @@
 -- 000070 down. Restores the state the up migration found (docs/lessons.md,
 -- 2026-09-15). Only the -infinity rows that still hold the default are
--- removed, 000067's down shape: a tenant that held a key before 000070 kept
--- its own row, and the backfill wrote only defaults.
+-- removed: a tenant that held a key before 000070 kept its own row, and the
+-- backfill wrote only defaults.
 
 DROP VIEW app.v_reading_photo;
 DROP FUNCTION app.record_photo(uuid, uuid, uuid, uuid, timestamptz, int);

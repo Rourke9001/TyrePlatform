@@ -4,8 +4,8 @@ import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react
 import { getDevTenantId } from "../api/devTenant";
 import { fetchPhoto } from "../api/photos";
 
-// The tenant part as captureContext.ts builds it, so one tenant's
-// photograph is never served from another's cache entry.
+// Keyed by the tenant too, so one tenant's photograph is never served from
+// another's cache entry.
 const photoKey = (id: string) => ["photo", getDevTenantId() ?? "default", id] as const;
 
 export interface PhotoSources {
@@ -31,11 +31,9 @@ function combine(results: UseQueryResult<Blob>[]) {
 
 // The office's read of photographs (TYRE-152, spec D8). A photograph never
 // changes, so a fetched one is never refetched, and a failure waits for
-// Retry. Each object URL lives as long as the component's subscription:
-// made when it subscribes and revoked when it unsubscribes, so a StrictMode
-// remount makes fresh ones rather than reusing revoked ones. The same
-// external-store shape as useOutbox, since an object URL is a resource the
-// page holds, not React state.
+// Retry. An object URL is a resource the page holds, not React state: it is
+// made when the component subscribes and revoked when it unsubscribes, so a
+// StrictMode remount makes fresh ones rather than reusing revoked ones.
 export function usePhotoSources(ids: readonly string[], enabled: boolean): PhotoSources {
   const queryClient = useQueryClient();
   const { blobs, loading, failedAt } = useQueries({
