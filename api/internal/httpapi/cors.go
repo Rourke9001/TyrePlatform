@@ -10,7 +10,7 @@ import (
 // layers would each send Access-Control-Allow-Origin, and a browser refuses
 // a response that carries two (ADR-0019).
 const (
-	corsAllowMethods = "GET, POST, PATCH"
+	corsAllowMethods = "GET, POST, PATCH, PUT"
 	corsAllowHeaders = "Authorization, Content-Type"
 	// Chromium's cap; ADR-0019 lists each browser's and its source.
 	corsMaxAge = "7200"

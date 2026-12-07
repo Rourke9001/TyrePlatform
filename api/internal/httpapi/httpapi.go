@@ -24,6 +24,7 @@ type options struct {
 	buildSHA         string
 	revision         string
 	allowedOrigins   []string
+	photoStore       PhotoStore
 }
 
 // WithTrustedProxyHops sets how many trusted L7 hops sit between the caller
@@ -54,11 +55,20 @@ func WithAllowedOrigins(origins []string) Option {
 	return func(o *options) { o.allowedOrigins = slices.Clone(origins) }
 }
 
+// WithPhotoStore names where photographs' bytes are kept (ADR-0026). Unset,
+// both photograph routes answer 503 photo_store_unavailable.
+func WithPhotoStore(ps PhotoStore) Option {
+	return func(o *options) { o.photoStore = ps }
+}
+
 func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 	o := options{trustedProxyHops: 1, buildSHA: "dev"}
 	for _, opt := range opts {
 		opt(&o)
 	}
+	// Built once, as the limiters are: the replica's upload slots (D4's
+	// rider, photos.go).
+	uploadSlots := make(chan struct{}, photoUploadSlots)
 
 	r := chi.NewRouter()
 	// NFR-SEC-010, ahead of every route so a 404/405 carries the same
@@ -112,6 +122,13 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		// VoidInspection, a human role, not on an unattended outbox retrying
 		// a capture (ADR-0013).
 		r.Post("/inspections/{inspectionID}/void", voidInspection(s))
+		// A photograph apart from its inspection, under its own pair of
+		// limiters so a draining phone never spends the submit's (spec D4).
+		r.With(submitRateLimit(
+			newRateLimiter(accountPhotosPerMinute),
+			newRateLimiter(addressPhotosPerMinute),
+		)).Put("/inspections/{clientUUID}/photos/{photoUUID}", uploadPhoto(s, o.photoStore, uploadSlots))
+		r.Get("/photos/{photoID}", readPhoto(s, o.photoStore))
 		r.Get("/org/branding", orgBranding(s))
 		r.Get("/axle-configurations", listAxleConfigurations(s))
 		r.Get("/tyre-catalogue", listTyreCatalogue(s))
