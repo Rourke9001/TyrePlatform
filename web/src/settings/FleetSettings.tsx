@@ -18,9 +18,10 @@ import {
   consentPurposeLabel,
   consentStateLabel,
   lineageLabel,
+  photoRequirementLabel,
   thresholdScopeLabel,
 } from "../domain/vocabulary";
-import { formatMm } from "../format/numbers";
+import { formatCount, formatMm } from "../format/numbers";
 import "../fleet/fleet.css";
 
 // Every known purpose in the vocabulary's order, then any purpose the
@@ -111,6 +112,24 @@ function Thresholds({ body }: { body: FleetSettingsBody }) {
           </table>
         </TableScroll>
       )}
+    </Card>
+  );
+}
+
+// FR-CFG-020 and NFR-CST-006 (TYRE-152, spec D6): what a reading's
+// photographs must be and how many it may carry. An older API sends
+// neither, and the card is not drawn.
+function Photos({ body }: { body: FleetSettingsBody }) {
+  if (body.photos === undefined) return null;
+  return (
+    <Card title="Photographs">
+      <KeyValue
+        columns={2}
+        items={[
+          { label: "Requirement", value: photoRequirementLabel(body.photos.requirement) },
+          { label: "Most per tyre", value: `${formatCount(body.photos.maxPerPosition)} per tyre` },
+        ]}
+      />
     </Card>
   );
 }
@@ -270,6 +289,7 @@ export function FleetSettings() {
         <>
           <Fleet body={settings.data} />
           <Thresholds body={settings.data} />
+          <Photos body={settings.data} />
           <Consent body={settings.data} />
           <PriceList body={settings.data} />
           <Catalogue catalogue={settings.data.catalogue} />

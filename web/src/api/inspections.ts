@@ -1,5 +1,6 @@
 import { apiGet, apiPost } from "./client";
 import { fetchExceptions, type ExceptionRow } from "./dashboard";
+import type { PhotoRef } from "./photos";
 
 // Wire shapes of a unit's inspections (api/internal/httpapi/inspection_reads.go,
 // TYRE-325). Every nullable Go field is `T | null`; codes stay strings, since
@@ -75,6 +76,9 @@ export interface InspectionReading {
   damageType: string | null;
   wearPattern: string | null;
   note: string | null;
+  // TYRE-152 (spec D5): optional because a new web build can meet an older
+  // API that sends none; read as photos ?? [].
+  photos?: PhotoRef[];
 }
 
 export interface AbsentSpare {

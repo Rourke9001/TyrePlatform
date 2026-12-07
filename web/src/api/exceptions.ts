@@ -1,5 +1,6 @@
 import { apiGet, apiPost } from "./client";
 import type { ExceptionRow } from "./dashboard";
+import type { ExceptionPhoto } from "./photos";
 
 // Wire shapes of one exception record and its moves
 // (api/internal/httpapi/exceptions.go, exception_moves.go; TYRE-243 D7,
@@ -50,6 +51,9 @@ export interface ExceptionRecord {
   assignees: Assignee[] | null;
   // Newest first, in the server's order.
   timeline: TimelineEntry[];
+  // TYRE-152 (spec D5, Lead's call 3): optional because a new web build can
+  // meet an older API that sends none; read as photos ?? [].
+  photos?: ExceptionPhoto[];
 }
 
 export function fetchException(id: string): Promise<ExceptionRecord> {

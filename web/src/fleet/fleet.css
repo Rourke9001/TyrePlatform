@@ -333,3 +333,11 @@
 .fleet-report__sentence {
   margin: 0;
 }
+
+/* TYRE-152: a shelf's refusal line, its Retry beside the words. */
+.fleet-photo-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}

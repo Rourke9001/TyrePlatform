@@ -192,3 +192,50 @@ test("the web-app manifest and every icon are served as files, not as the app", 
     expect([...(await icon.body()).subarray(0, 8)], src).toEqual(signature);
   }
 });
+
+// TYRE-152 (spec D8): the office shows a photograph from an object URL made
+// from its fetched bytes, so img-src lists blob: and nothing else new.
+test("an image from a blob: URL renders under the CSP, and an unlisted image origin is blocked", async ({
+  page,
+}) => {
+  await stubIdentityProvider(page, PROD, { swapApi: false });
+  await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
+  // A 1x1 PNG, so a request that got through would load.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await page.route("https://img-unlisted.test/x.png", (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: png }),
+  );
+  await page.goto("/");
+
+  const width = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 2;
+    canvas.getContext("2d")?.fillRect(0, 0, 2, 2);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg"));
+    if (blob === null) return -1;
+    const img = new Image();
+    const loaded = new Promise<number>((resolve) => {
+      img.onload = () => resolve(img.naturalWidth);
+      img.onerror = () => resolve(0);
+    });
+    img.src = URL.createObjectURL(blob);
+    return loaded;
+  });
+  expect(width).toBeGreaterThan(0);
+  expect(violations).toEqual([]);
+
+  // The control: an origin img-src does not list is blocked, even one
+  // page.route would have fulfilled.
+  await page.evaluate(() => {
+    const img = new Image();
+    img.src = "https://img-unlisted.test/x.png";
+    document.body.append(img);
+  });
+  await expect
+    .poll(() => violations.some((v) => v.startsWith("img-src ") && v.includes("img-unlisted.test")))
+    .toBe(true);
+});

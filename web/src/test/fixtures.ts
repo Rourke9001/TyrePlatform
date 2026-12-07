@@ -205,6 +205,7 @@ export function inspectionReading(
     damageType: null,
     wearPattern: null,
     note: null,
+    photos: [],
     ...overrides,
   };
 }
@@ -647,6 +648,7 @@ export function exceptionRecord(
     resolvingInspectionAt: null,
     moves: [],
     assignees: null,
+    photos: [],
     timeline: [
       {
         at: "2026-07-23T05:47:00Z",
@@ -690,4 +692,34 @@ export function heldPhoto(over: Partial<PhotoRow> = {}): PhotoRow {
     lastError: null,
     ...over,
   };
+}
+
+// jsdom has no object URLs. Each call makes a distinct one, so a test can
+// tell which blob a source came from and which were revoked.
+export function stubObjectUrls(): {
+  create: ReturnType<typeof vi.fn<(blob: Blob) => string>>;
+  revoke: ReturnType<typeof vi.fn<(url: string) => void>>;
+} {
+  let made = 0;
+  const create = vi.fn<(blob: Blob) => string>(() => `blob:test/${String(++made)}`);
+  const revoke = vi.fn<(url: string) => void>();
+  Object.defineProperty(URL, "createObjectURL", {
+    value: create,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    value: revoke,
+    configurable: true,
+    writable: true,
+  });
+  return { create, revoke };
+}
+
+// A photograph's bytes as GET /api/photos/{id} streams them.
+export function jpegResponse(): Response {
+  return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+    status: 200,
+    headers: { "Content-Type": "image/jpeg" },
+  });
 }
