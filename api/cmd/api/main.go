@@ -289,11 +289,18 @@ func serve() {
 		logger.Error("no identity resolver is configured; every /api call answers 503 auth_unavailable until AUTH_* is set (ADR-0016)")
 	}
 
+	photos, azure, err := photoStore(os.Getenv, logger)
+	if err != nil {
+		logger.Error("configuring the photograph store", "err", err)
+		os.Exit(1)
+	}
+
 	srv := &http.Server{
 		Addr: ":" + port,
 		Handler: httpapi.New(s, resolver, httpapi.WithTrustedProxyHops(hops),
 			httpapi.WithBuildSHA(buildSHA),
 			httpapi.WithAllowedOrigins(origins),
+			httpapi.WithPhotoStore(photos),
 			// Set by Container Apps in every container; empty locally.
 			httpapi.WithRevision(os.Getenv("CONTAINER_APP_REVISION"))),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -308,6 +315,10 @@ func serve() {
 		}
 	}()
 	logger.Info("listening", "port", port)
+	// After listening, so a slow storage endpoint never delays readiness.
+	if azure != nil {
+		go probePhotoStore(ctx, azure, logger)
+	}
 
 	select {
 	case err := <-errCh:

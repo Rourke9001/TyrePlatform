@@ -1,8 +1,9 @@
 #!/bin/sh
 # U103 (ADR-0016): the release binary must not contain the dev header
-# resolver. api/Dockerfile's build stage runs this on the binary the image
-# ships, beside a devheader control built the same way, so a grep that could
-# never match cannot pass.
+# resolver, nor the dev photograph directory (TYRE-152, spec D3).
+# api/Dockerfile's build stage runs this on the binary the image ships,
+# beside a devheader control built the same way, so a grep that could never
+# match cannot pass.
 set -eu
 [ "$#" -eq 2 ] || { echo "usage: $0 RELEASE CONTROL" >&2; exit 2; }
 release=$1
@@ -22,14 +23,14 @@ found() {
   esac
 }
 
-for header in X-Tenant-ID X-User-ID; do
-  if ! found "$header" "$control"; then
-    echo "control failed: the devheader build does not contain $header, so this check cannot see it" >&2
+for marker in X-Tenant-ID X-User-ID PHOTO_STORE_DIR; do
+  if ! found "$marker" "$control"; then
+    echo "control failed: the devheader build does not contain $marker, so this check cannot see it" >&2
     exit 1
   fi
-  if found "$header" "$release"; then
-    echo "the release binary contains $header: the dev header resolver is compiled in (U103)" >&2
+  if found "$marker" "$release"; then
+    echo "the release binary contains $marker, which belongs to a devheader build only (U103, TYRE-152)" >&2
     exit 1
   fi
 done
-echo "the release binary names no dev header"
+echo "the release binary names no dev header and no dev photograph directory"
