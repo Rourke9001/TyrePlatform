@@ -100,8 +100,8 @@ func (a *Azure) Get(ctx context.Context, name string) (io.ReadCloser, int64, err
 }
 
 // Probe asks for the properties of a name that cannot exist and reports how
-// the store answered: a 404 means the endpoint, the identity and the role
-// all work (spec D9). err is set only when no answer came back.
+// the store answered: a 404 BlobNotFound means the endpoint, the identity and
+// the role all work (spec D9). err is set only when no answer came back.
 func (a *Azure) Probe(ctx context.Context) (int, string, error) {
 	_, err := a.c.NewBlobClient("probe/"+uuid.NewString()).GetProperties(ctx, nil)
 	if err == nil {

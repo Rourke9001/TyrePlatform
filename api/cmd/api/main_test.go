@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -321,6 +324,43 @@ func TestAzureStoreConfig(t *testing.T) {
 			if set {
 				require.Equal(t, tc.url, gotURL)
 				require.Equal(t, tc.client, gotClient)
+			}
+		})
+	}
+}
+
+type fakeProber struct {
+	status int
+	code   string
+	err    error
+}
+
+func (f fakeProber) Probe(context.Context) (int, string, error) { return f.status, f.code, f.err }
+
+// Only a blob's own 404 proves the endpoint, the identity and the role; a
+// 404 for the container is a store fault (spec D9).
+func TestProbePhotoStoreReadsTheErrorCode(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		probe  fakeProber
+		result string
+	}{
+		{"the blob is not there", fakeProber{status: http.StatusNotFound, code: "BlobNotFound"}, "answered"},
+		{"the container is not there", fakeProber{status: http.StatusNotFound, code: "ContainerNotFound"}, "refused"},
+		{"a 404 with no code", fakeProber{status: http.StatusNotFound}, "refused"},
+		{"the role is missing", fakeProber{status: http.StatusForbidden, code: "AuthorizationPermissionMismatch"}, "refused"},
+		{"a name that exists", fakeProber{status: http.StatusOK}, "refused"},
+		{"no answer", fakeProber{err: errors.New("dial tcp: no route")}, "unreachable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			probePhotoStore(context.Background(), tc.probe, slog.New(slog.NewJSONHandler(&buf, nil)))
+			var line map[string]any
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &line), buf.String())
+			require.Equal(t, "photo store probe", line["msg"])
+			require.Equal(t, tc.result, line["result"], buf.String())
+			if tc.result == "refused" {
+				require.Contains(t, line, "code", "a refusal names its code")
 			}
 		})
 	}
