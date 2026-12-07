@@ -136,13 +136,15 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 		}
 
 		// Taken without waiting, before withActor, so a waiting upload holds
-		// no connection (D4's rider).
+		// no connection (D4's rider). Released in a defer, since net/http
+		// recovers a panic and a slot it skipped would be gone for good.
 		select {
 		case slots <- struct{}{}:
 		default:
 			writeError(ctx, w, http.StatusServiceUnavailable, codePhotoStoreUnavailable, msgPhotoStoreUnavailable)
 			return
 		}
+		defer func() { <-slots }()
 		var id uuid.UUID
 		var created bool
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
@@ -174,7 +176,6 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 			}
 			return nil
 		})
-		<-slots
 		if !ok {
 			return
 		}

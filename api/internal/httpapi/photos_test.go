@@ -33,6 +33,7 @@ type memStore struct {
 	blobs   map[string][]byte
 	puts    []string
 	failPut bool
+	panics  bool
 	hold    chan struct{}
 	entered chan struct{}
 }
@@ -53,6 +54,9 @@ func (m *memStore) Put(ctx context.Context, name string, body []byte) (bool, int
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.puts = append(m.puts, name)
+	if m.panics {
+		panic("the store panicked")
+	}
 	if m.failPut {
 		return false, 0, errors.New("the store is down")
 	}
@@ -263,6 +267,33 @@ func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	for range cells {
 		require.Equal(t, http.StatusCreated, <-results)
 	}
+}
+
+// net/http recovers a handler's panic and serves on, so a panic inside the
+// store write must give its upload slot back (D4's rider).
+func TestPhotoUploadPanicReleasesItsSlot(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantPhotoRig(t, ctx, admin, "photo-panic")
+	ms := newMemStore()
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+
+	ms.mu.Lock()
+	ms.panics = true
+	ms.mu.Unlock()
+	for i := range 3 {
+		require.Panics(t, func() {
+			putPhoto(t, h, f, f.Driver, uuid.New(), f.Horse, f.LeftPos, jpeg(16))
+		}, "upload %d", i+1)
+	}
+	ms.mu.Lock()
+	ms.panics = false
+	ms.mu.Unlock()
+
+	photo := uuid.New()
+	rec := putPhoto(t, h, f, f.Driver, photo, f.Horse, f.LeftPos, jpeg(16))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Equal(t, 1, photoRows(t, ctx, admin, f.Tenant, photo))
 }
 
 func TestPhotoUploadRefusals(t *testing.T) {
