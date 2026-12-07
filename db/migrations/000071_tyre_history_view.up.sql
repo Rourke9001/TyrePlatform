@@ -161,10 +161,10 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   -- Closures. The rotation rule from its other end: a row closed with
   -- 'rotation' is left out exactly when the same tyre opened a fitment at
   -- that instant, so a removal a user labelled 'rotation' still shows and
-  -- nothing is dropped (Lead's call 2). Its recorder and stamp are the
-  -- closure's, or the insert's for a row planted already closed.
+  -- nothing is dropped (Lead's call 2). Its recorder is the closure's, none
+  -- for a row planted already closed; its stamp falls back to the insert's.
   SELECT f.tenant_id, f.tyre_id, 'removal:' || f.id, 'REMOVED',
-         f.removed_at, COALESCE(f.updated_at, f.created_at), COALESCE(f.updated_by, f.created_by),
+         f.removed_at, COALESCE(f.updated_at, f.created_at), f.updated_by,
          NULL, NULL, NULL, NULL,
          v.fleet_number, p.code, NULL, NULL,
          f.removed_tread_mm, f.removed_odometer, f.distance_km, f.distance_source, NULL,
