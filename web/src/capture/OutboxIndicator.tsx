@@ -26,7 +26,15 @@ import "./outbox.css";
 export function OutboxIndicator() {
   const entries = useOutbox();
   const photos = usePhotoQueue();
-  const needSignIn = useSignInToSend(entries);
+  const needSignIn = useSignInToSend(entries, photos);
+  const signInFor = [
+    ...(needSignIn.inspections > 0
+      ? [`${needSignIn.inspections}\u00a0inspection${needSignIn.inspections === 1 ? "" : "s"}`]
+      : []),
+    ...(needSignIn.photos > 0
+      ? [`${needSignIn.photos}\u00a0photo${needSignIn.photos === 1 ? "" : "s"}`]
+      : []),
+  ];
   // TYRE-218: the entry whose removal IndexedDB refused. It stays in the
   // queue, so without a line the tap reads as ignored (NFR-USE-005).
   const [removeFailed, setRemoveFailed] = useState<string | null>(null);
@@ -72,7 +80,7 @@ export function OutboxIndicator() {
   // U104: sendEntry sends nothing mayCarry refuses, so an entry `me` may not
   // carry waits on its stamped driver's sign-in, whatever hold it last met.
   const onClock = (e: OutboxEntry) => e.lastCode === "TY021" && mayCarry(e, me);
-  const signsIn = (e: OutboxEntry) => needSignIn > 0 && holdsForSignIn(e, me);
+  const signsIn = (e: OutboxEntry) => needSignIn.inspections > 0 && holdsForSignIn(e, me);
   const causeOf = (e: OutboxEntry) =>
     mayCarry(e, me) ? heldBy(e.lastStatus, e.lastCode) : STAMP_HOLD_COPY;
   const staleClock = stale.some(onClock);
@@ -152,13 +160,13 @@ export function OutboxIndicator() {
             {CLOCK_AHEAD_COPY}
           </span>
         )}
-        {needSignIn > 0 && (
+        {signInFor.length > 0 && (
           <span
             className={staleSignIn ? "cap-outbox-line cap-outbox-line--stop" : "cap-outbox-line"}
             role={staleSignIn ? "alert" : undefined}
           >
             {staleSignIn && "Waiting over two days. "}
-            Sign in to send {needSignIn}&nbsp;inspection{needSignIn === 1 ? "" : "s"}
+            Sign in to send {signInFor.join(" and ")}
           </span>
         )}
         {staleOnSignal && (
@@ -172,7 +180,7 @@ export function OutboxIndicator() {
           </span>
         ))}
       </div>
-      {needSignIn > 0 && <SignInButton label="Sign in" />}
+      {signInFor.length > 0 && <SignInButton label="Sign in" />}
       {/* FR-OFF-010 */}
       <Button
         variant="secondary"

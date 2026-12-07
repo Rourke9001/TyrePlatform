@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { bearerMode, onLapse, sessionLapsed } from "../api/token";
-import { useOutbox, useSignInToSend } from "../capture/useOutbox";
+import { useOutbox, usePhotoQueue, useSignInToSend } from "../capture/useOutbox";
 import { useActor } from "./actorContext";
 import { SignInButton } from "./SignInButton";
 import "./auth.css";
@@ -13,7 +13,8 @@ export function SignInLine() {
   const actor = useActor();
   // U107: while the outbox band offers "Sign in to send N", its button is the
   // one sign-in, beside the work it unblocks.
-  const bandOffers = useSignInToSend(useOutbox()) > 0;
+  const need = useSignInToSend(useOutbox(), usePhotoQueue());
+  const bandOffers = need.inspections + need.photos > 0;
   if (!bearerMode()) return null;
   const shown = lapsed && actor !== null && !bandOffers;
   // The status stays mounted while empty, so the lapse is an update a screen

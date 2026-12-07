@@ -46,17 +46,27 @@ export function holdsForSignIn(e: OutboxEntry, me: string | null): boolean {
   return e.state !== "failed" && e.lastStatus === 401 && mayCarry(e, me);
 }
 
-// The N in the outbox band's "Sign in to send N". Zero under a gate screen,
-// which carries its own sign-in. SignInLine reads it too, so a lapsed session
-// shows one "Sign in" (U107).
-export function useSignInToSend(entries: OutboxEntry[]): number {
-  const gateShowing = useGateFailure() !== null;
-  if (!bearerMode() || gateShowing) return 0;
-  const me = stampSubject();
-  return entries.filter((e) => holdsForSignIn(e, me)).length;
+export interface SignInToSend {
+  inspections: number;
+  photos: number;
 }
 
-const NO_PHOTOS: PhotoSummary = { waiting: 0, failed: [] };
+const NOTHING_TO_SIGN_IN_FOR: SignInToSend = { inspections: 0, photos: 0 };
+
+// The counts in the outbox band's "Sign in to send N". Zero under a gate
+// screen, which carries its own sign-in. SignInLine reads them too, so a
+// lapsed session shows one "Sign in" (U107).
+export function useSignInToSend(entries: OutboxEntry[], photos: PhotoSummary): SignInToSend {
+  const gateShowing = useGateFailure() !== null;
+  if (!bearerMode() || gateShowing) return NOTHING_TO_SIGN_IN_FOR;
+  const me = stampSubject();
+  return {
+    inspections: entries.filter((e) => holdsForSignIn(e, me)).length,
+    photos: photos.signIn.filter((p) => mayCarry(p, me)).length,
+  };
+}
+
+const NO_PHOTOS: PhotoSummary = { waiting: 0, failed: [], signIn: [] };
 
 // The band's photograph lines, live as useOutbox is. photoSummary reads the
 // outbox's keys as well as the photographs, so a queued draft moves its
