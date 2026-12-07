@@ -13,6 +13,7 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
+import { PhotoShelf } from "../fleet/PhotoShelf";
 import { AssignControl } from "./AssignControl";
 import { ExceptionNoteDialog } from "./ExceptionNoteDialog";
 import { useExceptionMove, useExceptionRecord } from "./exceptionRecord.data";
@@ -129,6 +130,13 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     setOpened(which);
   };
   const closure = closureText(record, formatInstant);
+  // TYRE-152 (spec D8, Lead's call 3): each photograph named by its position
+  // and dated by its inspection, the raising one or a later one that saw it.
+  const photos = (record.photos ?? []).map((p) => ({
+    id: p.id,
+    caption: `Position ${p.positionCode}`,
+    meta: formatInstant(p.inspectionAt),
+  }));
 
   return (
     <div className="analytics-page">
@@ -254,6 +262,11 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           move.close.submit(note ?? "");
         }}
       />
+      {photos.length > 0 && (
+        <Card title="Photographs">
+          <PhotoShelf photos={photos} />
+        </Card>
+      )}
       <Card title="Timeline">
         <ol className="record-timeline" aria-label="Timeline">
           {timelineRows(record, formatInstant).map((t) => (

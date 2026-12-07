@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExceptionRecord as Record } from "../api/exceptions";
 import {
   exceptionRecord,
+  jpegResponse,
   renderWithActor,
   requestedUrl,
   respond,
   sentBody,
+  stubObjectUrls,
 } from "../test/fixtures";
 import ExceptionRecord from "./ExceptionRecord";
 
@@ -289,5 +291,67 @@ describe("ExceptionRecord", () => {
       "href",
       "/exceptions",
     );
+  });
+});
+
+// TYRE-152 (spec D8, Lead's call 3): the photographs at the record's
+// position, each named by its position and its inspection's time.
+describe("ExceptionRecord's photographs", () => {
+  function servePhotos(body: unknown) {
+    stubObjectUrls();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestedUrl(input);
+        if (url === "/api/exceptions/r1") return Promise.resolve(respond(200, body));
+        if (url.startsWith("/api/photos/")) return Promise.resolve(jpegResponse());
+        return Promise.resolve(respond(404, { code: "not_found", message: "no" }));
+      }),
+    );
+  }
+
+  it("shows a Photographs card, each captioned by position with its inspection's time", async () => {
+    servePhotos({
+      ...OPEN,
+      photos: [
+        {
+          id: "ph1",
+          capturedAt: "2026-07-23T05:40:00Z",
+          sizeBytes: 400_000,
+          inspectionId: "i1",
+          inspectionAt: "2026-07-23T05:46:30Z",
+          positionCode: "3",
+        },
+        {
+          id: "ph2",
+          capturedAt: "2026-08-02T06:10:00Z",
+          sizeBytes: 380_000,
+          inspectionId: "i2",
+          inspectionAt: "2026-08-02T06:15:00Z",
+          positionCode: "3",
+        },
+      ],
+    });
+    render(["ViewFleet"]);
+
+    const card = await screen.findByRole("region", { name: "Photographs" });
+    expect(
+      await within(card).findAllByRole("button", { name: "Open photo: Position 3" }),
+    ).toHaveLength(2);
+    expect(card).toHaveTextContent("23 Jul 2026 07:46");
+    expect(card).toHaveTextContent("2 Aug 2026 08:15");
+  });
+
+  it("shows no card for a record with none, or from an older API", async () => {
+    servePhotos(OPEN);
+    const { unmount } = render(["ViewFleet"]);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
+    unmount();
+
+    servePhotos({ ...OPEN, photos: undefined });
+    render(["ViewFleet"]);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
 });

@@ -8,9 +8,11 @@ import { forceMatchMedia } from "../../test/media";
 import {
   inspectionDetail,
   inspectionReading,
+  jpegResponse,
   renderWithActor,
   requestedUrl,
   respond,
+  stubObjectUrls,
   testQueryClient,
   unitInspection,
 } from "../../test/fixtures";
@@ -682,5 +684,85 @@ describe("the inspection page", () => {
     await act(() => client.refetchQueries());
     expect(await screen.findByText("This inspection is not on this unit.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Readings" })).toBeNull();
+  });
+});
+
+// TYRE-152 (spec D8): a reading says how many photographs it carries, and
+// the page fetches them only when the manager opens them.
+describe("the inspection page's photographs", () => {
+  const PHOTOS = [
+    { id: "ph1", capturedAt: "2026-11-20T08:01:00Z", sizeBytes: 400_000 },
+    { id: "ph2", capturedAt: "2026-11-20T08:02:00Z", sizeBytes: 380_000 },
+  ];
+  const WITH_PHOTOS: InspectionDetail = {
+    ...DETAIL,
+    readings: [
+      { ...DETAIL.readings[0], photos: PHOTOS },
+      { ...DETAIL.readings[1], photos: [] },
+    ],
+  };
+
+  beforeEach(() => {
+    stubObjectUrls();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestedUrl(input);
+        if (url === PATH) return Promise.resolve(respond(200, WITH_PHOTOS));
+        if (url.startsWith("/api/photos/")) return Promise.resolve(jpegResponse());
+        throw new Error(`unstubbed ${url}`);
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const photoReads = () =>
+    vi.mocked(fetch).mock.calls.filter(([input]) => requestedUrl(input).startsWith("/api/photos/"))
+      .length;
+
+  it("counts a reading's photographs, and fetches none until they are opened", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const region = await screen.findByRole("region", { name: "Readings" });
+    const [first, second] = within(region).getAllByRole("row").slice(1);
+    const show = within(first).getByRole("button", { name: "Show 2 photos" });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    expect(second).toHaveTextContent("None");
+    expect(photoReads()).toBe(0);
+    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
+
+    await user.click(show);
+
+    const card = await screen.findByRole("region", { name: "Photographs" });
+    const opened = await within(card).findAllByRole("button", { name: "Open photo: Position 1" });
+    expect(opened).toHaveLength(2);
+    expect(card).toHaveTextContent("20 Nov 2026 10:01");
+    expect(card).toHaveTextContent("20 Nov 2026 10:02");
+    expect(photoReads()).toBe(2);
+    const hide = within(first).getByRole("button", { name: "Hide photos" });
+    expect(hide).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(hide);
+    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
+  });
+
+  it("renders as before for an older API that sends no photographs", async () => {
+    const older = {
+      ...DETAIL,
+      readings: DETAIL.readings.map((r) => ({ ...r, photos: undefined })),
+    };
+    vi.mocked(fetch).mockImplementation((input) => {
+      if (requestedUrl(input) === PATH) return Promise.resolve(respond(200, older));
+      throw new Error("unstubbed");
+    });
+    renderPage();
+
+    const region = await screen.findByRole("region", { name: "Readings" });
+    expect(within(region).queryByRole("columnheader", { name: "Photos" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: /photos/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
 });

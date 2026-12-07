@@ -106,6 +106,18 @@ export function consentPurposeLabel(code: string): string {
   return CONSENT_PURPOSE_LABELS[code] ?? code;
 }
 
+// FR-CFG-020 (U270): the tenant's photograph requirement. An unknown code
+// passes through, so a requirement this build does not know is still shown.
+const PHOTO_REQUIREMENT_LABELS: Record<string, string> = {
+  optional: "Optional",
+  on_exception: "On exception",
+  mandatory: "Mandatory",
+};
+
+export function photoRequirementLabel(code: string): string {
+  return PHOTO_REQUIREMENT_LABELS[code] ?? code;
+}
+
 // An empty ledger is not consent: a purpose with no record says so.
 export function consentStateLabel(granted: boolean | null): string {
   if (granted === null) return "Not recorded";

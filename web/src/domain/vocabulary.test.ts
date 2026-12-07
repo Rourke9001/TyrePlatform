@@ -14,6 +14,7 @@ import {
   inspectionMarkLabel,
   inspectionWarningLabel,
   judgedAtLabel,
+  photoRequirementLabel,
   pressureBasisLabel,
   rateBasisLabel,
   removalReasonLabel,
@@ -307,5 +308,14 @@ describe("removalReasonLabel", () => {
   it("reads the tenant's words, and shows a code that has none", () => {
     expect(removalReasonLabel("damage", { damage: "Damage" })).toBe("Damage");
     expect(removalReasonLabel("puncture", {})).toBe("puncture");
+  });
+});
+
+describe("photoRequirementLabel", () => {
+  it("names the three requirements and passes an unknown code through", () => {
+    expect(photoRequirementLabel("optional")).toBe("Optional");
+    expect(photoRequirementLabel("on_exception")).toBe("On exception");
+    expect(photoRequirementLabel("mandatory")).toBe("Mandatory");
+    expect(photoRequirementLabel("sometimes")).toBe("sometimes");
   });
 });

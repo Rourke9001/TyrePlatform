@@ -48,6 +48,15 @@ export interface FleetSettingsBody {
   priceList: PriceInForce[];
   catalogue: TyreCatalogue;
   moneyVisible: boolean;
+  // TYRE-152 (spec D6): optional because a new web build can meet an older
+  // API that sends none.
+  photos?: FleetSettingsPhotos;
+}
+
+// FR-CFG-020 and NFR-CST-006, shown and never edited.
+export interface FleetSettingsPhotos {
+  requirement: string;
+  maxPerPosition: number;
 }
 
 export function fetchFleetSettings(): Promise<FleetSettingsBody> {

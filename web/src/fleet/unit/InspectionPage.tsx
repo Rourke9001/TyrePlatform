@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { ApiError } from "../../api/apiError";
@@ -26,6 +26,7 @@ import {
   type InspectionRow,
 } from "./inspection.view";
 import { useCan } from "../../auth/actorContext";
+import { PhotoShelf } from "../PhotoShelf";
 import { useUnitInspection } from "./inspections.data";
 import { VoidInspectionDialog } from "./VoidInspectionDialog";
 import "./unit.css";
@@ -129,6 +130,28 @@ function InspectionBody({
   }, [voiding, mark]);
   const when = asInstant(row.submittedAt);
   const others = detail.units.filter((u) => u.fleetNumber !== row.fleetNumber);
+  // TYRE-152 (spec D8): the readings whose photographs the manager opened.
+  // Nothing is fetched until one is, since a combination can carry 50.
+  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const photosId = useId();
+  // An older API sends no list at all, and the page then draws no column.
+  const photosServed = detail.readings.some((r) => r.photos !== undefined);
+  const toggle = (readingId: string) => {
+    setShown((was) => {
+      const next = new Set(was);
+      if (!next.delete(readingId)) next.add(readingId);
+      return next;
+    });
+  };
+  const shelf = detail.readings.flatMap((r) =>
+    shown.has(r.readingId)
+      ? (r.photos ?? []).map((p) => ({
+          id: p.id,
+          caption: `Position ${r.positionCode}`,
+          meta: asInstant(p.capturedAt),
+        }))
+      : [],
+  );
 
   // The wire carries no warning id, and a submit stamps every warning with
   // one instant, so a row is keyed by its place in the server's order.
@@ -205,6 +228,33 @@ function InspectionBody({
       header: "Note",
       render: (r) => (r.kind === "reading" ? (r.reading.note ?? "—") : "—"),
     },
+    ...(photosServed
+      ? [
+          {
+            key: "photos",
+            header: "Photos",
+            nowrap: true,
+            render: (r: InspectionRow) => {
+              const count = r.kind === "reading" ? (r.reading.photos ?? []).length : 0;
+              if (r.kind !== "reading" || count === 0) return "None";
+              const open = shown.has(r.reading.readingId);
+              const readingId = r.reading.readingId;
+              return (
+                <Button
+                  variant="ghost"
+                  aria-expanded={open}
+                  aria-controls={open ? photosId : undefined}
+                  onClick={() => {
+                    toggle(readingId);
+                  }}
+                >
+                  {open ? "Hide photos" : `Show ${plural(count, "photo", "photos")}`}
+                </Button>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   const standing =
@@ -335,6 +385,12 @@ function InspectionBody({
           empty={<EmptyState className="unit-empty" title="No positions were read on this unit." />}
         />
       </Card>
+
+      {shelf.length > 0 && (
+        <Card title="Photographs" padding="md" id={photosId}>
+          <PhotoShelf photos={shelf} />
+        </Card>
+      )}
     </section>
   );
 }

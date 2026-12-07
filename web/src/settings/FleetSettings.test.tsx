@@ -229,3 +229,30 @@ describe("fleet settings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/settings didn.t load/i);
   });
 });
+
+// TYRE-152 (spec D6): the photograph settings, read-only, beside the
+// thresholds.
+describe("fleet settings' photographs", () => {
+  it("shows the requirement and the limit per tyre", async () => {
+    stub({ ...bare(), photos: { requirement: "optional", maxPerPosition: 2 } });
+    renderScreen();
+    const photos = await section("Photographs");
+    expect(within(photos).getByText("Optional")).toBeInTheDocument();
+    expect(within(photos).getByText("2 per tyre")).toBeInTheDocument();
+  });
+
+  it("names a requirement it does not know by its code", async () => {
+    stub({ ...bare(), photos: { requirement: "sometimes", maxPerPosition: 1 } });
+    renderScreen();
+    const photos = await section("Photographs");
+    expect(within(photos).getByText("sometimes")).toBeInTheDocument();
+    expect(within(photos).getByText("1 per tyre")).toBeInTheDocument();
+  });
+
+  it("shows no Photographs card for an older API", async () => {
+    stub(bare());
+    renderScreen();
+    await section("Fleet");
+    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
+  });
+});
