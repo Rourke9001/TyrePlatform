@@ -634,6 +634,28 @@ describe("sending photographs", () => {
     expect(await photoTable().count()).toBe(0);
   });
 
+  // Every trigger calls the flush with void, so a fault in IndexedDB must
+  // settle it rather than reject unhandled.
+  it("logs an IndexedDB fault in the drain and resolves, and the next flush sends", async () => {
+    stubPuts();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const row = await queuedPhoto();
+    const restore = failing("updating");
+    try {
+      await expect(flushPhotos()).resolves.toBeUndefined();
+      await expect(flushOutbox()).resolves.toBeUndefined();
+    } finally {
+      restore();
+    }
+    expect(logged).toHaveBeenCalledWith("the photograph queue could not be read or written");
+    expect(puts).toEqual([]);
+    expect((await photoTable().get(row.clientUuid))?.state).toBe("queued");
+
+    await flushPhotos();
+    expect(puts).toHaveLength(1);
+    expect(await photoTable().get(row.clientUuid)).toBeUndefined();
+  });
+
   it("flushOutbox sends the inspection, then its photographs", async () => {
     const calls: string[] = [];
     vi.stubGlobal(
