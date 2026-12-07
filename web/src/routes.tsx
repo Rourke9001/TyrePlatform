@@ -35,6 +35,9 @@ const ReceiptList = lazy(() =>
 const TyreList = lazy(() =>
   import("./fleet/tyres/TyreList").then((m) => ({ default: m.TyreList })),
 );
+const TyreHistoryPage = lazy(() =>
+  import("./fleet/tyres/TyreHistoryPage").then((m) => ({ default: m.TyreHistoryPage })),
+);
 const UnitDetail = lazy(() =>
   import("./fleet/unit/UnitDetail").then((m) => ({ default: m.UnitDetail })),
 );
@@ -103,6 +106,14 @@ export function ExceptionRoute() {
   const { exceptionId } = useParams();
   if (!exceptionId) return <NotFound />;
   return <ExceptionRecord key={exceptionId} exceptionId={exceptionId} />;
+}
+
+// TYRE-287: one tyre's history, keyed on its id so nothing carries over to
+// another tyre.
+export function TyreHistoryRoute() {
+  const { tyreId } = useParams();
+  if (!tyreId) return <NotFound />;
+  return <TyreHistoryPage key={tyreId} tyreId={tyreId} />;
 }
 
 // A destination someone navigated to says why it is refused; a menu item
@@ -180,6 +191,14 @@ export function AppRoutes() {
           element={
             <AdminRoute capability="ManageAssets">
               <ReceiptList />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/fleet/tyres/:tyreId/history"
+          element={
+            <AdminRoute capability="ManageAssets">
+              <TyreHistoryRoute />
             </AdminRoute>
           }
         />

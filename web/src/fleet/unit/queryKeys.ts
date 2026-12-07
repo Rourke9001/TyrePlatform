@@ -62,6 +62,12 @@ export function tyresKey(tenantKey: string): QueryKey {
   return ["tyres", tenantKey];
 }
 
+// One tyre's history (TYRE-287), under the register's prefix, so every
+// write that makes the register stale makes the history stale too.
+export function tyreHistoryKey(tenantKey: string, tyreId: string): QueryKey {
+  return [...tyresKey(tenantKey), "history", tyreId];
+}
+
 // The receive form's pickers (TYRE-318). No screen writes the catalogue yet
 // (TYRE-417), so nothing invalidates it.
 export function tyreCatalogueKey(tenantKey: string): QueryKey {

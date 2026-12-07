@@ -324,6 +324,20 @@ describe("the tyre register", () => {
 
   // FR-TYR-041: the cost control discharges CFL-002's awaiting-cost backlog.
   // FR-CFG-041: a received tyre is priced with its set, on its receipt.
+  // TYRE-287: the code opens the tyre's history, named exactly the code.
+  it("links each code to its tyre's history", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, { tyres: [tyre({ id: "t7", displayCode: "POS7" })] }),
+    );
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+
+    expect(within(rowOf("POS7")).getByRole("link", { name: "POS7" })).toHaveAttribute(
+      "href",
+      "/fleet/tyres/t7/history",
+    );
+  });
+
   it("a receipted tyre points to its receipt", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {

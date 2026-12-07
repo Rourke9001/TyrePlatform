@@ -17,6 +17,7 @@ import {
   respond,
   testQueryClient,
   exceptionRecord,
+  tyreHistoryRecord,
   unit,
   unitInspection,
   unitPosition,
@@ -152,6 +153,18 @@ describe("AppRoutes", () => {
     mockFetchJson(200, exceptionRecord());
     renderAt("/exceptions/r1", actor(["CaptureInspection"]));
     expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission");
+  });
+
+  // TYRE-287: a tyre's history opens under the register's own gate.
+  it("opens /fleet/tyres/:tyreId/history for ManageAssets and refuses it out loud without", async () => {
+    mockFetchJson(200, tyreHistoryRecord());
+    renderAt("/fleet/tyres/t1/history", actor(["ManageAssets"]));
+    expect(await screen.findByRole("heading", { level: 1, name: "T-0412" })).toBeDefined();
+    cleanup();
+    mockFetchJson(200, tyreHistoryRecord());
+    renderAt("/fleet/tyres/t1/history", actor(["ViewFleet"]));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission");
+    expect(screen.queryByText(/Loading/)).toBeNull();
   });
 
   it("renders a not-found view for an unknown path", () => {

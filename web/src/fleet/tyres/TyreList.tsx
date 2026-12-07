@@ -337,7 +337,7 @@ export function TyreList() {
                 {rows.map((t) => (
                   <tr key={t.id}>
                     <th scope="row" data-mono="true">
-                      {t.displayCode}
+                      <Link to={`/fleet/tyres/${t.id}/history`}>{t.displayCode}</Link>
                     </th>
                     <td>
                       {t.codePending ? (
