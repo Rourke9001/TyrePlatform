@@ -163,13 +163,15 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
     LEFT JOIN app.tyre_receipt rc ON rc.id = t.receipt_id
     LEFT JOIN app.depot rd        ON rd.id = rc.depot_id
     LEFT JOIN app.depot pd        ON pd.id = pl.depot_id
-    -- The job whose return the event records: the event's tyre's, returned,
-    -- with the answer the event's type gives, so a forged event naming an
-    -- open job, another tyre's or the other answer reads none of its figures.
+    -- The job whose return the event records: the event's tyre's, returned
+    -- with the answer the event's type gives, and stamped in the event's
+    -- transaction, as the return writes both (the guard above). A job planted
+    -- already returned has no update stamp, so its insert's stands in.
     LEFT JOIN app.retread_job j   ON j.id = pl.job_id AND j.tyre_id = e.tyre_id
                                  AND j.returned_at IS NOT NULL
                                  AND e.type IN ('RETURNED', 'SCRAPPED')
                                  AND j.casing_accepted = (e.type = 'RETURNED')
+                                 AND e.recorded_at = COALESCE(j.updated_at, j.created_at)
     LEFT JOIN app.depot jd        ON jd.id = j.retreader_depot_id
     -- The valuation citing the job, never tyre.casing_value, a current
     -- figure; a rejection's zero is such a row (FR-FIT-022, BR-VAL-004,

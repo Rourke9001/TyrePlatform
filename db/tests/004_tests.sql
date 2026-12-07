@@ -20073,7 +20073,38 @@ BEGIN
                           'kind=SCRAPPED; recorded_by_name=Nomsa; casing_rejected=false' THEN
     RAISE EXCEPTION 'FAIL 87h: events on another tyre naming a returned job read %', got;
   END IF;
-  RAISE NOTICE 'PASS  87h a breakdown dispatch and its return to stock carry no job, the return is not a retread return, and an event naming an open job, another tyre''s job or a RETURNED naming a rejection carries none of the job''s figures';
+  -- A forged event recorded before the return is not the return's own, so it
+  -- still reads none of the job's figures once the job returns, either answer.
+  ot := pg_temp.t87_tyre('fa', 'REMOVED');
+  SELECT d.retread_job_id INTO otjob FROM app.dispatch_tyre(ot, 'AT_RETREADER', d_rt, today - 5) d;
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, recorded_at, to_state, payload)
+  VALUES (bac, ot, 'RETURNED', app.tenant_day_instant(today - 30), now() - interval '30 days', 'IN_STOCK',
+          jsonb_build_object('retread_job_id', otjob));
+  PERFORM app.log_retread_return(otjob, today - 2, true, 'T87-FA', 100.00, 14.0, 500.00, rt);
+  SELECT string_agg(pg_temp.t87_line(to_jsonb(h)), ' | ' ORDER BY h.occurred_at) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = ot AND h.kind = 'RETREAD_RETURNED';
+  IF got IS DISTINCT FROM format(
+       'kind=RETREAD_RETURNED; recorded_by_name=Nomsa | '
+       'kind=RETREAD_RETURNED; recorded_by_name=Nomsa; depot_name=T87 Retreaders; tread_mm=14.0; '
+       'report_reference=T87-FA; retread_cost=100.00; casing_value=500.00; turnaround_days=3; '
+       'previous_pattern_name=%s; pattern_name=%s; retread_count=1', pt1_name, rt_name) THEN
+    RAISE EXCEPTION 'FAIL 87h: a forged RETURNED and the return after it read %', got;
+  END IF;
+  ot := pg_temp.t87_tyre('fr', 'REMOVED');
+  SELECT d.retread_job_id INTO otjob FROM app.dispatch_tyre(ot, 'AT_RETREADER', d_rt, today - 5) d;
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, recorded_at, to_state, payload)
+  VALUES (bac, ot, 'SCRAPPED', app.tenant_day_instant(today - 30), now() - interval '30 days', 'SCRAPPED',
+          jsonb_build_object('retread_job_id', otjob));
+  PERFORM app.log_retread_return(otjob, today - 2, false, 'T87-FR');
+  SELECT string_agg(pg_temp.t87_line(to_jsonb(h)), ' | ' ORDER BY h.occurred_at) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = ot AND h.kind = 'SCRAPPED';
+  IF got IS DISTINCT FROM 'kind=SCRAPPED; recorded_by_name=Nomsa; casing_rejected=false | '
+                          'kind=SCRAPPED; recorded_by_name=Nomsa; depot_name=T87 Retreaders; '
+                          'reason=casing rejected by retreader; report_reference=T87-FR; casing_value=0.00; '
+                          'casing_rejected=true' THEN
+    RAISE EXCEPTION 'FAIL 87h: a forged SCRAPPED and the rejection after it read %', got;
+  END IF;
+  RAISE NOTICE 'PASS  87h a breakdown dispatch and its return to stock carry no job, the return is not a retread return, and an event naming an open job, another tyre''s job or a RETURNED naming a rejection, or one forged before the return, carries none of the job''s figures';
 
   -- 87i. A type with no word is an entry, and a malformed payload is absent.
   SELECT format('%s/%s', h.kind_rank, pg_temp.t87_line(to_jsonb(h))) INTO got

@@ -137,32 +137,37 @@ func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHi
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
+	// One transaction: the history reads a job's figures only on the event
+	// stamped in the transaction that returned it (000071, the job join).
+	tx, err = admin.Begin(ctx)
+	require.NoError(t, err)
 	var job uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
+	require.NoError(t, tx.QueryRow(ctx,
 		`INSERT INTO app.retread_job (tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at,
 		                              casing_accepted, report_reference, retread_cost, casing_value,
 		                              post_tread_mm, new_pattern_id, created_by)
 		 VALUES ($1, $2, $3, $4::date, $5::date, true, 'HIST-RPT', 2450.00, 1200.00, 16.0, $6, $7) RETURNING id`,
 		tenantID, f.Tyre, retreader, day(3).Format("2006-01-02"), day(5).Format("2006-01-02"),
 		patternRetread, f.Controller).Scan(&job))
-	_, err = admin.Exec(ctx,
+	_, err = tx.Exec(ctx,
 		`INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source, retread_job_id, effective_from, created_by)
 		 VALUES ($1, $2, 1200.00, 'RETREADER', $3, $4::date, $5)`,
 		tenantID, f.Tyre, job, day(5).Format("2006-01-02"), f.Controller)
 	require.NoError(t, err)
-	_, err = admin.Exec(ctx,
+	_, err = tx.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, payload, created_by)
 		 VALUES ($1, $2, 'SENT_FOR_RETREAD', $3, 'REMOVED', 'AT_RETREADER',
 		         jsonb_build_object('depot_id', $4::uuid, 'retread_job_id', $5::uuid), $6)`,
 		tenantID, f.Tyre, day(3), retreader, job, f.Controller)
 	require.NoError(t, err)
-	_, err = admin.Exec(ctx,
+	_, err = tx.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, payload, created_by)
 		 VALUES ($1, $2, 'RETURNED', $3, 'AT_RETREADER', 'IN_STOCK',
 		         jsonb_build_object('retread_job_id', $4::uuid, 'retread_count', 1,
 		                            'pattern_id', $5::uuid, 'previous_pattern_id', $6::uuid), $7)`,
 		tenantID, f.Tyre, day(5), job, patternRetread, patternNew, f.Controller)
 	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, reason, proceeds, created_by)
 		 VALUES ($1, $2, 'SOLD', $3, 'IN_STOCK', 'SOLD', 'sold', 950.00, $4)`,
