@@ -550,6 +550,17 @@ gains a case that an image from a `blob:` URL renders with no violation.
   rows; a step for the owner to apply `platform.bicep` for the role before
   the release that carries this PR; and the log line to read after it.
 
+*Lead's ruling at the red team, 7 Dec 2026: the order below is reversed.
+The role is applied after this PR's deploy on each environment, not before
+it. Every deploy runs `scripts/deploy-roles.sh`, and the script on
+`develop` today refuses a deploy when the API's identity holds a row
+outside its two (`scripts/deploy-roles.sh:208`,
+`docs/runbooks/environment-release.md:225-234`), so a role applied early
+would fail any deploy that ran before this PR's. The order is: merge;
+migrate to 000070; deploy (the new script notes the missing row and
+passes); apply `platform.bicep`; restart the revision; read the probe
+line. Production takes the same order at its promotion.*
+
 Order for staging: apply `platform.bicep`; merge; migrate to 000070; deploy;
 read the probe line. If the role is missing when the code arrives, uploads
 answer 503 and phones keep their photographs, and nothing queues one before
