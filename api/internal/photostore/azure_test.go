@@ -103,6 +103,23 @@ func TestAzureGetStreams(t *testing.T) {
 	require.Equal(t, int64(3), size)
 }
 
+// A response streamed with no length reports none, so the API sends no
+// Content-Length rather than a false 0.
+func TestAzureGetWithNoLengthReportsUnknown(t *testing.T) {
+	az := testStore(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{9, 8, 7})
+		w.(http.Flusher).Flush()
+	})
+	rc, size, err := az.Get(context.Background(), "a/b/c.jpg")
+	require.NoError(t, err)
+	defer rc.Close()
+	b, err := io.ReadAll(rc)
+	require.NoError(t, err)
+	require.Equal(t, []byte{9, 8, 7}, b)
+	require.Equal(t, int64(-1), size)
+}
+
 func TestAzureGetOfAMissingBlob(t *testing.T) {
 	az := testStore(t, func(w http.ResponseWriter, _ *http.Request) {
 		refuse(w, http.StatusNotFound, "BlobNotFound")

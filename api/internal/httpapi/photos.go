@@ -23,7 +23,7 @@ import (
 
 // PhotoStore keeps photographs' bytes under names the database builds
 // (ADR-0026). Put writes only where nothing is, and reports the stored length
-// when something already is; Get streams.
+// when something already is; Get streams, with a length of -1 when unknown.
 type PhotoStore interface {
 	Put(ctx context.Context, name string, body []byte) (alreadyThere bool, size int64, err error)
 	Get(ctx context.Context, name string) (io.ReadCloser, int64, error)
@@ -241,7 +241,9 @@ func readPhoto(s *store.Store, ps PhotoStore) http.HandlerFunc {
 		defer func() { _ = rc.Close() }()
 		h := w.Header()
 		h.Set("Content-Type", "image/jpeg")
-		h.Set("Content-Length", strconv.FormatInt(size, 10))
+		if size >= 0 {
+			h.Set("Content-Length", strconv.FormatInt(size, 10))
+		}
 		h.Set("X-Content-Type-Options", "nosniff")
 		// Evidence behind a bearer token, perhaps on a shared office
 		// computer (Lead's call 15).

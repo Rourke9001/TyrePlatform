@@ -83,7 +83,8 @@ func (a *Azure) Put(ctx context.Context, name string, body []byte) (bool, int64,
 	return true, *props.ContentLength, nil
 }
 
-// Get streams the bytes under name.
+// Get streams the bytes under name, with their length, or -1 when the
+// response does not carry one.
 func (a *Azure) Get(ctx context.Context, name string) (io.ReadCloser, int64, error) {
 	resp, err := a.c.NewBlobClient(name).DownloadStream(ctx, nil)
 	if bloberror.HasCode(err, bloberror.BlobNotFound) {
@@ -92,7 +93,7 @@ func (a *Azure) Get(ctx context.Context, name string) (io.ReadCloser, int64, err
 	if err != nil {
 		return nil, 0, fmt.Errorf("reading photograph %s: %w", name, err)
 	}
-	var size int64
+	size := int64(-1)
 	if resp.ContentLength != nil {
 		size = *resp.ContentLength
 	}
