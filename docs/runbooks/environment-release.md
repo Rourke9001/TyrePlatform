@@ -265,16 +265,19 @@ prints anything, stop.
    drifted. Stop and fix the template before applying. A Modify of its
    `principalId` to a `reference(...)` is noise, listed below.
 
-   **Staging's what-if noise**, read on 20 Oct 2026 from `develop` at
-   `8d92270`, after TYRE-435's switch-over: seven Modifies and nothing
-   else. They are `cae-tyre-staging` (`peerAuthentication`,
-   `peerTrafficConfiguration`, `customerId`), the API identity's two role
-   assignments, AcrPull on `crtyrestaging` and Secrets User on
-   `kv-tyre-api-staging` (`principalId`, `principalType`),
-   `psql-tyre-staging` (read-only properties), `blobServices/default`
-   (`allowPermanentDelete`), the `photos` container (encryption scope) and
-   `stapp-tyre-staging` (its repository properties). Anything beyond them is
-   a real change: read it before applying. Staging's first apply after
+   **Staging's what-if noise**, read on 7 Dec 2026 from `develop` at
+   `38f944ae`, after TYRE-152's apply: nine Modifies and nothing else.
+   They are `cae-tyre-staging` (`peerAuthentication`,
+   `peerTrafficConfiguration`, `customerId`), four role assignments
+   (`principalId`, `principalType`), `psql-tyre-staging` (read-only
+   properties), `blobServices/default` (`allowPermanentDelete`), the
+   `photos` container (encryption scope) and `stapp-tyre-staging` (its
+   repository properties). The four role assignments are the API
+   identity's three, AcrPull on `crtyrestaging`, Secrets User on
+   `kv-tyre-api-staging` and Storage Blob Data Contributor on `photos`,
+   and the deploy identity's `TyrePlatform deploy staging` on the group
+   (TYRE-438). Anything beyond them is a real change: read it before
+   applying. Staging's first apply after
    TYRE-397, which added the blob protections, ran on 20 Oct 2026 as step 0
    of the switch-over below.
 
@@ -1190,7 +1193,8 @@ promotion, in this order:
    one before the capture slice's photo step.
 3. The owner applies `infra/platform.bicep` (bring-up step 4's apply
    block). Its what-if shows one Create, the role assignment on the
-   `photos` container.
+   `photos` container. On staging it also shows the eight Modifies of the
+   noise list in bring-up step 4 that predate this role.
 4. Restart the API's revision, so its startup probe runs again:
 
    ```bash
@@ -1207,7 +1211,8 @@ promotion, in this order:
    ```
 
    `answered` with status 404 means the endpoint, the identity and the
-   role all work; the API logs it only for the code `BlobNotFound`. A role
+   role all work; the API logs it only for the code `BlobNotFound`, so the
+   line carries no code and its `code` column reads empty. A role
    takes some minutes to reach the store, so `refused` with a 403 straight
    after the apply means wait ten minutes, restart and read again; a 403
    `refused` that persists means the role is missing. `refused` with a 404
