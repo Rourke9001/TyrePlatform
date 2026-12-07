@@ -321,6 +321,12 @@ one pass at a time per fleet under advisory lock class 243 (the daily job
 takes 371 first). The record's timeline is its `app.audit_log` rows,
 written by `exception_audited`.
 
+A retread job is final once returned (000071, TYRE-287, U275). `app_rw`
+holds `UPDATE` on `retread_job`, since `app.log_retread_return` writes the
+return onto the open job, and `retread_job_returns_once` refuses any change
+to a row whose `returned_at` is set, from any role (`TY036`). The job is
+the only store of a return's tread, cost and dates.
+
 `photo` is written once (000070, TYRE-152, U271): `UPDATE` is revoked from
 `app_rw`, and `photo_written_once` refuses an `UPDATE` from any role
 (`TY035`). `app.record_photo` is the API's writer and answers a replay of a

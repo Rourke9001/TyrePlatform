@@ -143,7 +143,7 @@ BEGIN
        'app_user', 'axle_configuration', 'combination',
        'depot', 'display_code_counter',
        'exception_rule', 'fitment', 'inspection_schedule',
-       'notification', 'operating_group', 'position', 'retread_job',
+       'notification', 'operating_group', 'position',
        'tyre_brand', 'tyre_pattern',
        'tyre_size', 'user_depot', 'valuation_snapshot',
        'vehicle', 'vehicle_tag', 'vehicle_tag_map',
@@ -160,6 +160,9 @@ BEGIN
        -- exception's grant is its move and refresh columns alone, and
        -- exception_moves_once holds its moves (000068, section 84q).
        'exception',
+       -- retread_job takes its return in place, and retread_job_returns_once
+       -- freezes it once returned (000071, U275, section 87k).
+       'retread_job',
        -- tyre's grant is every column but brand_pending, which only
        -- app.mark_code_on_sidewall writes (000062); section 77a pins that shape.
        'tyre');
@@ -19766,7 +19769,7 @@ BEGIN
   RAISE NOTICE 'PASS  87b the fixture reads its 27 raw fitments and 53 readings, each once, and tyre1 its fit then its two readings';
 END $$;
 
-\echo '== 87c to 87j. a tyre taken through its whole life, and the edge cases beside it (as BAC, rolled back)'
+\echo '== 87c to 87k. a tyre taken through its whole life, and the edge cases beside it (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -19775,7 +19778,7 @@ DECLARE
   tz text; today date; jhb text; pt1_name text; rt uuid; rt_name text; d_rt uuid; d_rs uuid;
   ty uuid; code text; other uuid; x uuid; rej uuid; old uuid; brk uuid;
   job uuid; rjob uuid; ojob uuid; fx uuid; i1 uuid; r1 uuid; i2 uuid; r2 uuid; i3 uuid; r3 uuid;
-  xr uuid; got text; n int; m int;
+  xr uuid; got text; n int; m int; kt uuid; kjob uuid; err text;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('controller1')::text, true);
@@ -20050,6 +20053,51 @@ BEGIN
     RAISE EXCEPTION 'FAIL 87j: BAC reads the history of % of its three tyres and Second Fleet % rows of them, not 3 and 0', n, m;
   END IF;
   RAISE NOTICE 'PASS  87j another fleet reads none of BAC''s history, beside BAC''s own read';
+
+  -- 87k. A returned job is final, so its return's entry cannot change after
+  -- the fact (rule 3, U275). The control: an open job still takes a raw
+  -- UPDATE and its return, so each refusal below is the guard.
+  kt := pg_temp.t87_tyre('k', 'REMOVED');
+  SELECT d.retread_job_id INTO kjob FROM app.dispatch_tyre(kt, 'AT_RETREADER', d_rt, today - 6) d;
+  UPDATE app.retread_job SET report_reference = 'T87-K-OPEN' WHERE id = kjob;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  PERFORM app.log_retread_return(kjob, today - 1, true, 'T87-K', 100.00, 14.0, 500.00, rt);
+  SELECT count(*) INTO m FROM app.retread_job
+   WHERE id = kjob AND returned_at = today - 1 AND post_tread_mm = 14.0 AND report_reference = 'T87-K';
+  IF n <> 1 OR m <> 1 THEN
+    RAISE EXCEPTION 'FAIL 87k: an open job took % raw UPDATE(s) and % return(s), not 1 and 1', n, m;
+  END IF;
+  FOREACH got IN ARRAY ARRAY[
+      format('UPDATE app.retread_job SET post_tread_mm = 22.0 WHERE id = %L', job),
+      format('UPDATE app.retread_job SET retread_cost = 0.00 WHERE id = %L', job),
+      format('UPDATE app.retread_job SET sent_at = %L WHERE id = %L', today - 30, job),
+      format('UPDATE app.retread_job SET returned_at = %L WHERE id = %L', today - 9, job),
+      format('UPDATE app.retread_job SET returned_at = NULL, casing_accepted = NULL WHERE id = %L', job),
+      format('UPDATE app.retread_job SET casing_accepted = true WHERE id = %L', rjob),
+      format('UPDATE app.retread_job SET report_reference = report_reference WHERE id = %L', kjob)] LOOP
+    err := NULL;
+    BEGIN
+      EXECUTE got;
+      GET DIAGNOSTICS n = ROW_COUNT;
+    EXCEPTION WHEN OTHERS THEN
+      err := SQLSTATE;
+    END;
+    IF err IS DISTINCT FROM 'TY036' THEN
+      RAISE EXCEPTION 'FAIL 87k: "%" as % was answered %, not TY036', got, current_user,
+        COALESCE(err, n || ' row(s) updated');
+    END IF;
+  END LOOP;
+  SELECT format('%s/%s/%s/%s', h.tread_mm, h.retread_cost, h.casing_value, h.turnaround_days) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = ty AND h.kind = 'RETREAD_RETURNED';
+  IF got IS DISTINCT FROM '16.0/2450.00/1200.00/8' THEN
+    RAISE EXCEPTION 'FAIL 87k: the return''s entry reads %, not 16.0/2450.00/1200.00/8', got;
+  END IF;
+  -- A function the login may execute it may attach to a table of its own
+  -- (db/CLAUDE.md, Adding a function).
+  IF has_function_privilege(current_user, 'app.retread_job_returns_once()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'FAIL 87k: % may execute app.retread_job_returns_once()', current_user;
+  END IF;
+  RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one still takes its return, and the return''s entry keeps its figures';
 END $$;
 ROLLBACK;
 

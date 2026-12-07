@@ -3,10 +3,32 @@
 --  Implements: FR-TYR-015, FR-RPT-030 (the record; the report face is
 --  TYRE-320's). Design: docs/superpowers/specs/2026-12-07-tyre-history-view-and-screen-design.md
 -- ============================================================================
--- A read view only: no table, function, grant or write (rules 1 and 3); suite
--- section 87 pins it. It is an invoker view carrying tenant_id (db/CLAUDE.md,
--- Adding a view), so the record is assembled once, here, and the API and
--- TYRE-320's report both read it.
+-- A read view, and the guard that keeps a past return's figures fixed (rule
+-- 3, U275); no table, grant or write. Suite section 87 pins both. It is an
+-- invoker view carrying tenant_id (db/CLAUDE.md, Adding a view), so the
+-- record is assembled once, here, and the API and TYRE-320's report both
+-- read it.
+
+-- A returned job is final. The return's entry reads its tread, cost and
+-- dates live from the job, and the RETURNED event carries none of them, so
+-- the job is their only store; app_rw keeps UPDATE for the return itself
+-- (suite check 4). Any change to a returned row is refused, from any role.
+CREATE FUNCTION app.retread_job_returns_once() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $$
+BEGIN
+  IF OLD.returned_at IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY036',
+      MESSAGE = 'a returned retread job cannot be changed',
+      HINT    = 'a retread job is final once its return is logged (rule 3, U275)';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE EXECUTE ON FUNCTION app.retread_job_returns_once() FROM PUBLIC, app_rw;
+
+CREATE TRIGGER retread_job_returns_once
+BEFORE UPDATE ON app.retread_job
+FOR EACH ROW EXECUTE FUNCTION app.retread_job_returns_once();
 
 CREATE VIEW app.v_tyre_history WITH (security_invoker = true) AS
 SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
