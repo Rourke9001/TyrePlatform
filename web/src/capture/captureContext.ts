@@ -59,6 +59,13 @@ export interface CaptureConfig {
   // default true (FR-INS-066 is a Must); the right answer for a real fleet
   // is unknown, so it is served, never assumed.
   captureSpares: boolean;
+  // TYRE-152 (FR-CFG-020, NFR-CST-006, FR-OFF-017): optional because a new
+  // web build can meet an older API that serves none; photoSettings reads
+  // them.
+  photoRequirement?: string;
+  photoMaxPerPosition?: number;
+  photoMaxDimensionPx?: number;
+  photoJpegQualityPct?: number;
 }
 
 // FR-INS-062: the rig a CONTROLLER set, for the driver to confirm before
