@@ -107,6 +107,8 @@ type inspectionReadingJSON struct {
 	DamageType  *string `json:"damageType"`
 	WearPattern *string `json:"wearPattern"`
 	Note        *string `json:"note"`
+	// The reading's photographs, never their bytes (spec D5).
+	Photos []photoRefJSON `json:"photos"`
 }
 
 type absentSpareJSON struct {
@@ -374,9 +376,45 @@ func loadInspectionReadings(ctx context.Context, tx pgx.Tx, vehicleID, inspectio
 			&x.DamageFlag, &x.DamageType, &x.WearPattern, &x.Note); err != nil {
 			return nil, fmt.Errorf("scanning an inspection reading: %w", err)
 		}
+		x.Photos = []photoRefJSON{}
 		out = append(out, x)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return attachReadingPhotos(ctx, tx, vehicleID, inspectionID, out)
+}
+
+// attachReadingPhotos lists the unit's own readings' photographs: the view's
+// vehicle_id is the unit that owns the position (FR-INS-061), so a trailer's
+// photograph never lands on the horse's page.
+func attachReadingPhotos(ctx context.Context, tx pgx.Tx, vehicleID, inspectionID uuid.UUID, readings []inspectionReadingJSON) ([]inspectionReadingJSON, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT reading_id, photo_id, captured_at, size_bytes
+		  FROM app.v_reading_photo
+		 WHERE inspection_id = $2 AND vehicle_id = $1
+		 ORDER BY captured_at, photo_id`, vehicleID, inspectionID)
+	if err != nil {
+		return nil, fmt.Errorf("listing the photographs of inspection %s: %w", inspectionID, err)
+	}
+	defer rows.Close()
+	at := make(map[uuid.UUID]int, len(readings))
+	for i, r := range readings {
+		at[r.ReadingID] = i
+	}
+	for rows.Next() {
+		var reading uuid.UUID
+		var p photoRefJSON
+		var captured time.Time
+		if err := rows.Scan(&reading, &p.ID, &captured, &p.SizeBytes); err != nil {
+			return nil, fmt.Errorf("scanning a reading's photograph: %w", err)
+		}
+		p.CapturedAt = instant(captured)
+		if i, ok := at[reading]; ok {
+			readings[i].Photos = append(readings[i].Photos, p)
+		}
+	}
+	return readings, rows.Err()
 }
 
 func loadAbsentSpares(ctx context.Context, tx pgx.Tx, vehicleID, inspectionID uuid.UUID) ([]absentSpareJSON, error) {

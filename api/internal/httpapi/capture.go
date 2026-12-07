@@ -392,7 +392,14 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		         'odometerMaxDailyKm',    app.config_for($1, 'odometer_max_daily_km',    now()),
 		         'wearRateAlertMultiple', app.config_for($1, 'wear_rate_alert_multiple', now()),
 		         'removalThresholdMm',    app.removal_threshold_mm_for($1, now()),
-		         'captureSpares',         COALESCE(app.config_for($1, 'capture_spares', now()), 'true'::jsonb))`,
+		         'captureSpares',         COALESCE(app.config_for($1, 'capture_spares', now()), 'true'::jsonb),
+		         -- FR-CFG-020, NFR-CST-006, FR-OFF-017: the one reader, with
+		         -- its defaults for a tenant that lacks a key (TYRE-152).
+		         'photoRequirement',      ps -> 'requirement',
+		         'photoMaxPerPosition',   ps -> 'maxPerPosition',
+		         'photoMaxDimensionPx',   ps -> 'maxDimensionPx',
+		         'photoJpegQualityPct',   ps -> 'jpegQualityPct')
+		  FROM app.photo_settings($1, now()) ps`,
 		a.TenantID).Scan(&out.Config)
 }
 

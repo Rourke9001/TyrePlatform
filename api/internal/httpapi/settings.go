@@ -61,6 +61,13 @@ type fleetSettingsJSON struct {
 	PriceList    []fleetSettingsPriceJSON     `json:"priceList"`
 	Catalogue    tyreCatalogueJSON            `json:"catalogue"`
 	MoneyVisible bool                         `json:"moneyVisible"`
+	// Shown read-only beside the thresholds (spec D6).
+	Photos fleetSettingsPhotosJSON `json:"photos"`
+}
+
+type fleetSettingsPhotosJSON struct {
+	Requirement    string `json:"requirement"`
+	MaxPerPosition int    `json:"maxPerPosition"`
 }
 
 // fleetSettings serves the settings page (FR-TEN-021, FR-CFG-005,
@@ -91,6 +98,12 @@ func fleetSettings(s *store.Store) http.HandlerFunc {
 			var err error
 			if out.Thresholds, err = loadThresholdsInForce(ctx, tx); err != nil {
 				return err
+			}
+			if err := tx.QueryRow(ctx,
+				`SELECT ps ->> 'requirement', (ps ->> 'maxPerPosition')::int
+				   FROM app.photo_settings(app.current_tenant_id(), now()) ps`).
+				Scan(&out.Photos.Requirement, &out.Photos.MaxPerPosition); err != nil {
+				return fmt.Errorf("reading the fleet's photograph settings: %w", err)
 			}
 			if out.Consent, err = loadConsentCurrent(ctx, tx); err != nil {
 				return err
