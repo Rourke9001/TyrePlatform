@@ -96,7 +96,6 @@ their first PR and move forward with each later one.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 11 | `make pipeline T=TYRE-152` | its first PR: the server, the queue and the office read | infrastructure, API, web | a role assignment on the photos container. Its ADR is ADR-0026, accepted (U257) |
 | 12 | `make pipeline T=TYRE-287` | none | database, API, web | none. Row 24's FR-RPT-030 report links to it |
 | 13 | `make pipeline T=TYRE-109` | 286 | API, web, database | none. BAC's answer on operating groups shapes the seed, not the build |
 | 14 | `make pipeline T=TYRE-292` | 270 | database | none |
@@ -106,7 +105,7 @@ their first PR and move forward with each later one.
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
 | 15 | `make pipeline T=TYRE-100` | 372; fold 365 | database, API, web | none |
-| 16 | `make pipeline T=TYRE-448` | 285, 152's photo screens and 319's Today screen: the capture slice (U145) | web, capture, API, database | row 11 merged. It merges before driver training |
+| 16 | `make pipeline T=TYRE-448` | 285, 152's photo screens and 319's Today screen: the capture slice (U145) | web, capture, API, database | row 11 merged (#266). It merges before driver training |
 | 17 | `make pipeline T="TYRE-457 TYRE-460 TYRE-461"` | a small-fix bundle | web | none |
 | 18 | `make pipeline T=TYRE-458` | none | API, web, capture | none. The field needs no migration, because `api/internal/httpapi/capture.go` reads positions in its own query, so the lead may call it a small fix |
 | 19 | `make pipeline T=TYRE-168` | 190's F10, with 189's F4 | database | none. It merges before row 20 |
@@ -220,7 +219,7 @@ commitment; the dates are an estimate.
 
 | Sprint | Dates | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|---|
-| Pilot build 1 | 30 Nov to 6 Dec | 46, then 9 to 14 | `make check`'s cloud path; the exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the photos role assignment (row 11); the staging steps for 371, 381 and 472 |
+| Pilot build 1 | 30 Nov to 6 Dec | 46, then 9 to 14 | `make check`'s cloud path; the exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the photos role assignment (#266's after-merge steps); the staging steps for 371, 381 and 472 |
 | Pilot build 2 | 7 to 13 Dec | 15 to 20 | Transfers without a fitment; the capture slice drivers are trained on; distance coverage; the odometer import | BAC's fuel export (row 20) |
 | Pilot build 3 | 14 to 20 Dec | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
 | Pilot build 4 | 21 to 27 Dec | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | none to launch; row 43's overlap check on live rows before its migration reaches them |
