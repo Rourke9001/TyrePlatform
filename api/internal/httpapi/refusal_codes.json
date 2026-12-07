@@ -442,7 +442,7 @@
   "TY036": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a retread job changed after its return, an open job's dispatch (its tyre, sent day, retreader or creation) changed, or a return written onto an open job with no RETURNED or SCRAPPED event citing it in the same transaction, from any role; a returned job is final and an open one moves only by its return (rule 3, U275, U276, TYRE-287)",
+    "meaning": "a retread job changed after its return, an open job's dispatch (its tyre, sent day, retreader or creation) changed, or a return written onto an open job with no RETURNED or SCRAPPED event citing it in the same transaction, with its tyre still at the retreader, or with no casing valuation citing it, from any role; a returned job is final and an open one moves only by its return (rule 3, U275, U276, TYRE-287)",
     "note": "app.log_retread_return answers a returned job with TY012 before it writes, and no other route updates a job, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
     "raisedBy": ["app.retread_job_returns_once"]
   }

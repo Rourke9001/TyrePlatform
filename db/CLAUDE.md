@@ -327,7 +327,9 @@ return onto the open job. `retread_job_returns_once` refuses, from any
 role (`TY036`), any change to a row whose `returned_at` is set; on an open
 row, a change to any column but the return's own (U276); and a return with
 no RETURNED or SCRAPPED event citing the job written in the same
-transaction. The job is the only store of a return's tread and cost, and
+transaction, with its tyre still `AT_RETREADER`, or with no casing
+valuation citing the job. It does not compare what those rows say, so a
+raw session that writes all three lands a return. The job is the only store of a return's tread and cost, and
 the store its turnaround is computed from.
 
 `photo` is written once (000070, TYRE-152, U271): `UPDATE` is revoked from

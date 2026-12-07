@@ -36,16 +36,27 @@ BEGIN
       MESSAGE = 'an open retread job''s dispatch cannot be changed',
       HINT    = 'only the return writes to an open job (rule 3, U276)';
   END IF;
-  -- A return is final, so it lands only beside its own event, which
-  -- app.log_retread_return writes first in the same transaction.
-  IF NEW.returned_at IS NOT NULL AND NOT EXISTS (
-       SELECT 1 FROM app.tyre_event e
-        WHERE e.tenant_id = OLD.tenant_id AND e.tyre_id = OLD.tyre_id
-          AND e.type::text = CASE WHEN NEW.casing_accepted THEN 'RETURNED' ELSE 'SCRAPPED' END
-          AND e.payload ->> 'retread_job_id' = OLD.id::text
-          AND e.recorded_at = transaction_timestamp()) THEN
+  -- A return is final, so it lands only after the writes
+  -- app.log_retread_return makes before it (000067:1520-1568): an event of
+  -- its answer citing the job, recorded in this transaction, the tyre gone
+  -- from the retreader, and a valuation citing the job. Their content is
+  -- not compared, so a raw session that writes all three lands its return.
+  IF NEW.returned_at IS NOT NULL AND (
+       NOT EXISTS (
+         SELECT 1 FROM app.tyre_event e
+          WHERE e.tenant_id = OLD.tenant_id AND e.tyre_id = OLD.tyre_id
+            AND e.type::text = CASE WHEN NEW.casing_accepted THEN 'RETURNED' ELSE 'SCRAPPED' END
+            AND e.payload ->> 'retread_job_id' = OLD.id::text
+            AND e.recorded_at = transaction_timestamp())
+       OR EXISTS (
+         SELECT 1 FROM app.tyre t
+          WHERE t.tenant_id = OLD.tenant_id AND t.id = OLD.tyre_id AND t.state = 'AT_RETREADER')
+       OR NOT EXISTS (
+         SELECT 1 FROM app.casing_valuation cv
+          WHERE cv.tenant_id = OLD.tenant_id AND cv.tyre_id = OLD.tyre_id
+            AND cv.retread_job_id = OLD.id)) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY036',
-      MESSAGE = 'a retread job is returned only with its return''s event',
+      MESSAGE = 'a retread job is returned only with its return''s event, tyre move and casing valuation',
       HINT    = 'log the return through app.log_retread_return (FR-FIT-021)';
   END IF;
   RETURN NEW;
