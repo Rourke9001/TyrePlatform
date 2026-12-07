@@ -34,7 +34,7 @@ BEGIN
                     - 'updated_at' - 'updated_by') THEN
     RAISE EXCEPTION USING ERRCODE = 'TY036',
       MESSAGE = 'an open retread job''s dispatch cannot be changed',
-      HINT    = 'only the return writes to an open job (rule 3, U276)';
+      HINT    = 'an open job changes only in its return''s columns (rule 3, U276)';
   END IF;
   -- A return is final, so it lands only after the writes
   -- app.log_retread_return makes before it (000067:1520-1568): an event of
