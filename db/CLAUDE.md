@@ -38,6 +38,10 @@ rule as `app_login`, and P37 proves each first-row check names its tenant,
 as `postgres`, since row security hides the other fleet from `app_login`.
 P38 to P43 hold the suite cases whose reader resolves at `now()` or a past
 as-at day, with the row staged as P8 stages its policy row (TYRE-432).
+P44 probes an edit of a photograph's record as `app_job` and `app_writer`,
+which no grant lets through, and as `postgres`, which only
+`photo_written_once` refuses; P45 stages a per-position limit dated a
+second back and probes it as `app_login` (TYRE-152).
 Both files load `db/tests/helpers.sql` first, a pg_temp prelude
 of the helpers they share, so a section cut from either needs it too.
 
@@ -316,6 +320,17 @@ closes, refreshes and raises against `app.v_exception` for the bound fleet,
 one pass at a time per fleet under advisory lock class 243 (the daily job
 takes 371 first). The record's timeline is its `app.audit_log` rows,
 written by `exception_audited`.
+
+`photo` is written once (000070, TYRE-152, U271): `UPDATE` is revoked from
+`app_rw`, and `photo_written_once` refuses an `UPDATE` from any role
+(`TY035`). `app.record_photo` is the API's writer and answers a replay of a
+recorded id with the row it holds. A raw insert is judged by
+`photo_is_held_to_its_reading` all the same: it names a reading of an
+inspection the bound user captured (`TY032`), takes the next slot at that
+reading, and is refused past `photo_max_per_position` in force at `now()`
+(`TY034`), the unique slot constraint holding the limit against two writers
+at once. It sets the storage key itself, so no writer chooses where the
+bytes live. `DELETE` has been revoked from `app_rw` since 000018.
 
 `casing_estimate_by_size` and `tyre_price_list` are insert-only for
 `app_rw` (000058): a changed figure is a new row with a later

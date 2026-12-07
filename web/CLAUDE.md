@@ -48,8 +48,16 @@ Online-first with a durable submit outbox — not an offline sync engine.
   Safari has no Background Sync API and evicts storage aggressively.
 - Each inspection carries a client-generated UUID; the server treats
   submission as idempotent, so replaying the outbox is safe.
-- Photos are to queue separately from readings. Photo capture is unbuilt
-  (TYRE-152), so nothing queues one yet.
+- Photographs queue apart from readings (TYRE-152,
+  `src/capture/photoQueue.ts`). One is compressed on the phone
+  (`photoCompress.ts`: upright, the tenant's longest edge and quality, no
+  EXIF) and held for its draft's cell; the outbox's acknowledgement of the
+  inspection releases it, and `flushPhotos` sends one at a time after the
+  inspection, on every outbox trigger and after Send, under the driver who
+  took it. A refused one waits for its Remove in the outbox band. The office
+  fetches each photograph's bytes only when it is shown
+  (`src/fleet/photos.data.ts`), so the web CSP lists `img-src 'self' blob:`.
+  Nothing in capture calls `addPhoto` yet; the photo step is the next row.
 - The API origin comes from `/config.json` at startup (ADR-0019,
   `src/api/runtimeConfig.ts`), preloaded beside the entry. A production
   build that cannot read it shows `ConfigFailure`, sends nothing, and
@@ -60,10 +68,10 @@ Online-first with a durable submit outbox — not an offline sync engine.
   (`src/capture/taskGate.ts`), and the server refuses a submit without one
   (TY029). "My inspections" and the sign-out refusal link to an inspection
   held on the phone (TYRE-319).
-- Each draft and outbox entry is stamped with the capturing driver's Entra
-  `oid` and sends only under that driver's session; a sign-in by anyone else
-  is undone while one is held, and sign-out is refused while anything is
-  (U104, PD-S3, ADR-0016).
+- Each draft, outbox entry and photograph is stamped with the capturing
+  driver's Entra `oid` and sends only under that driver's session; a sign-in
+  by anyone else is undone while one is held, and sign-out is refused while
+  anything is, a photograph included (U104, PD-S3, ADR-0016, U270).
 - A render error on any route, capture included, leaves the shell and the
   outbox indicator mounted and offers "Try again" (`RouteErrorBoundary`,
   U54; its `retry` says which routes remount in place and which reload).
@@ -87,9 +95,9 @@ Online-first with a durable submit outbox — not an offline sync engine.
 - The app installs from a static manifest with no service worker (TYRE-154,
   ADR-0009's amendment). An installed iOS app has its own storage apart from
   Safari's, so a driver signs in once more there and anything held in Safari
-  stays in Safari. The hint on "My inspections" is hidden while a draft or
-  outbox entry is held, and Chrome's own prompt is cancelled on every route
-  (`src/driver/installOffer.ts`).
+  stays in Safari. The hint on "My inspections" is hidden while a draft, an
+  outbox entry or a photograph is held, and Chrome's own prompt is cancelled
+  on every route (`src/driver/installOffer.ts`).
 
 ## Sign-in (ADR-0016)
 
@@ -165,7 +173,9 @@ the next copy edit.
 - Function components and hooks, except `src/shell/RouteErrorBoundary.tsx`,
   the one class (U54). `strict: true`. No `any`.
 - Tanstack Query for server state; `useState`/`useReducer` for local. No Redux.
-- Dexie over IndexedDB for the durable submit outbox (ADR-0009).
+- Dexie over IndexedDB for the durable submit outbox and the photograph
+  table beside it (ADR-0009); only `outbox.ts`, `draft.ts`, `useOutbox.ts`
+  and `photoQueue.ts` touch Dexie.
 - A file under `web/public/` ships unhashed at the site root: the web-app
   manifest and the four icons (TYRE-154). The owner's artwork replaces an
   icon under the same name, and `lint/webManifest.test.ts` checks each

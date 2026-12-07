@@ -31,8 +31,12 @@ the ADRs say why each was chosen and what it costs.
    │  RLS · valuation fns · exception    │
    │  views · append-only grants         │
    └─────────────────────────────────────┘
-                      │
-              Blob Storage (photos)
+
+   The API's own managed identity also writes and reads the
+   photographs' bytes in Blob Storage (container `photos`, Storage
+   Blob Data Contributor on that container alone). Nothing else
+   reaches it: a phone uploads to the API and the office reads
+   through it (ADR-0026, TYRE-152).
 ```
 
 The manager dashboard reads `GET /api/dashboard`, one composed call in one
@@ -193,6 +197,10 @@ live schema (ADR-0012):
 | TY029 | 000064 | a scoped submit that cites no inspection task, a task not in this fleet, or one on a unit it does not cover |
 | TY030 | 000068 | an exception move refused: a move its state does not allow, a closed record changed, a close by hand with no note or no one bound, a system close whose reason does not hold, or the pass with no fleet bound |
 | TY031 | 000068 | an exception assigned to someone who is not a controller, an org admin or a depot manager of the unit's depot, or not active |
+| TY032 | 000070 | a photograph with no reading to attach to: none of the bound user's inspections matches its inspection, unit and position |
+| TY033 | 000070 | a photograph's id already recorded on another reading, or already stored with bytes of another length |
+| TY034 | 000070 | a photograph past the fleet's `photo_max_per_position` in force now |
+| TY035 | 000070 | a photograph's record edited; no route can reach it, so no entry exists |
 
 `httpapi.unitSource` is the one place a fleet handler chooses its relation
 for a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every
@@ -251,6 +259,11 @@ told to expect, and `clientAddress` falls back to `RemoteAddr` rather than
 trust anything closer to the caller than the Nth hop would be; the same
 fallback covers a header absent or blank (local/dev, `httptest`).
 
+The photograph upload (`PUT /api/inspections/{clientUUID}/photos/{photoUUID}`)
+has its own account and address pair, 120 and 1,200 a minute, so a phone
+draining its photographs never spends the submit's 60 (`ratelimit.go`,
+TYRE-152).
+
 ## Capture and the network
 
 The capture path is designed to a UX target of about three minutes per
@@ -274,8 +287,15 @@ is the one in-progress inspection.
 - Each inspection carries a client-generated `client_uuid`, unique per tenant
   in the schema, so submission is idempotent: replaying an outbox entry is a
   no-op and an uncertain network is safe.
-- Photos are to queue separately from readings, so a slow photo upload never
-  holds up a completed inspection. Photo capture is unbuilt (TYRE-152).
+- Photographs queue apart from readings, so a slow upload never holds up a
+  completed inspection (TYRE-152). Each is compressed on the phone and held
+  in the `photos` table with its draft; the outbox's acknowledgement of the
+  inspection releases them, and they send one at a time, after the
+  inspection, on the outbox's own triggers and under the same driver stamp
+  (`web/src/capture/photoQueue.ts`). The API records each in `app.photo`
+  through `app.record_photo` and writes its bytes to Blob Storage, and a
+  replay of a recorded one is answered 200 (ADR-0026). No photo step in
+  capture calls `addPhoto` yet; that is the next row of the work.
 
 `submitInspection` re-applies FR-AUT-005's narrowing on the write path, or
 a driver could submit against any unit in the tenant, wider than the read

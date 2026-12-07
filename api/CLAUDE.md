@@ -78,6 +78,21 @@ api-release-check` (in `make lint`) and CI build that stage. The
 the variable's presence, not its value; ADR-0011 records why. Give your
 editor the `devheader` build tag, or it will not see the tests.
 
+## Photographs' bytes
+
+A photograph's bytes go through `httpapi.PhotoStore`, never through the
+database (ADR-0026, TYRE-152). The upload reads its body first, under a
+deadline of its own, then records the row and writes the blob inside one
+transaction, so a failed store write rolls the row back. That transaction
+holds a pool connection, so only three uploads a replica may hold one at a
+time (`photoUploadSlots`, taken before `withActor`; the fourth gets a 503),
+and the store write is bounded at 10 seconds with the SDK's own retries off
+(`photostore.newAzure`), since the phone's queue is the retry (spec D4's
+rider). Production uses `internal/photostore`'s Azure store under the API's
+managed identity; the directory store a local run writes to is compiled only
+under `-tags devheader`, as the header resolver is, and the release-binary
+check refuses a binary that names `PHOTO_STORE_DIR`.
+
 ## Money over the wire
 
 Money numerics are scanned as `text` into a Go `string` and emitted as a
