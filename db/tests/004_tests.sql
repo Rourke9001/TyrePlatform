@@ -19769,7 +19769,7 @@ BEGIN
   RAISE NOTICE 'PASS  87b the fixture reads its 27 raw fitments and 53 readings, each once, and tyre1 its fit then its two readings';
 END $$;
 
-\echo '== 87c to 87k. a tyre taken through its whole life, and the edge cases beside it (as BAC, rolled back)'
+\echo '== 87c to 87l. a tyre taken through its whole life, and the edge cases beside it (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -19778,7 +19778,7 @@ DECLARE
   tz text; today date; jhb text; pt1_name text; rt uuid; rt_name text; d_rt uuid; d_rs uuid;
   ty uuid; code text; other uuid; x uuid; rej uuid; old uuid; brk uuid;
   job uuid; rjob uuid; ojob uuid; fx uuid; i1 uuid; r1 uuid; i2 uuid; r2 uuid; i3 uuid; r3 uuid;
-  xr uuid; got text; n int; m int; kt uuid; kjob uuid; err text;
+  xr uuid; got text; n int; m int; kt uuid; kjob uuid; err text; cj uuid;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('controller1')::text, true);
@@ -20098,6 +20098,28 @@ BEGIN
     RAISE EXCEPTION 'FAIL 87k: % may execute app.retread_job_returns_once()', current_user;
   END IF;
   RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one still takes its return, and the return''s entry keeps its figures';
+
+  -- 87l. One valuation cites a job, so a later row cannot stand in for the
+  -- figure the return wrote. The control: a row citing no job still lands.
+  n := 0;
+  FOREACH cj IN ARRAY ARRAY[job, rjob] LOOP
+    BEGIN
+      INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source, retread_job_id, effective_from, recorded_at)
+      SELECT bac, rj.tyre_id, 5.00, 'RETREADER', rj.id, rj.returned_at, now() + interval '1 second'
+        FROM app.retread_job rj WHERE rj.id = cj;
+    EXCEPTION WHEN unique_violation THEN
+      n := n + 1;
+    END;
+  END LOOP;
+  INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source, effective_from)
+  VALUES (bac, ty, 800.00, 'ADMIN_ESTIMATE', today);
+  SELECT string_agg(h.kind || '=' || h.casing_value, ',' ORDER BY h.kind) INTO got
+    FROM app.v_tyre_history h
+   WHERE (h.tyre_id = ty AND h.kind = 'RETREAD_RETURNED') OR (h.tyre_id = rej AND h.kind = 'SCRAPPED');
+  IF n <> 2 OR got IS DISTINCT FROM 'RETREAD_RETURNED=1200.00,SCRAPPED=0.00' THEN
+    RAISE EXCEPTION 'FAIL 87l: % of 2 second valuations citing a job refused, and the entries read %, not RETREAD_RETURNED=1200.00,SCRAPPED=0.00', n, got;
+  END IF;
+  RAISE NOTICE 'PASS  87l a second valuation citing a job is refused, so a return''s casing value and a rejection''s zero stay the ones written';
 END $$;
 ROLLBACK;
 

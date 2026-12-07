@@ -3,8 +3,8 @@
 --  Implements: FR-TYR-015, FR-RPT-030 (the record; the report face is
 --  TYRE-320's). Design: docs/superpowers/specs/2026-12-07-tyre-history-view-and-screen-design.md
 -- ============================================================================
--- A read view, and the guard that keeps a past return's figures fixed (rule
--- 3, U275); no table, grant or write. Suite section 87 pins both. It is an
+-- A read view, and the two guards that keep a past return's figures fixed
+-- (rule 3, U275); no table, grant or write. Suite section 87 pins them. It is an
 -- invoker view carrying tenant_id (db/CLAUDE.md, Adding a view), so the
 -- record is assembled once, here, and the API and TYRE-320's report both
 -- read it.
@@ -29,6 +29,12 @@ REVOKE EXECUTE ON FUNCTION app.retread_job_returns_once() FROM PUBLIC, app_rw;
 CREATE TRIGGER retread_job_returns_once
 BEFORE UPDATE ON app.retread_job
 FOR EACH ROW EXECUTE FUNCTION app.retread_job_returns_once();
+
+-- One valuation cites a job: the one its return wrote, which the return's
+-- entry reads (FR-FIT-022, BR-VAL-004). app_rw keeps INSERT, recorded_at
+-- included, so without this a later row would stand in for it.
+CREATE UNIQUE INDEX casing_valuation_one_per_job
+  ON app.casing_valuation (tenant_id, retread_job_id) WHERE retread_job_id IS NOT NULL;
 
 CREATE VIEW app.v_tyre_history WITH (security_invoker = true) AS
 SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
