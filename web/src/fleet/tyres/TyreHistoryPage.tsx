@@ -34,7 +34,7 @@ export function TyreHistoryPage({ tyreId }: { tyreId: string }) {
     return (
       <section className="fleet-page tr-stack">
         <PageHeader title="Tyre" back={BACK} />
-        <Skeleton lines={6} label="Loading the tyre's history" />
+        <Skeleton lines={6} label="Loading the tyre's history…" />
       </section>
     );
   }
