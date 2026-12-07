@@ -3,8 +3,8 @@
 --  Implements: FR-TYR-015, FR-RPT-030 (the record; the report face is
 --  TYRE-320's). Design: docs/superpowers/specs/2026-12-07-tyre-history-view-and-screen-design.md
 -- ============================================================================
--- A read view, and the two guards that keep a past return's figures fixed
--- (rule 3, U275); no table, grant or write. Suite section 87 pins them. It is an
+-- A read view, and the two guards that keep a return's figures fixed (rule
+-- 3, U275, U276); no table, grant or write. Suite section 87 pins them. It is an
 -- invoker view carrying tenant_id (db/CLAUDE.md, Adding a view), so the
 -- record is assembled once, here, and the API and TYRE-320's report both
 -- read it.
@@ -21,6 +21,20 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'TY036',
       MESSAGE = 'a returned retread job cannot be changed',
       HINT    = 'a retread job is final once its return is logged (rule 3, U275)';
+  END IF;
+  -- The dispatch is on record in its event, so an open job moves only by the
+  -- return's columns (U276). The whole row is compared, so a column added
+  -- later is frozen by default; the stamps are excluded, as 000040 does.
+  IF (to_jsonb(NEW) - 'returned_at' - 'casing_accepted' - 'report_reference' - 'retread_cost'
+                    - 'post_tread_mm' - 'casing_value' - 'new_pattern_id' - 'turnaround_days'
+                    - 'updated_at' - 'updated_by')
+     IS DISTINCT FROM
+     (to_jsonb(OLD) - 'returned_at' - 'casing_accepted' - 'report_reference' - 'retread_cost'
+                    - 'post_tread_mm' - 'casing_value' - 'new_pattern_id' - 'turnaround_days'
+                    - 'updated_at' - 'updated_by') THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY036',
+      MESSAGE = 'an open retread job''s dispatch cannot be changed',
+      HINT    = 'only the return writes to an open job (rule 3, U276)';
   END IF;
   RETURN NEW;
 END $$;

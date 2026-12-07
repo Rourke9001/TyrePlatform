@@ -324,7 +324,8 @@ written by `exception_audited`.
 A retread job is final once returned (000071, TYRE-287, U275). `app_rw`
 holds `UPDATE` on `retread_job`, since `app.log_retread_return` writes the
 return onto the open job, and `retread_job_returns_once` refuses any change
-to a row whose `returned_at` is set, from any role (`TY036`). The job is
+to a row whose `returned_at` is set, and on an open row any change but to
+the return's own columns, from any role (`TY036`, U276). The job is
 the only store of a return's tread, cost and dates.
 
 `photo` is written once (000070, TYRE-152, U271): `UPDATE` is revoked from

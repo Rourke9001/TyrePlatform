@@ -161,7 +161,8 @@ BEGIN
        -- exception_moves_once holds its moves (000068, section 84q).
        'exception',
        -- retread_job takes its return in place, and retread_job_returns_once
-       -- freezes it once returned (000071, U275, section 87k).
+       -- holds an open job to the return's columns and freezes it once
+       -- returned (000071, U275, U276, section 87k).
        'retread_job',
        -- tyre's grant is every column but brand_pending, which only
        -- app.mark_code_on_sidewall writes (000062); section 77a pins that shape.
@@ -20077,6 +20078,34 @@ BEGIN
   IF n <> 1 OR m <> 1 THEN
     RAISE EXCEPTION 'FAIL 87k: an open job took % raw UPDATE(s) and % return(s), not 1 and 1', n, m;
   END IF;
+  -- An open job's dispatch is on record in its event, so only the return's
+  -- columns may move before the return (U276).
+  kt := pg_temp.t87_tyre('k2', 'REMOVED');
+  SELECT d.retread_job_id INTO cj FROM app.dispatch_tyre(kt, 'AT_RETREADER', d_rt, today - 20) d;
+  FOREACH got IN ARRAY ARRAY[
+      format('UPDATE app.retread_job SET sent_at = %L WHERE id = %L', today - 90, cj),
+      format('UPDATE app.retread_job SET retreader_depot_id = %L WHERE id = %L', d_rs, cj),
+      format('UPDATE app.retread_job SET retreader_depot_id = NULL WHERE id = %L', cj),
+      format('UPDATE app.retread_job SET tyre_id = %L WHERE id = %L', x, cj),
+      format('UPDATE app.retread_job SET created_at = created_at - interval ''1 day'' WHERE id = %L', cj)] LOOP
+    err := NULL;
+    BEGIN
+      EXECUTE got;
+      GET DIAGNOSTICS n = ROW_COUNT;
+    EXCEPTION WHEN OTHERS THEN
+      err := SQLSTATE;
+    END;
+    IF err IS DISTINCT FROM 'TY036' THEN
+      RAISE EXCEPTION 'FAIL 87k: "%" on an open job as % was answered %, not TY036', got, current_user,
+        COALESCE(err, n || ' row(s) updated');
+    END IF;
+  END LOOP;
+  PERFORM app.log_retread_return(cj, today - 10, true, 'T87-K2', 100.00, 14.0, 500.00, rt);
+  SELECT format('%s/%s', h.depot_name, h.turnaround_days) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = kt AND h.kind = 'RETREAD_RETURNED';
+  IF got IS DISTINCT FROM 'T87 Retreaders/10' THEN
+    RAISE EXCEPTION 'FAIL 87k: the open job''s return reads %, not T87 Retreaders/10', got;
+  END IF;
   FOREACH got IN ARRAY ARRAY[
       format('UPDATE app.retread_job SET post_tread_mm = 22.0 WHERE id = %L', job),
       format('UPDATE app.retread_job SET retread_cost = 0.00 WHERE id = %L', job),
@@ -20107,7 +20136,7 @@ BEGIN
   IF has_function_privilege(current_user, 'app.retread_job_returns_once()', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL 87k: % may execute app.retread_job_returns_once()', current_user;
   END IF;
-  RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one still takes its return, and the return''s entry keeps its figures';
+  RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one refuses a change to its dispatch and still takes its return, and each return''s entry keeps its figures';
 
   -- 87l. One valuation cites a job, so a later row cannot stand in for the
   -- figure the return wrote. The control: a row citing no job still lands.
