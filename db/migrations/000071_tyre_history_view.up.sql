@@ -9,10 +9,10 @@
 -- record is assembled once, here, and the API and TYRE-320's report both
 -- read it.
 
--- A returned job is final. The return's entry reads its tread, cost and
--- dates live from the job, and the RETURNED event carries none of them, so
--- the job is their only store; app_rw keeps UPDATE for the return itself
--- (suite check 4). Any change to a returned row is refused, from any role.
+-- A returned job is final. The return's entry reads its tread and cost live
+-- from the job, which is their only store and the store its turnaround is
+-- computed from; app_rw keeps UPDATE for the return itself (suite check 4).
+-- Any change to a returned row is refused, from any role.
 CREATE FUNCTION app.retread_job_returns_once() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $$
