@@ -19643,7 +19643,7 @@ DROP FUNCTION pg_temp.t86_fk(text);
 
 \echo '== 87. TYRE-287: one tyre''s history is every entry recorded about it, once each, in a total order, from the view TYRE-320 will read (FR-TYR-015, FR-RPT-030, FR-FIT-009, FR-FIT-016, FR-FIT-022, FR-INS-012, FR-OFF-016, U227, U253; as BAC, staged cases rolled back)'
 
--- A position of md5('veh1')'s configuration by its code (t83_pos's body).
+-- A position of md5('veh1')'s configuration, by its code.
 CREATE FUNCTION pg_temp.t87_pos(p_code text) RETURNS uuid
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$

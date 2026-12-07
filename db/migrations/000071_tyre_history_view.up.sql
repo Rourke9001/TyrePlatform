@@ -34,8 +34,7 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   -- tell every move, the fixture's raw fits no event records included, so
   -- reading both would tell a move twice (spec, Lead's calls 1 and 3;
   -- 000067:80-82). Any other type is an entry under its own name, so a type
-  -- added later is not silently missing. Each NULL here is cast to fix its
-  -- column's type, since UNION resolves untyped NULLs pairwise from the left.
+  -- added later is not silently missing.
   SELECT e.tenant_id, e.tyre_id, 'event:' || e.id AS entry_id, k.kind,
          e.occurred_at, e.recorded_at,
          -- created_by, not actor_id: the movement functions never set the
@@ -48,6 +47,8 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
          CASE WHEN e.type = 'RECEIVED' THEN rc.invoice_number END AS invoice_number,
          CASE WHEN e.type = 'BRANDED' THEN e.payload ->> 'display_code' END AS display_code,
          CASE WHEN e.type = 'BRANDED' THEN COALESCE(pl.marked, false) END AS marked,
+         -- Each NULL in this arm is cast to fix its column's type, since UNION
+         -- resolves untyped NULLs pairwise from the left.
          NULL::text AS fleet_number, NULL::text AS position_code,
          NULL::text AS from_fleet_number, NULL::text AS from_position_code,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN j.post_tread_mm END AS tread_mm,
@@ -161,9 +162,10 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   -- Closures. The rotation rule from its other end: a row closed with
   -- 'rotation' is left out exactly when the same tyre opened a fitment at
   -- that instant, so a removal a user labelled 'rotation' still shows and
-  -- nothing is dropped (Lead's call 2). Its recorder is the closure's, none
-  -- for a row planted already closed; its stamp falls back to the insert's.
+  -- nothing is dropped (Lead's call 2).
   SELECT f.tenant_id, f.tyre_id, 'removal:' || f.id, 'REMOVED',
+         -- The closure's recorder, none for a row planted already closed
+         -- (spec section 1); its stamp falls back to the insert's.
          f.removed_at, COALESCE(f.updated_at, f.created_at), f.updated_by,
          NULL, NULL, NULL, NULL,
          v.fleet_number, p.code, NULL, NULL,
@@ -193,10 +195,10 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   -- Readings, filed under the tyre the row names, as valuation reads them
   -- (000050:126): the driver's eyes are the record, so a reading the fitment
   -- record does not explain is kept and flagged where capture raised
-  -- FR-OFF-016 on it (Lead's call 18, 000060:1170-1185). It orders by the
-  -- inspection's submitted_at, then received_at (Lead's call 7). A voided
-  -- inspection's readings stay, marked, as 000065 reads them (FR-INS-012).
+  -- FR-OFF-016 on it (Lead's call 18, 000060:1170-1185).
   SELECT r.tenant_id, r.tyre_id, 'reading:' || r.id, 'READING',
+         -- Ordered by the inspection's submitted_at, then received_at (Lead's
+         -- call 7).
          i.submitted_at, i.received_at, i.user_id,
          NULL, NULL, NULL, NULL,
          v.fleet_number, p.code, NULL, NULL,
@@ -207,6 +209,8 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
          NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
          i.id, i.state, m.measurements, m.anatomy, m.orientation_known,
          r.pressure_kpa, r.pressure_temperature, r.damage_flag, r.damage_type, r.wear_pattern, r.note,
+         -- A voided inspection's readings stay, marked with the void's reason,
+         -- who and when (FR-INS-012 as amended, U248).
          CASE WHEN i.state = 'VOIDED' THEN i.void_reason END,
          CASE WHEN i.state = 'VOIDED' THEN vb.display_name END,
          CASE WHEN i.state = 'VOIDED' THEN i.updated_at END,

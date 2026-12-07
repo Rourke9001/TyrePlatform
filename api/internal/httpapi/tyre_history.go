@@ -94,7 +94,7 @@ var errNoSuchTyre = refusalError{refusal{status: http.StatusNotFound, code: code
 // tyreHistoryResponseFor builds the whole response. Money leaves the server
 // only for a holder of ViewValuation (FR-AUT-005a, NFR-SEC-006): without it
 // each entry's three money fields go as null, and moneyVisible tells hidden
-// from not recorded. The entries are copied, never edited in place.
+// from not recorded.
 func tyreHistoryResponseFor(tyre tyreHistoryTyreJSON, labels map[string]string,
 	entries []tyreHistoryEntryJSON, canSeeMoney bool) tyreHistoryJSON {
 	out := tyreHistoryJSON{Tyre: tyre, MoneyVisible: canSeeMoney, RemovalReasonLabels: labels,
