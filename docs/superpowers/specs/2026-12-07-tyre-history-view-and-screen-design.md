@@ -302,10 +302,10 @@ instant. `entry_id` settles anything left and is deterministic.
   pattern, state, new or retread, retread count), `moneyVisible`, and
   `entries`, the whole record newest first. `entries` is `[]` for a tyre
   with nothing recorded.
-- Money: for a caller without `ViewValuation` the three money fields are not
-  selected and leave as `null`, and `moneyVisible` is false, the analytics
-  routes' convention (`api/CLAUDE.md`, Analytics reads), so the screen tells
-  hidden from not recorded. Every role that holds `ManageAssets` holds
+- Money: for a caller without `ViewValuation` the three money fields are
+  read and set to `null` before the response is encoded, and `moneyVisible`
+  is false, the analytics routes' convention (`api/CLAUDE.md`, Analytics
+  reads), so the screen tells hidden from not recorded. Every role that holds `ManageAssets` holds
   `ViewValuation` today (`api/internal/auth/auth.go:76-78`); the projection
   is on the capability all the same.
 - The whole record is one response, as a unit's fitment history is
