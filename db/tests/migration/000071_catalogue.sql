@@ -6,5 +6,14 @@ SELECT line FROM (
   SELECT format('view app.v_tyre_history %s', COALESCE((
            SELECT format('options=%s def=%s acl=%s', c.reloptions, md5(pg_get_viewdef(c.oid)), c.relacl)
              FROM pg_class c WHERE c.oid = to_regclass('app.v_tyre_history')), 'absent')) AS line
+  UNION ALL
+  SELECT format('function app.retread_job_returns_once() %s', COALESCE((
+           SELECT format('owner=%s definer=%s config=%s src=%s acl=%s',
+                         p.proowner::regrole, p.prosecdef, p.proconfig, md5(p.prosrc), p.proacl)
+             FROM pg_proc p WHERE p.oid = to_regprocedure('app.retread_job_returns_once()')), 'absent'))
+  UNION ALL
+  SELECT format('trigger %s enabled=%s type=%s function=%s', t.tgname, t.tgenabled, t.tgtype, t.tgfoid::regprocedure)
+    FROM pg_trigger t
+   WHERE t.tgrelid = 'app.retread_job'::regclass AND NOT t.tgisinternal
 ) facts
 ORDER BY line;
