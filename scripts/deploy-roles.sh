@@ -65,19 +65,22 @@ group="/subscriptions/$sub/resourceGroups/$rg"
 vault="$group/providers/Microsoft.KeyVault/vaults/kv-tyre-$target"
 
 # The only rows id-tyre-api-<env> may hold, as role GUID and scope: AcrPull
-# (infra/acr-pull.bicep) and Key Vault Secrets User (kvSecretsForApi in
-# infra/platform.bicep). A ticket that grants it a new role, such as
-# TYRE-152's storage role, adds the row here in its own PR.
+# (infra/acr-pull.bicep), Key Vault Secrets User (kvSecretsForApi in
+# infra/platform.bicep) and Storage Blob Data Contributor on the photos
+# container (photosForApi, TYRE-152). A ticket that grants it a new role
+# adds the row here in its own PR.
 expected_rows() {
   printf '%s\t%s\n' \
     7f951dda-4ed3-4680-a7ca-43fe172d538d "/subscriptions/$sub/resourceGroups/rg-tyre-staging/providers/Microsoft.ContainerRegistry/registries/crtyrestaging" \
-    4633458b-17de-408a-b874-0445c86b69e6 "$group/providers/Microsoft.KeyVault/vaults/kv-tyre-api-$target"
+    4633458b-17de-408a-b874-0445c86b69e6 "$group/providers/Microsoft.KeyVault/vaults/kv-tyre-api-$target" \
+    ba92f5b4-2d11-453d-a403-e96b0029c9fe "$group/providers/Microsoft.Storage/storageAccounts/sttyre$target/blobServices/default/containers/photos"
 }
 
 role_name() {
   case "${1,,}" in
     7f951dda-4ed3-4680-a7ca-43fe172d538d) echo AcrPull ;;
     4633458b-17de-408a-b874-0445c86b69e6) echo "Key Vault Secrets User" ;;
+    ba92f5b4-2d11-453d-a403-e96b0029c9fe) echo "Storage Blob Data Contributor" ;;
     b86a8fe4-44ce-4948-aee5-eccb2c155cd7) echo "Key Vault Secrets Officer" ;;
     8e3af657-a8ff-443c-a75c-2fe8c4bcb635) echo Owner ;;
     b24988ac-6180-42a0-ab88-20f7382dd24c) echo Contributor ;;
@@ -235,6 +238,9 @@ while IFS=$'\t' read -r guid scope; do
   [ -z "${found[$key]:-}" ] || continue
   case "$(role_name "$guid")" in
     AcrPull) why="production's deploy identity cannot read rg-tyre-staging, where the registry is" ;;
+    # This PR's own first deploy on each environment runs before the role
+    # is applied (TYRE-152, the rider on D9).
+    "Storage Blob Data Contributor") why="a revision without it answers 503 to every photograph upload and read, and phones keep their photographs; apply platform.bicep, then restart the revision" ;;
     *) why="a revision without it cannot resolve database-url, so the gate fails anyway" ;;
   esac
   echo "::notice::deploy-roles: $api_name has no $(role_name "$guid") row at $scope that this deploy can see; $why"

@@ -91,6 +91,7 @@ var tags = {
 // hardcoding them is safe and avoids a roleDefinitions lookup at deploy time.
 var roleKeyVaultSecretsOfficer = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
 var roleKeyVaultSecretsUser = '4633458b-17de-408a-b874-0445c86b69e6'
+var roleStorageBlobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: 'log-tyre-${env}'
@@ -136,9 +137,9 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
 }
 
 // Inspection photos (FR-INS-023/024: photos and damage observations per
-// position). Private; the API is to hand out user delegation SAS URLs under a
-// role on its own identity, which TYRE-152 adds, so the PWA never holds
-// account keys.
+// position). Private, and reached only by the API's own identity through
+// photosForApi: every photograph moves through the API both ways, with no
+// signed URL (ADR-0026).
 resource photosContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
   parent: blobService
   name: 'photos'
@@ -233,6 +234,20 @@ resource kvSecretsForApi 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
   properties: {
     principalId: apiIdentity.properties.principalId
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsUser)
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// TYRE-152: the API writes and reads photographs as its own identity, on the
+// photos container alone. The least privileged built-in role that writes a
+// blob; it also allows delete, which no code path calls and which versioning
+// and delete retention above cover (spec, Lead's call 9).
+resource photosForApi 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(photosContainer.id, apiIdentity.id, roleStorageBlobDataContributor)
+  scope: photosContainer
+  properties: {
+    principalId: apiIdentity.properties.principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleStorageBlobDataContributor)
     principalType: 'ServicePrincipal'
   }
 }

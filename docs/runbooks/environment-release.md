@@ -216,8 +216,10 @@ prints anything, stop.
      --query "[].{role:roleDefinitionName, scope:scope}" -o table
    ```
 
-   Expect exactly two rows: `AcrPull` on `crtyrestaging`, and
-   `Key Vault Secrets User` on `kv-tyre-api-<env>`. Any other row stops the
+   Expect exactly three rows: `AcrPull` on `crtyrestaging`,
+   `Key Vault Secrets User` on `kv-tyre-api-<env>`, and
+   `Storage Blob Data Contributor` on the `photos` container of
+   `sttyre<env>` (TYRE-152). Any other row stops the
    release: a role on `kv-tyre-<env>` lets the API read the admin password,
    which bypasses RLS (TYRE-435, CLAUDE.md rule 1). `--include-groups`
    also lists a role the identity holds through a group, which a direct
@@ -231,8 +233,8 @@ prints anything, stop.
    a deploy runs and sees only what the deploy identity can read. When a
    deploy fails on it, read the rows the step printed and its `::error::`
    line, which names a rule:
-   - Rule 1 or 2: remove the grant it names, never one of the two expected
-     rows, then re-run the failed jobs.
+   - Rule 1 or 2: remove the grant it names, never one of the expected
+     rows the listing above names, then re-run the failed jobs.
    - Rule 3: `kv-tyre-<env>` is not in RBAC mode. The platform apply
      restores it; then re-run the failed jobs.
    - Rule 4 or 5: there is no grant to remove. The check could not read what
@@ -644,7 +646,7 @@ sections 4.3, 4.4 and 6; U241).
 2. **Apply.** Bring-up step 4's apply block. If it fails with
    `RoleDefinitionDoesNotExist`, the new definition has not reached every
    region yet: wait five minutes and run the apply block again, which is
-   safe to repeat. Then bring-up step 4's API identity listing (two rows),
+   safe to repeat. Then bring-up step 4's API identity listing (three rows),
    and its deploy identity listing, which shows three here: the custom
    role, Contributor, and the registry role, `AcrPush` on staging or
    `AcrPull` on production.
@@ -914,7 +916,7 @@ before its first platform apply, so the order differs from staging's.
    Expect `PGCRYPTO,BTREE_GIST` (order may differ). Keep `pw` in this shell.
    The first apply took under seven minutes.
 
-   Then run the role listing in staging's step 4 and expect its two rows,
+   Then run the role listing in staging's step 4 and expect its three rows,
    before step 4 puts the admin password into `kv-tyre-prod`.
 
 4. **The admin password secret.**
@@ -1054,8 +1056,9 @@ before its first platform apply, so the order differs from staging's.
      account names one it does not have: the two environments are
      isolated.
    - The role listing in staging's step 4, under `ENV=prod`, shows exactly
-     two rows: `AcrPull` on `crtyrestaging` and `Key Vault Secrets User` on
-     `kv-tyre-api-prod`.
+     three rows: `AcrPull` on `crtyrestaging`, `Key Vault Secrets User` on
+     `kv-tyre-api-prod`, and `Storage Blob Data Contributor` on the `photos`
+     container of `sttyreprod`.
    - The deploy identity's listing in staging's step 4, under `ENV=prod`,
      shows its custom role on `rg-tyre-prod` and `AcrPull` on
      `crtyrestaging`, and nothing else.
@@ -1171,6 +1174,48 @@ az monitor log-analytics query -w "$wsid" -o table --analytics-query "ContainerA
 A failure line names its tenant, step and SQLSTATE or Go type, never the
 error's text (NFR-PRV-007). Lines reach the workspace a few minutes after
 they are written.
+
+## Photographs' storage role (TYRE-152)
+
+The API writes and reads photographs as its own identity, through
+`Storage Blob Data Contributor` on the `photos` container (`photosForApi`
+in `infra/platform.bicep`, ADR-0026). The release that carries TYRE-152
+takes these steps on staging, and again on production at its next
+promotion, in this order:
+
+1. Merge, and migrate to 000070 (**Each release**).
+2. The deploy. Its "API identity's roles" step notes that the storage row
+   is missing and passes. Until the role holds, every photograph upload
+   and read answers 503, and phones keep their photographs; nothing queues
+   one before the capture slice's photo step.
+3. The owner applies `infra/platform.bicep` (bring-up step 4's apply
+   block). Its what-if shows one Create, the role assignment on the
+   `photos` container.
+4. Restart the API's revision, so its startup probe runs again:
+
+   ```bash
+   rev=$(az containerapp show -g $RG -n ca-api-$ENV --query properties.latestRevisionName -o tsv)
+   echo "rev=$rev"   # must be non-empty
+   [ -n "$rev" ] && az containerapp revision restart -g $RG -n ca-api-$ENV --revision "$rev" -o none
+   ```
+
+5. Read the probe's line from the new run's log:
+
+   ```bash
+   wsid=$(az monitor log-analytics workspace show -g $RG -n log-tyre-$ENV --query customerId -o tsv)
+   az monitor log-analytics query -w "$wsid" -o table --analytics-query "ContainerAppConsoleLogs_CL | where TimeGenerated > ago(30m) | extend entry = parse_json(Log_s) | where tostring(entry.msg) == 'photo store probe' | project TimeGenerated, result = tostring(entry.result), status = entry.status, code = tostring(entry.code) | order by TimeGenerated desc"
+   ```
+
+   `answered` with status 404 means the endpoint, the identity and the
+   role all work. A role takes some minutes to reach the store, so
+   `refused` with a 403 straight after the apply means wait ten minutes,
+   restart and read again; a `refused` that persists means the role is
+   missing. `unreachable` names a network or configuration fault. Lines
+   reach the workspace a few minutes after they are written.
+
+Never apply the role before this PR's deploy: the `deploy-roles.sh` that
+ships before it refuses a deploy that finds a row outside its two, so an
+early role fails any deploy that runs before this one.
 
 ## Each release
 
