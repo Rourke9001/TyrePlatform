@@ -368,3 +368,47 @@ export async function discardPhoto(clientUuid: string): Promise<void> {
     await photoTable().delete(clientUuid);
   });
 }
+
+// Every photograph on the phone, a draft's included, for the sign-out
+// refusal and the install hint (U270, PD-S3). By count, so no bytes load.
+export function photoCount(): Promise<number> {
+  return photoTable().count();
+}
+
+// U104: the drivers whose photographs are held here. A legacy row carries
+// no subject, so it is in no one's name, as a legacy inspection is not.
+export async function photoStamps(): Promise<string[]> {
+  return (await photoTable().orderBy("driverSubject").uniqueKeys()) as string[];
+}
+
+export interface PhotoSummary {
+  waiting: number;
+  failed: { clientUuid: string; fleetNumber: string | null }[];
+}
+
+// What the outbox band says of photographs. Waiting is what the next flush
+// may send: the queued and sending rows, and the held rows of an inspection
+// in the outbox that is not refused, since the acknowledgement releases
+// them. A draft's photograph is not waiting, and Sync now would send nothing
+// of it.
+export async function photoSummary(): Promise<PhotoSummary> {
+  const inState = (state: PhotoState) =>
+    photoTable().where("[state+addedAt]").between([state, -Infinity], [state, Infinity]);
+  const outboxKeys = (await db
+    .table("outbox")
+    .where("state")
+    .anyOf("queued", "sending")
+    .primaryKeys()) as string[];
+  const [queued, sending, held, failed] = await Promise.all([
+    inState("queued").count(),
+    inState("sending").count(),
+    outboxKeys.length === 0
+      ? Promise.resolve(0)
+      : photoTable().where("inspectionClientUuid").anyOf(outboxKeys).count(),
+    inState("failed").toArray(),
+  ]);
+  return {
+    waiting: queued + sending + held,
+    failed: failed.map((r) => ({ clientUuid: r.clientUuid, fleetNumber: r.fleetNumber })),
+  };
+}

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bearerSession } from "../test/bearerSession";
+import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
 
 vi.mock("./oidc", async (importOriginal) => ({
@@ -215,6 +216,20 @@ describe("completeRedirect", () => {
     expect(token.lastKnownSubject()).not.toBe("oid-a");
     expect(window.sessionStorage.getItem("tyre.auth.other-driver")).toBe("1");
     expect(await outbox.listOutbox()).toHaveLength(1);
+  });
+
+  // TYRE-152: a photograph held for another driver holds the phone for them
+  // as an inspection does.
+  it("undoes a sign-in by anyone else while another driver's photograph is held", async () => {
+    const { callback, oidc, token, draft } = await fresh();
+    await draft.db.table("photos").clear();
+    await draft.db.table("photos").put(heldPhoto({ driverSubject: "oid-b" }));
+    token.rememberSubject("oid-b");
+    signsIn(oidc);
+
+    await expect(callback.completeRedirect()).resolves.toBe("undone");
+    expect(oidc.signOut).toHaveBeenCalledTimes(1);
+    await draft.db.table("photos").clear();
   });
 
   it("writes the marker before signOut, and treats a rejected signOut as signed out", async () => {

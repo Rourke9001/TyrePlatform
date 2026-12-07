@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
-import { renderWithActor, requestedUrl, respond, testQueryClient } from "../test/fixtures";
+import {
+  heldPhoto,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  testQueryClient,
+} from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
@@ -455,6 +461,18 @@ describe("the install hint (TYRE-154)", () => {
     await readAnswered();
 
     noHint();
+  });
+
+  it("stays hidden while only a photograph is held (TYRE-152)", async () => {
+    await db.table("photos").put(heldPhoto());
+    lists();
+    asIPhone();
+    renderHome();
+    await settle();
+    await readAnswered();
+
+    noHint();
+    await db.table("photos").clear();
   });
 
   it("stays hidden while the held read is out", async () => {

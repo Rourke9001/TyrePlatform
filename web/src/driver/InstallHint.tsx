@@ -13,12 +13,12 @@ import {
   type HeldState,
 } from "./installOffer";
 
-// Read when the hint would otherwise show, never earlier. A draft or outbox
-// entry held on this phone hides the hint, whoever captured it: an installed
-// iOS app has its own storage, so installing now would strand it (TYRE-154,
-// U243). A failed read hides it too. The effect keeps no "already read"
-// guard: StrictMode runs it twice in dev, and a guard would drop the first
-// answer and block the second.
+// Read when the hint would otherwise show, never earlier. A draft, an outbox
+// entry or a photograph held on this phone hides the hint, whoever captured
+// it: an installed iOS app has its own storage, so installing now would
+// strand it (TYRE-154, U243, TYRE-152). A failed read hides it too. The
+// effect keeps no "already read" guard: StrictMode runs it twice in dev, and
+// a guard would drop the first answer and block the second.
 function useHeldWork(enabled: boolean): HeldState {
   const [held, setHeld] = useState<HeldState>("unknown");
   useEffect(() => {
@@ -26,7 +26,8 @@ function useHeldWork(enabled: boolean): HeldState {
     let live = true;
     readHeldWork().then(
       (work) => {
-        if (live) setHeld(work.draft !== null || work.entries > 0 ? "some" : "none");
+        if (live)
+          setHeld(work.draft !== null || work.entries > 0 || work.photos > 0 ? "some" : "none");
       },
       () => {
         if (live) setHeld("some");
