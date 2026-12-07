@@ -312,6 +312,19 @@ grep -qF 'trigger configuration_not_backdated enabled=O' "$work/cat69-69.txt" \
 standin_migrate goto 68
 run tyre_standin postgres db/tests/migration/000069_catalogue.sql -At >"$work/cat69-down.txt"
 diff "$work/cat69-68.txt" "$work/cat69-down.txt" || fail 17 "000069's down did not restore 68's catalogue"
+# 000070 the same way: its down restores 69's photo table, and its up gives
+# each configured tenant the photograph keys it lacks (TYRE-152).
+standin_migrate goto 69
+run tyre_standin postgres db/tests/migration/000070_catalogue.sql -At >"$work/cat70-69.txt"
+must_run 17 tyre_standin postgres db/tests/migration/000070_before.sql
+standin_migrate goto 70
+must_run 17 tyre_standin postgres db/tests/migration/000070_after.sql
+run tyre_standin postgres db/tests/migration/000070_catalogue.sql -At >"$work/cat70-70.txt"
+grep -qF 'trigger photo_held_to_its_reading enabled=O' "$work/cat70-70.txt"   || fail 17 "000070's up did not create photo_held_to_its_reading"
+standin_migrate goto 69
+run tyre_standin postgres db/tests/migration/000070_catalogue.sql -At >"$work/cat70-down.txt"
+diff "$work/cat70-69.txt" "$work/cat70-down.txt" || fail 17 "000070's down did not restore 69's catalogue"
+must_run 17 tyre_standin postgres db/tests/migration/000070_down.sql
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -319,7 +332,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000069 up, down and up again as $S, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "000061 to 000063 and 000067 to 000070 up, down and up again as $S, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 # 18. Clean up only on success, so a failure leaves the databases to inspect;
 # the next run drops them first. DROP ROLE refuses a role that granted a
