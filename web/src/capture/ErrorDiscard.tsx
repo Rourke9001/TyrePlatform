@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { stampSubject } from "../api/token";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { Draft } from "./draft";
-import { clearDraft, loadDraft } from "./draft";
+import { loadDraft } from "./draft";
 import { draftLostWords } from "./lostWords";
-import { mayCarry } from "./outbox";
+import { discardDraft } from "./photoQueue";
+import { mayCarry } from "./sendRules";
 import { inspectionEnded, writeFailed } from "./storageFaults";
 
 // TYRE-333: a draft that breaks the page locks the phone, since one draft
@@ -36,7 +37,7 @@ export function ErrorDiscard({ onDiscarded }: { onDiscarded: () => void }) {
   if (draft === null) return null;
 
   function discard() {
-    void clearDraft().then(
+    void discardDraft().then(
       () => {
         inspectionEnded();
         if (!dropped.current) onDiscarded();

@@ -498,6 +498,57 @@ describe("the draft buffer", () => {
   });
 });
 
+describe("the version 3 upgrade (TYRE-152)", () => {
+  it("keeps a version 2 draft and outbox, and adds an empty photograph table", async () => {
+    db.close();
+    await Dexie.delete("tyre-capture");
+    const v2 = new Dexie("tyre-capture");
+    v2.version(2).stores({ drafts: "key", outbox: "clientUuid, state" });
+    await v2.open();
+    const draft = {
+      clientUuid: "d-v2",
+      vehicleId: "v1",
+      fleetNumber: "T1",
+      combinationId: null,
+      observedMemberVehicleIds: [],
+      taskId: null,
+      startedAt: "2026-12-01T06:00:00Z",
+      odometerKm: null,
+      comment: null,
+      defectReport: null,
+      positions: {},
+      warnings: [],
+      absentSpares: [],
+      driverSubject: DRIVER,
+      legacy: false,
+    };
+    const entry = {
+      clientUuid: "e-v2",
+      state: "queued",
+      payload: {},
+      queuedAt: 0,
+      attempts: 0,
+      nextAttemptAt: 0,
+      lastStatus: null,
+      lastCode: null,
+      lastError: null,
+      fleetNumber: "T2",
+      driverSubject: DRIVER,
+      legacy: false,
+    };
+    await v2.table("drafts").put({ key: "current", draft });
+    await v2.table("outbox").put(entry);
+    v2.close();
+
+    await db.open();
+
+    expect(db.verno).toBe(3);
+    expect(await loadDraft()).toEqual(draft);
+    expect(await db.table("outbox").toArray()).toEqual([entry]);
+    expect(await db.table("photos").count()).toBe(0);
+  });
+});
+
 describe("the version 2 upgrade (U104)", () => {
   it("marks every row that existed before it legacy, and nothing written after", async () => {
     db.close();

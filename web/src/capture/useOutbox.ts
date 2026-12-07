@@ -4,7 +4,8 @@ import { liveQuery } from "dexie";
 import { bearerMode, stampSubject } from "../api/token";
 import { useGateFailure } from "../auth/actorContext";
 import type { OutboxEntry } from "./outbox";
-import { listOutbox, mayCarry } from "./outbox";
+import { listOutbox } from "./outbox";
+import { mayCarry } from "./sendRules";
 
 // One shared empty array, so a snapshot taken before the first emission keeps
 // the same identity across renders. useSyncExternalStore re-renders forever if

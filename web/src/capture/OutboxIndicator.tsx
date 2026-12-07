@@ -12,11 +12,11 @@ import {
   flushOutbox,
   heldBy,
   isStale,
-  mayCarry,
   NOT_ON_TASK_COPY,
   STAMP_HOLD_COPY,
   startOutboxHeartbeat,
 } from "./outbox";
+import { mayCarry } from "./sendRules";
 import { holdsForSignIn, useOutbox, useSignInToSend } from "./useOutbox";
 import "./outbox.css";
 

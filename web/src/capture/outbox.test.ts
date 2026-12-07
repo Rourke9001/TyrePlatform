@@ -9,7 +9,6 @@ import { plantSession } from "../test/librarySession";
 import { clearDraft, db, loadDraft, savePosition, startDraft } from "./draft";
 import {
   attemptSend,
-  backoffMs,
   classify,
   discardEntry,
   flushOutbox,
@@ -17,12 +16,12 @@ import {
   heldStamps,
   isStale,
   listOutbox,
-  mayCarry,
   queueDraft,
   readHeldDraft,
   readHeldWork,
   startOutboxHeartbeat,
 } from "./outbox";
+import { backoffMs, mayCarry } from "./sendRules";
 
 const DRIVER = "oid-driver-1";
 

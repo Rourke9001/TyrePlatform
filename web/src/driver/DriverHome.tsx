@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { stampSubject } from "../api/token";
 import { draftPath } from "../capture/draft";
-import { mayCarry, readHeldDraft, type HeldDraft } from "../capture/outbox";
+import { readHeldDraft, type HeldDraft } from "../capture/outbox";
+import { mayCarry } from "../capture/sendRules";
 import { Card } from "../ui/Card";
 import { ListRow } from "../ui/ListRow";
 import { useTenantInstant } from "../time/tenantTime";

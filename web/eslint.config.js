@@ -210,7 +210,7 @@ const dexieBan = {
   group: ["dexie"],
   allowTypeImports: true,
   message:
-    "Only capture/outbox.ts, capture/draft.ts and capture/useOutbox.ts open Dexie (ADR-0022, ADR-0009).",
+    "Only capture/outbox.ts, capture/draft.ts, capture/useOutbox.ts and capture/photoQueue.ts open Dexie (ADR-0022, ADR-0009).",
 };
 
 const uiBans = {
@@ -457,7 +457,7 @@ export default tseslint.config(
       "src/main.tsx",
       "src/routes.tsx",
     ],
-    ignores: ["src/capture/{outbox,draft,useOutbox}.ts", ...testFiles],
+    ignores: ["src/capture/{outbox,draft,useOutbox,photoQueue}.ts", ...testFiles],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -468,7 +468,7 @@ export default tseslint.config(
   // The outbox and the draft are the data layer's Dexie half (ADR-0022) and
   // still sit in the entry.
   {
-    files: ["src/capture/{outbox,draft,useOutbox}.ts"],
+    files: ["src/capture/{outbox,draft,useOutbox,photoQueue}.ts"],
     rules: {
       "@typescript-eslint/no-restricted-imports": ["error", { patterns: [entryForbidden] }],
     },

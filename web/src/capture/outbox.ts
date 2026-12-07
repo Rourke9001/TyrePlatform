@@ -1,9 +1,11 @@
 import { ApiError, apiPostAs } from "../api/client";
 import { sender, type Sender } from "../api/token";
 import { ACCESS_COPY } from "../auth/actorContext";
-import { clearDraft, db, loadDraft, type Draft } from "./draft";
+import { cellKey, clearDraft, db, loadDraft, type Draft } from "./draft";
 import type { SubmitMeta, SubmitPayload } from "./payload";
 import { toSubmitPayload } from "./payload";
+import { dropPhotos, keepPhotosOnQueue, photoTable, releasePhotos } from "./photoQueue";
+import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
 export type OutboxState = "queued" | "sending" | "failed";
 
@@ -33,13 +35,6 @@ export interface OutboxEntry {
   legacy: boolean;
 }
 
-// FR-OFF-012's ceiling. Thirty minutes, not "about half an hour": the
-// requirement gives the number and the test asserts it exactly.
-const MAX_BACKOFF_MS = 30 * 60 * 1000;
-// Transport timing, not tenant policy (rule 5): the capture context carries
-// no retry thresholds. FR-OFF-012 fixes the ceiling; this starting delay is
-// beneath it.
-const BASE_BACKOFF_MS = 5 * 1000;
 // FR-OFF-020: approximately two days, when iOS eviction becomes a real risk.
 const STALE_AFTER_MS = 48 * 3600 * 1000;
 
@@ -76,10 +71,6 @@ export function heldBy(lastStatus: number | null, lastCode: string | null): stri
   if (lastCode === "TY021") return CLOCK_AHEAD_COPY;
   if (lastStatus !== null) return SERVER_HOLD_COPY;
   return null;
-}
-
-export function backoffMs(attempts: number): number {
-  return Math.min(BASE_BACKOFF_MS * 2 ** attempts, MAX_BACKOFF_MS);
 }
 
 // A permanent refusal reads the same in 30 minutes or 30 hours, so retrying
@@ -130,7 +121,7 @@ export async function listOutbox(): Promise<OutboxEntry[]> {
 // the driver's work in flight, which FR-OFF-014 forbids dropping. The
 // caller confirms (ConfirmDiscard).
 export async function discardEntry(clientUuid: string): Promise<void> {
-  await db.transaction("rw", table(), async () => {
+  await db.transaction("rw", table(), photoTable(), async () => {
     const entry = await table().get(clientUuid);
     if (!entry) return;
     if (entry.state !== "failed") {
@@ -139,13 +130,14 @@ export async function discardEntry(clientUuid: string): Promise<void> {
       );
     }
     await table().delete(clientUuid);
+    await dropPhotos(clientUuid);
   });
 }
 
 // One transaction: no moment between removing the draft and inserting the
 // queue entry where a crash loses the inspection (FR-OFF-014).
 export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
-  return db.transaction("rw", db.drafts, table(), async () => {
+  return db.transaction("rw", db.drafts, table(), photoTable(), async () => {
     const draft = await loadDraft();
     if (!draft) throw new Error("No inspection in progress.");
 
@@ -172,29 +164,16 @@ export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
       legacy: draft.legacy,
     };
     await table().put(entry);
+    await keepPhotosOnQueue(
+      draft.clientUuid,
+      new Set(payload.readings.map((r) => cellKey(r.vehicle_id, r.position_id))),
+    );
     // Through the module that owns the key, not a second copy of the string:
     // a draft this fails to delete leaves the next startDraft refusing for
     // good (FR-OFF-014's "already in progress").
     await clearDraft();
     return entry;
   });
-}
-
-export interface SendOptions {
-  force?: boolean;
-  // The flush after a sign-in: queued and 401-held entries go now, whatever
-  // their backoff. A failed one keeps its own recovery action.
-  ignoreBackoff?: boolean;
-}
-
-// U104: an entry sends only under the driver who captured it; a legacy row
-// under whoever is signed in; a row with neither, never.
-export function mayCarry(
-  entry: Pick<OutboxEntry, "driverSubject" | "legacy">,
-  subject: string | null,
-): boolean {
-  if (entry.legacy) return true;
-  return entry.driverSubject !== null && entry.driverSubject === subject;
 }
 
 async function recordFailure(entry: OutboxEntry, error: unknown): Promise<void> {
@@ -266,7 +245,12 @@ async function sendEntry(entry: OutboxEntry, credential: () => Promise<Sender>):
     // identically. The server has the inspection either way, which is the
     // only question the queue is asking.
     await apiPostAs<{ inspectionId: string }>("/api/inspections", entry.payload, who);
-    await table().delete(clientUuid);
+    // The entry goes and its photographs may send, together: a release that
+    // fails keeps the entry, whose replay answers 200 and settles both.
+    await db.transaction("rw", table(), photoTable(), async () => {
+      await table().delete(clientUuid);
+      await releasePhotos(clientUuid);
+    });
   } catch (error) {
     await recordFailure(entry, error);
   }
