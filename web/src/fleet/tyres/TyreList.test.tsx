@@ -322,8 +322,6 @@ describe("the tyre register", () => {
     expect(alert).toHaveTextContent(/could not be disposed/i);
   });
 
-  // FR-TYR-041: the cost control discharges CFL-002's awaiting-cost backlog.
-  // FR-CFG-041: a received tyre is priced with its set, on its receipt.
   // TYRE-287: the code opens the tyre's history, named exactly the code.
   it("links each code to its tyre's history", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
@@ -338,6 +336,8 @@ describe("the tyre register", () => {
     );
   });
 
+  // FR-TYR-041: the cost control discharges CFL-002's awaiting-cost backlog.
+  // FR-CFG-041: a received tyre is priced with its set, on its receipt.
   it("a receipted tyre points to its receipt", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
