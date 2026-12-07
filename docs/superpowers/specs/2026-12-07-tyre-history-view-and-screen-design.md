@@ -212,7 +212,7 @@ NULL where the kind has none.
 | `SENT_FOR_RETREAD` | `tyre_event` type `SENT_FOR_RETREAD` | retreader depot name |
 | `SENT_TO_BREAKDOWN_SUPPLIER` | `tyre_event` of that type | depot name |
 | `RETREAD_RETURNED` | `tyre_event` type `RETURNED` with a `retread_job_id` | from the job: retreader, report reference, retread cost, post-retread tread, turnaround days; the casing value; the pattern it went out on and the one it came back on; the retread count |
-| `SCRAPPED` | `tyre_event` type `SCRAPPED` | reason; for a rejected casing (a `retread_job_id` in the payload) the retreader, the report reference and the zero casing valuation |
+| `SCRAPPED` | `tyre_event` type `SCRAPPED` | reason; for a rejected casing (a `retread_job_id` in the payload, naming a job whose casing was not accepted) the retreader, the report reference and the zero casing valuation |
 | `SOLD` | `tyre_event` type `SOLD` | reason, proceeds |
 | `LOST` | `tyre_event` type `LOST` | reason |
 | `READING` | a `reading` row naming the tyre | unit, position, governing tread, the width-wise measurements in order with their anatomy, pressure and its temperature basis, damage flag and type, wear pattern, note, the inspection's id and state, for a voided inspection its reason, who voided it and when, and whether capture flagged the tyre as differing from the fitment record |

@@ -89,12 +89,16 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
          CASE WHEN k.kind = 'RETURNED_TO_STOCK' THEN e.reason END AS backdate_reason,
          CASE WHEN e.type IN ('RETURNED', 'SCRAPPED') THEN j.report_reference END AS report_reference,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN j.retread_cost END AS retread_cost,
-         CASE WHEN e.type IN ('RETURNED', 'SCRAPPED') THEN cv.value END AS casing_value,
+         -- A scrap carries a casing value only as a rejection, and the
+         -- rejection is the job's own answer, not the event's naming of it
+         -- (BR-VAL-004).
+         CASE WHEN k.kind = 'RETREAD_RETURNED' THEN cv.value
+              WHEN e.type = 'SCRAPPED' AND j.casing_accepted IS FALSE THEN cv.value END AS casing_value,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN j.turnaround_days END AS turnaround_days,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN pp.name END AS previous_pattern_name,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN np.name END AS pattern_name,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN pl.retread_count END AS retread_count,
-         CASE WHEN e.type = 'SCRAPPED' THEN j.id IS NOT NULL END AS casing_rejected,
+         CASE WHEN e.type = 'SCRAPPED' THEN j.casing_accepted IS FALSE END AS casing_rejected,
          e.proceeds,
          NULL::uuid AS inspection_id, NULL::app.inspection_state AS inspection_state,
          NULL::numeric[] AS measurements, NULL::app.tread_position[] AS anatomy,
