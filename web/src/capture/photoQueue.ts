@@ -335,9 +335,15 @@ export function flushPhotos(
   credential: () => Promise<Sender> = sender,
 ): Promise<void> {
   if (running === null) {
-    running = drain(opts, credential).finally(() => {
-      running = null;
-    });
+    // Every trigger calls this with void, so an IndexedDB fault is logged
+    // here rather than left unhandled; the rows stay for the next flush.
+    running = drain(opts, credential)
+      .catch(() => {
+        console.error("the photograph queue could not be read or written");
+      })
+      .finally(() => {
+        running = null;
+      });
     return running;
   }
   if (!opts.force && !opts.ignoreBackoff) return running;
