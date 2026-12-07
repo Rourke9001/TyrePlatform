@@ -118,6 +118,27 @@ function httpStatusOf(entry: unknown): unknown {
   return entry.httpStatus;
 }
 
+// The photograph queue's own refusals (src/api/photos.ts): each ends a
+// photograph's retries, so each must be a code the upload route can answer
+// (TYRE-152, spec D7).
+const PHOTO_REFUSAL_ARRAY = /PHOTO_REFUSAL_CODES\s*=\s*\[([^\]]*)\]/;
+
+describe("the photograph queue's refusals are the route's own", () => {
+  it("names only registered codes with a status", () => {
+    const registry = loadRegistry();
+    const text: string = readFileSync(path.join(HERE, "..", "src", "api", "photos.ts"), "utf-8");
+    const match = text.match(PHOTO_REFUSAL_ARRAY);
+    // The control: a pattern that finds nothing would pass every code.
+    expect(match, "PHOTO_REFUSAL_CODES was not found in src/api/photos.ts").not.toBeNull();
+    const codes = [...(match?.[1] ?? "").matchAll(QUOTED_STRING)].map((m) => m[1]);
+    expect(codes.length).toBe(5);
+    for (const code of codes) {
+      expect(registry, `refusal_codes.json does not name ${code}`).toHaveProperty(code);
+      expect(httpStatusOf(registry[code]), `${code} has no httpStatus`).toEqual(expect.any(Number));
+    }
+  });
+});
+
 describe("the refusal-code registry names every code a screen speaks", () => {
   it("covers ALWAYS_SPEAKABLE, every screen's speakable array and every direct code comparison", () => {
     const registry = loadRegistry();

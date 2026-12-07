@@ -30,11 +30,24 @@ function refusal(text: string): { code: string | null; message: string | null } 
   }
 }
 
+// What one request carries beside its method and path. A photograph's upload
+// sends bytes and takes a deadline of its own; the office's read takes a
+// blob (TYRE-152, spec D7 and D8).
+interface SendInit {
+  json?: unknown;
+  bytes?: { data: ArrayBuffer; type: string };
+  as?: Sender;
+  timeoutMs?: number;
+  read?: "json" | "blob";
+}
+
 // One implementation of identity attribution, refusal shaping and 204
-// handling; apiGet/Post/Patch delegate here so they cannot drift apart.
-async function send<T>(method: string, path: string, body?: unknown, as?: Sender): Promise<T> {
+// handling; every export below delegates here so they cannot drift apart.
+async function send<T>(method: string, path: string, init: SendInit = {}): Promise<T> {
+  const { json, bytes, as, timeoutMs, read = "json" } = init;
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (bytes !== undefined) headers["Content-Type"] = bytes.type;
+  else if (json !== undefined) headers["Content-Type"] = "application/json";
   // A latch set after the caller took its credential still stops the send.
   if (as !== undefined && isLatched()) throw authUnavailable();
   const who = as ?? (await sender());
@@ -51,14 +64,18 @@ async function send<T>(method: string, path: string, body?: unknown, as?: Sender
 
   // TYRE-389: bounded from here, after the credential, since a renewal
   // carries its own bound (token.ts).
-  const bound = deadline();
+  const bound = deadline("request", timeoutMs);
   try {
     const res = await bound.within(
       fetch(apiUrl(path), {
         method,
         headers,
         signal: bound.signal,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(bytes !== undefined
+          ? { body: bytes.data }
+          : json !== undefined
+            ? { body: JSON.stringify(json) }
+            : {}),
       }),
     );
     if (!res.ok) {
@@ -84,6 +101,7 @@ async function send<T>(method: string, path: string, body?: unknown, as?: Sender
     if (res.status === 204) {
       return undefined as unknown as T;
     }
+    if (read === "blob") return (await bound.within(res.blob())) as T;
     return await bound.within(res.json() as Promise<T>);
   } finally {
     bound.end();
@@ -95,18 +113,36 @@ export function apiGet<T>(path: string): Promise<T> {
 }
 
 export function apiPost<T>(path: string, body: unknown): Promise<T> {
-  return send<T>("POST", path, body);
+  return send<T>("POST", path, { json: body });
 }
 
 // U104: the outbox sends under the credential it compared the entry's stamp
 // against, never one read again after the compare.
 export function apiPostAs<T>(path: string, body: unknown, as: Sender): Promise<T> {
-  return send<T>("POST", path, body, as);
+  return send<T>("POST", path, { json: body, as });
+}
+
+// A photograph's upload: raw bytes under the sender the queue compared its
+// stamp against (U104), with the upload's own deadline (TYRE-152, Lead's
+// call 11).
+export function apiPutBytesAs<T>(
+  path: string,
+  bytes: ArrayBuffer,
+  contentType: string,
+  as: Sender,
+  timeoutMs: number,
+): Promise<T> {
+  return send<T>("PUT", path, { bytes: { data: bytes, type: contentType }, as, timeoutMs });
+}
+
+// The office's read of a photograph, which is not JSON (spec D8).
+export function apiGetBlob(path: string): Promise<Blob> {
+  return send<Blob>("GET", path, { read: "blob" });
 }
 
 // PATCH carries the unit's descriptive fields, ones no SQL rule governs
 // (D5); POSTs on this surface call a function because one does (ADR-0013
 // decision 1). The distinction is server-side.
 export function apiPatch<T>(path: string, body: unknown): Promise<T> {
-  return send<T>("PATCH", path, body);
+  return send<T>("PATCH", path, { json: body });
 }
