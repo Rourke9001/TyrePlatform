@@ -300,6 +300,10 @@ platform's defaults.
   | `removal_reason_labels` | an object from each reason to its words, each text with no space at either end |
   | `reading_staleness_days`, `wear_rate_min_distance_km`, `odometer_max_daily_km`, `duplicate_inspection_min_hours`, `submitted_at_future_skew_minutes`, `inspection_max_duration_hours`, `wear_rate_alert_multiple`, `forecast_horizon_days`, `inflation_compliance_window_days` | a whole number above 0 |
   | `tread_capture_granularity_mm` | 1.0, 0.5 or 0.1 |
+  | `photo_requirement` | optional, on_exception or mandatory |
+  | `photo_max_per_position` | a whole number above 0 |
+  | `photo_max_dimension_px` | a whole number from 1 to 4096 |
+  | `photo_jpeg_quality_pct` | a whole number from 1 to 100 |
 
 - **Consent** (U138, OR-LEG-005). A client tenant's file carries the
   consent records from the agreement that client signed, at least one. Each

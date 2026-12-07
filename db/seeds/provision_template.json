@@ -55,7 +55,11 @@
       "wear_rate_alert_multiple": 3,
       "forecast_horizon_days": 30,
       "inflation_compliance_window_days": 30,
-      "tread_capture_granularity_mm": 1.0
+      "tread_capture_granularity_mm": 1.0,
+      "photo_requirement": "optional",
+      "photo_max_per_position": 2,
+      "photo_max_dimension_px": 1600,
+      "photo_jpeg_quality_pct": 70
     },
     "threshold_policy": {
       "FLEET": {

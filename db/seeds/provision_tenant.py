@@ -189,6 +189,27 @@ def _reading_count(value, path):
         raise Refusal(f"{path} is {value}; capture accepts 1 or 3 readings")
 
 
+def _photo_requirement(value, path):
+    # FR-CFG-020's three values (TYRE-152, U270).
+    if value not in ("optional", "on_exception", "mandatory"):
+        raise Refusal(
+            f"{path} is {value}; it must be optional, on_exception or mandatory"
+        )
+
+
+def _photo_dimension(value, path):
+    # WebKit caps a canvas at 4096 x 4096 pixels, so a longer edge cannot be
+    # drawn on an iPhone (FR-OFF-017, TYRE-152).
+    if not 1 <= value <= 4096:
+        raise Refusal(f"{path} is {value}; it must be 1 to 4096")
+
+
+def _quality(value, path):
+    # A JPEG quality is a percentage (FR-OFF-017, TYRE-152).
+    if not 1 <= value <= 100:
+        raise Refusal(f"{path} is {value}; it must be 1 to 100")
+
+
 def _number(value):
     return type(value) in (int, Decimal)
 
@@ -276,6 +297,10 @@ DOMAINS = {
     "tread_bands": _bands,
     "removal_reasons": _reasons,
     "removal_reason_labels": _reason_labels,
+    "photo_requirement": _photo_requirement,
+    "photo_max_per_position": _positive,
+    "photo_max_dimension_px": _photo_dimension,
+    "photo_jpeg_quality_pct": _quality,
 }
 
 
@@ -284,6 +309,8 @@ def _config_value(key, value, default, path):
     # read ::int; a millimetre figure may carry a fraction.
     if isinstance(default, bool):
         ok = type(value) is bool
+    elif isinstance(default, str):
+        ok = type(value) is str
     elif isinstance(default, list):
         ok = isinstance(value, list)
     elif isinstance(default, dict):
