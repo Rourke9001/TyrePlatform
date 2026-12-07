@@ -15,5 +15,9 @@ SELECT line FROM (
   SELECT format('trigger %s enabled=%s type=%s function=%s', t.tgname, t.tgenabled, t.tgtype, t.tgfoid::regprocedure)
     FROM pg_trigger t
    WHERE t.tgrelid = 'app.retread_job'::regclass AND NOT t.tgisinternal
+  UNION ALL
+  SELECT format('index app.casing_valuation_one_per_job %s', COALESCE((
+           SELECT pg_get_indexdef(c.oid)
+             FROM pg_class c WHERE c.oid = to_regclass('app.casing_valuation_one_per_job')), 'absent'))
 ) facts
 ORDER BY line;
