@@ -24,6 +24,13 @@ test.describe.configure({ mode: "serial" });
 const HORSE = "e66c342e-9472-65ce-752d-78b4035c4ec0";
 const TRAILER = "a8f398e2-2ede-a028-986b-22b86f1d36d5";
 
+// One fact of a history entry, matched whole: facts are joined with " · ",
+// so a bare substring would let "500 km (Measured)" pass on "1,500 km
+// (Measured)" (docs/lessons.md, 2026-09-29).
+function fact(text: string): RegExp {
+  return new RegExp(`(^|· )${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( ·|$)`, "m");
+}
+
 function panel(page: Page, positionCode: string) {
   return page.getByRole("region", { name: `Position ${positionCode}` });
 }
@@ -456,4 +463,41 @@ test("a controller fits, rotates, removes, dispatches, retreads and disposes", a
   expect((await apiGet(page, `/api/vehicles/${HORSE}`)) as { status: string }).toMatchObject({
     status: "DISPOSED",
   });
+
+  // TYRE-287: stockB's record holds a receipt, a rotation, a removal and an
+  // accepted retread, the definition of done's tyre, so it is opened from
+  // its code in the register and read newest first (Sandbox only).
+  await page.goto("/fleet/tyres");
+  await page.getByRole("link", { name: stockB, exact: true }).click();
+  await expect(page).toHaveURL(/\/fleet\/tyres\/[0-9a-f-]+\/history$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(stockB);
+  const entries = page.getByRole("list", { name: "Tyre history" }).getByRole("listitem");
+  await expect(entries).toHaveCount(7);
+  const titles = [
+    "Returned from retread",
+    "Sent for retread",
+    "Removed",
+    "Rotated",
+    "Fitted",
+    "Code recorded",
+    "Received",
+  ];
+  for (const [i, title] of titles.entries()) {
+    await expect(entries.nth(i)).toContainText(title);
+  }
+  const facts: [number, string][] = [
+    // The pattern it was received on, then the one it came back on (U227).
+    [0, `${SANDBOX_PATTERN} to SBX Retread`],
+    [0, "Retread cost: R2,500.00"],
+    [0, "Casing: R800.00"],
+    [2, "Odometer 251,500 km"],
+    [2, "500 km (Measured)"],
+    [2, "Reason: Worn to threshold"],
+    [3, "Odometer 251,000 km"],
+    [3, "900 km (Measured)"],
+    [5, `Code ${stockB}`],
+  ];
+  for (const [i, text] of facts) {
+    await expect(entries.nth(i)).toContainText(fact(text), { useInnerText: true });
+  }
 });
