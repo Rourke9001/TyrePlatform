@@ -48,6 +48,14 @@ const (
 
 var jpegStart = []byte{0xFF, 0xD8, 0xFF}
 
+// photoRefJSON names a photograph for a list; the bytes are fetched one at a
+// time through readPhoto (spec D5).
+type photoRefJSON struct {
+	ID         uuid.UUID `json:"id"`
+	CapturedAt string    `json:"capturedAt"`
+	SizeBytes  int       `json:"sizeBytes"`
+}
+
 // requiredUUID and requiredInstant are uuidParam for a field the route
 // cannot do without.
 func requiredUUID(q url.Values, name string) (uuid.UUID, error) {

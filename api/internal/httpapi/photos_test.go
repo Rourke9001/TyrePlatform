@@ -486,3 +486,221 @@ func TestPhotoReadOfAMissingBlobIsALogged500(t *testing.T) {
 	require.Len(t, lines, 1, buf.String())
 	require.Equal(t, id.String(), lines[0]["photo"])
 }
+
+type photoRefBody struct {
+	ID         uuid.UUID `json:"id"`
+	CapturedAt string    `json:"capturedAt"`
+	SizeBytes  int       `json:"sizeBytes"`
+}
+
+// readingPhotos reads an inspection page's readings as raw photo lists, keyed
+// by reading id, so a null list fails where a decode into a slice would not.
+func readingPhotos(t *testing.T, h http.Handler, unit, insp, tenant, user uuid.UUID) map[uuid.UUID]json.RawMessage {
+	t.Helper()
+	rec := get(t, h, fmt.Sprintf("/api/vehicles/%s/inspections/%s", unit, insp), tenant.String(), user.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body struct {
+		Readings []struct {
+			ReadingID uuid.UUID       `json:"readingId"`
+			Photos    json.RawMessage `json:"photos"`
+		} `json:"readings"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	out := map[uuid.UUID]json.RawMessage{}
+	for _, r := range body.Readings {
+		out[r.ReadingID] = r.Photos
+	}
+	return out
+}
+
+func readingOf(t *testing.T, ctx context.Context, admin *pgx.Conn, insp, vehicle, pos uuid.UUID) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT id FROM app.reading WHERE inspection_id = $1 AND vehicle_id = $2 AND position_id = $3`,
+		insp, vehicle, pos).Scan(&id))
+	return id
+}
+
+// Review focus 1: each unit's page lists the photographs on its own
+// readings, though the two units share position ids.
+func TestInspectionReadCarriesPhotos(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantPhotoRig(t, ctx, admin, "photo-insp-read")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(newMemStore()))
+	h1 := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(16))
+	h2 := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(24))
+	t1 := uploadedPhoto(t, h, f, f.Trailer, f.LeftPos, jpeg(32))
+
+	horse := readingPhotos(t, h, f.Horse, f.Inspection, f.Tenant, f.Controller)
+	var got []photoRefBody
+	require.NoError(t, json.Unmarshal(horse[readingOf(t, ctx, admin, f.Inspection, f.Horse, f.LeftPos)], &got))
+	ids := []uuid.UUID{}
+	for _, p := range got {
+		ids = append(ids, p.ID)
+		require.NotEmpty(t, p.CapturedAt)
+	}
+	require.ElementsMatch(t, []uuid.UUID{h1, h2}, ids)
+
+	trailer := readingPhotos(t, h, f.Trailer, f.Inspection, f.Tenant, f.Controller)
+	require.NoError(t, json.Unmarshal(trailer[readingOf(t, ctx, admin, f.Inspection, f.Trailer, f.LeftPos)], &got))
+	require.Len(t, got, 1)
+	require.Equal(t, t1, got[0].ID)
+	require.Equal(t, 32, got[0].SizeBytes)
+	require.JSONEq(t, `[]`, string(trailer[readingOf(t, ctx, admin, f.Inspection, f.Trailer, f.RightPos)]))
+}
+
+// Lead's call 3: the raising inspection and the latest that saw the
+// condition, nothing between; the record's unit and its position only.
+func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "photo-exc-read")
+	ms := newMemStore()
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+
+	var config, pos1, pos2 uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT v.configuration_id, p.id FROM app.vehicle v JOIN app.position p ON p.configuration_id = v.configuration_id
+		  WHERE v.id = $1 AND p.code = '1'`, f.VehicleA).Scan(&config, &pos1))
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number, axle_class, side, slot, is_spare)
+		 VALUES ($1, $2, '2', 2, 1, 'STEER'::app.axle_class, 'RIGHT'::app.side, 'SINGLE'::app.fitment_slot, false)
+		 RETURNING id`, f.Tenant, config).Scan(&pos2))
+
+	sheet := func(ago time.Duration, extra bool) uuid.UUID {
+		tx, err := admin.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback(ctx) }()
+		insp := plantSheet(t, ctx, tx, f, driver, ago, 3.0)
+		if extra {
+			for _, c := range [][2]uuid.UUID{{f.VehicleA, pos2}, {f.VehicleB, pos1}} {
+				_, err := tx.Exec(ctx,
+					`INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, pressure_kpa)
+					 VALUES ($1, $2, $3, $4, 800)`, f.Tenant, insp, c[0], c[1])
+				require.NoError(t, err)
+			}
+		}
+		require.NoError(t, tx.Commit(ctx))
+		httpapi.EvaluateAfter(ctx, s, f.Tenant)
+		return insp
+	}
+	between := sheet(2*time.Hour, false)
+	latest := sheet(time.Hour, true)
+
+	rec := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	require.Equal(t, latest, rec.Inspection)
+	require.NotEqual(t, latest, rec.RaisedInspection)
+	require.NotEqual(t, between, rec.RaisedInspection)
+
+	upload := func(insp, vehicle, pos uuid.UUID) uuid.UUID {
+		var cli, user uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT client_uuid, user_id FROM app.inspection WHERE id = $1`, insp).Scan(&cli, &user))
+		r := putRaw(t, h, photoPath(cli, uuid.New(), vehicle, pos, "2026-12-07T08:00:00Z"), f.Tenant, user, jpeg(16))
+		require.Equal(t, http.StatusCreated, r.Code, r.Body.String())
+		return photoIDOf(t, r)
+	}
+	raised := upload(rec.RaisedInspection, f.VehicleA, pos1)
+	last := upload(latest, f.VehicleA, pos1)
+	upload(between, f.VehicleA, pos1)
+	upload(latest, f.VehicleA, pos2)
+	upload(latest, f.VehicleB, pos1)
+
+	got := get(t, h, "/api/exceptions/"+rec.ID.String(), f.Tenant.String(), controller.String())
+	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+	var body struct {
+		Photos []struct {
+			ID           uuid.UUID `json:"id"`
+			CapturedAt   string    `json:"capturedAt"`
+			SizeBytes    int       `json:"sizeBytes"`
+			InspectionID uuid.UUID `json:"inspectionId"`
+			InspectionAt string    `json:"inspectionAt"`
+			PositionCode string    `json:"positionCode"`
+		} `json:"photos"`
+	}
+	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &body))
+	require.Len(t, body.Photos, 2, got.Body.String())
+	require.Equal(t, raised, body.Photos[0].ID)
+	require.Equal(t, rec.RaisedInspection, body.Photos[0].InspectionID)
+	require.Equal(t, last, body.Photos[1].ID)
+	require.Equal(t, latest, body.Photos[1].InspectionID)
+	for _, p := range body.Photos {
+		require.Equal(t, "1", p.PositionCode)
+		require.NotEmpty(t, p.InspectionAt)
+		require.Equal(t, 16, p.SizeBytes)
+	}
+}
+
+func TestCaptureContextCarriesThePhotoSettings(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	for _, tc := range []struct {
+		name  string
+		plant map[string]string
+		want  map[string]any
+	}{
+		{"no keys", nil, map[string]any{"photoRequirement": "optional", "photoMaxPerPosition": 2.0, "photoMaxDimensionPx": 1600.0, "photoJpegQualityPct": 70.0}},
+		{"planted", map[string]string{
+			"photo_requirement": `"mandatory"`, "photo_max_per_position": "3",
+			"photo_max_dimension_px": "1200", "photo_jpeg_quality_pct": "60",
+		}, map[string]any{"photoRequirement": "mandatory", "photoMaxPerPosition": 3.0, "photoMaxDimensionPx": 1200.0, "photoJpegQualityPct": 60.0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "photo-capture-"+strings.ReplaceAll(tc.name, " ", "-"))
+			for k, v := range tc.plant {
+				_, err := admin.Exec(ctx,
+					`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
+					tenantID, k, v)
+				require.NoError(t, err)
+			}
+			user := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+			rec := get(t, h, "/api/capture/vehicles/"+vehicleID.String(), tenantID.String(), user.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body struct {
+				Config map[string]any `json:"config"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			for k, v := range tc.want {
+				require.Equal(t, v, body.Config[k], k)
+			}
+		})
+	}
+}
+
+func TestFleetSettingsCarriesThePhotoSettings(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	for _, tc := range []struct {
+		name  string
+		plant map[string]string
+		want  string
+	}{
+		{"no keys", nil, `{"requirement":"optional","maxPerPosition":2}`},
+		{"planted", map[string]string{"photo_requirement": `"on_exception"`, "photo_max_per_position": "1"},
+			`{"requirement":"on_exception","maxPerPosition":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tenantID, _ := plantTenant(t, ctx, admin, "photo-settings-"+strings.ReplaceAll(tc.name, " ", "-"))
+			for k, v := range tc.plant {
+				_, err := admin.Exec(ctx,
+					`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
+					tenantID, k, v)
+				require.NoError(t, err)
+			}
+			controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+			rec := get(t, h, "/api/fleet-settings", tenantID.String(), controller.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body struct {
+				Photos json.RawMessage `json:"photos"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.JSONEq(t, tc.want, string(body.Photos))
+		})
+	}
+}

@@ -219,6 +219,16 @@ type exceptionRecordJSON struct {
 	Moves                 []string                `json:"moves"`
 	Assignees             []exceptionAssigneeJSON `json:"assignees"`
 	Timeline              []timelineEntryJSON     `json:"timeline"`
+	// The tyre's photographs from the raising inspection and the latest
+	// that saw the condition (spec D5, Lead's call 3).
+	Photos []exceptionPhotoJSON `json:"photos"`
+}
+
+type exceptionPhotoJSON struct {
+	photoRefJSON
+	InspectionID uuid.UUID `json:"inspectionId"`
+	InspectionAt string    `json:"inspectionAt"`
+	PositionCode string    `json:"positionCode"`
 }
 
 type exceptionAssigneeJSON struct {
@@ -353,6 +363,40 @@ func loadExceptionRecord(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.U
 		}
 		e.At, e.InspectionAt = instant(at), instantOrNil(inspectionAt)
 		out.Timeline = append(out.Timeline, e)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	out.Photos, err = loadExceptionPhotos(ctx, tx, out.Exception, out.RaisedInspectionID)
+	return out, err
+}
+
+// loadExceptionPhotos lists the photographs at the record's unit and
+// position code or codes, from the inspection that raised it and the latest
+// that saw it, nothing between (Lead's call 3). A NULL code matches nothing,
+// so a record with no position lists none.
+func loadExceptionPhotos(ctx context.Context, tx pgx.Tx, e exceptionJSON, raised uuid.UUID) ([]exceptionPhotoJSON, error) {
+	out := []exceptionPhotoJSON{}
+	rows, err := tx.Query(ctx, `
+		SELECT p.photo_id, p.captured_at, p.size_bytes, p.inspection_id, p.inspection_submitted_at, p.position_code
+		  FROM app.v_reading_photo p
+		 WHERE p.vehicle_id = $1
+		   AND p.inspection_id IN ($2, $3)
+		   AND p.position_code IN ($4, $5)
+		 ORDER BY p.inspection_submitted_at, p.captured_at, p.photo_id`,
+		e.VehicleID, raised, e.InspectionID, e.PositionCode, e.PositionCode2)
+	if err != nil {
+		return nil, fmt.Errorf("listing exception %s's photographs: %w", e.ID, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var x exceptionPhotoJSON
+		var captured, inspected time.Time
+		if err := rows.Scan(&x.ID, &captured, &x.SizeBytes, &x.InspectionID, &inspected, &x.PositionCode); err != nil {
+			return nil, fmt.Errorf("scanning exception %s's photograph: %w", e.ID, err)
+		}
+		x.CapturedAt, x.InspectionAt = instant(captured), instant(inspected)
+		out = append(out, x)
 	}
 	return out, rows.Err()
 }
