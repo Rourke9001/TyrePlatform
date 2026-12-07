@@ -96,7 +96,8 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
          -- 000017:266-271).
          e.created_by AS recorded_by,
          CASE WHEN e.type = 'RECEIVED' THEN rd.name
-              WHEN e.type IN ('RETURNED', 'SCRAPPED') AND j.id IS NOT NULL THEN jd.name
+              WHEN e.type = 'RETURNED' AND j.id IS NOT NULL THEN jd.name
+              WHEN e.type = 'SCRAPPED' AND j.casing_accepted IS FALSE THEN jd.name
               ELSE pd.name END AS depot_name,
          CASE WHEN e.type = 'RECEIVED' THEN rc.invoice_number END AS invoice_number,
          CASE WHEN e.type = 'BRANDED' THEN e.payload ->> 'display_code' END AS display_code,
@@ -113,11 +114,13 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
          -- is the back-date reason (000067:1160-1166).
          CASE WHEN k.kind <> 'RETURNED_TO_STOCK' THEN e.reason END AS reason,
          CASE WHEN k.kind = 'RETURNED_TO_STOCK' THEN e.reason END AS backdate_reason,
-         CASE WHEN e.type IN ('RETURNED', 'SCRAPPED') THEN j.report_reference END AS report_reference,
+         CASE WHEN e.type = 'RETURNED' THEN j.report_reference
+              WHEN e.type = 'SCRAPPED' AND j.casing_accepted IS FALSE THEN j.report_reference
+              END AS report_reference,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN j.retread_cost END AS retread_cost,
          -- A scrap carries a casing value only as a rejection, and the
          -- rejection is the job's own answer, not the event's naming of it
-         -- (BR-VAL-004).
+         -- (BR-VAL-004); its retreader and report above follow the same rule.
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN cv.value
               WHEN e.type = 'SCRAPPED' AND j.casing_accepted IS FALSE THEN cv.value END AS casing_value,
          CASE WHEN k.kind = 'RETREAD_RETURNED' THEN j.turnaround_days END AS turnaround_days,

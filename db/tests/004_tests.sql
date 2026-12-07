@@ -20019,13 +20019,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL 87g: a plain scrap reads %', got;
   END IF;
   -- The rejection is the job's own answer, not the event's naming of it: a
-  -- raw scrap naming an accepted job is no rejection and carries no casing.
+  -- raw scrap naming an accepted job is no rejection and carries none of the
+  -- job's retreader, report or casing.
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, to_state, payload)
   VALUES (bac, ty, 'SCRAPPED', app.tenant_day_instant(today - 1), 'SCRAPPED', jsonb_build_object('retread_job_id', job))
   RETURNING 'event:' || id INTO got;
   SELECT pg_temp.t87_line(to_jsonb(h)) INTO got FROM app.v_tyre_history h WHERE h.entry_id = got;
-  IF got IS DISTINCT FROM 'kind=SCRAPPED; recorded_by_name=Nomsa; depot_name=T87 Retreaders; '
-                          'report_reference=T87-RPT; casing_rejected=false' THEN
+  IF got IS DISTINCT FROM 'kind=SCRAPPED; recorded_by_name=Nomsa; casing_rejected=false' THEN
     RAISE EXCEPTION 'FAIL 87g: a raw scrap naming an accepted job reads %', got;
   END IF;
   RAISE NOTICE 'PASS  87g a rejected casing''s scrap carries its zero, a plain scrap carries no casing at all, and nor does a scrap naming an accepted job';
