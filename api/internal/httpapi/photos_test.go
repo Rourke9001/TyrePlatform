@@ -35,7 +35,7 @@ type memStore struct {
 	failPut bool
 	panics  bool
 	// noSize makes Get report no length, as a stream without one does.
-	noSize bool
+	noSize  bool
 	hold    chan struct{}
 	entered chan struct{}
 }
