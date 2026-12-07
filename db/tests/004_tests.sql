@@ -19304,6 +19304,37 @@ BEGIN
 END $$;
 DROP FUNCTION pg_temp.t85_expect(text, text, text);
 
+\echo '== 86. TYRE-152: photographs are written once, held to their reading, kept apart by tenant, and configured per tenant (rule 1, rule 3, NFR-CST-006, FR-CFG-020, U270, U271; rolled back)'
+
+\echo '== 86f. each fixture tenant holds the four photograph keys once, at -infinity, at the defaults app.photo_settings falls back to'
+BEGIN;
+DO $$
+DECLARE t uuid; k text; n int; v jsonb;
+        want constant jsonb := '{"photo_requirement": "optional", "photo_max_per_position": 2, "photo_max_dimension_px": 1600, "photo_jpeg_quality_pct": 70}';
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    FOR k IN SELECT jsonb_object_keys(want) LOOP
+      SELECT count(*), min(c.value::text)::jsonb INTO n, v FROM app.configuration c
+       WHERE c.tenant_id = t AND c.key = k AND c.effective_from = '-infinity';
+      IF n <> 1 OR v IS DISTINCT FROM want -> k
+         OR (SELECT count(*) FROM app.configuration c WHERE c.tenant_id = t AND c.key = k) <> 1 THEN
+        RAISE EXCEPTION 'FAIL 86f: tenant % key % holds % rows at -infinity reading %, not one row reading %', t, k, n, v, want -> k;
+      END IF;
+    END LOOP;
+    -- No row is in force before -infinity, so the left side is the
+    -- function's own defaults; equal to the seeded rows, they match
+    -- seed_policy.py's CONFIG_DEFAULTS.
+    IF app.photo_settings(t, '-infinity') IS DISTINCT FROM app.photo_settings(t, now()) THEN
+      RAISE EXCEPTION 'FAIL 86f: tenant % app.photo_settings defaults read %, the seeded rows %', t,
+        app.photo_settings(t, '-infinity'), app.photo_settings(t, now());
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  86f each fixture tenant holds the four keys once at -infinity, at app.photo_settings''s defaults';
+END $$;
+ROLLBACK;
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);

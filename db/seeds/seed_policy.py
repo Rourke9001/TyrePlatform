@@ -131,4 +131,13 @@ CONFIG_DEFAULTS = [
     # row reads "not configured", never a Go default.
     ("inflation_compliance_window_days", 30),
     ("tread_capture_granularity_mm", 1.0),
+    # FR-CFG-020: when a photograph is asked for; every tenant starts at
+    # optional (U270).
+    ("photo_requirement", "optional"),
+    # NFR-CST-006 read as one limit per position (TYRE-152, Lead's call 4).
+    ("photo_max_per_position", 2),
+    # FR-OFF-017's compression, starting figures a tenant can change
+    # (TYRE-152, Lead's call 13).
+    ("photo_max_dimension_px", 1600),
+    ("photo_jpeg_quality_pct", 70),
 ]

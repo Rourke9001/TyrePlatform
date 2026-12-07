@@ -305,6 +305,38 @@ REFUSALS = [
         target("DRIVE", {"critical_under_pct": 200}),
         "critical_under_pct",
     ),
+    (
+        "photo requirement unknown",
+        config("photo_requirement", "always"),
+        "it must be optional, on_exception or mandatory",
+    ),
+    (
+        "photo requirement case",
+        config("photo_requirement", "Optional"),
+        "it must be optional, on_exception or mandatory",
+    ),
+    (
+        "photo requirement as int",
+        config("photo_requirement", 1),
+        "photo_requirement has the wrong type",
+    ),
+    (
+        "photo limit zero",
+        config("photo_max_per_position", 0),
+        "photo_max_per_position is 0; it must be above 0",
+    ),
+    (
+        "photo edge over canvas",
+        config("photo_max_dimension_px", 4097),
+        "it must be 1 to 4096",
+    ),
+    ("photo edge zero", config("photo_max_dimension_px", 0), "it must be 1 to 4096"),
+    ("photo quality zero", config("photo_jpeg_quality_pct", 0), "it must be 1 to 100"),
+    (
+        "photo quality over",
+        config("photo_jpeg_quality_pct", 101),
+        "it must be 1 to 100",
+    ),
     ("platform_owned not a bool", put("platform_owned", "yes"), "platform_owned"),
     ("client file, consent left out", drop("consent"), "platform_owned"),
     ("client file, consent empty", consent(), "platform_owned"),
@@ -455,6 +487,20 @@ class Merge(unittest.TestCase):
         self.assertEqual(
             [k for k, _ in p["configuration"]], [k for k, _ in CONFIG_DEFAULTS]
         )
+
+    def test_photo_settings_accepted(self):
+        for key, value in [
+            ("photo_requirement", "on_exception"),
+            ("photo_requirement", "mandatory"),
+            ("photo_max_per_position", 1),
+            ("photo_max_dimension_px", 1),
+            ("photo_max_dimension_px", 4096),
+            ("photo_jpeg_quality_pct", 1),
+            ("photo_jpeg_quality_pct", 100),
+        ]:
+            with self.subTest(key=key, value=value):
+                p = validate(config(key, value)(minimal()))
+                self.assertEqual(dict(p["configuration"])[key], value)
 
     def test_class_scope_starts_from_fleet_row(self):
         doc = threshold(
@@ -697,7 +743,7 @@ class Main(unittest.TestCase):
         with open(out, encoding="utf-8") as f:
             self.assertIn(first.split(": ")[1], f.read())
         self.assertEqual(stdout.split("\n")[1], f"wrote {out}")
-        self.assertIn("configuration 19", stdout)
+        self.assertIn("configuration 23", stdout)
 
     def test_each_run_mints_a_fresh_id(self):
         path = written(minimal())
