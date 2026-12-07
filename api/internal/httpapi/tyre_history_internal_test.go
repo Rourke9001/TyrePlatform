@@ -8,8 +8,8 @@ import (
 )
 
 // Every role holding ManageAssets holds ViewValuation today and the
-// capability table has no test seam, so, as tyreJSONFor's test says of the
-// register, this is the only place the hidden branch runs.
+// capability table has no test seam, so this is the only place the hidden
+// branch runs (FR-AUT-005a).
 func TestTyreHistoryResponseForProjectsMoneyByCapability(t *testing.T) {
 	cost, casing, proceeds := "2450.00", "1200.00", "950.00"
 	ref, reason := "R-1", "sold"

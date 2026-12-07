@@ -373,8 +373,7 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 
 // loadRemovalReasonLabels reads the tenant's words for removal reason codes,
 // by the removal reasons' own lookup (FR-FIT-008, 000067). Absent is {}: a
-// screen shows a code with no words as the code. The unit read and the tyre
-// history both call it.
+// screen shows a code with no words as the code.
 func loadRemovalReasonLabels(ctx context.Context, tx pgx.Tx) (map[string]string, error) {
 	labels := map[string]string{}
 	var raw []byte
