@@ -36,6 +36,18 @@ BEGIN
       MESSAGE = 'an open retread job''s dispatch cannot be changed',
       HINT    = 'only the return writes to an open job (rule 3, U276)';
   END IF;
+  -- A return is final, so it lands only beside its own event, which
+  -- app.log_retread_return writes first in the same transaction.
+  IF NEW.returned_at IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM app.tyre_event e
+        WHERE e.tenant_id = OLD.tenant_id AND e.tyre_id = OLD.tyre_id
+          AND e.type::text = CASE WHEN NEW.casing_accepted THEN 'RETURNED' ELSE 'SCRAPPED' END
+          AND e.payload ->> 'retread_job_id' = OLD.id::text
+          AND e.recorded_at = transaction_timestamp()) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY036',
+      MESSAGE = 'a retread job is returned only with its return''s event',
+      HINT    = 'log the return through app.log_retread_return (FR-FIT-021)';
+  END IF;
   RETURN NEW;
 END $$;
 REVOKE EXECUTE ON FUNCTION app.retread_job_returns_once() FROM PUBLIC, app_rw;

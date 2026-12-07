@@ -20087,7 +20087,11 @@ BEGIN
       format('UPDATE app.retread_job SET retreader_depot_id = %L WHERE id = %L', d_rs, cj),
       format('UPDATE app.retread_job SET retreader_depot_id = NULL WHERE id = %L', cj),
       format('UPDATE app.retread_job SET tyre_id = %L WHERE id = %L', x, cj),
-      format('UPDATE app.retread_job SET created_at = created_at - interval ''1 day'' WHERE id = %L', cj)] LOOP
+      format('UPDATE app.retread_job SET created_at = created_at - interval ''1 day'' WHERE id = %L', cj),
+      -- A return with no event of its own would be final and unrecorded.
+      format('UPDATE app.retread_job SET returned_at = %L, casing_accepted = true, retread_cost = 0 WHERE id = %L',
+             today - 2, cj),
+      format('UPDATE app.retread_job SET returned_at = %L, casing_accepted = false WHERE id = %L', today - 2, cj)] LOOP
     err := NULL;
     BEGIN
       EXECUTE got;
@@ -20136,7 +20140,7 @@ BEGIN
   IF has_function_privilege(current_user, 'app.retread_job_returns_once()', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL 87k: % may execute app.retread_job_returns_once()', current_user;
   END IF;
-  RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one refuses a change to its dispatch and still takes its return, and each return''s entry keeps its figures';
+  RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one refuses a change to its dispatch or a return with no event and still takes its return, and each return''s entry keeps its figures';
 
   -- 87l. One valuation cites a job, so a later row cannot stand in for the
   -- figure the return wrote. The control: a row citing no job still lands.
