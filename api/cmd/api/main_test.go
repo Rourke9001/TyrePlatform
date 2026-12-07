@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
@@ -13,6 +15,7 @@ import (
 
 	"tyreplatform/api/internal/bearer"
 	"tyreplatform/api/internal/httpapi"
+	"tyreplatform/api/internal/photostore"
 )
 
 // The harness answers (value, present) like os.LookupEnv, because the
@@ -281,4 +284,59 @@ func TestAllowedOriginsParsing(t *testing.T) {
 			require.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestAzureStoreConfig(t *testing.T) {
+	const client = "6f1c1f0e-8f1e-4d6e-9d2a-3c1a2b4c5d6e"
+	const good = "https://sttyrestaging.blob.core.windows.net/photos"
+	tests := []struct {
+		name    string
+		url     string
+		client  string
+		wantSet bool
+		wantErr bool
+	}{
+		{"unset", "", "", false, false},
+		{"the container with a client id", good, client, true, false},
+		{"plain http", "http://sttyrestaging.blob.core.windows.net/photos", client, false, true},
+		{"a query", good + "?sv=x", client, false, true},
+		{"a fragment", good + "#x", client, false, true},
+		{"user info", "https://u:p@sttyrestaging.blob.core.windows.net/photos", client, false, true},
+		{"no container", "https://sttyrestaging.blob.core.windows.net/", client, false, true},
+		{"two path segments", good + "/more", client, false, true},
+		{"no host", "https:///photos", client, false, true},
+		{"a client id that is not a uuid", good, "not-a-uuid", false, true},
+		{"no client id", good, "", false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			env := map[string]string{"PHOTO_STORE_URL": tc.url, "AZURE_CLIENT_ID": tc.client}
+			gotURL, gotClient, set, err := azureStoreConfig(func(k string) string { return env[k] })
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSet, set)
+			if set {
+				require.Equal(t, tc.url, gotURL)
+				require.Equal(t, tc.client, gotClient)
+			}
+		})
+	}
+}
+
+func TestDevPhotoStoreFallsBackToTemp(t *testing.T) {
+	ps, az, err := photoStore(func(string) string { return "" }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	require.Nil(t, az)
+	_, ok := ps.(*photostore.Dir)
+	require.True(t, ok, "%T", ps)
+	name := "test/" + uuid.NewString() + ".jpg"
+	_, _, err = ps.Put(context.Background(), name, []byte{1})
+	require.NoError(t, err)
+	where := filepath.Join(os.TempDir(), "tyre-photos", filepath.FromSlash(name))
+	t.Cleanup(func() { _ = os.Remove(where) })
+	_, err = os.Stat(where)
+	require.NoError(t, err)
 }
