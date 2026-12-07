@@ -300,6 +300,16 @@ photograph's id, its storage name and whether it created the row.
 - **A replay.** A row with this `client_uuid` already on this reading
   returns that row, created false, and writes nothing. The same
   `client_uuid` on a different reading is refused as a conflict.
+*Lead's ruling at the plan, 7 Dec 2026, after the owner's approval (U272):
+the limit below is held by a constraint, not by the advisory lock this
+bullet names. The trigger numbers each photograph of a reading (a `slot`
+column, one more than the photographs the reading has) and refuses a slot
+past the limit, and `UNIQUE (tenant_id, reading_id, slot)` makes two
+inserts at one slot collide at any isolation level. `docs/lessons.md:88-96`
+says a rule about more than one row goes in the table and never in a lock
+inside a function, which does not hold above READ COMMITTED. `slot` is a
+mechanism, not a key attribute, so the SRS row for §5.1 does not name it.*
+
 - **The limit.** The reading may carry at most `photo_max_per_position`
   photographs, read from the configuration in force now. One more is refused
   with a new TY code, raised by D1's trigger. Two uploads for one reading at
