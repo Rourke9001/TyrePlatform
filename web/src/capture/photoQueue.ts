@@ -4,7 +4,9 @@
 
 import type { Table } from "dexie";
 
+import type { CaptureConfig } from "./captureContext";
 import { cellKey, clearDraft, db, loadDraft } from "./draft";
+import { compressPhoto } from "./photoCompress";
 
 // held: its inspection is still a draft or in the outbox. queued: the API
 // has acknowledged the inspection. failed: a refusal no retry can change.
@@ -89,4 +91,148 @@ export async function discardDraft(): Promise<void> {
     if (draft) await dropPhotos(draft.clientUuid);
     await clearDraft();
   });
+}
+
+// The tenant's photograph settings as the phone uses them (FR-CFG-020,
+// NFR-CST-006, FR-OFF-017). No figure is a constant here (rule 5).
+export interface PhotoSettings {
+  requirement: "optional" | "on_exception" | "mandatory";
+  maxPerPosition: number;
+  maxDimensionPx: number;
+  jpegQualityPct: number;
+}
+
+// Null when an older API served no figure, so the caller decides what that
+// means; a requirement the phone does not know reads as optional (spec D6).
+export function photoSettings(config: CaptureConfig): PhotoSettings | null {
+  const { photoRequirement, photoMaxPerPosition, photoMaxDimensionPx, photoJpegQualityPct } =
+    config;
+  if (
+    photoRequirement === undefined ||
+    photoMaxPerPosition === undefined ||
+    photoMaxDimensionPx === undefined ||
+    photoJpegQualityPct === undefined
+  ) {
+    return null;
+  }
+  const requirement =
+    photoRequirement === "on_exception" || photoRequirement === "mandatory"
+      ? photoRequirement
+      : "optional";
+  return {
+    requirement,
+    maxPerPosition: photoMaxPerPosition,
+    maxDimensionPx: photoMaxDimensionPx,
+    jpegQualityPct: photoJpegQualityPct,
+  };
+}
+
+// FR-OFF-008. estimate() is missing before iOS 17, and its absence reads as
+// enough room: a write that then fails reports itself (Lead's call 14).
+export async function photoRoom(bytes: number): Promise<"enough" | "short"> {
+  const storage = navigator.storage as StorageManager | undefined;
+  if (storage?.estimate === undefined) return "enough";
+  const { quota, usage } = await storage.estimate();
+  if (quota === undefined || usage === undefined) return "enough";
+  return quota - usage < bytes ? "short" : "enough";
+}
+
+// Asked once a page, never relied on: WebKit grants persistence by its own
+// heuristics (Lead's call 14).
+let persistAsked = false;
+function askToPersist(): void {
+  const storage = navigator.storage as StorageManager | undefined;
+  if (persistAsked || storage?.persist === undefined) return;
+  persistAsked = true;
+  void storage.persist().catch(() => undefined);
+}
+
+function countAt(
+  inspectionClientUuid: string,
+  vehicleId: string,
+  positionId: string,
+): Promise<number> {
+  return photoTable()
+    .where("[inspectionClientUuid+vehicleId+positionId]")
+    .equals([inspectionClientUuid, vehicleId, positionId])
+    .count();
+}
+
+export type AddPhotoResult =
+  | { ok: true; clientUuid: string }
+  | {
+      ok: false;
+      reason:
+        | "no_draft"
+        | "limit"
+        | "undecodable"
+        | "encode_failed"
+        | "too_large"
+        | "no_room"
+        | "write_failed";
+    };
+
+// A photograph for the open draft's cell, refused with a reason rather than
+// a throw. Compression and the room check run outside the transaction, since
+// an await on anything but IndexedDB commits a Dexie transaction; the
+// transaction then re-reads the draft and recounts before it writes.
+export async function addPhoto(
+  file: Blob,
+  vehicleId: string,
+  positionId: string,
+  settings: PhotoSettings,
+  compress: typeof compressPhoto = compressPhoto,
+): Promise<AddPhotoResult> {
+  const capturedAt = new Date().toISOString();
+  const draft = await loadDraft();
+  if (!draft) return { ok: false, reason: "no_draft" };
+  if ((await countAt(draft.clientUuid, vehicleId, positionId)) >= settings.maxPerPosition) {
+    return { ok: false, reason: "limit" };
+  }
+  const compressed = await compress(file, {
+    maxDimensionPx: settings.maxDimensionPx,
+    qualityPct: settings.jpegQualityPct,
+  });
+  if (!compressed.ok) return compressed;
+  const { bytes } = compressed;
+  if ((await photoRoom(bytes.byteLength)) === "short") return { ok: false, reason: "no_room" };
+  askToPersist();
+
+  try {
+    return await db.transaction(
+      "rw",
+      db.drafts,
+      photoTable(),
+      async (): Promise<AddPhotoResult> => {
+        const current = await loadDraft();
+        if (current?.clientUuid !== draft.clientUuid) return { ok: false, reason: "no_draft" };
+        if ((await countAt(current.clientUuid, vehicleId, positionId)) >= settings.maxPerPosition) {
+          return { ok: false, reason: "limit" };
+        }
+        const clientUuid = crypto.randomUUID();
+        await photoTable().add({
+          clientUuid,
+          inspectionClientUuid: current.clientUuid,
+          vehicleId,
+          positionId,
+          capturedAt,
+          bytes,
+          sizeBytes: bytes.byteLength,
+          fleetNumber: current.fleetNumber,
+          driverSubject: current.driverSubject,
+          legacy: current.legacy,
+          state: "held",
+          addedAt: Date.now(),
+          attempts: 0,
+          nextAttemptAt: 0,
+          lastStatus: null,
+          lastCode: null,
+          lastError: null,
+        });
+        return { ok: true, clientUuid };
+      },
+    );
+  } catch {
+    return { ok: false, reason: "write_failed" };
+  }
 }
