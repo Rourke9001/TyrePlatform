@@ -19780,6 +19780,7 @@ DECLARE
   ty uuid; code text; other uuid; x uuid; rej uuid; old uuid; brk uuid;
   job uuid; rjob uuid; ojob uuid; fx uuid; i1 uuid; r1 uuid; i2 uuid; r2 uuid; i3 uuid; r3 uuid;
   xr uuid; got text; n int; m int; kt uuid; kjob uuid; err text; cj uuid; ot uuid; otjob uuid;
+  k3 uuid; k3job uuid;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('controller1')::text, true);
@@ -20168,6 +20169,45 @@ BEGIN
         COALESCE(err, n || ' row(s) updated');
     END IF;
   END LOOP;
+  -- A return lands only beside the route's other writes as well as its
+  -- event: the tyre gone from the retreader and a valuation citing the job
+  -- (000067:1520-1568). Cases 1 to 4 each leave one out; case 5, the
+  -- control, writes them all and lands.
+  k3 := pg_temp.t87_tyre('k3', 'REMOVED');
+  SELECT d.retread_job_id INTO k3job FROM app.dispatch_tyre(k3, 'AT_RETREADER', d_rt, today - 8) d;
+  FOR i IN 1..5 LOOP
+    err := NULL;
+    n := NULL;
+    BEGIN
+      INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, payload)
+      VALUES (bac, k3, CASE WHEN i = 4 THEN 'SCRAPPED' ELSE 'RETURNED' END, app.tenant_day_instant(today - 40),
+              'AT_RETREADER', CASE WHEN i = 4 THEN 'SCRAPPED' ELSE 'IN_STOCK' END::app.tyre_state,
+              jsonb_build_object('retread_job_id', k3job));
+      IF i IN (3, 4, 5) THEN
+        UPDATE app.tyre SET state = CASE WHEN i = 4 THEN 'SCRAPPED' ELSE 'IN_STOCK' END::app.tyre_state
+         WHERE id = k3;
+      END IF;
+      IF i IN (2, 5) THEN
+        INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source, retread_job_id, effective_from)
+        VALUES (bac, k3, 900.00, 'RETREADER', k3job, today - 1);
+      END IF;
+      IF i = 4 THEN
+        UPDATE app.retread_job SET returned_at = today - 1, casing_accepted = false, casing_value = 0
+         WHERE id = k3job;
+      ELSE
+        UPDATE app.retread_job SET returned_at = today - 1, casing_accepted = true, retread_cost = 1,
+                                   post_tread_mm = 20.0
+         WHERE id = k3job;
+      END IF;
+      GET DIAGNOSTICS n = ROW_COUNT;
+    EXCEPTION WHEN OTHERS THEN
+      err := SQLSTATE;
+    END;
+    IF (i < 5 AND err IS DISTINCT FROM 'TY036') OR (i = 5 AND (err IS NOT NULL OR n IS DISTINCT FROM 1)) THEN
+      RAISE EXCEPTION 'FAIL 87k: a raw return beside its event, case % of 5, was answered %', i,
+        COALESCE(err, n || ' row(s) updated');
+    END IF;
+  END LOOP;
   PERFORM app.log_retread_return(cj, today - 10, true, 'T87-K2', 100.00, 14.0, 500.00, rt);
   SELECT format('%s/%s', h.depot_name, h.turnaround_days) INTO got
     FROM app.v_tyre_history h WHERE h.tyre_id = kt AND h.kind = 'RETREAD_RETURNED';
@@ -20204,7 +20244,7 @@ BEGIN
   IF has_function_privilege(current_user, 'app.retread_job_returns_once()', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL 87k: % may execute app.retread_job_returns_once()', current_user;
   END IF;
-  RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one refuses a change to its dispatch or a return with no event and still takes its return, and each return''s entry keeps its figures';
+  RAISE NOTICE 'PASS  87k a returned job refuses every raw UPDATE with TY036, an open one refuses a change to its dispatch or a return missing its event, tyre move or valuation and still takes its return, and each return''s entry keeps its figures';
 
   -- 87l. One valuation cites a job, so a later row cannot stand in for the
   -- figure the return wrote. The control: a row citing no job still lands.
