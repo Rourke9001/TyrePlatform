@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { bearerMode, lastKnownSubject, stampSubject } from "../api/token";
 import { draftPath } from "../capture/draft";
-import { heldCount, mayCarry, type HeldWork } from "../capture/outbox";
+import { heldCount, type HeldWork } from "../capture/outbox";
+import { mayCarry } from "../capture/sendRules";
 import { Button } from "../ui/Button";
 import { signOut } from "./oidc";
 import "./auth.css";

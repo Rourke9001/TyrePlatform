@@ -3,9 +3,10 @@ import type { Dispatch, SetStateAction } from "react";
 
 import type { CaptureContext } from "./captureContext";
 import type { Draft, RecordedWarning } from "./draft";
-import { clearDraft, loadDraft, repointTask, saveHeader, startDraft } from "./draft";
+import { loadDraft, repointTask, saveHeader, startDraft } from "./draft";
 import { stampSubject } from "../api/token";
-import { mayCarry } from "./outbox";
+import { discardDraft } from "./photoQueue";
+import { mayCarry } from "./sendRules";
 import { halfEnteredCell } from "./payload";
 import { draftRead, inspectionEnded, storageRefused, writeFailed } from "./storageFaults";
 
@@ -145,7 +146,7 @@ export function useDraftLifecycle(
   // driver typed for that vehicle goes with it, which is why ConfirmDiscard
   // is told the number, and the device is then free to start this one.
   function discardHeld() {
-    void clearDraft().then(
+    void discardDraft().then(
       () => {
         inspectionEnded();
         setHeld(null);
@@ -155,7 +156,7 @@ export function useDraftLifecycle(
   }
 
   function discardCurrent() {
-    void clearDraft().then(
+    void discardDraft().then(
       () => {
         inspectionEnded();
         setDraft(null);
