@@ -23,6 +23,9 @@ import {
   subjectPositionLabel,
   treadSourceLabel,
   tyreStateLabel,
+  tyreHistoryKindLabel,
+  tyreStatusLabel,
+  treadPositionLabel,
   unavailableLabel,
   warningResponseLabel,
 } from "./vocabulary";
@@ -317,5 +320,55 @@ describe("photoRequirementLabel", () => {
     expect(photoRequirementLabel("on_exception")).toBe("On exception");
     expect(photoRequirementLabel("mandatory")).toBe("Mandatory");
     expect(photoRequirementLabel("sometimes")).toBe("sometimes");
+  });
+});
+
+describe("tyreHistoryKindLabel", () => {
+  const kinds: Record<string, string> = {
+    RECEIVED: "Received",
+    BRANDED: "Code recorded",
+    FITTED: "Fitted",
+    ROTATED: "Rotated",
+    REMOVED: "Removed",
+    RETURNED_TO_STOCK: "Returned to stock",
+    SENT_FOR_RETREAD: "Sent for retread",
+    SENT_TO_BREAKDOWN_SUPPLIER: "Sent to breakdown supplier",
+    RETREAD_RETURNED: "Returned from retread",
+    SCRAPPED: "Scrapped",
+    SOLD: "Sold",
+    LOST: "Lost",
+    READING: "Reading",
+  };
+
+  it("names each of the thirteen kinds in words, never as its code or a legal claim", () => {
+    for (const [code, word] of Object.entries(kinds)) {
+      expect(tyreHistoryKindLabel(code)).toBe(word);
+      expect(word).not.toBe(code);
+      expect(word.toLowerCase()).not.toContain("legal");
+      expect(word.toLowerCase()).not.toContain("roadworth");
+    }
+  });
+
+  it("shows a kind it has no word for, INSPECTED included, as another event with its code", () => {
+    expect(tyreHistoryKindLabel("XYZ")).toBe("Other event (XYZ)");
+    expect(tyreHistoryKindLabel("INSPECTED")).toBe("Other event (INSPECTED)");
+  });
+});
+
+describe("treadPositionLabel", () => {
+  it("names the three positions across the tread and passes an unknown code through", () => {
+    expect(treadPositionLabel("OUTER")).toBe("outer");
+    expect(treadPositionLabel("CENTRE")).toBe("centre");
+    expect(treadPositionLabel("INNER")).toBe("inner");
+    expect(treadPositionLabel("MIDDLE")).toBe("MIDDLE");
+  });
+});
+
+describe("tyreStatusLabel", () => {
+  it("names a new tyre and a retread with its count, and passes an unknown code through", () => {
+    expect(tyreStatusLabel("NEW", 0)).toBe("New");
+    expect(tyreStatusLabel("RETREAD", 1)).toBe("Retreaded 1 time");
+    expect(tyreStatusLabel("RETREAD", 2)).toBe("Retreaded 2 times");
+    expect(tyreStatusLabel("OK", 0)).toBe("OK");
   });
 });

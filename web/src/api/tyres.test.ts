@@ -11,9 +11,10 @@ import {
   fetchTyres,
   markReceiptCodes,
   markTyreCode,
+  fetchTyreHistory,
 } from "./tyres";
 import { ApiError } from "./client";
-import { respond } from "../test/fixtures";
+import { respond, tyreHistoryRecord } from "../test/fixtures";
 
 // setTyreCost and disposeTyre answer 204 (tyres.go): a body would violate the
 // Response spec for that status, so the no-content success case gets its own
@@ -333,5 +334,23 @@ describe("the tyre register API module", () => {
       expect(labels("IN_STOCK")).toStrictEqual(["SCRAPPED", "LOST"]);
       expect(labels("AT_BREAKDOWN_SUPPLIER")).toStrictEqual([]);
     });
+  });
+});
+
+describe("fetchTyreHistory", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads one tyre's history by its id", async () => {
+    vi.mocked(fetch).mockResolvedValue(respond(200, tyreHistoryRecord()));
+
+    const got = await fetchTyreHistory("t9");
+
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/tyres/t9/history");
+    expect(got).toStrictEqual(tyreHistoryRecord());
   });
 });

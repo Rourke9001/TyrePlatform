@@ -13,6 +13,7 @@ import type { PhotoRow } from "../capture/photoQueue";
 import type { InspectionDetail, InspectionReading, UnitInspection } from "../api/inspections";
 import type { Money } from "../api/money";
 import type { CaptureContext } from "../capture/captureContext";
+import type { TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
 
 // The default retries a failed request three times with backoff, which
 // would schedule timers that outlive the test body. A query that sets its own
@@ -722,4 +723,77 @@ export function jpegResponse(): Response {
     status: 200,
     headers: { "Content-Type": "image/jpeg" },
   });
+}
+
+// One history entry as GET /api/tyres/{id}/history answers it (TYRE-287):
+// every fact absent unless the test names it.
+export function tyreHistoryEntry(
+  o: Partial<TyreHistoryEntry> & { entryId: string; kind: string },
+): TyreHistoryEntry {
+  return {
+    occurredAt: "2026-11-12T08:00:00Z",
+    recordedAt: "2026-11-12T08:00:00Z",
+    recordedBy: null,
+    depotName: null,
+    invoiceNumber: null,
+    displayCode: null,
+    marked: false,
+    fleetNumber: null,
+    positionCode: null,
+    fromFleetNumber: null,
+    fromPositionCode: null,
+    treadMm: null,
+    odometerKm: null,
+    distanceKm: null,
+    distanceSource: null,
+    mountOrientation: null,
+    removalReason: null,
+    reason: null,
+    backdateReason: null,
+    reportReference: null,
+    retreadCost: null,
+    casingValue: null,
+    turnaroundDays: null,
+    previousPatternName: null,
+    patternName: null,
+    retreadCount: null,
+    casingRejected: false,
+    proceeds: null,
+    inspectionId: null,
+    inspectionState: null,
+    treadsMm: [],
+    treadAnatomy: [],
+    orientationKnown: null,
+    pressureKpa: null,
+    pressureBasis: null,
+    damageFlag: false,
+    damageType: null,
+    wearPattern: null,
+    note: null,
+    voidReason: null,
+    voidedBy: null,
+    voidedAt: null,
+    fitmentDiffers: false,
+    ...o,
+  };
+}
+
+// A new tyre in stock with money shown and nothing recorded yet.
+export function tyreHistoryRecord(o: Partial<TyreHistoryRecord> = {}): TyreHistoryRecord {
+  return {
+    tyre: {
+      id: "t1",
+      displayCode: "T-0412",
+      sizeName: "315/80R22.5",
+      brandName: "Brand",
+      patternName: "Pattern",
+      state: "IN_STOCK",
+      status: "NEW",
+      retreadCount: 0,
+    },
+    moneyVisible: true,
+    removalReasonLabels: {},
+    entries: [],
+    ...o,
+  };
 }
