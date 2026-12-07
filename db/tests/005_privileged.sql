@@ -3110,8 +3110,8 @@ BEGIN
   SELECT * INTO r FROM app.record_photo(md5('cli1')::uuid, r.vehicle_id, r.position_id, md5('p44-photo')::uuid, now(), 1000);
   IF NOT r.created THEN RAISE EXCEPTION 'FAIL P44: the photograph to probe was not created'; END IF;
 END $$;
--- app_job is a member of app_rw, which held UPDATE on app.photo until
--- 000070, so this probe is the one that tells the revoke apart.
+-- app_job is a member of app_rw, so this probe is the one that shows
+-- app_rw holds no UPDATE on app.photo.
 SET LOCAL ROLE app_job;
 DO $$
 DECLARE got text;

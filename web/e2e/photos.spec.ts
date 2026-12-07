@@ -21,7 +21,7 @@ import {
 // replay is answered as already there, and the office sees it on the
 // inspection and on the exception it backs. Sandbox Fleet, never BAC
 // (TYRE-80), on a unit this run creates; serial and Chromium desktop only,
-// as exceptions.spec.ts is.
+// since a second project would repeat the writes.
 test.describe.configure({ mode: "serial" });
 
 test.skip(
@@ -66,7 +66,6 @@ async function expectLoaded(image: Locator): Promise<void> {
 }
 
 test("a driver's photograph reaches the office, once", async ({ page }) => {
-  // Setup through the API, as exceptions.spec.ts sets up.
   const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
   const unitId = await createUnit(page, FLEET, "HORSE", configFor(configs, "HORSE_6X4"));
   const { sizeId, patternId } = await sandboxCatalogue(page);

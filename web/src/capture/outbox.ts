@@ -338,9 +338,8 @@ export async function readHeldDraft(): Promise<HeldDraft | null> {
 }
 
 // PD-S3: a draft, every outbox entry, whatever its state, and every
-// photograph (U270). The draft is
-// reported apart, because it never sends by itself and the sign-out refusal
-// names a different fix for it (U108).
+// photograph (U270). The draft is reported apart, because it never sends by
+// itself and the sign-out refusal names a different fix for it (U108).
 // Rejects, unlike heldCount, so a caller can tell a dead store from an empty
 // one (TYRE-154, spec section 4).
 export async function readHeldWork(): Promise<HeldWork> {
