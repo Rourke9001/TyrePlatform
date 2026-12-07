@@ -250,25 +250,9 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	default:
 		return unitJSON{}, fmt.Errorf("loading removal reasons: %w", err)
 	}
-	// Their words, by the same lookup (FR-FIT-008, 000067). Absent is {}: the
-	// screen shows a code with no words as the code.
-	u.RemovalReasonLabels = map[string]string{}
-	err = tx.QueryRow(ctx, `
-		SELECT value FROM app.configuration
-		 WHERE key = 'removal_reason_labels' AND effective_from <= now()
-		 ORDER BY effective_from DESC LIMIT 1`).Scan(&raw)
-	switch {
-	case err == nil:
-		if err := json.Unmarshal(raw, &u.RemovalReasonLabels); err != nil {
-			return unitJSON{}, fmt.Errorf("decoding removal reason labels: %w", err)
-		}
-		if u.RemovalReasonLabels == nil {
-			u.RemovalReasonLabels = map[string]string{}
-		}
-	case errors.Is(err, pgx.ErrNoRows):
-		// configured nowhere yet, so leave the empty map above.
-	default:
-		return unitJSON{}, fmt.Errorf("loading removal reason labels: %w", err)
+	u.RemovalReasonLabels, err = loadRemovalReasonLabels(ctx, tx)
+	if err != nil {
+		return unitJSON{}, err
 	}
 
 	// One row per position with its open fitment if any, the same LEFT JOIN
@@ -385,6 +369,33 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	}
 
 	return u, nil
+}
+
+// loadRemovalReasonLabels reads the tenant's words for removal reason codes,
+// by the removal reasons' own lookup (FR-FIT-008, 000067). Absent is {}: a
+// screen shows a code with no words as the code. The unit read and the tyre
+// history both call it.
+func loadRemovalReasonLabels(ctx context.Context, tx pgx.Tx) (map[string]string, error) {
+	labels := map[string]string{}
+	var raw []byte
+	err := tx.QueryRow(ctx, `
+		SELECT value FROM app.configuration
+		 WHERE key = 'removal_reason_labels' AND effective_from <= now()
+		 ORDER BY effective_from DESC LIMIT 1`).Scan(&raw)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(raw, &labels); err != nil {
+			return nil, fmt.Errorf("decoding removal reason labels: %w", err)
+		}
+		if labels == nil {
+			labels = map[string]string{}
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		// configured nowhere yet, so the empty map stands.
+	default:
+		return nil, fmt.Errorf("loading removal reason labels: %w", err)
+	}
+	return labels, nil
 }
 
 // getUnit is the manager-facing unit read (D4, D6). A read answers a missing

@@ -133,6 +133,7 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		r.Get("/axle-configurations", listAxleConfigurations(s))
 		r.Get("/tyre-catalogue", listTyreCatalogue(s))
 		r.Get("/tyres", listTyres(s))
+		r.Get("/tyres/{tyreID}/history", tyreHistory(s))
 		r.Get("/tyre-price-estimate", priceEstimate(s))
 		r.Get("/tyre-receipts/open", listOpenReceipts(s))
 		r.Get("/fleet-settings", fleetSettings(s))
