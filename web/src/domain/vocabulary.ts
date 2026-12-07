@@ -395,3 +395,48 @@ const INSPECTION_MARK_LABELS = { latest: "Latest", voided: "Voided" } as const;
 export function inspectionMarkLabel(mark: keyof typeof INSPECTION_MARK_LABELS): string {
   return INSPECTION_MARK_LABELS[mark];
 }
+
+// One tyre's history (TYRE-287): each entry kind app.v_tyre_history names.
+// INSPECTED has no writer, so it takes the fallback with any kind added
+// later, and the page still shows it (spec section 3).
+const TYRE_HISTORY_KIND_LABELS: Record<string, string> = {
+  RECEIVED: "Received",
+  BRANDED: "Code recorded",
+  FITTED: "Fitted",
+  ROTATED: "Rotated",
+  REMOVED: "Removed",
+  RETURNED_TO_STOCK: "Returned to stock",
+  SENT_FOR_RETREAD: "Sent for retread",
+  SENT_TO_BREAKDOWN_SUPPLIER: "Sent to breakdown supplier",
+  RETREAD_RETURNED: "Returned from retread",
+  SCRAPPED: "Scrapped",
+  SOLD: "Sold",
+  LOST: "Lost",
+  READING: "Reading",
+};
+
+export function tyreHistoryKindLabel(kind: string): string {
+  return TYRE_HISTORY_KIND_LABELS[kind] ?? `Other event (${kind})`;
+}
+
+// app.tread_position: across the tread, relative to the vehicle centreline
+// (CHG-010).
+const TREAD_POSITION_LABELS: Record<string, string> = {
+  OUTER: "outer",
+  CENTRE: "centre",
+  INNER: "inner",
+};
+
+export function treadPositionLabel(code: string): string {
+  return TREAD_POSITION_LABELS[code] ?? code;
+}
+
+// app.tyre_status, with a retread's count beside it. The count is the
+// fleet's retread cap at most, so it needs no grouping (src/domain/ imports
+// no format, ADR-0022).
+export function tyreStatusLabel(status: string, retreadCount: number): string {
+  if (status === "NEW") return "New";
+  if (status === "RETREAD")
+    return `Retreaded ${retreadCount} ${retreadCount === 1 ? "time" : "times"}`;
+  return status;
+}

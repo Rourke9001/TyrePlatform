@@ -230,3 +230,78 @@ export function returnTyreToStock(
 ): Promise<void> {
   return apiPost<void>(`/api/tyres/${tyreId}/return`, body);
 }
+
+// One tyre's history (TYRE-287), mirroring api/internal/httpapi/tyre_history.go.
+// Every entry has one flat shape: a fact its kind does not carry is null, a
+// list is [] and a flag false. The three money fields are null where none
+// was recorded and where moneyVisible is false (FR-AUT-005a).
+export interface TyreHistoryTyre {
+  id: string;
+  displayCode: string;
+  sizeName: string | null;
+  brandName: string | null;
+  patternName: string | null;
+  state: string;
+  status: string;
+  retreadCount: number;
+}
+
+export interface TyreHistoryEntry {
+  entryId: string;
+  kind: string;
+  occurredAt: string;
+  recordedAt: string;
+  recordedBy: string | null;
+  depotName: string | null;
+  invoiceNumber: string | null;
+  displayCode: string | null;
+  marked: boolean;
+  fleetNumber: string | null;
+  positionCode: string | null;
+  fromFleetNumber: string | null;
+  fromPositionCode: string | null;
+  treadMm: number | null;
+  odometerKm: number | null;
+  distanceKm: number | null;
+  distanceSource: string | null;
+  mountOrientation: string | null;
+  removalReason: string | null;
+  reason: string | null;
+  backdateReason: string | null;
+  reportReference: string | null;
+  retreadCost: Money | null;
+  casingValue: Money | null;
+  turnaroundDays: number | null;
+  previousPatternName: string | null;
+  patternName: string | null;
+  retreadCount: number | null;
+  casingRejected: boolean;
+  proceeds: Money | null;
+  inspectionId: string | null;
+  inspectionState: string | null;
+  treadsMm: number[];
+  treadAnatomy: string[];
+  orientationKnown: boolean | null;
+  pressureKpa: number | null;
+  pressureBasis: string | null;
+  damageFlag: boolean;
+  damageType: string | null;
+  wearPattern: string | null;
+  note: string | null;
+  voidReason: string | null;
+  voidedBy: string | null;
+  voidedAt: string | null;
+  fitmentDiffers: boolean;
+}
+
+export interface TyreHistoryRecord {
+  tyre: TyreHistoryTyre;
+  moneyVisible: boolean;
+  removalReasonLabels: Record<string, string>;
+  entries: TyreHistoryEntry[];
+}
+
+// The whole record, newest first, in the server's order.
+export function fetchTyreHistory(tyreId: string): Promise<TyreHistoryRecord> {
+  return apiGet<TyreHistoryRecord>(`/api/tyres/${tyreId}/history`);
+}
