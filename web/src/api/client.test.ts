@@ -5,7 +5,15 @@ vi.mock("../auth/oidc", async (importOriginal) => ({
   renew: vi.fn(),
 }));
 
-import { AUTH_HEADER, ApiError, apiGet, apiPatch, apiPost } from "./client";
+import {
+  AUTH_HEADER,
+  ApiError,
+  apiGet,
+  apiGetBlob,
+  apiPatch,
+  apiPost,
+  apiPutBytesAs,
+} from "./client";
 import { REQUEST_TIMEOUT_SECONDS } from "./deadline";
 import { clearDevActorId, clearDevTenantId, setDevActorId, setDevTenantId } from "./devTenant";
 import { SUBJECT_KEY } from "./token";
@@ -447,5 +455,117 @@ describe("the request bound", () => {
 
     expect(result).toEqual({ ok: 1 });
     expect(signal?.aborted).toBe(false);
+  });
+});
+
+describe("bytes up and a blob down", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends apiPutBytesAs as a PUT of the bytes, typed, under the given sender", async () => {
+    vi.resetModules();
+    const { apiPutBytesAs } = await import("./client");
+    vi.stubGlobal("fetch", vi.fn());
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(JSON.stringify({ photoId: "p" }), { status: 201 }),
+    );
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 1]).buffer;
+
+    const got = await apiPutBytesAs<{ photoId: string }>(
+      "/api/x",
+      bytes,
+      "image/jpeg",
+      { accessToken: "at-photo", subject: "oid-a" },
+      120_000,
+    );
+
+    expect(got).toEqual({ photoId: "p" });
+    const init = vi.mocked(fetch).mock.calls[0][1];
+    expect(init?.method).toBe("PUT");
+    const body = init?.body;
+    if (!(body instanceof ArrayBuffer))
+      throw new Error(`the body is ${typeof body}, not an ArrayBuffer`);
+    expect(new Uint8Array(body)).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 1]));
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Content-Type")).toBe("image/jpeg");
+    expect(headers.get("Authorization")).toBe("Bearer at-photo");
+  });
+
+  it("resolves apiGetBlob with a Blob", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      }),
+    );
+
+    const blob = await apiGetBlob("/api/photos/p");
+
+    // Response.blob() answers undici's Blob, which jsdom's Blob global does
+    // not recognise, so the shape is checked rather than the class.
+    expect(blob.type).toBe("image/jpeg");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("turns apiGetBlob's refusal into an ApiError with its code", async () => {
+    stubFetch(404, { code: "not_found", message: "no such photograph in this fleet" });
+
+    const err = await apiGetBlob("/api/photos/p").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+    expect((err as ApiError).code).toBe("not_found");
+  });
+});
+
+describe("a request's own deadline", () => {
+  const PENDING = Symbol("pending");
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => new Promise(() => undefined),
+          text: () => new Promise(() => undefined),
+        }),
+      ),
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function after(ms: number, call: Promise<unknown>): Promise<unknown> {
+    await vi.advanceTimersByTimeAsync(ms);
+    return Promise.race([call, Promise.resolve(PENDING)]);
+  }
+
+  it("holds a photograph's upload past the default bound and ends it at its own", async () => {
+    const call = apiPutBytesAs(
+      "/api/x",
+      new ArrayBuffer(4),
+      "image/jpeg",
+      { accessToken: null, subject: null },
+      120_000,
+    ).catch((e: unknown) => e);
+
+    expect(await after(REQUEST_TIMEOUT_SECONDS * 1000, call)).toBe(PENDING);
+    const result = await after(120_000, call);
+    expect(result).toBeInstanceOf(Error);
+    expect(result).not.toBeInstanceOf(ApiError);
+  });
+
+  it("keeps the default bound for every other call", async () => {
+    const call = apiGet("/api/me").catch((e: unknown) => e);
+
+    const result = await after(REQUEST_TIMEOUT_SECONDS * 1000, call);
+    expect(result).toBeInstanceOf(Error);
   });
 });
