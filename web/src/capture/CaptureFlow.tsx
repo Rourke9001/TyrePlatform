@@ -18,6 +18,7 @@ import type { RecordedWarning } from "./draft";
 import { draftPath, saveHeader } from "./draft";
 import { useCaptureContext } from "./captureContext";
 import { attemptSend, listOutbox, queueDraft } from "./outbox";
+import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
 import { lostWords, draftLostWords } from "./lostWords";
 import { appVersion, deviceId } from "./payload";
@@ -328,6 +329,10 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         // writes has nothing left to warn of (TYRE-339).
         inspectionEnded();
         await attemptSend(entry.clientUuid);
+        // attemptSend is not flushOutbox, so the photographs it released
+        // are sent from here, unawaited: Done never waits on an upload
+        // (TYRE-152, FR-OFF-018).
+        void flushPhotos();
         // The queue, not the response, decides what the driver is told: a
         // dead network and a refusal reach here the same way and mean
         // opposite things (FR-OFF-012 vs FR-OFF-013).

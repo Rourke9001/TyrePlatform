@@ -23,6 +23,7 @@ import type { CaptureContext } from "./captureContext";
 import { captureContextQuery } from "./captureContext";
 import { clearDraft, db, loadDraft, markSpareAbsent, savePosition, startDraft } from "./draft";
 import { listOutbox } from "./outbox";
+import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
 
 const DRIVER = "oid-driver-1";
@@ -223,6 +224,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await clearDraft();
   await db.table("outbox").clear();
+  await db.table("photos").clear();
 });
 
 const newUser = () => userEvent.setup();
@@ -254,6 +256,59 @@ describe("CaptureFlow", () => {
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(/sent|recorded/i);
+  });
+
+  // TYRE-152: Send acknowledges the inspection through attemptSend, so the
+  // flow sends its photographs after it, and the Done screen never waits on
+  // them.
+  it("sends the inspection, then its photographs, without waiting on them", async () => {
+    const user = newUser();
+    const api = stubApi(201);
+    let releasePut: (r: Response) => void = () => undefined;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: { method?: string; body?: string }) => {
+        calls.push(init?.method ?? "GET");
+        if (init?.method === "PUT") {
+          return new Promise<Response>((resolve) => (releasePut = resolve));
+        }
+        return api(url, init);
+      }),
+    );
+    renderFlow();
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    const draft = await loadDraft();
+    const cell = Object.values(draft?.positions ?? {})[0];
+    await photoTable().put({
+      clientUuid: "photo-1",
+      inspectionClientUuid: draft?.clientUuid ?? "",
+      vehicleId: cell.vehicleId,
+      positionId: cell.positionId,
+      capturedAt: "2026-12-07T08:00:00.000Z",
+      bytes: new Uint8Array([0xff, 0xd8, 0xff]).buffer,
+      sizeBytes: 3,
+      fleetNumber: null,
+      driverSubject: DRIVER,
+      legacy: false,
+      state: "held",
+      addedAt: 1,
+      attempts: 0,
+      nextAttemptAt: 0,
+      lastStatus: null,
+      lastCode: null,
+      lastError: null,
+    });
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(/sent|recorded/i);
+    await vi.waitFor(() => expect(calls).toContain("PUT"));
+    expect(calls.indexOf("PUT")).toBeGreaterThan(calls.indexOf("POST"));
+    releasePut(new Response(JSON.stringify({ photoId: "x" }), { status: 201 }));
+    await vi.waitFor(async () => expect(await photoTable().count()).toBe(0));
   });
 
   // FR-OFF-013 and FR-OFF-014 together: a permanent refusal is presented with
