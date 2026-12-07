@@ -19779,7 +19779,7 @@ DECLARE
   tz text; today date; jhb text; pt1_name text; rt uuid; rt_name text; d_rt uuid; d_rs uuid;
   ty uuid; code text; other uuid; x uuid; rej uuid; old uuid; brk uuid;
   job uuid; rjob uuid; ojob uuid; fx uuid; i1 uuid; r1 uuid; i2 uuid; r2 uuid; i3 uuid; r3 uuid;
-  xr uuid; got text; n int; m int; kt uuid; kjob uuid; err text; cj uuid;
+  xr uuid; got text; n int; m int; kt uuid; kjob uuid; err text; cj uuid; ot uuid; otjob uuid;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('controller1')::text, true);
@@ -20040,7 +20040,28 @@ BEGIN
     'kind=SENT_TO_BREAKDOWN_SUPPLIER; recorded_by_name=Nomsa; depot_name=T87 Roadside',
     format('kind=RETURNED_TO_STOCK; recorded_by_name=Nomsa; depot_name=%s; backdate_reason=T87 back from the supplier late', jhb),
     'kind=LOST; recorded_by_name=Nomsa; reason=T87 missing at stock take']);
-  RAISE NOTICE 'PASS  87h a breakdown dispatch and its return to stock carry no job, and the return is not a retread return';
+  -- An event names a job's return only once the job has returned, and a
+  -- RETURNED one only an accepted casing's: a forged event naming an open
+  -- job reads none of its figures, whatever the open job is then given.
+  ot := pg_temp.t87_tyre('ot', 'REMOVED');
+  SELECT d.retread_job_id INTO otjob FROM app.dispatch_tyre(ot, 'AT_RETREADER', d_rt, today - 5) d;
+  INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source, retread_job_id, effective_from)
+  VALUES (bac, ot, 7.00, 'RETREADER', otjob, today - 1);
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, to_state, payload) VALUES
+    (bac, ot, 'RETURNED', app.tenant_day_instant(today - 2), 'IN_STOCK', jsonb_build_object('retread_job_id', otjob)),
+    (bac, ot, 'SCRAPPED', app.tenant_day_instant(today - 1), 'SCRAPPED', jsonb_build_object('retread_job_id', otjob)),
+    (bac, rej, 'RETURNED', app.tenant_day_instant(today - 1), 'IN_STOCK', jsonb_build_object('retread_job_id', rjob));
+  UPDATE app.retread_job SET casing_accepted = false, report_reference = 'EDITED', post_tread_mm = 20.0
+   WHERE id = otjob;
+  SELECT string_agg(pg_temp.t87_line(to_jsonb(h)), ' | ' ORDER BY h.tyre_id = rej, h.occurred_at) INTO got
+    FROM app.v_tyre_history h
+   WHERE (h.tyre_id = ot AND h.kind <> 'SENT_FOR_RETREAD') OR (h.tyre_id = rej AND h.kind = 'RETREAD_RETURNED');
+  IF got IS DISTINCT FROM 'kind=RETREAD_RETURNED; recorded_by_name=Nomsa | '
+                          'kind=SCRAPPED; recorded_by_name=Nomsa; casing_rejected=false | '
+                          'kind=RETREAD_RETURNED; recorded_by_name=Nomsa' THEN
+    RAISE EXCEPTION 'FAIL 87h: events naming an open job and a rejection''s RETURNED read %', got;
+  END IF;
+  RAISE NOTICE 'PASS  87h a breakdown dispatch and its return to stock carry no job, the return is not a retread return, and an event naming an open job or a RETURNED naming a rejection carries none of the job''s figures';
 
   -- 87i. A type with no word is an entry, and a malformed payload is absent.
   SELECT format('%s/%s', h.kind_rank, pg_temp.t87_line(to_jsonb(h))) INTO got

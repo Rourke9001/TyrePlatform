@@ -163,7 +163,12 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
     LEFT JOIN app.tyre_receipt rc ON rc.id = t.receipt_id
     LEFT JOIN app.depot rd        ON rd.id = rc.depot_id
     LEFT JOIN app.depot pd        ON pd.id = pl.depot_id
-    LEFT JOIN app.retread_job j   ON j.id = pl.job_id
+    -- The job whose return the event records: returned, with the answer
+    -- the event's type gives, so a forged event naming an open job or the
+    -- other answer reads none of the job's figures.
+    LEFT JOIN app.retread_job j   ON j.id = pl.job_id AND j.returned_at IS NOT NULL
+                                 AND e.type IN ('RETURNED', 'SCRAPPED')
+                                 AND j.casing_accepted = (e.type = 'RETURNED')
     LEFT JOIN app.depot jd        ON jd.id = j.retreader_depot_id
     -- The valuation citing the job, never tyre.casing_value, a current
     -- figure; a rejection's zero is such a row (FR-FIT-022, BR-VAL-004,
