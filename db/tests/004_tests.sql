@@ -143,7 +143,7 @@ BEGIN
        'app_user', 'axle_configuration', 'combination',
        'depot', 'display_code_counter',
        'exception_rule', 'fitment', 'inspection_schedule',
-       'notification', 'operating_group', 'photo', 'position', 'retread_job',
+       'notification', 'operating_group', 'position', 'retread_job',
        'tyre_brand', 'tyre_pattern',
        'tyre_size', 'user_depot', 'valuation_snapshot',
        'vehicle', 'vehicle_tag', 'vehicle_tag_map',
@@ -19306,6 +19306,298 @@ DROP FUNCTION pg_temp.t85_expect(text, text, text);
 
 \echo '== 86. TYRE-152: photographs are written once, held to their reading, kept apart by tenant, and configured per tenant (rule 1, rule 3, NFR-CST-006, FR-CFG-020, U270, U271; rolled back)'
 
+-- One statement, answered 'ok' or 'SQLSTATE constraint', for the refusals
+-- that only the constraint's name tells apart (t76_try returns the message,
+-- docs/lessons.md 2026-10-26).
+CREATE FUNCTION pg_temp.t86_fk(p_sql text) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE st text; con text;
+BEGIN
+  EXECUTE p_sql;
+  RETURN 'ok';
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, con = CONSTRAINT_NAME;
+  RETURN st || ' ' || con;
+END $fn$;
+
+\echo '== 86a. the catalogue: no UPDATE or DELETE on photo, both triggers enabled and invoker with the pin, the four constraints, the NOT NULL columns, and record_photo for app_rw only'
+DO $$
+DECLARE def text; bad text; c text; acl aclitem[];
+BEGIN
+  IF has_any_column_privilege(current_user, 'app.photo'::regclass, 'UPDATE')
+     OR has_table_privilege(current_user, 'app.photo'::regclass, 'DELETE') THEN
+    RAISE EXCEPTION 'FAIL 86a: the app role read an UPDATE or DELETE right on app.photo, not none (rule 3, U271)';
+  END IF;
+  SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
+   WHERE g.tgrelid = 'app.photo'::regclass AND g.tgname = 'photo_held_to_its_reading' AND g.tgenabled = 'O';
+  IF def IS NULL OR def NOT LIKE '%BEFORE INSERT ON % FOR EACH ROW EXECUTE FUNCTION %photo_is_held_to_its_reading()' THEN
+    RAISE EXCEPTION 'FAIL 86a: photo_held_to_its_reading read %, not an enabled BEFORE INSERT row trigger', COALESCE(def, 'absent');
+  END IF;
+  SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
+   WHERE g.tgrelid = 'app.photo'::regclass AND g.tgname = 'photo_written_once' AND g.tgenabled = 'O';
+  IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %photo_is_written_once()' THEN
+    RAISE EXCEPTION 'FAIL 86a: photo_written_once read %, not an enabled BEFORE UPDATE row trigger', COALESCE(def, 'absent');
+  END IF;
+  SELECT string_agg(f, ', ') INTO bad
+    FROM unnest(ARRAY['photo_is_held_to_its_reading', 'photo_is_written_once', 'record_photo', 'photo_settings']) f
+   WHERE NOT EXISTS (SELECT 1 FROM pg_proc p
+                      WHERE p.pronamespace = 'app'::regnamespace AND p.proname = f
+                        AND NOT p.prosecdef
+                        AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false));
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 86a: % read absent, definer or unpinned, not invoker with the pin', bad;
+  END IF;
+  FOR c, def IN VALUES
+      ('photo_client_uuid_once', 'UNIQUE (tenant_id, client_uuid)'),
+      ('photo_one_per_slot', 'UNIQUE (tenant_id, reading_id, slot)'),
+      ('photo_stored_is_uploaded', 'CHECK ((upload_state = ''UPLOADED''::text))'),
+      ('photo_captured_at_is_finite', 'CHECK (isfinite(captured_at))') LOOP
+    IF (SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
+         WHERE k.conrelid = 'app.photo'::regclass AND k.conname = c) IS DISTINCT FROM def THEN
+      RAISE EXCEPTION 'FAIL 86a: constraint % read %, not %', c,
+        COALESCE((SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
+                   WHERE k.conrelid = 'app.photo'::regclass AND k.conname = c), 'absent'), def;
+    END IF;
+  END LOOP;
+  SELECT string_agg(a.attname, ', ') INTO bad FROM pg_attribute a
+   WHERE a.attrelid = 'app.photo'::regclass AND a.attname IN ('client_uuid', 'slot', 'size_bytes') AND NOT a.attnotnull;
+  IF bad IS NOT NULL OR (SELECT count(*) FROM pg_attribute a
+                          WHERE a.attrelid = 'app.photo'::regclass AND a.attname IN ('client_uuid', 'slot', 'size_bytes')) <> 3 THEN
+    RAISE EXCEPTION 'FAIL 86a: client_uuid, slot and size_bytes are not all present and NOT NULL (% nullable)', COALESCE(bad, 'one missing');
+  END IF;
+  IF (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+       WHERE d.adrelid = 'app.photo'::regclass AND a.attname = 'upload_state') IS DISTINCT FROM '''UPLOADED''::text' THEN
+    RAISE EXCEPTION 'FAIL 86a: upload_state''s default is not ''UPLOADED''';
+  END IF;
+  SELECT p.proacl INTO acl FROM pg_proc p WHERE p.oid = 'app.record_photo(uuid, uuid, uuid, uuid, timestamptz, int)'::regprocedure;
+  IF acl IS NULL
+     OR EXISTS (SELECT 1 FROM aclexplode(acl) x WHERE x.grantee = 0)
+     OR NOT EXISTS (SELECT 1 FROM aclexplode(acl) x WHERE x.grantee = 'app_rw'::regrole AND x.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION 'FAIL 86a: app.record_photo''s ACL reads %, not EXECUTE for app_rw and none for PUBLIC', acl;
+  END IF;
+  IF NOT coalesce((SELECT c.reloptions @> ARRAY['security_invoker=true'] FROM pg_class c
+                    WHERE c.oid = 'app.v_reading_photo'::regclass), false) THEN
+    RAISE EXCEPTION 'FAIL 86a: app.v_reading_photo is not security_invoker';
+  END IF;
+  RAISE NOTICE 'PASS  86a no UPDATE or DELETE, both triggers and four routines invoker with the pin, the four constraints, NOT NULL columns, and record_photo for app_rw only';
+END $$;
+
+\echo '== 86b. each fleet reads only its own photographs, through the table and the view, and a row naming the other fleet is refused by its policy (rule 1, NFR-SEC-005)'
+BEGIN;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        t2  constant uuid := '22222222-2222-2222-2222-222222222222';
+        t2insp constant uuid := md5('t86b-insp')::uuid;
+        t2rd   constant uuid := md5('t86b-rd')::uuid;
+        v uuid; pos uuid; t uuid; other uuid; n int; m int; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  PERFORM set_config('app.actor_id', md5('driver2')::text, true);
+  SELECT pp.id INTO pos FROM app.position pp JOIN app.vehicle vh ON vh.configuration_id = pp.configuration_id
+   WHERE vh.id = md5('t2veh1')::uuid AND pp.code = '1';
+  INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+  VALUES (t2insp, t2, md5('t2veh1')::uuid, md5('driver2')::uuid, md5('t86b-cli')::uuid, now(), now(), 100000);
+  INSERT INTO app.reading (id, tenant_id, inspection_id, vehicle_id, position_id, pressure_kpa)
+  VALUES (t2rd, t2, t2insp, md5('t2veh1')::uuid, pos, 750);
+  PERFORM app.record_photo(md5('t86b-cli')::uuid, md5('t2veh1')::uuid, pos, gen_random_uuid(), now(), 1000);
+
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT r.vehicle_id, r.position_id INTO v, pos FROM app.reading r WHERE r.id = md5('rd1')::uuid;
+  PERFORM app.record_photo(md5('cli1')::uuid, v, pos, gen_random_uuid(), now(), 1000);
+
+  FOREACH t IN ARRAY ARRAY[bac, t2] LOOP
+    other := CASE WHEN t = bac THEN t2 ELSE bac END;
+    PERFORM set_config('app.tenant_id', t::text, true);
+    SELECT count(*) INTO n FROM app.photo;
+    SELECT count(*) INTO m FROM app.v_reading_photo;
+    IF n <> 1 OR m <> 1
+       OR EXISTS (SELECT 1 FROM app.photo p WHERE p.tenant_id = other)
+       OR EXISTS (SELECT 1 FROM app.v_reading_photo p WHERE p.tenant_id = other) THEN
+      RAISE EXCEPTION 'FAIL 86b: bound to % the table shows % photographs and the view %, not one of its own each', t, n, m;
+    END IF;
+  END LOOP;
+
+  -- created_by is stamped as the other fleet's user, so no foreign key can
+  -- refuse the row in its policy's place (docs/lessons.md 2026-08-28).
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  got := pg_temp.t76_try(format(
+    'INSERT INTO app.photo (tenant_id, reading_id, client_uuid, storage_key, captured_at, size_bytes, created_by)
+     VALUES (%L, %L, gen_random_uuid(), %L, now(), 1000, %L)', t2, t2rd, 'x', md5('driver2')::uuid));
+  IF got IS DISTINCT FROM '42501 new row violates row-level security policy for table "photo"' THEN
+    RAISE EXCEPTION 'FAIL 86b: a row naming Second Fleet, bound to BAC, read %, not its policy''s refusal', got;
+  END IF;
+  RAISE NOTICE 'PASS  86b each fleet reads its own photograph alone, through the table and the view, and a row naming the other is refused by policy';
+END $$;
+ROLLBACK;
+
+\echo '== 86c. app.record_photo: the name, a replay, a moved id, another user, an unknown inspection, the limit, a voided inspection and a finite instant (ADR-0026, NFR-CST-006)'
+BEGIN;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        insp constant uuid := md5('insp1')::uuid;
+        cli  constant uuid := md5('cli1')::uuid;
+        ph   constant uuid := md5('t86c-1')::uuid;
+        v1 uuid; p1 uuid; v2 uuid; p2 uuid; v3 uuid; p3 uuid;
+        r record; r2 record; n int; got text;
+BEGIN
+  -- insp1 committed in the seed load, so every call here is a later
+  -- transaction than its inspection: the TY020 seal does not reach photo.
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT x.vehicle_id, x.position_id INTO v1, p1 FROM app.reading x WHERE x.id = md5('rd1')::uuid;
+  SELECT x.vehicle_id, x.position_id INTO v2, p2 FROM app.reading x WHERE x.id = md5('rd2')::uuid;
+  SELECT x.vehicle_id, x.position_id INTO v3, p3 FROM app.reading x WHERE x.id = md5('rd3')::uuid;
+
+  SELECT * INTO r FROM app.record_photo(cli, v1, p1, ph, now(), 1000);
+  IF NOT r.created OR r.storage_key IS DISTINCT FROM format('%s/%s/%s.jpg', bac, insp, ph) THEN
+    RAISE EXCEPTION 'FAIL 86c: the first call read created %, name %, not created true under %/%/%.jpg', r.created, r.storage_key, bac, insp, ph;
+  END IF;
+  SELECT * INTO r2 FROM app.record_photo(cli, v1, p1, ph, now(), 1000);
+  SELECT count(*) INTO n FROM app.photo;
+  IF r2.created OR r2.photo_id IS DISTINCT FROM r.photo_id OR r2.storage_key IS DISTINCT FROM r.storage_key OR n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 86c: a replay read created %, id %, with % rows, not the first row unchanged', r2.created, r2.photo_id, n;
+  END IF;
+
+  got := pg_temp.t76_try(format('SELECT app.record_photo(%L, %L, %L, %L, now(), 1000)', cli, v2, p2, ph));
+  IF left(got, 5) IS DISTINCT FROM 'TY033' THEN
+    RAISE EXCEPTION 'FAIL 86c: the same id on another reading read %, not TY033', got;
+  END IF;
+
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  got := pg_temp.t76_try(format('SELECT app.record_photo(%L, %L, %L, gen_random_uuid(), now(), 1000)', cli, v2, p2));
+  IF left(got, 5) IS DISTINCT FROM 'TY032' THEN
+    RAISE EXCEPTION 'FAIL 86c: a user who did not capture the inspection read %, not TY032', got;
+  END IF;
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  got := pg_temp.t76_try(format('SELECT app.record_photo(%L, %L, %L, gen_random_uuid(), now(), 1000)', gen_random_uuid(), v2, p2));
+  IF left(got, 5) IS DISTINCT FROM 'TY032' THEN
+    RAISE EXCEPTION 'FAIL 86c: an unknown inspection read %, not TY032', got;
+  END IF;
+
+  PERFORM app.record_photo(cli, v1, p1, gen_random_uuid(), now(), 1000);
+  got := pg_temp.t76_try(format('SELECT app.record_photo(%L, %L, %L, gen_random_uuid(), now(), 1000)', cli, v1, p1));
+  IF left(got, 5) IS DISTINCT FROM 'TY034' THEN
+    RAISE EXCEPTION 'FAIL 86c: a third photograph at BAC''s limit of 2 read %, not TY034', got;
+  END IF;
+
+  got := pg_temp.t76_try(format('SELECT app.record_photo(%L, %L, %L, gen_random_uuid(), %L, 1000)', cli, v2, p2, 'infinity'));
+  IF left(got, 5) IS DISTINCT FROM '23514' THEN
+    RAISE EXCEPTION 'FAIL 86c: a capture instant of infinity read %, not 23514', got;
+  END IF;
+
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  PERFORM app.void_inspection(insp, 't86c: a voided inspection still drains its photographs');
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT * INTO r FROM app.record_photo(cli, v3, p3, gen_random_uuid(), now(), 1000);
+  IF NOT r.created THEN
+    RAISE EXCEPTION 'FAIL 86c: a photograph of a voided inspection was not created';
+  END IF;
+  RAISE NOTICE 'PASS  86c record_photo names, replays, refuses a moved id, another user, an unknown inspection, the third at the limit and infinity, and takes a voided inspection''s';
+END $$;
+ROLLBACK;
+
+\echo '== 86d. a raw insert as the app role meets the table''s own rules: the name, the slot, the state, the capturer, the limit and the reading (Lead''s call 18)'
+BEGIN;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        t2  constant uuid := '22222222-2222-2222-2222-222222222222';
+        rd2 constant uuid := md5('rd2')::uuid;
+        ins constant text := 'INSERT INTO app.photo (tenant_id, reading_id, client_uuid, storage_key, captured_at, size_bytes, slot, upload_state)
+                              VALUES (%L, %L, %L, %L, now(), 1000, %s, %L) RETURNING storage_key, slot';
+        t2insp constant uuid := md5('t86d-t2insp')::uuid;
+        t2rd   constant uuid := md5('t86d-t2rd')::uuid;
+        cteinsp constant uuid := md5('t86d-insp')::uuid;
+        ph uuid := gen_random_uuid();
+        key text; sl int; pos uuid; v uuid; st text; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  EXECUTE format(ins, bac, rd2, ph, '22222222-2222-2222-2222-222222222222/x/y.jpg', 1, 'UPLOADED') INTO key, sl;
+  IF key IS DISTINCT FROM format('%s/%s/%s.jpg', bac, md5('insp1')::uuid, ph) THEN
+    RAISE EXCEPTION 'FAIL 86d: a supplied name was stored as %, not BAC''s own', key;
+  END IF;
+  FOREACH st IN ARRAY ARRAY['PENDING', 'FAILED'] LOOP
+    got := pg_temp.t76_try(format(ins, bac, rd2, gen_random_uuid(), 'k', 1, st));
+    IF left(got, 5) IS DISTINCT FROM '23514' THEN
+      RAISE EXCEPTION 'FAIL 86d: a state other than UPLOADED read %, not 23514', got;
+    END IF;
+  END LOOP;
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  got := pg_temp.t76_try(format(ins, bac, rd2, gen_random_uuid(), 'k', 1, 'UPLOADED'));
+  IF left(got, 5) IS DISTINCT FROM 'TY032' THEN
+    RAISE EXCEPTION 'FAIL 86d: an insert by a user who did not capture the inspection read %, not TY032', got;
+  END IF;
+  PERFORM set_config('app.actor_id', '', true);
+  got := pg_temp.t76_try(format(ins, bac, rd2, gen_random_uuid(), 'k', 1, 'UPLOADED'));
+  IF left(got, 5) IS DISTINCT FROM 'TY032' THEN
+    RAISE EXCEPTION 'FAIL 86d: an insert with no actor bound read %, not TY032', got;
+  END IF;
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  EXECUTE format(ins, bac, rd2, gen_random_uuid(), 'k', 99, 'UPLOADED') INTO key, sl;
+  IF sl IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'FAIL 86d: a supplied slot of 99 was stored as %, not 2', sl;
+  END IF;
+  got := pg_temp.t76_try(format(ins, bac, rd2, gen_random_uuid(), 'k', 3, 'UPLOADED'));
+  IF left(got, 5) IS DISTINCT FROM 'TY034' THEN
+    RAISE EXCEPTION 'FAIL 86d: a third raw insert at the limit read %, not TY034', got;
+  END IF;
+
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  PERFORM set_config('app.actor_id', md5('driver2')::text, true);
+  SELECT pp.id INTO pos FROM app.position pp JOIN app.vehicle vh ON vh.configuration_id = pp.configuration_id
+   WHERE vh.id = md5('t2veh1')::uuid AND pp.code = '1';
+  INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+  VALUES (t2insp, t2, md5('t2veh1')::uuid, md5('driver2')::uuid, md5('t86d-t2cli')::uuid, now(), now(), 100000);
+  INSERT INTO app.reading (id, tenant_id, inspection_id, vehicle_id, position_id, pressure_kpa)
+  VALUES (t2rd, t2, t2insp, md5('t2veh1')::uuid, pos, 750);
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  got := pg_temp.t86_fk(format(ins, bac, t2rd, gen_random_uuid(), 'k', 1, 'UPLOADED'));
+  IF got IS DISTINCT FROM '23503 photo_reading_id_fkey' THEN
+    RAISE EXCEPTION 'FAIL 86d: BAC''s row naming Second Fleet''s reading read %, not 23503 photo_reading_id_fkey', got;
+  END IF;
+
+  -- The reading an unreferenced CTE inserts is unseen by the trigger and
+  -- found by the FK at the statement's end (docs/lessons.md 2026-10-26).
+  SELECT x.vehicle_id, x.position_id INTO v, pos FROM app.reading x WHERE x.id = md5('rd1')::uuid;
+  INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+  VALUES (cteinsp, bac, v, md5('driver1')::uuid, md5('t86d-cli')::uuid, now(), now(), 100000);
+  got := pg_temp.t86_fk(format(
+    'WITH x AS (INSERT INTO app.reading (id, tenant_id, inspection_id, vehicle_id, position_id, pressure_kpa)
+                VALUES (%L, %L, %L, %L, %L, 750) RETURNING id)
+     INSERT INTO app.photo (tenant_id, reading_id, client_uuid, storage_key, captured_at, size_bytes, slot)
+     VALUES (%L, %L, gen_random_uuid(), %L, now(), 1000, 1)',
+    md5('t86d-cterd')::uuid, bac, cteinsp, v, pos, bac, md5('t86d-cterd')::uuid, 'k'));
+  IF got IS DISTINCT FROM '23503 photo_reading_id_fkey' THEN
+    RAISE EXCEPTION 'FAIL 86d: a photograph on a reading its own statement inserts read %, not 23503 photo_reading_id_fkey', got;
+  END IF;
+  RAISE NOTICE 'PASS  86d a raw insert is named, numbered and judged by the table, and a reading it cannot see is refused by name';
+END $$;
+ROLLBACK;
+
+\echo '== 86e. the app role neither edits nor deletes a photograph (rule 3, DR-011, U271)'
+BEGIN;
+DO $$
+DECLARE r record; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT x.vehicle_id, x.position_id INTO r FROM app.reading x WHERE x.id = md5('rd1')::uuid;
+  SELECT * INTO r FROM app.record_photo(md5('cli1')::uuid, r.vehicle_id, r.position_id, gen_random_uuid(), now(), 1000);
+  got := pg_temp.t76_try(format('UPDATE app.photo SET size_bytes = 2 WHERE id = %L', r.photo_id));
+  IF got IS DISTINCT FROM '42501 permission denied for table photo' THEN
+    RAISE EXCEPTION 'FAIL 86e: an UPDATE read %, not 42501', got;
+  END IF;
+  got := pg_temp.t76_try(format('DELETE FROM app.photo WHERE id = %L', r.photo_id));
+  IF got IS DISTINCT FROM '42501 permission denied for table photo' THEN
+    RAISE EXCEPTION 'FAIL 86e: a DELETE read %, not 42501', got;
+  END IF;
+  RAISE NOTICE 'PASS  86e an UPDATE and a DELETE of a photograph are refused for privilege';
+END $$;
+ROLLBACK;
+
 \echo '== 86f. each fixture tenant holds the four photograph keys once, at -infinity, at the defaults app.photo_settings falls back to'
 BEGIN;
 DO $$
@@ -19334,6 +19626,20 @@ BEGIN
   RAISE NOTICE 'PASS  86f each fixture tenant holds the four keys once at -infinity, at app.photo_settings''s defaults';
 END $$;
 ROLLBACK;
+
+\echo '== 86z. nothing section 86 staged outlives its rollback'
+DO $$
+DECLARE t uuid; n int;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    SELECT count(*) INTO n FROM app.photo;
+    IF n <> 0 THEN RAISE EXCEPTION 'FAIL 86z: tenant % holds % photographs, not 0', t, n; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  86z no fixture tenant holds a photograph';
+END $$;
+DROP FUNCTION pg_temp.t86_fk(text);
 
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
