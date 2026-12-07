@@ -27,6 +27,16 @@ const (
 	rateLimitWindow         = time.Minute
 )
 
+// The photograph upload's own pair, so a phone draining its photographs never
+// spends the submit's (TYRE-152, spec D4). A 26-position rig at two a
+// position is 52 uploads, sent one at a time, and a replay pass after a lost
+// acknowledgement doubles it; 120 drains that inside one window. The
+// address limit keeps the submit's ratio, for the same shared NAT.
+const (
+	accountPhotosPerMinute = 120
+	addressPhotosPerMinute = 10 * accountPhotosPerMinute
+)
+
 // rateLimiter is a fixed-window counter per key. In-memory and per-instance
 // on purpose: the requirement asks for a brake on a runaway or hostile
 // client, not a durable quota, and a shared store would put a network round

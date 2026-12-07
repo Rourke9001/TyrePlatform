@@ -69,7 +69,7 @@ func TestCORS(t *testing.T) {
 			wantACAO: webOrigin,
 			check: func(t *testing.T, rec *httptest.ResponseRecorder) {
 				hdr := rec.Header()
-				require.Equal(t, "GET, POST, PATCH", hdr.Get("Access-Control-Allow-Methods"))
+				require.Equal(t, "GET, POST, PATCH, PUT", hdr.Get("Access-Control-Allow-Methods"))
 				require.Equal(t, "Authorization, Content-Type", hdr.Get("Access-Control-Allow-Headers"))
 				require.Equal(t, "7200", hdr.Get("Access-Control-Max-Age"))
 				require.True(t, varyNamesOrigin(rec), "Vary: %v", hdr.Values("Vary"))

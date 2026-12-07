@@ -38,7 +38,7 @@
   "not_found": {
     "source": "go",
     "httpStatus": 404,
-    "meaning": "no such endpoint (chi's default handler, routed through the envelope), or no such unit or report in this fleet on a by-id route, where a row outside the actor's scope reads the same as a missing one"
+    "meaning": "no such endpoint (chi's default handler, routed through the envelope), or no such unit, report or photograph in this fleet on a by-id route, where a row outside the actor's scope reads the same as a missing one"
   },
   "method_not_allowed": {
     "source": "go",
@@ -48,7 +48,7 @@
   "rate_limited": {
     "source": "go",
     "httpStatus": 429,
-    "meaning": "NFR-SEC-007's per-account or per-address submit rate exceeded"
+    "meaning": "NFR-SEC-007's per-account or per-address submit rate, or photograph upload rate, exceeded"
   },
   "internal": {
     "source": "go",
@@ -59,6 +59,21 @@
     "source": "go",
     "httpStatus": 422,
     "meaning": "a request field Go refuses before the database sees it (missing, unparseable, too long, not a field of the request, or a homeDepotId outside a depot-scoped creator's depots), with Go's own message naming the field (ADR-0013); or a Postgres integrity class (23502, 23503 or 23514) or data exception (any SQLSTATE in class 22) canned so no constraint or table name reaches the wire"
+  },
+  "photo_too_large": {
+    "source": "go",
+    "httpStatus": 413,
+    "meaning": "a photograph upload whose body is larger than 1 MiB (TYRE-152, Lead's call 11)"
+  },
+  "photo_not_jpeg": {
+    "source": "go",
+    "httpStatus": 415,
+    "meaning": "a photograph upload whose body does not begin with a JPEG's start of image, an empty body included; judged by the bytes, never the Content-Type sent (TYRE-152, spec D4)"
+  },
+  "photo_store_unavailable": {
+    "source": "go",
+    "httpStatus": 503,
+    "meaning": "the photograph store cannot be written or read right now: none configured, the store refused or failed, or the replica's upload slots are all in use; the phone retries (TYRE-152, D4's rider)"
   },
   "conflict": {
     "source": "go",

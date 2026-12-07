@@ -58,6 +58,13 @@ const (
 	codeTyreAlreadyFitted   = "tyre_already_fitted"
 	codeObservationResolved = "observation_resolved"
 	codeConcurrentChange    = "concurrent_change"
+
+	codePhotoTooLarge         = "photo_too_large"
+	codePhotoNotJPEG          = "photo_not_jpeg"
+	codePhotoStoreUnavailable = "photo_store_unavailable"
+	// The upload's own use of TY033, so the phone learns the same thing
+	// about an id whether SQL or the store found it taken.
+	codePhotoTaken = "TY033"
 )
 
 // Canned replacements for messages Postgres wrote. A driver's recovery action
@@ -87,6 +94,11 @@ const (
 	msgTyreAlreadyFitted   = "that tyre is already fitted elsewhere; remove it first (D14)"
 	msgObservationResolved = "someone has already applied or dismissed that report; refresh the list"
 	msgConcurrentChange    = "another change to the same records landed at the same moment; try again"
+
+	msgPhotoTooLarge         = "the photograph is larger than 1 MiB"
+	msgPhotoNotJPEG          = "the body is not a JPEG"
+	msgPhotoStoreUnavailable = "photographs cannot be stored or read right now; try again shortly"
+	msgPhotoTaken            = "this photograph's id is already stored with different bytes (FR-OFF-011)"
 )
 
 var submitStatus = map[string]int{
