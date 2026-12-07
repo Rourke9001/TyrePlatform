@@ -56,8 +56,7 @@ a row's PR merges, close-out deletes the row (its step 5). The rows left
 keep their numbers, so a reference to a row stays right.
 
 The order is the plan's sprint order, with the database and web lanes taken
-in turn. Two things differ from the sprint table below: TYRE-432 moves ahead
-of the other sprint 2 database rows (Two ordering rules), and the tickets
+in turn. One thing differs from the sprint table below: the tickets
 that later rulings scheduled before the pilot sit after sprint 3. The order
 is a default the owner can change. The last column is not: it holds each
 row's dependencies.
@@ -97,7 +96,6 @@ their first PR and move forward with each later one.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 10 | `make pipeline T=TYRE-432` | fold 425 | database | none. It merges before BAC's tenant is provisioned (Two ordering rules) |
 | 11 | `make pipeline T=TYRE-152` | its first PR: the server, the queue and the office read | infrastructure, API, web | a role assignment on the photos container. Its ADR is ADR-0026, accepted (U257) |
 | 12 | `make pipeline T=TYRE-287` | none | database, API, web | none. Row 24's FR-RPT-030 report links to it |
 | 13 | `make pipeline T=TYRE-109` | 286 | API, web, database | none. BAC's answer on operating groups shapes the seed, not the build |
