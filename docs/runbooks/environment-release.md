@@ -1207,11 +1207,14 @@ promotion, in this order:
    ```
 
    `answered` with status 404 means the endpoint, the identity and the
-   role all work. A role takes some minutes to reach the store, so
-   `refused` with a 403 straight after the apply means wait ten minutes,
-   restart and read again; a `refused` that persists means the role is
-   missing. `unreachable` names a network or configuration fault. Lines
-   reach the workspace a few minutes after they are written.
+   role all work; the API logs it only for the code `BlobNotFound`. A role
+   takes some minutes to reach the store, so `refused` with a 403 straight
+   after the apply means wait ten minutes, restart and read again; a 403
+   `refused` that persists means the role is missing. `refused` with a 404
+   and another code, such as `ContainerNotFound`, means the URL names no
+   container the store holds. `unreachable` names a network or
+   configuration fault. Lines reach the workspace a few minutes after they
+   are written.
 
 Never apply the role before this PR's deploy: the `deploy-roles.sh` that
 ships before it refuses a deploy that finds a row outside its two, so an
