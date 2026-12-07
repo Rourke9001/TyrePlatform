@@ -142,6 +142,16 @@ var submitStatus = map[string]int{
 	"TY030": http.StatusUnprocessableEntity,
 	"TY031": http.StatusUnprocessableEntity,
 
+	// TY032 is a photograph with no reading the uploader captured; 404 so
+	// another fleet's or another user's inspection reads as unknown (000070,
+	// ADR-0026).
+	"TY032": http.StatusNotFound,
+	// TY033 is a photograph id already on another reading, a conflict the
+	// phone cannot retry past (FR-OFF-011).
+	"TY033": http.StatusConflict,
+	// TY034 is a photograph past the per-position limit (NFR-CST-006).
+	"TY034": http.StatusUnprocessableEntity,
+
 	// TY008 has no entry and never will unless configuration editing is
 	// reopened: the unit PATCH is what keeps it unreachable from the API
 	// (units.go's patchUnitRequest). An entry could carry no test able to

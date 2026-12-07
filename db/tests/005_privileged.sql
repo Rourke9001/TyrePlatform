@@ -92,6 +92,12 @@
 -- which since 000069 no row may be dated before; postgres disables
 -- configuration_not_backdated for the one INSERT, as P8 does, and the probe
 -- runs as app_login (TYRE-432).
+--
+-- P44 writes a photograph as postgres and probes an UPDATE of it after SET
+-- LOCAL ROLE to app_job and to app_writer, then as postgres, which no grant
+-- binds, to watch photo_written_once refuse it (000070, U271). P45 stages a
+-- per-position limit of 1 dated a second back, as P38 stages its key, and
+-- probes the limit as app_login (TYRE-152, NFR-CST-006).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -3090,6 +3096,98 @@ BEGIN
     RAISE EXCEPTION 'FAIL P43: with the setting off the start answered %', got;
   END IF;
   RAISE NOTICE 'PASS  P43 with the tenant''s setting off nothing blocks';
+END $$;
+ROLLBACK;
+
+\echo '== P44. TYRE-152, suite 86e: an UPDATE of a photograph is refused to app_job and app_writer by grant, and to postgres by photo_written_once (rule 3, DR-011, U271; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE r record;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT x.vehicle_id, x.position_id INTO r FROM app.reading x WHERE x.id = md5('rd1')::uuid;
+  SELECT * INTO r FROM app.record_photo(md5('cli1')::uuid, r.vehicle_id, r.position_id, md5('p44-photo')::uuid, now(), 1000);
+  IF NOT r.created THEN RAISE EXCEPTION 'FAIL P44: the photograph to probe was not created'; END IF;
+END $$;
+-- app_job is a member of app_rw, which held UPDATE on app.photo until
+-- 000070, so this probe is the one that tells the revoke apart.
+SET LOCAL ROLE app_job;
+DO $$
+DECLARE got text;
+BEGIN
+  IF current_user <> 'app_job' THEN
+    RAISE EXCEPTION 'FAIL P44: the probe runs as %, not app_job', current_user;
+  END IF;
+  got := pg_temp.t76_try(format('UPDATE app.photo SET size_bytes = 2 WHERE client_uuid = %L', md5('p44-photo')::uuid));
+  IF got IS DISTINCT FROM '42501 permission denied for table photo' THEN
+    RAISE EXCEPTION 'FAIL P44: app_job''s UPDATE read %, not 42501', got;
+  END IF;
+  RAISE NOTICE 'PASS  P44 app_job may not edit a photograph';
+END $$;
+RESET ROLE;
+-- app_writer holds no privilege on app.photo (000061), so this probe guards
+-- against a later grant to it and proves nothing about 000070.
+SET LOCAL ROLE app_writer;
+DO $$
+DECLARE got text;
+BEGIN
+  IF current_user <> 'app_writer' THEN
+    RAISE EXCEPTION 'FAIL P44: the probe runs as %, not app_writer', current_user;
+  END IF;
+  got := pg_temp.t76_try(format('UPDATE app.photo SET size_bytes = 2 WHERE client_uuid = %L', md5('p44-photo')::uuid));
+  IF got IS DISTINCT FROM '42501 permission denied for table photo' THEN
+    RAISE EXCEPTION 'FAIL P44: app_writer''s UPDATE read %, not 42501', got;
+  END IF;
+  RAISE NOTICE 'PASS  P44 app_writer may not edit a photograph';
+END $$;
+RESET ROLE;
+DO $$
+DECLARE got text;
+BEGIN
+  got := pg_temp.t76_try(format('UPDATE app.photo SET size_bytes = 2 WHERE client_uuid = %L', md5('p44-photo')::uuid));
+  IF left(got, 5) IS DISTINCT FROM 'TY035' THEN
+    RAISE EXCEPTION 'FAIL P44: postgres''s UPDATE read %, not TY035', got;
+  END IF;
+  RAISE NOTICE 'PASS  P44 photo_written_once refuses postgres, which no grant binds';
+END $$;
+ROLLBACK;
+
+\echo '== P45. TYRE-152, suite 86c: a fleet whose per-position limit is 1 is held to 1 (NFR-CST-006, rule 5; as Second Fleet, rolled back) (staged here: the limit dated before the insert''s now())'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('22222222-2222-2222-2222-222222222222', 'photo_max_per_position', '1', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE t2 constant uuid := '22222222-2222-2222-2222-222222222222';
+        insp constant uuid := md5('p45-insp')::uuid;
+        cli  constant uuid := md5('p45-cli')::uuid;
+        pos uuid; r record; got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P45: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P45: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  PERFORM set_config('app.actor_id', md5('driver2')::text, true);
+  SELECT pp.id INTO pos FROM app.position pp JOIN app.vehicle vh ON vh.configuration_id = pp.configuration_id
+   WHERE vh.id = md5('t2veh1')::uuid AND pp.code = '1';
+  INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+  VALUES (insp, t2, md5('t2veh1')::uuid, md5('driver2')::uuid, cli, now(), now(), 100000);
+  INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, pressure_kpa)
+  VALUES (t2, insp, md5('t2veh1')::uuid, pos, 750);
+  SELECT * INTO r FROM app.record_photo(cli, md5('t2veh1')::uuid, pos, gen_random_uuid(), now(), 1000);
+  IF NOT r.created THEN RAISE EXCEPTION 'FAIL P45: the first photograph was not created'; END IF;
+  got := pg_temp.t76_try(format('SELECT app.record_photo(%L, %L, %L, gen_random_uuid(), now(), 1000)', cli, md5('t2veh1')::uuid, pos));
+  IF left(got, 5) IS DISTINCT FROM 'TY034' THEN
+    RAISE EXCEPTION 'FAIL P45: a second photograph at a limit of 1 read %, not TY034', got;
+  END IF;
+  RAISE NOTICE 'PASS  P45 a fleet whose limit is 1 is held to 1';
 END $$;
 ROLLBACK;
 

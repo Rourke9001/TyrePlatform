@@ -398,5 +398,30 @@
     "httpStatus": 422,
     "meaning": "an exception assigned to a user who is not a controller, an org admin or a depot manager of the unit's home depot, or not active (TYRE-243, U264 item 1)",
     "raisedBy": ["app.exception_moves_once"]
+  },
+  "TY032": {
+    "source": "db",
+    "httpStatus": 404,
+    "meaning": "a photograph with no reading to attach to: no reading of an inspection the bound user captured matches its inspection, unit and position, or a raw insert by a user who did not capture the reading's inspection; another fleet's inspection and another user's read the same as an unknown one (TYRE-152, ADR-0026)",
+    "raisedBy": ["app.record_photo", "app.photo_is_held_to_its_reading"]
+  },
+  "TY033": {
+    "source": "db",
+    "httpStatus": 409,
+    "meaning": "a photograph's id already recorded on another reading (FR-OFF-011). Also the upload route's own code when the id is already stored with bytes of another length, so the phone learns the same thing about the same id (TYRE-152)",
+    "raisedBy": ["app.record_photo"]
+  },
+  "TY034": {
+    "source": "db",
+    "httpStatus": 422,
+    "meaning": "a photograph past the fleet's per-position limit, photo_max_per_position in force now (NFR-CST-006, TYRE-152)",
+    "raisedBy": ["app.photo_is_held_to_its_reading"]
+  },
+  "TY035": {
+    "source": "db",
+    "httpStatus": null,
+    "meaning": "a photograph's record edited, from any role; it is written once (DR-011, U271, TYRE-152)",
+    "note": "the app role holds no UPDATE on app.photo and no route edits one, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
+    "raisedBy": ["app.photo_is_written_once"]
   }
 }
