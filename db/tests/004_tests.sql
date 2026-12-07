@@ -20061,7 +20061,19 @@ BEGIN
                           'kind=RETREAD_RETURNED; recorded_by_name=Nomsa' THEN
     RAISE EXCEPTION 'FAIL 87h: events naming an open job and a rejection''s RETURNED read %', got;
   END IF;
-  RAISE NOTICE 'PASS  87h a breakdown dispatch and its return to stock carry no job, the return is not a retread return, and an event naming an open job or a RETURNED naming a rejection carries none of the job''s figures';
+  -- A job's figures are its own tyre's: an event on another tyre naming a
+  -- returned job, either answer, reads none of them.
+  ot := pg_temp.t87_tyre('oj', 'IN_STOCK');
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, to_state, payload) VALUES
+    (bac, ot, 'RETURNED', app.tenant_day_instant(today - 2), 'IN_STOCK', jsonb_build_object('retread_job_id', job)),
+    (bac, ot, 'SCRAPPED', app.tenant_day_instant(today - 1), 'SCRAPPED', jsonb_build_object('retread_job_id', rjob));
+  SELECT string_agg(pg_temp.t87_line(to_jsonb(h)), ' | ' ORDER BY h.occurred_at) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = ot;
+  IF got IS DISTINCT FROM 'kind=RETREAD_RETURNED; recorded_by_name=Nomsa | '
+                          'kind=SCRAPPED; recorded_by_name=Nomsa; casing_rejected=false' THEN
+    RAISE EXCEPTION 'FAIL 87h: events on another tyre naming a returned job read %', got;
+  END IF;
+  RAISE NOTICE 'PASS  87h a breakdown dispatch and its return to stock carry no job, the return is not a retread return, and an event naming an open job, another tyre''s job or a RETURNED naming a rejection carries none of the job''s figures';
 
   -- 87i. A type with no word is an entry, and a malformed payload is absent.
   SELECT format('%s/%s', h.kind_rank, pg_temp.t87_line(to_jsonb(h))) INTO got
