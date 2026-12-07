@@ -82,6 +82,11 @@ recommended.
    of done's "reachable from FR-RPT-030's report entry point" is met by that
    link, not in this PR.
 
+Two later answers came from review findings, each taken as recommended. U275:
+a retread job is final once returned, held by a guard that refuses any change
+to a returned job, so the return's entry keeps its figures. U276: the same
+guard holds an open job to the columns its return writes.
+
 Unopposed default, stated with the questions: the history shows only what was
 recorded. A tyre with no receipt on record starts at its first fitment or
 reading, and no "received" entry is invented for it.
@@ -141,7 +146,11 @@ reading, and no "received" entry is invented for it.
   Adding a table; suite check 8b, `db/tests/004_tests.sql:357-377`, runs
   every `app` view against another tenant by that column).
 - It is a new migration pair, 000071. It adds no table, function or grant
-  unless Left to the builder says so. Migrations 000068 to 000070 each ship a
+  unless Left to the builder says so, beside the guard the owner ordered
+  (U275, U276): the trigger function `app.retread_job_returns_once()` and its
+  trigger on `app.retread_job`. It also adds the unique index
+  `casing_valuation_one_per_job`, so one casing valuation cites a job.
+  Migrations 000068 to 000070 each ship a
   `db/tests/migration/0000NN_catalogue.sql`, which
   `scripts/provision-tenant.test.sh` uses to prove the down file restores the
   catalogue; 000071 follows them.
