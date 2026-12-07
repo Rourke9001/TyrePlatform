@@ -5,6 +5,7 @@ import { bearerMode, stampSubject } from "../api/token";
 import { useGateFailure } from "../auth/actorContext";
 import type { OutboxEntry } from "./outbox";
 import { listOutbox } from "./outbox";
+import { photoSummary, type PhotoSummary } from "./photoQueue";
 import { mayCarry } from "./sendRules";
 
 // One shared empty array, so a snapshot taken before the first emission keeps
@@ -53,4 +54,31 @@ export function useSignInToSend(entries: OutboxEntry[]): number {
   if (!bearerMode() || gateShowing) return 0;
   const me = stampSubject();
   return entries.filter((e) => holdsForSignIn(e, me)).length;
+}
+
+const NO_PHOTOS: PhotoSummary = { waiting: 0, failed: [] };
+
+// The band's photograph lines, live as useOutbox is. photoSummary reads the
+// outbox's keys as well as the photographs, so a queued draft moves its
+// photographs into the count (TYRE-152).
+export function usePhotoQueue(): PhotoSummary {
+  const held = useRef<PhotoSummary>(NO_PHOTOS);
+  const subscribe = useCallback((changed: () => void) => {
+    const subscription = liveQuery(() => photoSummary()).subscribe(
+      (summary) => {
+        held.current = summary;
+        changed();
+      },
+      () => {
+        held.current = NO_PHOTOS;
+        changed();
+      },
+    );
+    return () => subscription.unsubscribe();
+  }, []);
+  return useSyncExternalStore(
+    subscribe,
+    () => held.current,
+    () => NO_PHOTOS,
+  );
 }

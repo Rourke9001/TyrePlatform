@@ -8,6 +8,8 @@ import {
   dropPhotos,
   flushPhotos,
   keepPhotosOnQueue,
+  photoCount,
+  photoStamps,
   photoTable,
   releasePhotos,
 } from "./photoQueue";
@@ -295,9 +297,12 @@ export async function flushOutbox(opts: SendOptions = {}): Promise<void> {
 // (spec section 4, TYRE-317); the send guard never relies on this.
 export async function heldStamps(): Promise<string[]> {
   try {
-    const [draft, entries] = await Promise.all([loadDraft(), listOutbox()]);
+    const [draft, entries, photos] = await Promise.all([loadDraft(), listOutbox(), photoStamps()]);
     const rows = [...(draft ? [draft] : []), ...entries];
-    return rows.flatMap((r) => (!r.legacy && r.driverSubject !== null ? [r.driverSubject] : []));
+    const stamps = rows.flatMap((r) =>
+      !r.legacy && r.driverSubject !== null ? [r.driverSubject] : [],
+    );
+    return [...stamps, ...photos];
   } catch {
     return [];
   }
@@ -317,6 +322,8 @@ export interface HeldDraft {
 export interface HeldWork {
   draft: HeldDraft | null;
   entries: number;
+  // Every photograph on the phone, a draft's included (U270, TYRE-152).
+  photos: number;
 }
 
 function heldDraftOf(draft: Draft | undefined): HeldDraft | null {
@@ -330,14 +337,15 @@ export async function readHeldDraft(): Promise<HeldDraft | null> {
   return heldDraftOf(await loadDraft());
 }
 
-// PD-S3: a draft and every outbox entry, whatever its state. The draft is
+// PD-S3: a draft, every outbox entry, whatever its state, and every
+// photograph (U270). The draft is
 // reported apart, because it never sends by itself and the sign-out refusal
 // names a different fix for it (U108).
 // Rejects, unlike heldCount, so a caller can tell a dead store from an empty
 // one (TYRE-154, spec section 4).
 export async function readHeldWork(): Promise<HeldWork> {
-  const [draft, entries] = await Promise.all([loadDraft(), table().count()]);
-  return { draft: heldDraftOf(draft), entries };
+  const [draft, entries, photos] = await Promise.all([loadDraft(), table().count(), photoCount()]);
+  return { draft: heldDraftOf(draft), entries, photos };
 }
 
 // A failed read is nothing held, which sign-out relies on (spec section 4,
@@ -346,7 +354,7 @@ export async function heldCount(): Promise<HeldWork> {
   try {
     return await readHeldWork();
   } catch {
-    return { draft: null, entries: 0 };
+    return { draft: null, entries: 0, photos: 0 };
   }
 }
 

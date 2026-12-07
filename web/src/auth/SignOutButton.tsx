@@ -9,9 +9,29 @@ import { Button } from "../ui/Button";
 import { signOut } from "./oidc";
 import "./auth.css";
 
+// U270: photographs alone get their own sentence; beside an inspection they
+// are named after it.
+function photosHeld(photos: number): string {
+  return photos === 1
+    ? "You can't sign out yet. 1 photo is still on this phone. Sign out once it has sent, or remove it if it could not be sent."
+    : `You can't sign out yet. ${photos} photos are still on this phone. Sign out once they have sent, or remove any that could not be sent.`;
+}
+
+function stillHeld(work: HeldWork): string {
+  const { draft, entries, photos } = work;
+  if (draft === null && entries === 0) return photosHeld(photos);
+  const also =
+    photos === 0
+      ? ""
+      : photos === 1
+        ? " 1 photo is on this phone too."
+        : ` ${photos} photos are on this phone too.`;
+  return inspectionsHeld(work) + also;
+}
+
 // U108: the refusal names the fix. A draft never sends by itself, so for a
 // draft the fix is to finish it.
-function stillHeld({ draft, entries }: HeldWork): string {
+function inspectionsHeld({ draft, entries }: HeldWork): string {
   const open = "You can't sign out yet. An inspection is still open on this phone.";
   if (entries === 0) return `${open} Finish it, then sign out.`;
   if (draft !== null) {
@@ -24,10 +44,11 @@ function stillHeld({ draft, entries }: HeldWork): string {
     : `You can't sign out yet. ${entries} inspections are still on this phone. Sign out once they have sent, or remove any the office refused.`;
 }
 
-// PD-S3: refused while anything is held, a draft or an outbox entry in any
-// state. The guard lives here and not in signOut(), because the U104 undo
-// has to sign a person out while another driver's work is held. A storage
-// read that fails holds nothing, so sign-out goes ahead (heldCount).
+// PD-S3: refused while anything is held, a draft, an outbox entry in any
+// state or a photograph (U270). The guard lives here and not in signOut(),
+// because the U104 undo has to sign a person out while another driver's work
+// is held. A storage read that fails holds nothing, so sign-out goes ahead
+// (heldCount).
 // NFR-USE-004: the driver's bar takes the glove size; the manager's header
 // keeps the 44px floor.
 export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
@@ -47,7 +68,7 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
     setHeld(null);
     try {
       const work = await heldCount();
-      if (work.draft !== null || work.entries > 0) {
+      if (work.draft !== null || work.entries > 0 || work.photos > 0) {
         setHeld(work);
         return;
       }

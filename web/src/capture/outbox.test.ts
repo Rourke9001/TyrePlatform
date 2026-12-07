@@ -5,6 +5,7 @@ import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { RuntimeConfigError } from "../api/runtimeConfig";
 import { SUBJECT_KEY, sender } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
+import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
 import { clearDraft, db, loadDraft, savePosition, startDraft } from "./draft";
 import {
@@ -31,6 +32,7 @@ beforeEach(async () => {
   await db.open();
   await clearDraft();
   await db.table("outbox").clear();
+  await db.table("photos").clear();
   setDevActorId(DRIVER);
 });
 
@@ -528,7 +530,21 @@ describe("the driver stamp (U104)", () => {
         legacy: false,
       },
       entries: 2,
+      photos: 0,
     });
+  });
+
+  // U104: a photograph's stamp is held work too (TYRE-152), a legacy one's
+  // nobody's.
+  it("lists a photograph's stamp, and not a legacy photograph's", async () => {
+    await db
+      .table("photos")
+      .bulkPut([
+        heldPhoto({ driverSubject: "oid-photo" }),
+        heldPhoto({ driverSubject: null, legacy: true }),
+      ]);
+    expect(await heldStamps()).toEqual(["oid-photo"]);
+    expect((await heldCount()).photos).toBe(2);
   });
 
   // A latched or unconfigured store throws from the credential before the
@@ -625,7 +641,7 @@ describe("heldStamps and heldCount when storage fails (spec section 4)", () => {
     vi.spyOn(db.table("outbox"), "count").mockRejectedValue(new Error("blocked"));
 
     expect(await heldStamps()).toEqual([]);
-    expect(await heldCount()).toEqual({ draft: null, entries: 0 });
+    expect(await heldCount()).toEqual({ draft: null, entries: 0, photos: 0 });
   });
 });
 
@@ -648,13 +664,14 @@ describe("readHeldWork (TYRE-154)", () => {
         legacy: false,
       },
       entries: 1,
+      photos: 0,
     });
   });
 
   it("rejects where heldCount reads nothing held", async () => {
     vi.spyOn(db.table("outbox"), "count").mockRejectedValue(new Error("blocked"));
     await expect(readHeldWork()).rejects.toThrow();
-    expect(await heldCount()).toEqual({ draft: null, entries: 0 });
+    expect(await heldCount()).toEqual({ draft: null, entries: 0, photos: 0 });
   });
 });
 

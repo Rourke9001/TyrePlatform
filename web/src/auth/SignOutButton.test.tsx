@@ -10,7 +10,7 @@ import { SignOutButton } from "./SignOutButton";
 import { ApiError } from "../api/apiError";
 import { clearDraft, db, startDraft } from "../capture/draft";
 import type { HeldWork } from "../capture/outbox";
-import { me } from "../test/fixtures";
+import { heldPhoto, me } from "../test/fixtures";
 import authCss from "./auth.css?raw";
 
 vi.mock("./oidc", () => ({
@@ -38,6 +38,7 @@ beforeEach(async () => {
   await db.open();
   await clearDraft();
   await db.table("outbox").clear();
+  await db.table("photos").clear();
 });
 
 afterEach(() => {
@@ -137,6 +138,46 @@ describe("SignOutButton (PD-S3)", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/still on this phone/);
   });
 
+  // U270: a photograph not yet sent holds sign-out too, and the refusal
+  // says so (TYRE-152, spec D7).
+  async function refusal(): Promise<string> {
+    const { unmount } = renderButton();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+    let text = "";
+    await vi.waitFor(() => {
+      text = screen.getByRole("status").textContent ?? "";
+      expect(text).not.toBe("");
+    });
+    unmount();
+    return text;
+  }
+
+  it("refuses while only photographs are held, in the singular and the plural", async () => {
+    await db.table("photos").put(heldPhoto({ clientUuid: "ph1" }));
+    expect(await refusal()).toBe(
+      "You can't sign out yet. 1 photo is still on this phone. Sign out once it has sent, or remove it if it could not be sent.",
+    );
+    await db.table("photos").put(heldPhoto({ clientUuid: "ph2" }));
+    expect(await refusal()).toBe(
+      "You can't sign out yet. 2 photos are still on this phone. Sign out once they have sent, or remove any that could not be sent.",
+    );
+    const oidc = await import("./oidc");
+    expect(oidc.signOut).not.toHaveBeenCalled();
+  });
+
+  it("adds the photographs to an inspection's refusal", async () => {
+    await db.table("outbox").put(heldEntry("u1", "queued"));
+    await db.table("photos").put(heldPhoto({ clientUuid: "ph1" }));
+    expect(await refusal()).toBe(
+      "You can't sign out yet. 1 inspection is still on this phone. Sign out once it has sent, or remove it if the office refused it. 1 photo is on this phone too.",
+    );
+    await openDraft();
+    await db.table("photos").put(heldPhoto({ clientUuid: "ph2" }));
+    expect(await refusal()).toBe(
+      "You can't sign out yet. An inspection is still open on this phone. Finish it. 1 more inspection is on this phone too. Sign out once they have all sent, or remove any the office refused. 2 photos are on this phone too.",
+    );
+  });
+
   it("signs out when nothing is held", async () => {
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
@@ -223,7 +264,7 @@ describe("SignOutButton (PD-S3)", () => {
     await user.click(button);
     expect(button).toHaveAttribute("aria-disabled", "true");
     await user.click(button);
-    release({ draft: null, entries: 0 });
+    release({ draft: null, entries: 0, photos: 0 });
     const oidc = await import("./oidc");
     await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(1));
     expect(outbox.heldCount).toHaveBeenCalledTimes(1);
@@ -246,7 +287,7 @@ describe("SignOutButton (PD-S3)", () => {
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).toHaveAccessibleName("Sign out");
 
-    release({ draft: null, entries: 0 });
+    release({ draft: null, entries: 0, photos: 0 });
     await vi.waitFor(() => expect(button).toHaveAccessibleName("Signing out…"));
     expect(button).toHaveAttribute("aria-disabled", "true");
   });
@@ -348,6 +389,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
         legacy: false,
       },
       entries: 0,
+      photos: 0,
     });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
@@ -392,6 +434,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
         legacy,
       },
       entries: 0,
+      photos: 0,
     });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
@@ -403,7 +446,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
 
   it("offers no link when only outbox entries are held", async () => {
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockResolvedValue({ draft: null, entries: 2 });
+    vi.spyOn(outbox, "heldCount").mockResolvedValue({ draft: null, entries: 2, photos: 0 });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
 

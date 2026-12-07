@@ -9,6 +9,7 @@ import type { Me } from "../auth/me";
 import type { FitmentHistoryRow, OpenFitment, Unit, UnitPosition } from "../api/units";
 import type { DashboardBody, ExceptionRow, SpareRow, TyreAtRisk } from "../api/dashboard";
 import type { ExceptionRecord } from "../api/exceptions";
+import type { PhotoRow } from "../capture/photoQueue";
 import type { InspectionDetail, InspectionReading, UnitInspection } from "../api/inspections";
 import type { Money } from "../api/money";
 import type { CaptureContext } from "../capture/captureContext";
@@ -663,5 +664,30 @@ export function exceptionRecord(
       },
     ],
     ...rest,
+  };
+}
+
+// A photograph row as the phone's queue holds one (TYRE-152), not yet due,
+// so a mount flush leaves it where the test put it.
+export function heldPhoto(over: Partial<PhotoRow> = {}): PhotoRow {
+  return {
+    clientUuid: crypto.randomUUID(),
+    inspectionClientUuid: "insp-1",
+    vehicleId: "v1",
+    positionId: "p1",
+    capturedAt: "2026-12-07T08:00:00.000Z",
+    bytes: new Uint8Array([0xff, 0xd8, 0xff]).buffer,
+    sizeBytes: 3,
+    fleetNumber: null,
+    driverSubject: "oid-driver-1",
+    legacy: false,
+    state: "held",
+    addedAt: 1,
+    attempts: 0,
+    nextAttemptAt: Date.now() + 3_600_000,
+    lastStatus: null,
+    lastCode: null,
+    lastError: null,
+    ...over,
   };
 }

@@ -3,11 +3,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ActorContext } from "../auth/actorContext";
-import { me } from "../test/fixtures";
+import { heldPhoto, me } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
-import { db } from "./draft";
+import { clearDraft, db, savePosition, startDraft } from "./draft";
 import type { OutboxEntry, OutboxState } from "./outbox";
-import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY } from "./outbox";
+import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY, queueDraft } from "./outbox";
 import { OutboxIndicator } from "./OutboxIndicator";
 import type { SubmitPayload } from "./payload";
 
@@ -36,6 +36,7 @@ function entry(
 }
 
 const outbox = () => db.table<OutboxEntry, string>("outbox");
+const photos = () => db.table("photos");
 
 // A start that fails, as it does with no signal, so the failure line shows.
 vi.mock("../auth/oidc", () => ({
@@ -45,6 +46,8 @@ vi.mock("../auth/oidc", () => ({
 beforeEach(async () => {
   await db.open();
   await outbox().clear();
+  await photos().clear();
+  await clearDraft();
   // The fixtures are stamped for this driver, and the band words another
   // driver's entry apart (U104).
   window.localStorage.setItem("tyre.dev.user-id", "oid-driver-1");
@@ -59,6 +62,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   window.localStorage.clear();
   await outbox().clear();
+  await photos().clear();
+  await clearDraft();
 });
 
 describe("OutboxIndicator", () => {
@@ -509,5 +514,91 @@ describe("the sign-in line", () => {
       </ActorContext.Provider>,
     );
     expect(await screen.findByText("Sign in to send 1 inspection")).toBeInTheDocument();
+  });
+});
+
+// TYRE-152 (spec D7): the photograph lines. The copy is the spec's proposal;
+// the capture slice owns the final words.
+describe("photographs in the band", () => {
+  it("counts a photograph waiting with no inspection beside it, and Sync now sends it", async () => {
+    await photos().put(heldPhoto({ state: "queued" }));
+    render(<OutboxIndicator />);
+    expect(await screen.findByText("1 photo waiting to send")).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sync now" }));
+
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true),
+    );
+  });
+
+  it("counts photographs in words beside the inspections", async () => {
+    await outbox().put(entry("u-q", "queued"));
+    await photos().bulkPut([
+      heldPhoto({ inspectionClientUuid: "u-q" }),
+      heldPhoto({ state: "sending", inspectionClientUuid: "other" }),
+    ]);
+    render(<OutboxIndicator />);
+    expect(await screen.findByText("2 photos waiting to send")).toBeInTheDocument();
+    expect(screen.getByText("1 inspection waiting to send")).toBeInTheDocument();
+  });
+
+  it("names a photograph that could not be sent and removes it on confirmation", async () => {
+    const user = userEvent.setup();
+    const row = heldPhoto({ state: "failed", fleetNumber: "T1", nextAttemptAt: 0 });
+    await photos().put(row);
+    render(<OutboxIndicator />);
+
+    expect(await screen.findByText("1 photo could not be sent")).toHaveAttribute("role", "alert");
+    await user.click(screen.getByRole("button", { name: "Remove the photo of T1" }));
+    expect(
+      screen.getByRole("group", { name: /remove this photo from the phone/i }),
+    ).toHaveTextContent("It will not be sent to the office.");
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+
+    await waitFor(async () => expect(await photos().count()).toBe(0));
+  });
+
+  it("calls a photograph with no fleet number this photo", async () => {
+    await photos().put(heldPhoto({ state: "failed", nextAttemptAt: 0 }));
+    render(<OutboxIndicator />);
+    expect(await screen.findByRole("button", { name: "Remove this photo" })).toBeInTheDocument();
+  });
+
+  it("renders no line for a draft's photograph, and counts it once the draft is queued", async () => {
+    const draft = await startDraft({
+      driverSubject: "oid-driver-1",
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: "2026-12-07T06:00:00Z",
+    });
+    await savePosition({
+      positionId: "p1",
+      vehicleId: "v1",
+      tyreId: null,
+      treads: [13, 13, 14],
+      pressureKpa: 800,
+      pressureTemperature: "COLD",
+      damageFlag: false,
+      note: null,
+      seconds: 6,
+      warnings: [],
+    });
+    await photos().put(heldPhoto({ inspectionClientUuid: draft.clientUuid }));
+    const { container } = render(<OutboxIndicator />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(container).toBeEmptyDOMElement();
+
+    await queueDraft({
+      granularityMm: 1,
+      deviceId: "d",
+      appVersion: "0",
+      totalPositions: 1,
+      submittedAt: "2026-12-07T06:05:00Z",
+    });
+
+    expect(await screen.findByText("1 photo waiting to send")).toBeInTheDocument();
+    expect(screen.getByText("1 inspection waiting to send")).toBeInTheDocument();
   });
 });
