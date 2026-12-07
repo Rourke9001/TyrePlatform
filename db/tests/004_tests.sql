@@ -19641,6 +19641,439 @@ BEGIN
 END $$;
 DROP FUNCTION pg_temp.t86_fk(text);
 
+\echo '== 87. TYRE-287: one tyre''s history is every entry recorded about it, once each, in a total order, from the view TYRE-320 will read (FR-TYR-015, FR-RPT-030, FR-FIT-009, FR-FIT-016, FR-FIT-022, FR-INS-012, FR-OFF-016, U227, U253; as BAC, staged cases rolled back)'
+
+-- A position of md5('veh1')'s configuration by its code (t83_pos's body).
+CREATE FUNCTION pg_temp.t87_pos(p_code text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT p.id FROM app.position p
+    JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+   WHERE v.id = md5('veh1')::uuid AND p.code = p_code;
+$fn$;
+
+CREATE FUNCTION pg_temp.t87_tyre(p_name text, p_state app.tyre_state) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state)
+  VALUES (md5('t87' || p_name)::uuid, app.current_tenant_id(), 'T87-' || upper(p_name),
+          md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, p_state);
+  RETURN md5('t87' || p_name)::uuid;
+END $fn$;
+
+-- One history row as 'column=value' for every fact it carries, in the view's
+-- column order, so a line compared whole also pins every fact it leaves out
+-- as absent (spec, Anti-goals). The ids and instants are checked apart.
+CREATE FUNCTION pg_temp.t87_line(p_row jsonb) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT string_agg(u.k || '=' || (p_row ->> u.k), '; ' ORDER BY u.o)
+    FROM unnest(ARRAY['kind', 'recorded_by_name', 'depot_name', 'invoice_number', 'display_code',
+                      'marked', 'fleet_number', 'position_code', 'from_fleet_number',
+                      'from_position_code', 'tread_mm', 'odometer_km', 'distance_km',
+                      'distance_source', 'mount_orientation', 'removal_reason', 'reason',
+                      'backdate_reason', 'report_reference', 'retread_cost', 'casing_value',
+                      'turnaround_days', 'previous_pattern_name', 'pattern_name', 'retread_count',
+                      'casing_rejected', 'proceeds', 'inspection_state', 'measurements', 'anatomy',
+                      'orientation_known', 'pressure_kpa', 'pressure_temperature', 'damage_flag',
+                      'damage_type', 'wear_pattern', 'note', 'void_reason', 'voided_by_name',
+                      'fitment_differs']) WITH ORDINALITY u(k, o)
+   WHERE p_row ->> u.k IS NOT NULL;
+$fn$;
+
+-- A tyre's lines in the view's order, oldest first.
+CREATE FUNCTION pg_temp.t87_lines(p_tyre uuid) RETURNS text[]
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  RETURN (SELECT COALESCE(array_agg(pg_temp.t87_line(to_jsonb(h))
+                                    ORDER BY h.occurred_at, h.recorded_at, h.kind_rank, h.entry_id), '{}')
+            FROM app.v_tyre_history h WHERE h.tyre_id = p_tyre);
+END $fn$;
+
+-- Raises naming the first line that differs, so a failure reads as one entry.
+CREATE FUNCTION pg_temp.t87_expect(p_case text, p_got text[], p_want text[]) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  FOR i IN 1..greatest(cardinality(p_got), cardinality(p_want)) LOOP
+    IF p_got[i] IS DISTINCT FROM p_want[i] THEN
+      RAISE EXCEPTION 'FAIL %: entry % reads "%", not "%"', p_case, i,
+        COALESCE(p_got[i], 'nothing'), COALESCE(p_want[i], 'nothing');
+    END IF;
+  END LOOP;
+END $fn$;
+
+\echo '== 87a. the history is an invoker view carrying tenant_id that took no grant of its own (rule 1, db/CLAUDE.md, Adding a view)'
+DO $$
+DECLARE got text;
+BEGIN
+  SELECT format('%s:%s:%s:%s', c.relkind, COALESCE(c.reloptions::text, 'missing'),
+                EXISTS (SELECT 1 FROM pg_attribute a
+                         WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped),
+                c.relacl IS NOT DISTINCT FROM (SELECT r.relacl FROM pg_class r
+                                                WHERE r.oid = 'app.v_inspection_reading'::regclass))
+    INTO got
+    FROM pg_class c WHERE c.oid = to_regclass('app.v_tyre_history');
+  IF got IS DISTINCT FROM 'v:{security_invoker=true}:t:t' THEN
+    RAISE EXCEPTION 'FAIL 87a: app.v_tyre_history reads %, not an invoker view carrying tenant_id with the default grants', COALESCE(got, 'absent');
+  END IF;
+  RAISE NOTICE 'PASS  87a app.v_tyre_history is an invoker view carrying tenant_id with only the default grants';
+END $$;
+
+\echo '== 87b. the fixture''s history is its 27 raw fitments and its 53 readings, and a fixture tyre reads its fit and two readings in order (as BAC)'
+DO $$
+DECLARE got text; n int; m int; h record; i int := 0;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT string_agg(k.kind || ':' || k.n, ',' ORDER BY k.kind) INTO got
+    FROM (SELECT kind, count(*) AS n FROM app.v_tyre_history GROUP BY kind) k;
+  IF got IS DISTINCT FROM 'FITTED:27,READING:53' THEN
+    RAISE EXCEPTION 'FAIL 87b: the fixture''s history holds %, not FITTED:27,READING:53', got;
+  END IF;
+  SELECT count(*) FILTER (WHERE kind = 'READING') INTO n FROM app.v_tyre_history;
+  SELECT count(*) INTO m FROM app.reading WHERE tyre_id IS NOT NULL;
+  IF n <> m THEN
+    RAISE EXCEPTION 'FAIL 87b: the history holds % readings, the readings naming a tyre are %', n, m;
+  END IF;
+  SELECT count(*) FILTER (WHERE tyre_id IS NULL), count(*) - count(DISTINCT (tyre_id, entry_id)) INTO n, m
+    FROM app.v_tyre_history;
+  IF n <> 0 OR m <> 0 THEN
+    RAISE EXCEPTION 'FAIL 87b: % rows name no tyre and % repeat a (tyre_id, entry_id), not 0 and 0', n, m;
+  END IF;
+  FOR h IN SELECT * FROM app.v_tyre_history WHERE tyre_id = md5('tyre1')::uuid
+            ORDER BY occurred_at, recorded_at, kind_rank, entry_id LOOP
+    i := i + 1;
+    got := CASE i
+      WHEN 1 THEN format('%s/%s/%s/%s/%s/%s/%s/%s', h.kind, h.fleet_number, h.position_code, h.tread_mm,
+                         h.odometer_km, h.mount_orientation, COALESCE(h.recorded_by_name, 'null'),
+                         COALESCE(h.backdate_reason, 'null'))
+      ELSE format('%s/%s/%s/%s/%s/%s/%s/%s/%s/%s/%s', h.kind, h.inspection_id = md5('insp' || (i - 2))::uuid,
+                  h.fleet_number, h.position_code, h.tread_mm, h.measurements, h.anatomy, h.orientation_known,
+                  h.inspection_state, h.fitment_differs, h.recorded_by_name) END;
+    IF got IS DISTINCT FROM (CASE i
+         WHEN 1 THEN 'FITTED/HORSE/1/25.0/380000/UNKNOWN/null/null'
+         WHEN 2 THEN 'READING/t/HORSE/1/13.5/{13.5,13.5,14.5}/{OUTER,CENTRE,INNER}/f/SYNCED/f/Melusi'
+         WHEN 3 THEN 'READING/t/HORSE/1/13.0/{13.0,13.0,14.0}/{OUTER,CENTRE,INNER}/f/SYNCED/f/Melusi'
+       END) THEN
+      RAISE EXCEPTION 'FAIL 87b: tyre1''s entry % reads %', i, got;
+    END IF;
+  END LOOP;
+  IF i <> 3 THEN
+    RAISE EXCEPTION 'FAIL 87b: tyre1 holds % entries, not 3', i;
+  END IF;
+  RAISE NOTICE 'PASS  87b the fixture reads its 27 raw fitments and 53 readings, each once, and tyre1 its fit then its two readings';
+END $$;
+
+\echo '== 87c to 87j. a tyre taken through its whole life, and the edge cases beside it (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac  constant uuid := '11111111-1111-1111-1111-111111111111';
+  t87h constant uuid := md5('t87h')::uuid;
+  tz text; today date; jhb text; pt1_name text; rt uuid; rt_name text; d_rt uuid; d_rs uuid;
+  ty uuid; code text; other uuid; x uuid; rej uuid; old uuid; brk uuid;
+  job uuid; rjob uuid; ojob uuid; fx uuid; i1 uuid; r1 uuid; i2 uuid; r2 uuid; i3 uuid; r3 uuid;
+  xr uuid; got text; n int; m int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = bac;
+  today := app.tenant_today(tz);
+  SELECT d.name INTO jhb FROM app.depot d WHERE d.id = md5('depot1')::uuid;
+  SELECT p.name INTO pt1_name FROM app.tyre_pattern p WHERE p.id = md5('pt1')::uuid;
+  rt := pg_temp.retread_pattern();
+  SELECT p.name INTO rt_name FROM app.tyre_pattern p WHERE p.id = rt;
+  INSERT INTO app.depot (tenant_id, name, type) VALUES (bac, 'T87 Retreaders', 'RETREADER') RETURNING id INTO d_rt;
+  INSERT INTO app.depot (tenant_id, name, type) VALUES (bac, 'T87 Roadside', 'BREAKDOWN_SUPPLIER') RETURNING id INTO d_rs;
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
+  SELECT t87h, bac, 'T87-H', 'T87H GP', v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+
+  -- 1, 2. Received under GENERATED, then the issued code marked a day later.
+  SELECT q.tyre_id, q.display_code INTO ty, code
+    FROM app.receive_tyres(jsonb_build_object(
+           'size_id', md5('sz1')::uuid, 'pattern_id', md5('pt1')::uuid, 'new_tread_mm', '25.0',
+           'received_date', today - 40, 'purchase_price', '4000.00', 'cost_source', 'INVOICE',
+           'invoice_number', 'T87-INV', 'depot_id', md5('depot1')::uuid)) q;
+  PERFORM app.mark_code_on_sidewall(ty, NULL, today - 39);
+  -- 3. Fitted beside another casing.
+  other := pg_temp.t87_tyre('other', 'IN_STOCK');
+  PERFORM app.fit_tyre(ty, t87h, pg_temp.t87_pos('1'), 24.0, 'MARK_OUTBOARD', 100000,
+                       p_reason => 'T87 fitted from the job card', p_occurred_on => today - 38);
+  PERFORM app.fit_tyre(other, t87h, pg_temp.t87_pos('2'), 24.0, 'MARK_OUTBOARD', 100000,
+                       p_reason => 'T87 setup', p_occurred_on => today - 38);
+  -- 4. R1, planted in this transaction, so the seal admits it (TY020).
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at)
+  VALUES (bac, t87h, md5('driver1')::uuid, gen_random_uuid(),
+          app.tenant_day_instant(today - 30) + interval '10 hours' - interval '5 minutes',
+          app.tenant_day_instant(today - 30) + interval '10 hours')
+  RETURNING id INTO i1;
+  INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa, pressure_temperature)
+  VALUES (bac, i1, t87h, pg_temp.t87_pos('1'), ty, 820, 'COLD') RETURNING id INTO r1;
+  INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, orientation_known)
+  VALUES (bac, r1, 1, 20.0, 'OUTER', true), (bac, r1, 2, 19.5, 'CENTRE', true), (bac, r1, 3, 20.5, 'INNER', true);
+  -- 5. The swap.
+  PERFORM app.rotate_tyres(t87h,
+            jsonb_build_array(
+              jsonb_build_object('tyre_id', ty, 'to_position_id', pg_temp.t87_pos('2'), 'tread_mm', 18.0),
+              jsonb_build_object('tyre_id', other, 'to_position_id', pg_temp.t87_pos('1'), 'tread_mm', 18.5)),
+            jsonb_build_object(t87h::text, 110000),
+            p_backdate_reason => 'T87 rotated from the job card', p_occurred_on => today - 25);
+  -- 6. A capture naming x where the fitment record has other (FR-OFF-016).
+  x := pg_temp.t87_tyre('x', 'IN_STOCK');
+  SELECT s.inspection_id INTO i3 FROM app.submit_inspection(jsonb_set(
+           pg_temp.t76_capture(ARRAY[t87h], now() - interval '3 minutes', now() - interval '2 minutes'),
+           '{readings,0,tyre_id}', to_jsonb(x))) s;
+  SELECT r.id INTO xr FROM app.reading r WHERE r.inspection_id = i3;
+  -- 7 to 10. Removed, sent, the other casing removed under the word, back retreaded.
+  SELECT f.id INTO fx FROM app.fitment f WHERE f.tyre_id = ty AND f.removed_at IS NULL;
+  PERFORM app.remove_tyre(fx, 'worn_to_threshold', 6.0, 115000,
+                          p_backdate_reason => 'T87 removed from the job card', p_occurred_on => today - 20);
+  SELECT d.retread_job_id INTO job FROM app.dispatch_tyre(ty, 'AT_RETREADER', d_rt, today - 18) d;
+  SELECT f.id INTO fx FROM app.fitment f WHERE f.tyre_id = other AND f.removed_at IS NULL;
+  PERFORM app.remove_tyre(fx, 'rotation', 17.0, 116000,
+                          p_backdate_reason => 'T87 rotation word', p_occurred_on => today - 15);
+  PERFORM app.log_retread_return(job, today - 10, true, 'T87-RPT', 2450.00, 16.0, 1200.00, rt);
+  -- 11, 12. Refitted, then a reading voided.
+  PERFORM app.fit_tyre(ty, t87h, pg_temp.t87_pos('2'), 16.0, 'MARK_OUTBOARD', 120000,
+                       p_reason => 'T87 refitted from the job card', p_occurred_on => today - 8);
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at)
+  VALUES (bac, t87h, md5('driver1')::uuid, gen_random_uuid(),
+          app.tenant_day_instant(today - 6) + interval '10 hours' - interval '5 minutes',
+          app.tenant_day_instant(today - 6) + interval '10 hours')
+  RETURNING id INTO i2;
+  INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa, pressure_temperature)
+  VALUES (bac, i2, t87h, pg_temp.t87_pos('2'), ty, 790, 'HOT') RETURNING id INTO r2;
+  INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, orientation_known)
+  VALUES (bac, r2, 1, 15.5, 'OUTER', true), (bac, r2, 2, 16.0, 'CENTRE', true), (bac, r2, 3, 15.5, 'INNER', true);
+  PERFORM app.void_inspection(i2, 'T87 wrong unit');
+  -- 13, 14. Removed late and sold.
+  SELECT f.id INTO fx FROM app.fitment f WHERE f.tyre_id = ty AND f.removed_at IS NULL;
+  PERFORM app.remove_tyre(fx, 'damage', 15.0, 121000,
+                          p_backdate_reason => 'T87 removed late', p_occurred_on => today - 4);
+  PERFORM app.dispose_tyre(ty, 'SOLD', 'T87 sold to a casing buyer', 950.00,
+                           app.tenant_day_instant(today - 2) + interval '12 hours');
+  -- 15. On x: a malformed raw event and marking (red team M7), one capture
+  -- naming it twice, outside FR-INS-038's hours of step 6's, then a scrap.
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, payload) VALUES
+    (bac, x, 'INSPECTED', app.tenant_day_instant(today - 3),
+     '{"depot_id": "not-a-uuid", "retread_job_id": "nope", "pattern_id": "x", "previous_pattern_id": "y"}'),
+    (bac, x, 'BRANDED', app.tenant_day_instant(today - 3) + interval '1 hour',
+     '{"display_code": "T87-X", "marked": "perhaps"}');
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at)
+  VALUES (bac, t87h, md5('driver1')::uuid, gen_random_uuid(),
+          app.tenant_day_instant(today - 1) + interval '10 hours' - interval '5 minutes',
+          app.tenant_day_instant(today - 1) + interval '10 hours')
+  RETURNING id INTO i3;
+  INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+  VALUES (bac, i3, t87h, pg_temp.t87_pos('3'), x, 810) RETURNING id INTO r3;
+  INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, orientation_known)
+  VALUES (bac, r3, 1, 9.0, 'CENTRE', true);
+  INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+  VALUES (bac, i3, t87h, pg_temp.t87_pos('4'), x, 815) RETURNING id INTO r3;
+  INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, orientation_known)
+  VALUES (bac, r3, 1, 9.5, 'CENTRE', true);
+  PERFORM app.dispose_tyre(x, 'SCRAPPED', 'T87 sidewall cut', NULL);
+  -- 16. A casing the retreader rejected.
+  rej := pg_temp.t87_tyre('rej', 'REMOVED');
+  SELECT d.retread_job_id INTO rjob FROM app.dispatch_tyre(rej, 'AT_RETREADER', d_rt, today - 5) d;
+  PERFORM app.log_retread_return(rjob, today - 3, false, 'T87-RPT-R');
+  -- 17. A retread return in the shape written before 000062 (000034:255-260).
+  INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state)
+  VALUES (md5('t87old')::uuid, bac, 'T87-OLD', md5('sz1')::uuid, rt, 'RETREAD', 1, 'IN_STOCK')
+  RETURNING id INTO old;
+  INSERT INTO app.retread_job (tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted,
+                               report_reference, retread_cost, casing_value, post_tread_mm, new_pattern_id)
+  VALUES (bac, old, d_rt, today - 12, today - 9, true, 'T87-OLD-RPT', 2000.00, 900.00, 15.0, rt)
+  RETURNING id INTO ojob;
+  INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source, retread_job_id, effective_from)
+  VALUES (bac, old, 900.00, 'RETREADER', ojob, today - 9);
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, payload)
+  VALUES (bac, old, 'RETURNED', app.tenant_day_instant(today - 9), 'AT_RETREADER', 'IN_STOCK',
+          jsonb_build_object('retread_job_id', ojob, 'retread_count', 1));
+  -- 18. To the breakdown supplier, back to stock, then lost.
+  brk := pg_temp.t87_tyre('brk', 'REMOVED');
+  PERFORM app.dispatch_tyre(brk, 'AT_BREAKDOWN_SUPPLIER', d_rs, today - 5);
+  PERFORM app.return_tyre_to_stock(brk, md5('depot1')::uuid, NULL, 'T87 back from the supplier late', today - 3);
+  PERFORM app.dispose_tyre(brk, 'LOST', 'T87 missing at stock take', NULL);
+
+  -- 87c. The definition of done's test: the whole record, in order.
+  PERFORM pg_temp.t87_expect('87c', pg_temp.t87_lines(ty), ARRAY[
+    format('kind=RECEIVED; recorded_by_name=Nomsa; depot_name=%s; invoice_number=T87-INV', jhb),
+    format('kind=BRANDED; recorded_by_name=Nomsa; display_code=%s; marked=false', code),
+    format('kind=BRANDED; recorded_by_name=Nomsa; display_code=%s; marked=true', code),
+    'kind=FITTED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=1; tread_mm=24.0; '
+      'odometer_km=100000; mount_orientation=MARK_OUTBOARD; backdate_reason=T87 fitted from the job card',
+    'kind=READING; recorded_by_name=Melusi; fleet_number=T87-H; position_code=1; tread_mm=19.5; '
+      'inspection_state=SYNCED; measurements=[20.0, 19.5, 20.5]; anatomy=["OUTER", "CENTRE", "INNER"]; '
+      'orientation_known=true; pressure_kpa=820; pressure_temperature=COLD; damage_flag=false; fitment_differs=false',
+    'kind=ROTATED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=2; from_fleet_number=T87-H; '
+      'from_position_code=1; tread_mm=18.0; odometer_km=110000; distance_km=10000; distance_source=MEASURED; '
+      'backdate_reason=T87 rotated from the job card',
+    'kind=REMOVED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=2; tread_mm=6.0; '
+      'odometer_km=115000; distance_km=5000; distance_source=MEASURED; removal_reason=worn_to_threshold; '
+      'backdate_reason=T87 removed from the job card',
+    'kind=SENT_FOR_RETREAD; recorded_by_name=Nomsa; depot_name=T87 Retreaders',
+    format('kind=RETREAD_RETURNED; recorded_by_name=Nomsa; depot_name=T87 Retreaders; tread_mm=16.0; '
+           'report_reference=T87-RPT; retread_cost=2450.00; casing_value=1200.00; turnaround_days=8; '
+           'previous_pattern_name=%s; pattern_name=%s; retread_count=1', pt1_name, rt_name),
+    'kind=FITTED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=2; tread_mm=16.0; '
+      'odometer_km=120000; mount_orientation=MARK_OUTBOARD; backdate_reason=T87 refitted from the job card',
+    'kind=READING; recorded_by_name=Melusi; fleet_number=T87-H; position_code=2; tread_mm=15.5; '
+      'inspection_state=VOIDED; measurements=[15.5, 16.0, 15.5]; anatomy=["OUTER", "CENTRE", "INNER"]; '
+      'orientation_known=true; pressure_kpa=790; pressure_temperature=HOT; damage_flag=false; '
+      'void_reason=T87 wrong unit; voided_by_name=Nomsa; fitment_differs=false',
+    'kind=REMOVED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=2; tread_mm=15.0; '
+      'odometer_km=121000; distance_km=1000; distance_source=MEASURED; removal_reason=damage; '
+      'backdate_reason=T87 removed late',
+    'kind=SOLD; recorded_by_name=Nomsa; reason=T87 sold to a casing buyer; proceeds=950.00']);
+  SELECT count(*), count(DISTINCT entry_id) INTO n, m FROM app.v_tyre_history WHERE tyre_id = ty;
+  IF n <> 13 OR m <> 13 THEN
+    RAISE EXCEPTION 'FAIL 87c: % rows with % distinct entry ids, not 13 and 13', n, m;
+  END IF;
+  -- The control that makes kind_rank what orders the receipt's two entries.
+  SELECT count(DISTINCT (occurred_at, recorded_at)) INTO n FROM app.v_tyre_history
+   WHERE tyre_id = ty AND entry_id IN (SELECT 'event:' || e.id FROM app.tyre_event e
+                                        WHERE e.tyre_id = ty AND (e.type = 'RECEIVED'
+                                              OR (e.type = 'BRANDED' AND NOT e.payload ? 'marked')));
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 87c: the receipt and its first marking hold % pairs of stamps, not one shared pair', n;
+  END IF;
+  SELECT count(*) INTO n FROM app.v_tyre_history
+   WHERE tyre_id = ty AND ((kind = 'FITTED' AND tread_mm = 24.0
+                            AND occurred_at = app.tenant_day_instant(today - 38))
+                        OR (kind = 'READING' AND inspection_state = 'VOIDED' AND voided_at = now()
+                            AND inspection_id = i2));
+  IF n <> 2 THEN
+    RAISE EXCEPTION 'FAIL 87c: the fit is not on its back-dated day or the void is not stamped now() (% of 2)', n;
+  END IF;
+  RAISE NOTICE 'PASS  87c a tyre with a retread and a rotation reads its 13 entries once each, in order, with their facts';
+
+  -- 87d. A rotation is one entry; the word alone is a removal.
+  SELECT string_agg(kind, ',') INTO got FROM app.v_tyre_history
+   WHERE tyre_id = ty AND occurred_at = app.tenant_day_instant(today - 25);
+  IF got IS DISTINCT FROM 'ROTATED' THEN
+    RAISE EXCEPTION 'FAIL 87d: the rotation''s instant holds %, not ROTATED alone', got;
+  END IF;
+  SELECT count(*) INTO n FROM app.fitment WHERE tyre_id = other AND removal_reason = 'rotation';
+  IF n <> 2 THEN
+    RAISE EXCEPTION 'FAIL 87d: other holds % fitments closed with rotation, not 2, so the guard is not exercised', n;
+  END IF;
+  PERFORM pg_temp.t87_expect('87d', pg_temp.t87_lines(other), ARRAY[
+    'kind=FITTED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=2; tread_mm=24.0; '
+      'odometer_km=100000; mount_orientation=MARK_OUTBOARD; backdate_reason=T87 setup',
+    'kind=ROTATED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=1; from_fleet_number=T87-H; '
+      'from_position_code=2; tread_mm=18.5; odometer_km=110000; distance_km=10000; distance_source=MEASURED; '
+      'backdate_reason=T87 rotated from the job card',
+    'kind=REMOVED; recorded_by_name=Nomsa; fleet_number=T87-H; position_code=1; tread_mm=17.0; '
+      'odometer_km=116000; distance_km=6000; distance_source=MEASURED; removal_reason=rotation; '
+      'backdate_reason=T87 rotation word']);
+  RAISE NOTICE 'PASS  87d a rotation is one ROTATED entry carrying the closed stretch''s distance, and a removal under the word rotation is a removal';
+
+  -- 87e. A reading is filed under the tyre the phone named (Lead's call 18).
+  SELECT string_agg(kind, ',' ORDER BY occurred_at, recorded_at, kind_rank, entry_id) INTO got
+    FROM app.v_tyre_history WHERE tyre_id = x;
+  IF got IS DISTINCT FROM 'INSPECTED,BRANDED,READING,READING,READING,SCRAPPED' THEN
+    RAISE EXCEPTION 'FAIL 87e: x reads %', got;
+  END IF;
+  SELECT string_agg(format('%s/%s/%s/%s/%s/%s/%s', h.tyre_id = x, h.fitment_differs, h.fleet_number,
+                           h.position_code, h.tread_mm, h.pressure_kpa, h.recorded_by_name), ',') INTO got
+    FROM app.v_tyre_history h WHERE h.entry_id = 'reading:' || xr;
+  SELECT count(*) INTO n FROM app.inspection_warning w WHERE w.reading_id = xr AND w.warning_code = 'FR-OFF-016';
+  IF got IS DISTINCT FROM 't/t/T87-H/1/8.0/800/Nomsa' OR n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 87e: the flagged reading reads % beside % FR-OFF-016 warnings, not t/t/T87-H/1/8.0/800/Nomsa and 1', got, n;
+  END IF;
+  SELECT string_agg(format('%s/%s', h.position_code, h.fitment_differs), ',' ORDER BY h.position_code),
+         count(DISTINCT h.entry_id) INTO got, n
+    FROM app.v_tyre_history h JOIN app.reading r ON 'reading:' || r.id = h.entry_id
+   WHERE h.tyre_id = x AND r.inspection_id = i3;
+  IF got IS DISTINCT FROM '3/f,4/f' OR n <> 2 THEN
+    RAISE EXCEPTION 'FAIL 87e: one capture naming x twice reads % over % entries, not 3/f,4/f over 2', got, n;
+  END IF;
+  SELECT count(*) INTO n FROM app.v_tyre_history WHERE tyre_id = other AND kind = 'READING';
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 87e: other, fitted where x was read, holds % readings, not 0', n;
+  END IF;
+  RAISE NOTICE 'PASS  87e a reading is in the named tyre''s history, flagged where capture raised FR-OFF-016, and in no other';
+
+  -- 87f. An old-shaped return names the pattern it came back on, and no other.
+  PERFORM pg_temp.t87_expect('87f', pg_temp.t87_lines(old), ARRAY[
+    format('kind=RETREAD_RETURNED; recorded_by_name=Nomsa; depot_name=T87 Retreaders; tread_mm=15.0; '
+           'report_reference=T87-OLD-RPT; retread_cost=2000.00; casing_value=900.00; turnaround_days=3; '
+           'pattern_name=%s; retread_count=1', rt_name)]);
+  RAISE NOTICE 'PASS  87f a return written before 000062 names the job''s new pattern and no outgoing one';
+
+  -- 87g. A rejected casing is the one zero (BR-VAL-004).
+  PERFORM pg_temp.t87_expect('87g', pg_temp.t87_lines(rej), ARRAY[
+    'kind=SENT_FOR_RETREAD; recorded_by_name=Nomsa; depot_name=T87 Retreaders',
+    'kind=SCRAPPED; recorded_by_name=Nomsa; depot_name=T87 Retreaders; reason=casing rejected by retreader; '
+      'report_reference=T87-RPT-R; casing_value=0.00; casing_rejected=true']);
+  SELECT pg_temp.t87_line(to_jsonb(h)) INTO got FROM app.v_tyre_history h WHERE h.tyre_id = x AND h.kind = 'SCRAPPED';
+  IF got IS DISTINCT FROM 'kind=SCRAPPED; recorded_by_name=Nomsa; reason=T87 sidewall cut; casing_rejected=false' THEN
+    RAISE EXCEPTION 'FAIL 87g: a plain scrap reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  87g a rejected casing''s scrap carries its zero, and a plain scrap carries no casing at all';
+
+  -- 87h. A return splits on its job.
+  SELECT count(*) INTO n FROM app.tyre_event e
+   WHERE e.tyre_id = brk AND e.type = 'SENT_TO_BREAKDOWN_SUPPLIER' AND e.payload -> 'retread_job_id' = 'null'::jsonb;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 87h: the breakdown dispatch''s payload does not carry retread_job_id as a JSON null';
+  END IF;
+  PERFORM pg_temp.t87_expect('87h', pg_temp.t87_lines(brk), ARRAY[
+    'kind=SENT_TO_BREAKDOWN_SUPPLIER; recorded_by_name=Nomsa; depot_name=T87 Roadside',
+    format('kind=RETURNED_TO_STOCK; recorded_by_name=Nomsa; depot_name=%s; backdate_reason=T87 back from the supplier late', jhb),
+    'kind=LOST; recorded_by_name=Nomsa; reason=T87 missing at stock take']);
+  RAISE NOTICE 'PASS  87h a breakdown dispatch and its return to stock carry no job, and the return is not a retread return';
+
+  -- 87i. A type with no word is an entry, and a malformed payload is absent.
+  SELECT format('%s/%s', h.kind_rank, pg_temp.t87_line(to_jsonb(h))) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = x
+   ORDER BY h.occurred_at, h.recorded_at, h.kind_rank, h.entry_id LIMIT 1;
+  IF got IS DISTINCT FROM '10/kind=INSPECTED; recorded_by_name=Nomsa' THEN
+    RAISE EXCEPTION 'FAIL 87i: x''s first entry reads %', got;
+  END IF;
+  SELECT pg_temp.t87_line(to_jsonb(h)) INTO got FROM app.v_tyre_history h WHERE h.tyre_id = x AND h.kind = 'BRANDED';
+  IF got IS DISTINCT FROM 'kind=BRANDED; recorded_by_name=Nomsa; display_code=T87-X; marked=false' THEN
+    RAISE EXCEPTION 'FAIL 87i: a marking whose flag is not a boolean reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  87i a type with no word is its own entry, and a payload value that does not cast reads as absent';
+
+  -- 87j. Another fleet reads none of it (rule 1).
+  SELECT count(DISTINCT tyre_id) INTO n FROM app.v_tyre_history WHERE tyre_id IN (ty, x, md5('tyre1')::uuid);
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  SELECT count(*) INTO m FROM app.v_tyre_history WHERE tyre_id IN (ty, x, md5('tyre1')::uuid);
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  IF n <> 3 OR m <> 0 THEN
+    RAISE EXCEPTION 'FAIL 87j: BAC reads the history of % of its three tyres and Second Fleet % rows of them, not 3 and 0', n, m;
+  END IF;
+  RAISE NOTICE 'PASS  87j another fleet reads none of BAC''s history, beside BAC''s own read';
+END $$;
+ROLLBACK;
+
+\echo '== 87z. nothing section 87 staged outlives its rollback'
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := (SELECT count(*) FROM app.tyre) || '/'
+         || (SELECT count(*) FROM app.vehicle WHERE fleet_number LIKE 'T87-%') || '/'
+         || (SELECT count(*) FROM app.depot WHERE name LIKE 'T87 %') || '/'
+         || (SELECT string_agg(k.kind || ':' || k.n, ',' ORDER BY k.kind)
+               FROM (SELECT kind, count(*) AS n FROM app.v_tyre_history GROUP BY kind) k);
+  IF got IS DISTINCT FROM '27/0/0/FITTED:27,READING:53' THEN
+    RAISE EXCEPTION 'FAIL 87z: tyres/T87 units/T87 depots/history read %, not 27/0/0/FITTED:27,READING:53', got;
+  END IF;
+  RAISE NOTICE 'PASS  87z section 87 leaves no residue';
+END $$;
+DROP FUNCTION pg_temp.t87_expect(text, text[], text[]);
+DROP FUNCTION pg_temp.t87_lines(uuid);
+DROP FUNCTION pg_temp.t87_line(jsonb);
+DROP FUNCTION pg_temp.t87_tyre(text, app.tyre_state);
+DROP FUNCTION pg_temp.t87_pos(text);
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
