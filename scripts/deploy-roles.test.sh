@@ -176,6 +176,7 @@ r-kv-officer|$KVSO|$KV|$OWNER|User
 r-kvapi-officer|$KVSO|$KVAPI|$OWNER|User
 r-acrpull|$ACRPULL|$ACR|$API|ServicePrincipal
 r-kvapi-user|$KVSU|$KVAPI|$API|ServicePrincipal
+r-blob|$BLOB|$ST/blobServices/default/containers/photos|$API|ServicePrincipal
 ROWS
   : >"$work/groups"
 }
@@ -223,10 +224,11 @@ case_run() { # LABEL WANT TARGET [TEXT]; WANT is pass, notice, rule1 to rule5 or
   fi
 }
 
-base staging; case_run "staging clean: both expected rows" pass staging "Key Vault Secrets User"
+base staging; case_run "staging clean: three expected rows" pass staging "Storage Blob Data Contributor"
 base staging; case_run "the rows are printed with their scopes" pass staging "registries/crtyrestaging"
 base prod;    case_run "production clean: AcrPull is outside what it can read" notice prod "AcrPull"
 base staging; drop r-acrpull; case_run "an expected row missing passes with a notice" notice staging "AcrPull"
+base staging; drop r-blob; case_run "the storage row missing passes with a notice" notice staging "Storage Blob Data Contributor"
 base staging; add x "$KVSU" "$KV" "$API" ServicePrincipal; case_run "a role on the vault, held directly" rule1 staging
 base staging; add x "$READER" "$RG" "$API" ServicePrincipal; case_run "a role inherited from the resource group" rule1 staging
 base staging; add x "$READER" "/subscriptions/$SUB" "$API" ServicePrincipal; case_run "a role inherited from the subscription" rule1 staging

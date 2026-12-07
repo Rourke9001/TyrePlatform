@@ -124,6 +124,10 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             // Go answers CORS for this one origin; ingress corsPolicy stays
             // unset, or a browser sees two Allow-Origin headers (ADR-0019).
             { name: 'CORS_ALLOWED_ORIGINS', value: 'https://${swa.properties.defaultHostname}' }
+            // The photos container and the identity that reaches it; the API
+            // refuses to start without them (TYRE-152, spec D3).
+            { name: 'PHOTO_STORE_URL', value: 'https://sttyre${env}.blob.${environment().suffixes.storage}/photos' }
+            { name: 'AZURE_CLIENT_ID', value: apiIdentity.properties.clientId }
           ]
           // Startup and liveness on /healthz, so a database blip makes a
           // replica unready, never restarted; readiness on /readyz, which
