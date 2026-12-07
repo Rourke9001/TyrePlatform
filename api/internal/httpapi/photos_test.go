@@ -34,6 +34,8 @@ type memStore struct {
 	puts    []string
 	failPut bool
 	panics  bool
+	// noSize makes Get report no length, as a stream without one does.
+	noSize bool
 	hold    chan struct{}
 	entered chan struct{}
 }
@@ -73,6 +75,9 @@ func (m *memStore) Get(_ context.Context, name string) (io.ReadCloser, int64, er
 	b, ok := m.blobs[name]
 	if !ok {
 		return nil, 0, fmt.Errorf("photograph %s: %w", name, photostore.ErrNotFound)
+	}
+	if m.noSize {
+		return io.NopCloser(bytes.NewReader(b)), -1, nil
 	}
 	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
 }
@@ -464,6 +469,25 @@ func TestPhotoReadStreamsTheBytes(t *testing.T) {
 	require.Equal(t, "80", rec.Header().Get("Content-Length"))
 	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 	require.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
+}
+
+// A blob whose length the store does not know is sent with no
+// Content-Length, never a false 0 ahead of its bytes.
+func TestPhotoReadOfAnUnknownLengthSendsNoLength(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantPhotoRig(t, ctx, admin, "photo-read-nolen")
+	ms := newMemStore()
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+	id := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(80))
+	ms.mu.Lock()
+	ms.noSize = true
+	ms.mu.Unlock()
+
+	rec := get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, jpeg(80), rec.Body.Bytes())
+	require.Empty(t, rec.Header().Values("Content-Length"))
 }
 
 func TestPhotoReadCrossTenantIsInvisible(t *testing.T) {
