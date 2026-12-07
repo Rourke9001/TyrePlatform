@@ -109,13 +109,13 @@ database
 
 // TYRE-152: the photograph table (photoQueue.ts). A new table needs no
 // upgrade; the draft and outbox keep their rows. The compound index counts a
-// cell's photographs and [state+addedAt] orders the send, so neither loads
-// bytes.
+// cell's photographs, [state+addedAt] orders the send and lastStatus finds
+// what a 401 holds, so none loads bytes.
 database.version(3).stores({
   drafts: "key",
   outbox: "clientUuid, state",
   photos:
-    "clientUuid, inspectionClientUuid, [inspectionClientUuid+vehicleId+positionId], [state+addedAt], driverSubject",
+    "clientUuid, inspectionClientUuid, [inspectionClientUuid+vehicleId+positionId], [state+addedAt], driverSubject, lastStatus",
 });
 
 export const db = database;

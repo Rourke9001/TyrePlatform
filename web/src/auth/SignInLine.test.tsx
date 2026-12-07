@@ -7,7 +7,7 @@ import type { OutboxEntry } from "../capture/outbox";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
 import type { SubmitPayload } from "../capture/payload";
 import { bearerSession } from "../test/bearerSession";
-import { me } from "../test/fixtures";
+import { heldPhoto, me } from "../test/fixtures";
 import { ActorContext } from "./actorContext";
 import { SignInLine } from "./SignInLine";
 import authCss from "./auth.css?raw";
@@ -25,6 +25,7 @@ beforeEach(async () => {
   bearerSession();
   await db.open();
   await db.table("outbox").clear();
+  await db.table("photos").clear();
 });
 
 afterEach(async () => {
@@ -32,6 +33,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   window.localStorage.clear();
   await db.table("outbox").clear();
+  await db.table("photos").clear();
 });
 
 async function lapse() {
@@ -113,6 +115,18 @@ describe("beside the outbox band", () => {
     await lapse();
 
     expect(await screen.findByText(/Sign in to send 1/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
+    expect(screen.queryByText(LAPSED)).toBeNull();
+  });
+
+  it("is hidden while the band offers to sign in and send this driver's photograph", async () => {
+    await db
+      .table("photos")
+      .put(heldPhoto({ state: "queued", lastStatus: 401, driverSubject: "oid-a" }));
+    shell();
+    await lapse();
+
+    expect(await screen.findByText("Sign in to send 1 photo")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
     expect(screen.queryByText(LAPSED)).toBeNull();
   });

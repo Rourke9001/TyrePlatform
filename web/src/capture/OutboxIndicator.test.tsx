@@ -479,6 +479,43 @@ describe("the sign-in line", () => {
     expect(status).not.toContainElement(failure);
   });
 
+  // U107: a photograph a 401 holds names the sign-in as an inspection does.
+  it("asks this driver to sign in to send a photograph a 401 is holding", async () => {
+    await photos().put(heldPhoto({ state: "queued", lastStatus: 401 }));
+    render(<OutboxIndicator />);
+    expect(await screen.findByText("1 photo waiting to send")).toBeInTheDocument();
+    expect(screen.getByText("Sign in to send 1 photo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("names inspections and photographs in one sign-in line", async () => {
+    await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
+    await photos().bulkPut([
+      heldPhoto({ state: "queued", lastStatus: 401 }),
+      heldPhoto({ state: "sending", lastStatus: 401 }),
+    ]);
+    render(<OutboxIndicator />);
+    expect(
+      await screen.findByText("Sign in to send 1 inspection and 2 photos"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
+  });
+
+  // U104: another driver's photograph waits for their sign-in; a legacy one
+  // sends under whoever signs in. One held on anything but a 401 waits on
+  // signal, not a sign-in.
+  it("counts only the photographs this driver may send that a 401 holds", async () => {
+    await photos().bulkPut([
+      heldPhoto({ state: "queued", lastStatus: 401, driverSubject: "oid-other" }),
+      heldPhoto({ state: "queued", lastStatus: 401, driverSubject: null, legacy: true }),
+      heldPhoto({ state: "queued", lastStatus: 503 }),
+      heldPhoto({ state: "queued", lastStatus: null }),
+    ]);
+    render(<OutboxIndicator />);
+    await screen.findByText("4 photos waiting to send");
+    expect(screen.getByText("Sign in to send 1 photo")).toBeInTheDocument();
+  });
+
   // One 401-held entry each for this driver and another. The line counts only
   // this driver's (U104).
   it("counts only this driver's held work", async () => {

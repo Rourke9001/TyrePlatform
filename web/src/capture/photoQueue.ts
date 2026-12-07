@@ -390,6 +390,27 @@ export async function photoStamps(): Promise<string[]> {
 export interface PhotoSummary {
   waiting: number;
   failed: { clientUuid: string; fleetNumber: string | null }[];
+  // The stamps of the photographs a 401 holds, for the band's sign-in line.
+  signIn: { driverSubject: string | null; legacy: boolean }[];
+}
+
+// Through the indexes, so no bytes load: a stamped row is not legacy, since
+// only a row written before the stamp is (draft.ts, version 2), and the rare
+// unstamped one is read whole. A 401 always retries, so none is failed.
+async function signInHolds(): Promise<PhotoSummary["signIn"]> {
+  const keys = new Set(await photoTable().where("lastStatus").equals(401).primaryKeys());
+  if (keys.size === 0) return [];
+  const out: PhotoSummary["signIn"] = [];
+  await photoTable()
+    .orderBy("driverSubject")
+    .eachKey((subject, cursor) => {
+      if (keys.delete(cursor.primaryKey))
+        out.push({ driverSubject: subject as string, legacy: false });
+    });
+  for (const row of await photoTable().bulkGet([...keys])) {
+    if (row) out.push({ driverSubject: row.driverSubject, legacy: row.legacy });
+  }
+  return out;
 }
 
 // What the outbox band says of photographs. Waiting is what the next flush
@@ -405,16 +426,18 @@ export async function photoSummary(): Promise<PhotoSummary> {
     .where("state")
     .anyOf("queued", "sending")
     .primaryKeys()) as string[];
-  const [queued, sending, held, failed] = await Promise.all([
+  const [queued, sending, held, failed, signIn] = await Promise.all([
     inState("queued").count(),
     inState("sending").count(),
     outboxKeys.length === 0
       ? Promise.resolve(0)
       : photoTable().where("inspectionClientUuid").anyOf(outboxKeys).count(),
     inState("failed").toArray(),
+    signInHolds(),
   ]);
   return {
     waiting: queued + sending + held,
     failed: failed.map((r) => ({ clientUuid: r.clientUuid, fleetNumber: r.fleetNumber })),
+    signIn,
   };
 }
