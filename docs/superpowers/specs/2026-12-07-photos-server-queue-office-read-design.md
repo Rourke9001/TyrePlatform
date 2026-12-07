@@ -371,6 +371,15 @@ PATCH, gains it.
 4. Answer 201 when the row was created and 200 on a replay, with the
    photograph's id. The phone treats them alike.
 
+*Lead's ruling at the red team, 7 Dec 2026: step 3 holds a database
+connection while the store is written, and the pool is seven a replica
+(`api/internal/store/store.go:30`), so a slow store could starve the
+submit. Three bounds keep it from that. At most three uploads a replica are
+inside step 3 at once, and one that finds no place is answered 503 before
+any transaction opens. The store write is bounded at 10 seconds. The SDK's
+own retries are off, since the phone is the retry. A test pins that a full
+set of uploads does not hold up a submit (Goal 1, FR-OFF-018).*
+
 A store failure rolls the row back and answers 503, which the phone retries.
 The refusals (no such reading, conflict, over the limit, too large, not a
 JPEG) each get a code in `refusal_codes.json`, a status in `refusal.go` and
@@ -473,6 +482,15 @@ only on a response that carries one of this route's own refusal codes (no
 such reading, conflict, over the limit, too large, not a JPEG). A 404 or
 405 without one is an API revision that does not have the route yet, as
 during a release, and retries.
+
+*Lead's ruling at the red team, 7 Dec 2026: a 400, a 403 and a 422 also
+mark a photograph `failed`, whatever code they carry, except the two 403s
+the outbox already retries (`tenant_inactive`, `not_provisioned`). The
+outbox holds them permanent because waiting gains nothing
+(`web/src/capture/outbox.ts:89-110`), and a photograph that retried one
+for good would have no Remove while sign-out is refused (U270). A 404, a
+405 and a 409 without one of the route's codes still retry. Sync now does
+not send a `failed` photograph again; Remove is its way out.*
 
 **Room** (FR-OFF-008). `photoRoom(bytes)` answers from
 `navigator.storage.estimate` where it exists and says "enough" where it
