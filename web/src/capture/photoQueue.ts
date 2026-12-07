@@ -4,9 +4,14 @@
 
 import type { Table } from "dexie";
 
+import { ApiError } from "../api/client";
+import { PHOTO_REFUSAL_CODES, uploadPhoto } from "../api/photos";
+import { sender, type Sender } from "../api/token";
+
 import type { CaptureConfig } from "./captureContext";
 import { cellKey, clearDraft, db, loadDraft } from "./draft";
 import { compressPhoto } from "./photoCompress";
+import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
 // held: its inspection is still a draft or in the outbox. queued: the API
 // has acknowledged the inspection. failed: a refusal no retry can change.
@@ -235,4 +240,131 @@ export async function addPhoto(
   } catch {
     return { ok: false, reason: "write_failed" };
   }
+}
+
+// What ends a photograph's retries (spec D7 and its rider). The route's own
+// refusals, and a 400, 403 or 422 whatever its code, since waiting changes
+// none and a photograph that retried one for good would have no Remove while
+// sign-out is refused (U270). The two 403s the outbox retries retry here
+// too. A bare 404 or 405 is an API revision without the route, as during a
+// release, and a bare conflict is two tabs racing; both retry.
+export function classifyPhoto(error: unknown): "failed" | "retry" {
+  if (!(error instanceof ApiError)) return "retry";
+  const codes: readonly string[] = PHOTO_REFUSAL_CODES;
+  if (error.code !== null && codes.includes(error.code)) return "failed";
+  if (
+    error.status === 403 &&
+    (error.code === "tenant_inactive" || error.code === "not_provisioned")
+  ) {
+    return "retry";
+  }
+  return [400, 403, 422].includes(error.status) ? "failed" : "retry";
+}
+
+async function recordPhotoFailure(row: PhotoRow, error: unknown): Promise<void> {
+  const attempts = row.attempts + 1;
+  const failed = classifyPhoto(error) === "failed";
+  await photoTable().update(row.clientUuid, {
+    state: failed ? "failed" : "queued",
+    attempts,
+    nextAttemptAt: failed ? 0 : Date.now() + backoffMs(attempts),
+    lastStatus: error instanceof ApiError ? error.status : null,
+    lastCode: error instanceof ApiError ? error.code : null,
+    lastError: error instanceof Error ? error.message : String(error),
+  });
+}
+
+// The order a flush sends in: a row a reload left in sending first, then the
+// queued oldest first, by key alone so no bytes are loaded.
+async function sendOrder(): Promise<string[]> {
+  const keysIn = (state: PhotoState) =>
+    photoTable()
+      .where("[state+addedAt]")
+      .between([state, -Infinity], [state, Infinity])
+      .primaryKeys();
+  return [...(await keysIn("sending")), ...(await keysIn("queued"))];
+}
+
+async function drain(opts: SendOptions, credential: () => Promise<Sender>): Promise<void> {
+  for (const key of await sendOrder()) {
+    const row = await photoTable().get(key);
+    if (!row || row.state === "held" || row.state === "failed") continue;
+    if (!opts.force && !opts.ignoreBackoff && Date.now() < row.nextAttemptAt) continue;
+    let who: Sender;
+    try {
+      who = await credential();
+    } catch (error) {
+      await recordPhotoFailure(row, error);
+      continue;
+    }
+    // U104: against the credential about to be attached; a refusal leaves
+    // the row as it was.
+    if (!mayCarry(row, who.subject)) continue;
+    if ((await photoTable().update(key, { state: "sending" })) === 0) continue;
+    try {
+      await uploadPhoto(
+        {
+          inspectionClientUuid: row.inspectionClientUuid,
+          photoClientUuid: row.clientUuid,
+          vehicleId: row.vehicleId,
+          positionId: row.positionId,
+          capturedAt: row.capturedAt,
+          bytes: row.bytes,
+        },
+        who,
+      );
+      // 201 or 200 alike: the server has it, which is all the queue asks.
+      await photoTable().delete(key);
+    } catch (error) {
+      await recordPhotoFailure(row, error);
+    }
+  }
+}
+
+// One drain at a time on this page, one photograph at a time within it. A
+// flush that overlaps joins the running one; one carrying force or
+// ignoreBackoff runs once more after it, at most one waiting.
+let running: Promise<void> | null = null;
+let again: Promise<void> | null = null;
+let againOpts: SendOptions = {};
+
+// After the outbox, on each of its triggers (flushOutbox), and after Send.
+// Never background sync (rule 7).
+export function flushPhotos(
+  opts: SendOptions = {},
+  credential: () => Promise<Sender> = sender,
+): Promise<void> {
+  if (running === null) {
+    running = drain(opts, credential).finally(() => {
+      running = null;
+    });
+    return running;
+  }
+  if (!opts.force && !opts.ignoreBackoff) return running;
+  againOpts = {
+    force: (againOpts.force ?? false) || opts.force,
+    ignoreBackoff: (againOpts.ignoreBackoff ?? false) || opts.ignoreBackoff,
+  };
+  again ??= running.then(() => {
+    const o = againOpts;
+    againOpts = {};
+    again = null;
+    return flushPhotos(o, credential);
+  });
+  return again;
+}
+
+// FR-OFF-013's Remove for a photograph: only one the server refused; one
+// queued or sending is the driver's work in flight.
+export async function discardPhoto(clientUuid: string): Promise<void> {
+  await db.transaction("rw", photoTable(), async () => {
+    const row = await photoTable().get(clientUuid);
+    if (!row) return;
+    if (row.state !== "failed") {
+      throw new Error(
+        "Only a photograph the office has refused can be removed; this one is not refused.",
+      );
+    }
+    await photoTable().delete(clientUuid);
+  });
 }

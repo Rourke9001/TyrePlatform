@@ -10,15 +10,18 @@ import {
   startDraft,
   type DraftPosition,
 } from "./draft";
-import { attemptSend, discardEntry, listOutbox, queueDraft } from "./outbox";
+import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
 import {
   addPhoto,
   discardDraft,
+  discardPhoto,
+  flushPhotos,
   photoRoom,
   photoSettings,
   photoTable,
   type PhotoRow,
 } from "./photoQueue";
+import { backoffMs } from "./sendRules";
 
 const DRIVER = "oid-driver-1";
 const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 2 };
@@ -424,5 +427,233 @@ describe("addPhoto", () => {
     await addPhoto(file, "v1", "p2", settings, ok);
     await addPhoto(file, "v1", "p3", settings, ok);
     expect(persist).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sending photographs", () => {
+  type Reply = Response | Error | Promise<Response>;
+  let replies: Reply[] = [];
+  const puts: string[] = [];
+
+  function reply(status: number, body?: { code: string; message: string } | "") {
+    const text =
+      body === undefined
+        ? JSON.stringify({ photoId: "x" })
+        : body === ""
+          ? ""
+          : JSON.stringify(body);
+    return new Response(text, { status });
+  }
+  function stubPuts(...r: Reply[]) {
+    replies = r;
+    puts.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.method === "PUT") puts.push(url);
+        const next = replies.shift() ?? reply(201);
+        return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+      }),
+    );
+  }
+  async function queuedPhoto(over: Partial<PhotoRow> = {}): Promise<PhotoRow> {
+    const row = { ...photo("insp-1", "v1", "p1", "queued"), ...over };
+    await photoTable().put(row);
+    return row;
+  }
+
+  it("never sends a held photograph", async () => {
+    stubPuts();
+    await photoTable().put(photo("insp-1", "v1", "p1", "held"));
+    await flushPhotos();
+    expect(puts).toEqual([]);
+  });
+
+  it("sends only under the driver who took it", async () => {
+    stubPuts();
+    const row = await queuedPhoto();
+    await flushPhotos({}, () => Promise.resolve({ accessToken: null, subject: "oid-2" }));
+    expect(puts).toEqual([]);
+    expect((await photoTable().get(row.clientUuid))?.state).toBe("queued");
+  });
+
+  it("sends oldest first, one at a time", async () => {
+    let release: (r: Response) => void = () => undefined;
+    const first = new Promise<Response>((resolve) => (release = resolve));
+    stubPuts(first);
+    const c = await queuedPhoto({ addedAt: 3, clientUuid: "c" });
+    const a = await queuedPhoto({ addedAt: 1, clientUuid: "a" });
+    const b = await queuedPhoto({ addedAt: 2, clientUuid: "b" });
+
+    const flush = flushPhotos();
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(puts).toHaveLength(1);
+    release(reply(201));
+    await flush;
+    expect(puts.map((u) => u.split("/photos/")[1].split("?")[0])).toEqual([
+      a.clientUuid,
+      b.clientUuid,
+      c.clientUuid,
+    ]);
+    expect(await photoTable().count()).toBe(0);
+  });
+
+  it("a 2xx deletes the row, and nothing else does", async () => {
+    for (const status of [201, 200]) {
+      stubPuts(reply(status));
+      const row = await queuedPhoto();
+      await flushPhotos();
+      expect(await photoTable().get(row.clientUuid), String(status)).toBeUndefined();
+    }
+    const now = 1_000_000_000;
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    for (const failure of [
+      reply(500, { code: "internal", message: "x" }),
+      reply(401, ""),
+      reply(429, { code: "rate_limited", message: "x" }),
+      new Error("request timed out"),
+      new TypeError("Failed to fetch"),
+    ]) {
+      stubPuts(failure);
+      const row = await queuedPhoto();
+      await flushPhotos();
+      const after = await photoTable().get(row.clientUuid);
+      expect(
+        after?.state,
+        failure instanceof Error ? failure.message : String(failure.status),
+      ).toBe("queued");
+      expect(after?.attempts).toBe(1);
+      expect(after?.nextAttemptAt).toBe(now + backoffMs(1));
+      await photoTable().delete(row.clientUuid);
+    }
+  });
+
+  it("a refusal with one of the route's codes marks it failed, and Remove deletes it", async () => {
+    for (const [status, code] of [
+      [404, "TY032"],
+      [409, "TY033"],
+      [422, "TY034"],
+      [413, "photo_too_large"],
+      [415, "photo_not_jpeg"],
+    ] as const) {
+      stubPuts(reply(status, { code, message: "x" }));
+      const row = await queuedPhoto();
+      await flushPhotos();
+      const after = await photoTable().get(row.clientUuid);
+      expect(after?.state, code).toBe("failed");
+      expect(after?.nextAttemptAt).toBe(0);
+      expect(after?.lastCode).toBe(code);
+      await discardPhoto(row.clientUuid);
+      expect(await photoTable().get(row.clientUuid)).toBeUndefined();
+    }
+    const queued = await queuedPhoto();
+    await expect(discardPhoto(queued.clientUuid)).rejects.toThrow();
+  });
+
+  it("a 400, a 403 and a 422 mark it failed whatever their code", async () => {
+    for (const [status, code] of [
+      [400, "bad_request"],
+      [403, "forbidden"],
+      [422, "invalid_submission"],
+    ] as const) {
+      stubPuts(reply(status, { code, message: "x" }));
+      const row = await queuedPhoto();
+      await flushPhotos();
+      expect((await photoTable().get(row.clientUuid))?.state, code).toBe("failed");
+    }
+  });
+
+  it("retries the two 403s the outbox retries", async () => {
+    for (const code of ["tenant_inactive", "not_provisioned"]) {
+      stubPuts(reply(403, { code, message: "x" }));
+      const row = await queuedPhoto();
+      await flushPhotos();
+      expect((await photoTable().get(row.clientUuid))?.state, code).toBe("queued");
+    }
+  });
+
+  it("retries a bare 404, a 405 and a bare conflict", async () => {
+    for (const failure of [
+      reply(404, ""),
+      reply(405, { code: "method_not_allowed", message: "x" }),
+      reply(409, { code: "conflict", message: "x" }),
+    ]) {
+      stubPuts(failure);
+      const row = await queuedPhoto();
+      await flushPhotos();
+      expect((await photoTable().get(row.clientUuid))?.state).toBe("queued");
+    }
+  });
+
+  it("never sends a failed photograph, even on Sync now", async () => {
+    stubPuts();
+    const row = await queuedPhoto({ state: "failed" });
+    await flushPhotos({ force: true });
+    expect(puts).toEqual([]);
+    expect((await photoTable().get(row.clientUuid))?.state).toBe("failed");
+  });
+
+  // Review focus 2.
+  it("sends a row left in sending by a reload", async () => {
+    stubPuts();
+    const row = await queuedPhoto({ state: "sending" });
+    await flushPhotos();
+    expect(puts).toHaveLength(1);
+    expect(await photoTable().get(row.clientUuid)).toBeUndefined();
+  });
+
+  // Review focus 3.
+  it("keeps a photograph through a 401, and the sign-in flush sends it", async () => {
+    stubPuts(reply(401, ""));
+    const row = await queuedPhoto();
+    await flushPhotos();
+    const held = await photoTable().get(row.clientUuid);
+    expect(held?.state).toBe("queued");
+    expect(held?.nextAttemptAt).toBeGreaterThan(Date.now());
+
+    stubPuts(reply(201));
+    await flushOutbox({ ignoreBackoff: true });
+    expect(puts).toHaveLength(1);
+    expect(await photoTable().get(row.clientUuid)).toBeUndefined();
+  });
+
+  it("joins an overlapping flush, and runs a forced one once more after it", async () => {
+    let release: (r: Response) => void = () => undefined;
+    stubPuts(new Promise<Response>((resolve) => (release = resolve)));
+    await queuedPhoto();
+    const first = flushPhotos();
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    const joined = flushPhotos();
+    // A second row, due only by force once the first run has passed it.
+    await queuedPhoto({ clientUuid: "late", addedAt: 99, nextAttemptAt: Number.MAX_SAFE_INTEGER });
+    const forced = flushPhotos({ force: true });
+    release(reply(201));
+    await Promise.all([first, joined, forced]);
+    expect(puts).toHaveLength(2);
+    expect(await photoTable().count()).toBe(0);
+  });
+
+  it("flushOutbox sends the inspection, then its photographs", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        calls.push(`${init?.method} ${url.split("?")[0]}`);
+        return Promise.resolve(
+          init?.method === "POST"
+            ? new Response(JSON.stringify({ inspectionId: "i1" }), { status: 201 })
+            : reply(201),
+        );
+      }),
+    );
+    const cli = await draftWithACompletedCell();
+    await photoTable().put(photo(cli, "v1", "p1"));
+    await queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
+
+    await flushOutbox();
+
+    expect(calls.map((c) => c.split(" ")[0])).toEqual(["POST", "PUT"]);
+    expect(await photoTable().count()).toBe(0);
   });
 });

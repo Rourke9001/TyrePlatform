@@ -4,7 +4,13 @@ import { ACCESS_COPY } from "../auth/actorContext";
 import { cellKey, clearDraft, db, loadDraft, type Draft } from "./draft";
 import type { SubmitMeta, SubmitPayload } from "./payload";
 import { toSubmitPayload } from "./payload";
-import { dropPhotos, keepPhotosOnQueue, photoTable, releasePhotos } from "./photoQueue";
+import {
+  dropPhotos,
+  flushPhotos,
+  keepPhotosOnQueue,
+  photoTable,
+  releasePhotos,
+} from "./photoQueue";
 import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
 export type OutboxState = "queued" | "sending" | "failed";
@@ -278,6 +284,10 @@ export async function flushOutbox(opts: SendOptions = {}): Promise<void> {
   for (const entry of await listOutbox()) {
     await attemptSend(entry.clientUuid, opts, credential);
   }
+  // Photographs after inspections, so every trigger covers both and an
+  // inspection acknowledged above releases its photographs to this pass
+  // (TYRE-152, spec D7).
+  await flushPhotos(opts, credential);
 }
 
 // U104: the drivers whose work is held on this phone. Legacy rows send under
