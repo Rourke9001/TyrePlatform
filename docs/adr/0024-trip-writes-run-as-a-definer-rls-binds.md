@@ -167,3 +167,19 @@ becomes a grant on every other column (000062). `app_writer` gains
 `SELECT` on `app.tyre`, `UPDATE (brand_pending)` on it, `SELECT` and
 `INSERT` on `app.tyre_event` and `SELECT` on `app.tyre_receipt`, each
 named by the statement that needs it.
+
+8 Dec 2026 (U281, owner): the write list grows table by table. A design
+audit found that guard triggers re-implementing a write function's rules
+against raw app-role statements drew most of the review rounds in
+TYRE-243 and TYRE-287, while this record's tables drew none
+(`.superpowers/sdd/2026-12-08-design-audit-raw-app-role-writes/report.md`,
+gitignored). Each slice revokes the raw writes on one table from `app_rw`,
+moves that table's whole writer set onto `app_writer` under this record,
+and deletes only the guard branches that served the raw route. Any-role
+freezes, written-once shapes, `inspection_is_sealed` and every constraint
+stay. A rule that spans rows gets a constraint in the same slice. The
+slices are `app.combination` with TYRE-467, `app.retread_job` and
+`app.casing_valuation` with TYRE-495, `app.tyre_receipt` and the tyre
+price columns with TYRE-489, `app.exception` with TYRE-243's second
+slice, and `app.fitment` with TYRE-496. The inspection family and the
+rest of `app.tyre` and `app.tyre_event` follow after the pilot.

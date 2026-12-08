@@ -91,6 +91,16 @@ finding takes the red team's own scale (`.claude/agents/plan-red-team.md`).
 When the verifier cannot choose between Minor and Important, it is
 Important.
 
+A finding that only a raw app-role statement reaches, on a table whose
+rule-bearing writes have not yet moved onto the write list (ADR-0024), is
+Minor. It never blocks, and it is never answered with a new guard
+branch, because a row trigger cannot tell a function's write from a raw
+one. The fix is that table's write-list slice. This does not cover the
+raw calls rules 1 and 3 hold: grants, row-level security, the
+append-only revokes and the written-once triggers still grade by effect
+(U282, owner, 8 Dec 2026, from
+`.superpowers/sdd/2026-12-08-design-audit-raw-app-role-writes/report.md`).
+
 ### A blocking finding
 
 A blocking finding is an open finding that is one of these:
