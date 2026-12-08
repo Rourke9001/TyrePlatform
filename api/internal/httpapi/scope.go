@@ -10,8 +10,8 @@ import (
 // predicate is defined once in SQL (app.v_depot_vehicle, app.v_actor_depot)
 // and every handler composes it. See api/CLAUDE.md, "Analytics reads".
 //
-// Operating-group filtering (FR-DSH-011) is not here: vehicle.operating_group_id
-// is live but no surface assigns it and the fixture has no group (TYRE-109).
+// Operating-group filtering (FR-DSH-011) is not here yet (TYRE-366), and the
+// fixture has no group.
 
 // unitScope narrows a row keyed by vehicle: the unit must be in the actor's
 // source relation, and ?depot= must be its home depot when given. The depot

@@ -105,6 +105,7 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		r.Get("/fitments", listOpenFitments(s))
 		r.Get("/combinations", listCombinations(s))
 		r.Get("/depots", listDepots(s))
+		r.Get("/operating-groups", listOperatingGroups(s))
 		r.Get("/retread-jobs", listRetreadJobs(s))
 		r.Get("/my/vehicles", listMyVehicles(s))
 		r.Get("/my/tasks", listMyTasks(s))
