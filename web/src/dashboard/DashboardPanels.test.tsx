@@ -1,7 +1,14 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { dashboardBody, renderWithActor, requestedUrl, respond, spareRow } from "../test/fixtures";
+import {
+  dashboardBody,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  spareRow,
+  withSentinelBandLabels,
+} from "../test/fixtures";
 import { DashboardPanels } from "./DashboardPanels";
 
 beforeEach(() => {
@@ -136,14 +143,15 @@ describe("DashboardPanels", () => {
 
   // FR-DSH-008, U40: the chart's words are the bounds; bandLabel never renders.
   it("draws the tread bands from their bounds", () => {
-    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
-      withRouter: true,
-    });
+    renderWithActor(
+      <DashboardPanels body={withSentinelBandLabels(dashboardBody())} depotFiltered={false} />,
+      { withRouter: true },
+    );
     const panel = screen.getByRole("region", { name: "Tread depth" });
     expect(
       within(panel).getByRole("img", { name: "0 to under 5 mm: 10 tyres, 37%" }),
     ).toBeInTheDocument();
-    expect(within(panel).queryByText("0-4mm")).toBeNull();
+    expect(within(panel).queryByText(/wire label/)).toBeNull();
   });
 
   // FR-DSH-009 and 016, beside the chart, each on its own clock.
