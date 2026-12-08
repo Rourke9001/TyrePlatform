@@ -282,16 +282,16 @@ region-wide outage (U166, TYRE-321 comment 14113).
 
 ### Feature work and fixes
 
-Of the 59 tickets still open in sprints 1 to 4 and readiness, 24 are
-features, 5 are platform pieces and 30 are fixes; the fixes travel in about a
+Of the 45 tickets still open in sprints 1 to 4 and readiness (8 Dec), 16 are
+features, 5 are platform pieces and 24 are fixes; the fixes travel in about a
 dozen batched PRs, so feature work sets the pace.
 
-- **Features:** 76, 99, 100, 102, 109, 133, 152, 243, 284, 285, 286,
-  287, 292, 319, 320, 322, 325, 366, 367, 377, 441, 448, 455.
+- **Features:** 76, 100, 133, 152, 243, 284, 285, 292, 320, 322, 366, 367,
+  377, 441, 448, 455.
 - **Platform:** 321, 371, 398, 434, 438.
 - **Fixes:** 105, 112, 113, 115, 120, 121, 123, 131, 140, 159, 168,
-  190, 244, 245, 270, 323, 354,
-  363, 372, 381, 432, 450, 457, 458, 459, 460, 461. TYRE-275
+  190, 244, 245, 270, 354,
+  363, 372, 381, 457, 458, 459, 460, 461. TYRE-275
   folded into 447, 343 into 445 and 425 into 432 on 21 Oct.
 
 TYRE-453, the backfill of BAC's paper sheets (FR-IMP-009, from TYRE-430),
