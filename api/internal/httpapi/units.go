@@ -99,10 +99,14 @@ type unitJSON struct {
 	OperatingGroupID  *string `json:"operatingGroupId"`
 	// The held group's name, active or not, so a retired group still shows
 	// (TYRE-109 D2).
-	OperatingGroupName *string  `json:"operatingGroupName"`
-	Tags               []string `json:"tags"`
-	HasHistory         bool     `json:"hasHistory"`
-	RemovalReasons     []string `json:"removalReasons"`
+	OperatingGroupName *string `json:"operatingGroupName"`
+	// Tyres fitted against positions expected, from app.v_unit_tyres_fitted;
+	// both nil for a unit that view does not count (FR-TYR-034, U277).
+	TyresFitted       *int64   `json:"tyresFitted"`
+	PositionsExpected *int64   `json:"positionsExpected"`
+	Tags              []string `json:"tags"`
+	HasHistory        bool     `json:"hasHistory"`
+	RemovalReasons    []string `json:"removalReasons"`
 	// The words for each reason code, tenant configuration beside the codes
 	// (FR-FIT-008, 000067); {} when the tenant has none.
 	RemovalReasonLabels map[string]string  `json:"removalReasonLabels"`
@@ -189,7 +193,7 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.description, v.body_type, v.unit_descriptor,
 		       v.unit_kind::text, v.status::text, v.configuration_id, ac.name,
-		       v.home_depot_id, v.operating_group_id, og.name,
+		       v.home_depot_id, v.operating_group_id, og.name, t.tyres_fitted, t.positions_expected,
 		       EXISTS (SELECT 1 FROM app.fitment f WHERE f.vehicle_id = v.id)
 		         OR EXISTS (SELECT 1 FROM app.inspection i WHERE i.vehicle_id = v.id)
 		         OR EXISTS (SELECT 1 FROM app.reading r WHERE r.vehicle_id = v.id),
@@ -197,10 +201,11 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		  FROM `+source+` v
 		  JOIN app.axle_configuration ac ON ac.id = v.configuration_id
 		  LEFT JOIN app.operating_group og ON og.id = v.operating_group_id
+		  LEFT JOIN app.v_unit_tyres_fitted t ON t.vehicle_id = v.id
 		 WHERE v.id = $1`, id).
 		Scan(&vehID, &u.FleetNumber, &u.Registration, &u.Description, &u.BodyType, &u.UnitDescriptor,
 			&u.UnitKind, &u.Status, &configID, &u.ConfigurationName,
-			&homeDepotID, &operatingGroupID, &u.OperatingGroupName, &u.HasHistory, &u.HasOdometer)
+			&homeDepotID, &operatingGroupID, &u.OperatingGroupName, &u.TyresFitted, &u.PositionsExpected, &u.HasHistory, &u.HasOdometer)
 	if err != nil {
 		return unitJSON{}, err
 	}
@@ -953,14 +958,24 @@ type vehicleJSON struct {
 	Registration *string `json:"registration"`
 }
 
-// fleetUnitJSON is the management list's row: the shared three fields plus
-// the two the Rigs form filters on (unit kind, status). The driver's list
-// keeps vehicleJSON, because its source view projects neither and a driver
-// picking a unit to inspect needs neither.
+// fleetUnitJSON is the create's answer and the base of the management
+// list's row: the shared three fields plus the two the Rigs form filters on
+// (unit kind, status). The driver's list keeps vehicleJSON, because its
+// source view projects neither and a driver picking a unit to inspect needs
+// neither.
 type fleetUnitJSON struct {
 	vehicleJSON
 	UnitKind *string `json:"unitKind"`
 	Status   string  `json:"status"`
+}
+
+// unitListRowJSON is GET /api/vehicles' row: fleetUnitJSON with the unit's
+// tyres fitted, both nil for a unit app.v_unit_tyres_fitted does not count
+// (FR-TYR-034, TYRE-286).
+type unitListRowJSON struct {
+	fleetUnitJSON
+	TyresFitted       *int64 `json:"tyresFitted"`
+	PositionsExpected *int64 `json:"positionsExpected"`
 }
 
 // unitSource is the one place a fleet handler chooses its relation for a
@@ -1043,22 +1058,26 @@ func listVehicles(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		// Initialised, not nil. See listAxleConfigurations (admin.go).
-		units := []fleetUnitJSON{}
+		units := []unitListRowJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			source := unitSource(a)
 			rows, err := tx.Query(ctx,
-				`SELECT id, fleet_number, registration, unit_kind::text, status::text
-				   FROM `+source+` ORDER BY fleet_number`)
+				`SELECT v.id, v.fleet_number, v.registration, v.unit_kind::text, v.status::text,
+				        t.tyres_fitted, t.positions_expected
+				   FROM `+source+` v
+				   LEFT JOIN app.v_unit_tyres_fitted t ON t.vehicle_id = v.id
+				  ORDER BY v.fleet_number`)
 			if err != nil {
 				return err
 			}
 			defer rows.Close()
 			for rows.Next() {
-				var u fleetUnitJSON
-				if err := rows.Scan(&u.ID, &u.FleetNumber, &u.Registration, &u.UnitKind, &u.Status); err != nil {
+				var u unitListRowJSON
+				if err := rows.Scan(&u.ID, &u.FleetNumber, &u.Registration, &u.UnitKind, &u.Status,
+					&u.TyresFitted, &u.PositionsExpected); err != nil {
 					return err
 				}
 				units = append(units, u)

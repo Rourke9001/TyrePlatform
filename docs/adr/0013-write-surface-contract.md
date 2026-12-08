@@ -310,7 +310,7 @@ whether the write is a plain insert or a SQL function:
 
 | Endpoint | Handler | Body | Status |
 | --- | --- | --- | --- |
-| `POST /api/vehicles` | `createVehicle` | `fleetUnitJSON`, as `GET /api/vehicles` lists it | 201 |
+| `POST /api/vehicles` | `createVehicle` | `fleetUnitJSON`, the list's row less its tyres-fitted figures | 201 |
 | `POST /api/vehicles/{id}/inspection-tasks` | `scheduleInspectionTask` | `unitTaskJSON`, as `GET /api/vehicles/{id}/inspection-tasks` lists it | 201 |
 | `POST /api/combinations` | `createCombination` | `combinationJSON`, as `GET /api/combinations` lists it | 201 |
 | `POST /api/users` | `createUser` | `userJSON` | 201, or 200 on a reactivation (TYRE-95) |
@@ -327,6 +327,10 @@ TYRE-326, 22 Oct 2026: `POST /api/vehicles/{id}/drivers` (`assignDriver`) and
 `POST /api/trips/{id}/end` (`endTrip`) answers the ended trip, 200; and
 `POST /api/inspection-tasks/{id}/nominations` (`nominateForTask`) answers
 the task as `unitTaskJSON`, 201, as its unit's list shows it.
+
+TYRE-286, 8 Dec 2026: `GET /api/vehicles` adds each unit's two
+tyres-fitted figures to its row, so `createVehicle` answers that row less
+them (`fleetUnitJSON`), not the list's own projection.
 
 No create sets a `Location` header, but not for decision 9's reason.
 `GET /api/vehicles/{id}` has existed since TYRE-92 (2 Sep 2026). It is still
