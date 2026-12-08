@@ -380,3 +380,37 @@ func TestDevPhotoStoreFallsBackToTemp(t *testing.T) {
 	_, err = os.Stat(where)
 	require.NoError(t, err)
 }
+
+// TYRE-434: the image's schema head is linked in by api/Dockerfile and
+// reported by /readyz. Empty, as in a local build, reports null; anything
+// else that is not a positive migration number stops startup.
+func TestParseSchemaHead(t *testing.T) {
+	cases := []struct {
+		raw     string
+		want    int64
+		present bool
+		wantErr bool
+	}{
+		{"", 0, false, false},
+		{"74", 74, true, false},
+		{"000074", 74, true, false},
+		{"0", 0, false, true},
+		{"-1", 0, false, true},
+		{"+74", 0, false, true},
+		{" 74", 0, false, true},
+		{"7x", 0, false, true},
+		{"99999999999999999999", 0, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.raw, func(t *testing.T) {
+			got, present, err := parseSchemaHead(tc.raw)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+			require.Equal(t, tc.present, present)
+		})
+	}
+}

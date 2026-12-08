@@ -92,6 +92,18 @@ func (s *Store) Ping(ctx context.Context) error {
 	return nil
 }
 
+// SchemaVersion reads the one row golang-migrate keeps, which holds no
+// tenant data, through 000074's grant. Only the readiness flight calls it,
+// so it runs on the pool with no tenant bound (TYRE-434, ADR-0028).
+func (s *Store) SchemaVersion(ctx context.Context) (int64, bool, error) {
+	var version int64
+	var dirty bool
+	if err := s.pool.QueryRow(ctx, "SELECT version, dirty FROM public.schema_migrations").Scan(&version, &dirty); err != nil {
+		return 0, false, fmt.Errorf("reading the schema version: %w", err)
+	}
+	return version, dirty, nil
+}
+
 // MaxConns reports the pool's configured ceiling: defaultMaxConns unless the
 // DSN named its own pool_max_conns (TYRE-184 F8). Exported so a test can
 // prove the default actually took effect, not only that New succeeded.

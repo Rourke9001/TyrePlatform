@@ -23,6 +23,7 @@ type options struct {
 	trustedProxyHops int
 	buildSHA         string
 	revision         string
+	schemaHead       *int64
 	allowedOrigins   []string
 	photoStore       PhotoStore
 }
@@ -47,6 +48,13 @@ func WithBuildSHA(sha string) Option {
 // /readyz (TYRE-79). Unset, locally, the route reports "".
 func WithRevision(name string) Option {
 	return func(o *options) { o.revision = name }
+}
+
+// WithSchemaHead names the highest migration in the commit this binary was
+// built from, for /readyz and the deploy's gate (TYRE-434). Unset, the route
+// reports null.
+func WithSchemaHead(n int64) Option {
+	return func(o *options) { o.schemaHead = &n }
 }
 
 // WithAllowedOrigins names the web origins allowed over CORS, each exact
@@ -86,7 +94,7 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		writeError(r.Context(), w, http.StatusMethodNotAllowed, codeMethodNotAllowed, "that method is not allowed on this endpoint")
 	})
 	r.Get("/healthz", healthz)
-	r.Get("/readyz", readyz(newReadinessProbe(s, time.Now), o.buildSHA, o.revision))
+	r.Get("/readyz", readyz(newReadinessProbe(s, time.Now), o.buildSHA, o.revision, o.schemaHead))
 	r.Route("/api", func(r chi.Router) {
 		r.Use(requireActor(resolver, o.trustedProxyHops))
 		r.Get("/me", me(s))
