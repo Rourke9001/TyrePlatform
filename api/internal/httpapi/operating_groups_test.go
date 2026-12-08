@@ -69,7 +69,7 @@ func TestOperatingGroupsOfferOneTenantsActiveGroupsByName(t *testing.T) {
 }
 
 // The unit read names whatever group the unit holds, active or not, so a
-// retired group still shows (TYRE-109 D2, Review Focus 1).
+// retired group still shows (TYRE-109 D2).
 func TestUnitReadNamesItsOperatingGroup(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

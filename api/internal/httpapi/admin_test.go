@@ -100,8 +100,7 @@ func TestCreateVehicle(t *testing.T) {
 	rec = post(t, h, "/api/vehicles", tenantID.String(), driver.String(), body("REFUSED-1"))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 
-	// The create itself, answering 201 with the list's row less its
-	// tyres-fitted figures.
+	// The create itself, answering 201.
 	rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created createdVehicleBody

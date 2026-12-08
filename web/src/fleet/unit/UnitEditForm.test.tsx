@@ -332,7 +332,7 @@ describe("the operating group", () => {
     expect(sentBody(2)).toEqual({ operatingGroupId: "" });
   });
 
-  // Review Focus 1: saving another field must not drop a retired group.
+  // D3: saving another field must not drop a retired group.
   it("keeps a retired group selected and sends nothing for it when another field changes", async () => {
     const user = userEvent.setup();
     stubFetch([GROUPS[0]]);
