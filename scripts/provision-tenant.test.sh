@@ -6,7 +6,7 @@
 # last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
 # migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 and
 # 000067 to 000072 up, down and up again there, and 000072 refused over a
-# held count, and probes the daily job's tenant listing under that owner
+# held count and over one a concurrent writer commits, and probes the daily job's tenant listing under that owner
 # (TYRE-472, TYRE-99, TYRE-371, TYRE-286).
 #
 # Environment, set by each caller:
@@ -363,6 +363,54 @@ grep -qF 'column app.inspection.tyres_created absent' "$work/cat72-72.txt" \
 standin_migrate goto 71
 run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-down.txt"
 diff "$work/cat72-71.txt" "$work/cat72-down.txt" || fail 17 "000072's down did not restore 71's catalogue"
+# 000072's guard holds against a writer that commits a count while the
+# migration runs (TYRE-286, rule 3): a second session holds the count
+# uncommitted until the migration waits on app.inspection, then commits.
+{
+  echo "BEGIN;"
+  cat db/tests/migration/000072_before.sql
+  echo "SET application_name = 'm72_racer';"
+  cat <<'SQL'
+DO $$
+BEGIN
+  FOR i IN 1..1200 LOOP
+    IF EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'app.inspection'::regclass AND NOT granted) THEN
+      RETURN;
+    END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+  RAISE EXCEPTION 'no migration waited on app.inspection';
+END $$;
+COMMIT;
+SQL
+} >"$work/racer72.sql"
+run tyre_standin postgres "$work/racer72.sql" >"$work/racer72.log" 2>&1 &
+racer=$!
+for _ in $(seq 1 150); do
+  [ "$($PSQL -d tyre_standin -At -c "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'm72_racer'")" = 1 ] && break
+  sleep 0.2
+done
+[ "$($PSQL -d tyre_standin -At -c "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'm72_racer'")" = 1 ] || {
+  cat "$work/racer72.log" >&2
+  fail 17 "the concurrent writer never held its count"
+}
+if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=disable" goto 72 \
+  >"$work/migrate-72-raced.log" 2>&1; then
+  wait "$racer" || true
+  fail 17 "000072 dropped inspection.tyres_created over a count a concurrent writer committed"
+fi
+wait "$racer" || {
+  cat "$work/racer72.log" >&2
+  fail 17 "the concurrent writer did not commit its count"
+}
+grep -qF 'holds a count on 1 rows' "$work/migrate-72-raced.log" || {
+  cat "$work/migrate-72-raced.log" >&2
+  fail 17 "000072 failed under a concurrent writer, but not on its guard"
+}
+standin_migrate force 71
+run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-raced.txt"
+diff "$work/cat72-71.txt" "$work/cat72-raced.txt" || fail 17 "000072's raced run changed 71's catalogue"
+$PSQL -d tyre_standin -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tenant WHERE id = md5('m72')::uuid"
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -370,7 +418,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000072 up, down and up again as $S, 000072 refused over a held count, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "000061 to 000063 and 000067 to 000072 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 # 18. Clean up only on success, so a failure leaves the databases to inspect;
 # the next run drops them first. DROP ROLE refuses a role that granted a
