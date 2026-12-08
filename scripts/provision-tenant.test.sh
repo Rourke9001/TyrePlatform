@@ -5,9 +5,9 @@
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
 # last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
 # migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 and
-# 000067 to 000072 up, down and up again there, and 000072 refused over a
+# 000067 to 000073 up, down and up again there, and 000072 refused over a
 # held count and over one a concurrent writer commits, and probes the daily job's tenant listing under that owner
-# (TYRE-472, TYRE-99, TYRE-371, TYRE-286).
+# (TYRE-472, TYRE-99, TYRE-371, TYRE-286, TYRE-292).
 #
 # Environment, set by each caller:
 #   PSQL         a superuser psql command naming no database; SQL goes in on
@@ -218,7 +218,7 @@ $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_trip_migratio
 must_run 16 tyre_trip_migration postgres db/tests/migration/000060_after.sql
 ok 16 "000060's data step on the shape staging holds"
 
-# 17. 000061 to 000063 and 000067 to 000072 as a role shaped like tyreadmin
+# 17. 000061 to 000063 and 000067 to 000073 as a role shaped like tyreadmin
 # (TYRE-472, TYRE-99, spec section 9): not a superuser, so PostgreSQL's
 # ownership rules bind it as they bind tyreadmin.
 # It must bypass RLS because it joins app_writer, and suite check 8e requires
@@ -411,6 +411,22 @@ standin_migrate force 71
 run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-raced.txt"
 diff "$work/cat72-71.txt" "$work/cat72-raced.txt" || fail 17 "000072's raced run changed 71's catalogue"
 $PSQL -d tyre_standin -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tenant WHERE id = md5('m72')::uuid"
+# 000073 the same way: its down restores 72's view and band labels (TYRE-292).
+standin_migrate goto 72
+run tyre_standin postgres db/tests/migration/000073_catalogue.sql -At >"$work/cat73-72.txt"
+grep -qF 'band 1 lower=0 upper=5 label=0-4mm' "$work/cat73-72.txt" \
+  || fail 17 "the baseline at 72 does not label the first band 0-4mm"
+standin_migrate goto 73
+run tyre_standin postgres db/tests/migration/000073_catalogue.sql -At >"$work/cat73-73.txt"
+grep -qF 'band 1 lower=0 upper=5 label=0 to under 5 mm' "$work/cat73-73.txt" \
+  || fail 17 "000073's up did not label the first band from its bounds"
+grep -qF 'band 5 lower=14 upper=open label=14 mm and over' "$work/cat73-73.txt" \
+  || fail 17 "000073's up did not label the open band"
+grep -qF 'group_level=true' "$work/cat73-73.txt" \
+  || fail 17 "000073's up did not give app.v_estate_valuation its OPERATING_GROUP level"
+standin_migrate goto 72
+run tyre_standin postgres db/tests/migration/000073_catalogue.sql -At >"$work/cat73-down.txt"
+diff "$work/cat73-72.txt" "$work/cat73-down.txt" || fail 17 "000073's down did not restore 72's catalogue"
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -418,7 +434,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000072 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "000061 to 000063 and 000067 to 000073 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 # 18. Clean up only on success, so a failure leaves the databases to inspect;
 # the next run drops them first. DROP ROLE refuses a role that granted a
