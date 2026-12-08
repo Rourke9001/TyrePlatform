@@ -97,7 +97,6 @@ their first PR and move forward with each later one.
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
 | 13 | `make pipeline T=TYRE-109` | 286 | API, web, database | none. BAC's answer on operating groups shapes the seed, not the build |
-| 14 | `make pipeline T=TYRE-292` | 270 | database | none |
 
 **Pilot build 2, 7 to 13 Dec**
 
@@ -282,15 +281,15 @@ region-wide outage (U166, TYRE-321 comment 14113).
 
 ### Feature work and fixes
 
-Of the 45 tickets still open in sprints 1 to 4 and readiness (8 Dec), 16 are
-features, 5 are platform pieces and 24 are fixes; the fixes travel in about a
+Of the 43 tickets still open in sprints 1 to 4 and readiness (8 Dec), 15 are
+features, 5 are platform pieces and 23 are fixes; the fixes travel in about a
 dozen batched PRs, so feature work sets the pace.
 
-- **Features:** 76, 100, 133, 152, 243, 284, 285, 292, 320, 322, 366, 367,
+- **Features:** 76, 100, 133, 152, 243, 284, 285, 320, 322, 366, 367,
   377, 441, 448, 455.
 - **Platform:** 321, 371, 398, 434, 438.
 - **Fixes:** 105, 112, 113, 115, 120, 121, 123, 131, 140, 159, 168,
-  190, 244, 245, 270, 354,
+  190, 244, 245, 354,
   363, 372, 381, 457, 458, 459, 460, 461. TYRE-275
   folded into 447, 343 into 445 and 425 into 432 on 21 Oct.
 
