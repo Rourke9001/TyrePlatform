@@ -279,6 +279,12 @@ unique within a tenant, that a group is retired by `active = false` and
 never deleted (DR-014), and that units keep a retired group until someone
 clears it. `db/CLAUDE.md`'s Seeds section names the new key.
 
+_Superseded in part 8 Dec 2026, lead's ruling on red-team finding M7: the
+two groups stay, but not "so the picker can be seen locally". `make
+db-reset` never loads the demonstration tenant (`db/CLAUDE.md:426-428`); a
+freshly loaded demonstration tenant shows the picker, and that is the
+reason._
+
 The demonstration tenant's seed (`db/seeds/gen_seed_demo.py`) gains two
 groups, so the picker can be seen locally. The golden fixture tenant stays
 without groups: its pinned figures do not move, and it is the local case
