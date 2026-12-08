@@ -208,6 +208,9 @@ func TestEstateIsGatedOnViewValuation(t *testing.T) {
 	user := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	rec := get(t, h, "/api/valuation/estate?level=CONTINENT", tenantID.String(), user.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	// U280: the view's OPERATING_GROUP level is served by no route yet.
+	rec = get(t, h, "/api/valuation/estate?level=OPERATING_GROUP", tenantID.String(), user.String())
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	rec = get(t, h, "/api/valuation/estate?asAt=yesterday", tenantID.String(), user.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	// Year 0000 parses in Go and fails ::date with 22008 (TYRE-379).
@@ -279,10 +282,12 @@ func TestEstateRelaysAppendixEToTheCent(t *testing.T) {
 
 // U35's drift guard: the handler's GROUP BY over app.tyre_valuation_asof
 // is a copy of app.v_estate_valuation's, and this pins the copy to the view
-// at the view's own day for every level, so the two cannot drift silently.
+// at the view's own day for the six levels the endpoint serves, so the two
+// cannot drift silently. The view's OPERATING_GROUP level is served by none
+// and not compared (U280).
 // BAC values every group on both sides, so a planted tenant carries one
 // group per null case of the total (000049, U36).
-func TestEstateAtTodayMatchesTheViewForEveryLevel(t *testing.T) {
+func TestEstateAtTodayMatchesTheViewAtEveryServedLevel(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	requireSeed(t, ctx, admin)

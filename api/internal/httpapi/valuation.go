@@ -187,7 +187,9 @@ type estateRowJSON struct {
 	TotalValue           *string `json:"totalValue"`
 }
 
-// estateLevels are app.v_estate_valuation's, in the view's order.
+// estateLevels are the six levels of app.v_estate_valuation the endpoint
+// serves, in the view's order. Its seventh, OPERATING_GROUP (000073), waits
+// for the first screen that reads it (U280).
 var estateLevels = []string{"TENANT", "VEHICLE", "DEPOT", "SIZE", "BRAND", "PATTERN"}
 
 // estateKey is the register column each level groups by; TENANT groups by
@@ -198,12 +200,12 @@ var estateKey = map[string]string{
 }
 
 // loadEstate aggregates app.tyre_valuation_asof at one date with the same
-// SELECT list and ROLLUP app.v_estate_valuation uses (000049), scoped by
+// SELECT list and ROLLUP app.v_estate_valuation uses (000073), scoped by
 // depot_id before grouping. This is the one aggregation written in a
 // handler (U30, U35): the view keys its DEPOT rows by name and aggregates
 // SIZE, BRAND and PATTERN across the tenant, so a depot actor's estate
 // cannot be read through it, and an as-at date cannot be passed to it.
-// TestEstateAtTodayMatchesTheViewForEveryLevel pins this copy to the view.
+// TestEstateAtTodayMatchesTheViewAtEveryServedLevel pins this copy to the view.
 func loadEstate(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, level string, asAt *string, moneyVisible bool) ([]estateRowJSON, error) {
 	key, groupBy := "NULL::text", "ROLLUP(state)"
 	if col, keyed := estateKey[level]; keyed {

@@ -122,9 +122,10 @@ calendar for spares and unit status) and whether money is shown
 when `unvaluedCount` (tread) and `casingUnvaluedCount` both equal
 `tyreCount`; `moneyVisible` tells hidden from unvalued (spec U36, 000049).
 The one aggregation written in Go's SQL is the estate as-at `GROUP BY` in
-`loadEstate`, and a test pins it to `app.v_estate_valuation` at today, on
-the seed and on a planted tenant with a group for each null case, so the
-copy cannot drift.
+`loadEstate`, and a test pins it to `app.v_estate_valuation` at today, at
+the six levels the endpoint serves, on the seed and on a planted tenant
+with a group for each null case, so the copy cannot drift. The view's
+`OPERATING_GROUP` level is served by no route (U280).
 
 ## The job subcommand
 
