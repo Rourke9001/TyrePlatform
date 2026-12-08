@@ -1265,7 +1265,7 @@ BEGIN
   RAISE NOTICE 'PASS  average and total governing tread reproduce at tenant, depot and vehicle';
 END $$;
 
--- FR-ANL-024 over the seeded bands (FR-CFG-032): 0-4, 5-7, 8-10, 11-13, 14+.
+-- FR-ANL-024 over the seeded bands (FR-CFG-032), lower bounds 0, 5, 8, 11, 14.
 -- Running counts 9/6/2/7/2; the 2.0mm spare lands in the first band, taking
 -- the ALL row to 10.
 DO $$
@@ -1282,15 +1282,13 @@ BEGIN
   IF got IS DISTINCT FROM '10,6,2,7,2' THEN
     RAISE EXCEPTION 'FAIL: all-position band distribution [%], expected 10,6,2,7,2', got; END IF;
 
-  -- the label carries the configured bounds; the classification does not
-  SELECT band_label INTO got FROM app.v_tread_distribution
-   WHERE level='TENANT' AND position_class='ALL' AND band_ordinal=1;
-  IF got IS DISTINCT FROM '0-4mm' THEN
-    RAISE EXCEPTION 'FAIL: first band label [%], expected 0-4mm', got; END IF;
-  SELECT band_label INTO got FROM app.v_tread_distribution
-   WHERE level='TENANT' AND position_class='ALL' AND band_ordinal=5;
-  IF got IS DISTINCT FROM '14mm+' THEN
-    RAISE EXCEPTION 'FAIL: last band label [%], expected 14mm+', got; END IF;
+  -- TYRE-270, U66, U280: a label reads the band's own interval, from its
+  -- lower bound to the next band's, and the last band open.
+  SELECT string_agg(band_ordinal || ':' || lower_mm || '-' || COALESCE(upper_exclusive_mm::text, 'open')
+                    || '=' || band_label, '|' ORDER BY band_ordinal) INTO got
+    FROM app.v_tread_distribution WHERE level='TENANT' AND position_class='ALL';
+  IF got IS DISTINCT FROM '1:0-5=0 to under 5 mm|2:5-8=5 to under 8 mm|3:8-11=8 to under 11 mm|4:11-14=11 to under 14 mm|5:14-open=14 mm and over' THEN
+    RAISE EXCEPTION 'FAIL: bands read [%], expected 1:0-5=0 to under 5 mm|...|5:14-open=14 mm and over', got; END IF;
 
   SELECT pct_of_group INTO pct FROM app.v_tread_distribution
    WHERE level='TENANT' AND position_class='ALL' AND band_ordinal=1;
@@ -1305,10 +1303,42 @@ BEGIN
   RAISE NOTICE 'PASS  tread band distribution and shares reproduce over the configured bands';
 END $$;
 
+-- TYRE-270, rule 5: every number in a label is a configured lower bound.
+-- These configurations reach what the seeded bands do not: a half
+-- millimetre, a trailing zero, a single open band, and a last pair that
+-- states an upper bound, which classification leaves open (FR-CFG-030).
+DO $$
+DECLARE c record; got text;
+BEGIN
+  FOR c IN SELECT * FROM (VALUES
+      ('[[0,4.4],[4.5,7.9],[8.0,null]]', '1:0-4.5=0 to under 4.5 mm|2:4.5-8.0=4.5 to under 8 mm|3:8.0-open=8 mm and over'),
+      ('[[0,null]]',                      '1:0-open=0 mm and over'),
+      ('[[0,7],[8,10]]',                  '1:0-8=0 to under 8 mm|2:8-open=8 mm and over')
+    ) v(bands, expected)
+  LOOP
+    SELECT string_agg(ordinal || ':' || lower_mm || '-' || COALESCE(upper_exclusive_mm::text, 'open')
+                      || '=' || label, '|' ORDER BY ordinal) INTO got
+      FROM app.tread_band_list(c.bands::jsonb);
+    IF got IS DISTINCT FROM c.expected THEN
+      RAISE EXCEPTION 'FAIL: bands % read [%], expected [%]', c.bands, got, c.expected; END IF;
+  END LOOP;
+
+  -- the planner inlines the function into app.v_tread_distribution only
+  -- while it stays SQL, immutable and unpinned (db/CLAUDE.md, Adding a function)
+  SELECT l.lanname || '/' || p.provolatile::text || '/' || COALESCE(p.proconfig::text, 'none')
+         || '/' || pg_get_function_result(p.oid) INTO got
+    FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+   WHERE p.oid = 'app.tread_band_list(jsonb)'::regprocedure;
+  IF got IS DISTINCT FROM 'sql/i/none/TABLE(ordinal integer, lower_mm numeric, upper_exclusive_mm numeric, label text)' THEN
+    RAISE EXCEPTION 'FAIL: app.tread_band_list reads [%], expected sql/i/none/TABLE(ordinal integer, lower_mm numeric, upper_exclusive_mm numeric, label text)', got; END IF;
+  RAISE NOTICE 'PASS  a band label is written from the configured lower bounds, whatever the configuration';
+END $$;
+
 -- A tread depth between two configured bounds must still land in a band.
 -- FR-INS-021 accepts one decimal place, so 4.5mm is capturable, and the
--- FR-CFG-032 default names 0-4 then 5-7. Classification is by lower bound
--- (FR-CFG-030 requires continuity), so 4.5 belongs to the 0-4mm band.
+-- seeded lower bounds are 0 then 5. Classification is by lower bound
+-- (FR-CFG-030 requires continuity), so 4.5 belongs to the first band,
+-- labelled "0 to under 5 mm".
 BEGIN;
 DO $$
 DECLARE n int; posid uuid;
@@ -1345,7 +1375,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL: banded counts differ from the summary by %, so a tread fell outside every band', n; END IF;
   IF (SELECT tyre_count FROM app.v_tread_distribution
        WHERE level='TENANT' AND position_class='ALL' AND band_ordinal = 1) IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION 'FAIL: the 4.5mm tread did not land in the 0-4mm band'; END IF;
+    RAISE EXCEPTION 'FAIL: the 4.5mm tread did not land in the first band'; END IF;
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', false);
   RAISE NOTICE 'PASS  a tread between two configured bounds still lands in a band';
 END $$;
