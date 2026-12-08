@@ -4,9 +4,10 @@
 # sweep stay defined on the fixture (TYRE-374). make db-provision-test runs it
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
 # last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
-# migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 up,
-# down and up again there, and probes the daily job's tenant listing under
-# that owner (TYRE-472, TYRE-99, TYRE-371).
+# migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 and
+# 000067 to 000072 up, down and up again there, and 000072 refused over a
+# held count, and probes the daily job's tenant listing under that owner
+# (TYRE-472, TYRE-99, TYRE-371, TYRE-286).
 #
 # Environment, set by each caller:
 #   PSQL         a superuser psql command naming no database; SQL goes in on
@@ -217,9 +218,9 @@ $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_trip_migratio
 must_run 16 tyre_trip_migration postgres db/tests/migration/000060_after.sql
 ok 16 "000060's data step on the shape staging holds"
 
-# 17. 000061 and 000062 as a role shaped like tyreadmin (TYRE-472, TYRE-99,
-# spec section 9): not a superuser, so PostgreSQL's ownership rules bind it
-# as they bind tyreadmin.
+# 17. 000061 to 000063 and 000067 to 000072 as a role shaped like tyreadmin
+# (TYRE-472, TYRE-99, spec section 9): not a superuser, so PostgreSQL's
+# ownership rules bind it as they bind tyreadmin.
 # It must bypass RLS because it joins app_writer, and suite check 8e requires
 # every member to. app_rw, app_login, app_writer and app_job already exist in
 # the cluster, so it gets what PostgreSQL gives a role's creator, as tyreadmin
@@ -335,6 +336,33 @@ grep -qF 'view app.v_tyre_history options={security_invoker=true}' "$work/cat71-
 standin_migrate goto 70
 run tyre_standin postgres db/tests/migration/000071_catalogue.sql -At >"$work/cat71-down.txt"
 diff "$work/cat71-70.txt" "$work/cat71-down.txt" || fail 17 "000071's down did not restore 70's catalogue"
+# 000072 the same way, after its guard refuses to drop a column a row holds
+# a count in (TYRE-286, rule 3). The grep reads the guard's substituted
+# message: migrate prints the whole body on any failure, column name and all.
+standin_migrate goto 71
+run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-71.txt"
+must_run 17 tyre_standin postgres db/tests/migration/000072_before.sql
+if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=disable" goto 72 \
+  >"$work/migrate-72-refused.log" 2>&1; then
+  fail 17 "000072 dropped inspection.tyres_created over a row that holds a count"
+fi
+grep -qF 'holds a count on 1 rows' "$work/migrate-72-refused.log" || {
+  cat "$work/migrate-72-refused.log" >&2
+  fail 17 "000072 failed, but not on its guard"
+}
+standin_migrate force 71
+run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-refused.txt"
+diff "$work/cat72-71.txt" "$work/cat72-refused.txt" || fail 17 "000072's refused run changed 71's catalogue"
+$PSQL -d tyre_standin -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tenant WHERE id = md5('m72')::uuid"
+standin_migrate goto 72
+run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-72.txt"
+grep -qF 'view app.v_unit_tyres_fitted options={security_invoker=true}' "$work/cat72-72.txt" \
+  || fail 17 "000072's up did not create app.v_unit_tyres_fitted"
+grep -qF 'column app.inspection.tyres_created absent' "$work/cat72-72.txt" \
+  || fail 17 "000072's up did not drop inspection.tyres_created"
+standin_migrate goto 71
+run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-down.txt"
+diff "$work/cat72-71.txt" "$work/cat72-down.txt" || fail 17 "000072's down did not restore 71's catalogue"
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -342,7 +370,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000071 up, down and up again as $S, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "000061 to 000063 and 000067 to 000072 up, down and up again as $S, 000072 refused over a held count, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 # 18. Clean up only on success, so a failure leaves the databases to inspect;
 # the next run drops them first. DROP ROLE refuses a role that granted a
