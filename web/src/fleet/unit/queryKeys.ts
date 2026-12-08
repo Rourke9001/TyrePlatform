@@ -102,6 +102,12 @@ export function depotsKey(tenantKey: string): QueryKey {
   return ["depots", tenantKey];
 }
 
+// The unit form's group picker (TYRE-109). Nothing in the app writes a
+// group, so nothing invalidates it.
+export function operatingGroupsKey(tenantKey: string): QueryKey {
+  return ["operating-groups", tenantKey];
+}
+
 // The fleet-wide open fitments list (FitmentList.tsx), made stale by any
 // fitment write even though none of them are made from that screen.
 export function openFitmentsKey(tenantKey: string): QueryKey {

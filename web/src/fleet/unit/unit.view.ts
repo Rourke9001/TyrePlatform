@@ -1,4 +1,10 @@
-import type { FitmentHistoryRow, OpenFitment, Unit, UnitPosition } from "../../api/units";
+import type {
+  FitmentHistoryRow,
+  OpenFitment,
+  OperatingGroup,
+  Unit,
+  UnitPosition,
+} from "../../api/units";
 import type { UnitTrip } from "../../api/trips";
 import { diagramSide } from "../../domain/side";
 import { conditionLabel, distanceSourceLabel, treadSourceLabel } from "../../domain/vocabulary";
@@ -109,4 +115,24 @@ export function diagramUnit(unit: Unit, states?: Map<string, PositionState>): Di
     spares: unit.positions.filter((p) => p.isSpare).map(tileOf),
     sparesAriaLabel: "Spares",
   };
+}
+
+// The unit form's group options (TYRE-109 D3): null when there is nothing to
+// pick, so a tenant with no groups is never asked for one (FR-VEH-040, B24).
+// A retired group the unit holds is not in the active list, so it is kept
+// as an option under its name, and saving another field never drops it.
+export function operatingGroupChoices(
+  groups: OperatingGroup[],
+  heldId: string | null,
+  heldName: string | null,
+): { value: string; label: string }[] | null {
+  if (groups.length === 0 && heldId === null) return null;
+  const choices = [
+    { value: "", label: "None" },
+    ...groups.map((g) => ({ value: g.id, label: g.name })),
+  ];
+  if (heldId !== null && !groups.some((g) => g.id === heldId)) {
+    choices.push({ value: heldId, label: `${heldName ?? heldId} (inactive)` });
+  }
+  return choices;
 }

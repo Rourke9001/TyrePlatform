@@ -141,6 +141,7 @@ export function unit(overrides: Partial<Unit> = {}): Unit {
     configurationName: "6x4 horse",
     homeDepotId: null,
     operatingGroupId: null,
+    operatingGroupName: null,
     tags: [],
     hasHistory: false,
     removalReasons: ["Worn out", "Damaged"],
