@@ -415,7 +415,10 @@ exactly the catalogue its generator writes.
 out of the repository, and its SQL calls `app.seed_tenant_catalogue()`
 (`docs/runbooks/provision-a-tenant.md`, TYRE-374). The file's optional
 `operating_groups` key gives the tenant its groups; without it the tenant
-has none (TYRE-109). `make db-provision-test`
+has none (TYRE-109). `app.v_estate_valuation`'s `OPERATING_GROUP` level
+rolls the estate up by group, its NULL-key row every tyre in no group, so
+the level sums to the tenant row (FR-RPT-017, suite section 89); no route
+serves it yet (U280). `make db-provision-test`
 proves it, with activation and the demonstration load, on databases of its
 own, never `tyre`, and migrates one of them as a stand-in for `tyreadmin` to
 prove 000061 to 000063 and 000067 to 000073 up, down and up again, and

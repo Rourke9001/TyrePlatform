@@ -216,8 +216,9 @@ def _number(value):
 
 
 def _bands(value, path):
-    # FR-CFG-030, BR-RPT-003; app.tread_band_list casts both bounds to numeric
-    # (000007), so a band the cast cannot read breaks every band query.
+    # FR-CFG-030, BR-RPT-003; app.tread_band_list casts each pair's lower bound
+    # to numeric (000073), so a bound the cast cannot read breaks every band
+    # query.
     shaped = (
         len(value) > 0
         and all(isinstance(b, list) and len(b) == 2 for b in value)
@@ -235,8 +236,8 @@ def _bands(value, path):
         raise Refusal(
             f"{path} must start at 0 with lower bounds that rise band by band"
         )
-    # The band's label is built from its stored upper bound (000007), so an
-    # upper bound outside the band would print on every composition chart.
+    # No query reads a stated upper bound since 000073 (TYRE-270), but one
+    # outside its band still misdescribes the band to whoever reads the file.
     if any(not lo <= hi < nxt for (lo, hi), nxt in zip(value, lowers[1:])):
         raise Refusal(
             f"{path} has an upper bound below its own lower bound or at or above"
