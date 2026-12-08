@@ -169,6 +169,10 @@ Earlier rulings this design rests on:
 - `make db-test` runs as `app_login`. The new section plants and reads as
   that role, inside a transaction it rolls back, because `DELETE` is revoked
   on groups and tags (`000018_delete_revoke_dr014a.up.sql:64-66`).
+  *Rider, 8 Dec 2026 (red team round 1): on groups and tag names. 000035
+  granted `DELETE` on `app.vehicle_tag_map` again
+  (`000035_vehicle_status_and_audit.up.sql:182`), so a tag link could be
+  deleted; the rollback is still what removes the groups and tag names.*
 - The golden fixture keeps no operating group (`api/internal/httpapi/scope.go:13-14`).
   The section plants its own.
 - The API's drift guard compares `loadEstate` to the view for six named
@@ -270,6 +274,11 @@ proves false is a bug on the path):
   it reads the first only.
 - `api/internal/httpapi/valuation_test.go:280-282` says the drift guard
   covers every level of the view. It covers the six the endpoint serves.
+- *Rider, 8 Dec 2026 (red team round 1, lead's ruling): the next item names
+  `web/src/api/dashboard.ts:110-111` in error. That comment cites U40 and
+  the view module, not TYRE-270's defect, and stays true, so it is not
+  reworded. `api/internal/httpapi/valuation.go:201` joins the list: it
+  names 000049 as the view's migration, which 000073 becomes.*
 - `web/src/domain/vocabulary.ts:251-253`, `web/src/api/dashboard.ts:110-111`,
   `web/src/ui/BandChart.tsx:10` and `web/CLAUDE.md` (the vocabulary bullet)
   give TYRE-270's defect as the reason the dashboard does not render
