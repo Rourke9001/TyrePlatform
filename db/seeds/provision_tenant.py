@@ -53,6 +53,7 @@ IDENTITY = [
 TOP = IDENTITY + [
     "display_code_prefix",
     "depots",
+    "operating_groups",
     "policy",
     "platform_owned",
     "consent",
@@ -442,6 +443,26 @@ def _depots(value):
     return out
 
 
+def _operating_groups(value):
+    # Optional: a tenant with none is never asked for one (FR-VEH-040, U278).
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise Refusal("operating_groups must be a list of groups")
+    out, names = [], set()
+    for i, group in enumerate(value):
+        path = f"operating_groups[{i}]"
+        _object(group, path, ["name"])
+        if "name" not in group:
+            raise Refusal(f"{path}.name is missing")
+        name = _text(group["name"], f"{path}.name")
+        if name in names:
+            raise Refusal(f"{path}.name {name!r} names a group twice")
+        names.add(name)
+        out.append({"name": name})
+    return out
+
+
 def _consent(doc, platform_owned):
     records = doc.get("consent")
     if platform_owned:
@@ -553,6 +574,7 @@ def validate(doc):
         raise Refusal("display_code_prefix is only for a GENERATED tenant")
 
     depots = _depots(doc.get("depots"))
+    operating_groups = _operating_groups(doc.get("operating_groups"))
 
     pol = _object(
         doc.get("policy", {}),
@@ -572,6 +594,7 @@ def validate(doc):
         "tenant": tenant,
         "prefix": prefix,
         "depots": depots,
+        "operating_groups": operating_groups,
         "configuration": configuration,
         "thresholds": thresholds,
         "pressures": pressures,
@@ -590,6 +613,7 @@ def row_counts(p):
         "exception_rule": len(EXCEPTION_RULES),
         "display_code_counter": 1 if p["prefix"] else 0,
         "depot": len(p["depots"]),
+        "operating_group": len(p["operating_groups"]),
         "tenant_consent": len(p["consent"]),
     }
 
@@ -671,6 +695,11 @@ def provisioning_sql(p, tid, source=None):
         vals = [q, *(sql_literal(v) for v in depot.values())]
         L.append(
             f"INSERT INTO app.depot ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        )
+    for group in p["operating_groups"]:
+        L.append(
+            "INSERT INTO app.operating_group (tenant_id, name)"
+            f" VALUES ({q}, {sql_literal(group['name'])});"
         )
     L.append("SELECT app.seed_tenant_catalogue() AS platform_catalogue_seeded;")
     # Through the one writer the runbook and make record-consent share

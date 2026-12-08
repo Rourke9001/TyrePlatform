@@ -75,4 +75,18 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- 5. Two groups, so a freshly loaded tenant shows the unit form's picker,
+-- and no unit in one, so D3 and D4's figures are the fixture's (TYRE-109).
+DO $$
+BEGIN
+  IF (SELECT array_agg(name || ':' || active ORDER BY name) FROM app.operating_group)
+     IS DISTINCT FROM ARRAY['Long haul:true', 'Regional:true'] THEN
+    RAISE EXCEPTION 'FAIL D5: the groups are %, not Long haul and Regional, both active',
+      (SELECT array_agg(name || ':' || active ORDER BY name) FROM app.operating_group);
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.vehicle WHERE operating_group_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'FAIL D5: a unit holds a group, and the fixture''s units hold none';
+  END IF;
+END $$;
+
 \echo 'demo: all checks passed'

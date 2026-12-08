@@ -152,6 +152,18 @@ REFUSALS = [
     ("name not a string", put("name", 7), "name"),
     ("newline", put("name", "A\nB"), "name"),
     ("control in a depot", depots({"name": "A", "address": "1\tRoad"}), "address"),
+    ("groups not a list", put("operating_groups", {"name": "A"}), "operating_groups"),
+    ("group not an object", put("operating_groups", ["A"]), "object"),
+    (
+        "unknown group key",
+        put("operating_groups", [{"name": "A", "colour": "red"}]),
+        "colour",
+    ),
+    ("group no name", put("operating_groups", [{}]), "name"),
+    ("group blank name", put("operating_groups", [{"name": ""}]), "name"),
+    ("group padded name", put("operating_groups", [{"name": " A"}]), "name"),
+    ("group twice", put("operating_groups", [{"name": "A"}, {"name": "A"}]), "A"),
+    ("control in a group", put("operating_groups", [{"name": "A\tB"}]), "name"),
     ("no subdomain", drop("subdomain"), "subdomain"),
     ("subdomain shape", put("subdomain", "Test_Fleet"), "subdomain"),
     ("subdomain hyphen end", put("subdomain", "test-"), "subdomain"),
@@ -612,9 +624,33 @@ class Sql(unittest.TestCase):
         )
         self.assertNotIn("INSERT INTO app.tenant_consent", text)
 
+    def test_no_group_rows_when_absent_or_empty(self):
+        for doc in (minimal(), put("operating_groups", [])(minimal())):
+            with self.subTest(groups=doc.get("operating_groups", "absent")):
+                p = validate(doc)
+                lines = provisioning_sql(p, TID).split("\n")
+                self.assertFalse(
+                    any(
+                        ln.startswith("INSERT INTO app.operating_group ")
+                        for ln in lines
+                    )
+                )
+                self.assertEqual(row_counts(p)["operating_group"], 0)
+
+    def test_one_insert_per_group_quoted(self):
+        groups = [{"name": "Harbour's long haul"}, {"name": "Regional"}]
+        lines = self.sql(put("operating_groups", groups)(minimal())).split("\n")
+        inserts = [
+            ln for ln in lines if ln.startswith("INSERT INTO app.operating_group ")
+        ]
+        self.assertEqual(len(inserts), 2)
+        self.assertIn("'Harbour''s long haul'", inserts[0])
+        self.assertIn("'Regional'", inserts[1])
+
     def test_counts_match_statements(self):
         doc = generated("PTF")(minimal())
         doc["depots"].append({"name": "Second", "type": "STORE", "address": "2 Road"})
+        doc["operating_groups"] = [{"name": "Long haul"}]
         doc["consent"].append(
             {
                 "purpose": "ANONYMISED_BENCHMARKING",
@@ -645,6 +681,7 @@ class Sql(unittest.TestCase):
                 "exception_rule",
                 "display_code_counter",
                 "depot",
+                "operating_group",
                 "tenant_consent",
             ],
         )
@@ -689,6 +726,9 @@ class Template(unittest.TestCase):
         )
         p = validate(doc)
         self.assertEqual(p["configuration"], CONFIG_DEFAULTS)
+
+    def test_template_carries_no_group(self):
+        self.assertEqual(self.template()["operating_groups"], [])
 
     def test_template_lists_every_default(self):
         pol = self.template()["policy"]

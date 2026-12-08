@@ -337,4 +337,26 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- 11. Operating groups as the FREE file names them, active, written by the
+-- run row security binds; none for the generated tenant, whose file has no
+-- key (FR-VEH-040, TYRE-109).
+DO $$
+DECLARE
+  g uuid := current_setting('provision.generated')::uuid;
+  f uuid := current_setting('provision.free')::uuid;
+BEGIN
+  IF EXISTS ((SELECT name, active FROM app.operating_group WHERE tenant_id = f
+              EXCEPT
+              VALUES ('Harbour''s long haul', true), ('Regional', true))
+             UNION ALL
+             (VALUES ('Harbour''s long haul', true), ('Regional', true)
+              EXCEPT
+              SELECT name, active FROM app.operating_group WHERE tenant_id = f)) THEN
+    RAISE EXCEPTION 'FAIL 11: the FREE tenant''s groups are not the file''s two, active';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.operating_group WHERE tenant_id = g) THEN
+    RAISE EXCEPTION 'FAIL 11: the generated tenant has a group, and its file names none';
+  END IF;
+END $$;
+
 \echo 'provisioned: all checks passed'
