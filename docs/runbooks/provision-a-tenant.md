@@ -240,6 +240,7 @@ platform's defaults.
   "display_code_policy": "GENERATED",
   "display_code_prefix": "EXF",
   "depots": [{"name": "Main depot", "type": "DEPOT", "address": "1 Example Road"}],
+  "operating_groups": [{"name": "Long haul"}],
   "policy": {
     "configuration": {"reading_staleness_days": 21},
     "threshold_policy": {"FLEET": {"retread_threshold_mm": 4.0, "warning_threshold_mm": 6.0}},
@@ -265,6 +266,11 @@ platform's defaults.
   without one cannot home a unit or scope a driver. Each has a `name`,
   unique within the file, an optional `type` (`DEPOT`, the default,
   `STORE`, `RETREADER` or `BREAKDOWN_SUPPLIER`) and an optional `address`.
+- **Operating groups.** Optional. Each has a `name`, unique within the
+  file. Left out or empty, the tenant has none and the unit form shows no
+  group field (FR-VEH-040). Nothing in the app creates, renames or retires
+  a group (U278): a later one is added as "Add an operating group to a
+  tenant that exists" says.
 - **Policy.** Three optional sections. A value given replaces the
   platform's default as the tenant's baseline row, dated `-infinity` like
   every other baseline row, so it is in force at any date a later import
@@ -353,6 +359,25 @@ INSERT INTO app.configuration (tenant_id, key, value)
 VALUES (app.current_tenant_id(), 'reading_staleness_days', '21'::jsonb);
 COMMIT;
 ```
+
+## Add an operating group to a tenant that exists
+
+A tenant provisioned without a group, or one that needs another, gets it
+here (U277). Connect as **Before any SQL** says, then:
+
+```sql
+BEGIN;
+SELECT set_config('app.tenant_id', '<tenant id>', true);
+INSERT INTO app.operating_group (tenant_id, name) VALUES (app.current_tenant_id(), '<group name>');
+SELECT id, name, active FROM app.operating_group WHERE tenant_id = app.current_tenant_id() ORDER BY name;
+COMMIT;
+```
+
+Expect the new name, active, beside the tenant's others. A name the
+tenant already has is refused (`operating_group_tenant_id_name_key`) and
+nothing is written. A group is retired by setting `active` to false, never
+deleted (DR-014). A unit keeps a retired group, shown as "(inactive)" on
+its form, until someone clears it.
 
 ## The demonstration tenant (staging only)
 

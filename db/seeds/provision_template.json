@@ -11,6 +11,7 @@
   "depots": [
     { "name": "Main depot", "type": "DEPOT", "address": "1 Example Road" }
   ],
+  "operating_groups": [],
   "policy": {
     "configuration": {
       "tread_reading_count": 3,

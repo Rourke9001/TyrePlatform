@@ -33,6 +33,9 @@ def demo_sql():
         "-- it as imported history would.",
         f"UPDATE app.tenant SET history_horizon = app.tenant_today(timezone) WHERE id = '{T}';",
         f"INSERT INTO app.display_code_counter (tenant_id,prefix) VALUES ('{T}','DEMO');",
+        # A freshly loaded demonstration tenant shows the unit form's group
+        # picker (U147 B24); the fixture has no group.
+        f"INSERT INTO app.operating_group (tenant_id,name) VALUES ('{T}','Long haul'),('{T}','Regional');",
         "",
     ]
     L.extend(baseline_lines(T))
