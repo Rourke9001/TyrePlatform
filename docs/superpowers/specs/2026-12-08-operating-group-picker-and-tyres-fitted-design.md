@@ -162,6 +162,12 @@ Defaults stated with the questions, not objected to:
   (`web/src/format/numbers.ts:12`, `:33`); copy is sentence case with
   straight quotes; the form uses the Tread `Select`
   (`web/src/ui/Select.tsx`), nothing from `src/ui/legacy/`.
+- _Superseded 8 Dec 2026, lead's ruling at planning: the new reads get no
+  entry in `web/e2e/productionApi.ts`. `production.spec.ts` opens only `/`,
+  `/exceptions` and a driver's capture, never the units list or a unit, and
+  the stub answers an unlisted path 404 without failing the spec
+  (`web/e2e/productionApi.ts:158-165`, `:199`); `/api/vehicles` has no
+  entry either._
 - `web/e2e/productionApi.ts` fulfils every API call the production build
   makes, so each new read needs an entry there.
 
