@@ -9,7 +9,11 @@
 -- and a column drop guarded so it removes nothing recorded (rule 3). Suite
 -- section 88 pins it.
 
--- The guard runs first, so nothing below runs if it fails. The migrating role
+-- Taken before the guard, so no writer can commit a count between the guard's
+-- read and the drop; it is the mode the drop takes anyway (rule 3, TYRE-286).
+LOCK TABLE app.inspection IN ACCESS EXCLUSIVE MODE;
+
+-- The guard runs next, so nothing below runs if it fails. The migrating role
 -- bypasses row security (docs/runbooks/environment-release.md); with the
 -- setting off, a role that does not fails here instead of passing on an
 -- empty read.
