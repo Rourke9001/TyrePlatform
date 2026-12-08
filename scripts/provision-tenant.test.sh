@@ -5,9 +5,9 @@
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
 # last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
 # migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 and
-# 000067 to 000073 up, down and up again there, and 000072 refused over a
+# 000067 to 000074 up, down and up again there, and 000072 refused over a
 # held count and over one a concurrent writer commits, and probes the daily job's tenant listing under that owner
-# (TYRE-472, TYRE-99, TYRE-371, TYRE-286, TYRE-292).
+# (TYRE-472, TYRE-99, TYRE-371, TYRE-286, TYRE-292, TYRE-434).
 #
 # Environment, set by each caller:
 #   PSQL         a superuser psql command naming no database; SQL goes in on
@@ -218,7 +218,7 @@ $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_trip_migratio
 must_run 16 tyre_trip_migration postgres db/tests/migration/000060_after.sql
 ok 16 "000060's data step on the shape staging holds"
 
-# 17. 000061 to 000063 and 000067 to 000073 as a role shaped like tyreadmin
+# 17. 000061 to 000063 and 000067 to 000074 as a role shaped like tyreadmin
 # (TYRE-472, TYRE-99, spec section 9): not a superuser, so PostgreSQL's
 # ownership rules bind it as they bind tyreadmin.
 # It must bypass RLS because it joins app_writer, and suite check 8e requires
@@ -427,6 +427,15 @@ grep -qF 'group_level=true' "$work/cat73-73.txt" \
 standin_migrate goto 72
 run tyre_standin postgres db/tests/migration/000073_catalogue.sql -At >"$work/cat73-down.txt"
 diff "$work/cat73-72.txt" "$work/cat73-down.txt" || fail 17 "000073's down did not restore 72's catalogue"
+# 000074 the same way: its down takes back app_login's read of the version (TYRE-434).
+standin_migrate goto 73
+run tyre_standin postgres db/tests/migration/000074_catalogue.sql -At >"$work/cat74-73.txt"
+standin_migrate goto 74
+run tyre_standin postgres db/tests/migration/000074_catalogue.sql -At >"$work/cat74-74.txt"
+grep -qF 'app_login:SELECT' "$work/cat74-74.txt"   || fail 17 "000074's up did not grant app_login SELECT on public.schema_migrations"
+standin_migrate goto 73
+run tyre_standin postgres db/tests/migration/000074_catalogue.sql -At >"$work/cat74-down.txt"
+diff "$work/cat74-73.txt" "$work/cat74-down.txt" || fail 17 "000074's down did not restore 73's catalogue"
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -434,7 +443,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000073 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "000061 to 000063 and 000067 to 000074 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 # 18. Clean up only on success, so a failure leaves the databases to inspect;
 # the next run drops them first. DROP ROLE refuses a role that granted a

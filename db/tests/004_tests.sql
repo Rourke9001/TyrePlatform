@@ -20791,6 +20791,42 @@ DROP FUNCTION pg_temp.t89_level(text);
 DROP FUNCTION pg_temp.t89_sum_faults();
 DROP FUNCTION pg_temp.t89_rows();
 
+\echo '== 90. TYRE-434: app_login reads the one row of public.schema_migrations that /readyz reports, and holds no other privilege on it (000074, ADR-0028)'
+DO $$
+DECLARE n bigint; d boolean;
+BEGIN
+  SELECT count(*), bool_or(dirty) INTO n, d FROM public.schema_migrations;
+  IF n IS DISTINCT FROM 1 OR d IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL 90a: public.schema_migrations holds % rows, dirty %, not one clean row', n, d;
+  END IF;
+  RAISE NOTICE 'PASS  90a app_login reads one clean row of public.schema_migrations';
+END $$;
+
+DO $$
+DECLARE got text; p text;
+BEGIN
+  SELECT string_agg(CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type,
+                    ',' ORDER BY CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type)
+    INTO got
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
+   WHERE c.oid = to_regclass('public.schema_migrations') AND a.grantee <> c.relowner;
+  IF got IS DISTINCT FROM 'app_login:SELECT' THEN
+    RAISE EXCEPTION 'FAIL 90b: public.schema_migrations grants %, not app_login:SELECT alone', COALESCE(got, 'nothing');
+  END IF;
+  FOREACH p IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] LOOP
+    IF has_table_privilege(current_user, 'public.schema_migrations', p) THEN
+      RAISE EXCEPTION 'FAIL 90b: % holds % on public.schema_migrations', current_user, p;
+    END IF;
+  END LOOP;
+  FOREACH p IN ARRAY ARRAY['INSERT', 'UPDATE'] LOOP
+    IF has_any_column_privilege(current_user, 'public.schema_migrations', p) THEN
+      RAISE EXCEPTION 'FAIL 90b: % holds column % on public.schema_migrations', current_user, p;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  90b public.schema_migrations grants app_login SELECT and nothing else';
+END $$;
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
