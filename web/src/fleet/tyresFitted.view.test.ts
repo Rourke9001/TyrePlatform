@@ -15,6 +15,15 @@ describe("unitTyresFitted", () => {
   it("says nothing for a unit that is not counted", () => {
     expect(unitTyresFitted(null, null)).toBeNull();
   });
+
+  // app.pct_fitted is NULL with no position expected; the row is never "0 of 0".
+  it("says nothing for a counted unit whose configuration has no position", () => {
+    expect(unitTyresFitted(0, 0)).toBeNull();
+  });
+
+  it("still names a counted unit with no tyre fitted yet", () => {
+    expect(unitTyresFitted(0, 18)).toBe("Tyres fitted 0 of 18");
+  });
 });
 
 describe("fleetTyresFitted", () => {
