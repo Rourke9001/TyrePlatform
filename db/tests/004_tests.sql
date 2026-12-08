@@ -20291,6 +20291,205 @@ DROP FUNCTION pg_temp.t87_line(jsonb);
 DROP FUNCTION pg_temp.t87_tyre(text, app.tyre_state);
 DROP FUNCTION pg_temp.t87_pos(text);
 
+\echo '== 88. TYRE-109, TYRE-286: tyres fitted per counted unit, one percentage rule, and operating groups kept apart by fleet (FR-TYR-034, FR-VEH-040, BR-VEH-005, U277, rule 1; as BAC, staged cases rolled back)'
+
+-- The view's rows for one fleet, as 'fleet:fitted/expected=pct' by fleet
+-- number, narrowed by a LIKE pattern.
+CREATE FUNCTION pg_temp.t88_line(p_like text) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  RETURN (SELECT string_agg(v.fleet_number || ':' || t.tyres_fitted || '/' || t.positions_expected || '='
+                            || COALESCE(t.pct_fitted::text, 'null'), ',' ORDER BY v.fleet_number)
+            FROM app.v_unit_tyres_fitted t JOIN app.vehicle v ON v.id = t.vehicle_id
+           WHERE v.fleet_number LIKE p_like);
+END $fn$;
+
+\echo '== 88a. the figure is an invoker view carrying tenant_id with no grant of its own, its rule an invoker function app_rw alone runs, and inspection holds no tyres_created (rule 1, FR-INS-013; db/CLAUDE.md, Adding a view, Adding a function)'
+DO $$
+DECLARE got text; n int;
+BEGIN
+  SELECT format('%s:%s:%s', c.relkind, COALESCE(c.reloptions::text, 'missing'),
+                c.relacl IS NOT DISTINCT FROM (SELECT r.relacl FROM pg_class r
+                                                WHERE r.oid = 'app.v_inspection_reading'::regclass))
+    INTO got
+    FROM pg_class c WHERE c.oid = to_regclass('app.v_unit_tyres_fitted');
+  IF got IS DISTINCT FROM 'v:{security_invoker=true}:t' THEN
+    RAISE EXCEPTION 'FAIL 88a: app.v_unit_tyres_fitted reads %, not an invoker view with only the default grants', COALESCE(got, 'absent');
+  END IF;
+  SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attnum) INTO got
+    FROM pg_attribute a
+   WHERE a.attrelid = 'app.v_unit_tyres_fitted'::regclass AND a.attnum > 0 AND NOT a.attisdropped;
+  IF got IS DISTINCT FROM 'tenant_id:uuid,vehicle_id:uuid,positions_expected:bigint,tyres_fitted:bigint,pct_fitted:integer' THEN
+    RAISE EXCEPTION 'FAIL 88a: app.v_unit_tyres_fitted''s columns read %, not tenant_id:uuid,vehicle_id:uuid,positions_expected:bigint,tyres_fitted:bigint,pct_fitted:integer', got;
+  END IF;
+  SELECT count(*) INTO n FROM pg_proc p
+   WHERE p.oid = to_regprocedure('app.pct_fitted(bigint,bigint)')
+     AND NOT p.prosecdef
+     AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+     AND has_function_privilege('app_rw', p.oid, 'EXECUTE')
+     AND p.proacl IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+     AND p.provolatile = 'i'
+     AND p.prorettype = 'int4'::regtype;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 88a: app.pct_fitted(bigint,bigint) is missing, a definer, unpinned, not immutable, not int, not run by app_rw, or run by PUBLIC';
+  END IF;
+  SELECT count(*) INTO n FROM pg_attribute a
+   WHERE a.attrelid = 'app.inspection'::regclass AND a.attname = 'tyres_created' AND NOT a.attisdropped;
+  IF n <> 0 OR EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'app.inspection'::regclass
+                                                     AND c.conname = 'inspection_tyres_created_check') THEN
+    RAISE EXCEPTION 'FAIL 88a: app.inspection still holds tyres_created or its check';
+  END IF;
+  RAISE NOTICE 'PASS  88a the figure is an invoker view with only the default grants, app.pct_fitted is invoker, pinned, immutable and run by app_rw alone, and inspection holds no tyres_created';
+END $$;
+
+\echo '== 88b. the percentage is whole, rounded down, and null with nothing expected (FR-TYR-034)'
+DO $$
+DECLARE got text;
+BEGIN
+  SELECT string_agg(COALESCE(app.pct_fitted(c.f, c.e)::text, 'null'), ',' ORDER BY c.o) INTO got
+    FROM (VALUES (1, 0::bigint, 0::bigint), (2, 0, 9), (3, 9, 9), (4, 199, 200), (5, 10, 11), (6, 2, 3)) c(o, f, e);
+  IF got IS DISTINCT FROM 'null,0,100,99,90,66' THEN
+    RAISE EXCEPTION 'FAIL 88b: app.pct_fitted at 0/0, 0/9, 9/9, 199/200, 10/11 and 2/3 read %, not null,0,100,99,90,66', got;
+  END IF;
+  RAISE NOTICE 'PASS  88b app.pct_fitted is null at 0 expected, rounds down, and reads 100 only when every position is fitted';
+END $$;
+
+\echo '== 88c. the fixture reads no tyres, some and all, spares counted, and a fitment counts on its own unit only (as each fixture fleet)'
+DO $$
+DECLARE got text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.t88_line('%');
+  IF got IS DISTINCT FROM 'HORSE:10/11=90,LINK12:9/9=100,LINK6:8/9=88' THEN
+    RAISE EXCEPTION 'FAIL 88c: BAC''s units read %, not HORSE:10/11=90,LINK12:9/9=100,LINK6:8/9=88', got;
+  END IF;
+  SELECT count(*) INTO n FROM app.v_unit_tyres_fitted
+   WHERE tenant_id IS DISTINCT FROM '11111111-1111-1111-1111-111111111111'::uuid;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 88c: bound to BAC, the view returns % rows of another fleet', n;
+  END IF;
+  -- Control: the one empty position on HORSE and on LINK6 is its spare.
+  SELECT string_agg(v.fleet_number || ':' || p.is_spare, ',' ORDER BY v.fleet_number) INTO got
+    FROM app.vehicle v JOIN app.position p ON p.configuration_id = v.configuration_id
+   WHERE v.id IN (md5('veh1')::uuid, md5('veh2')::uuid)
+     AND NOT EXISTS (SELECT 1 FROM app.fitment f
+                      WHERE f.position_id = p.id AND f.vehicle_id = v.id AND f.removed_at IS NULL);
+  IF got IS DISTINCT FROM 'HORSE:true,LINK6:true' THEN
+    RAISE EXCEPTION 'FAIL 88c: the empty positions on HORSE and LINK6 read %, not one spare each', got;
+  END IF;
+  -- Control: LINK6 and LINK12 share their positions, so LINK12's full set
+  -- must not count on LINK6 (lessons 2026-08-26).
+  IF (SELECT configuration_id FROM app.vehicle WHERE id = md5('veh2')::uuid)
+     IS DISTINCT FROM (SELECT configuration_id FROM app.vehicle WHERE id = md5('veh3')::uuid) THEN
+    RAISE EXCEPTION 'FAIL 88c: LINK6 and LINK12 no longer share a configuration, so the twin case is not tested';
+  END IF;
+  PERFORM set_config('app.tenant_id', '33333333-3333-3333-3333-333333333333', true);
+  got := pg_temp.t88_line('%');
+  IF got IS DISTINCT FROM 'HORSE:0/11=0,LINK6:0/9=0' THEN
+    RAISE EXCEPTION 'FAIL 88c: Sandbox Fleet''s units read %, not HORSE:0/11=0,LINK6:0/9=0', got;
+  END IF;
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  got := pg_temp.t88_line('%');
+  IF got IS DISTINCT FROM 'HORSE:0/11=0' THEN
+    RAISE EXCEPTION 'FAIL 88c: Second Fleet''s units read %, not HORSE:0/11=0', got;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  RAISE NOTICE 'PASS  88c BAC reads HORSE 10 of 11, LINK12 9 of 9 and LINK6 8 of 9, its empty positions the spares, and the other fleets 0 of N each';
+END $$;
+
+\echo '== 88d to 88f. which statuses count, a removal stops counting, and a fleet''s groups are its own (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  second_fleet constant uuid := '22222222-2222-2222-2222-222222222222';
+  got text; fx uuid; tread numeric; g1 uuid; g2 uuid; cname text; s text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+
+  -- 88d. U277 answer 1: every status counts but INACTIVE and DISPOSED.
+  FOREACH s IN ARRAY ARRAY['WORKSHOP', 'PARKED', 'OUT_OF_SERVICE', 'INACTIVE', 'DISPOSED'] LOOP
+    INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
+    SELECT bac, 'T88-' || s, 'T88 ' || s, v.configuration_id, 'HORSE', md5('depot1')::uuid, s::app.vehicle_status
+      FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+  END LOOP;
+  got := pg_temp.t88_line('T88-%');
+  IF got IS DISTINCT FROM 'T88-OUT_OF_SERVICE:0/11=0,T88-PARKED:0/11=0,T88-WORKSHOP:0/11=0' THEN
+    RAISE EXCEPTION 'FAIL 88d: the staged units read %, not T88-OUT_OF_SERVICE:0/11=0,T88-PARKED:0/11=0,T88-WORKSHOP:0/11=0', got;
+  END IF;
+  SELECT string_agg(status::text, ',' ORDER BY status::text) INTO got FROM app.vehicle WHERE fleet_number LIKE 'T88-%';
+  IF got IS DISTINCT FROM 'DISPOSED,INACTIVE,OUT_OF_SERVICE,PARKED,WORKSHOP' THEN
+    RAISE EXCEPTION 'FAIL 88d: control: the staged units are %, not all five', got;
+  END IF;
+  RAISE NOTICE 'PASS  88d a WORKSHOP, PARKED and OUT_OF_SERVICE unit each count, and an INACTIVE and a DISPOSED unit do not';
+
+  -- 88e. LINK12 is a trailer, so the removal takes no odometer (000025).
+  SELECT f.id, f.fitted_tread_mm INTO fx, tread
+    FROM app.fitment f JOIN app.position p ON p.id = f.position_id
+   WHERE f.vehicle_id = md5('veh3')::uuid AND f.removed_at IS NULL AND p.is_spare;
+  PERFORM app.remove_tyre(fx, 'damage', tread, NULL);
+  got := pg_temp.t88_line('HORSE') || ',' || pg_temp.t88_line('LINK12');
+  IF got IS DISTINCT FROM 'HORSE:10/11=90,LINK12:8/9=88' THEN
+    RAISE EXCEPTION 'FAIL 88e: after LINK12''s spare came off, HORSE and LINK12 read %, not HORSE:10/11=90,LINK12:8/9=88', got;
+  END IF;
+  RAISE NOTICE 'PASS  88e a removed fitment stops counting on its unit and nowhere else';
+
+  -- 88f. created_by NULL: it defaults to the bound actor, BAC's, and the
+  -- foreign key is (tenant_id, created_by), as section 59 plants its group.
+  PERFORM set_config('app.tenant_id', second_fleet::text, true);
+  INSERT INTO app.operating_group (tenant_id, name, created_by) VALUES (second_fleet, 'T88 Second', NULL)
+  RETURNING id INTO g2;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  INSERT INTO app.operating_group (tenant_id, name, created_by) VALUES (bac, 'T88 BAC', NULL)
+  RETURNING id INTO g1;
+  SELECT array_agg(name ORDER BY name)::text INTO got FROM app.operating_group;
+  IF got IS DISTINCT FROM '{"T88 BAC"}' THEN
+    RAISE EXCEPTION 'FAIL 88f: bound to BAC, the groups read %, not {"T88 BAC"}', got;
+  END IF;
+  PERFORM set_config('app.tenant_id', second_fleet::text, true);
+  SELECT array_agg(name ORDER BY name)::text INTO got FROM app.operating_group;
+  IF got IS DISTINCT FROM '{"T88 Second"}' THEN
+    RAISE EXCEPTION 'FAIL 88f: bound to Second Fleet, the groups read %, not {"T88 Second"}', got;
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  BEGIN
+    UPDATE app.vehicle SET operating_group_id = g2 WHERE id = md5('veh1')::uuid;
+    RAISE EXCEPTION 'FAIL 88f: BAC''s HORSE took Second Fleet''s group';
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS cname = CONSTRAINT_NAME;
+    IF cname IS DISTINCT FROM 'vehicle_operating_group_id_fkey' THEN
+      RAISE EXCEPTION 'FAIL 88f: the cross-fleet group was refused by %, not vehicle_operating_group_id_fkey', cname;
+    END IF;
+  END;
+  UPDATE app.vehicle SET operating_group_id = g1 WHERE id = md5('veh1')::uuid;
+  IF (SELECT operating_group_id FROM app.vehicle WHERE id = md5('veh1')::uuid) IS DISTINCT FROM g1 THEN
+    RAISE EXCEPTION 'FAIL 88f: control: BAC''s HORSE did not take BAC''s own group';
+  END IF;
+  RAISE NOTICE 'PASS  88f each fleet sees only its own groups, and a unit is refused another fleet''s group by vehicle_operating_group_id_fkey';
+END $$;
+ROLLBACK;
+
+\echo '== 88z. nothing section 88 staged outlives its rollback'
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.t88_line('%') || '/'
+         || (SELECT count(*) FROM app.vehicle WHERE fleet_number LIKE 'T88-%') || '/'
+         || (SELECT count(*) FROM app.operating_group);
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  got := got || '/' || (SELECT count(*) FROM app.operating_group);
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  IF got IS DISTINCT FROM 'HORSE:10/11=90,LINK12:9/9=100,LINK6:8/9=88/0/0/0' THEN
+    RAISE EXCEPTION 'FAIL 88z: BAC''s figures/T88 units/BAC groups/Second Fleet groups read %, not HORSE:10/11=90,LINK12:9/9=100,LINK6:8/9=88/0/0/0', got;
+  END IF;
+  RAISE NOTICE 'PASS  88z section 88 leaves no residue';
+END $$;
+DROP FUNCTION pg_temp.t88_line(text);
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
