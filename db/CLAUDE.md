@@ -418,7 +418,7 @@ out of the repository, and its SQL calls `app.seed_tenant_catalogue()`
 has none (TYRE-109). `make db-provision-test`
 proves it, with activation and the demonstration load, on databases of its
 own, never `tyre`, and migrates one of them as a stand-in for `tyreadmin` to
-prove 000061 to 000063 and 000067 to 000072 up, down and up again, and
+prove 000061 to 000063 and 000067 to 000073 up, down and up again, and
 000072 refused over a held count, and that `app_job` lists every
 ACTIVE tenant through a listing that stand-in owns (TYRE-472, TYRE-371).
 
