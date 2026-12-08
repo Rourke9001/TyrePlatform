@@ -160,10 +160,10 @@ func createVehicle(s *store.Store) http.HandlerFunc {
 			return
 		}
 
-		// ADR-0013 decision 9: a create answers the list's own projection
-		// (fleetUnitJSON) so a caller holds what it just wrote without a
-		// second round trip; unitKind and status are both known at insert
-		// time (TYRE-180 F4b).
+		// ADR-0013 decision 9: a create answers the list's row less its two
+		// tyres-fitted figures (fleetUnitJSON) so a caller holds what it just
+		// wrote without a second round trip; unitKind and status are both
+		// known at insert time (TYRE-180 F4b, TYRE-286).
 		var created fleetUnitJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {

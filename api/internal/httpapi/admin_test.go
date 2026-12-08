@@ -100,16 +100,18 @@ func TestCreateVehicle(t *testing.T) {
 	rec = post(t, h, "/api/vehicles", tenantID.String(), driver.String(), body("REFUSED-1"))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 
-	// The create itself, answering 201 with the list projection.
+	// The create itself, answering 201 with the list's row less its
+	// tyres-fitted figures.
 	rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created createdVehicleBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 	require.Equal(t, "NEW-1", created.FleetNumber)
 	require.NotEmpty(t, created.ID)
-	// TYRE-180 F4b: the create answers the same projection GET /api/vehicles
-	// does (fleetUnitJSON, ADR-0013 decision 9), so a caller holding the
-	// response has what the list would show without a refetch.
+	// TYRE-180 F4b: the create answers GET /api/vehicles' row less its two
+	// tyres-fitted figures (fleetUnitJSON, ADR-0013 decision 9, TYRE-286), so
+	// a caller holding the response has the unit's own fields without a
+	// refetch.
 	require.NotNil(t, created.UnitKind)
 	require.Equal(t, "HORSE", *created.UnitKind)
 	require.Equal(t, "ACTIVE", created.Status)
