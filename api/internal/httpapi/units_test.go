@@ -223,6 +223,7 @@ type unitBody struct {
 	UnitDescriptor      *string            `json:"unitDescriptor"`
 	HomeDepotID         *string            `json:"homeDepotId"`
 	OperatingGroupID    *string            `json:"operatingGroupId"`
+	OperatingGroupName  *string            `json:"operatingGroupName"`
 	UnitKind            *string            `json:"unitKind"`
 	Status              string             `json:"status"`
 	ConfigurationID     string             `json:"configurationId"`

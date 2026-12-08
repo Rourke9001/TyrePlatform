@@ -85,21 +85,24 @@ type unitPositionJSON struct {
 // is a nullable column (000001), and tyres.go's own idiom is to scan a
 // nullable column into a pointer rather than coerce it (lesson 2026-08-26).
 type unitJSON struct {
-	ID                string   `json:"id"`
-	FleetNumber       string   `json:"fleetNumber"`
-	Registration      *string  `json:"registration"`
-	Description       *string  `json:"description"`
-	BodyType          *string  `json:"bodyType"`
-	UnitDescriptor    *string  `json:"unitDescriptor"`
-	UnitKind          *string  `json:"unitKind"`
-	Status            string   `json:"status"`
-	ConfigurationID   string   `json:"configurationId"`
-	ConfigurationName string   `json:"configurationName"`
-	HomeDepotID       *string  `json:"homeDepotId"`
-	OperatingGroupID  *string  `json:"operatingGroupId"`
-	Tags              []string `json:"tags"`
-	HasHistory        bool     `json:"hasHistory"`
-	RemovalReasons    []string `json:"removalReasons"`
+	ID                string  `json:"id"`
+	FleetNumber       string  `json:"fleetNumber"`
+	Registration      *string `json:"registration"`
+	Description       *string `json:"description"`
+	BodyType          *string `json:"bodyType"`
+	UnitDescriptor    *string `json:"unitDescriptor"`
+	UnitKind          *string `json:"unitKind"`
+	Status            string  `json:"status"`
+	ConfigurationID   string  `json:"configurationId"`
+	ConfigurationName string  `json:"configurationName"`
+	HomeDepotID       *string `json:"homeDepotId"`
+	OperatingGroupID  *string `json:"operatingGroupId"`
+	// The held group's name, active or not, so a retired group still shows
+	// (TYRE-109 D2).
+	OperatingGroupName *string  `json:"operatingGroupName"`
+	Tags               []string `json:"tags"`
+	HasHistory         bool     `json:"hasHistory"`
+	RemovalReasons     []string `json:"removalReasons"`
 	// The words for each reason code, tenant configuration beside the codes
 	// (FR-FIT-008, 000067); {} when the tenant has none.
 	RemovalReasonLabels map[string]string  `json:"removalReasonLabels"`
@@ -159,6 +162,11 @@ type depotJSON struct {
 	Type string `json:"type"`
 }
 
+type operatingGroupJSON struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // unitByID is the one query shape for a manager-facing unit read. The unit
 // PATCH answers with this same body (D6), so it stays free of HTTP concerns
 // and returns pgx.ErrNoRows, the same value a genuinely missing id produces,
@@ -181,17 +189,18 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.description, v.body_type, v.unit_descriptor,
 		       v.unit_kind::text, v.status::text, v.configuration_id, ac.name,
-		       v.home_depot_id, v.operating_group_id,
+		       v.home_depot_id, v.operating_group_id, og.name,
 		       EXISTS (SELECT 1 FROM app.fitment f WHERE f.vehicle_id = v.id)
 		         OR EXISTS (SELECT 1 FROM app.inspection i WHERE i.vehicle_id = v.id)
 		         OR EXISTS (SELECT 1 FROM app.reading r WHERE r.vehicle_id = v.id),
 		       (v.unit_kind IS NOT NULL AND v.unit_kind <> 'TRAILER')
 		  FROM `+source+` v
 		  JOIN app.axle_configuration ac ON ac.id = v.configuration_id
+		  LEFT JOIN app.operating_group og ON og.id = v.operating_group_id
 		 WHERE v.id = $1`, id).
 		Scan(&vehID, &u.FleetNumber, &u.Registration, &u.Description, &u.BodyType, &u.UnitDescriptor,
 			&u.UnitKind, &u.Status, &configID, &u.ConfigurationName,
-			&homeDepotID, &operatingGroupID, &u.HasHistory, &u.HasOdometer)
+			&homeDepotID, &operatingGroupID, &u.OperatingGroupName, &u.HasHistory, &u.HasOdometer)
 	if err != nil {
 		return unitJSON{}, err
 	}
@@ -616,6 +625,40 @@ func listDepots(s *store.Store) http.HandlerFunc {
 					return fmt.Errorf("scanning depot: %w", err)
 				}
 				out = append(out, depotJSON{ID: id.String(), Name: name, Type: typeText})
+			}
+			return rows.Err()
+		})
+		if !ok {
+			return
+		}
+		writeJSON(ctx, w, out)
+	}
+}
+
+// listOperatingGroups is the unit form's group picker (FR-VEH-040,
+// TYRE-109). Active groups only, since a group is retired by its flag
+// (DR-014). A group is tenant-wide, as a depot is, so there is no depot
+// narrowing.
+func listOperatingGroups(s *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		out := []operatingGroupJSON{}
+		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
+			if err := require(a, auth.ViewFleet); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, `SELECT id, name FROM app.operating_group WHERE active ORDER BY name`)
+			if err != nil {
+				return fmt.Errorf("listing operating groups: %w", err)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id uuid.UUID
+				var name string
+				if err := rows.Scan(&id, &name); err != nil {
+					return fmt.Errorf("scanning operating group: %w", err)
+				}
+				out = append(out, operatingGroupJSON{ID: id.String(), Name: name})
 			}
 			return rows.Err()
 		})
