@@ -236,8 +236,8 @@ def _bands(value, path):
         raise Refusal(
             f"{path} must start at 0 with lower bounds that rise band by band"
         )
-    # No query reads a stated upper bound since 000073 (TYRE-270), but one
-    # outside its band still misdescribes the band to whoever reads the file.
+    # No query reads a stated upper bound (000073, TYRE-270), but one outside
+    # its band still misdescribes the band to whoever reads the file.
     if any(not lo <= hi < nxt for (lo, hi), nxt in zip(value, lowers[1:])):
         raise Refusal(
             f"{path} has an upper bound below its own lower bound or at or above"
