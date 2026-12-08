@@ -20665,7 +20665,7 @@ BEGIN
   RAISE NOTICE 'PASS  89b at every location class the group rows sum to the tenant row, a NULL tread included';
 
   -- 89c. Each group is its unit's pinned figures (section 17); the no-group
-  -- row is LINK6 with both tyres on no unit, every casing 1837.50.
+  -- row is LINK6 with both tyres on no unit; each fixture casing is 1837.50.
   got := pg_temp.t89_level('ALL');
   IF got IS DISTINCT FROM 'T89 Long Haul=10/11108.34/18375.00/29483.34,T89 Regional=9/8228.40/16537.50/24765.90,(none)=10/2468.52/14850.00/17318.52' THEN
     RAISE EXCEPTION 'FAIL 89c: the level at ALL reads %', got;

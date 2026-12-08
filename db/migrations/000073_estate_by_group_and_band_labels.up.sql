@@ -9,7 +9,8 @@
 -- 89 pins the group level, section 19 the labels.
 
 -- CREATE OR REPLACE keeps the view's oid and grants; security_invoker is
--- restated because the command resets every option it does not carry (000049).
+-- restated because the command resets every option it does not carry (rule 1;
+-- db/CLAUDE.md, Adding a view).
 -- Each join is on a primary key and names its tenant, so no tyre is counted
 -- twice and the group rows sum to the tenant row (FR-RPT-017, rule 1).
 -- A tyre in no group, on a unit without one or on no unit, is the level's
