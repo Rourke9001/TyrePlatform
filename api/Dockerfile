@@ -13,7 +13,10 @@ COPY . .
 # No -tags devheader: the release binary has no dev header resolver (U103).
 # The deploy passes its commit (deploy.yml); /readyz reports it (TYRE-79).
 ARG BUILD_SHA=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildSHA=${BUILD_SHA}" -o /out/api ./cmd/api
+# The deploy passes the commit's highest migration, which /readyz reports
+# for the gate to hold the database to (TYRE-434). Empty reports null.
+ARG SCHEMA_HEAD=
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildSHA=${BUILD_SHA} -X main.schemaHead=${SCHEMA_HEAD}" -o /out/api ./cmd/api
 # U103: the image does not build if the binary it ships names a dev header.
 # The control is the devheader build, kept out of /out.
 RUN CGO_ENABLED=0 go build -tags devheader -trimpath -ldflags='-s -w' -o /tmp/control ./cmd/api \

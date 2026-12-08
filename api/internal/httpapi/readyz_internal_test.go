@@ -35,20 +35,27 @@ func (c *testClock) Set(t time.Time) {
 }
 
 // countingPinger blocks every ping until release closes, so a test can hold
-// one flight open while others join it. result says what call n returns.
+// one flight open while others join it. result says what call n returns,
+// and schema what every schema read answers.
 type countingPinger struct {
 	calls   atomic.Int32
+	reads   atomic.Int32
 	entered chan struct{}
 	once    sync.Once
 	release chan struct{}
 	result  func(n int32) error
+	schema  func() (int64, bool, error)
 
 	mu      sync.Mutex
 	lastCtx context.Context
+	readCtx context.Context
 }
 
 func newCountingPinger(result func(n int32) error) *countingPinger {
-	return &countingPinger{entered: make(chan struct{}), release: make(chan struct{}), result: result}
+	return &countingPinger{
+		entered: make(chan struct{}), release: make(chan struct{}), result: result,
+		schema: func() (int64, bool, error) { return 74, false, nil },
+	}
 }
 
 func (p *countingPinger) Ping(ctx context.Context) error {
@@ -61,10 +68,24 @@ func (p *countingPinger) Ping(ctx context.Context) error {
 	return p.result(n)
 }
 
+func (p *countingPinger) SchemaVersion(ctx context.Context) (int64, bool, error) {
+	p.reads.Add(1)
+	p.mu.Lock()
+	p.readCtx = ctx
+	p.mu.Unlock()
+	return p.schema()
+}
+
 func (p *countingPinger) captured() context.Context {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lastCtx
+}
+
+func (p *countingPinger) capturedRead() context.Context {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.readCtx
 }
 
 func alwaysReady(int32) error { return nil }
@@ -98,7 +119,7 @@ func concurrentReadyz(t *testing.T, p *countingPinger, n int) []*httptest.Respon
 	probe := newReadinessProbe(p, clock.Now)
 	joined := make(chan struct{}, n)
 	probe.onJoin = func() { joined <- struct{}{} }
-	h := readyz(probe, "abc1234", "")
+	h := readyz(probe, "abc1234", "", nil)
 
 	recs := make([]*httptest.ResponseRecorder, n)
 	var wg sync.WaitGroup
@@ -125,6 +146,7 @@ func TestReadyzOnePingForConcurrentRequests(t *testing.T) {
 		req.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	}
 	req.EqualValues(t, 1, p.calls.Load())
+	req.EqualValues(t, 1, p.reads.Load(), "the schema read rides the one flight")
 }
 
 func TestReadyzPingsAgainAfterTheBound(t *testing.T) {
@@ -132,27 +154,31 @@ func TestReadyzPingsAgainAfterTheBound(t *testing.T) {
 	close(p.release)
 	t0 := time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)
 	clock := &testClock{t: t0}
-	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "")
+	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "", nil)
 
 	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
 	req.EqualValues(t, 1, p.calls.Load())
+	req.EqualValues(t, 1, p.reads.Load())
 
 	clock.Set(t0.Add(readyFor - time.Millisecond))
 	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
 	req.EqualValues(t, 1, p.calls.Load(), "a result younger than readyFor stands")
+	req.EqualValues(t, 1, p.reads.Load(), "a schema read younger than readyFor stands")
 
 	clock.Set(t0.Add(readyFor))
 	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
 	req.EqualValues(t, 2, p.calls.Load(), "a result readyFor old is stale")
+	req.EqualValues(t, 2, p.reads.Load(), "the schema is read again with the ping")
 }
 
 func TestReadyzFailureReachesEveryWaiter(t *testing.T) {
 	p := newCountingPinger(func(int32) error { return errDatabaseGone })
 	for _, rec := range concurrentReadyz(t, p, 20) {
 		req.Equal(t, http.StatusServiceUnavailable, rec.Code)
-		req.JSONEq(t, `{"status":"unready","sha":"abc1234","revision":""}`, rec.Body.String())
+		req.JSONEq(t, `{"status":"unready","sha":"abc1234","revision":"","schemaVersion":null,"schemaDirty":null,"schemaHead":null}`, rec.Body.String())
 	}
 	req.EqualValues(t, 1, p.calls.Load())
+	req.EqualValues(t, 0, p.reads.Load(), "a failed ping reads no schema")
 }
 
 func TestReadyzRecoveryShowsWithinTheBound(t *testing.T) {
@@ -165,7 +191,7 @@ func TestReadyzRecoveryShowsWithinTheBound(t *testing.T) {
 	close(p.release)
 	t0 := time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)
 	clock := &testClock{t: t0}
-	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "")
+	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "", nil)
 
 	req.Equal(t, http.StatusServiceUnavailable, serveReadyz(context.Background(), h).Code)
 	clock.Set(t0.Add(readyFor))
@@ -175,7 +201,7 @@ func TestReadyzRecoveryShowsWithinTheBound(t *testing.T) {
 func TestReadyzPingOutlivesTheFirstCaller(t *testing.T) {
 	p := newCountingPinger(alwaysReady)
 	clock := &testClock{t: time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)}
-	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "")
+	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "", nil)
 
 	ctxA, cancelA := context.WithCancel(context.Background())
 	answerA := make(chan int, 1)
@@ -198,4 +224,49 @@ func TestReadyzPingOutlivesTheFirstCaller(t *testing.T) {
 	close(p.release)
 	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
 	req.EqualValues(t, 1, p.calls.Load())
+	req.Same(t, pingCtx, p.capturedRead(), "the schema read shares the ping's budget, not a caller's")
+}
+
+// TYRE-434, spec 5.6: the deploy's gate holds schemaVersion to schemaHead.
+// status follows the ping alone, so an old revision on a newer schema stays
+// ready, and a failed read is a null, never error text.
+func TestReadyzReportsTheSchema(t *testing.T) {
+	head := int64(74)
+	cases := []struct {
+		name     string
+		ping     error
+		schema   func() (int64, bool, error)
+		head     *int64
+		wantCode int
+		wantBody string
+		wantRead int32
+	}{
+		{"at head and clean", nil, func() (int64, bool, error) { return 74, false, nil }, &head, http.StatusOK,
+			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":74,"schemaDirty":false,"schemaHead":74}`, 1},
+		{"behind", nil, func() (int64, bool, error) { return 73, false, nil }, &head, http.StatusOK,
+			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":73,"schemaDirty":false,"schemaHead":74}`, 1},
+		{"dirty", nil, func() (int64, bool, error) { return 74, true, nil }, &head, http.StatusOK,
+			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":74,"schemaDirty":true,"schemaHead":74}`, 1},
+		{"the read fails", nil, func() (int64, bool, error) {
+			return 0, false, errors.New("permission denied for table schema_migrations")
+		}, &head, http.StatusOK,
+			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":null,"schemaDirty":null,"schemaHead":74}`, 1},
+		{"no head", nil, func() (int64, bool, error) { return 74, false, nil }, nil, http.StatusOK,
+			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":74,"schemaDirty":false,"schemaHead":null}`, 1},
+		{"the ping fails", errDatabaseGone, func() (int64, bool, error) { return 74, false, nil }, &head, http.StatusServiceUnavailable,
+			`{"status":"unready","sha":"abc1234","revision":"","schemaVersion":null,"schemaDirty":null,"schemaHead":74}`, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newCountingPinger(func(int32) error { return tc.ping })
+			p.schema = tc.schema
+			close(p.release)
+			clock := &testClock{t: time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)}
+			rec := serveReadyz(context.Background(), readyz(newReadinessProbe(p, clock.Now), "abc1234", "", tc.head))
+			req.Equal(t, tc.wantCode, rec.Code, rec.Body.String())
+			req.JSONEq(t, tc.wantBody, rec.Body.String())
+			req.NotContains(t, rec.Body.String(), "permission")
+			req.EqualValues(t, tc.wantRead, p.reads.Load())
+		})
+	}
 }

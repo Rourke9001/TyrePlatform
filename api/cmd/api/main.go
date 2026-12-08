@@ -30,6 +30,30 @@ import (
 // reported by /readyz (TYRE-79).
 var buildSHA = "dev"
 
+// schemaHead is set at link time by api/Dockerfile (-X main.schemaHead), the
+// highest migration in the commit the image was built from, for /readyz and
+// the deploy's gate (TYRE-434). Empty, as in a local build, reports null.
+var schemaHead = ""
+
+// parseSchemaHead reads schemaHead. A malformed value stops startup, as a
+// malformed TRUSTED_PROXY_HOPS does: a gate that read a wrong head would
+// pass a database that is not at it.
+func parseSchemaHead(raw string) (int64, bool, error) {
+	if raw == "" {
+		return 0, false, nil
+	}
+	for _, c := range raw {
+		if c < '0' || c > '9' {
+			return 0, false, fmt.Errorf("the schema head must be a positive integer, got %q", raw)
+		}
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < 1 {
+		return 0, false, fmt.Errorf("the schema head must be a positive integer, got %q", raw)
+	}
+	return n, true, nil
+}
+
 // trustedProxyHops parses TRUSTED_PROXY_HOPS for NFR-SEC-007's per-source
 // rate limit (httpapi.WithTrustedProxyHops). Absent defaults to 1
 // (infra/app.bicep's documented default); present but not a positive
@@ -256,6 +280,12 @@ func serve() {
 		os.Exit(1)
 	}
 
+	head, present, err := parseSchemaHead(schemaHead)
+	if err != nil {
+		logger.Error("reading the image's schema head", "err", err)
+		os.Exit(1)
+	}
+
 	origins, err := allowedOrigins(os.Getenv)
 	if err != nil {
 		logger.Error("parsing CORS_ALLOWED_ORIGINS", "err", err)
@@ -295,14 +325,20 @@ func serve() {
 		os.Exit(1)
 	}
 
+	opts := []httpapi.Option{
+		httpapi.WithTrustedProxyHops(hops),
+		httpapi.WithBuildSHA(buildSHA),
+		httpapi.WithAllowedOrigins(origins),
+		httpapi.WithPhotoStore(photos),
+		// Set by Container Apps in every container; empty locally.
+		httpapi.WithRevision(os.Getenv("CONTAINER_APP_REVISION")),
+	}
+	if present {
+		opts = append(opts, httpapi.WithSchemaHead(head))
+	}
 	srv := &http.Server{
-		Addr: ":" + port,
-		Handler: httpapi.New(s, resolver, httpapi.WithTrustedProxyHops(hops),
-			httpapi.WithBuildSHA(buildSHA),
-			httpapi.WithAllowedOrigins(origins),
-			httpapi.WithPhotoStore(photos),
-			// Set by Container Apps in every container; empty locally.
-			httpapi.WithRevision(os.Getenv("CONTAINER_APP_REVISION"))),
+		Addr:              ":" + port,
+		Handler:           httpapi.New(s, resolver, opts...),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
