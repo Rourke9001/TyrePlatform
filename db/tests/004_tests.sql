@@ -20520,6 +20520,277 @@ BEGIN
 END $$;
 DROP FUNCTION pg_temp.t88_line(text);
 
+\echo '== 89. TYRE-292: the estate rolls up by operating group to the fleet total, and tags never reach it (FR-RPT-017, FR-VEH-040, FR-VEH-041, FR-VAL-012, U147 B25, rule 1; as BAC, staged cases rolled back)'
+
+-- The bound fleet's OPERATING_GROUP rows at one location class, as
+-- 'key=tyres/tread/casing/total', the no-group row keyed '(none)'.
+CREATE FUNCTION pg_temp.t89_level(p_class text) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  RETURN (SELECT string_agg(COALESCE(e.key_name, '(none)') || '=' || e.tyre_count || '/'
+                            || COALESCE(e.tread_value::text, 'null') || '/'
+                            || COALESCE(e.casing_value::text, 'null') || '/'
+                            || COALESCE(e.total_value::text, 'null'), ',' ORDER BY e.key_name NULLS LAST)
+            FROM app.v_estate_valuation e
+           WHERE e.level = 'OPERATING_GROUP' AND e.location_class = p_class);
+END $fn$;
+
+-- The location classes at which the OPERATING_GROUP rows' eleven figures do
+-- not sum to the TENANT row's, or NULL when every class agrees. sum() skips
+-- a NULL, so a class whose tenant figure is NULL agrees only when every
+-- group row's is NULL too (FR-RPT-017; spec D4).
+CREATE FUNCTION pg_temp.t89_sum_faults() RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  RETURN (SELECT string_agg(COALESCE(t.location_class, g.location_class), ','
+                            ORDER BY COALESCE(t.location_class, g.location_class))
+            FROM (SELECT * FROM app.v_estate_valuation WHERE level = 'TENANT') t
+            FULL JOIN (SELECT location_class,
+                              sum(tyre_count) AS tyre_count, sum(actual_count) AS actual_count,
+                              sum(estimated_count) AS estimated_count, sum(unvalued_count) AS unvalued_count,
+                              sum(casing_unvalued_count) AS casing_unvalued_count,
+                              sum(casing_actual_count) AS casing_actual_count,
+                              sum(casing_estimated_count) AS casing_estimated_count,
+                              sum(casing_audit_count) AS casing_audit_count,
+                              sum(tread_value) AS tread_value, sum(casing_value) AS casing_value,
+                              sum(total_value) AS total_value
+                         FROM app.v_estate_valuation WHERE level = 'OPERATING_GROUP'
+                        GROUP BY location_class) g ON g.location_class = t.location_class
+           WHERE (t.tyre_count, t.actual_count, t.estimated_count, t.unvalued_count, t.casing_unvalued_count,
+                  t.casing_actual_count, t.casing_estimated_count, t.casing_audit_count,
+                  t.tread_value, t.casing_value, t.total_value)
+                 IS DISTINCT FROM
+                 (g.tyre_count, g.actual_count, g.estimated_count, g.unvalued_count, g.casing_unvalued_count,
+                  g.casing_actual_count, g.casing_estimated_count, g.casing_audit_count,
+                  g.tread_value, g.casing_value, g.total_value));
+END $fn$;
+
+-- Every row the bound fleet reads from the view, in a stable order.
+CREATE FUNCTION pg_temp.t89_rows() RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  RETURN (SELECT string_agg(e::text, ';' ORDER BY e::text) FROM app.v_estate_valuation e);
+END $fn$;
+
+\echo '== 89a. the view is still invoker with its fifteen columns, built over the register, units and groups and no tag table, and returns seven levels (rule 1, FR-VEH-041)'
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT COALESCE(c.reloptions::text, 'missing') INTO got FROM pg_class c
+   WHERE c.oid = 'app.v_estate_valuation'::regclass;
+  IF got IS DISTINCT FROM '{security_invoker=true}' THEN
+    RAISE EXCEPTION 'FAIL 89a: app.v_estate_valuation''s options read %, not {security_invoker=true}', got;
+  END IF;
+  SELECT string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attnum) INTO got
+    FROM pg_attribute a
+   WHERE a.attrelid = 'app.v_estate_valuation'::regclass AND a.attnum > 0 AND NOT a.attisdropped;
+  IF got IS DISTINCT FROM 'tenant_id:uuid,level:text,key_name:text,location_class:text,tyre_count:bigint,actual_count:bigint,estimated_count:bigint,unvalued_count:bigint,casing_unvalued_count:bigint,tread_value:numeric,casing_value:numeric,total_value:numeric,casing_actual_count:bigint,casing_estimated_count:bigint,casing_audit_count:bigint' THEN
+    RAISE EXCEPTION 'FAIL 89a: app.v_estate_valuation''s columns read %', got;
+  END IF;
+  -- pg_depend holds a row per referenced column, so DISTINCT is what makes
+  -- the set exact; an exact set is what keeps both tag tables out (FR-VEH-041).
+  SELECT string_agg(DISTINCT n.nspname || '.' || c.relname, ',' ORDER BY n.nspname || '.' || c.relname) INTO got
+    FROM pg_rewrite r
+    JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
+    JOIN pg_class c ON c.oid = d.refobjid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE r.ev_class = 'app.v_estate_valuation'::regclass
+     AND d.refclassid = 'pg_class'::regclass
+     AND d.refobjid <> 'app.v_estate_valuation'::regclass;
+  IF got IS DISTINCT FROM 'app.operating_group,app.v_tyre_valuation,app.vehicle' THEN
+    RAISE EXCEPTION 'FAIL 89a: app.v_estate_valuation is built over %, not app.operating_group,app.v_tyre_valuation,app.vehicle', got;
+  END IF;
+  SELECT string_agg(DISTINCT level, ',' ORDER BY level) INTO got FROM app.v_estate_valuation;
+  IF got IS DISTINCT FROM 'BRAND,DEPOT,OPERATING_GROUP,PATTERN,SIZE,TENANT,VEHICLE' THEN
+    RAISE EXCEPTION 'FAIL 89a: the view''s levels read %, not BRAND,DEPOT,OPERATING_GROUP,PATTERN,SIZE,TENANT,VEHICLE', got;
+  END IF;
+  got := pg_temp.t89_level('ALL');
+  IF got IS DISTINCT FROM '(none)=27/20571.00/49612.50/70183.50' THEN
+    RAISE EXCEPTION 'FAIL 89a: with no group in the fixture, the level reads %, not (none)=27/20571.00/49612.50/70183.50', got;
+  END IF;
+  got := pg_temp.t89_sum_faults();
+  IF got IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 89a: with no group in the fixture, the level does not sum to the tenant row at %', got;
+  END IF;
+  RAISE NOTICE 'PASS  89a the view is invoker with its fifteen columns, built over the register, units and groups alone, and returns seven levels';
+END $$;
+
+\echo '== 89b to 89h. the sum, the figures, the keys, an inactive group, tags, a tyre taken off, and the other fleet (as BAC, rolled back)'
+-- The rollback is what removes the planted groups and tag names, on which
+-- DELETE is revoked (000018).
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  second_fleet constant uuid := '22222222-2222-2222-2222-222222222222';
+  got text; before text; fx uuid; tread numeric; g1 uuid; g2 uuid; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  INSERT INTO app.operating_group (tenant_id, name, created_by) VALUES (bac, 'T89 Long Haul', NULL)
+  RETURNING id INTO g1;
+  INSERT INTO app.operating_group (tenant_id, name, created_by) VALUES (bac, 'T89 Regional', NULL)
+  RETURNING id INTO g2;
+  INSERT INTO app.operating_group (tenant_id, name, created_by) VALUES (bac, 'T89 Empty', NULL);
+  UPDATE app.vehicle SET operating_group_id = g1 WHERE id = md5('veh1')::uuid;
+  UPDATE app.vehicle SET operating_group_id = g2 WHERE id = md5('veh3')::uuid;
+  -- Section 17's PROBE1 and PROBE2, one in stock and one at the retreader,
+  -- so the no-group row holds tyres on no unit beside LINK6's (FR-VAL-012).
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state,last_tread_mm)
+  VALUES (md5('t89stock')::uuid, bac, 'T89STOCK', 'NEW', '2024-03-01', 4320.00, 25.0, 205.7100, 100.00, 'IN_STOCK', 10.0);
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,casing_value,state)
+  VALUES (md5('t89retread')::uuid, bac, 'T89RETREAD', 'NEW', 50.00, 'AT_RETREADER');
+
+  -- 89b. FR-RPT-017: every class's group rows sum to the tenant row.
+  got := pg_temp.t89_sum_faults();
+  IF got IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 89b: the OPERATING_GROUP rows do not sum to the TENANT row at %', got;
+  END IF;
+  -- Control: tyres on no unit are in the tenant row, and one class's tread
+  -- is NULL, so the NULL path of the sum is exercised.
+  SELECT string_agg(location_class, ',' ORDER BY location_class) INTO got
+    FROM app.v_estate_valuation WHERE level = 'TENANT';
+  IF got IS DISTINCT FROM 'ALL,AT_RETREADER,FITTED,IN_STOCK' THEN
+    RAISE EXCEPTION 'FAIL 89b: control: the TENANT classes read %, not ALL,AT_RETREADER,FITTED,IN_STOCK', got;
+  END IF;
+  SELECT COALESCE(tread_value::text, 'null') INTO got
+    FROM app.v_estate_valuation WHERE level = 'TENANT' AND location_class = 'AT_RETREADER';
+  IF got IS DISTINCT FROM 'null' THEN
+    RAISE EXCEPTION 'FAIL 89b: control: the TENANT AT_RETREADER tread reads %, not null', got;
+  END IF;
+  RAISE NOTICE 'PASS  89b at every location class the group rows sum to the tenant row, a NULL tread included';
+
+  -- 89c. Each group is its unit's pinned figures (section 17); the no-group
+  -- row is LINK6 with both tyres on no unit, every casing 1837.50.
+  got := pg_temp.t89_level('ALL');
+  IF got IS DISTINCT FROM 'T89 Long Haul=10/11108.34/18375.00/29483.34,T89 Regional=9/8228.40/16537.50/24765.90,(none)=10/2468.52/14850.00/17318.52' THEN
+    RAISE EXCEPTION 'FAIL 89c: the level at ALL reads %', got;
+  END IF;
+  got := pg_temp.t89_level('IN_STOCK');
+  IF got IS DISTINCT FROM '(none)=1/1234.26/100.00/1334.26' THEN
+    RAISE EXCEPTION 'FAIL 89c: the level at IN_STOCK reads %, not (none)=1/1234.26/100.00/1334.26', got;
+  END IF;
+  got := pg_temp.t89_level('AT_RETREADER');
+  IF got IS DISTINCT FROM '(none)=1/null/50.00/50.00' THEN
+    RAISE EXCEPTION 'FAIL 89c: the level at AT_RETREADER reads %, not (none)=1/null/50.00/50.00', got;
+  END IF;
+  SELECT string_agg(key_name || '=' || tread_value, ',' ORDER BY key_name) INTO got
+    FROM app.v_estate_valuation WHERE level = 'VEHICLE' AND location_class = 'ALL';
+  IF got IS DISTINCT FROM 'HORSE=11108.34,LINK12=8228.40,LINK6=1234.26' THEN
+    RAISE EXCEPTION 'FAIL 89c: control: the VEHICLE rows read %, not HORSE=11108.34,LINK12=8228.40,LINK6=1234.26', got;
+  END IF;
+  RAISE NOTICE 'PASS  89c each group row is its unit''s figures to the cent, and the no-group row holds LINK6 and the tyres on no unit';
+
+  -- 89d. One row per group with a tyre on one of its units: T89 Empty has none.
+  SELECT string_agg(COALESCE(quote_literal(k.key_name), 'NULL'), ',' ORDER BY k.key_name NULLS LAST) INTO got
+    FROM (SELECT DISTINCT key_name FROM app.v_estate_valuation WHERE level = 'OPERATING_GROUP') k;
+  IF got IS DISTINCT FROM '''T89 Long Haul'',''T89 Regional'',NULL' THEN
+    RAISE EXCEPTION 'FAIL 89d: the level''s keys read %, not ''T89 Long Haul'',''T89 Regional'',NULL', got;
+  END IF;
+  RAISE NOTICE 'PASS  89d the level''s keys are the two groups with tyres and NULL, and a group with no tyre has no row';
+
+  -- 89e. An inactive group still rolls up (spec, Lead's call 5).
+  before := pg_temp.t89_rows();
+  UPDATE app.operating_group SET active = false WHERE id = g2;
+  IF (SELECT active FROM app.operating_group WHERE id = g2) IS DISTINCT FROM false
+     OR (SELECT operating_group_id FROM app.vehicle WHERE id = md5('veh3')::uuid) IS DISTINCT FROM g2 THEN
+    RAISE EXCEPTION 'FAIL 89e: control: T89 Regional is not inactive with LINK12 still in it';
+  END IF;
+  IF pg_temp.t89_rows() IS DISTINCT FROM before THEN
+    RAISE EXCEPTION 'FAIL 89e: making T89 Regional inactive changed the view''s rows';
+  END IF;
+  RAISE NOTICE 'PASS  89e a unit in an inactive group keeps its tyres in that group''s row';
+
+  -- 89f. FR-VEH-041: tags are many to many, so one joined would count a
+  -- twice-tagged unit's tyres twice. Planted as the unit edit plants them.
+  before := pg_temp.t89_rows();
+  INSERT INTO app.vehicle_tag (tenant_id, name)
+  SELECT app.current_tenant_id(), t FROM unnest(ARRAY['T89 Cross-border', 'T89 Refrigerated']) t ORDER BY t;
+  INSERT INTO app.vehicle_tag_map (tenant_id, vehicle_id, tag_id)
+  SELECT app.current_tenant_id(), md5('veh1')::uuid, t.id
+    FROM app.vehicle_tag t WHERE t.name IN ('T89 Cross-border', 'T89 Refrigerated');
+  INSERT INTO app.vehicle_tag_map (tenant_id, vehicle_id, tag_id)
+  SELECT app.current_tenant_id(), md5('veh2')::uuid, t.id
+    FROM app.vehicle_tag t WHERE t.name = 'T89 Cross-border';
+  SELECT count(*) INTO n FROM app.vehicle_tag_map WHERE vehicle_id IN (md5('veh1')::uuid, md5('veh2')::uuid);
+  IF n <> 3 THEN
+    RAISE EXCEPTION 'FAIL 89f: control: HORSE and LINK6 carry % tag links, not 3', n;
+  END IF;
+  IF pg_temp.t89_rows() IS DISTINCT FROM before THEN
+    RAISE EXCEPTION 'FAIL 89f: tagging HORSE and LINK6 changed the view''s rows';
+  END IF;
+  RAISE NOTICE 'PASS  89f tags change no row of the view';
+
+  -- 89g. The group is the tyre's unit's today (spec D1): LINK12's spare,
+  -- at 2.0 mm and so worth no tread, takes its casing to the no-group row.
+  -- LINK12 is a trailer, so the removal takes no odometer (000025).
+  SELECT f.id, f.fitted_tread_mm INTO fx, tread
+    FROM app.fitment f JOIN app.position p ON p.id = f.position_id
+   WHERE f.vehicle_id = md5('veh3')::uuid AND f.removed_at IS NULL AND p.is_spare;
+  PERFORM app.remove_tyre(fx, 'damage', tread, NULL);
+  got := pg_temp.t89_level('ALL');
+  IF got IS DISTINCT FROM 'T89 Long Haul=10/11108.34/18375.00/29483.34,T89 Regional=8/8228.40/14700.00/22928.40,(none)=11/2468.52/16687.50/19156.02' THEN
+    RAISE EXCEPTION 'FAIL 89g: after LINK12''s spare came off, the level at ALL reads %', got;
+  END IF;
+  got := pg_temp.t89_level('REMOVED');
+  IF got IS DISTINCT FROM '(none)=1/0.00/1837.50/1837.50' THEN
+    RAISE EXCEPTION 'FAIL 89g: the level at REMOVED reads %, not (none)=1/0.00/1837.50/1837.50', got;
+  END IF;
+  got := pg_temp.t89_sum_faults();
+  IF got IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 89g: after the removal the group rows do not sum to the tenant row at %', got;
+  END IF;
+  RAISE NOTICE 'PASS  89g a tyre taken off a grouped unit leaves the group''s row for the no-group row, and the sum holds';
+
+  -- 89h. Rule 1. The actor is cleared because the tyre's (tenant_id,
+  -- created_by) key would refuse BAC's controller in Second Fleet.
+  PERFORM set_config('app.actor_id', '', true);
+  PERFORM set_config('app.tenant_id', second_fleet::text, true);
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,casing_value,state)
+  VALUES (md5('t89second')::uuid, second_fleet, 'T89SECOND', 'NEW', 75.00, 'IN_STOCK');
+  SELECT count(*) INTO n FROM app.v_estate_valuation
+   WHERE key_name IN ('T89 Long Haul', 'T89 Regional', 'T89 Empty') OR tenant_id <> second_fleet;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 89h: bound to Second Fleet, the view returns % rows naming BAC''s groups or another fleet', n;
+  END IF;
+  SELECT string_agg(COALESCE(key_name, '(none)') || ':' || location_class || ':' || tyre_count, ','
+                    ORDER BY location_class) INTO got
+    FROM app.v_estate_valuation WHERE level = 'OPERATING_GROUP';
+  IF got IS DISTINCT FROM '(none):ALL:1,(none):IN_STOCK:1' THEN
+    RAISE EXCEPTION 'FAIL 89h: control: Second Fleet''s level reads %, not (none):ALL:1,(none):IN_STOCK:1', got;
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  RAISE NOTICE 'PASS  89h another fleet reads none of BAC''s groups or rows';
+END $$;
+ROLLBACK;
+
+\echo '== 89z. nothing section 89 staged outlives its rollback'
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.t89_level('ALL') || '/'
+         || (SELECT count(*) FROM app.operating_group) || '/'
+         || (SELECT count(*) FROM app.vehicle_tag) || '/'
+         || (SELECT count(*) FROM app.vehicle WHERE operating_group_id IS NOT NULL) || '/'
+         || (SELECT count(*) FROM app.tyre WHERE display_code LIKE 'T89%');
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  got := got || '/' || (SELECT count(*) FROM app.operating_group) || '/'
+         || (SELECT count(*) FROM app.tyre WHERE display_code LIKE 'T89%');
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  IF got IS DISTINCT FROM '(none)=27/20571.00/49612.50/70183.50/0/0/0/0/0/0' THEN
+    RAISE EXCEPTION 'FAIL 89z: BAC''s level/groups/tags/grouped units/T89 tyres and Second Fleet''s groups/T89 tyres read %, not (none)=27/20571.00/49612.50/70183.50/0/0/0/0/0/0', got;
+  END IF;
+  RAISE NOTICE 'PASS  89z section 89 leaves no residue';
+END $$;
+DROP FUNCTION pg_temp.t89_level(text);
+DROP FUNCTION pg_temp.t89_sum_faults();
+DROP FUNCTION pg_temp.t89_rows();
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
