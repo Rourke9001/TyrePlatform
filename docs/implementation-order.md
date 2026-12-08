@@ -96,7 +96,6 @@ their first PR and move forward with each later one.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 12 | `make pipeline T=TYRE-287` | none | database, API, web | none. Row 24's FR-RPT-030 report links to it |
 | 13 | `make pipeline T=TYRE-109` | 286 | API, web, database | none. BAC's answer on operating groups shapes the seed, not the build |
 | 14 | `make pipeline T=TYRE-292` | 270 | database | none |
 
@@ -118,7 +117,7 @@ their first PR and move forward with each later one.
 | 21 | `make pipeline T=TYRE-133` | none | database, API, web | row 2 merged, for the daily job |
 | 22 | `make pipeline T=TYRE-243` | slice 2, notifications | database, API, web | row 2 merged; row 9's state directory and branch deleted |
 | 23 | `make pipeline T=TYRE-284` | none | database, API | none |
-| 24 | `make pipeline T=TYRE-320` | fold 290 | API, web | the export ADR first; row 12 merged |
+| 24 | `make pipeline T=TYRE-320` | fold 290 | API, web | the export ADR first; row 12 merged (#268) |
 | 25 | `make pipeline T=TYRE-354` | 363 and 367: the dashboard residuals PR; folds 362 and 355 | API, web, database tests | none |
 | 26 | `make pipeline T=TYRE-459` | none | database | none. It and TYRE-105 in row 33 both restate `app.set_vehicle_status`; the second one rebases |
 
