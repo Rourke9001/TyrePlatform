@@ -258,8 +258,9 @@ export function requestedUrl(input: RequestInfo | URL): string {
   return input;
 }
 
-// U40: the wire's bandLabel equals the bounds' words (000073), so a test
-// that proves bandLabel is not rendered needs one that differs.
+// U40: for whole and half millimetre bounds the wire's bandLabel equals the
+// bounds' words (app.tread_band_list, 000073), so a test that proves
+// bandLabel is not rendered needs one that differs.
 export function withSentinelBandLabels(body: DashboardBody): DashboardBody {
   return {
     ...body,
