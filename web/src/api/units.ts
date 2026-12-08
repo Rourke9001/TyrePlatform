@@ -71,6 +71,8 @@ export interface Unit {
   configurationName: string;
   homeDepotId: string | null;
   operatingGroupId: string | null;
+  // The held group's name, active or not, so a retired group still shows.
+  operatingGroupName: string | null;
   tags: string[];
   hasHistory: boolean;
   removalReasons: string[];
@@ -154,6 +156,17 @@ export function fetchOpenFitments(): Promise<FleetFitment[]> {
 export function fetchDepots(type?: string): Promise<Depot[]> {
   const qs = type ? `?type=${encodeURIComponent(type)}` : "";
   return apiGet<Depot[]>(`/api/depots${qs}`);
+}
+
+export interface OperatingGroup {
+  id: string;
+  name: string;
+}
+
+// fetchOperatingGroups backs the unit form's group picker: the tenant's
+// active groups by name, [] when it has none (FR-VEH-040).
+export function fetchOperatingGroups(): Promise<OperatingGroup[]> {
+  return apiGet<OperatingGroup[]>("/api/operating-groups");
 }
 
 export interface NewFitment {

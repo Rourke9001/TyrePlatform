@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PositionState } from "./condition.view";
-import { diagramUnit } from "./unit.view";
+import { diagramUnit, operatingGroupChoices } from "./unit.view";
 import { openFitment, unit, unitPosition } from "../../test/fixtures";
 
 // A dual axle stored out of plan order, a single axle, an axle number with a
@@ -171,5 +171,45 @@ describe("the diagram with condition per position", () => {
     expect(tile?.condition).toBeUndefined();
     expect(tile?.badgeText).toBeUndefined();
     expect(tile?.ariaLabel).toBe("Position 6: empty");
+  });
+});
+
+describe("operatingGroupChoices", () => {
+  const EASTERN = { id: "g1", name: "Eastern" };
+  const NORTHERN = { id: "g2", name: "Northern" };
+
+  // FR-VEH-040, B24: a tenant with no groups is never asked for one.
+  it("offers no field when the tenant has no group and the unit holds none", () => {
+    expect(operatingGroupChoices([], null, null)).toBeNull();
+  });
+
+  it("offers None, then the groups in the order given", () => {
+    expect(operatingGroupChoices([EASTERN, NORTHERN], null, null)).toEqual([
+      { value: "", label: "None" },
+      { value: "g1", label: "Eastern" },
+      { value: "g2", label: "Northern" },
+    ]);
+  });
+
+  // A retired group is not listed by the read, so it is kept as an option
+  // under its name, and saving another field never drops it.
+  it("keeps a retired group the unit holds, marked inactive", () => {
+    expect(operatingGroupChoices([EASTERN], "g0", "Old routes")).toEqual([
+      { value: "", label: "None" },
+      { value: "g1", label: "Eastern" },
+      { value: "g0", label: "Old routes (inactive)" },
+    ]);
+  });
+
+  it("shows the field for a retired group even when the tenant has no active one", () => {
+    expect(operatingGroupChoices([], "g0", "Old routes")).toEqual([
+      { value: "", label: "None" },
+      { value: "g0", label: "Old routes (inactive)" },
+    ]);
+  });
+
+  it("marks nothing inactive when the held group is listed", () => {
+    const choices = operatingGroupChoices([EASTERN], "g1", "Eastern") ?? [];
+    expect(choices.some((c) => c.label.includes("(inactive)"))).toBe(false);
   });
 });

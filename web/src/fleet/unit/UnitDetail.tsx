@@ -83,7 +83,11 @@ export function UnitDetail({ unitId }: { unitId: string }) {
           header's h1 rather than at a second copy of the fleet number. */}
       <PageHeader
         title={<span id="unit-heading">{unit.data.fleetNumber}</span>}
-        description={`${unit.data.registration ?? "No registration"} · ${unit.data.configurationName}`}
+        description={[
+          unit.data.registration ?? "No registration",
+          unit.data.configurationName,
+          ...(unit.data.operatingGroupName !== null ? [unit.data.operatingGroupName] : []),
+        ].join(" · ")}
       />
       {/* What this unit is coupled to decides where a rotation may send a
           casing (FR-FIT-010), so the unit screen names the rig rather than

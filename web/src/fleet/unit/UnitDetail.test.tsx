@@ -9,6 +9,7 @@ import { rigsKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
+import type { Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
 import { forceMatchMedia } from "../../test/media";
@@ -109,7 +110,7 @@ function readAtPos2(rows: ExceptionRow[]): InspectionReads {
   };
 }
 
-function stubFetch(rigs: Rig[] = [], reads: InspectionReads = {}) {
+function stubFetch(rigs: Rig[] = [], reads: InspectionReads = {}, theUnit: Unit = UNIT) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
     const url = requestedUrl(input);
     if (url === "/api/vehicles/u9/inspections")
@@ -123,7 +124,7 @@ function stubFetch(rigs: Rig[] = [], reads: InspectionReads = {}) {
       );
     if (url === "/api/exceptions?vehicle=u9")
       return reads.exceptions?.() ?? Promise.resolve(respond(200, exceptionsBody([])));
-    if (url === "/api/vehicles/u9") return Promise.resolve(respond(200, UNIT));
+    if (url === "/api/vehicles/u9") return Promise.resolve(respond(200, theUnit));
     if (url === "/api/combinations") return Promise.resolve(respond(200, rigs));
     if (url === "/api/vehicles/u9/fitments")
       return Promise.resolve(respond(200, [fitmentRow({ fitmentId: "f1", displayCode: "TY100" })]));
@@ -135,6 +136,7 @@ function stubFetch(rigs: Rig[] = [], reads: InspectionReads = {}) {
     if (url === "/api/vehicles/u9/inspection-tasks") return Promise.resolve(respond(200, []));
     if (url.startsWith("/api/tyres")) return Promise.resolve(respond(200, { tyres: [] }));
     if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, []));
+    if (url === "/api/operating-groups") return Promise.resolve(respond(200, []));
     throw new Error(`unstubbed ${url}`);
   });
 }
@@ -182,6 +184,22 @@ describe("the unit screen", () => {
     expect(await screen.findByRole("heading", { name: "HORSE-1" })).toBeTruthy();
     expect(
       await screen.findByRole("button", { name: "Position POS2: TY100, Not read" }),
+    ).toBeTruthy();
+  });
+
+  // D3: the group's name follows the configuration, for every viewer.
+  it("names the unit's operating group in the header, and nothing when it has none", async () => {
+    stubFetch([], {}, { ...UNIT, operatingGroupName: "Northern" });
+    const { unmount } = renderScreen(["ViewFleet"]);
+    expect(
+      await screen.findByText(`${UNIT.registration} · ${UNIT.configurationName} · Northern`),
+    ).toBeTruthy();
+    unmount();
+
+    stubFetch([], {}, { ...UNIT, operatingGroupName: null });
+    renderScreen(["ViewFleet"]);
+    expect(
+      await screen.findByText(`${UNIT.registration} · ${UNIT.configurationName}`),
     ).toBeTruthy();
   });
 

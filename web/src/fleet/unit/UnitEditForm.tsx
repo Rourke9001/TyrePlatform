@@ -3,7 +3,14 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
 import { refusalMessage } from "../../api/refusal";
-import { fetchDepots, patchUnit, type Unit, type UnitPatch } from "../../api/units";
+import {
+  fetchDepots,
+  fetchOperatingGroups,
+  type OperatingGroup,
+  patchUnit,
+  type Unit,
+  type UnitPatch,
+} from "../../api/units";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -11,7 +18,8 @@ import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { useFormMutation } from "../useFormMutation";
-import { depotsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { depotsKey, operatingGroupsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { operatingGroupChoices } from "./unit.view";
 
 const EDIT_WORDING = {
   speakable: ["fleet_number_taken"],
@@ -40,7 +48,7 @@ function sameTags(a: string[], b: string[]): boolean {
 // The snapshot after a save is what was sent, folded into what was loaded,
 // deliberately not the response's whole unit: a field this form did not
 // send could enter the snapshot without ever reaching the screen.
-function withSaved(loaded: Unit, sent: UnitPatch): Unit {
+function withSaved(loaded: Unit, sent: UnitPatch, groups: OperatingGroup[]): Unit {
   const next = { ...loaded };
   if (sent.fleetNumber !== undefined) next.fleetNumber = sent.fleetNumber;
   if (sent.registration !== undefined) next.registration = sent.registration;
@@ -52,6 +60,11 @@ function withSaved(loaded: Unit, sent: UnitPatch): Unit {
   if (sent.homeDepotId !== undefined) {
     next.homeDepotId = sent.homeDepotId === "" ? null : sent.homeDepotId;
   }
+  if (sent.operatingGroupId !== undefined) {
+    const id = sent.operatingGroupId === "" ? null : sent.operatingGroupId;
+    next.operatingGroupId = id;
+    next.operatingGroupName = groups.find((g) => g.id === id)?.name ?? null;
+  }
   if (sent.tags !== undefined) next.tags = sent.tags;
   return next;
 }
@@ -62,6 +75,10 @@ function withSaved(loaded: Unit, sent: UnitPatch): Unit {
 export function UnitEditForm({ unit }: { unit: Unit }) {
   const tenantKey = getDevTenantId() ?? "default";
   const depots = useQuery({ queryKey: depotsKey(tenantKey), queryFn: () => fetchDepots() });
+  const groups = useQuery({
+    queryKey: operatingGroupsKey(tenantKey),
+    queryFn: () => fetchOperatingGroups(),
+  });
 
   // What the fields were last known to hold server-side, until the unit
   // read refetches; the diff must be against what the person editing was
@@ -76,6 +93,10 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
   const [bodyType, setBodyType] = useState(unit.bodyType ?? "");
   const [unitDescriptor, setUnitDescriptor] = useState(unit.unitDescriptor ?? "");
   const [homeDepotId, setHomeDepotId] = useState(unit.homeDepotId ?? "");
+  const [operatingGroupId, setOperatingGroupId] = useState(unit.operatingGroupId ?? "");
+  // The group last known server-side, for the options: render never reads
+  // seed.current (react-hooks/refs), so a save moves this beside it.
+  const [held, setHeld] = useState({ id: unit.operatingGroupId, name: unit.operatingGroupName });
   const [tags, setTags] = useState(unit.tags.join(", "));
   // Two slots, not one: "nothing was saved" is a refusal and belongs in an
   // alert, while "your blank was left alone" is something to know about a
@@ -93,7 +114,10 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
     },
     invalidate: [unitKey(unit.id), vehiclesKey(tenantKey)],
     onSuccess: () => {
-      if (sentPatch.current !== null) seed.current = withSaved(seed.current, sentPatch.current);
+      if (sentPatch.current !== null) {
+        seed.current = withSaved(seed.current, sentPatch.current, groups.data ?? []);
+        setHeld({ id: seed.current.operatingGroupId, name: seed.current.operatingGroupName });
+      }
       sentPatch.current = null;
     },
   });
@@ -129,6 +153,9 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
     }
 
     if (homeDepotId !== (loaded.homeDepotId ?? "")) body.homeDepotId = homeDepotId;
+    if (operatingGroupId !== (loaded.operatingGroupId ?? "")) {
+      body.operatingGroupId = operatingGroupId;
+    }
 
     const nextTags = tags
       .split(",")
@@ -144,6 +171,12 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
     setRefusal("");
     save.submit(body);
   }
+
+  // Not rendered while the read is pending: whether the tenant has a group
+  // is not known yet (FR-VEH-040, B24).
+  const groupChoices = groups.isSuccess
+    ? operatingGroupChoices(groups.data, held.id, held.name)
+    : null;
 
   return (
     <Card title="Details" padding="md">
@@ -201,10 +234,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
           />
         </Field>
 
-        {/* operating_group_id is a patchable column with no field here: the API
-            lists depots but exposes no read of the operating groups, so a
-            picker could only invent the list. It is edited from this form when
-            that read exists. */}
         {depots.isError ? (
           <Banner
             tone="critical"
@@ -238,6 +267,37 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
               ]}
             />
           </Field>
+        )}
+
+        {groups.isError ? (
+          <Banner
+            tone="critical"
+            title={<h3 className="unit-banner-heading">Operating groups didn&apos;t load</h3>}
+            action={
+              <Button
+                variant="primary"
+                aria-label="Retry the operating groups"
+                onClick={() => void groups.refetch()}
+              >
+                Retry
+              </Button>
+            }
+          >
+            <p className="unit-banner-body">
+              The server could not be reached. Check your connection, then retry.
+            </p>
+          </Banner>
+        ) : (
+          groupChoices !== null && (
+            <Field label="Operating group">
+              <Select
+                id="unit-operating-group"
+                value={operatingGroupId}
+                onChange={(e) => setOperatingGroupId(e.target.value)}
+                options={groupChoices}
+              />
+            </Field>
+          )
         )}
 
         {/* One field, comma separated: app.vehicle_tag holds a replacement
