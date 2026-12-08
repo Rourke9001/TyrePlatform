@@ -182,8 +182,9 @@ The script exits with `migrate up`'s exit code in both ways.
 - the identity `id-tyre-migrate-<env>`;
 - AcrPull for it on `crtyrestaging`, through the `acr-pull.bicep` module;
 - Key Vault Secrets User for it on `kv-tyre-<env>`, at vault scope. The
-  vault's other secret, `pg-app-login-password`, is a lesser credential
-  than the one the job exists to use;
+  vault's other secrets, `pg-app-login-password` and
+  `pg-app-job-password`, are lesser credentials than the one the job
+  exists to use;
 - one new action on the deploy identity's custom role,
   `Microsoft.App/jobs/start/action`. The role already holds
   `Microsoft.App/jobs/write`, the managed environment join and the identity
@@ -418,6 +419,12 @@ lists it.
   - Promote to production says its first run after this merge promotes a
     commit from before it (section 6), and that a later promotion needs
     production at 000073 or above with the three records done;
+  - while an environment's image predates this change, its `/readyz` has
+    no schema fields. Each release, Promote to production and close-out's
+    step 7 then read the version with the recovery section's hand
+    `version` command, or from the release table's last row. Close-out
+    keeps its read-only server and firewall reads for that case. From red
+    team round 2;
   - the three one-time records (The daily job, Photographs' storage role,
     Narrowing the deploy identity) keep their steps. Where one cites Each
     release's hand migrate, it cites the recovery section's commands;
