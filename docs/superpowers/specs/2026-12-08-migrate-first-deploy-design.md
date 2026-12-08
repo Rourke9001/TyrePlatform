@@ -80,6 +80,8 @@ says how.
 - The API never migrates at startup and never holds an admin credential.
 - No step prints the job's console log into the Actions log. The repo is
   public, and a failed statement's error can quote a row (NFR-PRV-007).
+- Production's job writes none of `migrate`'s own output to Log Analytics
+  either, for the same reason (section 5.2).
 - No automatic `force`, retry of a failed migrate, or down migration.
 - Migrations are never applied before the merge. A migration is editable on
   its branch (`.claude/hooks/migration-immutable.sh`), so only a commit on
@@ -119,9 +121,9 @@ scope under U94). Superseded by U280.
 
 A new Dockerfile, `FROM` the `migrate/migrate` image at the tag and digest
 `docker-compose.yml` and `ci.yml` already pin, plus one `COPY` of
-`db/migrations` to `/migrations`. Nothing else goes in it: no script and no
-shell logic. Renovate must bump the new pin together with the other two, so
-the three never differ.
+`db/migrations` to `/migrations`, and one small entry script with a test
+(section 5.2, What the job logs). Renovate must bump the new pin together
+with the other two, so the three never differ.
 
 Staging's deploy builds and pushes `crtyrestaging.azurecr.io/tyre-migrate:<sha>`
 beside `tyre-api:<sha>`, under the same rule: a tag is pushed once, and a
@@ -152,6 +154,26 @@ with the new image before the API's revision changes. Section 11, call 2.
 dirty and on a lock it cannot take. It takes a Postgres advisory lock, so
 two runs never apply the same file. Exit 0 therefore means the database is
 at this image's head and clean.
+
+**What the job logs.** When a statement fails, `migrate` prints the
+Postgres error with its detail and the statement. Probed on a scratch
+database with the pinned image, a duplicate key printed
+`Key (email)=(jane.probe@example.test) already exists`. A job's console
+lines go to Log Analytics, and the repo already holds a job's lines to
+NFR-PRV-007: a failure line never carries the error's text
+(`api/CLAUDE.md`, The job subcommand). So the image's entry script runs
+`migrate up` in one of two ways, chosen by the environment's template:
+
+- **Staging logs in full.** Staging holds no real data (ADR-0017, U116),
+  and it is where a broken migration file is found, so the error is worth
+  having in the log.
+- **Production is quiet.** The script discards `migrate`'s output and
+  writes two lines of its own: the exit code, and what `migrate version`
+  prints, which is the version and whether it is dirty. To see the error,
+  the owner runs the hand command from the runbook's recovery section, and
+  the text goes to their terminal only, as it did before this change.
+
+The script exits with `migrate up`'s exit code in both ways.
 
 ### 5.3 What the owner's platform template gains
 
@@ -270,7 +292,12 @@ reviews it.
 
 ### 5.7 The gate
 
-`scripts/deploy-gate.sh` keeps its four conditions and adds the schema:
+`scripts/deploy-gate.sh` keeps its four conditions and adds the schema. It
+judges the schema only on an answer from the new revision, one with code
+200, the expected commit and this deploy's revision name. Until the new
+revision is ready the old one answers through the same address, and after
+a migration it truthfully reports a database ahead of its own head. That
+answer is never a verdict.
 
 - **Normal deploy.** The new revision's `/readyz` must show `schemaVersion`
   equal to `schemaHead` and `schemaDirty` false. A `null` in any of the
@@ -357,9 +384,12 @@ identity, so `main`'s older `deploy-roles.sh` does not refuse it. The owner
 confirms this route with the spec. The other route, one job run from 58 to
 74 with the three records rewritten around it, is not designed here.
 
-Before any later push of `main`, the owner still checks the release window
-when the promotion carries a migration (NFR-AVL-003) and runs any pre-check
-a pending migration's pull request names.
+**The release window moves to the approval.** The migrate now runs when the
+owner approves the `deploy-prod` jobs, not when they push. When a promotion
+carries a migration, the owner approves only outside 06:00 to 18:00 SAST
+(NFR-AVL-003). The check before the push stays as an early warning, and so
+does running any pre-check a pending migration's pull request names. The
+runbook and ADR-0017's amendment both say this.
 
 **After the merge.** The Confluence environment page (10682399) gains rows
 for the new identity and job, through the owner's Cowork agent. Close-out
@@ -381,8 +411,9 @@ lists it.
   - Promote to production: step 2 becomes the window check and the pending
     pre-checks before the push, the deploy migrates, and step 4's checks
     run after it;
-  - a section for a failed migrate, which says where the log is and gives
-    section 5.9's two cases. The hand `migrate` commands move there as the
+  - a section for a failed migrate, which says where the log is, that
+    production's log holds only the exit code and the version, how the
+    owner sees the error by hand, and section 5.9's two cases. The hand `migrate` commands move there as the
     recovery tool, with the pinned image's current tag and digest;
   - Promote to production says its first run after this merge promotes a
     commit from before it (section 6), and that a later promotion needs
@@ -411,9 +442,15 @@ lists it.
   failing case exits non-zero having made no call that writes a container
   app or a deployment. A new make target runs it, and `make test` includes
   it.
+- The image's entry script, against the local database or a stub
+  `migrate`: full mode passes the output through; quiet mode prints only
+  its two lines when a statement fails with a row value in the error; both
+  exit with `migrate up`'s code.
 - `scripts/deploy-gate.test.sh`: equal passes; behind, dirty and `null`
   fail; rollback mode with the database ahead passes, with no fields passes
-  with a notice, and dirty fails.
+  with a notice, and dirty fails; an old revision that reports the database
+  ahead of its head, followed by the new revision at head, passes; an old
+  revision's answer alone never fails the gate before the timeout.
 - `scripts/deploy-guard.test.sh`: the `image` mode for `tyre-migrate`, with
   and without its record.
 - `make deploy-roles-test`: a case that pins the deploy role's action list
@@ -492,9 +529,11 @@ lists it.
 11. **The job's log stays out of the Actions log.** The repo is public and
     a failed statement can quote a row (NFR-PRV-007,
     `api/CLAUDE.md`, The job subcommand).
-12. **The release window stays a hand check before the push.** The ticket
-    does not ask the deploy to enforce NFR-AVL-003, and the owner's
-    approval of the production deploy is already a deliberate act (U201).
+12. **The release window stays a hand check, made at the approval.** The
+    ticket does not ask the deploy to enforce NFR-AVL-003. The migrate
+    runs when the owner approves the production jobs
+    (`.github/workflows/deploy.yml:65`, U201), so that is when the window
+    binds. From red team round 1, finding I1.
 13. **A migration that failed on staging is reverted, then the owner forces
     the version back.** golang-migrate's own procedure for a dirty version
     is to fix the cause and "force your database version" to its real
@@ -507,3 +546,15 @@ lists it.
     (`docs/runbooks/environment-release.md`, The daily job and
     Photographs' storage role). From the builder check, and the owner
     confirms the route with the spec.
+15. **Production's job is quiet, staging's logs in full.** Lead's ruling
+    on red team round 1, finding I2, made after the owner approved the
+    spec. It changes section 5.1's first draft, which had no script in the
+    image. `migrate`'s failure text quotes row values (probe of 8 Dec 2026
+    in section 5.2), and a job's console line never carries the error's
+    text (`api/CLAUDE.md`, The job subcommand, NFR-PRV-007). Staging holds
+    no real data (ADR-0017). The ruling keeps the requirement as it
+    stands, so no SRS row changes.
+16. **The gate reads the schema from the new revision only.** In single
+    revision mode the old revision answers until the new one is ready
+    (`infra/app.bicep:81`, `docs/lessons.md` 2026-10-11). From red team
+    round 1, finding C1.
