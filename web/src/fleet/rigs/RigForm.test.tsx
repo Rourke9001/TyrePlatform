@@ -4,10 +4,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { RigForm } from "./RigForm";
 import type { Rig } from "../../api/combinations";
-import type { Vehicle } from "../../api/vehicles";
+import type { FleetUnit } from "../../api/vehicles";
 import { renderWithActor, respond, sentBody } from "../../test/fixtures";
 
-function vehicle(overrides: Partial<Vehicle> & { id: string; fleetNumber: string }): Vehicle {
+function vehicle(overrides: Partial<FleetUnit> & { id: string; fleetNumber: string }): FleetUnit {
   return {
     registration: null,
     unitKind: "HORSE",
@@ -35,7 +35,7 @@ function renderForm() {
 
 // The two reads RigForm makes on mount, in the order it issues them
 // (rigsKey before vehiclesKey, matching D5's own useQuery order).
-function mockLists(rigs: Rig[], vehicles: Vehicle[]) {
+function mockLists(rigs: Rig[], vehicles: FleetUnit[]) {
   vi.mocked(fetch)
     .mockResolvedValueOnce(respond(200, rigs))
     .mockResolvedValueOnce(respond(200, vehicles));

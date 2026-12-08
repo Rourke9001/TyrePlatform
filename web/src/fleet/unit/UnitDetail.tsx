@@ -11,6 +11,7 @@ import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { PageHeader } from "../../ui/PageHeader";
+import { unitTyresFitted } from "../tyresFitted.view";
 import { positionStates, unitLevelExceptions } from "./condition.view";
 import { FitmentHistory } from "./FitmentHistory";
 import { useUnitCondition } from "./inspections.data";
@@ -76,6 +77,8 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   );
   // U7 member order, as RotateForm.
   const siblings = openRig?.members.filter((m) => m.vehicleId !== unit.data.id) ?? [];
+  // From the read's two fields, never counted from the positions above (D8).
+  const tyresFitted = unitTyresFitted(unit.data.tyresFitted, unit.data.positionsExpected);
 
   return (
     <section className="unit-detail tr-stack" aria-labelledby="unit-heading">
@@ -89,6 +92,7 @@ export function UnitDetail({ unitId }: { unitId: string }) {
           ...(unit.data.operatingGroupName !== null ? [unit.data.operatingGroupName] : []),
         ].join(" · ")}
       />
+      {tyresFitted !== null && <p className="unit-detail-fitted">{tyresFitted}</p>}
       {/* What this unit is coupled to decides where a rotation may send a
           casing (FR-FIT-010), so the unit screen names the rig rather than
           leaving it to be found on another screen. Only an open one: an ended

@@ -124,6 +124,12 @@ export function vehiclesKey(tenantKey: string): QueryKey {
   return ["vehicles", tenantKey];
 }
 
+// The list's fleet tyres-fitted figure (TYRE-286), under vehiclesKey's
+// prefix, so every write that makes the list stale makes the figure stale.
+export function onboardingProgressKey(tenantKey: string): QueryKey {
+  return [...vehiclesKey(tenantKey), "onboarding-progress"];
+}
+
 // Same reasoning as openFitmentsKey above: a create or an end changes what
 // the Rigs screen shows (D5).
 export function rigsKey(tenantKey: string): QueryKey {

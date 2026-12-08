@@ -18,7 +18,7 @@ import type { ActedSummary } from "./PositionPanel";
 import { byNaturalCode } from "./naturalOrder";
 import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey } from "./queryKeys";
+import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { MOUNT_ORIENTATIONS, ORIENTATION_UNKNOWN } from "./vocabulary";
 
 // What app.fit_tyre can answer this form: TY009, TY012 and TY014, and the
@@ -76,6 +76,7 @@ export function FitForm({
     unitFitmentsKey(unit.id),
     tyresKey(tenantKey),
     openFitmentsKey(tenantKey),
+    vehiclesKey(tenantKey),
   ];
 
   const fit = useFormMutation({

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { fetchVehicles } from "../api/vehicles";
+import { fetchOnboardingProgress, fetchVehicles } from "../api/vehicles";
 import { getDevTenantId } from "../api/devTenant";
 import { useCan } from "../auth/actorContext";
-import { vehiclesKey } from "../fleet/unit/queryKeys";
+import { fleetTyresFitted, unitTyresFitted } from "../fleet/tyresFitted.view";
+import { onboardingProgressKey, vehiclesKey } from "../fleet/unit/queryKeys";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -25,6 +26,13 @@ export function VehicleList() {
     queryKey: vehiclesKey(tenantKey),
     queryFn: fetchVehicles,
   });
+  // Started beside the list, so neither waits on the other; a failure here
+  // never blocks the rows (D8).
+  const progress = useQuery({
+    queryKey: onboardingProgressKey(tenantKey),
+    queryFn: fetchOnboardingProgress,
+  });
+  const fleetLine = progress.isSuccess ? fleetTyresFitted(progress.data) : null;
 
   return (
     <section className="unit-list" aria-labelledby="vehicles-heading">
@@ -82,6 +90,20 @@ export function VehicleList() {
         </EmptyState>
       )}
 
+      {/* Here, not in VehicleRows: the figure is for every unit the viewer
+          sees, so the search's "No matches" must not take it away. */}
+      {vehicles.isSuccess && vehicles.data.length > 0 && progress.isError && (
+        <p className="vehicles-fitted">
+          Tyres fitted could not be loaded.{" "}
+          <Button aria-label="Retry tyres fitted" onClick={() => void progress.refetch()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      {vehicles.isSuccess && vehicles.data.length > 0 && fleetLine !== null && (
+        <p className="vehicles-fitted">{fleetLine}</p>
+      )}
+
       {vehicles.isSuccess && vehicles.data.length > 0 && (
         <VehicleRows
           query={query}
@@ -128,6 +150,7 @@ function VehicleRows({
                 to={`/fleet/units/${v.id}`}
                 title={v.fleetNumber}
                 meta={v.registration ?? "No registration"}
+                trailing={unitTyresFitted(v.tyresFitted, v.positionsExpected)}
               />
             </li>
           ))}

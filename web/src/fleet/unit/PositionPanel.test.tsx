@@ -1,11 +1,11 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import type { PositionState } from "./condition.view";
 import { PositionPanel } from "./PositionPanel";
-import { openFitmentsKey } from "./queryKeys";
+import { onboardingProgressKey, openFitmentsKey, vehiclesKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Tyre } from "../../api/tyres";
@@ -467,6 +467,58 @@ describe("a position panel", () => {
 
     await waitFor(() => {
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    });
+  });
+
+  // A fit or a removal moves the list's tyres-fitted figures (TYRE-286),
+  // which no screen here reads, so they are stale only if the write says so.
+  it("marks the unit list and its fleet figure stale on a fit and on a removal", async () => {
+    stubFetch();
+    const user = userEvent.setup();
+    const tenantKey = getDevTenantId() ?? "default";
+    const keys = [vehiclesKey(tenantKey), onboardingProgressKey(tenantKey)];
+    const seeded = () => {
+      const client = testQueryClient();
+      // Seeded first, as above: invalidating an absent key is a no-op.
+      for (const key of keys) client.setQueryData(key, []);
+      return client;
+    };
+    const tree = (client: QueryClient, position: UnitPosition) => (
+      <ActorContext.Provider
+        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
+      >
+        <QueryClientProvider client={client}>
+          <PositionPanel
+            unit={unit({ hasOdometer: false, removalReasons: ["Worn out"], positions: [position] })}
+            position={position}
+          />
+        </QueryClientProvider>
+      </ActorContext.Provider>
+    );
+
+    const fitClient = seeded();
+    const { unmount } = render(tree(fitClient, unitPosition({ id: "p1", code: "POS1" })));
+    await screen.findByRole("option", { name: "TY007" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Tyre" }), "t7");
+    await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "15.5");
+    await user.click(screen.getByRole("button", { name: "Fit tyre" }));
+    await waitFor(() => {
+      for (const key of keys) expect(fitClient.getQueryState(key)?.isInvalidated).toBe(true);
+    });
+    unmount();
+
+    const removeClient = seeded();
+    render(
+      tree(
+        removeClient,
+        unitPosition({ id: "p2", code: "POS2", fitment: openFitment({ fitmentId: "f4" }) }),
+      ),
+    );
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Reason" }), "Worn out");
+    await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "4.5");
+    await user.click(screen.getByRole("button", { name: "Remove tyre" }));
+    await waitFor(() => {
+      for (const key of keys) expect(removeClient.getQueryState(key)?.isInvalidated).toBe(true);
     });
   });
 

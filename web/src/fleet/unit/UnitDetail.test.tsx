@@ -203,6 +203,20 @@ describe("the unit screen", () => {
     ).toBeTruthy();
   });
 
+  // D8: the figure is the unit read's two fields, not counted from the
+  // positions the page holds, which here hold one fitment of two.
+  it("says how many tyres the unit has fitted, and nothing when it is not counted", async () => {
+    stubFetch([], {}, { ...UNIT, tyresFitted: 3, positionsExpected: 4 });
+    const { unmount } = renderScreen(["ViewFleet"]);
+    expect(await screen.findByText("Tyres fitted 3 of 4")).toBeTruthy();
+    unmount();
+
+    stubFetch([], {}, { ...UNIT, tyresFitted: null, positionsExpected: null });
+    renderScreen(["ViewFleet"]);
+    await screen.findByRole("heading", { name: "HORSE-1" });
+    expect(screen.queryByText(/Tyres fitted/)).toBeNull();
+  });
+
   it("opens the picked position's panel", async () => {
     const user = userEvent.setup();
     renderScreen();

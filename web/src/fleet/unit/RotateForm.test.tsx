@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { RotateForm } from "./RotateForm";
-import { openFitmentsKey, rigsKey, unitKey } from "./queryKeys";
+import { onboardingProgressKey, openFitmentsKey, rigsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
@@ -547,6 +547,28 @@ describe("rotating tyres across the units of a rig", () => {
   // A rotation moves tyres between positions, which changes what the
   // fleet-wide fitments list holds for every one of them. No screen here reads
   // that list, so its key is stale only if this write says so.
+  // A rotation moves tyres between units of a rig, so each unit's figure on
+  // the list may change (TYRE-286).
+  it("marks the unit list and its fleet figure stale", async () => {
+    const user = userEvent.setup();
+    const client = testQueryClient();
+    const keys = [vehiclesKey(TENANT), onboardingProgressKey(TENANT)];
+    for (const key of keys) client.setQueryData(key, []);
+    renderForm({ hasOdometer: false }, client);
+
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS1" }), "p2");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS2" }), "p1");
+    await user.type(screen.getByRole("textbox", { name: "Tread for POS1" }), "11.0");
+    await user.type(screen.getByRole("textbox", { name: "Tread for POS2" }), "12.5");
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+
+    await waitFor(() => {
+      for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    });
+  });
+
   it("invalidates the fleet-wide fitments list its moves make stale", async () => {
     const user = userEvent.setup();
     const client = testQueryClient();
