@@ -1,6 +1,6 @@
 -- ============================================================================
 --  Tyres fitted per counted unit, and the inspection's unwritten count goes
---  (TYRE-286, in TYRE-109's pull request)
+--  (TYRE-286)
 --  Implements: FR-TYR-034 as amended (onboarding progress), FR-INS-013 as
 --  amended (the count column goes). Design:
 --  docs/superpowers/specs/2026-12-08-operating-group-picker-and-tyres-fitted-design.md
