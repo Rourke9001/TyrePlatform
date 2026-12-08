@@ -71,7 +71,8 @@ export interface Unit {
   configurationName: string;
   homeDepotId: string | null;
   operatingGroupId: string | null;
-  // The held group's name, active or not, so a retired group still shows.
+  // The held group's name, active or not, so a retired group still shows
+  // (TYRE-109 D2).
   operatingGroupName: string | null;
   // Tyres fitted against positions expected, null for a unit the server does
   // not count (FR-TYR-034, U277).

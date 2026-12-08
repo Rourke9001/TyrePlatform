@@ -134,8 +134,8 @@ describe("tyres fitted on the unit list", () => {
     expect(screen.getByText("2 units")).toBeTruthy();
   });
 
-  // Review Focus 2: the figure is for every unit the viewer sees, so the
-  // search narrows the rows and the count and never the fleet line.
+  // D8: the figure is for every unit the viewer sees, so the search narrows
+  // the rows and the count and never the fleet line.
   it("keeps the fleet's figure while the search narrows the rows, and when none match", async () => {
     const user = userEvent.setup();
     stubFetch(ROWS);
@@ -155,7 +155,7 @@ describe("tyres fitted on the unit list", () => {
     expect(screen.getByText("Tyres fitted 17 of 20 (85%)")).toBeTruthy();
   });
 
-  // Review Focus 3: nothing counted is no line, never "0 of 0 (0%)".
+  // D8: nothing counted is no line, never "0 of 0 (0%)".
   it("shows no figure at all when no unit is counted", async () => {
     stubFetch(
       [row({ id: "u9", fleetNumber: "HORSE-1" }), row({ id: "u10", fleetNumber: "HORSE-2" })],

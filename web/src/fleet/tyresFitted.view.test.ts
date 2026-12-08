@@ -35,7 +35,7 @@ describe("fleetTyresFitted", () => {
     ).toBe("Tyres fitted 1,412 of 1,520 (92%)");
   });
 
-  // Review Focus 3: nothing counted in scope is no line, never "0 of 0".
+  // D8: nothing counted in scope is no line, never "0 of 0".
   it("says nothing when no position is expected", () => {
     expect(
       fleetTyresFitted({ unitCount: 0, positionsExpected: 0, tyresFitted: 0, pctFitted: null }),

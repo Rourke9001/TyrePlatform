@@ -41,17 +41,18 @@ GRANT EXECUTE ON FUNCTION app.pct_fitted(bigint, bigint) TO app_rw;
 
 -- One row per unit in service: every status but INACTIVE and DISPOSED counts,
 -- the owner's answer on what is in service for this figure (U277 answer 1),
--- written here once. A spare position counts as expected whether or not a
--- driver reported it absent (B21, FR-INS-066's erratum). The fitment join
--- names the unit, since position ids repeat across units of one
--- configuration (docs/lessons.md, 2026-08-26).
+-- written here once.
 CREATE VIEW app.v_unit_tyres_fitted WITH (security_invoker = true) AS
 SELECT v.tenant_id, v.id AS vehicle_id,
        count(p.id) AS positions_expected,
        count(f.id) AS tyres_fitted,
        app.pct_fitted(count(f.id), count(p.id)) AS pct_fitted
   FROM app.vehicle v
+  -- A spare position counts as expected whether or not a driver reported it
+  -- absent (B21, FR-INS-066's erratum).
   LEFT JOIN app.position p ON p.configuration_id = v.configuration_id
+  -- Names the unit: position ids repeat across units of one configuration
+  -- (docs/lessons.md, 2026-08-26).
   LEFT JOIN app.fitment f ON f.position_id = p.id AND f.vehicle_id = v.id AND f.removed_at IS NULL
  WHERE v.status NOT IN ('INACTIVE', 'DISPOSED')
  GROUP BY v.tenant_id, v.id;
