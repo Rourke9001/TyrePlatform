@@ -7,8 +7,8 @@ import { usePhone } from "./useMediaQuery";
 import "./BandChart.css";
 
 export interface Band {
-  // Written from the band's bounds by the caller, never from bandLabel
-  // (U40, TYRE-270). Bands come shallowest first.
+  // Written from the band's bounds by the caller in vocabulary.ts, never
+  // from bandLabel (U40). Bands come shallowest first.
   label: string;
   count: number;
   // The wire's share of the group; this rounds it for display only.

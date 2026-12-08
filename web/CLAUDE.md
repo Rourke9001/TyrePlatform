@@ -239,7 +239,7 @@ looked at before it is reviewed. Rules that are not visible in the code:
 
 - Every wire code becomes words in `src/domain/vocabulary.ts` and nowhere
   else: severity, `judgedAt`, `unavailable`, tread source, band range. A
-  band is labelled from its bounds, never from `bandLabel` (TYRE-270).
+  band is labelled from its bounds, never from `bandLabel` (U40).
   The three exceptions are unit codes (`src/units/units.ts`), the currency
   symbol (`src/api/money.ts`) and the role words the static frame shows
   (`src/domain/roles.ts`): the capture entry imports all three, and

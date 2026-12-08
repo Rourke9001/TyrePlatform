@@ -249,8 +249,8 @@ function formatBound(mm: number): string {
 }
 
 // U40: a band is [lower, upper) and the last band is open. The wire also
-// carries bandLabel, which TYRE-270 shows can name a range the band does
-// not cover, so nothing renders it.
+// carries bandLabel, but wire codes become words here and nowhere else
+// (web/CLAUDE.md, The design system), so nothing renders it.
 export function bandRangeLabel(lowerMm: number, upperExclusiveMm: number | null): string {
   const lower = formatBound(lowerMm);
   if (upperExclusiveMm === null) return `${lower} mm and over`;
