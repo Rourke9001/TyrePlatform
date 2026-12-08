@@ -14,7 +14,7 @@ import { useFormMutation } from "../useFormMutation";
 import type { ActedSummary } from "./PositionPanel";
 import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey } from "./queryKeys";
+import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { formatCount } from "../../format/numbers";
 import { removalReasonLabel } from "../../domain/vocabulary";
 
@@ -67,6 +67,7 @@ export function RemoveForm({
     unitFitmentsKey(unit.id),
     tyresKey(tenantKey),
     openFitmentsKey(tenantKey),
+    vehiclesKey(tenantKey),
   ];
 
   const remove = useFormMutation({

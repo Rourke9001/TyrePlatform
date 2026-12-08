@@ -5,13 +5,13 @@ import { apiGet } from "./client";
 // request it knows will fail.
 export type UnitKind = "HORSE" | "TRAILER" | "RIGID" | "LIGHT";
 
-// Wire shape of GET /api/vehicles (api/internal/httpapi, fleetUnitJSON,
-// U13). unitKind and status are what the rig form filters motive from towed
-// and hides retired units with (D5); both are nullable/non-nullable exactly
-// as the server projects them, never coerced to a default. POST
-// /api/vehicles answers the same shape (ADR-0013 decision 9; api/admin.ts's
-// CreatedUnit aliases it).
-export interface Vehicle {
+// A unit's own fields (api/internal/httpapi, fleetUnitJSON, U13), which
+// POST /api/vehicles answers (ADR-0013 decision 9; api/admin.ts's
+// CreatedUnit aliases it). unitKind and status are what the rig form filters
+// motive from towed and hides retired units with (D5); both are
+// nullable/non-nullable exactly as the server projects them, never coerced
+// to a default.
+export interface FleetUnit {
   id: string;
   fleetNumber: string;
   registration: string | null;
@@ -19,6 +19,27 @@ export interface Vehicle {
   status: string;
 }
 
+// GET /api/vehicles' row: the unit and its tyres fitted, both null for a
+// unit the server does not count (FR-TYR-034, U277).
+export interface Vehicle extends FleetUnit {
+  tyresFitted: number | null;
+  positionsExpected: number | null;
+}
+
 export function fetchVehicles(): Promise<Vehicle[]> {
   return apiGet<Vehicle[]>("/api/vehicles");
+}
+
+// GET /api/onboarding-progress: the units the viewer sees, summed by the
+// server, with its percentage; pctFitted is null when no position is
+// expected.
+export interface OnboardingProgress {
+  unitCount: number;
+  positionsExpected: number;
+  tyresFitted: number;
+  pctFitted: number | null;
+}
+
+export function fetchOnboardingProgress(): Promise<OnboardingProgress> {
+  return apiGet<OnboardingProgress>("/api/onboarding-progress");
 }

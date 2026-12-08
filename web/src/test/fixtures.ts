@@ -142,6 +142,8 @@ export function unit(overrides: Partial<Unit> = {}): Unit {
     homeDepotId: null,
     operatingGroupId: null,
     operatingGroupName: null,
+    tyresFitted: null,
+    positionsExpected: null,
     tags: [],
     hasHistory: false,
     removalReasons: ["Worn out", "Damaged"],

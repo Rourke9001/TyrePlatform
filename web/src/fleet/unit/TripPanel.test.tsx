@@ -15,7 +15,7 @@ import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import type { Driver, Trip, TripBlocker, UnitTrip } from "../../api/trips";
-import type { Vehicle } from "../../api/vehicles";
+import type { FleetUnit } from "../../api/vehicles";
 import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
 
 const TENANT = getDevTenantId() ?? "default";
@@ -45,7 +45,7 @@ const DRIVERS: Driver[] = [
   },
 ];
 
-const VEHICLES: Vehicle[] = [
+const VEHICLES: FleetUnit[] = [
   { id: "u9", fleetNumber: "HORSE-1", registration: null, unitKind: "HORSE", status: "ACTIVE" },
   { id: "u5", fleetNumber: "LINK-5", registration: null, unitKind: "TRAILER", status: "ACTIVE" },
   { id: "u6", fleetNumber: "LINK-6", registration: null, unitKind: "TRAILER", status: "ACTIVE" },

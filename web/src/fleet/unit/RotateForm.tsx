@@ -24,7 +24,7 @@ import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
 import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey } from "./queryKeys";
+import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 
 // app.rotate_tyres refuses the whole set or none, reaching TY009/TY012/
 // TY014, no occupancy code since targets are freed in the same statement.
@@ -110,6 +110,7 @@ export function RotateForm({ unit }: { unit: Unit }) {
     invalidate: [
       ...rigUnits.flatMap((u) => [unitKey(u.id), unitFitmentsKey(u.id)]),
       openFitmentsKey(tenantKey),
+      vehiclesKey(tenantKey),
     ],
     onSuccess: () => {
       setPicked({});

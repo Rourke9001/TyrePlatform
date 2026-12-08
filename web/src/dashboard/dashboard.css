@@ -22,7 +22,8 @@
   font: inherit;
 }
 
-.vehicles-count {
+.vehicles-count,
+.vehicles-fitted {
   margin: 0;
   font-size: var(--type-eyebrow-size);
   line-height: var(--type-eyebrow-line);

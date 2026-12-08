@@ -73,6 +73,10 @@ export interface Unit {
   operatingGroupId: string | null;
   // The held group's name, active or not, so a retired group still shows.
   operatingGroupName: string | null;
+  // Tyres fitted against positions expected, null for a unit the server does
+  // not count (FR-TYR-034, U277).
+  tyresFitted: number | null;
+  positionsExpected: number | null;
   tags: string[];
   hasHistory: boolean;
   removalReasons: string[];

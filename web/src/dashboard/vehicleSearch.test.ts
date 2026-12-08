@@ -8,6 +8,8 @@ const v = (fleetNumber: string, registration: string | null): Vehicle => ({
   registration,
   unitKind: "HORSE",
   status: "ACTIVE",
+  tyresFitted: null,
+  positionsExpected: null,
 });
 
 const fleet = [

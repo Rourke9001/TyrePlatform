@@ -1,5 +1,5 @@
 import { apiGet, apiPost } from "./client";
-import type { UnitKind, Vehicle } from "./vehicles";
+import type { FleetUnit, UnitKind } from "./vehicles";
 
 export type { UnitKind };
 
@@ -24,9 +24,10 @@ export interface NewUnit {
   homeDepotId?: string;
 }
 
-// The create answers GET /api/vehicles's own row (ADR-0013 decision 9), so a
-// caller holds what it just wrote without a second round trip.
-export type CreatedUnit = Vehicle;
+// The create answers the unit's own fields, the list's row less its
+// tyres-fitted figures (ADR-0013 decision 9), so a caller holds what it just
+// wrote without a second round trip.
+export type CreatedUnit = FleetUnit;
 
 // PLATFORM_ADMIN is absent deliberately: it is not creatable through a tenant
 // surface (ADR-0011, ADR-0013), and a picker that offers it offers a refusal.
