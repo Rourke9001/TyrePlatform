@@ -230,6 +230,33 @@ describe("transferring a tyre in stock", () => {
     expect(calls(TRANSFER_URL)).toHaveLength(1);
   });
 
+  // A refusal that answers an attempt closed while in flight belongs to that
+  // attempt, not to the form reopened since.
+  it("shows no refusal for an attempt closed while it was in flight", async () => {
+    const inFlight = deferred<Response>();
+    stub(DEPOTS, () => inFlight.promise);
+    const user = userEvent.setup();
+    renderForm();
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "s1");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await screen.findByRole("button", { name: "Transferring…" });
+    await user.click(screen.getByRole("button", { name: "Transfer" }));
+
+    inFlight.resolve(
+      respond(422, { code: "TY014", message: "this tyre is already at Main Store" }),
+    );
+    const reopened = await open(user);
+    await offered(reopened);
+    await screen.findByRole("button", { name: "Transfer tyre" });
+    await user.selectOptions(reopened, "d2");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeEnabled();
+  });
+
   // A refusal such as "already at X" says the row is stale, so the register
   // is read again and its Location catches up with the refusal's words.
   it("reads the register again when the transfer is refused", async () => {
