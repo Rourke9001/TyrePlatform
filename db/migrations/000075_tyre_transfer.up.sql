@@ -95,12 +95,16 @@ GRANT EXECUTE ON FUNCTION app.transfer_tyre(uuid, uuid, date, text) TO app_rw;
 -- CREATE OR REPLACE keeps the view's oid and grants; security_invoker is
 -- restated because the command resets every option it does not carry (rule 1;
 -- 000073:11-13). from_depot_name is appended last, since CREATE OR REPLACE
--- adds a column only at the end (spec, Lead's call 7).
+-- adds a column only at the end (spec, Lead's call 7). The comments inside
+-- the view are 000071's and cite its design,
+-- docs/superpowers/specs/2026-12-07-tyre-history-view-and-screen-design.md,
+-- as the history spec.
 CREATE OR REPLACE VIEW app.v_tyre_history WITH (security_invoker = true) AS
 SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
        -- Orders entries that share both stamps: a receipt and its marking
        -- are one transaction, and a removal comes before what follows it at
-       -- the same instant. entry_id settles the rest (spec, Lead's call 8).
+       -- the same instant. entry_id settles the rest (history spec,
+       -- Lead's call 8).
        CASE u.kind WHEN 'RECEIVED' THEN 1 WHEN 'BRANDED' THEN 2 WHEN 'REMOVED' THEN 3
                    WHEN 'SENT_FOR_RETREAD' THEN 4 WHEN 'SENT_TO_BREAKDOWN_SUPPLIER' THEN 4
                    WHEN 'RETREAD_RETURNED' THEN 5 WHEN 'RETURNED_TO_STOCK' THEN 5
@@ -121,13 +125,14 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   FROM (
   -- Events. The four movement types are left out: the fitment rows below
   -- tell every move, the fixture's raw fits no event records included, so
-  -- reading both would tell a move twice (spec, Lead's calls 1 and 3;
+  -- reading both would tell a move twice (history spec, Lead's calls 1 and 3;
   -- 000067:80-82). Any other type is an entry under its own name, so a type
   -- added later is not silently missing.
   SELECT e.tenant_id, e.tyre_id, 'event:' || e.id AS entry_id, k.kind,
          e.occurred_at, e.recorded_at,
          -- created_by, not actor_id: the movement functions never set the
-         -- latter, and the former defaults to the bound actor (Lead's call 9,
+         -- latter, and the former defaults to the bound actor (history spec,
+         -- Lead's call 9,
          -- 000017:266-271).
          e.created_by AS recorded_by,
          CASE WHEN e.type = 'RECEIVED' THEN rd.name
@@ -175,7 +180,7 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
          CASE WHEN e.type = 'TRANSFERRED' THEN fd.name END AS from_depot_name
     FROM app.tyre_event e
     -- RETURNED is two kinds, split on its job: a return from the retreader
-    -- cites one and a return to stock does not (Lead's call 4,
+    -- cites one and a return to stock does not (history spec, Lead's call 4,
     -- 000067:1162-1166, 1539-1547). ->> reads a JSON null as NULL, so a
     -- breakdown dispatch's "retread_job_id": null cites no job.
     CROSS JOIN LATERAL (SELECT CASE WHEN e.type <> 'RETURNED' THEN e.type
@@ -205,8 +210,9 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
     LEFT JOIN app.depot fd        ON fd.id = pl.from_depot_id
     -- The job whose return the event records: the event's tyre's, returned
     -- with the answer the event's type gives, and stamped in the event's
-    -- transaction, as the return writes both (the guard above). A job planted
-    -- already returned has no update stamp, so its insert's stands in.
+    -- transaction, as the return writes both (retread_job_returns_once,
+    -- 000071). A job planted already returned has no update stamp, so its
+    -- insert's stands in.
     LEFT JOIN app.retread_job j   ON j.id = pl.job_id AND j.tyre_id = e.tyre_id
                                  AND j.returned_at IS NOT NULL
                                  AND e.type IN ('RETURNED', 'SCRAPPED')
@@ -215,14 +221,14 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
     LEFT JOIN app.depot jd        ON jd.id = j.retreader_depot_id
     -- The valuation citing the job, never tyre.casing_value, a current
     -- figure; a rejection's zero is such a row (FR-FIT-022, BR-VAL-004,
-    -- Lead's call 5).
+    -- history spec, Lead's call 5).
     LEFT JOIN LATERAL (SELECT cv0.value FROM app.casing_valuation cv0
                         WHERE cv0.tenant_id = e.tenant_id AND cv0.tyre_id = e.tyre_id
                           AND cv0.retread_job_id = j.id
                         ORDER BY cv0.recorded_at DESC, cv0.id LIMIT 1) cv ON true
     -- Both patterns from the payload (U227); an event older than 000062 has
     -- neither key, so its returning pattern is the job's and its outgoing one
-    -- is absent, never guessed (Lead's call 6).
+    -- is absent, never guessed (history spec, Lead's call 6).
     LEFT JOIN app.tyre_pattern pp ON pp.id = pl.previous_pattern_id
     LEFT JOIN app.tyre_pattern np ON np.id = COALESCE(pl.pattern_id, j.new_pattern_id)
    WHERE e.type NOT IN ('FITTED', 'REFITTED', 'REMOVED', 'ROTATED')
@@ -232,7 +238,8 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   -- Openings. A rotation closes a fitment with 'rotation' and opens one for
   -- the same tyre at that instant (000067:1018-1067), so an opening with such
   -- a partner is the ROTATED entry and carries the closed stretch's
-  -- odometer, distance and provenance (FR-FIT-009, Lead's calls 2 and 19).
+  -- odometer, distance and provenance (FR-FIT-009, history spec, Lead's
+  -- calls 2 and 19).
   SELECT f.tenant_id, f.tyre_id, 'fit:' || f.id,
          CASE WHEN c.id IS NULL THEN 'FITTED' ELSE 'ROTATED' END,
          f.fitted_at, f.created_at, f.created_by,
@@ -272,10 +279,10 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   -- Closures. The rotation rule from its other end: a row closed with
   -- 'rotation' is left out exactly when the same tyre opened a fitment at
   -- that instant, so a removal a user labelled 'rotation' still shows and
-  -- nothing is dropped (Lead's call 2).
+  -- nothing is dropped (history spec, Lead's call 2).
   SELECT f.tenant_id, f.tyre_id, 'removal:' || f.id, 'REMOVED',
          -- The closure's recorder, none for a row planted already closed
-         -- (spec section 1); its stamp falls back to the insert's.
+         -- (history spec, section 1); its stamp falls back to the insert's.
          f.removed_at, COALESCE(f.updated_at, f.created_at), f.updated_by,
          NULL, NULL, NULL, NULL,
          v.fleet_number, p.code, NULL, NULL,
@@ -306,10 +313,10 @@ SELECT u.tenant_id, u.tyre_id, u.entry_id, u.kind, u.occurred_at, u.recorded_at,
   -- Readings, filed under the tyre the row names, as valuation reads them
   -- (000050:126): the driver's eyes are the record, so a reading the fitment
   -- record does not explain is kept and flagged where capture raised
-  -- FR-OFF-016 on it (Lead's call 18, 000060:1170-1185).
+  -- FR-OFF-016 on it (history spec, Lead's call 18, 000060:1170-1185).
   SELECT r.tenant_id, r.tyre_id, 'reading:' || r.id, 'READING',
-         -- Ordered by the inspection's submitted_at, then received_at (Lead's
-         -- call 7).
+         -- Ordered by the inspection's submitted_at, then received_at (history
+         -- spec, Lead's call 7).
          i.submitted_at, i.received_at, i.user_id,
          NULL, NULL, NULL, NULL,
          v.fleet_number, p.code, NULL, NULL,
