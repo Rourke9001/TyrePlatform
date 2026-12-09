@@ -105,6 +105,13 @@ check_migrate() {
     echo "cloud mode: MIGRATE starts with the assignment ${words[0]}, and the provisioning test runs its first word as the migrate binary. Start MIGRATE with the binary." >&2
     return 1
   fi
+  # The Makefile takes the first word alone and the test runs it unquoted:
+  # no tilde expansion, no quote removal, and env or timeout would get
+  # -path=db/migrations as its own argument (TYRE-487 A1).
+  if [ "${#words[@]}" -gt 0 ] && { [[ "${words[0]}" == [~\'\"]* ]] || [[ "${words[0]##*/}" =~ ^(env|timeout)$ ]]; }; then
+    echo "cloud mode: MIGRATE starts with ${words[0]}, and the provisioning test runs its first word as written, as the migrate binary. Start MIGRATE with the binary's path." >&2
+    return 1
+  fi
   check_env MIGRATE
 }
 
