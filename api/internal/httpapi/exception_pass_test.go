@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -311,14 +312,10 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	_, err = closing.Exec(ctx, `SELECT app.close_exception($1, 'closed by hand first')`, record.ID)
 	require.NoError(t, err)
 
-	done := make(chan struct{})
-	go func() {
-		httpapi.EvaluateAfter(ctx, s, f.Tenant)
-		close(done)
-	}()
+	wait := goJoined(t, func() { httpapi.EvaluateAfter(ctx, s, f.Tenant) })
 	require.Eventually(t, func() bool { return blocksAnother(ctx, closing) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the manager's close")
 	require.NoError(t, closing.Commit(ctx))
-	<-done
+	wait()
 
 	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
@@ -345,6 +342,18 @@ func blocksAnother(ctx context.Context, q sheetWriter) bool {
 		return false
 	}
 	return blocks
+}
+
+// goJoined starts run on a goroutine the test joins: the returned wait is
+// where the test reads its result, and a cleanup waits too, so a test that
+// stops early (FailNow runs its deferred calls first) does not leave run
+// going past the store's cleanups.
+func goJoined(t testing.TB, run func()) (wait func()) {
+	t.Helper()
+	var wg sync.WaitGroup
+	wg.Go(run)
+	t.Cleanup(wg.Wait)
+	return wg.Wait
 }
 
 // plantSheet writes one inspection of VehicleA submitted ago before now,
@@ -386,14 +395,10 @@ func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, a
 	require.NoError(t, err)
 	race(tx)
 
-	done := make(chan struct{})
-	go func() {
-		httpapi.EvaluateAfter(ctx, s, f.Tenant)
-		close(done)
-	}()
+	wait := goJoined(t, func() { httpapi.EvaluateAfter(ctx, s, f.Tenant) })
 	require.Eventually(t, func() bool { return blocksAnother(ctx, tx) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the racing transaction")
 	require.NoError(t, tx.Commit(ctx))
-	<-done
+	wait()
 }
 
 // CR2-1: a clean sheet committed while the pass runs does not make the
@@ -543,4 +548,44 @@ func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
 	require.False(t, blocksAnother(ctx, c), "C holds nothing, so no session waits on it")
 	require.NoError(t, a.Rollback(ctx))
 	<-released
+}
+
+// cleanupRecorder records the cleanups goJoined registers, so a test can
+// run them itself.
+type cleanupRecorder struct {
+	testing.TB
+	cleanups []func()
+}
+
+func (c *cleanupRecorder) Cleanup(f func()) { c.cleanups = append(c.cleanups, f) }
+
+// CR-2: the pass's goroutine is joined before the test's cleanups finish.
+func TestGoJoinedWaitsBeforeCleanups(t *testing.T) {
+	rec := &cleanupRecorder{TB: t}
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	wait := goJoined(rec, func() {
+		<-release
+		close(finished)
+	})
+	require.Len(t, rec.cleanups, 1, "goJoined registers one cleanup")
+
+	returned := make(chan struct{})
+	go func() {
+		rec.cleanups[0]()
+		close(returned)
+	}()
+	select {
+	case <-returned:
+		t.Fatal("the cleanup returned while the run was still going")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cleanup never returned once the run finished")
+	}
+	<-finished
+	wait() // a wait after the join returns at once
 }
