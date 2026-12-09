@@ -227,6 +227,13 @@ def fixture_body(names, others):
             "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbretreader1')::uuid,'%s','Sandbox Retreaders','RETREADER'),(md5('sbbreakdown1')::uuid,'%s','Sandbox Roadside','BREAKDOWN_SUPPLIER');"
             % (T3, T3)
         )
+        # A transfer needs a second stock location, and nothing creates a
+        # depot through the API yet. Sandbox only, because BAC's rows are the
+        # fixture (TYRE-100).
+        L.append(
+            "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbstore1')::uuid,'%s','Sandbox Store','STORE');"
+            % T3
+        )
         L.append(
             "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role) VALUES"
         )

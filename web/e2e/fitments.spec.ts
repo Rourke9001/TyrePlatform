@@ -8,6 +8,7 @@ import {
   CONTROLLER,
   SANDBOX_DEPOT,
   SANDBOX_PATTERN,
+  SANDBOX_STORE,
   SANDBOX_SIZE,
   tenantDayAgo,
   tileName,
@@ -274,11 +275,34 @@ test("a controller fits, rotates, removes, dispatches, retreads and disposes", a
   ).toBeVisible();
   await expect(casingA.getByRole("cell", { name: "In stock", exact: true })).toBeVisible();
   // U1/U2's UI contract: a dispatch is from REMOVED only, and a casing that
-  // is back in stock is neither returned again nor sent anywhere. The row
-  // offers the one write app.dispose_tyre would accept from this state.
+  // is back in stock is neither returned again nor sent anywhere off site.
+  // The row offers what an in-stock tyre accepts: a transfer and a disposal.
   await expect(casingA.getByRole("radiogroup", { name: "Destination" })).toHaveCount(0);
   await expect(casingA.getByRole("button", { name: "Return to stock" })).toHaveCount(0);
+  await expect(casingA.getByRole("button", { name: "Transfer", exact: true })).toBeVisible();
   await expect(casingA.getByRole("combobox", { name: `Disposal for ${stockA}` })).toBeVisible();
+
+  // U286 answers 1 and 3: the casing moves to Sandbox's store from its row,
+  // and the register names its new location straight after (TYRE-100).
+  // Sandbox only, because BAC's rows are the fixture.
+  await expect(casingA.getByRole("cell", { name: SANDBOX_DEPOT, exact: true })).toBeVisible();
+  await Promise.all([
+    page.waitForResponse(
+      (res) => new URL(res.url()).pathname === "/api/depots" && res.request().method() === "GET",
+    ),
+    casingA.getByRole("button", { name: "Transfer", exact: true }).click(),
+  ]);
+  await casingA
+    .getByRole("combobox", { name: `Destination for ${stockA}` })
+    .selectOption({ label: SANDBOX_STORE });
+  await Promise.all([
+    posted(page, /^\/api\/tyres\/[^/]+\/transfer$/),
+    casingA.getByRole("button", { name: "Transfer tyre" }).click(),
+  ]);
+  await expect(
+    page.getByText(`Tyre ${stockA} was transferred to ${SANDBOX_STORE}.`, { exact: true }),
+  ).toBeVisible();
+  await expect(casingA.getByRole("cell", { name: SANDBOX_STORE, exact: true })).toBeVisible();
 
   // The rotation left this casing on the horse's second position.
   await page.goto(`/fleet/units/${HORSE}`);
