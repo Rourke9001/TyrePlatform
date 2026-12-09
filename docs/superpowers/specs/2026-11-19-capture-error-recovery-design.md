@@ -292,6 +292,13 @@ it.
   inspection of H-101?", from the draft's own fleet number, or "this vehicle"
   when it has none (IR-UI-009). The consequence is the capture screen's own
   count sentence (`CaptureFlow.tsx:184-190`). "Keep it" stays first.
+
+  *Rider, 9 Dec 2026 (TYRE-487 line 21, F2): "this vehicle" named the
+  vehicle on screen, and a draft with no fleet number can be another
+  vehicle's. With no fleet number the question is "Discard this
+  inspection?"; with one it stays "Discard the inspection of H-101?"
+  (U283).*
+
 - **A draft that cannot be counted.** The draft is the suspect, so reading it
   must not break the error screen. If the count throws, the consequence reads
   "Everything entered for it will be lost."

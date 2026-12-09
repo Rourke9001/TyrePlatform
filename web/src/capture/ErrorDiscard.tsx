@@ -53,7 +53,11 @@ export function ErrorDiscard({ onDiscarded }: { onDiscarded: () => void }) {
     <>
       <ConfirmDiscard
         trigger="Discard this inspection"
-        question={`Discard the inspection of ${draft.fleetNumber ?? "this vehicle"}?`}
+        question={
+          draft.fleetNumber === null
+            ? "Discard this inspection?"
+            : `Discard the inspection of ${draft.fleetNumber}?`
+        }
         consequence={draftLostWords(draft)}
         confirm="Discard"
         onConfirm={discard}
