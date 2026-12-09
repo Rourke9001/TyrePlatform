@@ -34,9 +34,8 @@ refuse() {
   exit 1
 }
 
-# A job's name is in ContainerAppName_s and an execution's replica is
-# <execution>-<5 chars> in ContainerGroupName_s, as read from staging's
-# daily job on 8 Dec 2026.
+# A job's name is in ContainerAppName_s, and an execution's replica is
+# <execution>-<5 chars> in ContainerGroupName_s (TYRE-434).
 where() {
   echo "read its log in $ws: ContainerAppConsoleLogs_CL | where ContainerAppName_s == '$job' and ContainerGroupName_s startswith '$1-' | project TimeGenerated, Log_s | order by TimeGenerated asc $runbook"
 }

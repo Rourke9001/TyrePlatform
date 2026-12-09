@@ -292,9 +292,9 @@ else
 fi
 
 
-# The deploy role's four lists, pinned (TYRE-434, ADR-0028; Planner's call 15
-# of the plan, spec 5.3). A start can reach the job's secrets, so any gain
-# beyond jobs/start, a data action above all, must fail here.
+# The deploy role's four lists, pinned (TYRE-434, ADR-0028, spec 5.3). A
+# start can reach the job's secrets, so any gain beyond jobs/start, a data
+# action above all, must fail here.
 role_lists() { # BICEP: one "<list> <entry>" per line, sorted
   awk '
     /^resource deployRole / { inrole = 1 }
@@ -347,8 +347,8 @@ for planted in plus minus data; do
   fi
 done
 
-# Planner's call 17: the API's app carrying the migrate identity would hand it
-# the admin password (rule 1), and deploy-roles.sh judges only the API
+# The API's app carrying the migrate identity would hand it the admin
+# password (rule 1, TYRE-434), and deploy-roles.sh judges only the API
 # identity's roles, so each template names only its own identity and vault.
 names_no_migrate() { [ -f "$1" ] && [ "$(grep -c 'id-tyre-migrate' "$1")" -eq 0 ]; }
 if names_no_migrate "$here_root/infra/app.bicep"; then

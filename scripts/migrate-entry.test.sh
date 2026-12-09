@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Cases for db/migrate-entry.sh, the migrate image's entry (TYRE-434,
 # ADR-0028; spec 5.2, What the job logs). A stub migrate answers up with a
-# failure that quotes a row, as the pinned image printed on 8 Dec 2026, so
-# quiet mode is proven to keep that row out of the job's log (NFR-PRV-007).
+# failure that quotes a row, as the pinned image's does, so quiet mode is
+# proven to keep that row out of the job's log (NFR-PRV-007).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 entry="$here/../db/migrate-entry.sh"
