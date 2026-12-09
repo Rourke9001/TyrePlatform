@@ -32,7 +32,19 @@ work=$(mktemp -d)
 # With path conversion off, Git Bash hands /tmp to a native Python as is, so
 # the directory is named the way Windows reads it.
 if command -v cygpath >/dev/null 2>&1; then work=$(cygpath -m "$work"); fi
-trap 'rm -rf "$work"' EXIT
+# Step 17's concurrent writer, a background job once it starts. It is ended
+# on the server, since a killed psql leaves a running statement going until
+# the server next writes to the socket; wait returns the job's own status.
+racer=""
+stop_racer() {
+  local st=0
+  [ -n "$racer" ] || return 0
+  $PSQL -d tyre_standin -At -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'm72_racer'" >/dev/null 2>&1 || true
+  wait "$racer" || st=$?
+  racer=""
+  return "$st"
+}
+trap 'stop_racer || true; rm -rf "$work"' EXIT
 
 T1=11111111-1111-1111-1111-111111111111
 
@@ -399,14 +411,18 @@ if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=d
   wait "$racer" || true
   fail 17 "000072 dropped inspection.tyres_created over a count a concurrent writer committed"
 fi
-wait "$racer" || {
-  cat "$work/racer72.log" >&2
-  fail 17 "the concurrent writer did not commit its count"
-}
+# The guard's words first: a migrate that failed for another reason is
+# reported as that, and the exit trap ends the racer rather than wait out its
+# 120 s loop.
 grep -qF 'holds a count on 1 rows' "$work/migrate-72-raced.log" || {
   cat "$work/migrate-72-raced.log" >&2
   fail 17 "000072 failed under a concurrent writer, but not on its guard"
 }
+wait "$racer" || {
+  cat "$work/racer72.log" >&2
+  fail 17 "the concurrent writer did not commit its count"
+}
+racer=""
 standin_migrate force 71
 run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-raced.txt"
 diff "$work/cat72-71.txt" "$work/cat72-raced.txt" || fail 17 "000072's raced run changed 71's catalogue"
