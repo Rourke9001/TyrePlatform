@@ -154,6 +154,24 @@ describe("transferring a tyre in stock", () => {
     expect(sentBody(post ?? -1)).toStrictEqual({ toDepotId: "d2" });
   });
 
+  // The form closes under the focused submit button, so focus goes back to
+  // the toggle that opened it and a keyboard user keeps their row.
+  it("returns focus to Transfer once the transfer is recorded", async () => {
+    stub();
+    const onSuccess = vi.fn();
+    const user = userEvent.setup();
+    renderForm(tyre(), onSuccess);
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("combobox", { name: "Destination for POS1" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Transfer" })).toHaveFocus();
+  });
+
   it("shows the server's refusal in its words, and the general sentence for an unknown one", async () => {
     let answer = respond(422, { code: "TY014", message: "this tyre is already at Durban" });
     stub(DEPOTS, () => Promise.resolve(answer));

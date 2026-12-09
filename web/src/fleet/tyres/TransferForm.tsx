@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { transferTyre, type Tyre } from "../../api/tyres";
 import { fetchDepots } from "../../api/units";
@@ -46,6 +46,7 @@ export function TransferForm({
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
   const [refused, setRefused] = useState("");
+  const toggle = useRef<HTMLButtonElement>(null);
   const today = useTenantToday();
 
   // Read once a transfer is opened, so the register's load costs no depot
@@ -75,6 +76,9 @@ export function TransferForm({
       setDay("");
       setWhy("");
       setOpen(false);
+      // The form closes under the focused submit button; focus goes back to
+      // the toggle so a keyboard user keeps their row (WCAG 2.4.3).
+      toggle.current?.focus();
       onSuccess?.(depotName);
     },
   });
@@ -96,7 +100,7 @@ export function TransferForm({
 
   return (
     <div>
-      <Button aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+      <Button ref={toggle} aria-expanded={open} onClick={() => setOpen((was) => !was)}>
         Transfer
       </Button>
 

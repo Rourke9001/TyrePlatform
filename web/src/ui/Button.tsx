@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { Link, type LinkProps } from "react-router";
 
 import { cx } from "./cx";
@@ -25,6 +25,8 @@ export type ButtonAsButton = ButtonLook &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, LookKey> & {
     to?: undefined;
     loading?: boolean;
+    // React 19 passes ref as a prop, so it reaches the <button> with the rest.
+    ref?: Ref<HTMLButtonElement>;
   };
 
 // An in-app route renders a router Link with the button's look. A link
