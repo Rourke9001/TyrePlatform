@@ -285,13 +285,21 @@ export async function flushOutbox(opts: SendOptions = {}): Promise<void> {
   };
   // Every trigger calls this with void, so an IndexedDB fault is logged
   // here, as the photograph drain's is; the entries stay for the next flush
-  // and the photographs still get their pass (TYRE-487 M4).
+  // and the photographs still get their pass (TYRE-487 M4). Guarded per
+  // entry, so one entry's fault does not hold back the rest (TYRE-487 R3).
+  const faulted = () => console.error("the outbox could not be read or written");
+  let entries: OutboxEntry[] = [];
   try {
-    for (const entry of await listOutbox()) {
-      await attemptSend(entry.clientUuid, opts, credential);
-    }
+    entries = await listOutbox();
   } catch {
-    console.error("the outbox could not be read or written");
+    faulted();
+  }
+  for (const entry of entries) {
+    try {
+      await attemptSend(entry.clientUuid, opts, credential);
+    } catch {
+      faulted();
+    }
   }
   // Photographs after inspections, so every trigger covers both and an
   // inspection acknowledged above releases its photographs to this pass
