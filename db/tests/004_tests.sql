@@ -20831,6 +20831,329 @@ BEGIN
   RAISE NOTICE 'PASS  90b public.schema_migrations grants app_login SELECT and nothing else';
 END $$;
 
+\echo '== 91. TYRE-100: a tyre in stock moves between depots as one append-only event, its depot updated in the same transaction, never across fleets (FR-FIT-011, FR-FIT-014, FR-FIT-016, BR-FIT-006, FR-TYR-012, FR-TYR-015, DR-011, rule 1, rule 3; as BAC, staged cases rolled back)'
+
+CREATE FUNCTION pg_temp.t91_tyre(p_name text, p_state app.tyre_state, p_depot uuid) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
+                        current_depot_id)
+  VALUES (md5('t91' || p_name)::uuid, app.current_tenant_id(), 'T91-' || upper(p_name),
+          md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, p_state, p_depot);
+  RETURN md5('t91' || p_name)::uuid;
+END $fn$;
+
+-- A position of md5('veh1')'s configuration, by its code.
+CREATE FUNCTION pg_temp.t91_pos(p_code text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT p.id FROM app.position p
+    JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+   WHERE v.id = md5('veh1')::uuid AND p.code = p_code;
+$fn$;
+
+-- The whole answer, exact: two branches share each code, so the message is
+-- the assertion (docs/lessons.md, 2026-09-01).
+CREATE FUNCTION pg_temp.t91_says(p_case text, p_sql text, p_want text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text;
+BEGIN
+  got := pg_temp.t76_try(p_sql);
+  IF got IS DISTINCT FROM p_want THEN
+    RAISE EXCEPTION 'FAIL %: answered "%", not "%"', p_case, got, p_want;
+  END IF;
+END $fn$;
+
+\echo '== 91a. the transfer is an invoker function app_rw alone runs, TRANSFERRED is in the vocabulary, and the history is still an invoker view with from_depot_name last (rule 1; db/CLAUDE.md, Adding a function, Adding a view)'
+DO $$
+DECLARE got text; n int;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p
+   WHERE p.oid = to_regprocedure('app.transfer_tyre(uuid,uuid,date,text)')
+     AND NOT p.prosecdef
+     AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+     AND p.prorettype = 'void'::regtype
+     AND has_function_privilege('app_rw', p.oid, 'EXECUTE')
+     AND p.proacl IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0);
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 91a: app.transfer_tyre(uuid,uuid,date,text) is missing, a definer, unpinned, not void, not run by app_rw, or run by PUBLIC';
+  END IF;
+  -- The API calls it by position (tyres.go, transferTyre).
+  got := pg_get_function_arguments(to_regprocedure('app.transfer_tyre(uuid,uuid,date,text)'));
+  IF got IS DISTINCT FROM 'p_tyre uuid, p_to_depot uuid, p_occurred_on date DEFAULT NULL::date, p_backdate_reason text DEFAULT NULL::text' THEN
+    RAISE EXCEPTION 'FAIL 91a: app.transfer_tyre takes %', got;
+  END IF;
+  SELECT pg_get_constraintdef(c.oid) INTO got FROM pg_constraint c
+   WHERE c.conrelid = 'app.tyre_event'::regclass AND c.conname = 'tyre_event_type_in_vocabulary';
+  IF got IS NULL OR position('''TRANSFERRED''::text' IN got) = 0 THEN
+    RAISE EXCEPTION 'FAIL 91a: tyre_event_type_in_vocabulary reads %, without TRANSFERRED', COALESCE(got, 'absent');
+  END IF;
+  SELECT format('%s:%s:%s', c.relkind, COALESCE(c.reloptions::text, 'missing'),
+                c.relacl IS NOT DISTINCT FROM (SELECT r.relacl FROM pg_class r
+                                                WHERE r.oid = 'app.v_inspection_reading'::regclass))
+    INTO got
+    FROM pg_class c WHERE c.oid = to_regclass('app.v_tyre_history');
+  IF got IS DISTINCT FROM 'v:{security_invoker=true}:t' THEN
+    RAISE EXCEPTION 'FAIL 91a: app.v_tyre_history reads %, not an invoker view with only the default grants', COALESCE(got, 'absent');
+  END IF;
+  SELECT a.attname || ':' || format_type(a.atttypid, a.atttypmod) INTO got
+    FROM pg_attribute a
+   WHERE a.attrelid = 'app.v_tyre_history'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+   ORDER BY a.attnum DESC LIMIT 1;
+  IF got IS DISTINCT FROM 'from_depot_name:text' THEN
+    RAISE EXCEPTION 'FAIL 91a: app.v_tyre_history''s last column is %, not from_depot_name:text', got;
+  END IF;
+  RAISE NOTICE 'PASS  91a app.transfer_tyre is invoker, pinned and run by app_rw alone, TRANSFERRED is in the vocabulary, and the history is an invoker view ending in from_depot_name';
+END $$;
+
+\echo '== 91b to 91i. a transfer, each refusal, the day rule, the history and another fleet (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac     constant uuid := '11111111-1111-1111-1111-111111111111';
+  jhb     constant uuid := md5('depot1')::uuid;
+  nomsa   constant uuid := md5('controller1')::uuid;
+  tz text; today date; got text; words text; n int;
+  v_st uuid; v_rt uuid; v_cl uuid; v_a uuid; v_nd uuid; v_x uuid; v_rm uuid; v_d uuid;
+  v_before jsonb; v_after jsonb; fit_before text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+  SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = bac;
+  today := app.tenant_today(tz);
+  INSERT INTO app.depot (tenant_id, name, type) VALUES (bac, 'T91 Store', 'STORE') RETURNING id INTO v_st;
+  INSERT INTO app.depot (tenant_id, name, type) VALUES (bac, 'T91 Retreaders', 'RETREADER') RETURNING id INTO v_rt;
+  INSERT INTO app.depot (tenant_id, name, type, active) VALUES (bac, 'T91 Closed', 'DEPOT', false)
+  RETURNING id INTO v_cl;
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
+  SELECT md5('t91h')::uuid, bac, 'T91-H', 'T91H GP', v.configuration_id, 'HORSE', jhb, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+  v_a  := pg_temp.t91_tyre('a', 'IN_STOCK', jhb);
+  v_nd := pg_temp.t91_tyre('nd', 'IN_STOCK', NULL);
+  v_x  := pg_temp.t91_tyre('x', 'IN_STOCK', jhb);
+  v_rm := pg_temp.t91_tyre('rm', 'REMOVED', jhb);
+  v_d  := pg_temp.t91_tyre('d', 'REMOVED', jhb);
+
+  -- 91b. The depot moves and nothing else does (spec, Anti-goals).
+  SELECT to_jsonb(t) - 'current_depot_id' - 'updated_at' - 'updated_by' INTO v_before
+    FROM app.tyre t WHERE t.id = v_a;
+  PERFORM app.transfer_tyre(v_a, v_st);
+  SELECT to_jsonb(t) - 'current_depot_id' - 'updated_at' - 'updated_by' INTO v_after
+    FROM app.tyre t WHERE t.id = v_a;
+  IF v_after IS DISTINCT FROM v_before THEN
+    RAISE EXCEPTION 'FAIL 91b: the transfer changed the tyre beyond its depot: % became %', v_before, v_after;
+  END IF;
+  IF (SELECT t.current_depot_id FROM app.tyre t WHERE t.id = v_a) IS DISTINCT FROM v_st THEN
+    RAISE EXCEPTION 'FAIL 91b: the tyre is not at T91 Store';
+  END IF;
+  SELECT count(*), string_agg(format('%s/%s/%s/%s/%s/%s', e.occurred_at = now(), e.from_state, e.to_state,
+                                     COALESCE(e.reason, 'null'),
+                                     e.payload = jsonb_build_object('from_depot_id', jhb, 'depot_id', v_st),
+                                     e.created_by = nomsa), ',')
+    INTO n, got
+    FROM app.tyre_event e WHERE e.tyre_id = v_a;
+  IF n <> 1 OR got IS DISTINCT FROM 't/IN_STOCK/IN_STOCK/null/t/t' THEN
+    RAISE EXCEPTION 'FAIL 91b: the tyre holds % events reading %, not one TRANSFERRED now from Johannesburg to T91 Store by Nomsa', n, got;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM app.tyre_event e WHERE e.tyre_id = v_a AND e.type = 'TRANSFERRED') THEN
+    RAISE EXCEPTION 'FAIL 91b: the tyre''s one event is not TRANSFERRED';
+  END IF;
+  SELECT count(*) INTO n FROM app.audit_log l
+   WHERE l.entity_type = 'tyre' AND l.entity_id = v_a AND l.action = 'UPDATE'
+     AND l.after ->> 'current_depot_id' = v_st::text;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 91b: % audit rows record the depot change, not 1', n;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.fitment f WHERE f.tyre_id = v_a) THEN
+    RAISE EXCEPTION 'FAIL 91b: the transfer wrote a fitment';
+  END IF;
+  RAISE NOTICE 'PASS  91b a transfer moves the depot, writes one TRANSFERRED event with both depots, the stamp and the actor, and is audited';
+
+  -- 91c. No depot on record: the transfer places the tyre (U286 answer 6).
+  PERFORM app.transfer_tyre(v_nd, jhb);
+  SELECT format('%s/%s/%s', e.payload -> 'from_depot_id', e.payload ->> 'depot_id' = jhb::text,
+                (SELECT t.current_depot_id = jhb FROM app.tyre t WHERE t.id = v_nd))
+    INTO got
+    FROM app.tyre_event e WHERE e.tyre_id = v_nd AND e.type = 'TRANSFERRED';
+  IF got IS DISTINCT FROM 'null/t/t' THEN
+    RAISE EXCEPTION 'FAIL 91c: a tyre with no depot transferred to Johannesburg reads %, not null/t/t', COALESCE(got, 'no event');
+  END IF;
+  RAISE NOTICE 'PASS  91c a tyre with no depot on record transfers, its event naming no origin';
+
+  -- 91d. Each refusal, the branch under test the first to fire.
+  SELECT string_agg(format('%s:%s:%s', t.id, t.state, COALESCE(t.current_depot_id::text, 'null')), ',' ORDER BY t.id)
+    INTO fit_before FROM app.tyre t WHERE t.id IN (v_x, v_rm, md5('tyre1')::uuid);
+  PERFORM pg_temp.t91_says('91d.1', format('SELECT app.transfer_tyre(%L, %L)', md5('t91-none')::uuid, v_st),
+                           'TY012 no such tyre in this fleet');
+  PERFORM pg_temp.t91_says('91d.2', format('SELECT app.transfer_tyre(%L, %L)', md5('tyre1')::uuid, v_st),
+                           'TY012 this tyre is FITTED; only a tyre in stock is transferred');
+  PERFORM pg_temp.t91_says('91d.3', format('SELECT app.transfer_tyre(%L, %L)', v_rm, v_st),
+                           'TY012 this tyre is REMOVED; only a tyre in stock is transferred');
+  PERFORM pg_temp.t91_says('91d.4', format('SELECT app.transfer_tyre(%L, NULL)', v_x),
+                           'TY014 no such depot in this fleet');
+  PERFORM pg_temp.t91_says('91d.5', format('SELECT app.transfer_tyre(%L, %L)', v_x, md5('t91-nowhere')::uuid),
+                           'TY014 no such depot in this fleet');
+  PERFORM pg_temp.t91_says('91d.6', format('SELECT app.transfer_tyre(%L, %L)', v_x, v_rt),
+                           'TY014 T91 Retreaders is not an active depot or store');
+  PERFORM pg_temp.t91_says('91d.7', format('SELECT app.transfer_tyre(%L, %L)', v_x, v_cl),
+                           'TY014 T91 Closed is not an active depot or store');
+  PERFORM pg_temp.t91_says('91d.8', format('SELECT app.transfer_tyre(%L, %L)', v_a, v_st),
+                           'TY014 this tyre is already at T91 Store');
+  PERFORM pg_temp.t91_says('91d.9', format('SELECT app.transfer_tyre(%L, %L, %L, %L)', v_x, v_st, today + 1, 'r'),
+                           'TY014 a movement is recorded on or before today, never on a future date');
+  PERFORM pg_temp.t91_says('91d.10', format('SELECT app.transfer_tyre(%L, %L, %L)', v_x, v_st, today - 2),
+                           'TY014 a movement recorded for an earlier day records why');
+  PERFORM pg_temp.t91_says('91d.11', format('SELECT app.transfer_tyre(%L, %L, %L, %L)', v_x, v_st, today - 2, '   '),
+                           'TY014 a movement recorded for an earlier day records why');
+  SELECT string_agg(format('%s:%s:%s', t.id, t.state, COALESCE(t.current_depot_id::text, 'null')), ',' ORDER BY t.id)
+    INTO got FROM app.tyre t WHERE t.id IN (v_x, v_rm, md5('tyre1')::uuid);
+  IF got IS DISTINCT FROM fit_before THEN
+    RAISE EXCEPTION 'FAIL 91d: the refused tyres moved: % became %', fit_before, got;
+  END IF;
+  SELECT count(*) INTO n FROM app.tyre_event e
+   WHERE e.type = 'TRANSFERRED' AND e.tyre_id IN (v_x, v_rm, md5('tyre1')::uuid);
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 91d: a refused transfer left % TRANSFERRED events', n;
+  END IF;
+  SELECT count(*) INTO n FROM app.tyre_event e WHERE e.type = 'TRANSFERRED' AND e.tyre_id = v_a;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 91d: the tyre already at T91 Store holds % TRANSFERRED events, not 1', n;
+  END IF;
+  RAISE NOTICE 'PASS  91d each refusal answers in its own words and moves nothing';
+
+  -- 91e. A return and a transfer logged for one earlier day land in that
+  -- order, from the shared helpers (docs/lessons.md, 2026-11-25).
+  PERFORM app.return_tyre_to_stock(v_d, NULL, NULL, '91e job card', today - 3);
+  PERFORM app.transfer_tyre(v_d, v_st, today - 3, '91e job card');
+  SELECT format('%s/%s/%s', e.occurred_at = app.tenant_day_instant(today - 3) + interval '1 microsecond', e.reason,
+                (SELECT t.current_depot_id = v_st FROM app.tyre t WHERE t.id = v_d))
+    INTO got
+    FROM app.tyre_event e WHERE e.tyre_id = v_d AND e.type = 'TRANSFERRED';
+  IF got IS DISTINCT FROM 't/91e job card/t' THEN
+    RAISE EXCEPTION 'FAIL 91e: the transfer after a same-day return reads %, not t/91e job card/t', COALESCE(got, 'no event');
+  END IF;
+  words := format('this tyre''s last recorded movement is %s; this one cannot predate it',
+                  app.tenant_ts_text(app.tenant_day_instant(today - 3) + interval '1 microsecond'));
+  PERFORM pg_temp.t91_says('91e', format('SELECT app.transfer_tyre(%L, %L, %L, %L)', v_d, jhb, today - 5, '91e late'),
+                           'TY012 ' || words);
+  RAISE NOTICE 'PASS  91e a transfer lands a microsecond after a same-day return and cannot predate it';
+
+  -- 91f. A later movement cannot be dated before the transfer.
+  PERFORM pg_temp.t91_says('91f',
+    format('SELECT app.fit_tyre(%L, %L, %L, 12.0, %L, 100000, p_reason => %L, p_occurred_on => %L)',
+           v_d, md5('t91h')::uuid, pg_temp.t91_pos('1'), 'MARK_OUTBOARD', '91f', today - 4),
+    'TY012 ' || words);
+  PERFORM app.fit_tyre(v_d, md5('t91h')::uuid, pg_temp.t91_pos('1'), 12.0, 'MARK_OUTBOARD', 100000,
+                       p_reason => '91f job card', p_occurred_on => today - 2);
+  PERFORM pg_temp.t91_says('91f', format('SELECT app.transfer_tyre(%L, %L)', v_d, jhb),
+                           'TY012 this tyre is FITTED; only a tyre in stock is transferred');
+  RAISE NOTICE 'PASS  91f a fit cannot predate the transfer, lands after it, and a fitted tyre is not transferred';
+
+  -- 91g. The history names both depots (FR-TYR-015, U286 answer 5).
+  SELECT count(*), string_agg(format('%s/%s/%s/%s/%s/%s', h.depot_name, COALESCE(h.from_depot_name, 'null'), h.kind_rank,
+                                     COALESCE(h.reason, 'null'), COALESCE(h.backdate_reason, 'null'),
+                                     h.recorded_by_name), ',')
+    INTO n, got
+    FROM app.v_tyre_history h WHERE h.tyre_id = v_a AND h.kind = 'TRANSFERRED';
+  IF n <> 1 OR got IS DISTINCT FROM 'T91 Store/Johannesburg/5/null/null/Nomsa' THEN
+    RAISE EXCEPTION 'FAIL 91g: the transferred tyre''s history holds % TRANSFERRED rows reading %', n, got;
+  END IF;
+  SELECT format('%s/%s', h.depot_name, COALESCE(h.from_depot_name, 'null')) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = v_nd AND h.kind = 'TRANSFERRED';
+  IF got IS DISTINCT FROM 'Johannesburg/null' THEN
+    RAISE EXCEPTION 'FAIL 91g: the placed tyre''s transfer reads %, not Johannesburg/null', COALESCE(got, 'absent');
+  END IF;
+  SELECT string_agg(h.kind, ',' ORDER BY h.occurred_at, h.recorded_at, h.kind_rank, h.entry_id) INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = v_d;
+  IF got IS DISTINCT FROM 'RETURNED_TO_STOCK,TRANSFERRED,FITTED' THEN
+    RAISE EXCEPTION 'FAIL 91g: the returned, transferred and fitted tyre reads %', got;
+  END IF;
+  SELECT format('%s/%s/%s/%s', h.depot_name, h.from_depot_name, COALESCE(h.backdate_reason, 'null'),
+                COALESCE(h.reason, 'null'))
+    INTO got
+    FROM app.v_tyre_history h WHERE h.tyre_id = v_d AND h.kind = 'TRANSFERRED';
+  IF got IS DISTINCT FROM 'T91 Store/Johannesburg/91e job card/null' THEN
+    RAISE EXCEPTION 'FAIL 91g: the back-dated transfer reads %, not T91 Store/Johannesburg/91e job card/null', got;
+  END IF;
+  SELECT count(*) INTO n FROM app.v_tyre_history h WHERE h.kind <> 'TRANSFERRED' AND h.from_depot_name IS NOT NULL;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 91g: % rows of another kind carry a from_depot_name', n;
+  END IF;
+  RAISE NOTICE 'PASS  91g the history names a transfer''s origin and destination, and its back-date reason apart';
+
+  -- 91h. Another fleet (rule 1; docs/lessons.md, 2026-09-01). x is in stock
+  -- and depot2 is Second Fleet's own active DEPOT, so a leak would pass every
+  -- later branch and meet the composite FK as 23503, a different answer.
+  IF NOT EXISTS (SELECT 1 FROM app.tyre t WHERE t.id = v_x) THEN
+    RAISE EXCEPTION 'FAIL 91h: BAC cannot see its own tyre, so the probe below proves nothing';
+  END IF;
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  PERFORM set_config('app.actor_id', md5('driver2')::text, true);
+  SELECT count(*) INTO n FROM app.tyre t WHERE t.id = v_x;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 91h: Second Fleet sees % of BAC''s tyres', n;
+  END IF;
+  PERFORM pg_temp.t91_says('91h', format('SELECT app.transfer_tyre(%L, %L)', v_x, md5('depot2')::uuid),
+                           'TY012 no such tyre in this fleet');
+  -- From BAC, a leak would find an active depot that is not x's and meet
+  -- tyre_current_depot_id_fkey (000004), again 23503.
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+  PERFORM pg_temp.t91_says('91h', format('SELECT app.transfer_tyre(%L, %L)', v_x, md5('depot2')::uuid),
+                           'TY014 no such depot in this fleet');
+  SELECT format('%s/%s/%s', t.state, t.current_depot_id = jhb,
+                (SELECT count(*) FROM app.tyre_event e WHERE e.tyre_id = v_x AND e.type = 'TRANSFERRED'))
+    INTO got FROM app.tyre t WHERE t.id = v_x;
+  IF got IS DISTINCT FROM 'IN_STOCK/t/0' THEN
+    RAISE EXCEPTION 'FAIL 91h: after both fleets'' probes the tyre reads %, not IN_STOCK/t/0', got;
+  END IF;
+  RAISE NOTICE 'PASS  91h another fleet''s tyre and another fleet''s depot are each not found, and nothing moved';
+
+  -- 91i. The vocabulary stays closed.
+  PERFORM pg_temp.t91_says('91i',
+    format('INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state) VALUES (%L, %L, %L, now(), %L, %L)',
+           bac, v_x, 'TRANSFERED', 'IN_STOCK', 'IN_STOCK'),
+    '23514 new row for relation "tyre_event" violates check constraint "tyre_event_type_in_vocabulary"');
+  RAISE NOTICE 'PASS  91i a type outside the vocabulary is refused';
+END $$;
+ROLLBACK;
+
+\echo '== 91z. nothing section 91 staged outlives its rollback'
+DO $$
+DECLARE n int; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*) INTO n FROM app.tyre;
+  IF n <> 27 THEN
+    RAISE EXCEPTION 'FAIL 91z: BAC holds % tyres, not 27', n;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.tyre t WHERE t.display_code LIKE 'T91%')
+     OR EXISTS (SELECT 1 FROM app.vehicle v WHERE v.fleet_number LIKE 'T91%')
+     OR EXISTS (SELECT 1 FROM app.depot d WHERE d.name LIKE 'T91%')
+     OR EXISTS (SELECT 1 FROM app.tyre_event e WHERE e.type = 'TRANSFERRED') THEN
+    RAISE EXCEPTION 'FAIL 91z: a T91 tyre, vehicle, depot or a TRANSFERRED event outlived the rollback';
+  END IF;
+  SELECT string_agg(k.kind || ':' || k.n, ',' ORDER BY k.kind) INTO got
+    FROM (SELECT kind, count(*) AS n FROM app.v_tyre_history GROUP BY kind) k;
+  IF got IS DISTINCT FROM 'FITTED:27,READING:53' THEN
+    RAISE EXCEPTION 'FAIL 91z: the fixture''s history holds %, not FITTED:27,READING:53', got;
+  END IF;
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  SELECT count(*) INTO n FROM app.tyre_event e WHERE e.type = 'TRANSFERRED';
+  PERFORM set_config('app.tenant_id', '33333333-3333-3333-3333-333333333333', true);
+  SELECT n + count(*) INTO n FROM app.tyre_event e WHERE e.type = 'TRANSFERRED';
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 91z: Second Fleet and Sandbox hold % TRANSFERRED events', n;
+  END IF;
+  RAISE NOTICE 'PASS  91z section 91 leaves no residue';
+END $$;
+DROP FUNCTION pg_temp.t91_says(text, text, text);
+DROP FUNCTION pg_temp.t91_pos(text);
+DROP FUNCTION pg_temp.t91_tyre(text, app.tyre_state, uuid);
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
