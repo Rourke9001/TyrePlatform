@@ -165,6 +165,8 @@ function selfTest() {
       [["--dist", "--self-test"], "--dist needs a value"],
       [["--api-origin", "--self-test", "--dist", "d"], "--api-origin needs a value"],
       [["--dist", "d", "--self-test"], "--self-test takes nothing"],
+      [["--dist", "d", "--dist", "e"], "--dist is given twice"],
+      [["--api-origin", origin, "--dist", "d", "--api-origin", origin], "--api-origin is given twice"],
     ]) {
       const got = parseArgs(args).usage;
       if (got !== want) throw new Error(`${JSON.stringify(args)} was told ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
@@ -197,6 +199,9 @@ function parseArgs(args) {
     if (args[i + 1] === undefined || flags.includes(args[i + 1]) || args[i + 1] === "--self-test") {
       return { usage: `${args[i]} needs a value` };
     }
+    // A second value would win unseen, so the deploy would write for an
+    // origin or folder its first one did not name (TYRE-487 R7b).
+    if (Object.hasOwn(opts, args[i])) return { usage: `${args[i]} is given twice` };
     opts[args[i]] = args[i + 1];
   }
   return { opts };
