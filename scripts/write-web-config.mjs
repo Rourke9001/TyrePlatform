@@ -154,6 +154,22 @@ function selfTest() {
     writeFileSync(source, sourceText(`${PLACEHOLDER} ${ciam}`));
     rmSync(join(dist, "index.html"));
     count("a dist without index.html", 1, prepare({ ...input, apiOrigin: origin }));
+
+    for (const [args, want] of [
+      [["--api-origin"], "--api-origin needs a value"],
+      [["--dist", "d", "--api-origin"], "--api-origin needs a value"],
+      [["--api-origin", "--dist", "d"], "--api-origin needs a value"],
+      [["--dist"], "--dist needs a value"],
+      [["--bogus", "x"], "unexpected --bogus"],
+      [["--self-test", "x"], "--self-test takes nothing"],
+    ]) {
+      const got = parseArgs(args).usage;
+      if (got !== want) throw new Error(`${JSON.stringify(args)} was told ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    }
+    const pair = parseArgs(["--api-origin", origin, "--dist", "d"]);
+    if (pair.opts?.["--api-origin"] !== origin || pair.opts["--dist"] !== "d") {
+      throw new Error(`a full pair was read as ${JSON.stringify(pair)}`);
+    }
   } catch (err) {
     console.error(`self-test: ${err.message}`);
     process.exit(1);
@@ -164,19 +180,34 @@ function selfTest() {
   process.exit(0);
 }
 
+// The argument loop, pure so the self-test can drive it: the options, the
+// self-test flag or the usage message that names what was wrong (TYRE-480).
+function parseArgs(args) {
+  if (args.includes("--self-test")) {
+    return args.length === 1 ? { selfTest: true } : { usage: "--self-test takes nothing" };
+  }
+  const flags = ["--api-origin", "--dist"];
+  const opts = {};
+  for (let i = 0; i < args.length; i += 2) {
+    if (!flags.includes(args[i])) return { usage: `unexpected ${args[i]}` };
+    if (args[i + 1] === undefined || flags.includes(args[i + 1])) {
+      return { usage: `${args[i]} needs a value` };
+    }
+    opts[args[i]] = args[i + 1];
+  }
+  return { opts };
+}
+
 function usage(message) {
   console.error(message);
   console.error("usage: node scripts/write-web-config.mjs --api-origin <origin> --dist <dir> | --self-test");
   process.exit(2);
 }
 
-const args = process.argv.slice(2);
-if (args.length === 1 && args[0] === "--self-test") selfTest();
-const opts = {};
-for (let i = 0; i < args.length; i += 2) {
-  if (!["--api-origin", "--dist"].includes(args[i]) || args[i + 1] === undefined) usage(`unexpected ${args[i]}`);
-  opts[args[i]] = args[i + 1];
-}
+const parsed = parseArgs(process.argv.slice(2));
+if (parsed.usage !== undefined) usage(parsed.usage);
+if (parsed.selfTest) selfTest();
+const opts = parsed.opts;
 if (opts["--api-origin"] === undefined || opts["--dist"] === undefined) usage("--api-origin and --dist are both required");
 const dist = resolve(opts["--dist"]);
 for (const input of [SOURCE, ENV_FILE, dist]) {
