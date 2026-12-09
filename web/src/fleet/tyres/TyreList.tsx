@@ -37,6 +37,7 @@ import { DispatchForm } from "./DispatchForm";
 import { DisposeForm } from "./DisposeForm";
 import { MarkCodeForm } from "./MarkCodeForm";
 import { ReturnToStockButton } from "./ReturnToStockButton";
+import { TransferForm } from "./TransferForm";
 import "../fleet.css";
 
 function MoneyCell({
@@ -75,6 +76,7 @@ function multiMatchNote(count: number, code: string): string {
 type ActedOn =
   | { kind: "dispatch"; code: string; destination: Destination }
   | { kind: "return"; code: string }
+  | { kind: "transfer"; code: string; depotName: string }
   | { kind: "dispose"; code: string }
   | { kind: "cost"; code: string }
   | { kind: "mark"; codes: string[] };
@@ -83,6 +85,8 @@ function actedMessage(acted: ActedOn): string {
   switch (acted.kind) {
     case "return":
       return `Tyre ${acted.code} was returned to stock.`;
+    case "transfer":
+      return `Tyre ${acted.code} was transferred to ${acted.depotName}.`;
     case "dispose":
       return `Tyre ${acted.code} was disposed of.`;
     case "cost":
@@ -107,11 +111,18 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
   switch (t.state) {
     case "IN_STOCK":
       return (
-        <DisposeForm
-          tyre={t}
-          tenantKey={tenantKey}
-          onSuccess={() => onActed({ kind: "dispose", code: t.displayCode })}
-        />
+        <div className="tyres-row-actions">
+          <TransferForm
+            tyre={t}
+            tenantKey={tenantKey}
+            onSuccess={(depotName) => onActed({ kind: "transfer", code: t.displayCode, depotName })}
+          />
+          <DisposeForm
+            tyre={t}
+            tenantKey={tenantKey}
+            onSuccess={() => onActed({ kind: "dispose", code: t.displayCode })}
+          />
+        </div>
       );
     case "REMOVED":
       return (
@@ -147,15 +158,22 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
         />
       );
     case "AT_RETREADER":
-      // Tyre carries no depot field: the register cannot name which
-      // retreader without one, so this reads generically rather than a Go
-      // field added for one row's text.
+      // The Location column names the retreader, so this cell says only what
+      // to do next.
       return "At the retreader, log the return under Retreads";
     case "FITTED":
       return "Fitted, see the unit";
     default:
       return "—";
   }
+}
+
+// FR-TYR-012: where the tyre is held. A fitted tyre is on a unit; the server
+// already answers no depot for a fitted or disposed tyre (tyres.go), and this
+// reads FITTED first so a stray depot never names one.
+function locationText(t: Tyre): string {
+  if (t.state === "FITTED") return "Fitted, see the unit";
+  return t.depotName ?? "—";
 }
 
 export function TyreList() {
@@ -323,6 +341,7 @@ export function TyreList() {
                   <th scope="col">Brand</th>
                   <th scope="col">Pattern</th>
                   <th scope="col">State</th>
+                  <th scope="col">Location</th>
                   <th scope="col">Retreads</th>
                   <th scope="col">Received</th>
                   <th scope="col">Awaiting cost</th>
@@ -365,6 +384,7 @@ export function TyreList() {
                     <td>{t.brandName ?? "—"}</td>
                     <td>{t.patternName ?? "—"}</td>
                     <td>{tyreStateLabel(t.state)}</td>
+                    <td>{locationText(t)}</td>
                     <td data-align="right" data-mono="true">
                       {formatCount(t.retreadCount)}
                     </td>

@@ -1,0 +1,152 @@
+import { useQuery } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+
+import { transferTyre, type Tyre } from "../../api/tyres";
+import { fetchDepots } from "../../api/units";
+import { useTenantToday } from "../../time/tenantTime";
+import { Banner } from "../../ui/Banner";
+import { Button } from "../../ui/Button";
+import { Select } from "../../ui/Select";
+import { OccurredOnFields } from "../OccurredOnFields";
+import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
+import { RefusalAlert } from "../RefusalAlert";
+import { depotsKey, tyresKey } from "../unit/queryKeys";
+import { useFormMutation } from "../useFormMutation";
+
+// app.transfer_tyre's TY012 (the tyre) and TY014 (the depot or the day) each
+// carry their own sentence, rendered verbatim (NFR-USE-005).
+const TRANSFER_WORDING = {
+  speakable: ["TY012", "TY014"],
+  forbidden: "You do not have permission to transfer a tyre.",
+  fallback: "The tyre could not be transferred. Try again, or call support if it keeps happening.",
+};
+
+interface TransferBody {
+  toDepotId: string;
+  occurredOn?: string;
+  backdateReason?: string;
+}
+
+// FR-FIT-011, U286: a tyre in stock moves to another depot or store. The
+// choices are display only; whether a destination is valid is
+// app.transfer_tyre's (docs/lessons.md, 2026-11-05). The list is the
+// tenant-wide one a ManageAssets holder reads (TYRE-372), and the
+// confirmation lives at the register (ActedOn, TyreList.tsx, NFR-USE-010).
+export function TransferForm({
+  tyre,
+  tenantKey,
+  onSuccess,
+}: {
+  tyre: Tyre;
+  tenantKey: string;
+  onSuccess?: (depotName: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [depotId, setDepotId] = useState("");
+  const [day, setDay] = useState("");
+  const [why, setWhy] = useState("");
+  const [refused, setRefused] = useState("");
+  const today = useTenantToday();
+
+  // Read once a transfer is opened, so the register's load costs no depot
+  // read. The untyped list is shared with the other pickers (Lead's call 8).
+  const depots = useQuery({
+    queryKey: depotsKey(tenantKey),
+    queryFn: () => fetchDepots(),
+    enabled: open,
+  });
+  const choices = (depots.data ?? []).filter(
+    (d) => (d.type === "DEPOT" || d.type === "STORE") && d.id !== tyre.depotId,
+  );
+
+  // The mutation answers the destination's name, so the confirmation names
+  // the depot this request sent, not whatever the picker holds by then.
+  const transfer = useFormMutation({
+    mutate: async (vars: { body: TransferBody; depotName: string }) => {
+      await transferTyre(tyre.id, vars.body);
+      return vars.depotName;
+    },
+    invalidate: [tyresKey(tenantKey)],
+    onSuccess: (depotName) => {
+      setDepotId("");
+      setDay("");
+      setWhy("");
+      setOpen(false);
+      onSuccess?.(depotName);
+    },
+  });
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const chosen = choices.find((d) => d.id === depotId);
+    if (chosen === undefined) return;
+    const occurred = occurredOnBody(day, why, today);
+    if (occurred === null) {
+      setRefused(WHY_REQUIRED);
+      return;
+    }
+    setRefused("");
+    const body: TransferBody = { toDepotId: chosen.id };
+    if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
+    if (occurred.why !== undefined) body.backdateReason = occurred.why;
+    transfer.submit({ body, depotName: chosen.name });
+  }
+
+  return (
+    <div>
+      <Button aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        Transfer
+      </Button>
+
+      {open && depots.isError && (
+        <Banner
+          tone="critical"
+          title={<h2 className="fleet-banner-heading">Depots didn&apos;t load</h2>}
+          action={<Button onClick={() => void depots.refetch()}>Retry</Button>}
+        >
+          The server could not be reached. Check your connection, then retry.
+        </Banner>
+      )}
+
+      {open && depots.isSuccess && choices.length === 0 && (
+        <p className="fleet-note">No other depot or store to transfer to.</p>
+      )}
+
+      {open && (depots.isPending || choices.length > 0) && !depots.isError && (
+        <form onSubmit={submit} className="fleet-row-form">
+          {/* The first option is disabled only while the depots load, so it
+              is an option, not Select's placeholder, which is always
+              disabled. */}
+          <Select
+            aria-label={`Destination for ${tyre.displayCode}`}
+            value={depotId}
+            onChange={(e) => setDepotId(e.target.value)}
+            options={[
+              {
+                value: "",
+                label: depots.isPending ? "Loading…" : "Choose…",
+                disabled: depots.isPending,
+              },
+              ...choices.map((d) => ({ value: d.id, label: d.name })),
+            ]}
+          />
+          <OccurredOnFields
+            idPrefix={`transfer-${tyre.id}`}
+            day={day}
+            onDay={setDay}
+            why={why}
+            onWhy={setWhy}
+            today={today}
+            ask={askWhy(day, today, transfer.error)}
+          />
+          <Button type="submit" disabled={depotId === "" || transfer.isPending}>
+            {transfer.isPending ? "Transferring…" : "Transfer tyre"}
+          </Button>
+
+          <RefusalAlert message={refused} />
+          <RefusalAlert error={transfer.error} wording={TRANSFER_WORDING} />
+        </form>
+      )}
+    </div>
+  );
+}

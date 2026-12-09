@@ -32,6 +32,8 @@ function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
     casingBasis: "ACTUAL",
     receiptId: null,
     codePending: false,
+    depotId: null,
+    depotName: null,
     ...overrides,
   };
 }
@@ -516,14 +518,16 @@ describe("the tyre register", () => {
     expect(link).toHaveAttribute("href", "/fleet/tyres/new");
   });
 
-  // U1/U2: dispatch is offered on REMOVED only, never on IN_STOCK.
-  it("offers only Dispose for a tyre IN_STOCK, never dispatch or return", async () => {
+  // U1/U2: dispatch is offered on REMOVED only, never on IN_STOCK; U286
+  // answer 1: an in-stock tyre transfers from its row.
+  it("offers Transfer and Dispose for a tyre IN_STOCK, never dispatch or return", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
 
+    expect(screen.getByRole("button", { name: "Transfer" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /disposal for pos1/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /return to stock/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: /destination/i })).not.toBeInTheDocument();
@@ -579,7 +583,7 @@ describe("the tyre register", () => {
     renderScreen();
     await screen.findAllByRole("rowheader");
 
-    expect(screen.getByText(/fitted, see the unit/i)).toBeInTheDocument();
+    expect(cellUnder(rowOf("POS1"), "Actions")).toHaveTextContent(/fitted, see the unit/i);
     expect(screen.queryByRole("button", { name: /return to stock/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /disposal for pos1/i })).not.toBeInTheDocument();
   });
@@ -668,6 +672,103 @@ describe("the tyre register", () => {
     // Still there once the row has settled on its new state: this
     // distinguishes surviving the refetch from a flash that already faded.
     expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1 was returned to stock/i);
+  });
+
+  // FR-TYR-012: where each tyre is held. A fitted tyre is on a unit whatever
+  // depot its row names, and an absence reads as the register's dash.
+  it("names where each tyre is held", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, {
+        tyres: [
+          tyre({ id: "a1", displayCode: "A1", depotId: "d1", depotName: "Johannesburg" }),
+          tyre({ id: "a2", displayCode: "A2" }),
+          tyre({
+            id: "a3",
+            displayCode: "A3",
+            state: "AT_RETREADER",
+            depotId: "r1",
+            depotName: "Retread Co",
+          }),
+          tyre({
+            id: "a4",
+            displayCode: "A4",
+            state: "FITTED",
+            depotId: "d1",
+            depotName: "Johannesburg",
+          }),
+          tyre({ id: "a5", displayCode: "A5", state: "SOLD" }),
+        ],
+      }),
+    );
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+
+    const location = (code: string) => cellUnder(rowOf(code), "Location").textContent;
+    expect(["A1", "A2", "A3", "A4", "A5"].map(location)).toEqual([
+      "Johannesburg",
+      "—",
+      "Retread Co",
+      "Fitted, see the unit",
+      "—",
+    ]);
+  });
+
+  // The transfer path, proven as the return's is: the confirmation names the
+  // destination and the Location cell moves on the refetch (TYRE-100).
+  it("shows the confirmation and moves the location once a transfer's refetch reports it", async () => {
+    let transferred = false;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = requestedUrl(input);
+      if (url.startsWith("/api/depots")) {
+        return Promise.resolve(
+          respond(200, [
+            { id: "d1", name: "Johannesburg", type: "DEPOT" },
+            { id: "s1", name: "Main Store", type: "STORE" },
+          ]),
+        );
+      }
+      if (url === "/api/tyres/t1/transfer") {
+        transferred = true;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(
+        respond(200, {
+          tyres: [
+            tyre({
+              id: "t1",
+              displayCode: "POS1",
+              depotId: transferred ? "s1" : "d1",
+              depotName: transferred ? "Main Store" : "Johannesburg",
+            }),
+          ],
+        }),
+      );
+    });
+
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+
+    await user.click(within(rowOf("POS1")).getByRole("button", { name: "Transfer" }));
+    const picker = await screen.findByRole("combobox", { name: "Destination for POS1" });
+    await within(picker).findByRole("option", { name: "Main Store" });
+    await user.selectOptions(picker, "s1");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Tyre POS1 was transferred to Main Store.",
+    );
+    await waitFor(() =>
+      expect(cellUnder(rowOf("POS1"), "Location")).toHaveTextContent("Main Store"),
+    );
+    const post = vi
+      .mocked(fetch)
+      .mock.calls.findIndex(([input]) => requestedUrl(input) === "/api/tyres/t1/transfer");
+    expect(sentBody(post)).toStrictEqual({ toDepotId: "s1" });
+    // Still there once the row has settled on its new location.
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Tyre POS1 was transferred to Main Store.",
+    );
   });
 
   // A disposal is the third write whose own cell cannot hold its

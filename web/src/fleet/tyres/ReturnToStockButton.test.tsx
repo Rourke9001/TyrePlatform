@@ -19,6 +19,8 @@ function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
     awaitingCost: false,
     receiptId: null,
     codePending: false,
+    depotId: null,
+    depotName: null,
     ...overrides,
   };
 }

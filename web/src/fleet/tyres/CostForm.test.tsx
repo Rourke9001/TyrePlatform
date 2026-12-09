@@ -19,6 +19,8 @@ const TYRE: Tyre = {
   awaitingCost: true,
   receiptId: null,
   codePending: false,
+  depotId: null,
+  depotName: null,
 };
 
 const PRICE_SHAPE_COPY =

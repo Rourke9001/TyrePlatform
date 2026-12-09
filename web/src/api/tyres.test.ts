@@ -7,6 +7,7 @@ import {
   receiveTyres,
   returnTyreToStock,
   setTyreCost,
+  transferTyre,
   fetchTyreRegister,
   fetchTyres,
   markReceiptCodes,
@@ -319,6 +320,28 @@ describe("the tyre register API module", () => {
       await returnTyreToStock("t1", {});
 
       expect(jsonBody(vi.mocked(fetch).mock.calls[0][1])).toEqual({});
+    });
+  });
+
+  describe("transferTyre", () => {
+    it("posts the transfer under the tyre it moves and resolves with nothing", async () => {
+      vi.mocked(fetch).mockResolvedValue(respondNoContent());
+
+      const result = await transferTyre("t1", {
+        toDepotId: "d2",
+        occurredOn: "2026-11-20",
+        backdateReason: "yard book",
+      });
+
+      const [url, init] = vi.mocked(fetch).mock.calls[0];
+      expect(url).toBe("/api/tyres/t1/transfer");
+      expect(init?.method).toBe("POST");
+      expect(jsonBody(init)).toStrictEqual({
+        toDepotId: "d2",
+        occurredOn: "2026-11-20",
+        backdateReason: "yard book",
+      });
+      expect(result).toBeUndefined();
     });
   });
 

@@ -39,6 +39,10 @@ export interface Tyre {
   // B22: a code the platform issued waits to be marked on the sidewall,
   // read from app.v_tyre_code_to_mark (TYRE-99).
   codePending: boolean;
+  // Where the tyre is held (FR-TYR-012): null for a fitted or disposed tyre
+  // and for one with none on record, as tyres.go answers.
+  depotId: string | null;
+  depotName: string | null;
 }
 
 export interface ReceivedTyre {
@@ -229,6 +233,17 @@ export function returnTyreToStock(
   body: { depotId?: string; occurredOn?: string; backdateReason?: string },
 ): Promise<void> {
   return apiPost<void>(`/api/tyres/${tyreId}/return`, body);
+}
+
+// transferTyre is FR-FIT-011's move of a tyre in stock to another depot or
+// store, answering 204. Which states transfer and which depots receive are
+// app.transfer_tyre's rules (000075); occurredOn and backdateReason are the
+// day rule's, as Return to stock sends them.
+export function transferTyre(
+  tyreId: string,
+  body: { toDepotId: string; occurredOn?: string; backdateReason?: string },
+): Promise<void> {
+  return apiPost<void>(`/api/tyres/${tyreId}/transfer`, body);
 }
 
 // One tyre's history (TYRE-287), mirroring api/internal/httpapi/tyre_history.go.
