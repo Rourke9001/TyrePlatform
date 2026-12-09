@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 
+import { ApiError } from "../../api/apiError";
 import { transferTyre, type Tyre } from "../../api/tyres";
 import { fetchDepots } from "../../api/units";
 import { useTenantToday } from "../../time/tenantTime";
@@ -48,6 +49,7 @@ export function TransferForm({
   const [refused, setRefused] = useState("");
   const toggle = useRef<HTMLButtonElement>(null);
   const today = useTenantToday();
+  const queryClient = useQueryClient();
 
   // Read once a transfer is opened, so the register's load costs no depot
   // read. The untyped list is shared with the other pickers (Lead's call 8).
@@ -67,7 +69,16 @@ export function TransferForm({
   // the depot this request sent, not whatever the picker holds by then.
   const transfer = useFormMutation({
     mutate: async (vars: { body: TransferBody; depotName: string }) => {
-      await transferTyre(tyre.id, vars.body);
+      try {
+        await transferTyre(tyre.id, vars.body);
+      } catch (err) {
+        // A refusal such as "already at X" means the row is stale, so the
+        // register is read again and its Location catches up.
+        if (err instanceof ApiError) {
+          void queryClient.invalidateQueries({ queryKey: tyresKey(tenantKey) });
+        }
+        throw err;
+      }
       return vars.depotName;
     },
     invalidate: [tyresKey(tenantKey)],
