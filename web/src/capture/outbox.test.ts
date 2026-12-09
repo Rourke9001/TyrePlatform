@@ -425,6 +425,20 @@ describe("the outbox", () => {
     await expect(discardEntry(queued.clientUuid)).rejects.toThrow(/not refused/);
     expect(await listOutbox()).toHaveLength(1);
   });
+
+  // Every trigger fires flushOutbox with void, so a storage fault is logged
+  // here, as the photograph drain's is, and the entries wait for the next
+  // flush.
+  it("logs an IndexedDB fault in the outbox and resolves", async () => {
+    const entry = await queueOne();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(db.table("outbox"), "toArray").mockRejectedValueOnce(new Error("blocked"));
+
+    await expect(flushOutbox()).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith("the outbox could not be read or written");
+    expect((await listOutbox()).map((e) => e.clientUuid)).toEqual([entry.clientUuid]);
+  });
 });
 
 describe("isStale", () => {
