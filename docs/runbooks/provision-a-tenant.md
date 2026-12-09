@@ -336,10 +336,11 @@ provisioning is a new row. It takes `DEFAULT now()` or a later date, in a
 transaction that writes it and nothing else and commits at once (U131).
 It is never an `UPDATE`: a trigger refuses one from every role, this one
 included (`TY023`, 000054 and 000069). It is never dated `-infinity`,
-which is a first row's date and belongs to provisioning, and never earlier
-than the transaction that writes it. A later pressure target for a size
-outranks the class rows from its date on, and earlier judgements keep the
-row that was in force then.
+which is a key's first-row date: provisioning writes those, and so does a
+migration that ships a new key, as 000067 does for `removal_reason_labels`.
+It is never earlier than the transaction that writes it. A later pressure
+target for a size outranks the class rows from its date on, and earlier
+judgements keep the row that was in force then.
 
 A row typed here skips the provisioning file's value checks.
 `configuration` has no CHECK on its value. `threshold_policy` checks only
