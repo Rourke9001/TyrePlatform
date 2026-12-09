@@ -434,6 +434,11 @@ deploy-smoke-test: ## The post-deploy smoke's pass and fail cases, with a stub c
 deploy-roles-test: ## The deploy's check of the API identity's roles, against a stub az that answers as ARM does (TYRE-438)
 	bash scripts/deploy-roles.test.sh
 
+.PHONY: deploy-migrate-test
+deploy-migrate-test: ## The migration job's start and judgement against a stub az, and the head number the image reports (TYRE-434)
+	bash scripts/deploy-migrate.test.sh
+	bash scripts/migration-head.test.sh
+
 .PHONY: web-bundle
 web-bundle: ## The capture route's JavaScript budget (TYRE-238, ADR-0015), the sign-in library in the entry (U175), no dev identity in the build (TYRE-317), its sign-in values (TYRE-79) and the deploy's web config writer (TYRE-51)
 	node scripts/check-capture-bundle.mjs --self-test
@@ -627,7 +632,7 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ## Every test in the repo. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
+test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ## Every test in the repo. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
 
 .PHONY: check
 check: hooks-install fmt lint test ## What CI runs. Run this before you commit. In a cloud session it runs the gates that need no Docker and names the rest, which the PR's CI runs (TYRE-497)
