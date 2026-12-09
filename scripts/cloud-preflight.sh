@@ -69,7 +69,9 @@ check_env() {
     i=0
     # A command's first word follows its assignments. A TEST_* value is a URL
     # the Go tests extend with a query string, so only postgres:// or
-    # postgresql:// serves, never a libpq keyword/value DSN (TYRE-487 B1).
+    # postgresql:// serves, never a libpq keyword/value DSN (TYRE-487 B1), and
+    # the whole value is that one URL, since pgx reads anything around it as
+    # keyword/value too (TYRE-487 R6).
     case $name in
       TEST_*) ;;
       *)
@@ -84,8 +86,8 @@ check_env() {
     elif [ "${#words[@]}" -eq 0 ]; then
       echo "cloud mode: $name is unset or empty. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
       problems=$((problems + 1))
-    elif [[ $name == TEST_* && "${words[0]}" != postgres://* && "${words[0]}" != postgresql://* ]]; then
-      echo "cloud mode: $name is not a postgres:// URL, and the Go tests add a query string to it. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
+    elif [[ $name == TEST_* && ( "$value" =~ [[:space:]] || ( "$value" != postgres://* && "$value" != postgresql://* ) ) ]]; then
+      echo "cloud mode: $name is not one postgres:// URL, and the Go tests add a query string to it. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
       problems=$((problems + 1))
     elif [ "$i" -ge "${#words[@]}" ]; then
       echo "cloud mode: $name is not a command. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2

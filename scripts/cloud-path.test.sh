@@ -290,6 +290,15 @@ for n in TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL; do
   [ "$rc" -eq 0 ] && [ -z "$out" ]; ok "E12 a postgresql:// $n passes"
   preflight "$work/empty" "${good[@]}" "$n=docker exec -i tyre-pg" -- env
   [ "$rc" -eq 1 ] && names_only "$n"; ok "E9 a $n whose first word is docker stops"
+  # TYRE-487 R6: pgx reads anything but a bare URL as a keyword/value DSN.
+  url='postgres://app_login@localhost:5433/tyre?sslmode=disable'
+  for v in "  $url" "$url sslmode=require" "$url"$'\n'"$url" "$url"$'\n'; do
+    # Named first: a substitution in ok's argument would set the status it reads.
+    label="E14 a $n that is more than one URL stops: $(printf '%q' "$v")"
+    preflight "$work/empty" "${good[@]}" "$n=$v" -- env
+    [ "$rc" -eq 1 ] && names_only "$n" && [[ "$out" == *postgres://* ]]
+    ok "$label"
+  done
 done
 preflight "$work/empty" "${good[@]}" 'PSQL_APP=PGHOST=localhost PGPORT=5433' -- env
 [ "$rc" -eq 1 ] && names_only PSQL_APP && [[ "$out" == *'not a command'* ]]; ok "E10 a command of assignments alone stops"
