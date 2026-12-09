@@ -179,7 +179,7 @@ jobs:
         if: inputs.target == 'prod'
         run: |
           az acr login --name "$ACR"
-          bash scripts/deploy-guard.sh image "$ACR.azurecr.io" "$IMAGE_SHA" "$RUNNER_TEMP/api-image"
+          bash scripts/deploy-guard.sh image "$ACR.azurecr.io" tyre-api "$IMAGE_SHA" "$RUNNER_TEMP/api-image"
           echo "API_IMAGE=$(cat "$RUNNER_TEMP/api-image")" >> "$GITHUB_ENV"
 
       - name: Apply the app template

@@ -5,16 +5,19 @@
 # before anything touches Azure: the environment matches its branch, a
 # re-run cannot move an environment back (TYRE-403), and production takes
 # only a commit staging has run, or rolls back only to one main has had.
-# `image` runs before production applies the app template: the image is the
-# one staging's gate and smoke passed, by the record staging writes after
-# them, and PIN_FILE gets that image by digest, so production runs the bytes
-# checked here whatever the tag later names (U140). `serving` runs just
+# `image` runs before production applies the migrate and app templates: the
+# image is the one staging's gate and smoke passed, by the record staging
+# writes after them for each repository, and PIN_FILE gets that image by
+# digest, so production runs the bytes checked here whatever the tag later
+# names (U140). tyre-migrate carries the migrations, so production runs only
+# files staging ran (TYRE-434, ADR-0028). `serving` runs just
 # before staging writes that record: staging's API still runs the image, so
 # a rollback since the api job cannot let the smoke certify an image it
 # never reached.
 #
 # usage: deploy-guard.sh commit TARGET REF RUN_SHA RUN_ATTEMPT [ROLLBACK_SHA]
-#        deploy-guard.sh image REGISTRY_HOST IMAGE_SHA PIN_FILE
+#        deploy-guard.sh image REGISTRY_HOST REPOSITORY IMAGE_SHA PIN_FILE
+#          REPOSITORY is tyre-api or tyre-migrate.
 #        deploy-guard.sh serving RESOURCE_GROUP APP REGISTRY_HOST IMAGE_SHA
 # Exit 0 admits, 1 refuses with one ::error:: line, 2 is usage.
 set -euo pipefail
@@ -22,7 +25,7 @@ set -euo pipefail
 usage() {
   {
     echo "usage: $0 commit TARGET REF RUN_SHA RUN_ATTEMPT [ROLLBACK_SHA]"
-    echo "       $0 image REGISTRY_HOST IMAGE_SHA PIN_FILE"
+    echo "       $0 image REGISTRY_HOST tyre-api|tyre-migrate IMAGE_SHA PIN_FILE"
     echo "       $0 serving RESOURCE_GROUP APP REGISTRY_HOST IMAGE_SHA"
   } >&2
   exit 2
@@ -99,29 +102,33 @@ digest_of() {
 }
 
 check_image() {
-  [ "$#" -eq 3 ] || usage
-  local host=$1 sha=$2 pin=$3 image record out_image out_record
+  [ "$#" -eq 4 ] || usage
+  local host=$1 repo=$2 sha=$3 pin=$4 image record out_image out_record
+  case "$repo" in
+    tyre-api | tyre-migrate) ;;
+    *) refuse "unknown repository '$repo': use tyre-api or tyre-migrate" ;;
+  esac
   full_sha "$sha" \
     || refuse "image_sha must be a full 40-character lower-case commit SHA, got '$sha'"
-  image="$host/tyre-api:$sha"
+  image="$host/$repo:$sha"
   record="$image-staging-passed"
 
   if ! out_image=$(digest_of "$image"); then
-    refuse "tyre-api:$sha is not in $host, or the registry could not be read (docker's error is above)"
+    refuse "$repo:$sha is not in $host, or the registry could not be read (docker's error is above)"
   fi
   if ! out_record=$(digest_of "$record"); then
-    refuse "staging never passed tyre-api:$sha: no tyre-api:$sha-staging-passed in $host (docker's error is above). Promote a commit staging deployed green (runbook, Promote to production)"
+    refuse "staging never passed $repo:$sha: no $repo:$sha-staging-passed in $host (docker's error is above). Promote a commit staging deployed green (runbook, Promote to production)"
   fi
   # Two empty reads would compare equal, so a digest must look like one.
   [[ "$out_image" =~ ^sha256:$hex{64}$ ]] && [[ "$out_record" =~ ^sha256:$hex{64}$ ]] \
-    || refuse "no digest read for tyre-api:$sha or its record (got '$out_image' and '$out_record')"
+    || refuse "no digest read for $repo:$sha or its record (got '$out_image' and '$out_record')"
   [ "$out_image" = "$out_record" ] \
-    || refuse "tyre-api:$sha does not match staging's record: the tag is $out_image, the record $out_record"
+    || refuse "$repo:$sha does not match staging's record: the tag is $out_image, the record $out_record"
 
-  if ! printf '%s\n' "$host/tyre-api@$out_image" >"$pin"; then
+  if ! printf '%s\n' "$host/$repo@$out_image" >"$pin"; then
     refuse "cannot write the pinned image to $pin"
   fi
-  echo "deploy-guard: tyre-api:$sha is the image staging passed ($out_image), admitted and pinned"
+  echo "deploy-guard: $repo:$sha is the image staging passed ($out_image), admitted and pinned"
 }
 
 check_serving() {

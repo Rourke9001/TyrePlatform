@@ -25,12 +25,14 @@ if ! { [ "$#" -eq 6 ] && [ "$1 $2 $3" = "buildx imagetools inspect" ] \
        && [ "$5" = --format ] && [ "$6" = '{{.Manifest.Digest}}' ]; }; then
   echo "unexpected docker call: $*" >>"$STUB_DIR/bad-call"; exit 3
 fi
+# A directory per repository: a ':' cannot be in a Windows file name.
 case "$4" in
-  cr.example.test/tyre-api:*) tag=${4#cr.example.test/tyre-api:} ;;
+  cr.example.test/tyre-api:* | cr.example.test/tyre-migrate:*)
+    ref=${4#cr.example.test/} repo=${ref%%:*} tag=${ref#*:} ;;
   *) echo "docker read the wrong repository: $4" >>"$STUB_DIR/bad-call"; exit 3 ;;
 esac
-[ -f "$STUB_DIR/tags/$tag" ] || { echo "ERROR: $4: not found" >&2; exit 1; }
-printf '%s' "$(cat "$STUB_DIR/tags/$tag")"
+[ -f "$STUB_DIR/tags/$repo/$tag" ] || { echo "ERROR: $4: not found" >&2; exit 1; }
+printf '%s' "$(cat "$STUB_DIR/tags/$repo/$tag")"
 EOF
 chmod +x "$work/bin/docker"
 
@@ -45,6 +47,12 @@ cat "$STUB_DIR/serving"
 EOF
 chmod +x "$work/bin/az"
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
+# The real az on the owner's machine is signed in, so no case runs until
+# both stubs are the ones on PATH (docs/lessons.md, 2026-11-11).
+for c in docker az; do
+  [ "$(command -v "$c")" = "$work/bin/$c" ] \
+    || { echo "FAIL: $c on PATH is '$(command -v "$c")', not the stub, so no case can run"; exit 1; }
+done
 
 # c1 <- c2 <- c3 on develop; main starts at c2; x is a child of c2 that
 # develop never has, standing for a commit authored on main.
@@ -159,7 +167,10 @@ case_run "no subcommand is usage" 2 -
 img=$unknown
 d1=sha256:$(printf 'a%.0s' $(seq 64))
 d2=sha256:$(printf 'b%.0s' $(seq 64))
-tags() { rm -f "$work/tags/"*; while [ "$#" -ge 2 ]; do printf '%s' "$2" >"$work/tags/$1"; shift 2; done; }
+tags() { # repo:tag digest ...
+  rm -rf "$work/tags"; mkdir -p "$work/tags/tyre-api" "$work/tags/tyre-migrate"
+  while [ "$#" -ge 2 ]; do printf '%s' "$2" >"$work/tags/${1%%:*}/${1#*:}"; shift 2; done
+}
 pin=$work/pin
 # The pin file holds exactly the reference production deploys, or nothing.
 pinned() { # name want
@@ -168,19 +179,30 @@ pinned() { # name want
   if [ "$got" = "$2" ]; then echo "ok: $1"; else echo "FAIL: $1 (pin is '$got', wanted '$2')"; fails=$((fails + 1)); fi
   rm -f "$pin"
 }
-tags "$img" "$d1" "$img-staging-passed" "$d1"
-case_run "an image with staging's matching record deploys" 0 - image cr.example.test "$img" "$pin"
+tags "tyre-api:$img" "$d1" "tyre-api:$img-staging-passed" "$d1"
+case_run "an image with staging's matching record deploys" 0 - image cr.example.test tyre-api "$img" "$pin"
 pinned "the admitted image is pinned by its digest" "cr.example.test/tyre-api@$d1"
 tags
-case_run "an image with no tag is refused" 1 "is not in cr.example.test" image cr.example.test "$img" "$pin"
-tags "$img" "$d1"
-case_run "a production rollback image with no staging record is refused" 1 "staging never passed" image cr.example.test "$img" "$pin"
-tags "$img" "$d1" "$img-staging-passed" "$d2"
-case_run "a record whose digest differs from the tag's is refused" 1 "does not match staging's record" image cr.example.test "$img" "$pin"
+case_run "an image with no tag is refused" 1 "is not in cr.example.test" image cr.example.test tyre-api "$img" "$pin"
+tags "tyre-api:$img" "$d1"
+case_run "a production rollback image with no staging record is refused" 1 "staging never passed" image cr.example.test tyre-api "$img" "$pin"
+tags "tyre-api:$img" "$d1" "tyre-api:$img-staging-passed" "$d2"
+case_run "a record whose digest differs from the tag's is refused" 1 "does not match staging's record" image cr.example.test tyre-api "$img" "$pin"
 pinned "a refused image is not pinned" ""
-tags "$img" "" "$img-staging-passed" ""
-case_run "an empty digest is refused" 1 "no digest" image cr.example.test "$img" "$pin"
-case_run "image usage" 2 - image cr.example.test "$img"
+tags "tyre-api:$img" "" "tyre-api:$img-staging-passed" ""
+case_run "an empty digest is refused" 1 "no digest" image cr.example.test tyre-api "$img" "$pin"
+case_run "image usage" 2 - image cr.example.test tyre-api "$img"
+
+# The migrate image is admitted by its own record (TYRE-434, spec 5.5).
+tags "tyre-migrate:$img" "$d1" "tyre-migrate:$img-staging-passed" "$d1"
+case_run "tyre-migrate with its matching record deploys" 0 - image cr.example.test tyre-migrate "$img" "$pin"
+pinned "the admitted migrate image is pinned by its digest" "cr.example.test/tyre-migrate@$d1"
+tags "tyre-migrate:$img" "$d1"
+case_run "tyre-migrate without its record is refused" 1 "staging never passed tyre-migrate" image cr.example.test tyre-migrate "$img" "$pin"
+tags "tyre-api:$img" "$d1" "tyre-api:$img-staging-passed" "$d1" "tyre-migrate:$img" "$d1"
+case_run "the API's record does not admit tyre-migrate" 1 "staging never passed tyre-migrate" image cr.example.test tyre-migrate "$img" "$pin"
+pinned "a migrate image without its record is not pinned" ""
+case_run "an unknown repository is refused" 1 "unknown repository" image cr.example.test tyre-web "$img" "$pin"
 
 # staging still runs the image when it records it
 serve() { rm -f "$work/serving"; [ "$#" -eq 0 ] || printf '%s\n' "$1" >"$work/serving"; }
