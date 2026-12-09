@@ -22,6 +22,15 @@ const TRANSFER_WORDING = {
   fallback: "The tyre could not be transferred. Try again, or call support if it keeps happening.",
 };
 
+// Only app.transfer_tyre's own refusals say the row or the picker is stale.
+// Any other failure says nothing about either, and a refetch that fails too
+// swaps the register for its error banner.
+function staleRow(err: unknown): err is ApiError {
+  return (
+    err instanceof ApiError && err.status === 422 && (err.code === "TY012" || err.code === "TY014")
+  );
+}
+
 interface TransferBody {
   toDepotId: string;
   occurredOn?: string;
@@ -74,7 +83,7 @@ export function TransferForm({
       } catch (err) {
         // A refusal such as "already at X" means the row is stale, so the
         // register is read again and its Location catches up.
-        if (err instanceof ApiError) {
+        if (staleRow(err)) {
           void queryClient.invalidateQueries({ queryKey: tyresKey(tenantKey) });
         }
         throw err;

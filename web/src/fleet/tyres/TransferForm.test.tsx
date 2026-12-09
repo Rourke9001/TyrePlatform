@@ -250,6 +250,29 @@ describe("transferring a tyre in stock", () => {
     expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(true);
   });
 
+  // Only a stale-row refusal reads the register again: an outage or a lost
+  // sign-in says nothing about the row, and a refetch that fails too would
+  // swap the table for its error banner.
+  it.each([
+    ["a server failure", 500, { code: "boom", message: "down" }],
+    ["a lost sign-in", 401, { code: null, message: "" }],
+    ["another refusal", 422, { code: "TY013", message: "something else" }],
+  ])("leaves the register alone after %s", async (_name, status, body) => {
+    stub(DEPOTS, () => Promise.resolve(respond(status, body)));
+    const client = testQueryClient();
+    client.setQueryData(tyresKey("tenant-a"), { tyres: [], codesToMark: 0 });
+    const user = userEvent.setup();
+    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await screen.findByRole("alert");
+
+    expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(false);
+  });
+
   it("shows the server's refusal in its words, and the general sentence for an unknown one", async () => {
     let answer = respond(422, { code: "TY014", message: "this tyre is already at Durban" });
     stub(DEPOTS, () => Promise.resolve(answer));
