@@ -111,6 +111,9 @@ export async function sandboxCatalogue(page: Page): Promise<{ sizeId: string; pa
 // their own, so the form pre-selects nothing and a spec chooses it.
 export const SANDBOX_DEPOT = "Sandbox Depot";
 
+// The second stock location, the destination of the transfer step (TYRE-100).
+export const SANDBOX_STORE = "Sandbox Store";
+
 export async function sandboxDepot(page: Page): Promise<string> {
   const depots = (await apiGet(page, "/api/depots")) as { id: string; name: string }[];
   const id = depots.find((d) => d.name === SANDBOX_DEPOT)?.id ?? "";
