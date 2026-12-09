@@ -18,6 +18,10 @@ export interface UseFormMutationResult<TVars, TResult> {
   isSuccess: boolean;
   error: unknown;
   result: TResult | null;
+  // Clears the last answer, so a form closed and reopened shows no old
+  // refusal. A no-op while a write is in flight: dropping that write's
+  // state would also drop submit's guard against a second event.
+  reset: () => void;
 }
 
 // The row/screen forms' shared shape: field state and the onSubmit guard
@@ -52,5 +56,9 @@ export function useFormMutation<TVars, TResult>(
     isSuccess: mutation.isSuccess,
     error: mutation.error,
     result: mutation.data ?? null,
+    reset: () => {
+      if (mutation.isPending) return;
+      mutation.reset();
+    },
   };
 }

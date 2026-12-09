@@ -72,9 +72,7 @@ export function TransferForm({
     },
     invalidate: [tyresKey(tenantKey)],
     onSuccess: (depotName) => {
-      setDepotId("");
-      setDay("");
-      setWhy("");
+      clear();
       setOpen(false);
       // The form closes under the focused submit button; focus goes back to
       // the toggle so a keyboard user keeps their row (WCAG 2.4.3).
@@ -82,6 +80,23 @@ export function TransferForm({
       onSuccess?.(depotName);
     },
   });
+
+  function clear() {
+    setDepotId("");
+    setDay("");
+    setWhy("");
+    setRefused("");
+  }
+
+  // Closing abandons the attempt, so the form reopens empty with no refusal
+  // from before.
+  function toggleOpen() {
+    if (open) {
+      clear();
+      transfer.reset();
+    }
+    setOpen(!open);
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -100,7 +115,7 @@ export function TransferForm({
 
   return (
     <div>
-      <Button ref={toggle} aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+      <Button ref={toggle} aria-expanded={open} onClick={toggleOpen}>
         Transfer
       </Button>
 
