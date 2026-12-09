@@ -417,7 +417,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     expect(screen.queryByRole("link", { name: "Go to it" })).toBeNull();
   });
 
-  // MR-1: this driver cannot finish another driver's draft, so the refusal
+  // TYRE-487 MR-1: this driver cannot finish another driver's draft, so the refusal
   // says whose it is and who finishes it, never "Finish it".
   it("says another driver's draft belongs to them, whether or not entries are held too", async () => {
     await startDraft({

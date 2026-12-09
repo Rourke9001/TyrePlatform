@@ -426,9 +426,7 @@ describe("the outbox", () => {
     expect(await listOutbox()).toHaveLength(1);
   });
 
-  // Every trigger fires flushOutbox with void, so a storage fault is logged
-  // here, as the photograph drain's is, and the entries wait for the next
-  // flush.
+  // TYRE-487 M4: the fault is logged and the entry waits for the next flush.
   it("logs an IndexedDB fault in the outbox and resolves", async () => {
     const entry = await queueOne();
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
