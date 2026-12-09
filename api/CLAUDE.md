@@ -42,7 +42,9 @@ sweep through every handler to keep working (ADR-0011).
 When a read's breadth depends on role, choose the source relation from
 `a.Scope()`, never from the role name: the depot-narrowed view is the
 default, and `auth.ScopeTenant` is the only thing that widens it — see
-`listVehicles`.
+`listVehicles`. The one exception is the depot list, which widens by
+capability: a `ManageAssets` holder names destinations for writes and reads
+every active depot (FR-AUT-023, U90, `listDepots`).
 
 `internal/store.InTenantTx` is for tenant-scoped work with no actor to
 resolve. Its callers are the daily job (`internal/job`), which binds each
