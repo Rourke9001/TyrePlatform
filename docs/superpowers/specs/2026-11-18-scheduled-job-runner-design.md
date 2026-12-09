@@ -249,6 +249,15 @@ Option 1 states what the other way would have cost.
      read the tenant's state, and a lock on its row that an
      administrator's `UPDATE` would wait on needs `UPDATE` on
      `app.tenant`, which `app_rw` does not hold (CR1-1);
+
+     *Rider, 9 Dec 2026 (TYRE-487 line 2, RM-4): "the steps never read
+     the tenant's state" holds for the tenant's liveness, not its timezone.
+     The task step reads the timezone in its own statement
+     (`api/internal/job/daily.go:29`) and the transaction is READ COMMITTED
+     (`api/internal/store/store.go:132`), so a timezone change committed
+     between the re-check and that statement takes effect inside the run
+     (FR-TEN-009, ADR-0025).*
+
    - run each daily step. Today there is one:
      `SELECT app.generate_inspection_tasks(app.tenant_today((SELECT timezone FROM app.tenant)))`.
      The tenant's day comes from SQL, in the tenant's own zone (rule 6).
