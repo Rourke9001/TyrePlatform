@@ -214,6 +214,13 @@ failed with data in hand, which is the state that drops the list today.
 - **What sets each.** Exactly what sets it today. Blocked: a draft read that
   rejects, and a Start whose write fails. Degraded: a failed write of a
   reading, a mark, a header or a discard, and a failed submit.
+
+  *Rider, 9 Dec 2026 (TYRE-487 line 19, F4): a submit sets degraded only
+  when it fails before its queue write resolves. A send or a queue read that
+  fails after it sets nothing, and the driver lands on the queued "Inspection
+  saved" screen, whose body says "Your inspection is saved on this phone and
+  will send when the signal returns." (U283).*
+
 - **What clears each.**
   - Blocked clears when a draft read succeeds, which is what "Recheck
     storage" already tests.

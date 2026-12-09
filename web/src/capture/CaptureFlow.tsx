@@ -41,6 +41,9 @@ interface Outcome {
   lastCode: string | null;
   lastStatus: number | null;
   stampHeld: boolean;
+  // The send or the queue read failed after the queue write resolved, so the
+  // entry is held and nothing is known of its state (TYRE-487 F4).
+  afterFault?: boolean;
 }
 
 // NFR-USE-005: a 403 answers the same on every reload, so it says who can
@@ -314,6 +317,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     if (submitting || !draft || !motiveCtx) return;
     setSubmitting(true);
     void (async () => {
+      let queued = false;
       try {
         await saveHeader(patch);
         const entry = await queueDraft({
@@ -328,6 +332,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         // Queued: the inspection is off the draft, so a warning about its
         // writes has nothing left to warn of (TYRE-339).
         inspectionEnded();
+        queued = true;
         await attemptSend(entry.clientUuid);
         // attemptSend is not flushOutbox, so the photographs it released
         // are sent from here, unawaited: Done never waits on an upload
@@ -350,6 +355,21 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         setDraft(null);
         setScreen("done");
       } catch {
+        if (queued) {
+          // The entry is held, so Review has nothing to retry and no write
+          // failed: degraded stays unset (capture-error-recovery spec
+          // section 3, TYRE-487 F4).
+          setOutcome({
+            state: "queued",
+            lastCode: null,
+            lastStatus: null,
+            stampHeld: false,
+            afterFault: true,
+          });
+          setDraft(null);
+          setScreen("done");
+          return;
+        }
         // An inspection is in hand and still on screen, so this is recoverable
         // in a way the pre-start case is not.
         writeFailed();
@@ -366,6 +386,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         lastCode={outcome.lastCode}
         lastStatus={outcome.lastStatus}
         stampHeld={outcome.stampHeld}
+        afterFault={outcome.afterFault}
       />
     );
   } else if (

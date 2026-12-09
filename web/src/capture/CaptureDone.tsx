@@ -11,6 +11,10 @@ const SIGNAL_HOLD_DONE =
 const SERVER_HOLD_DONE =
   "The server could not take it yet. It sends by itself while the app is open. You can close the app.";
 
+// The owner's words (U283): the entry is held, and nothing more is known.
+const SAVED_ON_PHONE =
+  "Your inspection is saved on this phone and will send when the signal returns.";
+
 // A hold signal cannot clear says what clears it instead of promising a
 // send (spec section 4, The indicator).
 function waitingOn(lastStatus: number | null, lastCode: string | null, stampHeld: boolean): string {
@@ -45,12 +49,15 @@ export function CaptureDone({
   lastCode,
   lastStatus,
   stampHeld = false,
+  afterFault = false,
 }: {
   state: "sent" | "queued" | "failed";
   lastCode: string | null;
   lastStatus: number | null;
   // True when the phone's subject may not carry the entry (mayCarry, U104).
   stampHeld?: boolean;
+  // A send or a queue read failed after the queue write resolved.
+  afterFault?: boolean;
 }) {
   if (state === "sent") {
     return (
@@ -74,7 +81,9 @@ export function CaptureDone({
           <Icon icon={CheckIcon} size={48} />
         </p>
         <h1 className="cap-done-title">Inspection saved</h1>
-        <p className="cap-done-body">{waitingOn(lastStatus, lastCode, stampHeld)}</p>
+        <p className="cap-done-body">
+          {afterFault ? SAVED_ON_PHONE : waitingOn(lastStatus, lastCode, stampHeld)}
+        </p>
         <BackToWork />
       </section>
     );
