@@ -83,8 +83,8 @@ How to read a row:
   step 3).
 
 Small fixes are rare in this queue. Read against the code on 17 Nov, only
-TYRE-460 and TYRE-480 are certain small fixes; 457, 461, 115, 363, 311 and
-380 read as small fixes from their tickets. Every other open ticket needs a
+TYRE-460 is a certain small fix; 457, 461, 115, 363 and
+311 read as small fixes from their tickets. Every other open ticket needs a
 migration, an endpoint, a route or a screen, or is several defects.
 
 Each heading below is a one-week sprint on the board, Monday to Sunday,
@@ -100,7 +100,6 @@ promotion that carries #275 (Blocked on people, not code).
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 47 | `make pipeline T="TYRE-487 TYRE-480 TYRE-380"` | a small-fix bundle: the Minors list's fixable lines, with the owner's calls on the rest (U283) | docs, scripts, tests, web | row 37 merged (#275) |
 | 15 | `make pipeline T=TYRE-100` | 372; fold 365 | database, API, web | none |
 | 16 | `make pipeline T=TYRE-448` | 285, 152's photo screens and 319's Today screen: the capture slice (U145) | web, capture, API, database | row 11 merged (#266). It merges before driver training |
 | 17 | `make pipeline T="TYRE-457 TYRE-460 TYRE-461"` | a small-fix bundle | web | none |
@@ -191,10 +190,9 @@ production takes 371's steps at its next promotion:
 
 **Open with no place yet.** Raised since 1 Nov with no sprint and no ruling
 on timing, all Low, for the owner to place: TYRE-469 (U189) and
-TYRE-483 (needs a spec). TYRE-487 collects the Minors that runs leave
-open; row 47 clears it once (U283), and it collects again after.
-TYRE-467 and TYRE-489 took rows 48 and 49 as write-list slices, and
-TYRE-480 and TYRE-380 ride in row 47 (U281, U283, 8 Dec).
+TYRE-483 (needs a spec). TYRE-501 collects the Minors that runs leave
+open; row 47 cleared TYRE-487 once (#278, U283), and it collects again after.
+TYRE-467 and TYRE-489 took rows 48 and 49 as write-list slices.
 
 ## The pilot plan
 
