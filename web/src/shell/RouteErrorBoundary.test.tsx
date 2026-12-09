@@ -546,7 +546,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     ).toHaveTextContent("1 captured position will be lost.");
   });
 
-  // F2: a draft with no fleet number can be any vehicle's, so the question
+  // TYRE-487 F2: a draft with no fleet number can be any vehicle's, so the question
   // does not say "this vehicle" as if it were the one on screen.
   it("asks about the inspection, not a vehicle, when the draft holds no fleet number", async () => {
     const user = userEvent.setup();

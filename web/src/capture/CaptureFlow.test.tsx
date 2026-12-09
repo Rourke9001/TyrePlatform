@@ -1728,7 +1728,7 @@ describe("what the done screen says a queued submit waits on", () => {
     expect(await db.table("outbox").count()).toBe(1);
   });
 
-  // F4: the entry is queued once queueDraft resolves, so a send that fails
+  // TYRE-487 F4: the entry is queued once queueDraft resolves, so a send that fails
   // after it leaves nothing for the driver to retry from Review.
   it("lands on the saved screen, and raises nothing, when the send fails after the queue write", async () => {
     const user = newUser();

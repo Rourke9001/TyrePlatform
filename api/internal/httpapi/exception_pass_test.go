@@ -506,7 +506,7 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	require.Equal(t, record.RaisedInspection, again.Inspection)
 }
 
-// CR-1: the race helpers' wait probe counts a session that waits on the
+// TYRE-487 CR-1: the race helpers' wait probe counts a session that waits on the
 // holding transaction, not any ungranted lock in the cluster.
 func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
 	ctx := context.Background()
@@ -559,7 +559,7 @@ type cleanupRecorder struct {
 
 func (c *cleanupRecorder) Cleanup(f func()) { c.cleanups = append(c.cleanups, f) }
 
-// CR-2: the pass's goroutine is joined before the test's cleanups finish.
+// TYRE-487 CR-2: the pass's goroutine is joined before the test's cleanups finish.
 func TestGoJoinedWaitsBeforeCleanups(t *testing.T) {
 	rec := &cleanupRecorder{TB: t}
 	release := make(chan struct{})
