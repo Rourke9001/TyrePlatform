@@ -467,3 +467,58 @@ func TestSparesRelayTheFixtureSpare(t *testing.T) {
 	require.True(t, len(*sp.LastMeasuredAt) >= 10 && (*sp.LastMeasuredAt)[:10] == "2026-07-23", *sp.LastMeasuredAt)
 	require.GreaterOrEqual(t, sp.AgeDays, 0)
 }
+
+// TYRE-365: a technician's spares are their depots' only (FR-AUT-006, U25),
+// a spare at another depot planted beside theirs, so a widened unit source
+// lists both.
+func TestSparesShowATechnicianOnlyTheirDepotsSpare(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "spares-scope")
+	suffix := uuid.NewString()[:8]
+	var spare uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_class, is_spare)
+		 SELECT $1, v.configuration_id, 'SP', 2, 'SPARE'::app.axle_class, true
+		   FROM app.vehicle v WHERE v.id = $2
+		 RETURNING id`, f.Tenant, f.VehicleA).Scan(&spare))
+	for _, u := range []struct {
+		code    string
+		vehicle uuid.UUID
+	}{{"SPARE-A-" + suffix, f.VehicleA}, {"SPARE-B-" + suffix, f.VehicleB}} {
+		var tyre uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`INSERT INTO app.tyre (tenant_id, display_code, new_tread_mm, state, received_date)
+			 VALUES ($1, $2, 14.0, 'FITTED', current_date - 30) RETURNING id`,
+			f.Tenant, u.code).Scan(&tyre))
+		_, err := admin.Exec(ctx,
+			`INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer)
+			 VALUES ($1, $2, $3, $4, now() - interval '10 days', 0)`,
+			f.Tenant, tyre, u.vehicle, spare)
+		require.NoError(t, err)
+	}
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
+	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	codes := func(actor uuid.UUID) []string {
+		t.Helper()
+		rec := get(t, h, "/api/spares", f.Tenant.String(), actor.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct {
+			Spares []struct {
+				DisplayCode string `json:"displayCode"`
+			} `json:"spares"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		out := []string{}
+		for _, sp := range body.Spares {
+			out = append(out, sp.DisplayCode)
+		}
+		return out
+	}
+	require.ElementsMatch(t, []string{"SPARE-A-" + suffix, "SPARE-B-" + suffix}, codes(controller),
+		"the control: the fleet holds both spares")
+	require.Equal(t, []string{"SPARE-A-" + suffix}, codes(technician))
+}

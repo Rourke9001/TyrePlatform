@@ -228,3 +228,37 @@ func TestDashboardDepotActorsSeeTheirDepotsAndNoMoneyWithoutViewValuation(t *tes
 	require.Equal(t, "TENANT_ONLY", *one.InflationCompliance.Unavailable)
 	require.Empty(t, one.InflationCompliance.Bands)
 }
+
+// TYRE-365: a technician naming another depot reads nothing of it (scope.go,
+// ADR-0011's empty answer). The controls come first and last, so a widened
+// scope fails at the technician's own figures and not at a control.
+func TestDashboardTechnicianNamingAnotherDepotReadsNothing(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "dashboard-other-depot")
+	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
+	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	depotB := "/api/dashboard?depot=" + f.DepotB.String()
+
+	c := readDashboard(t, h, depotB, f.Tenant.String(), controller.String())
+	require.Equal(t, int64(1), c.ValueAtRisk.Running.TyreCount, "the control: depot B has a tyre at risk")
+	require.Equal(t, int64(1), c.Exceptions.Open)
+	require.Equal(t, int64(1), c.BelowThreshold.Running)
+	require.Equal(t, int64(1), c.Units.Total)
+	require.Equal(t, int64(1), c.Estate.TyreCount)
+
+	d := readDashboard(t, h, depotB, f.Tenant.String(), technician.String())
+	require.Equal(t, int64(0), d.Units.Total, "a technician of depot A read depot B's units")
+	require.Equal(t, int64(0), d.BelowThreshold.Running)
+	require.Equal(t, int64(0), d.Exceptions.Open)
+	require.Equal(t, int64(0), d.ValueAtRisk.Running.TyreCount)
+	require.Equal(t, int64(0), d.Estate.TyreCount)
+	for _, b := range d.TreadDistribution {
+		require.Equal(t, int64(0), b.TyreCount, "band %d", b.BandOrdinal)
+	}
+
+	own := readDashboard(t, h, "/api/dashboard", f.Tenant.String(), technician.String())
+	require.Equal(t, int64(1), own.Units.Total, "the control: the technician reads their own depot")
+}
