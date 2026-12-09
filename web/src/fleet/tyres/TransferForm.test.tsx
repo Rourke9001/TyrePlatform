@@ -177,7 +177,9 @@ describe("transferring a tyre in stock", () => {
 
     await user.click(screen.getByRole("button", { name: "Transfer" }));
 
-    expect(await screen.findByText("No other depot or store to transfer to.")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "No other depot or store to transfer to.",
+    );
     expect(screen.queryByRole("button", { name: "Transfer tyre" })).toBeNull();
   });
 

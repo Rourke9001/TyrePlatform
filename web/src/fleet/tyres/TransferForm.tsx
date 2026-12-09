@@ -109,7 +109,9 @@ export function TransferForm({
       )}
 
       {open && depots.isSuccess && choices.length === 0 && (
-        <p className="fleet-note">No other depot or store to transfer to.</p>
+        <p role="status" className="fleet-note">
+          No other depot or store to transfer to.
+        </p>
       )}
 
       {open && (depots.isPending || choices.length > 0) && !depots.isError && (
