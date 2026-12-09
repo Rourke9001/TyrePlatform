@@ -720,8 +720,8 @@ sections 4.3, 4.4 and 6; U241).
      jobs are the proof.
 
    **What staging's dispatch does not prove.** A rollback skips "Build and
-   push image" and "Record that staging passed this image", the deploy's
-   only two pushes, and staging's server stays running (U232), so the
+   push images" and "Record that staging passed these images", the deploy's
+   only pushes, and staging's server stays running (U232), so the
    server start is not exercised either. The next merge to `develop` is the
    push's proof: watch its deploy, and if a push fails with an
    authorization error, run step 7. The start is proved only the first time
