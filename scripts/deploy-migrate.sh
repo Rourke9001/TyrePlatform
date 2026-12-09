@@ -55,7 +55,9 @@ exec_name=${exec_name//$'\r'/}
 echo "deploy-migrate: $job execution $exec_name started"
 started=$SECONDS last=unread
 while :; do
-  # A failed or empty read is no answer: read again, up to the bound.
+  # A failed or empty read is no answer: read again, up to the bound. So is
+  # Unknown, which Azure's JobExecutionRunningState lists with no meaning
+  # (Container Apps REST, Jobs Executions, api-version 2026-07-01; TYRE-434).
   if ! status=$(az containerapp job execution show -g "$rg" -n "$job" --job-execution-name "$exec_name" --query properties.status -o tsv); then
     status=""
   fi
@@ -65,7 +67,7 @@ while :; do
     Succeeded)
       echo "deploy-migrate: $job execution $exec_name Succeeded"
       exit 0 ;;
-    Running | Processing | "") ;;
+    Running | Processing | Unknown | "") ;;
     Failed | Stopped | Degraded)
       refuse "$job execution $exec_name ended $status: $(where "$exec_name")" ;;
     *)
