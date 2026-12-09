@@ -14,6 +14,7 @@ import (
 func TestTyreJSONForProjectsMoneyByCapability(t *testing.T) {
 	price, rate, casing := "1500.00", "250.0000", "800.00"
 	source, rateBasis, basis := "INVOICE", "RETREAD_COST", "ACTUAL"
+	depotID, depotName := uuid.NewString(), "Johannesburg"
 	row := tyreRow{
 		id:            uuid.New(),
 		displayCode:   "UNIT-1",
@@ -26,6 +27,8 @@ func TestTyreJSONForProjectsMoneyByCapability(t *testing.T) {
 		costSource:    &source,
 		rateBasis:     &rateBasis,
 		casingBasis:   &basis,
+		depotID:       &depotID,
+		depotName:     &depotName,
 	}
 
 	withMoney := tyreJSONFor(row, true)
@@ -55,4 +58,9 @@ func TestTyreJSONForProjectsMoneyByCapability(t *testing.T) {
 	req.Equal(t, row.id.String(), withoutMoney.ID)
 	req.Equal(t, row.state, withoutMoney.State)
 	req.Equal(t, row.status, withoutMoney.Status)
+	// A location is not money (FR-TYR-012).
+	req.Equal(t, row.depotID, withoutMoney.DepotID)
+	req.Equal(t, row.depotName, withoutMoney.DepotName)
+	req.Equal(t, row.depotID, withMoney.DepotID)
+	req.Equal(t, row.depotName, withMoney.DepotName)
 }

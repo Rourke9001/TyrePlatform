@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -33,6 +34,9 @@ type tyreHistoryEntryBody struct {
 	OccurredAt          string    `json:"occurredAt"`
 	RecordedBy          *string   `json:"recordedBy"`
 	DepotName           *string   `json:"depotName"`
+	FromDepotName       *string   `json:"fromDepotName"`
+	Reason              *string   `json:"reason"`
+	BackdateReason      *string   `json:"backdateReason"`
 	DisplayCode         *string   `json:"displayCode"`
 	Marked              bool      `json:"marked"`
 	TreadMm             *float64  `json:"treadMm"`
@@ -325,6 +329,46 @@ func TestTyreHistoryOfATyreWithNothingRecorded(t *testing.T) {
 	rec := get(t, h, historyPath(tyre.String()), tenantID.String(), controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"entries":[]`)
+}
+
+// FR-FIT-011, FR-TYR-015: a transfer reads from its origin to its
+// destination, its back-date reason apart from a reason of its own.
+func TestTyreHistoryRelaysATransfer(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "tyre-history-transfer")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	var depotA, depotB uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.depot (tenant_id, name, type) VALUES ($1, 'Hist A', 'DEPOT') RETURNING id`,
+		tenantID).Scan(&depotA))
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.depot (tenant_id, name, type) VALUES ($1, 'Hist B', 'STORE') RETURNING id`,
+		tenantID).Scan(&depotB))
+	var name string
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT display_name FROM app.app_user WHERE id = $1`, controller).Scan(&name))
+	tyre := plantTyreAt(t, ctx, admin, tenantID, "HIST-XFER-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	day := tenantDateAgo(t, ctx, admin, tenantID, 2)
+
+	rec := post(t, h, transferPath(tyre), tenantID.String(), controller.String(),
+		fmt.Sprintf(`{"toDepotId":%q,"occurredOn":%q,"backdateReason":"moved on the bakkie"}`, depotB, day))
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	rec = get(t, h, historyPath(tyre.String()), tenantID.String(), controller.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body tyreHistoryBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Len(t, body.Entries, 1)
+	e := body.Entries[0]
+	require.Equal(t, "TRANSFERRED", e.Kind)
+	require.Equal(t, ptr("Hist B"), e.DepotName)
+	require.Equal(t, ptr("Hist A"), e.FromDepotName)
+	require.Equal(t, ptr("moved on the bakkie"), e.BackdateReason)
+	require.Nil(t, e.Reason)
+	require.Equal(t, ptr(name), e.RecordedBy)
+	require.True(t, strings.HasSuffix(e.OccurredAt, "Z"), "occurredAt %s is not UTC", e.OccurredAt)
 }
 
 func TestTyreHistoryRelaysAFixtureTyre(t *testing.T) {
