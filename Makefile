@@ -376,7 +376,7 @@ ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47e
 BICEP_RUN = MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
 .PHONY: infra-lint
-infra-lint: ## Bicep lint on every template (warnings fail), every param file builds, actionlint on the workflows, every runs-on job has a timeout (TYRE-478), no job with the OIDC token runs npm and the web build's artifact outlives an approval (TYRE-438)
+infra-lint: ## Bicep lint on every template (warnings fail), every param file builds, actionlint on the workflows, every runs-on job has a timeout (TYRE-478), no job with the OIDC token runs npm and the web build's artifact outlives an approval (TYRE-438), and the deploy migrates before the app template applies (TYRE-434)
 ifeq ($(CLOUD_SWITCH),)
 	docker build -q -t $(BICEP_IMAGE) -f infra/bicep.Dockerfile infra
 	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep; do \
@@ -400,6 +400,8 @@ endif
 	node scripts/check-workflow-timeouts.mjs
 	node scripts/check-workflow-token-jobs.mjs --self-test
 	node scripts/check-workflow-token-jobs.mjs
+	node scripts/check-deploy-order.mjs --self-test
+	node scripts/check-deploy-order.mjs
 
 .PHONY: web-test
 web-test: ## Frontend tests

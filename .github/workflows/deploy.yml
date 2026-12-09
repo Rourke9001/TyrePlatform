@@ -9,7 +9,10 @@
 # staging or production; no long-lived Azure secret exists in this repo.
 # Each identity holds a custom role on its own resource group, declared in
 # infra/platform.bicep and unable to write a role assignment, so the workflow
-# applies infra/app.bicep and never infra/platform.bicep (U117, TYRE-438).
+# applies infra/migrate.bicep and infra/app.bicep and never
+# infra/platform.bicep (U117, TYRE-438). The api job migrates first: it runs
+# caj-migrate-<env> to the commit's head before the app template applies, and
+# a rollback runs no job (ADR-0028, U280).
 # Staging's identity also holds AcrPush; production's reads crtyrestaging
 # with AcrPull and pushes nothing.
 name: Deploy
@@ -68,8 +71,10 @@ jobs:
       contents: read
     # The red proof makes ARM wait on a revision that never readies; this
     # bounds the run rather than leaving it to GitHub's six-hour default.
-    # Budget: at least 10 min starting the database, a build, 10 min of gate.
-    timeout-minutes: 45
+    # Budget: at least 10 min starting the database, two builds, 35 min of
+    # migrate (the job's 1800 s replicaTimeout plus deploy-migrate.sh's 300 s)
+    # and 10 min of gate.
+    timeout-minutes: 80
     # Job level, so a dispatch and a CI deploy also exclude each other; the
     # caller job in ci.yml carries its own group for the CI path.
     concurrency:
@@ -144,26 +149,35 @@ jobs:
 
       # A tag is pushed once: a re-run reuses the pushed image, so staging's
       # record and the tag always name the same image (ADR-0017's 2026-10-19
-      # amendment).
-      - name: Build and push image
+      # amendment). Each image is judged on its own, so a re-run that finds
+      # tyre-api pushed still builds a missing tyre-migrate.
+      - name: Build and push images
         if: inputs.image_sha == '' && inputs.target == 'staging'
         run: |
           az acr login --name "$ACR"
-          image="$ACR.azurecr.io/tyre-api:$IMAGE_SHA"
-          if out=$(docker buildx imagetools inspect "$image" 2>&1); then
-            echo "$image is already in the registry, so it is not rebuilt"
-            exit 0
-          fi
-          case "$out" in
-            *"not found"*) ;;
-            *)
-              echo "$out"
-              echo "::error::cannot read $image, so nothing is pushed over it"
-              exit 1
-              ;;
-          esac
-          docker build --build-arg BUILD_SHA="$IMAGE_SHA" -t "$image" api
-          docker push "$image"
+          # Read first, so an empty head stops the step before any build.
+          head=$(bash scripts/migration-head.sh db/migrations)
+          push_once() { # IMAGE CONTEXT [BUILD_FLAG...]
+            local image=$1 context=$2 out
+            shift 2
+            if out=$(docker buildx imagetools inspect "$image" 2>&1); then
+              echo "$image is already in the registry, so it is not rebuilt"
+              return 0
+            fi
+            case "$out" in
+              *"not found"*) ;;
+              *)
+                echo "$out"
+                echo "::error::cannot read $image, so nothing is pushed over it"
+                exit 1
+                ;;
+            esac
+            docker build "$@" -t "$image" "$context"
+            docker push "$image"
+          }
+          push_once "$ACR.azurecr.io/tyre-api:$IMAGE_SHA" api \
+            --build-arg BUILD_SHA="$IMAGE_SHA" --build-arg SCHEMA_HEAD="$head"
+          push_once "$ACR.azurecr.io/tyre-migrate:$IMAGE_SHA" db -f db/migrate.Dockerfile
 
       - name: Image exists
         if: inputs.target == 'staging'
@@ -182,6 +196,44 @@ jobs:
           bash scripts/deploy-guard.sh image "$ACR.azurecr.io" tyre-api "$IMAGE_SHA" "$RUNNER_TEMP/api-image"
           echo "API_IMAGE=$(cat "$RUNNER_TEMP/api-image")" >> "$GITHUB_ENV"
 
+      # The migrate image follows the API's rule: staging's by its tag,
+      # production's by the digest staging's record holds (U140, TYRE-434).
+      # A rollback runs no down migration and no job (NFR-MNT-006), so it
+      # chooses none.
+      - name: Choose the migrate image
+        if: inputs.image_sha == ''
+        run: |
+          az acr login --name "$ACR"
+          if [ "$TARGET" = prod ]; then
+            bash scripts/deploy-guard.sh image "$ACR.azurecr.io" tyre-migrate "$IMAGE_SHA" "$RUNNER_TEMP/migrate-image"
+            echo "MIGRATE_IMAGE=$(cat "$RUNNER_TEMP/migrate-image")" >> "$GITHUB_ENV"
+          else
+            docker buildx imagetools inspect "$ACR.azurecr.io/tyre-migrate:$IMAGE_SHA" >/dev/null \
+              || { echo "::error::tyre-migrate:$IMAGE_SHA is not in $ACR"; exit 1; }
+            echo "MIGRATE_IMAGE=$ACR.azurecr.io/tyre-migrate:$IMAGE_SHA" >> "$GITHUB_ENV"
+          fi
+
+      - name: Bicep
+        run: |
+          # The runner's own Bicep is unpinned; this version matches
+          # infra/bicep.Dockerfile and the Makefile's BICEP_IMAGE tag, and all
+          # three are bumped together (TYRE-304).
+          az config set bicep.use_binary_from_path=false
+          az bicep install --version v0.47.16
+
+      - name: Apply the migrate template
+        if: inputs.image_sha == ''
+        run: |
+          [ -n "${MIGRATE_IMAGE:-}" ] || { echo "::error::no migrate image was chosen for $TARGET"; exit 1; }
+          az deployment group create -g "$RG" -n "migrate-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${IMAGE_SHA:0:7}" \
+            -p "infra/migrate.$TARGET.bicepparam" -o none
+
+      # A failure here ends the job before any revision changes, and the web
+      # job, which needs api, does not run (U280, ADR-0028).
+      - name: Migrate
+        if: inputs.image_sha == ''
+        run: bash scripts/deploy-migrate.sh "$TARGET"
+
       - name: Apply the app template
         env:
           ROLLBACK_SHA: ${{ inputs.image_sha }}
@@ -191,11 +243,6 @@ jobs:
           kind=c; [ -n "$ROLLBACK_SHA" ] && kind=d
           suffix="${kind}${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${IMAGE_SHA:0:7}"
           echo "REVISION_SUFFIX=$suffix" >> "$GITHUB_ENV"
-          # The runner's own Bicep is unpinned; this version matches
-          # infra/bicep.Dockerfile and the Makefile's BICEP_IMAGE tag, and all
-          # three are bumped together (TYRE-304).
-          az config set bicep.use_binary_from_path=false
-          az bicep install --version v0.47.16
           [ -n "${API_IMAGE:-}" ] || { echo "::error::no image was chosen for $TARGET"; exit 1; }
           REVISION_SUFFIX="$suffix" \
             az deployment group create -g "$RG" -n "app-$suffix" \
@@ -356,17 +403,21 @@ jobs:
           fi
           bash scripts/deploy-smoke.sh "$WEB_ORIGIN" "$API_ORIGIN" web/dist/staticwebapp.config.json
 
-      # Production's deploy demands this record (ADR-0017's 2026-10-19
-      # amendment), so it is written only after the gate and the smoke pass,
-      # and only while staging's API still runs the image. A rollback dispatch
-      # writes none: a commit earns its record in its own run. A carbon copy
-      # of the one image tyre-api:<sha> ever names, so its digest is the image
-      # staging served. Only staging's identity can push.
-      - name: Record that staging passed this image
+      # Production's deploy demands these records (ADR-0017's 2026-10-19
+      # amendment, ADR-0028), so they are written only after the gate and the
+      # smoke pass, and only while staging's API still runs the image. A
+      # rollback dispatch writes none: a commit earns its records in its own
+      # run. Each is a carbon copy of the one image its tag ever names, so its
+      # digest is the image staging ran: tyre-api:<sha>-staging-passed for
+      # the API, tyre-migrate:<sha>-staging-passed for the migrations staging
+      # applied. Only staging's identity can push.
+      - name: Record that staging passed these images
         if: inputs.target == 'staging' && inputs.image_sha == ''
         run: |
           bash scripts/deploy-guard.sh serving "$RG" "$APP" "$ACR.azurecr.io" "$IMAGE_SHA"
           az acr login --name "$ACR"
-          docker buildx imagetools create --prefer-index=false \
-            --tag "$ACR.azurecr.io/tyre-api:$IMAGE_SHA-staging-passed" \
-            "$ACR.azurecr.io/tyre-api:$IMAGE_SHA"
+          for repo in tyre-api tyre-migrate; do
+            docker buildx imagetools create --prefer-index=false \
+              --tag "$ACR.azurecr.io/$repo:$IMAGE_SHA-staging-passed" \
+              "$ACR.azurecr.io/$repo:$IMAGE_SHA"
+          done

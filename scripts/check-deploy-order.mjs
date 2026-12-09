@@ -1,0 +1,281 @@
+// deploy.yml's api job migrates before the app template applies, on every
+// deploy but a rollback (TYRE-434, ADR-0028, U280; spec 5.5 of
+// docs/superpowers/specs/2026-12-08-migrate-first-deploy-design.md).
+//
+// Why: a red migrate must end the job before any revision changes, and the
+// web job, which needs api, must not run. Each refusal below is a way a
+// workflow edit could let the app template apply after a failed or skipped
+// migrate. A status function in a later step's if: is one such way, so
+// every form of one is refused, not only the forms written so far
+// (docs/lessons.md, 2026-09-01, a ban proven against the forms written).
+//
+// There is no YAML library at the repo root, so this reads lines and relies
+// on the two-space job indent every workflow here uses, as
+// scripts/check-workflow-timeouts.mjs does. Text it cannot place is refused.
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const workflow = '.github/workflows/deploy.yml';
+
+const CHOOSE = 'Choose the migrate image';
+const APPLY_MIGRATE = 'Apply the migrate template';
+const MIGRATE = 'Migrate';
+const APPLY_APP = 'Apply the app template';
+const MIGRATE_STEPS = [CHOOSE, APPLY_MIGRATE, MIGRATE];
+const SKIP = "inputs.image_sha == ''";
+const MIGRATE_RUN = 'bash scripts/deploy-migrate.sh "$TARGET"';
+const STATUS_FN = /\b(always|failure|cancelled|success)\s*\(/;
+
+const unquote = (v) => {
+  const m = /^(['"])(.*)\1$/.exec(v);
+  return m === null ? v : m[2];
+};
+const blank = (line) => /^\s*(#.*)?$/.test(line);
+const indentOf = (line) => /^ */.exec(line)[0].length;
+
+// The api job's lines, its job-level keys and its steps, or a problem.
+function readApiJob(lines, file, problems) {
+  let inJobs = false;
+  let start = -1;
+  let end = lines.length;
+  lines.forEach((line, i) => {
+    if (start >= 0 && end === lines.length && i > start && !blank(line) && indentOf(line) <= 2) end = i;
+    if (blank(line)) return;
+    if (/^\S/.test(line)) {
+      inJobs = /^jobs:\s*(#.*)?$/.test(line);
+      return;
+    }
+    if (inJobs && start < 0 && /^ {2}api:\s*(#.*)?$/.test(line)) start = i;
+  });
+  if (start < 0) {
+    problems.push(`${file}: no api job at the two-space job indent`);
+    return null;
+  }
+  const jobKeys = [];
+  const steps = [];
+  let stepsLine = -1;
+  let itemIndent = -1;
+  let step = null;
+  for (let i = start + 1; i < end; i++) {
+    const line = lines[i];
+    if (blank(line)) continue;
+    const n = i + 1;
+    const ind = indentOf(line);
+    if (ind === 4) {
+      step = null;
+      const m = /^ {4}([A-Za-z_-]+):/.exec(line);
+      if (m === null) {
+        problems.push(`${file}:${n}: a line in the api job this check cannot place: '${line.trim()}'`);
+        continue;
+      }
+      jobKeys.push({ key: m[1], line: n });
+      if (m[1] === 'steps') stepsLine = n;
+      continue;
+    }
+    if (stepsLine < 0 || jobKeys[jobKeys.length - 1].key !== 'steps') continue;
+    const item = /^( *)- (.*)$/.exec(line);
+    if (item !== null && (itemIndent < 0 || item[1].length === itemIndent)) {
+      itemIndent = item[1].length;
+      step = { line: n, keys: [] };
+      steps.push(step);
+      readKey(item[2], n, itemIndent + 2, step, lines, i, file, problems);
+      continue;
+    }
+    if (step === null || ind <= itemIndent) {
+      problems.push(`${file}:${n}: a line in the api job's steps this check cannot place: '${line.trim()}'`);
+      continue;
+    }
+    if (ind === itemIndent + 2) readKey(line.trim(), n, ind, step, lines, i, file, problems);
+  }
+  return { start: start + 1, jobKeys, steps };
+}
+
+function readKey(text, n, ind, step, lines, i, file, problems) {
+  const m = /^([A-Za-z_-]+):\s?(.*)$/.exec(text);
+  if (m === null) {
+    problems.push(`${file}:${n}: a step key this check cannot read: '${text}'`);
+    return;
+  }
+  let value = m[2].replace(/\s+#.*$/, '').trim();
+  const block = /^[|>][-+]?$/.test(value);
+  if (block) {
+    const body = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      if (!blank(lines[j]) && indentOf(lines[j]) <= ind) break;
+      body.push(lines[j].trim());
+    }
+    value = body.filter((l) => l !== '').join('\n');
+  }
+  step.keys.push({ key: m[1], value: block ? value : unquote(value), block, line: n });
+  if (m[1] === 'name') step.name = unquote(value);
+}
+
+export function check(text, file = workflow) {
+  const problems = [];
+  const lines = text.split(/\r?\n/);
+  const job = readApiJob(lines, file, problems);
+  if (job === null) return problems;
+
+  for (const k of job.jobKeys) {
+    if (k.key === 'continue-on-error') {
+      problems.push(`${file}:${k.line}: continue-on-error on the api job would let it pass a failed migrate (TYRE-434)`);
+    }
+  }
+
+  const at = new Map();
+  for (const name of [...MIGRATE_STEPS, APPLY_APP]) {
+    const found = job.steps.map((s, i) => [s, i]).filter(([s]) => s.name === name);
+    if (found.length === 0) problems.push(`${file}: the api job has no step named '${name}'`);
+    else if (found.length > 1) problems.push(`${file}:${found[1][0].line}: the api job names '${name}' more than once`);
+    else at.set(name, found[0][1]);
+  }
+  if (at.size < 4) return problems;
+
+  const order = MIGRATE_STEPS.map((n) => at.get(n));
+  if (!(order[0] < order[1] && order[1] < order[2] && order[2] < at.get(APPLY_APP))) {
+    problems.push(
+      `${file}: the api job must run '${CHOOSE}', '${APPLY_MIGRATE}' and '${MIGRATE}' in that order, before '${APPLY_APP}'`,
+    );
+  }
+
+  for (const name of MIGRATE_STEPS) {
+    const step = job.steps[at.get(name)];
+    const ifs = step.keys.filter((k) => k.key === 'if');
+    if (ifs.length !== 1 || ifs[0].block || ifs[0].value !== SKIP) {
+      problems.push(`${file}:${step.line}: '${name}' must carry exactly if: ${SKIP}, so only a rollback skips it`);
+    }
+    for (const k of step.keys) {
+      if (k.key === 'continue-on-error') {
+        problems.push(`${file}:${k.line}: continue-on-error on '${name}' would let the app template apply after it fails`);
+      }
+    }
+  }
+
+  const migrate = job.steps[at.get(MIGRATE)];
+  const runs = migrate.keys.filter((k) => k.key === 'run');
+  if (runs.length !== 1 || runs[0].block || runs[0].value !== MIGRATE_RUN) {
+    problems.push(`${file}:${migrate.line}: '${MIGRATE}' must run exactly ${MIGRATE_RUN}, on one line`);
+  }
+
+  job.steps.slice(at.get(MIGRATE) + 1).forEach((step) => {
+    for (const k of step.keys) {
+      if (k.key !== 'if') continue;
+      if (k.block || STATUS_FN.test(k.value)) {
+        problems.push(
+          `${file}:${k.line}: '${step.name ?? 'a step'}' runs after '${MIGRATE}' with a status function in its if:, which can run it after a red migrate`,
+        );
+      }
+    }
+  });
+  return problems;
+}
+
+const args = process.argv.slice(2);
+
+if (args.includes('--self-test')) {
+  const step = (name, ...rest) => [`      - name: ${name}`, ...rest.map((l) => `        ${l}`)];
+  const job = (steps, jobExtra = []) =>
+    [
+      'on: workflow_call',
+      'jobs:',
+      '  api:',
+      '    runs-on: ubuntu-latest',
+      '    timeout-minutes: 80',
+      ...jobExtra,
+      '    steps:',
+      '      - uses: actions/checkout@x # pinned',
+      ...steps,
+      '  web:',
+      '    needs: [api]',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: true',
+      '',
+    ].join('\n');
+  const choose = (...x) => step(CHOOSE, `if: ${SKIP}`, 'run: |', '  echo chosen', ...x);
+  const applyM = (...x) => step(APPLY_MIGRATE, `if: ${SKIP}`, 'run: az deployment group create', ...x);
+  const mig = (...x) => step(MIGRATE, `if: ${SKIP}`, `run: ${MIGRATE_RUN}`, ...x);
+  const applyA = (...x) => step(APPLY_APP, 'env:', '  X: y', 'run: |', '  az deployment group create', ...x);
+  const gate = (...x) => step('Gate', 'run: bash scripts/deploy-gate.sh', ...x);
+  const good = [...choose(), ...applyM(), ...mig(), ...applyA(), ...gate()];
+
+  const cases = [
+    ['a good job', job(good), null],
+    ['migrate after the app template', job([...choose(), ...applyM(), ...applyA(), ...mig(), ...gate()]), 'in that order'],
+    ['continue-on-error: false on Migrate', job([...choose(), ...applyM(), ...mig('continue-on-error: false'), ...applyA(), ...gate()]), "continue-on-error on 'Migrate'"],
+    ['continue-on-error on the job', job(good, ['    continue-on-error: true']), 'on the api job'],
+    [
+      'a migrate step without the rollback skip is refused',
+      job([...choose(), ...step(APPLY_MIGRATE, 'run: az deployment group create'), ...mig(), ...applyA(), ...gate()]),
+      `'${APPLY_MIGRATE}' must carry exactly if`,
+    ],
+    [
+      'if: always() on Migrate',
+      job([...choose(), ...applyM(), ...step(MIGRATE, 'if: always()', `run: ${MIGRATE_RUN}`), ...applyA(), ...gate()]),
+      `'${MIGRATE}' must carry exactly if`,
+    ],
+    [
+      'a Migrate that runs something else',
+      job([...choose(), ...applyM(), ...step(MIGRATE, `if: ${SKIP}`, 'run: echo skipped'), ...applyA(), ...gate()]),
+      'must run exactly',
+    ],
+    [
+      'a Migrate whose call ends in || true',
+      job([...choose(), ...applyM(), ...step(MIGRATE, `if: ${SKIP}`, `run: ${MIGRATE_RUN} || true`), ...applyA(), ...gate()]),
+      'must run exactly',
+    ],
+    [
+      'a Migrate whose call is a block',
+      job([...choose(), ...applyM(), ...step(MIGRATE, `if: ${SKIP}`, 'run: |', `  ${MIGRATE_RUN}`, '  true'), ...applyA(), ...gate()]),
+      'must run exactly',
+    ],
+    ['if: always() on Apply the app template', job([...choose(), ...applyM(), ...mig(), ...applyA('if: always()'), ...gate()]), 'status function'],
+    ['if: failure() on Gate', job([...choose(), ...applyM(), ...mig(), ...applyA(), ...gate('if: failure()')]), 'status function'],
+    [
+      'if: ${{ !cancelled() }} on Apply the app template',
+      job([...choose(), ...applyM(), ...mig(), ...applyA('if: ${{ !cancelled() }}'), ...gate()]),
+      'status function',
+    ],
+    [
+      'a step named Migrate in another job does not count',
+      job([...choose(), ...applyM(), ...applyA(), ...gate()]).replace('      - run: true', `      - name: ${MIGRATE}\n        run: ${MIGRATE_RUN}`),
+      `no step named '${MIGRATE}'`,
+    ],
+    ['a repeated Migrate', job([...choose(), ...applyM(), ...mig(), ...mig(), ...applyA(), ...gate()]), 'more than once'],
+    ['CR LF line ends, good', job(good).replace(/\n/g, '\r\n'), null],
+    ['no api job', job(good).replace('  api:', '  build:'), 'no api job'],
+  ];
+
+  const failures = [];
+  let refused = 0;
+  let passing = 0;
+  for (const [label, text, expect] of cases) {
+    const problems = check(text, 't.yml');
+    const joined = problems.join('\n');
+    if (expect === null) {
+      passing++;
+      if (problems.length > 0) failures.push(`${label}: expected no problem, got\n${joined}`);
+    } else {
+      refused++;
+      if (!joined.includes(expect)) failures.push(`${label}: expected '${expect}', got\n${joined || '(nothing)'}`);
+    }
+  }
+  if (failures.length > 0) {
+    console.error(`deploy order self-test:\n${failures.join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`deploy order self-test: ${refused} planted cases refused, ${passing} good workflows pass`);
+  process.exit(0);
+}
+
+const problems = check(readFileSync(join(root, workflow), 'utf8'));
+if (problems.length > 0) {
+  for (const p of problems) console.error(p);
+  console.error('Every deploy migrates before the app template applies, and a rollback skips the migrate (TYRE-434, ADR-0028).');
+  process.exit(1);
+}
+console.log(
+  `deploy order: '${CHOOSE}', '${APPLY_MIGRATE}' and '${MIGRATE}' run before '${APPLY_APP}' in ${workflow}'s api job, each skipped only on a rollback`,
+);
