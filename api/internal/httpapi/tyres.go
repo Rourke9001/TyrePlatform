@@ -192,7 +192,7 @@ func listTyres(s *store.Store) http.HandlerFunc {
 			// neither row names a depot. A tyre in stock is held only at a depot
 			// or store: one taken back from the supplier keeps the supplier on
 			// record (000067:1157-1159), as app.transfer_tyre reads it too
-			// (spec, Lead's call 13).
+			// (TYRE-100 spec, Lead's call 13).
 			sql := `SELECT t.id, t.display_code, t.state::text, t.status::text,
 			               t.retread_count, s.name, b.name, p.name,
 			               t.received_date::text, (v.tyre_id IS NOT NULL),
@@ -686,9 +686,9 @@ func returnTyreToStock(s *store.Store) http.HandlerFunc {
 }
 
 // transferTyreRequest is app.transfer_tyre's body. ToDepotID is required,
-// since a transfer with no destination means nothing (spec, Approaches B).
-// OccurredOn is the day the tyre moved, absent for today (FR-FIT-016 as
-// amended, U253).
+// since a transfer with no destination means nothing (TYRE-100 spec,
+// Approaches B). OccurredOn is the day the tyre moved, absent for today
+// (FR-FIT-016 as amended, U253).
 type transferTyreRequest struct {
 	ToDepotID      string  `json:"toDepotId"`
 	OccurredOn     *string `json:"occurredOn"`

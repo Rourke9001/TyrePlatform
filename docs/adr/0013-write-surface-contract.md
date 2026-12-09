@@ -334,8 +334,9 @@ them (`fleetUnitJSON`), not the list's own projection.
 
 TYRE-100, 9 Dec 2026: `POST /api/tyres/{id}/transfer` (`transferTyre`) takes
 `{toDepotId, occurredOn?, backdateReason?}` and answers 204 with no body, as
-Return to stock does. The request names a day, not an instant (spec, Lead's
-call 1).
+Return to stock does. The request names a day, not an instant
+(`docs/superpowers/specs/2026-12-09-depot-transfer-and-depot-list-by-purpose-design.md`,
+Lead's call 1).
 
 No create sets a `Location` header, but not for decision 9's reason.
 `GET /api/vehicles/{id}` has existed since TYRE-92 (2 Sep 2026). It is still
