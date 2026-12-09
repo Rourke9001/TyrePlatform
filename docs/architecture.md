@@ -355,8 +355,8 @@ on (U186).
 |---|---|
 | Local | docker-compose Postgres 16 on :5433. Same major version as production so RLS and `security_invoker` behave identically. |
 | CI | GitHub Actions. Ephemeral Postgres service container. The verification suite is the gate. |
-| Staging | Deploys from `develop` through CI's `deploy-staging` job, which calls `.github/workflows/deploy.yml` with `target` staging. The gate is `scripts/deploy-gate.sh` (ADR-0017). |
-| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod. `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). The owner brings it up after TYRE-435 merges (U141, `docs/runbooks/environment-release.md`, Production bring-up). |
+| Staging | Deploys from `develop` through CI's `deploy-staging` job, which calls `.github/workflows/deploy.yml` with `target` staging. The deploy migrates through `caj-migrate-staging` first (ADR-0028). The gate is `scripts/deploy-gate.sh` (ADR-0017). |
+| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod, which migrates through `caj-migrate-prod` first (ADR-0028). `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). The owner brings it up after TYRE-435 merges (U141, `docs/runbooks/environment-release.md`, Production bring-up). |
 
 Each environment runs `caj-daily-<env>`, a Container Apps job on the API's
 image (`api job daily`), at 22:15 UTC. It connects as `app_job`, lists the
@@ -396,3 +396,4 @@ absence of its `daily_job_succeeded` line emails the owner (ADR-0025,
 | [0025](adr/0025-scheduled-work-runs-as-a-container-apps-job.md) | Scheduled work runs as a Container Apps job under its own database role | Accepted |
 | [0026](adr/0026-photos-move-through-the-api.md) | Photographs move through the API, never straight to blob storage | Accepted |
 | [0027](adr/0027-exception-records-reconciled-from-the-rule-view.md) | Exception records are reconciled from the rule view by one pass | Accepted |
+| [0028](adr/0028-every-deploy-migrates-through-a-container-apps-job.md) | Every deploy migrates its database first, through a Container Apps job | Accepted |

@@ -347,3 +347,13 @@ amendment says; the custom role carries the server start. Every deploy also
 checks the API identity's roles before it changes anything
 (`scripts/deploy-roles.sh`), and npm runs in a job without the token. See
 `docs/superpowers/specs/2026-11-19-deploy-role-check-and-identity-hardening-design.md`.
+
+**Amended 2026-12-08 (TYRE-434, U280, U284):** every deploy migrates its
+database through `caj-migrate-<env>` before the API's template applies, and
+the gate checks that `/readyz` reports the database at the image's head
+(ADR-0028). So the Release order bullet's "Production migrates first, then
+`main` is promoted" and "TYRE-434 adds the deploy's check of production's
+schema" read as ADR-0028 says. The migrate runs when the owner approves the
+`deploy-prod` jobs, so a promotion that carries a migration is approved only
+outside 06:00 to 18:00 SAST (NFR-AVL-003); the check before the push stays as
+an early warning. A rollback still runs no down migration (NFR-MNT-006).
