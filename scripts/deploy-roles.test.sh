@@ -291,5 +291,84 @@ else
   echo "FAIL: the stub recorded ${#trapped[@]} of the 3 calls it must refuse"; fails=$((fails + 1))
 fi
 
+
+# The deploy role's four lists, pinned (TYRE-434, ADR-0028; Planner's call 15
+# of the plan, spec 5.3). A start can reach the job's secrets, so any gain
+# beyond jobs/start, a data action above all, must fail here.
+role_lists() { # BICEP: one "<list> <entry>" per line, sorted
+  awk '
+    /^resource deployRole / { inrole = 1 }
+    inrole && /^}/ { inrole = 0 }
+    !inrole { next }
+    {
+      line = $0
+      sub(/\/\/.*/, "", line)
+      if (match(line, /(notActions|dataActions|notDataActions|actions):[[:space:]]*\[/)) {
+        key = substr(line, RSTART, RLENGTH); sub(/:.*/, "", key); list = key
+        line = substr(line, RSTART + RLENGTH)
+      }
+      if (list == "") next
+      while (match(line, /\047[^\047]*\047/)) {
+        print list, substr(line, RSTART + 1, RLENGTH - 2)
+        line = substr(line, RSTART + RLENGTH)
+      }
+      if (line ~ /\]/) list = ""
+    }
+  ' "$1" | tr -d '\r' | LC_ALL=C sort
+}
+want_role=$(printf 'actions %s\n' '*/read' 'Microsoft.Resources/deployments/*' \
+  'Microsoft.App/containerApps/write' 'Microsoft.App/jobs/write' 'Microsoft.App/jobs/start/action' \
+  'Microsoft.App/managedEnvironments/join/action' \
+  'Microsoft.ManagedIdentity/userAssignedIdentities/assign/action' \
+  'Microsoft.DBforPostgreSQL/flexibleServers/start/action' \
+  'Microsoft.Web/staticSites/listSecrets/action' | LC_ALL=C sort)
+role_is_pinned() { [ "$(role_lists "$1")" = "$want_role" ]; }
+
+here_root="$here/.."
+if role_is_pinned "$here_root/infra/platform.bicep"; then
+  echo "ok: the deploy role is today's list plus jobs/start"
+else
+  echo "FAIL: the deploy role is not today's list plus jobs/start:"
+  diff <(echo "$want_role") <(role_lists "$here_root/infra/platform.bicep")
+  fails=$((fails + 1))
+fi
+sed "s#^\( *\)'Microsoft.App/containerApps/write'.*#&\n\1'Microsoft.App/containerApps/delete'#" \
+  "$here_root/infra/platform.bicep" >"$work/role-plus.bicep"
+grep '^ *'"'"'Microsoft.App/jobs/start/action' -v "$here_root/infra/platform.bicep" >"$work/role-minus.bicep"
+sed "s#^\( *\)dataActions: \[\]#\1dataActions: [ 'Microsoft.KeyVault/vaults/secrets/getSecret/action' ]#" \
+  "$here_root/infra/platform.bicep" >"$work/role-data.bicep"
+for planted in plus minus data; do
+  if cmp -s "$here_root/infra/platform.bicep" "$work/role-$planted.bicep"; then
+    echo "FAIL: the planted '$planted' change did not take, so its case proves nothing"; fails=$((fails + 1))
+  elif role_is_pinned "$work/role-$planted.bicep"; then
+    echo "FAIL: a deploy role with the planted '$planted' change passed the pin"; fails=$((fails + 1))
+  else
+    echo "ok: a deploy role with the planted '$planted' change fails the pin"
+  fi
+done
+
+# Planner's call 17: the API's app carrying the migrate identity would hand it
+# the admin password (rule 1), and deploy-roles.sh judges only the API
+# identity's roles, so each template names only its own identity and vault.
+names_no_migrate() { [ -f "$1" ] && [ "$(grep -c 'id-tyre-migrate' "$1")" -eq 0 ]; }
+if names_no_migrate "$here_root/infra/app.bicep"; then
+  echo "ok: the API's template names no migrate identity"
+else
+  echo "FAIL: infra/app.bicep names id-tyre-migrate"; fails=$((fails + 1))
+fi
+# shellcheck disable=SC2016 # a literal Bicep interpolation
+sed 's#^\(resource apiIdentity .*\)#// id-tyre-migrate-${env}\n\1#' "$here_root/infra/app.bicep" >"$work/app-planted.bicep"
+if cmp -s "$here_root/infra/app.bicep" "$work/app-planted.bicep" || names_no_migrate "$work/app-planted.bicep"; then
+  echo "FAIL: an app template naming id-tyre-migrate passed"; fails=$((fails + 1))
+else
+  echo "ok: an app template naming id-tyre-migrate fails"
+fi
+mig="$here_root/infra/migrate.bicep"
+if [ -f "$mig" ] && ! grep -qE 'id-tyre-api|kv-tyre-api' "$mig"; then
+  echo "ok: the migrate template names no API identity or vault"
+else
+  echo "FAIL: infra/migrate.bicep is missing or names id-tyre-api or kv-tyre-api"; fails=$((fails + 1))
+fi
+
 [ "$fails" -eq 0 ] || { echo "$fails deploy-roles case(s) failed"; exit 1; }
 echo "deploy-roles: all cases pass"

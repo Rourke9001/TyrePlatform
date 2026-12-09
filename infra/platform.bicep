@@ -149,7 +149,10 @@ resource photosContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
 // -------------------------------------------------------------- key vault --
 
 // ACCEPTED TRADE, same as storage above (no VNet, TYRE-61, NFR-SEC-014):
-// enableRbacAuthorization is this vault's compensating control.
+// enableRbacAuthorization is this vault's compensating control. Beside the
+// owner, its one reader is id-tyre-migrate-<env>, for caj-migrate-<env>'s
+// PGPASSWORD (ADR-0028), and its role reaches every secret here:
+// psql-admin-password, pg-app-login-password and pg-app-job-password.
 resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: 'kv-tyre-${env}'
   location: location
@@ -223,11 +226,11 @@ module acrPullForApi 'acr-pull.bicep' = {
   params: {
     acrName: acrName
     principalId: apiIdentity.properties.principalId
-    apiIdentityId: apiIdentity.id
+    identityId: apiIdentity.id
   }
 }
 
-// The API identity's only Key Vault role (TYRE-435); none is declared on kv.
+// The API identity's only Key Vault role (TYRE-435); it holds none on kv.
 resource kvSecretsForApi 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(kvApi.id, apiIdentity.id, roleKeyVaultSecretsUser)
   scope: kvApi
@@ -252,6 +255,38 @@ resource photosForApi 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
+// The migration job's identity (ADR-0028, TYRE-434): it pulls tyre-migrate
+// and reads psql-admin-password from kv for caj-migrate-<env>
+// (infra/migrate.bicep). It is neither the API's identity nor the deploy's,
+// so the API never reaches the admin password (rule 1).
+resource migrateIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'id-tyre-migrate-${env}'
+  location: location
+  tags: tags
+}
+
+module acrPullForMigrate 'acr-pull.bicep' = {
+  name: 'acr-pull-migrate-${env}'
+  scope: resourceGroup(acrResourceGroup)
+  params: {
+    acrName: acrName
+    principalId: migrateIdentity.properties.principalId
+    identityId: migrateIdentity.id
+  }
+}
+
+// At vault scope, not on the one secret: Microsoft advises against roles on
+// individual secrets (spec lead's call 4, TYRE-434).
+resource kvSecretsForMigrate 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(kv.id, migrateIdentity.id, roleKeyVaultSecretsUser)
+  scope: kv
+  properties: {
+    principalId: migrateIdentity.properties.principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleKeyVaultSecretsUser)
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // -------------------------------------------------------- deploy identity --
 
 // Made by hand, with the federated credential every deploy signs in through,
@@ -270,18 +305,19 @@ resource deployRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
   properties: {
     // Unique in the Entra tenant, so it names the environment.
     roleName: 'TyrePlatform deploy ${env}'
-    description: 'What the pipeline needs to apply infra/app.bicep here, and nothing that reaches the database admin or the storage keys (TYRE-438).'
+    description: 'What the pipeline needs to apply infra/migrate.bicep and infra/app.bicep here and start the migration job, and nothing that reaches the storage keys or resets the database admin (TYRE-438, TYRE-434).'
     type: 'CustomRole'
     assignableScopes: [ resourceGroup().id ]
     permissions: [
       {
         actions: [
           '*/read' // every show and listing, role assignments included; not listKeys or listSecrets
-          'Microsoft.Resources/deployments/*' // deploy.yml, Apply the app template
+          'Microsoft.Resources/deployments/*' // deploy.yml, Apply the migrate template and Apply the app template
           'Microsoft.App/containerApps/write' // infra/app.bicep, api
-          'Microsoft.App/jobs/write' // infra/app.bicep, dailyJob
-          'Microsoft.App/managedEnvironments/join/action' // infra/app.bicep, api and dailyJob in cae-tyre-<env>
-          'Microsoft.ManagedIdentity/userAssignedIdentities/assign/action' // infra/app.bicep, id-tyre-api-<env> on both
+          'Microsoft.App/jobs/write' // infra/app.bicep, dailyJob; infra/migrate.bicep, migrateJob
+          'Microsoft.App/jobs/start/action' // deploy.yml, Migrate (scripts/deploy-migrate.sh)
+          'Microsoft.App/managedEnvironments/join/action' // api, dailyJob and migrateJob in cae-tyre-<env>
+          'Microsoft.ManagedIdentity/userAssignedIdentities/assign/action' // id-tyre-api-<env> and id-tyre-migrate-<env>
           'Microsoft.DBforPostgreSQL/flexibleServers/start/action' // deploy.yml, Database running
           'Microsoft.Web/staticSites/listSecrets/action' // deploy.yml, Get deployment token
         ]

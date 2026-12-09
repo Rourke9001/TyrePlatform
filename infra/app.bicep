@@ -4,7 +4,9 @@
 // drift from this file. Everything they reference is owned by
 // infra/platform.bicep. It writes no role assignment, so the deploy
 // identity's custom role, which holds no authorization write, can apply it
-// (infra/platform.bicep, TYRE-438).
+// (infra/platform.bicep, TYRE-438). infra/migrate.bicep applies before it
+// and its job migrates the database first (ADR-0028). This file names only
+// the API's identity: the migration job's reads the admin password (rule 1).
 
 @description('Region for everything that stores data (ADR-0002).')
 param location string = 'southafricanorth'

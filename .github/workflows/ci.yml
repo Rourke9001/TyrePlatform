@@ -66,16 +66,14 @@ jobs:
           sha_b=$(sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql)
           [ "$sha_a" = "$sha_b" ] || { echo "::error::seed generation is not deterministic"; exit 1; }
 
-      # Same image `make db-migrate` uses locally, so a migration that works
-      # on a laptop works here, and schema_migrations versioning is exercised
-      # on every build, not just in production.
+      # Through the image the deploy's migration job runs, built the way the
+      # deploy builds it, so every PR proves its entry script and copied
+      # migrations before staging pulls one (TYRE-434, ADR-0028).
       - name: Run migrations
         run: |
-          docker run --rm --network host \
-            -v "$PWD/db/migrations:/migrations:ro" \
-            migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7 \
-            -path=/migrations \
-            -database "postgres://postgres:postgres@localhost:5433/tyre?sslmode=disable" up
+          docker build -q -f db/migrate.Dockerfile -t tyre-migrate:ci db
+          docker run --rm --network host -e PGPASSWORD=postgres tyre-migrate:ci \
+            full 'postgres://postgres@localhost:5433/tyre?sslmode=disable'
 
       - name: Load seeds
         env:
