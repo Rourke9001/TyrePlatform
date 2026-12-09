@@ -295,6 +295,8 @@ preflight "$work/empty" "${good[@]}" 'PSQL_APP=PGHOST=localhost PGPORT=5433' -- 
 [ "$rc" -eq 1 ] && names_only PSQL_APP && [[ "$out" == *'not a command'* ]]; ok "E10 a command of assignments alone stops"
 preflight "$work/empty" "${good[@]}" 'TEST_DATABASE_URL=   ' -- env
 [ "$rc" -eq 1 ] && names_only TEST_DATABASE_URL && [[ "$out" == *'unset or empty'* ]]; ok "E11 a blank URL stops as empty"
+preflight "$work/empty" "${good[@]}" PSQL_APP=$'\npsql -U app_login -d tyre' -- env
+[ "$rc" -eq 1 ] && names_only PSQL_APP && [[ "$out" == *'line break'* && "$out" != *'unset or empty'* ]]; ok "E13 a value that starts with a line break stops naming it"
 
 # ---------------------------------------------------------------- the gate log
 

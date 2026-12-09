@@ -64,6 +64,7 @@ check_env() {
   local name value words i problems=0
   for name in "$@"; do
     value=${!name-}
+    # read takes the first line only, so a blank first line is caught below.
     read -ra words <<<"$value"
     i=0
     # A command's first word follows its assignments. A TEST_* value is a URL
@@ -77,7 +78,10 @@ check_env() {
         done
         ;;
     esac
-    if [ "${#words[@]}" -eq 0 ]; then
+    if [ "${#words[@]}" -eq 0 ] && [ -n "${value//[[:space:]]/}" ]; then
+      echo "cloud mode: $name starts with a line break. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
+      problems=$((problems + 1))
+    elif [ "${#words[@]}" -eq 0 ]; then
       echo "cloud mode: $name is unset or empty. Start the session on the \"TyrePlatform\" cloud environment, which sets it." >&2
       problems=$((problems + 1))
     elif [[ $name == TEST_* && "${words[0]}" != postgres://* && "${words[0]}" != postgresql://* ]]; then
