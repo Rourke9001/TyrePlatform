@@ -438,9 +438,12 @@ Engineering questions settled here, each with its source.
 4. **Invoker rights, not the write list.** ADR-0024 puts `app.tyre` and
    `app.tyre_event` on the list after the pilot
    (`docs/adr/0024-trip-writes-run-as-a-definer-rls-binds.md:171-185`,
-   U281). The function is created as `app.return_tyre_to_stock` is, and
-   the migration treats its EXECUTE grant as 000067 treats that
-   function's.
+   U281). The function is created as `app.return_tyre_to_stock` is. Its
+   migration revokes EXECUTE from PUBLIC and grants it to `app_rw`, as
+   000067 does for its helpers (`000067:259-270`) and as the suite pins
+   for each invoker function since (`db/tests/004_tests.sql:16292`).
+   000067 names no grant for `app.return_tyre_to_stock` itself, so that
+   function is not the model for the grant (red team, round 1).
 5. **The depot row is not locked.** Return to stock and dispatch do not
    lock it either (`000067:1137`, `:1203`). A depot retired in the same
    instant as a transfer into it is a race the POC accepts on all three.
