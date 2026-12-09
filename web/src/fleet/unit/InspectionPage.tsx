@@ -119,12 +119,17 @@ function InspectionBody({
   // WCAG 2.4.3: a void, ours landing or one read back after a TY019 refusal,
   // removes the button the dialog hands focus back to, before the dialog
   // closes or after. Once it is closed, focus left on nothing goes to the
-  // heading.
+  // heading. So does a void read back while no dialog was opened and the
+  // button held focus: Chromium blurs a focused element when it is removed
+  // and Firefox and WebKit do not, so a blur clears the flag only once the
+  // button is shown to be still in the document.
   const heading = useRef<HTMLHeadingElement>(null);
   const offered = useRef(false);
+  const buttonFocused = useRef(false);
   useEffect(() => {
-    if (voiding || !offered.current || mark !== "voided") return;
+    if (voiding || mark !== "voided" || !(offered.current || buttonFocused.current)) return;
     offered.current = false;
+    buttonFocused.current = false;
     const active = document.activeElement;
     if (active === null || active === document.body) heading.current?.focus();
   }, [voiding, mark]);
@@ -271,6 +276,15 @@ function InspectionBody({
           canVoid && mark !== "voided" ? (
             <Button
               variant="danger"
+              onFocus={() => {
+                buttonFocused.current = true;
+              }}
+              onBlur={(e) => {
+                const button = e.currentTarget;
+                queueMicrotask(() => {
+                  if (button.isConnected) buttonFocused.current = false;
+                });
+              }}
               onClick={() => {
                 offered.current = true;
                 setOpenings((n) => n + 1);
