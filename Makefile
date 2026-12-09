@@ -376,16 +376,16 @@ ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47e
 BICEP_RUN = MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
 .PHONY: infra-lint
-infra-lint: ## Bicep lint on both templates (warnings fail), every param file builds, actionlint on the workflows, every runs-on job has a timeout (TYRE-478), no job with the OIDC token runs npm and the web build's artifact outlives an approval (TYRE-438)
+infra-lint: ## Bicep lint on every template (warnings fail), every param file builds, actionlint on the workflows, every runs-on job has a timeout (TYRE-478), no job with the OIDC token runs npm and the web build's artifact outlives an approval (TYRE-438)
 ifeq ($(CLOUD_SWITCH),)
 	docker build -q -t $(BICEP_IMAGE) -f infra/bicep.Dockerfile infra
-	@for f in platform.bicep app.bicep acr-pull.bicep; do \
+	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep; do \
 	  out=$$($(BICEP_RUN) lint $$f 2>&1); st=$$?; echo "$$out"; \
 	  [ $$st -eq 0 ] || { echo "bicep lint $$f exited $$st"; exit 1; }; \
 	  if grep -q "Warning" <<<"$$out"; then echo "bicep lint $$f: a warning fails the gate (TYRE-79)"; exit 1; fi; \
 	done
-	@for p in app.staging app.prod platform.staging platform.prod; do \
-	  MSYS_NO_PATHCONV=1 docker run --rm -e API_IMAGE=lint.example/tyre-api:lint -e REVISION_SUFFIX=lint \
+	@for p in app.staging app.prod platform.staging platform.prod migrate.staging migrate.prod; do \
+	  MSYS_NO_PATHCONV=1 docker run --rm -e API_IMAGE=lint.example/tyre-api:lint -e REVISION_SUFFIX=lint -e MIGRATE_IMAGE=lint.example/tyre-migrate:lint \
 	    -e PG_ADMIN_PASSWORD=lint -e DEPLOYER_OBJECT_ID=00000000-0000-0000-0000-000000000000 -e DEV_MACHINE_IP=192.0.2.1 \
 	    -e OWNER_ALERT_EMAIL=owner@example.invalid \
 	    -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE) build-params $$p.bicepparam --stdout >/dev/null \
@@ -431,13 +431,14 @@ deploy-smoke-test: ## The post-deploy smoke's pass and fail cases, with a stub c
 	bash scripts/deploy-smoke.test.sh
 
 .PHONY: deploy-roles-test
-deploy-roles-test: ## The deploy's check of the API identity's roles, against a stub az that answers as ARM does (TYRE-438)
+deploy-roles-test: ## The deploy's check of the API identity's roles, against a stub az that answers as ARM does (TYRE-438), the deploy role's four lists pinned, and each template naming only its own identity (TYRE-434)
 	bash scripts/deploy-roles.test.sh
 
 .PHONY: deploy-migrate-test
-deploy-migrate-test: ## The migration job's start and judgement against a stub az, and the head number the image reports (TYRE-434)
+deploy-migrate-test: ## The migration job's start and judgement against a stub az, the head number the image reports, and what the migrate image's entry logs against a stub migrate (TYRE-434)
 	bash scripts/deploy-migrate.test.sh
 	bash scripts/migration-head.test.sh
+	bash scripts/migrate-entry.test.sh
 
 .PHONY: web-bundle
 web-bundle: ## The capture route's JavaScript budget (TYRE-238, ADR-0015), the sign-in library in the entry (U175), no dev identity in the build (TYRE-317), its sign-in values (TYRE-79) and the deploy's web config writer (TYRE-51)

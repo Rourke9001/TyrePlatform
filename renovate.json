@@ -23,6 +23,11 @@
       "description": "TYRE-53 pins the v1 branch head; Renovate reads a version comment as the 2021 v1 tag and would propose reverting it.",
       "matchPackageNames": ["Azure/static-web-apps-deploy"],
       "enabled": false
+    },
+    {
+      "description": "The migrate/migrate pin in docker-compose.yml, ci.yml, db/migrate.Dockerfile and the release runbook moves in one PR, so the image the deploy runs never differs from the one CI and local runs prove (TYRE-434).",
+      "matchPackageNames": ["migrate/migrate"],
+      "groupName": "migrate/migrate"
     }
   ],
   "customManagers": [
@@ -37,8 +42,8 @@
     },
     {
       "customType": "regex",
-      "description": "The migrate/migrate image also appears inside `run:` shell steps, invisible to the workflow-services manager that covers ci.yml's postgres service images (TYRE-161).",
-      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
+      "description": "The migrate/migrate image also appears inside `run:` shell steps, invisible to the workflow-services manager that covers ci.yml's postgres service images (TYRE-161), and in the release runbook's hand commands, which drifted to v4.19.1 because nothing bumped them (TYRE-434).",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/", "/^docs/runbooks/environment-release\\.md$/"],
       "matchStrings": [
         "(?<depName>migrate/migrate):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]+)"
       ],
