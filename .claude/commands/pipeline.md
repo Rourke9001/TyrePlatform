@@ -738,8 +738,8 @@ if not (the round came from step 5 in the batch's re-review), go on to The
 Minor batch's net. Once the PR is open, add the round's Decisions lines,
 report paths and any new `Minors left open:` lines to `pr-body.md`. Add each
 `Design audit candidates:` line its re-review recorded there too, replacing
-the body's line for a mechanism the new line joined, give `; audited <path>`
-to each body line a cap audit covered, as Hand-over step 2 says, and, when
+the body's line for a mechanism the new line joined, give each body line a
+cap audit covered the `; audited` paths Hand-over step 2 gives it, and, when
 the round adds a line and Hand-over step 2 deleted that heading, restore it.
 Then run
 `gh pr edit <n> --body-file <state dir>/pr-body.md`.
@@ -858,10 +858,11 @@ command.
    never goes there (U191), except a Minor closed as not reproduced (U212),
    and a design audit candidate never does.
    A candidate whose mechanism a cap audit of this run covered, by the
-   same-mechanism test in Review loop step 4, ends with `; audited <path>`,
-   the report path the latest cap that covered it showed the owner, read
-   from that cap's `Owner answers:` line after `audit`. Only for a cap
-   answer recorded without that path, the path is the newest
+   same-mechanism test in Review loop step 4, ends with
+   `; audited <path>[, <path>...]`, the report path of every cap of the run
+   that covered its mechanism, in the order the caps ran, each read from
+   that cap's `Owner answers:` line after `audit`. Only for a cap answer
+   recorded without its path, the path is the newest
    `.superpowers/sdd/*-design-audit*/report.md` that cites this run's
    `<state dir>`, comparing file times read with `date -u -r <file>`.
    Then list the branch's commits with

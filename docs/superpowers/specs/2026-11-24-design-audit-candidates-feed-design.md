@@ -187,6 +187,11 @@ Minors left open.
   candidate whose mechanism a cap audit of this run covered carries that
   audit's report path at the end of its line, so the owner's pass sees it
   is done. No candidate goes under Set aside.
+
+  *Rider, 9 Dec 2026 (TYRE-487 line 22, CR-M1): when two caps of one run
+  audit one mechanism, the line carries every covering cap's report path, in
+  the order the caps ran, so the earlier audit's report is not lost.*
+
 - **A round outside the two, once the PR is open** (`pipeline.md:648-650`).
   New candidate lines go into `pr-body.md` with the round's other lines.
 - **Hand-over step 5.** The message says how many candidates the PR body
