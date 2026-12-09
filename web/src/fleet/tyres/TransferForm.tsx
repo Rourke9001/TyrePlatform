@@ -60,6 +60,7 @@ export function TransferForm({
   const [opening, setOpening] = useState(0);
   const [sentIn, setSentIn] = useState(0);
   const toggle = useRef<HTMLButtonElement>(null);
+  const here = useRef<HTMLDivElement>(null);
   const today = useTenantToday();
   const queryClient = useQueryClient();
 
@@ -103,8 +104,12 @@ export function TransferForm({
       clear();
       setOpen(false);
       // The form closes under the focused submit button; focus goes back to
-      // the toggle so a keyboard user keeps their row (WCAG 2.4.3).
-      toggle.current?.focus();
+      // the toggle so a keyboard user keeps their row (WCAG 2.4.3). Focus
+      // moved elsewhere while the write was in flight stays there.
+      const active = document.activeElement;
+      if (active === null || active === document.body || here.current?.contains(active)) {
+        toggle.current?.focus();
+      }
       onSuccess?.(depotName);
     },
   });
@@ -149,7 +154,7 @@ export function TransferForm({
   }
 
   return (
-    <div>
+    <div ref={here}>
       <Button ref={toggle} aria-expanded={open} onClick={toggleOpen}>
         Transfer
       </Button>
