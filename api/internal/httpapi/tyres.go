@@ -1,7 +1,8 @@
 // The tyre register (TYRE-91, TYRE-93): listTyres reads it, and receiveTyres,
 // setTyreCost and disposeTyre write to it through the lifecycle functions in
 // migration 000031, while dispatchTyre and returnTyreToStock send a casing
-// off site and take it back, over the functions in migration 000033. Every
+// off site and take it back, over the functions in migration 000033, and
+// transferTyre moves a tyre in stock between depots (000075). Every
 // business rule any of these depends on lives in SQL, per db/CLAUDE.md: the
 // dated code lookup, the awaiting-cost set, the display-code policy, the
 // disposal transition table, the retread cap. Nothing here does more than
@@ -654,6 +655,62 @@ func returnTyreToStock(s *store.Store) http.HandlerFunc {
 				`SELECT app.return_tyre_to_stock($1, $2, NULL, $3, $4::date)`,
 				tyreID, depotID, backdateReason, occurredOn); err != nil {
 				return fmt.Errorf("returning tyre %s to stock: %w", tyreID, err)
+			}
+			return nil
+		})
+		if !ok {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// transferTyreRequest is app.transfer_tyre's body. ToDepotID is required,
+// since a transfer with no destination means nothing (spec, Approaches B).
+// OccurredOn is the day the tyre moved, absent for today (FR-FIT-016 as
+// amended, U253).
+type transferTyreRequest struct {
+	ToDepotID      string  `json:"toDepotId"`
+	OccurredOn     *string `json:"occurredOn"`
+	BackdateReason *string `json:"backdateReason"`
+}
+
+// transferTyre is FR-FIT-011's transfer between depots. Which states
+// transfer, which depots receive, the day rule and the tenant-wide reach
+// (U90) are app.transfer_tyre's rules. A cross-tenant tyre id meets the same
+// "no such tyre in this fleet" a missing one does, because RLS makes the two
+// indistinguishable.
+func transferTyre(s *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		tyreID, ok := pathID(w, r, "tyreID")
+		if !ok {
+			return
+		}
+		var body transferTyreRequest
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		toDepotID, err := uuidField("toDepotId", body.ToDepotID)
+		if refuseInvalid(w, r, err) {
+			return
+		}
+		occurredOn, err := dateField("occurredOn", body.OccurredOn)
+		if refuseInvalid(w, r, err) {
+			return
+		}
+		backdateReason, err := text("backdateReason", body.BackdateReason)
+		if refuseInvalid(w, r, err) {
+			return
+		}
+		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
+			if err := require(a, auth.ManageAssets); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx,
+				`SELECT app.transfer_tyre($1, $2, $3::date, $4)`,
+				tyreID, toDepotID, occurredOn, backdateReason); err != nil {
+				return fmt.Errorf("transferring tyre %s: %w", tyreID, err)
 			}
 			return nil
 		})
