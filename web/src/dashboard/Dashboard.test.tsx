@@ -57,6 +57,8 @@ const technician = { role: "TECHNICIAN", depots: ["d1", "d2", "r1"], scope: "DEP
 // TypeScript copy of that table fails where reading me.scope passes.
 const tenantWideTechnician = { role: "TECHNICIAN", depots: ["d1"], scope: "TENANT" };
 const depotScopedController = { role: "CONTROLLER", depots: ["d1"], scope: "DEPOT" };
+const depotScopedManager = { role: "DEPOT_MANAGER", depots: ["d1"], scope: "DEPOT" };
+const unassignedTechnician = { role: "TECHNICIAN", depots: [], scope: "DEPOT" };
 
 // What the server sends: analytics.go answers TENANT_ONLY, with no window
 // and no bands, for any ?depot= request and any depot-scoped actor, and
@@ -92,7 +94,7 @@ const tenantDepots = [
 // depotScoped is the server's reading of the actor, which decides the
 // unfiltered body's scope and inflation. depotCount is len(a.DepotIDs),
 // every user_depot row of any type (scope.go), so the technician's is 3.
-function stubDepotScopedApi({ depotScoped = true, depotCount = 3 } = {}) {
+function stubDepotScopedApi({ depotScoped = true, depotCount = 3, depots = tenantDepots } = {}) {
   const fetchMock = stubApi();
   const scope = depotScoped
     ? { level: "DEPOTS", depotCount, depot: null }
@@ -113,7 +115,7 @@ function stubDepotScopedApi({ depotScoped = true, depotCount = 3 } = {}) {
         ),
       );
     }
-    if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, tenantDepots));
+    if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, depots));
     return Promise.resolve(respond(200, { scope, judgedAt: "TENANT_TODAY", spares: [] }));
   });
 }
@@ -391,6 +393,36 @@ describe("Dashboard", () => {
     });
     await screen.findByText(/across your 1 depot$/);
     await expectPickerOffers(user, ["All my depots", "Johannesburg"]);
+  });
+
+  // TYRE-372, U90: GET /api/depots answers a ManageAssets holder every
+  // depot, so the picker's own narrowing is what keeps a depot-scoped depot
+  // manager to their own (NFR-SEC-006: presentation of a list they may read).
+  it("offers a depot-scoped depot manager only their own depots though the list names every depot", async () => {
+    const user = userEvent.setup();
+    stubDepotScopedApi({ depotCount: 1 });
+    renderWithActor(<Dashboard />, {
+      capabilities: ["ViewFleet", "ManageAssets"],
+      withRouter: true,
+      actor: depotScopedManager,
+    });
+    await screen.findByText(/across your 1 depot$/);
+    await expectPickerOffers(user, ["All my depots", "Johannesburg"]);
+  });
+
+  // U286 answer 7: a technician with no depot has an empty filter. The stub
+  // answers every depot, so this is the client's own narrowing; the server's
+  // empty answer is TestDepotsListGivesAnUnassignedTechnicianNothing.
+  it("offers a technician with no depot only the whole of their scope", async () => {
+    const user = userEvent.setup();
+    stubDepotScopedApi({ depotCount: 0 });
+    renderWithActor(<Dashboard />, {
+      capabilities: ["ViewFleet"],
+      withRouter: true,
+      actor: unassignedTechnician,
+    });
+    await screen.findByText(/^As at /);
+    await expectPickerOffers(user, ["All my depots"]);
   });
 
   // U44, U87: on a depot view only a tenant-wide actor can clear the filter
