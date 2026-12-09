@@ -202,7 +202,14 @@ jobs:
               -p "infra/app.$TARGET.bicepparam" -o none
 
       - name: Gate
-        run: bash scripts/deploy-gate.sh "$RG" "$APP" "$REVISION_SUFFIX" "$IMAGE_SHA" 600
+        env:
+          ROLLBACK_SHA: ${{ inputs.image_sha }}
+        # A rollback runs no down migration, so its floor is the database at
+        # or above the image's head (TYRE-434, spec 5.7).
+        run: |
+          mode=deploy
+          [ -z "$ROLLBACK_SHA" ] || mode=rollback
+          bash scripts/deploy-gate.sh "$RG" "$APP" "$REVISION_SUFFIX" "$IMAGE_SHA" "$mode" 600
 
   # No environment, no token and no Azure login: npm and the dependency code
   # it runs never share a job with the deploy identity (TYRE-437, TYRE-438).
