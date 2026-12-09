@@ -82,11 +82,14 @@ export function TransferForm({
         await transferTyre(tyre.id, vars.body);
       } catch (err) {
         // A refusal such as "already at X" means the row is stale, so the
-        // register is read again and its Location catches up. A TY012 waits
-        // for the close: the refetched row offers no Transfer once the tyre
-        // left stock, and would unmount the refusal with the form.
+        // register is read again and its Location catches up; one such as
+        // "X is not an active depot" means the picker is, so the depots are
+        // too. A TY012 waits for the close: the refetched row offers no
+        // Transfer once the tyre left stock, and would unmount the refusal
+        // with the form.
         if (staleRow(err) && err.code === "TY014") {
           void queryClient.invalidateQueries({ queryKey: tyresKey(tenantKey) });
+          void queryClient.invalidateQueries({ queryKey: depotsKey(tenantKey) });
         }
         throw err;
       }

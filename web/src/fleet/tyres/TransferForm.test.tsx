@@ -250,17 +250,27 @@ describe("transferring a tyre in stock", () => {
     expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(true);
   });
 
-  // A refetch can leave no choice at all; the refusal that explains why
-  // stays beside the note that says so.
-  it("keeps the refusal when a refetch leaves no destination to choose", async () => {
-    stub(DEPOTS, () =>
-      Promise.resolve(
+  // A depot retired since the picker loaded is refused TY014; the depots are
+  // read again so the picker stops offering it.
+  it("reads the depots again when the chosen one is refused", async () => {
+    let retired = false;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = requestedUrl(input);
+      if (url.startsWith("/api/depots")) {
+        return Promise.resolve(
+          respond(
+            200,
+            DEPOTS.filter((d) => !retired || d.id !== "d2"),
+          ),
+        );
+      }
+      retired = true;
+      return Promise.resolve(
         respond(422, { code: "TY014", message: "Durban is not an active depot or store" }),
-      ),
-    );
-    const client = testQueryClient();
+      );
+    });
     const user = userEvent.setup();
-    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+    renderForm();
 
     const picker = await open(user);
     await offered(picker);
@@ -268,12 +278,35 @@ describe("transferring a tyre in stock", () => {
     await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
     await screen.findByRole("alert");
 
-    act(() => {
-      client.setQueryData(
-        depotsKey("tenant-a"),
-        DEPOTS.filter((d) => d.id === "d1"),
+    await waitFor(() =>
+      expect(within(picker).queryByRole("option", { name: "Durban" })).toBeNull(),
+    );
+    expect(picker).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Durban is not an active depot or store");
+    expect(calls("/api/depots")).toHaveLength(2);
+  });
+
+  // A refetch can leave no choice at all; the refusal that explains why
+  // stays beside the note that says so.
+  it("keeps the refusal when a refetch leaves no destination to choose", async () => {
+    let retired = false;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      if (requestedUrl(input).startsWith("/api/depots")) {
+        return Promise.resolve(respond(200, retired ? DEPOTS.slice(0, 1) : DEPOTS));
+      }
+      retired = true;
+      return Promise.resolve(
+        respond(422, { code: "TY014", message: "Durban is not an active depot or store" }),
       );
     });
+    const user = userEvent.setup();
+    renderForm();
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
       "No other depot or store to transfer to.",
