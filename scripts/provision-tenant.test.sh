@@ -408,7 +408,14 @@ done
 }
 if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=disable" goto 72 \
   >"$work/migrate-72-raced.log" 2>&1; then
-  wait "$racer" || true
+  # A racer that did not commit leaves a clean migrate meaning nothing, so
+  # the racer's own status says which of the two this is.
+  st=0
+  stop_racer || st=$?
+  if [ "$st" -ne 0 ]; then
+    cat "$work/racer72.log" >&2
+    fail 17 "000072 ran clean before the concurrent writer committed its count"
+  fi
   fail 17 "000072 dropped inspection.tyres_created over a count a concurrent writer committed"
 fi
 # The guard's words first: a migrate that failed for another reason is
