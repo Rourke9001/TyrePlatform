@@ -594,9 +594,10 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listDepots is the dispatch and return forms' picker (D6) and the
-// dashboard's depot filter (FR-DSH-011). Only active depots are returned. A
-// retired depot is not a valid destination for a new dispatch. An
+// listDepots is the picker the dispatch, return, transfer, receive and unit
+// forms read (D6) and the dashboard's depot filter (FR-DSH-011). Only active
+// depots are returned. A retired depot is not a valid destination for a new
+// dispatch. An
 // unrecognised ?type= reaches the cast and is refused as 22P02, canned by
 // refusalForPgError (TYRE-128 decision 7): the enum lives in the database and
 // Go holds no copy of it.
@@ -612,6 +613,13 @@ func listDepots(s *store.Store) http.HandlerFunc {
 				return err
 			}
 			sql := `SELECT id, name, type::text FROM app.depot WHERE active = true`
+			// FR-AUT-023 (U90): an actor without ManageAssets is offered a read
+			// filter and reads only their own depots, so a technician never
+			// learns another depot's name; a ManageAssets holder names
+			// destinations for writes and reads every active depot.
+			if !a.Can(auth.ManageAssets) {
+				sql += ` AND id IN (SELECT depot_id FROM app.v_actor_depot)`
+			}
 			var args []any
 			if depotType != "" {
 				sql += ` AND type = $1::app.depot_type`

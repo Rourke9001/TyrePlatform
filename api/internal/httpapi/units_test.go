@@ -766,10 +766,10 @@ func TestDepotsFilterByType(t *testing.T) {
 		"TYRE-128 decision 7: the enum cast answers 22P02, canned by refusalForPgError; Go holds no copy")
 }
 
-// FR-DSH-011, U42: the dashboard's depot filter is a ViewFleet surface and
-// a TECHNICIAN holds nothing else, so the list answers them; a driver
-// still cannot read it.
-func TestDepotsListForAnyFleetViewer(t *testing.T) {
+// FR-AUT-023 (U90, U286 answer 7): the depot list is still a ViewFleet read,
+// and an actor without ManageAssets reads only their own depots, so a
+// technician assigned none reads an empty list; a driver still cannot read it.
+func TestDepotsListGivesAnUnassignedTechnicianNothing(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "depots-viewfleet")
@@ -784,13 +784,64 @@ func TestDepotsListForAnyFleetViewer(t *testing.T) {
 
 	rec := get(t, h, "/api/depots", tenantID.String(), technician.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var depots []depotBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &depots))
-	require.Len(t, depots, 1)
-	require.Equal(t, "Yard One", depots[0].Name)
+	require.Equal(t, "[]\n", rec.Body.String())
 
 	rec = get(t, h, "/api/depots", tenantID.String(), driver.String())
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+}
+
+// FR-AUT-023 (U90): a technician reads only their own depots under every
+// ?type=, so no other depot's name leaves the server; a ManageAssets holder,
+// a depot manager included, names destinations for writes and reads every
+// active depot.
+func TestDepotsListByPurpose(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "depots-by-purpose")
+	depot := func(name, typ string, active bool) uuid.UUID {
+		var id uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`INSERT INTO app.depot (tenant_id, name, type, active) VALUES ($1, $2, $3::app.depot_type, $4) RETURNING id`,
+			tenantID, name, typ, active).Scan(&id))
+		return id
+	}
+	yardA := depot("Yard A", "DEPOT", true)
+	depot("Yard B", "DEPOT", true)
+	depot("Store S", "STORE", true)
+	depot("Retread R", "RETREADER", true)
+	depot("Yard Closed", "DEPOT", false)
+	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
+	assignDepot(t, ctx, admin, tenantID, technician, yardA)
+	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+	assignDepot(t, ctx, admin, tenantID, manager, yardA)
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	names := func(actor uuid.UUID, path string) []string {
+		t.Helper()
+		rec := get(t, h, path, tenantID.String(), actor.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotContains(t, rec.Body.String(), "Yard Closed")
+		if actor == technician {
+			for _, other := range []string{"Yard B", "Store S", "Retread R"} {
+				require.NotContains(t, rec.Body.String(), other, "%s named %s to a technician", path, other)
+			}
+		}
+		var depots []depotBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &depots))
+		out := []string{}
+		for _, d := range depots {
+			out = append(out, d.Name)
+		}
+		return out
+	}
+
+	require.Equal(t, []string{"Yard A"}, names(technician, "/api/depots"))
+	require.Equal(t, []string{"Yard A"}, names(technician, "/api/depots?type=DEPOT"))
+	require.Equal(t, []string{}, names(technician, "/api/depots?type=RETREADER"))
+	everyActive := []string{"Retread R", "Store S", "Yard A", "Yard B"}
+	require.Equal(t, everyActive, names(manager, "/api/depots"))
+	require.Equal(t, everyActive, names(controller, "/api/depots"))
 }
 
 // A DRIVER holds CaptureInspection alone, never ViewFleet, so the unit read
