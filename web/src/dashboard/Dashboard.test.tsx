@@ -538,11 +538,21 @@ describe("Dashboard", () => {
     const from = screen.getByLabelText("Inflation period from");
     const to = screen.getByLabelText("Inflation period to");
     expect(from).toHaveValue("2026-07-01");
-    fireEvent.change(from, { target: { value: "2026-08-01" } });
-    await userEvent.click(screen.getByRole("link", { name: "Home" }));
-    expect(from).toHaveValue("");
-    expect(to).toHaveValue("");
-    await pastSettle();
+    // The settle timer runs on a fake clock from the edit to the click, so no
+    // real time passes between them and a loaded host cannot send the edit
+    // first (TYRE-380).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      fireEvent.change(from, { target: { value: "2026-08-01" } });
+      await user.click(screen.getByRole("link", { name: "Home" }));
+      expect(from).toHaveValue("");
+      expect(to).toHaveValue("");
+      await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(() => Promise.resolve());
     expect(calls("/api/dashboard")).toEqual([
       "/api/dashboard?from=2026-07-01&to=2026-09-01",
       "/api/dashboard",
