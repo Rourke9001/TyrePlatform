@@ -920,6 +920,13 @@ draft never sends by itself:
 
 - For a draft, the refusal says an inspection is still open on this phone and
   to finish it, then sign out.
+
+  *Rider, 9 Dec 2026 (TYRE-487 line 20, MR-1): for a draft stamped for
+  another driver, which this driver may not carry (`mayCarry`), the refusal
+  says "It belongs to another driver; they sign in to finish it." in place of
+  "Finish it, then sign out." and of "Finish it." in the form that names the
+  entries too (U283).*
+
 - For outbox entries, it says how many are on the phone and that sign-out
   comes back once they have sent, or once any the office refused is removed.
 - When both are held it says both: finish the open inspection, and how many
