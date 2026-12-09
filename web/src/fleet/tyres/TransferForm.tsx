@@ -56,6 +56,9 @@ export function TransferForm({
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
   const [refused, setRefused] = useState("");
+  // Which opening of the form the last attempt was sent from.
+  const [opening, setOpening] = useState(0);
+  const [sentIn, setSentIn] = useState(0);
   const toggle = useRef<HTMLButtonElement>(null);
   const today = useTenantToday();
   const queryClient = useQueryClient();
@@ -113,8 +116,9 @@ export function TransferForm({
     setRefused("");
   }
 
-  // Closing abandons the attempt, so the form reopens empty with no refusal
-  // from before.
+  // Closing abandons the attempt, so the form reopens empty. reset() keeps a
+  // write in flight, so its late answer is shown only in the opening that
+  // sent it.
   function toggleOpen() {
     if (open) {
       if (staleRow(transfer.error) && transfer.error.code === "TY012") {
@@ -122,13 +126,15 @@ export function TransferForm({
       }
       clear();
       transfer.reset();
+      setOpening(opening + 1);
     }
     setOpen(!open);
   }
+  const answer = sentIn === opening ? transfer.error : null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (chosen === undefined) return;
+    if (chosen === undefined || transfer.isPending) return;
     const occurred = occurredOnBody(day, why, today);
     if (occurred === null) {
       setRefused(WHY_REQUIRED);
@@ -138,6 +144,7 @@ export function TransferForm({
     const body: TransferBody = { toDepotId: chosen.id };
     if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
     if (occurred.why !== undefined) body.backdateReason = occurred.why;
+    setSentIn(opening);
     transfer.submit({ body, depotName: chosen.name });
   }
 
@@ -188,7 +195,7 @@ export function TransferForm({
             why={why}
             onWhy={setWhy}
             today={today}
-            ask={askWhy(day, today, transfer.error)}
+            ask={askWhy(day, today, answer)}
           />
           <Button type="submit" disabled={chosen === undefined || transfer.isPending}>
             {transfer.isPending ? "Transferring…" : "Transfer tyre"}
@@ -200,7 +207,7 @@ export function TransferForm({
       {open && (
         <>
           <RefusalAlert message={refused} />
-          <RefusalAlert error={transfer.error} wording={TRANSFER_WORDING} />
+          <RefusalAlert error={answer} wording={TRANSFER_WORDING} />
         </>
       )}
     </div>
