@@ -162,6 +162,9 @@ function selfTest() {
       [["--dist"], "--dist needs a value"],
       [["--bogus", "x"], "unexpected --bogus"],
       [["--self-test", "x"], "--self-test takes nothing"],
+      [["--dist", "--self-test"], "--dist needs a value"],
+      [["--api-origin", "--self-test", "--dist", "d"], "--api-origin needs a value"],
+      [["--dist", "d", "--self-test"], "--self-test takes nothing"],
     ]) {
       const got = parseArgs(args).usage;
       if (got !== want) throw new Error(`${JSON.stringify(args)} was told ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
@@ -183,14 +186,15 @@ function selfTest() {
 // The argument loop, pure so the self-test can drive it: the options, the
 // self-test flag or the usage message that names what was wrong (TYRE-480).
 function parseArgs(args) {
-  if (args.includes("--self-test")) {
-    return args.length === 1 ? { selfTest: true } : { usage: "--self-test takes nothing" };
-  }
+  if (args.length === 1 && args[0] === "--self-test") return { selfTest: true };
   const flags = ["--api-origin", "--dist"];
   const opts = {};
+  // Read in order, so a flag left without its value is named before a
+  // --self-test that stands where the value should (TYRE-487 R7a).
   for (let i = 0; i < args.length; i += 2) {
+    if (args[i] === "--self-test") return { usage: "--self-test takes nothing" };
     if (!flags.includes(args[i])) return { usage: `unexpected ${args[i]}` };
-    if (args[i + 1] === undefined || flags.includes(args[i + 1])) {
+    if (args[i + 1] === undefined || flags.includes(args[i + 1]) || args[i + 1] === "--self-test") {
       return { usage: `${args[i]} needs a value` };
     }
     opts[args[i]] = args[i + 1];
