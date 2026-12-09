@@ -116,8 +116,16 @@ STUB_STATUSES=Failed CASE_SHOWS=1 \
   case_run "Failed fails at once" 1 "ended Failed" caj-migrate-staging-abc1234 "${where[@]}"
 STUB_STATUSES=Stopped case_run "Stopped fails" 1 "ended Stopped" "${where[@]}"
 STUB_STATUSES=Degraded case_run "Degraded fails" 1 "ended Degraded" "${where[@]}"
-STUB_STATUSES=Unknown CASE_SHOWS=1 \
-  case_run "an unknown status fails at once" 1 "does not know" "ended Unknown" "${where[@]}"
+STUB_STATUSES=Cancelled CASE_SHOWS=1 \
+  case_run "a status Azure does not document fails at once" 1 "does not know" "ended Cancelled" "${where[@]}"
+STUB_STATUSES=$'Unknown\nSucceeded' CASE_SHOWS=2 \
+  case_run "Unknown, then Succeeded passes" 0
+STUB_STATUSES=$'Running\nUnknown\nRunning\nSucceeded' CASE_SHOWS=4 \
+  case_run "Unknown between Running reads is read again" 0
+STUB_STATUSES=Unknown \
+  case_run "Unknown on every poll fails at the bound" 1 "is still Unknown after 2s" "may still be running" "${where[@]}"
+STUB_STATUSES=$'Unknown\nFailed' CASE_SHOWS=2 \
+  case_run "Unknown, then Failed fails" 1 "ended Failed" "${where[@]}"
 STUB_STATUSES=Running \
   case_run "never terminal fails at the bound" 1 "is still Running after 2s" "may still be running" "${where[@]}"
 STUB_START='' CASE_SHOWS=0 \
