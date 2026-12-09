@@ -305,9 +305,13 @@ is not the one, or a cited inspection that fails
 not later than the record's, or not a reading of what the rule asks), and
 a change of the inspection last seen on to anything but the unit's latest
 standing sheet, later than the record's unless the record's was voided
-(`TY030`). It does not
-run the rule view, so a raw `CLEARED` close that cites the latest sheet
-while that sheet still shows the condition is admitted; the next pass
+(`TY030`). The guard
+is `STABLE`, so it reads under the snapshot of the statement that fired it
+and judges the unit's latest sheet as that statement did: a sheet or a void
+committed while the pass's statement runs cannot refuse the pass its own
+close or repoint, and the racing write's own pass then sees it (CR2-1). It
+does not run the rule view, so a raw `CLEARED` close that cites the latest
+sheet while that sheet still shows the condition is admitted; the next pass
 raises the condition as a new record (spec, lead's call 18; U266). It does
 not guard the last-seen figures either: a pass rewrites any that differ
 from the view's row for the record, so a forged figure lasts until the
