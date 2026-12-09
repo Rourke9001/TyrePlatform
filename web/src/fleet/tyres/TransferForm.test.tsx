@@ -11,7 +11,7 @@ import {
   sentBody,
   testQueryClient,
 } from "../../test/fixtures";
-import { depotsKey } from "../unit/queryKeys";
+import { depotsKey, tyresKey } from "../unit/queryKeys";
 
 function tyre(overrides: Partial<Tyre> = {}): Tyre {
   return {
@@ -228,6 +228,26 @@ describe("transferring a tyre in stock", () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(onSuccess).toHaveBeenCalledWith("Main Store");
     expect(calls(TRANSFER_URL)).toHaveLength(1);
+  });
+
+  // A refusal such as "already at X" says the row is stale, so the register
+  // is read again and its Location catches up with the refusal's words.
+  it("reads the register again when the transfer is refused", async () => {
+    stub(DEPOTS, () =>
+      Promise.resolve(respond(422, { code: "TY014", message: "this tyre is already at Durban" })),
+    );
+    const client = testQueryClient();
+    client.setQueryData(tyresKey("tenant-a"), { tyres: [], codesToMark: 0 });
+    const user = userEvent.setup();
+    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await screen.findByRole("alert");
+
+    expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(true);
   });
 
   it("shows the server's refusal in its words, and the general sentence for an unknown one", async () => {
