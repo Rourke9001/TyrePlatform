@@ -1752,6 +1752,54 @@ describe("what the done screen says a queued submit waits on", () => {
     expect(readStorageFaults().degraded).toBe(false);
     expect(await db.table("outbox").count()).toBe(1);
   });
+
+  // TYRE-487 R2: a send that landed before the queue read failed is known
+  // once the queue is read again, so the screen says what happened to it,
+  // not that it will send.
+  it.each([
+    { status: 201, heading: "Inspection sent", held: 0 },
+    { status: 422, heading: "This one needs the office", held: 1 },
+  ])(
+    "reads the queue again after a failed read, and says $heading for a $status",
+    async ({ status, heading, held }) => {
+      const user = newUser();
+      stubApi(status, [context], status < 400 ? null : "TY003");
+      renderFlow();
+
+      await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+      await capturePosition(user);
+      await user.click(screen.getByRole("button", { name: /review and submit/i }));
+      const outbox = await import("./outbox");
+      vi.spyOn(outbox, "listOutbox").mockRejectedValueOnce(new Error("blocked"));
+      await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+
+      expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+      expect(screen.queryByText(/will send when the signal returns/)).toBeNull();
+      expect(readStorageFaults().degraded).toBe(false);
+      expect(await db.table("outbox").count()).toBe(held);
+    },
+  );
+
+  it("keeps the saved-on-this-phone words when the queue read fails twice", async () => {
+    const user = newUser();
+    stubApi(422, [context], "TY003");
+    renderFlow();
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    const outbox = await import("./outbox");
+    vi.spyOn(outbox, "listOutbox").mockRejectedValue(new Error("blocked"));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+
+    expect(await screen.findByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Your inspection is saved on this phone and will send when the signal returns.",
+      ),
+    ).toBeInTheDocument();
+    expect(readStorageFaults().degraded).toBe(false);
+  });
 });
 
 const UNAVAILABLE =

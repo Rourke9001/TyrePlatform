@@ -217,9 +217,12 @@ failed with data in hand, which is the state that drops the list today.
 
   *Rider, 9 Dec 2026 (TYRE-487 line 19, F4): a submit sets degraded only
   when it fails before its queue write resolves. A send or a queue read that
-  fails after it sets nothing, and the driver lands on the queued "Inspection
-  saved" screen, whose body says "Your inspection is saved on this phone and
-  will send when the signal returns." (U283).*
+  fails after it sets nothing, and the queue is read once more. An entry
+  already sent gets the sent screen and one already refused gets its
+  refusal (TYRE-487 R2). One still waiting, or a second read that fails,
+  lands the driver on the queued "Inspection saved" screen, whose body says
+  "Your inspection is saved on this phone and will send when the signal
+  returns." (U283).*
 
 - **What clears each.**
   - Blocked clears when a draft read succeeds, which is what "Recheck

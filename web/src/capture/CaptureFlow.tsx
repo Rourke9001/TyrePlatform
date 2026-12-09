@@ -46,6 +46,40 @@ interface Outcome {
   afterFault?: boolean;
 }
 
+// The queue, not the response, decides what the driver is told: a dead
+// network and a refusal reach here the same way and mean opposite things
+// (FR-OFF-012 vs FR-OFF-013).
+async function queueOutcome(clientUuid: string): Promise<Outcome> {
+  const still = (await listOutbox()).find((e) => e.clientUuid === clientUuid);
+  return still === undefined
+    ? { state: "sent", lastCode: null, lastStatus: null, stampHeld: false }
+    : {
+        state: still.state === "failed" ? "failed" : "queued",
+        lastCode: still.lastCode ?? null,
+        lastStatus: still.lastStatus,
+        stampHeld: !mayCarry(still, stampSubject()),
+      };
+}
+
+// A fault after the queue write. A send that has already landed or been
+// refused is said as such once the queue reads; an entry still waiting, or a
+// second read that fails, gets the owner's words (U285, TYRE-487 R2).
+async function outcomeAfterFault(clientUuid: string): Promise<Outcome> {
+  const waiting: Outcome = {
+    state: "queued",
+    lastCode: null,
+    lastStatus: null,
+    stampHeld: false,
+    afterFault: true,
+  };
+  try {
+    const known = await queueOutcome(clientUuid);
+    return known.state === "queued" ? waiting : known;
+  } catch {
+    return waiting;
+  }
+}
+
 // NFR-USE-005: a 403 answers the same on every reload, so it says who can
 // change it (TYRE-329). On this read a 403 "forbidden" is a vehicle outside
 // the driver's capture set (ADR-0006), not the unset account failureOf
@@ -317,7 +351,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     if (submitting || !draft || !motiveCtx) return;
     setSubmitting(true);
     void (async () => {
-      let queued = false;
+      let queued: string | null = null;
       try {
         await saveHeader(patch);
         const entry = await queueDraft({
@@ -332,40 +366,21 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         // Queued: the inspection is off the draft, so a warning about its
         // writes has nothing left to warn of (TYRE-339).
         inspectionEnded();
-        queued = true;
+        queued = entry.clientUuid;
         await attemptSend(entry.clientUuid);
         // attemptSend is not flushOutbox, so the photographs it released
         // are sent from here, unawaited: Done never waits on an upload
         // (TYRE-152, FR-OFF-018).
         void flushPhotos();
-        // The queue, not the response, decides what the driver is told: a
-        // dead network and a refusal reach here the same way and mean
-        // opposite things (FR-OFF-012 vs FR-OFF-013).
-        const still = (await listOutbox()).find((e) => e.clientUuid === entry.clientUuid);
-        setOutcome(
-          still === undefined
-            ? { state: "sent", lastCode: null, lastStatus: null, stampHeld: false }
-            : {
-                state: still.state === "failed" ? "failed" : "queued",
-                lastCode: still.lastCode ?? null,
-                lastStatus: still.lastStatus,
-                stampHeld: !mayCarry(still, stampSubject()),
-              },
-        );
+        setOutcome(await queueOutcome(entry.clientUuid));
         setDraft(null);
         setScreen("done");
       } catch {
-        if (queued) {
+        if (queued !== null) {
           // The entry is held, so Review has nothing to retry and no write
           // failed: degraded stays unset (capture-error-recovery spec
           // section 3, TYRE-487 F4).
-          setOutcome({
-            state: "queued",
-            lastCode: null,
-            lastStatus: null,
-            stampHeld: false,
-            afterFault: true,
-          });
+          setOutcome(await outcomeAfterFault(queued));
           setDraft(null);
           setScreen("done");
           return;
