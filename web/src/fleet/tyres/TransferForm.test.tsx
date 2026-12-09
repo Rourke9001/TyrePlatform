@@ -172,6 +172,40 @@ describe("transferring a tyre in stock", () => {
     expect(screen.getByRole("button", { name: "Transfer" })).toHaveFocus();
   });
 
+  // Focus that has left the form by the time the transfer is recorded stays
+  // where the user put it.
+  it("leaves focus where the user moved it while the transfer was in flight", async () => {
+    const inFlight = deferred<Response>();
+    stub(DEPOTS, () => inFlight.promise);
+    const user = userEvent.setup();
+    renderWithActor(
+      <>
+        <TransferForm tyre={tyre()} tenantKey="tenant-a" />
+        <TransferForm tyre={tyre({ id: "t2", displayCode: "POS2" })} tenantKey="tenant-a" />
+      </>,
+    );
+    const [toggleA, toggleB] = screen.getAllByRole("button", { name: "Transfer" });
+    if (toggleA === undefined || toggleB === undefined) throw new Error("no toggles");
+
+    await user.click(toggleA);
+    const pickerA = await screen.findByRole("combobox", { name: "Destination for POS1" });
+    await offered(pickerA);
+    await user.selectOptions(pickerA, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await screen.findByRole("button", { name: "Transferring…" });
+
+    await user.click(toggleB);
+    const pickerB = await screen.findByRole("combobox", { name: "Destination for POS2" });
+    await offered(pickerB);
+    pickerB.focus();
+
+    inFlight.resolve(new Response(null, { status: 204 }));
+    await waitFor(() =>
+      expect(screen.queryByRole("combobox", { name: "Destination for POS1" })).toBeNull(),
+    );
+    expect(pickerB).toHaveFocus();
+  });
+
   // Closing Transfer abandons the attempt: reopened, the form starts empty
   // and shows no refusal from before.
   it("opens empty after it is closed, with no earlier refusal", async () => {
