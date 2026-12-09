@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -315,14 +316,7 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 		httpapi.EvaluateAfter(ctx, s, f.Tenant)
 		close(done)
 	}()
-	require.Eventually(t, func() bool {
-		var waiting int
-		if err := closing.QueryRow(ctx,
-			`SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`).Scan(&waiting); err != nil {
-			return false
-		}
-		return waiting > 0
-	}, 5*time.Second, 20*time.Millisecond, "the pass never waited on the manager's close")
+	require.Eventually(t, func() bool { return blocksAnother(ctx, closing) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the manager's close")
 	require.NoError(t, closing.Commit(ctx))
 	<-done
 
@@ -336,6 +330,21 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 type sheetWriter interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// blocksAnother reports whether another session waits on the session q runs
+// in, so a wait on any other transaction in the cluster does not count.
+// pg_blocking_pids is PostgreSQL's own way to name the sessions blocking one
+// (https://www.postgresql.org/docs/16/functions-info.html). It reads
+// pg_locks, which is live: pg_stat_activity is one snapshot per transaction,
+// so a poll in the holding transaction would never see a later waiter.
+func blocksAnother(ctx context.Context, q sheetWriter) bool {
+	var blocks bool
+	if err := q.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`).Scan(&blocks); err != nil {
+		return false
+	}
+	return blocks
 }
 
 // plantSheet writes one inspection of VehicleA submitted ago before now,
@@ -382,14 +391,7 @@ func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, a
 		httpapi.EvaluateAfter(ctx, s, f.Tenant)
 		close(done)
 	}()
-	require.Eventually(t, func() bool {
-		var waiting int
-		if err := tx.QueryRow(ctx,
-			`SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted`).Scan(&waiting); err != nil {
-			return false
-		}
-		return waiting > 0
-	}, 5*time.Second, 20*time.Millisecond, "the pass never waited on the racing transaction")
+	require.Eventually(t, func() bool { return blocksAnother(ctx, tx) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the racing transaction")
 	require.NoError(t, tx.Commit(ctx))
 	<-done
 }
@@ -497,4 +499,48 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	require.NotEqual(t, record.ID, again.ID)
 	require.Equal(t, "RAISED", again.State)
 	require.Equal(t, record.RaisedInspection, again.Inspection)
+}
+
+// CR-1: the race helpers' wait probe counts a session that waits on the
+// holding transaction, not any ungranted lock in the cluster.
+func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
+	ctx := context.Background()
+	_, admin := testStore(t, ctx)
+	tenant, _ := plantTenant(t, ctx, admin, "blocks-another")
+	connect := func() *pgx.Conn {
+		t.Helper()
+		conn, err := pgx.Connect(ctx, os.Getenv("TEST_ADMIN_DATABASE_URL"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close(context.Background()) })
+		return conn
+	}
+	lockRow := `SELECT 1 FROM app.tenant WHERE id = $1 FOR UPDATE`
+
+	a, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	defer a.Rollback(ctx) //nolint:errcheck // rolled back to release B
+	_, err = a.Exec(ctx, lockRow, tenant)
+	require.NoError(t, err)
+	c, err := connect().Begin(ctx)
+	require.NoError(t, err)
+	defer c.Rollback(ctx) //nolint:errcheck // holds nothing
+	require.False(t, blocksAnother(ctx, a), "nothing waits yet")
+
+	bConn := connect()
+	released := make(chan struct{})
+	go func() {
+		defer close(released)
+		b, err := bConn.Begin(ctx)
+		if err != nil {
+			return
+		}
+		defer b.Rollback(ctx) //nolint:errcheck // read only
+		_, _ = b.Exec(ctx, lockRow, tenant)
+	}()
+	require.Eventually(t, func() bool { return blocksAnother(ctx, a) }, 5*time.Second, 20*time.Millisecond,
+		"B never waited on A")
+
+	require.False(t, blocksAnother(ctx, c), "C holds nothing, so no session waits on it")
+	require.NoError(t, a.Rollback(ctx))
+	<-released
 }
