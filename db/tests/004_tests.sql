@@ -4477,7 +4477,7 @@ BEGIN
     INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, to_state)
     VALUES ('11111111-1111-1111-1111-111111111111', t1, 'REBALANCED', now(), 'FITTED');
     RAISE EXCEPTION 'FAIL: REBALANCED accepted';
-  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS  40e vocabulary gained exactly the breakdown dispatch';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS  40e the vocabulary accepts the breakdown dispatch and refuses a type outside it';
   END;
   -- (f) every seeded tenant carries removal_reasons with the FR-FIT-008
   -- minimum. Looped per-tenant, not a single count under tenant 1: app.
