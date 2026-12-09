@@ -278,7 +278,7 @@ grep -qF "function app.active_tenant_ids() owner=$S definer=t " "$work/cat63-63.
 standin_migrate goto 62
 run tyre_standin postgres db/tests/migration/000063_catalogue.sql -At >"$work/cat63-down.txt"
 diff "$work/cat63-62.txt" "$work/cat63-down.txt" || fail 17 "000063's down did not restore 62's catalogue"
-# 000067 the same way: its down restores 66's six bodies, and its up gives
+# 000067 the same way: its down restores 66's seven bodies, and its up gives
 # a tenant that already has removal reasons their words (TYRE-240).
 standin_migrate goto 66
 run tyre_standin postgres db/tests/migration/000067_catalogue.sql -At >"$work/cat67-66.txt"
