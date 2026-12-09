@@ -92,16 +92,15 @@ named the same (29 Nov re-plan, The pilot plan). A sprint holds its rows'
 launch keys and carried keys. TYRE-243 and TYRE-152 sit in the sprint of
 their first PR and move forward with each later one.
 
-**Pilot build 2, 7 to 13 Dec.** Row 37 moves here from build 6 and runs
-first: from its merge, every deploy migrates its database before the new
-image goes live, on staging and production (U280, which replaces U94).
-Every later row that carries a migration then reaches staging with no hand
-step.
+**Pilot build 2, 7 to 13 Dec.** Row 37 (TYRE-434) merged on 9 Dec as #275:
+every deploy migrates its database before the new image goes live (U280,
+which replaces U94, ADR-0028). A row below that carries a migration reaches
+staging with no hand step. Production takes the same step from its first
+promotion that carries #275 (Blocked on people, not code).
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 37 | `make pipeline T=TYRE-434` | none; its original guard is folded into the rewritten ticket | infrastructure, deploy, API | none. Its ADR rides in the PR and amends ADR-0017 |
-| 47 | `make pipeline T="TYRE-487 TYRE-480 TYRE-380"` | a small-fix bundle: the Minors list's fixable lines, with the owner's calls on the rest (U283) | docs, scripts, tests, web | row 37 merged |
+| 47 | `make pipeline T="TYRE-487 TYRE-480 TYRE-380"` | a small-fix bundle: the Minors list's fixable lines, with the owner's calls on the rest (U283) | docs, scripts, tests, web | row 37 merged (#275) |
 | 15 | `make pipeline T=TYRE-100` | 372; fold 365 | database, API, web | none |
 | 16 | `make pipeline T=TYRE-448` | 285, 152's photo screens and 319's Today screen: the capture slice (U145) | web, capture, API, database | row 11 merged (#266). It merges before driver training |
 | 17 | `make pipeline T="TYRE-457 TYRE-460 TYRE-461"` | a small-fix bundle | web | none |
@@ -256,8 +255,8 @@ The table below is the 21 Oct plan, kept as the record of what each sprint
 was to unlock. Its dates are superseded by the table above, and the run
 queue decides the order. Its two lanes touch disjoint
 files. The database lane runs one PR after another, because each takes the
-next migration number and suite section: the next free pair is **000074 and
-section 90** (8 Dec), taken by whichever database branch is cut first.
+next migration number and suite section: the next free pair is **000075 and
+section 91** (9 Dec), taken by whichever database branch is cut first.
 
 | Sprint | Dates | Web, API and infrastructure lane | Database lane | Unlocks |
 |---|---|---|---|---|
@@ -278,13 +277,13 @@ region-wide outage (U166, TYRE-321 comment 14113).
 
 ### Feature work and fixes
 
-Of the 42 tickets still open in sprints 1 to 4 and readiness (8 Dec), 15 are
-features, 4 are platform pieces and 23 are fixes; the fixes travel in about a
+Of the 41 tickets still open in sprints 1 to 4 and readiness (9 Dec), 15 are
+features, 3 are platform pieces and 23 are fixes; the fixes travel in about a
 dozen batched PRs, so feature work sets the pace.
 
 - **Features:** 76, 100, 133, 152, 243, 284, 285, 320, 322, 366, 367,
   377, 441, 448, 455.
-- **Platform:** 321, 398, 434, 438.
+- **Platform:** 321, 398, 438.
 - **Fixes:** 105, 112, 113, 115, 120, 121, 123, 131, 140, 159, 168,
   190, 244, 245, 354,
   363, 372, 381, 457, 458, 459, 460, 461. TYRE-275
@@ -358,10 +357,14 @@ tenant, created at TYRE-321's live onboarding (U139).
 iPhone and Android checks on staging (merged in #234). Also have
 the SRS Cowork agent paste U166's errata for
 NFR-BAK-005 and 006 and fix the release log's staging database row
-(`docs/HANDOFF_srs_errata_TYRE-321_U166_2026-11-03.md`, gitignored). Staging is at 73 since
-8 Dec, and its rollback floor stays PR #148 (`environment-release.md`, Roll
-back). Production stays at 58 until the next promotion, which must migrate
-first; after row 37 merges, the deploy's migration job does that (U280). TYRE-243's email
+(`docs/HANDOFF_srs_errata_TYRE-321_U166_2026-11-03.md`, gitignored). Staging is at 74 since
+9 Dec, migrated by its own deploy (#275, U280), and its rollback floor stays
+PR #148 (`environment-release.md`, Roll back). Production stays at 58. Its
+next promotion is of a `develop` commit from before #275, migrated by hand
+first as that commit's runbook has it. A later promotion that carries #275
+needs production at 000073 or above, its three one-time records done and
+The migration job applied on production; the deploy's job then migrates it
+(`environment-release.md`, Promote to production, step 2). TYRE-243's email
 sender domain needs the platform domain, which the team registers outside
 Jira.
 
