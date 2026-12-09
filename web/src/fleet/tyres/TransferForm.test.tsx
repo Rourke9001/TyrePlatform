@@ -172,6 +172,64 @@ describe("transferring a tyre in stock", () => {
     expect(screen.getByRole("button", { name: "Transfer" })).toHaveFocus();
   });
 
+  // Closing Transfer abandons the attempt: reopened, the form starts empty
+  // and shows no refusal from before.
+  it("opens empty after it is closed, with no earlier refusal", async () => {
+    stub(DEPOTS, () =>
+      Promise.resolve(respond(422, { code: "TY014", message: "this tyre is already at Durban" })),
+    );
+    const user = userEvent.setup();
+    renderForm();
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    fireEvent.change(screen.getByLabelText("Occurred on"), { target: { value: "2026-11-20" } });
+    await user.type(screen.getByRole("textbox", { name: "Why it is recorded late" }), "yard book");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("this tyre is already at Durban");
+
+    await user.click(screen.getByRole("button", { name: "Transfer" }));
+    const reopened = await open(user);
+    await offered(reopened);
+    expect(reopened).toHaveValue("");
+    expect(screen.getByLabelText("Occurred on")).not.toHaveValue("2026-11-20");
+    expect(screen.queryByRole("textbox", { name: "Why it is recorded late" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeDisabled();
+  });
+
+  // Closing while a transfer is in flight keeps the guard: reopened, the
+  // form cannot send a second event before the first is answered (rule 3).
+  it("sends once when closed and reopened while a transfer is in flight", async () => {
+    const inFlight = deferred<Response>();
+    stub(DEPOTS, () => inFlight.promise);
+    const onSuccess = vi.fn();
+    const user = userEvent.setup();
+    renderForm(tyre(), onSuccess);
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "s1");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await screen.findByRole("button", { name: "Transferring…" });
+
+    await user.click(screen.getByRole("button", { name: "Transfer" }));
+    const reopened = await open(user);
+    await offered(reopened);
+    await user.selectOptions(reopened, "d2");
+    const pending = screen.getByRole("button", { name: "Transferring…" });
+    expect(pending).toBeDisabled();
+    const form = pending.closest("form");
+    if (form === null) throw new Error("no transfer form");
+    fireEvent.submit(form);
+
+    inFlight.resolve(new Response(null, { status: 204 }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledWith("Main Store");
+    expect(calls(TRANSFER_URL)).toHaveLength(1);
+  });
+
   it("shows the server's refusal in its words, and the general sentence for an unknown one", async () => {
     let answer = respond(422, { code: "TY014", message: "this tyre is already at Durban" });
     stub(DEPOTS, () => Promise.resolve(answer));
