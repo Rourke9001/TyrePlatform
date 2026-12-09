@@ -238,6 +238,7 @@
       "app.set_tyre_cost",
       "app.set_vehicle_status",
       "app.start_trip",
+      "app.transfer_tyre",
       "app.void_inspection"
     ]
   },
@@ -250,7 +251,7 @@
   "TY014": {
     "source": "db",
     "httpStatus": 422,
-    "meaning": "a fitment write refused: a closed row is frozen entire, and an open row's removal columns may only move together (rule 3, FR-FIT-014/015, CR-004); or a retread return's pattern that is not an active retread pattern of the fleet (U225, TYRE-102); or a movement given a day and an instant together, a later day, or an earlier day with no reason (FR-FIT-016, TYRE-240)",
+    "meaning": "a fitment write refused: a closed row is frozen entire, and an open row's removal columns may only move together (rule 3, FR-FIT-014/015, CR-004); or a retread return's pattern that is not an active retread pattern of the fleet (U225, TYRE-102); or a movement given a day and an instant together, a later day, or an earlier day with no reason (FR-FIT-016, TYRE-240); or a dispatch, return or transfer naming a depot that is missing, another fleet's, inactive, of the wrong type, or the tyre's own (TYRE-100)",
     "raisedBy": [
       "app.backdate_reason_ok",
       "app.dispatch_tyre",
@@ -261,7 +262,8 @@
       "app.place_movement",
       "app.remove_tyre",
       "app.return_tyre_to_stock",
-      "app.rotate_tyres"
+      "app.rotate_tyres",
+      "app.transfer_tyre"
     ]
   },
   "TY015": {

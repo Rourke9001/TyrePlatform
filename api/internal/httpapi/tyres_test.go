@@ -1269,16 +1269,18 @@ func TestTyreWriteMalformedIDIsBadRequest(t *testing.T) {
 // The cross-tenant probe (B4's TestWriteAimedAtAnotherTenantIsRefused shape,
 // adapted): every function-backed write here takes the tyre id from the URL
 // and the tenant only from the session, so RLS's USING half, not WITH CHECK,
-// is what has to refuse a tenant-2 actor naming a tenant-1 id. All four
-// functions answer 422 TY012 "no such tyre in this fleet" for both a
+// is what has to refuse a tenant-2 actor naming a tenant-1 id. Every
+// function answers 422 TY012 "no such tyre in this fleet" for both a
 // genuinely missing id and one RLS has hidden (db/tests/004_tests.sql
 // section 39l/39m), so each fixture below is planted so that a leak, RLS
 // letting the row through, would make the call SUCCEED instead of merely
 // changing the error text: tenant A's tyre is deliberately uncosted for the
 // costing probe, deliberately REMOVED (a legal SOLD source) for the disposal
 // probe and (with tenant B's own cap and retreader) for the dispatch probe,
-// and deliberately AT_BREAKDOWN_SUPPLIER for the return probe. Any endpoint
-// answering anything but 422 TY012 here means the row leaked.
+// deliberately AT_BREAKDOWN_SUPPLIER for the return probe, and in stock for
+// the transfer probe. Any endpoint answering anything but 422 TY012 here
+// means the row leaked; the last probe names another fleet's depot instead,
+// and answers TY014 (TYRE-100).
 func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1380,6 +1382,51 @@ func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 		require.NoError(t, admin.QueryRow(ctx,
 			`SELECT state::text FROM app.tyre WHERE id = $1`, awayA).Scan(&state))
 		require.Equal(t, "AT_BREAKDOWN_SUPPLIER", state, "tenant A's casing is still away")
+	})
+
+	// A leak would pass every later branch: tenant A's tyre is in stock and
+	// the depot named is tenant B's own active STORE, so past the lookup the
+	// update would meet the composite depot FK and answer 23503, not this.
+	t.Run("transfer", func(t *testing.T) {
+		depotA, _ := plantDepotOfType(t, ctx, admin, tenantA, "DEPOT")
+		stockA := plantTyreAt(t, ctx, admin, tenantA, "XTEN-XFER-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+		storeB, _ := plantDepotOfType(t, ctx, admin, tenantB, "STORE")
+
+		rec := post(t, h, transferPath(stockA), tenantB.String(), controllerB.String(),
+			fmt.Sprintf(`{"toDepotId":%q}`, storeB))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code,
+			"tenant B transferred tenant A's tyre: RLS leaked the row (got %s)", rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, refusalBody{Code: "TY012", Message: "no such tyre in this fleet"}, ref)
+
+		state, depot, transfers := tyreWhere(t, ctx, admin, stockA)
+		require.Equal(t, "IN_STOCK", state)
+		require.Equal(t, &depotA, depot, "tenant A's tyre did not move")
+		require.Zero(t, transfers)
+	})
+
+	// The tyre's own fleet naming another fleet's depot: a leak would find an
+	// active STORE that is not the tyre's and meet the tyre's composite depot
+	// FK as 23503, so only "no such depot" proves RLS hid it.
+	t.Run("transfer to another fleet's depot", func(t *testing.T) {
+		controllerA := plantUser(t, ctx, admin, tenantA, auth.RoleController)
+		depotA, _ := plantDepotOfType(t, ctx, admin, tenantA, "DEPOT")
+		stockA := plantTyreAt(t, ctx, admin, tenantA, "XTEN-XFER-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+		storeB, _ := plantDepotOfType(t, ctx, admin, tenantB, "STORE")
+
+		rec := post(t, h, transferPath(stockA), tenantA.String(), controllerA.String(),
+			fmt.Sprintf(`{"toDepotId":%q}`, storeB))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code,
+			"tenant A sent a tyre to tenant B's store: RLS leaked the depot (got %s)", rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, refusalBody{Code: "TY014", Message: "no such depot in this fleet"}, ref)
+
+		state, depot, transfers := tyreWhere(t, ctx, admin, stockA)
+		require.Equal(t, "IN_STOCK", state)
+		require.Equal(t, &depotA, depot, "tenant A's tyre did not move")
+		require.Zero(t, transfers)
 	})
 }
 
@@ -1639,8 +1686,263 @@ func TestReturnTyreToStockTakesTheDay(t *testing.T) {
 	require.Equal(t, refusalBody{Code: "TY014", Message: "a movement recorded for an earlier day records why"}, ref)
 }
 
+// plantTyreAt is plantTyre in a named state at a named depot, or at none.
+func plantTyreAt(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code, state string, depot *uuid.UUID) uuid.UUID {
+	t.Helper()
+	tyreID := plantTyre(t, ctx, admin, tenantID, code, nil)
+	_, err := admin.Exec(ctx,
+		`UPDATE app.tyre SET state = $2::app.tyre_state, current_depot_id = $3 WHERE id = $1`,
+		tyreID, state, depot)
+	require.NoError(t, err)
+	return tyreID
+}
+
+func transferPath(tyreID uuid.UUID) string {
+	return "/api/tyres/" + tyreID.String() + "/transfer"
+}
+
+// tyreWhere reads a tyre's state and depot, and how many TRANSFERRED events
+// it holds, on the admin connection.
+func tyreWhere(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID) (state string, depot *uuid.UUID, transfers int) {
+	t.Helper()
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT t.state::text, t.current_depot_id,
+		        (SELECT count(*) FROM app.tyre_event e WHERE e.tyre_id = t.id AND e.type = 'TRANSFERRED')
+		   FROM app.tyre t WHERE t.id = $1`, tyreID).Scan(&state, &depot, &transfers))
+	return state, depot, transfers
+}
+
+// FR-FIT-011: a transfer moves the tyre's depot and records one append-only
+// event naming both depots and the actor (pilot audit B12).
+func TestTransferTyreMovesItAndRecordsTheEvent(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "transfer-happy")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	depotA, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
+	storeDepot, _ := plantDepotOfType(t, ctx, admin, tenantID, "STORE")
+	tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	rec := post(t, h, transferPath(tyreID), tenantID.String(), controller.String(),
+		fmt.Sprintf(`{"toDepotId":%q}`, storeDepot))
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Empty(t, rec.Body.String())
+
+	state, depot, transfers := tyreWhere(t, ctx, admin, tyreID)
+	require.Equal(t, "IN_STOCK", state)
+	require.NotNil(t, depot)
+	require.Equal(t, storeDepot, *depot)
+	require.Equal(t, 1, transfers)
+
+	var events int
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT count(*) FROM app.tyre_event WHERE tyre_id = $1`, tyreID).Scan(&events))
+	require.Equal(t, 1, events, "the transfer is the tyre's one event")
+	var typ, from, to, fromDepot, toDepot string
+	var reason *string
+	var createdBy uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT type, from_state::text, to_state::text, reason,
+		        payload ->> 'from_depot_id', payload ->> 'depot_id', created_by
+		   FROM app.tyre_event WHERE tyre_id = $1`, tyreID).
+		Scan(&typ, &from, &to, &reason, &fromDepot, &toDepot, &createdBy))
+	require.Equal(t, "TRANSFERRED", typ)
+	require.Equal(t, "IN_STOCK", from)
+	require.Equal(t, "IN_STOCK", to)
+	require.Nil(t, reason)
+	require.Equal(t, depotA.String(), fromDepot)
+	require.Equal(t, storeDepot.String(), toDepot)
+	require.Equal(t, controller, createdBy)
+}
+
+// FR-FIT-016 as amended (U253): a transfer takes the day and its reason as
+// Return to stock does, and the request's shape is refused before SQL
+// (ADR-0013 decision 5).
+func TestTransferTyreTakesTheDay(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "transfer-day")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	depotA, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
+	storeDepot, _ := plantDepotOfType(t, ctx, admin, tenantID, "STORE")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	day := tenantDateAgo(t, ctx, admin, tenantID, 2)
+	send := func(tyreID uuid.UUID, body string) *httptest.ResponseRecorder {
+		return post(t, h, transferPath(tyreID), tenantID.String(), controller.String(), body)
+	}
+
+	tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-DAY-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+	rec := send(tyreID, fmt.Sprintf(`{"toDepotId":%q,"occurredOn":%q,"backdateReason":"yard book"}`, storeDepot, day))
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	var at time.Time
+	var why *string
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT occurred_at, reason FROM app.tyre_event WHERE tyre_id = $1 AND type = 'TRANSFERRED'`,
+		tyreID).Scan(&at, &why))
+	require.True(t, tenantMidnight(t, ctx, admin, tenantID, day).Equal(at),
+		"the transfer landed at %s, not the tenant's start of %s", at, day)
+	require.NotNil(t, why)
+	require.Equal(t, "yard book", *why)
+
+	other := plantTyreAt(t, ctx, admin, tenantID, "XFER-DAY-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+	for _, tc := range []struct {
+		name string
+		body string
+		want refusalBody
+	}{
+		{"an earlier day with no reason", fmt.Sprintf(`{"toDepotId":%q,"occurredOn":%q}`, storeDepot, day),
+			refusalBody{Code: "TY014", Message: "a movement recorded for an earlier day records why"}},
+		{"a day that is not a date", fmt.Sprintf(`{"toDepotId":%q,"occurredOn":"2026-13-01"}`, storeDepot),
+			refusalBody{Code: "invalid_submission", Message: "occurredOn must be a date as YYYY-MM-DD"}},
+		{"no destination", `{}`,
+			refusalBody{Code: "invalid_submission", Message: "toDepotId must be a uuid"}},
+		{"a reason past the cap", fmt.Sprintf(`{"toDepotId":%q,"backdateReason":%q}`, storeDepot, strings.Repeat("x", 201)),
+			refusalBody{Code: "invalid_submission", Message: "backdateReason is too long"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := send(other, tc.body)
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			var ref refusalBody
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+			require.Equal(t, tc.want, ref)
+		})
+	}
+	var events int
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT count(*) FROM app.tyre_event WHERE tyre_id = $1`, other).Scan(&events))
+	require.Zero(t, events, "a refused transfer wrote no history")
+}
+
+// app.transfer_tyre's refusals (000075), each relayed as 422 with its own
+// message, since two branches share each code (docs/lessons.md, 2026-09-01).
+func TestTransferTyreRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state string
+		// atDestination puts the tyre at the depot it is sent to.
+		atDestination bool
+		// destination plants the depot named and returns its id and name.
+		destination func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string)
+		wantCode    string
+		// wantMessage is formatted with the destination's name.
+		wantMessage string
+	}{
+		{name: "a fitted tyre", state: "FITTED", destination: storeOf,
+			wantCode: "TY012", wantMessage: "this tyre is FITTED; only a tyre in stock is transferred"},
+		{name: "a removed casing", state: "REMOVED", destination: storeOf,
+			wantCode: "TY012", wantMessage: "this tyre is REMOVED; only a tyre in stock is transferred"},
+		{name: "to a retreader", state: "IN_STOCK",
+			destination: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
+				return plantDepotOfType(t, ctx, admin, tenantID, "RETREADER")
+			},
+			wantCode: "TY014", wantMessage: "%s is not an active depot or store"},
+		{name: "to a closed store", state: "IN_STOCK",
+			destination: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
+				id, name := plantDepotOfType(t, ctx, admin, tenantID, "STORE")
+				_, err := admin.Exec(ctx, `UPDATE app.depot SET active = false WHERE id = $1`, id)
+				require.NoError(t, err)
+				return id, name
+			},
+			wantCode: "TY014", wantMessage: "%s is not an active depot or store"},
+		{name: "to its own depot", state: "IN_STOCK", atDestination: true, destination: storeOf,
+			wantCode: "TY014", wantMessage: "this tyre is already at %s"},
+		{name: "to no depot in the fleet", state: "IN_STOCK",
+			destination: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
+				return uuid.New(), ""
+			},
+			wantCode: "TY014", wantMessage: "no such depot in this fleet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			s, admin := testStore(t, ctx)
+			tenantID, _ := plantTenant(t, ctx, admin, "transfer-refusal")
+			controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+			h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+			destID, destName := tc.destination(t, ctx, admin, tenantID)
+			var depot *uuid.UUID
+			switch {
+			case tc.atDestination:
+				depot = &destID
+			case tc.state != "FITTED":
+				home, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
+				depot = &home
+			}
+			tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-REF-"+uuid.NewString()[:8], tc.state, depot)
+
+			rec := post(t, h, transferPath(tyreID), tenantID.String(), controller.String(),
+				fmt.Sprintf(`{"toDepotId":%q}`, destID))
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			var ref refusalBody
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+			require.Equal(t, tc.wantCode, ref.Code)
+			want := tc.wantMessage
+			if strings.Contains(want, "%s") {
+				want = fmt.Sprintf(want, destName)
+			}
+			require.Equal(t, want, ref.Message)
+
+			state, gotDepot, transfers := tyreWhere(t, ctx, admin, tyreID)
+			require.Equal(t, tc.state, state)
+			require.Equal(t, depot, gotDepot, "a refused transfer moved nothing")
+			require.Zero(t, transfers)
+		})
+	}
+}
+
+func storeOf(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
+	return plantDepotOfType(t, ctx, admin, tenantID, "STORE")
+}
+
+// U90, D8: a depot manager moves any tyre in the fleet, not only one at
+// their own depots, as every asset write does (spec, The owner's answers).
+func TestTransferTyreIsTenantWideForADepotManager(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "transfer-manager")
+	depotA, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
+	depotB, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
+	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+	assignDepot(t, ctx, admin, tenantID, manager, depotA)
+	tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-MGR-"+uuid.NewString()[:8], "IN_STOCK", &depotB)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	rec := post(t, h, transferPath(tyreID), tenantID.String(), manager.String(),
+		fmt.Sprintf(`{"toDepotId":%q}`, depotA))
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	_, depot, _ := tyreWhere(t, ctx, admin, tyreID)
+	require.NotNil(t, depot)
+	require.Equal(t, depotA, *depot)
+}
+
+func TestTransferTyreIsCapabilityGated(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "transfer-gate")
+	depotA, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
+	storeDepot, _ := plantDepotOfType(t, ctx, admin, tenantID, "STORE")
+	tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-GATE-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	for _, role := range []auth.Role{auth.RoleTechnician, auth.RoleDriver} {
+		t.Run(string(role), func(t *testing.T) {
+			actor := plantUser(t, ctx, admin, tenantID, role)
+			rec := post(t, h, transferPath(tyreID), tenantID.String(), actor.String(),
+				fmt.Sprintf(`{"toDepotId":%q}`, storeDepot))
+			require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+			var ref refusalBody
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+			require.Equal(t, refusalBody{Code: "forbidden", Message: "this action is not permitted for this role"}, ref)
+		})
+	}
+	_, depot, transfers := tyreWhere(t, ctx, admin, tyreID)
+	require.Equal(t, &depotA, depot)
+	require.Zero(t, transfers)
+}
+
 // TYRE-208 F6: the dispatch refusals pinned here, not every refusal
-// app.dispatch_tyre raises (its in-force body is 000048's). Two rows never
+// app.dispatch_tyre raises (its in-force body is 000067's). Two rows never
 // reach the function: sentOn is refused in Go and an unknown destination at
 // the enum cast. Each case needs its own fixture (a shared one would not
 // distinguish an IN_STOCK casing from one AT_RETREADER already), so the

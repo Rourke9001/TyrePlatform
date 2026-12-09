@@ -167,6 +167,7 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		r.Post("/tyres/{tyreID}/dispose", disposeTyre(s))
 		r.Post("/tyres/{tyreID}/dispatch", dispatchTyre(s))
 		r.Post("/tyres/{tyreID}/return", returnTyreToStock(s))
+		r.Post("/tyres/{tyreID}/transfer", transferTyre(s))
 		r.Post("/tyres/{tyreID}/code-marked", markTyreCode(s))
 		r.Post("/tyre-receipts/{receiptID}/invoice", recordReceiptInvoice(s))
 		r.Post("/tyre-receipts/{receiptID}/list-price", applyReceiptListPrice(s))
