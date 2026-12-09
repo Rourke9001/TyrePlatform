@@ -64,6 +64,10 @@ coverage/
 docs/superpowers/plans/
 docs/HANDOFF_*.md
 
+# A personal register of wins, not documentation about the code, and the
+# repo is public (owner, 9 Dec 2026).
+docs/achievements.md
+
 # Run state for skills and the pipeline lead (TYRE-412): per-session and
 # per-machine, never documentation.
 .superpowers/
