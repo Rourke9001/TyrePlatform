@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InspectionPage } from "./InspectionPage";
+import { unitInspectionKey } from "./queryKeys";
 import type { InspectionDetail } from "../../api/inspections";
 import { forceMatchMedia } from "../../test/media";
 import {
@@ -413,6 +414,42 @@ describe("the inspection page", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
+  // WCAG 2.4.3: with no dialog opened at all, a voided read-back (a second
+  // manager's void) removes the button while it holds focus.
+  it("puts focus on the page heading when a voided read-back removes the button while it holds focus", async () => {
+    let voided = false;
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = requestedUrl(input);
+      if (url === PATH) {
+        const inspection = voided
+          ? { ...DETAIL.inspection, latest: false, state: "VOIDED", voidReason: "x" }
+          : DETAIL.inspection;
+        return Promise.resolve(respond(200, { ...DETAIL, inspection }));
+      }
+      throw new Error(`unstubbed ${url}`);
+    });
+    const client = testQueryClient();
+    renderWithActor(<InspectionPage unitId="u9" inspectionId="i1" />, {
+      capabilities: ["ViewFleet", "VoidInspection"],
+      withRouter: true,
+      client,
+    });
+
+    const button = await screen.findByRole("button", { name: "Void inspection" });
+    act(() => {
+      button.focus();
+    });
+    expect(button).toHaveFocus();
+
+    voided = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: unitInspectionKey("u9", "i1") });
+    });
+    await screen.findByText("Voided. Reason: x.");
+    expect(screen.queryByRole("button", { name: "Void inspection" })).toBeNull();
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
