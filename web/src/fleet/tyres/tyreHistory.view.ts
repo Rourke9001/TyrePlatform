@@ -122,6 +122,15 @@ function factsOf(e: TyreHistoryEntry, h: TyreHistoryRecord, f: HistoryFormat): F
     case "SENT_FOR_RETREAD":
     case "SENT_TO_BREAKDOWN_SUPPLIER":
       return [e.depotName && `To ${e.depotName}`];
+    // U286 answer 5: from the origin to the destination, or only where it
+    // went when the tyre had no depot on record.
+    case "TRANSFERRED":
+      if (e.depotName === null) return [];
+      return [
+        e.fromDepotName === null
+          ? `To ${e.depotName}`
+          : `From ${e.fromDepotName} to ${e.depotName}`,
+      ];
     case "RETREAD_RETURNED":
       return [
         e.depotName && `From ${e.depotName}`,

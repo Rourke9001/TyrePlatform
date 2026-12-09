@@ -268,6 +268,8 @@ export interface TyreHistoryEntry {
   recordedAt: string;
   recordedBy: string | null;
   depotName: string | null;
+  // A transfer's origin; its destination is depotName (FR-FIT-011).
+  fromDepotName: string | null;
   invoiceNumber: string | null;
   displayCode: string | null;
   marked: boolean;

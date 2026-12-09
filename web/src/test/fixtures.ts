@@ -751,6 +751,7 @@ export function tyreHistoryEntry(
     recordedAt: "2026-11-12T08:00:00Z",
     recordedBy: null,
     depotName: null,
+    fromDepotName: null,
     invoiceNumber: null,
     displayCode: null,
     marked: false,
