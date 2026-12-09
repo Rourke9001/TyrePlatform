@@ -105,8 +105,10 @@ func (d Daily) Run(ctx context.Context) error {
 
 // stillActive asks the listing again under the tenant's lock, so a tenant
 // suspended, closed or deleted after Tenants listed it, and before this
-// re-check, gets no task. A change committed after this re-check, while the
-// tenant's transaction runs, counts as after the run (spec section 4,
+// re-check, gets no task. A change to the tenant's state committed after the
+// re-check counts as after the run, but a step that reads the tenant's
+// timezone reads it in its own statement, so a timezone change committed
+// before that statement takes effect inside the run (spec section 4,
 // FR-TEN-009, ADR-0025).
 const stillActive = `SELECT EXISTS (SELECT 1 FROM app.active_tenant_ids() AS id WHERE id = app.current_tenant_id())`
 
