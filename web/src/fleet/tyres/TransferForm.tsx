@@ -82,8 +82,10 @@ export function TransferForm({
         await transferTyre(tyre.id, vars.body);
       } catch (err) {
         // A refusal such as "already at X" means the row is stale, so the
-        // register is read again and its Location catches up.
-        if (staleRow(err)) {
+        // register is read again and its Location catches up. A TY012 waits
+        // for the close: the refetched row offers no Transfer once the tyre
+        // left stock, and would unmount the refusal with the form.
+        if (staleRow(err) && err.code === "TY014") {
           void queryClient.invalidateQueries({ queryKey: tyresKey(tenantKey) });
         }
         throw err;
@@ -112,6 +114,9 @@ export function TransferForm({
   // from before.
   function toggleOpen() {
     if (open) {
+      if (staleRow(transfer.error) && transfer.error.code === "TY012") {
+        void queryClient.invalidateQueries({ queryKey: tyresKey(tenantKey) });
+      }
       clear();
       transfer.reset();
     }
@@ -185,10 +190,15 @@ export function TransferForm({
           <Button type="submit" disabled={chosen === undefined || transfer.isPending}>
             {transfer.isPending ? "Transferring…" : "Transfer tyre"}
           </Button>
+        </form>
+      )}
 
+      {/* Outside the form, which a refetch that leaves no choice unmounts. */}
+      {open && (
+        <>
           <RefusalAlert message={refused} />
           <RefusalAlert error={transfer.error} wording={TRANSFER_WORDING} />
-        </form>
+        </>
       )}
     </div>
   );

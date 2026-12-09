@@ -250,6 +250,37 @@ describe("transferring a tyre in stock", () => {
     expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(true);
   });
 
+  // A refetch can leave no choice at all; the refusal that explains why
+  // stays beside the note that says so.
+  it("keeps the refusal when a refetch leaves no destination to choose", async () => {
+    stub(DEPOTS, () =>
+      Promise.resolve(
+        respond(422, { code: "TY014", message: "Durban is not an active depot or store" }),
+      ),
+    );
+    const client = testQueryClient();
+    const user = userEvent.setup();
+    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await screen.findByRole("alert");
+
+    act(() => {
+      client.setQueryData(
+        depotsKey("tenant-a"),
+        DEPOTS.filter((d) => d.id === "d1"),
+      );
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "No other depot or store to transfer to.",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Durban is not an active depot or store");
+  });
+
   // Only a stale-row refusal reads the register again: an outage or a lost
   // sign-in says nothing about the row, and a refetch that fails too would
   // swap the table for its error banner.
