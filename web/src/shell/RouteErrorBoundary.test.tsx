@@ -546,6 +546,21 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     ).toHaveTextContent("1 captured position will be lost.");
   });
 
+  // F2: a draft with no fleet number can be any vehicle's, so the question
+  // does not say "this vehicle" as if it were the one on screen.
+  it("asks about the inspection, not a vehicle, when the draft holds no fleet number", async () => {
+    const user = userEvent.setup();
+    const startedAt = new Date(Date.now() - 3_600_000).toISOString();
+    await seedDraft({ startedAt, patch: { fleetNumber: null } });
+    const client = testQueryClient();
+    client.setQueryData(captureContextQuery("v1", startedAt).queryKey, throwingContext);
+    renderAt("/capture/v1", capturePage(), { client });
+    await tryAgain(user);
+
+    await user.click(await screen.findByRole("button", { name: "Discard this inspection" }));
+    expect(screen.getByRole("group", { name: "Discard this inspection?" })).toBeInTheDocument();
+  });
+
   it.each([
     ["with no draft on the phone", () => Promise.resolve()],
     ["for another driver's draft", () => seedDraft({ driverSubject: "oid-driver-2" })],
