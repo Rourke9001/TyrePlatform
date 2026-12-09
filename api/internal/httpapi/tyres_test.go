@@ -1755,6 +1755,67 @@ func TestListTyresCarriesTheLocation(t *testing.T) {
 	}
 }
 
+// listedDepot is one tyre's Location on GET /api/tyres, as id and name.
+func listedDepot(t *testing.T, h http.Handler, tenantID, actor, tyreID uuid.UUID) (*string, *string) {
+	t.Helper()
+	rec := get(t, h, "/api/tyres", tenantID.String(), actor.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body tyresListBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	for _, ty := range body.Tyres {
+		if ty.ID == tyreID.String() {
+			return ty.DepotID, ty.DepotName
+		}
+	}
+	require.Failf(t, "tyre not listed", "%s is not on the register", tyreID)
+	return nil, nil
+}
+
+// A casing taken back from the breakdown supplier keeps the supplier as its
+// depot (000067:1157-1159), and a supplier is not where stock is held, so
+// the register names no depot and a transfer records no origin (spec, Lead's
+// call 13; CR-1).
+func TestTransferAfterTheBreakdownSupplierHasNoOrigin(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "transfer-after-supplier")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	supplier, supplierName := plantDepotOfType(t, ctx, admin, tenantID, "BREAKDOWN_SUPPLIER")
+	storeDepot, storeName := plantDepotOfType(t, ctx, admin, tenantID, "STORE")
+	tyreID := plantRemovedTyre(t, ctx, admin, tenantID, "XFER-SUP-"+uuid.NewString()[:8])
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	out := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
+		fmt.Sprintf(`{"destination":"AT_BREAKDOWN_SUPPLIER","depotId":%q}`, supplier))
+	require.Equal(t, http.StatusCreated, out.Code, out.Body.String())
+	// Away at the supplier, the supplier is where the casing is.
+	_, name := listedDepot(t, h, tenantID, controller, tyreID)
+	require.NotNil(t, name)
+	require.Equal(t, supplierName, *name)
+
+	back := post(t, h, "/api/tyres/"+tyreID.String()+"/return", tenantID.String(), controller.String(), `{}`)
+	require.Equal(t, http.StatusNoContent, back.Code, back.Body.String())
+	_, depot, _ := tyreWhere(t, ctx, admin, tyreID)
+	require.Equal(t, &supplier, depot, "the return kept the supplier on record (000067:1157-1159)")
+	id, name := listedDepot(t, h, tenantID, controller, tyreID)
+	require.Nil(t, id, "a tyre in stock lists the supplier's id")
+	require.Nil(t, name, "a tyre in stock lists the supplier as its location")
+
+	rec := post(t, h, transferPath(tyreID), tenantID.String(), controller.String(),
+		fmt.Sprintf(`{"toDepotId":%q}`, storeDepot))
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	var fromDepot *string
+	var fromIsNull bool
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT payload ->> 'from_depot_id', payload -> 'from_depot_id' = 'null'::jsonb
+		   FROM app.tyre_event WHERE tyre_id = $1 AND type = 'TRANSFERRED'`, tyreID).Scan(&fromDepot, &fromIsNull))
+	require.Nil(t, fromDepot, "the transfer recorded the supplier as its origin")
+	require.True(t, fromIsNull, "the event's origin key is present and null, as a placing transfer's is")
+	_, name = listedDepot(t, h, tenantID, controller, tyreID)
+	require.NotNil(t, name)
+	require.Equal(t, storeName, *name)
+}
+
 // FR-FIT-011: a transfer moves the tyre's depot and records one append-only
 // event naming both depots and the actor (pilot audit B12).
 func TestTransferTyreMovesItAndRecordsTheEvent(t *testing.T) {

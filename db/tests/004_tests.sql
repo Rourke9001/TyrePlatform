@@ -20909,7 +20909,7 @@ BEGIN
   RAISE NOTICE 'PASS  91a app.transfer_tyre is invoker, pinned and run by app_rw alone, TRANSFERRED is in the vocabulary, and the history is an invoker view ending in from_depot_name';
 END $$;
 
-\echo '== 91b to 91i. a transfer, each refusal, the day rule, the history and another fleet (as BAC, rolled back)'
+\echo '== 91b to 91j. a transfer, each refusal, the day rule, the history, another fleet, and a transfer out of a supplier (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20918,6 +20918,7 @@ DECLARE
   nomsa   constant uuid := md5('controller1')::uuid;
   tz text; today date; got text; words text; n int;
   v_st uuid; v_rt uuid; v_cl uuid; v_a uuid; v_nd uuid; v_x uuid; v_rm uuid; v_d uuid;
+  v_sup uuid; v_bs uuid; v_ir uuid;
   v_before jsonb; v_after jsonb; fit_before text;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
@@ -21118,6 +21119,34 @@ BEGIN
            bac, v_x, 'TRANSFERED', 'IN_STOCK', 'IN_STOCK'),
     '23514 new row for relation "tyre_event" violates check constraint "tyre_event_type_in_vocabulary"');
   RAISE NOTICE 'PASS  91i a type outside the vocabulary is refused';
+
+  -- 91j. A casing taken back from the breakdown supplier keeps the supplier
+  -- on record (000067:1157-1159), and a supplier is not a depot or store, so
+  -- the transfer places the tyre and names no origin (spec, Lead's call 13;
+  -- CR-1). A tyre in stock planted at a retreader reads the same.
+  INSERT INTO app.depot (tenant_id, name, type) VALUES (bac, 'T91 Roadside', 'BREAKDOWN_SUPPLIER')
+  RETURNING id INTO v_sup;
+  v_bs := pg_temp.t91_tyre('bs', 'REMOVED', jhb);
+  PERFORM app.dispatch_tyre(v_bs, 'AT_BREAKDOWN_SUPPLIER', v_sup);
+  PERFORM app.return_tyre_to_stock(v_bs);
+  IF (SELECT t.current_depot_id FROM app.tyre t WHERE t.id = v_bs) IS DISTINCT FROM v_sup THEN
+    RAISE EXCEPTION 'FAIL 91j: the return no longer keeps the supplier, so the probe below proves nothing';
+  END IF;
+  PERFORM app.transfer_tyre(v_bs, v_st);
+  v_ir := pg_temp.t91_tyre('ir', 'IN_STOCK', v_rt);
+  PERFORM app.transfer_tyre(v_ir, jhb);
+  SELECT string_agg(format('%s:%s/%s/%s', t.display_code, e.payload -> 'from_depot_id',
+                           e.payload ->> 'depot_id' = t.current_depot_id::text,
+                           COALESCE(h.from_depot_name, 'null')), ',' ORDER BY t.display_code)
+    INTO got
+    FROM app.tyre t
+    JOIN app.tyre_event e ON e.tyre_id = t.id AND e.type = 'TRANSFERRED'
+    JOIN app.v_tyre_history h ON h.entry_id = 'event:' || e.id
+   WHERE t.id IN (v_bs, v_ir);
+  IF got IS DISTINCT FROM 'T91-BS:null/t/null,T91-IR:null/t/null' THEN
+    RAISE EXCEPTION 'FAIL 91j: the transfers out of a supplier and a retreader read %, not two placings with no origin', COALESCE(got, 'no event');
+  END IF;
+  RAISE NOTICE 'PASS  91j a tyre in stock whose depot on record is not a depot or store transfers as a placing, with no origin';
 END $$;
 ROLLBACK;
 

@@ -189,7 +189,10 @@ func listTyres(s *store.Store) http.HandlerFunc {
 			// FR-TYR-012: the depot joined is where the tyre is held. A fitted
 			// tyre is on a unit, and a disposed one keeps the depot it left
 			// (app.dispose_tyre changes the state only, 000031:162-226), so
-			// neither row names a depot (spec, Lead's call 13).
+			// neither row names a depot. A tyre in stock is held only at a depot
+			// or store: one taken back from the supplier keeps the supplier on
+			// record (000067:1157-1159), as app.transfer_tyre reads it too
+			// (spec, Lead's call 13).
 			sql := `SELECT t.id, t.display_code, t.state::text, t.status::text,
 			               t.retread_count, s.name, b.name, p.name,
 			               t.received_date::text, (v.tyre_id IS NOT NULL),
@@ -210,7 +213,8 @@ func listTyres(s *store.Store) http.HandlerFunc {
 			          LEFT JOIN app.v_tyre_code_to_mark  m ON m.tyre_id = t.id
 			          LEFT JOIN app.v_tyre_valuation    tv ON tv.tyre_id = t.id
 			          LEFT JOIN app.depot               dp ON dp.id = t.current_depot_id
-			                                              AND t.state NOT IN ('FITTED', 'SCRAPPED', 'SOLD', 'LOST')`
+			                                              AND t.state NOT IN ('FITTED', 'SCRAPPED', 'SOLD', 'LOST')
+			                                              AND (t.state <> 'IN_STOCK' OR dp.type IN ('DEPOT', 'STORE'))`
 			var args []any
 			switch {
 			case code != "":

@@ -31,6 +31,7 @@ DECLARE
   stamp timestamptz;
   ty    app.tyre;
   dep   app.depot;
+  held  uuid;
 BEGIN
   -- The lock serialises two transfers of one tyre, so the second reads the
   -- depot the first set and is refused as already there.
@@ -55,9 +56,15 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'TY014',
       MESSAGE = format('%s is not an active depot or store', dep.name);
   END IF;
+  -- A casing taken back from the supplier keeps the supplier on record
+  -- (000067:1157-1159), and a supplier is not where stock is held, so only a
+  -- depot or store is an origin; anything else transfers as a placing
+  -- (spec, Lead's call 13; U286 answer 6).
+  SELECT d.id INTO held FROM app.depot d
+   WHERE d.id = ty.current_depot_id AND d.type IN ('DEPOT', 'STORE');
   -- An event that moves nothing would be a false line in an append-only
   -- history (spec, Lead's call 6).
-  IF dep.id = ty.current_depot_id THEN
+  IF dep.id = held THEN
     RAISE EXCEPTION USING ERRCODE = 'TY014',
       MESSAGE = format('this tyre is already at %s', dep.name);
   END IF;
@@ -77,7 +84,7 @@ BEGIN
           'IN_STOCK', 'IN_STOCK', NULLIF(btrim(COALESCE(p_backdate_reason, '')), ''),
           -- depot_id names the destination because the history view already
           -- resolves that key (000071:109-112).
-          jsonb_build_object('from_depot_id', ty.current_depot_id, 'depot_id', p_to_depot));
+          jsonb_build_object('from_depot_id', held, 'depot_id', p_to_depot));
 END $$;
 
 -- Run by app_rw alone, as every invoker function since 000067 is (000067:259-270;
