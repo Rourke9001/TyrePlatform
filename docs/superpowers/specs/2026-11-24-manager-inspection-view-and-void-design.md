@@ -245,6 +245,15 @@ or stamps, so a raw insert can plant a row already `VOIDED` with stamps of
 its own. No route does, since submit writes `SYNCED` (`000060:1006`). They
 are read only when the state is `VOIDED`.
 
+*Rider, 9 Dec 2026 (TYRE-487 line 3, AO-M1): "nothing checks an insert's
+state" is too broad. One check reads an inserted row's state,
+`void_has_reason` (`db/migrations/000001_init.up.sql:340`), which refuses a
+`VOIDED` row with no reason. Nothing checks an insert's stamps, and no
+trigger judges an insert's state (`inspection_audited` only records it,
+`000040:675`; the other row triggers are `BEFORE UPDATE`, `000017:235` and
+`000040:628-629`), so a raw insert can still plant a `VOIDED` row with a
+reason and stamps of its own.*
+
 **An inspection's readings.** One row per reading. Columns: the tenant, the
 inspection, the unit, the reading, the position (id, code, sequence, axle
 number, axle class, side, slot, spare flag), the tyre's id and display code,
