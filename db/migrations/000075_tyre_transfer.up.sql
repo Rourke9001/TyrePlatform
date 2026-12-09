@@ -68,14 +68,15 @@ BEGIN
 
   -- tyre_audited records the depot change (000056:89-91).
   UPDATE app.tyre t SET current_depot_id = p_to_depot WHERE t.id = p_tyre;
-  -- depot_id names the destination because the history view already
-  -- resolves that key (000071:109-112). created_by defaults to the bound
-  -- actor (000017:265-271). A transfer has no reason of its own, so the
-  -- back-date reason is the event's, as a return's is.
+  -- created_by defaults to the bound actor (000017:265-271).
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,
                               from_state, to_state, reason, payload)
   VALUES (app.current_tenant_id(), p_tyre, 'TRANSFERRED', stamp,
+          -- A transfer has no reason of its own, so the back-date reason is
+          -- the event's, as a return's is (FR-FIT-016).
           'IN_STOCK', 'IN_STOCK', NULLIF(btrim(COALESCE(p_backdate_reason, '')), ''),
+          -- depot_id names the destination because the history view already
+          -- resolves that key (000071:109-112).
           jsonb_build_object('from_depot_id', ty.current_depot_id, 'depot_id', p_to_depot));
 END $$;
 

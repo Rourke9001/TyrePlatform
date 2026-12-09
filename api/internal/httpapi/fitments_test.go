@@ -848,8 +848,8 @@ func TestFitmentSurfaceEndpointsAreCapabilityGated(t *testing.T) {
 		// units.go listDepots: require(a, auth.ViewFleet), since the
 		// dashboard's depot filter is a read a TECHNICIAN must reach
 		// (FR-DSH-011, U42). The TECHNICIAN row proves the gate is ViewFleet
-		// and not ManageAssets; holding no depot, the technician now reads
-		// only their own depots, none (FR-AUT-023).
+		// and not ManageAssets; holding no depot, the technician reads only
+		// their own depots, none (FR-AUT-023).
 		{"depots admit a technician", http.MethodGet, "/api/depots", "", technician, http.StatusOK},
 		{"depots refuse a driver", http.MethodGet, "/api/depots", "", driver, http.StatusForbidden},
 
