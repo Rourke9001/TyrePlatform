@@ -586,6 +586,15 @@ preflight "$work/empty" MIGRATE="MSYS_NO_PATHCONV=1 $env_migrate" -- migrate
 ok "M5 a MIGRATE that starts with an assignment stops naming MIGRATE and the assignment"
 preflight "$work/empty" MIGRATE='docker compose run --rm migrate -path=/migrations' -- migrate
 [ "$rc" -eq 1 ] && [[ "$out" == *MIGRATE* && "$out" == *docker* ]]; ok "M5 a docker MIGRATE stops"
+# The recipe takes MIGRATE's first word alone and the test runs it unquoted,
+# so a word the shell would expand, unquote or wrap cannot be the binary.
+for first in '~/go/bin/migrate' "'/root/go/bin/migrate'" '"/root/go/bin/migrate"' \
+  'env /root/go/bin/migrate' 'timeout 600 /root/go/bin/migrate'; do
+  preflight "$work/empty" MIGRATE="$first -path=db/migrations" -- migrate
+  word=${first%% *}
+  [ "$rc" -eq 1 ] && [ "$(count_of "$out" '')" -eq 1 ] && [[ "$out" == *MIGRATE* && "$out" == *"$word"* ]]
+  ok "M7 a MIGRATE that starts with $word stops naming MIGRATE and the word"
+done
 
 # A real make db-provision-test CLOUD=1 up to the test's first migrate. Each
 # stub records its arguments to <name>.rec; the environment's binary, off
