@@ -1727,6 +1727,31 @@ describe("what the done screen says a queued submit waits on", () => {
     ).toBeInTheDocument();
     expect(await db.table("outbox").count()).toBe(1);
   });
+
+  // F4: the entry is queued once queueDraft resolves, so a send that fails
+  // after it leaves nothing for the driver to retry from Review.
+  it("lands on the saved screen, and raises nothing, when the send fails after the queue write", async () => {
+    const user = newUser();
+    stubApi(201);
+    renderFlow();
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    // queueDraft only puts, so reading the entry back is what fails.
+    vi.spyOn(db.table("outbox"), "get").mockRejectedValue(new Error("blocked"));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+
+    expect(await screen.findByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Your inspection is saved on this phone and will send when the signal returns.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /submit inspection/i })).toBeNull();
+    expect(readStorageFaults().degraded).toBe(false);
+    expect(await db.table("outbox").count()).toBe(1);
+  });
 });
 
 const UNAVAILABLE =
