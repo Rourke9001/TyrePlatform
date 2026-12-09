@@ -532,22 +532,22 @@ func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
 	require.False(t, blocksAnother(ctx, a), "nothing waits yet")
 
 	bConn := connect()
-	released := make(chan struct{})
-	go func() {
-		defer close(released)
+	// Joined after bConn's close is registered, so B ends before it closes
+	// on a run that stops early (TYRE-487 R4).
+	released := goJoined(t, func() {
 		b, err := bConn.Begin(ctx)
 		if err != nil {
 			return
 		}
 		defer b.Rollback(ctx) //nolint:errcheck // read only
 		_, _ = b.Exec(ctx, lockRow, tenant)
-	}()
+	})
 	require.Eventually(t, func() bool { return blocksAnother(ctx, a) }, 5*time.Second, 20*time.Millisecond,
 		"B never waited on A")
 
 	require.False(t, blocksAnother(ctx, c), "C holds nothing, so no session waits on it")
 	require.NoError(t, a.Rollback(ctx))
-	<-released
+	released()
 }
 
 // cleanupRecorder records the cleanups goJoined registers, so a test can
