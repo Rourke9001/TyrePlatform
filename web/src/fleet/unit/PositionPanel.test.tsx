@@ -39,6 +39,8 @@ const STOCK: Tyre[] = [
     awaitingCost: false,
     receiptId: null,
     codePending: false,
+    depotId: null,
+    depotName: null,
   },
   {
     id: "t8",
@@ -53,6 +55,8 @@ const STOCK: Tyre[] = [
     awaitingCost: false,
     receiptId: null,
     codePending: false,
+    depotId: null,
+    depotName: null,
   },
 ];
 

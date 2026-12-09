@@ -1,0 +1,270 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+
+import { TransferForm } from "./TransferForm";
+import type { Tyre } from "../../api/tyres";
+import { renderWithActor, requestedUrl, respond, sentBody } from "../../test/fixtures";
+
+function tyre(overrides: Partial<Tyre> = {}): Tyre {
+  return {
+    id: "t1",
+    displayCode: "POS1",
+    state: "IN_STOCK",
+    status: "OK",
+    retreadCount: 0,
+    sizeName: "295/80R22.5",
+    brandName: "Bridgestone",
+    patternName: "R150",
+    receivedDate: "2026-01-05",
+    awaitingCost: false,
+    receiptId: null,
+    codePending: false,
+    depotId: "d1",
+    depotName: "Johannesburg",
+    ...overrides,
+  };
+}
+
+// A deferred whose executor assigns the resolver, released before the test
+// ends (docs/lessons.md, 31 Aug 2026).
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+const DEPOTS = [
+  { id: "d1", name: "Johannesburg", type: "DEPOT" },
+  { id: "d2", name: "Durban", type: "DEPOT" },
+  { id: "s1", name: "Main Store", type: "STORE" },
+  { id: "r1", name: "Retread Co", type: "RETREADER" },
+  { id: "b1", name: "Roadside", type: "BREAKDOWN_SUPPLIER" },
+];
+
+const TRANSFER_URL = "/api/tyres/t1/transfer";
+
+// Every request is answered here: the depot list, and the transfer with
+// whatever the case hands in.
+function stub(depots: unknown = DEPOTS, transfer: () => Promise<Response> = noContent) {
+  vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+    const url = requestedUrl(input);
+    if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, depots));
+    if (url === TRANSFER_URL) return transfer();
+    return Promise.resolve(respond(404, { code: "not_found", message: "no such endpoint" }));
+  });
+}
+
+function noContent(): Promise<Response> {
+  return Promise.resolve(new Response(null, { status: 204 }));
+}
+
+function calls(url: string): number[] {
+  return vi
+    .mocked(fetch)
+    .mock.calls.flatMap(([input], i) => (requestedUrl(input).startsWith(url) ? [i] : []));
+}
+
+function renderForm(t: Tyre = tyre(), onSuccess?: (depotName: string) => void) {
+  return renderWithActor(<TransferForm tyre={t} tenantKey="tenant-a" onSuccess={onSuccess} />);
+}
+
+async function open(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Transfer" }));
+  return screen.findByRole("combobox", { name: "Destination for POS1" });
+}
+
+async function offered(picker: HTMLElement): Promise<string[]> {
+  await within(picker).findByRole("option", { name: "Choose…" });
+  return within(picker)
+    .getAllByRole("option")
+    .map((o) => o.textContent ?? "");
+}
+
+describe("transferring a tyre in stock", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // The register loads no depot list until a transfer is opened.
+  it("reads no depots and shows no picker until Transfer is opened", async () => {
+    stub();
+    const user = userEvent.setup();
+    renderForm();
+
+    const toggle = screen.getByRole("button", { name: "Transfer" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "Destination for POS1" })).toBeNull();
+    expect(calls("/api/depots")).toHaveLength(0);
+
+    await open(user);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  // The choices are display: active depots and stores other than the tyre's
+  // own; app.transfer_tyre decides (docs/lessons.md, 2026-11-05).
+  it("offers the other depots and stores, never the tyre's own or a supplier", async () => {
+    stub();
+    const user = userEvent.setup();
+    renderForm();
+
+    expect(await offered(await open(user))).toEqual(["Choose…", "Durban", "Main Store"]);
+  });
+
+  it("offers every depot and store to a tyre with no depot on record", async () => {
+    stub();
+    const user = userEvent.setup();
+    renderForm(tyre({ depotId: null, depotName: null }));
+
+    expect(await offered(await open(user))).toEqual([
+      "Choose…",
+      "Johannesburg",
+      "Durban",
+      "Main Store",
+    ]);
+  });
+
+  it("sends the destination and hands its name up once the transfer is recorded", async () => {
+    stub();
+    const onSuccess = vi.fn();
+    const user = userEvent.setup();
+    renderForm(tyre(), onSuccess);
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledWith("Durban");
+    const [post] = calls(TRANSFER_URL);
+    expect(post).toBeDefined();
+    expect(sentBody(post ?? -1)).toStrictEqual({ toDepotId: "d2" });
+  });
+
+  it("shows the server's refusal in its words, and the general sentence for an unknown one", async () => {
+    let answer = respond(422, { code: "TY014", message: "this tyre is already at Durban" });
+    stub(DEPOTS, () => Promise.resolve(answer));
+    const user = userEvent.setup();
+    renderForm();
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("this tyre is already at Durban");
+
+    answer = respond(500, { code: "boom", message: "unrecognised" });
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/could not be transferred/i),
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/unrecognised/i);
+  });
+
+  it("says there is nowhere to go when the fleet has no other depot or store", async () => {
+    stub([
+      { id: "d1", name: "Johannesburg", type: "DEPOT" },
+      { id: "r1", name: "Retread Co", type: "RETREADER" },
+    ]);
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole("button", { name: "Transfer" }));
+
+    expect(await screen.findByText("No other depot or store to transfer to.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transfer tyre" })).toBeNull();
+  });
+
+  // A double click or a second submit while the first is in flight sends
+  // one request: a transfer is an event, written once (rule 3).
+  it("sends once while a transfer is in flight", async () => {
+    const inFlight = deferred<Response>();
+    stub(DEPOTS, () => inFlight.promise);
+    const onSuccess = vi.fn();
+    const user = userEvent.setup();
+    renderForm(tyre(), onSuccess);
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "s1");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+
+    const pending = await screen.findByRole("button", { name: "Transferring…" });
+    expect(pending).toBeDisabled();
+    const form = pending.closest("form");
+    if (form === null) throw new Error("no transfer form");
+    fireEvent.submit(form);
+
+    inFlight.resolve(new Response(null, { status: 204 }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(calls(TRANSFER_URL)).toHaveLength(1);
+  });
+
+  it("offers a retry when the depots do not load, and reads them again", async () => {
+    let failed = false;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      if (requestedUrl(input).startsWith("/api/depots") && !failed) {
+        failed = true;
+        return Promise.resolve(respond(500, { code: "boom", message: "down" }));
+      }
+      return Promise.resolve(respond(200, DEPOTS));
+    });
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole("button", { name: "Transfer" }));
+    expect(await screen.findByText("Depots didn't load")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    const picker = await screen.findByRole("combobox", { name: "Destination for POS1" });
+    expect(await offered(picker)).toEqual(["Choose…", "Durban", "Main Store"]);
+    expect(calls("/api/depots")).toHaveLength(2);
+  });
+});
+
+// FR-FIT-016 as amended (U253): today stays one click; an earlier day says
+// why, and a reason of only spaces is no reason.
+describe("transferring a tyre for an earlier day", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+    vi.useFakeTimers({ now: new Date("2026-11-25T10:00:00Z"), toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks why for an earlier day and sends the day with the reason", async () => {
+    stub();
+    const user = userEvent.setup();
+    renderForm();
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    fireEvent.change(screen.getByLabelText("Occurred on"), { target: { value: "2026-11-20" } });
+    const why = screen.getByRole("textbox", { name: "Why it is recorded late" });
+    await user.type(why, "  ");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Say why this movement is recorded for an earlier day.",
+    );
+    expect(calls(TRANSFER_URL)).toHaveLength(0);
+
+    await user.clear(why);
+    await user.type(why, "yard book");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+    await waitFor(() => expect(calls(TRANSFER_URL)).toHaveLength(1));
+    expect(sentBody(calls(TRANSFER_URL)[0] ?? -1)).toStrictEqual({
+      toDepotId: "d2",
+      occurredOn: "2026-11-20",
+      backdateReason: "yard book",
+    });
+  });
+});
