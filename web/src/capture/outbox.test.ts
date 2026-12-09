@@ -437,6 +437,26 @@ describe("the outbox", () => {
     expect(logged).toHaveBeenCalledWith("the outbox could not be read or written");
     expect((await listOutbox()).map((e) => e.clientUuid)).toEqual([entry.clientUuid]);
   });
+
+  // TYRE-487 R3: a fault on one entry's send does not hold back the rest.
+  it("sends the entries after one whose send faults", async () => {
+    const api = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: () => Promise.resolve({ inspectionId: "i1" }),
+    });
+    vi.stubGlobal("fetch", api);
+    await queueOne();
+    await queueOne();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(db.table("outbox"), "get").mockRejectedValueOnce(new Error("blocked"));
+
+    await expect(flushOutbox()).resolves.toBeUndefined();
+
+    expect(logged).toHaveBeenCalledWith("the outbox could not be read or written");
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(await listOutbox()).toHaveLength(1);
+  });
 });
 
 describe("isStale", () => {
