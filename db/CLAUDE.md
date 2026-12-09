@@ -29,10 +29,11 @@ each state, which `app_login` cannot, and probes `app_job` after `SET LOCAL
 ROLE`: the tenant listing, and that row security binds it (TYRE-371). P31
 plants grants, role settings and a parameter privilege on `app_job` and
 shows section 80's check of them names each, since check 4 sweeps the app
-login's table and column write rights alone and no suite file logs in as
-`app_job`. P34 edits and back-dates a `configuration` and a
-`target_pressure` row as `postgres`, which no grant binds, and P35 removes
-a configured key, which only a superuser can once rows are written once.
+login's UPDATE, DELETE and TRUNCATE rights on every table but reads INSERT on
+eight named tables only, and no suite file logs in as `app_job`. P34 edits
+and back-dates a `configuration` and a `target_pressure` row as `postgres`,
+which no grant binds, and P35 removes a configured key, which only a
+superuser can once rows are written once.
 P36 plants a fleet with no pressure targets and probes U268's first-row
 rule as `app_login`, and P37 proves each first-row check names its tenant,
 as `postgres`, since row security hides the other fleet from `app_login`.
