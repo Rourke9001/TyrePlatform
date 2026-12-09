@@ -37,7 +37,9 @@ type tyreBody struct {
 	CasingValue   *string `json:"casingValue"`
 	ReceiptID     *string `json:"receiptId"`
 	// A pointer, so a response that carries no flag reads nil, not false.
-	CodePending *bool `json:"codePending"`
+	CodePending *bool   `json:"codePending"`
+	DepotID     *string `json:"depotId"`
+	DepotName   *string `json:"depotName"`
 }
 
 type tyresListBody struct {
@@ -1710,6 +1712,47 @@ func tyreWhere(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.U
 		        (SELECT count(*) FROM app.tyre_event e WHERE e.tyre_id = t.id AND e.type = 'TRANSFERRED')
 		   FROM app.tyre t WHERE t.id = $1`, tyreID).Scan(&state, &depot, &transfers))
 	return state, depot, transfers
+}
+
+// FR-TYR-012: the register names where a tyre is held, and nothing where it
+// is not: a fitted tyre is on a unit, and a disposed one keeps the depot it
+// left, which would be a false location (spec, Lead's call 13).
+func TestListTyresCarriesTheLocation(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "tyres-location")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	storeDepot, storeName := plantDepotOfType(t, ctx, admin, tenantID, "STORE")
+	suffix := uuid.NewString()[:8]
+	plantTyreAt(t, ctx, admin, tenantID, "LOC-STOCK-"+suffix, "IN_STOCK", &storeDepot)
+	plantTyreAt(t, ctx, admin, tenantID, "LOC-NONE-"+suffix, "IN_STOCK", nil)
+	plantTyreAt(t, ctx, admin, tenantID, "LOC-SOLD-"+suffix, "SOLD", &storeDepot)
+	plantTyreAt(t, ctx, admin, tenantID, "LOC-SCRAP-"+suffix, "SCRAPPED", &storeDepot)
+	plantTyreAt(t, ctx, admin, tenantID, "LOC-LOST-"+suffix, "LOST", &storeDepot)
+	// A raw write's leftover: every write that fits a tyre clears its depot.
+	plantTyreAt(t, ctx, admin, tenantID, "LOC-FIT-"+suffix, "FITTED", &storeDepot)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	rec := get(t, h, "/api/tyres", tenantID.String(), controller.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"depotId":null`, "an absent location is null, not a missing key")
+	var body tyresListBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	byCode := map[string]tyreBody{}
+	for _, ty := range body.Tyres {
+		byCode[ty.DisplayCode] = ty
+	}
+	require.Len(t, byCode, 6)
+	stock := byCode["LOC-STOCK-"+suffix]
+	require.NotNil(t, stock.DepotID)
+	require.Equal(t, storeDepot.String(), *stock.DepotID)
+	require.NotNil(t, stock.DepotName)
+	require.Equal(t, storeName, *stock.DepotName)
+	for _, code := range []string{"LOC-NONE-", "LOC-SOLD-", "LOC-SCRAP-", "LOC-LOST-", "LOC-FIT-"} {
+		ty := byCode[code+suffix]
+		require.Nil(t, ty.DepotID, "%s names a depot id", code)
+		require.Nil(t, ty.DepotName, "%s names a depot", code)
+	}
 }
 
 // FR-FIT-011: a transfer moves the tyre's depot and records one append-only

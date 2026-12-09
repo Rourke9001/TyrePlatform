@@ -47,6 +47,7 @@ type tyreHistoryEntryJSON struct {
 	RecordedAt          string    `json:"recordedAt"`
 	RecordedBy          *string   `json:"recordedBy"`
 	DepotName           *string   `json:"depotName"`
+	FromDepotName       *string   `json:"fromDepotName"`
 	InvoiceNumber       *string   `json:"invoiceNumber"`
 	DisplayCode         *string   `json:"displayCode"`
 	Marked              bool      `json:"marked"`
@@ -182,7 +183,7 @@ func loadTyreHistory(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]tyreHistor
 		       COALESCE(h.anatomy::text[], '{}'), h.orientation_known, h.pressure_kpa,
 		       h.pressure_temperature::text, COALESCE(h.damage_flag, false), h.damage_type,
 		       h.wear_pattern, h.note, h.void_reason, h.voided_by_name, h.voided_at,
-		       COALESCE(h.fitment_differs, false)
+		       COALESCE(h.fitment_differs, false), h.from_depot_name
 		  FROM app.v_tyre_history h
 		 WHERE h.tyre_id = $1
 		 ORDER BY h.occurred_at DESC, h.recorded_at DESC, h.kind_rank DESC, h.entry_id DESC`, id)
@@ -206,7 +207,7 @@ func loadTyreHistory(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]tyreHistor
 			&e.TreadAnatomy, &e.OrientationKnown, &e.PressureKpa,
 			&e.PressureBasis, &e.DamageFlag, &e.DamageType,
 			&e.WearPattern, &e.Note, &e.VoidReason, &e.VoidedBy, &voided,
-			&e.FitmentDiffers); err != nil {
+			&e.FitmentDiffers, &e.FromDepotName); err != nil {
 			return nil, fmt.Errorf("scanning tyre %s's history: %w", id, err)
 		}
 		e.OccurredAt, e.RecordedAt, e.VoidedAt = instant(occurred), instant(recorded), instantOrNil(voided)

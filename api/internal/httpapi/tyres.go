@@ -46,6 +46,8 @@ type tyreRow struct {
 	rateBasis     *string
 	casingBasis   *string
 	receiptID     *string
+	depotID       *string
+	depotName     *string
 }
 
 // tyreJSON is the wire shape. Money fields carry omitempty: a nil pointer
@@ -81,6 +83,10 @@ type tyreJSON struct {
 	// True while a code the platform issued waits to be marked on the
 	// sidewall (B22), read from app.v_tyre_code_to_mark.
 	CodePending bool `json:"codePending"`
+	// Where the tyre is held (FR-TYR-012): null for a fitted or disposed tyre
+	// and for one with no depot on record; listTyres decides which.
+	DepotID   *string `json:"depotId"`
+	DepotName *string `json:"depotName"`
 }
 
 // tyreJSONFor is the FR-AUT-005a projection: every field copies straight
@@ -110,6 +116,8 @@ func tyreJSONFor(row tyreRow, canSeeMoney bool) tyreJSON {
 		RateBasis:     row.rateBasis,
 		CasingBasis:   row.casingBasis,
 		ReceiptID:     row.receiptID,
+		DepotID:       row.depotID,
+		DepotName:     row.depotName,
 	}
 	if !canSeeMoney {
 		j.PurchasePrice = nil
@@ -177,6 +185,11 @@ func listTyres(s *store.Store) http.HandlerFunc {
 			// costing, so one such job decides the rate's basis. The status
 			// is not the test: a casing received as a retread is rated on its
 			// price (TYRE-240 F3).
+			//
+			// FR-TYR-012: the depot joined is where the tyre is held. A fitted
+			// tyre is on a unit, and a disposed one keeps the depot it left
+			// (app.dispose_tyre changes the state only, 000031:162-226), so
+			// neither row names a depot (spec, Lead's call 13).
 			sql := `SELECT t.id, t.display_code, t.state::text, t.status::text,
 			               t.retread_count, s.name, b.name, p.name,
 			               t.received_date::text, (v.tyre_id IS NOT NULL),
@@ -187,14 +200,17 @@ func listTyres(s *store.Store) http.HandlerFunc {
 			                                    AND j.casing_accepted)
 			                    THEN 'RETREAD_COST' ELSE t.cost_source::text END,
 			               tv.casing_basis::text,
-			               t.receipt_id::text, (m.tyre_id IS NOT NULL)
+			               t.receipt_id::text, (m.tyre_id IS NOT NULL),
+			               dp.id::text, dp.name
 			          FROM app.tyre t
 			          LEFT JOIN app.tyre_size    s ON s.id = t.size_id
 			          LEFT JOIN app.tyre_brand   b ON b.id = t.brand_id
 			          LEFT JOIN app.tyre_pattern p ON p.id = t.pattern_id
 			          LEFT JOIN app.v_tyre_awaiting_cost v ON v.tyre_id = t.id
 			          LEFT JOIN app.v_tyre_code_to_mark  m ON m.tyre_id = t.id
-			          LEFT JOIN app.v_tyre_valuation    tv ON tv.tyre_id = t.id`
+			          LEFT JOIN app.v_tyre_valuation    tv ON tv.tyre_id = t.id
+			          LEFT JOIN app.depot               dp ON dp.id = t.current_depot_id
+			                                              AND t.state NOT IN ('FITTED', 'SCRAPPED', 'SOLD', 'LOST')`
 			var args []any
 			switch {
 			case code != "":
@@ -221,7 +237,7 @@ func listTyres(s *store.Store) http.HandlerFunc {
 					&row.receivedDate, &row.awaitingCost,
 					&row.purchasePrice, &row.randPerMm, &row.casingValue,
 					&row.costSource, &row.rateBasis, &row.casingBasis, &row.receiptID,
-					&row.codePending); err != nil {
+					&row.codePending, &row.depotID, &row.depotName); err != nil {
 					return fmt.Errorf("scanning tyre: %w", err)
 				}
 				out = append(out, tyreJSONFor(row, canSeeMoney))
