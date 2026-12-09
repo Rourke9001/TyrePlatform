@@ -285,7 +285,9 @@ preflight "$work/empty" -- env
 [ "$rc" -eq 1 ] && [ "$(count_of "$out" '')" -eq 6 ]; ok "E7 none set stops on six lines"
 for n in TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL; do
   preflight "$work/empty" "${good[@]}" "$n=host=localhost port=5433 user=app_login dbname=tyre sslmode=disable" -- env
-  [ "$rc" -eq 0 ] && [ -z "$out" ]; ok "E8 a keyword/value $n passes"
+  [ "$rc" -eq 1 ] && names_only "$n" && [[ "$out" == *postgres://* ]]; ok "E8 a keyword/value $n stops"
+  preflight "$work/empty" "${good[@]}" "$n=postgresql://app_login@localhost:5433/tyre?sslmode=disable" -- env
+  [ "$rc" -eq 0 ] && [ -z "$out" ]; ok "E12 a postgresql:// $n passes"
   preflight "$work/empty" "${good[@]}" "$n=docker exec -i tyre-pg" -- env
   [ "$rc" -eq 1 ] && names_only "$n"; ok "E9 a $n whose first word is docker stops"
 done
