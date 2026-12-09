@@ -948,9 +948,7 @@ command.
    that a ticket's definition of done, the spec or an owner answer leaves
    until after the merge, such as a check on staging; the SRS row in each
    `docs/HANDOFF_srs_errata_<key>_<date>.md` this run wrote, for the
-   owner's Cowork agent to paste (Spec); and staging's migrate when the
-   branch adds a migration (`docs/runbooks/environment-release.md`, Each
-   release). The owner merges, and close-out runs by itself from the
+   owner's Cowork agent to paste (Spec). The owner merges, and close-out runs by itself from the
    merge. Say how many design audit candidates the PR body lists and that
    close-out comments them on the standing ticket after the merge; they are
    not a step the owner owes. Say that close-out lists anything else it

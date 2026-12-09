@@ -53,14 +53,12 @@ working in this checkout.
    unticked box: a PR can merge with a gate still open, and that open gate
    is usually the thing this pass has to resolve or record.
 
-   Then list the migrations the PR added, because staging's migrate is a
-   manual step and, after the merge, nothing else lists it (U94, TYRE-433):
-   `gh api 'repos/Rourke9001/TyrePlatform/pulls/<n>/files?per_page=100' --paginate --jq '.[] | select(.status == "added") | .filename | select(startswith("db/migrations/"))'`.
-   When it lists any file, the report and every ticket comment carry this
-   under a **Waiting on the owner** heading:
-   `Run environment-release.md Each release on staging, to <NNNNNN>`, where
-   `<NNNNNN>` is the highest six-digit prefix listed. Tickets are still
-   transitioned by the steps below.
+   A migration reaches staging through the merge's own deploy, which runs
+   `caj-migrate-staging` before the API's template (TYRE-434, ADR-0028).
+   When that deploy's "Migrate" step is red, the report and every ticket
+   comment carry this under a **Waiting on the owner** heading:
+   `Run environment-release.md, When a migrate fails, on staging`. Tickets
+   are still transitioned by the steps below.
 2. **Run the gate on the merged head**, not on the branch. A rebase merge
    rewrites every SHA, so the branch's green does not transfer unless the trees
    are identical. `make check`, unpiped, and read the real exit code.
@@ -168,19 +166,23 @@ working in this checkout.
    (U252).
 7. **Promote to production** if the owner asks, and never in cloud mode.
    This follows `docs/runbooks/environment-release.md`, Promote to
-   production, except that it never migrates production: production holds
-   real data, and the migrate runs as the database's admin.
+   production, except that it never writes to a database and never
+   approves the `deploy-prod` jobs: production holds real data, and the
+   migrate runs as the database's admin at that approval.
    - The commit, `<sha>`, is this PR's merge commit, unless the owner names
      another `develop` commit.
    - **Read each database's version; never write.** For staging and then
-     production, run only the reads of Each release step 1: the server's
-     state, and the `AllowDevMachine` rule beside the current IP. Skip that
-     step's start and firewall update. If the server is not `Ready`, or the
-     rule's IP differs from the current one, stop and list "start the
-     server" or "update `AllowDevMachine` (Each release step 1)" for that
-     environment under Waiting on the owner. Otherwise run Each release
-     step 3 on a clean checkout of `<sha>` (`git switch --detach <sha>`,
-     then `git switch -`).
+     production, run Each release step 3 on a clean checkout of `<sha>`
+     (`git switch --detach <sha>`, then `git switch -`): it reads the
+     version from `/readyz`. Only for an environment whose `/readyz` has no
+     `schemaVersion`, an image from before TYRE-434, read it by hand as
+     that step says, after only the reads of Each release step 1: the
+     server's state, and the `AllowDevMachine` rule beside the current IP.
+     Skip that step's start and firewall update. If the server is not
+     `Ready`, or the rule's IP differs from the current one, take the
+     version from the release table's last row for that environment
+     instead, and list "start the server" or "update `AllowDevMachine`
+     (Each release step 1)" for it under Waiting on the owner.
    - Stop before any push, and list the matching action under Waiting on
      the owner, when any of these holds:
      - `<sha>` is not an ancestor of `origin/develop`, or `origin/main` is
@@ -189,17 +191,23 @@ working in this checkout.
        (`az acr repository show-tags`, as in the runbook's step 1);
      - staging's version is below the commit's highest migration, read with
        `git ls-tree --name-only <sha> db/migrations/`: list
-       "Run environment-release.md Each release on staging, to <NNNNNN>";
+       "Run environment-release.md, When a migrate fails, on staging";
      - production's version is dirty, which is a decision for the owner;
-     - production's version is below the commit's highest migration: list
-       "migrate production per Promote to production, step 2". At or above
-       is safe, because every migration leaves the schema usable by the
-       image production runs;
+     - `<sha>` predates TYRE-434 (`git cat-file -e <sha>:scripts/deploy-migrate.sh`
+       fails): list "promote per the runbook as `<sha>` has it", since that
+       promotion migrates production by hand before the push;
+     - `<sha>` carries TYRE-434 and production is below 000073: list
+       "promote a commit from before TYRE-434 first" (Promote to
+       production step 2);
+     - `<sha>` carries TYRE-434 and
+       `az identity show -g rg-tyre-prod -n id-tyre-migrate-prod` finds
+       nothing: list "apply The migration job on production";
      - `git diff --name-only --diff-filter=A origin/main <sha> -- db/migrations`
        lists a file, and the SAST hour, `$(( (10#$(date -u +%H) + 2) % 24 ))`,
-       is from 6 to 17 inclusive: list "promote outside 06:00 to 18:00
-       SAST" (NFR-AVL-003). The `10#` matters: bash reads a zero-padded `08`
-       or `09` as invalid octal.
+       is from 6 to 17 inclusive: list "push, then approve the `deploy-prod`
+       jobs, outside 06:00 to 18:00 SAST" (NFR-AVL-003), since the migrate
+       runs at the approval. The `10#` matters: bash reads a zero-padded
+       `08` or `09` as invalid octal.
    - Otherwise stop and give the owner the full 40-character `<sha>`
      first, then the push for their own terminal with it typed in, never
      through a pull request (ADR-0004): Git Bash

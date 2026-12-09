@@ -53,10 +53,10 @@ later platform apply.
 
 Before the TYRE-79 merge, bring-up runs on the TYRE-79 branch, because
 step 4 needs `infra/platform.bicep` and only that branch has it until the
-merge. Each release says to migrate from `develop`, and the rule still
+merge. Migrations are applied only from `develop`, and the rule still
 holds because TYRE-79 adds no migration, so bring-up applies only
-migrations already on `develop`. Before step 5 runs Each release step 2,
-run `git fetch`, then confirm that
+migrations already on `develop`. Before step 5 runs the hand `up`, run
+`git fetch`, then confirm that
 `git diff --stat origin/develop -- db/migrations` prints nothing. If it
 prints anything, stop.
 
@@ -327,9 +327,10 @@ prints anything, stop.
    Officer grant can take a few minutes to take effect, so if `pw-length=0`
    prints, wait and re-run.
 
-   Then **Each release** below, steps 2 to 4. Leave its step 5 for step 6
-   below: the image serving now is the one the merge replaces, and it never
-   serves this schema. Tenants come from `provision-a-tenant.md`: on staging,
+   Then When a migrate fails' hand `up` and `version`, below, from this
+   checkout, and **Each release** step 4. Leave Each release step 5 for
+   step 6 below: the image serving now is the one the merge replaces, and
+   it never serves this schema. Tenants come from `provision-a-tenant.md`: on staging,
    Sandbox Fleet through that runbook and the demonstration tenant, and
    nothing else (U116).
 
@@ -339,7 +340,7 @@ prints anything, stop.
 
    Once the merge's deploy is green, run **Each release** step 5 to record
    the release table's first row: the image read live then, with the version
-   and dirty flag that Each release step 3 printed during step 5 above.
+   and dirty flag that the hand `version` printed during step 5 above.
 
 ### Switching staging to the API's own vault (TYRE-435)
 
@@ -944,8 +945,10 @@ before its first platform apply, so the order differs from staging's.
 
 5. **Migrate, then `app_login`'s secrets.** Migration 000001 creates
    `app_login`, so its password can only be set after the migrate.
-   - Run **Each release** steps 1 to 4 with `ENV=prod`, from a checkout of
-     the commit step 7 will promote (`git switch --detach <sha>`), but leave
+   - Run **Each release** step 1, When a migrate fails' hand `up` and
+     `version`, and **Each release** step 4, with `ENV=prod`, from a
+     checkout of the commit step 7 will promote (`git switch --detach
+     <sha>`), but leave
      step 4's last paragraph, the secrets proof, for the end of this step:
      `database-url` does not exist yet, and the proof's read of it fails.
      Nothing is dropped and no tenant is created.
@@ -1050,8 +1053,8 @@ before its first platform apply, so the order differs from staging's.
    hold:
    - CI's `deploy-prod` jobs are green: the guard, staging's record, the
      gate, the bundle checks and the smoke.
-   - Each release step 3 with `ENV=prod` shows the commit's highest
-     migration, not dirty.
+   - When a migrate fails' hand `version` with `ENV=prod` shows the
+     commit's highest migration, not dirty.
    - Signing in at `https://<host>/` with the staging test account shows
      "Your account is not set up" (`ACCESS_COPY` in
      `web/src/auth/actorContext.ts`), and `/api/me` answers 403 in the
@@ -1091,7 +1094,7 @@ a run that failed after its retry, never started or logged nothing.
 
 **Staging, just before the merge.** The secret has to exist before the
 merge's deploy, and the role it names does not exist until staging migrates
-after the merge (U94), so the password is written to the vault now and set
+after the merge, so the password is written to the vault now and set
 on the role later. Just before, and not earlier, because until the merge
 `develop`'s vault proof (bring-up step 2) expects `database-url` alone:
 
@@ -1113,7 +1116,8 @@ names no `pool_max_conns`: the job sets its pool of 2 in code (ADR-0005,
 
 **Staging, after the merge's deploy is green.**
 
-1. **Each release**, migrating to 000063. Its step 4 reads `app_job` and
+1. **Migrate to 000063** with When a migrate fails' hand `up`, then
+   **Each release** step 4, which reads `app_job` and
    the listing; leave the vault proof's `app_job` lines for step 2.
 2. **`app_job`'s password**, set as `tyreadmin` from
    `pg-app-job-password`, as Production bring-up step 5 sets `app_login`'s.
@@ -1157,9 +1161,11 @@ names no `pool_max_conns`: the job sets its pool of 2 in code (ADR-0005,
 5. **Next morning**, run The read again with `ago(12h)` in place of
    `ago(2h)` and expect the 22:15 UTC run's two lines.
 
-**Production, at its next promotion.** Production migrates before it is
-promoted, so the order is plain. On the `$sha` checkout, under `ENV=prod`:
-Promote to production step 2's migrate; the "just before the merge" block
+**Production, at its next promotion.** That promotion is of a commit from
+before TYRE-434, run by the runbook as that commit has it, so production
+migrates by hand before the push and the order is plain (Promote to
+production step 2). On the `$sha` checkout, under `ENV=prod`: When a
+migrate fails' hand `up`; the "just before the merge" block
 and step 2 above; bring-up step 4's what-if and apply, where
 `ag-tyre-owner` may read as a Modify; then Promote to production from
 step 3. Each must succeed before the next, since the promotion's deploy
@@ -1186,7 +1192,9 @@ in `infra/platform.bicep`, ADR-0026). The release that carries TYRE-152
 takes these steps on staging, and again on production at its next
 promotion, in this order:
 
-1. Merge, and migrate to 000070 (**Each release**).
+1. Merge, and migrate to 000070 by hand with When a migrate fails' hand
+   `up`; on production, at its catch-up promotion (Promote to production
+   step 2).
 2. The deploy. Its "API identity's roles" step notes that the storage row
    is missing and passes. Until the role holds, every photograph upload
    and read answers 503, and phones keep their photographs; nothing queues
@@ -1225,32 +1233,145 @@ Never apply the role before this PR's deploy: the `deploy-roles.sh` that
 ships before it refuses a deploy that finds a row outside its two, so an
 early role fails any deploy that runs before this one.
 
+## The migration job (TYRE-434)
+
+Every deploy migrates through `caj-migrate-<env>` before the API's template
+applies (ADR-0028). The job runs as `id-tyre-migrate-<env>`, which the
+platform template declares, so each environment takes one platform apply
+before its first deploy that carries TYRE-434. Without it that deploy fails
+at "Apply the migrate template" or "Migrate", before anything changes, and
+the environment stays on its old image until the apply is done and the
+failed jobs are re-run.
+
+Run it once per environment:
+
+- **Staging:** from a clean checkout of TYRE-434's branch head, before the
+  merge, once stage 5 shows nothing open.
+- **Production:** before the push of the first promotion that carries
+  TYRE-434, from a checkout of that commit.
+
+1. **What-if.** Bring-up step 4's block in what-if form. Beyond its noise
+   list, expect exactly: Creates of `id-tyre-migrate-<env>`, its `AcrPull`
+   on `crtyrestaging` (deployment `acr-pull-migrate-<env>` in
+   `rg-tyre-staging`) and its `Key Vault Secrets User` on `kv-tyre-<env>`,
+   and a Modify of `TyrePlatform deploy <env>` that adds
+   `Microsoft.App/jobs/start/action` and changes its description. Anything
+   else stops: read it before applying.
+2. **Apply.** Bring-up step 4's apply block, then its two listings.
+3. **The migration identity's roles:**
+
+   ```bash
+   mgid=$(az identity show -g $RG -n id-tyre-migrate-$ENV --query principalId -o tsv)
+   echo "mgid=$mgid"   # must be non-empty
+   [ -n "$mgid" ] && az role assignment list --assignee-object-id "$mgid" --all --include-groups \
+     --query "[].{role:roleDefinitionName, scope:scope}" -o table
+   ```
+
+   Expect exactly two rows: `AcrPull` on `crtyrestaging` and
+   `Key Vault Secrets User` on `kv-tyre-<env>`. Any other row stops: this
+   identity reads the admin password, which bypasses RLS (rule 1).
+4. **Wait ten minutes**, as Narrowing the deploy identity step 4 does: the
+   deploy's first migrate needs the Secrets User role live.
+5. **The first deploy is the proof.** On staging, the merge's own deploy,
+   which applies 000074 through the job; on production, the promotion's
+   `deploy-prod` jobs. A green "Migrate" step shows what only Azure can:
+   the database firewall admits the job (`AllowAzureServices`), the Key
+   Vault reference resolves for the new identity, and the job's start
+   returns an execution name whose statuses are the ones
+   `scripts/deploy-migrate.sh` knows. A red one goes to When a migrate
+   fails.
+6. **Post on TYRE-434** the what-if's extra lines and the run's link.
+   Close-out adds any new noise to bring-up step 4's list.
+
+## When a migrate fails
+
+The deploy's "Migrate" step prints one `::error::` line. It names the
+execution, its status and the query that reads its log in
+`log-tyre-<env>`. Run that query as The daily job's The read runs its
+own, with the line's query in place of The read's:
+
+```bash
+wsid=$(az monitor log-analytics workspace show -g $RG -n log-tyre-$ENV --query customerId -o tsv)
+az monitor log-analytics query -w "$wsid" -o table --analytics-query "<the query from the ::error:: line>"
+```
+
+Lines reach the workspace a few minutes after they are written. Nothing
+in the deploy forces a version, retries a failed migrate or runs a down
+migration.
+
+- **What has changed.** While "Migrate" runs or after it fails, nothing
+  else has: no revision, no web. Cancelling the run frees the deploy group,
+  so a rollback dispatch can run (NFR-MNT-006), but the execution keeps
+  running until it ends or reaches its 30-minute `replicaTimeout`, and
+  whatever it leaves is the schema the rollback meets.
+- **A lock it could not take** leaves the version clean: another execution
+  held it. Re-run the failed jobs once that one has ended.
+- **What the log holds.** Staging's holds `migrate`'s full output.
+  Production's holds only `migrate-entry: up exited <n>` and
+  `migrate-entry: version <v>`, because a failed statement's error can
+  quote a row (NFR-PRV-007). To read production's error, judge what the
+  failed file left first, force the version back, then run the hand `up`
+  below from your own terminal, where the text goes to that terminal only.
+
+A failed file leaves the version dirty, and every later deploy to that
+environment stops at "Migrate" until it is cleared. On staging that means
+every merge's deploy is red until the fix lands, which is the intended
+stop. The fix depends on where the file failed:
+
+- **On staging, a file no environment has applied.** A revert pull request
+  removes the pair from `develop`. Read the job's log, confirm the failed
+  file left nothing behind, and force the version back to the one before
+  it with the hand `force` below. The revert's own deploy then migrates
+  nothing and goes green, and the corrected migration comes back as a new
+  pull request. Removing the pair does not break `db/CLAUDE.md`'s rule,
+  which protects a migration that has run somewhere: this one ran nowhere,
+  and the hook blocks an edit, not a revert.
+- **On production, a file staging applied.** The file stays, because
+  staging holds it, and the cause is data only production has. Decide
+  between repairing that data and running the deploy again, and taking the
+  release back. Either way you clear the dirty flag by hand; this runbook
+  does not choose for you.
+
+**The hand commands.** These are the recovery tool, and the hand migrate
+of every one-time record above. Run Each release step 1 first, from a
+checkout of the commit whose migrations you mean (`git switch --detach
+<sha>`). The image is the one `docker-compose.yml`, `ci.yml` and
+`db/migrate.Dockerfile` pin, and Renovate moves all four together. The
+password reaches the container as `PGPASSWORD`, as it reaches the job, and
+the URL carries none:
+
+```bash
+pw=$(az keyvault secret show --vault-name $KV -n psql-admin-password --query value -o tsv)
+echo "pw-length=${#pw}"   # must be non-zero
+[ -n "$pw" ] && PGPASSWORD="$pw" docker run --rm -e PGPASSWORD -v "$(pwd)/db/migrations:/migrations" \
+  migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7 \
+  -path=/migrations -database "postgres://tyreadmin@$PG.postgres.database.azure.com:5432/tyre?sslmode=require" version
+unset pw
+```
+
+`version` prints the version, with `(dirty)` after a failed file. For
+`force <N>`, which sets the version to `N` and clears the dirty flag
+without running anything, and for `up`, which applies every file above
+the version, run the same block with `force <N>` or `up` in place of
+`version`, then `version` again. A `force` is a decision, never a reflex:
+make it only once you know what the failed file left.
+
 ## Each release
 
-Staging runs it from the repo root on a clean checkout of `develop` that
-includes the merge commit, never from a feature branch. Production runs it
-from a checkout of exactly the commit being promoted (Promote to
-production). Either way, the migrate reads that checkout's
-`db/migrations`, and step 3's check of the highest migration number reads
-it too. Staging's bring-up before the TYRE-79 merge is the one exception,
-and the top of One-time bring-up: staging says why.
+Every deploy migrates its environment first, from the image built from
+the commit it deploys (ADR-0028, The migration job). Run these steps once
+the deploy is green. Staging runs them from the repo root on a clean
+checkout of the `develop` commit its deploy ran, never from a feature
+branch; production from a checkout of exactly the commit promoted (Promote
+to production). Step 3 compares the version with that checkout's
+`db/migrations`, so the checkout must be the deployed commit.
 
-**When to migrate.** Every merge to `develop` deploys staging, and the
-migrate is a manual step (U94). Run **Each release** straight after a merge
-whose PR carries a migration, once its deploy has gone green.
+Migrations are never applied before the merge. A migration stays editable
+on its feature branch, so a review fix, a renumbering on rebase or an
+abandoned PR would leave an environment at a version `develop` never had.
 
-Until then, the new image runs against the old schema. `/readyz` only
-pings, so the gate does not see that, and requests that need the new schema
-fail. Staging holds no real data (ADR-0017), so that window is accepted.
-
-Migrating before the merge is not allowed. A migration stays editable on
-its feature branch, so a review fix, a renumbering on rebase or an abandoned
-PR would leave staging at a version `develop` never had.
-
-Production has real data, so it migrates first and is promoted after:
-**Promote to production**, below.
-
-1. **The database is running, and the firewall admits you.**
+1. **The database is running, and the firewall admits you.** Step 4's
+   queries and the hand commands of When a migrate fails need it.
 
    ```bash
    [ "$(az postgres flexible-server show -g $RG -n $PG --query state -o tsv)" = Stopped ] \
@@ -1267,36 +1388,30 @@ Production has real data, so it migrates first and is promoted after:
      --start-ip-address "$ip" --end-ip-address "$ip"
    ```
 
-2. **Migrate to head as `tyreadmin`.** The image and digest are the ones the
-   Makefile's compose `migrate` service pins (`docker-compose.yml`):
+2. **The deploy migrated.** The run's "Migrate" step is green. If it is red,
+   go to When a migrate fails; nothing below runs until it is cleared.
+
+3. **The version is the head, and clean.** Read it from the API:
 
    ```bash
-   pw=$(az keyvault secret show --vault-name $KV -n psql-admin-password --query value -o tsv)
-   enc=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$pw")
-   docker run --rm -v "$(pwd)/db/migrations:/migrations" \
-     migrate/migrate:v4.19.1@sha256:cc4ad8e19d66791e3689405d9a028ce6e9614f32032db14acda1469f7201d6e4 \
-     -path=/migrations \
-     -database "postgres://tyreadmin:$enc@$PG.postgres.database.azure.com:5432/tyre?sslmode=require" up
-   echo "migrate exit: $?"
-   unset pw enc
+   fqdn=$(az containerapp show -g $RG -n ca-api-$ENV --query properties.configuration.ingress.fqdn -o tsv)
+   echo "fqdn=$fqdn"   # must be non-empty
+   [ -n "$fqdn" ] && curl -s --max-time 30 "https://$fqdn/readyz"; echo
+   bash scripts/migration-head.sh db/migrations
    ```
 
-3. **Stop on any of these.** A non-zero exit; `version` below reporting
-   `(dirty)`; or a version that is not the highest number under this
-   checkout's `db/migrations/`. Recovering a dirty version is a decision for
-   the owner, never a reflexive `force`.
+   Expect `"schemaVersion":<n>,"schemaDirty":false,"schemaHead":<n>`, with
+   `<n>` the number the last line prints. Stop on a difference, on
+   `schemaDirty` true or on a `null`, and go to When a migrate fails.
+   Staging scales to zero, so a first read that times out is a cold start:
+   read again.
 
-   ```bash
-   pw=$(az keyvault secret show --vault-name $KV -n psql-admin-password --query value -o tsv)
-   enc=$(python -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$pw")
-   docker run --rm -v "$(pwd)/db/migrations:/migrations" \
-     migrate/migrate:v4.19.1@sha256:cc4ad8e19d66791e3689405d9a028ce6e9614f32032db14acda1469f7201d6e4 \
-     -path=/migrations -database "postgres://tyreadmin:$enc@$PG.postgres.database.azure.com:5432/tyre?sslmode=require" version
-   ls db/migrations | tail -1
-   unset pw enc
-   ```
+   An answer with no `schemaVersion` key at all comes from an image that
+   predates TYRE-434. Read the version with When a migrate fails' hand
+   `version` instead, after step 1, or take it from the release table's
+   last row for that environment, and say which you used.
 
-4. **The 000051, 000054, 000061, 000062 and 000063 checks, and both DSNs** (TYRE-368 comment 13439, TYRE-299, TYRE-472, TYRE-99, TYRE-371). As `tyreadmin`:
+4. **The 000051, 000054, 000061, 000062 and 000063 checks, and both DSNs** (TYRE-368 comment 13439, TYRE-299, TYRE-472, TYRE-99, TYRE-371), run once the deploy is green. As `tyreadmin`:
 
    ```bash
    pw=$(az keyvault secret show --vault-name $KV -n psql-admin-password --query value -o tsv)
@@ -1371,8 +1486,8 @@ Production has real data, so it migrates first and is promoted after:
    outside RLS (CLAUDE.md rule 1) with every gate green.
 
 5. **Record the release** in the release table on Confluence page 10682399
-   (U118): date, environment, image, schema version and dirty flag, who
-   ran it. Production runs its image by digest (U140), so its row also
+   (U118): date, environment, image, the schema version and dirty flag
+   step 3 read, who ran it. Production runs its image by digest (U140), so its row also
    names the promoted commit. The image, read live:
 
    ```bash
@@ -1382,10 +1497,9 @@ Production has real data, so it migrates first and is promoted after:
 6. **Optional, on the release that carries 000068: raise the exception
    records** (TYRE-243). A record is raised by the pass after an event, or
    by the daily job, so until one of them runs the exceptions list and the
-   dashboard's count read zero. Once this release's image is live (staging
-   after its migrate; production after Promote to production, since
-   production migrates before it promotes), start the daily job once by
-   hand, as The daily job does:
+   dashboard's count read zero. Once this release's image is live, which
+   is once the deploy is green, start the daily job once by hand, as The
+   daily job does:
 
    ```bash
    az containerapp job start -g $RG -n caj-daily-$ENV -o none
@@ -1399,11 +1513,11 @@ environment (TYRE-374, U92).
 
 ## Promote to production
 
-New code needs the new tables, so production's database moves first, and
-the code production still runs copes with the newer tables for the few
-minutes until the new code lands. The deploy refuses a commit that is not
-on `develop` and an image staging did not pass, but it does not read
-production's schema yet (TYRE-434).
+The deploy migrates production first and then deploys the API, and the
+code production still runs copes with the newer tables for the few minutes
+between (ADR-0028). The deploy refuses a commit that is not on `develop`
+and an image staging did not pass, and its gate refuses a database that is
+not at the image's head.
 
 1. **Choose the commit.** `sha` is a full `develop` commit that staging ran
    green:
@@ -1414,47 +1528,59 @@ production's schema yet (TYRE-434).
    git merge-base --is-ancestor "$sha" origin/develop && \
      git merge-base --is-ancestor origin/main "$sha" && echo "on develop and ahead of main"
    az acr repository show-tags -n crtyrestaging --repository tyre-api --query "[?@=='$sha-staging-passed']" -o tsv
+   az acr repository show-tags -n crtyrestaging --repository tyre-migrate --query "[?@=='$sha-staging-passed']" -o tsv
    ```
 
-   The first must print `on develop and ahead of main`, and the second the
-   tag `<sha>-staging-passed`, which staging's deploy writes only in the
-   commit's own run, after its gate and smoke pass against that image; it
-   is the check production's deploy makes. A staging rollback writes none. Then, on
-   a clean tree, `git switch --detach "$sha"`. Each release step 3 compares
-   the version against the current checkout's `db/migrations`, so every
-   version read from here to step 2 runs on this checkout.
+   The first must print `on develop and ahead of main`, and the next two
+   the tag `<sha>-staging-passed`, which staging's deploy writes for each
+   image only in the commit's own run, after its gate and smoke pass; they
+   are the checks production's deploy makes. A staging rollback writes
+   none, and a commit from before TYRE-434 has no `tyre-migrate` record.
+   Then, on a clean tree, `git switch --detach "$sha"`. Each release step 3
+   compares the version against the current checkout's `db/migrations`, so
+   every version read from here to step 2 runs on this checkout.
 
    Staging's version must be at or above that checkout's highest
    migration: run Each release step 3 with
-   `ENV=staging; RG=rg-tyre-$ENV; PG=psql-tyre-$ENV; KV=kv-tyre-$ENV; KVAPI=kv-tyre-api-$ENV`
-   (step 1 first if staging's server is stopped). If it is below, run
-   Each release on staging from `develop` first.
+   `ENV=staging; RG=rg-tyre-$ENV; PG=psql-tyre-$ENV; KV=kv-tyre-$ENV; KVAPI=kv-tyre-api-$ENV`.
+   If it is below, staging's deploy did not migrate: When a migrate fails,
+   on staging, first.
 
-2. **Migrate production first if it is behind.**
-   - **The release window comes first, because it gates the migrate.** A
-     release carries a migration when this lists a file:
+2. **The window and the pending pre-checks.**
+   - **The release window.** A release carries a migration when this lists
+     a file:
 
      ```bash
      git diff --name-only --diff-filter=A origin/main "$sha" -- db/migrations
      echo "SAST hour: $(( (10#$(date -u +%H) + 2) % 24 ))"
      ```
 
-     Such a release, migrate and push alike, runs outside 06:00 to 18:00
-     SAST (NFR-AVL-003): stop if the hour is from 6 to 17. A release
-     expected to interrupt service is announced to BAC 48 hours ahead. A
-     release without a migration may go out at any time, because Container
-     Apps keeps the old revision serving until the new one is ready.
-     Production bring-up's first release is exempt: it migrates an empty
-     database that no one uses yet, and the diff against `main` would list
-     every migration.
-   - Still on the `$sha` checkout, set
+     Such a release runs outside 06:00 to 18:00 SAST (NFR-AVL-003). The
+     migrate runs at step 4's approval, not at the push, so this check is
+     an early warning: stop if the hour is from 6 to 17, and check again at
+     the approval. A release expected to interrupt service is announced to
+     BAC 48 hours ahead. A release without a migration may go out at any
+     time, because Container Apps keeps the old revision serving until the
+     new one is ready.
+   - **Pending pre-checks.** Run any check the pull request of a pending
+     migration names for before it runs on production, such as PR #268's
+     two queries before 000071.
+   - **The route after TYRE-434.** The first promotion after TYRE-434's
+     merge is of a `develop` commit from before it, run by the runbook as
+     that commit has it (`git show <sha>:docs/runbooks/environment-release.md`),
+     hand migrate included, because production's three one-time records
+     (The daily job, Photographs' storage role, Narrowing the deploy
+     identity) are each written around a hand migrate that runs before the
+     push. A later promotion, of a commit that carries TYRE-434, needs
+     production at 000073 or above with those three records done and The
+     migration job applied on production.
+   - **Production's version.** Still on the `$sha` checkout, set
      `ENV=prod; RG=rg-tyre-$ENV; PG=psql-tyre-$ENV; KV=kv-tyre-$ENV; KVAPI=kv-tyre-api-$ENV`
-     and run Each release steps 1 to 4. If step 3's first read shows
-     production already at the checkout's highest migration, step 2 changes
-     nothing. Stop on anything step 3 stops on. Then `git switch -`.
-   - Before the first promotion that carries TYRE-371, `job-database-url`
-     and `app_job`'s password must exist on production (The daily job,
-     Production), or the deploy fails on the secret.
+     and run Each release step 3. While production runs the catch-up image,
+     which has no schema fields, that is the hand read Each release step 3
+     names. Stop on a dirty version, and on a version below 000073 for a
+     commit that carries TYRE-434: one job run from 58 would skip the order
+     the three records need. Then `git switch -`.
 
 3. **Fast-forward `main`**, from the owner's own terminal, never through a
    pull request (ADR-0004). A pull request into `main` is closed
@@ -1485,27 +1611,34 @@ production's schema yet (TYRE-434).
    `.githooks/pre-push` refuses a push to `main` without `TYRE_PROMOTE=1`
    and a delete always (`docs/runbooks/github-access.md`).
 
-4. **CI on `main` deploys production.** The `deploy-prod` jobs wait for the
-   owner's approval in the run's "Review deployments" box. Watch it:
+4. **CI on `main` migrates, then deploys production.** The `deploy-prod`
+   jobs wait for the owner's approval in the run's "Review deployments"
+   box, and the migrate runs at the approval, not at the push. So when the
+   promotion carries a migration (step 2's `git diff` listed a file),
+   approve only outside 06:00 to 18:00 SAST, rechecking the hour then
+   (NFR-AVL-003). Watch the run:
 
    ```bash
    gh run list -R Rourke9001/TyrePlatform --branch main --commit "$sha" --workflow CI
    ```
 
-   The `deploy-prod` jobs' gate and smoke must pass.
+   The `deploy-prod` jobs' migrate, gate and smoke must pass. Then run
+   Each release step 4 with `ENV=prod`.
 
 5. **Record the release** (Each release step 5, `ENV=prod`, U118).
 
-Close-out's step 7 makes this section's checks when the owner asks, but never
-migrates production: it stops where step 2 would be needed, and lists the
-migrate for the owner. It also hands step 3's push to the owner, since a
-session cannot push `main` (`.claude/commands/close-out.md`).
+Close-out's step 7 makes this section's reads when the owner asks, and never
+writes to a database: it lists what is owed for the owner. It also hands
+step 3's push and step 4's approval to the owner, since a session cannot
+push `main` (`.claude/commands/close-out.md`).
 
 **What this order rests on.** Every migration leaves the schema usable by
-the image production is running. One that cannot, such as a dropped or
-renamed column the running code reads, ships in two releases. The pull
-request template asks this of every PR that adds a migration, and TYRE-434
-adds the automatic check.
+the image that is running, on staging as on production, since the job
+migrates before the new revision serves. One that cannot, such as a
+dropped or renamed column the running code reads, ships in two releases.
+The pull request template asks this of every PR that adds a migration, and
+the gate checks that the new revision reports the database at its head
+(TYRE-434).
 
 Migration 000060 (TYRE-326, owner ruling U151, TYRE-326 comment 14041) is
 the one recorded exception: it ships in one release. Production's image
@@ -1532,7 +1665,7 @@ A rollback is a dispatch of **Deploy** from the repo's Actions tab with
   set to the full SHA of a commit on `main`, at or after TYRE-397's merge,
   that staging passed. The deploy refuses any other: a dispatch from another
   branch, a commit `main` never had, or an image with no staging-passed record
-  (`scripts/deploy-guard.sh` :52, :89, :113). TYRE-326's floor (PR #148),
+  (`scripts/deploy-guard.sh` :55, :92, :120). TYRE-326's floor (PR #148),
   below, applies once 000060 is applied there; the deploy does not check it,
   so it is yours to hold. Record it as a rollback in the release table
   (Each release step 5).
@@ -1540,16 +1673,19 @@ A rollback is a dispatch of **Deploy** from the repo's Actions tab with
 Either redeploys that image under the branch's current template, and
 rebuilds the web from that commit too; a template change that must be
 undone is a revert on `develop`, promoted for production. A rollback runs
-no down migration, so the schema stays at head, and an old image must
-tolerate it.
+no migration job and no down migration, so the schema stays at head, and
+an old image must tolerate it. Its gate runs in rollback mode: the new
+revision must report the database at or above its image's head and clean,
+and an image from before TYRE-434, which reports no schema fields, passes
+with a notice. Every floor below stays yours to hold.
 
 Once 000060 is applied to a target, that target's floor is TYRE-326's merge
 (PR #148) for good: a rollback runs no down migration, so 000060's drops and
 its revoke stay, and an image from before the merge fails three controller
 routes on that schema (What this order rests on names them). The deploy's
 smoke does not exercise those routes. Production's schema stays below 000060
-until Promote to production's migrate step, so the floor does not apply
-there before it.
+until its catch-up promotion migrates it (Promote to production step 2), so
+the floor does not apply there before it.
 
 A rollback to an image from before TYRE-371 applies today's template, and
 with it `caj-daily-<env>`, with that image. Its `main` ignores `job daily`
