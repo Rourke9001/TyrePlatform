@@ -17,7 +17,7 @@ function photosHeld(photos: number): string {
     : `You can't sign out yet. ${photos} photos are still on this phone. Sign out once they have sent, or remove any that could not be sent.`;
 }
 
-function stillHeld(work: HeldWork): string {
+function stillHeld(work: HeldWork, carry: boolean): string {
   const { draft, entries, photos } = work;
   if (draft === null && entries === 0) return photosHeld(photos);
   const also =
@@ -26,18 +26,20 @@ function stillHeld(work: HeldWork): string {
       : photos === 1
         ? " 1 photo is on this phone too."
         : ` ${photos} photos are on this phone too.`;
-  return inspectionsHeld(work) + also;
+  return inspectionsHeld(work, carry) + also;
 }
 
 // U108: the refusal names the fix. A draft never sends by itself, so for a
-// draft the fix is to finish it.
-function inspectionsHeld({ draft, entries }: HeldWork): string {
+// draft the fix is to finish it, or for another driver's draft, which this
+// driver may not carry, to leave it to them (U283, TYRE-487 MR-1).
+function inspectionsHeld({ draft, entries }: HeldWork, carry: boolean): string {
   const open = "You can't sign out yet. An inspection is still open on this phone.";
-  if (entries === 0) return `${open} Finish it, then sign out.`;
+  const finish = carry ? "Finish it." : "It belongs to another driver; they sign in to finish it.";
+  if (entries === 0) return carry ? `${open} Finish it, then sign out.` : `${open} ${finish}`;
   if (draft !== null) {
     return entries === 1
-      ? `${open} Finish it. 1 more inspection is on this phone too. Sign out once they have all sent, or remove any the office refused.`
-      : `${open} Finish it. ${entries} more inspections are on this phone too. Sign out once they have all sent, or remove any the office refused.`;
+      ? `${open} ${finish} 1 more inspection is on this phone too. Sign out once they have all sent, or remove any the office refused.`
+      : `${open} ${finish} ${entries} more inspections are on this phone too. Sign out once they have all sent, or remove any the office refused.`;
   }
   return entries === 1
     ? "You can't sign out yet. 1 inspection is still on this phone. Sign out once it has sent, or remove it if the office refused it."
@@ -101,7 +103,9 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
         {phase === "signing-out" ? "Signing out…" : "Sign out"}
       </Button>
       <p role="status" className="auth-note auth-live">
-        {held !== null ? stillHeld(held) : ""}
+        {held !== null
+          ? stillHeld(held, held.draft === null || mayCarry(held.draft, stampSubject()))
+          : ""}
       </p>
       {/* TYRE-319: the way back to the held inspection. Outside the live
           region, so the refusal is announced once, and a plain anchor for

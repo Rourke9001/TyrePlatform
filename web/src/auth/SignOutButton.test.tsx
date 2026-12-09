@@ -417,6 +417,36 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     expect(screen.queryByRole("link", { name: "Go to it" })).toBeNull();
   });
 
+  // MR-1: this driver cannot finish another driver's draft, so the refusal
+  // says whose it is and who finishes it, never "Finish it".
+  it("says another driver's draft belongs to them, whether or not entries are held too", async () => {
+    await startDraft({
+      driverSubject: "oid-b",
+      vehicleId: "v1",
+      taskId: "k1",
+      startedAt: "2026-11-20T06:00:00.000Z",
+    });
+    const { unmount } = renderButton();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "You can't sign out yet. An inspection is still open on this phone. It belongs to another driver; they sign in to finish it.",
+      ),
+    );
+    unmount();
+
+    await db.table("outbox").put(heldEntry("u1", "queued"));
+    renderButton();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "You can't sign out yet. An inspection is still open on this phone. It belongs to another driver; they sign in to finish it. 1 more inspection is on this phone too. Sign out once they have all sent, or remove any the office refused.",
+      ),
+    );
+    expect(screen.getByRole("status").textContent).not.toContain("Finish it");
+  });
+
   // U104: a legacy draft is carried by whoever signs in, so it keeps the
   // link; an unstamped one that is not legacy is nobody's.
   it.each([
