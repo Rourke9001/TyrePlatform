@@ -318,6 +318,9 @@ function InspectionBody({
         key={openings}
         open={voiding}
         onClose={() => {
+          // A cancel disarms the heading, unless the read-back already landed
+          // while the dialog was open, which still moves focus on closing.
+          if (mark !== "voided") offered.current = false;
           setVoiding(false);
         }}
         inspection={row}

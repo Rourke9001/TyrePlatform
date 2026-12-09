@@ -453,6 +453,46 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
+  // A cancelled dialog leaves nothing armed: a later void, a second manager's,
+  // does not move focus the driver of this page put somewhere else.
+  it("leaves focus alone when a later void is read back after the dialog was kept and focus moved off", async () => {
+    let voided = false;
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = requestedUrl(input);
+      if (url === PATH) {
+        const inspection = voided
+          ? { ...DETAIL.inspection, latest: false, state: "VOIDED", voidReason: "x" }
+          : DETAIL.inspection;
+        return Promise.resolve(respond(200, { ...DETAIL, inspection }));
+      }
+      throw new Error(`unstubbed ${url}`);
+    });
+    const client = testQueryClient();
+    const user = userEvent.setup();
+    renderWithActor(<InspectionPage unitId="u9" inspectionId="i1" />, {
+      capabilities: ["ViewFleet", "VoidInspection"],
+      withRouter: true,
+      client,
+    });
+
+    const button = await screen.findByRole("button", { name: "Void inspection" });
+    await user.click(button);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Keep it" }));
+    expect(button).toHaveFocus();
+    act(() => {
+      button.blur();
+    });
+    expect(document.body).toHaveFocus();
+
+    voided = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: unitInspectionKey("u9", "i1") });
+    });
+    await screen.findByText("Voided. Reason: x.");
+    expect(document.body).toHaveFocus();
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
+  });
+
   it("keeps focus in the dialog when the void is refused", async () => {
     vi.mocked(fetch).mockImplementation((input) => {
       const url = requestedUrl(input);
