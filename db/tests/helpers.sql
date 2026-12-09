@@ -313,8 +313,9 @@ END $fn$;
 -- with no default privilege, role setting or parameter privilege naming
 -- app_job, else each fault, '; '-joined. Check 4 runs as the app login, so a
 -- grant here can be a rule 3 route it cannot see (TYRE-371). app_job's other
--- rights come through app_rw and PUBLIC: check 4 sweeps their table and
--- column write rights, and nothing sweeps their parameter privileges
+-- rights come through app_rw and PUBLIC: check 4 sweeps their UPDATE,
+-- DELETE and TRUNCATE rights on every table in app and reads INSERT on eight
+-- named tables only, and nothing sweeps their parameter privileges
 -- (TYRE-490). P31 in 005 shows each fault can fire.
 CREATE FUNCTION pg_temp.app_job_grant_faults() RETURNS text
 LANGUAGE plpgsql
