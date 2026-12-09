@@ -474,6 +474,42 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     expect(link?.getAttribute("href") ?? null).toBe(href);
   });
 
+  // TYRE-487 R1: a draft with no stamp that is not legacy has no other
+  // driver, so the refusal keeps the plain words and never names one.
+  it.each([
+    {
+      entries: 0,
+      words:
+        "You can't sign out yet. An inspection is still open on this phone. Finish it, then sign out.",
+    },
+    {
+      entries: 1,
+      words:
+        "You can't sign out yet. An inspection is still open on this phone. Finish it. 1 more inspection is on this phone too. Sign out once they have all sent, or remove any the office refused.",
+    },
+  ])(
+    "does not say an unstamped draft belongs to another driver, with $entries entries",
+    async ({ entries, words }) => {
+      const outbox = await import("../capture/outbox");
+      vi.spyOn(outbox, "heldCount").mockResolvedValue({
+        draft: {
+          vehicleId: "v1",
+          taskId: null,
+          fleetNumber: null,
+          startedAt: "2026-11-20T06:00:00.000Z",
+          driverSubject: null,
+          legacy: false,
+        },
+        entries,
+        photos: 0,
+      });
+      renderButton();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+
+      await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe(words));
+    },
+  );
+
   it("offers no link when only outbox entries are held", async () => {
     const outbox = await import("../capture/outbox");
     vi.spyOn(outbox, "heldCount").mockResolvedValue({ draft: null, entries: 2, photos: 0 });

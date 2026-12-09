@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { bearerMode, lastKnownSubject, stampSubject } from "../api/token";
 import { draftPath } from "../capture/draft";
-import { heldCount, type HeldWork } from "../capture/outbox";
+import { heldCount, type HeldDraft, type HeldWork } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
 import { Button } from "../ui/Button";
 import { signOut } from "./oidc";
@@ -17,7 +17,7 @@ function photosHeld(photos: number): string {
     : `You can't sign out yet. ${photos} photos are still on this phone. Sign out once they have sent, or remove any that could not be sent.`;
 }
 
-function stillHeld(work: HeldWork, carry: boolean): string {
+function stillHeld(work: HeldWork, othersDraft: boolean): string {
   const { draft, entries, photos } = work;
   if (draft === null && entries === 0) return photosHeld(photos);
   const also =
@@ -26,16 +26,18 @@ function stillHeld(work: HeldWork, carry: boolean): string {
       : photos === 1
         ? " 1 photo is on this phone too."
         : ` ${photos} photos are on this phone too.`;
-  return inspectionsHeld(work, carry) + also;
+  return inspectionsHeld(work, othersDraft) + also;
 }
 
 // U108: the refusal names the fix. A draft never sends by itself, so for a
 // draft the fix is to finish it, or for another driver's draft, which this
 // driver may not carry, to leave it to them (U283, TYRE-487 MR-1).
-function inspectionsHeld({ draft, entries }: HeldWork, carry: boolean): string {
+function inspectionsHeld({ draft, entries }: HeldWork, othersDraft: boolean): string {
   const open = "You can't sign out yet. An inspection is still open on this phone.";
-  const finish = carry ? "Finish it." : "It belongs to another driver; they sign in to finish it.";
-  if (entries === 0) return carry ? `${open} Finish it, then sign out.` : `${open} ${finish}`;
+  const finish = othersDraft
+    ? "It belongs to another driver; they sign in to finish it."
+    : "Finish it.";
+  if (entries === 0) return othersDraft ? `${open} ${finish}` : `${open} Finish it, then sign out.`;
   if (draft !== null) {
     return entries === 1
       ? `${open} ${finish} 1 more inspection is on this phone too. Sign out once they have all sent, or remove any the office refused.`
@@ -44,6 +46,13 @@ function inspectionsHeld({ draft, entries }: HeldWork, carry: boolean): string {
   return entries === 1
     ? "You can't sign out yet. 1 inspection is still on this phone. Sign out once it has sent, or remove it if the office refused it."
     : `You can't sign out yet. ${entries} inspections are still on this phone. Sign out once they have sent, or remove any the office refused.`;
+}
+
+// U104: a draft stamped for a driver this one is not. An unstamped draft that
+// is not legacy has no such driver, so it keeps the plain words (TYRE-487 R1).
+function isOthersDraft(draft: HeldDraft | null, subject: string | null): boolean {
+  const stamp = draft?.driverSubject ?? null;
+  return draft !== null && stamp !== null && !mayCarry(draft, subject);
 }
 
 // PD-S3: refused while anything is held, a draft, an outbox entry in any
@@ -103,9 +112,7 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
         {phase === "signing-out" ? "Signing out…" : "Sign out"}
       </Button>
       <p role="status" className="auth-note auth-live">
-        {held !== null
-          ? stillHeld(held, held.draft === null || mayCarry(held.draft, stampSubject()))
-          : ""}
+        {held !== null ? stillHeld(held, isOthersDraft(held.draft, stampSubject())) : ""}
       </p>
       {/* TYRE-319: the way back to the held inspection. Outside the live
           region, so the refusal is announced once, and a plain anchor for
