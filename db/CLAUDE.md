@@ -255,6 +255,13 @@ section 77a fails until a new column has its own grant. `app_rw` keeps
 `INSERT`, so a raw insert can still plant a tyre with any flag (TYRE-99
 spec, Non-goals).
 
+`app.fitment_instant_ok` and `app.place_movement` refuse only an instant
+before the tyre's last movement, so a movement at that same instant is
+admitted (000067). `app.tyre_in_estate_asof` orders a tyre's state events by
+`occurred_at`, then `recorded_at` (000016), which defaults to the writing
+transaction's `now()` (000001), so it cannot say which of two state events
+at one instant is later when one transaction wrote both.
+
 A trip ends once (000060). `app_rw` holds neither `INSERT` nor `UPDATE` on
 `app.trip` and no `INSERT` on `app.inspection_task_nomination` (000061), so
 `app.start_trip`, `app.end_trip` and `app.nominate_for_task` are the
