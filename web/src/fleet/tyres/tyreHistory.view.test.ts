@@ -183,6 +183,25 @@ describe("historyItems", () => {
     expect(item.backdate).toBe("Why it was recorded late: late");
   });
 
+  // U286 answer 5: a transfer reads from its origin to its destination.
+  it("6a. a transfer names both depots and its back-date reason", () => {
+    const item = itemFor({
+      kind: "TRANSFERRED",
+      depotName: "Main Store",
+      fromDepotName: "Johannesburg",
+      backdateReason: "moved on the bakkie",
+    });
+    expect(item.title).toBe("Transferred");
+    expect(item.facts).toStrictEqual(["From Johannesburg to Main Store"]);
+    expect(item.backdate).toBe("Why it was recorded late: moved on the bakkie");
+  });
+
+  it("6b. a transfer of a tyre with no depot on record names only where it went", () => {
+    const item = itemFor({ kind: "TRANSFERRED", depotName: "Johannesburg", fromDepotName: null });
+    expect(item.facts).toStrictEqual(["To Johannesburg"]);
+    expect(item.backdate).toBeNull();
+  });
+
   it("7. a dispatch names where it went", () => {
     expect(factsFor({ kind: "SENT_FOR_RETREAD", depotName: "Retreader X" })).toStrictEqual([
       "To Retreader X",

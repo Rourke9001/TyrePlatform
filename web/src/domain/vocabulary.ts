@@ -413,6 +413,7 @@ const TYRE_HISTORY_KIND_LABELS: Record<string, string> = {
   SOLD: "Sold",
   LOST: "Lost",
   READING: "Reading",
+  TRANSFERRED: "Transferred",
 };
 
 export function tyreHistoryKindLabel(kind: string): string {

@@ -338,9 +338,10 @@ describe("tyreHistoryKindLabel", () => {
     SOLD: "Sold",
     LOST: "Lost",
     READING: "Reading",
+    TRANSFERRED: "Transferred",
   };
 
-  it("names each of the thirteen kinds in words, never as its code or a legal claim", () => {
+  it("names each of the fourteen kinds in words, never as its code or a legal claim", () => {
     for (const [code, word] of Object.entries(kinds)) {
       expect(tyreHistoryKindLabel(code)).toBe(word);
       expect(word).not.toBe(code);
