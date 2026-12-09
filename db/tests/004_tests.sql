@@ -4982,14 +4982,16 @@ BEGIN
     RAISE NOTICE 'PASS  41t a dispatch is stamped now, and never predates the movement before it';
   END;
 
-  -- (u) I1: fitment_instant_ok (000033) bounds an instant only against the
-  -- tyre's LATEST to_state EVENT, so a fitment opened outside app.fit_tyre
-  -- (planted raw, like 41d, with zero tyre_event rows) has no event to bound
-  -- against; without the per-fitment fitted_at check the removal below would
-  -- close it an hour before it was opened. Both instants stay inside 24
-  -- hours so TY014's separate backdate rule (FR-FIT-016) does not fire
-  -- instead. On vh (HORSE): TY009 (000025) needs a fitted_odometer even on a
-  -- raw INSERT, supplied here though app.remove_tyre never reads it.
+  -- (u) I1: a fitment opened outside app.fit_tyre (planted raw, like 41d)
+  -- has no tyre_event row. Two checks refuse the removal below, which would
+  -- otherwise close the fitment an hour before it was opened: the
+  -- per-fitment fitted_at check and app.fitment_instant_ok, which counts the
+  -- open fitment's fitted_at through app.last_movement (000067). The
+  -- per-fitment check answers first, in the words this case pins. Both
+  -- instants stay inside 24 hours so TY014's separate backdate rule
+  -- (FR-FIT-016) does not fire instead. On vh (HORSE): TY009 (000025)
+  -- needs a fitted_odometer even on a raw INSERT, supplied here though
+  -- app.remove_tyre never reads it.
   -- The refusal names the instant exactly in BAC's time, +02:00 all year,
   -- not in the session's (rule 6, TYRE-240 M7). A whole second keeps the
   -- expected text free of a fraction.
@@ -5011,8 +5013,10 @@ BEGIN
 
   -- (v) I1, the rotation half: ty9's raw fitment has no to_state event
   -- either; ty5 is fitted twenty days back so its own check already passes
-  -- and cannot be the one refusing. Only the per-move check against each
-  -- tyre's own fitted_at can catch ty9. Stamped two hours back, which keeps
+  -- and cannot be the one refusing. Two checks would refuse ty9, the
+  -- per-move check against each tyre's own fitted_at and
+  -- app.fitment_instant_ok (000067); the per-move check answers first, in
+  -- the words this case pins. Stamped two hours back, which keeps
   -- FR-FIT-016's 24-hour reason out of the case.
   SELECT * INTO r FROM app.fit_tyre(ty5, vh, p7, 12.0, 'MARK_OUTBOARD', 290000,
                                     now() - interval '20 days',
