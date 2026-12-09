@@ -58,6 +58,9 @@ export function TransferForm({
   const choices = (depots.data ?? []).filter(
     (d) => (d.type === "DEPOT" || d.type === "STORE") && d.id !== tyre.depotId,
   );
+  // Read from the choices, not the held id: a refetch can drop the depot
+  // picked, and the picker then asks again instead of sending nothing.
+  const chosen = choices.find((d) => d.id === depotId);
 
   // The mutation answers the destination's name, so the confirmation names
   // the depot this request sent, not whatever the picker holds by then.
@@ -78,7 +81,6 @@ export function TransferForm({
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const chosen = choices.find((d) => d.id === depotId);
     if (chosen === undefined) return;
     const occurred = occurredOnBody(day, why, today);
     if (occurred === null) {
@@ -121,7 +123,7 @@ export function TransferForm({
               disabled. */}
           <Select
             aria-label={`Destination for ${tyre.displayCode}`}
-            value={depotId}
+            value={chosen?.id ?? ""}
             onChange={(e) => setDepotId(e.target.value)}
             options={[
               {
@@ -141,7 +143,7 @@ export function TransferForm({
             today={today}
             ask={askWhy(day, today, transfer.error)}
           />
-          <Button type="submit" disabled={depotId === "" || transfer.isPending}>
+          <Button type="submit" disabled={chosen === undefined || transfer.isPending}>
             {transfer.isPending ? "Transferring…" : "Transfer tyre"}
           </Button>
 

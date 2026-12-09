@@ -1,10 +1,17 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { TransferForm } from "./TransferForm";
 import type { Tyre } from "../../api/tyres";
-import { renderWithActor, requestedUrl, respond, sentBody } from "../../test/fixtures";
+import {
+  renderWithActor,
+  requestedUrl,
+  respond,
+  sentBody,
+  testQueryClient,
+} from "../../test/fixtures";
+import { depotsKey } from "../unit/queryKeys";
 
 function tyre(overrides: Partial<Tyre> = {}): Tyre {
   return {
@@ -206,6 +213,34 @@ describe("transferring a tyre in stock", () => {
     inFlight.resolve(new Response(null, { status: 204 }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(calls(TRANSFER_URL)).toHaveLength(1);
+  });
+
+  // A refetch can drop the chosen depot (retired, or the tyre moved there):
+  // the picker asks again rather than holding an id it does not offer.
+  it("asks for a destination again when a refetch drops the chosen one", async () => {
+    stub();
+    const client = testQueryClient();
+    const user = userEvent.setup();
+    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeEnabled();
+
+    act(() => {
+      client.setQueryData(
+        depotsKey("tenant-a"),
+        DEPOTS.filter((d) => d.id !== "d2"),
+      );
+    });
+
+    await waitFor(() =>
+      expect(within(picker).queryByRole("option", { name: "Durban" })).toBeNull(),
+    );
+    expect(picker).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeDisabled();
+    expect(calls(TRANSFER_URL)).toHaveLength(0);
   });
 
   it("offers a retry when the depots do not load, and reads them again", async () => {
