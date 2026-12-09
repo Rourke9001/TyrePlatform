@@ -317,8 +317,10 @@ Checks 7, 8 and section 59 must pass unedited.
 
 **`GET /api/tyres`** gains `depotId` and `depotName` on each row, from a
 left join of `app.depot` on `current_depot_id`. Both are null for a tyre
-with no depot, and for a tyre in a disposal state (`SCRAPPED`, `SOLD`,
-`LOST`), whose row keeps the depot it left from (Lead's call 13). The
+with no depot, for a fitted tyre, for a tyre in a disposal state
+(`SCRAPPED`, `SOLD`, `LOST`), whose row keeps the depot it left from, and
+for a tyre in stock whose depot on record is a supplier (Lead's call 13).
+The
 query decides that, not the client. The route is already gated on
 `ManageAssets`
 (`tyres.go:157`), so FR-AUT-023 allows the names.
@@ -478,6 +480,17 @@ Engineering questions settled here, each with its source.
     be a false location. The register query answers no depot for the
     three disposal states, so the false name never leaves the server.
     Found by the builder check.
+    A tyre taken back from the breakdown supplier is the same kind of
+    case. Dispatch sets the depot to the supplier (`000067:1261`), and
+    Return to stock with no depot named keeps it (`000067:1157-1159`),
+    so an `IN_STOCK` row still names the supplier. A supplier is not a
+    depot or store (U286 answer 3). For an `IN_STOCK` tyre, a depot on
+    record that is not a `DEPOT` or `STORE` counts as no depot on record,
+    in the register query and in `app.transfer_tyre`. The row shows the
+    absence text, the picker offers every depot and store, and the
+    event's `from_depot_id` is null, so the transfer places the tyre as
+    U286 answer 6 says. Return to stock itself is not changed. Found by
+    the code review (CR-1).
 
 ## What is left to the builder
 
