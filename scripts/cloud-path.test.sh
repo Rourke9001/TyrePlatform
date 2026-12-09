@@ -598,7 +598,10 @@ preflight "$work/empty" MIGRATE='docker compose run --rm migrate -path=/migratio
 # The recipe takes MIGRATE's first word alone and the test runs it unquoted,
 # so a word the shell would expand, unquote or wrap cannot be the binary.
 for first in '~/go/bin/migrate' "'/root/go/bin/migrate'" '"/root/go/bin/migrate"' \
-  'env /root/go/bin/migrate' 'timeout 600 /root/go/bin/migrate'; do
+  'env /root/go/bin/migrate' 'timeout 600 /root/go/bin/migrate' \
+  '$HOME/go/bin/migrate' '/root/$(GOBIN)/migrate' 'nice /root/go/bin/migrate' \
+  'nohup /root/go/bin/migrate' 'command /root/go/bin/migrate' 'sudo /root/go/bin/migrate' \
+  '/usr/bin/nice /root/go/bin/migrate'; do
   preflight "$work/empty" MIGRATE="$first -path=db/migrations" -- migrate
   word=${first%% *}
   [ "$rc" -eq 1 ] && [ "$(count_of "$out" '')" -eq 1 ] && [[ "$out" == *MIGRATE* && "$out" == *"$word"* ]]
