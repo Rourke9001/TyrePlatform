@@ -168,9 +168,9 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
   }
 }
 
-// FR-TYR-012: where the tyre is held. A fitted tyre is on a unit; the server
-// already answers no depot for a fitted or disposed tyre (tyres.go), and this
-// reads FITTED first so a stray depot never names one.
+// FR-TYR-012: where the tyre is held. A fitted tyre is on a unit, said in the
+// words its actions cell uses; which states name a depot is tyres.go's
+// listTyres, never this screen's.
 function locationText(t: Tyre): string {
   if (t.state === "FITTED") return "Fitted, see the unit";
   return t.depotName ?? "—";
