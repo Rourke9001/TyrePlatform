@@ -771,6 +771,69 @@ describe("the tyre register", () => {
     );
   });
 
+  // A tyre fitted since the register loaded is refused TY012. Reading the
+  // register at once would swap the row's cell and its refusal with it, so
+  // the row catches up when the form is closed.
+  it("keeps a refusal for a tyre no longer in stock until the form is closed", async () => {
+    let refused = false;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = requestedUrl(input);
+      if (url.startsWith("/api/depots")) {
+        return Promise.resolve(
+          respond(200, [
+            { id: "d1", name: "Johannesburg", type: "DEPOT" },
+            { id: "s1", name: "Main Store", type: "STORE" },
+          ]),
+        );
+      }
+      if (url === "/api/tyres/t1/transfer") {
+        refused = true;
+        return Promise.resolve(
+          respond(422, {
+            code: "TY012",
+            message: "this tyre is FITTED; only a tyre in stock is transferred",
+          }),
+        );
+      }
+      return Promise.resolve(
+        respond(200, {
+          tyres: [
+            tyre({
+              id: "t1",
+              displayCode: "POS1",
+              state: refused ? "FITTED" : "IN_STOCK",
+              depotId: refused ? null : "d1",
+              depotName: refused ? null : "Johannesburg",
+            }),
+          ],
+        }),
+      );
+    });
+
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+
+    await user.click(within(rowOf("POS1")).getByRole("button", { name: "Transfer" }));
+    const picker = await screen.findByRole("combobox", { name: "Destination for POS1" });
+    await within(picker).findByRole("option", { name: "Main Store" });
+    await user.selectOptions(picker, "s1");
+    await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "this tyre is FITTED; only a tyre in stock is transferred",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "this tyre is FITTED; only a tyre in stock is transferred",
+    );
+
+    await user.click(within(rowOf("POS1")).getByRole("button", { name: "Transfer" }));
+    await waitFor(() =>
+      expect(cellUnder(rowOf("POS1"), "Actions")).toHaveTextContent("Fitted, see the unit"),
+    );
+  });
+
   // A disposal is the third write whose own cell cannot hold its
   // confirmation: rowActions replaces the whole Actions cell with a dash
   // once terminal, so the form that succeeded is gone by the refetch.
