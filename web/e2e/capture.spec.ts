@@ -150,7 +150,7 @@ test("an inspection survives a browser restart mid-capture", async ({ page, requ
 });
 
 // TYRE-319 (the owner's answer 1): the way back to a held inspection.
-test("a held inspection is one tap from My inspections", async ({ page, request }) => {
+test("a held inspection is one tap from Today", async ({ page, request }) => {
   const horse = await assignedVehicle(request, "HORSE");
   const task = await standingTask(request);
   await startInspection(page, { vehicleId: horse.id, taskId: task.id });
@@ -158,7 +158,13 @@ test("a held inspection is one tap from My inspections", async ({ page, request 
   await capturePosition(page);
 
   await page.goto("/my");
-  await page.getByRole("link", { name: /^Carry on with HORSE, started / }).click();
+  // TYRE-448 (U287 item 1): what is open on this phone, then Continue
+  // outside it.
+  const open = page.getByRole("region", { name: "Open on this phone" });
+  await expect(open.getByText("HORSE", { exact: true })).toBeVisible();
+  const go = page.getByRole("link", { name: /^Continue HORSE/ });
+  await expect(open.getByRole("link", { name: /^Continue/ })).toHaveCount(0);
+  await go.click();
 
   await expect(page).toHaveURL(new RegExp(`/capture/${horse.id}\\?taskId=${task.id}$`));
   await expect(page.getByRole("heading", { name: /^1 of/ })).toBeVisible();
@@ -233,8 +239,10 @@ test("a rig walks as one sequence and attributes every reading to its own unit",
   // BR-VEH-003 as amended by E2: never stored AND never transmitted. The regex
   // catches the two leak shapes; the wire contract is pinned key by key too.
   expect(JSON.stringify(payload)).not.toMatch(/rig_position|"sequence"/);
+  // damage_type and tyre_differs since TYRE-448 (000076).
   expect(Object.keys(payload.readings[0]).sort()).toEqual([
     "damage_flag",
+    "damage_type",
     "granularity_mm",
     "note",
     "position_id",
@@ -242,6 +250,7 @@ test("a rig walks as one sequence and attributes every reading to its own unit",
     "pressure_temperature",
     "seconds",
     "treads",
+    "tyre_differs",
     "tyre_id",
     "vehicle_id",
     "warnings",

@@ -101,7 +101,9 @@ test("a driver's capture runs under its CSP, from the task list to a reading", a
 
   await page.goto("/");
   await page.getByRole("button", { name: "Email me a sign-in code" }).click();
-  await expect(page.getByRole("heading", { name: "My inspections" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+  ).toBeVisible();
   await page.getByRole("link", { name: /^PC-T1, due / }).click();
   await page.getByRole("button", { name: "Start inspection" }).click();
   await expect(page.getByRole("heading", { name: "0 of 2 done" })).toBeVisible();

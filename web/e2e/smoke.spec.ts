@@ -34,7 +34,9 @@ test("a driver lands on their own work, never the fleet", async ({ page }) => {
   // FR-DSH-012 as amended: a driver's landing view is their trip's truck and
   // trailers, with what is due on each.
   await expect(page).toHaveURL(/\/my$/);
-  await expect(page.getByRole("heading", { name: "My inspections" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+  ).toBeVisible();
   // Asserts only what no run moves: bacTasks.setup.ts gives HORSE a standing
   // task, and capture.spec.ts opens and closes tasks on HORSE and LINK12 on
   // android while this runs elsewhere. LINK6 never has one, so it renders as
