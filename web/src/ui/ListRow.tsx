@@ -17,6 +17,8 @@ export interface ListRowProps extends Omit<HTMLAttributes<HTMLElement>, "title" 
   trailing?: ReactNode;
   to?: string;
   onClick?: () => void;
+  // A row with onClick that cannot act now, greyed as a disabled Button is.
+  disabled?: boolean;
   // The row's whole text in place of title and meta, so a link's name is one
   // string a page and its tests match whole.
   children?: ReactNode;
@@ -30,6 +32,7 @@ export function ListRow({
   trailing,
   to,
   onClick,
+  disabled,
   className,
   children,
   ...rest
@@ -69,7 +72,7 @@ export function ListRow({
   }
   if (onClick) {
     return (
-      <button type="button" className={classes} onClick={onClick} {...rest}>
+      <button type="button" className={classes} onClick={onClick} disabled={disabled} {...rest}>
         {body}
       </button>
     );

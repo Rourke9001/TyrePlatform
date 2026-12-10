@@ -796,6 +796,7 @@ describe("CaptureFlow", () => {
     // Still on review, with the readings on screen and the button live again.
     expect(screen.getByRole("button", { name: /submit inspection/i })).toBeEnabled();
     expect(screen.getByRole("textbox", { name: /anything else wrong/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /back to the vehicle/i })).toBeEnabled();
   });
 
   // The defect: a position with treads read and no pressure was banded
@@ -1958,6 +1959,36 @@ describe("a storage fault that outlives the page", () => {
     releasePost();
     expect(await screen.findByRole("heading", { name: "Inspection sent" })).toBeInTheDocument();
     expect(screen.queryByText(DEGRADED)).toBeNull();
+    expect(readStorageFaults().degraded).toBe(false);
+  });
+
+  it("keeps the driver on the review while Send waits", async () => {
+    const user = newUser();
+    const api = stubApi(201);
+    let releasePost: () => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: { method?: string; body?: string }) => {
+        if (init?.method !== "POST") return api(url, init);
+        return new Promise((resolve) => {
+          releasePost = () => resolve(api(url, init));
+        });
+      }),
+    );
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await vi.waitFor(async () => expect(await loadDraft()).toBeUndefined());
+
+    const back = screen.getByRole("button", { name: /back to the vehicle/i });
+    expect(back).toBeDisabled();
+    await user.click(back);
+    expect(screen.getByRole("heading", { name: "Review" })).toBeInTheDocument();
+
+    releasePost();
+    expect(await screen.findByRole("heading", { name: "Inspection sent" })).toBeInTheDocument();
     expect(readStorageFaults().degraded).toBe(false);
   });
 
