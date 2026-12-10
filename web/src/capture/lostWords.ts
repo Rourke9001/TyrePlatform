@@ -1,9 +1,10 @@
 import type { Draft } from "./draft";
 import { absentCells, capturedCells } from "./payload";
 
-// What the discard deletes beyond readings and spare marks: a photo, a
-// damage type or the tyre report on any tyre, read or not, and the review's
-// two boxes, all of which the draft holds (TYRE-448).
+// What the discard deletes beyond readings and spare marks: a damage type or
+// the tyre report on any tyre, read or not, and the review's two boxes, which
+// the draft holds, and the photographs held for it, which discardDraft
+// deletes in the same transaction (TYRE-448).
 const ALSO = "photo, damage note, tyre report or review comment";
 
 // TYRE-146: markSpareAbsent is an observation, not a reading, and
