@@ -34,6 +34,7 @@ export function useCellPhotos(
   // photograph and released when it leaves the cell or the sheet closes.
   const urls = useRef(new Map<string, string>());
   const alive = useRef(true);
+  const lastTry = useRef(0);
 
   const load = useCallback(async () => {
     let rows;
@@ -74,18 +75,22 @@ export function useCellPhotos(
       const file = files[0];
       if (file === undefined || settings === null) return;
       setInFlight((n) => n + 1);
+      lastTry.current += 1;
+      const thisTry = lastTry.current;
       void addPhoto(file, vehicleId, positionId, settings)
         .then(async (result) => {
           // A failed photo write is the store failing, as a reading's is,
           // whether or not the sheet is still open (TYRE-448).
           if (!result.ok && result.reason === "write_failed") writeFailed();
           if (!alive.current) return;
-          // The notice answers the last try, so each outcome sets both of
-          // its halves (TYRE-448).
+          if (result.ok) await load();
+          // The notice answers the last try, so an earlier one settling
+          // after it says nothing, and each outcome sets both of its halves
+          // (TYRE-448).
+          if (thisTry !== lastTry.current) return;
           if (result.ok) {
             setRefusal(null);
             setStorageLow(false);
-            await load();
           } else if (result.reason === "no_room") {
             // FR-OFF-008: readings are never held up for a photograph.
             setRefusal(null);
@@ -98,7 +103,7 @@ export function useCellPhotos(
         // A store read that rejects inside addPhoto kept nothing (TYRE-448).
         .catch(() => {
           writeFailed();
-          if (!alive.current) return;
+          if (!alive.current || thisTry !== lastTry.current) return;
           setStorageLow(false);
           setRefusal(photoRefusalWords("write_failed"));
         })
