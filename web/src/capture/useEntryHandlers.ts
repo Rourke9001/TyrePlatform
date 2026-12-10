@@ -1,7 +1,14 @@
 import type { Dispatch, SetStateAction } from "react";
 
 import type { Draft, DraftPosition } from "./draft";
-import { cellKey, loadDraft, markSpareAbsent, savePosition, unmarkSpareAbsent } from "./draft";
+import {
+  absentAfterSave,
+  cellKey,
+  loadDraft,
+  markSpareAbsent,
+  savePosition,
+  unmarkSpareAbsent,
+} from "./draft";
 import type { CapturePosition } from "./captureContext";
 import type { RigPosition } from "./rig";
 import { nextOutstanding } from "./rig";
@@ -30,6 +37,7 @@ export function useEntryHandlers(deps: {
               ...d.positions,
               [cellKey(position.vehicleId, position.positionId)]: position,
             },
+            absentSpares: absentAfterSave(d.absentSpares, position),
           }
         : d,
     );

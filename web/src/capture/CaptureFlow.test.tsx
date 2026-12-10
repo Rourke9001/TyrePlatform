@@ -945,6 +945,32 @@ describe("CaptureFlow", () => {
     expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
   });
 
+  // CR-4: a mark or a tap that holds no reading leaves the "No spare" mark
+  // where the screen shows it, so the observation is sent.
+  it("keeps a spare's absent mark through a tap on the tyre toggle", async () => {
+    const user = newUser();
+    const api = stubApi(201, [withSpare]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(await screen.findByRole("button", { name: /no spare on this unit/i }));
+    await user.click(await screen.findByRole("button", { name: /^Spare/ }));
+    await user.click(screen.getByRole("button", { name: "Not the tyre I expected" }));
+    await user.click(screen.getByLabelText("Tread reading 1 of 3"));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(async () =>
+      expect((await loadDraft())?.positions["v1:s1"]?.tyreDiffers).toBe(true),
+    );
+    expect((await loadDraft())?.absentSpares).toEqual([{ vehicleId: "v1", positionId: "s1" }]);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await screen.findByRole("status");
+    const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
+    expect(JSON.parse(String(posted?.body))).toMatchObject({
+      absent_spares: [{ vehicle_id: "v1", position_id: "s1" }],
+    });
+  }, 15000);
+
   it("renders no spare cell for a tenant that does not capture spares", async () => {
     const user = newUser();
     stubApi(201, [{ ...withSpare, config: { ...withSpare.config, captureSpares: false } }]);
