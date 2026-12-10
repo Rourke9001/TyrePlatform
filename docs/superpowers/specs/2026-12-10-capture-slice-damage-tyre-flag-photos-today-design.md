@@ -288,8 +288,8 @@ next pass, so open records gain the type without a backfill.
   one row per unit, position code and tyre shown. A report is an
   `FR-INS-027` warning with source `SERVER` on an inspection that is not
   voided. Reports of one unit, position code and tyre are one matter: the
-  row is the latest of them, by the inspection's start and then its
-  receipt, with the count of reports since the last dismissal (Lead's
+  row is the latest of them, by the inspection's `received_at` and then
+  the warning's id (Lead's call 23), with the count of reports since the last dismissal (Lead's
   call 20). The row is pending while both hold:
   1. neither it nor a later report of the same unit, position code and
      tyre has a dismissal, so a dismissal settles every report up to the
@@ -701,6 +701,19 @@ Engineering questions settled here, each with its source.
     the count is the number of inspections that flagged it, and "Reported
     3 times" means three inspections (confirmed with the owner at
     approval, U288).
+23. **"Latest" and "later" among reports are judged by the inspection's
+    `received_at`**, the server's clock (`000001:327`), not `started_at`,
+    the phone's. A report from a phone whose clock runs behind would
+    otherwise sort before a dismissed report and be settled unseen (red
+    team round 1). A dismissal settles the reports received no later than
+    the one dismissed.
+24. **The dashboard's wire field keeps its name,
+    `pendingCompositionReports`**, and counts both kinds. A renamed field
+    reads as NaN in an office tab left open across the release
+    (`web/src/format/numbers.ts:8-14`). The web treats a failed read of
+    the tyre reports as none, with the rig reports still shown, as it
+    tolerates an older API elsewhere (`web/src/auth/me.ts:6`,
+    `web/src/capture/captureContext.ts:62-64`).
 22. **A dismissal's reason is free text, required, with no list to pick
     from**, as the rig report's is (`000044:253-256`, `:482-486`). The
     form's hint gives the two expected cases: a mis-tap, or the record
