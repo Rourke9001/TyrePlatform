@@ -12,9 +12,9 @@ import {
 } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
-import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
+import { formatTenantDate } from "../time/tenantTime";
 import * as outbox from "../capture/outbox";
-import { clearDraft, db, startDraft } from "../capture/draft";
+import { clearDraft, db, saveUnits, startDraft } from "../capture/draft";
 import { DriverHome } from "./DriverHome";
 import { INSTALL_HINT_KEY, startInstallOffer } from "./installOffer";
 import { myTasksQuery, myTripQuery } from "./driver.data";
@@ -200,7 +200,7 @@ describe("the driver's home", () => {
     renderHome();
 
     expect(await screen.findByRole("link", { name: /^H1,/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "My inspections" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Your trip" })).toBeNull();
   });
 
@@ -213,7 +213,7 @@ describe("the driver's home", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/trip/i);
     expect(hrefOf(/^H1,/)).toBe("/capture/h1?taskId=k1");
-    expect(screen.getByRole("heading", { name: "My inspections" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
     expectNothingForbiddenSpoken(container, /could not load your trip/);
   });
 
@@ -230,7 +230,7 @@ describe("the driver's home", () => {
     ).toEqual(["H1", "T1", "T2"]);
     // Nothing is known to be due, so nothing says so.
     expect(screen.queryByText("Nothing due.")).toBeNull();
-    expect(screen.getByRole("heading", { name: "My inspections" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
     expectNothingForbiddenSpoken(container, /could not load your inspections/);
   });
 
@@ -238,7 +238,7 @@ describe("the driver's home", () => {
     stub("pending", "pending");
     renderHome();
 
-    expect(screen.getByRole("heading", { name: "My inspections" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("Loading…")).toBeInTheDocument());
   });
 });
@@ -355,7 +355,7 @@ describe("the install hint (TYRE-154)", () => {
   }
 
   const lists = () => stub(ok([task({ id: "k1", ...H1 })]), ok({ trip: null }));
-  const heading = () => screen.getByRole("heading", { name: "My inspections" });
+  const heading = () => screen.getByRole("heading", { level: 1 });
 
   it("shows the steps on an iPhone, as the screen's last block", async () => {
     lists();
@@ -584,11 +584,11 @@ describe("the install hint (TYRE-154)", () => {
 });
 
 // TYRE-319 (the owner's answer 1): an inspection held on the phone is one tap
-// from "My inspections", whether or not its task is still listed.
-describe("the carry-on row (TYRE-319)", () => {
+// from Today, whether or not its task is still listed; TYRE-448 (spec D7,
+// U287 item 1) makes that tap Continue, below what is open on this phone.
+describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
   const DRIVER = "oid-driver-1";
   const AT = "2026-11-20T06:00:00.000Z";
-  const AT_TEXT = formatTenantInstant(AT, "Africa/Johannesburg");
   const heldH1 = {
     vehicleId: "h1",
     taskId: "k1",
@@ -626,15 +626,21 @@ describe("the carry-on row (TYRE-319)", () => {
   const lists = () => stub(ok([task({ id: "k2", ...H1 })]), ok(onTrip()));
   const taskRow = () => screen.findByRole("link", { name: `H1, due ${DUE_TEXT}` });
 
-  it("shows the driver's own held draft above every task, to its task's address", async () => {
+  it("lists the driver's own held draft above every task, and continues it last", async () => {
     await hold();
     lists();
-    renderHome();
+    const { container } = renderHome();
 
-    const row = await screen.findByRole("link", { name: `Carry on with H1, started ${AT_TEXT}` });
-    expect(row).toHaveAttribute("href", "/capture/h1?taskId=k1");
+    const card = await screen.findByRole("region", { name: "Open on this phone" });
     const first = await taskRow();
-    expect(row.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const go = screen.getByRole("link", { name: "Continue H1" });
+    expect(go).toHaveAttribute("href", "/capture/h1?taskId=k1");
+    expect(card.contains(go)).toBe(false);
+    const section = container.querySelector("section.driver-home");
+    expect(section?.lastElementChild?.contains(go)).toBe(true);
+    expect(screen.queryByRole("heading", { name: "My inspections" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Carry on/ })).toBeNull();
   });
 
   it("links a draft with no task to the unit alone", async () => {
@@ -642,9 +648,10 @@ describe("the carry-on row (TYRE-319)", () => {
     lists();
     renderHome();
 
-    expect(
-      await screen.findByRole("link", { name: `Carry on with H1, started ${AT_TEXT}` }),
-    ).toHaveAttribute("href", "/capture/h1");
+    expect(await screen.findByRole("link", { name: "Continue H1" })).toHaveAttribute(
+      "href",
+      "/capture/h1",
+    );
   });
 
   it("names a draft with no fleet number as your inspection", async () => {
@@ -653,9 +660,7 @@ describe("the carry-on row (TYRE-319)", () => {
     renderHome();
 
     expect(
-      await screen.findByRole("link", {
-        name: `Carry on with your inspection, started ${AT_TEXT}`,
-      }),
+      await screen.findByRole("link", { name: "Continue your inspection" }),
     ).toBeInTheDocument();
   });
 
@@ -665,16 +670,17 @@ describe("the carry-on row (TYRE-319)", () => {
     renderHome();
 
     await taskRow();
-    expect(screen.queryByRole("link", { name: /^Carry on/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Open on this phone" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Continue/ })).toBeNull();
   });
 
-  it("a rejected draft read shows the task rows without the carry-on row (Lead's call 14)", async () => {
+  it("a rejected draft read shows the task rows without the held draft (Lead's call 14)", async () => {
     vi.spyOn(outbox, "readHeldDraft").mockRejectedValue(new Error("idb"));
     lists();
     renderHome();
 
     await taskRow();
-    expect(screen.queryByRole("link", { name: /^Carry on/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Continue/ })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Loading…")).toBeNull();
   });
@@ -693,9 +699,58 @@ describe("the carry-on row (TYRE-319)", () => {
     expect(screen.queryByRole("link", { name: /^H1,/ })).toBeNull();
 
     act(() => settle(heldH1));
-    expect(
-      await screen.findByRole("link", { name: `Carry on with H1, started ${AT_TEXT}` }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Continue H1" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: `H1, due ${DUE_TEXT}` })).toBeInTheDocument();
+  });
+
+  it("reads a draft from before the slice as a count (Review Focus 2)", async () => {
+    await hold();
+    lists();
+    renderHome();
+    const card = await screen.findByRole("region", { name: "Open on this phone" });
+    expect(within(card).getByText("H1")).toBeInTheDocument();
+    expect(within(card).getByText("0 tyres read")).toBeInTheDocument();
+  });
+
+  it("lists each unit of the rig the draft holds", async () => {
+    await hold();
+    await saveUnits([
+      { vehicleId: "h1", fleetNumber: "H14", positions: 22 },
+      { vehicleId: "a", fleetNumber: "LINK-A", positions: 8 },
+      { vehicleId: "b", fleetNumber: "LINK-B", positions: 8 },
+    ]);
+    lists();
+    renderHome();
+    const card = await screen.findByRole("region", { name: "Open on this phone" });
+    expect(within(card).getAllByText("0 of 8 tyres read")).toHaveLength(2);
+    expect(within(card).getByText("0 of 22 tyres read")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continue H14 + 2" })).toBeInTheDocument();
+  });
+});
+
+// TYRE-448 (spec D7; Review Focus 5): the day and the greeting are the
+// tenant's. The clock is set after the Dexie work under real timers, and
+// only Date is faked, since faking every timer stalls IndexedDB (lessons,
+// 2026-08-26).
+describe("Today's heading", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("greets the driver by the tenant's hour under the tenant's long date", async () => {
+    stub(ok([]), ok({ trip: null }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 7));
+    const { container } = renderWithActor(<DriverHome />, {
+      withRouter: true,
+      actor: { displayName: "Sipho Ndlovu", timezone: "Africa/Johannesburg" },
+    });
+
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1).toHaveTextContent("Morning, Sipho");
+    expect(screen.getByText("Thursday 10 December")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Morning, Sipho" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+    expectNothingForbiddenSpoken(container, /morning, sipho/);
   });
 });

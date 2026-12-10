@@ -6,6 +6,8 @@ import { ActorContext } from "../auth/actorContext";
 import type { Me } from "../auth/me";
 import { me } from "../test/fixtures";
 import {
+  formatTenantDayLong,
+  tenantHour,
   formatTenantDate,
   formatTenantInstant,
   INVALID_INSTANT,
@@ -244,5 +246,24 @@ describe("tenantDayIso", () => {
     expect(tenantDayIso(at, "Africa/Johannesburg")).toBe("2026-11-25");
     expect(tenantDayIso(at, "UTC")).toBe("2026-11-24");
     expect(tenantDayIso(at, "Pacific/Niue")).toBe("2026-11-24");
+  });
+});
+
+// TYRE-448 (spec D7): Today's eyebrow and greeting read the tenant's day and
+// hour, never the phone's (rule 6; Review Focus 5).
+describe("Today's day and hour", () => {
+  const JHB = "Africa/Johannesburg";
+
+  it("writes the tenant's day in full", () => {
+    expect(formatTenantDayLong(Date.UTC(2026, 11, 10, 8), JHB)).toBe("Thursday 10 December");
+    expect(formatTenantDayLong(Date.UTC(2026, 11, 10, 22, 30), JHB)).toBe("Friday 11 December");
+  });
+
+  it("reads the hour on the tenant's clock", () => {
+    expect(tenantHour(Date.UTC(2026, 11, 10, 9, 59), JHB)).toBe(11);
+    expect(tenantHour(Date.UTC(2026, 11, 10, 10, 0), JHB)).toBe(12);
+    expect(tenantHour(Date.UTC(2026, 11, 10, 15, 59), JHB)).toBe(17);
+    expect(tenantHour(Date.UTC(2026, 11, 10, 16, 0), JHB)).toBe(18);
+    expect(tenantHour(Date.UTC(2026, 11, 10, 22, 0), JHB)).toBe(0);
   });
 });

@@ -1,6 +1,14 @@
 /* The driver's Today (FR-DSH-012). Layout and the screen's own lines;
    every colour is a token from src/theme/tokens.ts. */
 
+.driver-home__eyebrow {
+  margin: 0;
+  font-size: var(--type-eyebrow-size);
+  line-height: var(--type-eyebrow-line);
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
 .driver-home__title {
   margin: 0;
   font-size: var(--type-title-1-size);
@@ -77,4 +85,12 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   margin-top: var(--space-3);
+}
+
+/* The Continue button stays at the thumb while the lists scroll. */
+.driver-home__foot {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-3) 0;
+  background: var(--canvas);
 }
