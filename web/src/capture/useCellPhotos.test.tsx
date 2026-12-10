@@ -119,6 +119,23 @@ describe("useCellPhotos", () => {
     }
   });
 
+  // TYRE-448: a photograph the store failed to write is a failed write, as
+  // a reading's is.
+  it("reports a failed photo write as the store not saving", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "write_failed" });
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    try {
+      act(() => result.current.add([new File(["x"], "a.jpg")]));
+      await waitFor(() =>
+        expect(result.current.refusal).toBe("Could not keep that photo. Take it again."),
+      );
+      expect(readStorageFaults().degraded).toBe(true);
+    } finally {
+      inspectionEnded();
+    }
+  });
+
   it("says why another refusal kept nothing", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });

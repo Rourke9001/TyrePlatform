@@ -313,6 +313,13 @@ describe("photoRoom", () => {
     expect(await photoRoom(500_000)).toBe("enough");
   });
 
+  // TYRE-448: an estimate that fails says nothing about the store, so it
+  // reads as no estimate, and the write that follows reports itself.
+  it("says enough where the estimate rejects", async () => {
+    stubStorage({ estimate: () => Promise.reject(new Error("estimate refused")) });
+    expect(await photoRoom(500_000)).toBe("enough");
+  });
+
   it("says short below the bytes and enough at or above them", async () => {
     stubStorage({ estimate: () => Promise.resolve({ quota: 1_000_000, usage: 600_000 }) });
     expect(await photoRoom(400_001)).toBe("short");

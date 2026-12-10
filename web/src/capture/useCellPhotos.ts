@@ -76,6 +76,9 @@ export function useCellPhotos(
       setInFlight((n) => n + 1);
       void addPhoto(file, vehicleId, positionId, settings)
         .then(async (result) => {
+          // A failed photo write is the store failing, as a reading's is,
+          // whether or not the sheet is still open (TYRE-448).
+          if (!result.ok && result.reason === "write_failed") writeFailed();
           if (!alive.current) return;
           // The notice answers the last try, so each outcome sets both of
           // its halves (TYRE-448).
