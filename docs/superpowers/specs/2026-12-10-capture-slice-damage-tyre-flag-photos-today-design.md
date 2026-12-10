@@ -498,7 +498,9 @@ Positions are named as the review names them today. Send is never held.
   listed under the rig reports, newest first. One row per unit, position and tyre. Each row: the unit, the
   position in the place words the unit page uses, the tyre shown, the
   driver and when, "Reported 3 times" where the count is above one, "Open unit" and "Open inspection" links, and Dismiss
-  with a required reason, built as the rig report's dismiss is. No Apply.
+  with a required free-text reason, built as the rig report's dismiss is,
+  with the hint "For example: tapped by mistake, or checked and the
+  record is right." No Apply.
   A row says what to do: "Record the tyre change on the unit's page, or
   dismiss this report."
 - **Dashboard tile.** Its label becomes "Reported differences", since the
@@ -694,7 +696,16 @@ Engineering questions settled here, each with its source.
     rows, five on the tile and five dismissals would bury the list. The
     rig reports stay one per warning (`observations.go:58-67`), since each
     describes a rig as a whole. The dismissal table still holds one row
-    per warning, the one dismissed.
+    per warning, the one dismissed. An inspection holds one reading per
+    unit and position (`000001:358`), so it can give a tyre one report:
+    the count is the number of inspections that flagged it, and "Reported
+    3 times" means three inspections (confirmed with the owner at
+    approval, U288).
+22. **A dismissal's reason is free text, required, with no list to pick
+    from**, as the rig report's is (`000044:253-256`, `:482-486`). The
+    form's hint gives the two expected cases: a mis-tap, or the record
+    checked and found right. A fixed list would be tenant configuration
+    (rule 5) and nothing reads the reason but a person.
 21. **On the exception page only the inspection last seen on is judged
     for an owed photograph**, per position code. The page lists
     photographs from the raising and the latest inspection
