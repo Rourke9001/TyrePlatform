@@ -146,7 +146,7 @@ db-seeds: ## Regenerate the machine-generated seed SQL
 # build (ci.yml, `database` job). This target is the same check, on demand,
 # for a contributor auditing a generator change locally (TYRE-188 F6).
 # gen_seed_volume.py is pure Python (random.Random(247), no DB connection,
-# db/CLAUDE.md) and CI hashes every generator, so this does too.
+# .claude/rules/db-seeds.md) and CI hashes every generator, so this does too.
 .PHONY: db-seeds-check
 db-seeds-check: ## Assert every seed generator is deterministic (mirrors the CI-only gate)
 	@tmp_a=$$(mktemp) && tmp_b=$$(mktemp) && trap 'rm -f "$$tmp_a" "$$tmp_b"' EXIT && \
@@ -408,8 +408,7 @@ web-test: ## Frontend tests
 	cd web && npm test
 
 # Builds dist and serves it with vite preview on 4173, so it needs no stack:
-# every identity provider and API call is stubbed (web/CLAUDE.md, Browser
-# tests).
+# every identity provider and API call is stubbed (.claude/rules/web-e2e.md).
 # A cloud session's network does not allow Playwright's Chromium download,
 # so there it is skipped (TYRE-497).
 .PHONY: web-production

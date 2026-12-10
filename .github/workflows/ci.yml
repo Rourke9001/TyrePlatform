@@ -45,7 +45,7 @@ jobs:
         with: { python-version: '3.15' }
 
       # The generators are the single source of truth for the axle
-      # configuration library (db/CLAUDE.md). The ruff pin here must equal
+      # configuration library (.claude/rules/db-seeds.md). The ruff pin here must equal
       # required-version in db/seeds/ruff.toml (TYRE-163, TYRE-311).
       - name: Python format and lint (db/seeds)
         run: |
