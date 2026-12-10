@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 
 import { stampSubject } from "../api/token";
+import { useActor } from "../auth/actorContext";
 import { draftPath } from "../capture/draft";
 import { readHeldDraft, type HeldDraft } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
+import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { ListRow } from "../ui/ListRow";
-import { useTenantInstant } from "../time/tenantTime";
+import { formatTenantDayLong, tenantHour } from "../time/tenantTime";
 import { useMyTasks, useMyTrip } from "./driver.data";
-import { homeView } from "./driver.view";
+import { greeting, homeView, openOnPhone } from "./driver.view";
 import { InstallHint } from "./InstallHint";
 import { TaskLink, TaskLinks } from "./TaskLink";
 import "./driver.css";
@@ -41,26 +43,35 @@ export function DriverHome() {
   const tasks = useMyTasks();
   const trip = useMyTrip();
   const held = useHeldDraft();
+  const actor = useActor();
   const heading = useRef<HTMLHeadingElement>(null);
+  // Read once per visit, as the capture screens hold theirs, so the heading
+  // does not change under the driver while the page is open.
+  const [mountedAt] = useState(() => Date.now());
+  const zone = actor?.timezone ?? "UTC";
   const view = homeView(tasks.data, trip.data);
   // A failure is read only with no data, as CaptureFlow reads one: a list in
   // hand outlives a failed refresh, with a notice (TYRE-334).
   const tasksFailed = tasks.isError && tasks.data === undefined;
   const tripFailed = trip.isError && trip.data === undefined;
-  // The task rows wait on the local draft read, so the carry-on row never
+  // The task rows wait on the local draft read, so the held draft never
   // moves a task once the list has painted (Lead's call 14).
   const reading = held === "reading";
   // Another driver's draft gets no row: capture says who must finish it.
   const carry = !reading && held !== null && mayCarry(held, stampSubject()) ? held : null;
+  const open = carry === null ? null : openOnPhone(carry);
 
   return (
-    <section className="tr-stack driver-home" aria-labelledby="my-inspections-heading">
+    <section className="tr-stack driver-home" aria-labelledby="today-heading">
       {/* The heading stays outside the loading and error branches: a view
           that loses its title while fetching leaves a screen reader with
           nothing to announce, and a test with nothing to find. */}
-      <h1 id="my-inspections-heading" ref={heading} tabIndex={-1} className="driver-home__title">
-        My inspections
-      </h1>
+      <div>
+        <p className="driver-home__eyebrow">{formatTenantDayLong(mountedAt, zone)}</p>
+        <h1 id="today-heading" ref={heading} tabIndex={-1} className="driver-home__title">
+          {greeting(tenantHour(mountedAt, zone), actor?.displayName)}
+        </h1>
+      </div>
       {(tasks.isPending || (tasksFailed && trip.isPending) || reading) && (
         <p className="driver-home__note">Loading…</p>
       )}
@@ -85,14 +96,16 @@ export function DriverHome() {
         </p>
       )}
 
-      {carry && (
-        <div className="driver-home__rows">
+      {open && (
+        <Card title="Open on this phone" padding="none">
           <ul className="tr-list driver-home__list">
-            <li>
-              <CarryOnRow draft={carry} />
-            </li>
+            {open.rows.map((r) => (
+              <li key={r.key}>
+                <ListRow title={r.fleetNumber} meta={r.read} />
+              </li>
+            ))}
           </ul>
-        </div>
+        </Card>
       )}
 
       {!reading && view.ungrouped && (
@@ -136,18 +149,16 @@ export function DriverHome() {
       {/* The last block, and only once the lists are in, so it never moves a
           task or slides under a thumb (TYRE-154, U243). */}
       {!tasks.isPending && !trip.isPending && !reading && <InstallHint focusAfter={heading} />}
-    </section>
-  );
-}
 
-// TYRE-319 (the owner's answer 1): the way back to a held inspection, whether
-// or not its task is still listed. A task row's size, above every task.
-function CarryOnRow({ draft }: { draft: HeldDraft }) {
-  const tenantInstant = useTenantInstant();
-  return (
-    <ListRow to={draftPath(draft)}>
-      Carry on with {draft.fleetNumber ?? "your inspection"}, started{" "}
-      {tenantInstant(draft.startedAt)}
-    </ListRow>
+      {/* U287 item 1: the way back to the held inspection, whether or not
+          its task is still listed, at the thumb. */}
+      {carry && open && (
+        <div className="driver-home__foot">
+          <Button to={draftPath(carry)} variant="primary" size="glove" block>
+            {open.continueLabel}
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }

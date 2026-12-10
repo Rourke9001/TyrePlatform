@@ -402,8 +402,8 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     expect(status).not.toContainElement(link);
   });
 
-  // CR-3: the link goes where the carry-on row goes, and "My inspections"
-  // shows no row for another driver's draft (DriverHome.tsx).
+  // CR-3: the link goes where Today's Continue goes, and Today shows none
+  // for another driver's draft (DriverHome.tsx).
   it("offers no link to a draft stamped for another driver", async () => {
     await startDraft({
       driverSubject: "oid-b",

@@ -83,6 +83,43 @@ export function tenantDayIso(at: number | Date, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+const dayLongFormatters = new Map<string, Intl.DateTimeFormat>();
+const hourFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function cached(
+  cache: Map<string, Intl.DateTimeFormat>,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  let formatter = cache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-ZA", { timeZone, ...options });
+    cache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+// Today's eyebrow, "Thursday 10 December", on the tenant's calendar (rule 6,
+// TYRE-448 spec D7). Built from parts, so the locale's comma never shows.
+export function formatTenantDayLong(at: number | Date, timeZone: string): string {
+  const parts = cached(dayLongFormatters, timeZone, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).formatToParts(at);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("weekday")} ${part("day")} ${part("month")}`;
+}
+
+// The hour, 0 to 23, on the tenant's clock: Today greets by it (spec D7).
+export function tenantHour(at: number | Date, timeZone: string): number {
+  const parts = cached(hourFormatters, timeZone, {
+    hour: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  return Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+}
+
 // The tenant's today, in the actor's zone, UTC until GET /api/me arrives.
 // Read from the instant the form mounted, as the capture screens hold
 // theirs; it only decides when a form shows its reason field, and the

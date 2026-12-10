@@ -117,7 +117,7 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
       {/* TYRE-319: the way back to the held inspection. Outside the live
           region, so the refusal is announced once, and a plain anchor for
           BackToWork's reason (CaptureDone.tsx). Another driver's draft gets
-          no link, as it gets no carry-on row (DriverHome.tsx). */}
+          no link, as it gets no Continue on Today (DriverHome.tsx). */}
       {held?.draft && mayCarry(held.draft, stampSubject()) && (
         <a className="auth-goto" href={draftPath(held.draft)}>
           Go to it
