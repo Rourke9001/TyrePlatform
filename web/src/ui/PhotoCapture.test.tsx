@@ -148,6 +148,22 @@ describe("PhotoCapture", () => {
     expect(screen.queryByRole("button", { name: "Another" })).toBeNull();
   });
 
+  // TYRE-448: a live region added with its words is often not read out, so
+  // the one that says the phone is short of space is there, empty, first.
+  it("says short of space in a status line that was already there", () => {
+    const { container, rerender } = render(
+      <PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" />,
+    );
+    const line = container.querySelector<HTMLElement>('[role="status"]');
+    expect(line).not.toBeNull();
+    expect(line).toBeEmptyDOMElement();
+    rerender(
+      <PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" storageLow />,
+    );
+    expect(container.querySelector('[role="status"]')).toBe(line);
+    expect(line).toHaveTextContent("Not enough space for photos");
+  });
+
   it("passes unknown props to its root", () => {
     const { container } = render(
       <PhotoCapture photos={[]} onAdd={vi.fn()} subject="LINK-A position 3" data-testid="photos" />,
