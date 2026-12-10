@@ -5,9 +5,9 @@
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
 # last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
 # migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 and
-# 000067 to 000076 up, down and up again there, and 000072 refused over a
+# 000067 to 000077 up, down and up again there, and 000072 refused over a
 # held count and over one a concurrent writer commits, and probes the daily job's tenant listing under that owner
-# (TYRE-472, TYRE-99, TYRE-371, TYRE-286, TYRE-292, TYRE-434, TYRE-100).
+# (TYRE-472, TYRE-99, TYRE-371, TYRE-286, TYRE-292, TYRE-434, TYRE-100, TYRE-503).
 #
 # Environment, set by each caller:
 #   PSQL         a superuser psql command naming no database; SQL goes in on
@@ -230,7 +230,7 @@ $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_trip_migratio
 must_run 16 tyre_trip_migration postgres db/tests/migration/000060_after.sql
 ok 16 "000060's data step on the shape staging holds"
 
-# 17. 000061 to 000063 and 000067 to 000076 as a role shaped like tyreadmin
+# 17. 000061 to 000063 and 000067 to 000077 as a role shaped like tyreadmin
 # (TYRE-472, TYRE-99, spec section 9): not a superuser, so PostgreSQL's
 # ownership rules bind it as they bind tyreadmin.
 # It must bypass RLS because it joins app_writer, and suite check 8e requires
@@ -487,6 +487,20 @@ standin_migrate goto 75
 run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat76-down.txt"
 diff "$work/cat76-75.txt" "$work/cat76-down.txt" || fail 17 "000076's down did not restore 75's catalogue"
 must_run 17 tyre_standin postgres db/tests/migration/000076_down.sql
+# 000077: the exception view pairs dual mates from the latest readings, and
+# the down restores 76's view, options and grants (TYRE-503).
+standin_migrate goto 76
+run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat77-76.txt"
+standin_migrate goto 77
+run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat77-77.txt"
+if diff -q "$work/cat77-76.txt" "$work/cat77-77.txt" >/dev/null; then
+  fail 17 "000077's up did not change app.v_exception"
+fi
+grep -qF 'view app.v_exception options={security_invoker=true}' "$work/cat77-77.txt" \
+  || fail 17 "000077's up lost app.v_exception's security_invoker"
+standin_migrate goto 76
+run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat77-down.txt"
+diff "$work/cat77-76.txt" "$work/cat77-down.txt" || fail 17 "000077's down did not restore 76's catalogue"
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -494,7 +508,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000076 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "000061 to 000063 and 000067 to 000077 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 # 18. Clean up only on success, so a failure leaves the databases to inspect;
 # the next run drops them first. DROP ROLE refuses a role that granted a
