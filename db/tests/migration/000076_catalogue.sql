@@ -2,6 +2,7 @@
 -- postgres with -At (TYRE-448, scripts/provision-tenant.test.sh step 17).
 -- Read at 75 before the up and again after the down, the two must match. A
 -- fact with no row prints absent, so a dropped object shows in the diff.
+-- Step 17 also reads it at 76 and 77 for 000077 (TYRE-503).
 SELECT line FROM (
   SELECT format('function %s %s', f.sig, COALESCE((
            SELECT format('owner=%s definer=%s config=%s src=%s acl=%s',
