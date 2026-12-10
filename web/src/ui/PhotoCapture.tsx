@@ -38,6 +38,9 @@ export interface PhotoCaptureProps extends Omit<HTMLAttributes<HTMLDivElement>, 
   max?: number;
   // FR-OFF-008: short of space, capture defers instead of blocking.
   storageLow?: boolean;
+  // Called as a button here opens the camera, before it opens, so a caller
+  // can hold itself open while the photograph is taken (TYRE-448).
+  onOpen?: () => void;
 }
 
 // NFR-USE-009: each state in words, the glyph only beside them.
@@ -90,11 +93,15 @@ export function PhotoCapture({
   subject,
   max,
   storageLow,
+  onOpen,
   className,
   ...rest
 }: PhotoCaptureProps) {
   const input = useRef<HTMLInputElement>(null);
-  const open = () => input.current?.click();
+  const open = () => {
+    onOpen?.();
+    input.current?.click();
+  };
   const room = max === undefined ? Infinity : Math.max(0, max - photos.length);
   const picker = <PhotoInput inputRef={input} room={room} onAdd={onAdd} />;
 
