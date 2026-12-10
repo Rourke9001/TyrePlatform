@@ -15,7 +15,14 @@ import {
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { myTasksQuery, type MyTask } from "../driver/driver.data";
-import { captureContext, renderWithActor, respond, testQueryClient } from "../test/fixtures";
+import {
+  captureContext,
+  heldPhoto,
+  renderWithActor,
+  respond,
+  stubObjectUrls,
+  testQueryClient,
+} from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
 import { CaptureFlow } from "./CaptureFlow";
@@ -476,6 +483,27 @@ describe("CaptureFlow", () => {
     const sheet = await screen.findByRole("region", { name: "Position 2" });
     expect(sheet).toBeInTheDocument();
     expect(screen.getByLabelText(/Tread reading 2 of 3/)).toHaveAttribute("aria-current", "true");
+  });
+
+  // Spec D5: a review row opens its tyre's sheet on the capture screen.
+  it("opens a tyre from its review row", async () => {
+    const user = newUser();
+    stubObjectUrls();
+    stubApi(201, [twoPositions]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    const draft = await loadDraft();
+    await photoTable().add(
+      heldPhoto({
+        inspectionClientUuid: draft?.clientUuid ?? "",
+        vehicleId: "v1",
+        positionId: "p2",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(await screen.findByRole("button", { name: /photo will not be sent/ }));
+    expect(await screen.findByRole("region", { name: "Position 2" })).toBeInTheDocument();
   });
 
   // The diagram's active mark is the driver's place-keeper. Marking every
@@ -2552,7 +2580,9 @@ describe("the choice screen (TYRE-323, B7)", () => {
     await walkAround();
     const after = await loadDraft();
     expect(after?.taskId).toBe("k2");
-    expect({ ...after, taskId: "k1" }).toEqual(before);
+    // The walk-around writes the rig's unit summary for Today (TYRE-448).
+    expect(after?.units).toEqual([{ vehicleId: "v1", fleetNumber: "BAC039SP", positions: 1 }]);
+    expect({ ...after, taskId: "k1", units: null }).toEqual(before);
   });
 
   it("Start again discards only after the confirm, then starts for the link's task", async () => {

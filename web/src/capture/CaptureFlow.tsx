@@ -27,6 +27,7 @@ import { deriveProgress } from "./rig";
 import { useTenantDate, useTenantInstant } from "../time/tenantTime";
 import { useUnitLabels } from "../units/units";
 import { useDraftLifecycle } from "./useDraftLifecycle";
+import { useUnitSummary } from "./useUnitSummary";
 import { useEntryHandlers } from "./useEntryHandlers";
 import { inspectionEnded, useStorageFaults, writeFailed } from "./storageFaults";
 import { useRigComposition } from "./useRigComposition";
@@ -303,6 +304,15 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     toggleAttached,
   } = rigComp;
   const shownMotive = heldMotive ?? motive.data;
+  // Only the draft being worked on this vehicle takes the summary: never one
+  // held for another vehicle or driver, nor one whose task choice is still
+  // open, since that screen writes nothing (TYRE-323 B7).
+  const working =
+    (screen === "capture" || screen === "review") &&
+    !held &&
+    !lifecycle.otherDriverHeld &&
+    (resumedDraft === null || gate.kind === "resume");
+  useUnitSummary(working ? (contexts ?? null) : null, draft, setDraft);
   // A failure is read only with no data, so a copy outlives a failed refresh
   // (U179); the start screen says so in a notice (TYRE-334).
   const vehicleStale = motive.isError && motive.data !== undefined;
@@ -578,6 +588,10 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         absentCells={absent}
         resumedStartedAt={lifecycle.resumedStartedAt}
         onBack={() => setScreen("capture")}
+        onOpen={(cell) => {
+          setScreen("capture");
+          setActiveKey(cell);
+        }}
         onSubmit={handleSubmit}
       />
     );
