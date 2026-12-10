@@ -117,6 +117,10 @@ code.
 
 ## The design
 
+*Superseded in part on 10 Dec 2026 (TYRE-498, U289): the launcher starts the
+lead with `--model opus --effort high`, and its test pins that. ADR-0023
+holds the lead's model.*
+
 ### The launcher
 
 `scripts/pipeline.sh` keeps its key check and gains four things.
