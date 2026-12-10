@@ -31,6 +31,8 @@ import "./capture.css";
 const HOLD_MS = 200;
 const PRESSURE_HOLD_MS = 450;
 
+type Reading = Pick<EntryState, "treads" | "pressureKpa">;
+
 export function PositionSheet({
   rig,
   ctx,
@@ -83,10 +85,14 @@ export function PositionSheet({
   const [tyreDiffers, setTyreDiffers] = useState(initial?.tyreDiffers ?? false);
   const [damageOpen, setDamageOpen] = useState(false);
   const [stepShown, setStepShown] = useState(false);
-  // The latest recorded responses. A save that is not a fresh answer (a
-  // keystroke, a damage change, the toggle) writes these, so a change made
-  // in the photo step keeps the answers "Next: photo" just recorded.
+  // The latest recorded responses and the readings they answer, taken from
+  // the entry as the sheet opened: `initial` is the live draft entry, which
+  // every keystroke save rewrites (spec D4, The record).
   const recordedRef = useRef<RecordedWarning[]>(initial?.warnings ?? []);
+  const answeredRef = useRef<Reading>({
+    treads: initial ? [...initial.treads] : Array<number | null>(count).fill(null),
+    pressureKpa: initial?.pressureKpa ?? null,
+  });
   // The box a Next stayed on. It holds until the next key or tap, with no
   // timer deciding when it goes (TYRE-491, U178); beat grows with each stay
   // so the shake and the words replay.
@@ -129,12 +135,20 @@ export function PositionSheet({
   // as one let a look-and-leave visit overwrite a previous visit's
   // FR-INS-040 responses.
   function edited(from: EntryState): boolean {
-    if (!initial) return from.treads.some((t) => t !== null) || from.pressureKpa !== null;
+    const was = answeredRef.current;
     return (
-      from.pressureKpa !== initial.pressureKpa ||
-      from.treads.length !== initial.treads.length ||
-      from.treads.some((t, i) => t !== initial.treads[i])
+      from.pressureKpa !== was.pressureKpa ||
+      from.treads.length !== was.treads.length ||
+      from.treads.some((t, i) => t !== was.treads[i])
     );
+  }
+
+  // FR-INS-040 with FR-INS-039 (spec D4, The record): the answers recorded
+  // for these readings, else this render's warnings and ask, unanswered, so
+  // every save carries the warnings of what it saves. A position sent
+  // without the close that would have written them still carries them.
+  function recordedFor(from: EntryState): RecordedWarning[] {
+    return edited(from) ? recordWarnings(warnings, asked, false) : recordedRef.current;
   }
 
   // Carries the previous visit's FR-INS-040 records forward: the
@@ -144,7 +158,7 @@ export function PositionSheet({
   // append-only history.
   function snapshot(
     from: EntryState,
-    recorded: RecordedWarning[] = recordedRef.current,
+    recorded: RecordedWarning[] = recordedFor(from),
     marks: { damageType: string | null; note: string; tyreDiffers: boolean } = {
       damageType,
       note,
@@ -219,9 +233,15 @@ export function PositionSheet({
     if (stepShown) {
       onChange(snapshot(state, recordWarnings(warnings, asked, true)));
     } else if (edited(state)) {
-      onChange(snapshot(state, recordWarnings(warnings, asked, false)));
+      onChange(snapshot(state));
     }
     onClose();
+  }
+
+  // The responses just recorded, and the readings they answer.
+  function answer(recorded: RecordedWarning[]) {
+    recordedRef.current = recorded;
+    answeredRef.current = { treads: [...state.treads], pressureKpa: state.pressureKpa };
   }
 
   function finish() {
@@ -232,7 +252,7 @@ export function PositionSheet({
     // the prototype's advance() does.
     if (held) setAcknowledged(true);
     const recorded = recordWarnings(warnings, asked, true);
-    recordedRef.current = recorded;
+    answer(recorded);
     onDone(snapshot(state, recorded));
   }
 
@@ -241,7 +261,7 @@ export function PositionSheet({
   // records the ask unanswered until the driver acts (red team I3).
   function showStep(answered: boolean) {
     if (answered) setAcknowledged(true);
-    recordedRef.current = recordWarnings(warnings, true, answered);
+    answer(recordWarnings(warnings, true, answered));
     onChange(snapshot(state));
     setStepShown(true);
   }
@@ -252,7 +272,7 @@ export function PositionSheet({
     setDamageType(marks.damageType);
     setNote(marks.note);
     setTyreDiffers(marks.tyreDiffers);
-    onChange(snapshot(state, recordedRef.current, marks));
+    onChange(snapshot(state, recordedFor(state), marks));
   }
 
   useEffect(() => {
