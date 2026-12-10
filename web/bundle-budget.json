@@ -1,5 +1,8 @@
 {
   "entryClosureGzipBytes": { "ceiling": 185453, "reason": "168594 on 12 Nov 2026 plus 10% (U200)" },
-  "entryCssGzipBytes": { "ceiling": 7267, "reason": "6607 on 12 Nov 2026 plus 10% (U200)" },
+  "entryCssGzipBytes": {
+    "ceiling": 8203,
+    "reason": "7457 on 10 Dec 2026 plus 10% (U200): TYRE-448 adds DamageNote, ChoiceChips, PhotoCapture and the capture slice's modules to the entry"
+  },
   "entryFontBytes": { "ceiling": 77206, "reason": "70188 on 12 Nov 2026 plus 10% (U200)" }
 }
