@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { heldPhoto, stubObjectUrls } from "../test/fixtures";
 import * as queue from "./photoQueue";
+import { inspectionEnded, readStorageFaults } from "./storageFaults";
 import { useCellPhotos } from "./useCellPhotos";
 
 const settings: queue.PhotoSettings = {
@@ -69,6 +70,24 @@ describe("useCellPhotos", () => {
     await waitFor(() => expect(result.current.storageLow).toBe(true));
     act(() => result.current.remove("ph-1"));
     await waitFor(() => expect(result.current.storageLow).toBe(false));
+  });
+
+  // CR-7: a read inside addPhoto that rejects kept nothing, and says so as a
+  // failed write does.
+  it("says the photo was not kept when keeping it rejects", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    vi.spyOn(queue, "addPhoto").mockRejectedValue(new Error("estimate refused"));
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    try {
+      act(() => result.current.add([new File(["x"], "a.jpg")]));
+      await waitFor(() =>
+        expect(result.current.refusal).toBe("Could not keep that photo. Take it again."),
+      );
+      expect(result.current.adding).toBe(false);
+      expect(readStorageFaults().degraded).toBe(true);
+    } finally {
+      inspectionEnded();
+    }
   });
 
   it("says why another refusal kept nothing", async () => {
