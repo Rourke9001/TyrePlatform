@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { renderWithActor } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
@@ -118,6 +119,7 @@ describe("CaptureReview", () => {
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
+        onOpen={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -128,7 +130,7 @@ describe("CaptureReview", () => {
 
   // The recorded ask (FR-INS-039) is not a warning the phone raised, so it
   // is no flag here; spec D5's own row names it (round 2 I1).
-  it("lists no flag for a recorded photograph ask", () => {
+  it("lists no flag for a recorded photograph ask", async () => {
     const contexts = [unit("v1", "BAC039SP")];
     const asked: DraftPosition = {
       ...flaggedSpare("v1"),
@@ -161,11 +163,60 @@ describe("CaptureReview", () => {
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
+        onOpen={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
-    expect(screen.queryByText(/^Spare, /)).toBeNull();
-    expect(screen.getByText("Nothing to flag.")).toBeInTheDocument();
+    expect(document.querySelector('[data-warning-code="FR-INS-039"]')).toBeNull();
+    // Spec D5's own row names it instead.
+    expect(
+      await screen.findByRole("button", { name: /photo asked for, none taken/ }),
+    ).toBeInTheDocument();
+  });
+
+  // Spec D5: a row per tyre's damage, flag or owed photograph, each opening
+  // that tyre, and Send is never held.
+  it("lists damage as a row that opens its tyre", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn<(cell: string) => void>();
+    const contexts = [unit("v1", "BAC039SP")];
+    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut", damageFlag: true };
+    const positions = { [cellKey("v1", "spare")]: damaged };
+    const draft: Draft = {
+      clientUuid: "c1",
+      vehicleId: "v1",
+      fleetNumber: "BAC039SP",
+      combinationId: null,
+      observedMemberVehicleIds: ["v1"],
+      taskId: null,
+      startedAt: new Date().toISOString(),
+      odometerKm: null,
+      comment: null,
+      defectReport: null,
+      positions,
+      warnings: [],
+      absentSpares: [],
+      driverSubject: "oid-driver-1",
+      legacy: false,
+      units: null,
+    };
+    render(
+      <CaptureReview
+        contexts={contexts}
+        draft={draft}
+        doneCells={new Set(Object.keys(positions))}
+        absentCells={new Set()}
+        resumedStartedAt={null}
+        onBack={vi.fn()}
+        onOpen={onOpen}
+        onSubmit={vi.fn()}
+      />,
+    );
+    const row = screen.getByRole("button", { name: /damage, Cut/ });
+    expect(row).toHaveTextContent("Spare, BAC039SP");
+    await user.click(row);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(cellKey("v1", "spare"));
+    expect(screen.getByRole("button", { name: /submit inspection/i })).toBeEnabled();
   });
 
   // CR-010/OR-LEG-001 (TYRE-207): every name the review gives a flag is
@@ -210,6 +261,7 @@ describe("CaptureReview", () => {
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
+        onOpen={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -257,6 +309,7 @@ describe("CaptureReview", () => {
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
+        onOpen={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -309,6 +362,7 @@ describe("CaptureReview's elapsed time", () => {
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
+        onOpen={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -358,6 +412,7 @@ describe("the review screen's start line", () => {
         absentCells={new Set()}
         resumedStartedAt={resumedStartedAt}
         onBack={vi.fn()}
+        onOpen={vi.fn()}
         onSubmit={vi.fn()}
       />,
       { actor: { timezone: "Asia/Kolkata" } },

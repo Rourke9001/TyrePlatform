@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import { groupThousands, groupWhole } from "../format/groupThousands";
 import { useTenantInstant } from "../time/tenantTime";
@@ -8,6 +8,8 @@ import { TextArea } from "../ui/TextArea";
 import type { CaptureContext } from "./captureContext";
 import type { Draft, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
+import { heldPhotoCounts } from "./photoQueue";
+import { reviewRows } from "./reviewRows";
 import { completenessByUnit, rigPositions } from "./rig";
 import { PHOTO_ASKED, type WarningCode } from "./warnings";
 import "./capture.css";
@@ -52,6 +54,7 @@ export function CaptureReview({
   absentCells,
   resumedStartedAt,
   onBack,
+  onOpen,
   onSubmit,
 }: {
   contexts: CaptureContext[];
@@ -69,6 +72,8 @@ export function CaptureReview({
   // The shortfall above is only useful if the driver can act on it while they
   // are still standing at the vehicle.
   onBack: () => void;
+  // Spec D5: a row of what the app found opens that tyre.
+  onOpen: (cell: string) => void;
   onSubmit: (patch: { comment: string | null; defectReport: string | null }) => void;
 }) {
   const units = completenessByUnit(contexts, doneCells, absentCells);
@@ -98,6 +103,29 @@ export function CaptureReview({
     }
     return map;
   }, [contexts]);
+  const rig = useMemo(() => rigPositions(contexts), [contexts]);
+  // Read once on open; the sheet is shut while the review shows.
+  const [photoCounts, setPhotoCounts] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    let alive = true;
+    heldPhotoCounts(draft.clientUuid).then(
+      (m) => {
+        if (alive) setPhotoCounts(m);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [draft.clientUuid]);
+  // A cell not in the rig is named by its unit, as the flags are below.
+  const placeOf = (cell: string, vehicleId: string) =>
+    whereOf.get(cell) ??
+    contexts.find((c) => c.vehicleId === vehicleId)?.fleetNumber ??
+    "This vehicle";
+  const rows = reviewRows(rig, draft, photoCounts, (cell) =>
+    placeOf(cell, cell.slice(0, cell.indexOf(":"))),
+  );
 
   const flagged = [
     ...draft.warnings
@@ -108,10 +136,9 @@ export function CaptureReview({
       // The fallback names the unit rather than guessing at a position: a
       // draft entry whose cell is not in the rig is a defect, and inventing
       // "Spare" for it would send the driver to the wrong wheel.
-      const unit = contexts.find((c) => c.vehicleId === p.vehicleId)?.fleetNumber;
       return p.warnings.filter(raised).map((w) => ({
         key: `${cell}-${w.code}`,
-        where: whereOf.get(cell) ?? unit ?? "This vehicle",
+        where: placeOf(cell, p.vehicleId),
         ...w,
       }));
     }),
@@ -149,10 +176,20 @@ export function CaptureReview({
       </ul>
 
       <h2 className="cap-eyebrow">What the app found</h2>
-      {flagged.length === 0 ? (
+      {flagged.length === 0 && rows.length === 0 ? (
         <p className="cap-hint">Nothing to flag.</p>
       ) : (
         <ul className="tr-list cap-flags">
+          {rows.map((r) => (
+            <li key={r.key}>
+              <ListRow
+                title={r.where}
+                meta={r.words}
+                data-review-kind={r.key.slice(r.key.lastIndexOf("-") + 1)}
+                onClick={() => onOpen(r.cell)}
+              />
+            </li>
+          ))}
           {/* The requirement id as a data attribute, never rendered text:
               CR-010/OR-LEG-001 govern what a driver sees. A test keyed on
               the friendly name would fail on the next copy edit. */}
