@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Photo } from "../ui/PhotoCapture";
 import { photoRefusalWords } from "./photoAsk";
 import { addPhoto, heldPhotosAt, removeHeldPhoto, type PhotoSettings } from "./photoQueue";
+import { writeFailed } from "./storageFaults";
 
 export interface CellPhotos {
   photos: Photo[];
@@ -87,6 +88,11 @@ export function useCellPhotos(
           } else {
             setRefusal(photoRefusalWords(result.reason));
           }
+        })
+        // A store read that rejects inside addPhoto kept nothing (CR-7).
+        .catch(() => {
+          writeFailed();
+          if (alive.current) setRefusal(photoRefusalWords("write_failed"));
         })
         .finally(() => {
           if (alive.current) setInFlight((n) => n - 1);
