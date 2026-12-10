@@ -44,6 +44,10 @@ export async function compressPhoto(
       if (blob.size <= maxBytes) return { ok: true, bytes: await blob.arrayBuffer() };
     }
     return { ok: false, reason: "too_large" };
+  } catch {
+    // A canvas or blob that throws kept nothing, as a null blob does, and is
+    // no store fault (TYRE-448).
+    return { ok: false, reason: "encode_failed" };
   } finally {
     bitmap.close();
   }
