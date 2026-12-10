@@ -5,8 +5,8 @@
   decision and its push stop. Amended 10 Nov 2026 (TYRE-476, U205), 14 Nov 2026 (TYRE-481, U212), 16 Nov 2026 (TYRE-484, U215), 17 Nov 2026 (TYRE-485, U219, U221; TYRE-488, U222), 5 Dec 2026 (TYRE-498, U258) and 10 Dec 2026 (TYRE-498, U289).
 - **Date:** 2026-11-09
 - **Deciders:** Rourke (owner)
-- **Related:** ADR-0018 · TYRE-470, TYRE-395, TYRE-476, TYRE-484, TYRE-485, TYRE-488 · U123, U124, U125, U146,
-  U191 to U195, U205, U215, U219, U221, U222 · spec `docs/superpowers/specs/2026-11-09-autonomous-runs-design.md`
+- **Related:** ADR-0018 · TYRE-470, TYRE-395, TYRE-476, TYRE-484, TYRE-485, TYRE-488, TYRE-498 · U123, U124, U125, U146,
+  U191 to U195, U205, U215, U219, U221, U222, U258, U289 · spec `docs/superpowers/specs/2026-11-09-autonomous-runs-design.md`
 
 ## Context
 
