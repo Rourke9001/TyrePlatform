@@ -77,7 +77,7 @@ How to read a row:
   from the owner or BAC, a live step, a row that must merge first. A run
   asks for the first three at its own stops; having them ready shortens the
   wait.
-- A key with more than one PR, as TYRE-243 and TYRE-152 have, launches again
+- A key with more than one PR, as TYRE-243 has, launches again
   only once the owner has deleted its state directory under
   `.superpowers/sdd/` and its merged branch (`/pipeline`, Before anything,
   step 3).
@@ -89,8 +89,8 @@ migration, an endpoint, a route or a screen, or is several defects.
 
 Each heading below is a one-week sprint on the board, Monday to Sunday,
 named the same (29 Nov re-plan, The pilot plan). A sprint holds its rows'
-launch keys and carried keys. TYRE-243 and TYRE-152 sit in the sprint of
-their first PR and move forward with each later one.
+launch keys and carried keys. TYRE-243 sits in the sprint of
+its first PR and moves forward with each later one.
 
 **Pilot build 2, 7 to 13 Dec.** Row 37 (TYRE-434) merged on 9 Dec as #275:
 every deploy migrates its database before the new image goes live (U280,
@@ -101,7 +101,6 @@ promotion that carries #275 (Blocked on people, not code).
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
 | 15 | `make pipeline T=TYRE-100` | 372; fold 365 | database, API, web | none |
-| 16 | `make pipeline T=TYRE-448` | 285, 152's photo screens and 319's Today screen: the capture slice (U145) | web, capture, API, database | row 11 merged (#266). It merges before driver training |
 | 17 | `make pipeline T="TYRE-457 TYRE-460 TYRE-461"` | a small-fix bundle | web | none |
 | 18 | `make pipeline T=TYRE-458` | none | API, web, capture | none. The field needs no migration, because `api/internal/httpapi/capture.go` reads positions in its own query, so the lead may call it a small fix |
 | 19 | `make pipeline T=TYRE-168` | 190's F10, with 189's F4 | database | none. It merges before row 20 |
@@ -276,11 +275,12 @@ region-wide outage (U166, TYRE-321 comment 14113).
 ### Feature work and fixes
 
 Of the 41 tickets still open in sprints 1 to 4 and readiness (9 Dec), 15 are
-features, 3 are platform pieces and 23 are fixes; the fixes travel in about a
+features, 3 are platform pieces and 23 are fixes (before #282 merged on 10 Dec
+closed 152, 285 and 448); the fixes travel in about a
 dozen batched PRs, so feature work sets the pace.
 
-- **Features:** 76, 100, 133, 152, 243, 284, 285, 320, 322, 366, 367,
-  377, 441, 448, 455.
+- **Features:** 76, 100, 133, 243, 284, 320, 322, 366, 367,
+  377, 441, 455.
 - **Platform:** 321, 398, 438.
 - **Fixes:** 105, 112, 113, 115, 120, 121, 123, 131, 140, 159, 168,
   190, 244, 245, 354,
