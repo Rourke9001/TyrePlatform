@@ -66,7 +66,7 @@ refused "a leading zero" "TYRE-012"
 # The stub's record: the argument count, each argument, then the agent-teams
 # flag, the path exclusion, the backstop model, FORCE, EFFORT_LEVEL, the
 # advisor switch, the subagent effort, MAKEFLAGS, MFLAGS and MAKELEVEL.
-shape() { printf '%s\n' 5 --model fable --effort high "/pipeline $1" 1 '/pipeline ' opus unset unset 1 high unset unset unset; }
+shape() { printf '%s\n' 5 --model opus --effort high "/pipeline $1" 1 '/pipeline ' opus unset unset 1 high unset unset unset; }
 want=$(shape TYRE-412)
 rm -f "$work/called"
 if bash "$launcher" TYRE-412 && [ "$(cat "$work/called")" = "$want" ]; then
