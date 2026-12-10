@@ -80,8 +80,8 @@ export function CaptureReview({
   // review and back finds it as it was.
   onText: (patch: { comment: string | null } | { defectReport: string | null }) => void;
   onSubmit: (patch: { comment: string | null; defectReport: string | null }) => void;
-  // A submit is under way: the draft the boxes write to is queued and then
-  // gone, so what they hold is final (TYRE-448).
+  // A submit is under way: the draft the boxes and a reopened tyre write to
+  // is queued and then gone, so the review is final (TYRE-448).
   submitting?: boolean;
 }) {
   const units = completenessByUnit(contexts, doneCells, absentCells);
@@ -195,6 +195,7 @@ export function CaptureReview({
                 meta={r.words}
                 data-review-kind={r.key.slice(r.key.lastIndexOf("-") + 1)}
                 onClick={() => onOpen(r.cell)}
+                disabled={submitting}
               />
             </li>
           ))}
@@ -269,7 +270,7 @@ export function CaptureReview({
         Submit inspection
       </Button>
       {done === 0 && <p className="cap-hint">Capture at least one position before you send.</p>}
-      <Button variant="secondary" size="glove" block onClick={onBack}>
+      <Button variant="secondary" size="glove" block disabled={submitting} onClick={onBack}>
         ‹ Back to the vehicle
       </Button>
     </section>

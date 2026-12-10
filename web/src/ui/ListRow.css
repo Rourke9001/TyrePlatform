@@ -32,8 +32,13 @@ button.tr-row {
 }
 
 a.tr-row:hover,
-button.tr-row:hover {
+button.tr-row:hover:not(:disabled) {
   background: var(--surface-muted);
+}
+
+button.tr-row:disabled {
+  cursor: not-allowed;
+  color: var(--ink-secondary);
 }
 
 .tr-row__lead {

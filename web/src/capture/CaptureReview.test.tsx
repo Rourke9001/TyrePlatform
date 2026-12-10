@@ -222,6 +222,57 @@ describe("CaptureReview", () => {
     expect(screen.getByRole("button", { name: /submit inspection/i })).toBeEnabled();
   });
 
+  // TYRE-448: once Submit is tapped the draft is queued, so no row opens a
+  // tyre whose sheet would write to a draft that is gone.
+  it("opens no tyre while a submit is under way", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn<(cell: string) => void>();
+    const onBack = vi.fn();
+    const contexts = [unit("v1", "BAC039SP")];
+    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut", damageFlag: true };
+    const positions = { [cellKey("v1", "spare")]: damaged };
+    const draft: Draft = {
+      clientUuid: "c1",
+      vehicleId: "v1",
+      fleetNumber: "BAC039SP",
+      combinationId: null,
+      observedMemberVehicleIds: ["v1"],
+      taskId: null,
+      startedAt: new Date().toISOString(),
+      odometerKm: null,
+      comment: null,
+      defectReport: null,
+      positions,
+      warnings: [],
+      absentSpares: [],
+      driverSubject: "oid-driver-1",
+      legacy: false,
+      units: null,
+    };
+    render(
+      <CaptureReview
+        contexts={contexts}
+        draft={draft}
+        doneCells={new Set(Object.keys(positions))}
+        absentCells={new Set()}
+        resumedStartedAt={null}
+        onBack={onBack}
+        onOpen={onOpen}
+        onText={vi.fn()}
+        onSubmit={vi.fn()}
+        submitting
+      />,
+    );
+    const row = screen.getByRole("button", { name: /damage, Cut/ });
+    expect(row).toBeDisabled();
+    await user.click(row);
+    expect(onOpen).not.toHaveBeenCalled();
+    const back = screen.getByRole("button", { name: /back to the vehicle/i });
+    expect(back).toBeDisabled();
+    await user.click(back);
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
   // CR-010/OR-LEG-001 (TYRE-207): every name the review gives a flag is
   // swept, so each warning code is raised once.
   it("names everything it found without a forbidden word", () => {
