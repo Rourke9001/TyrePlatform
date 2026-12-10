@@ -80,8 +80,8 @@ Online-first with a durable submit outbox — not an offline sync engine.
   outbox indicator mounted and offers "Try again" (`RouteErrorBoundary`,
   U54; its `retry` says which routes remount in place and which reload).
   On capture, `useDraftLifecycle` restores every entry already written to
-  the draft, so a remount loses only the keystroke whose render threw and
-  any review text not yet submitted. Entries after a "degraded" storage
+  the draft, the review's comment and defect report included, so a remount
+  loses only the keystroke whose render threw. Entries after a "degraded" storage
   fault were never written, so they are not kept; the fault is held in
   memory above the boundary (`src/capture/storageFaults.ts`) until the
   inspection it concerns has ended, so its banner survives a remount and a
