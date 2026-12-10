@@ -74,7 +74,11 @@
 --
 -- P30 plants a tenant in each state, which app_login cannot, and probes
 -- app_job after SET LOCAL ROLE: the tenant listing only it may call, and
--- that row security binds app_job as it binds app_login (TYRE-371).
+-- that row security binds app_job as it binds app_login (TYRE-371). P31
+-- plants grants, role settings and a parameter privilege on app_job and shows
+-- section 80's check names each. Check 4 sweeps the app login's UPDATE, DELETE
+-- and TRUNCATE rights but reads INSERT on eight named tables only, and no
+-- suite file logs in as app_job.
 --
 -- P32 plants a tenant in a zone whose offset once held seconds, which
 -- app_login cannot, and reads an instant in it as app_login (TYRE-240).

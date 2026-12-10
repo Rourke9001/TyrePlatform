@@ -341,7 +341,7 @@ screens. A rise under a ceiling passes and shows in the PR's "Capture bundle
 size" job summary, and the PR names the import that grew the entry, so the
 growth is a decision, not an accident (U84, ADR-0015). A change that would
 cross a ceiling moves its import behind `React.lazy`, or raises the ceiling
-by hand with its reason (web/CLAUDE.md, The design system).
+by hand with its reason (`.claude/rules/web-capture.md`, The entry bundle).
 
 BAC Transport is the acceptance fixture. Tests and demos type in Sandbox Fleet
 (TYRE-80) and only browse BAC. On staging the fixture loads only as a

@@ -1,5 +1,5 @@
 // The capture route must not pay for the manager app (TYRE-238, ADR-0015).
-// web/CLAUDE.md, The design system, lists what this checks.
+// .claude/rules/web-capture.md, The entry bundle, lists what this checks.
 import { appendFileSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { resolve, dirname } from "node:path";

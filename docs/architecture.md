@@ -127,6 +127,25 @@ fails closed the same way: an identity naming no visible, active
 indistinguishable from an ordinary refusal (ADR-0011). **The system fails
 closed.**
 
+## The Appendix J agreement
+
+The Appendix J fixture produces exactly **19 exceptions, 11 urgent, 9 running
+positions below the removal threshold**. The database computes them through
+one view, `app.v_exception` (migration 000045), judged at each unit's latest
+inspection; `db/tests/004_tests.sql` §59 pins the numbers and §8 the
+position sets. The pass `app.evaluate_exceptions()` (000068, ADR-0027)
+stores a record for each of the view's rows, and the API relays those
+stored records (`GET /api/exceptions`); §84 pins that the open records equal
+the view's unresolved rows. The dashboard's e2e asserts the rendered counts
+against them
+(`web/e2e/dashboard.spec.ts`, in the `bac-readonly` project). The
+capture app's leg never reads the view and, being online-first, never
+will: it warns per vehicle at entry from its own independent
+implementation of the same thresholds (`web/src/capture/warnings.ts`).
+"Three tiers agree" means each checks the same pinned expectation
+independently, so a change that moves one without the others is what
+makes a drift visible.
+
 ## The refusal vocabulary (ADR-0012)
 
 `httpapi.refusalForPgError` sorts every SQLSTATE `submitInspection` can see

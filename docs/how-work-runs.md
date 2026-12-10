@@ -154,7 +154,8 @@ path and walks the stages by hand.
    review loop.
 5. **Code review.** Every PR that is not docs-only gets this stage. A diff
    is docs-only when every changed file is a `*.md` that is not a
-   `CLAUDE.md`, not `docs/how-work-runs.md` and not under `.claude/`, `api/`,
+   `CLAUDE.md`, not `docs/how-work-runs.md` or `docs/database-rules.md`, and
+   not under `.claude/`, `api/`,
    `db/`, `web/` or `infra/`; an empty diff is not docs-only. Nothing that wrote the code reviews it,
    because a reviewer that shares the author's context shares its blind
    spots (U192, owner, 9 Nov 2026). Under `make pipeline` the lead runs it,
