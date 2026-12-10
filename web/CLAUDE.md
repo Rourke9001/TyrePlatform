@@ -57,7 +57,10 @@ Online-first with a durable submit outbox — not an offline sync engine.
   took it. A refused one waits for its Remove in the outbox band. The office
   fetches each photograph's bytes only when it is shown
   (`src/fleet/photos.data.ts`), so the web CSP lists `img-src 'self' blob:`.
-  Nothing in capture calls `addPhoto` yet; the photo step is the next row.
+  The tyre sheet calls `addPhoto` from the Photo button on every tyre and
+  from the photo step where the tenant requires one (TYRE-448). On a clean
+  tyre Photo is one tap only until the pressure hold closes the sheet; after
+  that the driver reopens the tyre, taps Photo, then Done.
 - The API origin comes from `/config.json` at startup (ADR-0019,
   `src/api/runtimeConfig.ts`), preloaded beside the entry. A production
   build that cannot read it shows `ConfigFailure`, sends nothing, and
@@ -66,8 +69,9 @@ Online-first with a durable submit outbox — not an offline sync engine.
 - An actor who is not tenant-wide opens a capture only from an open task of
   theirs on that unit, judged from `GET /api/my/tasks`
   (`src/capture/taskGate.ts`), and the server refuses a submit without one
-  (TY029). "My inspections" and the sign-out refusal link to an inspection
-  held on the phone (TYRE-319).
+  (TY029). Today (`/my`, still "My inspections" in the nav) lists an
+  inspection held on the phone with its Continue button, and the sign-out
+  refusal links to it (TYRE-319, TYRE-448).
 - Each draft, outbox entry and photograph is stamped with the capturing
   driver's Entra `oid` and sends only under that driver's session; a sign-in
   by anyone else is undone while one is held, and sign-out is refused while
@@ -95,7 +99,7 @@ Online-first with a durable submit outbox — not an offline sync engine.
 - The app installs from a static manifest with no service worker (TYRE-154,
   ADR-0009's amendment). An installed iOS app has its own storage apart from
   Safari's, so a driver signs in once more there and anything held in Safari
-  stays in Safari. The hint on "My inspections" is hidden while a draft, an
+  stays in Safari. The hint on Today is hidden while a draft, an
   outbox entry or a photograph is held, and Chrome's own prompt is cancelled
   on every route (`src/driver/installOffer.ts`).
 
