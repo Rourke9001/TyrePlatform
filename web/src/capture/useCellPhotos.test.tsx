@@ -101,6 +101,54 @@ describe("useCellPhotos", () => {
     }
   });
 
+  // TYRE-448: two photographs kept at once can settle out of order, and the
+  // notice answers the one taken last.
+  it("answers the last try when an earlier one settles after it", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    const settles: ((r: queue.AddPhotoResult) => void)[] = [];
+    vi.spyOn(queue, "addPhoto").mockImplementation(
+      () => new Promise((resolve) => settles.push(resolve)),
+    );
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    expect(settles).toHaveLength(2);
+    await act(async () => {
+      settles[1]({ ok: false, reason: "limit" });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      settles[0]({ ok: false, reason: "undecodable" });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.adding).toBe(false));
+    expect(result.current.refusal).toBe("This tyre has all the photos it can take.");
+  });
+
+  it("keeps the last try's photograph clear of an earlier try's refusal", async () => {
+    const reads = vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    const settles: ((r: queue.AddPhotoResult) => void)[] = [];
+    vi.spyOn(queue, "addPhoto").mockImplementation(
+      () => new Promise((resolve) => settles.push(resolve)),
+    );
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    reads.mockResolvedValue(held(1));
+    await act(async () => {
+      settles[1]({ ok: true, clientUuid: "ph-1" });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      settles[0]({ ok: false, reason: "no_room" });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.adding).toBe(false));
+    expect(result.current.photos).toHaveLength(1);
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.storageLow).toBe(false);
+  });
+
   // CR-7: a read inside addPhoto that rejects kept nothing, and says so as a
   // failed write does.
   it("says the photo was not kept when keeping it rejects", async () => {
