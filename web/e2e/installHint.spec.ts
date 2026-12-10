@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { actAsUser } from "./admin";
 import { SANDBOX_DRIVER } from "./sandbox";
 
-// TYRE-154 (U243): the install hint on "My inspections". Sandbox Fleet, never
+// TYRE-154 (U243): the install hint on Today (/my). Sandbox Fleet, never
 // BAC; nothing here writes server-side, so it is safe in parallel.
 const KEY = "tyre.install-hint";
 const GLOVE_PX = 56;
@@ -13,7 +13,9 @@ const BUTTON = "Install this app";
 async function openMyInspections(page: Page) {
   await actAsUser(page, SANDBOX_DRIVER);
   await page.goto("/my");
-  await expect(page.getByRole("heading", { name: "My inspections" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+  ).toBeVisible();
   await expect(page.getByText("Loading…")).toHaveCount(0);
 }
 
@@ -59,10 +61,14 @@ test.describe("on an iPhone", () => {
     await page.getByRole("button", { name: "Got it" }).click();
 
     await expect(region).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "My inspections" })).toBeFocused();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+    ).toBeFocused();
 
     await page.reload();
-    await expect(page.getByRole("heading", { name: "My inspections" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+    ).toBeVisible();
     await expect(page.getByText("Loading…")).toHaveCount(0);
     expect(await page.evaluate((k) => window.localStorage.getItem(k), KEY)).toBe("dismissed");
     await expect(page.getByRole("status", { name: STEPS })).toHaveCount(0);
@@ -89,10 +95,14 @@ test.describe("on Android", () => {
     await page.getByRole("button", { name: "No thanks" }).click();
 
     await expect(region).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "My inspections" })).toBeFocused();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+    ).toBeFocused();
 
     await page.reload();
-    await expect(page.getByRole("heading", { name: "My inspections" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+    ).toBeVisible();
     await expect(page.getByText("Loading…")).toHaveCount(0);
     expect(await offerInstall(page)).toBe(true);
     expect(await page.evaluate((k) => window.localStorage.getItem(k), KEY)).toBe("dismissed");
