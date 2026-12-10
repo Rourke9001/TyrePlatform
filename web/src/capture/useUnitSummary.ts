@@ -36,8 +36,12 @@ export function useUnitSummary(
     pending.current = key;
     saveUnits(next).then(
       // The functional form: a keystroke saved while this write was pending
-      // is in the state it updates (red team M11).
-      () => setDraft((d) => (d ? { ...d, units: next } : d)),
+      // is in the state it updates (red team M11). Cleared once written, so
+      // a new draft on the same rig after a discard is written too (CR-5).
+      () => {
+        pending.current = null;
+        setDraft((d) => (d ? { ...d, units: next } : d));
+      },
       () => {
         pending.current = null;
         writeFailed();

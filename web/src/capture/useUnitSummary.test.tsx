@@ -54,6 +54,29 @@ describe("useUnitSummary", () => {
     expect((await loadDraft())?.units).toEqual(want);
   });
 
+  // CR-5: a discard and a new start on the same rig is a new draft, with no
+  // summary yet.
+  it("writes the summary again for a new draft after a discard", async () => {
+    const start = () =>
+      startDraft({
+        driverSubject: "oid-driver-1",
+        vehicleId: horse.vehicleId,
+        taskId: null,
+        startedAt: "2026-12-10T06:00:00Z",
+      });
+    const first = await start();
+    const save = vi.spyOn(draftStore, "saveUnits");
+    const { result } = renderHook(() => useHarness(first));
+    await waitFor(() => expect(result.current.draft?.units).not.toBeNull());
+    act(() => result.current.setDraft(null));
+    await clearDraft();
+    const second = await start();
+    act(() => result.current.setDraft(second));
+    await waitFor(() => expect(result.current.draft?.units).not.toBeNull(), { timeout: 2000 });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect((await loadDraft())?.units).toEqual(result.current.draft?.units);
+  });
+
   // Red team M11: a position saved while the write is pending is kept.
   it("keeps a position saved while the summary was being written", async () => {
     const draft = await startDraft({
