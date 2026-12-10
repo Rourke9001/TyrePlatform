@@ -11688,7 +11688,7 @@ BEGIN
   RETURN a;
 END $fn$;
 
-\echo '== 72a. the twenty-four audited tables call app.audit_row_change() AFTER each row, DELETE and an argument on the tag map alone, and the function keeps invoker rights and its pinned search_path (ADR-0014, db/CLAUDE.md)'
+\echo '== 72a. the twenty-five audited tables call app.audit_row_change() AFTER each row, DELETE and an argument on the tag map alone, and the function keeps invoker rights and its pinned search_path (ADR-0014, db/CLAUDE.md)'
 DO $$
 DECLARE r record; n int;
 BEGIN
@@ -11714,7 +11714,8 @@ BEGIN
       ('app.tyre_receipt', 'tyre_receipt_audited', 21),
       ('app.trip', 'trip_audited', 21),
       ('app.inspection_task_nomination', 'inspection_task_nomination_audited', 21),
-      ('app.exception', 'exception_audited', 21)
+      ('app.exception', 'exception_audited', 21),
+      ('app.tyre_difference_dismissal', 'tyre_difference_dismissal_audited', 21)
     ) v(tbl, tgname, tgtype)
   LOOP
     SELECT count(*) INTO n FROM pg_trigger t
@@ -11748,7 +11749,7 @@ BEGIN
   IF n <> 1 THEN
     RAISE EXCEPTION 'FAIL 72a: app.audit_row_change() lost its invoker rights or its pinned search_path';
   END IF;
-  RAISE NOTICE 'PASS  72a twenty-four audit triggers, AFTER each row, DELETE and vehicle_id on the tag map alone; the function is invoker with its search_path pinned';
+  RAISE NOTICE 'PASS  72a twenty-five audit triggers, AFTER each row, DELETE and vehicle_id on the tag map alone; the function is invoker with its search_path pinned';
 END $$;
 
 \echo '== 72b. each of the ten tables files a real write through the path that writes it: action, entity, before and after, under the bound tenant and actor; a seeded row is filed with no actor (FR-AUD-001; as BAC, rolled back)'
@@ -21217,6 +21218,51 @@ BEGIN
     END IF;
   END LOOP;
   RAISE NOTICE 'PASS  92a each fixture tenant holds damage_types once at -infinity, at the default list';
+
+  -- Rule 1 and rule 3 for the tyre report's record (db/CLAUDE.md, Adding a
+  -- table, Adding a view, Adding a function).
+  IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = 'app.tyre_difference_dismissal'::regclass
+                    AND c.relrowsecurity AND c.relforcerowsecurity)
+     OR NOT has_table_privilege('app_rw', 'app.tyre_difference_dismissal', 'SELECT')
+     OR NOT has_table_privilege('app_rw', 'app.tyre_difference_dismissal', 'INSERT')
+     OR has_table_privilege('app_rw', 'app.tyre_difference_dismissal', 'UPDATE')
+     OR has_table_privilege('app_rw', 'app.tyre_difference_dismissal', 'DELETE')
+     OR has_table_privilege('app_rw', 'app.tyre_difference_dismissal', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'FAIL 92a: app.tyre_difference_dismissal lacks forced row security, or app_rw holds other than SELECT and INSERT';
+  END IF;
+  SELECT to_jsonb(c.relkind::text || ':' || c.reloptions::text) INTO v FROM pg_class c
+   WHERE c.oid = 'app.v_tyre_difference'::regclass;
+  IF v::text IS DISTINCT FROM '"v:{security_invoker=true}"'
+     OR (SELECT c.relacl::text FROM pg_class c WHERE c.oid = 'app.v_tyre_difference'::regclass)
+        IS DISTINCT FROM (SELECT c.relacl::text FROM pg_class c WHERE c.oid = 'app.v_inspection_reading'::regclass) THEN
+    RAISE EXCEPTION 'FAIL 92a: app.v_tyre_difference reads %, or its grants differ from app.v_inspection_reading''s', v;
+  END IF;
+  SELECT to_jsonb(string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod), ',' ORDER BY a.attnum)) INTO v
+    FROM pg_attribute a WHERE a.attrelid = 'app.v_tyre_difference'::regclass AND a.attnum > 0 AND NOT a.attisdropped;
+  IF v #>> '{}' IS DISTINCT FROM 'tenant_id:uuid,warning_id:uuid,inspection_id:uuid,reading_id:uuid,vehicle_id:uuid,'
+       'fleet_number:text,position_id:uuid,position_code:text,tyre_id:uuid,tyre_code:text,driver_id:uuid,'
+       'driver_name:text,started_at:timestamp with time zone,submitted_at:timestamp with time zone,'
+       'received_at:timestamp with time zone,report_count:bigint' THEN
+    RAISE EXCEPTION 'FAIL 92a: app.v_tyre_difference''s columns read %', v;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p
+                  WHERE p.oid = to_regprocedure('app.dismiss_tyre_difference(uuid,text)')
+                    AND NOT p.prosecdef AND p.prorettype = 'void'::regtype
+                    AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+                    AND p.proacl IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+                    AND pg_get_function_arguments(p.oid) = 'p_warning uuid, p_note text')
+     OR NOT has_function_privilege('app_rw', 'app.dismiss_tyre_difference(uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'FAIL 92a: app.dismiss_tyre_difference(uuid,text) is missing, a definer, unpinned, not void, run by PUBLIC, not run by app_rw, or misnamed';
+  END IF;
+  IF (SELECT c.reloptions::text FROM pg_class c WHERE c.oid = 'app.v_exception'::regclass)
+       IS DISTINCT FROM '{security_invoker=true}'
+     OR NOT EXISTS (SELECT 1 FROM pg_proc p
+                     WHERE p.oid = 'app.submit_inspection(jsonb)'::regprocedure AND NOT p.prosecdef
+                       AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)) THEN
+    RAISE EXCEPTION 'FAIL 92a: app.v_exception lost security_invoker, or app.submit_inspection lost invoker rights or its pin';
+  END IF;
+  RAISE NOTICE 'PASS  92a the dismissal table is forced row secure and written once, the view is an invoker with the listed columns, and the dismissal is an invoker app_rw alone runs';
 END $$;
 ROLLBACK;
 
@@ -21278,15 +21324,42 @@ BEGIN
   RETURN v_id;
 END $fn$;
 
-\echo '== 92b to 92g. the submit records the tyre report, the report leaves the list by a fitment change, a void or a dismissal, and FR-EXC-028 names the type (as BAC, rolled back)'
+-- One report planted as section 58 plants a sheet, received p_after from
+-- now(), so cases inside one transaction can order reports by receipt.
+-- created_at keeps its default, so TY020 admits the reading and the warning.
+CREATE FUNCTION pg_temp.t92_report(p_unit uuid, p_code text, p_tyre uuid, p_after interval,
+                                   p_started_before interval DEFAULT interval '2 minutes') RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE v_i uuid; v_r uuid; v_w uuid;
+BEGIN
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at,
+                              received_at, state)
+  VALUES (app.current_tenant_id(), p_unit, app.current_actor_id(), gen_random_uuid(),
+          now() + p_after - p_started_before, now() + p_after, now() + p_after, 'SYNCED')
+  RETURNING id INTO v_i;
+  INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa,
+                           pressure_temperature)
+  VALUES (app.current_tenant_id(), v_i, p_unit, pg_temp.t92_pos(p_code), p_tyre, 800, 'COLD')
+  RETURNING id INTO v_r;
+  INSERT INTO app.inspection_warning (tenant_id, inspection_id, reading_id, warning_code, entered_value, source)
+  VALUES (app.current_tenant_id(), v_i, v_r, 'FR-INS-027', p_tyre::text, 'SERVER')
+  RETURNING id INTO v_w;
+  RETURN v_w;
+END $fn$;
+
+\echo '== 92b to 92h. the submit records the tyre report, the report leaves the list by a fitment change, a void or a dismissal, FR-EXC-028 names the type, and another fleet sees none of it (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
   bac     constant uuid := '11111111-1111-1111-1111-111111111111';
   nomsa   constant uuid := md5('controller1')::uuid;
   at      constant timestamptz := now() - interval '1 minute';
-  v_u uuid; v_t uuid; v_i uuid; v_r uuid; n int; m int; got text;
-  extra jsonb;
+  v_u uuid; v_t uuid; v_i uuid; v_r uuid; n int; m int; got text; snap text;
+  extra jsonb; k int; st text; cn text;
+  b8_reading uuid; b8_client uuid; d1_w1 uuid; e1_off016 uuid; e2_w uuid;
+  f_w1 uuid; f_w2 uuid; f_w3 uuid; f_063 uuid; nomsa_name text;
+  cfg_v1 uuid; cfg_v2 uuid; pos_v2 uuid;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', nomsa::text, true);
@@ -21344,6 +21417,9 @@ BEGIN
              '{"warnings": [{"code": "FR-INS-027", "entered_value": "x", "response": null}]}')));
   SELECT string_agg(w.source::text, ',' ORDER BY w.source) INTO got
     FROM app.inspection_warning w WHERE w.inspection_id = v_i AND w.warning_code = 'FR-INS-027';
+  SELECT r.id INTO b8_reading FROM app.reading r WHERE r.inspection_id = v_i;
+  SELECT w.id INTO b8_client FROM app.inspection_warning w
+   WHERE w.inspection_id = v_i AND w.warning_code = 'FR-INS-027';
   IF got IS DISTINCT FROM 'CLIENT' THEN
     RAISE EXCEPTION 'FAIL 92b: a client FR-INS-027 entry was stored as %, not one CLIENT row', got;
   END IF;
@@ -21386,8 +21462,276 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  92c the damage type is stored as sent, and FR-EXC-028''s detail, in the view and the record, names it beside the note';
 
+  -- 92d. A report stands while the fitment that held its tyre at receipt is
+  -- open, and leaves when a removal or a rotation closes it (U287 item 2).
+  SELECT u.display_name INTO nomsa_name FROM app.app_user u WHERE u.id = nomsa;
+  v_u := pg_temp.t92_unit('d1');
+  FOR k IN 1..5 LOOP
+    v_t := pg_temp.t92_tyre('d' || k);
+    PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos(k::text), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+    v_r := pg_temp.t92_report(v_u, k::text, v_t, make_interval(secs => 1));
+    IF k = 1 THEN d1_w1 := v_r; END IF;
+  END LOOP;
+  SELECT count(*) INTO n FROM app.v_tyre_difference x
+    JOIN app.tyre t ON t.id = x.tyre_id
+    JOIN app.reading r ON r.id = x.reading_id
+    JOIN app.position p ON p.id = r.position_id
+   WHERE x.vehicle_id = v_u AND x.report_count = 1 AND x.position_code = p.code
+     AND x.fleet_number = 'T92-D1' AND x.driver_name = nomsa_name AND x.driver_id = nomsa
+     AND x.tyre_code = t.display_code;
+  IF n <> 5 THEN
+    RAISE EXCEPTION 'FAIL 92d: % of five reports are listed with their count, code, unit, driver and tyre', n;
+  END IF;
+  -- The b8 claim is a CLIENT row, so the view never names its reading.
+  IF EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.reading_id = b8_reading) THEN
+    RAISE EXCEPTION 'FAIL 92d: a CLIENT FR-INS-027 entry is listed as a tyre report';
+  END IF;
+  PERFORM app.remove_tyre((SELECT f.id FROM app.fitment f WHERE f.tyre_id = md5('t92d1')::uuid AND f.removed_at IS NULL),
+                          'worn_to_threshold', 6.0, 100500);
+  -- A rotation is two or more moves, so 2's tyre swaps with one at 6.
+  v_t := pg_temp.t92_tyre('d6');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('6'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  PERFORM app.rotate_tyres(v_u, jsonb_build_array(
+            jsonb_build_object('tyre_id', md5('t92d2')::uuid, 'to_position_id', pg_temp.t92_pos('6'), 'tread_mm', 12.0),
+            jsonb_build_object('tyre_id', v_t, 'to_position_id', pg_temp.t92_pos('2'), 'tread_mm', 12.0)),
+            jsonb_build_object(v_u::text, 100500));
+  PERFORM app.remove_tyre((SELECT f.id FROM app.fitment f WHERE f.tyre_id = md5('t92d4')::uuid AND f.removed_at IS NULL),
+                          'worn_to_threshold', 6.0, 100500);
+  SELECT string_agg(x.position_code, ',' ORDER BY x.position_code) INTO got
+    FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u;
+  IF got IS DISTINCT FROM '3,5' THEN
+    RAISE EXCEPTION 'FAIL 92d: after a removal at 1, a rotation from 2 and a removal at 4, positions % are listed, not 3,5', got;
+  END IF;
+  -- A refit of the same tyre is a later fitment row, so it does not bring
+  -- back a report received before it; a report after it counts afresh (M7).
+  INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer, created_at)
+  VALUES (bac, md5('t92d4')::uuid, v_u, pg_temp.t92_pos('4'), now(), 100500, now() + make_interval(secs => 30));
+  IF EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u AND x.position_code = '4') THEN
+    RAISE EXCEPTION 'FAIL 92d: a refit brought back a report received before it';
+  END IF;
+  v_r := pg_temp.t92_report(v_u, '4', md5('t92d4')::uuid, make_interval(secs => 60));
+  SELECT string_agg(x.warning_id || ':' || x.report_count, ',') INTO got
+    FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u AND x.position_code = '4';
+  IF got IS DISTINCT FROM v_r || ':1' THEN
+    RAISE EXCEPTION 'FAIL 92d: after the refit position 4 lists %, not the new report with a count of 1', got;
+  END IF;
+  RAISE NOTICE 'PASS  92d a report is listed while its fitment stands, leaves by a removal or a rotation at its position, stays through a change elsewhere, and a refit counts afresh';
+
+  -- 92e. A report whose reading already disagreed with the register at
+  -- submit (FR-OFF-016) is never listed, and a void takes a report off.
+  v_u := pg_temp.t92_unit('e1');
+  v_t := pg_temp.t92_tyre('e1x');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  v_t := pg_temp.t92_tyre('e1y');
+  v_i := pg_temp.t92_submit(v_u, at, jsonb_build_array(
+           pg_temp.t92_reading(v_u, '1', v_t, '{"tyre_differs": true}')));
+  SELECT string_agg(w.warning_code, ',' ORDER BY w.warning_code) INTO got
+    FROM app.inspection_warning w WHERE w.inspection_id = v_i AND w.source = 'SERVER';
+  SELECT w.id INTO e1_off016 FROM app.inspection_warning w
+   WHERE w.inspection_id = v_i AND w.warning_code = 'FR-OFF-016';
+  IF got IS DISTINCT FROM 'FR-INS-027,FR-OFF-016'
+     OR EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.inspection_id = v_i) THEN
+    RAISE EXCEPTION 'FAIL 92e: the FR-OFF-016 case wrote server warnings %, or is listed', got;
+  END IF;
+  v_u := pg_temp.t92_unit('e2');
+  v_t := pg_temp.t92_tyre('e2');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  v_i := pg_temp.t92_submit(v_u, at, jsonb_build_array(
+           pg_temp.t92_reading(v_u, '1', v_t, '{"tyre_differs": true}')));
+  SELECT x.warning_id INTO e2_w FROM app.v_tyre_difference x WHERE x.inspection_id = v_i;
+  IF e2_w IS NULL THEN
+    RAISE EXCEPTION 'FAIL 92e: a submitted report is not listed';
+  END IF;
+  PERFORM app.void_inspection(v_i, '92e void');
+  IF EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u) THEN
+    RAISE EXCEPTION 'FAIL 92e: a voided report is still listed';
+  END IF;
+  RAISE NOTICE 'PASS  92e a report born in the FR-OFF-016 case is never listed, and a void takes a report off';
+
+  -- 92f. One unit, position and tyre are one matter: the latest report,
+  -- counted (Lead's call 20). Each refusal is the first branch to fire.
+  v_u := pg_temp.t92_unit('f1');
+  v_t := pg_temp.t92_tyre('f1');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  f_w1 := pg_temp.t92_report(v_u, '1', v_t, make_interval(secs => 1));
+  f_w2 := pg_temp.t92_report(v_u, '1', v_t, make_interval(secs => 2));
+  SELECT string_agg(x.warning_id || ':' || x.report_count, ',') INTO got
+    FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u;
+  IF got IS DISTINCT FROM f_w2 || ':2' THEN
+    RAISE EXCEPTION 'FAIL 92f: two reports of one tyre list %, not the second with a count of 2', got;
+  END IF;
+  PERFORM pg_temp.t92_says('92f.1', format('SELECT app.dismiss_tyre_difference(%L, %L)', f_w2, '  '),
+                           'TY022 a dismissal carries a reason');
+  PERFORM pg_temp.t92_says('92f.2', format('SELECT app.dismiss_tyre_difference(%L, NULL)', f_w2),
+                           'TY022 a dismissal carries a reason');
+  PERFORM pg_temp.t92_says('92f.3', format('SELECT app.dismiss_tyre_difference(%L, %L)', md5('t92-none')::uuid, 'x'),
+                           'TY012 no such report in this fleet');
+  PERFORM pg_temp.t92_says('92f.4', format('SELECT app.dismiss_tyre_difference(%L, %L)', e1_off016, 'x'),
+                           'TY022 this warning is not a tyre report');
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, state)
+  VALUES (bac, v_u, nomsa, gen_random_uuid(), now() - interval '10 minutes', now() - interval '9 minutes', 'SYNCED')
+  RETURNING id INTO v_i;
+  INSERT INTO app.inspection_warning (tenant_id, inspection_id, warning_code, entered_value, source)
+  VALUES (bac, v_i, 'FR-INS-063', jsonb_build_array(v_u)::text, 'SERVER') RETURNING id INTO f_063;
+  PERFORM pg_temp.t92_says('92f.5', format('SELECT app.dismiss_tyre_difference(%L, %L)', f_063, 'x'),
+                           'TY022 this warning is not a tyre report');
+  PERFORM pg_temp.t92_says('92f.6', format('SELECT app.dismiss_tyre_difference(%L, %L)', b8_client, 'x'),
+                           'TY022 this warning is not a tyre report');
+  PERFORM pg_temp.t92_says('92f.7', format('SELECT app.dismiss_tyre_difference(%L, %L)', e2_w, 'x'),
+                           'TY022 the inspection was voided; nothing to dismiss');
+  PERFORM pg_temp.t92_says('92f.8', format('SELECT app.dismiss_tyre_difference(%L, %L)', f_w1, 'x'),
+                           'TY022 a later report of this tyre at this position is listed; dismiss that one');
+  PERFORM pg_temp.t92_says('92f.9', format('SELECT app.dismiss_tyre_difference(%L, %L)', d1_w1, 'x'),
+                           'TY022 this report has left the list: it was dismissed, or the tyre has moved');
+  SELECT string_agg(f.id || ':' || COALESCE(f.removed_at::text, 'open'), ',' ORDER BY f.id) INTO snap
+    FROM app.fitment f;
+  PERFORM app.dismiss_tyre_difference(f_w2, ' tapped by mistake ');
+  SELECT count(*), min(d.note), min(d.created_by::text) INTO n, got, st
+    FROM app.tyre_difference_dismissal d WHERE d.warning_id = f_w2;
+  IF n <> 1 OR got IS DISTINCT FROM 'tapped by mistake' OR st IS DISTINCT FROM nomsa::text THEN
+    RAISE EXCEPTION 'FAIL 92f: the dismissal wrote % rows, note %, by %', n, got, st;
+  END IF;
+  SELECT count(*) INTO n FROM app.audit_log a
+   WHERE a.entity_type = 'tyre_difference_dismissal' AND a.action = 'INSERT' AND a.actor_id = nomsa
+     AND a.entity_id = (SELECT d.id FROM app.tyre_difference_dismissal d WHERE d.warning_id = f_w2);
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 92f: the dismissal left % audit rows, not one', n;
+  END IF;
+  IF (SELECT string_agg(f.id || ':' || COALESCE(f.removed_at::text, 'open'), ',' ORDER BY f.id) FROM app.fitment f)
+     IS DISTINCT FROM snap THEN
+    RAISE EXCEPTION 'FAIL 92f: a dismissal changed a fitment';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u) THEN
+    RAISE EXCEPTION 'FAIL 92f: a dismissed matter is still listed';
+  END IF;
+  PERFORM pg_temp.t92_says('92f.10', format('SELECT app.dismiss_tyre_difference(%L, %L)', f_w2, 'x'),
+                           'TY022 this report has left the list: it was dismissed, or the tyre has moved');
+  PERFORM pg_temp.t92_says('92f.11', format('SELECT app.dismiss_tyre_difference(%L, %L)', f_w1, 'x'),
+                           'TY022 this report has left the list: it was dismissed, or the tyre has moved');
+  -- A phone whose clock runs behind started this one before the first; it
+  -- was received after the dismissal, so it stands, counted alone (M9).
+  f_w3 := pg_temp.t92_report(v_u, '1', v_t, make_interval(secs => 3), interval '1 hour');
+  SELECT string_agg(x.warning_id || ':' || x.report_count, ',') INTO got
+    FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u;
+  IF got IS DISTINCT FROM f_w3 || ':1' THEN
+    RAISE EXCEPTION 'FAIL 92f: a report received after the dismissal lists %, not itself with a count of 1', got;
+  END IF;
+  PERFORM pg_temp.t92_says('92f.12', format('UPDATE app.tyre_difference_dismissal SET note = %L WHERE warning_id = %L', 'y', f_w2),
+                           '42501 permission denied for table tyre_difference_dismissal');
+  PERFORM pg_temp.t92_says('92f.13', format('DELETE FROM app.tyre_difference_dismissal WHERE warning_id = %L', f_w2),
+                           '42501 permission denied for table tyre_difference_dismissal');
+  -- By constraint name, not SQLSTATE alone (docs/lessons.md, 2026-09-08).
+  BEGIN
+    INSERT INTO app.tyre_difference_dismissal (tenant_id, warning_id, note) VALUES (bac, f_w2, 'again');
+    cn := 'none';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, cn = CONSTRAINT_NAME;
+  END;
+  IF st IS DISTINCT FROM '23505' OR cn IS DISTINCT FROM 'tyre_difference_dismissal_once' THEN
+    RAISE EXCEPTION 'FAIL 92f: a second dismissal of one report answered % %', st, cn;
+  END IF;
+  BEGIN
+    INSERT INTO app.tyre_difference_dismissal (tenant_id, warning_id, note) VALUES (bac, f_w3, '  ');
+    cn := 'none';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, cn = CONSTRAINT_NAME;
+  END;
+  IF st IS DISTINCT FROM '23514' OR cn IS DISTINCT FROM 'tyre_difference_dismissal_has_note' THEN
+    RAISE EXCEPTION 'FAIL 92f: a blank raw dismissal answered % %', st, cn;
+  END IF;
+  -- A void does not bring back a dismissed matter (M8)...
+  v_u := pg_temp.t92_unit('f2');
+  v_t := pg_temp.t92_tyre('f2');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  PERFORM pg_temp.t92_report(v_u, '1', v_t, make_interval(secs => 1));
+  v_r := pg_temp.t92_report(v_u, '1', v_t, make_interval(secs => 2));
+  PERFORM app.dismiss_tyre_difference(v_r, '92f checked');
+  PERFORM app.void_inspection((SELECT w.inspection_id FROM app.inspection_warning w WHERE w.id = v_r), '92f void');
+  IF EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u) THEN
+    RAISE EXCEPTION 'FAIL 92f: voiding a dismissed report brought its matter back';
+  END IF;
+  -- ...and a void alone leaves the earlier report standing.
+  v_u := pg_temp.t92_unit('f3');
+  v_t := pg_temp.t92_tyre('f3');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  v_i := pg_temp.t92_report(v_u, '1', v_t, make_interval(secs => 1));
+  v_r := pg_temp.t92_report(v_u, '1', v_t, make_interval(secs => 2));
+  PERFORM app.void_inspection((SELECT w.inspection_id FROM app.inspection_warning w WHERE w.id = v_r), '92f void');
+  SELECT string_agg(x.warning_id || ':' || x.report_count, ',') INTO got
+    FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u;
+  IF got IS DISTINCT FROM v_i || ':1' THEN
+    RAISE EXCEPTION 'FAIL 92f: with the later report voided the matter lists %, not the first with a count of 1', got;
+  END IF;
+  RAISE NOTICE 'PASS  92f one matter is one row, counted; each refusal is distinct; a dismissal settles the matter, changes no fitment and is written once; a later receipt counts afresh; a void brings back no dismissed matter';
+
+  -- 92g. A report at a position whose id changed with a revised
+  -- configuration, and whose code did not, is listed (000068:118-126).
+  SELECT v.configuration_id INTO cfg_v1 FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+  INSERT INTO app.axle_configuration (tenant_id, code, name, version, axle_count, default_spare_count)
+  SELECT ac.tenant_id, ac.code, ac.name, ac.version + 1, ac.axle_count, ac.default_spare_count
+    FROM app.axle_configuration ac WHERE ac.id = cfg_v1
+  RETURNING id INTO cfg_v2;
+  INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number,
+                            axle_class, side, slot, is_spare, unit_label, axle_type, spare_ordinal)
+  SELECT p.tenant_id, cfg_v2, p.code, p.sequence, p.axle_number,
+         p.axle_class, p.side, p.slot, p.is_spare, p.unit_label, p.axle_type, p.spare_ordinal
+    FROM app.position p WHERE p.configuration_id = cfg_v1;
+  SELECT p.id INTO pos_v2 FROM app.position p WHERE p.configuration_id = cfg_v2 AND p.code = '1';
+  v_u := pg_temp.t92_unit('g1');
+  v_t := pg_temp.t92_tyre('g1');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  v_i := pg_temp.t92_submit(v_u, at, jsonb_build_array(
+           pg_temp.t92_reading(v_u, '1', v_t, jsonb_build_object('tyre_differs', true, 'position_id', pos_v2))));
+  SELECT string_agg(x.position_id || ':' || x.position_code, ',') INTO got
+    FROM app.v_tyre_difference x WHERE x.vehicle_id = v_u;
+  IF got IS DISTINCT FROM pos_v2 || ':1' THEN
+    RAISE EXCEPTION 'FAIL 92g: a report at the revised configuration''s position 1 lists %, not that position', got;
+  END IF;
+  RAISE NOTICE 'PASS  92g a report at a revised configuration''s position is matched to its fitment by code';
+
+  -- 92h. Rule 1: another fleet sees no report and no dismissal, and cannot
+  -- dismiss one.
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  PERFORM set_config('app.actor_id', md5('driver2')::text, true);
+  IF EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.tenant_id = bac)
+     OR EXISTS (SELECT 1 FROM app.tyre_difference_dismissal d WHERE d.tenant_id = bac) THEN
+    RAISE EXCEPTION 'FAIL 92h: Second Fleet reads a BAC report or dismissal';
+  END IF;
+  PERFORM pg_temp.t92_says('92h', format('SELECT app.dismiss_tyre_difference(%L, %L)', f_w3, 'x'),
+                           'TY012 no such report in this fleet');
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+  IF NOT EXISTS (SELECT 1 FROM app.v_tyre_difference x WHERE x.warning_id = f_w3)
+     OR EXISTS (SELECT 1 FROM app.tyre_difference_dismissal d WHERE d.warning_id = f_w3) THEN
+    RAISE EXCEPTION 'FAIL 92h: another fleet''s attempt changed a BAC report';
+  END IF;
+  RAISE NOTICE 'PASS  92h another fleet sees no report and no dismissal, and cannot dismiss one';
 END $$;
 ROLLBACK;
+
+\echo '== 92z. nothing section 92 staged outlives its rollback'
+DO $$
+DECLARE t uuid;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    IF EXISTS (SELECT 1 FROM app.vehicle v WHERE v.fleet_number LIKE 'T92%')
+       OR EXISTS (SELECT 1 FROM app.tyre x WHERE x.display_code LIKE 'T92%')
+       OR EXISTS (SELECT 1 FROM app.inspection_warning w WHERE w.warning_code = 'FR-INS-027')
+       OR EXISTS (SELECT 1 FROM app.tyre_difference_dismissal d) THEN
+      RAISE EXCEPTION 'FAIL 92z: tenant % holds a T92 unit or tyre, an FR-INS-027 warning or a dismissal', t;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  92z section 92 leaves no residue';
+END $$;
+DROP FUNCTION pg_temp.t92_says(text, text, text);
+DROP FUNCTION pg_temp.t92_report(uuid, text, uuid, interval, interval);
+DROP FUNCTION pg_temp.t92_submit(uuid, timestamptz, jsonb, jsonb);
+DROP FUNCTION pg_temp.t92_reading(uuid, text, uuid, jsonb);
+DROP FUNCTION pg_temp.t92_pos(text);
+DROP FUNCTION pg_temp.t92_tyre(text);
+DROP FUNCTION pg_temp.t92_unit(text);
 
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
