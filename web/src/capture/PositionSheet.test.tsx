@@ -1329,6 +1329,44 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expectNothingForbiddenSpoken(container, /photo of this tyre/);
   });
 
+  // CR-2: the camera is open over the sheet, so a hold that closes the sheet
+  // or swaps in the step would detach the input the photograph comes back to.
+  it.each(["optional", "mandatory"])(
+    "14. under %s a Photo tapped inside the pressure hold keeps the sheet as it was",
+    async (photoRequirement) => {
+      const user = userFor();
+      const onDone = vi.fn<(p: DraftPosition) => void>();
+      const { container } = render(sheet(sheetCtx({ photoRequirement }), { onDone }));
+      await enter(user, ["9", "9", "9"], "800");
+      await user.click(screen.getByRole("button", { name: "Photo" }));
+      await advance(500);
+      expect(onDone).not.toHaveBeenCalled();
+      expect(screen.queryByText("Photo needed")).toBeNull();
+      expect(container.querySelector('input[type="file"]')).not.toBeNull();
+    },
+  );
+
+  it("15. a photograph still being kept holds the sheet open past the pressure hold", async () => {
+    const user = userFor();
+    const onDone = vi.fn<(p: DraftPosition) => void>();
+    let settle: (r: Awaited<ReturnType<typeof queue.addPhoto>>) => void = () => undefined;
+    vi.spyOn(queue, "addPhoto").mockReturnValue(new Promise((resolve) => (settle = resolve)));
+    const { container } = render(sheet(sheetCtx(), { onDone }));
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no camera input");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+    await enter(user, ["9", "9", "9"], "800");
+    await advance(500);
+    expect(onDone).not.toHaveBeenCalled();
+    settle({ ok: false, reason: "undecodable" });
+    await advance(0);
+    expect(
+      screen.getByText("The phone could not read that photo. Take it again."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /done ›/i }));
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
   it("13. closing the step a clean tyre reached by itself answers the ask", async () => {
     const user = userFor();
     const onChange = vi.fn<(p: DraftPosition) => void>();
