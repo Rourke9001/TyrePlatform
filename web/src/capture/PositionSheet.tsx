@@ -195,6 +195,7 @@ export function PositionSheet({
   }, [state]);
 
   function press(key: EntryKey) {
+    picking.current = false;
     const result = applyKey(state, key, opts);
     setState(result.state);
     setNeeds(result.stayed ? { index: state.field, beat: (needs?.beat ?? 0) + 1 } : null);
@@ -203,6 +204,10 @@ export function PositionSheet({
 
   // React 19 removed the argument-less useRef overload.
   const timer = useRef<number | undefined>(undefined);
+  // A Photo tap since the last key: the camera is open over the sheet, and a
+  // hold that closed it or swapped in the step would detach the input the
+  // photograph comes back to (CR-2). The next key clears it.
+  const picking = useRef(false);
 
   // Refreshed on every commit: the callback outlives the render that armed
   // it, so it must run this render's closure. Deliberately not a state
@@ -292,8 +297,11 @@ export function PositionSheet({
       // position closes itself instead, saving a tap against NFR-USE-001a.
       // The !complete half is wider than the prototype's deliberately:
       // finish() no-ops when incomplete, so it costs no taps. An open damage
-      // panel is the driver still working, so Done closes it.
-      if (!complete || warnings.length > 0 || damageOpen) return;
+      // panel, the camera or a photograph being kept is the driver still
+      // working, so Done closes it.
+      if (!complete || warnings.length > 0 || damageOpen || picking.current || cell.adding) {
+        return;
+      }
       if (photoDue) {
         showStep(false);
         return;
@@ -476,7 +484,10 @@ export function PositionSheet({
                 variant="ghost"
                 size="glove"
                 icon={CameraIcon}
-                onClick={() => camera.current?.click()}
+                onClick={() => {
+                  picking.current = true;
+                  camera.current?.click();
+                }}
               >
                 Photo
               </Button>

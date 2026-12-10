@@ -15,6 +15,9 @@ export interface CellPhotos {
   remove: (clientUuid: string) => void;
   refusal: string | null;
   storageLow: boolean;
+  // A photograph is being kept, so the sheet stays open to show what came of
+  // it (CR-2).
+  adding: boolean;
 }
 
 export function useCellPhotos(
@@ -25,6 +28,7 @@ export function useCellPhotos(
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [storageLow, setStorageLow] = useState(false);
+  const [inFlight, setInFlight] = useState(0);
   // Each URL holds its bytes in memory until revoked, so one is made per
   // photograph and released when it leaves the cell or the sheet closes.
   const urls = useRef(new Map<string, string>());
@@ -68,18 +72,23 @@ export function useCellPhotos(
     (files: File[]) => {
       const file = files[0];
       if (file === undefined || settings === null) return;
-      void addPhoto(file, vehicleId, positionId, settings).then(async (result) => {
-        if (!alive.current) return;
-        if (result.ok) {
-          setRefusal(null);
-          await load();
-        } else if (result.reason === "no_room") {
-          // FR-OFF-008: readings are never held up for a photograph.
-          setStorageLow(true);
-        } else {
-          setRefusal(photoRefusalWords(result.reason));
-        }
-      });
+      setInFlight((n) => n + 1);
+      void addPhoto(file, vehicleId, positionId, settings)
+        .then(async (result) => {
+          if (!alive.current) return;
+          if (result.ok) {
+            setRefusal(null);
+            await load();
+          } else if (result.reason === "no_room") {
+            // FR-OFF-008: readings are never held up for a photograph.
+            setStorageLow(true);
+          } else {
+            setRefusal(photoRefusalWords(result.reason));
+          }
+        })
+        .finally(() => {
+          if (alive.current) setInFlight((n) => n - 1);
+        });
     },
     [vehicleId, positionId, settings, load],
   );
@@ -94,5 +103,5 @@ export function useCellPhotos(
   );
 
   const room = settings === null ? 0 : Math.max(0, settings.maxPerPosition - photos.length);
-  return { photos, room, add, remove, refusal, storageLow };
+  return { photos, room, add, remove, refusal, storageLow, adding: inFlight > 0 };
 }
