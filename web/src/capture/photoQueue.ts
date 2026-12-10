@@ -288,9 +288,22 @@ export async function addPhoto(
         return { ok: true, clientUuid };
       },
     );
-  } catch {
-    return { ok: false, reason: "write_failed" };
+  } catch (error) {
+    // FR-OFF-008: the browser's own quota refusing the write is the phone
+    // short of space, which photoRoom's estimate may not have seen.
+    return { ok: false, reason: quotaRefused(error) ? "no_room" : "write_failed" };
   }
+}
+
+// Dexie names the error as IndexedDB did, or carries it as the inner cause
+// of the transaction's abort.
+function quotaRefused(error: unknown): boolean {
+  const named = (e: unknown) =>
+    typeof e === "object" && e !== null && "name" in e && e.name === "QuotaExceededError";
+  return (
+    named(error) ||
+    (typeof error === "object" && error !== null && "inner" in error && named(error.inner))
+  );
 }
 
 // What ends a photograph's retries (spec D7 and its rider). The route's own
