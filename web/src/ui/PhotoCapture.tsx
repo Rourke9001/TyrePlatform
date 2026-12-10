@@ -148,14 +148,12 @@ export function PhotoCapture({
           Photos <span className="tr-mono">{photos.length}</span>
         </span>
         {/* FR-OFF-008: short of space for another, the photos already held
-            keep their Remove (CR-6). */}
-        {storageLow ? (
-          <span className="tr-photos__reason" role="status">
-            Not enough space for photos
-          </span>
-        ) : reason ? (
-          <span className="tr-photos__reason">{reason}</span>
-        ) : null}
+            keep their Remove. Rendered empty, since a live region added
+            with its words is often not read out (TYRE-448). */}
+        <span className="tr-photos__reason" role="status">
+          {storageLow ? "Not enough space for photos" : null}
+        </span>
+        {reason && !storageLow ? <span className="tr-photos__reason">{reason}</span> : null}
       </div>
       <ul className="tr-photos__strip">
         {photos.map((p, i) => {
