@@ -16,6 +16,9 @@ fixture.
 `rls-auditor` check 7 already sweeps the grants for a blanket re-grant. Do not
 repeat it. Your subject is the rest of the rule: every other way an edit gets in.
 
+Before the checks, read the section of `docs/database-rules.md` for each
+table, role or function the change touches.
+
 1. **A new write path.** Does the change add or widen any HTTP handler, SQL
    function or trigger that writes to `app.inspection`, `app.reading`,
    `app.reading_measurement`, `app.fitment`, `app.tyre_event`,
