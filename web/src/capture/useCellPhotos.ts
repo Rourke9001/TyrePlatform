@@ -1,0 +1,98 @@
+// A cell's held photographs as the tyre sheet shows them, and the sheet's
+// add and Remove (spec D4, TYRE-448). The photograph store is the record;
+// this holds only the object URLs the thumbnails draw from.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { Photo } from "../ui/PhotoCapture";
+import { photoRefusalWords } from "./photoAsk";
+import { addPhoto, heldPhotosAt, removeHeldPhoto, type PhotoSettings } from "./photoQueue";
+
+export interface CellPhotos {
+  photos: Photo[];
+  room: number;
+  add: (files: File[]) => void;
+  remove: (clientUuid: string) => void;
+  refusal: string | null;
+  storageLow: boolean;
+}
+
+export function useCellPhotos(
+  vehicleId: string,
+  positionId: string,
+  settings: PhotoSettings | null,
+): CellPhotos {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [storageLow, setStorageLow] = useState(false);
+  // Each URL holds its bytes in memory until revoked, so one is made per
+  // photograph and released when it leaves the cell or the sheet closes.
+  const urls = useRef(new Map<string, string>());
+  const alive = useRef(true);
+
+  const load = useCallback(async () => {
+    let rows;
+    try {
+      rows = await heldPhotosAt(vehicleId, positionId);
+    } catch {
+      // A failed read shows what was shown; the store still holds them.
+      return;
+    }
+    if (!alive.current) return;
+    const next = new Map<string, string>();
+    for (const r of rows) {
+      next.set(
+        r.clientUuid,
+        urls.current.get(r.clientUuid) ??
+          URL.createObjectURL(new Blob([r.bytes], { type: "image/jpeg" })),
+      );
+    }
+    for (const [id, url] of urls.current) if (!next.has(id)) URL.revokeObjectURL(url);
+    urls.current = next;
+    setPhotos(
+      rows.map((r) => ({ id: r.clientUuid, src: next.get(r.clientUuid) ?? "", state: "saved" })),
+    );
+  }, [vehicleId, positionId]);
+
+  useEffect(() => {
+    alive.current = true;
+    void load();
+    return () => {
+      alive.current = false;
+      for (const url of urls.current.values()) URL.revokeObjectURL(url);
+      urls.current = new Map();
+    };
+  }, [load]);
+
+  const add = useCallback(
+    (files: File[]) => {
+      const file = files[0];
+      if (file === undefined || settings === null) return;
+      void addPhoto(file, vehicleId, positionId, settings).then(async (result) => {
+        if (!alive.current) return;
+        if (result.ok) {
+          setRefusal(null);
+          await load();
+        } else if (result.reason === "no_room") {
+          // FR-OFF-008: readings are never held up for a photograph.
+          setStorageLow(true);
+        } else {
+          setRefusal(photoRefusalWords(result.reason));
+        }
+      });
+    },
+    [vehicleId, positionId, settings, load],
+  );
+
+  const remove = useCallback(
+    (clientUuid: string) => {
+      void removeHeldPhoto(clientUuid)
+        .catch(() => undefined)
+        .then(load);
+    },
+    [load],
+  );
+
+  const room = settings === null ? 0 : Math.max(0, settings.maxPerPosition - photos.length);
+  return { photos, room, add, remove, refusal, storageLow };
+}

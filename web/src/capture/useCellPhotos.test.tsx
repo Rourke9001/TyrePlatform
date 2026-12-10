@@ -1,0 +1,92 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { heldPhoto, stubObjectUrls } from "../test/fixtures";
+import * as queue from "./photoQueue";
+import { useCellPhotos } from "./useCellPhotos";
+
+const settings: queue.PhotoSettings = {
+  requirement: "optional",
+  maxPerPosition: 2,
+  maxDimensionPx: 1600,
+  jpegQualityPct: 70,
+};
+
+let urls: ReturnType<typeof stubObjectUrls>;
+beforeEach(() => {
+  urls = stubObjectUrls();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function held(n: number) {
+  return Array.from({ length: n }, (_, i) => {
+    const row = heldPhoto({ clientUuid: `ph-${String(i + 1)}` });
+    return { clientUuid: row.clientUuid, bytes: row.bytes };
+  });
+}
+
+// Spec D4: a cell's held photographs as the sheet shows them, and what
+// adding and removing one answers.
+describe("useCellPhotos", () => {
+  it("shows each held photograph as one on the phone", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue(held(2));
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    await waitFor(() => expect(result.current.photos).toHaveLength(2));
+    expect(result.current.photos.map((p) => [p.id, p.state])).toEqual([
+      ["ph-1", "saved"],
+      ["ph-2", "saved"],
+    ]);
+    expect(result.current.photos[0].src).toMatch(/^blob:test\//);
+    expect(result.current.room).toBe(0);
+  });
+
+  it("says the phone is short of space on no_room", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    await waitFor(() => expect(result.current.storageLow).toBe(true));
+    expect(result.current.refusal).toBeNull();
+  });
+
+  it("says why another refusal kept nothing", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    const file = new File(["x"], "a.jpg");
+    act(() => result.current.add([file]));
+    await waitFor(() =>
+      expect(result.current.refusal).toBe("This tyre has all the photos it can take."),
+    );
+    expect(add).toHaveBeenCalledWith(file, "v1", "p1", settings);
+  });
+
+  it("reloads after a removal and releases that photograph's address", async () => {
+    const reads = vi.spyOn(queue, "heldPhotosAt").mockResolvedValue(held(2));
+    vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    await waitFor(() => expect(result.current.photos).toHaveLength(2));
+    const gone = result.current.photos[0].src;
+    reads.mockResolvedValue(held(2).slice(1));
+    act(() => result.current.remove("ph-1"));
+    await waitFor(() => expect(result.current.photos).toHaveLength(1));
+    expect(urls.revoke).toHaveBeenCalledExactlyOnceWith(gone);
+  });
+
+  it("releases every address it made when the sheet closes", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue(held(2));
+    const { result, unmount } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    await waitFor(() => expect(result.current.photos).toHaveLength(2));
+    const made = result.current.photos.map((p) => p.src);
+    unmount();
+    expect(urls.revoke.mock.calls.map((c) => c[0]).sort()).toEqual(made.sort());
+  });
+
+  it("offers no room without settings", () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", null));
+    expect(result.current.room).toBe(0);
+  });
+});
