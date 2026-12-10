@@ -130,9 +130,9 @@ var submitStatus = map[string]int{
 	// its own code so the outbox can tell it apart and retry (TYRE-215).
 	"TY021": http.StatusUnprocessableEntity,
 
-	// TY022 is a composition observation refused (000044): a report already
-	// resolved, stale, on a voided capture, or naming a composition the
-	// register cannot be moved to. 422 like its neighbours. The request is
+	// TY022 is a composition observation or a tyre report refused (000044,
+	// 000076): a report already resolved, stale, on a voided capture, not the
+	// report listed, or naming a composition the register cannot be moved to. 422 like its neighbours. The request is
 	// well formed and the answer is permanent, so a client shows the message
 	// and stops (ADR-0012).
 	"TY022": http.StatusUnprocessableEntity,

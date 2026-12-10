@@ -191,6 +191,8 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		r.Get("/combinations/observations", listObservations(s))
 		r.Post("/combinations/observations/{observationID}/apply", applyObservation(s))
 		r.Post("/combinations/observations/{observationID}/dismiss", dismissObservation(s))
+		r.Get("/tyre-differences", listTyreDifferences(s))
+		r.Post("/tyre-differences/{reportID}/dismiss", dismissTyreDifference(s))
 	})
 	return r
 }

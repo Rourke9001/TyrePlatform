@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -261,4 +262,32 @@ func TestDashboardTechnicianNamingAnotherDepotReadsNothing(t *testing.T) {
 
 	own := readDashboard(t, h, "/api/dashboard", f.Tenant.String(), technician.String())
 	require.Equal(t, int64(1), own.Units.Total, "the control: the technician reads their own depot")
+}
+
+// Spec D2 and the lead's ruling on M15: the FR-EXC-029 figure keeps its wire
+// name and counts the pending rig reports and the pending tyre reports, each
+// from its one definition and each narrowed by depot.
+func TestDashboardCountsReportedDifferences(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "dashboard-differences")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+
+	// The rig is homed on its motive, which has no depot, so ?depot= of
+	// unit A's depot counts the tyre report alone.
+	motive, _, configID := plantMotive(t, ctx, admin, f.Tenant)
+	trailer, _ := plantTrailer(t, ctx, admin, f.Tenant, configID)
+	plantReport(t, ctx, admin, f.Tenant, motive, driver, []uuid.UUID{motive}, trailer)
+	warning := plantTyreReport(t, ctx, admin, f, driver)
+
+	tn, ctl := f.Tenant.String(), controller.String()
+	require.Equal(t, int64(2), readDashboard(t, h, "/api/dashboard", tn, ctl).PendingCompositionReports)
+	require.Equal(t, int64(1),
+		readDashboard(t, h, "/api/dashboard?depot="+f.DepotA.String(), tn, ctl).PendingCompositionReports)
+
+	rec := post(t, h, "/api/tyre-differences/"+warning.String()+"/dismiss", tn, ctl, `{"note":"checked"}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Equal(t, int64(1), readDashboard(t, h, "/api/dashboard", tn, ctl).PendingCompositionReports)
 }
