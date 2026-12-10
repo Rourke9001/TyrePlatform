@@ -21733,6 +21733,236 @@ DROP FUNCTION pg_temp.t92_pos(text);
 DROP FUNCTION pg_temp.t92_tyre(text);
 DROP FUNCTION pg_temp.t92_unit(text);
 
+\echo '== 93. TYRE-503: the dual-mate rule pairs tyres from each unit''s latest readings, and raises the pairs app.v_dual_mate_difference gives for them (FR-EXC-036, FR-EXC-001, rule 5; as BAC, staged cases rolled back)'
+
+\echo '== 93a. app.v_exception is built over an exact set of relations, app.v_dual_mate_difference not among them (TYRE-503)'
+DO $$
+DECLARE got text;
+        want constant text := 'app.exception_rule,app.fitment,app.inspection,app.position,app.reading,'
+          'app.target_pressure,app.threshold_policy,app.tyre,app.v_latest_reading,app.v_latest_unit_inspection,'
+          'app.v_pressure_uniformity_anomaly,app.vehicle';
+BEGIN
+  -- An exact set, because the same walk over every inspection written inline
+  -- would pass a check for the one view's name (TYRE-503). DISTINCT as in 89a.
+  SELECT string_agg(DISTINCT n.nspname || '.' || c.relname, ',' ORDER BY n.nspname || '.' || c.relname) INTO got
+    FROM pg_rewrite r
+    JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
+    JOIN pg_class c ON c.oid = d.refobjid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE r.ev_class = 'app.v_exception'::regclass
+     AND d.refclassid = 'pg_class'::regclass
+     AND d.refobjid <> 'app.v_exception'::regclass;
+  IF got IS DISTINCT FROM want THEN
+    RAISE EXCEPTION 'FAIL 93a: app.v_exception is built over %, not %', got, want;
+  END IF;
+  RAISE NOTICE 'PASS  93a app.v_exception is built over its twelve relations and not over app.v_dual_mate_difference';
+END $$;
+
+-- A unit of md5('veh1')'s configuration, homed at the fixture's first depot.
+CREATE FUNCTION pg_temp.t93_unit(p_name text) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind,
+                           home_depot_id, status)
+  SELECT md5('t93' || p_name)::uuid, app.current_tenant_id(), 'T93-' || upper(p_name),
+         'T93' || upper(p_name) || ' GP', v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+  RETURN md5('t93' || p_name)::uuid;
+END $fn$;
+
+-- One sheet on p_motive, submitted and received at p_at; its id. p_rows holds
+-- {"unit", "code", "tread", "tyre"} per reading, the code one of
+-- md5('veh1')'s configuration. A null tread plants no measurement, and tyre
+-- false a reading with no tyre on record.
+CREATE FUNCTION pg_temp.t93_sheet(p_motive uuid, p_at timestamptz, p_rows jsonb) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE v_i uuid; v_r uuid; v_t uuid; k text; x record;
+BEGIN
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at,
+                              received_at, state)
+  VALUES (app.current_tenant_id(), p_motive, app.current_actor_id(), gen_random_uuid(),
+          p_at - interval '2 minutes', p_at, p_at, 'SYNCED')
+  RETURNING id INTO v_i;
+  FOR x IN SELECT r.unit, r.code, r.tread, r.tyre
+             FROM jsonb_to_recordset(p_rows) AS r(unit uuid, code text, tread numeric, tyre boolean) LOOP
+    v_t := NULL;
+    IF x.tyre THEN
+      -- The sheet is in the key because one unit's two sheets read the same
+      -- positions.
+      k := v_i || '/' || x.unit || '/' || x.code;
+      INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
+                            current_depot_id)
+      VALUES (md5('t93' || k)::uuid, app.current_tenant_id(), 'T93-' || k,
+              md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid)
+      RETURNING id INTO v_t;
+    END IF;
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa,
+                             pressure_temperature)
+    SELECT app.current_tenant_id(), v_i, x.unit, p.id, v_t, 800, 'COLD'
+      FROM app.position p
+      JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+     WHERE v.id = md5('veh1')::uuid AND p.code = x.code
+    RETURNING id INTO STRICT v_r;
+    IF x.tread IS NOT NULL THEN
+      INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm,
+                                           orientation_known, granularity_mm)
+      VALUES (app.current_tenant_id(), v_r, 1, 'OUTER', x.tread, true, 1.0),
+             (app.current_tenant_id(), v_r, 2, 'CENTRE', x.tread, true, 1.0),
+             (app.current_tenant_id(), v_r, 3, 'INNER', x.tread, true, 1.0);
+    END IF;
+  END LOOP;
+  RETURN v_i;
+END $fn$;
+
+-- A unit's FR-EXC-036 rows, each 'outer/inner=difference:outer_mm-inner_mm',
+-- or 'none'.
+CREATE FUNCTION pg_temp.t93_raised(p_unit uuid) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT COALESCE(string_agg(e.position_code || '/' || e.position_code_2 || '=' || e.measure_mm || ':'
+                             || (e.detail ->> 'outer_mm') || '-' || (e.detail ->> 'inner_mm'), ','
+                             ORDER BY length(e.position_code), e.position_code), 'none')
+    FROM app.v_exception e
+   WHERE e.rule_code = 'FR-EXC-036' AND e.vehicle_id = p_unit;
+$fn$;
+
+\echo '== 93b to 93d. the pairs a unit raises, the same set as app.v_dual_mate_difference at each unit''s latest inspection, and a void (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac     constant uuid := '11111111-1111-1111-1111-111111111111';
+  nomsa   constant uuid := md5('controller1')::uuid;
+  at      constant timestamptz := now() - interval '1 minute';
+  a_want  constant text := '6/5=3.0:11.0-8.0,7/8=5.0:13.0-8.0';
+  u_a uuid; u_b uuid; u_c uuid; u_d uuid; u_e uuid;
+  a_latest uuid; got text; n int; surplus text; missing text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+
+  -- 93b. Unit A's latest sheet holds a pair below the 3 mm margin, one at
+  -- it, one above it and one with an unread tread. Its older sheet holds a
+  -- 9 mm pair, which must not raise.
+  u_a := pg_temp.t93_unit('a');
+  PERFORM pg_temp.t93_sheet(u_a, now() - interval '2 days',
+    (SELECT jsonb_agg(jsonb_build_object('unit', u_a, 'code', r.code, 'tread', r.tread, 'tyre', true))
+       FROM (VALUES ('3', 17), ('4', 8)) r(code, tread)));
+  a_latest := pg_temp.t93_sheet(u_a, at,
+    (SELECT jsonb_agg(jsonb_build_object('unit', u_a, 'code', r.code, 'tread', r.tread, 'tyre', true))
+       FROM (VALUES ('3', 10), ('4', 8), ('6', 11), ('5', 8), ('7', 13), ('8', 8),
+                    ('10', 14), ('9', NULL)) r(code, tread)));
+  got := pg_temp.t93_raised(u_a);
+  IF got IS DISTINCT FROM a_want THEN
+    RAISE EXCEPTION 'FAIL 93b: unit A raises %, not %', got, a_want;
+  END IF;
+  -- One sheet reads two units at the same codes, so a pair across units
+  -- would differ by 4 mm.
+  u_b := pg_temp.t93_unit('b');
+  u_c := pg_temp.t93_unit('c');
+  PERFORM pg_temp.t93_sheet(u_b, at,
+    (SELECT jsonb_agg(jsonb_build_object('unit', r.unit, 'code', r.code, 'tread', r.tread, 'tyre', true))
+       FROM (VALUES (u_b, '3', 10), (u_b, '4', 10), (u_c, '3', 14), (u_c, '4', 14)) r(unit, code, tread)));
+  got := pg_temp.t93_raised(u_b) || ' and ' || pg_temp.t93_raised(u_c);
+  IF got IS DISTINCT FROM 'none and none' THEN
+    RAISE EXCEPTION 'FAIL 93b: two units on one sheet, each with even pairs, raise %, not none and none', got;
+  END IF;
+  -- The row's subject is the outer tyre, so a pair with none on record there
+  -- raises nothing.
+  u_d := pg_temp.t93_unit('d');
+  PERFORM pg_temp.t93_sheet(u_d, at,
+    (SELECT jsonb_agg(jsonb_build_object('unit', u_d, 'code', r.code, 'tread', r.tread, 'tyre', r.tyre))
+       FROM (VALUES ('3', 14, false), ('4', 8, true)) r(code, tread, tyre)));
+  got := pg_temp.t93_raised(u_d);
+  IF got IS DISTINCT FROM 'none' THEN
+    RAISE EXCEPTION 'FAIL 93b: a pair with no outer tyre on record raises %, not none', got;
+  END IF;
+  -- Rule 5: each sheet is judged by the margin in force when it was
+  -- submitted, so a margin raised to 5 mm now holds for unit E's later sheet
+  -- and leaves unit A's alone.
+  INSERT INTO app.configuration (tenant_id, key, value) VALUES (bac, 'dual_mate_warn_mm', '5');
+  u_e := pg_temp.t93_unit('e');
+  PERFORM pg_temp.t93_sheet(u_e, now() + interval '1 minute',
+    (SELECT jsonb_agg(jsonb_build_object('unit', u_e, 'code', r.code, 'tread', r.tread, 'tyre', true))
+       FROM (VALUES ('3', 12), ('4', 8), ('7', 13), ('8', 8)) r(code, tread)));
+  got := pg_temp.t93_raised(u_e);
+  IF got IS DISTINCT FROM '7/8=5.0:13.0-8.0' THEN
+    RAISE EXCEPTION 'FAIL 93b: under a 5 mm margin unit E raises %, not 7/8=5.0:13.0-8.0', got;
+  END IF;
+  got := pg_temp.t93_raised(u_a);
+  IF got IS DISTINCT FROM a_want THEN
+    RAISE EXCEPTION 'FAIL 93b: after the margin changed unit A raises %, not %', got, a_want;
+  END IF;
+  RAISE NOTICE 'PASS  93b a pair raises at or above the margin its own sheet was submitted under, within one unit and axle end, with an outer tyre on record and both treads read';
+
+  -- 93c. A pair is defined twice, in the rule and in
+  -- app.v_dual_mate_difference, and this holds the two equal. Each view is
+  -- MATERIALIZED so the planner cannot run one inside a loop over another
+  -- (TYRE-503).
+  WITH ve AS MATERIALIZED (
+    SELECT e.* FROM app.v_exception e WHERE e.rule_code = 'FR-EXC-036'),
+  dm AS MATERIALIZED (
+    SELECT d.* FROM app.v_dual_mate_difference d),
+  lu AS MATERIALIZED (
+    SELECT l.* FROM app.v_latest_unit_inspection l),
+  raised AS (
+    SELECT ve.vehicle_id, ve.inspection_id, ve.position_code, ve.position_code_2, ve.measure_mm,
+           (ve.detail ->> 'outer_mm')::numeric AS outer_mm, (ve.detail ->> 'inner_mm')::numeric AS inner_mm
+      FROM ve),
+  paired AS (
+    SELECT dm.vehicle_id, dm.inspection_id, dm.outer_position, dm.inner_position, dm.difference_mm,
+           dm.outer_mm, dm.inner_mm
+      FROM dm
+      JOIN lu ON lu.tenant_id = dm.tenant_id AND lu.vehicle_id = dm.vehicle_id
+             AND lu.inspection_id = dm.inspection_id
+     WHERE dm.difference_mm
+             >= (app.config_for(dm.tenant_id, 'dual_mate_warn_mm', lu.submitted_at) #>> '{}')::numeric
+       AND EXISTS (SELECT 1 FROM app.reading r JOIN app.position p ON p.id = r.position_id
+                    WHERE r.inspection_id = dm.inspection_id AND r.vehicle_id = dm.vehicle_id
+                      AND p.code = dm.outer_position AND r.tyre_id IS NOT NULL))
+  SELECT (SELECT count(*) FROM paired),
+         (SELECT string_agg(x::text, ' ') FROM (TABLE raised EXCEPT TABLE paired) x),
+         (SELECT string_agg(x::text, ' ') FROM (TABLE paired EXCEPT TABLE raised) x)
+    INTO n, surplus, missing;
+  IF surplus IS NOT NULL OR missing IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 93c: the rule raises % that app.v_dual_mate_difference does not pair, and misses %',
+      COALESCE(surplus, 'nothing'), COALESCE(missing, 'nothing');
+  END IF;
+  IF n < 3 THEN
+    RAISE EXCEPTION 'FAIL 93c: only % pairs compared, so the two sets agree on too little', n;
+  END IF;
+  RAISE NOTICE 'PASS  93c the rule raises the % pairs app.v_dual_mate_difference gives at each unit''s latest inspection', n;
+
+  -- 93d. With the latest sheet voided, the older one is the unit's latest
+  -- (FR-INS-012).
+  PERFORM app.void_inspection(a_latest, '93d void');
+  got := pg_temp.t93_raised(u_a);
+  IF got IS DISTINCT FROM '3/4=9.0:17.0-8.0' THEN
+    RAISE EXCEPTION 'FAIL 93d: with its latest sheet voided unit A raises %, not 3/4=9.0:17.0-8.0', got;
+  END IF;
+  RAISE NOTICE 'PASS  93d a void hands the rule back to the sheet before it';
+END $$;
+ROLLBACK;
+
+\echo '== 93z. nothing section 93 staged outlives its rollback'
+DO $$
+DECLARE t uuid;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    IF EXISTS (SELECT 1 FROM app.vehicle v WHERE v.fleet_number LIKE 'T93%')
+       OR EXISTS (SELECT 1 FROM app.tyre x WHERE x.display_code LIKE 'T93%') THEN
+      RAISE EXCEPTION 'FAIL 93z: tenant % holds a T93 unit or tyre', t;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  93z section 93 leaves no residue';
+END $$;
+DROP FUNCTION pg_temp.t93_raised(uuid);
+DROP FUNCTION pg_temp.t93_sheet(uuid, timestamptz, jsonb);
+DROP FUNCTION pg_temp.t93_unit(text);
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
