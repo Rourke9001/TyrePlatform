@@ -21220,6 +21220,138 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- A unit of md5('veh1')'s configuration, homed at the fixture's first depot.
+CREATE FUNCTION pg_temp.t92_unit(p_name text) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind,
+                           home_depot_id, status)
+  SELECT md5('t92' || p_name)::uuid, app.current_tenant_id(), 'T92-' || upper(p_name),
+         'T92' || upper(p_name) || ' GP', v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+  RETURN md5('t92' || p_name)::uuid;
+END $fn$;
+
+-- A tyre in stock at the fixture's first depot.
+CREATE FUNCTION pg_temp.t92_tyre(p_name text) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+BEGIN
+  INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
+                        current_depot_id)
+  VALUES (md5('t92' || p_name)::uuid, app.current_tenant_id(), 'T92-' || upper(p_name),
+          md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid);
+  RETURN md5('t92' || p_name)::uuid;
+END $fn$;
+
+-- A position of md5('veh1')'s configuration, by its code.
+CREATE FUNCTION pg_temp.t92_pos(p_code text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT p.id FROM app.position p
+    JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+   WHERE v.id = md5('veh1')::uuid AND p.code = p_code;
+$fn$;
+
+-- One reading of a payload, read clean, with p_extra merged over it.
+CREATE FUNCTION pg_temp.t92_reading(p_unit uuid, p_code text, p_tyre uuid, p_extra jsonb DEFAULT '{}')
+RETURNS jsonb
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT jsonb_build_object('vehicle_id', p_unit, 'position_id', pg_temp.t92_pos(p_code),
+                            'tyre_id', p_tyre, 'pressure_kpa', 800,
+                            'treads', jsonb_build_array(8, 8, 8)) || p_extra;
+$fn$;
+
+-- One capture through app.submit_inspection, submitted at p_at; its id.
+CREATE FUNCTION pg_temp.t92_submit(p_unit uuid, p_at timestamptz, p_readings jsonb, p_extra jsonb DEFAULT '{}')
+RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE v_id uuid;
+BEGIN
+  SELECT s.inspection_id INTO v_id FROM app.submit_inspection(
+    jsonb_build_object('client_uuid', gen_random_uuid(), 'vehicle_id', p_unit,
+                       'started_at', p_at - interval '2 minutes', 'submitted_at', p_at,
+                       'readings', p_readings) || p_extra) s;
+  RETURN v_id;
+END $fn$;
+
+\echo '== 92b to 92g. the submit records the tyre report, the report leaves the list by a fitment change, a void or a dismissal, and FR-EXC-028 names the type (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac     constant uuid := '11111111-1111-1111-1111-111111111111';
+  nomsa   constant uuid := md5('controller1')::uuid;
+  at      constant timestamptz := now() - interval '1 minute';
+  v_u uuid; v_t uuid; v_i uuid; v_r uuid; n int; m int; got text;
+  extra jsonb;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+
+  -- 92b. A JSON true with a tyre writes one SERVER FR-INS-027 warning beside
+  -- the reading, and the submit refuses nothing (FR-INS-027 as revised by
+  -- E-59; Lead's call 2).
+  v_u := pg_temp.t92_unit('b1');
+  v_t := pg_temp.t92_tyre('b1');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  v_i := pg_temp.t92_submit(v_u, at, jsonb_build_array(
+           pg_temp.t92_reading(v_u, '1', v_t, '{"tyre_differs": true}')));
+  SELECT r.id INTO v_r FROM app.reading r WHERE r.inspection_id = v_i;
+  SELECT count(*), string_agg(w.source || ':' || w.entered_value || ':' || COALESCE(w.response, 'null'), ',')
+    INTO n, got
+    FROM app.inspection_warning w WHERE w.inspection_id = v_i AND w.warning_code = 'FR-INS-027';
+  IF n <> 1 OR got IS DISTINCT FROM 'SERVER:' || v_t || ':null'
+     OR NOT EXISTS (SELECT 1 FROM app.inspection_warning w
+                     WHERE w.inspection_id = v_i AND w.warning_code = 'FR-INS-027' AND w.reading_id = v_r) THEN
+    RAISE EXCEPTION 'FAIL 92b: a flagged reading wrote % FR-INS-027 warnings reading %, not one SERVER warning naming % on its reading',
+      n, got, v_t;
+  END IF;
+  -- Review Focus 3: anything but a JSON true records nothing and is accepted.
+  m := 1;
+  FOREACH extra IN ARRAY ARRAY['{"tyre_differs": false}', '{}', '{"tyre_differs": "true"}',
+                               '{"tyre_differs": 1}', '{"tyre_differs": null}']::jsonb[] LOOP
+    m := m + 1;
+    v_u := pg_temp.t92_unit('b' || m);
+    v_t := pg_temp.t92_tyre('b' || m);
+    PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+    SELECT count(*) INTO n FROM app.submit_inspection(
+      jsonb_build_object('client_uuid', gen_random_uuid(), 'vehicle_id', v_u,
+                         'started_at', at - interval '2 minutes', 'submitted_at', at,
+                         'readings', jsonb_build_array(pg_temp.t92_reading(v_u, '1', v_t, extra)))) s
+     WHERE s.created;
+    IF n <> 1 OR EXISTS (SELECT 1 FROM app.inspection_warning w JOIN app.reading r ON r.id = w.reading_id
+                          WHERE r.vehicle_id = v_u AND w.warning_code = 'FR-INS-027') THEN
+      RAISE EXCEPTION 'FAIL 92b: a reading with % was created % times or wrote an FR-INS-027 warning', extra, n;
+    END IF;
+  END LOOP;
+  -- Lead's call 3: the flag with no tyre writes nothing and is accepted.
+  v_u := pg_temp.t92_unit('b7');
+  v_i := pg_temp.t92_submit(v_u, at, jsonb_build_array(
+           pg_temp.t92_reading(v_u, '1', NULL, '{"tyre_differs": true, "tyre_id": null}')));
+  IF v_i IS NULL OR EXISTS (SELECT 1 FROM app.inspection_warning w
+                             WHERE w.inspection_id = v_i AND w.warning_code = 'FR-INS-027') THEN
+    RAISE EXCEPTION 'FAIL 92b: the flag with no tyre was refused or wrote a warning';
+  END IF;
+  -- A client entry with the code is a claim, stored as CLIENT, never SERVER.
+  v_u := pg_temp.t92_unit('b8');
+  v_t := pg_temp.t92_tyre('b8');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  v_i := pg_temp.t92_submit(v_u, at, jsonb_build_array(
+           pg_temp.t92_reading(v_u, '1', v_t,
+             '{"warnings": [{"code": "FR-INS-027", "entered_value": "x", "response": null}]}')));
+  SELECT string_agg(w.source::text, ',' ORDER BY w.source) INTO got
+    FROM app.inspection_warning w WHERE w.inspection_id = v_i AND w.warning_code = 'FR-INS-027';
+  IF got IS DISTINCT FROM 'CLIENT' THEN
+    RAISE EXCEPTION 'FAIL 92b: a client FR-INS-027 entry was stored as %, not one CLIENT row', got;
+  END IF;
+  RAISE NOTICE 'PASS  92b the submit writes one SERVER FR-INS-027 warning for a JSON true with a tyre, and nothing else, refusing none';
+
+END $$;
+ROLLBACK;
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
