@@ -344,6 +344,12 @@ valuation citing the job. It does not compare what those rows say, so a
 raw session that writes all three lands a return. The job is the only store of a return's tread and cost, and
 the store its turnaround is computed from.
 
+`tyre_difference_dismissal` is written once (000076, TYRE-448, U287):
+`UPDATE` and `DELETE` are revoked from `app_rw`. It holds one row per
+dismissed tyre report, written by `app.dismiss_tyre_difference`, and a
+report leaves `app.v_tyre_difference` by that row or by its fitment
+closing.
+
 `photo` is written once (000070, TYRE-152, U271): `UPDATE` is revoked from
 `app_rw`, and `photo_written_once` refuses an `UPDATE` from any role
 (`TY035`). `app.record_photo` is the API's writer and answers a replay of a
@@ -433,7 +439,7 @@ the level sums to the tenant row (FR-RPT-017, suite section 89); no route
 serves it yet (U280). `make db-provision-test`
 proves it, with activation and the demonstration load, on databases of its
 own, never `tyre`, and migrates one of them as a stand-in for `tyreadmin` to
-prove 000061 to 000063 and 000067 to 000075 up, down and up again, and
+prove 000061 to 000063 and 000067 to 000076 up, down and up again, and
 000072 refused over a held count, and that `app_job` lists every
 ACTIVE tenant through a listing that stand-in owns (TYRE-472, TYRE-371).
 

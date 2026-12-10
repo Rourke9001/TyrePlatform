@@ -740,3 +740,172 @@ SELECT f.tenant_id,
   FROM found f
   JOIN app.exception_rule er ON er.tenant_id = f.tenant_id AND er.code = f.rule_code AND er.enabled
   LEFT JOIN app.tyre t ON t.id = f.tyre_id;
+
+-- ----------------------------------------------------------------------------
+-- The tyre report's decision record (spec D1; FR-INS-027 and FR-EXC-029 as
+-- revised by E-59; U287 item 2). A table and an invoker function, not the
+-- write list: ADR-0024 leaves the inspection family until after the pilot,
+-- and a raw row that cites some other warning is inert, since the view joins
+-- on the code and the source (spec, Lead's call 5).
+CREATE TABLE app.tyre_difference_dismissal (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES app.tenant(id) ON DELETE CASCADE,
+  warning_id  uuid NOT NULL,
+  note        text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  -- A decision without its decider is not a record, and app_rw holds INSERT,
+  -- so an explicit NULL would pass the default by (TYRE-75).
+  created_by  uuid NOT NULL DEFAULT app.current_actor_id(),
+  CONSTRAINT tyre_difference_dismissal_warning_fkey
+    FOREIGN KEY (tenant_id, warning_id)
+      REFERENCES app.inspection_warning (tenant_id, id) ON DELETE CASCADE,
+  CONSTRAINT tyre_difference_dismissal_created_by_fkey
+    FOREIGN KEY (tenant_id, created_by) REFERENCES app.app_user (tenant_id, id),
+  CONSTRAINT tyre_difference_dismissal_once UNIQUE (tenant_id, warning_id),
+  -- A dismissal is a person overruling the driver's eyes, so it says why
+  -- (U287 item 2; the rig report's rule, 000044).
+  CONSTRAINT tyre_difference_dismissal_has_note CHECK (btrim(note) <> '')
+);
+
+CALL app.enable_tenant_rls('app.tyre_difference_dismissal'::regclass);
+GRANT SELECT, INSERT ON app.tyre_difference_dismissal TO app_rw;
+-- Rule 3: a decision is written once. A wrong dismissal is answered by the
+-- driver's next report, which counts afresh.
+REVOKE UPDATE, DELETE ON app.tyre_difference_dismissal FROM app_rw;
+
+-- ADR-0014: a table with a write path is audited.
+CREATE TRIGGER tyre_difference_dismissal_audited
+AFTER INSERT OR UPDATE ON app.tyre_difference_dismissal
+FOR EACH ROW EXECUTE FUNCTION app.audit_row_change();
+
+COMMENT ON TABLE app.tyre_difference_dismissal IS
+  'A controller''s dismissal, with a reason, of one FR-INS-027 report that the tyre at a position is not the one on record (E-59, U287, TYRE-448). One row per dismissed report; append-only.';
+
+-- The pending tyre reports, one row per unit, position code and tyre, the
+-- one definition of "pending" (spec D1). The latest report of a matter is
+-- the row, judged by the inspection's received_at, the server's clock, then
+-- the warning id, so a phone whose clock runs behind cannot sort a fresh
+-- report before a dismissed one (spec, Lead's call 23). Reports of one
+-- matter are one row, counted (Lead's call 20).
+CREATE VIEW app.v_tyre_difference WITH (security_invoker = true) AS
+WITH report AS (
+  -- E-59: a report is the server's FR-INS-027; a CLIENT row is a claim
+  -- (Lead's call 2). A voided report stays in here: its dismissal still
+  -- settles the reports received before it (Lead's call 25).
+  SELECT w.tenant_id, w.id AS warning_id, w.inspection_id, w.reading_id,
+         r.vehicle_id, r.position_id, p.code AS position_code, r.tyre_id,
+         i.user_id, i.started_at, i.submitted_at, i.received_at,
+         i.state = 'VOIDED' AS voided,
+         EXISTS (SELECT 1 FROM app.tyre_difference_dismissal d
+                  WHERE d.tenant_id = w.tenant_id AND d.warning_id = w.id) AS dismissed
+    FROM app.inspection_warning w
+    JOIN app.inspection i ON i.tenant_id = w.tenant_id AND i.id = w.inspection_id
+    JOIN app.reading r    ON r.tenant_id = w.tenant_id AND r.id = w.reading_id
+    JOIN app.position p   ON p.tenant_id = r.tenant_id AND p.id = r.position_id
+   WHERE w.warning_code = 'FR-INS-027' AND w.source = 'SERVER' AND r.tyre_id IS NOT NULL),
+matter AS (
+  -- Standing reports sort first, so latest = 1 AND NOT voided is the
+  -- matter's latest standing report, and none when every one is voided.
+  SELECT rp.*,
+         max(rp.received_at) FILTER (WHERE rp.dismissed) OVER mt AS settled_at,
+         row_number() OVER (PARTITION BY rp.tenant_id, rp.vehicle_id, rp.position_code, rp.tyre_id
+                            ORDER BY rp.voided, rp.received_at DESC, rp.warning_id DESC) AS latest
+    FROM report rp
+  WINDOW mt AS (PARTITION BY rp.tenant_id, rp.vehicle_id, rp.position_code, rp.tyre_id))
+SELECT m.tenant_id, m.warning_id, m.inspection_id, m.reading_id, m.vehicle_id, v.fleet_number,
+       m.position_id, m.position_code, m.tyre_id, t.display_code AS tyre_code,
+       m.user_id AS driver_id, u.display_name AS driver_name,
+       m.started_at, m.submitted_at, m.received_at,
+       -- Reports before the last dismissal or before the open fitment were
+       -- settled by it (Lead's call 25).
+       (SELECT count(*) FROM report c
+         WHERE c.tenant_id = m.tenant_id AND c.vehicle_id = m.vehicle_id
+           AND c.position_code = m.position_code AND c.tyre_id = m.tyre_id
+           AND NOT c.voided
+           AND c.received_at > COALESCE(m.settled_at, '-infinity')
+           AND c.received_at >= f.created_at) AS report_count
+  FROM matter m
+  -- Clause 2 (U287 item 2): the fitment that held the tyre at that unit and
+  -- position code at receipt is still open. A removal or a rotation closes
+  -- it, a new fitment at the position needs it closed first (000001:305),
+  -- and a refit is a later row, so it does not bring a report back (Lead's
+  -- call 4). Matched by code, as app.tyre_holds_position is (000068:118-126),
+  -- since a configuration can be revised under an open fitment. At most one
+  -- row: a tyre has one open fitment (000001:306).
+  JOIN LATERAL (SELECT ft.created_at FROM app.fitment ft
+                  JOIN app.position fp ON fp.tenant_id = ft.tenant_id AND fp.id = ft.position_id
+                 WHERE ft.tenant_id = m.tenant_id AND ft.tyre_id = m.tyre_id
+                   AND ft.vehicle_id = m.vehicle_id AND fp.code = m.position_code
+                   AND ft.removed_at IS NULL) f ON f.created_at <= m.received_at
+  JOIN app.vehicle v  ON v.tenant_id = m.tenant_id AND v.id = m.vehicle_id
+  JOIN app.tyre t     ON t.tenant_id = m.tenant_id AND t.id = m.tyre_id
+  JOIN app.app_user u ON u.tenant_id = m.tenant_id AND u.id = m.user_id
+ WHERE m.latest = 1 AND NOT m.voided
+   -- Clause 1: no dismissal of this report or a later one of its matter.
+   AND m.received_at > COALESCE(m.settled_at, '-infinity');
+
+-- A controller dismisses a listed report with a reason (U287 item 2). It
+-- asks the view whether the report is listed, so pending has one definition,
+-- and changes no fitment (E-59). No row lock: FOR SHARE on a warning needs
+-- UPDATE, which app_rw lacks (rule 3), so the unique constraint is the
+-- backstop against two dismissals at once.
+CREATE FUNCTION app.dismiss_tyre_difference(p_warning uuid, p_note text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $$
+DECLARE
+  w_code   text;
+  w_source app.warning_source;
+  i_state  app.inspection_state;
+  r_unit   uuid;
+  r_code   text;
+  r_tyre   uuid;
+  v_cn     text;
+BEGIN
+  IF p_note IS NULL OR btrim(p_note) = '' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'a dismissal carries a reason',
+      HINT    = 'say why the driver''s report does not stand';
+  END IF;
+  SELECT w.warning_code, w.source, i.state, r.vehicle_id, p.code, r.tyre_id
+    INTO w_code, w_source, i_state, r_unit, r_code, r_tyre
+    FROM app.inspection_warning w
+    JOIN app.inspection i ON i.id = w.inspection_id
+    LEFT JOIN app.reading r ON r.id = w.reading_id
+    LEFT JOIN app.position p ON p.id = r.position_id
+   WHERE w.id = p_warning;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such report in this fleet';
+  END IF;
+  IF w_code IS DISTINCT FROM 'FR-INS-027' OR w_source IS DISTINCT FROM 'SERVER'
+     OR r_code IS NULL OR r_tyre IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022', MESSAGE = 'this warning is not a tyre report';
+  END IF;
+  IF i_state = 'VOIDED' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'the inspection was voided; nothing to dismiss';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM app.v_tyre_difference v WHERE v.warning_id = p_warning) THEN
+    BEGIN
+      INSERT INTO app.tyre_difference_dismissal (tenant_id, warning_id, note)
+      VALUES (app.current_tenant_id(), p_warning, btrim(p_note));
+    EXCEPTION WHEN unique_violation THEN
+      GET STACKED DIAGNOSTICS v_cn = CONSTRAINT_NAME;
+      IF v_cn IS DISTINCT FROM 'tyre_difference_dismissal_once' THEN
+        RAISE;
+      END IF;
+      RAISE EXCEPTION USING ERRCODE = 'TY022',
+        MESSAGE = 'this report has left the list: it was dismissed, or the tyre has moved';
+    END;
+  ELSIF EXISTS (SELECT 1 FROM app.v_tyre_difference v
+                 WHERE v.vehicle_id = r_unit AND v.position_code = r_code AND v.tyre_id = r_tyre) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'a later report of this tyre at this position is listed; dismiss that one';
+  ELSE
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'this report has left the list: it was dismissed, or the tyre has moved';
+  END IF;
+END $$;
+
+REVOKE ALL ON FUNCTION app.dismiss_tyre_difference(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.dismiss_tyre_difference(uuid, text) TO app_rw;

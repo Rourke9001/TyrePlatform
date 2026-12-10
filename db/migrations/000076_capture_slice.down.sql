@@ -3,6 +3,10 @@
 -- removed: a tenant that held the key before 000076 kept its own row, and
 -- the backfill wrote only the default.
 
+DROP FUNCTION app.dismiss_tyre_difference(uuid, text);
+DROP VIEW app.v_tyre_difference;
+DROP TABLE app.tyre_difference_dismissal;
+
 -- 000045's view, restated verbatim (000045:239-401).
 CREATE OR REPLACE VIEW app.v_exception WITH (security_invoker = true) AS
 WITH lr AS (
