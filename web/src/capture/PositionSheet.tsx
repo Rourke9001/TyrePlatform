@@ -392,7 +392,7 @@ export function PositionSheet({
       }
       footer={
         stepShown ? (
-          <Button variant="primary" size="glove" block onClick={finish}>
+          <Button variant="primary" size="glove" block disabled={cell.adding} onClick={finish}>
             {cell.photos.length > 0 ? "Next tyre" : "Next tyre, photo later"}
           </Button>
         ) : (
@@ -416,6 +416,9 @@ export function PositionSheet({
               photoDue ? "Next: photo ›" : held ? "Seen it ›" : complete ? "Done ›" : "Next ›"
             }
             goTone={held || (photoDue && warnings.length > 0) ? "warn" : "primary"}
+            // A photograph being kept is shown on the sheet it was taken
+            // from: its refusal has nowhere else to go (TYRE-448).
+            goDisabled={complete && !photoDue && cell.adding}
           />
         )
       }
