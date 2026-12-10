@@ -91,7 +91,10 @@ describe("AppRoutes", () => {
   it("lands a driver on their own work rather than a fleet view they cannot read", () => {
     mockMyReads(200, [], { trip: null });
     renderAt("/", actor(["CaptureInspection"]));
-    expect(screen.getByRole("heading", { name: /my inspections/i })).toBeDefined();
+    // Today greets the driver by the tenant's hour (TYRE-448, spec D7).
+    expect(
+      screen.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+    ).toBeDefined();
   });
 
   it("lands a ViewFleet holder on the dashboard rather than the driver view", async () => {
