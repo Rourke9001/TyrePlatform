@@ -132,12 +132,19 @@ export function photoSettings(config: CaptureConfig): PhotoSettings | null {
   };
 }
 
-// FR-OFF-008. estimate() is missing before iOS 17, and its absence reads as
-// enough room: a write that then fails reports itself (Lead's call 14).
+// FR-OFF-008. estimate() is missing before iOS 17, and its absence or its
+// rejection reads as enough room: a write that then fails reports itself
+// (Lead's call 14).
 export async function photoRoom(bytes: number): Promise<"enough" | "short"> {
   const storage = navigator.storage as StorageManager | undefined;
   if (storage?.estimate === undefined) return "enough";
-  const { quota, usage } = await storage.estimate();
+  let estimate: StorageEstimate;
+  try {
+    estimate = await storage.estimate();
+  } catch {
+    return "enough";
+  }
+  const { quota, usage } = estimate;
   if (quota === undefined || usage === undefined) return "enough";
   return quota - usage < bytes ? "short" : "enough";
 }
