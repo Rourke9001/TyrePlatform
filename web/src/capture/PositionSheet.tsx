@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "../ui/Button";
+import { DamageNote } from "../ui/DamageNote";
+import { CameraIcon } from "../ui/icons/Camera";
+import { NoteIcon } from "../ui/icons/Note";
 import { Keypad } from "../ui/Keypad";
+import { PhotoCapture, PhotoInput } from "../ui/PhotoCapture";
 import { Sheet } from "../ui/Sheet";
 import { TreadReadings } from "../ui/TreadReadings";
 import type { CaptureContext, CapturePosition } from "./captureContext";
@@ -12,7 +16,10 @@ import { applyKey, newEntryState } from "./entry";
 import { governingTread, isComplete, positionWarnings, severityFor, treadsRead } from "./warnings";
 import { historyWarnings } from "./history";
 import { entryKey } from "./keypadKey";
+import { PHOTO_REASON, photoAsked, recordWarnings } from "./photoAsk";
+import { photoSettings } from "./photoQueue";
 import { placeWords } from "./place";
+import { useCellPhotos } from "./useCellPhotos";
 import { TreadGlyph } from "./TreadGlyph";
 import { groupThousands } from "../format/groupThousands";
 import { useUnitLabels } from "../units/units";
@@ -70,6 +77,16 @@ export function PositionSheet({
     };
   });
   const [acknowledged, setAcknowledged] = useState(false);
+  // FR-OFF-005, FR-OFF-006: saved as changed, shown again on reopening.
+  const [damageType, setDamageType] = useState<string | null>(initial?.damageType ?? null);
+  const [note, setNote] = useState<string>(initial?.note ?? "");
+  const [tyreDiffers, setTyreDiffers] = useState(initial?.tyreDiffers ?? false);
+  const [damageOpen, setDamageOpen] = useState(false);
+  const [stepShown, setStepShown] = useState(false);
+  // The latest recorded responses. A save that is not a fresh answer (a
+  // keystroke, a damage change, the toggle) writes these, so a change made
+  // in the photo step keeps the answers "Next: photo" just recorded.
+  const recordedRef = useRef<RecordedWarning[]>(initial?.warnings ?? []);
   // The box a Next stayed on. It holds until the next key or tap, with no
   // timer deciding when it goes (TYRE-491, U178); beat grows with each stay
   // so the shake and the words replay.
@@ -99,6 +116,13 @@ export function PositionSheet({
   );
   const complete = isComplete(entry, count);
   const held = complete && warnings.length > 0 && !acknowledged;
+  const settings = useMemo(() => photoSettings(ctx.config), [ctx.config]);
+  const damageTypes = ctx.config.damageTypes ?? [];
+  const cell = useCellPhotos(rig.position.vehicleId, rig.position.id, settings);
+  // FR-INS-039 as revised by E-61 (U287 items 3 and 4(d)): the tenant's
+  // setting and this tyre's standing warnings decide the photo step.
+  const asked = photoAsked(settings?.requirement ?? null, warnings, treadsRead(state.treads));
+  const photoDue = complete && asked;
 
   // Object identity is not enough: applyKey returns a fresh state for a
   // focus tap too, so tapping to read looks like an edit, and treating it
@@ -120,7 +144,12 @@ export function PositionSheet({
   // append-only history.
   function snapshot(
     from: EntryState,
-    recorded: RecordedWarning[] = initial?.warnings ?? [],
+    recorded: RecordedWarning[] = recordedRef.current,
+    marks: { damageType: string | null; note: string; tyreDiffers: boolean } = {
+      damageType,
+      note,
+      tyreDiffers,
+    },
   ): DraftPosition {
     return {
       positionId: rig.position.id,
@@ -129,10 +158,12 @@ export function PositionSheet({
       treads: from.treads,
       pressureKpa: from.pressureKpa,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
-      damageType: null,
-      tyreDiffers: false,
-      note: null,
+      // FR-INS-024 as revised by E-57: damage is a chosen type, and the
+      // note belongs to it (spec D3).
+      damageFlag: marks.damageType !== null,
+      damageType: marks.damageType,
+      tyreDiffers: marks.tyreDiffers,
+      note: marks.damageType !== null && marks.note !== "" ? marks.note : null,
       seconds: carried.current + Math.round((Date.now() - openedAt) / 1000),
       warnings: recorded,
     };
@@ -183,18 +214,12 @@ export function PositionSheet({
   // standing warnings with a null response only when a reading actually
   // moved, since an unchanged visit is checking, not walking away, and the
   // incremental save already stored that entry.
+  // Close from the photo step answers it, as its button would.
   function close() {
-    if (edited(state)) {
-      onChange(
-        snapshot(
-          state,
-          warnings.map((w) => ({
-            code: w.code,
-            enteredValue: w.enteredValue,
-            response: null,
-          })),
-        ),
-      );
+    if (stepShown) {
+      onChange(snapshot(state, recordWarnings(warnings, asked, true)));
+    } else if (edited(state)) {
+      onChange(snapshot(state, recordWarnings(warnings, asked, false)));
     }
     onClose();
   }
@@ -206,12 +231,28 @@ export function PositionSheet({
     // completed, so "Seen it" records the response and moves on, exactly as
     // the prototype's advance() does.
     if (held) setAcknowledged(true);
-    const recorded: RecordedWarning[] = warnings.map((w) => ({
-      code: w.code,
-      enteredValue: w.enteredValue,
-      response: w.requiresConfirmation ? "CONFIRMED" : "ACKNOWLEDGED",
-    }));
+    const recorded = recordWarnings(warnings, asked, true);
+    recordedRef.current = recorded;
     onDone(snapshot(state, recorded));
+  }
+
+  // "Next: photo" answers the warnings as "Seen it" does, and the ask with
+  // them (spec D4). The step a clean tyre reaches by itself under mandatory
+  // records the ask unanswered until the driver acts (red team I3).
+  function showStep(answered: boolean) {
+    if (answered) setAcknowledged(true);
+    recordedRef.current = recordWarnings(warnings, true, answered);
+    onChange(snapshot(state));
+    setStepShown(true);
+  }
+
+  // Every damage or flag change is saved as it is made (FR-OFF-005).
+  function mark(next: Partial<{ damageType: string | null; note: string; tyreDiffers: boolean }>) {
+    const marks = { damageType, note, tyreDiffers, ...next };
+    setDamageType(marks.damageType);
+    setNote(marks.note);
+    setTyreDiffers(marks.tyreDiffers);
+    onChange(snapshot(state, recordedRef.current, marks));
   }
 
   useEffect(() => {
@@ -230,8 +271,13 @@ export function PositionSheet({
       // FR-INS-040 could be defeated by a self-closing sheet; a clean
       // position closes itself instead, saving a tap against NFR-USE-001a.
       // The !complete half is wider than the prototype's deliberately:
-      // finish() no-ops when incomplete, so it costs no taps.
-      if (!complete || warnings.length > 0) return;
+      // finish() no-ops when incomplete, so it costs no taps. An open damage
+      // panel is the driver still working, so Done closes it.
+      if (!complete || warnings.length > 0 || damageOpen) return;
+      if (photoDue) {
+        showStep(false);
+        return;
+      }
       finish();
     };
   });
@@ -242,6 +288,24 @@ export function PositionSheet({
   // once a pressure the driver may never take has been typed.
   const severity = severityFor(warnings, treadsRead(state.treads));
   const place = placeWords(rig);
+  const camera = useRef<HTMLInputElement>(null);
+  const subject =
+    rig.displayNumber === null
+      ? `the spare of ${rig.context.fleetNumber}`
+      : `${rig.context.fleetNumber} position ${rig.displayNumber}`;
+  const damagePanel =
+    damageTypes.length > 0 && (damageOpen || stepShown) ? (
+      <DamageNote
+        className="cap-damage"
+        types={damageTypes.map((t) => ({ value: t, label: t }))}
+        type={damageType}
+        onTypeChange={(t) =>
+          t === null ? mark({ damageType: null, note: "" }) : mark({ damageType: t })
+        }
+        note={note}
+        onNoteChange={(v) => mark({ note: v })}
+      />
+    ) : null;
 
   return (
     <Sheet
@@ -261,8 +325,7 @@ export function PositionSheet({
       title={rig.displayNumber === null ? "Spare tyre" : `Position ${rig.displayNumber}`}
       titleAs="p"
       // FR-INS-026: the tyre identified from fitment state, shown for
-      // confirmation. FR-INS-027's dispute is TYRE-285; the payload carries
-      // whatever tyre id the driver was shown.
+      // confirmation; the toggle below it is FR-INS-027's report.
       description={
         <>
           {rig.context.fleetNumber} · {rig.position.axleClass.toLowerCase()}
@@ -290,26 +353,51 @@ export function PositionSheet({
         ) : undefined
       }
       footer={
-        <Keypad
-          // Next advances while the position is unfinished (staying on an
-          // empty box, TYRE-491) and finishes it once it is complete. Wiring it
-          // straight to finish() strands a 1-3mm tread: those never settle (30
-          // is still under the 35mm ceiling, so another digit is possible),
-          // finish() returns early on
-          // an incomplete position, and the driver has no way forward, on
-          // the exact reading the product exists to catch.
-          onKey={(key) => {
-            const k = entryKey(key);
-            if (k.type === "next" && complete) finish();
-            else press(k);
-          }}
-          // U145: the half key's slot is ui/Keypad.tsx's rule.
-          altKey={ctx.config.treadGranularityMm === 0.5 ? "half" : "delete"}
-          goLabel={held ? "Seen it ›" : complete ? "Done ›" : "Next ›"}
-          goTone={held ? "warn" : "primary"}
-        />
+        stepShown ? (
+          <Button variant="primary" size="glove" block onClick={finish}>
+            {cell.photos.length > 0 ? "Next tyre" : "Next tyre, photo later"}
+          </Button>
+        ) : (
+          <Keypad
+            // Next advances while the position is unfinished (staying on an
+            // empty box, TYRE-491) and finishes it once it is complete. Wiring it
+            // straight to finish() strands a 1-3mm tread: those never settle (30
+            // is still under the 35mm ceiling, so another digit is possible),
+            // finish() returns early on
+            // an incomplete position, and the driver has no way forward, on
+            // the exact reading the product exists to catch.
+            onKey={(key) => {
+              const k = entryKey(key);
+              if (k.type === "next" && photoDue) showStep(true);
+              else if (k.type === "next" && complete) finish();
+              else press(k);
+            }}
+            // U145: the half key's slot is ui/Keypad.tsx's rule.
+            altKey={ctx.config.treadGranularityMm === 0.5 ? "half" : "delete"}
+            goLabel={
+              photoDue ? "Next: photo ›" : held ? "Seen it ›" : complete ? "Done ›" : "Next ›"
+            }
+            goTone={held || (photoDue && warnings.length > 0) ? "warn" : "primary"}
+          />
+        )
       }
     >
+      {/* FR-INS-027 as revised by E-59 (U287 item 4(c)): under the tyre's
+          code, shown only where the register names a tyre. It changes no
+          reading: the driver reads the tyre in front of them (spec, What a
+          flagged reading means). */}
+      {rig.position.tyreId !== null && (
+        <Button
+          variant="ghost"
+          size="glove"
+          className="cap-differs"
+          aria-pressed={tyreDiffers}
+          onClick={() => mark({ tyreDiffers: !tyreDiffers })}
+        >
+          Not the tyre I expected
+        </Button>
+      )}
+
       {rig.position.side !== null && (
         <div className="cap-frame">
           <TreadGlyph side={rig.position.side} count={count} />
@@ -324,7 +412,11 @@ export function PositionSheet({
         governingIndex={null}
         activeIndex={state.field < count ? state.field : undefined}
         needsReading={needs ?? undefined}
-        onSelect={(i) => press({ type: "focus", field: i })}
+        onSelect={(i) => {
+          // A reading tapped from the photo step goes back to it.
+          setStepShown(false);
+          press({ type: "focus", field: i });
+        }}
         unitText="mm"
         pressure={{
           // U55 with owner ruling B8 (TYRE-342): grouped as typed, as the
@@ -334,7 +426,10 @@ export function PositionSheet({
           unitText: labels.pressure,
           ariaLabel: "Pressure",
           active: state.field === count,
-          onSelect: () => press({ type: "focus", field: count }),
+          onSelect: () => {
+            setStepShown(false);
+            press({ type: "focus", field: count });
+          },
         }}
       />
 
@@ -348,6 +443,57 @@ export function PositionSheet({
           <p className="cap-alert cap-alert--ok">Nothing to flag ({governing}mm).</p>
         )}
       </div>
+
+      {/* FR-INS-023: a Photo on every tyre while the tenant's limit allows,
+          and Damage where the tenant lists types. Neither moves the keypad's
+          field (NFR-USE-004). */}
+      {!stepShown && (
+        <div className="cap-tools">
+          {settings !== null && cell.room > 0 && (
+            <>
+              <PhotoInput inputRef={camera} room={cell.room} onAdd={cell.add} />
+              <Button
+                variant="ghost"
+                size="glove"
+                icon={CameraIcon}
+                onClick={() => camera.current?.click()}
+              >
+                Photo
+              </Button>
+            </>
+          )}
+          {damageTypes.length > 0 && (
+            <Button
+              variant="ghost"
+              size="glove"
+              icon={NoteIcon}
+              aria-expanded={damageOpen}
+              onClick={() => setDamageOpen((o) => !o)}
+            >
+              {damageType === null ? "Damage" : `Damage: ${damageType}`}
+            </Button>
+          )}
+        </div>
+      )}
+      {cell.refusal !== null && (
+        <p role="status" className="cap-hint">
+          {cell.refusal}
+        </p>
+      )}
+
+      {(stepShown || cell.photos.length > 0 || cell.storageLow) && (
+        <PhotoCapture
+          photos={cell.photos}
+          onAdd={cell.add}
+          onRemove={cell.remove}
+          required={stepShown}
+          reason={stepShown ? PHOTO_REASON : undefined}
+          subject={subject}
+          max={settings?.maxPerPosition}
+          storageLow={cell.storageLow}
+        />
+      )}
+      {damagePanel}
     </Sheet>
   );
 }

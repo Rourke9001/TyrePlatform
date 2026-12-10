@@ -70,6 +70,33 @@
   display: none;
 }
 
+/* TYRE-448: the tyre flag sits under the tyre's code as a whole glove-width
+   row, and Photo and Damage share one row below the readings (spec D3). */
+.cap-differs {
+  justify-self: start;
+}
+
+.cap-differs[aria-pressed="true"] {
+  border-color: var(--warn);
+  color: var(--ink);
+}
+
+.cap-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--space-2);
+}
+
+.cap-tools:empty {
+  display: none;
+}
+
+/* While the note has focus the phone's keyboard is up, so the thumb keypad
+   gives way rather than stacking two keyboards on a 780px screen. */
+.cap-sheet:has(.cap-damage textarea:focus) .tr-keypad {
+  display: none;
+}
+
 /* A left accent bar carries severity, legible in sun and greyscale: colour
    reinforces, never solely carries, the band (NFR-USE-009). The message
    text always names the policy in words (warnings.ts). */
