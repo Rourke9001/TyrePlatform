@@ -567,3 +567,67 @@ func TestUnitInspectionListPagesAndNamesTheLatestBeyondThePage(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	require.Equal(t, "after must be a uuid", decodeRefusal(t, rec.Body.Bytes()).Message)
 }
+
+// Spec D2: a reading the phone asked a photograph for says so, and only
+// that reading. Both readings share the inspection, so an unqualified column
+// in the fragment would answer true for both (red team C1).
+func TestInspectionReadingCarriesPhotoAsked(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "photo-asked")
+	driverID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+	plantTrip(t, ctx, admin, tenantID, vehicleID, driverID)
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	var left, right uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT max(p.id::text) FILTER (WHERE p.code = '1L')::uuid, max(p.id::text) FILTER (WHERE p.code = '1R')::uuid
+		   FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+		  WHERE v.id = $1`, vehicleID).Scan(&left, &right))
+	now := time.Now().UTC()
+	reading := func(pos uuid.UUID, warnings []map[string]any) map[string]any {
+		return map[string]any{
+			"vehicle_id": vehicleID.String(), "position_id": pos.String(), "pressure_kpa": 800,
+			"treads": []float64{8.0, 8.5, 8.2}, "warnings": warnings,
+		}
+	}
+	raw, err := json.Marshal(map[string]any{
+		"client_uuid": uuid.New().String(), "vehicle_id": vehicleID.String(),
+		"started_at": now.Add(-2 * time.Minute).Format(time.RFC3339), "submitted_at": now.Format(time.RFC3339),
+		"odometer_km": 60000,
+		"readings": []map[string]any{
+			reading(left, []map[string]any{{"code": "FR-INS-039", "entered_value": nil, "response": "ACKNOWLEDGED"}}),
+			reading(right, []map[string]any{}),
+		},
+	})
+	require.NoError(t, err)
+	payload := citing(t, string(raw), plantOpenTask(t, ctx, admin, tenantID, vehicleID, standingDue))
+	rec := post(t, h, "/api/inspections", tenantID.String(), driverID.String(), payload)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var created struct {
+		InspectionID uuid.UUID `json:"inspectionId"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+
+	got := get(t, h, fmt.Sprintf("/api/vehicles/%s/inspections/%s", vehicleID, created.InspectionID),
+		tenantID.String(), controller.String())
+	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+	var body struct {
+		Readings []struct {
+			PositionCode string          `json:"positionCode"`
+			PhotoAsked   *bool           `json:"photoAsked"`
+			Photos       json.RawMessage `json:"photos"`
+		} `json:"readings"`
+	}
+	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &body))
+	asked := map[string]bool{}
+	for _, r := range body.Readings {
+		require.NotNil(t, r.PhotoAsked, "reading %s carries no photoAsked", r.PositionCode)
+		asked[r.PositionCode] = *r.PhotoAsked
+		if r.PositionCode == "1L" {
+			require.JSONEq(t, `[]`, string(r.Photos))
+		}
+	}
+	require.Equal(t, map[string]bool{"1L": true, "1R": false}, asked)
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -313,4 +314,87 @@ func TestListExceptionsIsTenantAndDepotScoped(t *testing.T) {
 	require.Equal(t, 0, n)
 	n, _ = count("/api/exceptions", other.String(), stranger.String())
 	require.Equal(t, 0, n)
+}
+
+// Spec D2 and Lead's call 21: the record names a position whose reading in
+// the inspection it was last seen on asked for a photograph and has none.
+// A photograph on that reading settles it, and an ask on the raising
+// inspection alone is history.
+func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "photo-owed")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(newMemStore()))
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	_, err := admin.Exec(ctx,
+		`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity, cleared_by)
+		 VALUES ($1, 'FR-EXC-028', 'Damage reported', true, 'WARNING'::app.severity, 'NEVER')`, f.Tenant)
+	require.NoError(t, err)
+
+	// One damaged sheet of unit at tyre, the ask recorded as the phone does.
+	damaged := func(unit, tyre uuid.UUID, ago time.Duration, asked bool) uuid.UUID {
+		tx, err := admin.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback(ctx) }()
+		var insp, reading uuid.UUID
+		require.NoError(t, tx.QueryRow(ctx,
+			`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+			 VALUES ($1, $2, $3, $4, now() - $5 * interval '1 second', now() - $5 * interval '1 second', 60000)
+			 RETURNING id`,
+			f.Tenant, unit, driver, uuid.New(), int(ago.Seconds())).Scan(&insp))
+		require.NoError(t, tx.QueryRow(ctx,
+			`INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa,
+			                          damage_flag, damage_type)
+			 SELECT $1, $2, $3, p.id, $4, 800, true, 'Cut'
+			   FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+			  WHERE v.id = $3 AND p.code = '1' RETURNING id`,
+			f.Tenant, insp, unit, tyre).Scan(&reading))
+		_, err = tx.Exec(ctx,
+			`INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known)
+			 VALUES ($1, $2, 1, 'OUTER'::app.tread_position, 8.0, true),
+			        ($1, $2, 2, 'CENTRE'::app.tread_position, 8.0, true),
+			        ($1, $2, 3, 'INNER'::app.tread_position, 8.0, true)`, f.Tenant, reading)
+		require.NoError(t, err)
+		if asked {
+			_, err = tx.Exec(ctx,
+				`INSERT INTO app.inspection_warning (tenant_id, inspection_id, reading_id, warning_code, response, source)
+				 VALUES ($1, $2, $3, 'FR-INS-039', 'ACKNOWLEDGED', 'CLIENT')`, f.Tenant, insp, reading)
+			require.NoError(t, err)
+		}
+		require.NoError(t, tx.Commit(ctx))
+		httpapi.EvaluateAfter(ctx, s, f.Tenant)
+		return insp
+	}
+	owed := func(record uuid.UUID) []string {
+		t.Helper()
+		got := get(t, h, "/api/exceptions/"+record.String(), f.Tenant.String(), controller.String())
+		require.Equal(t, http.StatusOK, got.Code, got.Body.String())
+		var body struct {
+			PhotoOwed []string `json:"photoOwed"`
+		}
+		require.NoError(t, json.Unmarshal(got.Body.Bytes(), &body))
+		require.NotNil(t, body.PhotoOwed, got.Body.String())
+		return body.PhotoOwed
+	}
+
+	inspA := damaged(f.VehicleA, f.TyreA, time.Hour, true)
+	recA := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-028")
+	require.Equal(t, inspA, recA.Inspection)
+	require.Equal(t, []string{"1"}, owed(recA.ID))
+
+	var cli, pos uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT i.client_uuid, r.position_id FROM app.inspection i JOIN app.reading r ON r.inspection_id = i.id
+		  WHERE i.id = $1`, inspA).Scan(&cli, &pos))
+	up := putRaw(t, h, photoPath(cli, uuid.New(), f.VehicleA, pos, "2026-12-07T08:00:00Z"), f.Tenant, driver, jpeg(16))
+	require.Equal(t, http.StatusCreated, up.Code, up.Body.String())
+	require.Equal(t, []string{}, owed(recA.ID))
+
+	damaged(f.VehicleB, f.TyreB, 6*time.Hour, true)
+	inspB := damaged(f.VehicleB, f.TyreB, time.Hour, false)
+	recB := recordOf(t, ctx, admin, f.Tenant, f.TyreB, "FR-EXC-028")
+	require.Equal(t, inspB, recB.Inspection)
+	require.NotEqual(t, inspB, recB.RaisedInspection)
+	require.Equal(t, []string{}, owed(recB.ID))
 }
