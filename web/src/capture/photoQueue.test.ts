@@ -1,3 +1,4 @@
+import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
@@ -429,6 +430,32 @@ describe("addPhoto", () => {
     } finally {
       photoTable().hook("creating").unsubscribe(fn);
     }
+  });
+
+  // FR-OFF-008: a write the browser refuses for its quota is the phone short
+  // of space, as an estimate that says so is (TYRE-448).
+  it.each([
+    ["named", () => new DOMException("full", "QuotaExceededError")],
+    // Dexie's abort of a transaction carries the transaction's own error.
+    [
+      "inside an abort",
+      () => new Dexie.AbortError("aborted", new DOMException("full", "QuotaExceededError")),
+    ],
+  ])("answers short of room when the write passes the browser's quota, %s", async (_, made) => {
+    await draft();
+    const fn = () => {
+      throw made();
+    };
+    photoTable().hook("creating").subscribe(fn);
+    try {
+      expect(await addPhoto(file, "v1", "p1", settings, ok)).toEqual({
+        ok: false,
+        reason: "no_room",
+      });
+    } finally {
+      photoTable().hook("creating").unsubscribe(fn);
+    }
+    expect(await photoTable().count()).toBe(0);
   });
 
   it("asks once for persistent storage, and its absence is no error", async () => {
