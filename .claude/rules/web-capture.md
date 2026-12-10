@@ -7,6 +7,10 @@ paths:
   - 'web/src/*.tsx'
   - 'web/src/api/token.ts'
   - 'web/src/api/runtimeConfig.ts'
+  - 'web/src/api/client.ts'
+  - 'web/src/api/devTenant.ts'
+  - 'web/src/fleet/photos.data.ts'
+  - 'web/staticwebapp.config.json'
   - 'web/bundle-budget.json'
   - 'scripts/check-capture-bundle.mjs'
 ---
