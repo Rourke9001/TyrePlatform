@@ -3,9 +3,12 @@ import { absentCells, capturedCells } from "./payload";
 
 // TYRE-146: markSpareAbsent is an observation, not a reading, and
 // clearDraft discards it too. A draft holding only that mark is not
-// empty.
+// empty. Nor is one holding a photo, a damage type or the tyre report on a
+// tyre not yet read (TYRE-448, CR-8), which the discard deletes as well.
 export function lostWords(captured: number, absent: number): string {
-  if (captured === 0 && absent === 0) return "No positions captured yet.";
+  if (captured === 0 && absent === 0) {
+    return "No positions captured yet. Any photo, damage note or tyre report taken will be lost.";
+  }
   const readings = captured > 0 ? `${captured} captured position${captured === 1 ? "" : "s"}` : "";
   const spares = absent > 0 ? `${absent} "No spare" mark${absent === 1 ? "" : "s"}` : "";
   const parts = [readings, spares].filter(Boolean);
