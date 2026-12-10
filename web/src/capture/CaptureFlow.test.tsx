@@ -2719,3 +2719,90 @@ describe("the start line on a resumed inspection", () => {
     expect(screen.queryByText(/^Started /)).toBeNull();
   });
 });
+
+// Spec D4, "The record": the sheet is reopened from the live draft, so what
+// a close writes is judged against the entry as it was when the sheet opened,
+// and each save carries the warnings of the readings it saves.
+describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () => {
+  const worn: CaptureContext = {
+    ...context,
+    positions: [{ ...context.positions[0], previousGoverningMm: null, previousReadingAt: null }],
+    config: {
+      ...context.config,
+      photoRequirement: "on_exception",
+      photoMaxPerPosition: 2,
+      photoMaxDimensionPx: 1600,
+      photoJpegQualityPct: 70,
+    },
+  };
+  const stored = async () =>
+    ((await loadDraft())?.positions["v1:p1"]?.warnings ?? []).map((w) => [w.code, w.response]);
+
+  it("records FR-INS-036 and the photo ask unanswered when a worn tyre closes before its pressure", async () => {
+    const user = newUser();
+    stubApi(201, [worn]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
+    for (const d of ["3", "3", "3"]) {
+      await user.click(screen.getByRole("button", { name: d }));
+      await user.click(screen.getByRole("button", { name: /next ›/i }));
+    }
+    await waitFor(() =>
+      expect(screen.getByLabelText("Pressure")).toHaveAttribute("aria-current", "true"),
+    );
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    await waitFor(async () =>
+      expect(await stored()).toEqual([
+        ["FR-INS-036", null],
+        ["FR-INS-039", null],
+      ]),
+    );
+  }, 15000);
+
+  it("drops a reopened tyre's answered warnings once its readings are corrected", async () => {
+    const user = newUser();
+    stubApi(201, [worn]);
+    await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: new Date().toISOString(),
+      fleetNumber: "BAC039SP",
+    });
+    await savePosition({
+      positionId: "p1",
+      vehicleId: "v1",
+      tyreId: "ty1",
+      treads: [3, 3, 3],
+      pressureKpa: 800,
+      pressureTemperature: "UNKNOWN",
+      damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
+      note: null,
+      seconds: 5,
+      warnings: [
+        { code: "FR-INS-036", enteredValue: "3", response: "ACKNOWLEDGED" },
+        { code: "FR-INS-039", enteredValue: null, response: "ACKNOWLEDGED" },
+      ],
+    });
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
+    await user.click(screen.getByLabelText("Tread reading 1 of 3"));
+    for (let i = 0; i < 3; i++) {
+      for (const d of ["1", "2"]) await user.click(screen.getByRole("button", { name: d }));
+      const next = i < 2 ? `Tread reading ${i + 2} of 3` : "Pressure";
+      await waitFor(() =>
+        expect(screen.getByLabelText(next)).toHaveAttribute("aria-current", "true"),
+      );
+    }
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    await waitFor(async () =>
+      expect((await loadDraft())?.positions["v1:p1"]?.treads).toEqual([12, 12, 12]),
+    );
+    expect(await stored()).toEqual([]);
+  }, 15000);
+});
