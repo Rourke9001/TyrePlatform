@@ -2532,6 +2532,8 @@ describe("the choice screen (TYRE-323, B7)", () => {
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 6,
       warnings: [],

@@ -18,7 +18,9 @@ export interface SubmitReading {
   pressure_kpa: number | null;
   pressure_temperature: string;
   damage_flag: boolean;
+  damage_type: string | null;
   note: string | null;
+  tyre_differs: boolean;
   treads: number[];
   granularity_mm: number;
   seconds: number;
@@ -167,8 +169,14 @@ export function toSubmitPayload(draft: Draft, meta: SubmitMeta): SubmitPayload {
       tyre_id: p.tyreId,
       pressure_kpa: p.pressureKpa,
       pressure_temperature: p.pressureTemperature,
-      damage_flag: p.damageFlag,
-      note: p.note,
+      // FR-INS-024 as revised by E-57: the server stores the type as sent.
+      // A note left from a removed type is not sent (spec D3).
+      damage_flag: p.damageType !== null,
+      damage_type: p.damageType,
+      note: p.damageType !== null ? p.note : null,
+      // FR-INS-027 as revised by E-59: the server records it beside the
+      // reading (000076).
+      tyre_differs: p.tyreDiffers,
       // FR-INS-029a: entry order, never sorted or reversed. The server maps
       // ordinal to OUTER/CENTRE/INNER by side; no governing value is sent
       // (CR-011/DR-017), the trigger derives it.

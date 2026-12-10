@@ -16,9 +16,12 @@ import {
   discardDraft,
   discardPhoto,
   flushPhotos,
+  heldPhotoCounts,
+  heldPhotosAt,
   photoRoom,
   photoSettings,
   photoTable,
+  removeHeldPhoto,
   type PhotoRow,
 } from "./photoQueue";
 import { backoffMs } from "./sendRules";
@@ -49,6 +52,8 @@ function position(vehicleId: string, positionId: string): DraftPosition {
     pressureKpa: 800,
     pressureTemperature: "COLD",
     damageFlag: false,
+    damageType: null,
+    tyreDiffers: false,
     note: null,
     seconds: 6,
     warnings: [],
@@ -677,5 +682,58 @@ describe("sending photographs", () => {
 
     expect(calls.map((c) => c.split(" ")[0])).toEqual(["POST", "PUT"]);
     expect(await photoTable().count()).toBe(0);
+  });
+});
+
+// Spec D4: what the tyre sheet needs of the store, a cell's held
+// photographs, removing one, and the review's counts (TYRE-448).
+describe("the sheet's reads of the photograph store", () => {
+  it("lists the open draft's cell's photographs, oldest first, and nothing of another cell", async () => {
+    const insp = await draftWithACompletedCell();
+    const first = photo(insp, "v1", "p1");
+    const second = photo(insp, "v1", "p1");
+    await photoTable().bulkAdd([
+      second,
+      photo(insp, "v1", "p2"),
+      first,
+      photo("other", "v1", "p1"),
+    ]);
+    const got = await heldPhotosAt("v1", "p1");
+    expect(got.map((p) => p.clientUuid)).toEqual([first.clientUuid, second.clientUuid]);
+    expect(got[0].bytes.byteLength).toBe(3);
+  });
+
+  it("lists nothing with no draft open", async () => {
+    expect(await heldPhotosAt("v1", "p1")).toEqual([]);
+  });
+
+  it("removes a held photograph and refuses one already queued", async () => {
+    const insp = await draftWithACompletedCell();
+    const held = photo(insp, "v1", "p1");
+    const queued = photo(insp, "v1", "p1", "queued");
+    await photoTable().bulkAdd([held, queued]);
+    await removeHeldPhoto(held.clientUuid);
+    expect(await photoTable().get(held.clientUuid)).toBeUndefined();
+    await expect(removeHeldPhoto(queued.clientUuid)).rejects.toThrow(
+      "Only a photograph still with its inspection on this phone can be removed here.",
+    );
+    expect(await photoTable().get(queued.clientUuid)).toBeDefined();
+    await expect(removeHeldPhoto("none")).resolves.toBeUndefined();
+  });
+
+  it("counts an inspection's photographs by cell", async () => {
+    const insp = await draftWithACompletedCell();
+    await photoTable().bulkAdd([
+      photo(insp, "v1", "p1"),
+      photo(insp, "v1", "p1"),
+      photo(insp, "v2", "p1"),
+      photo("other", "v1", "p1"),
+    ]);
+    expect(await heldPhotoCounts(insp)).toEqual(
+      new Map([
+        [cellKey("v1", "p1"), 2],
+        [cellKey("v2", "p1"), 1],
+      ]),
+    );
   });
 });

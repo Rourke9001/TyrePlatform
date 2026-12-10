@@ -105,12 +105,13 @@ describe("positionWarnings", () => {
     expect(codes(w)).not.toContain("FR-INS-036");
   });
 
-  // FR-INS-041 with BR-ANL-007's boundary, and it must ask for a photograph.
-  it("warns at the configured spread and prompts for a photograph", () => {
-    const w = positionWarnings({ treads: [15, 11, 15], pressureKpa: 800 }, steer, config, metric);
+  // FR-INS-041 with BR-ANL-007's boundary. The photo step does the asking
+  // where the tenant requires one, so the message names the spread alone
+  // (E-61, spec D4).
+  it("warns at the configured spread and names it", () => {
+    const w = positionWarnings({ treads: [15, 10, 15], pressureKpa: 800 }, steer, config, metric);
     const spread = w.find((x) => x.code === "FR-INS-041");
-    expect(spread).toBeDefined();
-    expect(spread?.promptPhoto).toBe(true);
+    expect(spread?.message).toBe("5mm difference across this tyre.");
   });
 
   // 4.6 - 0.6 is 3.9999999999999996 as floats: under the boundary the

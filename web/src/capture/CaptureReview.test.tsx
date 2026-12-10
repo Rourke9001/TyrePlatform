@@ -73,6 +73,8 @@ function flaggedSpare(vehicleId: string): DraftPosition {
     pressureKpa: null,
     pressureTemperature: "UNKNOWN",
     damageFlag: false,
+    damageType: null,
+    tyreDiffers: false,
     note: null,
     seconds: 20,
     warnings: [{ code: "FR-INS-036", enteredValue: "3", response: "ACKNOWLEDGED" }],
@@ -105,6 +107,7 @@ describe("CaptureReview", () => {
       absentSpares: [],
       driverSubject: "oid-driver-1",
       legacy: false,
+      units: null,
     };
 
     render(
@@ -121,6 +124,48 @@ describe("CaptureReview", () => {
 
     const rows = screen.getAllByText(/^Spare, /);
     expect(rows.map((r) => r.textContent)).toEqual(["Spare, BAC039SP", "Spare, LINK6"]);
+  });
+
+  // The recorded ask (FR-INS-039) is not a warning the phone raised, so it
+  // is no flag here; spec D5's own row names it (round 2 I1).
+  it("lists no flag for a recorded photograph ask", () => {
+    const contexts = [unit("v1", "BAC039SP")];
+    const asked: DraftPosition = {
+      ...flaggedSpare("v1"),
+      warnings: [{ code: "FR-INS-039", enteredValue: null, response: "ACKNOWLEDGED" }],
+    };
+    const positions = { [cellKey("v1", "spare")]: asked };
+    const draft: Draft = {
+      clientUuid: "c1",
+      vehicleId: "v1",
+      fleetNumber: "BAC039SP",
+      combinationId: null,
+      observedMemberVehicleIds: ["v1"],
+      taskId: null,
+      startedAt: new Date().toISOString(),
+      odometerKm: null,
+      comment: null,
+      defectReport: null,
+      positions,
+      warnings: [{ code: "FR-INS-039", enteredValue: null, response: null }],
+      absentSpares: [],
+      driverSubject: "oid-driver-1",
+      legacy: false,
+      units: null,
+    };
+    render(
+      <CaptureReview
+        contexts={contexts}
+        draft={draft}
+        doneCells={new Set(Object.keys(positions))}
+        absentCells={new Set()}
+        resumedStartedAt={null}
+        onBack={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/^Spare, /)).toBeNull();
+    expect(screen.getByText("Nothing to flag.")).toBeInTheDocument();
   });
 
   // CR-010/OR-LEG-001 (TYRE-207): every name the review gives a flag is
@@ -154,6 +199,7 @@ describe("CaptureReview", () => {
       absentSpares: [],
       driverSubject: "oid-driver-1",
       legacy: false,
+      units: null,
     };
 
     const { container } = render(
@@ -200,6 +246,7 @@ describe("CaptureReview", () => {
       absentSpares: [],
       driverSubject: "oid-driver-1",
       legacy: false,
+      units: null,
     };
 
     const { container } = render(
@@ -256,6 +303,7 @@ describe("CaptureReview's elapsed time", () => {
           absentSpares: [],
           driverSubject: "oid-driver-1",
           legacy: false,
+          units: null,
         }}
         doneCells={new Set()}
         absentCells={new Set()}
@@ -299,6 +347,7 @@ describe("the review screen's start line", () => {
     absentSpares: [],
     driverSubject: "oid-driver-1",
     legacy: false,
+    units: null,
   };
   const review = (resumedStartedAt: string | null) =>
     renderWithActor(

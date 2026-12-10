@@ -29,6 +29,8 @@ function draftWith(
           tyreId: null,
           pressureTemperature: "UNKNOWN",
           damageFlag: false,
+          damageType: null,
+          tyreDiffers: false,
           note: null,
           seconds: 0,
           warnings: [],
@@ -39,6 +41,7 @@ function draftWith(
     absentSpares: [],
     driverSubject: "oid-driver-1",
     legacy: false,
+    units: null,
   };
 }
 
@@ -72,6 +75,8 @@ const draft: Draft = {
       pressureKpa: 800,
       pressureTemperature: "COLD",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 6,
       warnings: [{ code: "FR-INS-041", enteredValue: "3", response: "ACKNOWLEDGED" }],
@@ -85,6 +90,8 @@ const draft: Draft = {
       pressureKpa: 750,
       pressureTemperature: "UNKNOWN",
       damageFlag: true,
+      damageType: "Cut",
+      tyreDiffers: false,
       note: "sidewall scuff",
       seconds: 5,
       warnings: [],
@@ -94,6 +101,7 @@ const draft: Draft = {
   absentSpares: [],
   driverSubject: "oid-driver-1",
   legacy: false,
+  units: null,
 };
 
 describe("toSubmitPayload", () => {
@@ -214,6 +222,8 @@ describe("toSubmitPayload", () => {
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
           damageFlag: false,
+          damageType: null,
+          tyreDiffers: false,
           note: null,
           seconds: 2,
           warnings: [],
@@ -267,6 +277,8 @@ describe("toSubmitPayload", () => {
       pressureKpa: 750,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 4,
       warnings: [],
@@ -300,6 +312,8 @@ describe("toSubmitPayload", () => {
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
           damageFlag: false,
+          damageType: null,
+          tyreDiffers: false,
           note: null,
           seconds: 4,
           warnings: [],
@@ -392,5 +406,38 @@ describe("halfEnteredCell", () => {
       { positionId: "p1", vehicleId: "v1", treads: [9, null, null], pressureKpa: 800 },
     ]);
     expect(halfEnteredCell(d)).toBe("v1:p1");
+  });
+});
+
+// FR-INS-024 as revised by E-57 and FR-INS-027 as revised by E-59: the type,
+// the note kept only with a type, and the flag (spec D3).
+describe("damage and the tyre flag on the wire", () => {
+  function one(p: Partial<DraftPosition>) {
+    const base = draftWith([
+      { positionId: "p1", vehicleId: "v1", treads: [9, 9, 9], pressureKpa: 800 },
+    ]);
+    const cell = cellKey("v1", "p1");
+    base.positions[cell] = { ...base.positions[cell], ...p };
+    return toSubmitPayload(base, meta).readings[0];
+  }
+
+  it("sends the type, the note and the flag", () => {
+    const r = one({ damageType: "Cut", damageFlag: true, note: "deep", tyreDiffers: true });
+    expect(r).toMatchObject({
+      damage_flag: true,
+      damage_type: "Cut",
+      note: "deep",
+      tyre_differs: true,
+    });
+  });
+
+  it("sends no damage and drops a note left without a type", () => {
+    const r = one({ damageType: null, damageFlag: true, note: "x", tyreDiffers: false });
+    expect(r).toMatchObject({
+      damage_flag: false,
+      damage_type: null,
+      note: null,
+      tyre_differs: false,
+    });
   });
 });

@@ -618,6 +618,8 @@ describe("photographs in the band", () => {
       pressureKpa: 800,
       pressureTemperature: "COLD",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 6,
       warnings: [],

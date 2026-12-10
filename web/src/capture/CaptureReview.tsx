@@ -6,10 +6,10 @@ import { Button } from "../ui/Button";
 import { ListRow } from "../ui/ListRow";
 import { TextArea } from "../ui/TextArea";
 import type { CaptureContext } from "./captureContext";
-import type { Draft } from "./draft";
+import type { Draft, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
 import { completenessByUnit, rigPositions } from "./rig";
-import type { WarningCode } from "./warnings";
+import { PHOTO_ASKED, type WarningCode } from "./warnings";
 import "./capture.css";
 
 // Short driver-facing names for what was flagged; the full sentence was shown
@@ -25,6 +25,12 @@ const WARNING_NAME: Record<WarningCode, string> = {
   "FR-INS-037": "Pressure off target",
   "FR-INS-041": "Uneven wear across the tyre",
 };
+
+// The recorded ask (FR-INS-039) is no warning the phone raised; the review's
+// own row names it (spec D5).
+function raised(w: RecordedWarning): w is RecordedWarning & { code: WarningCode } {
+  return w.code !== PHOTO_ASKED;
+}
 
 // NFR-USE-001's budget, frozen at review-open rather than ticking (a
 // summary, not a stopwatch). Elapsed time here; the acceptance median is
@@ -94,14 +100,16 @@ export function CaptureReview({
   }, [contexts]);
 
   const flagged = [
-    ...draft.warnings.map((w) => ({ key: `rig-${w.code}`, where: "This vehicle", ...w })),
+    ...draft.warnings
+      .filter(raised)
+      .map((w) => ({ key: `rig-${w.code}`, where: "This vehicle", ...w })),
     ...Object.values(draft.positions).flatMap((p) => {
       const cell = cellKey(p.vehicleId, p.positionId);
       // The fallback names the unit rather than guessing at a position: a
       // draft entry whose cell is not in the rig is a defect, and inventing
       // "Spare" for it would send the driver to the wrong wheel.
       const unit = contexts.find((c) => c.vehicleId === p.vehicleId)?.fleetNumber;
-      return p.warnings.map((w) => ({
+      return p.warnings.filter(raised).map((w) => ({
         key: `${cell}-${w.code}`,
         where: whereOf.get(cell) ?? unit ?? "This vehicle",
         ...w,

@@ -14,6 +14,11 @@ export type WarningCode =
   | "FR-INS-037"
   | "FR-INS-041";
 
+// FR-INS-039 as revised by E-61: the record that a photograph was asked for,
+// stored with the warnings (spec D4, The record), never raised as one.
+export const PHOTO_ASKED = "FR-INS-039" as const;
+export type RecordedCode = WarningCode | typeof PHOTO_ASKED;
+
 export interface Warning {
   code: WarningCode;
   // Where the SRS says "warn and require confirmation" the driver must act;
@@ -24,7 +29,6 @@ export interface Warning {
   // words legal, roadworthy or minimum (CR-010, OR-LEG-001).
   message: string;
   enteredValue: string | null;
-  promptPhoto?: boolean;
 }
 
 export interface PositionEntry {
@@ -96,16 +100,14 @@ export function positionWarnings(
     });
   }
 
-  // FR-INS-041 at BR-ANL-007's boundary (>=). The photograph is part of the
-  // requirement, not an extra: uneven wear across the width is diagnosed from
-  // the tyre, not from three numbers.
+  // FR-INS-041 at BR-ANL-007's boundary (>=). The photo step asks for the
+  // photograph where the tenant requires one (E-61, photoAsk.ts).
   if (spread !== null && spread >= config.widthSpreadWarnMm) {
     out.push({
       code: "FR-INS-041",
       requiresConfirmation: false,
-      message: `${spread}mm difference across this tyre. Take a photo of the tread.`,
+      message: `${spread}mm difference across this tyre.`,
       enteredValue: String(spread),
-      promptPhoto: true,
     });
   }
 

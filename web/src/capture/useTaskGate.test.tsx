@@ -40,6 +40,7 @@ const held: Draft = {
   absentSpares: [],
   driverSubject: "oid-driver-1",
   legacy: false,
+  units: null,
 };
 
 beforeEach(() => {
