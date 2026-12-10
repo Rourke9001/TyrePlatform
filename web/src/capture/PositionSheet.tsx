@@ -204,13 +204,16 @@ export function PositionSheet({
 
   // React 19 removed the argument-less useRef overload.
   const timer = useRef<number | undefined>(undefined);
-  // A Photo tap since the last key: the camera is open over the sheet, and a
-  // hold that closed it or swapped in the step would detach the input the
-  // photograph comes back to (CR-2). The next key clears it.
+  // A camera opened since the last key, from Photo or from the strip: it is
+  // open over the sheet, and a hold that closed the sheet would detach the
+  // input the photograph comes back to (TYRE-448). The next key clears it.
   const picking = useRef(false);
   const camera = useRef<HTMLInputElement>(null);
-  function takePhoto() {
+  function cameraOpening() {
     picking.current = true;
+  }
+  function takePhoto() {
+    cameraOpening();
     camera.current?.click();
   }
 
@@ -518,6 +521,7 @@ export function PositionSheet({
           subject={subject}
           max={settings?.maxPerPosition}
           storageLow={cell.storageLow}
+          onOpen={cameraOpening}
         />
       )}
       {damagePanel}

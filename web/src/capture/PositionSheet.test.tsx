@@ -1346,6 +1346,28 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     },
   );
 
+  // TYRE-448: the strip's own camera button opens the same camera, so it
+  // holds the sheet as the Photo button does.
+  it.each(["optional", "on_exception", "mandatory"])(
+    "14b. under %s the strip's Another tapped inside the pressure hold keeps the sheet",
+    async (photoRequirement) => {
+      const user = userFor();
+      reads.mockResolvedValue(onePhoto());
+      const onDone = vi.fn<(p: DraftPosition) => void>();
+      const { container } = render(sheet(sheetCtx({ photoRequirement }), { onDone }));
+      await enter(user, ["9", "9", "9"], "800");
+      const strip = container.querySelector<HTMLElement>(".tr-photos");
+      if (!strip) throw new Error("no photo strip");
+      const another = within(strip).getByRole("button", { name: /another/i });
+      const input = strip.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input) throw new Error("no strip camera input");
+      await user.click(another);
+      await advance(500);
+      expect(onDone).not.toHaveBeenCalled();
+      expect(input.isConnected).toBe(true);
+    },
+  );
+
   it("15. a photograph still being kept holds the sheet open past the pressure hold", async () => {
     const user = userFor();
     const onDone = vi.fn<(p: DraftPosition) => void>();
