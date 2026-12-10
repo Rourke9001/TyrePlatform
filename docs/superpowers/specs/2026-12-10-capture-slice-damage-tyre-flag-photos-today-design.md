@@ -289,11 +289,13 @@ next pass, so open records gain the type without a backfill.
   `FR-INS-027` warning with source `SERVER` on an inspection that is not
   voided. Reports of one unit, position code and tyre are one matter: the
   row is the latest of them, by the inspection's `received_at` and then
-  the warning's id (Lead's call 23), with the count of reports since the last dismissal (Lead's
-  call 20). The row is pending while both hold:
+  the warning's id (Lead's call 23), with the count of standing reports received since the later of the last
+  dismissal and the start of the open fitment (Lead's calls 20 and 25). The row is pending while both hold:
   1. neither it nor a later report of the same unit, position code and
-     tyre has a dismissal, so a dismissal settles every report up to the
-     one dismissed and a report made after it counts afresh;
+     tyre has a dismissal, so a dismissal settles every report up to
+     the one dismissed and a report made after it counts afresh. A
+     dismissal still settles them if its own report's inspection is later
+     voided (Lead's call 25);
   2. the fitment that held the tyre at that unit and position code when
      the row's inspection was received is still open: a fitment row for
      that tyre and unit, at a position with that code, with `removed_at IS
@@ -714,6 +716,12 @@ Engineering questions settled here, each with its source.
     the tyre reports as none, with the rig reports still shown, as it
     tolerates an older API elsewhere (`web/src/auth/me.ts:6`,
     `web/src/capture/captureContext.ts:62-64`).
+25. **A dismissal outlives a void, and the count starts at the open
+    fitment.** A dismissed report whose inspection is later voided is
+    never listed, but its dismissal still settles the earlier reports, or
+    a void would bring back a matter a person closed. Reports made before
+    the open fitment was created were settled by that fitment change, so
+    the count leaves them out (red team round 1).
 22. **A dismissal's reason is free text, required, with no list to pick
     from**, as the rig report's is (`000044:253-256`, `:482-486`). The
     form's hint gives the two expected cases: a mis-tap, or the record
