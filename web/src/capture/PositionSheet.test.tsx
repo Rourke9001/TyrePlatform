@@ -1205,7 +1205,11 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     if (!input) throw new Error("no camera input");
     fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
     await advance(0);
-    expect(screen.getByText("Not enough space for photos")).toBeInTheDocument();
+    // Shown by the notice and spoken by the sheet's status line (5d).
+    expect(screen.getAllByText("Not enough space for photos")).toHaveLength(2);
+    expect(
+      screen.getByText("Keep reading. The office will ask for this photo later."),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "9" }));
     expect(screen.getByLabelText("Tread reading 1 of 3")).toHaveTextContent("9");
   });
@@ -1224,6 +1228,35 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     await advance(0);
     expect(line).toHaveTextContent("This tyre has all the photos it can take.");
   });
+
+  // TYRE-448, FR-OFF-008: on a tyre with no photograph the short-of-space
+  // notice mounts with its words, so the sheet's own line, already there,
+  // is the one that says it, and nothing says it twice.
+  it.each(["optional", "mandatory"])(
+    "5d. under %s says short of space in the status line that was already there",
+    async (photoRequirement) => {
+      const user = userFor();
+      vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
+      const { container } = render(sheet(sheetCtx({ photoRequirement })));
+      const line = container.querySelector<HTMLElement>('.cap-tools-status[role="status"]');
+      if (!line) throw new Error("no status line");
+      if (photoRequirement === "mandatory") {
+        await enter(user, ["9", "9", "9"], "800");
+        await advance(300);
+        expect(screen.getByText("Photo needed")).toBeInTheDocument();
+      }
+      expect(line).toBeEmptyDOMElement();
+      const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input) throw new Error("no camera input");
+      fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+      await advance(0);
+      expect(line).toHaveTextContent("Not enough space for photos");
+      const saying = screen
+        .getAllByRole("status")
+        .filter((s) => s.textContent?.includes("Not enough space for photos"));
+      expect(saying).toEqual([line]);
+    },
+  );
 
   it("6. under on_exception a worn tyre gets the photo step, and the record keeps its answers", async () => {
     const user = userFor();

@@ -105,9 +105,11 @@ export function PhotoCapture({
   const room = max === undefined ? Infinity : Math.max(0, max - photos.length);
   const picker = <PhotoInput inputRef={input} room={room} onAdd={onAdd} />;
 
+  // No live region: this mounts with its words, which is often not read out,
+  // so the caller's status line, already on the page, speaks it (TYRE-448).
   if (storageLow && photos.length === 0) {
     return (
-      <div {...rest} className={cx("tr-photos", "tr-photos--ask", className)} role="status">
+      <div {...rest} className={cx("tr-photos", "tr-photos--ask", className)}>
         <span className="tr-photos__askicon" aria-hidden="true">
           <Icon icon={DeviceIcon} size={22} />
         </span>

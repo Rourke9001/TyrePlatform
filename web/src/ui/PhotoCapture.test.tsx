@@ -120,12 +120,15 @@ describe("PhotoCapture", () => {
     expect(screen.queryByRole("button", { name: "Another" })).toBeNull();
   });
 
-  // FR-OFF-008: short of space, capture defers instead of blocking.
+  // FR-OFF-008: short of space, capture defers instead of blocking. The
+  // notice mounts with its words, so it is no live region; the caller's
+  // status line speaks it (TYRE-448).
   it("defers the photo when the phone is short of space", () => {
     const { container } = render(
       <PhotoCapture photos={[]} onAdd={vi.fn()} required subject="LINK-A position 3" storageLow />,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Not enough space for photos");
+    expect(screen.getByText("Not enough space for photos")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
     expect(container.querySelector('input[type="file"]')).toBeNull();
   });

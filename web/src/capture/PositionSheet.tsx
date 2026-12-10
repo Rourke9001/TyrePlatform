@@ -513,9 +513,14 @@ export function PositionSheet({
       )}
       {/* Rendered empty, since a live region added with its words is often
           not read out. While a photograph is kept it says why the ways on
-          are greyed (TYRE-448). */}
+          are greyed. It also speaks the short-of-space notice of a tyre
+          with no photograph, which PhotoCapture shows but mounts with its
+          words; the strip's own line speaks it once one is held (TYRE-448). */}
       <p role="status" className="cap-hint cap-tools-status">
         {cell.adding ? "Keeping the photo…" : cell.refusal}
+        {!cell.adding && cell.storageLow && cell.photos.length === 0 ? (
+          <span className="tr-vh">Not enough space for photos</span>
+        ) : null}
       </p>
 
       {(stepShown || cell.photos.length > 0 || cell.storageLow) && (
