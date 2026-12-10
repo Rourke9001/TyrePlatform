@@ -72,6 +72,35 @@ describe("useCellPhotos", () => {
     await waitFor(() => expect(result.current.storageLow).toBe(false));
   });
 
+  // TYRE-448: the notice answers the last try, so a refusal after a short of
+  // space takes the short-of-space notice away, and the other way round.
+  it("answers only the last try when a refusal and short of space follow each other", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    await waitFor(() => expect(result.current.storageLow).toBe(true));
+
+    add.mockResolvedValue({ ok: false, reason: "undecodable" });
+    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    await waitFor(() => expect(result.current.refusal).not.toBeNull());
+    expect(result.current.storageLow).toBe(false);
+
+    add.mockResolvedValue({ ok: false, reason: "no_room" });
+    act(() => result.current.add([new File(["x"], "c.jpg")]));
+    await waitFor(() => expect(result.current.storageLow).toBe(true));
+    expect(result.current.refusal).toBeNull();
+
+    add.mockRejectedValue(new Error("estimate refused"));
+    try {
+      act(() => result.current.add([new File(["x"], "d.jpg")]));
+      await waitFor(() => expect(result.current.refusal).not.toBeNull());
+      expect(result.current.storageLow).toBe(false);
+    } finally {
+      inspectionEnded();
+    }
+  });
+
   // CR-7: a read inside addPhoto that rejects kept nothing, and says so as a
   // failed write does.
   it("says the photo was not kept when keeping it rejects", async () => {
