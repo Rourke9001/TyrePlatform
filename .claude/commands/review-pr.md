@@ -25,7 +25,8 @@ does not use step 2: it runs the review and the auditors in place by
    the range from its caller instead; with no review base, the review base is
    `git merge-base origin/develop HEAD`. Then `CLAUDE.md`,
    `docs/how-work-runs.md`, the `CLAUDE.md`
-   of each directory the diff touches, `docs/comments.md`, the spec the PR
+   of each directory the diff touches, the section of `docs/database-rules.md`
+   for each table, role or function it changes, `docs/comments.md`, the spec the PR
    body names and any ADR it cites. Read the earlier
    review reports for this PR, the `report-*.md` files under
    `.superpowers/sdd/*-review-pr<n>/` in the main checkout, or the previous

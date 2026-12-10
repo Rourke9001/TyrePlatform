@@ -11,7 +11,8 @@ the plan fail on paper so it does not fail in the code. A plan that comes back
 task 7 when the implementer has no context left to notice it.
 
 You are given a spec path, a plan path and the Jira key. Read `CLAUDE.md`,
-`docs/how-work-runs.md`, the `CLAUDE.md` of each directory the plan touches, the spec, the plan, and the
+`docs/how-work-runs.md`, the `CLAUDE.md` of each directory the plan touches, the section of
+`docs/database-rules.md` for each table, role or function it changes, the spec, the plan, and the
 ticket: read it with `getJiraIssue` and its comments with
 `listJiraIssueComments`, because `getJiraIssue` in its default view gives a
 comment count, not the comments, and a ticket's later parts can be comments.

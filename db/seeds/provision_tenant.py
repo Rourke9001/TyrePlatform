@@ -679,7 +679,7 @@ def provisioning_sql(p, tid, source=None):
     L.append("")
     # Every baseline row is dated -infinity, so it is in force at any date an
     # import can carry. A first row dated now() would leave everything older
-    # unvalued for good (SRS §5.1 errata E1, db/CLAUDE.md Append-only).
+    # unvalued for good (SRS §5.1 errata E1, docs/database-rules.md).
     for key, value in p["configuration"]:
         doc = sql_literal(json.dumps(value, default=float))
         L.append(

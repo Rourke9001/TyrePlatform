@@ -133,7 +133,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
   const asDate = useTenantDate();
   // fetchVehicles' read, made here through apiGet, which the entry already
   // carries: importing api/vehicles would add a preload of its chunk to this
-  // lazy route's map in the capture entry (web/CLAUDE.md, The design system).
+  // lazy route's map in the capture entry (.claude/rules/web-capture.md).
   const vehicles = useQuery({
     queryKey: vehiclesKey(tenantKey),
     queryFn: () => apiGet<Vehicle[]>("/api/vehicles"),

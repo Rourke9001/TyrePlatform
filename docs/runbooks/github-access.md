@@ -172,3 +172,20 @@ another, and an empty one turns the refspec into `:main`, a delete.
   ruleset still holds `develop` against a push.
 - A worktree checked out at a commit older than this change has no
   `.githooks/pre-push`, so pushes from it are not judged.
+
+## The hooks in a Claude session
+
+Three hooks in `.claude/hooks/` refuse the edit or command rather than warn
+after it, because each rule had already been written down and did not hold
+(TYRE-250, TYRE-413, TYRE-473). `gate-not-piped.sh` blocks a gate piped into anything, since the
+status you read back is the pipe's; `set -o pipefail` is the way through.
+`migration-immutable.sh` blocks an edit to a migration already on
+`origin/develop` — a migration on a feature branch stays editable, an applied
+one is replaced by a new pair. `gh-token-required.sh` refuses a `gh` command in
+a local session without the restricted token, which would run on `gh`'s full
+stored login; in a cloud session it lets `gh` through, since GitHub sees the
+cloud's own login there whatever the token. It does not judge `gh` run through
+`timeout` or `env`, such as the playbooks' `timeout 540 gh run watch`, a read
+each playbook reaches only after a plain `gh` call has passed the hook. `gate-not-piped.sh` and `migration-immutable.sh`
+read the call with `jq` and let it through when `jq` is missing (TYRE-265), so
+`jq` must be on `PATH`.
