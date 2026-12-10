@@ -98,7 +98,7 @@ export function PhotoCapture({
   const room = max === undefined ? Infinity : Math.max(0, max - photos.length);
   const picker = <PhotoInput inputRef={input} room={room} onAdd={onAdd} />;
 
-  if (storageLow) {
+  if (storageLow && photos.length === 0) {
     return (
       <div {...rest} className={cx("tr-photos", "tr-photos--ask", className)} role="status">
         <span className="tr-photos__askicon" aria-hidden="true">
@@ -140,7 +140,15 @@ export function PhotoCapture({
         <span className="tr-photos__title">
           Photos <span className="tr-mono">{photos.length}</span>
         </span>
-        {reason ? <span className="tr-photos__reason">{reason}</span> : null}
+        {/* FR-OFF-008: short of space for another, the photos already held
+            keep their Remove (CR-6). */}
+        {storageLow ? (
+          <span className="tr-photos__reason" role="status">
+            Not enough space for photos
+          </span>
+        ) : reason ? (
+          <span className="tr-photos__reason">{reason}</span>
+        ) : null}
       </div>
       <ul className="tr-photos__strip">
         {photos.map((p, i) => {
@@ -167,7 +175,7 @@ export function PhotoCapture({
             </li>
           );
         })}
-        {room > 0 ? (
+        {room > 0 && !storageLow ? (
           <li>
             <button type="button" className="tr-photo tr-photo--add" onClick={open}>
               <Icon icon={CameraIcon} size={24} />
