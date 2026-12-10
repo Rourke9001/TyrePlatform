@@ -110,7 +110,7 @@ export function DashboardTiles({ body, depot }: { body: DashboardBody; depot?: s
             data-requirement="FR-EXC-027"
           />
           <Metric
-            label="Unreconciled rig reports"
+            label="Reported differences"
             value={units.rigs.value}
             tone={units.rigs.tone}
             link={units.rigs.link}

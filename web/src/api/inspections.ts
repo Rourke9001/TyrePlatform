@@ -79,6 +79,9 @@ export interface InspectionReading {
   // TYRE-152 (spec D5): optional because a new web build can meet an older
   // API that sends none; read as photos ?? [].
   photos?: PhotoRef[];
+  // TYRE-448: the phone asked for a photograph of this tyre (FR-INS-039);
+  // optional for the same reason.
+  photoAsked?: boolean;
 }
 
 export interface AbsentSpare {

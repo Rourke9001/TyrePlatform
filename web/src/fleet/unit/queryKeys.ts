@@ -143,6 +143,10 @@ export function observationsKey(tenantKey: string): QueryKey {
   return ["observations", tenantKey];
 }
 
+export function tyreDifferencesKey(tenantKey: string): QueryKey {
+  return ["tyre-differences", tenantKey];
+}
+
 // U17: the dashboard is one call whose parameters are part of its identity,
 // so a different depot or period is a different query. The tenant prefix
 // lets the refresh invalidate every variant at once (FR-DSH-013).

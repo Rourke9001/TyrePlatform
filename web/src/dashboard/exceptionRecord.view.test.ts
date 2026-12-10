@@ -200,3 +200,21 @@ describe("can", () => {
     expect(can(r, "close")).toBe(true);
   });
 });
+
+// TYRE-448 (U287 item 4(f)): a damage record says what the driver saw in
+// place of a measure it never had.
+describe("the damage record's line", () => {
+  it("names the type and the note, then last seen and raised", () => {
+    const r = exceptionRecord({
+      exception: { ruleCode: "FR-EXC-028", detail: { damage_type: "Cut", note: "deep" } },
+    });
+    expect(recordMeasureLine(r, instant)).toBe(
+      "Damage: Cut. Note: deep. Last seen I(2026-07-23T05:46:30Z). Raised I(2026-07-23T05:47:00Z).",
+    );
+  });
+
+  it("says damage was noted where no type was recorded", () => {
+    const r = exceptionRecord({ exception: { ruleCode: "FR-EXC-028", detail: { note: null } } });
+    expect(recordMeasureLine(r, instant)).toMatch(/^Damage noted\. Last seen /);
+  });
+});
