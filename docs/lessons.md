@@ -43,6 +43,21 @@ citation that matches no entry here points at a deleted one, and
 `git log -p -S "<yyyy-mm-dd or title words>" -- docs/lessons.md` finds the
 commit that deleted it.
 
+## 2026-12-10 - A compaction window set for the lead reaches every subagent (TYRE-498)
+
+**What happened:** `--autocompact` reads as a setting for the session it
+starts. On Claude Code 2.1.341 a `claude -p --autocompact 100k` session on
+Haiku stayed near 40k tokens itself, while its subagent compacted again and
+again at about 70k. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is documented to reach
+subagents as well. In `scripts/pipeline.sh`, a 400k window compacts at about
+367k, and 11 of the 17 red team dispatches from 5 to 10 Dec grew past that, so
+each would have lost part of what it had read in the middle of its review.
+
+**The rule:** never cap a run's context with `--autocompact` or
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the launcher. To cap one agent, set
+`autoCompactWindow` in its own agent file, which can only lower the window
+that agent would have had.
+
 ## 2026-11-29 - In a cloud session the suite runs on the container's own Postgres, and two settings fail it or fake a pass (TYRE-321)
 
 **What happened:** with no Docker daemon (2026-10-20), the container's

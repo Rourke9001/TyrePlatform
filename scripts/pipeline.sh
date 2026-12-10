@@ -14,8 +14,8 @@ if [ -n "$(printf '%s\n' "${keys[@]}" | sort | uniq -d)" ]; then
 fi
 # Exported here, never in settings: every named subagent would be a teammate.
 export CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
-# An agent whose dispatch and agent file name no model runs on Opus, not on
-# the lead's Fable (U205, ADR-0023).
+# An agent whose dispatch and agent file name no model runs on Opus, whatever
+# model the lead is on (U205, ADR-0023).
 export CLAUDE_CODE_SUBAGENT_MODEL=opus
 # Set in the caller's shell, it would put every agent on one model (TYRE-476).
 unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE
@@ -31,7 +31,8 @@ export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 export CLAUDE_CODE_SUBAGENT_EFFORT=high
 # Cleared so the lead's make calls run as top-level makes, not nested ones (TYRE-498).
 unset MAKEFLAGS MFLAGS MAKELEVEL
-# The lead runs on Fable at high effort (U205).
-lead=(--model fable --effort high)
+# The lead runs on Opus at high effort (U289). No --autocompact here: it would
+# reach the red team too (docs/lessons.md, 2026-12-10).
+lead=(--model opus --effort high)
 # Git Bash rewrites a leading / into a Windows path when it starts claude.exe.
 MSYS2_ARG_CONV_EXCL='/pipeline ' exec claude "${lead[@]}" "/pipeline $1"

@@ -71,8 +71,8 @@ holds the current table.*
 ## The mapping (U205)
 
 *Superseded in part on 17 Nov 2026 (TYRE-485, U219): the red team runs on
-Opus, and no agent of a run calls the advisor. ADR-0023 holds the current
-table.*
+Opus, and no agent of a run calls the advisor. Since 10 Dec 2026 (TYRE-498,
+U289) the lead runs on Opus too. ADR-0023 holds the current table.*
 
 | Step | Model | Where it is set |
 | --- | --- | --- |
