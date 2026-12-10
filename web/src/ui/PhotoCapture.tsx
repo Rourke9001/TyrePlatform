@@ -1,4 +1,4 @@
-import { useRef, type HTMLAttributes, type ReactNode } from "react";
+import { useRef, type HTMLAttributes, type ReactNode, type Ref } from "react";
 
 import { cx } from "./cx";
 import { Icon, type IconGlyph } from "./Icon";
@@ -49,7 +49,37 @@ const PHOTO_STATE: Record<PhotoState, { glyph: IconGlyph; label: string }> = {
   failed: { glyph: CriticalIcon, label: "Not sent yet" },
 };
 
-// A driver control, sized and fenced off for DamageNote.tsx's reason.
+// The hidden camera input, one definition for the strip's buttons and the
+// tyre sheet's Photo button (TYRE-448). No `multiple`: the camera takes one
+// photograph a tap, and room bounds what is handed on.
+export function PhotoInput({
+  inputRef,
+  room,
+  onAdd,
+}: {
+  inputRef?: Ref<HTMLInputElement>;
+  room: number;
+  onAdd: (files: File[]) => void;
+}) {
+  return (
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/*"
+      capture="environment"
+      className="tr-vh"
+      tabIndex={-1}
+      aria-hidden="true"
+      onChange={(e) => {
+        const files = Array.from(e.currentTarget.files ?? []);
+        if (room > 0 && files.length > 0) onAdd(files.slice(0, room));
+        e.currentTarget.value = "";
+      }}
+    />
+  );
+}
+
+// A driver control, sized for DamageNote.tsx's reason.
 export function PhotoCapture({
   photos,
   onAdd,
@@ -65,22 +95,7 @@ export function PhotoCapture({
   const input = useRef<HTMLInputElement>(null);
   const open = () => input.current?.click();
   const room = max === undefined ? Infinity : Math.max(0, max - photos.length);
-  const picker = (
-    <input
-      ref={input}
-      type="file"
-      accept="image/*"
-      capture="environment"
-      className="tr-vh"
-      tabIndex={-1}
-      aria-hidden="true"
-      onChange={(e) => {
-        const files = Array.from(e.currentTarget.files ?? []);
-        if (room > 0 && files.length > 0) onAdd(files.slice(0, room));
-        e.currentTarget.value = "";
-      }}
-    />
-  );
+  const picker = <PhotoInput inputRef={input} room={room} onAdd={onAdd} />;
 
   if (storageLow) {
     return (

@@ -15,14 +15,15 @@ export interface DamageNoteProps extends Omit<HTMLAttributes<HTMLDivElement>, "c
   // brings none of its own.
   types: readonly DamageType[];
   type: string | null;
-  onTypeChange: (value: string) => void;
+  // Null when the chosen type is tapped again: that removes the damage
+  // (U287 item 4(b)).
+  onTypeChange: (value: string | null) => void;
   note: string;
   onNoteChange: (value: string) => void;
 }
 
 // A driver control by design (TYRE-152, TYRE-448), so every control in it is
-// the glove target. It stays on the capture entry's forbidden list
-// (web/eslint.config.js) until a capture route renders it (spec, non-goals).
+// the glove target. Capture's tyre sheet renders it (TYRE-448).
 export function DamageNote({
   types,
   type,
@@ -41,19 +42,24 @@ export function DamageNote({
         size="glove"
         options={types}
         value={type}
-        onChange={onTypeChange}
+        onChange={(v) => onTypeChange(v === type ? null : v)}
       />
-      <label className="tr-damage__label" htmlFor={`${id}-note`}>
-        Note <span className="tr-damage__optional">(optional)</span>
-      </label>
-      <TextArea
-        id={`${id}-note`}
-        size="glove"
-        rows={2}
-        value={note}
-        onChange={(e) => onNoteChange(e.currentTarget.value)}
-        placeholder="Where it is and how big"
-      />
+      {/* The note belongs to a type, so it shows once one is chosen (U287 item 4(b)). */}
+      {type !== null ? (
+        <>
+          <label className="tr-damage__label" htmlFor={`${id}-note`}>
+            Note <span className="tr-damage__optional">(optional)</span>
+          </label>
+          <TextArea
+            id={`${id}-note`}
+            size="glove"
+            rows={2}
+            value={note}
+            onChange={(e) => onNoteChange(e.currentTarget.value)}
+            placeholder="Where it is and how big"
+          />
+        </>
+      ) : null}
     </div>
   );
 }
