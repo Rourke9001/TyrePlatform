@@ -21733,7 +21733,7 @@ DROP FUNCTION pg_temp.t92_pos(text);
 DROP FUNCTION pg_temp.t92_tyre(text);
 DROP FUNCTION pg_temp.t92_unit(text);
 
-\echo '== 93. TYRE-503: the dual-mate rule pairs tyres from each unit''s latest readings, and raises the pairs app.v_dual_mate_difference gives for them (FR-EXC-036, FR-EXC-001, rule 5; as BAC, staged cases rolled back)'
+\echo '== 93. TYRE-503: the dual-mate rule pairs tyres from each unit''s latest readings, and raises the pairs app.v_dual_mate_difference gives for them (FR-EXC-036, FR-EXC-001, rules 1 and 5; as BAC, 93f also as Second Fleet, staged cases rolled back)'
 
 \echo '== 93a. app.v_exception is built over an exact set of relations, app.v_dual_mate_difference not among them (TYRE-503)'
 DO $$
