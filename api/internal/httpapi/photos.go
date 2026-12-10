@@ -254,3 +254,13 @@ func readPhoto(s *store.Store, ps PhotoStore) http.HandlerFunc {
 		}
 	}
 }
+
+// photoAskedSQL is "the phone asked for a photograph of this reading": an
+// FR-INS-039 warning on it, recorded by the submit (spec D2, FR-INS-039).
+// app.photo records the arrival. Both arguments must be qualified column
+// references: a bare reading_id binds to pw's own column, and the test is
+// then true of every reading the inspection asked for.
+func photoAskedSQL(inspectionCol, readingCol string) string {
+	return `EXISTS (SELECT 1 FROM app.inspection_warning pw WHERE pw.inspection_id = ` + inspectionCol +
+		` AND pw.reading_id = ` + readingCol + ` AND pw.warning_code = 'FR-INS-039')`
+}

@@ -398,7 +398,11 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		         'photoRequirement',      ps -> 'requirement',
 		         'photoMaxPerPosition',   ps -> 'maxPerPosition',
 		         'photoMaxDimensionPx',   ps -> 'maxDimensionPx',
-		         'photoJpegQualityPct',   ps -> 'jpegQualityPct')
+		         'photoJpegQualityPct',   ps -> 'jpegQualityPct',
+		         -- FR-INS-024 as revised by E-57: the words the driver picks
+		         -- from (rule 5). A tenant with no row gets an empty list,
+		         -- which the sheet reads as no Damage button.
+		         'damageTypes',           COALESCE(app.config_for($1, 'damage_types', now()), '[]'::jsonb))
 		  FROM app.photo_settings($1, now()) ps`,
 		a.TenantID).Scan(&out.Config)
 }

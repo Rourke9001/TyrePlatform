@@ -1676,3 +1676,38 @@ func TestCaptureContextServesADraftTheRigOpenAtItsStart(t *testing.T) {
 		require.Equal(t, row.want, rec.Code, row.name+": "+rec.Body.String())
 	}
 }
+
+// FR-INS-024 as revised by E-57: the driver's damage types are the tenant's
+// list in force, and a tenant with none gets an empty list the sheet reads as
+// no Damage button, never a null (Review Focus 4).
+func TestCaptureContextServesDamageTypes(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	for _, tc := range []struct {
+		name  string
+		plant string
+		want  string
+	}{
+		{"planted", `["Cut","Bulge"]`, `"damageTypes":["Cut","Bulge"]`},
+		{"none", "", `"damageTypes":[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "damage-types-"+tc.name)
+			if tc.plant != "" {
+				_, err := admin.Exec(ctx,
+					`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+					 VALUES ($1, 'damage_types', $2::jsonb, '-infinity')`, tenantID, tc.plant)
+				require.NoError(t, err)
+			}
+			user := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+			rec := get(t, h, "/api/capture/vehicles/"+vehicleID.String(), tenantID.String(), user.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body struct {
+				Config json.RawMessage `json:"config"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.Contains(t, strings.ReplaceAll(string(body.Config), " ", ""), tc.want)
+		})
+	}
+}

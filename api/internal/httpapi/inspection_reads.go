@@ -109,6 +109,8 @@ type inspectionReadingJSON struct {
 	Note        *string `json:"note"`
 	// The reading's photographs, never their bytes (spec D5).
 	Photos []photoRefJSON `json:"photos"`
+	// The phone asked for a photograph of this tyre (FR-INS-039, TYRE-448).
+	PhotoAsked bool `json:"photoAsked"`
 }
 
 type absentSpareJSON struct {
@@ -355,14 +357,16 @@ func loadInspectionUnits(ctx context.Context, tx pgx.Tx, a auth.Actor, inspectio
 func loadInspectionReadings(ctx context.Context, tx pgx.Tx, vehicleID, inspectionID uuid.UUID) ([]inspectionReadingJSON, error) {
 	out := []inspectionReadingJSON{}
 	rows, err := tx.Query(ctx, `
-		SELECT reading_id, position_id, position_code, sequence, axle_number, axle_class::text,
-		       side::text, slot::text, is_spare, tyre_id, display_code,
-		       governing_tread_mm::float8, COALESCE(measurements::float8[], '{}'), COALESCE(anatomy::text[], '{}'),
-		       orientation_known, governing_ordinal - 1, pressure_kpa, pressure_temperature::text, target_kpa,
-		       damage_flag, damage_type, wear_pattern, note
-		  FROM app.v_inspection_reading
-		 WHERE inspection_id = $2 AND vehicle_id = $1
-		 ORDER BY length(position_code), position_code`, vehicleID, inspectionID)
+		SELECT ir.reading_id, ir.position_id, ir.position_code, ir.sequence, ir.axle_number, ir.axle_class::text,
+		       ir.side::text, ir.slot::text, ir.is_spare, ir.tyre_id, ir.display_code,
+		       ir.governing_tread_mm::float8, COALESCE(ir.measurements::float8[], '{}'),
+		       COALESCE(ir.anatomy::text[], '{}'),
+		       ir.orientation_known, ir.governing_ordinal - 1, ir.pressure_kpa, ir.pressure_temperature::text,
+		       ir.target_kpa, ir.damage_flag, ir.damage_type, ir.wear_pattern, ir.note,
+		       `+photoAskedSQL("ir.inspection_id", "ir.reading_id")+`
+		  FROM app.v_inspection_reading ir
+		 WHERE ir.inspection_id = $2 AND ir.vehicle_id = $1
+		 ORDER BY length(ir.position_code), ir.position_code`, vehicleID, inspectionID)
 	if err != nil {
 		return nil, fmt.Errorf("listing the readings of inspection %s: %w", inspectionID, err)
 	}
@@ -373,7 +377,7 @@ func loadInspectionReadings(ctx context.Context, tx pgx.Tx, vehicleID, inspectio
 			&x.Side, &x.Slot, &x.IsSpare, &x.TyreID, &x.DisplayCode,
 			&x.GoverningTreadMm, &x.TreadsMm, &x.TreadAnatomy,
 			&x.OrientationKnown, &x.GoverningIndex, &x.PressureKpa, &x.PressureBasis, &x.TargetKpa,
-			&x.DamageFlag, &x.DamageType, &x.WearPattern, &x.Note); err != nil {
+			&x.DamageFlag, &x.DamageType, &x.WearPattern, &x.Note, &x.PhotoAsked); err != nil {
 			return nil, fmt.Errorf("scanning an inspection reading: %w", err)
 		}
 		x.Photos = []photoRefJSON{}

@@ -222,6 +222,10 @@ type exceptionRecordJSON struct {
 	// The tyre's photographs from the raising inspection and the latest
 	// that saw the condition (spec D5, Lead's call 3).
 	Photos []exceptionPhotoJSON `json:"photos"`
+	// The record's position codes whose reading in the inspection it was
+	// last seen on asked for a photograph and has none (spec D2, Lead's
+	// call 21). Never null.
+	PhotoOwed []string `json:"photoOwed"`
 }
 
 type exceptionPhotoJSON struct {
@@ -368,7 +372,40 @@ func loadExceptionRecord(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.U
 		return out, err
 	}
 	out.Photos, err = loadExceptionPhotos(ctx, tx, out.Exception, out.RaisedInspectionID)
+	if err != nil {
+		return out, err
+	}
+	out.PhotoOwed, err = loadExceptionPhotoOwed(ctx, tx, out.Exception)
 	return out, err
+}
+
+// loadExceptionPhotoOwed judges only the inspection the record was last
+// seen on: the raising one is history, and a photograph is held to its own
+// reading (spec, Lead's call 21). A NULL code matches nothing.
+func loadExceptionPhotoOwed(ctx context.Context, tx pgx.Tx, e exceptionJSON) ([]string, error) {
+	out := []string{}
+	rows, err := tx.Query(ctx, `
+		SELECT pos.code
+		  FROM app.reading r
+		  JOIN app.position pos ON pos.id = r.position_id
+		 WHERE r.vehicle_id = $1 AND r.inspection_id = $2
+		   AND pos.code IN ($3, $4)
+		   AND `+photoAskedSQL("r.inspection_id", "r.id")+`
+		   AND NOT EXISTS (SELECT 1 FROM app.photo ph WHERE ph.reading_id = r.id)
+		 ORDER BY length(pos.code), pos.code`,
+		e.VehicleID, e.InspectionID, e.PositionCode, e.PositionCode2)
+	if err != nil {
+		return nil, fmt.Errorf("listing exception %s's owed photographs: %w", e.ID, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, fmt.Errorf("scanning exception %s's owed photograph: %w", e.ID, err)
+		}
+		out = append(out, code)
+	}
+	return out, rows.Err()
 }
 
 // loadExceptionPhotos lists the photographs at the record's unit and
