@@ -111,7 +111,7 @@ describe("reviewRows", () => {
     ]);
   });
 
-  // Red team M12: a cell of a unit the rig no longer has comes last.
+  // Red team M12: a cell of a unit outside the rig comes last.
   it("lists a cell the rig no longer has after the rig's, by its unit", () => {
     const gone = cellKey("v-gone", "p1");
     const rows = reviewRows(

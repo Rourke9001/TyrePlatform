@@ -30,8 +30,8 @@ type dashboardBody struct {
 	Units          unitStatusSummaryJSON `json:"units"`
 	OverdueTasks   int64                 `json:"overdueTasks"`
 	// FR-EXC-029: the pending rig reports and tyre reports together. The
-	// pre-TYRE-448 name is kept, so an office tab open across a release and
-	// a web older than its API keep reading it (spec, Lead's call 24).
+	// wire name stays pendingCompositionReports, so a web and an API from
+	// different releases read the same field (spec, Lead's call 24).
 	PendingCompositionReports int64                    `json:"pendingCompositionReports"`
 	InflationCompliance       inflationComplianceJSON  `json:"inflationCompliance"`
 	TreadDistribution         []treadBandJSON          `json:"treadDistribution"`

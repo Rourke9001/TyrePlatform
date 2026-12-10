@@ -144,8 +144,9 @@ export interface DashboardBody {
   belowThreshold: BelowThreshold;
   units: UnitStatusSummary;
   overdueTasks: number;
-  // FR-EXC-029: the pending rig reports and tyre reports together, under
-  // the name kept from before TYRE-448 (spec, Lead's call 24).
+  // FR-EXC-029: the pending rig reports and tyre reports together. The
+  // wire name serves a web and an API from different releases (spec, Lead's
+  // call 24).
   pendingCompositionReports: number;
   inflationCompliance: InflationCompliance;
   treadDistribution: TreadBand[];

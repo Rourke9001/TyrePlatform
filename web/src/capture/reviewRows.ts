@@ -47,7 +47,7 @@ function rowsAt(
   ];
 }
 
-// In the rig's order, then any cell the rig no longer has, in key order
+// In the rig's order, then any cell outside the rig, in key order
 // (red team M12).
 export function reviewRows(
   rig: readonly RigPosition[],
