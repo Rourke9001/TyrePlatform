@@ -21349,6 +21349,43 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  92b the submit writes one SERVER FR-INS-027 warning for a JSON true with a tyre, and nothing else, refusing none';
 
+  -- 92c. The type is stored as sent, off the list too (E-57), and the
+  -- FR-EXC-028 row's detail names it beside the note (U287 item 4(f)).
+  v_u := pg_temp.t92_unit('c1');
+  v_t := pg_temp.t92_tyre('c1');
+  PERFORM app.fit_tyre(v_t, v_u, pg_temp.t92_pos('1'), 12.0, 'MARK_OUTBOARD', 100000, p_reason => '92 fit');
+  v_i := pg_temp.t92_submit(v_u, at, jsonb_build_array(pg_temp.t92_reading(v_u, '1', v_t,
+           '{"damage_flag": true, "damage_type": "Sidewall gash", "note": "92c note"}')));
+  SELECT r.damage_type INTO got FROM app.reading r WHERE r.inspection_id = v_i;
+  IF got IS DISTINCT FROM 'Sidewall gash' THEN
+    RAISE EXCEPTION 'FAIL 92c: the reading stored damage_type %, not the type as sent', got;
+  END IF;
+  SELECT x.detail::text INTO got FROM app.v_exception x
+   WHERE x.rule_code = 'FR-EXC-028' AND x.tyre_id = v_t;
+  IF got::jsonb IS DISTINCT FROM '{"damage_type": "Sidewall gash", "note": "92c note"}'::jsonb THEN
+    RAISE EXCEPTION 'FAIL 92c: the FR-EXC-028 row''s detail reads %, not the type and the note', got;
+  END IF;
+  PERFORM app.evaluate_exceptions();
+  SELECT e.detail::text INTO got FROM app.exception e
+    JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE er.code = 'FR-EXC-028' AND e.tyre_id = v_t AND e.state = 'RAISED';
+  IF got::jsonb IS DISTINCT FROM '{"damage_type": "Sidewall gash", "note": "92c note"}'::jsonb THEN
+    RAISE EXCEPTION 'FAIL 92c: the stored record''s detail reads %, not the view''s', got;
+  END IF;
+  -- A record raised before 000076 holds the note alone; the next pass
+  -- refreshes it from the view, so no backfill is needed.
+  UPDATE app.exception e SET detail = jsonb_build_object('note', '92c note')
+    FROM app.exception_rule er
+   WHERE er.id = e.rule_id AND er.code = 'FR-EXC-028' AND e.tyre_id = v_t AND e.state = 'RAISED';
+  PERFORM app.evaluate_exceptions();
+  SELECT e.detail::text INTO got FROM app.exception e
+    JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE er.code = 'FR-EXC-028' AND e.tyre_id = v_t AND e.state = 'RAISED';
+  IF got::jsonb IS DISTINCT FROM '{"damage_type": "Sidewall gash", "note": "92c note"}'::jsonb THEN
+    RAISE EXCEPTION 'FAIL 92c: after a pass the older record''s detail reads %, not the view''s', got;
+  END IF;
+  RAISE NOTICE 'PASS  92c the damage type is stored as sent, and FR-EXC-028''s detail, in the view and the record, names it beside the note';
+
 END $$;
 ROLLBACK;
 
