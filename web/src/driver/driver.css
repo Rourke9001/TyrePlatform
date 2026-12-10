@@ -87,6 +87,11 @@
   margin-top: var(--space-3);
 }
 
+/* Scrolling to a focused row stops above the sticky Continue foot. */
+.driver-home :is(a, button) {
+  scroll-margin-bottom: calc(var(--target-glove) + 2 * var(--space-3));
+}
+
 /* The Continue button stays at the thumb while the lists scroll. */
 .driver-home__foot {
   position: sticky;

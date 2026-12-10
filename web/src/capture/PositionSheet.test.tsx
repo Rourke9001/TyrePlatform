@@ -1210,6 +1210,21 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expect(screen.getByLabelText("Tread reading 1 of 3")).toHaveTextContent("9");
   });
 
+  // A live region added with its words is often not read out, so the one
+  // that carries a refusal is there, empty, before any photograph is taken.
+  it("5c. says a refusal in a status line that was already there", async () => {
+    vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });
+    const { container } = render(sheet(sheetCtx()));
+    const line = container.querySelector<HTMLElement>('.cap-tools-status[role="status"]');
+    expect(line).not.toBeNull();
+    expect(line).toBeEmptyDOMElement();
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no camera input");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+    await advance(0);
+    expect(line).toHaveTextContent("This tyre has all the photos it can take.");
+  });
+
   it("6. under on_exception a worn tyre gets the photo step, and the record keeps its answers", async () => {
     const user = userFor();
     const onChange = vi.fn<(p: DraftPosition) => void>();

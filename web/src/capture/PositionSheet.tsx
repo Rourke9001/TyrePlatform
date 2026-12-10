@@ -475,11 +475,11 @@ export function PositionSheet({
           )}
         </div>
       )}
-      {cell.refusal !== null && (
-        <p role="status" className="cap-hint">
-          {cell.refusal}
-        </p>
-      )}
+      {/* Rendered empty, since a live region added with its words is often
+          not read out. */}
+      <p role="status" className="cap-hint cap-tools-status">
+        {cell.refusal}
+      </p>
 
       {(stepShown || cell.photos.length > 0 || cell.storageLow) && (
         <PhotoCapture
