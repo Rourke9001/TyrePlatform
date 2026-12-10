@@ -58,7 +58,8 @@ Online-first with a durable submit outbox — not an offline sync engine.
   already loaded stays through a failed refresh (U54, TYRE-334).
 
 `.claude/rules/web-capture.md` has the detail of this section, of Sign-in and of
-the entry bundle. It loads with the capture, driver, shell and auth files.
+the entry bundle. It loads with the capture, driver, shell and auth files, the
+API client's dev header files, the photo data file and the CSP config.
 
 ## Sign-in (ADR-0016)
 
