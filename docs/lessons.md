@@ -69,6 +69,27 @@ and `make api-test` alone need it running (`make db-up` first).
 steps (`get_environment` on "TyrePlatform" shows them) rather than set the
 cluster up by hand.
 
+## 2026-12-10 - A check that hangs on some runs and passes on others can be a plan chosen on half-refreshed statistics (TYRE-503)
+
+**What happened:** CI's database job hit its 5 minute limit on most runs, each
+time straight after check 92b, and a re-run sometimes passed. The last merge had
+changed the view that hung, so its new join was blamed first. Two rewrites of
+that join still hung. The cause was an older join in the same view. The suite's
+own writes set off autoanalyze, and when it had reached only some of the tables
+Postgres recomputed that join for every pair of readings. After a full `ANALYZE`
+of the template the unchanged code hung in none of 6 runs, against 2 of 6.
+
+**The rule:** first rule out what else was running (2026-09-29, A database
+measurement). This entry applies when nothing was, the backend is on CPU and it
+waits on no lock. Then:
+
+- Do not re-run the job. Reproduce it in a throwaway container from CI's image,
+  with `autovacuum_naptime` at 1 to 5 seconds and a `statement_timeout`.
+- Keep each database that hung. Test every candidate fix on copies of them, with
+  the unchanged code beside it.
+- Never rebuild or analyse the template between the two. A run of passes counts
+  only if the unchanged code hung in the same session.
+
 ## 2026-11-25 - A lock or a check inside a function did not hold a rule between rows, and each fix drew the next finding (TYRE-240, #255)
 
 **What happened:** TYRE-240 kept two rules in plpgsql guards: no two fitments
