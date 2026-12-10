@@ -1508,6 +1508,40 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expect(next).toHaveTextContent("Next tyre, photo later");
   });
 
+  // TYRE-448: "No spare on this unit" moves the walk on as Done does, so it
+  // waits for a photograph being kept on the spare.
+  it("15d. the spare sheet's No spare waits for a photograph being kept", async () => {
+    const user = userFor();
+    let settle: (r: Awaited<ReturnType<typeof queue.addPhoto>>) => void = () => undefined;
+    vi.spyOn(queue, "addPhoto").mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const onAbsent = vi.fn();
+    const c = sheetCtx();
+    const spare = { ...fitted, id: "s1", isSpare: true, axleClass: "SPARE", axleNumber: null };
+    const { container } = render(
+      <PositionSheet
+        rig={{ position: spare, key: cellKey(c.vehicleId, "s1"), context: c, displayNumber: null }}
+        ctx={c}
+        onChange={vi.fn()}
+        onDone={vi.fn()}
+        onClose={vi.fn()}
+        onAbsent={onAbsent}
+      />,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no camera input");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+    await advance(0);
+    const noSpare = screen.getByRole("button", { name: /no spare on this unit/i });
+    expect(noSpare).toBeDisabled();
+    settle({ ok: false, reason: "undecodable" });
+    await advance(0);
+    expect(noSpare).toBeEnabled();
+    await user.click(noSpare);
+    expect(onAbsent).toHaveBeenCalledWith(spare, true);
+  });
+
   it("13. closing the step a clean tyre reached by itself answers the ask", async () => {
     const user = userFor();
     const onChange = vi.fn<(p: DraftPosition) => void>();

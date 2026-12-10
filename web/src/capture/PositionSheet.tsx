@@ -381,6 +381,9 @@ export function PositionSheet({
             variant="secondary"
             size="glove"
             className="cap-sheet-spare"
+            // Marking one moves the walk on as Done does, so it waits for a
+            // photograph being kept (TYRE-448). Taking the mark back stays.
+            disabled={!absent && cell.adding}
             onClick={() => {
               setNeeds(null);
               onAbsent(rig.position, !absent);
