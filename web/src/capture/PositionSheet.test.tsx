@@ -1447,6 +1447,34 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expect(onDone).toHaveBeenCalledOnce();
   });
 
+  // TYRE-448: a button greyed while a photograph is kept says why, in the
+  // status line already on the sheet.
+  it("15c. says a photograph is being kept while the ways on wait for it", async () => {
+    const user = userFor();
+    let settle: (r: Awaited<ReturnType<typeof queue.addPhoto>>) => void = () => undefined;
+    vi.spyOn(queue, "addPhoto").mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const { container } = render(sheet(sheetCtx({ photoRequirement: "mandatory" })));
+    const line = container.querySelector<HTMLElement>('.cap-tools-status[role="status"]');
+    if (!line) throw new Error("no status line");
+    expect(line).toBeEmptyDOMElement();
+    await enter(user, ["9", "9", "9"], "800");
+    await advance(300);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no camera input");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+    await advance(0);
+    expect(line).toHaveTextContent("Keeping the photo…");
+    const next = screen.getByRole("button", { name: /^Next tyre/ });
+    expect(next).toBeDisabled();
+    expect(next).toHaveTextContent(/^Next tyre$/);
+    settle({ ok: false, reason: "undecodable" });
+    await advance(0);
+    expect(line).toHaveTextContent("The phone could not read that photo. Take it again.");
+    expect(next).toHaveTextContent("Next tyre, photo later");
+  });
+
   it("13. closing the step a clean tyre reached by itself answers the ask", async () => {
     const user = userFor();
     const onChange = vi.fn<(p: DraftPosition) => void>();

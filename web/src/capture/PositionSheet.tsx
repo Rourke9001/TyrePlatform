@@ -393,7 +393,7 @@ export function PositionSheet({
       footer={
         stepShown ? (
           <Button variant="primary" size="glove" block disabled={cell.adding} onClick={finish}>
-            {cell.photos.length > 0 ? "Next tyre" : "Next tyre, photo later"}
+            {cell.photos.length > 0 || cell.adding ? "Next tyre" : "Next tyre, photo later"}
           </Button>
         ) : (
           <Keypad
@@ -512,9 +512,10 @@ export function PositionSheet({
         </div>
       )}
       {/* Rendered empty, since a live region added with its words is often
-          not read out. */}
+          not read out. While a photograph is kept it says why the ways on
+          are greyed (TYRE-448). */}
       <p role="status" className="cap-hint cap-tools-status">
-        {cell.refusal}
+        {cell.adding ? "Keeping the photo…" : cell.refusal}
       </p>
 
       {(stepShown || cell.photos.length > 0 || cell.storageLow) && (
