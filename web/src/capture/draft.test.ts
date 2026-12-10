@@ -545,6 +545,34 @@ describe("the draft buffer", () => {
     expect(reloaded?.absentSpares).toEqual([]);
   });
 
+  // CR-4: a save that holds no reading (a damage type, the tyre toggle, a
+  // tap on a box) is not the spare being there.
+  it("keeps the absent mark when a save for that cell holds no reading", async () => {
+    await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: "2026-09-06T08:00:00Z",
+    });
+    await markSpareAbsent("v1", "s1");
+    await savePosition({
+      positionId: "s1",
+      vehicleId: "v1",
+      tyreId: "ty9",
+      treads: [null, null, null],
+      pressureKpa: null,
+      pressureTemperature: "UNKNOWN",
+      damageFlag: true,
+      damageType: "Cut",
+      tyreDiffers: true,
+      note: null,
+      seconds: 2,
+      warnings: [],
+    });
+
+    expect((await loadDraft())?.absentSpares).toEqual([{ vehicleId: "v1", positionId: "s1" }]);
+  });
+
   it("repoints the task and keeps every entry (TYRE-323)", async () => {
     await startDraft({
       driverSubject: DRIVER,

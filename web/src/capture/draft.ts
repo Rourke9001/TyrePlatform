@@ -229,6 +229,26 @@ async function mutate(fn: (draft: Draft) => Draft): Promise<void> {
   });
 }
 
+// TYRE-155: a reading reverses markSpareAbsent's mark (canonical rationale
+// there), and only a reading: a damage type, the tyre toggle or a tap on a
+// box holds none, and dropping the mark for one would send neither the
+// reading nor the observation (CR-4).
+export function holdsReading(position: DraftPosition): boolean {
+  return position.treads.some((t) => t !== null) || position.pressureKpa !== null;
+}
+
+// The marks left once this position is saved, the one rule for the store
+// and for the screen's copy of the draft.
+export function absentAfterSave(
+  absentSpares: Draft["absentSpares"],
+  position: DraftPosition,
+): Draft["absentSpares"] {
+  if (!holdsReading(position)) return absentSpares;
+  return absentSpares.filter(
+    (s) => !(s.vehicleId === position.vehicleId && s.positionId === position.positionId),
+  );
+}
+
 export async function savePosition(position: DraftPosition): Promise<void> {
   await mutate((draft) => ({
     ...draft,
@@ -236,11 +256,7 @@ export async function savePosition(position: DraftPosition): Promise<void> {
       ...draft.positions,
       [cellKey(position.vehicleId, position.positionId)]: position,
     },
-    // TYRE-155: a reading reverses markSpareAbsent's mark; canonical
-    // rationale below.
-    absentSpares: draft.absentSpares.filter(
-      (s) => !(s.vehicleId === position.vehicleId && s.positionId === position.positionId),
-    ),
+    absentSpares: absentAfterSave(draft.absentSpares, position),
   }));
 }
 
