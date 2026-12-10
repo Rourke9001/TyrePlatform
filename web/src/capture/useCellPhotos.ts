@@ -77,22 +77,27 @@ export function useCellPhotos(
       void addPhoto(file, vehicleId, positionId, settings)
         .then(async (result) => {
           if (!alive.current) return;
+          // The notice answers the last try, so each outcome sets both of
+          // its halves (TYRE-448).
           if (result.ok) {
-            // The notice answers the last try (CR-6).
             setRefusal(null);
             setStorageLow(false);
             await load();
           } else if (result.reason === "no_room") {
             // FR-OFF-008: readings are never held up for a photograph.
+            setRefusal(null);
             setStorageLow(true);
           } else {
+            setStorageLow(false);
             setRefusal(photoRefusalWords(result.reason));
           }
         })
-        // A store read that rejects inside addPhoto kept nothing (CR-7).
+        // A store read that rejects inside addPhoto kept nothing (TYRE-448).
         .catch(() => {
           writeFailed();
-          if (alive.current) setRefusal(photoRefusalWords("write_failed"));
+          if (!alive.current) return;
+          setStorageLow(false);
+          setRefusal(photoRefusalWords("write_failed"));
         })
         .finally(() => {
           if (alive.current) setInFlight((n) => n - 1);
