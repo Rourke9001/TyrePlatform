@@ -90,6 +90,10 @@ CONFIG_DEFAULTS = [
             "puncture": "Puncture",
         },
     ),
+    # The damage types a driver picks from, as the words shown, since nothing
+    # tests one (FR-INS-024 as revised by E-57; U287 item 4(a)). No
+    # apostrophe, as above.
+    ("damage_types", ["Cut", "Bulge", "Puncture", "Uneven wear", "Other"]),
     # FR-VAL-021 staleness indication. 28 = 4 x the configured
     # inspection interval (FR-CFG-017, default 7 days), not a
     # free-standing constant: a reading older than four missed

@@ -260,6 +260,21 @@ def _reasons(value, path):
         )
 
 
+def _damage_types(value, path):
+    # The driver's chips show these words, so a blank, padded or repeated one
+    # would show as a gap or a twin (FR-INS-024, E-57).
+    ok = (
+        len(value) > 0
+        and all(isinstance(t, str) and t and t == t.strip() for t in value)
+        and len(set(value)) == len(value)
+    )
+    if not ok:
+        raise Refusal(
+            f"{path} must be a non-empty list of distinct damage types, each text"
+            " with no space at either end"
+        )
+
+
 def _reason_labels(value, path):
     # The register and the unit screen show these words in place of the code
     # (FR-FIT-008, TYRE-240), so a blank or padded one would show as a gap.
@@ -299,6 +314,7 @@ DOMAINS = {
     "tread_bands": _bands,
     "removal_reasons": _reasons,
     "removal_reason_labels": _reason_labels,
+    "damage_types": _damage_types,
     "photo_requirement": _photo_requirement,
     "photo_max_per_position": _positive,
     "photo_max_dimension_px": _photo_dimension,

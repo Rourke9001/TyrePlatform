@@ -261,6 +261,19 @@ REFUSALS = [
     ),
     ("reason padded", config("removal_reasons", ["damage "]), "removal_reasons"),
     ("reason blank", config("removal_reasons", [""]), "removal_reasons"),
+    ("damage types empty", config("damage_types", []), "distinct damage types"),
+    (
+        "damage type not a string",
+        config("damage_types", ["Cut", 3]),
+        "distinct damage types",
+    ),
+    (
+        "damage type twice",
+        config("damage_types", ["Cut", "Cut"]),
+        "distinct damage types",
+    ),
+    ("damage type padded", config("damage_types", ["Cut "]), "distinct damage types"),
+    ("damage type blank", config("damage_types", [""]), "distinct damage types"),
     ("labels a list", config("removal_reason_labels", []), "removal_reason_labels"),
     ("labels empty", config("removal_reason_labels", {}), "removal_reason_labels"),
     (
@@ -492,6 +505,10 @@ class Merge(unittest.TestCase):
             dict(p["configuration"])["removal_reason_labels"],
             {"damage": "Sidewall damage"},
         )
+
+    def test_damage_types_override(self):
+        p = validate(config("damage_types", ["Scuff"])(minimal()))
+        self.assertEqual(dict(p["configuration"])["damage_types"], ["Scuff"])
 
     def test_configuration_override(self):
         p = validate(config("reading_staleness_days", 21)(minimal()))
@@ -783,7 +800,7 @@ class Main(unittest.TestCase):
         with open(out, encoding="utf-8") as f:
             self.assertIn(first.split(": ")[1], f.read())
         self.assertEqual(stdout.split("\n")[1], f"wrote {out}")
-        self.assertIn("configuration 23", stdout)
+        self.assertIn("configuration 24", stdout)
 
     def test_each_run_mints_a_fresh_id(self):
         path = written(minimal())

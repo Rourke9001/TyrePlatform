@@ -304,6 +304,7 @@ platform's defaults.
   | `tread_bands` | a list of `[lower, upper]` pairs starting at 0, lower bounds rising, the last upper bound and only the last `null` |
   | `removal_reasons` | a list of distinct reasons, text with no space at either end |
   | `removal_reason_labels` | an object from each reason to its words, each text with no space at either end |
+  | `damage_types` | a list of distinct damage types, text with no space at either end; the driver sees these words |
   | `reading_staleness_days`, `wear_rate_min_distance_km`, `odometer_max_daily_km`, `duplicate_inspection_min_hours`, `submitted_at_future_skew_minutes`, `inspection_max_duration_hours`, `wear_rate_alert_multiple`, `forecast_horizon_days`, `inflation_compliance_window_days` | a whole number above 0 |
   | `tread_capture_granularity_mm` | 1.0, 0.5 or 0.1 |
   | `photo_requirement` | optional, on_exception or mandatory |
