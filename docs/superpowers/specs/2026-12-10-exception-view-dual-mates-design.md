@@ -11,7 +11,7 @@ parked.
 then hits its 5 minute limit, and a fleet's exceptions stay out of date until a
 later pass finishes. After this change the dual-mate rule costs what the fleet's
 latest inspections cost to read, however long its history. No exception is
-added, removed or changed.
+added, removed or changed, but for one edge that was wrong (The change).
 
 ## What is wrong
 
@@ -61,6 +61,9 @@ axle and side. `lr` already carries `axle_number`, `side`, `slot` and
 - The margin still comes from `dual_mate_warn_mm` at the inspection's own
   instant (rule 5), and the comparison is still at or above it.
 - A pair with a missing tread reading still raises nothing.
+- One edge is corrected. A sheet that reads one position code on two versions of
+  a unit's configuration raised four rows, two of them pairing a tyre with
+  another tyre's figure. It now raises the two correct ones (red team, round 1).
 - The down file restores 000076's text.
 
 `app.v_dual_mate_difference` stays. `app.v_dual_mate_ranking` reads it.
@@ -75,14 +78,14 @@ keeps one definition, and also keeps reading the whole history on every pass.
 
 New suite section 93:
 
-1. `app.v_exception` does not read `app.v_dual_mate_difference`, by the
-   catalogue's record of what a view depends on. This fails on the old view
+1. `app.v_exception` is built over an exact list of tables and views, by the
+   catalogue's record, and `app.v_dual_mate_difference` is not on it. This fails on the old view
    whatever the statistics. A check that waits for the hang itself cannot be
    stable, because the hang depends on when autoanalyze ran.
 2. The FR-EXC-036 rows equal the pairs `app.v_dual_mate_difference` gives for
    each unit's latest inspection at or above the margin. The case stages pairs
-   below, at and above the margin, one with a missing tread reading, and an
-   older inspection whose pair must not raise.
+   below, at and above the margin, one with a missing tread reading, an older
+   inspection whose pair must not raise, and a margin the fleet has changed.
 
 Held already, and unchanged: checks 8 and 59 (19 exceptions, 11 urgent, 9 below
 the threshold), check 8b (`security_invoker` on every view), and section 84
@@ -93,7 +96,9 @@ Before the PR:
 - `scripts/provision-tenant.test.sh` step 17 runs 000077 up, down and up again
   as the stand-in for the Azure admin.
 - The full suite passes 12 times in the throwaway container with autoanalyze set
-  to run every 1 to 5 seconds. Unchanged, 5 of the 7 such runs on 10 Dec hung.
+  to run every 1 to 5 seconds, on copies of the template that hung, while the
+  unchanged view hangs at least once in the same session. Unchanged, 5 of the 7
+  such runs on 10 Dec hung.
 - `make db-explain` on the volume fleet, before and after, goes in the PR body.
 - `make check`, then CI's database job green without a re-run.
 
@@ -101,7 +106,8 @@ Before the PR:
 
 - The rest of TYRE-256: the removal forecast, the estate and distribution views,
   and the row estimates under row-level security. It stays post-POC, with a
-  comment that its `v_exception` part is done.
+  comment that FR-EXC-036 no longer reads the history. The view still does, through
+  `app.v_latest_unit_inspection`.
 - The 3 second limit, the daily job and the API. No Go or web code changes.
 - CI's 5 minute limit. Raising it would hide the next plan like this one.
 
