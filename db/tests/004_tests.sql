@@ -21945,6 +21945,61 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 93e. a sheet that reads position 3 on two versions of its unit''s configuration pairs each outer tyre with its own figure (FR-EXC-036, FR-VEH-016; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac     constant uuid := '11111111-1111-1111-1111-111111111111';
+  at      constant timestamptz := now() - interval '1 minute';
+  t_v1    constant uuid := md5('t93ev1')::uuid;
+  t_v2    constant uuid := md5('t93ev2')::uuid;
+  t_inner constant uuid := md5('t93einner')::uuid;
+  want    constant text := 'v1 3/4=4.0:12.0-8.0,v2 3/4=7.0:15.0-8.0';
+  cfg_v1 uuid; cfg_v2 uuid; v_u uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  SELECT v.configuration_id INTO cfg_v1 FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+  INSERT INTO app.axle_configuration (tenant_id, code, name, version, axle_count, default_spare_count)
+  SELECT ac.tenant_id, ac.code, ac.name, ac.version + 1, ac.axle_count, ac.default_spare_count
+    FROM app.axle_configuration ac WHERE ac.id = cfg_v1
+  RETURNING id INTO cfg_v2;
+  INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number,
+                            axle_class, side, slot, is_spare, unit_label, axle_type, spare_ordinal)
+  SELECT p.tenant_id, cfg_v2, p.code, p.sequence, p.axle_number,
+         p.axle_class, p.side, p.slot, p.is_spare, p.unit_label, p.axle_type, p.spare_ordinal
+    FROM app.position p WHERE p.configuration_id = cfg_v1;
+  v_u := pg_temp.t93_unit('v');
+  INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
+                        current_depot_id)
+  SELECT x.id, bac, x.code, md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid
+    FROM (VALUES (t_v1, 'T93-V1'), (t_v2, 'T93-V2'), (t_inner, 'T93-VINNER')) x(id, code);
+  -- Through app.submit_inspection, not planted: it admits a position of any
+  -- version of the unit's configuration (FR-VEH-016), so this sheet can exist.
+  PERFORM app.submit_inspection(jsonb_build_object(
+    'client_uuid', gen_random_uuid(), 'vehicle_id', v_u,
+    'started_at', at - interval '2 minutes', 'submitted_at', at,
+    'readings', (SELECT jsonb_agg(jsonb_build_object(
+                          'vehicle_id', v_u, 'position_id', p.id, 'tyre_id', x.tyre, 'pressure_kpa', 800,
+                          'treads', jsonb_build_array(x.tread, x.tread, x.tread)))
+                   FROM (VALUES (cfg_v1, '3', t_v1, 12), (cfg_v2, '3', t_v2, 15),
+                                (cfg_v1, '4', t_inner, 8)) x(cfg, code, tyre, tread)
+                   JOIN app.position p ON p.configuration_id = x.cfg AND p.code = x.code)));
+  -- Named by tyre, because the two rows carry the same position codes.
+  SELECT string_agg(r.outer_tyre || ' ' || r.pair, ',' ORDER BY r.outer_tyre, r.pair) INTO got
+    FROM (SELECT CASE e.tyre_id WHEN t_v1 THEN 'v1' WHEN t_v2 THEN 'v2'
+                                ELSE COALESCE(e.tyre_id::text, 'no tyre') END AS outer_tyre,
+                 e.position_code || '/' || e.position_code_2 || '=' || e.measure_mm || ':'
+                   || (e.detail ->> 'outer_mm') || '-' || (e.detail ->> 'inner_mm') AS pair
+            FROM app.v_exception e
+           WHERE e.rule_code = 'FR-EXC-036' AND e.vehicle_id = v_u) r;
+  IF got IS DISTINCT FROM want THEN
+    RAISE EXCEPTION 'FAIL 93e: position 3 read on two configuration versions raises %, not %', got, want;
+  END IF;
+  RAISE NOTICE 'PASS  93e position 3 read on two configuration versions raises one row per outer tyre, each with its own figure';
+END $$;
+ROLLBACK;
+
 \echo '== 93z. nothing section 93 staged outlives its rollback'
 DO $$
 DECLARE t uuid;
