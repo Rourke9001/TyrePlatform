@@ -111,6 +111,9 @@ export function useCellPhotos(
 
   const remove = useCallback(
     (clientUuid: string) => {
+      // A Remove is the driver's latest act, so neither half of the notice
+      // about an earlier try stands (TYRE-448).
+      setRefusal(null);
       setStorageLow(false);
       void removeHeldPhoto(clientUuid)
         .catch(() => undefined)

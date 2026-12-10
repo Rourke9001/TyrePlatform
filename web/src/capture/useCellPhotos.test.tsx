@@ -148,6 +148,24 @@ describe("useCellPhotos", () => {
     expect(add).toHaveBeenCalledWith(file, "v1", "p1", settings);
   });
 
+  // TYRE-448: a Remove frees a slot, so the notice about the try before it,
+  // such as a full tyre, is taken away.
+  it("takes a refusal away once a photograph is removed", async () => {
+    const reads = vi.spyOn(queue, "heldPhotosAt").mockResolvedValue(held(2));
+    vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();
+    vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    await waitFor(() => expect(result.current.photos).toHaveLength(2));
+    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    await waitFor(() =>
+      expect(result.current.refusal).toBe("This tyre has all the photos it can take."),
+    );
+    reads.mockResolvedValue(held(2).slice(1));
+    act(() => result.current.remove("ph-1"));
+    await waitFor(() => expect(result.current.photos).toHaveLength(1));
+    expect(result.current.refusal).toBeNull();
+  });
+
   it("reloads after a removal and releases that photograph's address", async () => {
     const reads = vi.spyOn(queue, "heldPhotosAt").mockResolvedValue(held(2));
     vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();
