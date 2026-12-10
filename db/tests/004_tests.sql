@@ -22000,6 +22000,73 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- The pair's join names no tenant and the fixture gives Second Fleet no
+-- inspection, so 8b's sweep has nothing of this rule's to find (rule 1).
+\echo '== 93f. a dual pair planted in Second Fleet raises there and nowhere in BAC''s app.v_exception (rule 1; as Second Fleet, then BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac    constant uuid := '11111111-1111-1111-1111-111111111111';
+  second constant uuid := '22222222-2222-2222-2222-222222222222';
+  cfg    constant uuid := md5('22222222-2222-2222-2222-222222222222HORSE_6X4')::uuid;
+  u      constant uuid := md5('t93fu')::uuid;
+  t_out  constant uuid := md5('t93fout')::uuid;
+  t_in   constant uuid := md5('t93fin')::uuid;
+  at     constant timestamptz := now() - interval '1 minute';
+  bac_before text; bac_after text; insp uuid; rd uuid; x record; got text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  SELECT md5(COALESCE(string_agg(e::text, '|' ORDER BY e::text), '')) INTO bac_before FROM app.v_exception e;
+
+  PERFORM set_config('app.tenant_id', second::text, true);
+  PERFORM set_config('app.actor_id', md5('driver2'), true);
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind,
+                           home_depot_id, status)
+  VALUES (u, second, 'T93-F', 'T93F WC', cfg, 'HORSE', md5('depot2')::uuid, 'ACTIVE');
+  INSERT INTO app.tyre (id, tenant_id, display_code, state)
+  VALUES (t_out, second, 'T93-FOUT', 'IN_STOCK'), (t_in, second, 'T93-FIN', 'IN_STOCK');
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at,
+                              received_at, state)
+  VALUES (second, u, app.current_actor_id(), gen_random_uuid(), at - interval '2 minutes', at, at, 'SYNCED')
+  RETURNING id INTO insp;
+  FOR x IN SELECT * FROM (VALUES ('3', t_out, 15.0), ('4', t_in, 8.0)) r(code, tyre, tread) LOOP
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa,
+                             pressure_temperature)
+    SELECT second, insp, u, p.id, x.tyre, 800, 'COLD'
+      FROM app.position p WHERE p.configuration_id = cfg AND p.code = x.code
+    RETURNING id INTO STRICT rd;
+    INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm,
+                                         orientation_known, granularity_mm)
+    VALUES (second, rd, 1, 'OUTER', x.tread, true, 1.0),
+           (second, rd, 2, 'CENTRE', x.tread, true, 1.0),
+           (second, rd, 3, 'INNER', x.tread, true, 1.0);
+  END LOOP;
+  -- The control: without it the checks below would pass on a plant that
+  -- raises nothing.
+  SELECT string_agg(e.position_code || '/' || e.position_code_2 || '=' || e.measure_mm, ',') INTO got
+    FROM app.v_exception e
+   WHERE e.rule_code = 'FR-EXC-036' AND e.vehicle_id = u AND e.tyre_id = t_out;
+  IF got IS DISTINCT FROM '3/4=7.0' THEN
+    RAISE EXCEPTION 'FAIL 93f: bound to Second Fleet the planted pair raises %, not 3/4=7.0', COALESCE(got, 'nothing');
+  END IF;
+
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  SELECT count(*) INTO n FROM app.v_exception e
+   WHERE e.tenant_id <> bac OR e.vehicle_id = u OR e.inspection_id = insp
+      OR e.tyre_id IN (t_out, t_in) OR e.detail ->> 'tyre_id_2' = t_in::text;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 93f: bound to BAC app.v_exception returns % rows of Second Fleet''s', n;
+  END IF;
+  SELECT md5(COALESCE(string_agg(e::text, '|' ORDER BY e::text), '')) INTO bac_after FROM app.v_exception e;
+  IF bac_after IS DISTINCT FROM bac_before THEN
+    RAISE EXCEPTION 'FAIL 93f: BAC''s app.v_exception changed when Second Fleet planted a pair';
+  END IF;
+  RAISE NOTICE 'PASS  93f a dual pair planted in Second Fleet raises there, and BAC''s app.v_exception holds none of it and does not change';
+END $$;
+ROLLBACK;
+
 \echo '== 93z. nothing section 93 staged outlives its rollback'
 DO $$
 DECLARE t uuid;
