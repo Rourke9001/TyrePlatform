@@ -239,7 +239,6 @@ test("a rig walks as one sequence and attributes every reading to its own unit",
   // BR-VEH-003 as amended by E2: never stored AND never transmitted. The regex
   // catches the two leak shapes; the wire contract is pinned key by key too.
   expect(JSON.stringify(payload)).not.toMatch(/rig_position|"sequence"/);
-  // damage_type and tyre_differs since TYRE-448 (000076).
   expect(Object.keys(payload.readings[0]).sort()).toEqual([
     "damage_flag",
     "damage_type",

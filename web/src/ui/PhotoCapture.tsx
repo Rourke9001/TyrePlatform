@@ -79,7 +79,8 @@ export function PhotoInput({
   );
 }
 
-// A driver control, sized for DamageNote.tsx's reason.
+// A driver control, so every control in it is the glove target (TYRE-152,
+// TYRE-448).
 export function PhotoCapture({
   photos,
   onAdd,

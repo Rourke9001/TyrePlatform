@@ -826,12 +826,9 @@ SELECT m.tenant_id, m.warning_id, m.inspection_id, m.reading_id, m.vehicle_id, v
            AND c.received_at >= f.created_at) AS report_count
   FROM matter m
   -- Clause 2 (U287 item 2): the fitment that held the tyre at that unit and
-  -- position code at receipt is still open. A removal or a rotation closes
-  -- it, a new fitment at the position needs it closed first (000001:305),
-  -- and a refit is a later row, so it does not bring a report back (Lead's
-  -- call 4). Matched by code, as app.tyre_holds_position is (000068:118-126),
-  -- since a configuration can be revised under an open fitment. At most one
-  -- row: a tyre has one open fitment (000001:306).
+  -- position code at receipt is still open, so a removal, a rotation or a
+  -- refit settles the report. Matched by code, at most one row (spec D1,
+  -- Lead's call 4).
   JOIN LATERAL (SELECT ft.created_at FROM app.fitment ft
                   JOIN app.position fp ON fp.tenant_id = ft.tenant_id AND fp.id = ft.position_id
                  WHERE ft.tenant_id = m.tenant_id AND ft.tyre_id = m.tyre_id
