@@ -795,6 +795,7 @@ describe("CaptureFlow", () => {
     expect(screen.queryByRole("button", { name: /recheck storage/i })).toBeNull();
     // Still on review, with the readings on screen and the button live again.
     expect(screen.getByRole("button", { name: /submit inspection/i })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: /anything else wrong/i })).toBeEnabled();
   });
 
   // The defect: a position with treads read and no pressure was banded
@@ -1919,6 +1920,43 @@ describe("a storage fault that outlives the page", () => {
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
 
     await screen.findByRole("status");
+    expect(screen.queryByText(DEGRADED)).toBeNull();
+    expect(readStorageFaults().degraded).toBe(false);
+  });
+
+  // TYRE-448: the draft is gone once the queue write resolves, so a word typed
+  // while Send waits on the network must neither reach the draft nor raise
+  // the warning over an inspection that was queued.
+  it("raises no warning when a box is typed in while Send waits", async () => {
+    const user = newUser();
+    const api = stubApi(201);
+    let releasePost: () => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: { method?: string; body?: string }) => {
+        if (init?.method !== "POST") return api(url, init);
+        return new Promise((resolve) => {
+          releasePost = () => resolve(api(url, init));
+        });
+      }),
+    );
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await vi.waitFor(async () => expect(await loadDraft()).toBeUndefined());
+
+    const defect = screen.getByRole("textbox", { name: /anything else wrong/i });
+    await user.type(defect, "Mirror");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(DEGRADED)).toBeNull();
+    expect(defect).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: /comments about the tyres/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /submit inspection/i })).toBeDisabled();
+
+    releasePost();
+    expect(await screen.findByRole("heading", { name: "Inspection sent" })).toBeInTheDocument();
     expect(screen.queryByText(DEGRADED)).toBeNull();
     expect(readStorageFaults().degraded).toBe(false);
   });
