@@ -77,7 +77,9 @@ export function useCellPhotos(
         .then(async (result) => {
           if (!alive.current) return;
           if (result.ok) {
+            // The notice answers the last try (CR-6).
             setRefusal(null);
+            setStorageLow(false);
             await load();
           } else if (result.reason === "no_room") {
             // FR-OFF-008: readings are never held up for a photograph.
@@ -95,6 +97,7 @@ export function useCellPhotos(
 
   const remove = useCallback(
     (clientUuid: string) => {
+      setStorageLow(false);
       void removeHeldPhoto(clientUuid)
         .catch(() => undefined)
         .then(load);

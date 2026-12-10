@@ -130,6 +130,24 @@ describe("PhotoCapture", () => {
     expect(container.querySelector('input[type="file"]')).toBeNull();
   });
 
+  // CR-6: short of space for another, the photographs already held still
+  // show, each with its Remove.
+  it("keeps the held photos and their Remove beside the short-of-space notice", () => {
+    render(
+      <PhotoCapture
+        photos={photos}
+        onAdd={vi.fn()}
+        onRemove={vi.fn()}
+        subject="LINK-A position 3"
+        storageLow
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Not enough space for photos");
+    expect(screen.getByRole("img", { name: "Photo 1 of LINK-A position 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove photo 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Another" })).toBeNull();
+  });
+
   it("passes unknown props to its root", () => {
     const { container } = render(
       <PhotoCapture photos={[]} onAdd={vi.fn()} subject="LINK-A position 3" data-testid="photos" />,

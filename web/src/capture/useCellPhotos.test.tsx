@@ -51,6 +51,26 @@ describe("useCellPhotos", () => {
     expect(result.current.refusal).toBeNull();
   });
 
+  // CR-6: the notice is about the last try, so a photograph kept later, or
+  // one removed, takes it away.
+  it("takes the short-of-space notice away once a photograph is kept or removed", async () => {
+    vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
+    vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();
+    const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
+    const { result } = renderHook(() => useCellPhotos("v1", "p1", settings));
+    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    await waitFor(() => expect(result.current.storageLow).toBe(true));
+    add.mockResolvedValue({ ok: true, clientUuid: "ph-1" });
+    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    await waitFor(() => expect(result.current.storageLow).toBe(false));
+
+    add.mockResolvedValue({ ok: false, reason: "no_room" });
+    act(() => result.current.add([new File(["x"], "c.jpg")]));
+    await waitFor(() => expect(result.current.storageLow).toBe(true));
+    act(() => result.current.remove("ph-1"));
+    await waitFor(() => expect(result.current.storageLow).toBe(false));
+  });
+
   it("says why another refusal kept nothing", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });
