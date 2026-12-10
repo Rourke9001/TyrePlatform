@@ -218,6 +218,7 @@
       "app.create_combination_at",
       "app.create_inspection_task",
       "app.dismiss_composition_observation",
+      "app.dismiss_tyre_difference",
       "app.dispatch_tyre",
       "app.dispose_tyre",
       "app.end_combination_at",
@@ -321,10 +322,11 @@
   "TY022": {
     "source": "db",
     "httpStatus": 422,
-    "meaning": "a composition observation refused: already resolved, stale, on a voided capture, or naming a composition the register cannot be moved to (TYRE-75)",
+    "meaning": "a composition observation or a tyre report refused: already resolved, stale, on a voided capture, not the report listed, or naming a composition the register cannot be moved to (TYRE-75, TYRE-448)",
     "raisedBy": [
       "app.apply_composition_observation",
-      "app.dismiss_composition_observation"
+      "app.dismiss_composition_observation",
+      "app.dismiss_tyre_difference"
     ]
   },
   "TY023": {

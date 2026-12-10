@@ -20,15 +20,18 @@ import (
 // section names its own (U18). Money is null when hidden or unvalued, and
 // moneyVisible says which (U36).
 type dashboardBody struct {
-	AsAt                      time.Time                `json:"asAt"`
-	MoneyVisible              bool                     `json:"moneyVisible"`
-	Scope                     scopeJSON                `json:"scope"`
-	ValueAtRisk               valueAtRiskJSON          `json:"valueAtRisk"`
-	Estate                    estateRowJSON            `json:"estate"`
-	Exceptions                exceptionSummaryJSON     `json:"exceptions"`
-	BelowThreshold            belowThresholdJSON       `json:"belowThreshold"`
-	Units                     unitStatusSummaryJSON    `json:"units"`
-	OverdueTasks              int64                    `json:"overdueTasks"`
+	AsAt           time.Time             `json:"asAt"`
+	MoneyVisible   bool                  `json:"moneyVisible"`
+	Scope          scopeJSON             `json:"scope"`
+	ValueAtRisk    valueAtRiskJSON       `json:"valueAtRisk"`
+	Estate         estateRowJSON         `json:"estate"`
+	Exceptions     exceptionSummaryJSON  `json:"exceptions"`
+	BelowThreshold belowThresholdJSON    `json:"belowThreshold"`
+	Units          unitStatusSummaryJSON `json:"units"`
+	OverdueTasks   int64                 `json:"overdueTasks"`
+	// FR-EXC-029: the pending rig reports and tyre reports together. The
+	// pre-TYRE-448 name is kept, so an office tab open across a release and
+	// a web older than its API keep reading it (spec, Lead's call 24).
 	PendingCompositionReports int64                    `json:"pendingCompositionReports"`
 	InflationCompliance       inflationComplianceJSON  `json:"inflationCompliance"`
 	TreadDistribution         []treadBandJSON          `json:"treadDistribution"`
@@ -200,13 +203,18 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 		return fmt.Errorf("counting overdue tasks: %w", err)
 	}
 
+	// Each kind from its one definition: the rig reports' predicate and the
+	// tyre reports' view (000076). A rig is homed on its motive, a tyre report
+	// on the reading's unit.
 	if err := tx.QueryRow(ctx, `
-		SELECT count(*)::bigint
-		  FROM app.inspection_warning w
-		  JOIN app.inspection i  ON i.id = w.inspection_id
-		  JOIN app.combination c ON c.id = i.combination_id
-		 WHERE `+pendingObservationWhere+unitScope(a, "c.motive_vehicle_id"), depot).Scan(&out.PendingCompositionReports); err != nil {
-		return fmt.Errorf("counting pending composition reports: %w", err)
+		SELECT (SELECT count(*)
+		          FROM app.inspection_warning w
+		          JOIN app.inspection i  ON i.id = w.inspection_id
+		          JOIN app.combination c ON c.id = i.combination_id
+		         WHERE `+pendingObservationWhere+unitScope(a, "c.motive_vehicle_id")+`)
+		     + (SELECT count(*) FROM app.v_tyre_difference d
+		         WHERE true`+unitScope(a, "d.vehicle_id")+`)`, depot).Scan(&out.PendingCompositionReports); err != nil {
+		return fmt.Errorf("counting pending reported differences: %w", err)
 	}
 
 	if out.InflationCompliance, err = loadInflationCompliance(ctx, tx, a, depot, from, to); err != nil {

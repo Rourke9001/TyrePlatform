@@ -338,6 +338,10 @@ Return to stock does. The request names a day, not an instant
 (`docs/superpowers/specs/2026-12-09-depot-transfer-and-depot-list-by-purpose-design.md`,
 Lead's call 1).
 
+TYRE-448, 10 Dec 2026: `POST /api/tyre-differences/{id}/dismiss`
+(`dismissTyreDifference`) takes `{note}` and answers 204 with no body, as
+the rig report's dismissal does.
+
 No create sets a `Location` header, but not for decision 9's reason.
 `GET /api/vehicles/{id}` has existed since TYRE-92 (2 Sep 2026). It is still
 the only by-id read among the resources these ten writes create. Users,
