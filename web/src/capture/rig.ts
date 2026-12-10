@@ -139,10 +139,11 @@ export function deriveProgress(
   const doneCount = units.reduce((n, u) => n + u.done, 0);
   const totalPositions = units.reduce((n, u) => n + u.total, 0);
 
-  // Recomputed from the readings, not read off draft.positions[].warnings,
-  // since those are written only when a position finishes. Banded on
-  // treadsRead: requiring pressure too would hide FR-INS-036 on a
-  // tread-complete cell.
+  // Recomputed from the readings, not read off draft.positions[].warnings:
+  // those are the record's responses (FR-INS-040), judged on the clock of
+  // the sheet that saved them, and the diagram bands every cell on one
+  // clock. Banded on treadsRead: requiring pressure too would hide
+  // FR-INS-036 on a tread-complete cell.
   function severityOf(cell: string): Severity {
     const saved = draft?.positions[cell];
     const r = byCell.get(cell);
