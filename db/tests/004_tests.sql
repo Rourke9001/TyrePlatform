@@ -21869,7 +21869,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL 93b: two units on one sheet, each with even pairs, raise %, not none and none', got;
   END IF;
   -- The row's subject is the outer tyre, so a pair with none on record there
-  -- raises nothing.
+  -- raises nothing (B7 spec U20).
   u_d := pg_temp.t93_unit('d');
   PERFORM pg_temp.t93_sheet(u_d, at,
     (SELECT jsonb_agg(jsonb_build_object('unit', u_d, 'code', r.code, 'tread', r.tread, 'tyre', r.tyre))
