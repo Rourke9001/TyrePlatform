@@ -21183,6 +21183,43 @@ DROP FUNCTION pg_temp.t91_says(text, text, text);
 DROP FUNCTION pg_temp.t91_pos(text);
 DROP FUNCTION pg_temp.t91_tyre(text, app.tyre_state, uuid);
 
+\echo '== 92. TYRE-448: damage types are tenant configuration, a driver''s tyre report is a server warning that leaves the list by a fitment change or a dismissal with a reason, and FR-EXC-028 names the damage type (FR-INS-024, FR-INS-027, FR-EXC-028, FR-EXC-029, E-57, E-59, U287, rule 1, rule 3, rule 5; as BAC, staged cases rolled back)'
+
+-- The whole answer, exact: two refusals share each code, so the message is
+-- the assertion (docs/lessons.md, 2026-09-01).
+CREATE FUNCTION pg_temp.t92_says(p_case text, p_sql text, p_want text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text;
+BEGIN
+  got := pg_temp.t76_try(p_sql);
+  IF got IS DISTINCT FROM p_want THEN
+    RAISE EXCEPTION 'FAIL %: answered "%", not "%"', p_case, got, p_want;
+  END IF;
+END $fn$;
+
+\echo '== 92a. each fixture tenant holds damage_types once, at -infinity, at the default list (E-57, U287 item 4(a))'
+BEGIN;
+DO $$
+DECLARE t uuid; n int; v jsonb;
+        want constant jsonb := '["Cut", "Bulge", "Puncture", "Uneven wear", "Other"]';
+BEGIN
+  -- seed_policy.py seeds this list and 000076 backfills it, so one check
+  -- holds both to the default.
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    SELECT count(*), min(c.value::text)::jsonb INTO n, v FROM app.configuration c
+     WHERE c.tenant_id = t AND c.key = 'damage_types' AND c.effective_from = '-infinity';
+    IF n <> 1 OR v IS DISTINCT FROM want
+       OR (SELECT count(*) FROM app.configuration c WHERE c.tenant_id = t AND c.key = 'damage_types') <> 1 THEN
+      RAISE EXCEPTION 'FAIL 92a: tenant % holds % damage_types rows at -infinity reading %, not one row reading %', t, n, v, want;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  92a each fixture tenant holds damage_types once at -infinity, at the default list';
+END $$;
+ROLLBACK;
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
