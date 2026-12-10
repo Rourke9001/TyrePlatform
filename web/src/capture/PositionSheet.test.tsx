@@ -1368,6 +1368,21 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     },
   );
 
+  // TYRE-448, FR-INS-039: "Next: photo" inside the pressure hold answers the
+  // ask, and the hold firing after it leaves that answer standing.
+  it("14c. under mandatory a Next: photo inside the pressure hold keeps the ask answered", async () => {
+    const user = userFor();
+    const onChange = vi.fn<(p: DraftPosition) => void>();
+    const onDone = vi.fn<(p: DraftPosition) => void>();
+    render(sheet(sheetCtx({ photoRequirement: "mandatory" }), { onChange, onDone }));
+    await enter(user, ["9", "9", "9"], "800");
+    await user.click(screen.getByRole("button", { name: "Next: photo ›" }));
+    await advance(500);
+    expect(codes(onChange.mock.lastCall?.[0])).toEqual([["FR-INS-039", "ACKNOWLEDGED"]]);
+    expect(screen.getByText("Photo needed")).toBeInTheDocument();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
   it("15. a photograph still being kept holds the sheet open past the pressure hold", async () => {
     const user = userFor();
     const onDone = vi.fn<(p: DraftPosition) => void>();
