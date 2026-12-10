@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { PhotoCapture, type Photo } from "./PhotoCapture";
+import { PhotoCapture, PhotoInput, type Photo } from "./PhotoCapture";
 import css from "./PhotoCapture.css?raw";
 
 const photos: Photo[] = [
@@ -151,5 +151,29 @@ describe("PhotoCapture", () => {
     expect(rule(".tr-photos__take")).toContain("min-height: var(--target-glove)");
     expect(rule(".tr-photo__remove")).toContain("width: var(--target-glove)");
     expect(rule(".tr-photo__remove")).toContain("height: var(--target-glove)");
+  });
+});
+
+// TYRE-448: the tyre sheet's Photo button opens the camera through the same
+// input in one tap (spec D4). fireEvent, as above: the camera input never
+// takes `multiple`, and a cancelled camera sends a change with no file.
+describe("PhotoInput", () => {
+  it("opens the rear camera for one file and hands on what there is room for", () => {
+    const onAdd = vi.fn<(files: File[]) => void>();
+    const { container } = render(<PhotoInput room={2} onAdd={onAdd} />);
+    const input = picker(container);
+    expect(input).toHaveAttribute("accept", "image/*");
+    expect(input).toHaveAttribute("capture", "environment");
+    expect(input).not.toHaveAttribute("multiple");
+    const [a, b, c] = [file("a.jpg"), file("b.jpg"), file("c.jpg")];
+    fireEvent.change(input, { target: { files: [a, b, c] } });
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith([a, b]);
+  });
+
+  it("hands on nothing when the camera is cancelled", () => {
+    const onAdd = vi.fn<(files: File[]) => void>();
+    const { container } = render(<PhotoInput room={2} onAdd={onAdd} />);
+    fireEvent.change(picker(container), { target: { files: [] } });
+    expect(onAdd).not.toHaveBeenCalled();
   });
 });

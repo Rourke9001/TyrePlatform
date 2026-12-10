@@ -303,9 +303,7 @@ const managerOnlyUi = [
   "TabPanel",
   "Timeline",
   "KeyValue",
-  "PhotoCapture",
   "PhotoGallery",
-  "DamageNote",
 ];
 const entryForbidden = {
   group: [

@@ -19,7 +19,7 @@ const types = [
 describe("DamageNote", () => {
   it("offers the caller's damage types as one choice", async () => {
     const user = userEvent.setup();
-    const onTypeChange = vi.fn<(value: string) => void>();
+    const onTypeChange = vi.fn<(value: string | null) => void>();
     render(
       <DamageNote
         types={types}
@@ -77,7 +77,7 @@ describe("DamageNote", () => {
     render(
       <DamageNote
         types={types}
-        type={null}
+        type="CUT"
         onTypeChange={vi.fn()}
         note="Sidewall"
         onNoteChange={onNoteChange}
@@ -87,6 +87,43 @@ describe("DamageNote", () => {
     expect(note).toHaveValue("Sidewall");
     await user.type(note, "!");
     expect(onNoteChange).toHaveBeenLastCalledWith("Sidewall!");
+  });
+
+  // U287 item 4(b): the note shows once a type is chosen, and tapping the
+  // chosen type removes the damage.
+  it("shows the note only once a type is chosen", () => {
+    const { rerender } = render(
+      <DamageNote
+        types={types}
+        type={null}
+        onTypeChange={vi.fn()}
+        note=""
+        onNoteChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("textbox", { name: "Note (optional)" })).toBeNull();
+    rerender(
+      <DamageNote types={types} type="CUT" onTypeChange={vi.fn()} note="" onNoteChange={vi.fn()} />,
+    );
+    expect(screen.getByRole("textbox", { name: "Note (optional)" })).toBeInTheDocument();
+  });
+
+  it("removes the damage when the chosen type is tapped again", async () => {
+    const user = userEvent.setup();
+    const onTypeChange = vi.fn<(value: string | null) => void>();
+    render(
+      <DamageNote
+        types={types}
+        type="CUT"
+        onTypeChange={onTypeChange}
+        note=""
+        onNoteChange={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("radio", { name: "Cut" }));
+    expect(onTypeChange).toHaveBeenLastCalledWith(null);
+    await user.click(screen.getByRole("radio", { name: "Bulge" }));
+    expect(onTypeChange).toHaveBeenLastCalledWith("BULGE");
   });
 
   it("passes unknown props to its root", () => {
@@ -109,13 +146,7 @@ describe("DamageNote", () => {
   // this reads the sheets that size them.
   it("sizes every control for gloves", () => {
     render(
-      <DamageNote
-        types={types}
-        type={null}
-        onTypeChange={vi.fn()}
-        note=""
-        onNoteChange={vi.fn()}
-      />,
+      <DamageNote types={types} type="CUT" onTypeChange={vi.fn()} note="" onNoteChange={vi.fn()} />,
     );
     expect(screen.getByRole("radiogroup", { name: "Damage type" })).toHaveClass("tr-chips--glove");
     expect(screen.getByRole("textbox", { name: "Note (optional)" }).parentElement).toHaveClass(
