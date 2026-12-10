@@ -177,6 +177,50 @@ export type AddPhotoResult =
         | "write_failed";
     };
 
+export type AddPhotoFailure = Extract<AddPhotoResult, { ok: false }>["reason"];
+
+export interface HeldPhoto {
+  clientUuid: string;
+  bytes: ArrayBuffer;
+}
+
+// The open draft's photographs at one cell, oldest first, for the tyre
+// sheet's thumbnails (spec D4).
+export async function heldPhotosAt(vehicleId: string, positionId: string): Promise<HeldPhoto[]> {
+  const draft = await loadDraft();
+  if (!draft) return [];
+  const rows = await photoTable()
+    .where("[inspectionClientUuid+vehicleId+positionId]")
+    .equals([draft.clientUuid, vehicleId, positionId])
+    .toArray();
+  return rows
+    .sort((a, b) => a.addedAt - b.addedAt)
+    .map((r) => ({ clientUuid: r.clientUuid, bytes: r.bytes }));
+}
+
+// The sheet's Remove: only a photograph still with its draft. One the
+// outbox has released is the driver's work in flight (discardPhoto's rule).
+export async function removeHeldPhoto(clientUuid: string): Promise<void> {
+  await db.transaction("rw", photoTable(), async () => {
+    const row = await photoTable().get(clientUuid);
+    if (!row) return;
+    if (row.state !== "held") {
+      throw new Error(
+        "Only a photograph still with its inspection on this phone can be removed here.",
+      );
+    }
+    await photoTable().delete(clientUuid);
+  });
+}
+
+// The review's counts by cell, through the cell index, so no bytes load.
+export async function heldPhotoCounts(inspectionClientUuid: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const { cell } of await cellsOf(inspectionClientUuid))
+    out.set(cell, (out.get(cell) ?? 0) + 1);
+  return out;
+}
+
 // A photograph for the open draft's cell, refused with a reason rather than
 // a throw. Compression and the room check run outside the transaction, since
 // an await on anything but IndexedDB commits a Dexie transaction; the

@@ -66,6 +66,9 @@ export interface CaptureConfig {
   photoMaxPerPosition?: number;
   photoMaxDimensionPx?: number;
   photoJpegQualityPct?: number;
+  // FR-INS-024 as revised by E-57 (TYRE-448): the tenant's damage types,
+  // optional for the same reason.
+  damageTypes?: string[];
 }
 
 // FR-INS-062: the rig a CONTROLLER set, for the driver to confirm before

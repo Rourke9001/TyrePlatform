@@ -7,7 +7,7 @@ import { SUBJECT_KEY, sender } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, loadDraft, savePosition, startDraft } from "./draft";
+import { clearDraft, db, loadDraft, savePosition, startDraft, type Draft } from "./draft";
 import {
   attemptSend,
   classify,
@@ -64,6 +64,8 @@ async function queueOne(opts: { fleetNumber?: string | null } = {}) {
     pressureKpa: 800,
     pressureTemperature: "COLD",
     damageFlag: false,
+    damageType: null,
+    tyreDiffers: false,
     note: null,
     seconds: 6,
     warnings: [],
@@ -348,6 +350,8 @@ describe("the outbox", () => {
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 2,
       warnings: [],
@@ -560,6 +564,7 @@ describe("the driver stamp (U104)", () => {
         startedAt: "2026-09-30T06:00:00Z",
         driverSubject: "oid-other",
         legacy: false,
+        tally: { kind: "count", fleetNumber: null, read: 0 },
       },
       entries: 2,
       photos: 0,
@@ -694,9 +699,31 @@ describe("readHeldWork (TYRE-154)", () => {
         startedAt: "2026-11-19T06:00:00Z",
         driverSubject: "oid-someone-else",
         legacy: false,
+        tally: { kind: "count", fleetNumber: null, read: 0 },
       },
       entries: 1,
       photos: 0,
+    });
+  });
+
+  // Red team M10: a draft row whose units or absentSpares is not a list
+  // still reads, so no screen that asks what is held fails on it.
+  it("reads a malformed draft's tally as none rather than rejecting", async () => {
+    await startDraft({
+      driverSubject: "oid-someone-else",
+      vehicleId: "v9",
+      taskId: null,
+      startedAt: "2026-11-19T06:00:00Z",
+    });
+    const row = await db.drafts.get("current");
+    await db.drafts.put({
+      key: "current",
+      draft: { ...row!.draft, units: {}, absentSpares: {} } as unknown as Draft,
+    });
+    expect((await readHeldWork()).draft?.tally).toEqual({
+      kind: "count",
+      fleetNumber: null,
+      read: 0,
     });
   });
 
@@ -827,6 +854,7 @@ describe("readHeldDraft (TYRE-319)", () => {
       startedAt: "2026-11-20T06:00:00.000Z",
       driverSubject: DRIVER,
       legacy: false,
+      tally: { kind: "count", fleetNumber: "BAC039SP", read: 0 },
     });
   });
 

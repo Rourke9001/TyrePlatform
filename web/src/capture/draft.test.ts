@@ -12,6 +12,7 @@ import {
   repointTask,
   saveHeader,
   savePosition,
+  saveUnits,
   startDraft,
   unmarkSpareAbsent,
 } from "./draft";
@@ -58,6 +59,8 @@ describe("the draft buffer", () => {
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 6,
       warnings: [],
@@ -87,6 +90,8 @@ describe("the draft buffer", () => {
       pressureKpa: 750,
       pressureTemperature: "COLD",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 5,
       warnings: [{ code: "FR-INS-037", response: "ACKNOWLEDGED", enteredValue: "750" }],
@@ -161,6 +166,8 @@ describe("the draft buffer", () => {
       pressureKpa: 750,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 4,
       warnings: [],
@@ -230,6 +237,8 @@ describe("the draft buffer", () => {
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 4,
       warnings: [],
@@ -242,6 +251,82 @@ describe("the draft buffer", () => {
     expect(reloaded?.fleetNumber).toBeNull();
     expect(Array.isArray(reloaded?.absentSpares)).toBe(true);
     expect(reloaded?.positions[cellKey("v1", "p1")].treads).toEqual([9, 9, 10]);
+  });
+
+  // Review Focus 2: a draft written before TYRE-448 reopens with no damage,
+  // the toggle off and no unit summary (Lead's call 13).
+  it("reads a draft written before damage, the tyre flag and the unit summary existed", async () => {
+    await db.drafts.put({
+      key: "current",
+      draft: {
+        clientUuid: "c1",
+        vehicleId: "v1",
+        fleetNumber: "H14",
+        combinationId: null,
+        observedMemberVehicleIds: [],
+        taskId: null,
+        startedAt: "2026-12-09T08:00:00Z",
+        odometerKm: null,
+        comment: null,
+        defectReport: null,
+        positions: {
+          [cellKey("v1", "p1")]: {
+            positionId: "p1",
+            vehicleId: "v1",
+            tyreId: "t1",
+            treads: [9, 9, 10],
+            pressureKpa: null,
+            pressureTemperature: "UNKNOWN",
+            damageFlag: true,
+            note: "old",
+            seconds: 4,
+            warnings: [],
+          },
+        },
+        warnings: [],
+        absentSpares: [],
+        driverSubject: DRIVER,
+        legacy: false,
+      } as unknown as Draft,
+    });
+    const reloaded = await loadDraft();
+    expect(reloaded?.units).toBeNull();
+    const p = reloaded?.positions[cellKey("v1", "p1")];
+    expect(p?.damageType).toBeNull();
+    expect(p?.tyreDiffers).toBe(false);
+    expect(p?.damageFlag).toBe(false);
+  });
+
+  it("writes the unit summary and keeps every position", async () => {
+    await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "h",
+      taskId: null,
+      startedAt: "2026-12-10T06:00:00Z",
+    });
+    const position: DraftPosition = {
+      positionId: "p1",
+      vehicleId: "h",
+      tyreId: null,
+      treads: [9, 9, 10],
+      pressureKpa: null,
+      pressureTemperature: "UNKNOWN",
+      damageFlag: true,
+      damageType: "Cut",
+      tyreDiffers: true,
+      note: "deep",
+      seconds: 4,
+      warnings: [],
+    };
+    await savePosition(position);
+    const units = [
+      { vehicleId: "h", fleetNumber: "H14", positions: 10 },
+      { vehicleId: "a", fleetNumber: "LINK-A", positions: 8 },
+    ];
+    await saveUnits(units);
+    const reloaded = await loadDraft();
+    expect(reloaded?.units).toEqual(units);
+    expect(reloaded?.positions[cellKey("h", "p1")]).toEqual(position);
   });
 
   it("reports no draft once cleared", async () => {
@@ -276,6 +361,8 @@ describe("the draft buffer", () => {
       pressureKpa: 750,
       pressureTemperature: "COLD",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 5,
       warnings: [],
@@ -300,6 +387,7 @@ describe("the draft buffer", () => {
         "absentSpares",
         "driverSubject",
         "legacy",
+        "units",
       ].sort(),
     );
   });
@@ -408,6 +496,8 @@ describe("the draft buffer", () => {
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 6,
       warnings: [],
@@ -443,6 +533,8 @@ describe("the draft buffer", () => {
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 6,
       warnings: [],
@@ -470,6 +562,8 @@ describe("the draft buffer", () => {
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: 6,
       warnings: [],
@@ -543,7 +637,8 @@ describe("the version 3 upgrade (TYRE-152)", () => {
     await db.open();
 
     expect(db.verno).toBe(3);
-    expect(await loadDraft()).toEqual(draft);
+    // The draft as written, read with no unit summary (TYRE-448).
+    expect(await loadDraft()).toEqual({ ...draft, units: null });
     expect(await db.table("outbox").toArray()).toEqual([entry]);
     expect(await db.table("photos").count()).toBe(0);
   });

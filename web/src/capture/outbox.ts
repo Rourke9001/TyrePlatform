@@ -14,6 +14,7 @@ import {
   releasePhotos,
 } from "./photoQueue";
 import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
+import { draftTally, type DraftTally } from "./tally";
 
 export type OutboxState = "queued" | "sending" | "failed";
 
@@ -332,6 +333,8 @@ export interface HeldDraft {
   startedAt: string;
   driverSubject: string | null;
   legacy: boolean;
+  // Today's count of what the draft holds (spec D7).
+  tally: DraftTally;
 }
 
 export interface HeldWork {
@@ -344,7 +347,15 @@ export interface HeldWork {
 function heldDraftOf(draft: Draft | undefined): HeldDraft | null {
   if (draft === undefined) return null;
   const { vehicleId, taskId, fleetNumber, startedAt, driverSubject, legacy } = draft;
-  return { vehicleId, taskId, fleetNumber, startedAt, driverSubject, legacy };
+  return {
+    vehicleId,
+    taskId,
+    fleetNumber,
+    startedAt,
+    driverSubject,
+    legacy,
+    tally: draftTally(draft),
+  };
 }
 
 // Rejects on a failed read, as readHeldWork does.

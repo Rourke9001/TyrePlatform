@@ -130,6 +130,8 @@ export function PositionSheet({
       pressureKpa: from.pressureKpa,
       pressureTemperature: "UNKNOWN",
       damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
       note: null,
       seconds: carried.current + Math.round((Date.now() - openedAt) / 1000),
       warnings: recorded,

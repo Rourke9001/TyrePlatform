@@ -596,6 +596,7 @@ describe("the carry-on row (TYRE-319)", () => {
     startedAt: AT,
     driverSubject: DRIVER,
     legacy: false,
+    tally: { kind: "count" as const, fleetNumber: "H1", read: 0 },
   };
 
   beforeEach(async () => {

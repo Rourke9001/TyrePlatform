@@ -1,13 +1,13 @@
 import Dexie, { type EntityTable } from "dexie";
 
-import type { WarningCode } from "./warnings";
+import type { RecordedCode } from "./warnings";
 
 // FR-INS-040/DR-021: the code, value and response. Null when the driver
 // left without answering; app.inspection_warning.response is nullable with
 // no CHECK precisely so absence is recorded as absence
 // (000022_inspection_warning).
 export interface RecordedWarning {
-  code: WarningCode;
+  code: RecordedCode;
   enteredValue: string | null;
   response: "ACKNOWLEDGED" | "CONFIRMED" | null;
 }
@@ -32,7 +32,14 @@ export interface DraftPosition {
   treads: (number | null)[];
   pressureKpa: number | null;
   pressureTemperature: "HOT" | "COLD" | "UNKNOWN";
+  // FR-INS-024 as revised by E-57: the type from the tenant's list, as the
+  // driver saw it. damageFlag is true exactly when one is chosen, and the
+  // note is kept only with one (spec D3).
   damageFlag: boolean;
+  damageType: string | null;
+  // FR-INS-027 as revised by E-59: "Not the tyre I expected". It names no
+  // tyre and changes no reading (U287 item 4(c)).
+  tyreDiffers: boolean;
   note: string | null;
   // NFR-OBS-007: median time-per-position, measured rather than assumed. It
   // cannot be retrofitted onto inspections already captured, which is why it
@@ -71,6 +78,17 @@ export interface Draft {
   // Written before the stamp existed; version 2 marked it. Only such a row
   // sends under whoever is signed in.
   legacy: boolean;
+  // Null until capture has the rig's context, and on a draft written before
+  // the field existed (TYRE-448).
+  units: DraftUnit[] | null;
+}
+
+// Today's per-unit totals, written when capture holds the rig's context,
+// since /my may not (spec D7, Lead's call 15).
+export interface DraftUnit {
+  vehicleId: string;
+  fleetNumber: string;
+  positions: number;
 }
 
 // The single row's fixed key. One in-progress inspection, whose lifetime is
@@ -129,8 +147,15 @@ export const db = database;
 // newer write win a collision.
 function byCell(positions: Record<string, DraftPosition>): Record<string, DraftPosition> {
   const out: Record<string, DraftPosition> = {};
-  for (const p of Object.values(positions)) out[cellKey(p.vehicleId, p.positionId)] = p;
+  for (const p of Object.values(positions)) out[cellKey(p.vehicleId, p.positionId)] = withDamage(p);
   return out;
+}
+
+// A position written before TYRE-448 has no type and no flag; its old
+// damageFlag had no type behind it, so it reads as no damage (Lead's call 13).
+function withDamage(p: DraftPosition): DraftPosition {
+  const damageType = p.damageType ?? null;
+  return { ...p, damageType, damageFlag: damageType !== null, tyreDiffers: p.tyreDiffers ?? false };
 }
 
 // One JSON blob under no schema: a draft written before a field existed
@@ -145,6 +170,7 @@ function normalise(draft: Draft): Draft {
     absentSpares: draft.absentSpares ?? [],
     driverSubject: draft.driverSubject ?? null,
     legacy: draft.legacy ?? false,
+    units: draft.units ?? null,
   };
 }
 
@@ -189,6 +215,7 @@ export async function startDraft(init: {
     absentSpares: [],
     driverSubject: init.driverSubject,
     legacy: false,
+    units: null,
   };
   await db.drafts.put({ key: DRAFT_KEY, draft });
   return draft;
@@ -226,6 +253,10 @@ export async function saveHeader(patch: {
   warnings?: RecordedWarning[];
 }): Promise<void> {
   await mutate((draft) => ({ ...draft, ...patch }));
+}
+
+export async function saveUnits(units: DraftUnit[]): Promise<void> {
+  await mutate((draft) => ({ ...draft, units }));
 }
 
 // TYRE-323 (U147 B7): "Carry on for this task" files the readings already
