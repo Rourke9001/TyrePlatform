@@ -273,6 +273,9 @@ export function PositionSheet({
   // them (spec D4). The step a clean tyre reaches by itself under mandatory
   // records the ask unanswered until the driver acts (red team I3).
   function showStep(answered: boolean) {
+    // A hold armed before the step would, firing on it, write the ask
+    // unanswered over this answer (TYRE-448).
+    window.clearTimeout(timer.current);
     if (answered) setAcknowledged(true);
     answer(recordWarnings(warnings, true, answered));
     onChange(snapshot(state));
@@ -290,7 +293,7 @@ export function PositionSheet({
 
   useEffect(() => {
     onHold.current = (atField, expected) => {
-      if (state.field !== atField) return;
+      if (stepShown || state.field !== atField) return;
       // The prototype's holdThenAdvance guard, and the reason a fourth
       // pressure digit or a correction typed inside the beat is never
       // swallowed: if the value moved, the driver is still working.
