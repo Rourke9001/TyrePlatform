@@ -1404,6 +1404,49 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expect(onDone).toHaveBeenCalledOnce();
   });
 
+  // TYRE-448: the ways on to the next tyre wait for a photograph being kept,
+  // so what came of it is shown on the sheet it was taken from.
+  it("15b. the step's Next tyre and the keypad's Done wait for a photograph being kept", async () => {
+    const user = userFor();
+    let settle: (r: Awaited<ReturnType<typeof queue.addPhoto>>) => void = () => undefined;
+    vi.spyOn(queue, "addPhoto").mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    const onDone = vi.fn<(p: DraftPosition) => void>();
+    const { container, unmount } = render(
+      sheet(sheetCtx({ photoRequirement: "on_exception" }), { onDone }),
+    );
+    await enter(user, ["3", "3", "4"], "800");
+    await user.click(screen.getByRole("button", { name: "Next: photo ›" }));
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no camera input");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+    await advance(0);
+    const next = screen.getByRole("button", { name: /^Next tyre/ });
+    expect(next).toBeDisabled();
+    settle({ ok: false, reason: "undecodable" });
+    await advance(0);
+    expect(
+      screen.getByText("The phone could not read that photo. Take it again."),
+    ).toBeInTheDocument();
+    expect(next).toBeEnabled();
+    unmount();
+
+    const { container: plain } = render(sheet(sheetCtx(), { onDone }));
+    const camera = plain.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!camera) throw new Error("no camera input");
+    fireEvent.change(camera, { target: { files: [new File(["x"], "b.jpg")] } });
+    await enter(user, ["9", "9", "9"], "800");
+    await advance(500);
+    const done = screen.getByRole("button", { name: /done ›/i });
+    expect(done).toBeDisabled();
+    settle({ ok: false, reason: "limit" });
+    await advance(0);
+    expect(done).toBeEnabled();
+    await user.click(done);
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
   it("13. closing the step a clean tyre reached by itself answers the ask", async () => {
     const user = userFor();
     const onChange = vi.fn<(p: DraftPosition) => void>();
