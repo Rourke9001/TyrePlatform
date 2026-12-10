@@ -1,6 +1,7 @@
 import type { ExceptionRecord } from "../api/exceptions";
 import {
   absenceLabel,
+  damageDetailText,
   exceptionClosureLabel,
   subjectPositionLabel,
   TIMELINE_WORDS,
@@ -33,7 +34,13 @@ export function recordSubject(r: ExceptionRecord): string {
 // M1); FR-EXC-015's last seen beside when the platform raised it.
 export function recordMeasureLine(r: ExceptionRecord, formatInstant: Instant): string {
   const e = r.exception;
-  return `Measure against threshold: ${measureText(e)}. Last seen ${formatInstant(e.observedAt)}. Raised ${formatInstant(e.raisedAt)}.`;
+  // FR-EXC-028 measures nothing; its record says what the driver saw (U287
+  // item 4(f)).
+  const what =
+    e.ruleCode === "FR-EXC-028"
+      ? damageDetailText(e.detail)
+      : `Measure against threshold: ${measureText(e)}.`;
+  return `${what} Last seen ${formatInstant(e.observedAt)}. Raised ${formatInstant(e.raisedAt)}.`;
 }
 
 export interface Worded {

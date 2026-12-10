@@ -355,3 +355,52 @@ describe("ExceptionRecord's photographs", () => {
     expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
 });
+
+// TYRE-448 (spec D2, D6): an asked-for photograph that has not arrived.
+describe("ExceptionRecord's owed photograph", () => {
+  function serve(body: unknown) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) =>
+        Promise.resolve(
+          requestedUrl(input) === "/api/exceptions/r1"
+            ? respond(200, body)
+            : respond(404, { code: "not_found", message: "no" }),
+        ),
+      ),
+    );
+  }
+
+  it("says the photograph has not arrived", async () => {
+    serve({ ...OPEN, photos: [], photoOwed: ["5"] });
+    render(["ViewFleet"]);
+    const card = await screen.findByRole("region", { name: "Photographs" });
+    expect(card).toHaveTextContent("Photo asked for, not received");
+  });
+
+  it("names the position on a record that spans two", async () => {
+    serve({
+      ...OPEN,
+      exception: { ...OPEN.exception, positionCode: "5", positionCode2: "6" },
+      photos: [],
+      photoOwed: ["5"],
+    });
+    render(["ViewFleet"]);
+    const card = await screen.findByRole("region", { name: "Photographs" });
+    expect(card).toHaveTextContent("Position 5: photo asked for, not received");
+  });
+
+  it("shows the damage type in place of a measure", async () => {
+    serve({
+      ...OPEN,
+      exception: {
+        ...OPEN.exception,
+        ruleCode: "FR-EXC-028",
+        detail: { damage_type: "Cut", note: "deep" },
+      },
+    });
+    render(["ViewFleet"]);
+    expect(await screen.findByText(/^Damage: Cut\. Note: deep\. Last seen/)).toBeInTheDocument();
+    expect(screen.queryByText(/Measure against threshold/)).toBeNull();
+  });
+});

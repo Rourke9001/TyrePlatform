@@ -54,6 +54,10 @@ export interface ExceptionRecord {
   // TYRE-152 (spec D5, Lead's call 3): optional because a new web build can
   // meet an older API that sends none; read as photos ?? [].
   photos?: ExceptionPhoto[];
+  // TYRE-448 (spec D2): the record's position codes whose reading in the
+  // inspection it was last seen on asked for a photograph that has not
+  // arrived; optional for the same reason.
+  photoOwed?: string[];
 }
 
 export function fetchException(id: string): Promise<ExceptionRecord> {

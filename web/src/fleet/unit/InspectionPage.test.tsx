@@ -843,3 +843,60 @@ describe("the inspection page's photographs", () => {
     expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
 });
+
+// TYRE-448 (spec D6, U287 item 4(e)): an asked-for photograph that has not
+// arrived, and the words for the tyre report and the ask.
+describe("the inspection page's owed photographs", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const at = "2026-11-20T08:02:00Z";
+  const body = inspectionDetail({
+    readings: [
+      inspectionReading({ positionId: "p1", positionCode: "1", photoAsked: true, photos: [] }),
+      inspectionReading({
+        positionId: "p2",
+        positionCode: "2",
+        sequence: 2,
+        photoAsked: true,
+        photos: [{ id: "ph1", capturedAt: at, sizeBytes: 10 }],
+      }),
+    ],
+    warnings: [
+      {
+        code: "FR-INS-027",
+        source: "SERVER",
+        enteredValue: "t1",
+        response: null,
+        raisedAt: at,
+        positionCode: "1",
+      },
+      {
+        code: "FR-INS-039",
+        source: "CLIENT",
+        enteredValue: null,
+        response: "ACKNOWLEDGED",
+        raisedAt: at,
+        positionCode: "1",
+      },
+    ],
+  });
+
+  it("says an asked-for photograph has not arrived, and shows one that has", async () => {
+    serve(() => Promise.resolve(respond(200, body)));
+    renderPage();
+    expect(await screen.findByText("Photo asked for, not received")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show 1 photo" })).toBeInTheDocument();
+  });
+
+  it("names the tyre report and the ask in the warnings", async () => {
+    serve(() => Promise.resolve(respond(200, body)));
+    renderPage();
+    expect(await screen.findByText("Not the tyre the driver expected")).toBeInTheDocument();
+    expect(screen.getByText("Photo asked for")).toBeInTheDocument();
+  });
+});

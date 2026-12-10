@@ -345,6 +345,8 @@ const INSPECTION_WARNING_LABELS: Record<string, string> = {
   "FR-INS-037": "Pressure off target",
   "FR-INS-041": "Uneven wear across the tread",
   "FR-INS-063": "Rig differs from the register",
+  "FR-INS-027": "Not the tyre the driver expected",
+  "FR-INS-039": "Photo asked for",
   "FR-OFF-016": "Tyre on record changed before the sync",
   "DR-020": "Odometer not taken onto the record",
 };
@@ -352,6 +354,28 @@ const INSPECTION_WARNING_LABELS: Record<string, string> = {
 // A code with no words still shows, so nothing the driver saw is hidden.
 export function inspectionWarningLabel(code: string): string {
   return INSPECTION_WARNING_LABELS[code] ?? `Other warning (${code})`;
+}
+
+// TYRE-448 (U287 item 4(e)): an asked-for photograph that has not arrived,
+// named by position on a record that spans two.
+export function photoNotReceivedLabel(positionCode: string | null): string {
+  return positionCode === null
+    ? "Photo asked for, not received"
+    : `Position ${positionCode}: photo asked for, not received`;
+}
+
+// FR-EXC-028's detail (000076): the type as the driver chose it and the
+// note. Only string values are read, since detail is the rule's own shape.
+export function damageDetailText(detail: unknown): string {
+  const read = (key: string): string | null => {
+    if (typeof detail !== "object" || detail === null) return null;
+    const v = (detail as Record<string, unknown>)[key];
+    return typeof v === "string" && v.trim() !== "" ? v : null;
+  };
+  const type = read("damage_type");
+  const note = read("note");
+  const head = type === null ? "Damage noted." : `Damage: ${type}.`;
+  return note === null ? head : `${head} Note: ${note}.`;
 }
 
 const WARNING_RESPONSE_LABELS: Record<string, string> = {

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   absenceLabel,
+  damageDetailText,
+  photoNotReceivedLabel,
   bandRangeLabel,
   basisLabel,
   conditionLabel,
@@ -371,5 +373,28 @@ describe("tyreStatusLabel", () => {
     expect(tyreStatusLabel("RETREAD", 1)).toBe("Retreaded 1 time");
     expect(tyreStatusLabel("RETREAD", 2)).toBe("Retreaded 2 times");
     expect(tyreStatusLabel("OK", 0)).toBe("OK");
+  });
+});
+
+// TYRE-448 (spec D6): the tyre report, the ask, an owed photograph and the
+// damage type in a manager's words.
+describe("the capture slice's office words", () => {
+  it("names the tyre report and the photograph ask", () => {
+    expect(inspectionWarningLabel("FR-INS-027")).toBe("Not the tyre the driver expected");
+    expect(inspectionWarningLabel("FR-INS-039")).toBe("Photo asked for");
+  });
+
+  it("says a photograph was asked for and has not arrived, by position where there are two", () => {
+    expect(photoNotReceivedLabel(null)).toBe("Photo asked for, not received");
+    expect(photoNotReceivedLabel("5")).toBe("Position 5: photo asked for, not received");
+  });
+
+  it("words the damage type and the note", () => {
+    expect(damageDetailText({ damage_type: "Cut", note: "deep" })).toBe("Damage: Cut. Note: deep.");
+    expect(damageDetailText({ damage_type: "Cut", note: null })).toBe("Damage: Cut.");
+    expect(damageDetailText({ note: null })).toBe("Damage noted.");
+    expect(damageDetailText({ note: "deep" })).toBe("Damage noted. Note: deep.");
+    expect(damageDetailText(null)).toBe("Damage noted.");
+    expect(damageDetailText({ damage_type: 3, note: ["x"] })).toBe("Damage noted.");
   });
 });

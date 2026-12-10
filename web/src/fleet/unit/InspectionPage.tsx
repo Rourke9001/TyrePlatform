@@ -3,7 +3,11 @@ import { Link } from "react-router";
 
 import { ApiError } from "../../api/apiError";
 import type { InspectionDetail, InspectionWarning } from "../../api/inspections";
-import { inspectionWarningLabel, warningResponseLabel } from "../../domain/vocabulary";
+import {
+  inspectionWarningLabel,
+  photoNotReceivedLabel,
+  warningResponseLabel,
+} from "../../domain/vocabulary";
 import { formatMm, plural } from "../../format/numbers";
 import { useTenantInstant } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
@@ -241,6 +245,10 @@ function InspectionBody({
             nowrap: true,
             render: (r: InspectionRow) => {
               const count = r.kind === "reading" ? (r.reading.photos ?? []).length : 0;
+              // U287 item 4(e): an asked-for photograph that has not arrived.
+              if (r.kind === "reading" && count === 0 && r.reading.photoAsked === true) {
+                return photoNotReceivedLabel(null);
+              }
               if (r.kind !== "reading" || count === 0) return "None";
               const open = shown.has(r.reading.readingId);
               const readingId = r.reading.readingId;

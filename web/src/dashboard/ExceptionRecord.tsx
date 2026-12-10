@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { ApiError } from "../api/apiError";
 import type { ExceptionRecord as RecordBody } from "../api/exceptions";
 import type { RefusalWording } from "../api/refusal";
-import { absenceLabel, exceptionStateLabel } from "../domain/vocabulary";
+import { absenceLabel, exceptionStateLabel, photoNotReceivedLabel } from "../domain/vocabulary";
 import { RefusalAlert } from "../fleet/RefusalAlert";
 import { useTenantInstant } from "../time/tenantTime";
 import { Badge } from "../ui/Badge";
@@ -137,6 +137,9 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     caption: `Position ${p.positionCode}`,
     meta: formatInstant(p.inspectionAt),
   }));
+  // TYRE-448 (spec D2): an asked-for photograph not yet arrived, judged on
+  // the inspection the record was last seen on.
+  const owed = record.photoOwed ?? [];
 
   return (
     <div className="analytics-page">
@@ -262,9 +265,14 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           move.close.submit(note ?? "");
         }}
       />
-      {photos.length > 0 && (
+      {(photos.length > 0 || owed.length > 0) && (
         <Card title="Photographs">
-          <PhotoShelf photos={photos} />
+          {owed.map((code) => (
+            <p key={code} className="record-line">
+              {photoNotReceivedLabel(e.positionCode2 === null ? null : code)}
+            </p>
+          ))}
+          {photos.length > 0 && <PhotoShelf photos={photos} />}
         </Card>
       )}
       <Card title="Timeline">

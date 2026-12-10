@@ -266,7 +266,7 @@ describe("DashboardTiles", () => {
   // link to a list that would count every depot's reports.
   it("offers the rigs link only when no depot is chosen", () => {
     const { unmount } = renderTiles({}, "d1");
-    const tile = screen.getByRole("article", { name: "Unreconciled rig reports" });
+    const tile = screen.getByRole("article", { name: "Reported differences" });
     expect(within(tile).queryByRole("link")).toBeNull();
     unmount();
     renderTiles();
@@ -302,7 +302,7 @@ describe("DashboardTiles", () => {
     const stale = screen.getByRole("article", { name: "Stale units" });
     expect(within(stale).getByText("2")).toBeInTheDocument();
     expect(within(stale).getByText("1 unknown, never inspected")).toBeInTheDocument();
-    const rigs = screen.getByRole("article", { name: "Unreconciled rig reports" });
+    const rigs = screen.getByRole("article", { name: "Reported differences" });
     expect(within(rigs).getByText("6")).toBeInTheDocument();
     expect(within(rigs).getByRole("link", { name: "See the rigs" })).toHaveAttribute(
       "href",
