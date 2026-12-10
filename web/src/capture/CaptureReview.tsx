@@ -57,6 +57,7 @@ export function CaptureReview({
   onOpen,
   onText,
   onSubmit,
+  submitting = false,
 }: {
   contexts: CaptureContext[];
   draft: Draft;
@@ -79,6 +80,9 @@ export function CaptureReview({
   // review and back finds it as it was.
   onText: (patch: { comment: string | null } | { defectReport: string | null }) => void;
   onSubmit: (patch: { comment: string | null; defectReport: string | null }) => void;
+  // A submit is under way: the draft the boxes write to is queued and then
+  // gone, so what they hold is final (TYRE-448).
+  submitting?: boolean;
 }) {
   const units = completenessByUnit(contexts, doneCells, absentCells);
   const tenantInstant = useTenantInstant();
@@ -226,6 +230,7 @@ export function CaptureReview({
           id={commentId}
           size="glove"
           rows={2}
+          disabled={submitting}
           value={comment}
           onChange={(e) => {
             setComment(e.target.value);
@@ -242,6 +247,7 @@ export function CaptureReview({
           id={defectId}
           size="glove"
           rows={2}
+          disabled={submitting}
           value={defect}
           onChange={(e) => {
             setDefect(e.target.value);
@@ -257,7 +263,7 @@ export function CaptureReview({
         // 000023 refuses an empty readings array, and the outbox reads that
         // refusal as permanent, so an inspection sent with nothing captured
         // could never drain from the queue.
-        disabled={done === 0}
+        disabled={done === 0 || submitting}
         onClick={() => onSubmit({ comment: comment || null, defectReport: defect || null })}
       >
         Submit inspection

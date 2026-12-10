@@ -357,10 +357,12 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     void lifecycle.startDraftAndAdvance(ctx, { ...init, taskId: startTaskId });
   }
 
-  // CR-3: the review's two boxes live in the draft as they are typed, so
-  // opening a tyre or going back to the vehicle unmounts the review and
-  // loses neither (FR-OFF-005).
+  // The review's two boxes live in the draft as they are typed, so opening a
+  // tyre or going back to the vehicle unmounts the review and loses neither
+  // (FR-OFF-005). Once Submit is tapped the queue write takes the draft, so a
+  // later word has no draft to reach (TYRE-448).
   function handleText(patch: { comment: string | null } | { defectReport: string | null }) {
+    if (submitting) return;
     setDraft((d) => (d ? { ...d, ...patch } : d));
     void saveHeader(patch).catch(() => writeFailed());
   }
@@ -602,6 +604,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         }}
         onText={handleText}
         onSubmit={handleSubmit}
+        submitting={submitting}
       />
     );
   } else {
