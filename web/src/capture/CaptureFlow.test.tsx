@@ -506,6 +506,48 @@ describe("CaptureFlow", () => {
     expect(await screen.findByRole("region", { name: "Position 2" })).toBeInTheDocument();
   });
 
+  // CR-3: the review's two boxes are the draft's, so a way into a tyre or
+  // back to the vehicle and out again finds them as typed, and Send carries
+  // them.
+  it("keeps the review's comment and defect report through a tyre opened from its row", async () => {
+    const user = newUser();
+    stubObjectUrls();
+    const api = stubApi(201, [twoPositions]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    const draft = await loadDraft();
+    await photoTable().add(
+      heldPhoto({
+        inspectionClientUuid: draft?.clientUuid ?? "",
+        vehicleId: "v1",
+        positionId: "p2",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.type(screen.getByRole("textbox", { name: /comments about the tyres/i }), "Worn");
+    await user.type(
+      screen.getByRole("textbox", { name: /anything else wrong/i }),
+      "Mirror cracked",
+    );
+    await user.click(await screen.findByRole("button", { name: /photo will not be sent/ }));
+    await user.click(await screen.findByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    expect(screen.getByRole("textbox", { name: /comments about the tyres/i })).toHaveValue("Worn");
+    expect(screen.getByRole("textbox", { name: /anything else wrong/i })).toHaveValue(
+      "Mirror cracked",
+    );
+    await user.click(screen.getByRole("button", { name: /back to the vehicle/i }));
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await screen.findByRole("status");
+    const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
+    expect(JSON.parse(String(posted?.body))).toMatchObject({
+      comment: "Worn",
+      defect_report: "Mirror cracked",
+    });
+  }, 15000);
+
   // The diagram's active mark is the driver's place-keeper. Marking every
   // cell satisfies "the open one is marked" as well as marking one, so the
   // assertion is on the whole set.

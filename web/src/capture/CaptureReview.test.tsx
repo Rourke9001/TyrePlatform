@@ -120,6 +120,7 @@ describe("CaptureReview", () => {
         resumedStartedAt={null}
         onBack={vi.fn()}
         onOpen={vi.fn()}
+        onText={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -164,6 +165,7 @@ describe("CaptureReview", () => {
         resumedStartedAt={null}
         onBack={vi.fn()}
         onOpen={vi.fn()}
+        onText={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -209,6 +211,7 @@ describe("CaptureReview", () => {
         resumedStartedAt={null}
         onBack={vi.fn()}
         onOpen={onOpen}
+        onText={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -262,6 +265,7 @@ describe("CaptureReview", () => {
         resumedStartedAt={null}
         onBack={vi.fn()}
         onOpen={vi.fn()}
+        onText={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -310,6 +314,7 @@ describe("CaptureReview", () => {
         resumedStartedAt={null}
         onBack={vi.fn()}
         onOpen={vi.fn()}
+        onText={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -363,6 +368,7 @@ describe("CaptureReview's elapsed time", () => {
         resumedStartedAt={null}
         onBack={vi.fn()}
         onOpen={vi.fn()}
+        onText={vi.fn()}
         onSubmit={vi.fn()}
       />,
     );
@@ -413,6 +419,7 @@ describe("the review screen's start line", () => {
         resumedStartedAt={resumedStartedAt}
         onBack={vi.fn()}
         onOpen={vi.fn()}
+        onText={vi.fn()}
         onSubmit={vi.fn()}
       />,
       { actor: { timezone: "Asia/Kolkata" } },

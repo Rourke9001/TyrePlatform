@@ -55,6 +55,7 @@ export function CaptureReview({
   resumedStartedAt,
   onBack,
   onOpen,
+  onText,
   onSubmit,
 }: {
   contexts: CaptureContext[];
@@ -74,12 +75,15 @@ export function CaptureReview({
   onBack: () => void;
   // Spec D5: a row of what the app found opens that tyre.
   onOpen: (cell: string) => void;
+  // Each box written to the draft as it is typed, so a way out of the
+  // review and back finds it as it was.
+  onText: (patch: { comment: string | null } | { defectReport: string | null }) => void;
   onSubmit: (patch: { comment: string | null; defectReport: string | null }) => void;
 }) {
   const units = completenessByUnit(contexts, doneCells, absentCells);
   const tenantInstant = useTenantInstant();
-  const [comment, setComment] = useState("");
-  const [defect, setDefect] = useState("");
+  const [comment, setComment] = useState(draft.comment ?? "");
+  const [defect, setDefect] = useState(draft.defectReport ?? "");
   const [openedAt] = useState(() => Date.now());
   const commentId = useId();
   const defectId = useId();
@@ -223,7 +227,10 @@ export function CaptureReview({
           size="glove"
           rows={2}
           value={comment}
-          onChange={(e) => setComment(e.target.value)}
+          onChange={(e) => {
+            setComment(e.target.value);
+            onText({ comment: e.target.value || null });
+          }}
         />
       </div>
       <div className="cap-field">
@@ -236,7 +243,10 @@ export function CaptureReview({
           size="glove"
           rows={2}
           value={defect}
-          onChange={(e) => setDefect(e.target.value)}
+          onChange={(e) => {
+            setDefect(e.target.value);
+            onText({ defectReport: e.target.value || null });
+          }}
         />
       </div>
 

@@ -357,6 +357,14 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     void lifecycle.startDraftAndAdvance(ctx, { ...init, taskId: startTaskId });
   }
 
+  // CR-3: the review's two boxes live in the draft as they are typed, so
+  // opening a tyre or going back to the vehicle unmounts the review and
+  // loses neither (FR-OFF-005).
+  function handleText(patch: { comment: string | null } | { defectReport: string | null }) {
+    setDraft((d) => (d ? { ...d, ...patch } : d));
+    void saveHeader(patch).catch(() => writeFailed());
+  }
+
   function handleSubmit(patch: { comment: string | null; defectReport: string | null }) {
     if (submitting || !draft || !motiveCtx) return;
     setSubmitting(true);
@@ -592,6 +600,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
           setScreen("capture");
           setActiveKey(cell);
         }}
+        onText={handleText}
         onSubmit={handleSubmit}
       />
     );
