@@ -208,6 +208,11 @@ export function PositionSheet({
   // hold that closed it or swapped in the step would detach the input the
   // photograph comes back to (CR-2). The next key clears it.
   const picking = useRef(false);
+  const camera = useRef<HTMLInputElement>(null);
+  function takePhoto() {
+    picking.current = true;
+    camera.current?.click();
+  }
 
   // Refreshed on every commit: the callback outlives the render that armed
   // it, so it must run this render's closure. Deliberately not a state
@@ -316,7 +321,6 @@ export function PositionSheet({
   // once a pressure the driver may never take has been typed.
   const severity = severityFor(warnings, treadsRead(state.treads));
   const place = placeWords(rig);
-  const camera = useRef<HTMLInputElement>(null);
   const subject =
     rig.displayNumber === null
       ? `the spare of ${rig.context.fleetNumber}`
@@ -480,15 +484,7 @@ export function PositionSheet({
           {settings !== null && cell.room > 0 && (
             <>
               <PhotoInput inputRef={camera} room={cell.room} onAdd={cell.add} />
-              <Button
-                variant="ghost"
-                size="glove"
-                icon={CameraIcon}
-                onClick={() => {
-                  picking.current = true;
-                  camera.current?.click();
-                }}
-              >
+              <Button variant="ghost" size="glove" icon={CameraIcon} onClick={takePhoto}>
                 Photo
               </Button>
             </>
