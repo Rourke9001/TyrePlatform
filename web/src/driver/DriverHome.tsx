@@ -45,9 +45,22 @@ export function DriverHome() {
   const held = useHeldDraft();
   const actor = useActor();
   const heading = useRef<HTMLHeadingElement>(null);
-  // Read once per visit, as the capture screens hold theirs, so the heading
-  // does not change under the driver while the page is open.
-  const [mountedAt] = useState(() => Date.now());
+  // Read on each visit, as the capture screens hold theirs, so the heading
+  // does not change under the driver while they read it, and again when they
+  // come back to the page, which a phone may have held open overnight
+  // (CR-10).
+  const [mountedAt, setMountedAt] = useState(() => Date.now());
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === "visible") setMountedAt(Date.now());
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+  }, []);
   const zone = actor?.timezone ?? "UTC";
   const view = homeView(tasks.data, trip.data);
   // A failure is read only with no data, as CaptureFlow reads one: a list in

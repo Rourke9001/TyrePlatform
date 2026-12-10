@@ -753,4 +753,25 @@ describe("Today's heading", () => {
     await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
     expectNothingForbiddenSpoken(container, /morning, sipho/);
   });
+
+  // CR-10: a page left open overnight is read again when the driver comes
+  // back to it, not when it was first opened.
+  it("reads the day and the greeting again when the driver comes back to the page", async () => {
+    stub(ok([]), ok({ trip: null }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 17));
+    renderWithActor(<DriverHome />, {
+      withRouter: true,
+      actor: { displayName: "Sipho Ndlovu", timezone: "Africa/Johannesburg" },
+    });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Evening, Sipho");
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+
+    vi.setSystemTime(Date.UTC(2026, 11, 11, 5));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Morning, Sipho");
+    expect(screen.getByText("Friday 11 December")).toBeInTheDocument();
+  });
 });
