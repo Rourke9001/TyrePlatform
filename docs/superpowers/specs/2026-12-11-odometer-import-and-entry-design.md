@@ -4,12 +4,14 @@ Date: 2026-12-11. Ticket: TYRE-322 (Story, High; run queue row 20,
 `docs/implementation-order.md`). Requirements: FR-IMP-004 to FR-IMP-008,
 FR-IMP-014 and FR-IMP-015 (SRS 4.16, Part 3 v34), as amended by the errata
 rows "FR-IMP-014; §5.1 vehicle_odometer_reading" and "Appendix H.1: IMP row;
-Appendix H.2; Appendix F.3: M6" (TYRE-322, 21 Oct 2026) and "FR-TEN-021"
-(TYRE-430, 21 Oct 2026); DR-009, DR-018, DR-020 (Part 4 v12); BR-INS-002,
-BR-FIT-004; FR-INS-020, FR-INS-032, FR-TEN-021 (Part 2 v10); CLAUDE.md rules
-1, 3, 5 and 6. Rulings: U147 items B28 and B29 (TYRE-322 c13988), TYRE-430
-c13795 (the horizon guard), and the owner's answers of 11 Dec 2026 recorded
-below. Status: draft for the owner's approval.
+Appendix H.2; Appendix F.3: M6" (TYRE-322, 21 Oct 2026), "FR-IMP-009" and
+"FR-TEN-021" (TYRE-430, 21 Oct 2026), and the U293 row this ticket adds
+(`docs/HANDOFF_srs_errata_TYRE-322_2026-12-11.md`); DR-009, DR-018, DR-020
+(Part 4 v12); BR-INS-002, BR-FIT-004; FR-INS-020, FR-INS-032, FR-TEN-021
+(Part 2 v10); CLAUDE.md rules 1, 3, 5 and 6. Rulings: U147 items B28 and B29
+(TYRE-322 c13988), TYRE-430 c13795 (the horizon guard), the owner's answers of
+11 Dec 2026 and U293 (TYRE-322 c14610), recorded below. Status: draft for the
+owner's approval.
 
 ## Intent
 
@@ -20,8 +22,9 @@ checks the driver's odometer from that history (FR-INS-020, FR-INS-032;
 a weak pre-fill and a weak check. This change gives the history two more ways
 in:
 
-1. **An import the tech team runs for a tenant**, from a three-column CSV, for
-   readings dated before the tenant went live (FR-IMP-014 as amended).
+1. **An import the tech team runs for a tenant**, reading the odometer from
+   the tenant's keyed inspection sheets, for readings dated before the tenant
+   went live (FR-IMP-014 as amended, U293).
 2. **A manual entry on the unit screen**, for a fleet manager to record a
    reading taken outside an inspection (FR-IMP-015).
 
@@ -29,30 +32,38 @@ And it locks the history horizon, the date that separates imported history
 from live capture, once anything has been imported behind it (FR-TEN-021 as
 amended), because a horizon that moved afterwards would reclassify history.
 
+The sheets carry far more than the odometer: the horse, its trailers, and
+every position's treads and pressure. Those load as position-level history in
+TYRE-453 (FR-IMP-009 as amended), which is blocked by this ticket, from the
+same files. This ticket fixes the file the tenant keys, once, for both
+(U293), and builds the load's plumbing TYRE-453 reuses.
+
 What it does not change: no figure on the dashboard. The km wear rate
 (`app.v_tyre_wear_rate`) and distance coverage (`app.v_distance_coverage`,
 000078) read each inspection's own odometer through
 `app.v_tyre_reading_odometer` (`000009_wear_rate_and_removal_forecast.up.sql:13`),
-not this history. The history feeds capture now, TYRE-453's inspection-sheet
-backfill next, and cost per km after the pilot (Appendix H.2).
+not this history. The history feeds capture now, and cost per km after the
+pilot (Appendix H.2).
 
 ## The owner's answers (11 Dec 2026)
 
-Put as one batch of product questions; the answers verbatim are in the run's
-state file.
+Put as one batch of product questions, then one SRS change; the answers
+verbatim are in the run's state file.
 
 - **Rows on or after the horizon are refused** (answer 1a). The import is
   history only; after the horizon, readings come from inspections and manual
   entry.
-- **The source is not fuel records.** The owner: "we need fuel for nothing",
-  and "Since the 21st of october BAC inspections sheets have been recoding
-  odometer reading for us". The SRS expected BAC's fuel-record export (OI-05,
-  Q8), but the TYRE-322 erratum already stores every imported row as `IMPORT`
-  "whatever record it was read from", and the template carries no source
-  column. So the import takes any record that names a unit, a day and an
-  odometer: for BAC, its paper inspection sheets since 21 Oct 2026. Nothing
-  here reads a fuel quantity. No SRS row has to change for this (Lead's
-  calls).
+- **The source is BAC's inspection sheets, not fuel records.** The owner: "we
+  need fuel for nothing", and "Since the 21st of october BAC inspections
+  sheets have been recoding odometer reading for us". Nothing here reads a
+  fuel quantity.
+- **One template, keyed once (U293).** Asked what an odometer-only import
+  gives, the owner chose to have BAC key each sheet once into FR-IMP-009's
+  per-position template, with this import reading the odometer from it and
+  TYRE-453 the readings. The three-column template the 21 Oct erratum named is
+  withdrawn. That is an SRS change; the prepared row is
+  `docs/HANDOFF_srs_errata_TYRE-322_2026-12-11.md`, for the owner's SRS Cowork
+  agent, and this ticket does not close while the SRS contradicts it.
 - **An Odometer panel on the unit screen** (answer 2a): the latest reading,
   where it came from, and a form to record a reading.
 - **Build now** (answer 3a). The pilot's first load is a step after the merge,
@@ -62,24 +73,33 @@ state file.
 
 ### D1. The template
 
-One CSV file per load, UTF-8, comma separated, a header row then one row per
-reading:
+One CSV file per load, UTF-8, comma separated, a header row, then one row per
+position per sheet. A sheet that covers a horse and its trailers gives rows
+for every position on each unit, each row naming its own unit:
 
 ```
-fleet_number,reading_date,odometer_km
-BAC101,2026-10-21,412833
-BAC101,2026-11-04,416210
+fleet_number,inspection_date,odometer_km,position_code,tread_1_mm,tread_2_mm,tread_3_mm,pressure_kpa
+BAC101,2026-10-21,412833,1,9.5,9,9.5,820
+BAC101,2026-10-21,412833,2,9,9,8.5,810
+BAC201,2026-10-21,,1,12,11.5,12,780
 ```
 
 - `fleet_number`: the unit's fleet number exactly as the platform holds it.
-- `reading_date`: the day of the reading, `YYYY-MM-DD`. Any other form is a
-  row error: `03/04/2026` reads as two different days depending on the
-  locale, and a wrong day lands in a record nobody can edit (DR-018).
-- `odometer_km`: whole kilometres, digits only (DR-009).
+- `inspection_date`: the sheet's date, `YYYY-MM-DD`. Any other form is a row
+  error: `03/04/2026` reads as two different days depending on the locale,
+  and a wrong day lands in a record nobody can edit (DR-018).
+- `odometer_km`: the odometer the sheet records, whole kilometres, digits
+  only (DR-009), on the rows of the unit it was read from. Blank where the
+  sheet records none. On a trailer's rows it is ignored, so a keyer who copies
+  the horse's odometer onto every row of the sheet does no harm.
+- `position_code`, `tread_1_mm` to `tread_3_mm` (in the order taken, up to
+  three, blank where not read) and `pressure_kpa`: FR-IMP-009's columns. This
+  ticket fixes their names and order so BAC keys each sheet once; it reads and
+  checks none of them. TYRE-453 does, against the same files.
 
 Excel users save the sheet as "CSV UTF-8 (Comma delimited)" with the date
-column formatted `yyyy-mm-dd`. There is no XLSX reader: the erratum names a
-CSV template, and a spreadsheet's date and number cells are where silent
+column formatted `yyyy-mm-dd`. There is no XLSX reader: the errata name a CSV
+template, and a spreadsheet's date and number cells are where silent
 reformatting happens. A byte-order mark at the start of the file is ignored,
 as `app.catalogue_file_parse` does (000058).
 
@@ -87,43 +107,48 @@ as `app.catalogue_file_parse` does (000058).
 
 The whole file is checked before anything is written (FR-IMP-004), and each
 problem is reported with its line number, its column and a plain sentence. A
-file with any error writes nothing. The checks, per row:
+file with any error writes nothing. The checks:
 
-1. The header is exactly the three names above, in that order; a wrong header
+1. The header is exactly the eight names above, in that order; a wrong header
    is one file-level error and stops the row checks.
-2. The fleet number names a unit of the bound tenant. An unknown one is an
-   error; the import never creates a unit (FR-IMP-008 does not apply: the
-   only reference data a row names is a unit, and vehicle import is
+2. Every row's fleet number names a unit of the bound tenant. An unknown one is
+   an error; the import never creates a unit (FR-IMP-008 does not apply: the
+   only reference data the odometer reads is a unit, and vehicle import is
    TYRE-454's).
-3. The unit has an odometer: its `unit_kind` is set and is not `TRAILER`, the
-   same rule as `app.require_odometer_where_unit_has_one` (000025) and the
-   unit screen's `hasOdometer` (`api/internal/httpapi/units.go:189`).
-   BR-FIT-004, FR-INS-064; hubodometers (OI-31) are not modelled.
-4. The date is a real `YYYY-MM-DD` day and is before the tenant's
-   `history_horizon` (answer 1a). A tenant with no horizon set refuses the
-   whole file: it has not been activated (`docs/runbooks/provision-a-tenant.md`
-   sets the horizon at activation).
-5. The kilometres are whole digits.
-6. **Duplicates.** Two rows for the same unit and day with the same km load
-   once. Two rows for the same unit and day with different km are both
-   errors. A row whose unit and day already hold a reading on the history,
-   from any source, with the same km is reported as already on record and
-   not written, so loading the same file twice writes nothing new. With a
-   different km it is an error. (FR-IMP-014's de-duplication on vehicle and
-   date.)
-7. **Order and plausibility** (DR-020, BR-INS-002). Each unit's file rows are
-   merged by date with its existing history. The reading before a row is the
-   highest km on the latest earlier day; the reading after it is the lowest
-   km on the earliest later day. A day can hold one reading per source, and
-   the trigger takes either of a tied day's readings with no tiebreak
-   (`capture.go:225-228` notes it), so the pre-check takes the stricter of
-   them and its answer does not depend on row order. A row whose km is below
-   the reading before it, or above the reading after it, is an error naming
-   that neighbour (its date, km, and whether it is a file line or already on
-   record). A row whose climb from the reading before it exceeds the tenant's
+3. Every row's date is a real `YYYY-MM-DD` day and is before the tenant's
+   `history_horizon` (answer 1a), a trailer's rows included, since the same
+   rows feed TYRE-453. A tenant with no horizon set refuses the whole file: it
+   has not been activated (`docs/runbooks/provision-a-tenant.md` sets the
+   horizon at activation).
+4. **One reading per unit and date.** The rows of one unit and one date give
+   at most one odometer reading. Only a unit that has an odometer gives one:
+   its `unit_kind` is set and is not `TRAILER`, the same rule as
+   `app.require_odometer_where_unit_has_one` (000025) and the unit screen's
+   `hasOdometer` (`api/internal/httpapi/units.go:189`); BR-FIT-004,
+   FR-INS-064; hubodometers (OI-31) are not modelled. On those rows, a
+   non-blank `odometer_km` must be whole digits, and every non-blank value in
+   the group must be the same; rows that differ are each an error, since two
+   km for one unit and day is a keying mistake. A group whose odometers are
+   all blank gives no reading and is no error.
+5. **Already on record.** A reading whose unit and day already hold a reading
+   on the history, from any source, with the same km is reported as already
+   on record and not written, so loading the same file twice writes nothing
+   new. With a different km it is an error on each of the group's rows.
+   (FR-IMP-014's de-duplication on vehicle and date.)
+6. **Order and plausibility** (DR-020, BR-INS-002). Each unit's readings from
+   the file are merged by date with its existing history. The reading before
+   one is the highest km on the latest earlier day; the reading after it is
+   the lowest km on the earliest later day. A day can hold one reading per
+   source, and the trigger takes either of a tied day's readings with no
+   tiebreak (`capture.go:225-228` notes it), so the pre-check takes the
+   stricter of them and its answer does not depend on row order. A reading
+   whose km is below the reading before it, or above the reading after it, is
+   an error, on its group's rows, naming that neighbour (its date, km, and
+   whether it comes from the file or is already on record). A reading whose
+   climb from the reading before it exceeds the tenant's
    `odometer_max_daily_km` times the days between them (at least one) is an
-   error, read through `app.config_for` at that row's date exactly as
-   `app.check_odometer_plausible` reads it
+   error, the ceiling read through `app.config_for` at that reading's date
+   exactly as `app.check_odometer_plausible` reads it
    (`000021_odometer_configurable_ceiling.up.sql:28`). The ceiling is tenant
    configuration (rule 5); with none configured the climb check stands down
    as the trigger's does.
@@ -131,23 +156,22 @@ file with any error writes nothing. The checks, per row:
 The trigger `app.check_odometer_plausible` stays the backstop on every
 insert, unchanged: changing it changes live inspection submit, which traps
 its refusals (000076). The pre-check exists so the file reports every error
-at once. It is at least as strict as the trigger: every row it passes, the
-trigger accepts. It refuses more than the trigger does (items 3, 4 and 6, and
-a tied neighbour day), and that is intended.
+at once. It is at least as strict as the trigger: every reading it passes, the
+trigger accepts. It refuses more than the trigger does (items 3 to 5, and a
+tied neighbour day), and that is intended.
 
-**Shared with TYRE-453.** TYRE-453 loads BAC's inspection sheets "through
-TYRE-322's validate, preview and commit pipeline". The parts it can reuse are
-the error shape (line, column, sentence, returned as rows, never raised one
-at a time), reading the file as raw text into SQL, and the make target's dry
-run and `COMMIT=1` plumbing. Build those so a second loader can call them;
-the odometer checks stay odometer-specific. This import is the one writer of
-the sheets' odometers. Whether TYRE-453's template keeps its "odometer if
-recorded" column is TYRE-453's spec to decide; if its rows write odometers,
-item 6 already makes a second keying that agrees load nothing and one that
-disagrees an error.
+**Shared with TYRE-453.** TYRE-453 loads the same files "through TYRE-322's
+validate, preview and commit pipeline". The parts it reuses are the template
+and its header check, reading the file as raw text into SQL, the error shape
+(line, column, sentence, returned as rows, never raised one at a time), the
+row checks every row shares (items 2 and 3), and the make target's dry run
+and `COMMIT=1` plumbing. Build those so a second loader can call them; the
+odometer checks stay odometer-specific. This import is the one writer of the
+sheets' odometers; TYRE-453 writes position readings and no odometer reading
+(U293).
 
-FR-IMP-007 (duplicate active display codes) does not apply: a row names no
-tyre.
+FR-IMP-007 (duplicate active display codes) does not apply: the odometer
+names no tyre.
 
 ### D3. The load: preview, then commit
 
@@ -158,9 +182,10 @@ tenant's name printed first, the file read as raw text by `\copy` and parsed
 in SQL so nothing outside the database reads a number.
 
 - **Without `COMMIT=1` it is a dry run** (FR-IMP-005): it prints the errors,
-  or, with none, a preview per unit (fleet number, rows to load, rows already
-  on record, first and last date, first and last km) and the totals, and
-  rolls back.
+  or, with none, a preview per unit (fleet number, readings to load,
+  readings already on record, first and last date, first and last km), the
+  rows that gave no reading (a trailer's, or a blank odometer) and the totals,
+  and rolls back.
 - **With `COMMIT=1`** it loads, in the same single transaction
   (FR-IMP-006), only when the file has no error; any error prints the list,
   writes nothing, and exits non-zero.
@@ -194,8 +219,8 @@ that runs the migration job.
 `auth.ManageAssets`, the permission that fits, removes and rotates tyres on
 the unit (`api/internal/httpapi/fitments.go:145`). It writes one row with
 `source = 'MANUAL'` (the §5.1 source list), `imported = false` and the
-actor in `created_by`, through a SQL function with the same rules as D2,
-items 3, 5 and 7:
+actor in `created_by`, through a SQL function with D2's rules for a unit with
+an odometer (item 4) and for order and plausibility (item 6):
 
 - the unit must have an odometer;
 - the day is no earlier than the horizon (when set) and no later than the
@@ -208,7 +233,7 @@ items 3, 5 and 7:
   trigger resolves arbitrarily for every later reading;
 - a reading that breaks the order or the daily ceiling is refused with the
   neighbour it clashes with (day, km, source), mapped to a refusal code the
-  web turns into a plain sentence, with the neighbours chosen as D2 item 7
+  web turns into a plain sentence, with the neighbours chosen as D2 item 6
   chooses them. There is no override: the history cannot be edited once
   written (DR-018, DR-020 E2).
 
@@ -237,8 +262,9 @@ clashing reading. The panel follows `web/CLAUDE.md`, The design system.
 `docs/runbooks/import-odometer-history.md`, shaped like
 `provision-a-tenant-catalogue.md`: the template (D1), saving it from Excel,
 the dry run, reading the errors, the commit, and running it against staging
-and production the way that runbook runs the catalogue load. TYRE-453's
-runbook will name this template beside its own.
+and production the way that runbook runs the catalogue load. It tells the
+tenant the file serves both loads, so a sheet is keyed once (U293), and that
+TYRE-453 reads the position columns later.
 
 ## Checks
 
@@ -248,15 +274,21 @@ The suite (`db/tests/`) proves, as `app_login`:
    nothing to B and reports the row as unknown (rule 1).
 2. Every D2 error is reported with its line and column, several in one file,
    and a file with any error writes nothing.
-3. A clean file loads `IMPORT`, `imported = true`, `created_by` NULL; loading
-   it again writes nothing and reports every row as already on record.
-4. A row interleaved between two existing readings is checked against both;
-   the climb check uses the tenant's configured ceiling at the row's date,
-   and a second tenant with a different ceiling gets a different answer.
-5. Every row the pre-check passes, the trigger accepts, including next to a
-   day holding two readings from different sources.
-6. A trailer row and a row on or after the horizon are errors; a tenant with
-   no horizon refuses the file.
+3. A clean file of several sheets (a horse and its trailers, several
+   positions each) writes one `IMPORT` reading per horse and date,
+   `imported = true`, `created_by` NULL, and none for a trailer whatever its
+   `odometer_km` holds; loading it again writes nothing and reports every
+   reading as already on record.
+4. A reading interleaved between two existing readings is checked against
+   both; the climb check uses the tenant's configured ceiling at the
+   reading's date, and a second tenant with a different ceiling gets a
+   different answer.
+5. Every reading the pre-check passes, the trigger accepts, including next to
+   a day holding two readings from different sources.
+6. A horse's rows for one date with two different odometers are errors; a
+   group with every odometer blank gives no reading and no error; a row on or
+   after the horizon is an error, a trailer's included; a tenant with no
+   horizon refuses the file; a wrong header is one error.
 7. The horizon lock: a change to `history_horizon` is refused once an
    imported row exists, by every role the suite has, and allowed before.
 8. `UPDATE` and `DELETE` on `vehicle_odometer_reading` stay revoked from the
@@ -273,8 +305,9 @@ preview and the commit end to end.
 ## Non-goals
 
 - No fuel quantities, and no XLSX reader.
-- No vehicle or tyre import (TYRE-454) and no tread from the sheets
-  (TYRE-453).
+- No vehicle or tyre import (TYRE-454). No position reading from the sheets:
+  their position, tread and pressure columns are named here and read by
+  TYRE-453.
 - No in-app upload: the erratum makes the import a load the tech team runs.
 - No change to the km wear rate, distance coverage or any dashboard figure.
 - No override of a DR-020 refusal, and no edit or delete of a reading
@@ -289,29 +322,38 @@ preview and the commit end to end.
 
 ## Release
 
-One migration pair, taken by the migration job like any other (U280). After
-the merge the owner owes BAC's first load: BAC keys its sheets into the D1
-template, and the tech team runs the runbook's dry run, then the commit,
-against production once BAC is activated with its horizon set. The run queue's
-"BAC's fuel export" for row 20 becomes "BAC's keyed sheets", which close-out
-corrects.
+One migration pair, taken by the migration job like any other (U280). The
+owner owes the U293 SRS row, pasted by the SRS Cowork agent from
+`docs/HANDOFF_srs_errata_TYRE-322_2026-12-11.md`; the ticket does not close
+before it. After the merge the owner owes BAC's first load: BAC keys its sheets
+into the D1 template (it can start now, since the template is fixed here), and
+the tech team runs the runbook's dry run, then the commit, against production
+once BAC is activated with its horizon set. The run queue's "BAC's fuel
+export" for row 20 becomes "BAC's keyed sheets", which close-out corrects.
 
 ## Lead's calls
 
-- **No SRS change.** The source of the readings moved from fuel records to
-  inspection sheets, but the TYRE-322 erratum already stores every imported
-  row as `IMPORT` "whatever record it was read from" and fixes the template's
-  three columns; FR-IMP-014's stale source list is the erratum's to override,
-  and it does. The fuel narrative (OI-05, Q8, the project brief §8) is
-  rationale, not a requirement.
+- **The SRS change is the template alone** (U293). The TYRE-322 erratum of
+  21 Oct already stores every imported row as `IMPORT` "whatever record it was
+  read from"; what changes is the file the import reads, so the prepared row
+  amends that and nothing else. The fuel narrative (OI-05, Q8, the project
+  brief §8) is rationale, not a requirement, and is left.
+- **The template's other columns are named now, read later** (D1). BAC keys
+  each sheet once (U293), so the header has to be final before BAC starts;
+  FR-IMP-009 as amended lists the columns, and the tenant's units are kPa and
+  km (`tenant_metric_units`, 000059:127).
+- **A trailer's odometer column is ignored, not an error** (D2 item 4). The
+  sheet's odometer is the horse's, and a keyer copying it down every row of
+  the sheet is the natural habit.
 - **Dry run by default.** The commit needs `COMMIT=1`, so the command a
   person types first can only show what would happen. The catalogue load has
   no dry run; this one needs FR-IMP-005.
-- **Differing same-day rows are errors, not "keep the higher".** In the
-  product questions the lead proposed keeping the higher km, a fuel-record
-  habit (several fills a day). With hand-keyed sheets, two different km for
-  one unit and day is a keying mistake, and the history cannot be corrected
-  once written (DR-018), so both rows are refused for a person to fix.
+- **Differing odometers for one unit and day are errors, not "keep the
+  higher".** In the product questions the lead proposed keeping the higher km,
+  a fuel-record habit (several fills a day). With hand-keyed sheets, two km
+  for one unit and day is a keying mistake, and the history cannot be
+  corrected once written (DR-018), so the rows are refused for a person to
+  fix.
 - **ISO dates only** (D1): `DD/MM/YYYY` and `MM/DD/YYYY` overlap for the
   first twelve days of every month.
 - **Errors collected, not raised one at a time.** The catalogue load refuses a
@@ -322,17 +364,17 @@ corrects.
   inspections are live.
 - **Manual entry's permission is `ManageAssets`**, the one the unit's other
   writes use (`fitments.go:145`, `units.go:785`).
-- **Ties, the stricter neighbour; the trigger untouched** (D2 item 7, D5).
+- **Ties, the stricter neighbour; the trigger untouched** (D2 item 6, D5).
   Changing the trigger changes live submit (000076:501-526), outside this
   ticket; the pre-check and manual entry choose deterministically instead.
 - **A manual reading on a day already holding one is refused**, whatever
-  the source (D5), as D2 item 6 treats an imported row.
+  the source (D5), as D2 item 5 treats an imported reading.
 - **A confirm step in the manual form, not a correction record** (D5). A
   confirm step catches the typo before the write at no schema cost.
-- **The import owns the sheets' odometers; TYRE-453 reuses the plumbing**
-  (D2, Shared with TYRE-453; TYRE-453's description).
+- **The import owns the sheets' odometers; TYRE-453 reuses the template and
+  the plumbing** (D2, Shared with TYRE-453; U293; TYRE-453's description).
 - **The lock's predicate is "any imported row".** Every imported row is behind
-  the horizon by construction (D2 item 4), so "a row imported behind it" and
+  the horizon by construction (D2 item 3), so "a row imported behind it" and
   "an imported row" are the same set.
 
 ## Left to the builder
