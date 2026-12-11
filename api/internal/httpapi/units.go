@@ -1041,9 +1041,11 @@ func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uui
 // The rig lock order: a route that writes a rig locks its unit rows in id
 // order, as app.create_combination_at takes them (000044), and only then
 // the rig row, so two rig writes never take the same rows in opposite
-// orders (40P01). Two known departures: app.rotate_tyres (000039) takes its
-// anchor unit, then the rig, then its other units, and a capture's foreign
-// keys take the addressed unit, then the rig, then each reading's unit. The
+// orders (40P01). Three known departures: app.rotate_tyres (000039) takes its
+// anchor unit, then the rig, then its other units; a capture's foreign keys
+// take the addressed unit, then the rig, then each reading's unit; and a
+// capture with an odometer takes its readings' tyres, then the unit row
+// (000080), where a rotation or fitment takes the unit, then its tyres. The
 // races they leave answer concurrent_change, 503 (refusal.go).
 
 // checkUnitInScope is lockUnitInScope's predicate with no lock, for a write

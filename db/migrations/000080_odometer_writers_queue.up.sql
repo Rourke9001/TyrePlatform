@@ -23,6 +23,10 @@
 --   - A submit that carries an odometer may wait for another write to the
 --     same unit to commit. Its result does not: a refused odometer is still a
 --     DR-020 warning and never blocks the inspection (FR-INS-020 E2).
+--   - That submit takes its unit row after its readings have locked their
+--     tyres, so a rotation or fitment holding the unit that then locks one
+--     of those tyres meets it as 40P01. One is rolled back whole and
+--     answers 503, which the outbox retries (the rig lock order, units.go).
 --   - The import holds each unit it loads until the whole file commits.
 -- The trigger function is written as db/CLAUDE.md, Adding a function, says.
 
