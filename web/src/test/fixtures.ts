@@ -149,6 +149,7 @@ export function unit(overrides: Partial<Unit> = {}): Unit {
     removalReasons: ["Worn out", "Damaged"],
     removalReasonLabels: {},
     hasOdometer: true,
+    latestOdometer: null,
     positions: [],
     ...overrides,
   };

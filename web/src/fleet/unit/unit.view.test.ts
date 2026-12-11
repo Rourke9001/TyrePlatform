@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PositionState } from "./condition.view";
-import { diagramUnit, operatingGroupChoices } from "./unit.view";
+import { diagramUnit, odometerReadingText, operatingGroupChoices } from "./unit.view";
 import { openFitment, unit, unitPosition } from "../../test/fixtures";
 
 // A dual axle stored out of plan order, a single axle, an axle number with a
@@ -211,5 +211,17 @@ describe("operatingGroupChoices", () => {
   it("marks nothing inactive when the held group is listed", () => {
     const choices = operatingGroupChoices([EASTERN], "g1", "Eastern") ?? [];
     expect(choices.some((c) => c.label.includes("(inactive)"))).toBe(false);
+  });
+});
+
+describe("odometerReadingText", () => {
+  it("reads a reading as its km, its day and where it came from", () => {
+    expect(
+      odometerReadingText(
+        { readingDate: "2026-10-21", odometerKm: 412833, source: "INSPECTION" },
+        () => "21 Oct 2026",
+        "km",
+      ),
+    ).toBe("412,833 km on 21 Oct 2026, from an inspection");
   });
 });

@@ -11,6 +11,7 @@ import {
   exceptionClosureLabel,
   exceptionStateLabel,
   distanceSourceLabel,
+  odometerSourceLabel,
   INFLATION_BAND_KEYS,
   inflationBandLabel,
   inspectionMarkLabel,
@@ -98,6 +99,22 @@ describe("distanceSourceLabel", () => {
     expect(distanceSourceLabel("INFERRED")).toBe("Inferred");
     expect(distanceSourceLabel("UNAVAILABLE")).toBe("Unavailable");
     expect(distanceSourceLabel("ESTIMATED")).toBe("ESTIMATED");
+  });
+});
+
+// FR-IMP-015: where an odometer reading came from, in the words SQL's
+// app.odometer_reading_words writes in TY037's refusals.
+describe("odometerSourceLabel", () => {
+  it("says where each reading came from and passes an unknown source through", () => {
+    expect(odometerSourceLabel("INSPECTION")).toBe("from an inspection");
+    expect(odometerSourceLabel("IMPORT")).toBe("imported");
+    expect(odometerSourceLabel("MANUAL")).toBe("entered by hand");
+    expect(odometerSourceLabel("FUEL_RECORD")).toBe("from a fuel record");
+    expect(odometerSourceLabel("LOGBOOK")).toBe("from a logbook");
+    expect(odometerSourceLabel("SERVICE_SHEET")).toBe("from a service sheet");
+    expect(odometerSourceLabel("TPMS")).toBe("from a pressure sensor");
+    expect(odometerSourceLabel("TELEMATICS")).toBe("from telematics");
+    expect(odometerSourceLabel("X")).toBe("X");
   });
 });
 

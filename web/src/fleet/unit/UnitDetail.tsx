@@ -16,6 +16,7 @@ import { unitTyresFitted } from "../tyresFitted.view";
 import { positionStates, unitLevelExceptions } from "./condition.view";
 import { FitmentHistory } from "./FitmentHistory";
 import { useUnitCondition } from "./inspections.data";
+import { OdometerPanel } from "./OdometerPanel";
 import { PositionPanel } from "./PositionPanel";
 import { RotateForm } from "./RotateForm";
 import { ScheduleInspectionForm } from "./ScheduleInspectionForm";
@@ -158,6 +159,7 @@ export function UnitDetail({ unitId }: { unitId: string }) {
       </div>
 
       <TripPanel unit={unit.data} />
+      <OdometerPanel unit={unit.data} />
 
       {canManage && <RotateForm unit={unit.data} />}
       {canManage && <UnitEditForm unit={unit.data} />}
