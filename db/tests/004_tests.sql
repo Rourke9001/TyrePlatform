@@ -22454,7 +22454,11 @@ $fn$;
 DO $$
 DECLARE
   sigs constant text[] := ARRAY['app.import_csv_records(text)', 'app.import_sheet_rows(text,text[])',
-                                'app.unit_has_odometer(app.unit_kind)'];
+                                'app.unit_has_odometer(app.unit_kind)',
+                                'app.odometer_reading_words(bigint,date,text,integer)',
+                                'app.odometer_fit(uuid,uuid,date,bigint,jsonb)', 'app.odometer_import_rows(text)',
+                                'app.odometer_import_problems(text)', 'app.odometer_import_preview(text)',
+                                'app.odometer_import_commit(text)'];
   s text; n int; got text;
 BEGIN
   FOREACH s IN ARRAY sigs LOOP

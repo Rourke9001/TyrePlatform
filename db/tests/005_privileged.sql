@@ -104,6 +104,10 @@
 -- probes the limit as app_login (TYRE-152, NFR-CST-006). P46 removes BAC's
 -- forecast_band_slack, as P35 removes its minimum distance key, then probes
 -- as app_login (TYRE-190).
+--
+-- P47 sets BAC's and Second Fleet's history horizons and two backdated
+-- odometer ceilings, which app_login cannot, and probes the odometer import
+-- as app_login (TYRE-322).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -3223,6 +3227,269 @@ BEGIN
   RAISE NOTICE 'PASS  P46 the forecast band is configuration; unconfigured means no range, with the reason, and the overdue keep their date';
 END $$;
 ROLLBACK;
+
+-- The import's problems as (line, column) pairs, in the order it lists them.
+CREATE FUNCTION pg_temp.p47_pairs(p_text text) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT COALESCE(string_agg(format('(%s,%s)', COALESCE(p.line_no::text, 'NULL'), COALESCE(p.column_name, 'NULL')),
+                             ' ' ORDER BY p.line_no NULLS FIRST, p.column_name NULLS FIRST, p.problem), '')
+    FROM app.odometer_import_problems(p_text) p;
+$fn$;
+
+-- A file of the three columns this import reads, one row after the header.
+CREATE FUNCTION pg_temp.p47_one(p_row text) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT E'fleet_number,inspection_date,odometer_km\n' || p_row;
+$fn$;
+
+\echo '== P47. TYRE-322, suite 94: the odometer import reads a sheet file by its column names, reports every problem by line and column, loads only a clean file, and names its fleet (FR-IMP-004 to FR-IMP-006, FR-IMP-014, DR-020, rules 1 and 5; as BAC and Second Fleet, rolled back) (staged here: two horizons and two backdated ceilings)'
+BEGIN;
+UPDATE app.tenant SET history_horizon = '2026-10-21'
+ WHERE id IN ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222');
+INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+VALUES ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, '2026-03-01', 100000, 'LOGBOOK'),
+       ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, '2026-05-01', 150000, 'LOGBOOK'),
+       ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, '2026-05-01', 150400, 'FUEL_RECORD'),
+       ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, '2026-08-01', 250000, 'LOGBOOK'),
+       ('22222222-2222-2222-2222-222222222222', md5('t2veh1')::uuid, '2026-03-01', 100000, 'LOGBOOK');
+INSERT INTO app.vehicle (id, tenant_id, fleet_number, configuration_id, unit_kind)
+SELECT md5('p47t2only')::uuid, v.tenant_id, 'T2ONLY', v.configuration_id, 'HORSE'
+  FROM app.vehicle v WHERE v.id = md5('t2veh1')::uuid;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'odometer_max_daily_km', '2000', TIMESTAMPTZ '2026-07-01'),
+       ('22222222-2222-2222-2222-222222222222', 'odometer_max_daily_km', '800', TIMESTAMPTZ '2026-01-01');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+SAVEPOINT p47;
+
+-- P47a. A clean file saved from Excel: a byte-order mark, CRLF, a comma
+-- inside a quoted later column, a trailing empty row, a horse's odometer
+-- copied onto its trailers' rows and left blank on some of its own.
+DO $$
+DECLARE
+  veh constant uuid := md5('veh1')::uuid;
+  lines constant text[] := ARRAY['1,HORSE,2026-04-01,125000,12.0', '2,HORSE,2026-04-01,125000,11.5',
+                                '3,HORSE,2026-04-01,,11.0', '1,LINK6,2026-04-01,125000,10.0',
+                                '2,LINK6,2026-04-01,999,10.0', '1,HORSE,2026-06-01,160000,"9,5"',
+                                '1,LINK12,2026-06-01,,9.0', '1,HORSE,2026-05-15,,10.0', ',,,,'];
+  f  text := chr(65279) || array_to_string(ARRAY['position,fleet_number,inspection_date,odometer_km,outer_mm'] || lines, E'\r\n')
+             || E'\r\n';
+  f2 text := array_to_string(ARRAY['odometer_km,outer_mm,inspection_date,position,fleet_number',
+                                   '125000,12.0,2026-04-01,1,HORSE', '125000,11.5,2026-04-01,2,HORSE',
+                                   ',11.0,2026-04-01,3,HORSE', '125000,10.0,2026-04-01,1,LINK6',
+                                   '999,10.0,2026-04-01,2,LINK6', '160000,"9,5",2026-06-01,1,HORSE',
+                                   ',9.0,2026-06-01,1,LINK12', ',10.0,2026-05-15,1,HORSE', ',,,,'], E'\n');
+  got text; got2 text; n int;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P47a: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.p47_pairs(f);
+  IF got <> '' THEN
+    RAISE EXCEPTION 'FAIL P47a: the clean file reports %', got;
+  END IF;
+  SELECT string_agg(p::text, ' ' ORDER BY p.fleet_number) INTO got FROM app.odometer_import_preview(f) p;
+  IF got IS DISTINCT FROM '(HORSE,2,0,1,2026-04-01,2026-06-01,125000,160000) (LINK12,0,0,1,,,,) (LINK6,0,0,2,,,,)' THEN
+    RAISE EXCEPTION 'FAIL P47a: the preview reads %', COALESCE(got, 'nothing');
+  END IF;
+  SELECT string_agg(p::text, ' ' ORDER BY p.fleet_number) INTO got2 FROM app.odometer_import_preview(f2) p;
+  IF got2 IS DISTINCT FROM got THEN
+    RAISE EXCEPTION 'FAIL P47a: the same rows under a reordered header preview %, not %', COALESCE(got2, 'nothing'), got;
+  END IF;
+  n := app.odometer_import_commit(f);
+  IF n IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'FAIL P47a: the commit loaded %, not 2', n;
+  END IF;
+  SELECT string_agg(format('%s %s %s %s %s %s', o.reading_date, o.odometer_km, o.source, o.imported,
+                           o.created_by IS NULL, o.inspection_id IS NULL), ' | ' ORDER BY o.reading_date)
+    INTO got FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = veh AND o.source = 'IMPORT';
+  IF got IS DISTINCT FROM '2026-04-01 125000 IMPORT t t t | 2026-06-01 160000 IMPORT t t t' THEN
+    RAISE EXCEPTION 'FAIL P47a: the horse holds imported rows %', COALESCE(got, 'none');
+  END IF;
+  SELECT count(*) INTO n FROM app.vehicle_odometer_reading o
+   WHERE o.vehicle_id IN (md5('veh2')::uuid, md5('veh3')::uuid) OR o.reading_date = '2026-05-15';
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL P47a: % readings on a trailer or on the horse''s blank day', n;
+  END IF;
+  n := app.odometer_import_commit(f);
+  IF n IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL P47a: a second commit loaded %, not 0', n;
+  END IF;
+  SELECT p::text INTO got FROM app.odometer_import_preview(f) p WHERE p.fleet_number = 'HORSE';
+  IF got IS DISTINCT FROM '(HORSE,0,2,1,2026-04-01,2026-06-01,125000,160000)' THEN
+    RAISE EXCEPTION 'FAIL P47a: after the commit the horse previews %', COALESCE(got, 'nothing');
+  END IF;
+  RAISE NOTICE 'PASS  P47a a clean Excel file loads one IMPORT reading per horse and day, none for a trailer or a blank day, the same under any column order, and nothing on a second load';
+END $$;
+ROLLBACK TO SAVEPOINT p47;
+
+-- P47b. Every problem at once, each on its line and column.
+DO $$
+DECLARE
+  f constant text := array_to_string(ARRAY['fleet_number,inspection_date,odometer_km,position',
+    'NOPE,2026-04-01,1,1', 'HORSE,03/04/2026,130000,1', 'HORSE,2026-02-30,130000,1', 'LINK6,2026-10-21,,1',
+    'HORSE,2026-04-10,125 000,1', 'HORSE,2026-04-12,126000,1', 'HORSE,2026-04-12,126500,2',
+    'HORSE,2026-04-12,,3', 'HORSE,2026-04-14,,1', 'HORSE,2026-05-01,150000,1', 'HORSE,2026-08-01,250001,1',
+    'HORSE,2026-07-15,250500,1', 'HORSE,2026-04-2"0,1,1', 'HORSE,2026-04-22'], E'\n');
+  got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P47b: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.p47_pairs(f);
+  IF got IS DISTINCT FROM '(2,fleet_number) (3,inspection_date) (4,inspection_date) (5,inspection_date) '
+                          '(6,odometer_km) (7,odometer_km) (8,odometer_km) (12,odometer_km) (13,odometer_km) '
+                          '(14,NULL) (15,NULL)' THEN
+    RAISE EXCEPTION 'FAIL P47b: the problems are %', got;
+  END IF;
+  SELECT p.problem INTO got FROM app.odometer_import_problems(f) p WHERE p.line_no = 13;
+  IF position('above the reading after it, 250,000 km on 01 Aug 2026, from a logbook' IN got) = 0 THEN
+    RAISE EXCEPTION 'FAIL P47b: line 13 reads %', got;
+  END IF;
+  got := pg_temp.t76_try(format('SELECT app.odometer_import_commit(%L)', f));
+  IF got NOT LIKE 'TY038 %' THEN
+    RAISE EXCEPTION 'FAIL P47b: committing a file with problems answered %, not TY038', got;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o WHERE o.source = 'IMPORT') THEN
+    RAISE EXCEPTION 'FAIL P47b: a refused commit wrote an IMPORT row';
+  END IF;
+  RAISE NOTICE 'PASS  P47b every problem is reported on its line and column, and a file with any writes nothing';
+END $$;
+ROLLBACK TO SAVEPOINT p47;
+
+-- P47c. Beside a day holding two sources' readings: below against its
+-- higher, the climb from its lower, above against the later day's lower,
+-- and what passes the trigger accepts.
+DO $$
+DECLARE c record; got text; n int;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P47c: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  FOR c IN SELECT * FROM (VALUES
+    ('HORSE,2026-05-02,150300', 'is below the reading before it, 150,400 km on 01 May 2026, from a fuel record'),
+    ('HORSE,2026-05-02,151700', 'climbs 1,700 km in 1 day from 150,000 km on 01 May 2026, from a logbook'),
+    ('HORSE,2026-04-15,150200', 'is above the reading after it, 150,000 km on 01 May 2026, from a logbook'),
+    ('HORSE,2026-05-02,151600', NULL)) v(r, want)
+  LOOP
+    SELECT string_agg(p.problem, ' / ') INTO got FROM app.odometer_import_problems(pg_temp.p47_one(c.r)) p;
+    IF c.want IS NULL AND got IS NOT NULL OR c.want IS NOT NULL AND position(c.want IN COALESCE(got, '')) = 0 THEN
+      RAISE EXCEPTION 'FAIL P47c: % reads %, not %', c.r, COALESCE(got, 'no problem'), COALESCE(c.want, 'no problem');
+    END IF;
+  END LOOP;
+  n := app.odometer_import_commit(pg_temp.p47_one('HORSE,2026-05-02,151600'));
+  IF n IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'FAIL P47c: the reading beside the tied day loaded %, not 1', n;
+  END IF;
+  RAISE NOTICE 'PASS  P47c beside a tied day the pre-check takes the stricter neighbour, and the trigger accepts what it passes';
+END $$;
+ROLLBACK TO SAVEPOINT p47;
+
+-- P47d. The ceiling in force at the reading's date, per tenant.
+DO $$
+DECLARE c record; got text; n int;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P47d: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  FOR c IN SELECT * FROM (VALUES
+    (1, 'HORSE,2026-03-02,101900', '11111111-1111-1111-1111-111111111111', 'this fleet''s ceiling is 1,600 km a day'),
+    (2, 'HORSE,2026-08-02,251900', '11111111-1111-1111-1111-111111111111', NULL),
+    (3, 'HORSE,2026-04-15,140000', '11111111-1111-1111-1111-111111111111', NULL),
+    (4, 'HORSE,2026-03-02,101000', '11111111-1111-1111-1111-111111111111', NULL),
+    (5, 'HORSE,2026-03-02,101000', '22222222-2222-2222-2222-222222222222', 'this fleet''s ceiling is 800 km a day'))
+    v(k, r, t, want) ORDER BY v.k
+  LOOP
+    PERFORM set_config('app.tenant_id', c.t, true);
+    SELECT string_agg(p.problem, ' / ') INTO got FROM app.odometer_import_problems(pg_temp.p47_one(c.r)) p;
+    IF c.want IS NULL AND got IS NOT NULL OR c.want IS NOT NULL AND position(c.want IN COALESCE(got, '')) = 0 THEN
+      RAISE EXCEPTION 'FAIL P47d: % in % reads %, not %', c.r, c.t, COALESCE(got, 'no problem'), COALESCE(c.want, 'no problem');
+    END IF;
+    IF c.want IS NULL THEN
+      n := app.odometer_import_commit(pg_temp.p47_one(c.r));
+      IF n IS DISTINCT FROM 1 THEN
+        RAISE EXCEPTION 'FAIL P47d: % loaded %, not 1', c.r, n;
+      END IF;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  P47d the climb is held to the ceiling in force at the reading''s date, and each fleet to its own';
+END $$;
+ROLLBACK TO SAVEPOINT p47;
+
+-- P47e. A header missing a column or naming one twice, and an empty file,
+-- are one problem each.
+DO $$
+DECLARE got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P47e: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.p47_pairs(E'fleet_number,inspection_date\nHORSE,2026-04-01');
+  IF got IS DISTINCT FROM '(1,odometer_km)' THEN
+    RAISE EXCEPTION 'FAIL P47e: a header without odometer_km reads %', got;
+  END IF;
+  got := pg_temp.p47_pairs(E'fleet_number,inspection_date,odometer_km,fleet_number\nHORSE,2026-04-01,125000,HORSE');
+  IF got IS DISTINCT FROM '(1,fleet_number)' THEN
+    RAISE EXCEPTION 'FAIL P47e: a header naming fleet_number twice reads %', got;
+  END IF;
+  SELECT string_agg(format('%s|%s|%s', p.line_no, p.column_name, p.problem), ' / ') INTO got
+    FROM app.odometer_import_problems('') p;
+  IF got NOT LIKE '||the file is empty%' OR position(' / ' IN got) > 0 THEN
+    RAISE EXCEPTION 'FAIL P47e: an empty file reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  P47e a missing or repeated column and an empty file are one file-level problem each';
+END $$;
+ROLLBACK TO SAVEPOINT p47;
+
+-- P47f. Another fleet's fleet number is unknown here, and nothing reaches
+-- that fleet.
+DO $$
+DECLARE
+  f constant text := E'fleet_number,inspection_date,odometer_km\nT2ONLY,2026-04-01,125000\nHORSE,2026-04-01,125000';
+  got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P47f: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.p47_pairs(f);
+  IF got IS DISTINCT FROM '(2,fleet_number)' THEN
+    RAISE EXCEPTION 'FAIL P47f: as BAC a file naming Second Fleet''s T2ONLY reads %', got;
+  END IF;
+  got := pg_temp.t76_try(format('SELECT app.odometer_import_commit(%L)', f));
+  IF got NOT LIKE 'TY038 %' THEN
+    RAISE EXCEPTION 'FAIL P47f: the commit answered %, not TY038', got;
+  END IF;
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  IF EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = md5('p47t2only')::uuid) THEN
+    RAISE EXCEPTION 'FAIL P47f: Second Fleet''s T2ONLY holds a reading';
+  END IF;
+  RAISE NOTICE 'PASS  P47f as BAC another fleet''s fleet number is unknown, and that fleet''s unit gets nothing';
+END $$;
+RESET ROLE;
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT r.problem INTO got
+    FROM app.import_sheet_rows(E'fleet_number,inspection_date,odometer_km\nT2ONLY,2026-04-01,125000\nHORSE,2026-04-01,125000',
+                               ARRAY['odometer_km']) r
+   WHERE r.line_no = 2;
+  IF got IS DISTINCT FROM 'no unit in this fleet has the fleet number ''T2ONLY''' THEN
+    RAISE EXCEPTION 'FAIL P47f: as postgres bound to BAC line 2 reads %, so the reader does not name its fleet', COALESCE(got, 'nothing');
+  END IF;
+  RAISE NOTICE 'PASS  P47f as postgres, which bypasses RLS, the reader still finds units in the bound fleet alone';
+END $$;
+ROLLBACK;
+DROP FUNCTION pg_temp.p47_one(text);
+DROP FUNCTION pg_temp.p47_pairs(text);
 
 \echo ''
 \echo '================  PRIVILEGED CONTROLS PASSED  ================'

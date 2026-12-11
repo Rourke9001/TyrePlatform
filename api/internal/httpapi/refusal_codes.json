@@ -453,8 +453,8 @@
   "TY038": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a sheet import refused: no fleet bound, or one that does not exist (TYRE-322)",
+    "meaning": "a sheet import refused: no fleet bound, or one that does not exist, or a commit of a file with problems, which writes nothing (TYRE-322)",
     "note": "no route loads a sheet file; make import-odometer and docs/runbooks/import-odometer-history.md do, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
-    "raisedBy": ["app.import_sheet_rows"]
+    "raisedBy": ["app.import_sheet_rows", "app.odometer_import_commit"]
   }
 }
