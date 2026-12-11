@@ -10,9 +10,9 @@
 -- Suite sections 21a to 21z and privileged case P46 pin it.
 
 -- Each tenant that holds configuration gets a first forecast_band_slack row
--- at -infinity, the band seed_policy.py ships (TYRE-190 F10). As 000076
--- writes damage_types, a tenant that holds the key is skipped, since 000069
--- admits a -infinity row only as a key's first.
+-- at -infinity, the band seed_policy.py ships (TYRE-190 F10). A tenant that
+-- holds the key is skipped, since 000069 admits a -infinity row only as a
+-- key's first.
 INSERT INTO app.configuration (tenant_id, key, value, effective_from)
 SELECT t.tenant_id, 'forecast_band_slack',
        '[{"min_readings": 6, "slack_pct": 15}, {"min_readings": 4, "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}]'::jsonb,
