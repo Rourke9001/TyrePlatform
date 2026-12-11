@@ -22672,6 +22672,67 @@ END $$;
 DROP FUNCTION pg_temp.t94_csv(text);
 DROP FUNCTION pg_temp.t94_says(text, text, text);
 
+\echo '== 95. TYRE-322 R1: every write to a unit''s odometer history writes the unit''s row before its order is checked, so two writers on one unit queue (BR-INS-002, DR-018, U295, TYRE-505; the two-session proof is TestOdometerWritersOnOneUnitRunOneAtATime)'
+
+\echo '== 95a. the queue is an enabled invoker trigger that fires before odometer_plausibility, for every insert and update'
+DO $$
+DECLARE n int; got text;
+BEGIN
+  SELECT count(*) INTO n FROM pg_proc p
+   WHERE p.oid = to_regprocedure('app.queue_odometer_writers()')
+     AND NOT p.prosecdef
+     AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+     AND p.prorettype = 'trigger'::regtype;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 95a: app.queue_odometer_writers() is missing, a definer, unpinned or not a trigger function';
+  END IF;
+  -- Postgres fires a table's BEFORE row triggers in name order.
+  SELECT string_agg(t.tgname || ':' || t.tgenabled::text || ':' || p.proname, ' ' ORDER BY t.tgname) INTO got
+    FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+   WHERE t.tgrelid = 'app.vehicle_odometer_reading'::regclass AND NOT t.tgisinternal
+     AND (t.tgtype & 2) <> 0 AND (t.tgtype & 1) <> 0 AND (t.tgtype & 4) <> 0 AND (t.tgtype & 16) <> 0;
+  IF got IS DISTINCT FROM 'odometer_history_queued:O:queue_odometer_writers odometer_plausibility:O:check_odometer_plausible' THEN
+    RAISE EXCEPTION 'FAIL 95a: the BEFORE INSERT OR UPDATE row triggers on app.vehicle_odometer_reading fire as %', COALESCE(got, 'nothing');
+  END IF;
+  RAISE NOTICE 'PASS  95a odometer_history_queued is an enabled invoker trigger that fires before odometer_plausibility';
+END $$;
+
+\echo '== 95b. an odometer reading writes its unit''s row and leaves it as it was but for the stamps, and files no audit entry (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac   constant uuid := '11111111-1111-1111-1111-111111111111';
+  veh   constant uuid := md5('veh1')::uuid;
+  nomsa constant uuid := md5('controller1')::uuid;
+  before_row jsonb; after_row jsonb; n_before int; n_after int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+  SELECT to_jsonb(v) INTO before_row FROM app.vehicle v WHERE v.id = veh;
+  SELECT count(*) INTO n_before FROM app.audit_log a WHERE a.entity_type = 'vehicle' AND a.entity_id = veh;
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  SELECT bac, veh, app.tenant_today(t.timezone), COALESCE(max(o.odometer_km), 0), 'FUEL_RECORD'
+    FROM app.tenant t LEFT JOIN app.vehicle_odometer_reading o ON o.vehicle_id = veh
+   WHERE t.id = bac GROUP BY t.timezone;
+  SELECT to_jsonb(v) INTO after_row FROM app.vehicle v WHERE v.id = veh;
+  SELECT count(*) INTO n_after FROM app.audit_log a WHERE a.entity_type = 'vehicle' AND a.entity_id = veh;
+  IF (before_row - 'updated_at' - 'updated_by') IS DISTINCT FROM (after_row - 'updated_at' - 'updated_by') THEN
+    RAISE EXCEPTION 'FAIL 95b: the reading changed the unit''s row from % to %', before_row, after_row;
+  END IF;
+  IF (after_row ->> 'updated_by')::uuid IS DISTINCT FROM nomsa THEN
+    RAISE EXCEPTION 'FAIL 95b: the unit''s updated_by reads %, not the reading''s writer', after_row ->> 'updated_by';
+  END IF;
+  IF n_after <> n_before THEN
+    RAISE EXCEPTION 'FAIL 95b: the reading filed % audit entries on the unit', n_after - n_before;
+  END IF;
+  -- The row version this transaction wrote is the one a second writer waits on.
+  IF NOT EXISTS (SELECT 1 FROM app.vehicle v WHERE v.id = veh AND v.xmin = pg_current_xact_id()::xid) THEN
+    RAISE EXCEPTION 'FAIL 95b: the reading did not write the unit''s row in its own transaction';
+  END IF;
+  RAISE NOTICE 'PASS  95b a reading writes its unit''s row, which changes only in its stamps, and files no audit entry';
+END $$;
+ROLLBACK;
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);

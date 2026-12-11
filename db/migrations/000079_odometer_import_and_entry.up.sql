@@ -503,9 +503,8 @@ CREATE TRIGGER history_horizon_locked
 -- A day already holding a reading from any source is refused: the UNIQUE key
 -- allows one per source per day, and a second km on the day would leave a
 -- tie the trigger resolves arbitrarily for every later reading. The check
--- reads only committed rows and takes no lock, so a concurrent submit can
--- still land beside it (docs/database-rules.md, vehicle_odometer_reading;
--- TYRE-505).
+-- reads only committed rows and takes no lock; the writers' queue is
+-- 000080's (docs/database-rules.md, vehicle_odometer_reading).
 CREATE FUNCTION app.check_odometer_reading(p_vehicle uuid, p_day date, p_km bigint)
 RETURNS TABLE (previous_day date, previous_km bigint, previous_source text, km_per_day bigint)
 LANGUAGE plpgsql STABLE
@@ -573,9 +572,9 @@ BEGIN
 END $$;
 
 -- Writes the reading the check passes, as MANUAL by the bound actor (§5.1).
--- A submit that lands between the check and the insert can make the trigger
--- refuse it; that is answered as a refusal the manager can retry, never as
--- a server fault.
+-- A writer that commits between the check and the insert can make the
+-- trigger refuse it; that is answered as a refusal the manager can retry,
+-- never as a server fault.
 CREATE FUNCTION app.record_odometer_reading(p_vehicle uuid, p_day date, p_km bigint)
 RETURNS void
 LANGUAGE plpgsql
