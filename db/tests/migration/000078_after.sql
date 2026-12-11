@@ -1,7 +1,9 @@
 -- What 000078's up gives the planted tenants, read as postgres at 78
 -- (TYRE-190 F10, scripts/provision-tenant.test.sh step 17): a tenant's own
 -- band kept, a configured tenant without one given the default at
--- -infinity, and a tenant with no configuration left alone.
+-- -infinity, and a tenant with no configuration left alone. Then m78c, given
+-- the default too, writes a later band of its own, dated tomorrow, for
+-- 000078_down.sql to find.
 DO $$
 DECLARE got text;
 BEGIN
@@ -20,3 +22,6 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  M78 the up gives each configured tenant without forecast_band_slack the default, keeps a tenant''s own, and leaves an unconfigured tenant alone';
 END $$;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES (md5('m78c')::uuid, 'forecast_band_slack', '[{"min_readings": 2, "slack_pct": 40}]'::jsonb,
+        now() + interval '1 day');

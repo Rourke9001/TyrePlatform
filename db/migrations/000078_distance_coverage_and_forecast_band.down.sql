@@ -140,10 +140,15 @@ SELECT v.tenant_id,
  WHERE v.status = 'ACTIVE'
  GROUP BY v.tenant_id;
 
--- Only the -infinity rows that still hold the default go: a tenant that held
--- the key before 000078 kept its own row, and the backfill wrote only the
--- default (TYRE-190 F10).
-DELETE FROM app.configuration
- WHERE key = 'forecast_band_slack'
-   AND effective_from = '-infinity'
-   AND value = '[{"min_readings": 6, "slack_pct": 15}, {"min_readings": 4, "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}]'::jsonb;
+-- Only a -infinity row that still holds the default, with no later row of
+-- the key over it, goes: the backfill wrote only the default (TYRE-190 F10),
+-- and a baseline under a tenant's later row could never return, since the up
+-- skips a tenant that holds the key and a -infinity row is admitted only as
+-- a key's first (TYRE-168).
+DELETE FROM app.configuration c
+ WHERE c.key = 'forecast_band_slack'
+   AND c.effective_from = '-infinity'
+   AND c.value = '[{"min_readings": 6, "slack_pct": 15}, {"min_readings": 4, "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}]'::jsonb
+   AND NOT EXISTS (SELECT 1 FROM app.configuration o
+                    WHERE o.tenant_id = c.tenant_id AND o.key = c.key
+                      AND o.effective_from > c.effective_from);
