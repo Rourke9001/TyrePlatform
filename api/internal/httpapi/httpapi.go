@@ -175,6 +175,8 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		r.Post("/tyre-receipts/{receiptID}/codes-marked", markReceiptCodes(s))
 		r.Post("/retread-jobs/{jobID}/return", logRetreadReturn(s))
 		r.Post("/vehicles/{vehicleID}/fitments", fitTyre(s))
+		r.Post("/vehicles/{vehicleID}/odometer-readings/check", checkOdometerReading(s))
+		r.Post("/vehicles/{vehicleID}/odometer-readings", recordOdometerReading(s))
 		r.Post("/fitments/{fitmentID}/remove", removeFitment(s))
 		r.Post("/vehicles/{vehicleID}/rotations", rotateTyres(s))
 		r.Post("/exceptions/{exceptionID}/acknowledge", acknowledgeException(s))
