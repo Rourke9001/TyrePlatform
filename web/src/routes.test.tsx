@@ -196,9 +196,7 @@ describe("AppRoutes", () => {
     await titleIs("Dashboard, Sandbox Fleet");
   });
 
-  // Each route names its page once, so a person with several tabs open, or a
-  // screen reader announcing the page, never hears the same title twice
-  // (WCAG 2.4.2, TYRE-457). A refused or hidden route still names its page.
+  // TYRE-457, WCAG 2.4.2: a refused or hidden route still names its page.
   it.each(Object.entries(PAGES).filter(([pattern]) => pattern !== "/"))(
     "names %s and the tenant in the document title",
     async (pattern, page) => {
@@ -479,7 +477,7 @@ describe("AppRoutes", () => {
   // route that is not keyed (UnitRoute) keeps the screen mounted from one
   // unit to the next, so the last unit's name must not outlast its read.
   it("names the page, not the last unit, while the next unit is unread", async () => {
-    let release = () => undefined;
+    let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });

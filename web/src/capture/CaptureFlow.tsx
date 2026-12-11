@@ -323,7 +323,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   const progress = deriveProgress(contexts, draft, openedAt, labels);
   const { doneCells, absent, units, doneCount, totalPositions, severityOf, governingOf } = progress;
   const motiveCtx = contexts?.find((c) => c.vehicleId === vehicleId) ?? contexts?.[0];
-  // TYRE-457: the flow's own words for the vehicle, as the discard question says it.
+  // TYRE-457: the title says the vehicle in the discard question's words.
   useRecordTitle(motiveCtx ? `Inspection of ${motiveCtx.fleetNumber}` : null);
   const active = activeKey === null ? undefined : progress.byCell.get(activeKey);
 
