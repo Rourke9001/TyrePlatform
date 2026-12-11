@@ -34,11 +34,9 @@ interface Reading {
   odometerKm: number;
 }
 
-// FR-IMP-015: the unit's latest odometer reading, and a fleet manager's own.
-// A reading is written once (DR-018), and a typo the daily ceiling still
-// allows would hold every driver's true reading below it, so the form shows
-// the reading before the typed day and the km a day it implies, and writes
-// only once the manager confirms (spec D5).
+// FR-IMP-015: the unit's latest odometer reading, and a fleet manager's own,
+// written only after a confirm step shows the reading before the typed day
+// and the km a day it implies (spec D5).
 export function OdometerPanel({ unit }: { unit: Unit }) {
   const canManage = useCan("ManageAssets");
   const formatDate = useTenantDate();

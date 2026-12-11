@@ -111,10 +111,10 @@
 --
 -- P48 changes a fleet's horizon as postgres before and after an imported row
 -- exists, which no grant lets app_login do, and shows the grant refuses the
--- other roles.
+-- other roles (TYRE-322).
 --
 -- P49 sets BAC's horizon, which app_login cannot, and probes manual entry
--- against it as app_login, then as postgres bound to BAC.
+-- against it as app_login, then as postgres bound to BAC (TYRE-322).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
