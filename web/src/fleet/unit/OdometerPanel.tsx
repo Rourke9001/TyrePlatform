@@ -45,6 +45,7 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   const [day, setDay] = useState(today);
   const [km, setKm] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [dateError, setDateError] = useState<string | null>(null);
   const [checked, setChecked] = useState<{ reading: Reading; answer: OdometerCheck } | null>(null);
 
   const check = useFormMutation({
@@ -74,6 +75,7 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   function edited() {
     setChecked(null);
     setLocalError(null);
+    setDateError(null);
     check.reset();
     record.reset();
   }
@@ -81,15 +83,19 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     const parsed = readOdometer(km);
-    if (!parsed.ok) {
-      setLocalError(odometerRefusal(labels));
-      return;
-    }
-    if (parsed.value === undefined) {
-      setLocalError("Enter the odometer.");
-      return;
-    }
-    setLocalError(null);
+    // The API's own words for these are field names and a format, and a
+    // number past 2^53 reaches it already rounded (DR-009).
+    const kmError = !parsed.ok
+      ? odometerRefusal(labels)
+      : parsed.value === undefined
+        ? "Enter the odometer."
+        : Number.isSafeInteger(parsed.value)
+          ? null
+          : "That odometer has too many digits to be a reading.";
+    const dayError = day === "" ? "Enter the date of the reading." : null;
+    setLocalError(kmError);
+    setDateError(dayError);
+    if (kmError !== null || dayError !== null || !parsed.ok || parsed.value === undefined) return;
     record.reset();
     check.submit({ readingDate: day, odometerKm: parsed.value });
   }
@@ -117,7 +123,7 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
 
       {canManage && (
         <form className="unit-form unit-form--row" onSubmit={submit} noValidate>
-          <Field label="Date">
+          <Field label="Date" error={dateError ?? undefined}>
             <TextInput
               id={`unit-odometer-day-${unit.id}`}
               name="readingDate"
