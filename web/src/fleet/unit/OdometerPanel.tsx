@@ -158,30 +158,34 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
         </form>
       )}
 
-      {confirm !== null && (
-        <div className="unit-odometer-confirm" aria-live="polite">
-          <p>
-            {confirm.answer.previous === null
-              ? "No earlier reading."
-              : `Previous reading: ${odometerReadingText(confirm.answer.previous, formatDate, labels.distance)}.`}
-          </p>
-          {confirm.answer.kmPerDay !== null && (
-            <p>{`That is ${formatCount(confirm.answer.kmPerDay)} ${labels.distance} a day since then.`}</p>
-          )}
-          <div className="unit-odometer-actions">
-            <Button
-              variant="primary"
-              disabled={record.isPending}
-              onClick={() => {
-                record.submit(confirm.reading);
-              }}
-            >
-              {record.isPending ? "Recording…" : "Record this reading"}
-            </Button>
-            <Button onClick={edited}>Change</Button>
+      {/* Mounted before it has content: a live region is announced when
+          its content changes, not when it arrives with it. */}
+      <div aria-live="polite">
+        {confirm !== null && (
+          <div className="unit-odometer-confirm">
+            <p>
+              {confirm.answer.previous === null
+                ? "No earlier reading."
+                : `Previous reading: ${odometerReadingText(confirm.answer.previous, formatDate, labels.distance)}.`}
+            </p>
+            {confirm.answer.kmPerDay !== null && (
+              <p>{`That is ${formatCount(confirm.answer.kmPerDay)} ${labels.distance} a day since then.`}</p>
+            )}
+            <div className="unit-odometer-actions">
+              <Button
+                variant="primary"
+                disabled={record.isPending}
+                onClick={() => {
+                  record.submit(confirm.reading);
+                }}
+              >
+                {record.isPending ? "Recording…" : "Record this reading"}
+              </Button>
+              <Button onClick={edited}>Change</Button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {record.isSuccess && <p role="status">The reading was recorded.</p>}
       {error !== null && <p role="alert">{refusalMessage(error, ODOMETER_WORDING)}</p>}
