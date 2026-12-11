@@ -105,7 +105,7 @@ describe("the unit's odometer panel", () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, { previous: null, kmPerDay: null }));
     const user = userEvent.setup();
     renderPanel({ latestOdometer: null });
-    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "5000");
+    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "05000");
     await user.click(screen.getByRole("button", { name: "Check" }));
     expect(await screen.findByText("No earlier reading.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Record this reading" })).toBeTruthy();
@@ -114,6 +114,27 @@ describe("the unit's odometer panel", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "Record this reading" })).toBeNull();
     });
+  });
+
+  // A reading is written once (DR-018): an answer for a value the manager has
+  // since changed must not offer to record the old one.
+  it("offers no record when the odometer changed while the check was in flight", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    vi.mocked(fetch).mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPanel({ latestOdometer: null });
+    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "5000");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "1");
+    answer(respond(200, { previous: null, kmPerDay: null }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+    });
+    expect(screen.queryByRole("button", { name: "Record this reading" })).toBeNull();
   });
 
   // TY037 names the reading it clashes with; that sentence is the refusal.

@@ -92,6 +92,17 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   }
 
   const error = record.error ?? check.error;
+  // A check answered after the manager changed a field answers a reading
+  // nobody is looking at, and a reading is written once (DR-018), so the
+  // confirmation shows only while it matches the fields.
+  const current = readOdometer(km);
+  const confirm =
+    checked !== null &&
+    checked.reading.readingDate === day &&
+    current.ok &&
+    current.value === checked.reading.odometerKm
+      ? checked
+      : null;
 
   return (
     <Card title="Odometer" padding="md">
@@ -138,22 +149,22 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
         </form>
       )}
 
-      {checked !== null && (
+      {confirm !== null && (
         <div className="unit-odometer-confirm" aria-live="polite">
           <p>
-            {checked.answer.previous === null
+            {confirm.answer.previous === null
               ? "No earlier reading."
-              : `Previous reading: ${odometerReadingText(checked.answer.previous, formatDate, labels.distance)}.`}
+              : `Previous reading: ${odometerReadingText(confirm.answer.previous, formatDate, labels.distance)}.`}
           </p>
-          {checked.answer.kmPerDay !== null && (
-            <p>{`That is ${formatCount(checked.answer.kmPerDay)} ${labels.distance} a day since then.`}</p>
+          {confirm.answer.kmPerDay !== null && (
+            <p>{`That is ${formatCount(confirm.answer.kmPerDay)} ${labels.distance} a day since then.`}</p>
           )}
           <div className="unit-odometer-actions">
             <Button
               variant="primary"
               disabled={record.isPending}
               onClick={() => {
-                record.submit(checked.reading);
+                record.submit(confirm.reading);
               }}
             >
               {record.isPending ? "Recording…" : "Record this reading"}
