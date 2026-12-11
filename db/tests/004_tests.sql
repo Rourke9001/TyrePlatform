@@ -22641,7 +22641,20 @@ BEGIN
                   WHERE o.vehicle_id = veh AND o.reading_date = today - 19 AND o.odometer_km = 111600) THEN
     RAISE EXCEPTION 'FAIL 94e: the reading beside the tied day was not written';
   END IF;
-  RAISE NOTICE 'PASS  94e a reading the check passes beside a tied day, the trigger accepts';
+  -- A back-dated reading is held to the climb up to the reading after it
+  -- too, measured at that reading's ceiling (DR-020, TYRE-322 R2).
+  PERFORM pg_temp.t94_says('94e after', format('SELECT app.record_odometer_reading(%L, %L, 115100)', veh, today - 11),
+                           format('That leaves 4,900 km in 1 day to the reading after it, 120,000 km on %s, from a logbook; this fleet allows 1,600 km a day.',
+                                  to_char(today - 10, 'DD Mon YYYY')));
+  PERFORM pg_temp.t94_says('94e after check', format('SELECT app.check_odometer_reading(%L, %L, 115100)', veh, today - 11),
+                           format('That leaves 4,900 km in 1 day to the reading after it, 120,000 km on %s, from a logbook; this fleet allows 1,600 km a day.',
+                                  to_char(today - 10, 'DD Mon YYYY')));
+  PERFORM app.record_odometer_reading(veh, today - 11, 118500);
+  IF NOT EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+                  WHERE o.vehicle_id = veh AND o.reading_date = today - 11 AND o.odometer_km = 118500) THEN
+    RAISE EXCEPTION 'FAIL 94e: a reading 1,500 km below the reading the next day was not written';
+  END IF;
+  RAISE NOTICE 'PASS  94e a reading the check passes beside a tied day, the trigger accepts, and one too far below the reading after it is refused';
 END $$;
 ROLLBACK;
 

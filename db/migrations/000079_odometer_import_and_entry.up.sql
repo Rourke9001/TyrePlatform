@@ -253,10 +253,11 @@ $$;
 -- p_file's readings merged in (DR-020, BR-INS-002; spec D2 item 6, D5). The
 -- trigger takes either of a tied day's readings (000021), so this takes the
 -- stricter: below against the earlier day's highest, the climb from its
--- lowest, above against the later day's lowest. Every reading it passes,
--- the trigger then accepts. Manual entry calls it too, so the import and
--- the form give the same answer. prev_* is the reading capture pre-fills
--- from (capture.go, the latest day's highest).
+-- lowest, above against the later day's lowest, and the climb up to the
+-- later day's highest at that day's ceiling, the one the trigger read for
+-- it. Every reading it passes, the trigger then accepts. Manual entry calls
+-- it too, so the import and the form give the same answer. prev_* is the
+-- reading capture pre-fills from (capture.go, the latest day's highest).
 CREATE FUNCTION app.odometer_fit(p_tenant uuid, p_vehicle uuid, p_day date, p_km bigint,
                                  p_file jsonb DEFAULT '[]')
 RETURNS TABLE (clash text, other_day date, other_km bigint, other_source text, other_line int,
@@ -279,23 +280,29 @@ BEGIN
   hb AS (SELECT pool.* FROM pool JOIN b ON pool.d = b.d ORDER BY pool.km DESC, pool.src, pool.line LIMIT 1),
   lb AS (SELECT pool.* FROM pool JOIN b ON pool.d = b.d ORDER BY pool.km, pool.src, pool.line LIMIT 1),
   la AS (SELECT pool.* FROM pool JOIN a ON pool.d = a.d ORDER BY pool.km, pool.src, pool.line LIMIT 1),
+  ha AS (SELECT pool.* FROM pool JOIN a ON pool.d = a.d ORDER BY pool.km DESC, pool.src, pool.line LIMIT 1),
   -- Read as the trigger reads it (000021), so the two hold one ceiling.
   k AS (SELECT (app.config_for(p_tenant, 'odometer_max_daily_km',
-                               (p_day + 1)::timestamp AT TIME ZONE 'UTC') #>> '{}')::int AS c)
+                               (p_day + 1)::timestamp AT TIME ZONE 'UTC') #>> '{}')::int AS c),
+  ka AS (SELECT (app.config_for(p_tenant, 'odometer_max_daily_km',
+                                (a.d + 1)::timestamp AT TIME ZONE 'UTC') #>> '{}')::int AS c FROM a)
   SELECT x.cl,
-         CASE x.cl WHEN 'BELOW' THEN hb.d WHEN 'ABOVE' THEN la.d WHEN 'CLIMB' THEN lb.d END,
-         CASE x.cl WHEN 'BELOW' THEN hb.km WHEN 'ABOVE' THEN la.km WHEN 'CLIMB' THEN lb.km END,
-         CASE x.cl WHEN 'BELOW' THEN hb.src WHEN 'ABOVE' THEN la.src WHEN 'CLIMB' THEN lb.src END,
-         CASE x.cl WHEN 'BELOW' THEN hb.line WHEN 'ABOVE' THEN la.line WHEN 'CLIMB' THEN lb.line END,
-         k.c, hb.d, hb.km, hb.src
+         CASE x.cl WHEN 'BELOW' THEN hb.d WHEN 'ABOVE' THEN la.d WHEN 'CLIMB' THEN lb.d WHEN 'NEXT_CLIMB' THEN ha.d END,
+         CASE x.cl WHEN 'BELOW' THEN hb.km WHEN 'ABOVE' THEN la.km WHEN 'CLIMB' THEN lb.km WHEN 'NEXT_CLIMB' THEN ha.km END,
+         CASE x.cl WHEN 'BELOW' THEN hb.src WHEN 'ABOVE' THEN la.src WHEN 'CLIMB' THEN lb.src WHEN 'NEXT_CLIMB' THEN ha.src END,
+         CASE x.cl WHEN 'BELOW' THEN hb.line WHEN 'ABOVE' THEN la.line WHEN 'CLIMB' THEN lb.line WHEN 'NEXT_CLIMB' THEN ha.line END,
+         CASE x.cl WHEN 'NEXT_CLIMB' THEN ka.c ELSE k.c END, hb.d, hb.km, hb.src
     FROM k
+    LEFT JOIN ka ON true
     LEFT JOIN hb ON true
     LEFT JOIN lb ON true
     LEFT JOIN la ON true
+    LEFT JOIN ha ON true
    CROSS JOIN LATERAL (
      SELECT CASE WHEN p_km < hb.km THEN 'BELOW'
                  WHEN p_km > la.km THEN 'ABOVE'
                  WHEN k.c IS NOT NULL AND p_km - lb.km > k.c::bigint * GREATEST(1, p_day - lb.d) THEN 'CLIMB'
+                 WHEN ka.c IS NOT NULL AND ha.km - p_km > ka.c::bigint * GREATEST(1, ha.d - p_day) THEN 'NEXT_CLIMB'
             END AS cl) x;
 END $$;
 
@@ -379,6 +386,13 @@ BEGIN
                           to_char(d.km, 'FM9,999,999,999,999,999,990'), to_char(d.day, 'DD Mon YYYY'),
                           to_char(d.km - f.other_km, 'FM9,999,999,999,999,999,990'),
                           CASE WHEN d.day - f.other_day = 1 THEN '1 day' ELSE (d.day - f.other_day) || ' days' END,
+                          app.odometer_reading_words(f.other_km, f.other_day, f.other_source, f.other_line),
+                          to_char(f.ceiling_km, 'FM9,999,999,999,999,999,990'))
+                 WHEN 'NEXT_CLIMB' THEN
+                   format('%s km on %s leaves %s km in %s to the reading after it, %s; this fleet''s ceiling is %s km a day',
+                          to_char(d.km, 'FM9,999,999,999,999,999,990'), to_char(d.day, 'DD Mon YYYY'),
+                          to_char(f.other_km - d.km, 'FM9,999,999,999,999,999,990'),
+                          CASE WHEN f.other_day - d.day = 1 THEN '1 day' ELSE (f.other_day - d.day) || ' days' END,
                           app.odometer_reading_words(f.other_km, f.other_day, f.other_source, f.other_line),
                           to_char(f.ceiling_km, 'FM9,999,999,999,999,999,990'))
                END
@@ -560,6 +574,13 @@ BEGIN
       MESSAGE = format('That is %s km in %s since %s; this fleet allows %s km a day.',
                        to_char(p_km - f.other_km, 'FM9,999,999,999,999,999,990'),
                        CASE WHEN p_day - f.other_day = 1 THEN '1 day' ELSE (p_day - f.other_day) || ' days' END,
+                       app.odometer_reading_words(f.other_km, f.other_day, f.other_source),
+                       to_char(f.ceiling_km, 'FM9,999,999,999,999,999,990'));
+  ELSIF f.clash = 'NEXT_CLIMB' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY037',
+      MESSAGE = format('That leaves %s km in %s to the reading after it, %s; this fleet allows %s km a day.',
+                       to_char(f.other_km - p_km, 'FM9,999,999,999,999,999,990'),
+                       CASE WHEN f.other_day - p_day = 1 THEN '1 day' ELSE (f.other_day - p_day) || ' days' END,
                        app.odometer_reading_words(f.other_km, f.other_day, f.other_source),
                        to_char(f.ceiling_km, 'FM9,999,999,999,999,999,990'));
   END IF;
