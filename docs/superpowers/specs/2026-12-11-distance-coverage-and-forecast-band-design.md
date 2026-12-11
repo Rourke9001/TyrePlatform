@@ -6,8 +6,8 @@ c14259). Requirements: ADR-0010 rule 3 (coverage is disclosed), CHG-062 (the
 coverage view), FR-ANL-001 to FR-ANL-005 and BR-ANL-001, BR-ANL-004 (the two
 wear rates), CHG-113 (the forecast is a range), CLAUDE.md rules 2 and 5.
 Rulings: TYRE-143 decision 9 (TYRE-168 c13018), pilot audit A19 and A22 (U147),
-and U291 (owner, 11 Dec 2026, recorded on TYRE-168 and below). Status: draft
-for the owner's approval.
+and U291 (owner, 11 Dec 2026, recorded on TYRE-168 and below). Status:
+approved by the owner on 11 Dec 2026 (U292).
 
 ## Intent
 
