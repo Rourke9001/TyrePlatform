@@ -2305,6 +2305,40 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 21c. the mm per month slope is least squares in numeric, with no float in its body (TYRE-189 F4, BR-ANL-001; as Second Fleet, rolled back)'
+DO $$
+BEGIN
+  -- Case-blind, and wide enough that regr_intercept, float4 or real cannot
+  -- pass it: every regr_ aggregate is defined only for double precision.
+  IF EXISTS (SELECT 1 FROM pg_proc p
+              WHERE p.oid = 'app.wear_rate_mm_per_month(uuid)'::regprocedure
+                AND p.prosrc ~* '(regr_|float|double precision|\mreal\M)') THEN
+    RAISE EXCEPTION 'FAIL 21c: app.wear_rate_mm_per_month''s body names regr_slope or a float type';
+  END IF;
+  RAISE NOTICE 'PASS  21c app.wear_rate_mm_per_month''s body holds no float';
+END $$;
+BEGIN;
+DO $$
+DECLARE rate numeric; cnt int; span int; last_at timestamptz;
+BEGIN
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  PERFORM pg_temp.t21_unit('ols', 'ACTIVE',
+    '[{"day":0,"odo":120000,"mm":20},{"day":10,"odo":121000,"mm":18},{"day":30,"odo":123000,"mm":17}]');
+  -- Worked by hand: n = 3, Sx = 40, Sy = 55, Sxy = 690, Sxx = 1000, so the
+  -- slope is (3 x 690 - 40 x 55) / (3 x 1000 - 40 x 40) = -130/1400 mm a
+  -- day, and 130/1400 x 30.44 = 2.82657. The two endpoints alone would give
+  -- 3.0440, so this pins least squares over every reading.
+  SELECT w.rate_mm_per_month, w.reading_count, w.span_days, w.last_read_at
+    INTO rate, cnt, span, last_at FROM app.wear_rate_mm_per_month(md5('t21tyreols')::uuid) w;
+  IF (rate, cnt, span, last_at) IS DISTINCT FROM (2.8266::numeric, 3, 30, '2027-05-01T08:05:00Z'::timestamptz) THEN
+    RAISE EXCEPTION 'FAIL 21c: three uneven readings give (%, %, %, %), expected (2.8266, 3, 30, 2027-05-01 08:05Z)',
+      rate, cnt, span, last_at;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  RAISE NOTICE 'PASS  21c three readings at uneven spacing give the least-squares 2.8266 mm/month, not the endpoint 3.0440';
+END $$;
+ROLLBACK;
+
 \echo '== 21z. nothing sections 21a to 21y staged outlives its rollback'
 DO $$
 DECLARE t uuid;
