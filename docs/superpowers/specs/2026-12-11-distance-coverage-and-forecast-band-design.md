@@ -124,7 +124,9 @@ A forecast needs two readings, so the last entry's `min_readings` is 2.
   in `db/seeds/seed_policy.py` and `db/seeds/provision_template.json`, a
   validator in `db/seeds/provision_tenant.py` (a non-empty list, strictly
   descending `min_readings`, each a whole number of at least 2, the last
-  exactly 2, each `slack_pct` a number from 0 to 100), the key in
+  exactly 2, each `slack_pct` a number above 0 and at most 100, and no
+  entry's `slack_pct` below the one before it, so the band never collapses
+  to a point and narrows as readings accumulate, FR-ANL-004), the key in
   `db/tests/provision/provisioned.sql`'s list, and a row in
   `docs/runbooks/provision-a-tenant.md`'s key table (line 308 or near it).
   Generators change, never generated SQL (`.claude/rules/db-seeds.md`).
