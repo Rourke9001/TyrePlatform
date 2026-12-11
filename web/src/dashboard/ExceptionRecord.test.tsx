@@ -111,6 +111,8 @@ describe("ExceptionRecord", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
     expect(within(dialog).getByText("Say what was done.")).toBeInTheDocument();
+    // TYRE-461: the error is read with the field it names.
+    expect(within(dialog).getByRole("textbox", { name: "What was done" })).toHaveFocus();
     expect(posts()).toEqual([]);
     await user.type(within(dialog).getByRole("textbox", { name: "What was done" }), "  replaced  ");
     await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
