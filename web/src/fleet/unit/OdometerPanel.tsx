@@ -1,0 +1,170 @@
+import { type FormEvent, useState } from "react";
+
+import { refusalMessage } from "../../api/refusal";
+import {
+  checkOdometerReading,
+  type OdometerCheck,
+  recordOdometerReading,
+  type Unit,
+} from "../../api/units";
+import { useCan } from "../../auth/actorContext";
+import { formatCount } from "../../format/numbers";
+import { useTenantDate, useTenantToday } from "../../time/tenantTime";
+import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
+import { Field } from "../../ui/Field";
+import { TextInput } from "../../ui/TextInput";
+import { useUnitLabels } from "../../units/units";
+import { useFormMutation } from "../useFormMutation";
+import { odometerRefusal, readOdometer } from "./odometer";
+import { unitKey } from "./queryKeys";
+import { odometerReadingText } from "./unit.view";
+
+// TY037's sentence names the reading it clashes with, which is the whole
+// value of the refusal (NFR-USE-005, ADR-0012).
+const ODOMETER_WORDING = {
+  speakable: ["TY037"],
+  forbidden: "You do not have permission to record an odometer reading.",
+  fallback:
+    "The reading could not be checked or recorded. Try again, or call support if it keeps happening.",
+};
+
+interface Reading {
+  readingDate: string;
+  odometerKm: number;
+}
+
+// FR-IMP-015: the unit's latest odometer reading, and a fleet manager's own.
+// A reading is written once (DR-018), and a typo the daily ceiling still
+// allows would hold every driver's true reading below it, so the form shows
+// the reading before the typed day and the km a day it implies, and writes
+// only once the manager confirms (spec D5).
+export function OdometerPanel({ unit }: { unit: Unit }) {
+  const canManage = useCan("ManageAssets");
+  const formatDate = useTenantDate();
+  const labels = useUnitLabels();
+  const today = useTenantToday();
+  const [day, setDay] = useState(today);
+  const [km, setKm] = useState("");
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [checked, setChecked] = useState<{ reading: Reading; answer: OdometerCheck } | null>(null);
+
+  const check = useFormMutation({
+    mutate: (reading: Reading) =>
+      checkOdometerReading(unit.id, reading).then((answer) => ({ reading, answer })),
+    invalidate: [],
+    onSuccess: (result) => {
+      setChecked(result);
+    },
+  });
+  const record = useFormMutation({
+    mutate: (reading: Reading) => recordOdometerReading(unit.id, reading),
+    invalidate: [unitKey(unit.id)],
+    onSuccess: () => {
+      setChecked(null);
+      setKm("");
+    },
+  });
+
+  if (!unit.hasOdometer) return null;
+
+  function edited() {
+    setChecked(null);
+    setLocalError(null);
+    check.reset();
+    record.reset();
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const parsed = readOdometer(km);
+    if (!parsed.ok) {
+      setLocalError(odometerRefusal(labels));
+      return;
+    }
+    if (parsed.value === undefined) {
+      setLocalError("Enter the odometer.");
+      return;
+    }
+    setLocalError(null);
+    record.reset();
+    check.submit({ readingDate: day, odometerKm: parsed.value });
+  }
+
+  const error = record.error ?? check.error;
+
+  return (
+    <Card title="Odometer" padding="md">
+      <p className="unit-odometer-latest">
+        {unit.latestOdometer === null
+          ? "No reading yet"
+          : odometerReadingText(unit.latestOdometer, formatDate, labels.distance)}
+      </p>
+
+      {canManage && (
+        <form className="unit-form unit-form--row" onSubmit={submit} noValidate>
+          <Field label="Date">
+            <TextInput
+              id={`unit-odometer-day-${unit.id}`}
+              name="readingDate"
+              type="date"
+              value={day}
+              max={today}
+              onChange={(e) => {
+                setDay(e.target.value);
+                edited();
+              }}
+              required
+            />
+          </Field>
+          <Field label="Odometer" error={localError ?? undefined}>
+            <TextInput
+              id={`unit-odometer-km-${unit.id}`}
+              name="odometerKm"
+              inputMode="numeric"
+              autoComplete="off"
+              mono
+              suffix={labels.distance}
+              value={km}
+              onChange={(e) => {
+                setKm(e.target.value);
+                edited();
+              }}
+            />
+          </Field>
+          <Button type="submit" disabled={check.isPending}>
+            {check.isPending ? "Checking…" : "Check"}
+          </Button>
+        </form>
+      )}
+
+      {checked !== null && (
+        <div className="unit-odometer-confirm" aria-live="polite">
+          <p>
+            {checked.answer.previous === null
+              ? "No earlier reading."
+              : `Previous reading: ${odometerReadingText(checked.answer.previous, formatDate, labels.distance)}.`}
+          </p>
+          {checked.answer.kmPerDay !== null && (
+            <p>{`That is ${formatCount(checked.answer.kmPerDay)} ${labels.distance} a day since then.`}</p>
+          )}
+          <div className="unit-odometer-actions">
+            <Button
+              variant="primary"
+              disabled={record.isPending}
+              onClick={() => {
+                record.submit(checked.reading);
+              }}
+            >
+              {record.isPending ? "Recording…" : "Record this reading"}
+            </Button>
+            <Button onClick={edited}>Change</Button>
+          </div>
+        </div>
+      )}
+
+      {record.isSuccess && <p role="status">The reading was recorded.</p>}
+      {error !== null && <p role="alert">{refusalMessage(error, ODOMETER_WORDING)}</p>}
+    </Card>
+  );
+}

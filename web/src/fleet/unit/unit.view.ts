@@ -3,11 +3,17 @@ import type {
   OpenFitment,
   OperatingGroup,
   Unit,
+  UnitOdometerReading,
   UnitPosition,
 } from "../../api/units";
 import type { UnitTrip } from "../../api/trips";
 import { diagramSide } from "../../domain/side";
-import { conditionLabel, distanceSourceLabel, treadSourceLabel } from "../../domain/vocabulary";
+import {
+  conditionLabel,
+  distanceSourceLabel,
+  odometerSourceLabel,
+  treadSourceLabel,
+} from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
 import { formatTreadAge } from "../../format/treadAge";
 import type { DiagramPosition, DiagramUnit } from "../../ui/AxleDiagram";
@@ -40,6 +46,16 @@ export function distanceCell(row: FitmentHistoryRow, units: UnitLabels): string 
   if (row.removedAt === null) return "Fitted";
   if (row.distanceKm === null) return distanceSourceLabel(row.distanceSource);
   return `${formatCount(row.distanceKm)} ${units.distance} (${distanceSourceLabel(row.distanceSource)})`;
+}
+
+// FR-IMP-015: a reading is its km, its day and where it came from, one
+// fact, as TY037's refusals write it.
+export function odometerReadingText(
+  r: UnitOdometerReading,
+  formatDate: (day: string) => string,
+  distance: string,
+): string {
+  return `${formatCount(r.odometerKm)} ${distance} on ${formatDate(r.readingDate)}, ${odometerSourceLabel(r.source)}`;
 }
 
 // FR-TYR-017: a tread figure with its measurement's age, in its own cell.

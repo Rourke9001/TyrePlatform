@@ -84,7 +84,25 @@ export interface Unit {
   // Each reason's words, tenant configuration ({} when none, FR-FIT-008).
   removalReasonLabels: Record<string, string>;
   hasOdometer: boolean;
+  // The latest odometer reading, null when the unit has none (FR-IMP-015).
+  latestOdometer: UnitOdometerReading | null;
   positions: UnitPosition[];
+}
+
+// One reading of a unit's odometer history: a calendar day, never an
+// instant (rule 6). Named apart from odometer.ts's parse result.
+export interface UnitOdometerReading {
+  readingDate: string;
+  odometerKm: number;
+  source: string;
+}
+
+// The confirm step's answer: the reading before the typed day, which for a
+// back-dated day is not the latest, and the km a day since it. Both null
+// when the unit has no earlier reading.
+export interface OdometerCheck {
+  previous: UnitOdometerReading | null;
+  kmPerDay: number | null;
 }
 
 // fitmentHistoryJSON: one row of GET /api/vehicles/{id}/fitments. distanceKm
@@ -290,6 +308,22 @@ export function patchUnit(id: string, body: UnitPatch): Promise<Unit> {
 // app.set_vehicle_status's rule, not this client's (units.go's own comment):
 // DISPOSED is terminal, and a disposal needs an empty unit and a stated
 // reason.
+// FR-IMP-015's check and write. Which readings are accepted is
+// app.check_odometer_reading's rule; a refusal is TY037 with its sentence.
+export function checkOdometerReading(
+  unitId: string,
+  body: { readingDate: string; odometerKm: number },
+): Promise<OdometerCheck> {
+  return apiPost<OdometerCheck>(`/api/vehicles/${unitId}/odometer-readings/check`, body);
+}
+
+export function recordOdometerReading(
+  unitId: string,
+  body: { readingDate: string; odometerKm: number },
+): Promise<void> {
+  return apiPost<void>(`/api/vehicles/${unitId}/odometer-readings`, body);
+}
+
 export function setUnitStatus(
   id: string,
   body: { status: string; reason?: string },

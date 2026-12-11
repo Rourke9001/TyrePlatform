@@ -185,6 +185,24 @@ export function distanceSourceLabel(code: string): string {
   return DISTANCE_SOURCE_LABELS[code] ?? code;
 }
 
+// FR-IMP-015: where an odometer reading came from, in the words TY037's
+// refusals use for it (app.odometer_reading_words, 000079), so the panel
+// and a refusal name a reading alike.
+const ODOMETER_SOURCE_LABELS: Record<string, string> = {
+  INSPECTION: "from an inspection",
+  IMPORT: "imported",
+  MANUAL: "entered by hand",
+  FUEL_RECORD: "from a fuel record",
+  LOGBOOK: "from a logbook",
+  SERVICE_SHEET: "from a service sheet",
+  TPMS: "from a pressure sensor",
+  TELEMATICS: "from telematics",
+};
+
+export function odometerSourceLabel(code: string): string {
+  return ODOMETER_SOURCE_LABELS[code] ?? code;
+}
+
 // The register's cost_source vocabulary (ADR-0010, TYRE-176).
 const BASIS_LABELS: Record<string, string> = {
   ACTUAL: "actual cost",
