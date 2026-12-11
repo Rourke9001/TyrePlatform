@@ -10,8 +10,8 @@ Appendix H.2; Appendix F.3: M6" (TYRE-322, 21 Oct 2026), "FR-IMP-009" and
 (Part 4 v12); BR-INS-002, BR-FIT-004; FR-INS-020, FR-INS-032, FR-TEN-021
 (Part 2 v10); CLAUDE.md rules 1, 3, 5 and 6. Rulings: U147 items B28 and B29
 (TYRE-322 c13988), TYRE-430 c13795 (the horizon guard), the owner's answers of
-11 Dec 2026 and U293 (TYRE-322 c14610), recorded below. Status: draft for the
-owner's approval.
+11 Dec 2026, U293 (TYRE-322 c14610) and U294, recorded below. Status:
+approved by the owner on 11 Dec 2026 (U294).
 
 ## Intent
 
@@ -35,8 +35,9 @@ amended), because a horizon that moved afterwards would reclassify history.
 The sheets carry far more than the odometer: the horse, its trailers, and
 every position's treads and pressure. Those load as position-level history in
 TYRE-453 (FR-IMP-009 as amended), which is blocked by this ticket, from the
-same files. This ticket fixes the file the tenant keys, once, for both
-(U293), and builds the load's plumbing TYRE-453 reuses.
+same files, so the tenant keys each sheet once (U293). This ticket reads three
+named columns of that file and builds the load's plumbing TYRE-453 reuses;
+TYRE-453's spec sets the rest of the file (U294).
 
 What it does not change: no figure on the dashboard. The km wear rate
 (`app.v_tyre_wear_rate`) and distance coverage (`app.v_distance_coverage`,
@@ -64,6 +65,18 @@ verbatim are in the run's state file.
   withdrawn. That is an SRS change; the prepared row is
   `docs/HANDOFF_srs_errata_TYRE-322_2026-12-11.md`, for the owner's SRS Cowork
   agent, and this ticket does not close while the SRS contradicts it.
+- **This ticket reads three columns; TYRE-453 sets the rest (U294).** At spec
+  approval the owner asked where a tyre's facing is recorded, since a tyre can
+  be turned round in its position to even the tread. In live capture it is:
+  treads are outer, centre and inner from the vehicle centreline (CHG-010),
+  the fitment records which face is outboard, and a turn in place is a remove
+  and a fit (`000039_rig_rotation.up.sql:765-766`). An imported reading names
+  a position, never a tyre, and carries `orientation_known = false`
+  (FR-IMP-009 as amended). Which tread order and facing BAC's sheets record,
+  and the columns that carry them, are TYRE-453's spec to settle with the
+  owner, so this ticket does not fix those columns.
+- **A wrong reading the checks accept stays** (answer a at approval): no
+  correction record in this ticket; a low-priority ticket is raised for one.
 - **An Odometer panel on the unit screen** (answer 2a): the latest reading,
   where it came from, and a form to record a reading.
 - **Build now** (answer 3a). The pilot's first load is a step after the merge,
@@ -71,17 +84,20 @@ verbatim are in the run's state file.
 
 ## The change
 
-### D1. The template
+### D1. The file
 
-One CSV file per load, UTF-8, comma separated, a header row, then one row per
-position per sheet. A sheet that covers a horse and its trailers gives rows
-for every position on each unit, each row naming its own unit:
+The file is the tenant's keyed inspection sheets: one CSV file per load,
+UTF-8, comma separated, a header row, then one row per position per sheet. A
+sheet that covers a horse and its trailers gives rows for every position on
+each unit, each row naming its own unit. TYRE-453's spec sets the file's full
+layout (U294). This ticket reads three columns, found by their header names,
+and ignores every other column:
 
 ```
-fleet_number,inspection_date,odometer_km,position_code,tread_1_mm,tread_2_mm,tread_3_mm,pressure_kpa
-BAC101,2026-10-21,412833,1,9.5,9,9.5,820
-BAC101,2026-10-21,412833,2,9,9,8.5,810
-BAC201,2026-10-21,,1,12,11.5,12,780
+fleet_number,inspection_date,odometer_km,<TYRE-453's position columns>
+BAC101,2026-10-21,412833,...
+BAC101,2026-10-21,412833,...
+BAC201,2026-10-21,,...
 ```
 
 - `fleet_number`: the unit's fleet number exactly as the platform holds it.
@@ -92,16 +108,17 @@ BAC201,2026-10-21,,1,12,11.5,12,780
   only (DR-009), on the rows of the unit it was read from. Blank where the
   sheet records none. On a trailer's rows it is ignored, so a keyer who copies
   the horse's odometer onto every row of the sheet does no harm.
-- `position_code`, `tread_1_mm` to `tread_3_mm` (in the order taken, up to
-  three, blank where not read) and `pressure_kpa`: FR-IMP-009's columns. This
-  ticket fixes their names and order so BAC keys each sheet once; it reads and
-  checks none of them. TYRE-453 does, against the same files.
+
+Until TYRE-453's spec sets the position columns, a file of these three
+columns alone loads here, and the tenant keys its sheets' position readings
+only once those columns are set, so no sheet is keyed twice.
 
 Excel users save the sheet as "CSV UTF-8 (Comma delimited)" with the date
 column formatted `yyyy-mm-dd`. There is no XLSX reader: the errata name a CSV
 template, and a spreadsheet's date and number cells are where silent
 reformatting happens. A byte-order mark at the start of the file is ignored,
-as `app.catalogue_file_parse` does (000058).
+as `app.catalogue_file_parse` does (000058). Quoted fields follow RFC 4180, so
+a later column holding a comma cannot shift the three read here.
 
 ### D2. Validation, every error before any write
 
@@ -109,8 +126,9 @@ The whole file is checked before anything is written (FR-IMP-004), and each
 problem is reported with its line number, its column and a plain sentence. A
 file with any error writes nothing. The checks:
 
-1. The header is exactly the eight names above, in that order; a wrong header
-   is one file-level error and stops the row checks.
+1. The header names `fleet_number`, `inspection_date` and `odometer_km`, each
+   exactly once, in any position; other columns are ignored. A missing or
+   repeated one is one file-level error and stops the row checks.
 2. Every row's fleet number names a unit of the bound tenant. An unknown one is
    an error; the import never creates a unit (FR-IMP-008 does not apply: the
    only reference data the odometer reads is a unit, and vehicle import is
@@ -161,8 +179,8 @@ trigger accepts. It refuses more than the trigger does (items 3 to 5, and a
 tied neighbour day), and that is intended.
 
 **Shared with TYRE-453.** TYRE-453 loads the same files "through TYRE-322's
-validate, preview and commit pipeline". The parts it reuses are the template
-and its header check, reading the file as raw text into SQL, the error shape
+validate, preview and commit pipeline". The parts it reuses are reading
+columns by header name, the file as raw text into SQL, the error shape
 (line, column, sentence, returned as rows, never raised one at a time), the
 row checks every row shares (items 2 and 3), and the make target's dry run
 and `COMMIT=1` plumbing. Build those so a second loader can call them; the
@@ -264,7 +282,7 @@ clashing reading. The panel follows `web/CLAUDE.md`, The design system.
 the dry run, reading the errors, the commit, and running it against staging
 and production the way that runbook runs the catalogue load. It tells the
 tenant the file serves both loads, so a sheet is keyed once (U293), and that
-TYRE-453 reads the position columns later.
+TYRE-453's runbook adds the position columns.
 
 ## Checks
 
@@ -288,7 +306,8 @@ The suite (`db/tests/`) proves, as `app_login`:
 6. A horse's rows for one date with two different odometers are errors; a
    group with every odometer blank gives no reading and no error; a row on or
    after the horizon is an error, a trailer's included; a tenant with no
-   horizon refuses the file; a wrong header is one error.
+   horizon refuses the file; a missing or repeated column is one error; extra
+   columns, in any order, change nothing.
 7. The horizon lock: a change to `history_horizon` is refused once an
    imported row exists, by every role the suite has, and allowed before.
 8. `UPDATE` and `DELETE` on `vehicle_odometer_reading` stay revoked from the
@@ -305,9 +324,8 @@ preview and the commit end to end.
 ## Non-goals
 
 - No fuel quantities, and no XLSX reader.
-- No vehicle or tyre import (TYRE-454). No position reading from the sheets:
-  their position, tread and pressure columns are named here and read by
-  TYRE-453.
+- No vehicle or tyre import (TYRE-454). No position reading, tread order or
+  facing from the sheets, and no position column named: TYRE-453 (U294).
 - No in-app upload: the erratum makes the import a load the tech team runs.
 - No change to the km wear rate, distance coverage or any dashboard figure.
 - No override of a DR-020 refusal, and no edit or delete of a reading
@@ -326,7 +344,7 @@ One migration pair, taken by the migration job like any other (U280). The
 owner owes the U293 SRS row, pasted by the SRS Cowork agent from
 `docs/HANDOFF_srs_errata_TYRE-322_2026-12-11.md`; the ticket does not close
 before it. After the merge the owner owes BAC's first load: BAC keys its sheets
-into the D1 template (it can start now, since the template is fixed here), and
+into the file (D1; the position columns once TYRE-453's spec sets them), and
 the tech team runs the runbook's dry run, then the commit, against production
 once BAC is activated with its horizon set. The run queue's "BAC's fuel
 export" for row 20 becomes "BAC's keyed sheets", which close-out corrects.
@@ -338,10 +356,9 @@ export" for row 20 becomes "BAC's keyed sheets", which close-out corrects.
   read from"; what changes is the file the import reads, so the prepared row
   amends that and nothing else. The fuel narrative (OI-05, Q8, the project
   brief §8) is rationale, not a requirement, and is left.
-- **The template's other columns are named now, read later** (D1). BAC keys
-  each sheet once (U293), so the header has to be final before BAC starts;
-  FR-IMP-009 as amended lists the columns, and the tenant's units are kPa and
-  km (`tenant_metric_units`, 000059:127).
+- **Columns by header name, others ignored** (D1, U294). The file's full
+  layout is TYRE-453's, so this ticket must not depend on where its three
+  columns sit or what else the file carries.
 - **A trailer's odometer column is ignored, not an error** (D2 item 4). The
   sheet's odometer is the horse's, and a keyer copying it down every row of
   the sheet is the natural habit.
