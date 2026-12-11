@@ -83,9 +83,8 @@ How to read a row:
   step 3).
 
 Small fixes are rare in this queue. Read against the code on 17 Nov, only
-TYRE-460 is a certain small fix; 457, 461, 115, 363 and
-311 read as small fixes from their tickets. Every other open ticket needs a
-migration, an endpoint, a route or a screen, or is several defects.
+TYRE-115, 363 and 311 read as small fixes from their tickets. Every other
+open ticket needs a migration, an endpoint, a route or a screen, or is several defects.
 
 Each heading below is a one-week sprint on the board, Monday to Sunday,
 named the same (29 Nov re-plan, The pilot plan). A sprint holds its rows'
@@ -100,7 +99,6 @@ promotion that carries #275 (Blocked on people, not code).
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 17 | `make pipeline T="TYRE-457 TYRE-460 TYRE-461"` | a small-fix bundle | web | none |
 | 18 | `make pipeline T=TYRE-458` | none | API, web, capture | none. The field needs no migration, because `api/internal/httpapi/capture.go` reads positions in its own query, so the lead may call it a small fix |
 | 19 | `make pipeline T=TYRE-168` | 190's F10, with 189's F4 | database | none. It merges before row 20 |
 | 20 | `make pipeline T=TYRE-322` | none | database, tooling, web | BAC's fuel export; row 19 merged |
@@ -196,7 +194,7 @@ TYRE-467 and TYRE-489 took rows 48 and 49 as write-list slices.
 
 **Re-planned 29 Nov 2026 (U256).** BAC's measured window was targeted for
 about 2 Dec 2026 (U147). Rows 9 to 46 hold 38 runs. By this page's rule
-nearly all are large: row 17 is a small-fix bundle, row 18 may be called
+nearly all are large: row 18 may be called
 one, and row 42 runs only if BAC needs it. The owner had them cut into
 one-week sprints at five or six large tickets a week, and is away from the
 PC from 25 to 31 Dec, when work goes on in a cloud session. The pace behind
@@ -209,7 +207,7 @@ commitment; the dates are an estimate.
 | Sprint | Dates | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|---|
 | Pilot build 1 | 30 Nov to 6 Dec | 46, then 9 to 14 | `make check`'s cloud path; the exception lifecycle; photos reach the server; tyre history; operating groups on units and in the valuation roll-up | the photos role assignment (#266's after-merge steps); the staging steps for 371, 381 and 472 |
-| Pilot build 2 | 7 to 13 Dec | 37, 47, then 17 to 20 | Every deploy migrates first; transfers without a fitment; the capture slice drivers are trained on; distance coverage; the odometer import | BAC's fuel export (row 20) |
+| Pilot build 2 | 7 to 13 Dec | 37, 47, then 18 to 20 | Every deploy migrates first; transfers without a fitment; the capture slice drivers are trained on; distance coverage; the odometer import | BAC's fuel export (row 20) |
 | Pilot build 3 | 14 to 20 Dec | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
 | Pilot build 4 | 21 to 27 Dec | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | none to launch; row 43's overlap check on live rows before its migration reaches them |
 | Pilot build 5, the cloud week | 28 Dec to 3 Jan | 31, 44, 48, 49, 33, 34, 45 | An infinite submit time refused; the grant check's gap closed; money and dates right per tenant; the suite covering exceptions | none; the cloud set-up below |
@@ -311,8 +309,8 @@ holds the frontend layers.
 
 The epic stays open for:
 
-- TYRE-457 and 458 (U162) and TYRE-460 and 461 (U163), all in sprint 3,
-  and TYRE-449 after the pilot.
+- TYRE-458 (U162), in sprint 3, and TYRE-449 after the pilot. TYRE-457,
+  460 and 461 merged in #289 on 11 Dec.
 - The old Radix Select (`web/src/ui/legacy/`), which Dashboard's and
   Exceptions' filters keep until a Tread select keeps the combobox role.
   Until then not every route renders only Tread.
