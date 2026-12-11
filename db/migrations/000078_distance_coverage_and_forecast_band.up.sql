@@ -1,12 +1,25 @@
 -- ============================================================================
 --  Distance coverage counts the units with a measured km wear rate (TYRE-168),
---  and the mm per month slope is computed in numeric (TYRE-189 F4)
+--  the mm per month slope is computed in numeric (TYRE-189 F4), and the
+--  removal forecast's band is tenant configuration (TYRE-190 F10)
 --  Implements: CHG-062, ADR-0010 rule 3 (TYRE-168); U291. BR-ANL-001
---  (TYRE-189 F4). Design:
+--  (TYRE-189 F4). CHG-113, rule 5 (TYRE-190 F10). Design:
 --  docs/superpowers/specs/2026-12-11-distance-coverage-and-forecast-band-design.md
 -- ============================================================================
 -- Every routine here is written as db/CLAUDE.md, Adding a function, says.
 -- Suite sections 21a to 21z and privileged case P46 pin it.
+
+-- Each tenant that holds configuration gets a first forecast_band_slack row
+-- at -infinity, the band seed_policy.py ships (TYRE-190 F10). As 000076
+-- writes damage_types, a tenant that holds the key is skipped, since 000069
+-- admits a -infinity row only as a key's first.
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+SELECT t.tenant_id, 'forecast_band_slack',
+       '[{"min_readings": 6, "slack_pct": 15}, {"min_readings": 4, "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}]'::jsonb,
+       '-infinity'::timestamptz
+  FROM (SELECT DISTINCT c.tenant_id FROM app.configuration c) t
+ WHERE NOT EXISTS (SELECT 1 FROM app.configuration h
+                    WHERE h.tenant_id = t.tenant_id AND h.key = 'forecast_band_slack');
 
 -- ----------------------------------------------------------------------------
 -- Coverage (spec D1). CHG-062, ADR-0010 rule 3: the km wear rate's

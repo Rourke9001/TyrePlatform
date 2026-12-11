@@ -2339,6 +2339,30 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 21d. each fixture tenant holds forecast_band_slack once, at -infinity, at the default band (CHG-113, rule 5, TYRE-190 F10)'
+BEGIN;
+DO $$
+DECLARE t uuid; n int; v jsonb;
+        want constant jsonb := '[{"min_readings": 6, "slack_pct": 15}, {"min_readings": 4, "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}]';
+BEGIN
+  -- seed_policy.py seeds this band and 000078 backfills it, so one check
+  -- holds both to the default. The suite's migrations run before any tenant
+  -- exists, so the backfill itself is proved by step 17 of
+  -- scripts/provision-tenant.test.sh.
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    SELECT count(*), min(c.value::text)::jsonb INTO n, v FROM app.configuration c
+     WHERE c.tenant_id = t AND c.key = 'forecast_band_slack' AND c.effective_from = '-infinity';
+    IF n <> 1 OR v IS DISTINCT FROM want
+       OR (SELECT count(*) FROM app.configuration c WHERE c.tenant_id = t AND c.key = 'forecast_band_slack') <> 1 THEN
+      RAISE EXCEPTION 'FAIL 21d: tenant % holds % forecast_band_slack rows at -infinity reading %, not one row reading %', t, n, v, want;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  21d each fixture tenant holds forecast_band_slack once at -infinity, at the default band';
+END $$;
+ROLLBACK;
+
 \echo '== 21z. nothing sections 21a to 21y staged outlives its rollback'
 DO $$
 DECLARE t uuid;

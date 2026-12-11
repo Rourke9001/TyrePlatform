@@ -274,6 +274,123 @@ REFUSALS = [
     ),
     ("damage type padded", config("damage_types", ["Cut "]), "distinct damage types"),
     ("damage type blank", config("damage_types", [""]), "distinct damage types"),
+    (
+        "band empty",
+        config("forecast_band_slack", []),
+        "exactly min_readings and slack_pct",
+    ),
+    (
+        "band entry not an object",
+        config("forecast_band_slack", [2]),
+        "exactly min_readings and slack_pct",
+    ),
+    (
+        "band entry without slack_pct",
+        config("forecast_band_slack", [{"min_readings": 2}]),
+        "exactly min_readings and slack_pct",
+    ),
+    (
+        "band entry with a third key",
+        config(
+            "forecast_band_slack", [{"min_readings": 2, "slack_pct": 50, "note": "x"}]
+        ),
+        "exactly min_readings and slack_pct",
+    ),
+    (
+        "band min_readings a bool",
+        config("forecast_band_slack", [{"min_readings": True, "slack_pct": 50}]),
+        "falling strictly",
+    ),
+    (
+        "band min_readings a fraction",
+        config(
+            "forecast_band_slack",
+            [
+                {"min_readings": Decimal("4.5"), "slack_pct": 30},
+                {"min_readings": 2, "slack_pct": 50},
+            ],
+        ),
+        "falling strictly",
+    ),
+    (
+        "band min_readings 1",
+        config("forecast_band_slack", [{"min_readings": 1, "slack_pct": 50}]),
+        "falling strictly",
+    ),
+    (
+        "band min_readings rising",
+        config(
+            "forecast_band_slack",
+            [
+                {"min_readings": 2, "slack_pct": 30},
+                {"min_readings": 4, "slack_pct": 50},
+            ],
+        ),
+        "falling strictly",
+    ),
+    (
+        "band min_readings repeated",
+        config(
+            "forecast_band_slack",
+            [
+                {"min_readings": 2, "slack_pct": 30},
+                {"min_readings": 2, "slack_pct": 50},
+            ],
+        ),
+        "falling strictly",
+    ),
+    (
+        "band last min_readings not 2",
+        config(
+            "forecast_band_slack",
+            [
+                {"min_readings": 4, "slack_pct": 30},
+                {"min_readings": 3, "slack_pct": 50},
+            ],
+        ),
+        "falling strictly",
+    ),
+    (
+        "band slack_pct 0",
+        config("forecast_band_slack", [{"min_readings": 2, "slack_pct": 0}]),
+        "above 0 and at most 100",
+    ),
+    (
+        "band slack_pct 101",
+        config("forecast_band_slack", [{"min_readings": 2, "slack_pct": 101}]),
+        "above 0 and at most 100",
+    ),
+    (
+        "band slack_pct negative",
+        config("forecast_band_slack", [{"min_readings": 2, "slack_pct": -1}]),
+        "above 0 and at most 100",
+    ),
+    (
+        "band slack_pct text",
+        config("forecast_band_slack", [{"min_readings": 2, "slack_pct": "50"}]),
+        "above 0 and at most 100",
+    ),
+    (
+        "band slack_pct a bool",
+        config("forecast_band_slack", [{"min_readings": 2, "slack_pct": True}]),
+        "above 0 and at most 100",
+    ),
+    (
+        "band slack_pct falling",
+        config(
+            "forecast_band_slack",
+            [
+                {"min_readings": 4, "slack_pct": 50},
+                {"min_readings": 2, "slack_pct": 30},
+            ],
+        ),
+        "at least the one before it",
+    ),
+    (
+        "band an object",
+        config("forecast_band_slack", {"min_readings": 2, "slack_pct": 50}),
+        "forecast_band_slack has the wrong type",
+    ),
     ("labels a list", config("removal_reason_labels", []), "removal_reason_labels"),
     ("labels empty", config("removal_reason_labels", {}), "removal_reason_labels"),
     (
@@ -509,6 +626,28 @@ class Merge(unittest.TestCase):
     def test_damage_types_override(self):
         p = validate(config("damage_types", ["Scuff"])(minimal()))
         self.assertEqual(dict(p["configuration"])["damage_types"], ["Scuff"])
+
+    def test_forecast_band_slack_override(self):
+        band = [
+            {"min_readings": 3, "slack_pct": Decimal("12.5")},
+            {"min_readings": 2, "slack_pct": 40},
+        ]
+        p = validate(config("forecast_band_slack", band)(minimal()))
+        self.assertEqual(dict(p["configuration"])["forecast_band_slack"], band)
+
+    def test_forecast_band_slack_edges_accepted(self):
+        # A slack of 100 and a slack equal to the one before it are the edges
+        # the validator's two slack rules allow.
+        for band in (
+            [{"min_readings": 2, "slack_pct": 100}],
+            [
+                {"min_readings": 4, "slack_pct": 30},
+                {"min_readings": 2, "slack_pct": 30},
+            ],
+        ):
+            with self.subTest(band):
+                p = validate(config("forecast_band_slack", band)(minimal()))
+                self.assertEqual(dict(p["configuration"])["forecast_band_slack"], band)
 
     def test_configuration_override(self):
         p = validate(config("reading_staleness_days", 21)(minimal()))
@@ -800,7 +939,7 @@ class Main(unittest.TestCase):
         with open(out, encoding="utf-8") as f:
             self.assertIn(first.split(": ")[1], f.read())
         self.assertEqual(stdout.split("\n")[1], f"wrote {out}")
-        self.assertIn("configuration 24", stdout)
+        self.assertIn("configuration 25", stdout)
 
     def test_each_run_mints_a_fresh_id(self):
         path = written(minimal())

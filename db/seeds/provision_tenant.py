@@ -275,6 +275,43 @@ def _damage_types(value, path):
         )
 
 
+def _band_slack(value, path):
+    # FR-ANL-004, read by app.predicted_threshold_range (000078, CHG-113): a
+    # slack of 0 makes the range a point date, and a slack that falls from
+    # one entry to the next widens the range as readings accumulate.
+    if not (
+        len(value) > 0
+        and all(
+            isinstance(e, dict) and set(e) == {"min_readings", "slack_pct"}
+            for e in value
+        )
+    ):
+        raise Refusal(
+            f"{path} must be a non-empty list of objects, each holding exactly"
+            " min_readings and slack_pct"
+        )
+    counts = [e["min_readings"] for e in value]
+    if not (
+        all(type(c) is int and c >= 2 for c in counts)
+        and all(a > b for a, b in zip(counts, counts[1:]))
+        and counts[-1] == 2
+    ):
+        raise Refusal(
+            f"{path} must give each min_readings as a whole number of at least 2,"
+            " falling strictly, the last exactly 2"
+        )
+    slacks = [e["slack_pct"] for e in value]
+    if not all(_number(s) and 0 < s <= 100 for s in slacks):
+        raise Refusal(
+            f"{path} must give each slack_pct as a number above 0 and at most 100"
+        )
+    if any(a > b for a, b in zip(slacks, slacks[1:])):
+        raise Refusal(
+            f"{path} must give each slack_pct at least the one before it, so the"
+            " range narrows as readings accumulate"
+        )
+
+
 def _reason_labels(value, path):
     # The register and the unit screen show these words in place of the code
     # (FR-FIT-008, TYRE-240), so a blank or padded one would show as a gap.
@@ -315,6 +352,7 @@ DOMAINS = {
     "removal_reasons": _reasons,
     "removal_reason_labels": _reason_labels,
     "damage_types": _damage_types,
+    "forecast_band_slack": _band_slack,
     "photo_requirement": _photo_requirement,
     "photo_max_per_position": _positive,
     "photo_max_dimension_px": _photo_dimension,
