@@ -23,12 +23,10 @@ SET search_path = app, pg_temp AS $$
   SELECT p_kind IS NOT NULL AND p_kind <> 'TRAILER';
 $$;
 
--- One row per record of an RFC 4180 text, with the line it starts on, so a
--- problem names the line a person sees in the file (FR-IMP-004). A fault is
--- returned on its record, never raised, so one file reports every problem.
--- A leading byte-order mark is dropped, as Excel's "CSV UTF-8" writes one.
--- The text is read once, a character at a time: substr on UTF-8 text is
--- linear in its offset.
+-- One row per record of an RFC 4180 text, with the line it starts on, and a
+-- fault returned on its record, never raised, so a file reports every
+-- problem at once (FR-IMP-004). The text is read once, a character at a
+-- time: substr on UTF-8 text is linear in its offset.
 CREATE FUNCTION app.import_csv_records(p_text text)
 RETURNS TABLE (line_no int, fields text[], fault text)
 LANGUAGE plpgsql IMMUTABLE
@@ -301,13 +299,9 @@ BEGIN
             END AS cl) x;
 END $$;
 
--- Every row of an odometer sheet file with what the load does with it (spec
--- D2 items 4 to 6). A unit and day give at most one reading, so their rows
--- are judged as one group, and a group with any problem gives none. A
--- trailer's odometer_km is ignored, as a keyer copies the horse's down the
--- sheet (BR-FIT-004, FR-INS-064). A reading already on record with the
--- same km is not loaded again (FR-IMP-014). Each file reading that is left
--- counts as a neighbour of the unit's others, whatever the row order.
+-- Every row of an odometer sheet file with what the load does with it, by
+-- spec D2 items 4 to 6 (FR-IMP-014). A trailer's odometer_km is ignored, as
+-- a keyer copies the horse's down the sheet (BR-FIT-004, FR-INS-064).
 CREATE FUNCTION app.odometer_import_rows(p_text text)
 RETURNS TABLE (line_no int, vehicle_id uuid, fleet_number text, reading_date date, odometer_km bigint,
                outcome text, column_name text, problem text)
