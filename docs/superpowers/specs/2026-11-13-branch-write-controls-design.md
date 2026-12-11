@@ -577,6 +577,10 @@ ending with no diff. The result goes in the PR body.
 
 ### 11. Docs
 
+*Amended 11 Dec 2026 (TYRE-321). The lessons entry dated 2026-08-31 that
+this table cites was deleted, its cause gone: `close-main-prs.yml`,
+`.githooks/pre-push` and ruleset 21929055 refuse each half of it.*
+
 | Where | Change |
 | --- | --- |
 | `CLAUDE.md:179-189`, the hooks paragraph | Still three hooks; the guard's sentences go and `gh-token-required.sh` takes its place, in one sentence, with a second for the wrapped `gh` calls it does not judge. A new short paragraph says what holds the merge and the push now: the `develop` ruleset, the restricted `gh` token and `.githooks/pre-push`, that `make guard-check` proves them, that `--no-verify`, `-c core.hooksPath=`, a hand-set `TYRE_PROMOTE` and a `gh` call that drops the token are among the limits, and cites the runbook's list of them. |

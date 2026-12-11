@@ -297,6 +297,9 @@ arguments and that the agent-teams flag is unset for it. They run in
 
 ### The documents this makes false
 
+*Amended 11 Dec 2026 (TYRE-321). The lessons entry dated 2026-10-12 that
+the last item cites was deleted; its rule lives in ADR-0018 and ADR-0023.*
+
 Each of these describes code the branch changes, so the branch corrects it
 (CLAUDE.md, Which bugs a branch fixes, `on-path`).
 
@@ -316,9 +319,9 @@ Each of these describes code the branch changes, so the branch corrects it
   sentence "`/code-review` returns as a background fork: wait for its
   result" and the state file template change. The rule that no teammate
   runs `/code-review` stays true and stays.
-- **`docs/lessons.md`.** No entry becomes false. The 2026-11-09 entry, and
-  the spikes ADR-0018 and ADR-0023 record, describe what a teammate and a
-  lead can collect, which holds.
+- **`docs/lessons.md`.** No entry becomes false. The 2026-10-12 and
+  2026-11-09 entries describe what a teammate and a lead can collect, which
+  holds.
 
 ## Settled by the owner
 
