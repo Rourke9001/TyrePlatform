@@ -70,6 +70,28 @@ describe("the unit's odometer panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
+  // A cleared date and an odometer past what a number holds exactly are
+  // refused here in the panel's words, not by the API's field text or the
+  // "call support" fallback.
+  it("refuses a cleared date and sends nothing", async () => {
+    const user = userEvent.setup();
+    renderPanel({ latestOdometer: LATEST });
+    await user.clear(dateField());
+    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "412900");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(screen.getByText("Enter the date of the reading.")).toBeTruthy();
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
+  it("refuses an odometer too long to be a reading, and sends nothing", async () => {
+    const user = userEvent.setup();
+    renderPanel({ latestOdometer: LATEST });
+    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "1234567890123456789");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(screen.getByText("That odometer has too many digits to be a reading.")).toBeTruthy();
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
   // The confirm step reads the reading before the typed day from SQL, since
   // for a back-dated day it is not the latest one (spec D5).
   it("checks, shows the reading before and the km a day, then records", async () => {
