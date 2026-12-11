@@ -214,9 +214,13 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
 - The UNIQUE key `(tenant_id, vehicle_id, reading_date, source)` holds one
   reading per source per day.
 - `odometer_plausibility` (000021) checks each insert for order and the
-  daily ceiling, but only against the rows committed when it runs, and
-  submit takes no row lock. Two writers on one unit at once can each pass
-  it and leave the timeline decreasing for good (DR-018, TYRE-505).
+  daily ceiling against the rows committed when it runs. Before it,
+  `odometer_history_queued` (000080) writes the unit's `app.vehicle` row, so
+  every writer on one unit, in every role, waits for the one before it to
+  commit and then checks against its reading (U295, TYRE-505). That write
+  advances the unit's `updated_at` and `updated_by` and files no audit
+  entry. Manual entry takes the same lock before its check, never `FOR
+  SHARE`, which the write would have to upgrade.
 - The rule that a day holds one reading whatever its source belongs to
   `app.record_odometer_reading` alone. A concurrent submit, or a raw
   `app_login` insert under another source, can still put a second reading

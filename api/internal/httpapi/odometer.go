@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"tyreplatform/api/internal/auth"
@@ -121,7 +124,7 @@ func recordOdometerReading(s *store.Store) http.HandlerFunc {
 			if err := checkUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
 				return err
 			}
-			if err := lockUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
+			if err := lockUnitForOdometer(ctx, tx, a, vehicleID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,
@@ -135,4 +138,28 @@ func recordOdometerReading(s *store.Store) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// lockUnitForOdometer is lockUnitInScope's depot scope (FR-AUT-008) at the
+// strength the reading's own insert takes: every write to a unit's odometer
+// history writes the unit's row first (000080), so a share lock taken here
+// would be upgraded inside that write, and two requests each holding one
+// would deadlock.
+func lockUnitForOdometer(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID) error {
+	if a.Scope() == auth.ScopeTenant {
+		return nil
+	}
+	var locked uuid.UUID
+	err := tx.QueryRow(ctx,
+		`SELECT v.id FROM app.vehicle v
+		  WHERE v.id = $1
+		    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
+		  FOR NO KEY UPDATE OF v`, vehicleID).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: "no such unit in this fleet"}}
+	}
+	if err != nil {
+		return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
+	}
+	return nil
 }
