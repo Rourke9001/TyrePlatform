@@ -21,6 +21,10 @@ export interface CapturePosition {
   // side. Served so the sheet can draw the same frame (TYRE-147). Null on a
   // spare.
   side: "LEFT" | "RIGHT" | null;
+  // TYRE-458: the place on the axle, which tells a dual's two tyres on one
+  // side apart; not the outer, centre and inner of a tread reading (CHG-010).
+  // Null on a spare. Optional for the reason previousReadingAgeDays is.
+  slot?: "SINGLE" | "OUTER" | "INNER" | null;
   // Null on a spare, which has no axle. The diagram groups running positions
   // by (vehicleId, axleNumber) and draws spares separately.
   axleNumber: number | null;

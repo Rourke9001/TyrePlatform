@@ -397,4 +397,44 @@ describe("CaptureDiagram's place words", () => {
     ).toBeInTheDocument();
     expect(getByRole("button", { name: "Spare, BAC039SP, Not done" })).toBeInTheDocument();
   });
+
+  // TYRE-458: a dual's two positions on one side share an axle and a side, so
+  // only the wire's slot tells the driver which tyre a tile is.
+  it("says inner or outer on a dual's two tiles on one side, and nothing on a single", () => {
+    const dual: RigPosition[] = [
+      { id: "d1", sequence: 1, axleNumber: 1, slot: "SINGLE" as const, displayNumber: 1 },
+      { id: "d2", sequence: 2, axleNumber: 2, slot: "OUTER" as const, displayNumber: 2 },
+      { id: "d3", sequence: 3, axleNumber: 2, slot: "INNER" as const, displayNumber: 3 },
+    ].map((p) => ({
+      position: position({
+        id: p.id,
+        sequence: p.sequence,
+        axleNumber: p.axleNumber,
+        side: "LEFT",
+        slot: p.slot,
+      }),
+      key: cellKey(context.vehicleId, p.id),
+      context,
+      displayNumber: p.displayNumber,
+    }));
+    const { getByRole } = render(
+      <CaptureDiagram
+        positions={dual}
+        severityOf={() => "unmeasured"}
+        governingOf={() => null}
+        onOpen={vi.fn()}
+        activeKey={null}
+        absentCells={new Set()}
+      />,
+    );
+    expect(
+      getByRole("button", { name: "Position 1, BAC039SP, Not done, axle 1, left" }),
+    ).toBeInTheDocument();
+    expect(
+      getByRole("button", { name: "Position 2, BAC039SP, Not done, axle 2, left outer" }),
+    ).toBeInTheDocument();
+    expect(
+      getByRole("button", { name: "Position 3, BAC039SP, Not done, axle 2, left inner" }),
+    ).toBeInTheDocument();
+  });
 });
