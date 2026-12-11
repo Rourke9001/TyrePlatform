@@ -33,9 +33,7 @@ function touchActions(): Found[] {
   return out;
 }
 
-// NFR-USE-004, TYRE-460: one rule on every element, because a scroll
-// container ends the touch-action walk, so a rule on a capture root never
-// reaches a tread cell inside the sheet body.
+// TYRE-460: why one rule on every element is base.css's comment.
 describe("touch-action", () => {
   it("sets touch-action once, in base.css, on every element", () => {
     expect(touchActions()).toEqual([

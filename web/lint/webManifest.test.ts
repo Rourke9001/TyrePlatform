@@ -89,8 +89,8 @@ describe("the web-app manifest", () => {
     expect(doc.title).toBe("Tyre Track");
   });
 
-  // WCAG 1.4.4: touch-action: manipulation (TYRE-460) stops double-tap zoom
-  // only while the viewport leaves pinch zoom on.
+  // WCAG 1.4.4: the double-tap fix (TYRE-460) is touch-action, never a
+  // viewport that turns zoom off.
   it("keeps pinch zoom: the viewport sets no maximum-scale or user-scalable (TYRE-460, WCAG 1.4.4)", () => {
     const doc = new DOMParser().parseFromString(readFileSync(INDEX, "utf8"), "text/html");
     expect(doc.querySelector('meta[name="viewport"]')?.getAttribute("content")).toBe(

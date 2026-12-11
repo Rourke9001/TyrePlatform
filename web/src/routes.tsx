@@ -159,9 +159,9 @@ export function AppRoutes() {
         </p>
       }
     >
-      {/* TYRE-457, WCAG 2.4.2: every route names its page once, here, outside
-          its gate; the landing names the dashboard inside Landing, so a driver
-          passing through / never gets that title. */}
+      {/* TYRE-457: each route is wrapped in RouteTitle, outside its gate.
+          Landing wraps only the dashboard, so a driver passing through / never
+          gets that title. */}
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route
