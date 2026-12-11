@@ -144,11 +144,10 @@ func recordOdometerReading(s *store.Store) http.HandlerFunc {
 // strength the reading's own insert takes: every write to a unit's odometer
 // history writes the unit's row first (000080), so a share lock taken here
 // would be upgraded inside that write, and two requests each holding one
-// would deadlock.
+// would deadlock. A tenant-wide actor takes it too, so the check that
+// follows reads every reading written before it, and a second entry for the
+// day is refused in TY037's words, not by the key's bare 409.
 func lockUnitForOdometer(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID) error {
-	if a.Scope() == auth.ScopeTenant {
-		return nil
-	}
 	var locked uuid.UUID
 	err := tx.QueryRow(ctx,
 		`SELECT v.id FROM app.vehicle v
