@@ -255,6 +255,14 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   // by useRigComposition, since the draft's resume and discard also write
   // it.
   const [attachedIds, setAttachedIds] = useState<string[] | null>(null);
+  // The route keeps one CaptureFlow across a forward (U245), so the units
+  // ticked for one vehicle are dropped before the next one renders, or its
+  // own unit could be left out of its walk (FR-INS-062).
+  const [attachedFor, setAttachedFor] = useState(vehicleId);
+  if (attachedFor !== vehicleId) {
+    setAttachedFor(vehicleId);
+    setAttachedIds(null);
+  }
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Frozen at mount: severityOf runs once per cell per render, and a
@@ -322,7 +330,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   const labels = useUnitLabels();
   const progress = deriveProgress(contexts, draft, openedAt, labels);
   const { doneCells, absent, units, doneCount, totalPositions, severityOf, governingOf } = progress;
-  const motiveCtx = contexts?.find((c) => c.vehicleId === vehicleId) ?? contexts?.[0];
+  const motiveCtx = contexts?.find((c) => c.vehicleId === vehicleId);
   // TYRE-457: the title says the vehicle in the discard question's words.
   useRecordTitle(motiveCtx ? `Inspection of ${motiveCtx.fleetNumber}` : null);
   const active = activeKey === null ? undefined : progress.byCell.get(activeKey);
