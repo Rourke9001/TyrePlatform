@@ -2195,6 +2195,132 @@ BEGIN
   RAISE NOTICE 'PASS  neither the wear rate view nor the horizon list crosses the tenant boundary';
 END $$;
 
+-- One unit planted in the bound tenant, with one tyre at position 1 read at
+-- each of p_reads' {"day", "odo", "mm"}, and its id. An empty p_reads plants
+-- the unit alone. Readings are append-only (rule 3), so every caller rolls
+-- back.
+CREATE FUNCTION pg_temp.t21_unit(p_name text, p_status app.vehicle_status, p_reads jsonb) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE
+  v_u   uuid := md5('t21' || p_name)::uuid;
+  v_t   uuid := md5('t21tyre' || p_name)::uuid;
+  v_cfg uuid := md5('22222222-2222-2222-2222-222222222222HORSE_6X4')::uuid;
+  v_pos uuid; v_i uuid; v_r uuid; v_at timestamptz; x record;
+BEGIN
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
+  VALUES (v_u, app.current_tenant_id(), 'T21-' || upper(p_name), 'T21' || upper(p_name), v_cfg, 'HORSE',
+          p_status);
+  IF jsonb_array_length(p_reads) = 0 THEN
+    RETURN v_u;
+  END IF;
+  SELECT p.id INTO STRICT v_pos FROM app.position p WHERE p.configuration_id = v_cfg AND p.code = '1';
+  INSERT INTO app.tyre (id, tenant_id, display_code, status, state)
+  VALUES (v_t, app.current_tenant_id(), 'T21' || upper(p_name), 'NEW', 'FITTED');
+  INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer,
+                           fitted_tread_mm)
+  VALUES (app.current_tenant_id(), v_t, v_u, v_pos, '2027-03-25T06:00:00Z',
+          (p_reads -> 0 ->> 'odo')::int - 1000, 25.0);
+  FOR x IN SELECT r.day, r.odo, r.mm
+             FROM jsonb_to_recordset(p_reads) AS r(day int, odo int, mm numeric) LOOP
+    v_at := '2027-04-01T08:05:00Z'::timestamptz + make_interval(days => x.day);
+    INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at,
+                                odometer)
+    VALUES (app.current_tenant_id(), v_u, md5('driver2')::uuid, gen_random_uuid(),
+            v_at - interval '5 minutes', v_at, x.odo)
+    RETURNING id INTO v_i;
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+    VALUES (app.current_tenant_id(), v_i, v_u, v_pos, v_t, 750)
+    RETURNING id INTO v_r;
+    INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm,
+                                         orientation_known)
+    VALUES (app.current_tenant_id(), v_r, 1, 'OUTER', x.mm, true),
+           (app.current_tenant_id(), v_r, 2, 'CENTRE', x.mm, true),
+           (app.current_tenant_id(), v_r, 3, 'INNER', x.mm, true);
+  END LOOP;
+  RETURN v_u;
+END $fn$;
+
+\echo '== 21a. distance coverage counts the units app.v_tyre_wear_rate rates MEASURED, trailers included (CHG-062, ADR-0010 rule 3, TYRE-168, U291; as BAC)'
+DO $$
+DECLARE tot bigint; cov bigint; nocov bigint; pct numeric; probe bigint; trl bigint;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', false);
+  -- The fixture's three ACTIVE units: the horse (10 tyres, all MEASURED),
+  -- LINK6 (8, all MEASURED) and LINK12 (9, its spare read once). Each carries
+  -- at least one measured km rate, so all three are covered, the two
+  -- trailers among them, though neither has an odometer timeline of its own.
+  SELECT vehicles_total, vehicles_with_distance, vehicles_without_distance, coverage_pct
+    INTO tot, cov, nocov, pct FROM app.v_distance_coverage;
+  IF (tot, cov, nocov, pct) IS DISTINCT FROM (3::bigint, 3::bigint, 0::bigint, 100.0::numeric) THEN
+    RAISE EXCEPTION 'FAIL 21a: BAC coverage reads (%, %, %, %), expected (3, 3, 0, 100.0)', tot, cov, nocov, pct;
+  END IF;
+  SELECT count(DISTINCT w.vehicle_id),
+         count(DISTINCT w.vehicle_id) FILTER (WHERE v.unit_kind = 'TRAILER')
+    INTO probe, trl
+    FROM app.v_tyre_wear_rate w JOIN app.vehicle v ON v.id = w.vehicle_id
+   WHERE v.status = 'ACTIVE' AND w.wear_rate_status = 'MEASURED';
+  IF cov IS DISTINCT FROM probe THEN
+    RAISE EXCEPTION 'FAIL 21a: coverage counts % units with distance, but % active units carry a MEASURED rate', cov, probe;
+  END IF;
+  IF trl <> 2 THEN
+    RAISE EXCEPTION 'FAIL 21a: % trailers carry a MEASURED rate, expected both', trl;
+  END IF;
+  RAISE NOTICE 'PASS  21a BAC coverage is (3, 3, 0, 100.0), the units v_tyre_wear_rate rates, both trailers among them';
+END $$;
+
+\echo '== 21b. a unit whose rate is below the minimum distance, or that has no tyre, is in the total and not covered; a unit not ACTIVE is in neither (TYRE-168; as Second Fleet, rolled back)'
+BEGIN;
+DO $$
+DECLARE tot bigint; cov bigint; nocov bigint; pct numeric; st text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  PERFORM pg_temp.t21_unit('near', 'ACTIVE',
+    '[{"day":0,"odo":120000,"mm":15},{"day":7,"odo":120500,"mm":14}]');
+  PERFORM pg_temp.t21_unit('far', 'ACTIVE',
+    '[{"day":0,"odo":120000,"mm":15},{"day":7,"odo":121500,"mm":14}]');
+  PERFORM pg_temp.t21_unit('bare', 'ACTIVE', '[]');
+  PERFORM pg_temp.t21_unit('gone', 'WORKSHOP',
+    '[{"day":0,"odo":120000,"mm":15},{"day":7,"odo":121500,"mm":14}]');
+  -- The controls: without them the two exclusions below would pass on
+  -- plants that carry no rate at all.
+  SELECT wear_rate_status INTO st FROM app.v_tyre_wear_rate WHERE display_code = 'T21NEAR';
+  IF st IS DISTINCT FROM 'BELOW_MIN_DISTANCE' THEN
+    RAISE EXCEPTION 'FAIL 21b: T21NEAR is %, expected BELOW_MIN_DISTANCE', st; END IF;
+  SELECT wear_rate_status INTO st FROM app.v_tyre_wear_rate WHERE display_code = 'T21FAR';
+  IF st IS DISTINCT FROM 'MEASURED' THEN
+    RAISE EXCEPTION 'FAIL 21b: T21FAR is %, expected MEASURED', st; END IF;
+  SELECT wear_rate_status INTO st FROM app.v_tyre_wear_rate WHERE display_code = 'T21GONE';
+  IF st IS DISTINCT FROM 'MEASURED' THEN
+    RAISE EXCEPTION 'FAIL 21b: T21GONE is %, expected MEASURED', st; END IF;
+  -- t2veh1 (no fitted tyre), near, far and bare are the four in the total;
+  -- far alone is covered, and gone, in the workshop, is in neither.
+  SELECT vehicles_total, vehicles_with_distance, vehicles_without_distance, coverage_pct
+    INTO tot, cov, nocov, pct FROM app.v_distance_coverage;
+  IF (tot, cov, nocov, pct) IS DISTINCT FROM (4::bigint, 1::bigint, 3::bigint, 25.0::numeric) THEN
+    RAISE EXCEPTION 'FAIL 21b: Second Fleet coverage reads (%, %, %, %), expected (4, 1, 3, 25.0)', tot, cov, nocov, pct;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  RAISE NOTICE 'PASS  21b a rate below the minimum distance and a unit with no tyre are not covered, and a unit not ACTIVE is not counted';
+END $$;
+ROLLBACK;
+
+\echo '== 21z. nothing sections 21a to 21y staged outlives its rollback'
+DO $$
+DECLARE t uuid;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    IF EXISTS (SELECT 1 FROM app.vehicle v WHERE v.fleet_number LIKE 'T21%')
+       OR EXISTS (SELECT 1 FROM app.tyre x WHERE x.display_code LIKE 'T21%') THEN
+      RAISE EXCEPTION 'FAIL 21z: tenant % holds a T21 unit or tyre', t;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  21z sections 21a to 21y leave no residue';
+END $$;
+DROP FUNCTION pg_temp.t21_unit(text, app.vehicle_status, jsonb);
+
 \echo '== 22. Tyre identity: display codes are reusable, unique while active (CFL-001, CHG-021/022)'
 -- BAC brands licence number + position, so a replacement tyre on the same
 -- position repeats the code. Uniqueness binds only while a tyre is active;
