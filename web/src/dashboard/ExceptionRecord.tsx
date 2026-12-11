@@ -6,6 +6,7 @@ import type { ExceptionRecord as RecordBody } from "../api/exceptions";
 import type { RefusalWording } from "../api/refusal";
 import { absenceLabel, exceptionStateLabel, photoNotReceivedLabel } from "../domain/vocabulary";
 import { RefusalAlert } from "../fleet/RefusalAlert";
+import { useRecordTitle } from "../shell/pageTitle";
 import { useTenantInstant } from "../time/tenantTime";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
@@ -43,11 +44,13 @@ const BACK = { label: "Exceptions", to: "/exceptions" };
 // holder of ManageExceptions, how it closed, and its timeline.
 export default function ExceptionRecord({ exceptionId }: { exceptionId: string }) {
   const read = useExceptionRecord(exceptionId);
+  // A 404 answers the same next time, so it stands over a copy in hand.
+  const gone = read.error instanceof ApiError && read.error.status === 404;
+  useRecordTitle(!gone && read.data !== undefined ? recordHeading(read.data) : null);
 
   if (read.isPending) return <p className="clock-note">Loading…</p>;
 
-  // A 404 answers the same next time, so it stands over a copy in hand.
-  if (read.error instanceof ApiError && read.error.status === 404) {
+  if (gone) {
     return (
       <div className="analytics-page">
         <PageHeader title="Exception" back={BACK} />

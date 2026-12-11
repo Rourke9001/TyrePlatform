@@ -1,12 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import { ActorContext } from "./auth/actorContext";
 import { ActorProvider } from "./auth/ActorProvider";
 import { AppRoutes, UnitRoute } from "./routes";
+import routesSource from "./routes.tsx?raw";
+import { NAV_ITEMS } from "./shell/navigation";
+import { deriveBrandTheme } from "./theme/derive";
+import { ThemeContext } from "./theme/themeContext";
 import type { Me } from "./auth/me";
 import {
   dashboardBody,
@@ -75,26 +81,98 @@ afterEach(() => {
   window.localStorage.removeItem(DEV_ACTOR_STORAGE_KEY);
 });
 
-function renderAt(path: string, me: Me) {
+const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
+
+function renderAt(path: string, me: Me, beside?: ReactNode) {
   render(
-    <QueryClientProvider client={testQueryClient()}>
-      <ActorContext.Provider value={{ actor: me, settled: true }}>
-        <MemoryRouter initialEntries={[path]}>
-          <AppRoutes />
-        </MemoryRouter>
-      </ActorContext.Provider>
-    </QueryClientProvider>,
+    <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
+      <QueryClientProvider client={testQueryClient()}>
+        <ActorContext.Provider value={{ actor: me, settled: true }}>
+          <MemoryRouter initialEntries={[path]}>
+            {beside}
+            <AppRoutes />
+          </MemoryRouter>
+        </ActorContext.Provider>
+      </QueryClientProvider>
+    </ThemeContext>,
+  );
+}
+
+// WCAG 2.4.2, TYRE-457: the tab names the page and the tenant.
+const titleIs = (title: string) => waitFor(() => expect(document.title).toBe(title));
+
+// Every route in routes.tsx, as it writes the path, and the page it names.
+// A record's own name replaces its page once the record is read.
+const PAGES: Record<string, string> = {
+  "/": "Dashboard",
+  "/fleet": "Units",
+  "/fleet/rigs": "Rigs",
+  "/fleet/tyres": "Tyres",
+  "/fleet/tyres/new": "Receive tyres",
+  "/fleet/tyres/receipts": "Receipts",
+  "/fleet/tyres/:tyreId/history": "Tyre",
+  "/fleet/tyres/retreads": "Retreads",
+  "/fleet/units/:unitId": "Unit",
+  "/fleet/units/:unitId/inspections/:inspectionId": "Inspection",
+  "/fleet/fitments": "Fitments",
+  "/exceptions": "Exceptions",
+  "/exceptions/:exceptionId": "Exception",
+  "/at-risk": "Value at risk",
+  "/settings": "Fleet settings",
+  "/my": "My inspections",
+  "/capture/:vehicleId": "Inspection",
+  "/admin/units/new": "Add a unit",
+  "/admin/users/new": "Add a user",
+  "/dev/design": "Design gallery",
+  "*": "Not found",
+};
+
+// The reads of the unit screen, for each unit in `units`. hold keeps a
+// unit's own read pending until its promise settles, so a title can be read
+// while the record is unread.
+function mockUnitReads(units: Record<string, string>, hold: Record<string, Promise<void>> = {}) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestedUrl(input);
+      const [, id = "", rest] = /^\/api\/vehicles\/([^/]+)(\/.*)?$/.exec(url) ?? [];
+      const fleetNumber = units[id];
+      if (fleetNumber !== undefined && rest === undefined) {
+        await hold[id];
+        return respond(200, unit({ id, fleetNumber, positions: [unitPosition({ id: "p1" })] }));
+      }
+      if (fleetNumber !== undefined && rest === "/fitments")
+        return respond(200, [fitmentRow({ fitmentId: "f1" })]);
+      // The trip panel, the schedule panel and the task list are part of
+      // this screen, so their reads are stubbed too, or they'd render as
+      // failed queries under a heading assertion that still passed.
+      if (fleetNumber !== undefined && rest === "/trip")
+        return respond(200, { trip: null, pulledBy: null });
+      if (url === "/api/drivers") return respond(200, []);
+      if (fleetNumber !== undefined && rest === "/inspection-tasks") return respond(200, []);
+      // The inspections card and the condition on the plan (TYRE-325).
+      if (fleetNumber !== undefined && rest === "/inspections")
+        return respond(200, { inspections: [], nextAfter: null, latestInspectionId: null });
+      if (url === `/api/exceptions?vehicle=${id}`)
+        return respond(200, {
+          scope: dashboardBody().scope,
+          judgedAt: "SUBMITTED_AT",
+          exceptions: [],
+        });
+      throw new Error(`unstubbed ${url}`);
+    }),
   );
 }
 
 describe("AppRoutes", () => {
-  it("lands a driver on their own work rather than a fleet view they cannot read", () => {
+  it("lands a driver on their own work rather than a fleet view they cannot read", async () => {
     mockMyReads(200, [], { trip: null });
     renderAt("/", actor(["CaptureInspection"]));
     // Today greets the driver by the tenant's hour (TYRE-448, spec D7).
     expect(
       screen.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
     ).toBeDefined();
+    await titleIs("My inspections, Sandbox Fleet");
   });
 
   it("lands a ViewFleet holder on the dashboard rather than the driver view", async () => {
@@ -115,6 +193,35 @@ describe("AppRoutes", () => {
     vi.stubGlobal("fetch", mock);
     renderAt("/", actor(["ViewFleet"]));
     expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeDefined();
+    await titleIs("Dashboard, Sandbox Fleet");
+  });
+
+  // Each route names its page once, so a person with several tabs open, or a
+  // screen reader announcing the page, never hears the same title twice
+  // (WCAG 2.4.2, TYRE-457). A refused or hidden route still names its page.
+  it.each(Object.entries(PAGES).filter(([pattern]) => pattern !== "/"))(
+    "names %s and the tenant in the document title",
+    async (pattern, page) => {
+      if (pattern === "/my") mockMyReads(200, [], { trip: null });
+      else mockFetchJson(200, []);
+      document.title = "Tyre Track";
+      renderAt(pattern.replace(/:\w+/g, "x").replace("*", "/nowhere"), actor([]));
+      await titleIs(`${page}, Sandbox Fleet`);
+    },
+  );
+
+  it("names a page for every route in routes.tsx", () => {
+    const written = new Set([...routesSource.matchAll(/path="([^"]+)"/g)].map((m) => m[1]));
+    expect([...written].sort()).toEqual(Object.keys(PAGES).sort());
+    for (const item of NAV_ITEMS) expect(PAGES[item.to]).toBe(item.label);
+  });
+
+  it("changes the title on navigation", async () => {
+    mockFetchJson(200, []);
+    renderAt("/exceptions", actor([]), <Link to="/fleet">Go to units</Link>);
+    await titleIs("Exceptions, Sandbox Fleet");
+    await userEvent.click(screen.getByRole("link", { name: "Go to units" }));
+    await titleIs("Units, Sandbox Fleet");
   });
 
   // D7: a destination refuses out loud.
@@ -163,6 +270,7 @@ describe("AppRoutes", () => {
     mockFetchJson(200, tyreHistoryRecord());
     renderAt("/fleet/tyres/t1/history", actor(["ManageAssets"]));
     expect(await screen.findByRole("heading", { level: 1, name: "T-0412" })).toBeDefined();
+    await titleIs("Tyre T-0412, Sandbox Fleet");
     cleanup();
     mockFetchJson(200, tyreHistoryRecord());
     renderAt("/fleet/tyres/t1/history", actor(["ViewFleet"]));
@@ -257,13 +365,15 @@ describe("AppRoutes", () => {
     );
 
     render(
-      <QueryClientProvider client={testQueryClient()}>
-        <MemoryRouter initialEntries={["/"]}>
-          <ActorProvider>
-            <AppRoutes />
-          </ActorProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
+      <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
+        <QueryClientProvider client={testQueryClient()}>
+          <MemoryRouter initialEntries={["/"]}>
+            <ActorProvider>
+              <AppRoutes />
+            </ActorProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ThemeContext>,
     );
 
     expect(screen.queryByRole("heading", { name: /inspections/i })).toBeNull();
@@ -359,44 +469,28 @@ describe("AppRoutes", () => {
   });
 
   it("renders the unit screen at /fleet/units/:unitId for a ViewFleet holder", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL) => {
-        const url = requestedUrl(input);
-        if (url === "/api/vehicles/u9")
-          return Promise.resolve(
-            respond(
-              200,
-              unit({ id: "u9", fleetNumber: "HORSE-1", positions: [unitPosition({ id: "p1" })] }),
-            ),
-          );
-        if (url === "/api/vehicles/u9/fitments")
-          return Promise.resolve(respond(200, [fitmentRow({ fitmentId: "f1" })]));
-        // The trip panel, the schedule panel and the task list are part of
-        // this screen, so their reads are stubbed too, or they'd render as
-        // failed queries under a heading assertion that still passed.
-        if (url === "/api/vehicles/u9/trip")
-          return Promise.resolve(respond(200, { trip: null, pulledBy: null }));
-        if (url === "/api/drivers") return Promise.resolve(respond(200, []));
-        if (url === "/api/vehicles/u9/inspection-tasks") return Promise.resolve(respond(200, []));
-        // The inspections card and the condition on the plan (TYRE-325).
-        if (url === "/api/vehicles/u9/inspections")
-          return Promise.resolve(
-            respond(200, { inspections: [], nextAfter: null, latestInspectionId: null }),
-          );
-        if (url === "/api/exceptions?vehicle=u9")
-          return Promise.resolve(
-            respond(200, {
-              scope: dashboardBody().scope,
-              judgedAt: "SUBMITTED_AT",
-              exceptions: [],
-            }),
-          );
-        throw new Error(`unstubbed ${url}`);
-      }),
-    );
+    mockUnitReads({ u9: "HORSE-1" });
     renderAt("/fleet/units/u9", actor(["ViewFleet"]));
     expect(await screen.findByRole("heading", { name: "HORSE-1" })).toBeInTheDocument();
+    await titleIs("Unit HORSE-1, Sandbox Fleet");
+  });
+
+  // TYRE-457: the unit's name is the title only while its own read stands. A
+  // route that is not keyed (UnitRoute) keeps the screen mounted from one
+  // unit to the next, so the last unit's name must not outlast its read.
+  it("names the page, not the last unit, while the next unit is unread", async () => {
+    let release = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockUnitReads({ u1: "HORSE-1", u2: "HORSE-2" }, { u2: held });
+    renderAt("/fleet/units/u1", actor(["ViewFleet"]), <Link to="/fleet/units/u2">Next unit</Link>);
+    await titleIs("Unit HORSE-1, Sandbox Fleet");
+
+    await userEvent.click(screen.getByRole("link", { name: "Next unit" }));
+    await titleIs("Unit, Sandbox Fleet");
+    release();
+    await titleIs("Unit HORSE-2, Sandbox Fleet");
   });
 
   // A unit is reached by following a link from the unit list, so it is a

@@ -25,6 +25,7 @@ import { appVersion, deviceId } from "./payload";
 import { PositionSheet } from "./PositionSheet";
 import { deriveProgress } from "./rig";
 import { useTenantDate, useTenantInstant } from "../time/tenantTime";
+import { useRecordTitle } from "../shell/pageTitle";
 import { useUnitLabels } from "../units/units";
 import { useDraftLifecycle } from "./useDraftLifecycle";
 import { useUnitSummary } from "./useUnitSummary";
@@ -322,6 +323,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   const progress = deriveProgress(contexts, draft, openedAt, labels);
   const { doneCells, absent, units, doneCount, totalPositions, severityOf, governingOf } = progress;
   const motiveCtx = contexts?.find((c) => c.vehicleId === vehicleId) ?? contexts?.[0];
+  // TYRE-457: the flow's own words for the vehicle, as the discard question says it.
+  useRecordTitle(motiveCtx ? `Inspection of ${motiveCtx.fleetNumber}` : null);
   const active = activeKey === null ? undefined : progress.byCell.get(activeKey);
 
   const { handleChange, handleDone, handleAbsent } = useEntryHandlers({

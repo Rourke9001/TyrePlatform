@@ -4,6 +4,7 @@ import { ApiError } from "../../api/apiError";
 import { moneyText, useCurrency } from "../../api/money";
 import type { TyreHistoryRecord } from "../../api/tyres";
 import { inspectionMarkLabel } from "../../domain/vocabulary";
+import { useRecordTitle } from "../../shell/pageTitle";
 import { useTenantDate, useTenantInstant } from "../../time/tenantTime";
 import { Badge } from "../../ui/Badge";
 import { Banner } from "../../ui/Banner";
@@ -29,6 +30,11 @@ const BACK = { label: "Tyres", to: "/fleet/tyres" };
 // register; TYRE-320's report links here too.
 export function TyreHistoryPage({ tyreId }: { tyreId: string }) {
   const read = useTyreHistory(tyreId);
+  // A 404 answers the same next time, and so does a 400: no tyre has an id
+  // that is not one.
+  const gone =
+    read.error instanceof ApiError && (read.error.status === 404 || read.error.status === 400);
+  useRecordTitle(!gone && read.data !== undefined ? `Tyre ${read.data.tyre.displayCode}` : null);
 
   if (read.isPending) {
     return (
@@ -39,9 +45,7 @@ export function TyreHistoryPage({ tyreId }: { tyreId: string }) {
     );
   }
 
-  // A 404 answers the same next time, and so does a 400: no tyre has an id
-  // that is not one.
-  if (read.error instanceof ApiError && (read.error.status === 404 || read.error.status === 400)) {
+  if (gone) {
     return (
       <section className="fleet-page tr-stack">
         <PageHeader title="Tyre" back={BACK} />
