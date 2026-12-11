@@ -112,6 +112,9 @@
 -- P48 changes a fleet's horizon as postgres before and after an imported row
 -- exists, which no grant lets app_login do, and shows the grant refuses the
 -- other roles.
+--
+-- P49 sets BAC's horizon, which app_login cannot, and probes manual entry
+-- against it as app_login, then as postgres bound to BAC.
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -3565,6 +3568,48 @@ BEGIN
     RAISE EXCEPTION 'FAIL P48: app_job''s horizon update was not refused by grant';
   END IF;
   RAISE NOTICE 'PASS  P48 app_login, app_writer and app_job are each refused the horizon by grant';
+END $$;
+ROLLBACK;
+
+\echo '== P49. TYRE-322, suite 94d: a manual odometer reading is refused before the fleet's horizon and written on it, and the check names its fleet under a role that bypasses RLS (FR-IMP-015, rule 1; as app_login, then postgres, rolled back) (staged here: BAC's horizon)'
+BEGIN;
+UPDATE app.tenant SET history_horizon = app.tenant_today(timezone) - 5
+ WHERE id = '11111111-1111-1111-1111-111111111111';
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  veh constant uuid := md5('veh1')::uuid;
+  today date; got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P49: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  SELECT app.tenant_today(t.timezone) INTO today FROM app.tenant t WHERE t.id = app.current_tenant_id();
+  got := pg_temp.t76_try(format('SELECT app.record_odometer_reading(%L, %L, 1000)', veh, today - 6));
+  IF got IS DISTINCT FROM format('TY037 Readings before %s, the day this fleet went live, come from the history import.',
+                                 to_char(today - 5, 'DD Mon YYYY')) THEN
+    RAISE EXCEPTION 'FAIL P49: a reading the day before the horizon answered %', got;
+  END IF;
+  PERFORM app.record_odometer_reading(veh, today - 5, 1000);
+  IF NOT EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+                  WHERE o.vehicle_id = veh AND o.reading_date = today - 5 AND o.source = 'MANUAL') THEN
+    RAISE EXCEPTION 'FAIL P49: a reading on the horizon was not written';
+  END IF;
+  RAISE NOTICE 'PASS  P49 as app_login a reading before the horizon is refused and one on it is written';
+END $$;
+RESET ROLE;
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  got := pg_temp.t76_try(format('SELECT app.check_odometer_reading(%L, %L, 1)', md5('t2veh1'),
+                                (SELECT app.tenant_today(t.timezone) FROM app.tenant t WHERE t.id = app.current_tenant_id())));
+  IF got IS DISTINCT FROM 'TY037 No such unit in this fleet.' THEN
+    RAISE EXCEPTION 'FAIL P49: as postgres bound to BAC, Second Fleet''s horse answered %', got;
+  END IF;
+  RAISE NOTICE 'PASS  P49 as postgres, which bypasses RLS, the check finds units in the bound fleet alone';
 END $$;
 ROLLBACK;
 

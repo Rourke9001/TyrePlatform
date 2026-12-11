@@ -22450,6 +22450,19 @@ SET search_path = app, pg_temp AS $fn$
     FROM app.import_csv_records(p_text) r;
 $fn$;
 
+-- The whole refusal, exact: TY037 has one code for every rule, so the
+-- message is the assertion (docs/lessons.md, 2026-09-01).
+CREATE FUNCTION pg_temp.t94_says(p_case text, p_sql text, p_want text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text;
+BEGIN
+  got := pg_temp.t76_try(p_sql);
+  IF got IS DISTINCT FROM 'TY037 ' || p_want THEN
+    RAISE EXCEPTION 'FAIL %: answered "%", not "TY037 %"', p_case, got, p_want;
+  END IF;
+END $fn$;
+
 \echo '== 94a. each new routine is an invoker function app_rw alone runs, and a unit has an odometer unless it is a trailer or of no known kind (db/CLAUDE.md, Adding a function; BR-FIT-004)'
 DO $$
 DECLARE
@@ -22458,7 +22471,9 @@ DECLARE
                                 'app.odometer_reading_words(bigint,date,text,integer)',
                                 'app.odometer_fit(uuid,uuid,date,bigint,jsonb)', 'app.odometer_import_rows(text)',
                                 'app.odometer_import_problems(text)', 'app.odometer_import_preview(text)',
-                                'app.odometer_import_commit(text)'];
+                                'app.odometer_import_commit(text)',
+                                'app.check_odometer_reading(uuid,date,bigint)',
+                                'app.record_odometer_reading(uuid,date,bigint)'];
   s text; n int; got text;
 BEGIN
   FOREACH s IN ARRAY sigs LOOP
@@ -22544,6 +22559,103 @@ BEGIN
   RAISE NOTICE 'PASS  94c a fleet with no horizon gets one file-level problem, and no bound fleet raises TY038';
 END $$;
 
+\echo '== 94d to 94f. a manual odometer reading is checked against the unit's history, each refusal names what it clashes with, and the grants hold the table (FR-IMP-015, DR-020, rules 1 and 3; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac   constant uuid := '11111111-1111-1111-1111-111111111111';
+  veh   constant uuid := md5('veh1')::uuid;
+  nomsa constant uuid := md5('controller1')::uuid;
+  tz text; today date; got text; n int; v_n uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', nomsa::text, true);
+  SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = bac;
+  today := app.tenant_today(tz);
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, veh, today - 30, 100000, 'LOGBOOK'), (bac, veh, today - 20, 110000, 'LOGBOOK'),
+         (bac, veh, today - 20, 110400, 'FUEL_RECORD'), (bac, veh, today - 10, 120000, 'LOGBOOK');
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
+  SELECT md5('t94n')::uuid, bac, 'T94-N', 'T94N GP', v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = veh
+  RETURNING id INTO v_n;
+
+  -- 94d. The reading before a back-dated day is not the latest one.
+  SELECT format('%s|%s|%s|%s', c.previous_day, c.previous_km, c.previous_source, c.km_per_day) INTO got
+    FROM app.check_odometer_reading(veh, today - 15, 115000) c;
+  IF got IS DISTINCT FROM format('%s|110400|FUEL_RECORD|920', today - 20) THEN
+    RAISE EXCEPTION 'FAIL 94d: a reading between today-20 and today-10 checks as %', got;
+  END IF;
+  SELECT format('%s|%s|%s|%s', c.previous_day, c.previous_km, c.previous_source, c.km_per_day) INTO got
+    FROM app.check_odometer_reading(v_n, today, 5000) c;
+  IF got IS DISTINCT FROM '|||' THEN
+    RAISE EXCEPTION 'FAIL 94d: a unit with no history checks as %', got;
+  END IF;
+  PERFORM pg_temp.t94_says('94d unknown', format('SELECT app.check_odometer_reading(%L, %L, 1)', gen_random_uuid(), today),
+                           'No such unit in this fleet.');
+  -- Second Fleet's horse has no readings, so a leak would pass the check.
+  PERFORM pg_temp.t94_says('94d other fleet', format('SELECT app.check_odometer_reading(%L, %L, 1)', md5('t2veh1'), today),
+                           'No such unit in this fleet.');
+  PERFORM pg_temp.t94_says('94d trailer', format('SELECT app.check_odometer_reading(%L, %L, 1)', md5('veh2'), today),
+                           'This unit has no odometer to record.');
+  PERFORM pg_temp.t94_says('94d tomorrow', format('SELECT app.check_odometer_reading(%L, %L, 130000)', veh, today + 1),
+                           format('A reading cannot be dated after today, %s.', to_char(today, 'DD Mon YYYY')));
+  PERFORM pg_temp.t94_says('94d same day', format('SELECT app.check_odometer_reading(%L, %L, 110000)', veh, today - 20),
+                           format('This unit already has 110,400 km on %s, from a fuel record.',
+                                  to_char(today - 20, 'DD Mon YYYY')));
+  PERFORM pg_temp.t94_says('94d below', format('SELECT app.check_odometer_reading(%L, %L, 110300)', veh, today - 19),
+                           format('That is below the reading before it: 110,400 km on %s, from a fuel record.',
+                                  to_char(today - 20, 'DD Mon YYYY')));
+  PERFORM pg_temp.t94_says('94d above', format('SELECT app.check_odometer_reading(%L, %L, 121000)', veh, today - 15),
+                           format('That is above the reading after it: 120,000 km on %s, from a logbook.',
+                                  to_char(today - 10, 'DD Mon YYYY')));
+  PERFORM pg_temp.t94_says('94d climb', format('SELECT app.check_odometer_reading(%L, %L, 112000)', veh, today - 19),
+                           format('That is 2,000 km in 1 day since 110,000 km on %s, from a logbook; this fleet allows 1,600 km a day.',
+                                  to_char(today - 20, 'DD Mon YYYY')));
+  PERFORM pg_temp.t94_says('94d no day', format('SELECT app.record_odometer_reading(%L, NULL, 1)', veh),
+                           'A reading needs a day and an odometer of zero or more.');
+  PERFORM pg_temp.t94_says('94d no km', format('SELECT app.record_odometer_reading(%L, %L, NULL)', veh, today),
+                           'A reading needs a day and an odometer of zero or more.');
+  PERFORM pg_temp.t94_says('94d negative', format('SELECT app.record_odometer_reading(%L, %L, -1)', veh, today),
+                           'A reading needs a day and an odometer of zero or more.');
+
+  PERFORM app.record_odometer_reading(veh, today - 15, 115000);
+  SELECT string_agg(format('%s %s %s %s', o.source, o.imported, o.created_by = nomsa, o.inspection_id IS NULL), ' | ')
+    INTO got FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = veh AND o.reading_date = today - 15;
+  IF got IS DISTINCT FROM 'MANUAL f t t' THEN
+    RAISE EXCEPTION 'FAIL 94d: the recorded reading reads %', COALESCE(got, 'nothing');
+  END IF;
+  PERFORM pg_temp.t94_says('94d again', format('SELECT app.record_odometer_reading(%L, %L, 115000)', veh, today - 15),
+                           format('This unit already has 115,000 km on %s, entered by hand.', to_char(today - 15, 'DD Mon YYYY')));
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  SELECT count(*) INTO n FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = md5('t2veh1')::uuid;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 94d: Second Fleet''s horse holds % readings', n;
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  RAISE NOTICE 'PASS  94d a manual reading checks against the reading before its own day, each refusal names its clash, and the write is MANUAL by the actor';
+
+  -- 94e. Beside a day with two sources' readings, the climb from the lower.
+  PERFORM app.record_odometer_reading(veh, today - 19, 111600);
+  IF NOT EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+                  WHERE o.vehicle_id = veh AND o.reading_date = today - 19 AND o.odometer_km = 111600) THEN
+    RAISE EXCEPTION 'FAIL 94e: the reading beside the tied day was not written';
+  END IF;
+  RAISE NOTICE 'PASS  94e a reading the check passes beside a tied day, the trigger accepts';
+END $$;
+ROLLBACK;
+
+\echo '== 94f. the app role inserts odometer readings and never edits or deletes one (rule 3, DR-018)'
+DO $$
+BEGIN
+  IF has_table_privilege('app_rw', 'app.vehicle_odometer_reading', 'UPDATE')
+     OR has_table_privilege('app_rw', 'app.vehicle_odometer_reading', 'DELETE')
+     OR NOT has_table_privilege('app_rw', 'app.vehicle_odometer_reading', 'INSERT') THEN
+    RAISE EXCEPTION 'FAIL 94f: app_rw''s rights on app.vehicle_odometer_reading are not INSERT without UPDATE or DELETE';
+  END IF;
+  RAISE NOTICE 'PASS  94f app_rw inserts odometer readings and holds no UPDATE or DELETE on them';
+END $$;
+
 \echo '== 94z. nothing section 94 staged outlives its rollback'
 DO $$
 DECLARE t uuid;
@@ -22558,6 +22670,7 @@ BEGIN
   RAISE NOTICE 'PASS  94z section 94 leaves no residue';
 END $$;
 DROP FUNCTION pg_temp.t94_csv(text);
+DROP FUNCTION pg_temp.t94_says(text, text, text);
 
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.

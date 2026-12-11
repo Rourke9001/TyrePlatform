@@ -221,6 +221,7 @@ live schema (ADR-0012):
 | TY034 | 000070 | a photograph past the fleet's `photo_max_per_position` in force now |
 | TY035 | 000070 | a photograph's record edited; no route can reach it, so no entry exists |
 | TY036 | 000071 | a retread job changed after its return, an open job's dispatch changed, or a return written without its return event, tyre move or casing valuation; no route can reach it, so no entry exists |
+| TY037 | 000079 | a manual odometer reading refused: no such unit, no odometer, a day before the horizon or after today, a day already holding a reading, or a clash with the reading before or after it |
 | TY038 | 000079 | a sheet import refused: no fleet bound, or a commit of a file with problems; no route can reach it, so no entry exists |
 | TY039 | 000079 | a fleet's history horizon changed once history is imported behind it, from any role; no route can reach it, so no entry exists |
 

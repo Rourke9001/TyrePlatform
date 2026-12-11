@@ -163,6 +163,9 @@ var submitStatus = map[string]int{
 	"TY033": http.StatusConflict,
 	// TY034 is a photograph past the per-position limit (NFR-CST-006).
 	"TY034": http.StatusUnprocessableEntity,
+	// TY037 is a manual odometer reading refused (000079). 422 like its
+	// neighbours.
+	"TY037": http.StatusUnprocessableEntity,
 
 	// TY008 has no entry and never will unless configuration editing is
 	// reopened: the unit PATCH is what keeps it unreachable from the API
