@@ -69,15 +69,21 @@ sprint of its first PR and moves forward with each later one.
 
 **Before build 3 (U296).** The owner settles the design audit candidates
 and the open Minors before row 21, so sprint 3's new forms and reads are not
-built on a mechanism an audit is about to replace:
+built on a mechanism an audit is about to replace. Proposed on 11 Dec, for
+the owner to confirm:
+
+1. A `/design-audit TYRE-493` session, report only and not a pipeline run,
+   on three candidates in this order: B, a manager form's outcome and focus
+   when a refetch swaps or unmounts it; C, the unit row's lock order; A, how
+   capture reports an outcome. A Replace for B runs as its own large ticket
+   before row 21; one for A goes into TYRE-465's spec (row 27), and one for
+   C rides row 26 or 43.
+2. The owner dispositions TYRE-501's lines as U283 did, and decides its F2
+   and RM-2. Then row 51:
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 50 | `/design-audit TYRE-493`, report only | candidates B (a manager form's outcome and focus when a refetch swaps or unmounts it), C (the unit row's lock order) and A (how capture reports an outcome), in that order | process | none |
-| 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left once the owner has dispositioned them as U283 did | web, docs | row 50's report; the owner's calls on 501's F2 and RM-2 |
-
-A Replace for B runs as its own large ticket before row 21. A Replace for
-A goes into TYRE-465's spec (row 27), and one for C rides row 26 or 43.
+| 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix | web, docs | the audit's report; the owner's dispositions |
 
 **Pilot build 3**
 
@@ -143,8 +149,10 @@ raised.
 - TYRE-438: merged as #231; staging's deploy identity was narrowed on
   19 Nov. It closes when production runs the same record at its next
   promotion (U241), before BAC onboards.
-- TYRE-372: merged in #280. Its SRS rows went into Part 3 on 21 Oct
-  (comment 14003), so nothing is owed and it closes.
+- TYRE-372: merged in #280. Its FR-AUT-023 row went into SRS Part 2 §4.3
+  and its erratum into Part 3 on 21 Oct (comment 14003), and page 15138817
+  marks D6's FR-AUT-008 erratum applied, so close-out comment 14560's
+  "not landed" is wrong and it closes.
 - TYRE-485: closes when the owner accepts TYRE-498 comment 14429 (no
   advisor call in a run) as its last item.
 - TYRE-498: closes on one `make pipeline-usage` table for a run on the Opus
@@ -186,17 +194,28 @@ left are larger on average, so the plan's five build weeks stay the
 estimate. If full-time work resumes on Mon 4 Jan 2027, the week before
 build 3 (below), builds 3 to 7 and the readiness week put the measured
 window at about 22 Feb 2027; every week later moves it a week. Re-date the
-board's sprints when the resume date is known.
+board's sprints when the resume date is known. If the window has to open
+earlier, the first rows out are 40, 39, 42 and 38 (TYRE-441, 76, 366 and
+377).
+
+A run during the pause can start from a cloud session on the
+"TyrePlatform" environment, whose setup script gives each container
+Postgres 16, `migrate`, Node 24 and the superpowers plugin (`docs/lessons.md`,
+2026-11-29 and 2026-10-20). A cloud session has no Docker daemon, so
+`make check` there runs the gates that need no Docker and the PR's CI is the
+full gate (TYRE-497); CI runs on a pull request, not on a push to a session
+branch. `make pipeline` cannot launch there yet (TYRE-499), and a row with a
+live step needs the PC.
 
 | Sprint | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|
-| Before build 3 | the TYRE-493 pass and the Minors (U296) | Sprint 3's forms and reads built on a settled mechanism | the owner's calls on TYRE-501's lines and TYRE-502 |
+| Before build 3 | the TYRE-493 audit, then row 51 (U296, proposed) | Sprint 3's forms and reads built on a settled mechanism | the owner's calls on TYRE-501's lines and TYRE-502 |
 | Pilot build 3 | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
 | Pilot build 4 | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | row 43's overlap check on live rows before its migration reaches them |
 | Pilot build 5 | 31, 44, 48, 49, 33, 34, 45 | An infinite submit time refused; the grant check's gap closed; money and dates right per tenant; the suite covering exceptions | none |
 | Pilot build 6 | 35, 36, 38 to 40 | Hardening; suspending a user; depot capture; the driver's trip tyre change | none |
 | Pilot build 7 | 41, 42 | Rule administration; the tickets earlier runs raised | BAC's answer on operating groups (row 42) |
-| Pilot readiness | TYRE-321 | Production migrated and promoted, BAC onboarded live (U139), driver training, the 7-day live run (M6) | the production steps (Blocked on people); the pass over TYRE-493 |
+| Pilot readiness | TYRE-321 | Production migrated and promoted, BAC onboarded live (U139), driver training, the 7-day live run (M6) | the production steps (Blocked on people) |
 | Measured window | | Agreement 11.2's four weeks on BAC's live fleet | |
 
 The database lane takes the next migration number and suite section in

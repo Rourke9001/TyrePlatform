@@ -141,8 +141,7 @@ against them
 (`web/e2e/dashboard.spec.ts`, in the `bac-readonly` project). The
 capture app's leg never reads the view and, being online-first, never
 will: it warns per vehicle at entry from its own independent
-implementation of the same thresholds (`web/src/capture/warnings.ts`, and
-`web/src/capture/history.ts` for the history-based warnings).
+implementation of the same thresholds (`web/src/capture/warnings.ts`).
 "Three tiers agree" means each checks the same pinned expectation
 independently, so a change that moves one without the others is what
 makes a drift visible.

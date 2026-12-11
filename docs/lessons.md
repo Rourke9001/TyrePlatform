@@ -201,8 +201,8 @@ before anything else.
 push control on a restricted `GH_TOKEN` set on the routine's environment,
 on the strength of one docs line, with no probe in a cloud session. After
 PR #215 merged, `make guard-check CLOUD=1` stopped at row 5: GitHub saw
-the proxy's credential, which expires the same day, a REST merge call on
-the merged #215 answered 200, and the ref write got the proxy's own 403.
+the proxy's credential, which expires the same day; a REST merge call on
+the merged #215 answered 200; and the ref write got the proxy's own 403.
 
 **The rule:** before a spec rests a control on what a cloud session's
 credential can or cannot do, run the probe in a cloud session and put its
@@ -550,7 +550,7 @@ spawned command line, so a long one failed as `ENAMETOOLONG ... uv_spawn`
 at the inner delimiter (2026-10-19, TYRE-435). Every doubled backslash
 typed through Bash lost one, so a `sed` address matched nothing
 (2026-09-08, TYRE-75). Suite section 67, spliced with `node -e` and
-`String.prototype.replace` lost a `$` from every `DO $$`, since `$$`
+`String.prototype.replace`, lost a `$` from every `DO $$`, since `$$`
 in a replacement string means a literal `$`, and `\echo` became `echo`
 (2026-09-30, TYRE-346). The Edit tool decoded a typed `\u` escape for
 U+00A0 into a raw invisible character in 000058, while a doubled backslash

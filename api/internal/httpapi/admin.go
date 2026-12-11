@@ -95,7 +95,7 @@ type vehicleInsert struct {
 var unitKinds = map[string]bool{"HORSE": true, "TRAILER": true, "RIGID": true, "LIGHT": true}
 
 // FR-VEH-002 requires a unit's kind to be recorded. The column is NOT NULL
-// (000042), so this check answers a missing or unknown kind with a 400 that
+// (000042), so this check answers a missing or unknown kind with a 422 that
 // names the field rather than a database refusal (ADR-0013).
 func (b createVehicleRequest) validate() (vehicleInsert, error) {
 	var v vehicleInsert
