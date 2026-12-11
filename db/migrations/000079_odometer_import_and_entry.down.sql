@@ -1,6 +1,8 @@
 -- 000079 down. Restores the state the up migration found (docs/lessons.md,
 -- 2026-10-01).
 
+DROP TRIGGER history_horizon_locked ON app.tenant;
+DROP FUNCTION app.history_horizon_is_locked();
 DROP FUNCTION app.odometer_import_commit(text);
 DROP FUNCTION app.odometer_import_preview(text);
 DROP FUNCTION app.odometer_import_problems(text);

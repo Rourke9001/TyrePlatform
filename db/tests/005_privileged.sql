@@ -108,6 +108,10 @@
 -- P47 sets BAC's and Second Fleet's history horizons and two backdated
 -- odometer ceilings, which app_login cannot, and probes the odometer import
 -- as app_login (TYRE-322).
+--
+-- P48 changes a fleet's horizon as postgres before and after an imported row
+-- exists, which no grant lets app_login do, and shows the grant refuses the
+-- other roles.
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -3490,6 +3494,79 @@ END $$;
 ROLLBACK;
 DROP FUNCTION pg_temp.p47_one(text);
 DROP FUNCTION pg_temp.p47_pairs(text);
+
+\echo '== P48. TYRE-322, suite 94: a fleet''s history horizon is fixed once it holds an imported odometer reading, for every role, and set or corrected freely before (FR-TEN-021, TYRE-430 c13795; as postgres, then app_login, app_writer and app_job, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  t2  constant uuid := '22222222-2222-2222-2222-222222222222';
+  got text; n int;
+BEGIN
+  UPDATE app.tenant SET history_horizon = '2026-10-21' WHERE id = bac;
+  UPDATE app.tenant SET history_horizon = '2026-10-20' WHERE id = bac;
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source, imported)
+  VALUES (bac, md5('veh1')::uuid, '2026-01-05', 90000, 'IMPORT', true);
+  got := pg_temp.t76_try(format('UPDATE app.tenant SET history_horizon = %L WHERE id = %L', '2026-10-22', bac));
+  IF got NOT LIKE 'TY039 %' THEN
+    RAISE EXCEPTION 'FAIL P48: moving the horizon after an import answered %, not TY039', got;
+  END IF;
+  got := pg_temp.t76_try(format('UPDATE app.tenant SET history_horizon = NULL WHERE id = %L', bac));
+  IF got NOT LIKE 'TY039 %' THEN
+    RAISE EXCEPTION 'FAIL P48: clearing the horizon after an import answered %, not TY039', got;
+  END IF;
+  UPDATE app.tenant SET history_horizon = history_horizon, name = name WHERE id = bac;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL P48: an update that leaves the horizon as it is touched % rows, not 1', n;
+  END IF;
+  UPDATE app.tenant SET history_horizon = '2026-10-21' WHERE id = t2;
+  IF (SELECT history_horizon FROM app.tenant WHERE id = t2) IS DISTINCT FROM DATE '2026-10-21' THEN
+    RAISE EXCEPTION 'FAIL P48: Second Fleet, with nothing imported, could not set its horizon';
+  END IF;
+  RAISE NOTICE 'PASS  P48 as postgres the horizon is set and corrected before an import, fixed after it, and another fleet is unaffected';
+END $$;
+SAVEPOINT p48;
+SET LOCAL ROLE app_login;
+DO $$
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P48: the probe runs as %, not app_login', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  IF pg_temp.t76_try($q$UPDATE app.tenant SET history_horizon = '2026-10-22' WHERE id = '11111111-1111-1111-1111-111111111111'$q$)
+     NOT LIKE '42501 %' THEN
+    RAISE EXCEPTION 'FAIL P48: app_login''s horizon update was not refused by grant';
+  END IF;
+END $$;
+ROLLBACK TO SAVEPOINT p48;
+SET LOCAL ROLE app_writer;
+DO $$
+BEGIN
+  IF current_user <> 'app_writer' THEN
+    RAISE EXCEPTION 'FAIL P48: the probe runs as %, not app_writer', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  IF pg_temp.t76_try($q$UPDATE app.tenant SET history_horizon = '2026-10-22' WHERE id = '11111111-1111-1111-1111-111111111111'$q$)
+     NOT LIKE '42501 %' THEN
+    RAISE EXCEPTION 'FAIL P48: app_writer''s horizon update was not refused by grant';
+  END IF;
+END $$;
+ROLLBACK TO SAVEPOINT p48;
+SET LOCAL ROLE app_job;
+DO $$
+BEGIN
+  IF current_user <> 'app_job' THEN
+    RAISE EXCEPTION 'FAIL P48: the probe runs as %, not app_job', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  IF pg_temp.t76_try($q$UPDATE app.tenant SET history_horizon = '2026-10-22' WHERE id = '11111111-1111-1111-1111-111111111111'$q$)
+     NOT LIKE '42501 %' THEN
+    RAISE EXCEPTION 'FAIL P48: app_job''s horizon update was not refused by grant';
+  END IF;
+  RAISE NOTICE 'PASS  P48 app_login, app_writer and app_job are each refused the horizon by grant';
+END $$;
+ROLLBACK;
 
 \echo ''
 \echo '================  PRIVILEGED CONTROLS PASSED  ================'
