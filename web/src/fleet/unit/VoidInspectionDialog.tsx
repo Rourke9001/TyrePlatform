@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import type { InspectionUnit, UnitInspection } from "../../api/inspections";
 import { Button } from "../../ui/Button";
@@ -7,6 +7,7 @@ import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
 import { CloseIcon } from "../../ui/icons/Close";
 import { TextArea } from "../../ui/TextArea";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { RefusalAlert } from "../RefusalAlert";
 import { useVoidInspection } from "./inspections.data";
 
@@ -40,18 +41,17 @@ export function VoidInspectionDialog({
 }) {
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const focusInvalid = useFocusInvalid();
   const write = useVoidInspection(inspection.inspectionId, onVoided);
 
   // Escape, Close and the backdrop leave it open while the write is pending.
   const close = () => {
     if (!write.isPending) onClose();
   };
-  const confirm = () => {
+  const confirm = (e: MouseEvent<HTMLElement>) => {
     if (reason.trim() === "") {
-      // Focused, so the error is read with the field it names.
       setMissing(true);
-      field.current?.focus();
+      focusInvalid(e.currentTarget);
       return;
     }
     setMissing(false);
@@ -89,7 +89,6 @@ export function VoidInspectionDialog({
       </p>
       <Field label="Reason" error={missing ? "Give a reason for the void." : undefined}>
         <TextArea
-          ref={field}
           name="reason"
           autoComplete="off"
           value={reason}

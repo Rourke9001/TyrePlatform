@@ -17,6 +17,7 @@ import { Field } from "../ui/Field";
 import { PageHeader } from "../ui/PageHeader";
 import { Select } from "../ui/Select";
 import { TextInput } from "../ui/TextInput";
+import { useFocusInvalid } from "../ui/useFocusInvalid";
 import { priceMisshapen, PRICE_SHAPE_ERROR } from "./priceShape";
 import { byNaturalCode } from "./unit/naturalOrder";
 import { depotsKey, priceEstimateKey, tyreCatalogueKey } from "./unit/queryKeys";
@@ -89,6 +90,7 @@ export function ReceiveTyre() {
   const [purchaseDate, setPurchaseDate] = useState("");
   const [receivedDate, setReceivedDate] = useState("");
   const [received, setReceived] = useState<ReceivedTyre[] | null>(null);
+  const focusInvalid = useFocusInvalid();
   const currency = useCurrency();
   const asDate = useTenantDate();
   const queryClient = useQueryClient();
@@ -156,7 +158,9 @@ export function ReceiveTyre() {
   const ownDepots = depots.filter((d) => actor?.depots.includes(d.id) === true);
   const depotId = depotChoice ?? (ownDepots.length === 1 ? (ownDepots[0]?.id ?? "") : "");
 
-  const treadEntered = newTread.trim() !== "";
+  // Untrimmed, so a whitespace-only entry shows the shape error rather than
+  // a silent refusal (TYRE-461).
+  const treadEntered = newTread !== "";
   const treadShaped = TREAD_SHAPE.test(newTread.trim());
   const treadMisshapen = treadEntered && !treadShaped;
 
@@ -231,7 +235,11 @@ export function ReceiveTyre() {
     if (!ready) return;
     if (isFree && displayCode.trim() === "") return;
     if (!isFree && quantity.trim() === "") return;
-    if (sizeId === "" || patternId === "" || !treadShaped || priceUnsettled || priceBad) return;
+    if (sizeId === "" || patternId === "" || priceUnsettled) return;
+    if (!treadShaped || priceBad) {
+      focusInvalid(e.currentTarget);
+      return;
+    }
     if (!depotsLoaded || (depots.length > 0 && depotId === "")) return;
     setReceived(null);
 

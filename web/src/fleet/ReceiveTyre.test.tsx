@@ -246,6 +246,29 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()).toHaveLength(0);
   });
 
+  // WCAG 3.3.1, TYRE-461: a failed press of Receive says why, at the field.
+  it("moves focus to the misshapen tread when Receive is pressed", async () => {
+    renderScreen("GENERATED");
+    await chooseEntries({ tread: "abc" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Receive" }));
+
+    expect(screen.getByLabelText(/new tread/i)).toHaveFocus();
+    expect(receivedBodies()).toHaveLength(0);
+  });
+
+  it("names a whitespace-only tread as misshapen and moves focus to it on Receive", async () => {
+    renderScreen("GENERATED");
+    await chooseEntries({ tread: "   " });
+
+    await userEvent.click(screen.getByRole("button", { name: "Receive" }));
+
+    expect(screen.getByText(/at most three digits and one decimal place/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/new tread/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/new tread/i)).toHaveFocus();
+    expect(receivedBodies()).toHaveLength(0);
+  });
+
   // With the brand cleared and the pattern kept, the screen would show no
   // brand while app.receive_tyres stores the pattern's (NFR-USE-006).
   it("clearing the brand clears a branded pattern, and an unbranded pattern survives a brand change", async () => {

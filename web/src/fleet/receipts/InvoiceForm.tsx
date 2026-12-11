@@ -4,6 +4,7 @@ import { recordReceiptInvoice, type MoveResult, type OpenReceipt } from "../../a
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { priceMisshapen, PRICE_SHAPE_ERROR } from "../priceShape";
 import { RefusalAlert } from "../RefusalAlert";
 import { openReceiptsKey, tyresKey } from "../unit/queryKeys";
@@ -40,6 +41,7 @@ export function InvoiceForm({
   });
 
   const priceBad = priceMisshapen(price);
+  const focusInvalid = useFocusInvalid();
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -48,7 +50,10 @@ export function InvoiceForm({
       return;
     }
     setRefused("");
-    if (priceBad) return;
+    if (priceBad) {
+      focusInvalid(e.currentTarget);
+      return;
+    }
     // Money stays the typed string (rule 2); the database rounds it.
     const body: InvoiceBody = { price: price.trim() };
     if (invoiceNumber.trim() !== "") body.invoiceNumber = invoiceNumber.trim();
