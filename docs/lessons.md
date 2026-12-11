@@ -43,6 +43,19 @@ citation that matches no entry here points at a deleted one, and
 `git log -p -S "<yyyy-mm-dd or title words>" -- docs/lessons.md` finds the
 commit that deleted it.
 
+## 2026-12-11 - Turning `security_invoker` off on one view did not make a cross-tenant check fail (TYRE-503, #287)
+
+**What happened:** to show suite check 93f fails first, a fixer set
+`security_invoker = false` on `app.v_exception`, and separately on
+`app.v_latest_reading`, then read as `app_login`. 93f still passed, because
+each view reads through nested invoker views that still bind as `app_login`,
+so no other fleet's row reached the read. Run as `postgres`, which bypasses
+row security, 93f failed with Second Fleet's row.
+
+**The rule:** to prove a cross-tenant check has teeth, run it under a role
+that bypasses row security. Do not take one view's `security_invoker`
+switched off as the fault; check 8b is what catches that one.
+
 ## 2026-12-10 - A compaction window set for the lead reaches every subagent (TYRE-498)
 
 **What happened:** `--autocompact` reads as a setting for the session it
@@ -57,6 +70,27 @@ each would have lost part of what it had read in the middle of its review.
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the launcher. To cap one agent, set
 `autoCompactWindow` in its own agent file, which can only lower the window
 that agent would have had.
+
+## 2026-12-10 - A check that hangs on some runs and passes on others can be a plan chosen on half-refreshed statistics (TYRE-503)
+
+**What happened:** CI's database job hit its 5 minute limit on most runs, each
+time straight after check 92b, and a re-run sometimes passed. The last merge had
+changed the view that hung, so its new join was blamed first. Two rewrites of
+that join still hung. The cause was an older join in the same view. The suite's
+own writes set off autoanalyze, and when it had reached only some of the tables
+Postgres recomputed that join for every pair of readings. After a full `ANALYZE`
+of the template the unchanged code hung in none of 6 runs, against 2 of 6.
+
+**The rule:** first rule out what else was running (2026-09-29, A database
+measurement). This entry applies when nothing was, the backend is on CPU and it
+waits on no lock. Then:
+
+- Do not re-run the job. Reproduce it in a throwaway container from CI's image,
+  with `autovacuum_naptime` at 1 to 5 seconds and a `statement_timeout`.
+- Keep each database that hung. Test every candidate fix on copies of them, with
+  the unchanged code beside it.
+- Never rebuild or analyse the template between the two. A run of passes counts
+  only if the unchanged code hung in the same session.
 
 ## 2026-11-29 - In a cloud session the suite runs on the container's own Postgres, and two settings fail it or fake a pass (TYRE-321)
 
@@ -83,27 +117,6 @@ and `make api-test` alone need it running (`make db-up` first).
 (TYRE-497). On any other environment, copy its setup script's Postgres
 steps (`get_environment` on "TyrePlatform" shows them) rather than set the
 cluster up by hand.
-
-## 2026-12-10 - A check that hangs on some runs and passes on others can be a plan chosen on half-refreshed statistics (TYRE-503)
-
-**What happened:** CI's database job hit its 5 minute limit on most runs, each
-time straight after check 92b, and a re-run sometimes passed. The last merge had
-changed the view that hung, so its new join was blamed first. Two rewrites of
-that join still hung. The cause was an older join in the same view. The suite's
-own writes set off autoanalyze, and when it had reached only some of the tables
-Postgres recomputed that join for every pair of readings. After a full `ANALYZE`
-of the template the unchanged code hung in none of 6 runs, against 2 of 6.
-
-**The rule:** first rule out what else was running (2026-09-29, A database
-measurement). This entry applies when nothing was, the backend is on CPU and it
-waits on no lock. Then:
-
-- Do not re-run the job. Reproduce it in a throwaway container from CI's image,
-  with `autovacuum_naptime` at 1 to 5 seconds and a `statement_timeout`.
-- Keep each database that hung. Test every candidate fix on copies of them, with
-  the unchanged code beside it.
-- Never rebuild or analyse the template between the two. A run of passes counts
-  only if the unchanged code hung in the same session.
 
 ## 2026-11-25 - A lock or a check inside a function did not hold a rule between rows, and each fix drew the next finding (TYRE-240, #255)
 
