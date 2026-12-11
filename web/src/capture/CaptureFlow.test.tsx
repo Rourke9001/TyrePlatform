@@ -2551,6 +2551,49 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
+  // TYRE-457 R2: the forward keeps one CaptureFlow, so the units ticked on
+  // the trailer's screen must not decide the motive's walk or its name.
+  it("row 2d: a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
+    const user = newUser();
+    const client = testQueryClient();
+    // A list read before the office coupled the trailer: its task still
+    // opens on the trailer, whose context already shows the rig.
+    const ownTask: MyTask = { ...k3, id: "k4", captureVehicleId: "v2" };
+    const coupled: CaptureContext = { ...trailer, combination: rigMotive.combination };
+    stubApi(201, [rigMotive, coupled], null, [ownTask]);
+    const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
+    renderWithActor(
+      <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
+        <RouteTitle page="Inspection">
+          <Routes>
+            <Route path="/capture/:vehicleId" element={<RoutedFlow />} />
+          </Routes>
+          <Where />
+        </RouteTitle>
+      </ThemeContext>,
+      {
+        withRouter: true,
+        initialEntries: ["/my", "/capture/v2?taskId=k4"],
+        client,
+        actor: { role: "DRIVER", scope: "DEPOT" },
+      },
+    );
+    await startButton();
+    await user.click(screen.getByRole("checkbox", { name: /BAC039SP/ }));
+
+    stubApi(201, [rigMotive, coupled], null, [k3]);
+    await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
+    expect(await screen.findByText("REPLACE /capture/v1?taskId=k3")).toBeInTheDocument();
+    await startButton();
+    expect(screen.getByRole("checkbox", { name: /BAC039SP/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /BAC711TR/ })).toBeChecked();
+
+    await user.click(await startButton());
+    await walkAround();
+    expect((await loadDraft())?.observedMemberVehicleIds).toEqual(["v1", "v2"]);
+    await waitFor(() => expect(document.title).toBe("Inspection of BAC039SP, Sandbox Fleet"));
+  });
+
   it("Review Focus 5: a refetch that leaves one task on the pick screen shows its Start and writes nothing", async () => {
     const client = testQueryClient();
     stubApi(201, [context], null, [k1, k2]);
