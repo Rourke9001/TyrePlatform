@@ -22479,7 +22479,21 @@ BEGIN
   IF got IS DISTINCT FROM 'HORSE=true,LIGHT=true,RIGID=true,TRAILER=false,null=false' THEN
     RAISE EXCEPTION 'FAIL 94a: app.unit_has_odometer reads %', got;
   END IF;
-  RAISE NOTICE 'PASS  94a the new routines are invoker, pinned and run by app_rw alone, and only a horse, rigid or light unit has an odometer';
+  SELECT count(*) INTO n FROM pg_proc p
+   WHERE p.oid = to_regprocedure('app.history_horizon_is_locked()')
+     AND NOT p.prosecdef
+     AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+     AND p.prorettype = 'trigger'::regtype;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 94a: app.history_horizon_is_locked() is missing, a definer, unpinned or not a trigger function';
+  END IF;
+  SELECT t.tgenabled::text || ':' || pg_get_triggerdef(t.oid) INTO got FROM pg_trigger t
+   WHERE t.tgrelid = 'app.tenant'::regclass AND t.tgname = 'history_horizon_locked';
+  IF got IS NULL OR got NOT LIKE 'O:%' OR position('BEFORE UPDATE OF history_horizon' IN got) = 0
+     OR position('IS DISTINCT FROM' IN got) = 0 THEN
+    RAISE EXCEPTION 'FAIL 94a: the trigger history_horizon_locked reads %', COALESCE(got, 'absent');
+  END IF;
+  RAISE NOTICE 'PASS  94a the new routines are invoker, pinned and run by app_rw alone, only a horse, rigid or light unit has an odometer, and the horizon lock is an enabled invoker trigger on app.tenant';
 END $$;
 
 \echo '== 94b. app.import_csv_records reads RFC 4180: a byte-order mark, CRLF, quoted commas, doubled quotes and line breaks, blank records skipped, and each fault on its own record (spec D1)'

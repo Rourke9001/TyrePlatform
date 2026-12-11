@@ -456,5 +456,12 @@
     "meaning": "a sheet import refused: no fleet bound, or one that does not exist, or a commit of a file with problems, which writes nothing (TYRE-322)",
     "note": "no route loads a sheet file; make import-odometer and docs/runbooks/import-odometer-history.md do, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
     "raisedBy": ["app.import_sheet_rows", "app.odometer_import_commit"]
+  },
+  "TY039": {
+    "source": "db",
+    "httpStatus": null,
+    "meaning": "a fleet's history horizon changed, to another date or to none, once the fleet holds an imported odometer reading, from any role; moving it would reclassify that history (FR-TEN-021, TYRE-430 c13795, TYRE-322)",
+    "note": "no route updates app.tenant, and the app role holds no UPDATE on it, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
+    "raisedBy": ["app.history_horizon_is_locked"]
   }
 }

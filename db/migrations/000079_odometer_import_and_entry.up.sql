@@ -480,6 +480,30 @@ BEGIN
   RETURN n;
 END $$;
 
+-- FR-TEN-021 as amended (TYRE-430 c13795): once a fleet holds imported
+-- history, its horizon is fixed, since moving it would reclassify that
+-- history as live or live readings as history. Every imported row is behind
+-- the horizon (spec D2 item 3), so "any imported row" is the predicate;
+-- TYRE-453 widens it to its own imported rows. A trigger binds every role,
+-- the migration job's owner included.
+CREATE FUNCTION app.history_horizon_is_locked()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o WHERE o.tenant_id = NEW.id AND o.imported) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY039',
+      MESSAGE = format('this fleet has imported history behind its horizon of %s, so the horizon is fixed; '
+                       'moving it would reclassify that history', OLD.history_horizon);
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER history_horizon_locked
+  BEFORE UPDATE OF history_horizon ON app.tenant
+  FOR EACH ROW WHEN (OLD.history_horizon IS DISTINCT FROM NEW.history_horizon)
+  EXECUTE FUNCTION app.history_horizon_is_locked();
+
 REVOKE ALL ON FUNCTION app.unit_has_odometer(app.unit_kind) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.unit_has_odometer(app.unit_kind) TO app_rw;
 REVOKE ALL ON FUNCTION app.import_csv_records(text) FROM PUBLIC;
