@@ -100,6 +100,10 @@ slice:
 
 ## How this batch treats the code it meets
 
+*Amended 12 Dec 2026 (TYRE-321). `docs/refactor/` was deleted; its
+layering principle is in `docs/architecture.md`, and its open proposals are
+TYRE-511.*
+
 `docs/architecture.md` and `docs/refactor/architecture.md` are the
 authority: the database is the domain model, Go and the browser are thin,
 arrows point at SQL, one rule lives in one place. Three consequences for

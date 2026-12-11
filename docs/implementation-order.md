@@ -67,23 +67,38 @@ Each heading below is a one-week sprint on the board, named the same. A
 sprint holds its rows' launch keys and carried keys. TYRE-243 sits in the
 sprint of its first PR and moves forward with each later one.
 
-**Before build 3 (U296).** The owner settles the design audit candidates
-and the open Minors before row 21, so sprint 3's new forms and reads are not
-built on a mechanism an audit is about to replace. Proposed on 11 Dec, for
-the owner to confirm:
+**Before build 3: the weekend of 12 and 13 Dec 2026** (U297, U299). The
+design audit candidates, the open Minors and the architecture audit's gaps
+go first, so sprint 3's new forms and reads are not built on a mechanism an
+audit is about to replace. Merge #297 first, so each run's branch carries
+this list.
 
-1. A `/design-audit TYRE-493` session, report only and not a pipeline run,
-   on three candidates in this order: B, a manager form's outcome and focus
-   when a refetch swaps or unmounts it; C, the unit row's lock order; A, how
-   capture reports an outcome. A Replace for B runs as its own large ticket
-   before row 21; one for A goes into TYRE-465's spec (row 27), and one for
-   C rides row 26 or 43.
-2. The owner dispositions TYRE-501's lines as U283 did, and decides its F2
-   and RM-2. Then row 51:
+First, not a pipeline run: one `/design-audit TYRE-493` session, report
+only, on three candidates in this order (TYRE-493 comment 14627):
+
+- **B:** a manager form's outcome and focus when a refetch swaps or unmounts it.
+- **C:** the unit row's lock order.
+- **A:** how capture reports an outcome.
+
+A Replace for B is a large ticket that runs before row 21. One for A goes
+into TYRE-465's spec (row 27), and one for C rides row 26 or 43.
+
+Then the rows, top to bottom. Each is worth having on its own, so the list
+can stop at any row. Read `/usage` before each launch: the weekly limit
+resets on Monday at 01:00 SAST.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix | web, docs | the audit's report; the owner's dispositions |
+| 52 | `make pipeline T=TYRE-507` | none: the request log, the recover middleware and the API error alert | API, infrastructure | none. Its alert's platform apply on staging is a release step on the PC |
+| 53 | `make pipeline T=TYRE-509` | TYRE-244's odometer half, if the spec confirms it (comment 14631) | database, API | none. One valuation-verifier pass only if the spec touches a money path |
+| 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix | web, docs | the audit's report; the owner's dispositions of 501's lines (comment 14628), and calls on its F2 and RM-2 |
+| 54 | `make pipeline T=TYRE-508` | none | CI, database | none |
+| 55 | `make pipeline T=TYRE-510` | none | database, docs | none. Its reset runs on staging after the merge, on the owner's go |
+
+TYRE-512, the pipeline proposal (U300), is read and ruled on before any of
+its changes run. Until then, every row above runs on the unchanged
+pipeline. If a lead rules a red-team Critical or Important into a ticket,
+refuse it: U191 says it is fixed on the branch.
 
 **Pilot build 3**
 
@@ -149,20 +164,15 @@ raised.
 - TYRE-438: merged as #231; staging's deploy identity was narrowed on
   19 Nov. It closes when production runs the same record at its next
   promotion (U241), before BAC onboards.
-- TYRE-372: merged in #280. Its FR-AUT-023 row went into SRS Part 2 §4.3
-  and its erratum into Part 3 on 21 Oct (comment 14003), and page 15138817
-  marks D6's FR-AUT-008 erratum applied, so close-out comment 14560's
-  "not landed" is wrong and it closes.
-- TYRE-485: closes when the owner accepts TYRE-498 comment 14429 (no
-  advisor call in a run) as its last item.
-- TYRE-498: closes on one `make pipeline-usage` table for a run on the Opus
-  lead. The four runs of 11 Dec (TYRE-457, 458, 168, 322) all qualify.
+- TYRE-498: its measurement of a run on the Opus lead is posted (TYRE-322,
+  comment 14625), so it closes on the owner's word.
 - TYRE-321: the readiness week: driver training, BAC onboarded on
   production and the 7-day live run.
 - TYRE-398: narrowed to a signed-in release step in
   `docs/runbooks/environment-release.md` (B35), written with a release.
-- TYRE-493: the owner's pass over the design audit candidates, before
-  build 3 (U296).
+- TYRE-493: the design audit session before build 3 (U297, above).
+- TYRE-512: the pipeline proposal, read and ruled on by the owner before
+  any change (U300).
 - TYRE-453: during the pilot, once BAC has keyed its sheets.
 
 **Open with no place yet**, for the owner to place:
@@ -172,8 +182,6 @@ raised.
   its fix can ride row 33.
 - TYRE-499 (High): `/pipeline` in a cloud session. It was High for the
   cloud week, which the pause voids (U296); the owner re-ranks it.
-- TYRE-500 (Low): a dashboard date edit after a link to a route not yet
-  loaded. It can ride the next Minors bundle.
 - TYRE-504 and 506 (Low): an odometer correction record and a raw insert
   naming a past inspection, both from #295. After the pilot.
 - TYRE-469 (U189) and TYRE-483 (needs a spec), both Low.
@@ -209,7 +217,7 @@ live step needs the PC.
 
 | Sprint | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|
-| Before build 3 | the TYRE-493 audit, then row 51 (U296, proposed) | Sprint 3's forms and reads built on a settled mechanism | the owner's calls on TYRE-501's lines and TYRE-502 |
+| Before build 3 | the TYRE-493 audit, then rows 52, 53, 51, 54 and 55 (U297, U299) | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
 | Pilot build 3 | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
 | Pilot build 4 | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | row 43's overlap check on live rows before its migration reaches them |
 | Pilot build 5 | 31, 44, 48, 49, 33, 34, 45 | An infinite submit time refused; the grant check's gap closed; money and dates right per tenant; the suite covering exceptions | none |
@@ -321,8 +329,8 @@ the project; Jira carries codebase and infrastructure work only (owner,
 for the POC on 8 Oct 2026 and keep the label `post-poc`, so they can be
 reopened after the pilot. Open with the same label, all at Low: TYRE-58,
 114, 156, 157, 186, 187, 191, 210, 230, 232, 251, 253, 256, 257, 258, 262,
-264 to 268, 289, 296, 315, 337, 347, 358, 393, 417, 428, 431, 451 and
-454.
+264 to 268, 289, 296, 315, 337, 347, 358, 393, 417, 428, 431, 451, 454
+and 511 (TYRE-97's open refactor proposals).
 
 ## Re-verifying this page
 
