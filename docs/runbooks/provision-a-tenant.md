@@ -171,7 +171,8 @@ RETURNING id, name, state, history_horizon;
 Expect one row, `ACTIVE`, with `history_horizon` today's date where the
 fleet is (rule 6, FR-TEN-021). Live capture cannot start before then,
 because sign-in is refused until the tenant is ACTIVE, and a later import of
-the fleet's history loads behind it. Then `COMMIT;`. Zero rows means the
+the fleet's history loads behind it. Once any history is imported, the
+horizon cannot move (`TY039`, `import-odometer-history.md`). Then `COMMIT;`. Zero rows means the
 tenant was not in PROVISIONING: `ROLLBACK;` and stop. This is the step
 `provision-a-user.md` step 1 cites.
 
