@@ -205,6 +205,30 @@ computed (FR-CFG-051, U135). A size's first estimate may be dated back only
 until the tenant holds such a tyre, so a new tenant loads its estimates
 before its tyres.
 
+### vehicle_odometer_reading and the history horizon
+
+`vehicle_odometer_reading` is insert-only for `app_rw` (000012:547). Its
+three writers are `app.submit_inspection`, `app.odometer_import_commit` and
+`app.record_odometer_reading` (000079, TYRE-322). What holds what:
+
+- The UNIQUE key `(tenant_id, vehicle_id, reading_date, source)` holds one
+  reading per source per day.
+- `odometer_plausibility` (000021) checks each insert for order and the
+  daily ceiling, but only against the rows committed when it runs, and
+  submit takes no row lock. Two writers on one unit at once can each pass
+  it and leave the timeline decreasing for good (DR-018, TYRE-505).
+- The rule that a day holds one reading whatever its source belongs to
+  `app.record_odometer_reading` alone. A concurrent submit, or a raw
+  `app_login` insert under another source, can still put a second reading
+  on the day, a tie the trigger and `app.odometer_fit` tolerate.
+- Two concurrent manual entries for one unit and day meet the key, and the
+  API answers 409 `conflict`.
+
+A fleet's `history_horizon` is fixed once it holds an imported row, for
+every role (`TY039`, FR-TEN-021). A horizon update that races an import's
+commit, or a raw `imported = true` insert as `app_rw`, can step round the
+rule that imported history lies behind the horizon (U282).
+
 ### From COMMIT, not BEGIN
 
 The guarantee holds from the row's `COMMIT`, not its `BEGIN`. A row dated

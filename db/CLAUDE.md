@@ -172,8 +172,9 @@ role unless its line says otherwise. **Read a table's section in
   `app.mark_code_on_sidewall` clears it. A new column on `app.tyre` needs its own
   grant (section 77a).
 - `photo`: written by `app.record_photo` (`TY032`, `TY034`, `TY035`).
-- `tyre_difference_dismissal`, `casing_estimate_by_size`, `tyre_price_list`:
-  insert-only by grant.
+- `tyre_difference_dismissal`, `casing_estimate_by_size`, `tyre_price_list`,
+  `vehicle_odometer_reading` (000012:547): insert-only by grant. A fleet holding
+  an imported odometer row has its `history_horizon` fixed for every role (`TY039`).
 
 Careful: a blanket `GRANT ALL ON ALL TABLES IN SCHEMA app TO app_rw` in a later
 migration silently undoes those revokes. Check 4 catches it.

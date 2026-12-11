@@ -1,5 +1,5 @@
 {
-  "_comment": "The refusal-code registry (ADR-0012, TYRE-153, TYRE-212, TYRE-191 F2). Every wire code writeError can emit, and every TY code app schema functions raise (whether or not it reaches the wire), lives here once. Three tests hold this file to account: TestRefusalCodesRegistryCoversGoWireVocabulary (api, this package) and TestEveryTYCodeRaisedInSchemaIsRegistered (api, this package, needs TEST_ADMIN_DATABASE_URL) check it from the Go and database sides; web/lint/refusal.test.ts checks it from the TypeScript side. A code missing here fails at least one of the three. httpStatus is null for a TY code no route can reach (ADR-0012's TY008/TY010/TY020 reasoning, and TY001/TY002 which are trapped inside app.submit_inspection's own exception block and never escape as an error). raisedBy names the live function(s); a wrapper that only calls another function (app.create_combination calling app.create_combination_at) is not listed, only the function whose body contains the RAISE.",
+  "_comment": "The refusal-code registry (ADR-0012, TYRE-153, TYRE-212, TYRE-191 F2). Every wire code writeError can emit, and every TY code app schema functions raise (whether or not it reaches the wire), lives here once. Three tests hold this file to account: TestRefusalCodesRegistryCoversGoWireVocabulary (api, this package) and TestEveryTYCodeRaisedInSchemaIsRegistered (api, this package, needs TEST_ADMIN_DATABASE_URL) check it from the Go and database sides; web/lint/refusal.test.ts checks it from the TypeScript side. A code missing here fails at least one of the three. httpStatus is null for a TY code no route can reach (ADR-0012's TY008/TY010/TY020 reasoning, and TY001/TY002, which app.submit_inspection and app.record_odometer_reading trap, and which no route can reach). raisedBy names the live function(s); a wrapper that only calls another function (app.create_combination calling app.create_combination_at) is not listed, only the function whose body contains the RAISE.",
   "unauthorized": {
     "source": "go",
     "httpStatus": 401,
@@ -139,14 +139,14 @@
     "source": "db",
     "httpStatus": null,
     "meaning": "odometer went backwards for this vehicle against a reading already on the timeline (monotonicity, DR-020, BR-INS-002)",
-    "note": "trapped inside app.submit_inspection's own exception block and turned into an app.inspection_warning row; never escapes as an error (FR-INS-020)",
+    "note": "app.submit_inspection traps it and turns it into an app.inspection_warning row (FR-INS-020), and app.record_odometer_reading traps it and answers TY037. app.odometer_import_commit, which no route calls, lets one through when a submit races the load, and that rolls the whole load back. No route can reach it",
     "raisedBy": ["app.check_odometer_plausible"]
   },
   "TY002": {
     "source": "db",
     "httpStatus": null,
     "meaning": "the implied daily distance between two odometer readings exceeds the tenant's configured ceiling (DR-020)",
-    "note": "trapped and warned the same way as TY001",
+    "note": "trapped and answered the same way as TY001",
     "raisedBy": ["app.check_odometer_plausible"]
   },
   "TY003": {
@@ -449,6 +449,12 @@
     "meaning": "a retread job changed after its return, an open job's dispatch (its tyre, sent day, retreader or creation) changed, or a return written onto an open job with no RETURNED or SCRAPPED event citing it in the same transaction, with its tyre still at the retreader, or with no casing valuation citing it, from any role; a returned job is final and an open one changes only in its return's columns (rule 3, U275, U276, TYRE-287)",
     "note": "app.log_retread_return answers a returned job with TY012 before it writes, and no other route updates a job, so an entry would carry no test able to fail (ADR-0012, TY008's reasoning)",
     "raisedBy": ["app.retread_job_returns_once"]
+  },
+  "TY037": {
+    "source": "db",
+    "httpStatus": 422,
+    "meaning": "a manual odometer reading refused, in a sentence the form shows as it is: no day or a negative odometer, no such unit in this fleet, a unit with no odometer, a day before the fleet's history horizon or after its today, a day already holding a reading, a clash with the reading before or after it or with the fleet's daily ceiling, or a reading that raced another onto the unit (FR-IMP-015, DR-020, TYRE-322)",
+    "raisedBy": ["app.check_odometer_reading", "app.record_odometer_reading"]
   },
   "TY038": {
     "source": "db",
