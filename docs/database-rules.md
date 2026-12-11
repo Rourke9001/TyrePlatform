@@ -222,11 +222,12 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
   entry. Manual entry takes the same lock before its check, never `FOR
   SHARE`, which the write would have to upgrade.
 - The rule that a day holds one reading whatever its source belongs to
-  `app.record_odometer_reading` alone. A concurrent submit, or a raw
+  `app.record_odometer_reading` alone. A submit, or a raw
   `app_login` insert under another source, can still put a second reading
   on the day, a tie the trigger and `app.odometer_fit` tolerate.
-- Two concurrent manual entries for one unit and day meet the key, and the
-  API answers 409 `conflict`.
+- Two concurrent manual entries for one unit and day queue on the unit's
+  row, so the second is refused in `TY037`'s words. Only a caller that
+  skips the route's lock can still meet the key's 409 `conflict`.
 
 A fleet's `history_horizon` is fixed once it holds an imported row, for
 every role (`TY039`, FR-TEN-021). A horizon update that races an import's

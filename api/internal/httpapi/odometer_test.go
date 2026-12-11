@@ -558,3 +558,37 @@ func TestOdometerManualEntryNeverUpgradesAShareLock(t *testing.T) {
 		Message: "That is below the reading before it: 58,000 km on " + d10words + ", from a logbook."}, ref)
 	require.Equal(t, 1, odometerRows(t, ctx, admin, unit))
 }
+
+// Two manual entries for one unit and day: the second waits out the first
+// and is refused in TY037's words, naming the reading the first recorded,
+// never as the key's bare 409 (TYRE-322 R1b). A tenant-wide actor's entry
+// holds the unit before its check, as a depot actor's does.
+func TestOdometerManualEntriesOnOneDayQueue(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	tenantID, _ := plantTenant(t, ctx, admin, "odo-same-day")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	horse := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
+	d5, d5words := tenantDay(t, ctx, admin, tenantID, -5)
+
+	var answer *httptest.ResponseRecorder
+	err := odometerRace(t, ctx, s, admin, store.ActorKey{TenantID: tenantID, UserID: controller},
+		func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `SELECT app.record_odometer_reading($1, $2::date, 55000)`, horse, d5)
+			return err
+		}, nil,
+		func() error {
+			answer = post(t, h, "/api/vehicles/"+horse.String()+"/odometer-readings", tenantID.String(),
+				controller.String(), odometerBody(d5, 55000))
+			return nil
+		})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUnprocessableEntity, answer.Code, answer.Body.String())
+	var ref refusalBody
+	require.NoError(t, json.Unmarshal(answer.Body.Bytes(), &ref))
+	require.Equal(t, refusalBody{Code: "TY037",
+		Message: "This unit already has 55,000 km on " + d5words + ", entered by hand."}, ref)
+	require.Equal(t, 1, odometerRows(t, ctx, admin, horse))
+}
