@@ -140,9 +140,9 @@ SELECT v.tenant_id,
  WHERE v.status = 'ACTIVE'
  GROUP BY v.tenant_id;
 
--- Only the -infinity rows that still hold the default go, as 000070's down
--- removes its keys: a tenant that held the key before 000078 kept its own
--- row, and the backfill wrote only the default.
+-- Only the -infinity rows that still hold the default go: a tenant that held
+-- the key before 000078 kept its own row, and the backfill wrote only the
+-- default (TYRE-190 F10).
 DELETE FROM app.configuration
  WHERE key = 'forecast_band_slack'
    AND effective_from = '-infinity'
