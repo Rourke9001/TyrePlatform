@@ -11,6 +11,14 @@
   box-sizing: border-box;
 }
 
+/* TYRE-460, NFR-USE-004: a second quick tap is two taps, never a zoom. On
+   every element, not on a root: a scroll container such as the sheet body
+   ends the touch-action walk, so a root rule never reaches a tread cell.
+   manipulation keeps pan and pinch zoom (WCAG 1.4.4). */
+* {
+  touch-action: manipulation;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

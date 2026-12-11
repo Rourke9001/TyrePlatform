@@ -10,7 +10,6 @@
   border-radius: var(--radius-lg);
   user-select: none;
   -webkit-user-select: none;
-  touch-action: manipulation;
 }
 
 .tr-key {

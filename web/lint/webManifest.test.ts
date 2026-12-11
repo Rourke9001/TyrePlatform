@@ -89,6 +89,15 @@ describe("the web-app manifest", () => {
     expect(doc.title).toBe("Tyre Track");
   });
 
+  // WCAG 1.4.4: touch-action: manipulation (TYRE-460) stops double-tap zoom
+  // only while the viewport leaves pinch zoom on.
+  it("keeps pinch zoom: the viewport sets no maximum-scale or user-scalable (TYRE-460, WCAG 1.4.4)", () => {
+    const doc = new DOMParser().parseFromString(readFileSync(INDEX, "utf8"), "text/html");
+    expect(doc.querySelector('meta[name="viewport"]')?.getAttribute("content")).toBe(
+      "width=device-width, initial-scale=1.0",
+    );
+  });
+
   // A browser asks for /favicon.ico only when no link names an icon
   // (https://html.spec.whatwg.org/multipage/links.html#rel-icon).
   it("names the 192 pixel icon, so no page load asks for /favicon.ico", () => {
