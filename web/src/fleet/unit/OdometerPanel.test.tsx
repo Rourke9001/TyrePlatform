@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -162,6 +162,32 @@ describe("the unit's odometer panel", () => {
     recorded(new Response(null, { status: 204 }));
     expect((await screen.findByRole("status")).textContent).toBe("The reading was recorded.");
     expect(odometer.value).toBe("5200");
+  });
+
+  // The km is cleared only when it is still the reading recorded, and a
+  // reading is its day and its km together.
+  it("keeps the odometer when only the date changed while the reading was being recorded", async () => {
+    let recorded: (r: Response) => void = () => undefined;
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(respond(200, { previous: null, kmPerDay: null }))
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          recorded = resolve;
+        }),
+      );
+    const user = userEvent.setup();
+    renderPanel({ latestOdometer: null });
+    const odometer = screen.getByRole<HTMLInputElement>("textbox", { name: "Odometer" });
+    await user.type(odometer, "5000");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await user.click(await screen.findByRole("button", { name: "Record this reading" }));
+    fireEvent.change(dateField(), { target: { value: "2026-01-02" } });
+    recorded(new Response(null, { status: 204 }));
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toBe("The reading was recorded.");
+    });
+    expect(dateField().value).toBe("2026-01-02");
+    expect(odometer.value).toBe("5000");
   });
 
   // A live region is announced when its content changes, not when it is

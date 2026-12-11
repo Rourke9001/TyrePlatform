@@ -56,8 +56,10 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
       setChecked(result);
     },
   });
-  // The write clears only the reading it recorded: what was typed while it
-  // was in flight is the manager's next reading.
+  // The write clears only the reading it recorded, its day and its km
+  // together: what was typed while it was in flight is the manager's next
+  // reading. TanStack hands a pending write this render's onSuccess, so
+  // `day` is the field as it stands.
   const record = useFormMutation({
     mutate: (reading: Reading) => recordOdometerReading(unit.id, reading).then(() => reading),
     invalidate: [unitKey(unit.id)],
@@ -65,7 +67,9 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
       setChecked((c) => (c?.reading === reading ? null : c));
       setKm((typed) => {
         const now = readOdometer(typed);
-        return now.ok && now.value === reading.odometerKm ? "" : typed;
+        return now.ok && now.value === reading.odometerKm && day === reading.readingDate
+          ? ""
+          : typed;
       });
     },
   });
