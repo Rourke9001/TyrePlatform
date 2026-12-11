@@ -660,6 +660,25 @@ describe("PositionSheet", () => {
     expect(screen.getByText("BAC039SP · spare")).toBeInTheDocument();
   });
 
+  // TYRE-458: the header says which of a dual's two tyres this is, from the
+  // wire's slot. The tread fields keep their numbers (FR-INS-029a, CHG-010).
+  it("names a dual position inner or outer in the header, never in the tread fields", () => {
+    const dual = { ...position, axleClass: "DRIVE", axleNumber: 2, slot: "INNER" as const };
+    const { container, rerender } = render(
+      <PositionSheet {...props({})} rig={{ ...rig, position: dual }} />,
+    );
+    expect(screen.getByText("BAC039SP · drive · axle 2, left inner")).toBeInTheDocument();
+    expectNothingForbiddenSpoken(container, /tread reading 1 of 3/);
+
+    rerender(
+      <PositionSheet
+        {...props({})}
+        rig={{ ...rig, position: { ...dual, slot: "SINGLE" as const } }}
+      />,
+    );
+    expect(screen.getByText("BAC039SP · drive · axle 2, left")).toBeInTheDocument();
+  });
+
   // FR-OFF-006: reopening a captured position shows what was entered.
   // Without this the draft survives a restart and the screen does not,
   // which from the driver's side is the same as having lost it.

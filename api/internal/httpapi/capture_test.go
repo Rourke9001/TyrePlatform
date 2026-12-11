@@ -1711,3 +1711,39 @@ func TestCaptureContextServesDamageTypes(t *testing.T) {
 		})
 	}
 }
+
+// TestCaptureContextServesEachPositionsSlot pins that a dual's two positions
+// on one side carry OUTER and INNER, and a single carries neither, so the
+// sheet can say which tyre it is asking about (TYRE-458). A spare is served
+// as null, not omitted, which only an untyped decode can tell apart.
+func TestCaptureContextServesEachPositionsSlot(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "capture-slot")
+	adminID := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+	_, err := admin.Exec(ctx,
+		`INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number, axle_class, side, slot, is_spare)
+		 SELECT $1, v.configuration_id, c.code, c.sequence, 2, 'DRIVE'::app.axle_class,
+		        'LEFT'::app.side, c.slot::app.fitment_slot, false
+		   FROM app.vehicle v,
+		        (VALUES ('2LO', 4, 'OUTER'), ('2LI', 5, 'INNER')) AS c(code, sequence, slot)
+		  WHERE v.id = $2`, tenantID, vehicleID)
+	require.NoError(t, err)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	rec := get(t, h, "/api/capture/vehicles/"+vehicleID.String(), tenantID.String(), adminID.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body struct {
+		Positions []map[string]any `json:"positions"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+
+	want := map[string]any{"1L": "SINGLE", "1R": "SINGLE", "2LO": "OUTER", "2LI": "INNER", "SP1": nil}
+	require.Len(t, body.Positions, len(want))
+	for _, p := range body.Positions {
+		code := p["code"].(string)
+		slot, ok := p["slot"]
+		require.True(t, ok, "%s: slot not served", code)
+		require.Equal(t, want[code], slot, code)
+	}
+}
