@@ -1822,9 +1822,10 @@ END $$;
 -- latest reading, from the mm/month regression over all its readings. The
 -- fixture pair sits 25 days plus 90 seconds apart, so a 1.0mm loss is
 -- 30.44/25.00104 = 1.2175 mm/month. Remaining tread over the rate gives
--- months; the two-reading slack multiplier (0.50) widens it to the band, and
--- each end is months*30.44 days rounded. Every figure below is hand-derived
--- from those inputs, not read back from the view.
+-- months; the seeded forecast_band_slack's two-reading entry, 50 per cent,
+-- widens it to the band, and each end is months*30.44 days rounded. Every
+-- figure below is hand-derived from those inputs, not read back from the
+-- view.
 DO $$
 DECLARE rm numeric; cnt int; d1 date; d2 date; bs text; st text; n int;
 BEGIN
@@ -2362,6 +2363,107 @@ BEGIN
   RAISE NOTICE 'PASS  21d each fixture tenant holds forecast_band_slack once at -infinity, at the default band';
 END $$;
 ROLLBACK;
+
+\echo '== 21e. the removal forecast widens its range by the tenant''s forecast_band_slack, from the first entry the tyre''s reading count reaches, and with none reached it is NO_BAND_POLICY with no range (CHG-113, rule 5, TYRE-190 F10; as Second Fleet, then BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE d1 date; d2 date; bs text; st text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  PERFORM pg_temp.t21_unit('four', 'ACTIVE',
+    '[{"day":0,"odo":120000,"mm":20},{"day":10,"odo":121000,"mm":19},{"day":20,"odo":122000,"mm":18},{"day":30,"odo":123000,"mm":17}]');
+  PERFORM pg_temp.t21_unit('six', 'ACTIVE',
+    '[{"day":0,"odo":120000,"mm":21},{"day":10,"odo":121000,"mm":20},{"day":20,"odo":122000,"mm":19},{"day":30,"odo":123000,"mm":18},{"day":40,"odo":124000,"mm":17},{"day":50,"odo":125000,"mm":16}]');
+  -- Each wears 0.1 mm a day exactly, 3.0440 mm/month, against Second
+  -- Fleet's 4.0 mm threshold. T21FOUR: 4 readings, 13 mm left, 4.27070
+  -- months, 30 per cent slack, so 91 and 169 days after 2027-05-01. T21SIX:
+  -- 6 readings, 12 mm left, 3.94218 months, 15 per cent, so 102 and 138
+  -- days after 2027-05-21. No BAC tyre reaches these two entries.
+  SELECT earliest_removal_date, latest_removal_date, basis, forecast_status
+    INTO d1, d2, bs, st FROM app.v_removal_forecast WHERE display_code = 'T21FOUR';
+  IF (d1, d2, bs, st) IS DISTINCT FROM ('2027-07-31'::date, '2027-10-17'::date, 'REGRESSION_MM_PER_MONTH', 'FORECAST') THEN
+    RAISE EXCEPTION 'FAIL 21e: T21FOUR forecasts (%, %, %, %), expected (2027-07-31, 2027-10-17, REGRESSION_MM_PER_MONTH, FORECAST)', d1, d2, bs, st;
+  END IF;
+  SELECT earliest_removal_date, latest_removal_date, basis, forecast_status
+    INTO d1, d2, bs, st FROM app.v_removal_forecast WHERE display_code = 'T21SIX';
+  IF (d1, d2, bs, st) IS DISTINCT FROM ('2027-08-31'::date, '2027-10-06'::date, 'REGRESSION_MM_PER_MONTH', 'FORECAST') THEN
+    RAISE EXCEPTION 'FAIL 21e: T21SIX forecasts (%, %, %, %), expected (2027-08-31, 2027-10-06, REGRESSION_MM_PER_MONTH, FORECAST)', d1, d2, bs, st;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  RAISE NOTICE 'PASS  21e the seeded band widens a 4-reading tyre by 30 per cent and a 6-reading tyre by 15';
+END $$;
+ROLLBACK;
+
+BEGIN;
+DO $$
+DECLARE d1 date; d2 date; bs text; st text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  -- Dated now(): the forecast reads its band at the end of the UTC day,
+  -- which follows it. A min_readings of 1 is a shape the validator refuses;
+  -- it is here so a reader that takes the last entry gets 90 per cent and
+  -- one that takes the first gets 10, while the first entry 2102BAC2's two
+  -- readings reach gives 20.
+  INSERT INTO app.configuration (tenant_id, key, value)
+  VALUES ('11111111-1111-1111-1111-111111111111', 'forecast_band_slack',
+          '[{"min_readings": 3, "slack_pct": 10}, {"min_readings": 2, "slack_pct": 20}, {"min_readings": 1, "slack_pct": 90}]'::jsonb);
+  -- 2102BAC2: 10.0 mm over the threshold at 1.2175 mm/month is 8.21355
+  -- months, a slack of 1.64271, so the ends are 200 and 300 days after
+  -- 2026-07-23.
+  SELECT earliest_removal_date, latest_removal_date, basis, forecast_status
+    INTO d1, d2, bs, st FROM app.v_removal_forecast WHERE display_code = '2102BAC2';
+  IF (d1, d2, bs, st) IS DISTINCT FROM ('2027-02-08'::date, '2027-05-19'::date, 'REGRESSION_MM_PER_MONTH', 'FORECAST') THEN
+    RAISE EXCEPTION 'FAIL 21e: under a 20 per cent band 2102BAC2 forecasts (%, %, %, %), expected (2027-02-08, 2027-05-19, REGRESSION_MM_PER_MONTH, FORECAST)', d1, d2, bs, st;
+  END IF;
+  RAISE NOTICE 'PASS  21e a later band moves 2102BAC2''s range to the first entry its reading count reaches';
+END $$;
+ROLLBACK;
+
+BEGIN;
+DO $$
+DECLARE d1 date; d2 date; bs text; st text; n int; f int; nb int; od int; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  -- Dated now(), as above. No BAC tyre has three readings, so no entry is
+  -- reached.
+  INSERT INTO app.configuration (tenant_id, key, value)
+  VALUES ('11111111-1111-1111-1111-111111111111', 'forecast_band_slack',
+          '[{"min_readings": 3, "slack_pct": 15}]'::jsonb);
+  SELECT earliest_removal_date, latest_removal_date, basis, forecast_status
+    INTO d1, d2, bs, st FROM app.v_removal_forecast WHERE display_code = '2102BAC2';
+  IF (d1, d2, bs, st) IS DISTINCT FROM (NULL::date, NULL::date, 'NO_BAND_POLICY', 'NO_BAND_POLICY') THEN
+    RAISE EXCEPTION 'FAIL 21e: with no band reached 2102BAC2 forecasts (%, %, %, %), expected (NULL, NULL, NO_BAND_POLICY, NO_BAND_POLICY)', d1, d2, bs, st;
+  END IF;
+  SELECT count(*) INTO n FROM app.removal_forecast_within('2026-07-23', 3650) WHERE display_code = '2102BAC2';
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 21e: with no band reached 2102BAC2 is still on the horizon list'; END IF;
+  SELECT count(*) FILTER (WHERE forecast_status = 'FORECAST'),
+         count(*) FILTER (WHERE forecast_status = 'NO_BAND_POLICY'),
+         count(*) FILTER (WHERE forecast_status = 'AT_OR_BELOW_THRESHOLD')
+    INTO f, nb, od FROM app.v_removal_forecast;
+  IF (f, nb, od) IS DISTINCT FROM (0, 17, 10) THEN
+    RAISE EXCEPTION 'FAIL 21e: with no band reached BAC counts FORECAST %, NO_BAND_POLICY %, AT_OR_BELOW_THRESHOLD %, expected 0, 17, 10', f, nb, od;
+  END IF;
+  -- The overdue keep their date, so the zero horizon still agrees with the
+  -- below-threshold set.
+  SELECT string_agg(display_code, ',' ORDER BY display_code) INTO got
+    FROM app.removal_forecast_within('2026-07-23', 0) WHERE NOT is_spare;
+  IF got IS DISTINCT FROM '2102BAC11,2102BAC12,2102BAC13,2102BAC16,2102BAC18,2102BAC21,2102BAC22,2102BAC7,2102BAC8' THEN
+    RAISE EXCEPTION 'FAIL 21e: with no band reached the overdue running positions read [%]', got; END IF;
+  RAISE NOTICE 'PASS  21e with no band entry reached a tyre is NO_BAND_POLICY with no range and leaves the horizon, and the overdue keep their date';
+END $$;
+ROLLBACK;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_proc p
+              WHERE p.oid = 'app.predicted_threshold_range(uuid,numeric,numeric)'::regprocedure
+                AND (position('0.15' IN p.prosrc) > 0 OR position('0.30' IN p.prosrc) > 0
+                     OR position('0.50' IN p.prosrc) > 0)) THEN
+    RAISE EXCEPTION 'FAIL 21e: app.predicted_threshold_range''s body still names a band width';
+  END IF;
+  RAISE NOTICE 'PASS  21e app.predicted_threshold_range''s body names no band width';
+END $$;
 
 \echo '== 21z. nothing sections 21a to 21y staged outlives its rollback'
 DO $$

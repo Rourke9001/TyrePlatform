@@ -101,7 +101,9 @@
 -- LOCAL ROLE to app_job and to app_writer, then as postgres, which no grant
 -- binds, to watch photo_written_once refuse it (000070, U271). P45 stages a
 -- per-position limit of 1 dated a second back, as P38 stages its key, and
--- probes the limit as app_login (TYRE-152, NFR-CST-006).
+-- probes the limit as app_login (TYRE-152, NFR-CST-006). P46 removes BAC's
+-- forecast_band_slack, as P35 removes its minimum distance key, then probes
+-- as app_login (TYRE-190).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -3192,6 +3194,33 @@ BEGIN
     RAISE EXCEPTION 'FAIL P45: a second photograph at a limit of 1 read %, not TY034', got;
   END IF;
   RAISE NOTICE 'PASS  P45 a fleet whose limit is 1 is held to 1';
+END $$;
+ROLLBACK;
+
+\echo '== P46. TYRE-190, suite 21e: with no forecast_band_slack every forecast is NO_BAND_POLICY with no range, and the overdue keep their date (CHG-113, rule 5; as BAC, rolled back) (staged here: a configured key removed)'
+BEGIN;
+DELETE FROM app.configuration
+ WHERE tenant_id = '11111111-1111-1111-1111-111111111111' AND key = 'forecast_band_slack';
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE f int; nb int; nb_dated int; nb_basis int; od int; od_dated int;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P46: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT count(*) FILTER (WHERE forecast_status = 'FORECAST'),
+         count(*) FILTER (WHERE forecast_status = 'NO_BAND_POLICY'),
+         count(*) FILTER (WHERE forecast_status = 'NO_BAND_POLICY' AND earliest_removal_date IS NOT NULL),
+         count(*) FILTER (WHERE forecast_status = 'NO_BAND_POLICY' AND basis = 'NO_BAND_POLICY'),
+         count(*) FILTER (WHERE forecast_status = 'AT_OR_BELOW_THRESHOLD'),
+         count(*) FILTER (WHERE forecast_status = 'AT_OR_BELOW_THRESHOLD' AND earliest_removal_date IS NOT NULL)
+    INTO f, nb, nb_dated, nb_basis, od, od_dated FROM app.v_removal_forecast;
+  IF (f, nb, nb_dated, nb_basis, od, od_dated) IS DISTINCT FROM (0, 17, 0, 17, 10, 10) THEN
+    RAISE EXCEPTION 'FAIL P46: with no band BAC reads FORECAST %, NO_BAND_POLICY % (% dated, % with that basis), AT_OR_BELOW_THRESHOLD % (% dated), expected 0, 17 (0, 17), 10 (10)',
+      f, nb, nb_dated, nb_basis, od, od_dated;
+  END IF;
+  RAISE NOTICE 'PASS  P46 the forecast band is configuration; unconfigured means no range, with the reason, and the overdue keep their date';
 END $$;
 ROLLBACK;
 

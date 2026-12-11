@@ -76,3 +76,105 @@ LANGUAGE sql STABLE AS $$
          last_at
     FROM s
 $$;
+
+-- ----------------------------------------------------------------------------
+-- The forecast band (spec D2). CHG-113, rule 5, TYRE-190 F10: the widths and
+-- the reading counts they start at are the tenant's forecast_band_slack, and
+-- a tyre takes the first entry its reading count reaches. The key is read at
+-- the end of today UTC, because config_for is strict (000007:19) and a row
+-- is never dated before its transaction (000069), so a row written today is
+-- in force today. No entry reached, the key absent included, means
+-- NO_BAND_POLICY and no range. 000013 says why the forecast is a range.
+CREATE OR REPLACE FUNCTION app.predicted_threshold_range(
+  p_tyre_id uuid, p_current_mm numeric, p_threshold_mm numeric)
+RETURNS TABLE (earliest date, latest date, reading_count int, basis text)
+LANGUAGE plpgsql STABLE
+SET search_path = app, pg_temp AS $$
+DECLARE w record; anchor date; remaining numeric; months numeric; slack numeric; pct numeric;
+BEGIN
+  SELECT * INTO w FROM app.wear_rate_mm_per_month(p_tyre_id);
+
+  IF w.rate_mm_per_month IS NULL THEN
+    RETURN QUERY SELECT NULL::date, NULL::date, COALESCE(w.reading_count, 0), 'INSUFFICIENT_DATA';
+    RETURN;
+  END IF;
+  IF w.rate_mm_per_month <= 0 THEN
+    RETURN QUERY SELECT NULL::date, NULL::date, w.reading_count, 'NO_MEASURABLE_WEAR';
+    RETURN;
+  END IF;
+
+  SELECT (b.e ->> 'slack_pct')::numeric INTO pct
+    FROM app.tyre t
+    CROSS JOIN LATERAL jsonb_array_elements(app.config_for(t.tenant_id, 'forecast_band_slack',
+           ((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC'))
+         WITH ORDINALITY AS b(e, ord)
+   WHERE t.id = p_tyre_id
+     AND (b.e ->> 'min_readings')::int <= w.reading_count
+   ORDER BY b.ord
+   LIMIT 1;
+  IF pct IS NULL THEN
+    RETURN QUERY SELECT NULL::date, NULL::date, w.reading_count, 'NO_BAND_POLICY';
+    RETURN;
+  END IF;
+
+  anchor    := (w.last_read_at AT TIME ZONE 'UTC')::date;
+  remaining := GREATEST(0, p_current_mm - p_threshold_mm);
+  months    := remaining / w.rate_mm_per_month;
+  slack     := months * (pct / 100);
+
+  RETURN QUERY SELECT
+    (anchor + ((months - slack) * 30.44)::int)::date,
+    (anchor + ((months + slack) * 30.44)::int)::date,
+    w.reading_count,
+    'REGRESSION_MM_PER_MONTH';
+END $$;
+
+-- A tyre no band reaches is not a forecast, so it leaves the FORECAST count
+-- the removal-forecast endpoint and the FR-DSH-009 tile read, as a missing
+-- threshold policy does (CHG-113, TYRE-190 F10). 000048 says why the
+-- resolver sits behind an OFFSET 0 fence and why the ::numeric.
+CREATE OR REPLACE VIEW app.v_removal_forecast WITH (security_invoker = true) AS
+SELECT ft.tenant_id,
+       ft.tyre_id,
+       ft.display_code,
+       ft.vehicle_id,
+       ft.fleet_number,
+       ft.depot_name,
+       ft.position_code,
+       ft.is_spare,
+       ft.current_tread_mm,
+       ft.read_at AS later_read_at,
+       thr.mm AS removal_threshold_mm,
+       w.rate_mm_per_month AS wear_rate_mm_per_month,
+       osib.wear_rate_mm_per_1000km,
+       w.reading_count,
+       CASE WHEN thr.mm IS NOT NULL AND ft.current_tread_mm IS NOT NULL
+             AND ft.current_tread_mm <= thr.mm
+            THEN (ft.read_at AT TIME ZONE 'UTC')::date
+            ELSE pred.earliest END AS earliest_removal_date,
+       CASE WHEN thr.mm IS NOT NULL AND ft.current_tread_mm IS NOT NULL
+             AND ft.current_tread_mm <= thr.mm
+            THEN (ft.read_at AT TIME ZONE 'UTC')::date
+            ELSE pred.latest END AS latest_removal_date,
+       CASE WHEN thr.mm IS NOT NULL AND ft.current_tread_mm IS NOT NULL
+             AND ft.current_tread_mm <= thr.mm
+            THEN 'AT_OR_BELOW_THRESHOLD' ELSE pred.basis END AS basis,
+       CASE WHEN thr.mm IS NULL                    THEN 'NO_THRESHOLD_POLICY'
+            WHEN ft.current_tread_mm IS NULL       THEN 'INSUFFICIENT_DATA'
+            WHEN ft.current_tread_mm <= thr.mm     THEN 'AT_OR_BELOW_THRESHOLD'
+            WHEN w.rate_mm_per_month IS NULL       THEN 'INSUFFICIENT_DATA'
+            WHEN w.rate_mm_per_month <= 0          THEN 'NO_MEASURABLE_WEAR'
+            WHEN pred.basis = 'NO_BAND_POLICY'     THEN 'NO_BAND_POLICY'
+            ELSE 'FORECAST' END AS forecast_status
+  FROM app.v_fitted_tread ft
+  CROSS JOIN LATERAL (
+       SELECT (app.threshold_policy_in_force(ft.tenant_id, NULL, NULL)).retread_threshold_mm::numeric AS mm
+       OFFSET 0) thr
+  CROSS JOIN LATERAL app.wear_rate_mm_per_month(ft.tyre_id) w
+  CROSS JOIN LATERAL app.predicted_threshold_range(
+       ft.tyre_id, ft.current_tread_mm, thr.mm) pred
+  LEFT JOIN LATERAL (
+       SELECT wr.wear_rate_mm_per_1000km
+         FROM app.v_tyre_wear_rate wr
+        WHERE wr.tyre_id = ft.tyre_id
+        LIMIT 1) osib ON true;
