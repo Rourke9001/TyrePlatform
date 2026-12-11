@@ -90,7 +90,7 @@ CREATE OR REPLACE FUNCTION app.predicted_threshold_range(
 RETURNS TABLE (earliest date, latest date, reading_count int, basis text)
 LANGUAGE plpgsql STABLE
 SET search_path = app, pg_temp AS $$
-DECLARE w record; anchor date; remaining numeric; months numeric; slack numeric; pct numeric;
+DECLARE w record; band jsonb; anchor date; remaining numeric; months numeric; slack numeric; pct numeric;
 BEGIN
   SELECT * INTO w FROM app.wear_rate_mm_per_month(p_tyre_id);
 
@@ -103,15 +103,28 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT (b.e ->> 'slack_pct')::numeric INTO pct
-    FROM app.tyre t
-    CROSS JOIN LATERAL jsonb_array_elements(app.config_for(t.tenant_id, 'forecast_band_slack',
-           ((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC'))
-         WITH ORDINALITY AS b(e, ord)
-   WHERE t.id = p_tyre_id
-     AND (b.e ->> 'min_readings')::int <= w.reading_count
-   ORDER BY b.ord
-   LIMIT 1;
+  SELECT app.config_for(t.tenant_id, 'forecast_band_slack',
+           ((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')
+    INTO band
+    FROM app.tyre t WHERE t.id = p_tyre_id;
+  -- A value of any other shape than provisioning admits is no band, never a
+  -- raise, since this runs per row of the view and one raise fails every
+  -- forecast read the tenant makes (TYRE-168). The CASE keeps each cast
+  -- behind its type test, and one bad entry voids the whole list.
+  IF jsonb_typeof(band) = 'array' AND NOT EXISTS (
+       SELECT 1 FROM jsonb_array_elements(band) b(e)
+        WHERE CASE WHEN jsonb_typeof(b.e -> 'min_readings') = 'number'
+                    AND jsonb_typeof(b.e -> 'slack_pct') = 'number'
+                   THEN (b.e -> 'min_readings')::numeric <> trunc((b.e -> 'min_readings')::numeric)
+                     OR (b.e -> 'slack_pct')::numeric <= 0
+                     OR (b.e -> 'slack_pct')::numeric > 100
+                   ELSE true END) THEN
+    SELECT (b.e -> 'slack_pct')::numeric INTO pct
+      FROM jsonb_array_elements(band) WITH ORDINALITY AS b(e, ord)
+     WHERE (b.e -> 'min_readings')::numeric <= w.reading_count
+     ORDER BY b.ord
+     LIMIT 1;
+  END IF;
   IF pct IS NULL THEN
     RETURN QUERY SELECT NULL::date, NULL::date, w.reading_count, 'NO_BAND_POLICY';
     RETURN;

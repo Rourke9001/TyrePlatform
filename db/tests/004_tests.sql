@@ -2454,6 +2454,73 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- A band of the wrong shape is no band, not an error: the forecast runs per
+-- row of the view, so one raise would fail every forecast read the tenant
+-- makes, the dashboard's included. Only provisioning checks the shape, and
+-- a hand-typed row skips it. Each value is written in its own subtransaction,
+-- which the sentinel T21E0 rolls back. The mixed list shows a bad entry
+-- voids the whole value rather than letting a later entry stand in for it.
+BEGIN;
+DO $$
+DECLARE bad jsonb; d1 date; d2 date; bs text; st text; f int; nb int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  FOREACH bad IN ARRAY ARRAY[
+      '{"min_readings": 2, "slack_pct": 50}', 'null', '"wide"', '[2, 50]',
+      '[{"min_readings": 2.5, "slack_pct": 50}]',
+      '[{"min_readings": "2", "slack_pct": 50}]',
+      '[{"slack_pct": 50}]',
+      '[{"min_readings": 2, "slack_pct": "fifty"}]',
+      '[{"min_readings": 2}]',
+      '[{"min_readings": 2, "slack_pct": 1e30}]',
+      '[{"min_readings": 2, "slack_pct": 0}]',
+      '[]',
+      '[{"min_readings": 6, "slack_pct": 15}, {"min_readings": "4", "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}]'
+    ]::jsonb[] LOOP
+    BEGIN
+      INSERT INTO app.configuration (tenant_id, key, value)
+      VALUES ('11111111-1111-1111-1111-111111111111', 'forecast_band_slack', bad);
+      SELECT earliest_removal_date, latest_removal_date, basis, forecast_status
+        INTO d1, d2, bs, st FROM app.v_removal_forecast WHERE display_code = '2102BAC2';
+      IF (d1, d2, bs, st) IS DISTINCT FROM (NULL::date, NULL::date, 'NO_BAND_POLICY', 'NO_BAND_POLICY') THEN
+        RAISE EXCEPTION 'FAIL 21e: under the band % 2102BAC2 forecasts (%, %, %, %), expected (NULL, NULL, NO_BAND_POLICY, NO_BAND_POLICY)', bad, d1, d2, bs, st;
+      END IF;
+      SELECT count(*) FILTER (WHERE forecast_status = 'FORECAST'),
+             count(*) FILTER (WHERE forecast_status = 'NO_BAND_POLICY')
+        INTO f, nb FROM app.v_removal_forecast;
+      IF (f, nb) IS DISTINCT FROM (0, 17) THEN
+        RAISE EXCEPTION 'FAIL 21e: under the band % BAC counts FORECAST %, NO_BAND_POLICY %, expected 0, 17', bad, f, nb;
+      END IF;
+      RAISE EXCEPTION USING ERRCODE = 'T21E0';
+    EXCEPTION WHEN SQLSTATE 'T21E0' THEN NULL;
+    END;
+  END LOOP;
+  RAISE NOTICE 'PASS  21e a band that is not a list of whole min_readings and slack_pct above 0 and at most 100 reads as NO_BAND_POLICY, never an error';
+END $$;
+ROLLBACK;
+
+-- A whole min_readings past int's range is a well-formed entry no tyre
+-- reaches, so 2102BAC2 takes the next one, 50 per cent as seeded, and its
+-- range is the seeded band's.
+BEGIN;
+DO $$
+DECLARE want record; got record;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT earliest_removal_date, latest_removal_date, basis, forecast_status
+    INTO want FROM app.v_removal_forecast WHERE display_code = '2102BAC2';
+  INSERT INTO app.configuration (tenant_id, key, value)
+  VALUES ('11111111-1111-1111-1111-111111111111', 'forecast_band_slack',
+          '[{"min_readings": 1e30, "slack_pct": 40}, {"min_readings": 2, "slack_pct": 50}]'::jsonb);
+  SELECT earliest_removal_date, latest_removal_date, basis, forecast_status
+    INTO got FROM app.v_removal_forecast WHERE display_code = '2102BAC2';
+  IF want.forecast_status <> 'FORECAST' OR got IS DISTINCT FROM want THEN
+    RAISE EXCEPTION 'FAIL 21e: under a 1e30 entry 2102BAC2 forecasts %, expected %', got, want;
+  END IF;
+  RAISE NOTICE 'PASS  21e an entry no reading count reaches, however large, passes to the next';
+END $$;
+ROLLBACK;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc p
