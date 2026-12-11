@@ -22438,6 +22438,109 @@ DROP FUNCTION pg_temp.t93_raised(uuid);
 DROP FUNCTION pg_temp.t93_sheet(uuid, timestamptz, jsonb);
 DROP FUNCTION pg_temp.t93_unit(text);
 
+\echo '== 94. TYRE-322: the sheet file reader, the odometer import, manual odometer entry and the horizon lock (FR-IMP-004 to FR-IMP-008, FR-IMP-014, FR-IMP-015, FR-TEN-021, DR-018, DR-020, rules 1, 3 and 5; 005 P47 to P49 hold what needs a horizon)'
+
+-- Every record of a CSV text, one line each, in line order: the line it
+-- starts on, then its fields, or "!" for a record with a fault.
+CREATE FUNCTION pg_temp.t94_csv(p_text text) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT COALESCE(string_agg(r.line_no || CASE WHEN r.fault IS NULL THEN '=' || r.fields::text ELSE '!' END,
+                             ' ' ORDER BY r.line_no), '')
+    FROM app.import_csv_records(p_text) r;
+$fn$;
+
+\echo '== 94a. each new routine is an invoker function app_rw alone runs, and a unit has an odometer unless it is a trailer or of no known kind (db/CLAUDE.md, Adding a function; BR-FIT-004)'
+DO $$
+DECLARE
+  sigs constant text[] := ARRAY['app.import_csv_records(text)', 'app.import_sheet_rows(text,text[])',
+                                'app.unit_has_odometer(app.unit_kind)'];
+  s text; n int; got text;
+BEGIN
+  FOREACH s IN ARRAY sigs LOOP
+    SELECT count(*) INTO n FROM pg_proc p
+     WHERE p.oid = to_regprocedure(s)
+       AND NOT p.prosecdef
+       AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+       AND has_function_privilege('app_rw', p.oid, 'EXECUTE')
+       AND p.proacl IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0);
+    IF n <> 1 THEN
+      RAISE EXCEPTION 'FAIL 94a: % is missing, a definer, unpinned, not run by app_rw, or run by PUBLIC', s;
+    END IF;
+  END LOOP;
+  SELECT string_agg(k || '=' || COALESCE(app.unit_has_odometer(k::app.unit_kind)::text, 'null'), ',' ORDER BY k)
+    INTO got FROM unnest(ARRAY['HORSE', 'LIGHT', 'RIGID', 'TRAILER']) k;
+  got := got || ',null=' || COALESCE(app.unit_has_odometer(NULL)::text, 'null');
+  IF got IS DISTINCT FROM 'HORSE=true,LIGHT=true,RIGID=true,TRAILER=false,null=false' THEN
+    RAISE EXCEPTION 'FAIL 94a: app.unit_has_odometer reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  94a the new routines are invoker, pinned and run by app_rw alone, and only a horse, rigid or light unit has an odometer';
+END $$;
+
+\echo '== 94b. app.import_csv_records reads RFC 4180: a byte-order mark, CRLF, quoted commas, doubled quotes and line breaks, blank records skipped, and each fault on its own record (spec D1)'
+DO $$
+DECLARE c record; got text;
+BEGIN
+  FOR c IN SELECT * FROM (VALUES
+    ('plain',        E'a,b,c\n1,2,3',          '1={a,b,c} 2={1,2,3}'),
+    ('mark',         chr(65279) || E'a,b\n1,2', '1={a,b} 2={1,2}'),
+    ('crlf',         E'a,b\r\n1,2\r\n',        '1={a,b} 2={1,2}'),
+    ('comma',        E'a,b\n"x,y",2',          '1={a,b} 2=' || ARRAY['x,y', '2']::text),
+    ('doubled',      E'a\n"say ""hi"""',       '1={a} 2=' || ARRAY['say "hi"']::text),
+    ('break',        E'a,b\n"l1\nl2",2\n3,4',  '1={a,b} 2=' || ARRAY[E'l1\nl2', '2']::text || ' 4={3,4}'),
+    ('blank',        E'a,b\n,\n\n1,2',         '1={a,b} 4={1,2}'),
+    ('stray quote',  E'a,b\nx"y,2',            '1={a,b} 2!'),
+    ('after close',  E'a\n"ab"c',              '1={a} 2!'),
+    ('never closed', E'a\n"open\nmore',        '1={a} 2!'),
+    ('empty',        '',                       ''),
+    ('null',         NULL,                     '')) v(name, input, want)
+  LOOP
+    got := pg_temp.t94_csv(c.input);
+    IF got IS DISTINCT FROM c.want THEN
+      RAISE EXCEPTION 'FAIL 94b: % reads %, not %', c.name, got, c.want;
+    END IF;
+  END LOOP;
+  IF (SELECT r.fields[1] FROM app.import_csv_records(chr(65279) || E'a,b\n1,2') r WHERE r.line_no = 1) <> 'a' THEN
+    RAISE EXCEPTION 'FAIL 94b: the byte-order mark stays on the first field';
+  END IF;
+  RAISE NOTICE 'PASS  94b app.import_csv_records reads RFC 4180 records with their starting lines, skips blank ones and flags each fault on its own record';
+END $$;
+
+\echo '== 94c. a fleet with no history horizon refuses the whole file, and no bound fleet raises TY038 (spec D2 item 3; as BAC)'
+DO $$
+DECLARE got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT string_agg(format('%s|%s|%s', r.line_no, r.column_name, r.problem), ' / ') INTO got
+    FROM app.import_sheet_rows(E'fleet_number,inspection_date,odometer_km\nHORSE,2026-04-01,125000',
+                               ARRAY['odometer_km']) r;
+  IF got IS NULL OR got NOT LIKE '||this fleet has no history horizon%' OR position(' / ' IN got) > 0 THEN
+    RAISE EXCEPTION 'FAIL 94c: BAC with no horizon reads %, not one file-level problem', COALESCE(got, 'nothing');
+  END IF;
+  PERFORM set_config('app.tenant_id', '', true);
+  got := pg_temp.t76_try($q$SELECT count(*) FROM app.import_sheet_rows(E'fleet_number,inspection_date\nHORSE,2026-04-01', '{}')$q$);
+  IF got NOT LIKE 'TY038 %' THEN
+    RAISE EXCEPTION 'FAIL 94c: with no fleet bound the reader answered %, not TY038', got;
+  END IF;
+  RAISE NOTICE 'PASS  94c a fleet with no horizon gets one file-level problem, and no bound fleet raises TY038';
+END $$;
+
+\echo '== 94z. nothing section 94 staged outlives its rollback'
+DO $$
+DECLARE t uuid;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    IF EXISTS (SELECT 1 FROM app.vehicle v WHERE v.fleet_number LIKE 'T94%') THEN
+      RAISE EXCEPTION 'FAIL 94z: tenant % holds a T94 unit', t;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  94z section 94 leaves no residue';
+END $$;
+DROP FUNCTION pg_temp.t94_csv(text);
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);

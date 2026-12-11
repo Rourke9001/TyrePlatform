@@ -221,6 +221,7 @@ live schema (ADR-0012):
 | TY034 | 000070 | a photograph past the fleet's `photo_max_per_position` in force now |
 | TY035 | 000070 | a photograph's record edited; no route can reach it, so no entry exists |
 | TY036 | 000071 | a retread job changed after its return, an open job's dispatch changed, or a return written without its return event, tyre move or casing valuation; no route can reach it, so no entry exists |
+| TY038 | 000079 | a sheet import refused: no fleet bound, or a commit of a file with problems; no route can reach it, so no entry exists |
 
 `httpapi.unitSource` is the one place a fleet handler chooses its relation
 for a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every
