@@ -181,6 +181,8 @@ describe("open receipts", () => {
       expect(posts()).toEqual([]);
       expect(price).toHaveAttribute("aria-invalid", "true");
       expect(price).toHaveAccessibleDescription(expect.stringContaining(PRICE_SHAPE_COPY));
+      // TYRE-461: the press moves focus to the field the error names.
+      expect(price).toHaveFocus();
     },
   );
 

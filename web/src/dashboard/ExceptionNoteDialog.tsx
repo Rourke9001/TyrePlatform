@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -8,6 +8,7 @@ import { CloseIcon } from "../ui/icons/Close";
 import type { RefusalWording } from "../api/refusal";
 import { RefusalAlert } from "../fleet/RefusalAlert";
 import { TextArea } from "../ui/TextArea";
+import { useFocusInvalid } from "../ui/useFocusInvalid";
 
 // The note a close needs (FR-EXC-009) and mark actioned offers (U264 item
 // 2). The form stops at 200 characters, the server's bound, which stays the
@@ -36,18 +37,17 @@ export function ExceptionNoteDialog({
 }) {
   const [note, setNote] = useState("");
   const [missing, setMissing] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const focusInvalid = useFocusInvalid();
 
   // Escape, Close and the backdrop leave it open while the write is pending.
   const close = () => {
     if (!pending) onClose();
   };
-  const send = () => {
+  const send = (e: MouseEvent<HTMLElement>) => {
     const trimmed = note.trim();
     if (required && trimmed === "") {
-      // Focused, so the error is read with the field it names.
       setMissing(true);
-      field.current?.focus();
+      focusInvalid(e.currentTarget);
       return;
     }
     setMissing(false);
@@ -77,7 +77,6 @@ export function ExceptionNoteDialog({
         error={missing ? "Say what was done." : undefined}
       >
         <TextArea
-          ref={field}
           name="note"
           autoComplete="off"
           value={note}
