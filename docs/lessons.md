@@ -92,6 +92,22 @@ waits on no lock. Then:
 - Never rebuild or analyse the template between the two. A run of passes counts
   only if the unchanged code hung in the same session.
 
+## 2026-12-05 — A cold call in a run's transcript is not always a wait
+
+**What happened:** measuring the TYRE-240 run (TYRE-498), the lead's two
+cold calls were put down to the owner's wait at the spec stop, and that
+claim went on the ticket as evidence for a fresh lead. The spec was approved
+three minutes after its commit. One cold call followed the run's 5-hour
+usage limit (a `rate_limit` reply at 10:39Z, the next real call at 12:00Z),
+and the other was auto-compaction, the prompt falling from 563k to 172k
+tokens. The implementer's and planner's cold calls after a wait were the
+same usage-limit gap.
+
+**The rule:** before naming why a call went cold, read the transcript around
+it: an `isApiErrorMessage` reply with `error: "rate_limit"` before the gap
+is a usage-limit pause, and a prompt that falls by more than half on the
+cold call is a compaction. Only a gap with neither is a wait.
+
 ## 2026-11-29 - In a cloud session the suite runs on the container's own Postgres, and two settings fail it or fake a pass (TYRE-321)
 
 **What happened:** with no Docker daemon (2026-10-20), the container's
@@ -120,19 +136,16 @@ cluster up by hand.
 
 ## 2026-11-25 - A lock or a check inside a function did not hold a rule between rows, and each fix drew the next finding (TYRE-240, #255)
 
-**What happened:** TYRE-240 kept two rules in plpgsql guards: no two fitments
-of one position overlap, and a movement is not dated before the tyre's last
-one. Review 0 found a concurrent open-and-close slipped past the check, so
-the fix added an advisory lock per position inside the function. The next
-review found the lock did nothing above READ COMMITTED: a snapshot taken
-before the wait does not see the first writer's rows
-(https://www.postgresql.org/docs/16/applevel-consistency.html, 13.4.2). The
-fix refused those isolation levels. The review after that found a second
-reader of "the tyre's last movement" that disagreed with the first. Five
-gaps, four reviews, one mechanism, and a raw INSERT walked past all of it
-(TYRE-496). The repo already held the right rule for occupancy, in
-`db/migrations/000033_fitment_functions.up.sql:25-28`, and had three
-exclusion constraints for the same shape of problem (000026, 000060).
+**What happened:** TYRE-240 held two rules about more than one
+row (no two fitments of one position overlap; no movement dated
+before the tyre's last) in plpgsql guards. Four reviews found
+five gaps in that one mechanism: a concurrent open-and-close past
+the check, an advisory lock that does nothing above READ COMMITTED
+(https://www.postgresql.org/docs/16/applevel-consistency.html, 13.4.2),
+a second reader of the tyre's last movement that disagreed with the first,
+and a raw INSERT past all of it (TYRE-496). The repo already held the
+right shape: `db/migrations/000033_fitment_functions.up.sql:25-28` and
+the exclusion constraints in 000026 and 000060.
 
 **The rule:** a rule about more than one row goes in the table: a UNIQUE or
 EXCLUDE constraint, or for order a trigger whose check is a write to the
@@ -184,17 +197,12 @@ before anything else.
 
 ## 2026-11-14 - A token set on a cloud environment never reached GitHub, so the control a spec rested on held nothing there (TYRE-473, TYRE-481)
 
-**What happened:** TYRE-473's spec replaced the merge and push guard, for
-the cloud close-out, with a restricted `GH_TOKEN` on the routine's
-environment. It took that from one docs line, that a set token "passes
-through to the container unchanged", and nothing probed it in a cloud
-session. After PR #215 merged, the close-out's `make guard-check CLOUD=1`
-stopped at row 5, and a probe in that session showed why. GitHub reported a
-credential that expires the same day, not the owner's one-year token. A REST
-merge call on the already merged #215 answered 200. The row's ref write got
-the proxy's own 403, "Write access to this GitHub API path is not permitted
-through this proxy". So in the cloud the proxy's credential can merge, the
-token restricts nothing, and row 5 cannot pass.
+**What happened:** TYRE-473's spec rested the cloud close-out's merge and
+push control on a restricted `GH_TOKEN` set on the routine's environment,
+on the strength of one docs line, with no probe in a cloud session. After
+PR #215 merged, `make guard-check CLOUD=1` stopped at row 5: GitHub saw
+the proxy's credential, which expires the same day, a REST merge call on
+the merged #215 answered 200, and the ref write got the proxy's own 403.
 
 **The rule:** before a spec rests a control on what a cloud session's
 credential can or cannot do, run the probe in a cloud session and put its
@@ -274,6 +282,19 @@ second (`elegant_darwin`) showed in `docker ps` after `TaskStop`, and
 000. Never stop it by killing the PID `netstat` shows listening on :8080: that
 PID is Docker Desktop's backend, and killing it stops the daemon (TYRE-491).
 
+## 2026-11-10 — make check runs past the Bash tool's 600 s limit
+
+**What happened:** `make check` on a TYRE-471 branch passed the Bash tool's
+600000 ms limit while its last steps were still running, so the call moved to
+the background and its exit code was never read. The web suite alone takes
+about 176 s, and the build, lint and production checks add the rest.
+
+**The rule:** run `make check` as its four parts, each a separate foreground
+target with its own exit code and no pipe: `make hooks-install` first
+(TYRE-473), then `make fmt`, `make lint`, then
+`VITEST_MAX_WORKERS=4 make test`. Report each exit code. If `make test` alone
+passes the limit, run its prerequisites one target per call.
+
 ## 2026-11-08 - A Go check in front of a Postgres cast passed texts the cast refuses (2026-11-07; TYRE-379, #166)
 
 **What happened:** #166's stage 5 rounds 5 to 7 found one gap five times.
@@ -299,17 +320,12 @@ app role never passes through Go (TYRE-469, 2026-11-08).
 
 ## 2026-11-06 - A fix's comment or message held for the reviewer's examples and was false outside them (#166, #167)
 
-**What happened:** #166's round 3 fix took the refusal message its review
-proposed ("is not a number this field can hold") and tested it on the cases
-that review named. Round 4's R6 found it false for a whole number written
-with an exponent or a decimal point (`1e3` or `5.0` into an `int64`).
-Round 3's report had listed exponent form among the causes, and the
-committed comment left it out. #167's round 4 commit message, PR
-Decisions, three code comments and TYRE-334 c14146 said the walk-around
-and the review read one context through to Done. Each of round 4's four
-new tests began from a query that had already settled, and round 5's
-finding 1 showed a renewal paused offline on the start screen resuming
-after Start and replacing that context.
+**What happened:** #166's round 3 took its review's refusal message and
+tested it on the review's cases; round 4 found it false for `1e3` or `5.0`
+into an `int64`, a cause round 3's own report had listed. #167's round 4
+commit message, PR Decisions, three comments and TYRE-334 c14146 claimed
+one context read through to Done; round 5 found a renewal paused offline
+replacing it after Start.
 
 **The rule:** before committing a comment, message or PR sentence that
 makes a general claim, test it on inputs outside the reviewer's examples,
@@ -336,17 +352,12 @@ which reads integer fields). Never read the top-level files that
 ## 2026-11-05 - A client copy of a SQL rule drifted in every review round, however carefully its inputs were read (#167)
 
 **What happened:** #167's stage 5 round 1 prescribed dividing FR-INS-033 by
-`max(1, lastOdometerAgeDays)` "as DR-020's trigger does". The trigger's
-`GREATEST(1, ...)` binds a different pair: its `prev` is the last reading
-on an earlier day (000021), never today's. The same fix moved the warning to
-whole days and left the FR-INS-020 projection on the browser clock, so the
-app's own offer could trip its warning, and the served count went stale in
-a tab kept overnight. Round 2 found all three, and two more that round 1's
-grouping and lone-0 guards let in. Round 2's fix read the trigger's inputs
-first, as this entry's first rule said, and round 3 still found the
-projection offering today's reading as itself. The design audit of #167
-(its section 2 is on TYRE-244, c14143) traced every odometer one to a
-second implementation, not a careless one.
+`max(1, lastOdometerAgeDays)` "as DR-020's trigger does", but the trigger's
+`GREATEST(1, ...)` binds a different pair (000021), and the same fix left
+the FR-INS-020 projection on the browser clock. Round 2 found five defects;
+its fix read the trigger's inputs first, and round 3 still found one. The
+design audit of #167 (its section 2 is on TYRE-244, c14143) traced each
+odometer defect to a second implementation, not a careless one.
 
 **The rule (replaces this entry's first, which taught the next copy):**
 when a client or Go check must agree with a SQL rule's verdict, SQL
@@ -506,36 +517,16 @@ superpowers and `ui-ux-pro-max` at user scope; a fresh session there listed
 both plugins' skills on 29 Nov. On any other environment, do not count on a
 plugin; vendor the skill under `.claude/skills/` or run the ticket locally.
 
-## 2026-10-20 - Another session moved the shared checkout between two release blocks (TYRE-397)
-
-**What happened:** during production's bring-up, a close-out session
-working in the same checkout switched it to its own branch,
-`TYRE-435-pr133-close-out`. The owner's next block, step 3's what-if,
-printed that branch in `git log`, and the shell still held `ENV=staging`
-from the switch-over. Only an added `[ "$ENV" = prod ]` guard kept the
-block from setting staging's admin password to a new one. The bring-up
-moved to a worktree detached at `origin/develop` and finished there.
-
-**The rule:** run a release from its own worktree
-(`git worktree add --detach ../TyrePlatform-release origin/develop`), never
-from a checkout another session uses. Every block that writes production
-checks `[ "$ENV" = prod ]` first.
-
 ## 2026-10-20 - A merge's deploy that needs unapplied state is held by cancelling its queued run, and a re-run keeps the run id (TYRE-435)
 
-**What happened:**
-
-- PR #133's merged `infra/app.bicep` named `kv-tyre-api-staging`, which
-  only switch-over step 1 creates. Its `develop` run, 39399161984, still
-  queued behind the previous merge's run, was cancelled before any job
-  started; steps 0 to 2 ran from the merge commit, and `gh run rerun` then
-  deployed it green. Develop runs are not cancel-in-progress, because
-  cancelling a deploy mid-rollout strands a half-applied release.
-- The close-out routine read that run as `cancelled`, found no later
-  `develop` push run and stopped at step 2. Attempt 2 went green an hour
-  later under the same run id, so the close-out was run by hand: step 2's
-  `cancelled` case looks only for a later push run, and a re-run creates
-  none.
+**What happened:** PR #133's merged `infra/app.bicep` named
+`kv-tyre-api-staging`, which only switch-over step 1 creates. Its queued
+`develop` run, 39399161984, was cancelled before any job started (develop
+runs are not cancel-in-progress, since a deploy cut mid-rollout strands
+a half-applied release), steps 0 to 2 ran from the merge commit, and `gh
+run rerun` deployed it green. The close-out routine had read the run as
+`cancelled`, found no later push run and stopped: a re-run keeps the run
+id and creates no new run.
 
 **The rule:**
 
@@ -553,38 +544,17 @@ checks `[ "$ENV" = prod ]` first.
 
 ## 2026-10-19 - Text written through the Bash, Write and Edit tools is not always the text typed (2026-09-05, 2026-09-08, 2026-09-30, 2026-10-16; TYRE-101, TYRE-75, TYRE-346, TYRE-369, TYRE-435)
 
-**What happened:**
-
-- 2026-09-05 (TYRE-101): a plan written through `cat > file <<'EOF'` in
-  the Bash tool failed with `ENAMETOOLONG: name too long, uv_spawn`. The
-  heredoc is part of the spawned command line, so a few tens of KB overrun
-  the argument limit, and the error names a path problem for a size
-  problem.
-- 2026-09-08 (TYRE-75):
-  `sed -n "/^\\\\echo '== 58\\./,/^ROLLBACK;$/p" db/tests/004_tests.sql`
-  printed nothing though the section was there. A script invoked as
-  `probe.sh 'x\\y'`, in single quotes, reported its argument as
-  `x\y`: every doubled backslash loses one before bash parses the
-  command, so sed received `\e`. The same collapse silently rewrites
-  heredoc bodies.
-- 2026-09-30 (TYRE-346): suite section 67, spliced into
-  `db/tests/004_tests.sql` with `node -e` and `String.prototype.replace`,
-  lost a dollar from every `DO $$` body (in a replacement string `$$` means
-  a literal `$`), and the halved backslashes turned `\echo` into
-  `echo`. The mangled section reached a commit.
-- 2026-10-16 (TYRE-369): `'[[:space:]\u00a0\u2007...]'` typed
-  into 000058 through the Edit tool became six raw invisible characters,
-  because the tool decodes `\uXXXX` in its input. The suite passed;
-  only the re-review saw that no reader could see them and an editor could
-  strip them. A doubled backslash and `\x` arrive as typed. Bash is
-  the reverse: a single `\u` arrives as typed, and a doubled backslash
-  before `u` collapses to one.
-- 2026-10-19 (TYRE-435): a plan section written as
-  `cat > step4.md <<'PLAN'` held a runbook block with
-  `cat > "$s" <<'EOF'`. The file stopped at that inner line, cut inside its
-  quote (`<<'EOF`), and the commands after the heredoc never ran; the only
-  sign was bash's warning that the here-document ended at end-of-file while
-  it wanted `PLAN`. The exact cause was not pinned down.
+**What happened:** a heredoc written through the Bash tool is part of the
+spawned command line, so a long one failed as `ENAMETOOLONG ... uv_spawn`
+(2026-09-05, TYRE-101), and a heredoc holding another heredoc stopped
+at the inner delimiter (2026-10-19, TYRE-435). Every doubled backslash
+typed through Bash lost one, so a `sed` address matched nothing
+(2026-09-08, TYRE-75). Suite section 67, spliced with `node -e` and
+`String.prototype.replace` lost a `$` from every `DO $$`, since `$$`
+in a replacement string means a literal `$`, and `\echo` became `echo`
+(2026-09-30, TYRE-346). The Edit tool decoded a typed `\u` escape for
+U+00A0 into a raw invisible character in 000058, while a doubled backslash
+and `\x` arrive as typed (2026-10-16, TYRE-369).
 
 **The rule:**
 
@@ -626,50 +596,18 @@ in the shell against a strict pattern and write it into the SQL, as `make
 provision-catalogue` does with its uuid, or put the statements in a file
 psql reads.
 
-## 2026-10-12 — A teammate's subagents and forks report to the lead, not to the teammate (TYRE-412)
-
-**What happened:** in the TYRE-412 spike (Claude Code 2.1.296, agent teams
-on), a teammate dispatched a subagent and blocked on it. The subagent's
-`SubagentHandback` was refused with "the agent that spawned you is no
-longer running" while the teammate was still waiting, and the teammate's
-Agent call returned "no report was delivered". The subagent's later
-hand-back reached the lead. The teammate's `/code-review` fork also
-completed to the lead and never to the teammate. Separately, the lead
-wrote that the teammate had not answered a message: the teammate had sent
-its reply 30 seconds earlier, and it had not reached the lead yet.
-
-**The rule:** never give a teammate work that dispatches a subagent or a
-background fork, such as subagent-driven development, `/code-review` or
-`/review-pr`; it runs inline or stays outside the team (ADR-0018, U125). A
-lead waits for a teammate's explicit report and never reads silence as an
-answer.
-
-- 2026-11-09 (TYRE-470, Claude Code 2.1.319): a teammate's subagent result
-  is dropped, not rerouted to the lead. In one dispatch, not retried, the
-  teammate's Agent call returned "no report was delivered" and the lead
-  received nothing. A second spike that day found that the lead's own
-  subagents do reach it: three committing general-purpose subagents, an
-  `rls-auditor` and a `/code-review high` fork. Dispatch a review or a fixer
-  from the lead, never from a teammate (ADR-0023).
-
 ## 2026-10-12 - A routine's trigger filter and its Run now settings are not what the API or develop say (TYRE-412, TYRE-416)
 
-**What happened:**
-
-- TYRE-412: the close-out routine's GitHub trigger, created with
-  RemoteTrigger `create_webhook_trigger` and a filter for merged PRs into
-  `develop` whose title names a `TYRE-` key, came back without the filter
-  and fires on every closed PR. The API has no delete for a webhook
-  trigger, and neither the create's response nor `get` on the routine
-  shows its webhook triggers.
-- TYRE-416: the push probe, started with Run now, sat at a permission
-  prompt until the owner approved it on the session page; nobody was
-  notified. Run now starts on `main` (the PR 53 run began at `08c6d2b`,
-  main's head), whose `.claude/settings.json` then still asked before
-  `git push`, which `develop` allowed since U126. The run on #108's merge
-  started on that PR's head branch, with `develop`'s settings, and ran
-  `git checkout --detach origin/develop` with no prompt, although no allow
-  rule names that command.
+**What happened:** the close-out routine's GitHub trigger, created with
+RemoteTrigger `create_webhook_trigger` and a filter for merged PRs into
+`develop`, came back without the filter and fires on every closed PR;
+the API has no delete for a webhook trigger and does not show one
+(TYRE-412). The TYRE-416 push probe, started with Run now, sat at a
+permission prompt until the owner approved it on the session page, and
+nobody was notified: Run now starts on `main` (the PR 53 run began at
+main's head), whose settings then still asked before `git push`, which
+`develop` allowed since U126. The run on #108's merge started with
+`develop`'s settings.
 
 **The rule:**
 
@@ -755,43 +693,20 @@ identity (TYRE-317 comment 13468), never in the admin center.
 
 ## 2026-10-02 - Parallel agents and worktrees share more state than they seem to (2026-08-26, 2026-09-03, 2026-09-09, 2026-09-23; TYRE-4, TYRE-92, TYRE-237, TYRE-180, TYRE-317)
 
-**What happened:**
-
-- 2026-08-26 (TYRE-4): a resumed subagent found HEAD past its own commit,
-  read the author `Rourke Amiss` as the owner working alongside it, and
-  declined to run `make check`. The commit was a sibling subagent's: every
-  agent commits under the repo's configured git identity.
-- 2026-09-03 (TYRE-92): two agents in one checkout each staged only their
-  own files, and `git add <my files>` then `git commit` still swept in the
-  sibling's staged files, because both commands use the one `.git/index`.
-- 2026-09-03 (TYRE-92): two agents each told to wait for the other's commit
-  before touching `web/src/fleet/fleet.css` deadlocked. It was broken by
-  staging one agent's hunks directly into the index, built as `HEAD` plus
-  its own hunks via `hash-object`/`update-index`, never touching the
-  sibling's working copy.
-- 2026-09-03 (TYRE-92): two implementers held their database gates until a
-  verifier's report file existed, but it was written section by section
-  while its probes still ran, so a `make db-reset` would have wiped a probe
-  mid-flight had the hold not been re-sent against a terminal marker.
-- 2026-09-09 (TYRE-237): seven agents dispatched in one message each wrote
-  `edits.json` and `checker-before.txt` to the scratchpad root; two had
-  their before-state files overwritten by a sibling and reported "before"
-  numbers from memory.
-- 2026-09-23 (TYRE-180): Agent isolation "worktree" created worktrees at
-  08c6d2b while the session sat on develop 6ce7444. Two of four lanes built
-  on that stale tree and reported "cut from develop"; one ran a green
-  `make check` against a tree three weeks old.
-- 2026-10-02 (TYRE-317): `make db-up` in the worktree `tp-fix-92` failed on
-  a container-name conflict: compose names the project after the folder,
-  while the running `tyre-pg` (the fixed `container_name` in
-  `docker-compose.yml`) belongs to project `tyreplatform`. With
-  `COMPOSE_PROJECT_NAME=tyreplatform` a dry run showed
-  `Container tyre-pg Running` and no recreate, and the gate ran.
-- 2026-11-03 (TYRE-443): an Agent-tool subagent told to write its report
-  to `scratchpad/comment-audit/report.md` as it went was refused by the
-  harness ("Subagents should return findings as text"). Its hand-back
-  message was the only report, so a cut before the end would have lost all
-  of it.
+**What happened:** a resumed subagent read a sibling's commit, made
+under the repo's one git identity, as the owner working alongside it
+(2026-08-26, TYRE-4). Two agents in one checkout swept each other's
+staged files into a commit through the one `.git/index`, deadlocked each
+waiting for the other's commit to `fleet.css` until one agent's hunks
+went straight into the index (`hash-object`, `update-index`), and nearly
+reset the database under a verifier whose report file existed before its
+probes ended (2026-09-03, TYRE-92). Seven agents overwrote each other's
+scratchpad files (2026-09-09, TYRE-237). Agent isolation "worktree"
+cut worktrees three weeks behind develop, and a lane ran a green `make
+check` there (2026-09-23, TYRE-180). `make db-up` in a worktree hit a
+compose container-name conflict on `tyre-pg`, the fixed `container_name`
+in `docker-compose.yml` (2026-10-02, TYRE-317). A subagent was refused
+a report file (2026-11-03, TYRE-443).
 
 **The rule:**
 
@@ -841,24 +756,14 @@ identity (TYRE-317 comment 13468), never in the admin center.
 
 ## 2026-10-02 - oidc-client-ts bounds a request only when the timeout is passed per call, and then only until the headers arrive (2026-10-01; TYRE-317)
 
-**What happened:**
-
-- 2026-10-01: `renew()` called `signinSilent()` with no arguments, trusting
-  `silentRequestTimeoutInSeconds` in the settings. In oidc-client-ts 3.5.0
-  `signinSilent()` passes that option on from its own arguments as
-  `timeoutInSeconds`, `_useRefreshToken` spreads the explicit `undefined`
-  over its settings default, and `fetchWithTimeout` calls bare `fetch` with
-  no abort signal. A node probe showed a signal only with
-  `signinSilent({ silentRequestTimeoutInSeconds: 10 })`. The token store
-  shares one renewal, so one stalled refresh would hold every API call on
-  the page.
-- 2026-10-02: with the timeout passed per call, the code comment and the
-  spec said the refresh was bounded. But `fetchWithTimeout` clears its
-  abort timer in a `finally` once `fetch()` resolves
-  (`dist/esm/oidc-client-ts.js` 685-706), and `postForm` then awaits
-  `response.text()` (784) with no signal, as `getJson` does with
-  `response.json()` (739). Headers that arrived ahead of a stalled body held
-  the shared renewal, and every API call behind it, until a reload.
+**What happened:** `renew()` called `signinSilent()` with no arguments, and
+oidc-client-ts 3.5.0 then calls bare `fetch` with no abort signal, whatever
+`silentRequestTimeoutInSeconds` the settings hold (2026-10-01). With the
+timeout passed per call, `fetchWithTimeout` still clears its timer once
+the headers arrive, and `response.text()` and `response.json()` then
+wait with no signal (`dist/esm/oidc-client-ts.js` 685-706, 739, 784),
+so a stalled body held the shared renewal, and every API call behind it,
+until a reload (2026-10-02).
 
 **The rule:**
 
@@ -875,26 +780,15 @@ identity (TYRE-317 comment 13468), never in the admin center.
 
 ## 2026-10-01 - Web tests failing in files the branch did not touch are the runner or the host first (2026-08-26, 2026-09-24; TYRE-4, TYRE-211, TYRE-317)
 
-**What happened:**
-
-- 2026-08-26 (TYRE-4): `npx vitest run` from the repo root resolved a
-  different vitest than the project's pinned one, from the wrong working
-  directory, picked up files vitest excludes (the Playwright e2e spec among
-  them), and every test failed identically on `document is not defined`
-  and `__APP_VERSION__ is not defined`, untouched files included.
-- 2026-09-24 (TYRE-211): a `make check` left running while the session sat
-  idle was reaped by the harness for low host memory. The orphaned `make`
-  carried on and its vitest step reported
-  `Error: Worker exited unexpectedly`, 58 errors, 15 of 73 files run and
-  every test that ran passing, on a branch with no web change; the same
-  tree passed 702/702 once memory was free. It recurred on 25 Sep (PR #81)
-  with a backgrounded `make check`.
-- 2026-10-01 (TYRE-317): `make check` on a branch with no web change failed
-  `web-test` three runs in a row with `Test timed out in 5000ms`, a
-  different handful of CaptureFlow, Exceptions and Dashboard tests each
-  run. Vitest 4.1 starts about 15 jsdom workers on the 16-core host with
-  about 3.6 GB of RAM free; the same files passed alone, and
-  `VITEST_MAX_WORKERS=4 make check` passed 837 of 837.
+**What happened:** `npx vitest run` from the repo root resolved another
+vitest from the wrong directory, and every file failed alike on `document
+is not defined` (2026-08-26, TYRE-4). A `make check` left running while
+the session sat idle was reaped for low host memory; the orphaned `make`
+carried on, and vitest reported `Worker exited unexpectedly` on a branch
+with no web change, again on 25 Sep (PR #81) with a backgrounded run
+(2026-09-24, TYRE-211). Vitest 4.1's ~15 jsdom workers timed out a
+different handful of tests each run on the 16-core host with 3.6 GB free,
+and `VITEST_MAX_WORKERS=4 make check` passed (2026-10-01, TYRE-317).
 
 **The rule:**
 
@@ -907,10 +801,8 @@ identity (TYRE-317 comment 13468), never in the admin center.
 - When vitest fails with worker exits and no assertion failure, read it as
   the host, not the code. Do not debug it and do not re-run it while memory
   is short. Re-run the whole `make check` when the machine is quiet, and
-  quote that run as the gate. Run it in the foreground in parts,
-  `make hooks-install`, then `make fmt lint`, then `make test` (TYRE-473 added
-  the first), each inside the tool's 10-minute limit, so an idle session never
-  holds it (2026-09-24).
+  quote that run as the gate. Run it in the foreground, in the parts the
+  2026-11-10 entry lists, so an idle session never holds it (2026-09-24).
 - On this host run the gate as `VITEST_MAX_WORKERS=4 make check`. When web
   tests time out in files the branch did not touch, cap the workers and
   re-run before reading the diff for a cause. Never raise a test timeout or
@@ -920,32 +812,17 @@ identity (TYRE-317 comment 13468), never in the admin center.
 
 ## 2026-10-01 - Down files restore state, not text, and one migration file is not the schema (2026-08-26, 2026-09-05, 2026-09-15; TYRE-4, TYRE-101, TYRE-252, TYRE-317)
 
-**What happened:**
-
-- 2026-08-26 (TYRE-4): a reviewer read
-  `app.inspection.odometer bigint NOT NULL` in `000001_init.up.sql` and
-  raised a blocking finding; migration `000011` had dropped that
-  constraint, and the live column is nullable.
-- 2026-09-05 (TYRE-101):
-  `docker compose run --rm migrate -path=/migrations … down 1` from Git
-  Bash failed with
-  `failed to open source, "file://C:/Program Files/Git/migrations"` (MSYS
-  rewrote the container path), so neither `down 1` nor `up 1` ran, and the
-  green `make db-test` afterwards read as a passing round-trip proof.
-- 2026-09-15 (TYRE-252): the plan said to restore
-  `app.check_measurement_ordinals()` in the down file from
-  `000001_init.up.sql` verbatim, but 000043 had pinned
-  `search_path = app, pg_temp` on it with `ALTER FUNCTION`.
-  `CREATE OR REPLACE FUNCTION` assigns every property the command does not
-  carry: without a `SET` clause `proconfig` goes from
-  `{"search_path=app, pg_temp"}` to `NULL`. The suite runs at the up state
-  and section 8d sweeps only what is installed there, so the gate would not
-  have caught it.
-- 2026-10-01 (TYRE-317): migration files moved to `$TMP/hold` for a
-  pre-000052 baseline came back through an unquoted glob on the Windows
-  temp path (`C:\Users\ROURKE~1\...`) that did not match.
-  The database sat at 000051, and `migrate down 1` reverted 000051 while
-  the diff still printed "grants restored".
+**What happened:** a reviewer raised a `NOT NULL` from `000001_init.up.sql`
+that 000011 had dropped (2026-08-26, TYRE-4). A typed `docker compose
+run --rm migrate ... down 1` from Git Bash had its path rewritten by
+MSYS, so nothing ran and the green `make db-test` after it read as a
+round-trip proof (2026-09-05, TYRE-101). A planned down file restored
+`app.check_measurement_ordinals()` from 000001's text, and `CREATE OR
+REPLACE FUNCTION` would have reset the `search_path` 000043 pinned, at a
+state section 8d never sees (2026-09-15, TYRE-252). Migration files moved
+aside for a pre-000052 baseline came back through an unquoted Windows
+temp-path glob that matched nothing, and `migrate down 1` reverted 000051
+instead (2026-10-01, TYRE-317).
 
 **The rule:**
 
@@ -978,24 +855,14 @@ identity (TYRE-317 comment 13468), never in the admin center.
 
 ## 2026-09-29 - `npm ci` can leave `node_modules` short, and the failure surfaces in a later tool (2026-09-23; TYRE-143, TYRE-180, TYRE-239)
 
-**What happened:**
-
-- 2026-09-23 (TYRE-143): `npm ci` beside a running Vite dev server from the
-  same checkout deleted `node_modules`, then failed with `EPERM ... unlink`
-  on `node_modules/@esbuild/win32-x64/esbuild.exe`, which the server held
-  open on Windows. `make lint` then failed with "'prettier' is not
-  recognized"; `npm install` repaired it without touching the locked
-  binary.
-- 2026-09-23 (TYRE-180): `npm ci` in a fresh worktree reported
-  `added 259 packages` and exit 0, then `make lint` failed on untouched
-  `web/src/ui/Dialog.tsx` with
-  `@typescript-eslint/no-unsafe-call`/`no-unsafe-member-access`, because
-  `node_modules/@radix-ui/` did not exist though `package-lock.json` names
-  it. A second `npm ci` reported `added 302 packages` and lint passed.
-- 2026-09-29 (TYRE-239): a stopped `npm run dev` can leave vite's node
-  child on the port. `TaskStop`, or killing its Git Bash shell, stops the
-  shell but leaves vite's `node` child listening on 5173, found with
-  `Get-CimInstance Win32_Process` and stopped with `Stop-Process -Id`.
+**What happened:** `npm ci` beside a running Vite dev server deleted
+`node_modules`, then failed with `EPERM` on the `esbuild.exe` the server
+held open on Windows, and `make lint` failed on a missing `prettier`
+(2026-09-23, TYRE-143). `npm ci` in a fresh worktree exited 0 without
+`@radix-ui/`, and `make lint` failed with `no-unsafe-call` on an untouched
+file (2026-09-23, TYRE-180). `TaskStop` on `npm run dev` left vite's
+`node` child listening on 5173, found with `Get-CimInstance Win32_Process`
+and stopped with `Stop-Process -Id` (2026-09-29, TYRE-239).
 
 **The rule:**
 
@@ -1032,42 +899,18 @@ string you wrote.
 
 ## 2026-09-29 - A database measurement counts only when taken alone, on a fresh reset, and attributed by pg_stat_statements (2026-09-16, 2026-09-17; TYRE-247, TYRE-257, TYRE-348)
 
-**What happened:**
-
-- 2026-09-16 (TYRE-247): the dashboard read-path measurement took three
-  attempts. The first blamed stale statistics for `app.v_exception` not
-  finishing, though the `lr` CTE costed identically to the cent before and
-  after `ANALYZE`: a backgrounded `make db-explain` was still running, and
-  alone the statement took 4.9 seconds. Then auditor agents ran during a
-  `make db-volume` load, and one's `make db-reset` queued a
-  `DROP SCHEMA app CASCADE` behind the load's transaction and, cancelled,
-  left `public.schema_migrations` dirty at version 1. The load's 977
-  seconds against 328 before was then blamed on the contention; alone it
-  took 923.
-- 2026-09-17 (TYRE-257): the 328 to 923 second delta had been put down to
-  000047's index being maintained once per `reading_measurement_governs`
-  update. One instrumented run
-  (`ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'`,
-  `pg_stat_statements.track = all` so statements nested in plpgsql triggers
-  are counted, `track_functions = all`, `log_min_duration_statement = 0`,
-  container restarted, all reset afterwards) attributed every second. The
-  largest term was `refresh_governing_tread`'s MIN() subquery seq-scanning
-  the whole measurement table per row, because the SECURITY DEFINER
-  function's query carried no tenant column (TYRE-259). The delta was the
-  foreign-key check `reading_measurement -> reading`: planned once at the
-  top of one transaction against an empty, never-analysed table, its
-  cached generic plan walked the new index on `tenant_id` alone for all
-  90,480 checks. Index maintenance did not register, and the same file
-  took 524 seconds alone on the same box a day later.
-- 2026-09-29 (TYRE-348): a `make db-volume` straight after `make db-test`
-  on a fresh reset was cancelled at 23 minutes, against 248 s the day
-  before. The suite's rolled-back inserts had set off autoanalyze on
-  `reading` and `reading_measurement` 35 seconds before the load, which
-  then planned on statistics that said 53 rows and probed
-  `reading_by_tyre` once per inspection. Run as `make db-reset` then
-  `make db-volume`, the same code loaded in 281 s; the change under test, a
-  tiebreaker on the register's latest-reading sort, planned identically
-  either way.
+**What happened:** three diagnoses blamed the planner, an index or the
+change under test, and each time the cause was the run's surroundings. On
+2026-09-16 (TYRE-247) a backgrounded `make db-explain` was still
+running, and a `make db-reset` queued behind a `make db-volume` load and,
+cancelled, left `schema_migrations` dirty. On 2026-09-17 (TYRE-257) one
+`pg_stat_statements` run (`ALTER SYSTEM SET shared_preload_libraries`,
+container restarted, all reset after) attributed every second: the
+largest term was `refresh_governing_tread`'s seq scan (TYRE-259), and the
+delta a foreign-key check's generic plan cached against an empty table,
+not 000047's index. On 2026-09-29 (TYRE-348) the suite's rolled-back
+inserts set off autoanalyze 35 s before a load, which then planned on
+53-row statistics.
 
 **The rule:**
 
@@ -1106,25 +949,14 @@ string you wrote.
 
 ## 2026-09-25 - A run on a database something else wrote to proves nothing: reset first (2026-08-27, 2026-09-01; TYRE-85, TYRE-97, TYRE-269)
 
-**What happened:**
-
-- 2026-08-27 (TYRE-85): two `make db-test` runs passed with a `TY009`
-  defect live, because suite section 24 planted its rows behind
-  `IF NOT EXISTS (… 'T2TRL1')` without a `BEGIN`/`ROLLBACK` wrap, so on a
-  warm database the whole block was skipped. Only `make db-reset` ever ran
-  it.
-- 2026-09-01 (TYRE-97): eight sections had that shape, and two (20 and 23)
-  kept their assertions inside the guard, never reached on a warm database.
-  Six were wrapped; the three that could not be had consumers elsewhere in
-  the file, one (section 26 scheduling section 21's `t2veh3`) 400 lines
-  away, missed by a static identifier trace and caught only by the
-  per-section cold run.
-- 2026-09-25 (TYRE-269): a focused
-  `go test -run "TestEstate|TestValuation|TestDashboard"` failed
-  `TestEstateRelaysAppendixEToTheCent` and
-  `TestDashboardRelaysEveryPinnedFigure`, reading as a valuation
-  regression, on a database an earlier `make e2e` had likely written to.
-  After `make db-reset` the same tests passed unchanged.
+**What happened:** two `make db-test` runs passed with a `TY009` defect
+live, because suite section 24 planted its rows behind a bare `IF NOT
+EXISTS` guard that a warm database skips (2026-08-27, TYRE-85). Eight
+sections had that shape, two with their assertions inside the guard, and
+one consumer (section 26 scheduling section 21's `t2veh3`) sat 400 lines
+away, found only by a per-section cold run (2026-09-01, TYRE-97). A focused
+`go test` failed two Appendix E pins on a database an earlier `make e2e`
+had written, and passed after `make db-reset` (2026-09-25, TYRE-269).
 
 **The rule:**
 
@@ -1165,39 +997,17 @@ offenders".
 
 ## 2026-09-24 - A gate's verdict is its own exit code, never the status of whatever wraps it (2026-08-26, 2026-08-31, 2026-09-05, 2026-09-06, 2026-09-16; TYRE-4, TYRE-101, TYRE-250, TYRE-252, TYRE-303)
 
-**What happened:**
-
-- 2026-08-26 (TYRE-4): a failing `make check` was reported as success twice
-  in one session: as `make check | tail -60`, which exits with `tail`'s
-  status since this shell runs without `pipefail`, and as
-  `(make check > log 2>&1; echo "EXIT=$?" >> log)`, whose subshell exits
-  with `echo`'s status whatever `make` did.
-- 2026-08-31: `gh pr merge 35 --rebase --delete-branch` ended in
-  `fatal: Not possible to fast-forward, aborting.` after the merge had
-  landed: the failure was gh's post-merge update of a local `develop` that
-  still pointed at pre-promotion hashes.
-- 2026-09-05 (TYRE-101): `make db-test 2>&1 | tail -25` was reported as
-  "completed (exit code 0)" on a suite whose output ended
-  `make: *** [Makefile:63: db-test] Error 3`. It recurred on 2026-09-15 in
-  a session with this rule in context (`make check 2>&1 | tail -40`, docker
-  down, `fmt` failed), so TYRE-250 made it a hook.
-- 2026-09-06: a background command ran `make e2e`, wrote `EXIT=0` to its
-  log, then ended with a `grep -c` for `make: ***` lines. The count was 0,
-  `grep` exits 1 when it matches nothing, and the harness reported the
-  passed gate as failed.
-- 2026-09-16 (TYRE-252):
-  `gh pr checks 58 --watch --interval 20 --fail-fast | tail -20`, run to
-  decide whether PR #58 could be merged, ended on
-  `Post "https://api.github.com/graphql": ... connection was aborted` with
-  `Browser smoke` still `pending` and exit 0, read as every check passing.
-  The 0 was `tail`'s: `(exit 3) | tail -1; echo $?` prints `0`, and
-  `set -o pipefail` makes it print `3`. The hook's pattern matches `make`,
-  `npm` and `go test`, so it let `gh` through.
-- 2026-09-24 (TYRE-303): the hook refused
-  `go test -run 'TestA|TestB' ./internal/httpapi/` as a piped gate. It
-  splits the command on `;`, `&&` and `||` and refuses any gate segment
-  containing a `|`, without parsing quotes, so a `-run` alternation reads
-  as a pipe.
+**What happened:** a failing gate read as green through `| tail` with
+no `pipefail` and through a subshell ending in `echo` (2026-08-26,
+TYRE-4); through `make db-test 2>&1 | tail -25`, which recurred on
+2026-09-15 with docker down and this rule in context, so TYRE-250 made
+it a hook (2026-09-05, TYRE-101); and through `gh pr checks 58 --watch
+--fail-fast | tail -20`, which the hook does not match (2026-09-16,
+TYRE-252). A passed `make e2e` read as failed because a trailing
+`grep -c` exited 1 (2026-09-06). `gh pr merge 35` ended in `fatal: Not
+possible to fast-forward` after the merge landed, on gh's local update
+(2026-08-31). The hook refused a `go test -run 'A|B'` alternation as a pipe
+(2026-09-24, TYRE-303).
 
 **The rule:**
 
@@ -1252,26 +1062,14 @@ since jsdom cannot show the stuck tooltip.
 
 ## 2026-09-23 - A finding's premise about a tool, a library or the data is reproduced before anyone acts on it (2026-08-31, 2026-09-19; TYRE-36, TYRE-238)
 
-**What happened:**
-
-- 2026-08-31: a reviewer failed a task because the pasted lint transcript
-  read `(rule 6)` where the rule's committed message ends `(rule 6).`,
-  reasoning that the stylish formatter prints messages unmodified.
-  Re-running the planted violation showed eslint strips the trailing
-  period; the evidence was genuine.
-- 2026-09-19 (TYRE-36): a review said the analytics API renormalised the
-  tread distribution because the seeded `tread_bands` `[[0,4],[5,7],...]`
-  leave gaps, naming a 4.5 mm tyre. The regression test written on that
-  sentence passed before the fix: `app.tread_band_list` takes
-  `upper_exclusive_mm` from `lead(lower)`, so the bands partition
-  [0, infinity). The defect was real for another reason (nothing pins the
-  lowest band to zero). The same review found the money gate blind to a
-  tagged struct field, a shape its own `--self-test` control did not
-  contain, so it had reported green over it on every run.
-- 2026-09-23 (TYRE-238): the PR #70 review said `@radix-ui/react-select`
-  throws on an Item with `value=""`. The installed 2.3.7 treats `""` as no
-  selection and shows the placeholder, so the app would mislabel, not
-  blank.
+**What happened:** a reviewer failed a task on a lint transcript missing a
+period that eslint's formatter strips (2026-08-31). A review's premise that
+the seeded `tread_bands` leave gaps was false, since `app.tread_band_list`
+takes each upper bound from `lead(lower)`, so its regression test passed
+before the fix; the same review found the money gate blind to a tagged
+struct field its `--self-test` control lacked (2026-09-19, TYRE-36). PR
+#70's review said `@radix-ui/react-select` throws on `value=""`; the
+installed 2.3.7 shows the placeholder (2026-09-23, TYRE-238).
 
 **The rule:**
 
@@ -1342,18 +1140,13 @@ range is two IDs written out in full.
 
 ## 2026-09-11 — PostgreSQL pulls up a no-FROM LATERAL and re-runs the resolver at every reference site (TYRE-41)
 
-**What happened:** `app.v_exception` reads a resolved `threshold_policy` row
-and a resolved `target_pressure` row through `CROSS JOIN LATERAL`. A LATERAL
-subquery with no `FROM` clause of its own is pulled up by the planner, which
-then substitutes the subquery's target-list expression at every site that
-references the result, multiplied again by every CTE it inlines. Over the 53
-readings of the fixture tenant that was 878 resolver evaluations at 35 ms,
-against 4 at 6 ms once fenced, the fence also letting the planner memoize.
-Nothing in the result set differs, so a correctness-only review sees no
-symptom. The header then stated the rule as "more than one field off a
-resolved row", while the file's own part F fences a lateral that reads one
-field twice, so the canonical instruction did not describe the practice
-beside it and a reader copying the header would have dropped that fence.
+**What happened:** `app.v_exception` resolves `threshold_policy` and
+`target_pressure` through `CROSS JOIN LATERAL` subqueries with no `FROM`,
+which the planner pulls up and re-evaluates at every reference site: 878
+resolver calls at 35 ms over the fixture's 53 readings, against 4 at 6 ms
+once fenced. The result set is identical, so a correctness review sees
+nothing. 000045's header then stated the rule as "more than one field",
+which its own part F contradicts.
 
 **The rule:** fence every LATERAL that calls a resolver with `OFFSET 0`, and
 judge the need by whether the resolved row is referenced more than once, not
@@ -1386,19 +1179,12 @@ with the trigger disabled, as P8 and P38 to P43 do.
 
 ## 2026-09-09 - A green comment check is a floor: it reads only the files it is given and catches only the phrasings it names (2026-08-26, 2026-08-27; TYRE-4, TYRE-82, TYRE-237)
 
-**What happened:**
-
-- 2026-08-26 (TYRE-4): `scripts/check-comment-style.mjs` flagged "used to
-  have" but passed "used to render" and "One entry read…" in the same
-  commit, which narrate a change just as plainly. Its change-narration list
-  is deliberately narrow: precision over recall.
-- 2026-08-27 (TYRE-82): `node scripts/check-comment-style.mjs` with no
-  arguments exited 0 over three new, unstaged migrations holding two
-  narration violations: with no arguments it enumerates `git ls-files`.
-- 2026-09-09 (TYRE-237): the first em-dash rule required a letter or digit
-  beside the dash so a quoted lone glyph would pass, and reported 0 on
-  files still holding about twenty em dashes after `"`, `)` or `}` at the
-  end of a wrapped line. Three slice agents found them with a plain `grep`.
+**What happened:** `scripts/check-comment-style.mjs` flagged "used to have"
+and passed "used to render" (2026-08-26, TYRE-4); run with no arguments it
+read only `git ls-files` and passed two violations in untracked migrations
+(2026-08-27, TYRE-82); and its first em-dash rule missed about twenty
+dashes after a quote or bracket, which a plain `grep` found (2026-09-09,
+TYRE-237).
 
 **The rule:**
 
@@ -1422,19 +1208,13 @@ with the trigger disabled, as P8 and P38 to P43 do.
 
 ## 2026-09-08 — Dropping a policy's WITH CHECK weakens nothing, and an audited table refuses twice (TYRE-75)
 
-**What happened:** a red proof was meant to show suite section 58g's
-cross-tenant INSERT probe has teeth, by re-creating
-`app.composition_observation`'s policy with `USING` only. The section stayed
-green. Two probes explained it, and both are traps a mutation-testing pass
-will hit again. First, a `FOR ALL` policy that omits `WITH CHECK` reuses its
-`USING` expression for writes, so the "mutation" was the original policy —
-the refusal named `composition_observation` itself. Second, with the honest
-mutation `WITH CHECK (true)`, the row landed and the table's ADR-0014 audit
-trigger then inserted an `app.audit_log` row carrying the *other* tenant's
-`tenant_id`, which `audit_log`'s own policy refused with the identical
-42501. An `EXCEPTION WHEN insufficient_privilege THEN NULL` probe cannot
-tell the two apart, so the assertion — and the comment above it claiming to
-prove "WITH CHECK, not merely USING" — asserted less than it said.
+**What happened:** a red proof for suite section 58g re-created
+`app.composition_observation`'s policy with `USING` only, and the section
+stayed green: a `FOR ALL` policy without `WITH CHECK` reuses `USING` for
+writes. With `WITH CHECK (true)` the row landed, and the ADR-0014 audit
+trigger's `app.audit_log` row, carrying the other tenant's `tenant_id`,
+was refused by `audit_log`'s own policy with the same 42501, so an
+`insufficient_privilege` trap could not tell the two apart.
 
 **The rule:** to isolate a policy's WITH CHECK half, mutate it to
 `WITH CHECK (true)`; omitting the clause is a no-op (`polwithcheck` stores
@@ -1481,20 +1261,14 @@ cannot contain.
 
 ## 2026-09-05 - Windows hosts lie about their toolchain (2026-08-20; TYRE-101, TYRE-369)
 
-**What happened:**
-
-- 2026-08-20: `python3` on stock Windows is a Microsoft Store stub that
-  opens a browser, and Git Bash rewrites `/migrations` into a Windows path
-  and breaks container mounts. Both failed far from the cause.
-- 2026-09-05 (TYRE-101): a script comparing the suite's pin sections
-  between `git show origin/develop:db/tests/004_tests.sql` and the working
-  tree reported sections 8, 17 and 18 moved on an untouched file (`git diff`
-  empty, both sides 360121 bytes). `subprocess.run(..., text=True)` decodes
-  with the locale codec, cp1252 here, so every section holding an em dash
-  decoded differently; pure-ASCII section 7 looked clean. A false moved pin
-  costs the rest of the session on any branch touching money.
-- TYRE-369: a `docker run -v` typed in Git Bash with `$(pwd)` mounted a
-  folder the container never saw.
+**What happened:** `python3` on stock Windows is a Microsoft Store stub
+that opens a browser, and Git Bash rewrites `/migrations` into a Windows
+path (2026-08-20). A script comparing suite pin sections between `git show
+origin/develop:db/tests/004_tests.sql` and the working tree reported three
+untouched sections moved, because `subprocess.run(..., text=True)` decoded
+with cp1252 and every section holding an em dash differed while pure-ASCII
+section 7 looked clean (2026-09-05, TYRE-101). A `docker run -v` typed in
+Git Bash with `$(pwd)` mounted a folder the container never saw (TYRE-369).
 
 **The rule:**
 
@@ -1516,24 +1290,14 @@ cannot contain.
 
 ## 2026-09-03 - An e2e failure in a spec the branch did not touch is the environment until shown otherwise (TYRE-72, TYRE-92)
 
-**What happened:**
-
-- TYRE-72: four `make e2e` runs each failed a different spec the branch
-  never touched, decisively `fitments.spec.ts` with
-  `TY012 this tyre was fitted at 19:31:05.13; a removal cannot predate its own fitment`
-  on a removal posted 1.2 s after the fitment, both stamped `now()`.
-  `docker exec tyre-pg date` drifted by up to a second against a host that
-  `w32tm` showed steady; `hwclock -s` in the docker-desktop distro and a
-  Docker Desktop restart did not settle it. Forty minutes went on correct
-  fitment SQL.
-- TYRE-92: `make e2e` ran against a long-lived `make api-run` container
-  that had served across earlier reseeds. The reseed re-creates schema
-  `app`, minting new type OIDs, while the API's pgx pool kept its prepared
-  statements, so `admin.spec.ts` showed "The unit could not be added" and
-  the API log
-  `creating vehicle: ERROR: cache lookup failed for type 908424 (SQLSTATE XX000)`
-  and `cached plan must not change result type (SQLSTATE 0A000)`. A
-  restart, giving a cold pool, made the identical suite green.
+**What happened:** four `make e2e` runs each failed a spec the branch never
+touched, decisively `fitments.spec.ts` refusing a removal as predating its
+fitment (TY012), because the `tyre-pg` container's clock drifted by up to a
+second against the host; `hwclock -s` and a Docker Desktop restart did not
+settle it (TYRE-72). `make e2e` against a long-lived `make api-run` failed
+`admin.spec.ts` with `cache lookup failed for type` (XX000) and `cached
+plan must not change result type` (0A000): the reseed re-creates schema
+`app`, and the API's pgx pool kept its prepared statements (TYRE-92).
 
 **The rule:**
 
@@ -1569,30 +1333,16 @@ no foreground work, and a gate it did not wait for is a gate it did not run.
 
 ## 2026-09-03 - A calendar date is not an instant, and the tenant's day runs ahead of UTC's (2026-09-01; TYRE-91, TYRE-92, TYRE-93, TYRE-121)
 
-**What happened:**
-
-- 2026-09-01 (TYRE-91): `app.receive_tyres` stamped its events at
-  `received_date::timestamptz`, midnight of that date, which outruns
-  `now()` for a future date and simply east of UTC, where the tenant's day
-  begins up to 14 hours before UTC midnight. `app.tyre_in_estate_asof`
-  reads the latest `to_state` event, so a tyre disposed afterwards stayed in
-  the valuation estate. Suite section 39b had sidestepped the hazard by
-  pinning `received_date` to the past.
-- 2026-09-03 (TYRE-93): `dispatch_tyre`'s instant,
-  `least(p_sent_on::timestamptz, now())` cast in the session's zone,
-  stamped a same-day dispatch at midnight, behind the removal it follows,
-  so `app.tyre_in_estate_asof` read `REMOVED` while `app.tyre.state` read
-  `AT_RETREADER`.
-- 2026-09-03 (TYRE-92): an e2e step meant to trip `app.dispatch_tyre`'s
-  future-date refusal built its date as `new Date()` plus one UTC day, but `app.tenant_today` (Africa/Johannesburg, UTC+2)
-  already reads that date between 22:00 and 24:00 UTC, when the step would
-  have passed the wrong way. It had never been run.
-- 2026-09-03 (TYRE-121): `make db-test` passed cold and failed warm with
-  `FAIL: a disposed tyre is back in the estate`. `app.receive_tyres` stamps
-  `least(tenant_today::timestamptz, now())`, which clamps to `now()`, the
-  disposal's instant, while the tenant day runs ahead of UTC;
-  `tyre_event.recorded_at` also defaults to `now()`, so
-  `tyre_in_estate_asof` orders by two keys that tie and heap order decides.
+**What happened:** `app.receive_tyres` stamped events at
+`received_date::timestamptz`, midnight, which outruns `now()` east of
+UTC, so a disposed tyre stayed in the valuation estate; suite section 39b
+had dodged it with a past date (2026-09-01, TYRE-91). `dispatch_tyre`'s
+`least(p_sent_on::timestamptz, now())` put a same-day dispatch behind its
+removal (TYRE-93). An e2e step built a future date as `new Date()` plus one
+UTC day, which `app.tenant_today` (UTC+2) already reads between 22:00 and
+24:00 UTC (TYRE-92). `make db-test` failed warm because a clamp to `now()`
+tied two events that `app.tyre_in_estate_asof` orders by `occurred_at,
+recorded_at` (TYRE-121).
 
 **The rule:**
 
@@ -1660,17 +1410,13 @@ test is removed, it is testing the guard, not the rule.
 
 ## 2026-09-01 — Renaming a CSS class is unchecked by every gate we have (TYRE-91)
 
-**What happened:** a review commit renamed `.tyre-dispose` to `.tyres-row-form`
-in `TyreList.tsx` and did not rename the eight rules in `fleet.css`. Both row
-forms on the register lost their styling entirely — controls fell back to
-browser defaults. `make check` and `make e2e` were green over it, because
-nothing in this codebase connects a `className` string to a stylesheet:
-TypeScript does not see CSS, eslint does not see CSS, and every e2e assertion
-is deliberately on roles and text rather than CSS (web/CLAUDE.md, correctly).
-It was found only by screenshotting the screen before and after an unrelated
-change. A whole-file scan for orphaned selectors was tried as a possible gate
-and abandoned: `capture.css` composes class names dynamically
-(`cap-pos--${band}`), so the check is noise without real work.
+**What happened:** a review commit renamed `.tyre-dispose`
+to `.tyres-row-form` in `TyreList.tsx` and not the eight rules in
+`fleet.css`, and both register row forms lost their styling. `make check`
+and `make e2e` passed: nothing in this codebase connects a `className` to a
+stylesheet, and e2e asserts on roles and text by design (web/CLAUDE.md). A
+screenshot found it. An orphaned-selector gate was tried and dropped,
+since `capture.css` composes class names (`cap-pos--${band}`).
 
 **The rule:** a CSS class rename is a two-file edit — grep the old name across
 `web/src` and confirm zero hits before committing. When a change touches a
@@ -1680,17 +1426,12 @@ difference worth reading. Do not trust a green gate for anything visual.
 
 ## 2026-09-01 — A function parameter's `numeric(p,s)` is discarded; only a local rounds (TYRE-91)
 
-**What happened:** `app.set_tyre_cost` and `app.receive_tyres` both computed
-`rand_per_mm` through the one permitted implementation, with what looked like
-identical arguments — and stored different rates for the same input.
-`receive_tyres` assigns the price into a `numeric(12,2)` *local*, which
-applies the type modifier and rounds to cents before the divide;
-`set_tyre_cost` used its `p_price` argument directly. Postgres discards type
-modifiers on parameters, so declaring `p_price numeric(12,2)` would not have
-helped either — the argument arrives as bare `numeric` regardless. The
-column rounded afterwards, leaving a row whose stored rate could not be
-reproduced from the price stored beside it: a cent of divergence at
-Appendix E magnitude, against the acceptance gate itself.
+**What happened:** `app.set_tyre_cost` and `app.receive_tyres` stored
+different `rand_per_mm` for the same input. `receive_tyres` put the
+price in a `numeric(12,2)` local, which rounds to cents; `set_tyre_cost`
+divided its `p_price` argument, and Postgres discards a parameter's type
+modifier. The stored rate could not be reproduced from the price beside
+it: a cent off at Appendix E magnitude.
 
 **The rule:** never rely on a parameter's declared precision — it is
 documentation, not behaviour. Round money explicitly, into a typmod'd local
@@ -1719,18 +1460,13 @@ the one it does not.
 
 ## 2026-09-01 — Two refusal branches sharing a SQLSTATE make a cross-tenant probe vacuous (TYRE-91)
 
-**What happened:** suite section 39l probed cross-tenant isolation by calling
-`app.dispose_tyre` on another tenant's tyre and expecting `TY012`. The chosen
-fixture tyre was seeded `FITTED`, which `dispose_tyre` *also* refuses with
-`TY012` on its own terms (an invalid source state for the disposal
-attempted), independent of RLS. A follow-on RLS audit ran the probe with RLS
-bypassed and it still printed PASS: the row leaked, but the state check fired
-before anyone could tell, and the shared SQLSTATE hid it. The fix needed two
-parts, and either alone would still be vacuous — matching the caught error's
-message text against the RLS-correct branch's exact string (`'no such tyre in
-this fleet'`), *and* a second, independent probe (`set_tyre_cost` on the same
-row) whose refusal comes from a different function and a different SQLSTATE
-entirely, so the section does not rest on message-text matching alone.
+**What happened:** suite section 39l probed isolation by calling
+`app.dispose_tyre` on another tenant's tyre and expecting `TY012`, but
+the fixture tyre was `FITTED`, which `dispose_tyre` also refuses with
+`TY012`. Run with RLS bypassed, the probe still printed PASS. The fix
+matched the RLS branch's message (`'no such tyre in this fleet'`) and
+added a second probe through `set_tyre_cost`, which refuses from another
+function with another SQLSTATE.
 
 **The rule:** a cross-tenant refusal probe must target an operation whose
 *observable outcome* genuinely differs between "RLS correctly hid the row"
@@ -1746,27 +1482,13 @@ family — a security-relevant assertion that passes for the wrong reason.
 
 ## 2026-09-01 - What a plan or a handover states is a hypothesis until checked against the code (2026-08-26; TYRE-4, TYRE-91)
 
-**What happened:**
-
-- 2026-08-26 (TYRE-4): three times on one plan, a task's summary
-  "Interfaces"/"Files" block disagreed with the verbatim code in the same
-  task: a component attributed to the wrong task, a type the code never
-  imports, a required `meta` field omitted.
-- 2026-08-26 (TYRE-4): three times in one branch a value the controller
-  handed over as settled was wrong (a test count of eleven that a `grep -c`
-  made thirteen; a predicted mutation result of `Infinity` that was `100`,
-  because a clamp added in the same ruling absorbed it), caught only
-  because the implementer re-ran the derivation.
-- 2026-08-26 (TYRE-4): handed "type the full `1200`, it must not settle at
-  three digits", an implementer wrote a test carrying that sentence as its
-  title and comment while typing `120`, a byte-for-byte duplicate of the
-  test above it. Its self-review and a skim of the diff both read it as
-  done.
-- 2026-09-01 (TYRE-91): B5's Task 13 brief narrated an e2e flow (setting a
-  cost through an inline register control, a hand-typed code showing the
-  TY011 message, a scrapped tyre leaving an "active" register) that no
-  landed task had built and one task's DoD forbade. Only reading the task
-  briefs and the landed component files line by line showed it.
+**What happened:** on TYRE-4 (2026-08-26) a plan's summary blocks disagreed
+with its own code three times; three values handed over as settled were
+wrong (a test count, a predicted mutation result), caught only because
+the implementer re-ran the derivation; and a test titled "type the full
+`1200`" typed `120`, which self-review and a diff skim passed. On TYRE-91
+(2026-09-01) B5's Task 13 brief narrated an e2e flow (a TY011 message
+among its steps) that no landed task had built and one task's DoD forbade.
 
 **The rule:**
 
@@ -1825,18 +1547,6 @@ the migration done — error translation couples to names the compiler never
 checks. Any new map keyed on schema object names needs a test that resolves
 its keys against the live schema, as `conflictCodes` now has.
 
-## 2026-09-01 — A post-merge review that skips the PR body re-reports the author's recorded decisions (TYRE-95)
-
-**What happened:** the TYRE-95 review read B4.5's diff and its plan and
-raised its findings; four of them were decisions PR #37's body had already
-recorded as accepted, the transient UTC flash on `/my` among them. Each cost
-an adjudication round to separate from the real defects.
-
-**The rule:** hand a post-merge reviewer the PR body alongside the diff, and
-read it before writing findings. A decision the author recorded there is
-context — challenge it explicitly as a disagreement if it is wrong, never
-re-report it as a discovery.
-
 ## 2026-08-31 — A grep cannot answer "have I updated every construction of this type"
 
 **What happened:** TYRE-89 made `timezone` a required field on `Me`. The plan
@@ -1871,39 +1581,13 @@ that throws, never a cast: the cast silences the linter and keeps the vacuous
 assertion. To hold a request in flight, use a deferred whose executor assigns
 the resolver, and release it before the test ends.
 
-## 2026-08-31 — A promotion through the merge button deletes the branch it promotes
-
-**What happened:** `develop` was promoted to `main` through pull request #34.
-GitHub cannot fast-forward, so it rebase-merged — rewriting all 44 hashes —
-and `deleteBranchOnMerge: true` then deleted `origin/develop`, leaving the
-repository with no integration branch. Nothing was lost: the trees were
-identical. But every hash cited in `docs/implementation-order.md` stopped
-resolving, and a local `develop` left unreset silently became a fork.
-
-**The rule:** promote with `TYRE_PROMOTE=1 git push origin origin/develop:main`
-from the owner's terminal, never a pull request (ADR-0004, CONTRIBUTING.md;
-`.githooks/pre-push` refuses it otherwise, TYRE-473, and the runbook's Promote
-to production has the SHA form). To check whether
-two branches agree after any promotion, compare
-`git rev-parse <ref>^{tree}` — **trees, never hashes**, because a rebase leaves
-the tree equal and every hash different. Cut feature branches as
-`git checkout -b <name> origin/develop`, naming the remote, so a stale local
-`develop` cannot seed one. A ruleset now blocks deletion of `develop`, and
-`.github/workflows/close-main-prs.yml`, on `main` since the first production
-release, closes any pull request into `main` (TYRE-313).
-
 ## 2026-08-28 — A WITH CHECK kill can be masked by an unrelated FK (TYRE-81)
 
-**What happened:** Task 3's proof that `app.vehicle`'s `tenant_isolation`
-policy refuses a cross-tenant insert used a row built with every column but
-`tenant_id` left to plausible defaults, including `created_by` left to its
-`app.current_actor_id()` default (000017, DR-013). With RLS disabled to prove
-the test could fail, the insert still errored — but as `23503` on
-`vehicle_created_by_fkey`'s composite FK `(tenant_id, created_by)`, not
-`42501` from the policy: `created_by` defaulted to the acting tenant's own
-user, which cannot exist paired with the smuggled tenant_id. The kill
-"worked" but proved the wrong thing — the row was never actually valid in
-every way but the one under test, so RLS was never reached.
+**What happened:** Task 3's cross-tenant insert probe on `app.vehicle` left
+`created_by` to its `app.current_actor_id()` default (000017, DR-013). With
+RLS disabled to prove the test could fail, the insert still errored,
+as `23503` on `vehicle_created_by_fkey`'s composite FK `(tenant_id,
+created_by)`, not `42501` from the policy, so RLS was never reached.
 
 **The rule:** every audit-columned table (000017 stamped `created_by` plus its
 tenant-scoped composite FK onto roughly thirty tables) needs a WITH CHECK proof
@@ -1964,19 +1648,11 @@ whatever order the payloads happen to arrive in.
 
 ## 2026-08-26 — A mutation check is only as wide as the run you check it with (TYRE-4)
 
-**What happened:** an implementer proved a fixture change had strengthened the
-suite by mutating a key function and reporting "4 failed across 3 files". Run
-against the whole suite the same mutation failed **5 tests across 4 files** — the
-subset had simply not contained the fourth. The error was harmless in that
-direction, but the same habit run the other way concludes "nothing catches this"
-from a subset that merely did not include the test that does, and buys a
-redundant test or a wrong claim about coverage.
-
-**And a mutation outlives the agent holding it.** A later session had one killed
-by a rate limit mid-check; it left `DRAFT_KEY = "current-v2"` live in the working
-tree, in the file carrying this branch's most load-bearing fix. Its own report
-said only that it had begun reading — nothing in what it returned revealed the
-edit.
+**What happened:** an implementer reported a mutation as "4 failed across
+3 files"; against the whole suite it failed 5 across 4. Later a session
+killed by a rate limit mid-check left `DRAFT_KEY = "current-v2"` live in
+the working tree, in the branch's most load-bearing file, and its report
+said nothing of the edit.
 
 **The rule:** run a mutation against the **whole suite**, never a file subset and
 never `-t`. The count is the evidence, and a count from a filtered run is
@@ -1988,16 +1664,12 @@ leaves reads exactly like intended work.
 
 ## 2026-08-26 — Position ids repeat across units of the same axle configuration (TYRE-4)
 
-**What happened:** the capture client keyed the draft, its React mirror, the
-diagram lookup, the done set and the review index on `position_id` alone.
-`app.position` belongs to an axle *configuration*, not to a vehicle, so the two
-links of an ordinary superlink share every position id byte for byte. One
-trailer's readings overwrote the other's, tapping one link's cell opened the
-other's sheet under the wrong fleet number, and the submit carried 20 readings
-where the driver had entered 29 — with the header still reading "29 of 29 done".
-The unit suite could not have caught it: every multi-unit fixture in it gave
-each unit distinct position ids, which is the one shape the real fixture never
-produces.
+**What happened:** the capture client keyed its draft, diagram lookup,
+done set and review index on `position_id` alone, but `app.position`
+belongs to an axle configuration, so a superlink's two links share every
+id. One trailer's readings overwrote the other's, and the submit carried
+20 readings of 29 while the header read "29 of 29 done". Every multi-unit
+fixture gave each unit distinct ids.
 
 **The rule:** never key client state on a position id alone. The identity of a
 reading is the pair `(position_id, vehicle_id)`, which is what `app.reading`'s
@@ -2006,48 +1678,16 @@ every multi-unit fixture from two units of the *same* configuration so they
 share ids — that is the ordinary superlink, and a fixture with per-unit distinct
 ids is blind to this whole class of bug.
 
-## 2026-08-26 — `dexie-react-hooks` will not typecheck here, and the reason is not in its own types (TYRE-4)
-
-**What happened:** a plan called for `npm install dexie-react-hooks` to get
-`useLiveQuery`. The package ships `useDocument.d.ts`, which imports `y-dexie`
-and `yjs` — optional peers nothing here uses. `web/tsconfig.json` deliberately
-has no `skipLibCheck` (only `tsconfig.e2e.json` sets it, with a comment
-explaining why that one is the exception), so `tsc` fails `TS2307` on
-declaration files belonging to a package the code never calls. The obvious
-escapes are both wrong: `skipLibCheck: true` relaxes type checking for the whole
-app to accommodate one hook, and installing `yjs`/`y-dexie` adds two unused
-runtime dependencies.
-
-**The rule:** for a live Dexie query in this repo, subscribe to Dexie's own
-`liveQuery` through `useSyncExternalStore` rather than adding
-`dexie-react-hooks` — it is the same subscription `useLiveQuery` wraps, in about
-twenty lines and no new dependency. More generally: before adding a dependency
-for one hook, check what its `.d.ts` files import, because `skipLibCheck` is off
-here and a transitive optional peer will fail the build.
-
 ## 2026-08-26 - Fake timers deadlock IndexedDB, skip testing-library's drain and fire outside act() (TYRE-4)
 
-**What happened:**
-
-- A heartbeat test's unrestricted `vi.useFakeTimers()` deadlocked every
-  IndexedDB operation, because Dexie and `fake-indexeddb` complete their
-  requests on a real `setTimeout`. Vitest's 5s timeout fired before the
-  test's own `vi.useRealTimers()` line, the leaked fake timers hung the
-  next `beforeEach` on `db.open()`, and six tests failed for one defect.
-- The first `userEvent` call after `vi.useFakeTimers()` hung forever.
-  `@testing-library/react`'s `asyncWrapper` drains microtasks after every
-  `userEvent`/`waitFor` call through a real `setTimeout(resolve, 0)` and
-  advances a fake clock to fire it only
-  if it detects fake timers, and both `@testing-library/react/dist/pure.js`
-  and `@testing-library/dom/dist/helpers.js` detect them by
-  `typeof jest !== "undefined"`. Vitest has no `jest` global, and no
-  `toFake` list can reach the pending call, which is real whatever is
-  faked.
-- A test drove a 200ms auto-advance with `vi.advanceTimersByTimeAsync` and
-  then read the DOM. The timer's `setState` ran outside testing-library's
-  `act()` and never flushed, so every `aria-current` read was stale and a
-  helper branching on it took the wrong branch: a green test over an entry
-  path no driver takes.
+**What happened:** on TYRE-4 an unrestricted `vi.useFakeTimers()`
+deadlocked every IndexedDB operation, because Dexie and `fake-indexeddb`
+complete requests on a real `setTimeout`, and the leaked timers failed
+six tests. The first `userEvent` after faking timers hung, because
+`@testing-library/react`'s `asyncWrapper` advances a fake clock only when
+it sees a `jest` global, which vitest lacks. A timer advanced outside
+`act()` left `aria-current` stale, so a helper took a branch no driver
+takes.
 
 **The rule:**
 
@@ -2142,32 +1782,3 @@ looked wrong until the suite was made to assert its own runtime identity
 **The rule:** for any test guarding a security property, first prove the
 test *can* fail — run it in the broken configuration, or make it assert the
 preconditions that give it teeth.
-
-## 2026-11-10 — make check runs past the Bash tool's 600 s limit
-
-**What happened:** `make check` on a TYRE-471 branch passed the Bash tool's
-600000 ms limit while its last steps were still running, so the call moved to
-the background and its exit code was never read. The web suite alone takes
-about 176 s, and the build, lint and production checks add the rest.
-
-**The rule:** run `make check` as its four parts, each a separate foreground
-target with its own exit code and no pipe: `make hooks-install` first
-(TYRE-473), then `make fmt`, `make lint`, then
-`VITEST_MAX_WORKERS=4 make test`. Report each exit code. If `make test` alone
-passes the limit, run its prerequisites one target per call.
-
-## 2026-12-05 — A cold call in a run's transcript is not always a wait
-
-**What happened:** measuring the TYRE-240 run (TYRE-498), the lead's two
-cold calls were put down to the owner's wait at the spec stop, and that
-claim went on the ticket as evidence for a fresh lead. The spec was approved
-three minutes after its commit. One cold call followed the run's 5-hour
-usage limit (a `rate_limit` reply at 10:39Z, the next real call at 12:00Z),
-and the other was auto-compaction, the prompt falling from 563k to 172k
-tokens. The implementer's and planner's cold calls after a wait were the
-same usage-limit gap.
-
-**The rule:** before naming why a call went cold, read the transcript around
-it: an `isApiErrorMessage` reply with `error: "rate_limit"` before the gap
-is a usage-limit pause, and a prompt that falls by more than half on the
-cold call is a compaction. Only a gap with neither is a wait.

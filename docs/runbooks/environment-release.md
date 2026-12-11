@@ -17,7 +17,8 @@ In a new shell, run **Before anything** again first.
 Run a release from its own worktree, never from a checkout another session
 shares: `git worktree add --detach ../TyrePlatform-release origin/develop`,
 then `cd` there. Another session's `git switch` moves a shared checkout
-between two of your blocks (`docs/lessons.md`, 2026-10-20).
+between two of your blocks (TYRE-397). Every block that writes production
+checks `[ "$ENV" = prod ]` first.
 
 ## Before anything
 

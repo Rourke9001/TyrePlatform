@@ -94,11 +94,9 @@ type vehicleInsert struct {
 // than reaching the enum cast as a Postgres error a client cannot read.
 var unitKinds = map[string]bool{"HORSE": true, "TRAILER": true, "RIGID": true, "LIGHT": true}
 
-// FR-VEH-002 requires a unit's kind to be recorded, and 000025's TY009 trigger
-// passes a NULL kind, so a unit created without one is a unit whose
-// fitment-odometer rule silently cannot fire. The schema still permits NULL
-// for the rows 000011's backfill could not derive; requiring it here stops the
-// set growing through the product (ADR-0013's accepted gap, owned by TYRE-88).
+// FR-VEH-002 requires a unit's kind to be recorded. The column is NOT NULL
+// (000042), so this check answers a missing or unknown kind with a 400 that
+// names the field rather than a database refusal (ADR-0013).
 func (b createVehicleRequest) validate() (vehicleInsert, error) {
 	var v vehicleInsert
 

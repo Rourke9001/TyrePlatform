@@ -272,8 +272,10 @@ outright. Derived rows that must be stored go in a table with RLS, the way
 
 ## The daily job's role and listing
 
-The third is `app.active_tenant_ids()` (000063, ADR-0025), the daily job's
-tenant listing. Like the first it is owned by the migrating role and runs
+`app.active_tenant_ids()` (000063, ADR-0025) is the daily job's tenant
+listing, the third of `db/CLAUDE.md`'s named definer exceptions (Adding a
+function). Like `app.refresh_governing_tread` it is owned by the migrating
+role and runs
 with RLS off, so its body is its only tenant boundary, and check 8c pins
 it. It takes no argument, returns ids only, and only `app_job` may execute
 it. `app_job` is the daily job's login, a member of `app_rw` and nothing

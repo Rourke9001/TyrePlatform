@@ -513,7 +513,7 @@ its own branch, PR and independent review; slice plans are gitignored under
 | B6.1 | TYRE-72 — create and end a dated rig; the Rigs screen; carries TYRE-124 | PR #43, 3 Sep 2026 (migration 000037) |
 | B6.2 | TYRE-90 — the ad-hoc inspection task (FR-INS-051/052; spec U3) | PR #44, 5 Sep 2026 |
 | B6.3 | TYRE-101 — cross-unit rotation within a rig; carries TYRE-126, TYRE-127, TYRE-128 item 8 | PR #45, 5 Sep 2026 |
-| B6.3.5 | TYRE-143 sweep remediation R1–R4 (`docs/pre-b64-remediation.md`): TYRE-144/145/146 Critical plus the Important set the sweep named as blockers | PRs #47–#50, 6–7 Sep 2026 (migrations 000041–000043) |
+| B6.3.5 | TYRE-143 sweep remediation R1–R4: TYRE-144/145/146 Critical plus the Important set the sweep named as blockers | PRs #47–#50, 6–7 Sep 2026 (migrations 000041–000043) |
 | B6.4 | TYRE-75 — reconcile reported composition into a dated rig change; closes TYRE-222 and TYRE-226 | PR #51, 9 Sep 2026 (migration 000044, suite section 58, SQLSTATE TY022) |
 
 TYRE-73, the in-transport lock, is not part of B6: the ticket says post-pilot

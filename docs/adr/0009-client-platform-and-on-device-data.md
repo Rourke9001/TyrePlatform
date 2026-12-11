@@ -142,6 +142,9 @@ subscribes with Dexie's own `liveQuery` through `useSyncExternalStore`.
 dexie-react-hooks was not used, because its type declarations pull in
 optional peers (y-dexie, yjs) that the app's TypeScript program checks for
 real. Only the e2e program sets `skipLibCheck` (`web/tsconfig.e2e.json`).
+Before adding a dependency for one hook, check what its `.d.ts` files
+import: turning `skipLibCheck` on for one package relaxes checking
+everywhere.
 
 **Consequences, amended.** The privacy notice's claim widens from one
 in-progress form to that form, the session's tokens and the capturing

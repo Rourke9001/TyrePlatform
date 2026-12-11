@@ -10,9 +10,10 @@ import {
 } from "../api/devTenant";
 import { useAppearance, type Appearance } from "../theme/appearance";
 
-// Dev stand-in for tenant context until the IdP slice (TYRE-2); the API only
-// honours the header behind APP_DEV_TENANT_HEADER=1. Reload on change so
-// every query re-enters cleanly for the new tenant.
+// Dev-only tenant switch (TYRE-28); a signed-in session takes its tenant from
+// the token (ADR-0016), and the API honours the header only behind
+// APP_DEV_TENANT_HEADER=1. Reload on change so every query re-enters cleanly
+// for the new tenant.
 function DevTenantSwitcher() {
   const current = getDevTenantId() ?? "";
   return (
@@ -40,8 +41,9 @@ function DevTenantSwitcher() {
   );
 }
 
-// Dev stand-in for identity until TYRE-2. Switching actor also switches
-// tenant, since a driver on tenant B has no rows under tenant A.
+// Dev-only identity switch; a signed-in session takes its actor from the token
+// (ADR-0016). Switching actor also switches tenant, since a driver on tenant B
+// has no rows under tenant A.
 function DevActorSwitcher() {
   const current = getDevActorId() ?? "";
   return (

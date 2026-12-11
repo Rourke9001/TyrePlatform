@@ -375,9 +375,10 @@ else
 	cd api && go test -count=1 -tags devheader ./...
 endif
 
-# --env-file keeps the credentials out of the Makefile and out of git; the
-# file's own comments say what belongs in it. Module cache volume means the
-# first run compiles and later runs start in seconds.
+# --env-file keeps the credentials out of the Makefile and out of git. The
+# untracked .env sets what api/cmd/api/main.go reads: DATABASE_URL at least,
+# and APP_DEV_TENANT_HEADER=1 for the dev switcher. Module cache volume means
+# the first run compiles and later runs start in seconds.
 .PHONY: api-run
 api-run: ## Run the API locally on :8080 (needs db-up and a .env file)
 	echo "ALTER ROLE app_login PASSWORD 'dev';" | $(PSQL_SUPER) -q

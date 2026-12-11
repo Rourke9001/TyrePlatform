@@ -115,9 +115,9 @@ tx.Commit(ctx)
 
 `api/internal/store` (`InActorTx`) is the real implementation; this sketch
 exists so the shape is visible from the architecture page. `InTenantTx` binds
-`app.tenant_id` alone and is kept for tenant-scoped work with no actor to
-resolve — nothing in the API currently takes that path; every handler binds
-an actor through `InActorTx`.
+`app.tenant_id` alone, for work with no actor to resolve: the daily job
+(`internal/job/daily.go`) and the after-event exception pass
+(`httpapi/evaluate.go`). Every handler binds an actor through `InActorTx`.
 
 `app.current_tenant_id()` and `app.current_actor_id()` both return NULL when
 unset, and every policy compares with `=`. NULL matches nothing, so a request
@@ -131,7 +131,7 @@ closed.**
 
 The Appendix J fixture produces exactly **19 exceptions, 11 urgent, 9 running
 positions below the removal threshold**. The database computes them through
-one view, `app.v_exception` (migration 000045), judged at each unit's latest
+one view, `app.v_exception` (migration 000045, last redefined in 000077), judged at each unit's latest
 inspection; `db/tests/004_tests.sql` §59 pins the numbers and §8 the
 position sets. The pass `app.evaluate_exceptions()` (000068, ADR-0027)
 stores a record for each of the view's rows, and the API relays those
@@ -141,7 +141,8 @@ against them
 (`web/e2e/dashboard.spec.ts`, in the `bac-readonly` project). The
 capture app's leg never reads the view and, being online-first, never
 will: it warns per vehicle at entry from its own independent
-implementation of the same thresholds (`web/src/capture/warnings.ts`).
+implementation of the same thresholds (`web/src/capture/warnings.ts`, and
+`web/src/capture/history.ts` for the history-based warnings).
 "Three tiers agree" means each checks the same pinned expectation
 independently, so a change that moves one without the others is what
 makes a drift visible.
@@ -228,19 +229,12 @@ live schema (ADR-0012):
 `httpapi.unitSource` is the one place a fleet handler chooses its relation
 for a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every
 caller composes it, most through `unitInScope`, `checkUnitInScope` or
-`lockUnitInScope` (`units.go`): the unit read, its PATCH and status write,
-its fitment, task, trip and trip-blocker reads, the unit-path writes
-(`fitTyre`, `rotateTyres`, `scheduleInspectionTask`), the odometer
-reading's check and record (`odometer.go`), a nomination, which is
-judged by its task's unit, a trip start and end, judged by the motive, the
-rig writes and the rig register, which shows a rig when any of its units is
-in scope (U149), the two composition-report writes (`observations.go`),
-which reach the unit through the report's inspection, the two inspection
-reads (`inspection_reads.go`), which also null another depot's addressed
-unit, and the void (`voidInspection`), which reaches the units through the
-inspection it voids, and the fleet tyres-fitted read (`onboarding.go`),
-which sums the units the list shows (FR-AUT-008, TYRE-162, TYRE-226,
-TYRE-326, TYRE-325, TYRE-286, TYRE-322).
+`lockUnitInScope` (`units.go`); `rg unitSource api/internal/httpapi` lists
+the callers. A write or read that reaches a unit through another row (a
+nomination through its task, a trip through its motive, a composition
+report or a void through its inspection) is judged by that unit, and the
+rig register shows a rig when any of its units is in scope (U149;
+FR-AUT-008, TYRE-162, TYRE-226, TYRE-326, TYRE-325, TYRE-286, TYRE-322).
 
 `patchUnit`'s UPDATE always runs, even naming no column, because it is
 doing two further jobs beyond the edit itself. It is the existence check,
@@ -259,7 +253,7 @@ row as it stood, so the editor reads back what they wrote.
 
 ## Rate limiting (NFR-SEC-007)
 
-`ratelimit.clientAddress` resolves the per-address counter's key by reading
+`httpapi.clientAddress` (`ratelimit.go`) resolves the per-address counter's key by reading
 the `trustedProxyHops`-th trusted hop's own observation out of
 `X-Forwarded-For`, never `RemoteAddr` directly. Each trusted L7 hop in front
 of the process appends the address of the peer it received the request
@@ -320,8 +314,7 @@ is the one in-progress inspection.
   inspection, on the outbox's own triggers and under the same driver stamp
   (`web/src/capture/photoQueue.ts`). The API records each in `app.photo`
   through `app.record_photo` and writes its bytes to Blob Storage, and a
-  replay of a recorded one is answered 200 (ADR-0026). No photo step in
-  capture calls `addPhoto` yet; that is the next row of the work.
+  replay of a recorded one is answered 200 (ADR-0026).
 
 `submitInspection` re-applies FR-AUT-005's narrowing on the write path, or
 a driver could submit against any unit in the tenant, wider than the read
@@ -379,7 +372,7 @@ on (U186).
 | Local | docker-compose Postgres 16 on :5433. Same major version as production so RLS and `security_invoker` behave identically. |
 | CI | GitHub Actions. Ephemeral Postgres service container. The verification suite is the gate. |
 | Staging | Deploys from `develop` through CI's `deploy-staging` job, which calls `.github/workflows/deploy.yml` with `target` staging. The deploy migrates through `caj-migrate-staging` first (ADR-0028). The gate is `scripts/deploy-gate.sh` (ADR-0017). |
-| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod, which migrates through `caj-migrate-prod` first (ADR-0028). `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). The owner brings it up after TYRE-435 merges (U141, `docs/runbooks/environment-release.md`, Production bring-up). |
+| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod, which migrates through `caj-migrate-prod` first (ADR-0028). `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). It was brought up on 20 Oct 2026 (U141, `docs/runbooks/environment-release.md`, Production bring-up). |
 
 Each environment runs `caj-daily-<env>`, a Container Apps job on the API's
 image (`api job daily`), at 22:15 UTC. It connects as `app_job`, lists the
@@ -406,7 +399,7 @@ absence of its `daily_job_succeeded` line emails the owner (ADR-0025,
 | [0012](adr/0012-api-error-envelope.md) | The API error envelope | Accepted |
 | [0013](adr/0013-write-surface-contract.md) | The write-surface contract | Accepted |
 | [0014](adr/0014-audit-mechanism.md) | How mutations are audited | Accepted |
-| [0015](adr/0015-ui-substrate.md) | UI substrate: tokens, plain CSS, three Radix primitives, inline SVG charts | Accepted; superseded in part by 0020 |
+| [0015](adr/0015-ui-substrate.md) | UI substrate: tokens, plain CSS, three Radix primitives, inline SVG charts | Accepted; superseded in part by 0020 (one Radix primitive left, `web/src/ui/legacy/Select.tsx`) |
 | [0016](adr/0016-identity-provider-and-token-to-actor.md) | Identity provider and token-to-actor resolution | Accepted |
 | [0017](adr/0017-staging-and-production-environments.md) | Staging holds no real data; production is a second environment | Accepted |
 | [0018](adr/0018-ticket-orchestration.md) | An agent team runs each ticket to its PR; a routine runs close-out | Accepted; superseded in part by 0023 |
