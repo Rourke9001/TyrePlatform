@@ -99,7 +99,6 @@ promotion that carries #275 (Blocked on people, not code).
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 18 | `make pipeline T=TYRE-458` | none | API, web, capture | none. The field needs no migration, because `api/internal/httpapi/capture.go` reads positions in its own query, so the lead may call it a small fix |
 | 19 | `make pipeline T=TYRE-168` | 190's F10, with 189's F4 | database | none. It merges before row 20 |
 | 20 | `make pipeline T=TYRE-322` | none | database, tooling, web | BAC's fuel export; row 19 merged |
 
@@ -194,8 +193,7 @@ TYRE-467 and TYRE-489 took rows 48 and 49 as write-list slices.
 
 **Re-planned 29 Nov 2026 (U256).** BAC's measured window was targeted for
 about 2 Dec 2026 (U147). Rows 9 to 46 hold 38 runs. By this page's rule
-nearly all are large: row 18 may be called
-one, and row 42 runs only if BAC needs it. The owner had them cut into
+nearly all are large, and row 42 runs only if BAC needs it. The owner had them cut into
 one-week sprints at five or six large tickets a week, and is away from the
 PC from 25 to 31 Dec, when work goes on in a cloud session. The pace behind
 that figure: seven ticket PRs merged from
@@ -309,8 +307,8 @@ holds the frontend layers.
 
 The epic stays open for:
 
-- TYRE-458 (U162), in sprint 3, and TYRE-449 after the pilot. TYRE-457,
-  460 and 461 merged in #289 on 11 Dec.
+- TYRE-449 after the pilot. TYRE-457, 460 and 461 merged in #289 on 11 Dec,
+  and TYRE-458 in #291 on 11 Dec.
 - The old Radix Select (`web/src/ui/legacy/`), which Dashboard's and
   Exceptions' filters keep until a Tread select keeps the combobox role.
   Until then not every route renders only Tread.
