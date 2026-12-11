@@ -99,8 +99,7 @@ promotion that carries #275 (Blocked on people, not code).
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 19 | `make pipeline T=TYRE-168` | 190's F10, with 189's F4 | database | none. It merges before row 20 |
-| 20 | `make pipeline T=TYRE-322` | none | database, tooling, web | BAC's fuel export; row 19 merged |
+| 20 | `make pipeline T=TYRE-322` | none | database, tooling, web | BAC's fuel export. Row 19 (TYRE-168 with 190, #293) merged on 11 Dec |
 
 **Pilot build 3, 14 to 20 Dec**
 
@@ -180,7 +179,7 @@ production takes 371's steps at its next promotion:
   `docs/runbooks/environment-release.md` (B35), written with a release.
 - TYRE-493: the owner's one pass over the design audit candidates, before
   the pilot release (owner, 24 Nov 2026).
-- TYRE-453: during the pilot, after rows 10, 19 and 20, once BAC has keyed
+- TYRE-453: during the pilot, after rows 10 and 20 (row 19 merged, #293), once BAC has keyed
   its sheets.
 
 **Open with no place yet.** Raised since 1 Nov with no sprint and no ruling
