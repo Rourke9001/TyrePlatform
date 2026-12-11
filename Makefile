@@ -46,6 +46,16 @@ else
 unexport A
 endif
 
+# COMMIT, which turns a sheet import's dry run into a load, is held as LOG
+# is (TYRE-470, TYRE-322). One left in the operator's environment is not
+# exported, so it never commits.
+ifeq ($(origin COMMIT),command line)
+override COMMIT := $(value COMMIT)
+export COMMIT
+else
+unexport COMMIT
+endif
+
 # Cloud mode: a cloud session has no Docker daemon, so make check runs its
 # gates on the container's own tools there and names the ones it leaves to CI
 # (TYRE-497, docs/superpowers/specs/2026-12-05-cloud-check-path-design.md).
@@ -262,6 +272,40 @@ provision-catalogue: db-up ## Load a tenant's catalogue file locally (T=<tenant 
 	  -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
 	  -c "SELECT * FROM app.provision_catalogue((SELECT app.catalogue_file_parse(string_agg(line, E'\n' ORDER BY n)) FROM catalogue_file))" \
 	  < "$(F)"
+
+# A tenant's keyed inspection sheets, loaded as app_login in one transaction:
+# a dry run unless COMMIT=1, and only the value 1 commits. The file reaches
+# Postgres as raw text, as provision-catalogue's does, and is parsed there.
+# T is checked as a uuid before it is written into the SQL, since psql does
+# not interpolate a variable inside -c (docs/lessons.md, 2026-10-15). A
+# loader is a target that sets SHEET_SHOW, what the dry run prints, and
+# SHEET_COMMIT, what the load runs; TYRE-453 adds its own.
+sheet_psql = $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
+  -c "CREATE TEMP TABLE sheet_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
+  -c "\copy sheet_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
+  -c "CREATE TEMP VIEW sheet_text AS SELECT COALESCE(string_agg(COALESCE(line, ''), E'\n' ORDER BY n), '') AS doc FROM sheet_file" \
+  -c "SELECT set_config('app.tenant_id', '$(T)', true) AS tenant" \
+  -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
+  $(SHEET_SHOW)
+
+define sheet_import
+@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
+@[ -f "$(F)" ] || { echo "no file at $(F)"; echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
+@if [ "$${COMMIT-}" = 1 ]; then \
+  $(sheet_psql) $(SHEET_COMMIT) < "$(F)"; \
+else \
+  $(sheet_psql) -c "SELECT 'nothing was written: this was a dry run, and COMMIT=1 loads the file' AS dry_run" < "$(F)"; \
+fi
+endef
+
+.PHONY: import-odometer
+import-odometer: SHEET_SHOW = \
+  -c "SELECT * FROM app.odometer_import_problems((SELECT doc FROM sheet_text))" \
+  -c "SELECT * FROM app.odometer_import_preview((SELECT doc FROM sheet_text))" \
+  -c "SELECT sum(to_load) AS readings_to_load, sum(on_record) AS already_on_record, sum(rows_without_reading) AS rows_without_reading FROM app.odometer_import_preview((SELECT doc FROM sheet_text))"
+import-odometer: SHEET_COMMIT = -c "SELECT app.odometer_import_commit((SELECT doc FROM sheet_text)) AS readings_loaded"
+import-odometer: db-up ## Load a tenant's odometer history, a dry run unless COMMIT=1 (T=<tenant uuid> F=<file>, TYRE-322)
+	$(sheet_import)
 
 # Records or withdraws one consent purpose for a tenant through
 # app.record_consent, the writer provisioning and the runbook share (000059,

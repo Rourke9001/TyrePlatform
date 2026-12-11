@@ -213,6 +213,35 @@ must_run 15 tyre_demo postgres db/tests/provision/demo.sql
 must_run 15 tyre_demo postgres db/tests/provision/bac-strings.sql -v expect=none
 ok 15 "demonstration tenant loaded with every number kept and no BAC name"
 
+# 15b. make import-odometer end to end on the demonstration tenant, whose
+# horizon is its load day (TYRE-322). The connection authenticates as the
+# step's superuser and runs as app_login, so row security binds the load
+# and no app_login password is needed.
+app="$PSQL -d 'dbname=tyre_demo options=-crole=app_login'"
+imported() { $PSQL -d tyre_demo -At -c "SELECT count(*) FROM app.vehicle_odometer_reading WHERE imported"; }
+odo() { make -s -o db-up import-odometer PSQL_APP="$app" T="$T1" "$@"; }
+out=$(odo F=db/tests/provision/odometer-demo.csv 2>&1) || { printf '%s\n' "$out" >&2; fail 15b "the dry run exited non-zero"; }
+grep -qF 'Demonstration Fleet' <<<"$out" || fail 15b "the dry run did not name the fleet"
+grep -qF 'nothing was written' <<<"$out" || fail 15b "the dry run did not say it wrote nothing"
+grep -Eq 'HORSE *\| *2 *\| *0 *\| *0 *\| *2026-01-05 *\| *2026-02-05 *\| *400000 *\| *420000' <<<"$out" ||
+  { printf '%s\n' "$out" >&2; fail 15b "the dry run did not preview HORSE's two readings"; }
+[ "$(imported)" = 0 ] || fail 15b "the dry run wrote a reading"
+out=$(odo F=db/tests/provision/odometer-demo.csv COMMIT=0 2>&1) || { printf '%s\n' "$out" >&2; fail 15b "COMMIT=0 exited non-zero"; }
+grep -qF 'nothing was written' <<<"$out" || fail 15b "COMMIT=0 did not run as a dry run"
+[ "$(imported)" = 0 ] || fail 15b "COMMIT=0 wrote a reading"
+out=$(odo F=db/tests/provision/odometer-demo.csv COMMIT=1 2>&1) || { printf '%s\n' "$out" >&2; fail 15b "the commit exited non-zero"; }
+[ "$(imported)" = 2 ] || fail 15b "the commit loaded $(imported) readings, not 2"
+out=$(odo F=db/tests/provision/odometer-demo.csv COMMIT=1 2>&1) || { printf '%s\n' "$out" >&2; fail 15b "a second commit exited non-zero"; }
+[ "$(imported)" = 2 ] || fail 15b "a second commit changed the count to $(imported)"
+if out=$(odo F=db/tests/provision/odometer-demo-refused.csv COMMIT=1 2>&1); then
+  fail 15b "a refused file's commit exited 0"
+fi
+grep -qF "no unit in this fleet has the fleet number 'NOPE'" <<<"$out" ||
+  { printf '%s\n' "$out" >&2; fail 15b "a refused file did not list its problem"; }
+[ "$(imported)" = 2 ] || fail 15b "a refused file changed the count to $(imported)"
+must_refuse 15b 'imported history behind its horizon' tyre_demo provision_owner db/tests/provision/horizon-locked.sql
+ok 15b "make import-odometer: a dry run (and COMMIT=0) shows the preview and writes nothing, a commit loads 2, a second loads none, a refused file exits non-zero, and the horizon is then fixed"
+
 # 16. The trip migration replayed on the shape staging holds (TYRE-326):
 # make db-reset migrates an empty schema, so only a database planted at 59
 # and then migrated proves what 000060 does to today's assignments and tasks.
