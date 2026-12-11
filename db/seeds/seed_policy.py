@@ -130,6 +130,17 @@ CONFIG_DEFAULTS = [
     # a constant (rule 5); the dashboard tile and
     # /api/analytics/removal-forecast default to it (B7 spec D7).
     ("forecast_horizon_days", 30),
+    # CHG-113, rule 5: a tyre's removal range widens by slack_pct per cent
+    # of its months to the threshold, from the first entry its reading count
+    # reaches. A forecast needs two readings, hence the last entry at 2.
+    (
+        "forecast_band_slack",
+        [
+            {"min_readings": 6, "slack_pct": 15},
+            {"min_readings": 4, "slack_pct": 30},
+            {"min_readings": 2, "slack_pct": 50},
+        ],
+    ),
     # FR-DSH-007's inflation compliance period is tenant
     # configuration too (rule 5; B7 spec U28): a tenant with no
     # row reads "not configured", never a Go default.

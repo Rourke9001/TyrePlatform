@@ -56,6 +56,7 @@
       "due_inspection_blocks_trip": true,
       "wear_rate_alert_multiple": 3,
       "forecast_horizon_days": 30,
+      "forecast_band_slack": [{"min_readings": 6, "slack_pct": 15}, {"min_readings": 4, "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}],
       "inflation_compliance_window_days": 30,
       "tread_capture_granularity_mm": 1.0,
       "photo_requirement": "optional",

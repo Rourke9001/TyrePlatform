@@ -10,7 +10,7 @@
 SELECT set_config('provision.generated', :'generated', false),
        set_config('provision.free', :'free', false),
        set_config('provision.absent', :'absent', false),
-       set_config('provision.keys', 'tread_reading_count,capture_spares,width_spread_warn_mm,dual_mate_warn_mm,axle_divergence_warn_mm,tread_bands,removal_reasons,removal_reason_labels,damage_types,reading_staleness_days,wear_rate_min_distance_km,odometer_max_daily_km,duplicate_inspection_min_hours,submitted_at_future_skew_minutes,inspection_max_duration_hours,due_inspection_blocks_trip,wear_rate_alert_multiple,forecast_horizon_days,inflation_compliance_window_days,tread_capture_granularity_mm,photo_requirement,photo_max_per_position,photo_max_dimension_px,photo_jpeg_quality_pct', false);
+       set_config('provision.keys', 'tread_reading_count,capture_spares,width_spread_warn_mm,dual_mate_warn_mm,axle_divergence_warn_mm,tread_bands,removal_reasons,removal_reason_labels,damage_types,reading_staleness_days,wear_rate_min_distance_km,odometer_max_daily_km,duplicate_inspection_min_hours,submitted_at_future_skew_minutes,inspection_max_duration_hours,due_inspection_blocks_trip,wear_rate_alert_multiple,forecast_horizon_days,forecast_band_slack,inflation_compliance_window_days,tread_capture_granularity_mm,photo_requirement,photo_max_per_position,photo_max_dimension_px,photo_jpeg_quality_pct', false);
 \o
 
 -- 1. Both tenants in PROVISIONING, as their files describe them. The name
@@ -331,8 +331,8 @@ BEGIN
   END LOOP;
   PERFORM set_config('app.tenant_id', g::text, true);
   SELECT count(*) INTO n FROM app.configuration;
-  IF n <> 24 THEN
-    RAISE EXCEPTION 'FAIL 10: bound to the generated tenant, app.configuration shows % rows, not 24', n;
+  IF n <> 25 THEN
+    RAISE EXCEPTION 'FAIL 10: bound to the generated tenant, app.configuration shows % rows, not 25', n;
   END IF;
 END $$;
 ROLLBACK;

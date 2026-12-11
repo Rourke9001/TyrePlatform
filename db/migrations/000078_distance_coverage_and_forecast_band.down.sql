@@ -45,3 +45,11 @@ SELECT v.tenant_id,
          WHERE r.vehicle_id = v.id) o ON true
  WHERE v.status = 'ACTIVE'
  GROUP BY v.tenant_id;
+
+-- Only the -infinity rows that still hold the default go, as 000070's down
+-- removes its keys: a tenant that held the key before 000078 kept its own
+-- row, and the backfill wrote only the default.
+DELETE FROM app.configuration
+ WHERE key = 'forecast_band_slack'
+   AND effective_from = '-infinity'
+   AND value = '[{"min_readings": 6, "slack_pct": 15}, {"min_readings": 4, "slack_pct": 30}, {"min_readings": 2, "slack_pct": 50}]'::jsonb;

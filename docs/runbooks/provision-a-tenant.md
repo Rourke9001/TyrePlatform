@@ -306,6 +306,7 @@ platform's defaults.
   | `removal_reason_labels` | an object from each reason to its words, each text with no space at either end |
   | `damage_types` | a list of distinct damage types, text with no space at either end; the driver sees these words |
   | `reading_staleness_days`, `wear_rate_min_distance_km`, `odometer_max_daily_km`, `duplicate_inspection_min_hours`, `submitted_at_future_skew_minutes`, `inspection_max_duration_hours`, `wear_rate_alert_multiple`, `forecast_horizon_days`, `inflation_compliance_window_days` | a whole number above 0 |
+  | `forecast_band_slack` | a list of `{"min_readings", "slack_pct"}` objects: `min_readings` whole numbers of at least 2, falling strictly to a last of exactly 2, and each `slack_pct` a number above 0 and at most 100, at least the one before it. A tyre's removal range widens by `slack_pct` per cent of its months to the threshold, from the first entry its reading count reaches |
   | `tread_capture_granularity_mm` | 1.0, 0.5 or 0.1 |
   | `photo_requirement` | optional, on_exception or mandatory |
   | `photo_max_per_position` | a whole number above 0 |
