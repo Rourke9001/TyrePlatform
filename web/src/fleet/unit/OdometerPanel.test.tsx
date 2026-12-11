@@ -70,6 +70,22 @@ describe("the unit's odometer panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
+  // A field's error is tied to it only by aria-describedby, which is read
+  // when the field takes focus, so focus moves to the first field in error.
+  it("moves focus to the first field in error", async () => {
+    const user = userEvent.setup();
+    renderPanel({ latestOdometer: LATEST });
+    const odometer = screen.getByRole("textbox", { name: "Odometer" });
+    await user.type(odometer, "125 000");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(document.activeElement).toBe(odometer);
+    expect(odometer.getAttribute("aria-describedby")).toBeTruthy();
+
+    await user.clear(dateField());
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    expect(document.activeElement).toBe(dateField());
+  });
+
   // A cleared date and an odometer past what a number holds exactly are
   // refused here in the panel's words, not by the API's field text or the
   // "call support" fallback.
@@ -161,7 +177,9 @@ describe("the unit's odometer panel", () => {
     await user.click(screen.getByRole("button", { name: "Check" }));
     await screen.findByText("That is 67 km a day since then.");
     expect(container.querySelector('[aria-live="polite"]')).toBe(region);
-    expect(region?.textContent).toContain("Previous reading: 412,833 km on 21 Oct 2026, from an inspection.");
+    expect(region?.textContent).toContain(
+      "Previous reading: 412,833 km on 21 Oct 2026, from an inspection.",
+    );
   });
 
   it("drops the confirmation once a field changes", async () => {

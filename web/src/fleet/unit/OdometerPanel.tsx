@@ -80,7 +80,7 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
     record.reset();
   }
 
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const parsed = readOdometer(km);
     // The API's own words for these are field names and a format, and a
@@ -95,6 +95,14 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
     const dayError = day === "" ? "Enter the date of the reading." : null;
     setLocalError(kmError);
     setDateError(dayError);
+    // A field's error reaches a screen reader through aria-describedby,
+    // which is read when the field takes focus (Field.tsx).
+    if (dayError !== null || kmError !== null) {
+      const field = e.currentTarget.elements.namedItem(
+        dayError !== null ? "readingDate" : "odometerKm",
+      );
+      if (field instanceof HTMLElement) field.focus();
+    }
     if (kmError !== null || dayError !== null || !parsed.ok || parsed.value === undefined) return;
     record.reset();
     check.submit({ readingDate: day, odometerKm: parsed.value });
