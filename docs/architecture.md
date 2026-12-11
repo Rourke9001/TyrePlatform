@@ -230,7 +230,8 @@ for a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every
 caller composes it, most through `unitInScope`, `checkUnitInScope` or
 `lockUnitInScope` (`units.go`): the unit read, its PATCH and status write,
 its fitment, task, trip and trip-blocker reads, the unit-path writes
-(`fitTyre`, `rotateTyres`, `scheduleInspectionTask`), a nomination, which is
+(`fitTyre`, `rotateTyres`, `scheduleInspectionTask`), the odometer
+reading's check and record (`odometer.go`), a nomination, which is
 judged by its task's unit, a trip start and end, judged by the motive, the
 rig writes and the rig register, which shows a rig when any of its units is
 in scope (U149), the two composition-report writes (`observations.go`),
@@ -239,7 +240,7 @@ reads (`inspection_reads.go`), which also null another depot's addressed
 unit, and the void (`voidInspection`), which reaches the units through the
 inspection it voids, and the fleet tyres-fitted read (`onboarding.go`),
 which sums the units the list shows (FR-AUT-008, TYRE-162, TYRE-226,
-TYRE-326, TYRE-325, TYRE-286).
+TYRE-326, TYRE-325, TYRE-286, TYRE-322).
 
 `patchUnit`'s UPDATE always runs, even naming no column, because it is
 doing two further jobs beyond the edit itself. It is the existence check,

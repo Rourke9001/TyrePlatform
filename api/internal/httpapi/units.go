@@ -109,9 +109,11 @@ type unitJSON struct {
 	RemovalReasons    []string `json:"removalReasons"`
 	// The words for each reason code, tenant configuration beside the codes
 	// (FR-FIT-008, 000067); {} when the tenant has none.
-	RemovalReasonLabels map[string]string  `json:"removalReasonLabels"`
-	HasOdometer         bool               `json:"hasOdometer"`
-	Positions           []unitPositionJSON `json:"positions"`
+	RemovalReasonLabels map[string]string `json:"removalReasonLabels"`
+	HasOdometer         bool              `json:"hasOdometer"`
+	// The unit's latest odometer reading, nil when it has none (FR-IMP-015).
+	LatestOdometer *odometerReadingJSON `json:"latestOdometer"`
+	Positions      []unitPositionJSON   `json:"positions"`
 }
 
 // fitmentHistoryJSON is one row of GET /api/vehicles/{id}/fitments: every
@@ -182,14 +184,16 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	var u unitJSON
 	var vehID, configID uuid.UUID
 	var homeDepotID, operatingGroupID *uuid.UUID
+	var odoDay, odoSource *string
+	var odoKm *int64
 
 	// hasHistory mirrors TY008's own predicate (000028's
 	// reject_configuration_change_with_history) so a unit the screen shows
 	// as "has history" is exactly one the trigger would refuse to
-	// reconfigure (D4). hasOdometer is the negation of
-	// app.require_odometer_where_unit_has_one's exemption (000025): a NULL
-	// kind or TRAILER, the same exemption TY009 refuses against otherwise.
-	// Both pairs must move together.
+	// reconfigure (D4). hasOdometer is app.unit_has_odometer, which moves
+	// with app.require_odometer_where_unit_has_one's exemption (000025).
+	// The latest odometer is capture's choice: the latest day, and on a day
+	// two sources share, the higher km (capture.go's odometer read).
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.description, v.body_type, v.unit_descriptor,
 		       v.unit_kind::text, v.status::text, v.configuration_id, ac.name,
@@ -197,17 +201,27 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		       EXISTS (SELECT 1 FROM app.fitment f WHERE f.vehicle_id = v.id)
 		         OR EXISTS (SELECT 1 FROM app.inspection i WHERE i.vehicle_id = v.id)
 		         OR EXISTS (SELECT 1 FROM app.reading r WHERE r.vehicle_id = v.id),
-		       (v.unit_kind IS NOT NULL AND v.unit_kind <> 'TRAILER')
+		       app.unit_has_odometer(v.unit_kind),
+		       o.reading_date::text, o.odometer_km, o.source::text
 		  FROM `+source+` v
 		  JOIN app.axle_configuration ac ON ac.id = v.configuration_id
 		  LEFT JOIN app.operating_group og ON og.id = v.operating_group_id
 		  LEFT JOIN app.v_unit_tyres_fitted t ON t.vehicle_id = v.id
+		  LEFT JOIN LATERAL (
+		       SELECT vo.reading_date, vo.odometer_km, vo.source
+		         FROM app.vehicle_odometer_reading vo
+		        WHERE vo.vehicle_id = v.id
+		        ORDER BY vo.reading_date DESC, vo.odometer_km DESC, vo.source LIMIT 1) o ON true
 		 WHERE v.id = $1`, id).
 		Scan(&vehID, &u.FleetNumber, &u.Registration, &u.Description, &u.BodyType, &u.UnitDescriptor,
 			&u.UnitKind, &u.Status, &configID, &u.ConfigurationName,
-			&homeDepotID, &operatingGroupID, &u.OperatingGroupName, &u.TyresFitted, &u.PositionsExpected, &u.HasHistory, &u.HasOdometer)
+			&homeDepotID, &operatingGroupID, &u.OperatingGroupName, &u.TyresFitted, &u.PositionsExpected, &u.HasHistory, &u.HasOdometer,
+			&odoDay, &odoKm, &odoSource)
 	if err != nil {
 		return unitJSON{}, err
+	}
+	if odoDay != nil {
+		u.LatestOdometer = &odometerReadingJSON{ReadingDate: *odoDay, OdometerKm: *odoKm, Source: *odoSource}
 	}
 	u.ID = vehID.String()
 	u.ConfigurationID = configID.String()
