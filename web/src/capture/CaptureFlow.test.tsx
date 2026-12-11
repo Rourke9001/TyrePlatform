@@ -24,6 +24,9 @@ import {
   testQueryClient,
 } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
+import { RouteTitle } from "../shell/RouteTitle";
+import { deriveBrandTheme } from "../theme/derive";
+import { ThemeContext } from "../theme/themeContext";
 import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
@@ -249,6 +252,23 @@ describe("CaptureFlow", () => {
     // The storage alert's own retry can render at the same time (see the
     // stacked test below), so this one has to name its own action.
     expect(screen.getByRole("button", { name: /reload vehicle/i })).toBeInTheDocument();
+  });
+
+  // WCAG 2.4.2, TYRE-457: the tab names the vehicle being inspected.
+  it("names the vehicle being inspected in the document title", async () => {
+    const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
+    stubApi(201);
+    renderWithActor(
+      <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
+        <RouteTitle page="Inspection">
+          <CaptureFlow vehicleId="v1" taskId={null} />
+        </RouteTitle>
+      </ThemeContext>,
+    );
+    await waitFor(() => expect(document.title).toBe("Inspection, Sandbox Fleet"));
+    await waitFor(() =>
+      expect(document.title).toBe(`Inspection of ${context.fleetNumber}, Sandbox Fleet`),
+    );
   });
 
   // NFR-USE-010: success is stated, not implied.

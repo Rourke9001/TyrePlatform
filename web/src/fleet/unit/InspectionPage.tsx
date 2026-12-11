@@ -9,6 +9,7 @@ import {
   warningResponseLabel,
 } from "../../domain/vocabulary";
 import { formatMm, plural } from "../../format/numbers";
+import { useRecordTitle } from "../../shell/pageTitle";
 import { useTenantInstant } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -44,11 +45,15 @@ export function InspectionPage({ unitId, inspectionId }: { unitId: string; inspe
   // NFR-USE-010: the void's success is said, held here so it outlasts the
   // dialog and the page's own refetch.
   const [status, setStatus] = useState("");
+  // A 404 answers the same next time, so it stands over a copy in hand.
+  const gone = read.error instanceof ApiError && read.error.status === 404;
+  useRecordTitle(
+    !gone && read.data !== undefined ? `Inspection of ${read.data.inspection.fleetNumber}` : null,
+  );
 
   if (read.isPending) return <p className="unit-note">Loading…</p>;
 
-  // A 404 answers the same next time, so it stands over a copy in hand.
-  if (read.error instanceof ApiError && read.error.status === 404) {
+  if (gone) {
     return (
       <EmptyState
         headingLevel={2}

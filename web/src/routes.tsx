@@ -6,6 +6,7 @@ import { RequireCapability } from "./auth/RequireCapability";
 import { CaptureFlow } from "./capture/CaptureFlow";
 import { DriverHome } from "./driver/DriverHome";
 import { NotFound } from "./shell/NotFound";
+import { RouteTitle } from "./shell/RouteTitle";
 
 // Every manager page loads on its own route and never on the capture
 // route's first paint (ADR-0015, TYRE-238). CaptureFlow and DriverHome stay
@@ -60,7 +61,13 @@ function Landing() {
   const settled = useActorSettled();
   const canViewFleet = useCan("ViewFleet");
   if (!settled) return null;
-  return canViewFleet ? <Dashboard /> : <Navigate to="/my" replace />;
+  return canViewFleet ? (
+    <RouteTitle page="Dashboard">
+      <Dashboard />
+    </RouteTitle>
+  ) : (
+    <Navigate to="/my" replace />
+  );
 }
 
 // FR-INS-048's one tap into the work. The task rides in the query so capture
@@ -152,136 +159,185 @@ export function AppRoutes() {
         </p>
       }
     >
+      {/* TYRE-457, WCAG 2.4.2: every route names its page once, here, outside
+          its gate; the landing names the dashboard inside Landing, so a driver
+          passing through / never gets that title. */}
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route
           path="/fleet"
           element={
-            <RequireCapability capability="ViewFleet">
-              <VehicleList />
-            </RequireCapability>
+            <RouteTitle page="Units">
+              <RequireCapability capability="ViewFleet">
+                <VehicleList />
+              </RequireCapability>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/rigs"
           element={
-            <RequireCapability capability="ViewFleet">
-              <RigsScreen />
-            </RequireCapability>
+            <RouteTitle page="Rigs">
+              <RequireCapability capability="ViewFleet">
+                <RigsScreen />
+              </RequireCapability>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/tyres"
           element={
-            <AdminRoute capability="ManageAssets">
-              <TyreList />
-            </AdminRoute>
+            <RouteTitle page="Tyres">
+              <AdminRoute capability="ManageAssets">
+                <TyreList />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/tyres/new"
           element={
-            <AdminRoute capability="ManageAssets">
-              <ReceiveTyre />
-            </AdminRoute>
+            <RouteTitle page="Receive tyres">
+              <AdminRoute capability="ManageAssets">
+                <ReceiveTyre />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/tyres/receipts"
           element={
-            <AdminRoute capability="ManageAssets">
-              <ReceiptList />
-            </AdminRoute>
+            <RouteTitle page="Receipts">
+              <AdminRoute capability="ManageAssets">
+                <ReceiptList />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/tyres/:tyreId/history"
           element={
-            <AdminRoute capability="ManageAssets">
-              <TyreHistoryRoute />
-            </AdminRoute>
+            <RouteTitle page="Tyre">
+              <AdminRoute capability="ManageAssets">
+                <TyreHistoryRoute />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/tyres/retreads"
           element={
-            <AdminRoute capability="LogRetread">
-              <RetreadQueue />
-            </AdminRoute>
+            <RouteTitle page="Retreads">
+              <AdminRoute capability="LogRetread">
+                <RetreadQueue />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/units/:unitId"
           element={
-            <AdminRoute capability="ViewFleet">
-              <UnitRoute />
-            </AdminRoute>
+            <RouteTitle page="Unit">
+              <AdminRoute capability="ViewFleet">
+                <UnitRoute />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/units/:unitId/inspections/:inspectionId"
           element={
-            <AdminRoute capability="ViewFleet">
-              <InspectionRoute />
-            </AdminRoute>
+            <RouteTitle page="Inspection">
+              <AdminRoute capability="ViewFleet">
+                <InspectionRoute />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/fleet/fitments"
           element={
-            <RequireCapability capability="ViewFleet">
-              <FitmentList />
-            </RequireCapability>
+            <RouteTitle page="Fitments">
+              <RequireCapability capability="ViewFleet">
+                <FitmentList />
+              </RequireCapability>
+            </RouteTitle>
           }
         />
         <Route
           path="/exceptions"
           element={
-            <AdminRoute capability="ViewFleet">
-              <Exceptions />
-            </AdminRoute>
+            <RouteTitle page="Exceptions">
+              <AdminRoute capability="ViewFleet">
+                <Exceptions />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/exceptions/:exceptionId"
           element={
-            <AdminRoute capability="ViewFleet">
-              <ExceptionRoute />
-            </AdminRoute>
+            <RouteTitle page="Exception">
+              <AdminRoute capability="ViewFleet">
+                <ExceptionRoute />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/at-risk"
           element={
-            <AdminRoute capability="ViewValuation">
-              <AtRisk />
-            </AdminRoute>
+            <RouteTitle page="Value at risk">
+              <AdminRoute capability="ViewValuation">
+                <AtRisk />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/settings"
           element={
-            <AdminRoute capability="ManageConfig">
-              <FleetSettings />
-            </AdminRoute>
+            <RouteTitle page="Fleet settings">
+              <AdminRoute capability="ManageConfig">
+                <FleetSettings />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
-        <Route path="/my" element={<DriverHome />} />
-        <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
+        <Route
+          path="/my"
+          element={
+            <RouteTitle page="My inspections">
+              <DriverHome />
+            </RouteTitle>
+          }
+        />
+        <Route
+          path="/capture/:vehicleId"
+          element={
+            <RouteTitle page="Inspection">
+              <CaptureRoute />
+            </RouteTitle>
+          }
+        />
         <Route
           path="/admin/units/new"
           element={
-            <AdminRoute capability="ManageAssets">
-              <AddUnit />
-            </AdminRoute>
+            <RouteTitle page="Add a unit">
+              <AdminRoute capability="ManageAssets">
+                <AddUnit />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         <Route
           path="/admin/users/new"
           element={
-            <AdminRoute capability={["ManageUsers", "InviteDriver"]}>
-              <AddDriver />
-            </AdminRoute>
+            <RouteTitle page="Add a user">
+              <AdminRoute capability={["ManageUsers", "InviteDriver"]}>
+                <AddDriver />
+              </AdminRoute>
+            </RouteTitle>
           }
         />
         {/* The catch-all is written in both branches so a production build,
@@ -289,11 +345,32 @@ export function AppRoutes() {
             nothing behind in the entry chunk the capture budget gates. */}
         {galleries ? (
           <>
-            <Route path="/dev/design" element={<galleries.Design />} />
-            <Route path="*" element={<NotFound />} />
+            <Route
+              path="/dev/design"
+              element={
+                <RouteTitle page="Design gallery">
+                  <galleries.Design />
+                </RouteTitle>
+              }
+            />
+            <Route
+              path="*"
+              element={
+                <RouteTitle page="Not found">
+                  <NotFound />
+                </RouteTitle>
+              }
+            />
           </>
         ) : (
-          <Route path="*" element={<NotFound />} />
+          <Route
+            path="*"
+            element={
+              <RouteTitle page="Not found">
+                <NotFound />
+              </RouteTitle>
+            }
+          />
         )}
       </Routes>
     </Suspense>

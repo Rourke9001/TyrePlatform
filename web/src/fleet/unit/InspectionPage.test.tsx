@@ -6,6 +6,7 @@ import { InspectionPage } from "./InspectionPage";
 import { unitInspectionKey } from "./queryKeys";
 import type { InspectionDetail } from "../../api/inspections";
 import { forceMatchMedia } from "../../test/media";
+import { TEST_TENANT, withTitle } from "../../test/routeTitle";
 import {
   inspectionDetail,
   inspectionReading,
@@ -750,17 +751,20 @@ describe("the inspection page", () => {
       ),
     );
     const client = testQueryClient();
-    renderWithActor(<InspectionPage unitId="u9" inspectionId="i1" />, {
+    renderWithActor(withTitle("Inspection", <InspectionPage unitId="u9" inspectionId="i1" />), {
       capabilities: ["ViewFleet"],
       withRouter: true,
       client,
     });
     await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(document.title).toBe(`Inspection of LINK-6, ${TEST_TENANT}`));
 
     gone = true;
     await act(() => client.refetchQueries());
     expect(await screen.findByText("This inspection is not on this unit.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Readings" })).toBeNull();
+    // TYRE-457: the title stops naming an inspection the page says is gone.
+    await waitFor(() => expect(document.title).toBe(`Inspection, ${TEST_TENANT}`));
   });
 });
 

@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import type { Money } from "../../api/money";
 import { renderWithActor, respond, tyreHistoryEntry, tyreHistoryRecord } from "../../test/fixtures";
+import { TEST_TENANT, withTitle } from "../../test/routeTitle";
 import { TyreHistoryPage } from "./TyreHistoryPage";
 
 function renderPage() {
-  return renderWithActor(<TyreHistoryPage tyreId="t1" />, {
+  return renderWithActor(withTitle("Tyre", <TyreHistoryPage tyreId="t1" />), {
     capabilities: ["ManageAssets", "ViewValuation"],
     withRouter: true,
   });
@@ -71,6 +72,8 @@ describe("one tyre's history", () => {
       "/fleet/tyres",
     );
     expect(fetch).toHaveBeenCalledTimes(1);
+    // TYRE-457: the title never names a tyre the page says is not there.
+    await waitFor(() => expect(document.title).toBe(`Tyre, ${TEST_TENANT}`));
   });
 
   it("answers a malformed id the same way, without retrying", async () => {

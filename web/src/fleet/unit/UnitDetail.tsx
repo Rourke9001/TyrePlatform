@@ -7,6 +7,7 @@ import { getDevTenantId } from "../../api/devTenant";
 import { fetchUnit, fetchUnitFitments } from "../../api/units";
 import { useCan } from "../../auth/actorContext";
 import { severityLabel } from "../../domain/vocabulary";
+import { useRecordTitle } from "../../shell/pageTitle";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -46,6 +47,7 @@ export function UnitDetail({ unitId }: { unitId: string }) {
     queryFn: () => fetchUnitFitments(unitId),
   });
   const condition = useUnitCondition(unitId);
+  useRecordTitle(unit.isSuccess ? `Unit ${unit.data.fleetNumber}` : null);
 
   if (unit.isPending) return <p className="unit-note">Loading…</p>;
 
