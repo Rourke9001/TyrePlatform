@@ -55,12 +55,17 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
       setChecked(result);
     },
   });
+  // The write clears only the reading it recorded: what was typed while it
+  // was in flight is the manager's next reading.
   const record = useFormMutation({
-    mutate: (reading: Reading) => recordOdometerReading(unit.id, reading),
+    mutate: (reading: Reading) => recordOdometerReading(unit.id, reading).then(() => reading),
     invalidate: [unitKey(unit.id)],
-    onSuccess: () => {
-      setChecked(null);
-      setKm("");
+    onSuccess: (reading) => {
+      setChecked((c) => (c?.reading === reading ? null : c));
+      setKm((typed) => {
+        const now = readOdometer(typed);
+        return now.ok && now.value === reading.odometerKm ? "" : typed;
+      });
     },
   });
 

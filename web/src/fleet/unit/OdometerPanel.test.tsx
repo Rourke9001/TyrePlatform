@@ -99,6 +99,31 @@ describe("the unit's odometer panel", () => {
       "/api/vehicles/u9/odometer-readings",
     );
     expect(sentBody(1)).toEqual({ readingDate: day, odometerKm: 412900 });
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Odometer" }).value).toBe("");
+  });
+
+  // What the manager types while a reading is being recorded is the next
+  // reading; the write's success clears only the one it recorded.
+  it("keeps an odometer typed while the reading was being recorded", async () => {
+    let recorded: (r: Response) => void = () => undefined;
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(respond(200, { previous: null, kmPerDay: null }))
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          recorded = resolve;
+        }),
+      );
+    const user = userEvent.setup();
+    renderPanel({ latestOdometer: null });
+    const odometer = screen.getByRole<HTMLInputElement>("textbox", { name: "Odometer" });
+    await user.type(odometer, "5000");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await user.click(await screen.findByRole("button", { name: "Record this reading" }));
+    await user.clear(odometer);
+    await user.type(odometer, "5200");
+    recorded(new Response(null, { status: 204 }));
+    expect((await screen.findByRole("status")).textContent).toBe("The reading was recorded.");
+    expect(odometer.value).toBe("5200");
   });
 
   it("drops the confirmation once a field changes", async () => {
