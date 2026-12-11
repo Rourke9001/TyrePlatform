@@ -69,7 +69,7 @@ promotion, `git push origin origin/develop:main`, into CONTRIBUTING.md.
 PR #34 (29 Aug 2026) promoted through the merge button anyway. GitHub
 rebase-merged it, which is linear and fast-forward, so ruleset 21133437 let
 it through. It rewrote 44 hashes, and the repository's delete-on-merge
-setting then deleted `develop` (`docs/lessons.md`, 31 Aug 2026). Ruleset
+setting then deleted `develop`. Ruleset
 21929055 ("Protect develop from deletion") followed on 31 Aug.
 
 The gap is still open, and nothing refuses a pull request into `main`. The

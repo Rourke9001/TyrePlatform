@@ -1,5 +1,5 @@
-// DEV ONLY: mirrors the API's dev actor resolver; the real tenant arrives
-// via the IdP (TYRE-2). Guarded by import.meta.env.DEV. localStorage wins
+// DEV ONLY: mirrors the API's dev actor resolver; a signed-in session takes
+// its tenant from the token (ADR-0016). Guarded by import.meta.env.DEV. localStorage wins
 // over the env default so the switcher (TYRE-28) can flip tenants without a
 // rebuild.
 

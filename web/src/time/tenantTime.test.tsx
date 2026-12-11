@@ -138,9 +138,9 @@ describe("useTenantDate", () => {
     expect(result.current(instant)).toBe("14 Mar 2026");
   });
 
-  // Staging 401s everyone until TYRE-2 (TYRE-95): when /api/me has failed
-  // the UTC fallback never lifts, so the date must say it is provisional
-  // rather than read a day out with full confidence.
+  // When /api/me has failed (TYRE-95), the UTC fallback never lifts, so the
+  // date must say it is provisional rather than read a day out with full
+  // confidence.
   it("marks the date provisional once the actor request has errored", () => {
     const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(null, true) });
     expect(result.current(instant)).toBe("14 Mar 2026 (UTC)");
@@ -224,9 +224,9 @@ describe("useTenantInstant", () => {
     expect(result.current(instant)).toMatch(/^21 Sept? 2026 20:10$/);
   });
 
-  // Staging 401s everyone until TYRE-2 (TYRE-95): when /api/me has failed
-  // the UTC fallback never lifts, so the instant must say it is provisional
-  // rather than read the time out with full confidence.
+  // When /api/me has failed (TYRE-95), the UTC fallback never lifts, so the
+  // instant must say it is provisional rather than read the time out with
+  // full confidence.
   it("marks the instant provisional once the actor request has errored", () => {
     const { result } = renderHook(() => useTenantInstant(), { wrapper: withActor(null, true) });
     expect(result.current(instant)).toMatch(/^22 Sept? 2026 07:10 \(UTC\)$/);

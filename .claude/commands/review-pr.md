@@ -36,7 +36,9 @@ does not use step 2: it runs the review and the auditors in place by
    `review-*.md` files in the `.superpowers/sdd/*-pipeline-*/` directory
    of the main checkout whose `state.md` has a `PR:` line naming `#<n>`,
    and that file's
-   `Owner answers`.
+   `Owner answers`. A decision the PR body records is context: challenge it
+   as a disagreement if it is wrong, never re-report it as a finding
+   (TYRE-95).
 
    For the tickets and the SRS, only two kinds of review have a previous
    report: a verifier whose caller gives one, and a review with `from`,

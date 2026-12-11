@@ -6,8 +6,9 @@ Business rules belong in `db/`.
 ## Stack
 
 `net/http` + `chi` + `pgx`. **No ORM, no web framework.** The ORM ban is not
-taste: RLS needs `SET LOCAL app.tenant_id` bound to the same transaction as the
-queries, and an ORM's connection pooling actively hides which connection a
+taste: RLS needs `app.tenant_id` bound transaction-locally (`set_config(...,
+true)`, never `SET LOCAL`, which cannot take a bind parameter) in the same
+transaction as the queries, and an ORM's connection pooling actively hides which connection a
 query lands on. That is the one bug in this product that is existential.
 
 ## The pattern every handler follows
