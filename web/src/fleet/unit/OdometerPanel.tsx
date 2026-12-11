@@ -199,7 +199,11 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
         )}
       </div>
 
-      {record.isSuccess && <p role="status">The reading was recorded.</p>}
+      {/* Mounted empty for the same reason, and hidden until then so it
+          takes no room in the card. */}
+      <p role="status" className={record.isSuccess ? undefined : "tr-vh"}>
+        {record.isSuccess ? "The reading was recorded." : null}
+      </p>
       {error !== null && <p role="alert">{refusalMessage(error, ODOMETER_WORDING)}</p>}
     </Card>
   );

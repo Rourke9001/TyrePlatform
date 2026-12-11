@@ -132,7 +132,9 @@ describe("the unit's odometer panel", () => {
     expect(sentBody(0)).toEqual({ readingDate: day, odometerKm: 412900 });
 
     await user.click(screen.getByRole("button", { name: "Record this reading" }));
-    expect((await screen.findByRole("status")).textContent).toBe("The reading was recorded.");
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toBe("The reading was recorded.");
+    });
     expect(requestedUrl(vi.mocked(fetch).mock.calls[1][0])).toBe(
       "/api/vehicles/u9/odometer-readings",
     );
@@ -160,7 +162,9 @@ describe("the unit's odometer panel", () => {
     await user.clear(odometer);
     await user.type(odometer, "5200");
     recorded(new Response(null, { status: 204 }));
-    expect((await screen.findByRole("status")).textContent).toBe("The reading was recorded.");
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toBe("The reading was recorded.");
+    });
     expect(odometer.value).toBe("5200");
   });
 
@@ -206,6 +210,25 @@ describe("the unit's odometer panel", () => {
     expect(region?.textContent).toContain(
       "Previous reading: 412,833 km on 21 Oct 2026, from an inspection.",
     );
+  });
+
+  // The success is announced only if its region is on the page before the
+  // write answers (NFR-USE-010).
+  it("announces the recorded reading through a status region already on the page", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(respond(200, { previous: null, kmPerDay: null }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const user = userEvent.setup();
+    renderPanel({ latestOdometer: null });
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "5000");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await user.click(await screen.findByRole("button", { name: "Record this reading" }));
+    await waitFor(() => {
+      expect(region.textContent).toBe("The reading was recorded.");
+    });
+    expect(screen.getByRole("status")).toBe(region);
   });
 
   it("drops the confirmation once a field changes", async () => {
