@@ -148,6 +148,22 @@ describe("the unit's odometer panel", () => {
     expect(odometer.value).toBe("5200");
   });
 
+  // A live region is announced when its content changes, not when it is
+  // mounted with it, so the region is there before the check answers.
+  it("announces the confirmation through a live region already on the page", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { previous: LATEST, kmPerDay: 67 }));
+    const user = userEvent.setup();
+    const { container } = renderPanel({ latestOdometer: LATEST });
+    const region = container.querySelector('[aria-live="polite"]');
+    expect(region).not.toBeNull();
+    expect(region?.textContent).toBe("");
+    await user.type(screen.getByRole("textbox", { name: "Odometer" }), "412900");
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("That is 67 km a day since then.");
+    expect(container.querySelector('[aria-live="polite"]')).toBe(region);
+    expect(region?.textContent).toContain("Previous reading: 412,833 km on 21 Oct 2026, from an inspection.");
+  });
+
   it("drops the confirmation once a field changes", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, { previous: null, kmPerDay: null }));
     const user = userEvent.setup();
