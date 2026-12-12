@@ -14,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	// Aliased: package httpapi declares its own require (docs/lessons.md, 2026-08-28).
 	req "github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/reqlog"
 )
 
 type stubResolver struct {
@@ -48,7 +50,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	slog.SetDefault(reqlog.NewJSONLogger(&buf))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return &buf
 }

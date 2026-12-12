@@ -92,6 +92,7 @@ func requireActor(resolver ActorResolver, trustedProxyHops int) func(http.Handle
 				// address the rate limiter and the refusal log resolve, normalised
 				// for inet (FR-AUD-002, NFR-SEC-007).
 				id.Source = sourceAddr(client)
+				noteTenant(ctx, id.TenantID)
 				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, identityKey{}, id)))
 				return
 			}
