@@ -644,9 +644,11 @@ sections 4.3, 4.4 and 6; U241).
    be The daily job's `ag-tyre-owner` and `alert-tyre-daily-job-prod`. One
    apply serves both records. If that record's apply has already run from
    this checkout, the three lines above are live and this what-if shows
-   none of them: skip to step 2's listings and storage read. Anything else
-   stops, and so does a refusal of the role definition: post it on
-   TYRE-438.
+   none of them: skip to step 2's listings and storage read. From a commit
+   that carries TYRE-507, that change includes a Create of
+   `alert-tyre-api-errors-<env>` when no earlier apply made it, read as
+   The API error alert says. Anything else stops, and so does a refusal of
+   the role definition: post it on TYRE-438.
 
 2. **Apply.** Bring-up step 4's apply block. If it fails with
    `RoleDefinitionDoesNotExist`, the new definition has not reached every
@@ -1185,6 +1187,129 @@ A failure line names its tenant, step and SQLSTATE or Go type, never the
 error's text (NFR-PRV-007). Lines reach the workspace a few minutes after
 they are written.
 
+## The API error alert (TYRE-507)
+
+The API writes one `request` line per request and tags every line a request
+writes with its `request_id`, which it also returns as `X-Request-Id`. A
+handler's panic answers the envelope's 500 and is logged. A rule,
+`alert-tyre-api-errors-<env>`, emails the owner within minutes of any
+`ERROR` line from `ca-api-<env>` (NFR-OBS-001, NFR-OBS-003,
+`docs/architecture.md`, Observability). It emails the group `ag-tyre-owner`
+that The daily job made, and it needs no new input.
+
+Run these on staging, in order, once the merge's deploy is green. Every
+command below reads `ENV` and `RG` from a shell that ran **Before anything**.
+
+1. **The request id reaches the log.** This is the only proof that `serve()`
+   installs `reqlog`'s handler and that the ingress passes the header
+   through. No Go test reaches `serve()`, which reads the environment and
+   connects to the database before it serves, so the gap between the merge
+   and this step is known.
+
+   ```bash
+   fqdn=$(az containerapp show -g $RG -n ca-api-$ENV --query properties.configuration.ingress.fqdn -o tsv)
+   echo "fqdn=$fqdn"   # must be non-empty
+   curl -s -o /dev/null -D - "https://$fqdn/api/me" | grep -i '^x-request-id'   # X-Request-Id: <uuid>
+   ```
+
+   After a few minutes for ingestion, part 4's query by that id shows two
+   lines carrying it: a `request` line with `status` 401 and `route`
+   `/api/*`, and `refusing an unidentified request`.
+
+   - **If the header is missing**, first check that `/readyz`'s `sha` is the
+     merge's: an older build sends none. If the `sha` is right, the ingress
+     dropped the header. Stop, and post the headers on TYRE-507.
+   - **If the query by the id finds nothing after ten minutes**, read the
+     newest `request` line with `route` `/api/*` and `status` 401 from that
+     minute. A `request_id` that differs from the header means the ingress
+     rewrote the header. No `request_id` at all means `serve()` did not
+     install the handler. Either stops: post the output on TYRE-507.
+2. **The platform apply.** Bring-up step 4's block in what-if form first.
+   Beyond staging's noise list, expect exactly one Create,
+   `alert-tyre-api-errors-staging`; anything else stops. Then bring-up
+   step 4's apply.
+3. **Fire it once on staging.** The check makes a revision that fails at
+   startup, so the live revision keeps serving while one `ERROR` line is
+   written.
+   1. Read what serves, and write down the `sha` and `revision`:
+
+      ```bash
+      fqdn=$(az containerapp show -g $RG -n ca-api-$ENV --query properties.configuration.ingress.fqdn -o tsv)
+      live=$(az containerapp show -g $RG -n ca-api-$ENV --query properties.latestReadyRevisionName -o tsv)
+      echo "fqdn=$fqdn live=$live"   # both must be non-empty
+      curl -s "https://$fqdn/readyz"; echo   # note its sha and revision
+      ```
+   2. Make a revision that fails at startup:
+
+      ```bash
+      [ "$ENV" = staging ] && az containerapp update -g $RG -n ca-api-$ENV \
+        --set-env-vars TRUSTED_PROXY_HOPS=not-a-number \
+        --revision-suffix t507-bad-$(date +%m%d%H%M) -o none
+      ```
+   3. Confirm the live revision still serves, by `/readyz`'s `revision` and
+      `latestReadyRevisionName`, never by `trafficWeight`
+      (`docs/lessons.md`, 2026-10-11). The listing shows the new revision
+      failing:
+
+      ```bash
+      curl -s "https://$fqdn/readyz"; echo   # revision still the one written down
+      az containerapp revision list -g $RG -n ca-api-$ENV \
+        --query "[].{name:name, active:properties.active, running:properties.runningState, health:properties.healthState}" -o table
+      ```
+   4. Read the bad revision's line with part 4's query, which shows `msg`
+      `parsing TRUSTED_PROXY_HOPS` at level `ERROR`.
+   5. Wait for the alert's email, within about 15 minutes of the line.
+   6. Set the variable back, and poll until `latestReadyRevisionName` is the
+      new revision and `/readyz` names it with the `sha` written down in
+      step 1:
+
+      ```bash
+      [ "$ENV" = staging ] && az containerapp update -g $RG -n ca-api-$ENV \
+        --set-env-vars TRUSTED_PROXY_HOPS=1 \
+        --revision-suffix t507-good-$(date +%m%d%H%M) -o none
+      az containerapp show -g $RG -n ca-api-$ENV --query properties.latestReadyRevisionName -o tsv
+      curl -s "https://$fqdn/readyz"; echo   # the new revision, the sha written down in step 1
+      ```
+   7. The "resolved" email follows once the line has left the 15-minute
+      window and the rule's next evaluations find none: allow the hour
+      (learn.microsoft.com/azure/azure-monitor/alerts/alerts-create-log-alert-rule,
+      Automatically resolve alerts).
+4. **The read.** The last two hours of the API's `ERROR` lines, parsed as the
+   alert parses them:
+
+   ```bash
+   wsid=$(az monitor log-analytics workspace show -g $RG -n log-tyre-$ENV --query customerId -o tsv)
+   echo "wsid=$wsid"   # must be non-empty
+   az monitor log-analytics query -w "$wsid" -o table --analytics-query "ContainerAppConsoleLogs_CL | where TimeGenerated > ago(2h) | where ContainerAppName_s == 'ca-api-$ENV' | extend entry = parse_json(Log_s) | where tostring(entry.level) == 'ERROR' | project TimeGenerated, msg = tostring(entry.msg), request_id = tostring(entry.request_id), route = tostring(entry.route), status = entry.status, sqlstate = tostring(entry.sqlstate), constraint = tostring(entry.constraint), error_type = tostring(entry.error_type), panic_type = tostring(entry.panic_type), panic = tostring(entry.panic) | order by TimeGenerated asc"
+   ```
+
+   The lines of one request, by the id from its `X-Request-Id` header or an
+   `ERROR` line above:
+
+   ```bash
+   rid=<the request id>
+   az monitor log-analytics query -w "$wsid" -o table --analytics-query "ContainerAppConsoleLogs_CL | where TimeGenerated > ago(2h) | where ContainerAppName_s == 'ca-api-$ENV' | extend entry = parse_json(Log_s) | where tostring(entry.request_id) == '$rid' | project TimeGenerated, level = tostring(entry.level), msg = tostring(entry.msg), route = tostring(entry.route), status = entry.status | order by TimeGenerated asc"
+   ```
+
+   Besides a 500, these fire the alert:
+   - a startup that fails;
+   - an identity provider configured wrongly;
+   - the after-event exception pass failing;
+   - a panic;
+   - the bearer key set's background refresh failing (`Failed to refresh HTTP
+     JWK Set from remote HTTP resource.`, written by keyfunc and carrying no
+     `request_id`). A transient failure sends two emails, fired and then
+     resolved. One that persists is the only line a key-set outage writes.
+
+   A client that stops reading a response is logged as `writing response` at
+   `WARN` and fires nothing. No line carries the error's text or a person
+   (NFR-PRV-007), and lines reach the workspace a few minutes after they are
+   written.
+5. **Production.** The template applies whole, so `alert-tyre-api-errors-prod`
+   is a Create in the first production platform apply run from a commit that
+   carries TYRE-507. It sits beside whatever that apply's own step expects,
+   and is accepted there. No firing check runs on production.
+
 ## Photographs' storage role (TYRE-152)
 
 The API writes and reads photographs as its own identity, through
@@ -1256,8 +1381,10 @@ Run it once per environment:
    on `crtyrestaging` (deployment `acr-pull-migrate-<env>` in
    `rg-tyre-staging`) and its `Key Vault Secrets User` on `kv-tyre-<env>`,
    and a Modify of `TyrePlatform deploy <env>` that adds
-   `Microsoft.App/jobs/start/action` and changes its description. Anything
-   else stops: read it before applying.
+   `Microsoft.App/jobs/start/action` and changes its description. From a
+   commit that carries TYRE-507 that includes a Create of
+   `alert-tyre-api-errors-<env>` when no earlier apply made it, read as
+   The API error alert says. Anything else stops: read it before applying.
 2. **Apply.** Bring-up step 4's apply block, then its two listings.
 3. **The migration identity's roles:**
 

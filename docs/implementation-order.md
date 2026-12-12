@@ -320,9 +320,13 @@ Promote to production, holds each step; in order:
 5. The migration job's platform apply (`id-tyre-migrate-prod`, TYRE-434)
    before the first promotion that carries #275. From then on each deploy
    migrates production first (ADR-0028).
-6. The production release row.
+6. The API error alert (TYRE-507): bring-up step 4's what-if and apply, from
+   a commit that carries it, when no earlier step's apply has created
+   `alert-tyre-api-errors-prod`; `docs/runbooks/environment-release.md`,
+   The API error alert.
+7. The production release row.
 
-TYRE-152's, 268's and 434's steps belong to tickets that are Done, so this
+TYRE-152's, 268's, 434's and 507's steps belong to tickets that are Done, so this
 list and the runbook are their only record until TYRE-321 carries them.
 TYRE-243's email sender domain needs the platform domain, which the team
 registers outside Jira.
