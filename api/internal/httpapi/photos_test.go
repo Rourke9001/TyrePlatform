@@ -274,8 +274,8 @@ func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	}
 }
 
-// net/http recovers a handler's panic and serves on, so a panic inside the
-// store write must give its upload slot back (D4's rider).
+// recoverPanics answers a handler's panic and the server serves on, so a
+// panic inside the store write must give its upload slot back (D4's rider).
 func TestPhotoUploadPanicReleasesItsSlot(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -283,13 +283,13 @@ func TestPhotoUploadPanicReleasesItsSlot(t *testing.T) {
 	ms := newMemStore()
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 
+	captureLog(t)
 	ms.mu.Lock()
 	ms.panics = true
 	ms.mu.Unlock()
-	for i := range 3 {
-		require.Panics(t, func() {
-			putPhoto(t, h, f, f.Driver, uuid.New(), f.Horse, f.LeftPos, jpeg(16))
-		}, "upload %d", i+1)
+	for range 3 {
+		requireRefusal(t, putPhoto(t, h, f, f.Driver, uuid.New(), f.Horse, f.LeftPos, jpeg(16)),
+			http.StatusInternalServerError, "internal")
 	}
 	ms.mu.Lock()
 	ms.panics = false

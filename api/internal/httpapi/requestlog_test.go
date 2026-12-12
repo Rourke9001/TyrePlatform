@@ -3,11 +3,15 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -15,6 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
+	"tyreplatform/api/internal/bearer"
+	"tyreplatform/api/internal/bearer/bearertest"
 	"tyreplatform/api/internal/httpapi"
 	"tyreplatform/api/internal/reqlog"
 )
@@ -232,4 +238,139 @@ func TestProbesAreLoggedOnlyWhenTheyFail(t *testing.T) {
 	require.Equal(t, "WARN", line["level"])
 	require.Equal(t, "/readyz", line["route"])
 	require.Equal(t, float64(http.StatusServiceUnavailable), line["status"])
+}
+
+// panicResolver panics from Identify, the first thing requireActor calls, so
+// a test can put any value in front of the recovery.
+type panicResolver struct{ value func(*http.Request) any }
+
+func (p panicResolver) Identify(_ context.Context, r *http.Request) (httpapi.Identity, error) {
+	panic(p.value(r))
+}
+
+// Check 4.
+func TestAPanicAnswersTheEnvelopesInternalError(t *testing.T) {
+	t.Run("a string value", func(t *testing.T) {
+		h := httpapi.New(nil, panicResolver{value: func(*http.Request) any { return "boom-507" }})
+		c := captureRequestLog(t)
+		rec := serve(h, http.MethodGet, "/api/me", nil)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		require.JSONEq(t, `{"code":"internal","message":"internal error"}`, rec.Body.String())
+		// securityHeaders sits inside the recovery.
+		require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+		rid := rec.Header().Get("X-Request-Id")
+		require.NotEmpty(t, rid)
+
+		lines := logLines(t, c)
+		panics := linesNamed(lines, "handler panicked")
+		require.Len(t, panics, 1, c.String())
+		require.Equal(t, "ERROR", panics[0]["level"])
+		require.Equal(t, rid, panics[0]["request_id"])
+		require.Equal(t, "string", panics[0]["panic_type"])
+		require.NotContains(t, panics[0], "panic")
+		require.Contains(t, panics[0]["stack"], "panicResolver.Identify")
+		reqLine := linesNamed(lines, "request")
+		require.Len(t, reqLine, 1)
+		require.Equal(t, "ERROR", reqLine[0]["level"])
+		require.Equal(t, float64(500), reqLine[0]["status"])
+		require.NotContains(t, c.String(), "boom-507")
+	})
+
+	t.Run("a runtime error", func(t *testing.T) {
+		h := httpapi.New(nil, panicResolver{value: func(r *http.Request) any {
+			var none []int
+			return none[len(r.URL.Path)]
+		}})
+		c := captureRequestLog(t)
+		rec := serve(h, http.MethodGet, "/api/me", nil)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		panics := linesNamed(logLines(t, c), "handler panicked")
+		require.Len(t, panics, 1, c.String())
+		require.Equal(t, "runtime.boundsError", panics[0]["panic_type"])
+		require.Contains(t, panics[0]["panic"], "index out of range")
+	})
+
+	// net/http's own abort is not a fault and writes nothing.
+	t.Run("http.ErrAbortHandler", func(t *testing.T) {
+		h := httpapi.New(nil, panicResolver{value: func(*http.Request) any { return http.ErrAbortHandler }})
+		c := captureRequestLog(t)
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+		require.PanicsWithValue(t, http.ErrAbortHandler, func() { h.ServeHTTP(rec, r) })
+		require.Empty(t, c.String())
+	})
+}
+
+// Check 6.
+func TestNoLineCarriesTheTokenCookieQueryOrBody(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "reqlog-secrets")
+	userID := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+	subject := linkSubject(t, ctx, admin, userID)
+	idp := bearertest.New(t)
+	claims := idp.Claims(subject, tenantID)
+	claims["email"] = "mk507-email@example.invalid"
+	token := idp.Mint(t, claims)
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+	badToken := parts[0] + "." + parts[1] + "." + base64.RawURLEncoding.EncodeToString([]byte("mk507-signature"))
+
+	resolver := bearer.New(idp.Config())
+	t.Cleanup(resolver.Close)
+	body := fmt.Sprintf(`{"email":"mk507-body-%s@example.invalid","displayName":"mk507 body person","role":"DRIVER"}`, uuid.NewString()[:8])
+	send := func(h http.Handler, bearerToken string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/users?mk507q=mk507-query", strings.NewReader(body))
+		r.Header.Set(bearer.HeaderName, "Bearer "+bearerToken)
+		r.Header.Set("Cookie", "session=mk507-cookie")
+		r.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	requireClean := func(t *testing.T, c *logCapture, status int, forbidden ...string) {
+		t.Helper()
+		var found bool
+		for _, l := range linesNamed(logLines(t, c), "request") {
+			if l["status"] == float64(status) {
+				found = true
+			}
+		}
+		require.True(t, found, "a request line with status %d: %s", status, c.String())
+		for _, f := range append([]string{"mk507", token, parts[1], parts[2], badToken}, forbidden...) {
+			require.NotContains(t, c.String(), f)
+		}
+	}
+
+	t.Run("2xx", func(t *testing.T) {
+		c := captureRequestLog(t)
+		rec := send(httpapi.New(s, resolver), token)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		requireClean(t, c, http.StatusCreated)
+	})
+
+	t.Run("a refusal", func(t *testing.T) {
+		c := captureRequestLog(t)
+		rec := send(httpapi.New(s, resolver), badToken)
+		require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+		requireClean(t, c, http.StatusUnauthorized)
+		refusals := linesNamed(logLines(t, c), "refusing an unidentified request")
+		require.Len(t, refusals, 1, c.String())
+		// The key id is logged by design (spec check 6), and the refusal
+		// line is joined to its request line by the id (D2).
+		require.Equal(t, bearertest.Kid, refusals[0]["kid"])
+		require.Equal(t, rec.Header().Get("X-Request-Id"), refusals[0]["request_id"])
+	})
+
+	t.Run("a panic", func(t *testing.T) {
+		h := httpapi.New(s, panicResolver{value: func(r *http.Request) any {
+			raw, _ := io.ReadAll(r.Body)
+			return strings.Join([]string{r.Header.Get(bearer.HeaderName), r.Header.Get("Cookie"), r.URL.RawQuery, string(raw)}, " ")
+		}})
+		c := captureRequestLog(t)
+		rec := send(h, token)
+		require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+		requireClean(t, c, http.StatusInternalServerError, body)
+	})
 }
