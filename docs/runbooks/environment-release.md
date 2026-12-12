@@ -1307,9 +1307,13 @@ command below reads `ENV` and `RG` from a shell that ran **Before anything**.
    `WARN` with `client_left` and answered `499`. A photograph store write
    that fails, the store down or the upload abandoned, is logged as `writing
    a photograph to the store` at `WARN` and answered `503`, as a dependency
-   is, and fires nothing either. No line carries the error's text or a
-   person (NFR-PRV-007), and lines reach the workspace a few minutes after
-   they are written.
+   is, and fires nothing either. The request line and the actor
+   transaction's 500 lines (`actor setup failed`, `actor transaction
+   failed`) carry neither the error's text nor a person (NFR-PRV-007). Other
+   lines can carry more: the identity provider's `ERROR` line carries the
+   client address and both issuers, and keyfunc's refresh line is the
+   library's own text. Lines reach the workspace a few minutes after they
+   are written.
 5. **Production.** The template applies whole, so `alert-tyre-api-errors-prod`
    is a Create in the first production platform apply run from a commit that
    carries TYRE-507. It sits beside whatever that apply's own step expects,
