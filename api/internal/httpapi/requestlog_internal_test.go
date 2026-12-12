@@ -36,7 +36,7 @@ func TestRequestLevelSplitsTheFiveHundreds(t *testing.T) {
 	}
 }
 
-// Review focus 5: net/http sends 200 when a handler writes nothing.
+// net/http sends 200 when a handler writes nothing.
 func TestAHandlerThatWritesNothingIsLoggedAs200(t *testing.T) {
 	buf := captureLog(t)
 	h := logRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -48,8 +48,8 @@ func TestAHandlerThatWritesNothingIsLoggedAs200(t *testing.T) {
 	req.Equal(t, float64(200), lines[0]["status"])
 }
 
-// Review focus 1: uploadPhoto ignores http.ErrNotSupported by design, so a
-// wrapper that hid the real writer would drop the deadline in silence.
+// uploadPhoto ignores http.ErrNotSupported by design (photos.go), so a wrapper
+// that hid the real writer would drop its read deadline in silence.
 func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rc := http.NewResponseController(w)
@@ -97,7 +97,7 @@ func TestAPanicAfterTheStatusIsWrittenWritesNothingMore(t *testing.T) {
 	req.Equal(t, float64(http.StatusAccepted), requests[0]["status"])
 }
 
-// Decision 3: recoverPanics wraps the writer itself when nothing ahead of it did.
+// With no wrapped writer ahead of it, recoverPanics wraps the writer itself.
 func TestRecoverPanicsAloneAnswersTheEnvelope(t *testing.T) {
 	captureLog(t)
 	h := recoverPanics(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("alone") }))

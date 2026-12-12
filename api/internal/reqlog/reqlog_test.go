@@ -11,7 +11,6 @@ import (
 	"tyreplatform/api/internal/reqlog"
 )
 
-// lines decodes one JSON object per line the logger wrote.
 func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 	t.Helper()
 	var out []map[string]any
