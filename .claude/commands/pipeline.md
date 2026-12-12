@@ -336,8 +336,10 @@ costs a fix round, TYRE-498, U258) with:
 > dispatch a subagent or run `/code-review`; a teammate cannot collect it:
 > the result is lost (ADR-0023). Research the code yourself. Report the
 > plan path and stop. The lead will then send you red-team findings and
-> rulings: fix each finding in the plan, or reply with why you dispute it,
-> and apply each ruling. Report what you changed.
+> rulings: fix each finding in the plan by changing what it builds or
+> tests, or reply with why you dispute it, and apply each ruling. A
+> ticket, a Known gaps line or a reworded description never closes a bug
+> (U191, U301). Report what you changed.
 
 For a bundle, the prompt instead asks for one short plan per key (for a Minors left open ticket, one per line), each
 under its key or line, in `<state dir>/small-fix-plan.md`, written for the PR body.
@@ -353,9 +355,10 @@ For round r = 1, 2, 3:
    ADR-0023's lead spike proved, and the one `/ticket` uses. Give it the
    spec path, the plan path and `<keys>`, as `/ticket` does. From round 2
    on, add every earlier Critical and Important finding, each marked fixed
-   (with what changed), ruled (with the owner ruling's U-number) or
-   "lead's ruling (<source>)". A ruled finding is not a finding again
-   unless the agent shows the ruling itself is wrong. A dispatch that
+   (with what changed), ruled (with the owner ruling's U-number),
+   "lead's ruling (<source>)" or "for review 0". A ruled
+   finding, or one sent to review 0, is not a finding again unless the
+   agent shows the ruling or the class itself is wrong. A dispatch that
    returns nothing, says the request was declined, or gives no verdict
    (`EXECUTE`, `EXECUTE AFTER FIXES` or `REPLAN`) after its report on each
    item, where the agent file puts it, is dispatched again once. A verdict
@@ -367,23 +370,38 @@ For round r = 1, 2, 3:
 2. Record its verdict and its findings by severity in the state file, with
    `second dispatch` after the round number when the second dispatch gave
    them.
-3. Send every Critical and Important finding to `planner`, and wait for its
-   reply (Waiting for a teammate's message). Sort each one
-   the planner disputes or cannot close as product or engineering, as in
-   Spec. Rule an engineering dispute yourself with a source (a URL or
-   `file:line`), record it under "Lead's rulings" in the state file, and
-   send it to `planner`; it takes no U-number. A product dispute is a stop
-   (Red-team dispute): show the finding, the planner's position and the
-   options. Propose one past the highest U-number you can find
+3. Send every Critical and Important finding, and every `introduced` or
+   `on-path` Minor bug, to `planner`, except an `unrelated` bug. Record
+   each `unrelated` bug, at any severity and once only, with its evidence,
+   under `for review 0` on the state file's Red team line, for review 0's
+   findings file (Review loop step 3), where the verifier verifies and
+   routes it as it does a bug the implementer sends up. Wait for the
+   planner's reply (Waiting for a teammate's message). The planner fixes
+   each finding in the plan or disputes it. A reply that closes a bug with
+   a ticket, a known gap or a reworded description is a dispute, not a
+   fix. A Minor bug the planner does not fix, for any reason, is recorded
+   under `for review 0` the same way: it is never a Red-team dispute.
+   Sort each Critical or Important finding the planner disputes as
+   product or engineering, as in Spec. Rule an engineering one yourself,
+   with a source (a URL or `file:line`): a ruling may show the finding is
+   wrong, and never closes a true `introduced` or `on-path` bug with a
+   ticket or a known gap (U191, U301). Record it under "Lead's rulings" in
+   the state file, and send it to `planner`; it takes no U-number. A
+   product dispute, or a Critical or Important finding whose fix the
+   approved spec rules out (a non-goal or a lead's call, which you wrote),
+   is a stop (Red-team dispute): show the finding, the planner's position
+   and the options. Propose one past the highest U-number you can find
    (Jira `text ~ "Owner ruling" ORDER BY updated DESC`, newest comments
    first), and the owner confirms or corrects the number with the ruling.
    Record the answer as "Owner ruling U<n>" in a comment on the ticket, and
    send it to `planner`.
-4. If this round returned no Critical, leave the loop once step 3 has
-   closed every Important finding. Otherwise go to the next round.
+4. If this round returned no Critical other than an `unrelated` bug, leave
+   the loop once step 3 has closed every Important finding other than an
+   `unrelated` bug. Otherwise go to the next round.
 
-If round 3 returned a Critical, STOP and put it to the owner (Red-team
-dispute), and send the ruling to `planner`; there is no round 4.
+If round 3 returned a Critical that is not an `unrelated` bug, STOP and
+put it to the owner (Red-team dispute), and send the ruling to `planner`;
+there is no round 4.
 
 However the loop ends, wait for `planner` to report every fix and ruling
 applied (Waiting for a teammate's message; when its last report already
@@ -542,9 +560,16 @@ that gate stands and is not run again.
 
 1. `base=$(git merge-base origin/develop HEAD)`; record it as
    `Review base:`. A docs-only diff `base...HEAD`, by the definition in
-   `docs/how-work-runs.md`, How work runs, stage 5, skips the loop: record stage
-   `loop done` and go to Hand-over. Before every review and every fixer,
-   check that `git branch --show-current` prints the run's branch.
+   `docs/how-work-runs.md`, How work runs, stage 5, skips the loop: record
+   stage `loop done` and go to Hand-over. When a bug waits
+   for review 0 (one the implementer sent up, or one under `for review 0`
+   on the state file's Red team line), it skips only the code
+   review and the auditors: step 2 records the file list, review 0's
+   findings file holds those bugs alone, the verifier's prompt says `no code
+   review (docs-only)` in place of the code review's count, the `Review 0:`
+   line records `code review none (docs-only)`, and the loop goes on from
+   the verifier (step 3) as for any review 0. Before every review and every
+   fixer, check that `git branch --show-current` prints the run's branch.
 2. **The range.** `<from>` is `base` for review 0 and the round's `before`
    for a re-review. Record `git diff --name-only <from>...HEAD` as the
    range's file list; an empty list means there is nothing to review and is
@@ -581,7 +606,8 @@ that gate stands and is not run again.
    `cp "<state dir>/code-review-<k>.md" "<state dir>/findings-<k>.md"`, so
    the verifier reads the review's findings byte for byte, then append each
    `auditor-<k>-<agent>.md`, and for review 0 each bug the implementer sent
-   up. Then dispatch one fresh unnamed general-purpose subagent, the
+   up and each bug the red team sent to review 0 (Red team step 3). Then
+   dispatch one fresh unnamed general-purpose subagent, the
    verifier, with `model: "opus"`:
 
    > You verify review findings for <keys>; you fix nothing. Follow
@@ -630,8 +656,8 @@ that gate stands and is not run again.
    whole when it has no `## Sources in force` heading, more than one, or no
    heading after it. Every
    item in `findings-<k>.md`, whatever its severity and whoever gave it
-   (`/code-review`, an auditor or the implementer), must appear in the
-   report as kept with its severity and class, as dropped with a reason,
+   (`/code-review`, an auditor, the implementer or the red team), must
+   appear in the report as kept with its severity and class, as dropped with a reason,
    or as set aside with a reason: `/code-review` gives no severity, so the
    verifier assigns it by `docs/how-work-runs.md`, Severity. Count the raw items against the report's entries;
    if one is missing, dispatch the verifier again once. A verified finding that arrives from outside the range is classified like any other and does not widen the next review.
@@ -815,7 +841,7 @@ inside its re-review range.
 
 Give each fixer this brief verbatim, its placeholders filled:
 
-> You fix review findings for <keys> on branch `<branch>`, in place, in this checkout. The job is <a large ticket, spec `<spec path>` | a small-fix bundle>. The findings file is `<input path>`; read it yourself, it is the brief. Fix every finding it marks `introduced` or `on-path`, and every Critical or Important finding it flags `spec`, and nothing else. An owner answer under a finding is the owner's ruling on it: follow it. For each: write a regression test that fails first, then the fix. A Minor reaches you unverified. Report it `not reproduced`, with what you tried, only when you cannot show it is true: for code, the test that should fail does not; for a comment, doc or playbook line, the line is true when you read it against the code or file it describes. A false line you fix, and your report says no test can fail first for a prose line. Then probe your fix on inputs the findings file does not list, the NULL or empty case included, and say which you tried. One commit per finding, naming its key. Never amend, rebase or revert a commit you did not author. Do not dispatch subagents. Do not push. Business rules go in SQL with a test in `db/tests/`; transport and auth go in Go (CLAUDE.md). Run `make fmt`, then the tests your fixes touch and every command the findings file names as failing, each in the foreground, unpiped, with the Bash timeout up to 600000 ms, and read each exit code; tests that reset the local database are expected. The lead runs the full gate after you. If the formatter changed files, commit them, and end with an empty `git status --porcelain`. For a blocking finding (Critical or Important, or flagged `rule 1-3` or `spec`): if the job is a small-fix bundle and its fix would break the small-fix definition (`docs/how-work-runs.md`, Small fixes), or its fix would contradict the spec, or needs a live environment step or a decision you cannot make, stop and report that instead of fixing. For a Minor, those reasons are reported `not fixed, <why>` and you go on with the rest, still `STATUS: done`. Write your whole report to `<reply path>` (if it exists, read it first, then write over it): each finding with its commit and its test, or `not reproduced` with what you tried, or `not fixed, <why>`; the probes you ran; each command you ran with its exit code; and one Decisions line per fix for the PR body. End the file with one line: `STATUS: done` or `STATUS: stopped, <why>`. Then reply with only `<reply path>` and that same last line. If the write fails, reply with the whole report instead, ending with that line.
+> You fix review findings for <keys> on branch `<branch>`, in place, in this checkout. The job is <a large ticket, spec `<spec path>` | a small-fix bundle>. The findings file is `<input path>`; read it yourself, it is the brief. Fix every finding it marks `introduced` or `on-path`, and every Critical or Important finding it flags `spec`. A finding marked `unrelated`, or `not a bug` and not flagged `spec`, is not yours. An owner answer under a finding is the owner's ruling on it: follow it. For each: write a regression test that fails first, then the fix. Then search the lines this branch adds or changes (`git diff $(git merge-base origin/develop HEAD)...HEAD`) for the same mistake elsewhere, and fix every instance there in the same commit, each with a test that fails first where a test can reach one. The search covers only those lines (U191, U301). A Minor reaches you unverified. Report it `not reproduced`, with what you tried, only when you cannot show it is true: for code, the test that should fail does not; for a comment, doc or playbook line, the line is true when you read it against the code or file it describes. A false line you fix, and your report says no test can fail first for a prose line. Then probe your fix on inputs the findings file does not list, the NULL or empty case included, and say which you tried. One commit per finding, naming its key. Never amend, rebase or revert a commit you did not author. Do not dispatch subagents. Do not push. Business rules go in SQL with a test in `db/tests/`; transport and auth go in Go (CLAUDE.md). Run `make fmt`, then the tests your fixes touch and every command the findings file names as failing, each in the foreground, unpiped, with the Bash timeout up to 600000 ms, and read each exit code; tests that reset the local database are expected. The lead runs the full gate after you. If the formatter changed files, commit them, and end with an empty `git status --porcelain`. For a blocking finding (Critical or Important, or flagged `rule 1-3` or `spec`): if the job is a small-fix bundle and its fix would break the small-fix definition (`docs/how-work-runs.md`, Small fixes), or its fix would contradict the spec, or needs a live environment step or a decision you cannot make, stop and report that instead of fixing. For a Minor, those reasons are reported `not fixed, <why>` and you go on with the rest, still `STATUS: done`. Write your whole report to `<reply path>` (if it exists, read it first, then write over it): each finding with its commit, its test and the instances its search found (each with `file:line`, or none found and the search it ran), or `not reproduced` with what you tried, or `not fixed, <why>`; the probes you ran; each command you ran with its exit code; and one Decisions line per fix for the PR body. End the file with one line: `STATUS: done` or `STATUS: stopped, <why>`. Then reply with only `<reply path>` and that same last line. If the write fails, reply with the whole report instead, ending with that line.
 
 ## The gates in a cloud session
 
@@ -1020,7 +1046,7 @@ command.
 - Spec: <path> @ <commit>
 - Lead's calls: <question>: <choice> (<source>)
 - Plan: <path>
-- Red team: round <r>[ second dispatch]: <verdict>, C<n> I<n> M<n>; fixed <n>, ruled <n> (U<n>, ...); lead's rulings: <finding>: <ruling> (<source>)
+- Red team: round <r>[ second dispatch]: <verdict>, C<n> I<n> M<n>; fixed <n>, ruled <n> (U<n>, ...); lead's rulings: <finding>: <ruling> (<source>); for review 0: <finding> (<class>, <evidence>)
 - Implementer model: <sonnet | opus>, because <the files that met a trigger | no trigger met>
 - Implementer report: <state dir>/implementer-report.md; make check exit <code>
 - Review base: <sha>

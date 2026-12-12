@@ -128,8 +128,11 @@ loads with `e2e/`.
 **UI design skills advise; this file, ADR-0015 and ADR-0020 decide.** `ui-ux-pro-max`
 (project plugin) is for design direction: palette, type, layout, UX rules.
 `web-design-guidelines` (`.claude/skills/`) is a `file:line` audit for
-accessibility, forms, focus and motion; run it over changed UI files before a
-PR. Where either one contradicts the repo, the repo wins:
+accessibility, forms, focus and motion, for the owner to call by hand. It is
+not a step of a plan or a PR: it fetches its rules from a third-party URL
+each time it runs, and on TYRE-322 it passed a panel whose focus and
+live-region bugs reached review (TYRE-512, U303). Where either one
+contradicts the repo, the repo wins:
 
 - ADR-0015 is the one styling substrate: `tokens.ts` and plain CSS, Radix for
   the hard controls, inline SVG charts. ADR-0020's Tread design system is
