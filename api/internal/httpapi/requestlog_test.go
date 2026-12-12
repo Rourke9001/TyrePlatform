@@ -275,6 +275,45 @@ func TestARequestTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	require.Equal(t, "ERROR", line["level"])
 }
 
+// The other side of the stall: a phone that gives up while the database
+// waits is still a client that left, by the error pgx returns on a cancel
+// mid-query (TYRE-507 review 1 CR-3).
+func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "reqlog-stall-left")
+	userID := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+	unit := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	hold, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	defer hold.Rollback(ctx) //nolint:errcheck // released below; a no-op then
+	_, err = hold.Exec(ctx, `SELECT 1 FROM app.vehicle WHERE id = $1 FOR UPDATE`, unit)
+	require.NoError(t, err)
+
+	c := captureRequestLog(t)
+	phone, cancel := context.WithCancel(ctx)
+	defer time.AfterFunc(300*time.Millisecond, cancel).Stop()
+	r := httptest.NewRequest(http.MethodPatch, "/api/vehicles/"+unit.String(),
+		strings.NewReader(`{"description":"abandoned"}`)).WithContext(phone)
+	r.Header.Set("Content-Type", "application/json")
+	for k, v := range identity(tenantID, userID) {
+		r.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	require.NoError(t, hold.Rollback(ctx))
+
+	require.Equal(t, 499, rec.Code, rec.Body.String())
+	for _, l := range logLines(t, c) {
+		require.NotEqual(t, "ERROR", l["level"], c.String())
+	}
+	failed := linesNamed(logLines(t, c), "actor transaction failed")
+	require.Len(t, failed, 1, c.String())
+	require.Equal(t, true, failed[0]["client_left"])
+}
+
 func TestARefusedIdentityIsLoggedWithoutATenant(t *testing.T) {
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
 	c := captureRequestLog(t)

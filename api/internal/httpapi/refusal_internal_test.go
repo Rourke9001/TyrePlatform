@@ -485,6 +485,36 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 	})
 }
 
+// A fault of ours that surfaced after the client left is still ours: only a
+// failure the cancel caused is the client's (TYRE-507 review 1 CR-3).
+func TestWriteActorTxErrorAlertsOnAFaultTheClientsLeavingDidNotCause(t *testing.T) {
+	gone, cancel := context.WithCancel(reqlog.WithID(context.Background(), "rid-fault"))
+	cancel()
+	cases := []struct {
+		name string
+		err  error
+		msg  string
+	}{
+		{"a missing relation", fmt.Errorf("listing units: %w", &pgconn.PgError{Code: "42P01"}), "actor transaction failed"},
+		{"a plain error", errors.New("reading back unit"), "actor transaction failed"},
+		{"a setup step's own fault", &store.ActorSetupError{Err: &pgconn.PgError{Code: "42883"}}, "actor setup failed"},
+		{"no error at all", nil, "actor transaction failed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := captureLog(t)
+			rec := httptest.NewRecorder()
+			writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
+			req.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			lines := decodeLines(t, buf.String())
+			req.Len(t, lines, 1, buf.String())
+			req.Equal(t, tc.msg, lines[0]["msg"])
+			req.Equal(t, "ERROR", lines[0]["level"])
+			req.NotContains(t, lines[0], "client_left")
+		})
+	}
+}
+
 // A deadlock answers a retry, so the client sees no cause; the log keeps the
 // trace that two writes met in opposite orders.
 func TestWriteActorTxErrorLogsADeadlock(t *testing.T) {
