@@ -17,12 +17,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	req "github.com/stretchr/testify/require" // aliased: see ratelimit_test.go
 
+	"tyreplatform/api/internal/reqlog"
 	"tyreplatform/api/internal/store"
 )
 
@@ -335,14 +337,70 @@ func TestWriteActorTxErrorAnswersASetupFaultWith500(t *testing.T) {
 	}
 }
 
-// The 500 tells the client nothing, so the cause goes to the log.
-func TestWriteActorTxErrorLogsTheSetupFault(t *testing.T) {
-	buf := captureLog(t)
-	err := &store.ActorSetupError{Err: fmt.Errorf("recording session start: %w",
-		&pgconn.PgError{Code: "22P02", Message: "bad inet"})}
-	writeActorTxError(context.Background(), httptest.NewRecorder(), Identity{TenantID: uuid.New(), UserID: uuid.New()}, err)
-	req.Contains(t, buf.String(), "recording session start")
-	req.Contains(t, buf.String(), "SQLSTATE 22P02")
+// The 500 tells the client nothing, so the log names the failure. It does so
+// by SQLSTATE or Go type and never by text, which in this schema can name a
+// person (NFR-PRV-007), and carries the route and request id that find the
+// request (NFR-OBS-001).
+func TestWriteActorTxErrorNamesA500ByItsFailureNotItsText(t *testing.T) {
+	rc := chi.NewRouteContext()
+	rc.RoutePatterns = []string{"/api/vehicles/{vehicleID}"}
+	ctx := context.WithValue(reqlog.WithID(context.Background(), "rid-507"), chi.RouteCtxKey, rc)
+
+	cases := []struct {
+		name   string
+		err    error
+		msg    string
+		attr   string
+		wantIn any
+		also   map[string]any
+	}{
+		{
+			name: "the setup arm",
+			err: &store.ActorSetupError{Err: fmt.Errorf("recording session start for Mk507 Person: %w",
+				&pgconn.PgError{Code: "22P02", Message: "bad inet Mk507"})},
+			msg: "actor setup failed", attr: "sqlstate", wantIn: "22P02",
+		},
+		{
+			name: "the default arm, Postgres",
+			err: fmt.Errorf("listing units: %w",
+				&pgconn.PgError{Code: "P0001", Message: "driver Mk507 is on a trip", ConstraintName: "some_check"}),
+			msg: "actor transaction failed", attr: "sqlstate", wantIn: "P0001",
+			also: map[string]any{"constraint": "some_check"},
+		},
+		{
+			name: "the default arm, Go",
+			err:  errors.New("Mk507's row"),
+			msg:  "actor transaction failed", attr: "error_type", wantIn: "*errors.errorString",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := captureLog(t)
+			rec := httptest.NewRecorder()
+			writeActorTxError(ctx, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
+			req.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			req.Contains(t, rec.Body.String(), `"code":"internal"`)
+
+			var named []map[string]any
+			for _, l := range decodeLines(t, buf.String()) {
+				if l["msg"] == tc.msg {
+					named = append(named, l)
+				}
+			}
+			req.Len(t, named, 1, buf.String())
+			line := named[0]
+			req.Equal(t, "ERROR", line["level"])
+			req.Equal(t, "rid-507", line["request_id"])
+			req.Equal(t, "/api/vehicles/{vehicleID}", line["route"])
+			req.Equal(t, tc.wantIn, line[tc.attr])
+			for k, v := range tc.also {
+				req.Equal(t, v, line[k])
+			}
+			req.NotContains(t, line, "err")
+			// Check 5.
+			req.NotContains(t, buf.String(), "Mk507")
+		})
+	}
 }
 
 // A deadlock answers a retry, so the client sees no cause; the log keeps the

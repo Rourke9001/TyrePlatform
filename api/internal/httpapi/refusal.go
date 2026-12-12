@@ -331,8 +331,9 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 	case errors.As(err, &setup):
 		// Ahead of isClient, which a wrapped 22P02 also satisfies;
 		// store.ActorSetupError says why this is a 500 (TYRE-383). Logged as
-		// the default arm logs, the error alone (NFR-PRV-007).
-		slog.ErrorContext(ctx, "actor setup failed", "err", err)
+		// the default arm logs, by store.FailureAttrs and the route, never
+		// the error's text (NFR-PRV-007).
+		slog.ErrorContext(ctx, "actor setup failed", append(store.FailureAttrs(err), "route", routePattern(ctx))...)
 		writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
 	case errors.Is(err, errForbidden):
 		writeError(ctx, w, http.StatusForbidden, codeForbidden, msgForbidden)
@@ -360,7 +361,7 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 		}
 		writeError(ctx, w, pgRef.status, pgRef.code, pgRef.message)
 	default:
-		slog.ErrorContext(ctx, "actor transaction failed", "err", err)
+		slog.ErrorContext(ctx, "actor transaction failed", append(store.FailureAttrs(err), "route", routePattern(ctx))...)
 		writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
 	}
 }
