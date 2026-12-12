@@ -201,6 +201,35 @@ func TestTheRequestLineNamesTheTenantRequireActorAccepted(t *testing.T) {
 	require.Equal(t, tenantID.String(), theRequestLine(t, c)["tenant"])
 }
 
+// A phone that gave up before the answer cancels the request's context, and
+// the actor transaction then fails on it. That is not a fault of this
+// service, so no line it leaves may reach the alert (NFR-OBS-003).
+func TestAClientThatLeftLeavesNoErrorLine(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "reqlog-left")
+	userID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	c := captureRequestLog(t)
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	r := httptest.NewRequest(http.MethodGet, "/api/me", nil).WithContext(gone)
+	for k, v := range identity(tenantID, userID) {
+		r.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+
+	require.Equal(t, 499, rec.Code, rec.Body.String())
+	for _, l := range logLines(t, c) {
+		require.NotEqual(t, "ERROR", l["level"], c.String())
+	}
+	line := theRequestLine(t, c)
+	require.Equal(t, float64(499), line["status"])
+	require.Equal(t, "/api/me", line["route"])
+}
+
 func TestARefusedIdentityIsLoggedWithoutATenant(t *testing.T) {
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
 	c := captureRequestLog(t)

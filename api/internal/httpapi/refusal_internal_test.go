@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -401,6 +403,86 @@ func TestWriteActorTxErrorNamesA500ByItsFailureNotItsText(t *testing.T) {
 			req.NotContains(t, buf.String(), "Mk507")
 		})
 	}
+}
+
+// A phone that drops the connection, or whose own deadline aborts the fetch,
+// cancels the request's context, and pgx hands the cancel back in any of
+// these shapes. None is a fault of this service, so none may reach the
+// alert (NFR-OBS-003).
+func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
+	rc := chi.NewRouteContext()
+	rc.RoutePatterns = []string{"/api/inspections"}
+	base := context.WithValue(reqlog.WithID(context.Background(), "rid-left"), chi.RouteCtxKey, rc)
+	gone, cancel := context.WithCancel(base)
+	cancel()
+
+	cases := []struct {
+		name string
+		err  error
+		msg  string
+	}{
+		{"a bare cancel", fmt.Errorf("listing units: %w", context.Canceled), "actor transaction failed"},
+		{"a cancel at BeginTx", &store.ActorSetupError{Err: fmt.Errorf("beginning actor transaction: %w", context.Canceled)}, "actor setup failed"},
+		{"a query cancelled by the server", fmt.Errorf("submitting: %w", &pgconn.PgError{Code: "57014", Message: "canceling statement due to user request"}), "actor transaction failed"},
+		{"a server cancel at setup", &store.ActorSetupError{Err: &pgconn.PgError{Code: "57014"}}, "actor setup failed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := captureLog(t)
+			rec := httptest.NewRecorder()
+			writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
+			req.Equal(t, statusClientClosedRequest, rec.Code, rec.Body.String())
+			req.Contains(t, rec.Body.String(), `"code":"client_closed_request"`)
+			req.Equal(t, slog.LevelInfo, requestLevel(rec.Code))
+
+			lines := decodeLines(t, buf.String())
+			for _, l := range lines {
+				req.NotEqual(t, "ERROR", l["level"], buf.String())
+			}
+			var named []map[string]any
+			for _, l := range lines {
+				if l["msg"] == tc.msg {
+					named = append(named, l)
+				}
+			}
+			req.Len(t, named, 1, buf.String())
+			req.Equal(t, "WARN", named[0]["level"])
+			req.Equal(t, true, named[0]["client_left"])
+			req.Equal(t, "rid-left", named[0]["request_id"])
+			req.Equal(t, "/api/inspections", named[0]["route"])
+			req.NotContains(t, named[0], "err")
+		})
+	}
+
+	// Only the client's own cancel is spared. A deadline the server set, or
+	// a cancel the request did not see, is still ours and still alerts.
+	t.Run("a server-side deadline still alerts", func(t *testing.T) {
+		late, stop := context.WithDeadline(base, time.Now().Add(-time.Second))
+		defer stop()
+		buf := captureLog(t)
+		rec := httptest.NewRecorder()
+		writeActorTxError(late, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
+			fmt.Errorf("listing units: %w", context.DeadlineExceeded))
+		req.Equal(t, http.StatusInternalServerError, rec.Code)
+		req.Contains(t, buf.String(), `"level":"ERROR"`)
+	})
+	t.Run("a cancel on a live request still alerts", func(t *testing.T) {
+		buf := captureLog(t)
+		rec := httptest.NewRecorder()
+		writeActorTxError(base, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
+			&store.ActorSetupError{Err: context.Canceled})
+		req.Equal(t, http.StatusInternalServerError, rec.Code)
+		req.Contains(t, buf.String(), `"level":"ERROR"`)
+	})
+	// A refusal the client caused keeps its answer: only the two 500 arms
+	// change.
+	t.Run("a refusal keeps its status", func(t *testing.T) {
+		captureLog(t)
+		rec := httptest.NewRecorder()
+		writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
+			&pgconn.PgError{Code: "23505", ConstraintName: "vehicle_tenant_id_fleet_number_key"})
+		req.Equal(t, http.StatusConflict, rec.Code)
+	})
 }
 
 // A deadlock answers a retry, so the client sees no cause; the log keeps the
