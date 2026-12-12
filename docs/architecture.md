@@ -388,7 +388,9 @@ Every request writes one `request` line when it finishes, with `method`,
 `INFO` below 500, `ERROR` at 500 and `WARN` for the other 5xx, so the alert
 counts our own failures and not a dependency's. A failure the client left
 before, by a dropped connection or its own deadline, is answered 499 and
-logged at `WARN`, since it is not ours (`writeFailure`). The API ends a
+logged at `WARN`, since it is not ours (`writeFailure`). A photograph's
+upload abandoned during the store write is the exception: it is answered
+503, as the store's own failure is. The API ends a
 request's own work before the phone's 10-second deadline
 (`boundRequests`, and `photoTxBound` for an upload), so a database that
 stalls is a 500 and not a client that left. A passing `/healthz` or
