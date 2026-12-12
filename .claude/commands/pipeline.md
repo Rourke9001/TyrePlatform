@@ -336,8 +336,10 @@ costs a fix round, TYRE-498, U258) with:
 > dispatch a subagent or run `/code-review`; a teammate cannot collect it:
 > the result is lost (ADR-0023). Research the code yourself. Report the
 > plan path and stop. The lead will then send you red-team findings and
-> rulings: fix each finding in the plan, or reply with why you dispute it,
-> and apply each ruling. Report what you changed.
+> rulings: fix each finding in the plan by changing what it builds or
+> tests, or reply with why you dispute it, and apply each ruling. A
+> ticket, a Known gaps line or a reworded description never closes a bug
+> (U191, U301). Report what you changed.
 
 For a bundle, the prompt instead asks for one short plan per key (for a Minors left open ticket, one per line), each
 under its key or line, in `<state dir>/small-fix-plan.md`, written for the PR body.
@@ -368,16 +370,20 @@ For round r = 1, 2, 3:
 2. Record its verdict and its findings by severity in the state file, with
    `second dispatch` after the round number when the second dispatch gave
    them.
-3. Send every Critical and Important finding to `planner`, except an
-   `unrelated` bug. Record each `unrelated` bug, at any severity and once
-   only, with its evidence, in the state file's Red team line for review
-   0's findings file (Review loop step 3), where the verifier verifies and
-   routes it as it does a bug the implementer sends up. Wait for the
-   planner's reply (Waiting for a teammate's message). The planner fixes
-   each finding in the plan or disputes it. Sort each one the planner
-   disputes as product or engineering, as in Spec. Rule an engineering one
-   yourself, with a source (a URL or `file:line`): a ruling may show the
-   finding is wrong, and never closes a true `introduced` or `on-path` bug
+3. Send every Critical and Important finding, and every `introduced` or
+   `on-path` Minor bug, to `planner`, except an `unrelated` bug. Record
+   each `unrelated` bug, at any severity and once only, with its evidence,
+   in the state file's Red team line for review 0's findings file (Review
+   loop step 3), where the verifier verifies and routes it as it does a
+   bug the implementer sends up. Wait for the planner's reply (Waiting for
+   a teammate's message). The planner fixes each finding in the plan or
+   disputes it. A reply that closes a bug with a ticket, a known gap or a
+   reworded description is a dispute, not a fix. A Minor bug whose fix the
+   approved spec rules out goes in the PR body under Minors left open, one
+   line naming the plan task. Sort each one the planner disputes as
+   product or engineering, as in Spec. Rule an engineering one yourself,
+   with a source (a URL or `file:line`): a ruling may show the finding is
+   wrong, and never closes a true `introduced` or `on-path` bug
    with a ticket or a known gap (U191, U301). Record it under "Lead's
    rulings" in the state file, and send it to `planner`; it takes no
    U-number. A product dispute, or a finding whose fix the approved spec

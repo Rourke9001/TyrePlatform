@@ -142,13 +142,18 @@ path and walks the stages by hand.
    Each Critical or Important finding that is not an `unrelated` bug is
    either fixed in the plan or put to the owner, never closed by a ticket or
    a known gap, and the agent runs again until it returns no such Critical.
-   An `unrelated` bug it finds is handled by its class (Which bugs a branch
-   fixes). The verdict and the count of findings fixed and ruled on go in
-   the PR body, because the plan itself is not committed. Under
+   An `introduced` or `on-path` Minor bug is fixed in the plan too, and one
+   whose fix the approved spec rules out goes under Minors left open. An
+   `unrelated` bug it finds is handled by its class (Which bugs a branch
+   fixes). A red-team bug against rules 1 to 3 that a plan change closes is
+   fixed in the plan with no stop; an `unrelated` one reaches the owner
+   through review 0 under `make pipeline`, or as a comment on the ticket
+   under `/ticket`. The verdict and the count of findings fixed and ruled
+   on go in the PR body, because the plan itself is not committed. Under
    `make pipeline` the lead rules only on an engineering finding the
-   planner disputes, with a source. A product dispute, a finding whose fix
-   the approved spec rules out, and a Critical still open after round 3 go
-   to the owner (U301).
+   planner disputes, with a source. A product dispute, a Critical or
+   Important finding whose fix the approved spec rules out, and a Critical
+   still open after round 3 go to the owner (U301).
 4. **Implement.** Use `superpowers:subagent-driven-development` against the
    plan. Under `make pipeline` the implementer uses
    `superpowers:executing-plans` instead, because a teammate cannot collect
@@ -296,7 +301,7 @@ A `make pipeline` run waits for the owner at these points and no others:
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Product questions         | Large ticket only. One batch, before the spec is written up.                                                                                                                                                                             |
 | Spec approval             | Large ticket only. The written spec, before planning.                                                                                                                                                                                    |
-| Red-team dispute          | Large ticket only. A product dispute, a finding whose fix the approved spec rules out, or a Critical open after round 3.                                                                                                                 |
+| Red-team dispute          | Large ticket only. A product dispute, a Critical or Important finding whose fix the approved spec rules out, or a Critical open after round 3.                                                                                           |
 | SRS change                | A requirement does not fit, or a better approach exists.                                                                                                                                                                                 |
 | Rules 1 to 3              | A verified finding against rule 1, 2 or 3, once per finding.                                                                                                                                                                             |
 | Live step or decision     | A blocking finding's fix needs a live environment step or a decision the branch cannot make.                                                                                                                                             |

@@ -32,14 +32,16 @@ Work ticket **$ARGUMENTS** through the five stages in
    for the PR body instead.
 9. **Red team**, unless it is a small fix: dispatch the `plan-red-team` agent
    with the spec path, the plan path and the key. Fix every Critical and
-   Important finding in the plan, or put it to the owner, never closing one
-   with a ticket or a known gap, and dispatch the agent again until it
-   returns no Critical other than an `unrelated` bug. An `unrelated` bug it
-   finds is not fixed in the plan. It goes, marked unverified since no
-   verifier has passed it, where step 11 sends a bug of that class; one
-   with no open ticket goes under Set aside with no ticket raised, and one
-   against rules 1 to 3 is put to the owner as a comment on this ticket,
-   with its evidence (`docs/how-work-runs.md`, Which bugs a branch fixes,
+   Important finding, and every `introduced` or `on-path` Minor bug, in the
+   plan by changing what it builds or tests, or put it to the owner, never
+   closing one with a ticket, a known gap or a reworded description; a
+   Minor bug whose fix the spec rules out goes under Minors left open.
+   Dispatch the agent again until it returns no Critical other than an
+   `unrelated` bug. An `unrelated` bug it finds is not fixed in the plan.
+   It goes, marked unverified since no verifier has passed it, where step
+   11 sends a bug of that class; one with no open ticket goes under Set
+   aside with no ticket raised, and one against rules 1 to 3 is put to the
+   owner as a comment on this ticket, with its evidence (`docs/how-work-runs.md`, Which bugs a branch fixes,
    U212). Keep the verdict for the PR body.
 10. **Implement**: `superpowers:subagent-driven-development`. Business rules
     go in SQL with a test in `db/tests/`; transport and auth go in Go.

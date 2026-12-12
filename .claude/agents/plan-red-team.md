@@ -85,8 +85,10 @@ offer a ticket, a "Known gaps" line or a follow-up as the change that
 closes a finding (U191, U301).
 When the spec rules the fix out, by a non-goal or a lead's call, say so and
 name the spec line: the finding stands, and that line goes to the owner. A
-Minor is the planner's to take or skip in this round: it is never a ticket
-and is not carried to the next round.
+Minor defect of the plan is the planner's to take or skip in this round:
+it is never a ticket and is not carried to the next round. An
+`introduced` or `on-path` Minor bug is closed by a plan change like any
+other bug.
 
 End with a verdict: `EXECUTE`, `EXECUTE AFTER FIXES` or `REPLAN`. If an item
 genuinely passes, say so; do not invent a finding to look thorough. If you
