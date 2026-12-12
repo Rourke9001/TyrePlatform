@@ -378,10 +378,20 @@ func TestPhotoUploadStoreFailureLeavesNoRow(t *testing.T) {
 	ms.setFailPut(true)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 
+	c := captureRequestLog(t)
 	photo := uuid.New()
 	requireRefusal(t, putPhoto(t, h, f, f.Driver, photo, f.Horse, f.LeftPos, jpeg(16)),
 		http.StatusServiceUnavailable, "photo_store_unavailable")
 	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
+	// A store that is down is a dependency the phone retries past, as the
+	// read path's is, so it is no line the API error alert counts
+	// (NFR-OBS-003).
+	stored := linesNamed(logLines(t, c), "writing a photograph to the store")
+	require.Len(t, stored, 1, c.String())
+	require.Equal(t, "WARN", stored[0]["level"])
+	for _, l := range logLines(t, c) {
+		require.NotEqual(t, "ERROR", l["level"], c.String())
+	}
 
 	ms.setFailPut(false)
 	rec := putPhoto(t, h, f, f.Driver, photo, f.Horse, f.LeftPos, jpeg(16))
