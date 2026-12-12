@@ -73,15 +73,18 @@ go first, so sprint 3's new forms and reads are not built on a mechanism an
 audit is about to replace. Merge #297 first, so each run's branch carries
 this list.
 
-First, not a pipeline run: one `/design-audit TYRE-493` session, report
-only, on three candidates in this order (TYRE-493 comment 14627):
+The `/design-audit TYRE-493` session ran on 12 Dec, report only, on three
+candidates (TYRE-493 comments 14627 and 14640). Its Replaces are placed by
+U306 to U309:
 
-- **B:** a manager form's outcome and focus when a refetch swaps or unmounts it.
-- **C:** the unit row's lock order.
-- **A:** how capture reports an outcome.
-
-A Replace for B is a large ticket that runs before row 21. One for A goes
-into TYRE-465's spec (row 27), and one for C rides row 26 or 43.
+- **B:** a manager form's outcome and focus when a refetch swaps or unmounts
+  it. TYRE-514, a large ticket, is row 57, before row 21 (U306).
+- **C:** the unit row's lock order. The order stands; the lock mode changes,
+  and each of rows 26, 43 and 48 carries its own sites (U307).
+- **A:** how capture reports an outcome. Three slices join TYRE-465's spec
+  in row 27, and `key={vehicleId}` on the capture route rides row 51 (U308).
+- A tyre removal with no depot scope check, met on the way, is TYRE-515 and
+  rides row 43 (U309).
 
 Then the rows, top to bottom. Each is worth having on its own, so the list
 can stop at any row. Read `/usage` before each launch: the weekly limit
@@ -91,7 +94,7 @@ resets on Monday at 01:00 SAST.
 |---|---|---|---|---|
 | 52 | `make pipeline T=TYRE-507` | none: the request log, the recover middleware and the API error alert | API, infrastructure | none. Its alert's platform apply on staging is a release step on the PC |
 | 53 | `make pipeline T=TYRE-509` | TYRE-244's odometer half, if the spec confirms it (comment 14631) | database, API | none. One valuation-verifier pass only if the spec touches a money path |
-| 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix | web, docs | the audit's report; the owner's dispositions of 501's lines (comment 14628), and calls on its F2 and RM-2 |
+| 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix, and `key={vehicleId}` on the capture route (U308, comment 14642) | web, docs | the owner's dispositions of 501's lines (comment 14628), and the call on its F2. RM-2 is answered (U308) |
 | 54 | `make pipeline T=TYRE-508` | none | CI, database | none |
 | 55 | `make pipeline T=TYRE-510` | none | database, docs | none. Its reset runs on staging after the merge, on the owner's go |
 
@@ -103,17 +106,21 @@ into a ticket, refuse it: U191 says it is fixed on the branch.
 questions (TYRE-513), because a change to the pipeline changes how every
 later row runs. TYRE-512's comparison of the first large run on the amended
 pipeline with TYRE-322 decides it (U305). A good comparison parks the
-January list, and the row is the owner's rulings with no run.
+January list, and the row is the owner's rulings with no run. Row 57
+follows it and comes before row 21, so sprint 3's new forms are built on
+the form hook and the screen-owned dialog, not on the row form the audit
+replaced (U297, U306).
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
 | 56 | the owner's rulings on TYRE-513; `/ticket TYRE-513` in an owner-terminal session for anything ruled built | TYRE-499, 483 and 255 are ruled here | process | TYRE-512's comparison posted (U305) |
+| 57 | `make pipeline T=TYRE-514` | folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 (U306) | web | none. A large run: its spec takes the owner's look at one form in `/dev/design` |
 | 21 | `make pipeline T=TYRE-133` | none | database, API, web | none |
 | 22 | `make pipeline T=TYRE-243` | slice 2, notifications; the `app.exception` write-list slice (U281) | database, API, web | row 9's state directory (`.superpowers/sdd/2026-12-06-pipeline-TYRE-243/`) deleted |
 | 23 | `make pipeline T=TYRE-284` | none | database, API | none |
 | 24 | `make pipeline T=TYRE-320` | fold 290 | API, web | the export ADR first |
 | 25 | `make pipeline T=TYRE-354` | 363 and 367: the dashboard residuals PR; folds 362 and 355 | API, web, database tests | none |
-| 26 | `make pipeline T=TYRE-459` | none | database | none. It and TYRE-105 in row 33 both restate `app.set_vehicle_status`; the second one rebases |
+| 26 | `make pipeline T=TYRE-459` | its sites of the lock-mode change (U307, comment 14643) | database, API | none. It and TYRE-105 in row 33 both restate `app.set_vehicle_status`; the second one rebases |
 
 **Pilot build 4.** Rows 27 to 32 were raised after the 21 Oct plan. U173,
 U180 and U188 say before the pilot for 462, 465 and 466; 464 and 479 have
@@ -122,12 +129,12 @@ ordering rules); the owner can move it.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 27 | `make pipeline T=TYRE-465` | none (U180) | web, capture | none |
+| 27 | `make pipeline T=TYRE-465` | the audit's three capture slices: Review and Done, the photo notice, the keep above the sheet (U180, U308, comment 14641) | web, capture | the owner's words for the sending state, asked at the spec |
 | 28 | `make pipeline T=TYRE-466` | none (U188) | web, capture | a design choice that the spec settles |
 | 29 | `make pipeline T=TYRE-464` | none (U178) | web, capture | a note on the Confluence prototype page is in its definition of done |
 | 30 | `make pipeline T=TYRE-462` | none (U173) | database, API, web | none |
 | 32 | `make pipeline T=TYRE-479` | none | process | none |
-| 43 | `make pipeline T=TYRE-496` | the `app.fitment` write-list slice and its two EXCLUDE constraints (U281) | database | none. If the fix is the exclusion constraint, staging's and production's fitment rows are checked for overlaps before its migration reaches them, a release step on the PC |
+| 43 | `make pipeline T=TYRE-496` | the `app.fitment` write-list slice and its two EXCLUDE constraints (U281); its sites of the lock-mode change and the lock order comment (U307, comment 14644); TYRE-515, the removal's depot scope (U309) | database, API | none. If the fix is the exclusion constraint, staging's and production's fitment rows are checked for overlaps before its migration reaches them, a release step on the PC |
 
 **Pilot build 5.** Database rows with no live step. They were grouped to
 run from a cloud session while the owner was away (U256); the pause makes
@@ -137,7 +144,7 @@ that unnecessary, and they run from the PC like any other row.
 |---|---|---|---|---|
 | 31 | `make pipeline T=TYRE-468` | none (U189) | database | none |
 | 44 | `make pipeline T=TYRE-490` | none (U238) | database tests | none |
-| 48 | `make pipeline T=TYRE-467` | the `app.combination` write-list slice and its end-after-start CHECK (U281) | database | none |
+| 48 | `make pipeline T=TYRE-467` | the `app.combination` write-list slice and its end-after-start CHECK (U281); its sites of the lock-mode change (U307, comment 14645) | database, API | none |
 | 49 | `make pipeline T=TYRE-489` | the `app.tyre_receipt` and tyre price columns write-list slice (U281) | database | none |
 | 33 | `make pipeline T=TYRE-123` | 120, 121, 244, 131, 113 and 105: the register batch, one migration and one valuation-verifier pass; folds 221, 360 and 310's item 2 | database, API | none. It merges before the measured window |
 | 34 | `make pipeline T=TYRE-245` | 112: the suite PR; folds 246, 294, 316 and 375, 62's suite half and one assertion of 248 | database tests | none |
@@ -148,7 +155,6 @@ that unnecessary, and they run from the PC like any other row.
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
 | 35 | `make pipeline T=TYRE-140` | 115; fold 141 | web | none |
-| 36 | `make pipeline T=TYRE-159` | none | web | none |
 | 38 | `make pipeline T=TYRE-377` | none | API, database | none |
 | 39 | `make pipeline T=TYRE-76` | none | database, API, web | none. An ADR-0006 amendment rides in the PR |
 | 40 | `make pipeline T=TYRE-441` | 455: one spec (U162) | database, API, web, capture | none. 455's SRS errata paste blocks its close |
@@ -174,7 +180,8 @@ raised.
   production and the 7-day live run.
 - TYRE-398: narrowed to a signed-in release step in
   `docs/runbooks/environment-release.md` (B35), written with a release.
-- TYRE-493: the design audit session before build 3 (U297, above).
+- TYRE-493: candidates B, C and A are audited (12 Dec, above). It stays
+  open for the candidates later runs add.
 - TYRE-512: merged in #298. It closes when the next large run is compared
   with TYRE-322 on review rounds, Critical and Important findings found at
   review, and fix commits (its definition of done).
@@ -220,11 +227,11 @@ live step needs the PC.
 
 | Sprint | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|
-| Before build 3 | the TYRE-493 audit, then rows 52, 53, 51, 54 and 55 (U297, U299) | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
-| Pilot build 3 | 56, then 21 to 26 | The pipeline's open questions settled; schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the owner's rulings on TYRE-513 (row 56); the export ADR (row 24) |
+| Before build 3 | rows 52, 53, 51, 54 and 55 (U297, U299); the TYRE-493 audit is done | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
+| Pilot build 3 | 56, 57, then 21 to 26 | The pipeline's open questions settled; manager forms on one hook and a dialog; schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the owner's rulings on TYRE-513 (row 56); the export ADR (row 24) |
 | Pilot build 4 | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | row 43's overlap check on live rows before its migration reaches them |
 | Pilot build 5 | 31, 44, 48, 49, 33, 34, 45 | An infinite submit time refused; the grant check's gap closed; money and dates right per tenant; the suite covering exceptions | none |
-| Pilot build 6 | 35, 36, 38 to 40 | Hardening; suspending a user; depot capture; the driver's trip tyre change | none |
+| Pilot build 6 | 35, 38 to 40 | Hardening; suspending a user; depot capture; the driver's trip tyre change | none |
 | Pilot build 7 | 41, 42 | Rule administration; the tickets earlier runs raised | BAC's answer on operating groups (row 42) |
 | Pilot readiness | TYRE-321 | Production migrated and promoted, BAC onboarded live (U139), driver training, the 7-day live run (M6) | the production steps (Blocked on people) |
 | Measured window | | Agreement 11.2's four weeks on BAC's live fleet | |
