@@ -138,11 +138,13 @@ returns, from `odometer_bounds` and nothing else:
 (`capture.go:219-222`): a read with no `startedAt` keeps such a reading as
 its floor, since UTC dating writes one for a tenant west of UTC. True when
 the read has no `startedAt`. It goes when TYRE-244 dates the write on the
-tenant's day. `odometer_bounds` takes no such flag. With it set and a next
-day present, `capture_odometer` serves the next day's highest reading as
-the last reading and floor, with its day and its age to `p_day`, which is
-negative, so the projection is null as it is today. UTC dating puts such a
-reading at most one day ahead, so the earliest later day is the only one.
+tenant's day. `odometer_bounds` takes no such flag. With it set and a
+reading dated after `p_day`, `capture_odometer` serves the highest reading
+on the latest day of all as the last reading and floor, as
+`capture.go:216-223` does today, with its day and its age to `p_day`, which
+is negative, so the projection is null as it is today. The latest day, not
+the earliest later one: a raw insert or a skewed submit can date a reading
+more than one day ahead (red team round 1, M1).
 The plausible maximum, the base and the rate stay `p_day`'s: the rate's
 window ends on `p_day` (D4), so it no longer counts that later-dated
 reading.
