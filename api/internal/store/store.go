@@ -184,8 +184,11 @@ type ActorKey struct {
 var errActorKeyShape = errors.New("actor key must set exactly one of UserID and Subject")
 
 // commitBound is a COMMIT's own bound, apart from the request's. A COMMIT
-// takes milliseconds, so this only ends one the database has stalled.
-// Transport timing, not tenant policy (rule 5).
+// takes milliseconds, so this only ends one the database has stalled. One
+// it ends may still have landed and is answered 500 all the same: the price
+// of a stalled COMMIT not holding the request without limit, which a longer
+// bound would only move (NFR-OBS-003). Transport timing, not tenant policy
+// (rule 5).
 const commitBound = 2 * time.Second
 
 // InActorTx runs fn inside a transaction with app.tenant_id and app.actor_id
