@@ -32,6 +32,13 @@ import (
 // 3.0, 3.5 and 4.0 mm, as the user given.
 func submitOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Handler, f depotFixture, user uuid.UUID, damage bool) *httptest.ResponseRecorder {
 	t.Helper()
+	return post(t, h, "/api/inspections", f.Tenant.String(), user.String(), submitBodyOnUnitA(t, ctx, admin, f, damage))
+}
+
+// submitBodyOnUnitA is submitOnUnitA's body, for a test that sends it another
+// way.
+func submitBodyOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, f depotFixture, damage bool) string {
+	t.Helper()
 	var pos uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT p.id FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
@@ -54,7 +61,7 @@ func submitOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Ha
 		}},
 	})
 	require.NoError(t, err)
-	return post(t, h, "/api/inspections", f.Tenant.String(), user.String(), string(raw))
+	return string(raw)
 }
 
 // recordOf reads one record of a rule on a tyre as the admin, the newest.

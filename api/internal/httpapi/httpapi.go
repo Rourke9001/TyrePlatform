@@ -4,7 +4,11 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -214,17 +218,40 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 	return r
 }
 
-// requestBound ends a request's own work before the phone's 10-second
-// deadline (web/src/api/deadline.ts), so a database that stalls is a 500
-// the alert counts, not a client that left (NFR-OBS-003). Transport timing,
-// not tenant policy (rule 5); a variable only so a test can shorten it.
+// requestBound bounds the server's own work on a request, counted from the
+// body's arrival, since a slow uplink is the client's time and not a fault
+// of ours. It sits below the phone's 10-second deadline
+// (web/src/api/deadline.ts), so a database that stalls is a 500 the alert
+// counts, not a client that left (NFR-OBS-003). Transport timing, not tenant
+// policy (rule 5); a variable only so a test can shorten it.
 var requestBound = 8 * time.Second
 
-// boundRequests puts requestBound on the context every query of the request
-// is run under, which no deadline in withActor could reach: a handler's
-// queries use the context it read before calling withActor.
+// requestBodyDeadline bounds the body's arrival. The phone gives up at 10
+// seconds, so the server waits longer than it does, as photoReadDeadline
+// does for the upload.
+const requestBodyDeadline = 15 * time.Second
+
+// boundRequests reads the body, then puts requestBound on the context every
+// query of the request is run under, which no deadline in withActor could
+// reach: a handler's queries use the context it read before calling
+// withActor. The body is held under the largest cap in the group, the
+// submit's; each handler still applies its own cap to the bytes.
 func boundRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil && r.Body != http.NoBody {
+			// The server sets only ReadHeaderTimeout; a recorder in tests
+			// does not support a deadline.
+			if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestBodyDeadline)); err != nil &&
+				!errors.Is(err, http.ErrNotSupported) {
+				slog.WarnContext(r.Context(), "setting the body's read deadline", "err", err)
+			}
+			raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSubmitBytes))
+			if err != nil {
+				writeError(r.Context(), w, http.StatusBadRequest, codeBadRequest, "body too large or unreadable")
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), requestBound)
 		defer cancel()
 		next.ServeHTTP(w, r.WithContext(ctx))

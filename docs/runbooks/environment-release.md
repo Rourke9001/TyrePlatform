@@ -1309,10 +1309,11 @@ command below reads `ENV` and `RG` from a shell that ran **Before anything**.
    is logged as `writing response` at `WARN`. One that leaves before the
    answer, a dropped connection or the phone's own deadline, is logged at
    `WARN` with `client_left` and answered `499`. A request the server
-   stalls on is not one of these: the API ends its own work at 8 seconds,
-   before the phone's 10, and at 20 for a photograph's upload once its body
-   has arrived, so a database that does not answer is a `500` and fires the
-   alert. A photograph store write
+   stalls on is not one of these: the API ends its own work 8 seconds
+   after a request's body has arrived, below the phone's 10, and 20 seconds
+   after for a photograph's upload, so a database that does not answer is a
+   `500` and fires the alert. A slow uplink is not: the time a body takes
+   to arrive is not counted. A photograph store write
    that fails, the store down or the upload abandoned, is logged as `writing
    a photograph to the store` at `WARN` and answered `503`, as a dependency
    is, and fires nothing either. The request line and the actor
