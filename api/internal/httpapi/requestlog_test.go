@@ -314,6 +314,79 @@ func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
 	require.Equal(t, true, failed[0]["client_left"])
 }
 
+// slowBody hands over its parts one Read at a time and waits before each
+// after the first, as a weak uplink delivers a body.
+type slowBody struct {
+	parts [][]byte
+	pause time.Duration
+	begun bool
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	if len(b.parts) == 0 {
+		return 0, io.EOF
+	}
+	if b.begun {
+		time.Sleep(b.pause)
+	}
+	b.begun = true
+	n := copy(p, b.parts[0])
+	b.parts[0] = b.parts[0][n:]
+	if len(b.parts[0]) == 0 {
+		b.parts = b.parts[1:]
+	}
+	return n, nil
+}
+
+// The server's bound measures its own work, so a body that takes longer
+// than the bound to arrive, on a database that answers at once, is not a
+// failure of ours (TYRE-507 review 2 CR-1). Over a real connection, since a
+// recorder hands the handler its body at once.
+func TestABodyThatArrivesSlowlyIsNotAServerFailure(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "reqlog-slow-body")
+	admin1 := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	defer httpapi.SetRequestBound(300 * time.Millisecond)()
+	srv := httptest.NewServer(httpapi.New(s, httpapi.HeaderActorResolver{}))
+	defer srv.Close()
+
+	for _, tc := range []struct {
+		name, method, path, body string
+		user                     uuid.UUID
+		want                     int
+	}{
+		{"a vehicle edit", http.MethodPatch, "/api/vehicles/" + f.VehicleA.String(),
+			`{"description":"sent slowly"}`, admin1, http.StatusOK},
+		{"a submit", http.MethodPost, "/api/inspections",
+			submitBodyOnUnitA(t, ctx, admin, f, false), controller, http.StatusCreated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := captureRequestLog(t)
+			half := len(tc.body) / 2
+			body := &slowBody{parts: [][]byte{[]byte(tc.body[:half]), []byte(tc.body[half:])}, pause: 700 * time.Millisecond}
+			r, err := http.NewRequestWithContext(ctx, tc.method, srv.URL+tc.path, body)
+			require.NoError(t, err)
+			r.ContentLength = int64(len(tc.body))
+			r.Header.Set("Content-Type", "application/json")
+			for k, v := range identity(f.Tenant, tc.user) {
+				r.Header.Set(k, v)
+			}
+			res, err := srv.Client().Do(r)
+			require.NoError(t, err)
+			answer, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+
+			require.Equal(t, tc.want, res.StatusCode, string(answer))
+			for _, l := range logLines(t, c) {
+				require.NotEqual(t, "ERROR", l["level"], c.String())
+			}
+		})
+	}
+}
+
 func TestARefusedIdentityIsLoggedWithoutATenant(t *testing.T) {
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
 	c := captureRequestLog(t)
