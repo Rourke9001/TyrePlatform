@@ -380,8 +380,8 @@ For round r = 1, 2, 3:
    each finding in the plan or disputes it. A reply that closes a bug with
    a ticket, a known gap or a reworded description is a dispute, not a
    fix. A Minor bug the planner does not fix, for any reason, is recorded
-   under `for review 0` the same way: it is never a dispute and never a
-   stop. Sort each Critical or Important finding the planner disputes as
+   under `for review 0` the same way: it is never a Red-team dispute.
+   Sort each Critical or Important finding the planner disputes as
    product or engineering, as in Spec. Rule an engineering one yourself,
    with a source (a URL or `file:line`): a ruling may show the finding is
    wrong, and never closes a true `introduced` or `on-path` bug with a

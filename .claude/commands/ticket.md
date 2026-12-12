@@ -35,8 +35,10 @@ Work ticket **$ARGUMENTS** through the five stages in
    Important finding, and every `introduced` or `on-path` Minor bug, in the
    plan by changing what it builds or tests, never closing one with a
    ticket, a known gap or a reworded description. A Critical or Important
-   finding you cannot fix that way is put to the owner; a Minor bug you do
-   not fix goes under Minors left open, one line naming the plan task.
+   finding you cannot fix that way is put to the owner. An `introduced` or
+   `on-path` Minor bug you do not fix goes under Minors left open, one
+   line naming the plan task, except one against rules 1 to 3, which is
+   put to the owner as a comment on this ticket.
    Dispatch the agent again until it returns no Critical other than an
    `unrelated` bug. An `unrelated` bug it finds is not fixed in the plan.
    It goes, marked unverified since no verifier has passed it, where step
