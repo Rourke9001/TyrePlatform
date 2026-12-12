@@ -166,12 +166,10 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 			defer cancel()
 			already, size, err := ps.Put(putCtx, name, body)
 			if err != nil {
-				// A phone that gave up mid-upload is not our fault (writeFailure).
-				level := slog.LevelError
-				if errors.Is(ctx.Err(), context.Canceled) {
-					level = slog.LevelWarn
-				}
-				slog.Log(ctx, level, "writing a photograph to the store", "photo", id, "err", err)
+				// A dependency's failure, or a phone that gave up mid-upload,
+				// answered 503 as the read path's is: not ours to alert on
+				// (NFR-OBS-003).
+				slog.WarnContext(ctx, "writing a photograph to the store", "photo", id, "err", err)
 				return refusalError{refusal{status: http.StatusServiceUnavailable, code: codePhotoStoreUnavailable, message: msgPhotoStoreUnavailable}}
 			}
 			// The same length is a blob a failed commit left; another length
