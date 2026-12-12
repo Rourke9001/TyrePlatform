@@ -123,7 +123,6 @@ addition A, which U302 sends to January.
   over changed UI files before a PR, which is where the step came from;
   nothing in `pipeline.md` names it. The skill stays in `.claude/skills/`
   for the owner to call by hand.
-
 - **U304 (12 Dec 2026, the same session, TYRE-512 comment 14635).** A
   red-team bug against rules 1 to 3 that a plan change closes does not
   stop the run; a verified finding against rules 1 to 3 still stops for
@@ -200,7 +199,8 @@ made, because its replay did not show the gain U301 asked for.
 - **After the final review** (my call, and U304): an `introduced` or
   `on-path` Minor bug is fixed in the plan too, and one the planner does
   not fix goes to review 0 (`make pipeline`) or under Minors left open
-  (`/ticket`), never to the owner; the planner's reply is held to the same
+  (`/ticket`) and is never a Red-team dispute, though one against rules 1
+  to 3 still reaches the owner; the planner's reply is held to the same
   bar as the red team's; the dispute stop names a Critical or Important
   finding; and a red-team bug against rules 1 to 3 that a plan change
   closes is fixed with no stop (U304).
