@@ -95,10 +95,9 @@ resets on Monday at 01:00 SAST.
 | 54 | `make pipeline T=TYRE-508` | none | CI, database | none |
 | 55 | `make pipeline T=TYRE-510` | none | database, docs | none. Its reset runs on staging after the merge, on the owner's go |
 
-TYRE-512, the pipeline proposal (U300), is read and ruled on before any of
-its changes run. Until then, every row above runs on the unchanged
-pipeline. If a lead rules a red-team Critical or Important into a ticket,
-refuse it: U191 says it is fixed on the branch.
+TYRE-512's changes are merged (#298, U301 to U304), so every row above runs
+on the amended pipeline. If a lead rules a red-team Critical or Important
+into a ticket, refuse it: U191 says it is fixed on the branch.
 
 **Pilot build 3**
 
@@ -171,8 +170,9 @@ raised.
 - TYRE-398: narrowed to a signed-in release step in
   `docs/runbooks/environment-release.md` (B35), written with a release.
 - TYRE-493: the design audit session before build 3 (U297, above).
-- TYRE-512: the pipeline proposal, read and ruled on by the owner before
-  any change (U300).
+- TYRE-512: merged in #298. It closes when the next large run is compared
+  with TYRE-322 on review rounds, Critical and Important findings found at
+  review, and fix commits (its definition of done).
 - TYRE-453: during the pilot, once BAC has keyed its sheets.
 
 **Open with no place yet**, for the owner to place:
