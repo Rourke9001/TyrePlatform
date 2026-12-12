@@ -398,11 +398,12 @@ panic is recovered by middleware: it logs the value's type and stack, and
 answers the envelope's 500 (ADR-0012).
 
 Two rules email the owner (ADR-0025): the daily job's missing success line,
-and any `ERROR` line from the API. The request line and the 500 lines carry
-no personal information: a 500 is named by its SQLSTATE or Go type and its
-route, never the error's text (NFR-PRV-007). The refusal lines carry the
-client address and the identity FR-AUD-004 records, which the request id now
-joins to the request line. `docs/runbooks/environment-release.md`, The API
+and any `ERROR` line from the API. The request line and the actor
+transaction's 500 lines (`actor setup failed`, `actor transaction failed`)
+carry no personal information: such a 500 is named by its SQLSTATE or Go
+type and its route, never the error's text (NFR-PRV-007). The refusal
+lines carry the client address and the identity FR-AUD-004 records, which
+the request id now joins to the request line. `docs/runbooks/environment-release.md`, The API
 error alert, holds the checks and the read.
 
 ## Decision record index
