@@ -137,7 +137,7 @@ branch, fix a finding or class a bug. Hold these without opening it:
 
 - A bug the branch introduced, or one on its path, is fixed on the branch.
 - Nothing that wrote the code reviews it.
-- A finding against rules 1 to 3 stops for the owner.
+- A verified finding against rules 1 to 3 stops for the owner (U304).
 - The owner merges, always.
 
 ## Repo etiquette
