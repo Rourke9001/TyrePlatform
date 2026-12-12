@@ -368,20 +368,28 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 
 // writeFailure answers a failure that is not the client's, and names it by
 // store.FailureAttrs and the route, never the error's text (NFR-PRV-007).
-// When the request's own context was cancelled, the client left (a dropped
-// connection, or the phone's own deadline), which is not a fault of this
+// When the client left (a dropped connection, or the phone's own deadline)
+// and its leaving is what failed the request, it is not a fault of this
 // service: the line is a WARN and the answer a 499, so neither reaches the
 // alert (NFR-OBS-003). Canceled only, so a stall that boundRequests or
 // photoTxBound ended still alerts.
 func writeFailure(ctx context.Context, w http.ResponseWriter, msg string, err error) {
 	attrs := append(store.FailureAttrs(err), "route", routePattern(ctx))
-	if errors.Is(ctx.Err(), context.Canceled) {
+	if errors.Is(ctx.Err(), context.Canceled) && causedByCancel(err) {
 		slog.WarnContext(ctx, msg, append(attrs, "client_left", true)...)
 		writeError(ctx, w, statusClientClosedRequest, codeClientClosedRequest, msgClientClosedRequest)
 		return
 	}
 	slog.ErrorContext(ctx, msg, attrs...)
 	writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
+}
+
+// causedByCancel is an error a cancelled context produces: pgx's own, which
+// wraps context.Canceled, or Postgres's query_canceled when a cancel reached
+// the server first. Any other error was ours before the client left.
+func causedByCancel(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.Is(err, context.Canceled) || (errors.As(err, &pgErr) && pgErr.Code == "57014")
 }
 
 // errForbidden lets a handler refuse from inside the transaction and have
