@@ -77,7 +77,6 @@ func linesNamed(lines []map[string]any, msg string) []map[string]any {
 	return out
 }
 
-// theRequestLine requires exactly one request line and returns it.
 func theRequestLine(t *testing.T, c *logCapture) map[string]any {
 	t.Helper()
 	got := linesNamed(logLines(t, c), "request")

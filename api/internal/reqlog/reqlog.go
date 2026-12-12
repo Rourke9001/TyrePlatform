@@ -17,12 +17,10 @@ const AlertLevel = "ERROR"
 
 type idKey struct{}
 
-// WithID returns ctx carrying the request id.
 func WithID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, idKey{}, id)
 }
 
-// ID returns the request id in ctx, and whether there is one.
 func ID(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(idKey{}).(string)
 	return id, ok
