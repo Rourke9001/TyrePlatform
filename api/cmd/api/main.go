@@ -23,6 +23,7 @@ import (
 	"tyreplatform/api/internal/bearer"
 	"tyreplatform/api/internal/httpapi"
 	"tyreplatform/api/internal/job"
+	"tyreplatform/api/internal/reqlog"
 	"tyreplatform/api/internal/store"
 )
 
@@ -248,7 +249,8 @@ func main() {
 }
 
 func serve() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	// Every line a request writes carries its id (NFR-OBS-001).
+	logger := reqlog.NewJSONLogger(os.Stdout)
 	slog.SetDefault(logger)
 
 	port := os.Getenv("PORT")
