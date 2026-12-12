@@ -32,3 +32,9 @@ func SetPhotoTxBound(d time.Duration) (restore func()) {
 	photoTxBound = d
 	return func() { photoTxBound = prev }
 }
+
+// The body caps, so a test can size a body against them.
+const (
+	MaxWriteBytes  = maxWriteBytes
+	MaxSubmitBytes = maxSubmitBytes
+)
