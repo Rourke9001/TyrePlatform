@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"time"
@@ -106,106 +107,128 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 	r.Get("/readyz", readyz(newReadinessProbe(s, time.Now), o.buildSHA, o.revision, o.schemaHead))
 	r.Route("/api", func(r chi.Router) {
 		r.Use(requireActor(resolver, o.trustedProxyHops))
-		r.Get("/me", me(s))
-		r.Get("/vehicles", listVehicles(s))
-		r.Post("/vehicles", createVehicle(s))
-		r.Get("/vehicles/{vehicleID}", getUnit(s))
-		r.Patch("/vehicles/{vehicleID}", patchUnit(s))
-		r.Post("/vehicles/{vehicleID}/status", setUnitStatus(s))
-		r.Get("/vehicles/{vehicleID}/fitments", listUnitFitments(s))
-		r.Get("/vehicles/{vehicleID}/inspection-tasks", listUnitTasks(s))
-		r.Get("/vehicles/{vehicleID}/inspections", listUnitInspections(s))
-		r.Get("/vehicles/{vehicleID}/inspections/{inspectionID}", getUnitInspection(s))
-		r.Get("/vehicles/{vehicleID}/trip", getUnitTrip(s))
-		r.Get("/vehicles/{vehicleID}/trip-blockers", listTripBlockers(s))
-		r.Get("/drivers", listDrivers(s))
-		r.Get("/fitments", listOpenFitments(s))
-		r.Get("/combinations", listCombinations(s))
-		r.Get("/depots", listDepots(s))
-		r.Get("/operating-groups", listOperatingGroups(s))
-		r.Get("/retread-jobs", listRetreadJobs(s))
-		r.Get("/my/vehicles", listMyVehicles(s))
-		r.Get("/my/tasks", listMyTasks(s))
-		r.Get("/my/trip", getMyTrip(s))
-		r.Get("/capture/vehicles/{vehicleID}", captureContext(s))
-		// NFR-SEC-007: rate-limited, unlike the reference read above. A
-		// driver fetches capture context once per vehicle, but a bad outbox
-		// retry loop or a hostile client can hammer a write. Built once
-		// here, not per request (ratelimit.go's const comment).
-		r.With(submitRateLimit(
-			newRateLimiter(accountSubmitsPerMinute),
-			newRateLimiter(addressSubmitsPerMinute),
-		)).Post("/inspections", submitInspection(s))
-		// Unlike the submit above, no rate limiter: FR-INS-012 gates this on
-		// VoidInspection, a human role, not on an unattended outbox retrying
-		// a capture (ADR-0013).
-		r.Post("/inspections/{inspectionID}/void", voidInspection(s))
 		// A photograph apart from its inspection, under its own pair of
 		// limiters so a draining phone never spends the submit's (spec D4).
+		// Outside the group below: its body may take a minute, so it bounds
+		// its own transaction (photoTxBound).
 		r.With(submitRateLimit(
 			newRateLimiter(accountPhotosPerMinute),
 			newRateLimiter(addressPhotosPerMinute),
 		)).Put("/inspections/{clientUUID}/photos/{photoUUID}", uploadPhoto(s, o.photoStore, uploadSlots))
-		r.Get("/photos/{photoID}", readPhoto(s, o.photoStore))
-		r.Get("/org/branding", orgBranding(s))
-		r.Get("/axle-configurations", listAxleConfigurations(s))
-		r.Get("/tyre-catalogue", listTyreCatalogue(s))
-		r.Get("/tyres", listTyres(s))
-		r.Get("/tyres/{tyreID}/history", tyreHistory(s))
-		r.Get("/tyre-price-estimate", priceEstimate(s))
-		r.Get("/tyre-receipts/open", listOpenReceipts(s))
-		r.Get("/fleet-settings", fleetSettings(s))
-		r.Get("/onboarding-progress", onboardingProgress(s))
+		r.Group(func(r chi.Router) {
+			r.Use(boundRequests)
+			r.Get("/me", me(s))
+			r.Get("/vehicles", listVehicles(s))
+			r.Post("/vehicles", createVehicle(s))
+			r.Get("/vehicles/{vehicleID}", getUnit(s))
+			r.Patch("/vehicles/{vehicleID}", patchUnit(s))
+			r.Post("/vehicles/{vehicleID}/status", setUnitStatus(s))
+			r.Get("/vehicles/{vehicleID}/fitments", listUnitFitments(s))
+			r.Get("/vehicles/{vehicleID}/inspection-tasks", listUnitTasks(s))
+			r.Get("/vehicles/{vehicleID}/inspections", listUnitInspections(s))
+			r.Get("/vehicles/{vehicleID}/inspections/{inspectionID}", getUnitInspection(s))
+			r.Get("/vehicles/{vehicleID}/trip", getUnitTrip(s))
+			r.Get("/vehicles/{vehicleID}/trip-blockers", listTripBlockers(s))
+			r.Get("/drivers", listDrivers(s))
+			r.Get("/fitments", listOpenFitments(s))
+			r.Get("/combinations", listCombinations(s))
+			r.Get("/depots", listDepots(s))
+			r.Get("/operating-groups", listOperatingGroups(s))
+			r.Get("/retread-jobs", listRetreadJobs(s))
+			r.Get("/my/vehicles", listMyVehicles(s))
+			r.Get("/my/tasks", listMyTasks(s))
+			r.Get("/my/trip", getMyTrip(s))
+			r.Get("/capture/vehicles/{vehicleID}", captureContext(s))
+			// NFR-SEC-007: rate-limited, unlike the reference read above. A
+			// driver fetches capture context once per vehicle, but a bad outbox
+			// retry loop or a hostile client can hammer a write. Built once
+			// here, not per request (ratelimit.go's const comment).
+			r.With(submitRateLimit(
+				newRateLimiter(accountSubmitsPerMinute),
+				newRateLimiter(addressSubmitsPerMinute),
+			)).Post("/inspections", submitInspection(s))
+			// Unlike the submit above, no rate limiter: FR-INS-012 gates this on
+			// VoidInspection, a human role, not on an unattended outbox retrying
+			// a capture (ADR-0013).
+			r.Post("/inspections/{inspectionID}/void", voidInspection(s))
+			r.Get("/photos/{photoID}", readPhoto(s, o.photoStore))
+			r.Get("/org/branding", orgBranding(s))
+			r.Get("/axle-configurations", listAxleConfigurations(s))
+			r.Get("/tyre-catalogue", listTyreCatalogue(s))
+			r.Get("/tyres", listTyres(s))
+			r.Get("/tyres/{tyreID}/history", tyreHistory(s))
+			r.Get("/tyre-price-estimate", priceEstimate(s))
+			r.Get("/tyre-receipts/open", listOpenReceipts(s))
+			r.Get("/fleet-settings", fleetSettings(s))
+			r.Get("/onboarding-progress", onboardingProgress(s))
 
-		// B7.2, the analytics read API (TYRE-36): read-only relays of the
-		// B7.1 views. Nothing here computes a figure.
-		r.Get("/exceptions", listExceptions(s))
-		r.Get("/exceptions/{exceptionID}", getException(s))
-		r.Get("/valuation/at-risk", valueAtRisk(s))
-		r.Get("/valuation/estate", estateValuation(s))
-		r.Get("/analytics/tread-distribution", treadDistribution(s))
-		r.Get("/analytics/irregular-wear", irregularWear(s))
-		r.Get("/analytics/inflation-compliance", inflationCompliance(s))
-		r.Get("/analytics/wear-rate", wearRate(s))
-		r.Get("/analytics/removal-forecast", removalForecast(s))
-		r.Get("/spares", listSpares(s))
-		r.Get("/dashboard", dashboard(s))
+			// B7.2, the analytics read API (TYRE-36): read-only relays of the
+			// B7.1 views. Nothing here computes a figure.
+			r.Get("/exceptions", listExceptions(s))
+			r.Get("/exceptions/{exceptionID}", getException(s))
+			r.Get("/valuation/at-risk", valueAtRisk(s))
+			r.Get("/valuation/estate", estateValuation(s))
+			r.Get("/analytics/tread-distribution", treadDistribution(s))
+			r.Get("/analytics/irregular-wear", irregularWear(s))
+			r.Get("/analytics/inflation-compliance", inflationCompliance(s))
+			r.Get("/analytics/wear-rate", wearRate(s))
+			r.Get("/analytics/removal-forecast", removalForecast(s))
+			r.Get("/spares", listSpares(s))
+			r.Get("/dashboard", dashboard(s))
 
-		r.Post("/tyres", receiveTyres(s))
-		r.Post("/tyres/{tyreID}/cost", setTyreCost(s))
-		r.Post("/tyres/{tyreID}/dispose", disposeTyre(s))
-		r.Post("/tyres/{tyreID}/dispatch", dispatchTyre(s))
-		r.Post("/tyres/{tyreID}/return", returnTyreToStock(s))
-		r.Post("/tyres/{tyreID}/transfer", transferTyre(s))
-		r.Post("/tyres/{tyreID}/code-marked", markTyreCode(s))
-		r.Post("/tyre-receipts/{receiptID}/invoice", recordReceiptInvoice(s))
-		r.Post("/tyre-receipts/{receiptID}/list-price", applyReceiptListPrice(s))
-		r.Post("/tyre-receipts/{receiptID}/keep-estimate", keepReceiptEstimate(s))
-		r.Post("/tyre-receipts/{receiptID}/codes-marked", markReceiptCodes(s))
-		r.Post("/retread-jobs/{jobID}/return", logRetreadReturn(s))
-		r.Post("/vehicles/{vehicleID}/fitments", fitTyre(s))
-		r.Post("/vehicles/{vehicleID}/odometer-readings/check", checkOdometerReading(s))
-		r.Post("/vehicles/{vehicleID}/odometer-readings", recordOdometerReading(s))
-		r.Post("/fitments/{fitmentID}/remove", removeFitment(s))
-		r.Post("/vehicles/{vehicleID}/rotations", rotateTyres(s))
-		r.Post("/exceptions/{exceptionID}/acknowledge", acknowledgeException(s))
-		r.Post("/exceptions/{exceptionID}/action", markExceptionActioned(s))
-		r.Post("/exceptions/{exceptionID}/close", closeException(s))
-		r.Post("/exceptions/{exceptionID}/assignee", assignException(s))
-		r.Post("/users", createUser(s))
-		r.Post("/vehicles/{vehicleID}/inspection-tasks", scheduleInspectionTask(s))
-		r.Post("/inspection-tasks/{taskID}/nominations", nominateForTask(s))
-		r.Post("/trips", startTrip(s))
-		r.Post("/trips/{tripID}/end", endTrip(s))
-		r.Post("/combinations", createCombination(s))
-		r.Post("/combinations/{combinationID}/end", endCombination(s))
-		r.Get("/combinations/observations", listObservations(s))
-		r.Post("/combinations/observations/{observationID}/apply", applyObservation(s))
-		r.Post("/combinations/observations/{observationID}/dismiss", dismissObservation(s))
-		r.Get("/tyre-differences", listTyreDifferences(s))
-		r.Post("/tyre-differences/{reportID}/dismiss", dismissTyreDifference(s))
+			r.Post("/tyres", receiveTyres(s))
+			r.Post("/tyres/{tyreID}/cost", setTyreCost(s))
+			r.Post("/tyres/{tyreID}/dispose", disposeTyre(s))
+			r.Post("/tyres/{tyreID}/dispatch", dispatchTyre(s))
+			r.Post("/tyres/{tyreID}/return", returnTyreToStock(s))
+			r.Post("/tyres/{tyreID}/transfer", transferTyre(s))
+			r.Post("/tyres/{tyreID}/code-marked", markTyreCode(s))
+			r.Post("/tyre-receipts/{receiptID}/invoice", recordReceiptInvoice(s))
+			r.Post("/tyre-receipts/{receiptID}/list-price", applyReceiptListPrice(s))
+			r.Post("/tyre-receipts/{receiptID}/keep-estimate", keepReceiptEstimate(s))
+			r.Post("/tyre-receipts/{receiptID}/codes-marked", markReceiptCodes(s))
+			r.Post("/retread-jobs/{jobID}/return", logRetreadReturn(s))
+			r.Post("/vehicles/{vehicleID}/fitments", fitTyre(s))
+			r.Post("/vehicles/{vehicleID}/odometer-readings/check", checkOdometerReading(s))
+			r.Post("/vehicles/{vehicleID}/odometer-readings", recordOdometerReading(s))
+			r.Post("/fitments/{fitmentID}/remove", removeFitment(s))
+			r.Post("/vehicles/{vehicleID}/rotations", rotateTyres(s))
+			r.Post("/exceptions/{exceptionID}/acknowledge", acknowledgeException(s))
+			r.Post("/exceptions/{exceptionID}/action", markExceptionActioned(s))
+			r.Post("/exceptions/{exceptionID}/close", closeException(s))
+			r.Post("/exceptions/{exceptionID}/assignee", assignException(s))
+			r.Post("/users", createUser(s))
+			r.Post("/vehicles/{vehicleID}/inspection-tasks", scheduleInspectionTask(s))
+			r.Post("/inspection-tasks/{taskID}/nominations", nominateForTask(s))
+			r.Post("/trips", startTrip(s))
+			r.Post("/trips/{tripID}/end", endTrip(s))
+			r.Post("/combinations", createCombination(s))
+			r.Post("/combinations/{combinationID}/end", endCombination(s))
+			r.Get("/combinations/observations", listObservations(s))
+			r.Post("/combinations/observations/{observationID}/apply", applyObservation(s))
+			r.Post("/combinations/observations/{observationID}/dismiss", dismissObservation(s))
+			r.Get("/tyre-differences", listTyreDifferences(s))
+			r.Post("/tyre-differences/{reportID}/dismiss", dismissTyreDifference(s))
+		})
 	})
 	return r
+}
+
+// requestBound ends a request's own work before the phone's 10-second
+// deadline (web/src/api/deadline.ts), so a database that stalls is a 500
+// the alert counts, not a client that left (NFR-OBS-003). Transport timing,
+// not tenant policy (rule 5); a variable only so a test can shorten it.
+var requestBound = 8 * time.Second
+
+// boundRequests puts requestBound on the context every query of the request
+// is run under, which no deadline in withActor could reach: a handler's
+// queries use the context it read before calling withActor.
+func boundRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), requestBound)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) {
