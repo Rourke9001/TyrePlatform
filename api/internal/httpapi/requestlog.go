@@ -61,6 +61,18 @@ func requestLevel(status int) slog.Level {
 	}
 }
 
+// loggedMethod is the method as sent when net/http names it, and OTHER when
+// not: the method is the caller's text, bounded only by the header limit,
+// and a caller does not choose what lands in the log (NFR-PRV-007).
+func loggedMethod(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodConnect, http.MethodOptions, http.MethodTrace:
+		return m
+	}
+	return "OTHER"
+}
+
 // logRequests writes one line per request and gives it the id every other
 // line it writes carries (NFR-OBS-001). The id is always generated here: an
 // inbound X-Request-Id is never read, so a caller cannot choose what lands
@@ -94,7 +106,7 @@ func logRequests(next http.Handler) http.Handler {
 			return
 		}
 		attrs := []slog.Attr{
-			slog.String("method", r.Method),
+			slog.String("method", loggedMethod(r.Method)),
 			slog.String("route", route),
 			slog.Int("status", status),
 			slog.Int64("duration_ms", time.Since(start).Milliseconds()),

@@ -48,6 +48,31 @@ func TestAHandlerThatWritesNothingIsLoggedAs200(t *testing.T) {
 	req.Equal(t, float64(200), lines[0]["status"])
 }
 
+// The method is the caller's text, bounded only by the header limit, so one
+// net/http does not name is logged as OTHER: a caller does not choose what
+// lands in the log, or how long its line is (NFR-PRV-007).
+func TestAMethodNetHTTPDoesNotNameIsLoggedAsOther(t *testing.T) {
+	h := logRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for _, tc := range []struct{ sent, logged string }{
+		{http.MethodGet, "GET"},
+		{http.MethodPatch, "PATCH"},
+		{http.MethodOptions, "OPTIONS"},
+		{"get", "OTHER"},
+		{"PROPFIND", "OTHER"},
+		{strings.Repeat("M", 64<<10), "OTHER"},
+		{"", "OTHER"},
+	} {
+		buf := captureLog(t)
+		r := httptest.NewRequest(http.MethodGet, "/anything", nil)
+		r.Method = tc.sent
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		lines := decodeLines(t, buf.String())
+		req.Len(t, lines, 1)
+		req.Equal(t, tc.logged, lines[0]["method"], len(tc.sent))
+		req.Less(t, buf.Len(), 1024)
+	}
+}
+
 // uploadPhoto ignores http.ErrNotSupported by design (photos.go), so a wrapper
 // that hid the real writer would drop its read deadline in silence.
 func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
