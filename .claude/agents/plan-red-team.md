@@ -88,8 +88,8 @@ name the spec line: the finding stands, and that line goes to the owner. A
 Minor defect of the plan is the planner's to take or skip in this round:
 it is never a ticket and is not carried to the next round. An
 `introduced` or `on-path` Minor bug is closed by a plan change; when the
-spec rules that change out, say so, and it goes on to the review, never to
-the owner.
+spec rules that change out, say so; its spec line does not go to the
+owner.
 
 End with a verdict: `EXECUTE`, `EXECUTE AFTER FIXES` or `REPLAN`. If an item
 genuinely passes, say so; do not invent a finding to look thorough. If you
