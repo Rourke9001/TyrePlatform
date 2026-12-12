@@ -1313,16 +1313,20 @@ command below reads `ENV` and `RG` from a shell that ran **Before anything**.
    after a request's body has arrived, below the phone's 10, and 20 seconds
    after for a photograph's upload, so a database that does not answer is a
    `500` and fires the alert. A slow uplink is not: the time a body takes
-   to arrive is not counted. A photograph store write
-   that fails, the store down or the upload abandoned, is logged as `writing
-   a photograph to the store` at `WARN` and answered `503`, as a dependency
-   is, and fires nothing either. The request line and the actor
-   transaction's 500 lines (`actor setup failed`, `actor transaction
-   failed`) carry neither the error's text nor a person (NFR-PRV-007). Other
-   lines can carry more: the identity provider's `ERROR` line carries the
-   client address and both issuers, and keyfunc's refresh line is the
-   library's own text. Lines reach the workspace a few minutes after they
-   are written.
+   to arrive is not counted. That bound does not promise an answer before
+   the phone gives up. A slow body, a `COMMIT` that takes up to its own 2
+   seconds, or the after-event exception pass of up to 3 seconds can take
+   a request past 10, and a stall that follows a slow body can then read
+   as a `499`; the next request that meets the stall alerts. A photograph
+   store write that fails, the store down or the upload abandoned, is
+   logged as `writing a photograph to the store` at `WARN` and answered
+   `503`, as a dependency is, and fires nothing either. The request line
+   and the actor transaction's 500 lines (`actor setup failed`, `actor
+   transaction failed`) carry neither the error's text nor a person
+   (NFR-PRV-007). Other lines can carry more: the identity provider's
+   `ERROR` line carries the client address and both issuers, and keyfunc's
+   refresh line is the library's own text. Lines reach the workspace a few
+   minutes after they are written.
 5. **Production.** The template applies whole, so `alert-tyre-api-errors-prod`
    is a Create in the first production platform apply run from a commit that
    carries TYRE-507. It sits beside whatever that apply's own step expects,

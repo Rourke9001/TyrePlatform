@@ -224,8 +224,12 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 // body's arrival, since a slow uplink is the client's time and not a fault
 // of ours. It sits below the phone's 10-second deadline
 // (web/src/api/deadline.ts), so a database that stalls is a 500 the alert
-// counts, not a client that left (NFR-OBS-003). Transport timing, not tenant
-// policy (rule 5); a variable only so a test can shorten it.
+// counts, not a client that left (NFR-OBS-003). It does not promise an
+// answer before the phone gives up: a slow body, the COMMIT's own bound
+// (store's commitBound) and the after-event pass (evaluateDeadline) all
+// fall outside it, and the outbox's replay of a submit creates nothing
+// twice. Transport timing, not tenant policy (rule 5); a variable only so a
+// test can shorten it.
 var requestBound = 8 * time.Second
 
 // requestBodyDeadline bounds the body's arrival. The phone gives up at 10
