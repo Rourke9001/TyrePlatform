@@ -6,7 +6,7 @@ NFR-OBS-003, NFR-PRV-007 and NFR-CST-005 (SRS Part 4 v12, 7.6 to 7.11),
 FR-AUD-004 as the refusal lines already carry it;
 ADR-0002 (POPIA), ADR-0012 (the error envelope), ADR-0025 (the daily job's
 alert, which this one sits beside). Ruling: U299 (12 Dec 2026) puts this
-before build 3. Status: draft for the owner's approval.
+before build 3. Status: approved by the owner on 12 Dec 2026.
 
 ## Intent
 
