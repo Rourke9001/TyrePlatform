@@ -356,7 +356,7 @@ For round r = 1, 2, 3:
    spec path, the plan path and `<keys>`, as `/ticket` does. From round 2
    on, add every earlier Critical and Important finding, each marked fixed
    (with what changed), ruled (with the owner ruling's U-number),
-   "lead's ruling (<source>)" or "unrelated, for review 0". A ruled
+   "lead's ruling (<source>)" or "for review 0". A ruled
    finding, or one sent to review 0, is not a finding again unless the
    agent shows the ruling or the class itself is wrong. A dispatch that
    returns nothing, says the request was declined, or gives no verdict
@@ -373,23 +373,24 @@ For round r = 1, 2, 3:
 3. Send every Critical and Important finding, and every `introduced` or
    `on-path` Minor bug, to `planner`, except an `unrelated` bug. Record
    each `unrelated` bug, at any severity and once only, with its evidence,
-   in the state file's Red team line for review 0's findings file (Review
-   loop step 3), where the verifier verifies and routes it as it does a
-   bug the implementer sends up. Wait for the planner's reply (Waiting for
-   a teammate's message). The planner fixes each finding in the plan or
-   disputes it. A reply that closes a bug with a ticket, a known gap or a
-   reworded description is a dispute, not a fix. A Minor bug whose fix the
-   approved spec rules out goes in the PR body under Minors left open, one
-   line naming the plan task. Sort each one the planner disputes as
+   under `for review 0` on the state file's Red team line, for review 0's
+   findings file (Review loop step 3), where the verifier verifies and
+   routes it as it does a bug the implementer sends up. Wait for the
+   planner's reply (Waiting for a teammate's message). The planner fixes
+   each finding in the plan or disputes it. A reply that closes a bug with
+   a ticket, a known gap or a reworded description is a dispute, not a
+   fix. A Minor bug the planner does not fix, for any reason, is recorded
+   under `for review 0` the same way: it is never a dispute and never a
+   stop. Sort each Critical or Important finding the planner disputes as
    product or engineering, as in Spec. Rule an engineering one yourself,
    with a source (a URL or `file:line`): a ruling may show the finding is
-   wrong, and never closes a true `introduced` or `on-path` bug
-   with a ticket or a known gap (U191, U301). Record it under "Lead's
-   rulings" in the state file, and send it to `planner`; it takes no
-   U-number. A product dispute, or a Critical or Important finding whose
-   fix the approved spec rules out (a non-goal or a lead's call, which you
-   wrote), is a stop (Red-team dispute): show the finding, the planner's
-   position and the options. Propose one past the highest U-number you can find
+   wrong, and never closes a true `introduced` or `on-path` bug with a
+   ticket or a known gap (U191, U301). Record it under "Lead's rulings" in
+   the state file, and send it to `planner`; it takes no U-number. A
+   product dispute, or a Critical or Important finding whose fix the
+   approved spec rules out (a non-goal or a lead's call, which you wrote),
+   is a stop (Red-team dispute): show the finding, the planner's position
+   and the options. Propose one past the highest U-number you can find
    (Jira `text ~ "Owner ruling" ORDER BY updated DESC`, newest comments
    first), and the owner confirms or corrects the number with the ruling.
    Record the answer as "Owner ruling U<n>" in a comment on the ticket, and
@@ -561,8 +562,8 @@ that gate stands and is not run again.
    `Review base:`. A docs-only diff `base...HEAD`, by the definition in
    `docs/how-work-runs.md`, How work runs, stage 5, skips the loop: record
    stage `loop done` and go to Hand-over. When a bug waits
-   for review 0 (one the implementer sent up, or one under `unrelated for
-   review 0` on the state file's Red team line), it skips only the code
+   for review 0 (one the implementer sent up, or one under `for review 0`
+   on the state file's Red team line), it skips only the code
    review and the auditors: step 2 records the file list, review 0's
    findings file holds those bugs alone, the verifier's prompt says `no code
    review (docs-only)` in place of the code review's count, the `Review 0:`
@@ -605,7 +606,7 @@ that gate stands and is not run again.
    `cp "<state dir>/code-review-<k>.md" "<state dir>/findings-<k>.md"`, so
    the verifier reads the review's findings byte for byte, then append each
    `auditor-<k>-<agent>.md`, and for review 0 each bug the implementer sent
-   up and each `unrelated` bug the red team found (Red team step 3). Then
+   up and each bug the red team sent to review 0 (Red team step 3). Then
    dispatch one fresh unnamed general-purpose subagent, the
    verifier, with `model: "opus"`:
 
@@ -1045,7 +1046,7 @@ command.
 - Spec: <path> @ <commit>
 - Lead's calls: <question>: <choice> (<source>)
 - Plan: <path>
-- Red team: round <r>[ second dispatch]: <verdict>, C<n> I<n> M<n>; fixed <n>, ruled <n> (U<n>, ...); lead's rulings: <finding>: <ruling> (<source>); unrelated for review 0: <finding> (<evidence>)
+- Red team: round <r>[ second dispatch]: <verdict>, C<n> I<n> M<n>; fixed <n>, ruled <n> (U<n>, ...); lead's rulings: <finding>: <ruling> (<source>); for review 0: <finding> (<class>, <evidence>)
 - Implementer model: <sonnet | opus>, because <the files that met a trigger | no trigger met>
 - Implementer report: <state dir>/implementer-report.md; make check exit <code>
 - Review base: <sha>
