@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -182,6 +183,11 @@ type ActorKey struct {
 
 var errActorKeyShape = errors.New("actor key must set exactly one of UserID and Subject")
 
+// commitBound is a COMMIT's own bound, apart from the request's. A COMMIT
+// takes milliseconds, so this only ends one the database has stalled.
+// Transport timing, not tenant policy (rule 5).
+const commitBound = 2 * time.Second
+
 // InActorTx runs fn inside a transaction with app.tenant_id and app.actor_id
 // both bound, having first resolved the actor from app.app_user under RLS.
 //
@@ -218,7 +224,12 @@ func (s *Store) InActorTx(ctx context.Context, key ActorKey, fn func(pgx.Tx, aut
 	if err := fn(tx, actor); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	// The request's bound or a client that left must not end a COMMIT in
+	// flight: the database may already have made it durable, and a 500 for a
+	// write that landed invites a second one (NFR-OBS-003).
+	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitBound)
+	defer cancel()
+	if err := tx.Commit(commitCtx); err != nil {
 		return fmt.Errorf("committing actor transaction: %w", err)
 	}
 	// Remembered only once committed, so a rolled-back request cannot lose
