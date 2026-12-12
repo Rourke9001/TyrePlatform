@@ -220,12 +220,16 @@ func readPhoto(s *store.Store, ps PhotoStore) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		// requestBound covers the lookup alone; the bytes then move at the
+		// client's pace, which is the client's to give up on (NFR-OBS-003).
+		txCtx, cancel := context.WithTimeout(ctx, requestBound)
+		defer cancel()
 		var name string
-		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
+		ok = withActor(w, r.WithContext(txCtx), s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ViewFleet); err != nil {
 				return err
 			}
-			err := tx.QueryRow(ctx, `
+			err := tx.QueryRow(txCtx, `
 				SELECT p.storage_key
 				  FROM app.photo p
 				  JOIN app.reading r ON r.tenant_id = p.tenant_id AND r.id = p.reading_id
