@@ -57,7 +57,7 @@ func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
 		errFlush := rc.Flush()
 		_, _ = fmt.Fprint(w, errDeadline, " ", errFlush)
 	})
-	srv := httptest.NewServer(logRequests(h))
+	srv := httptest.NewServer(logRequests(recoverPanics(h)))
 	t.Cleanup(srv.Close)
 
 	resp, err := http.Get(srv.URL)
@@ -66,4 +66,43 @@ func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
 	body, err := io.ReadAll(resp.Body)
 	req.NoError(t, err)
 	req.Equal(t, "<nil> <nil>", string(body))
+}
+
+// Check 4: a panic after the handler committed its status cannot change it.
+func TestAPanicAfterTheStatusIsWrittenWritesNothingMore(t *testing.T) {
+	buf := captureLog(t)
+	h := logRequests(recoverPanics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte("partial"))
+		panic("late")
+	})))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/anything", nil))
+	req.Equal(t, http.StatusAccepted, rec.Code)
+	req.Equal(t, "partial", rec.Body.String())
+
+	lines := decodeLines(t, buf.String())
+	var panics, requests []map[string]any
+	for _, l := range lines {
+		switch l["msg"] {
+		case "handler panicked":
+			panics = append(panics, l)
+		case "request":
+			requests = append(requests, l)
+		}
+	}
+	req.Len(t, panics, 1, buf.String())
+	req.Equal(t, "ERROR", panics[0]["level"])
+	req.Len(t, requests, 1, buf.String())
+	req.Equal(t, float64(http.StatusAccepted), requests[0]["status"])
+}
+
+// Decision 3: recoverPanics wraps the writer itself when nothing ahead of it did.
+func TestRecoverPanicsAloneAnswersTheEnvelope(t *testing.T) {
+	captureLog(t)
+	h := recoverPanics(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("alone") }))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/anything", nil))
+	req.Equal(t, http.StatusInternalServerError, rec.Code)
+	req.JSONEq(t, `{"code":"internal","message":"internal error"}`, rec.Body.String())
 }

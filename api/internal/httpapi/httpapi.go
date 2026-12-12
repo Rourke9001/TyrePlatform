@@ -82,6 +82,8 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 	// First, so every response carries X-Request-Id and the one request line
 	// sees the final status (requestlog.go).
 	r.Use(logRequests)
+	// Directly after, so the request line sees the 500 a panic answers.
+	r.Use(recoverPanics)
 	// NFR-SEC-010, ahead of every route so a 404/405 carries the same
 	// headers as a matched one (security.go).
 	r.Use(securityHeaders)
