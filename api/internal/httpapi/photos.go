@@ -136,8 +136,9 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 		}
 
 		// Taken without waiting, before withActor, so a waiting upload holds
-		// no connection (D4's rider). Released in a defer, since net/http
-		// recovers a panic and a slot it skipped would be gone for good.
+		// no connection (D4's rider). Released in a defer, since
+		// recoverPanics answers a panic and the server serves on, and a slot
+		// it skipped would be gone for good.
 		select {
 		case slots <- struct{}{}:
 		default:
