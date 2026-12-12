@@ -314,6 +314,50 @@ func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
 	require.Equal(t, true, failed[0]["client_left"])
 }
 
+// A COMMIT in flight as the bound fires runs to its end, so the answer says
+// what the database did: a write that committed is not answered 500 for an
+// office user to repeat (TYRE-507 review 2 CR-3). A deferred trigger makes
+// this vehicle's COMMIT outlast the bound.
+func TestAWriteCommittedAsTheBoundFiresIsAnsweredAsCommitted(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "reqlog-slow-commit")
+	userID := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+	unit := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
+	defer httpapi.SetRequestBound(300 * time.Millisecond)()
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	fn := "public.slow_commit_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	_, err := admin.Exec(ctx, `CREATE FUNCTION `+fn+`() RETURNS trigger LANGUAGE plpgsql
+		AS $$BEGIN PERFORM pg_sleep(0.6); RETURN NULL; END$$`)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = admin.Exec(ctx, `DROP FUNCTION `+fn+`() CASCADE`) })
+	_, err = admin.Exec(ctx, fmt.Sprintf(`CREATE CONSTRAINT TRIGGER slow_commit AFTER UPDATE ON app.vehicle
+		DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.id = '%s') EXECUTE FUNCTION %s()`, unit, fn))
+	require.NoError(t, err)
+
+	c := captureRequestLog(t)
+	phone, cancel := context.WithCancel(ctx)
+	defer time.AfterFunc(5*time.Second, cancel).Stop()
+	r := httptest.NewRequest(http.MethodPatch, "/api/vehicles/"+unit.String(),
+		strings.NewReader(`{"description":"committed late"}`)).WithContext(phone)
+	r.Header.Set("Content-Type", "application/json")
+	for k, v := range identity(tenantID, userID) {
+		r.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var description *string
+	require.NoError(t, admin.QueryRow(ctx, `SELECT description FROM app.vehicle WHERE id = $1`, unit).Scan(&description))
+	require.NotNil(t, description)
+	require.Equal(t, "committed late", *description)
+	for _, l := range logLines(t, c) {
+		require.NotEqual(t, "ERROR", l["level"], c.String())
+	}
+}
+
 // slowBody hands over its parts one Read at a time and waits before each
 // after the first, as a weak uplink delivers a body.
 type slowBody struct {

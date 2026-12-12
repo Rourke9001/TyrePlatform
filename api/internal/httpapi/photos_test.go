@@ -478,7 +478,8 @@ func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 // A database slow on an upload cannot spend the store write's own budget
 // and pass its slowness off as the store's, a 503 no alert counts (TYRE-507
 // review 2 CR-2). record_photo waits on the reading's row lock for most of
-// the bound; the store then needs longer than the bound has left.
+// the bound; the store then needs longer than the bound has left, and the
+// COMMIT after it runs on its own bound (CR-3), so the photograph is kept.
 func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -504,15 +505,14 @@ func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 	time.AfterFunc(400*time.Millisecond, func() { released <- hold.Rollback(ctx) })
 
 	c := captureRequestLog(t)
-	rec := putPhoto(t, h, f, f.Driver, uuid.New(), f.Horse, f.LeftPos, jpeg(16))
+	photo := uuid.New()
+	rec := putPhoto(t, h, f, f.Driver, photo, f.Horse, f.LeftPos, jpeg(16))
 	require.NoError(t, <-released)
 
 	require.Empty(t, linesNamed(logLines(t, c), "writing a photograph to the store"), c.String())
 	require.Equal(t, 1, ms.putCount())
-	require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
-	failed := linesNamed(logLines(t, c), "actor transaction failed")
-	require.Len(t, failed, 1, c.String())
-	require.Equal(t, "ERROR", failed[0]["level"])
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Equal(t, 1, photoRows(t, ctx, admin, f.Tenant, photo))
 }
 
 // A commit that failed after its blob was written leaves the blob; the
