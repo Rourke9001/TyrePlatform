@@ -659,7 +659,7 @@ fmt: $(CLOUD_PRE) py-tools-check ## Format everything. In a cloud session gofmt 
 # proven it could have (rule 2, TYRE-36). Its web half is an ESLint rule and
 # rides `npm run lint` above.
 .PHONY: lint
-lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, bundle. In a cloud session the Go steps run on the host and the three Docker gates are skipped and named (TYRE-497)
+lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, API alert contract, bundle. In a cloud session the Go steps run on the host and the three Docker gates are skipped and named (TYRE-497)
 	$(GO_API) sh -c 'out=$$($(GOFMT) -l .) || exit 1; test -z "$$out" || { echo "$$out"; echo "run make fmt"; exit 1; }'
 	$(GO_API) go vet -tags devheader ./...
 	$(GO_API) go tool staticcheck -tags devheader ./...
@@ -676,6 +676,8 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 	node scripts/check-money-types.mjs
 	node scripts/check-job-log-contract.mjs --self-test
 	node scripts/check-job-log-contract.mjs
+	node scripts/check-api-alert-contract.mjs --self-test
+	node scripts/check-api-alert-contract.mjs
 	$(MAKE) web-bundle
 
 .PHONY: test

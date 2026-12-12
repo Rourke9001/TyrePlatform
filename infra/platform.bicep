@@ -510,6 +510,47 @@ ContainerAppConsoleLogs_CL
   }
 }
 
+// One rule for any API ERROR line: a 500, a panic, a failed startup or a
+// dependency that stayed down (NFR-OBS-003). reqlog.AlertLevel is the level
+// it counts, and scripts/check-api-alert-contract.mjs holds the two together.
+resource apiErrorAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
+  name: 'alert-tyre-api-errors-${env}'
+  location: location
+  tags: tags
+  kind: 'LogAlert'
+  properties: {
+    description: 'ca-api-${env} wrote an ERROR line (TYRE-507, NFR-OBS-003)'
+    severity: 1
+    enabled: true
+    scopes: [ logs.id ]
+    // Five-minute evaluations over a fifteen-minute window: a line reaches the
+    // workspace a few minutes after it is written, so a window of one
+    // evaluation could slide past it unseen.
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT15M'
+    // For the daily rule's reason, above: the table appears only once a
+    // container first logs.
+    skipQueryValidation: true
+    criteria: {
+      allOf: [
+        {
+          // One line, because a triple-quoted string does not interpolate
+          // ${env}. ContainerAppName_s keeps the jobs' lines out, and the
+          // level is parsed, never matched as a substring, as the daily rule
+          // does.
+          query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == "ca-api-${env}" | extend entry = parse_json(Log_s) | where tostring(entry.level) == "ERROR"'
+          timeAggregation: 'Count'
+          operator: 'GreaterThanOrEqual'
+          threshold: 1
+          failingPeriods: { numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1 }
+        }
+      ]
+    }
+    autoMitigate: true
+    actions: { actionGroups: [ ownerAlerts.id ] }
+  }
+}
+
 // ----------------------------------------------------------------- outputs --
 
 output pgFqdn string = pg.properties.fullyQualifiedDomainName
