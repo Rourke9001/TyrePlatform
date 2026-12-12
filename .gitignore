@@ -36,6 +36,8 @@ __pycache__/
 
 node_modules/
 dist/
+# tsc -b writes this beside a tsconfig; a dirty tree stops a pipeline run (TYRE-512).
+*.tsbuildinfo
 
 # Playwright run artefacts: traces and reports are per-run diagnostics (CI
 # uploads them on failure), never source.
