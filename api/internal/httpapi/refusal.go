@@ -371,8 +371,8 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 // When the request's own context was cancelled, the client left (a dropped
 // connection, or the phone's own deadline), which is not a fault of this
 // service: the line is a WARN and the answer a 499, so neither reaches the
-// alert (NFR-OBS-003). Canceled only, so a deadline the server set still
-// alerts.
+// alert (NFR-OBS-003). Canceled only, so a stall that boundRequests or
+// photoTxBound ended still alerts.
 func writeFailure(ctx context.Context, w http.ResponseWriter, msg string, err error) {
 	attrs := append(store.FailureAttrs(err), "route", routePattern(ctx))
 	if errors.Is(ctx.Err(), context.Canceled) {

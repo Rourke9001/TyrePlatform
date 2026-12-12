@@ -432,6 +432,49 @@ func TestPhotoUploadWhoseClientLeftLogsNoError(t *testing.T) {
 	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
 }
 
+// The upload bounds its own transaction from the body's arrival, so a
+// database that stalls on it is a 500 the alert counts, not a client that
+// left (TYRE-507 review 1 CR-1). The stall is the reading's row lock, which
+// the new photograph's foreign key waits on.
+func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantPhotoRig(t, ctx, admin, "photo-stall")
+	defer httpapi.SetPhotoTxBound(300 * time.Millisecond)()
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(newMemStore()))
+
+	hold, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	defer hold.Rollback(ctx) //nolint:errcheck // released below; a no-op then
+	tag, err := hold.Exec(ctx, `SELECT 1 FROM app.reading
+		 WHERE inspection_id = $1 AND vehicle_id = $2 AND position_id = $3 FOR UPDATE`,
+		f.Inspection, f.Horse, f.LeftPos)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), tag.RowsAffected())
+
+	c := captureRequestLog(t)
+	// The phone gives up well past the server's bound, and net/http tells
+	// the handler by a cancel, not a deadline.
+	phone, cancel := context.WithCancel(ctx)
+	defer time.AfterFunc(5*time.Second, cancel).Stop()
+	photo := uuid.New()
+	r := httptest.NewRequest(http.MethodPut,
+		photoPath(f.Client, photo, f.Horse, f.LeftPos, "2026-12-07T08:00:00Z"),
+		bytes.NewReader(jpeg(16))).WithContext(phone)
+	r.Header.Set("X-Tenant-ID", f.Tenant.String())
+	r.Header.Set("X-User-ID", f.Driver.String())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	require.NoError(t, hold.Rollback(ctx))
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+	require.NoError(t, phone.Err(), "the server answered before the phone gave up")
+	failed := linesNamed(logLines(t, c), "actor transaction failed")
+	require.Len(t, failed, 1, c.String())
+	require.Equal(t, "ERROR", failed[0]["level"])
+	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
+}
+
 // A commit that failed after its blob was written leaves the blob; the
 // phone's retry lands on the same name and completes the row (spec,
 // Approaches A).

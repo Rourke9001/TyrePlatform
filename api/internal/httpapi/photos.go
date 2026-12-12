@@ -46,6 +46,13 @@ const (
 	photoUploadSlots = 3
 )
 
+// photoTxBound is the upload's requestBound, counted from the body's
+// arrival rather than the request's start, since the body alone may take a
+// minute. It leaves the store write its photoPutTimeout and the database its
+// share, inside the phone's 120 seconds (NFR-OBS-003); a variable only so a
+// test can shorten it.
+var photoTxBound = 20 * time.Second
+
 var jpegStart = []byte{0xFF, 0xD8, 0xFF}
 
 // photoRefJSON names a photograph for a list; the bytes are fetched one at a
@@ -146,6 +153,10 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 			return
 		}
 		defer func() { <-slots }()
+		// Counted from here, not from the request's start (photoTxBound).
+		ctx, cancel := context.WithTimeout(ctx, photoTxBound)
+		defer cancel()
+		r = r.WithContext(ctx)
 		var id uuid.UUID
 		var created bool
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {

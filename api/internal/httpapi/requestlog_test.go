@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -228,6 +229,50 @@ func TestAClientThatLeftLeavesNoErrorLine(t *testing.T) {
 	line := theRequestLine(t, c)
 	require.Equal(t, float64(499), line["status"])
 	require.Equal(t, "/api/me", line["route"])
+}
+
+// A database that stalls is ended by the server's own bound, before the
+// phone gives up, so it is a 500 the alert counts and not a client that left
+// (TYRE-507 review 1 CR-1). The stall is a row lock another transaction holds.
+func TestARequestTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "reqlog-stall")
+	userID := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+	unit := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
+	defer httpapi.SetRequestBound(300 * time.Millisecond)()
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	hold, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	defer hold.Rollback(ctx) //nolint:errcheck // released below; a no-op then
+	_, err = hold.Exec(ctx, `SELECT 1 FROM app.vehicle WHERE id = $1 FOR UPDATE`, unit)
+	require.NoError(t, err)
+
+	c := captureRequestLog(t)
+	// The phone gives up well past the server's bound, and net/http tells
+	// the handler by a cancel, not a deadline.
+	phone, cancel := context.WithCancel(ctx)
+	defer time.AfterFunc(5*time.Second, cancel).Stop()
+	r := httptest.NewRequest(http.MethodPatch, "/api/vehicles/"+unit.String(),
+		strings.NewReader(`{"description":"stalled"}`)).WithContext(phone)
+	r.Header.Set("Content-Type", "application/json")
+	for k, v := range identity(tenantID, userID) {
+		r.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	require.NoError(t, hold.Rollback(ctx))
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+	require.NoError(t, phone.Err(), "the server answered before the phone gave up")
+	failed := linesNamed(logLines(t, c), "actor transaction failed")
+	require.Len(t, failed, 1, c.String())
+	require.Equal(t, "ERROR", failed[0]["level"])
+	require.NotContains(t, failed[0], "client_left")
+	line := theRequestLine(t, c)
+	require.Equal(t, float64(http.StatusInternalServerError), line["status"])
+	require.Equal(t, "ERROR", line["level"])
 }
 
 func TestARefusedIdentityIsLoggedWithoutATenant(t *testing.T) {
