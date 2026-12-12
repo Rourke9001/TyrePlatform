@@ -92,7 +92,6 @@ resets on Monday at 01:00 SAST.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 52 | `make pipeline T=TYRE-507` | none: the request log, the recover middleware and the API error alert | API, infrastructure | none. Its alert's platform apply on staging is a release step on the PC |
 | 53 | `make pipeline T=TYRE-509` | TYRE-244's odometer half, if the spec confirms it (comment 14631) | database, API | none. One valuation-verifier pass only if the spec touches a money path |
 | 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix, and `key={vehicleId}` on the capture route (U308, comment 14642) | web, docs | the owner's dispositions of 501's lines (comment 14628), and the call on its F2. RM-2 is answered (U308) |
 | 54 | `make pipeline T=TYRE-508` | none | CI, database | none |
@@ -302,7 +301,9 @@ tenant, created at TYRE-321's live onboarding (U139).
 Safari. TYRE-381's sign-in on a weak signal (comment 14137); TYRE-154's
 install checks (#234, closed on 20 Nov with them owed, comment 14331); and
 #282's photo button, which opens the camera, with a submit that goes
-through while an upload is pending (TYRE-448 comment 14573). The staging
+through while an upload is pending (TYRE-448 comment 14573). Also TYRE-507's staging steps: the alert's platform apply, its
+firing check and the request-id check (`docs/runbooks/environment-release.md`,
+The API error alert). The staging
 release log on Confluence page 10682399 stops at 000074 (v25); staging
 itself is at 000080, migrated by its own deploys (#275, U280).
 
