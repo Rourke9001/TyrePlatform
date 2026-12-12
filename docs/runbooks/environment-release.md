@@ -1295,7 +1295,9 @@ command below reads `ENV` and `RG` from a shell that ran **Before anything**.
    - a startup that fails;
    - an identity provider configured wrongly;
    - the after-event exception pass failing;
-   - a panic;
+   - a handler's panic (`handler panicked`). A panic outside a handler, or a
+     Go fatal error, writes plain text, not JSON, and ends the process, and
+     the alert does not count it;
    - the bearer key set's background refresh failing (`Failed to refresh HTTP
      JWK Set from remote HTTP resource.`, written by keyfunc and carrying no
      `request_id`). A transient failure sends two emails, fired and then
