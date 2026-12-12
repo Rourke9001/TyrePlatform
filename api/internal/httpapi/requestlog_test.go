@@ -431,6 +431,68 @@ func TestABodyThatArrivesSlowlyIsNotAServerFailure(t *testing.T) {
 	}
 }
 
+// countingBody counts the bytes the server draws from a body.
+type countingBody struct {
+	r    io.Reader
+	read int
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.read += n
+	return n, err
+}
+
+func sendCounted(h http.Handler, path string, headers map[string]string, body []byte) (*httptest.ResponseRecorder, *countingBody) {
+	counted := &countingBody{r: bytes.NewReader(body)}
+	r := httptest.NewRequest(http.MethodPost, path, counted)
+	r.ContentLength = int64(len(body))
+	r.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec, counted
+}
+
+// The bound reads a body under the route's own cap, so a write route holds
+// no more of one than its handler would (TYRE-507 review 3 CR3-2).
+func TestABodyIsReadUnderItsRoutesOwnCap(t *testing.T) {
+	captureRequestLog(t)
+	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
+	headers := identity(uuid.New(), uuid.New())
+
+	rec, counted := sendCounted(h, "/api/vehicles", headers, bytes.Repeat([]byte("a"), 1<<20))
+	requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
+	require.LessOrEqual(t, counted.read, httpapi.MaxWriteBytes+1)
+
+	// The submit keeps its own, larger cap: a body past a write route's is
+	// read whole and refused by what it says, not by its size.
+	rec, counted = sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), 2*httpapi.MaxWriteBytes))
+	requireRefusal(t, rec, http.StatusBadRequest, "malformed_json")
+	require.Equal(t, 2*httpapi.MaxWriteBytes, counted.read)
+
+	rec, _ = sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), httpapi.MaxSubmitBytes+1))
+	requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
+}
+
+// A submit the limiter refuses costs no body read (NFR-SEC-007, TYRE-507
+// review 3 CR3-2).
+func TestASubmitOverItsLimitIsRefusedBeforeItsBodyIsRead(t *testing.T) {
+	captureRequestLog(t)
+	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
+	headers := identity(uuid.New(), uuid.New())
+	for i := range 60 {
+		rec, _ := sendCounted(h, "/api/inspections", headers, []byte("{not json"))
+		require.Equal(t, http.StatusBadRequest, rec.Code, "request %d: %s", i, rec.Body.String())
+	}
+
+	rec, counted := sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), 1<<20))
+	requireRefusal(t, rec, http.StatusTooManyRequests, "rate_limited")
+	require.Zero(t, counted.read)
+}
+
 func TestARefusedIdentityIsLoggedWithoutATenant(t *testing.T) {
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
 	c := captureRequestLog(t)

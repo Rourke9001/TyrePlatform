@@ -122,8 +122,21 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		// Outside the group too: its bytes reach the office at the client's
 		// pace, so it bounds its transaction alone (readPhoto).
 		r.Get("/photos/{photoID}", readPhoto(s, o.photoStore))
+		// NFR-SEC-007: rate-limited, unlike the reference reads. A driver
+		// fetches capture context once per vehicle, but a bad outbox retry
+		// loop or a hostile client can hammer a write. Built once here, not
+		// per request (ratelimit.go's const comment). Outside the group: its
+		// body is read under its own cap, and only once the limiter has let
+		// it through.
+		r.With(
+			submitRateLimit(
+				newRateLimiter(accountSubmitsPerMinute),
+				newRateLimiter(addressSubmitsPerMinute),
+			),
+			boundRequests(maxSubmitBytes),
+		).Post("/inspections", submitInspection(s))
 		r.Group(func(r chi.Router) {
-			r.Use(boundRequests)
+			r.Use(boundRequests(maxWriteBytes))
 			r.Get("/me", me(s))
 			r.Get("/vehicles", listVehicles(s))
 			r.Post("/vehicles", createVehicle(s))
@@ -146,15 +159,7 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 			r.Get("/my/tasks", listMyTasks(s))
 			r.Get("/my/trip", getMyTrip(s))
 			r.Get("/capture/vehicles/{vehicleID}", captureContext(s))
-			// NFR-SEC-007: rate-limited, unlike the reference read above. A
-			// driver fetches capture context once per vehicle, but a bad outbox
-			// retry loop or a hostile client can hammer a write. Built once
-			// here, not per request (ratelimit.go's const comment).
-			r.With(submitRateLimit(
-				newRateLimiter(accountSubmitsPerMinute),
-				newRateLimiter(addressSubmitsPerMinute),
-			)).Post("/inspections", submitInspection(s))
-			// Unlike the submit above, no rate limiter: FR-INS-012 gates this on
+			// Unlike the submit, no rate limiter: FR-INS-012 gates this on
 			// VoidInspection, a human role, not on an unattended outbox retrying
 			// a capture (ADR-0013).
 			r.Post("/inspections/{inspectionID}/void", voidInspection(s))
@@ -237,31 +242,32 @@ var requestBound = 8 * time.Second
 // does for the upload.
 const requestBodyDeadline = 15 * time.Second
 
-// boundRequests reads the body, then puts requestBound on the context every
-// query of the request is run under, which no deadline in withActor could
-// reach: a handler's queries use the context it read before calling
-// withActor. The body is held under the largest cap in the group, the
-// submit's; each handler still applies its own cap to the bytes.
-func boundRequests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body != nil && r.Body != http.NoBody {
-			// The server sets only ReadHeaderTimeout; a recorder in tests
-			// does not support a deadline.
-			if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestBodyDeadline)); err != nil &&
-				!errors.Is(err, http.ErrNotSupported) {
-				slog.WarnContext(r.Context(), "setting the body's read deadline", "err", err)
+// boundRequests reads the body under limit, the route's own cap, then puts
+// requestBound on the context every query of the request is run under,
+// which no deadline in withActor could reach: a handler's queries use the
+// context it read before calling withActor.
+func boundRequests(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Body != nil && r.Body != http.NoBody {
+				// The server sets only ReadHeaderTimeout; a recorder in tests
+				// does not support a deadline.
+				if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestBodyDeadline)); err != nil &&
+					!errors.Is(err, http.ErrNotSupported) {
+					slog.WarnContext(r.Context(), "setting the body's read deadline", "err", err)
+				}
+				raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+				if err != nil {
+					writeError(r.Context(), w, http.StatusBadRequest, codeBadRequest, "body too large or unreadable")
+					return
+				}
+				r.Body = io.NopCloser(bytes.NewReader(raw))
 			}
-			raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSubmitBytes))
-			if err != nil {
-				writeError(r.Context(), w, http.StatusBadRequest, codeBadRequest, "body too large or unreadable")
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(raw))
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), requestBound)
-		defer cancel()
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
+			ctx, cancel := context.WithTimeout(r.Context(), requestBound)
+			defer cancel()
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) {
