@@ -388,6 +388,40 @@ func TestPhotoUploadStoreFailureLeavesNoRow(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
+// A phone that gives up mid-upload cancels the store write with the request.
+// That is not a fault of this service, so it writes no line the alert counts
+// (NFR-OBS-003), and the row rolls back with the blob.
+func TestPhotoUploadWhoseClientLeftLogsNoError(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantPhotoRig(t, ctx, admin, "photo-left")
+	ms := newMemStore()
+	ms.hold = make(chan struct{})
+	ms.entered = make(chan struct{}, 1)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+
+	c := captureRequestLog(t)
+	gone, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		<-ms.entered
+		cancel()
+	}()
+	photo := uuid.New()
+	r := httptest.NewRequest(http.MethodPut,
+		photoPath(f.Client, photo, f.Horse, f.LeftPos, "2026-12-07T08:00:00Z"),
+		bytes.NewReader(jpeg(16))).WithContext(gone)
+	r.Header.Set("X-Tenant-ID", f.Tenant.String())
+	r.Header.Set("X-User-ID", f.Driver.String())
+	h.ServeHTTP(httptest.NewRecorder(), r)
+
+	for _, l := range logLines(t, c) {
+		require.NotEqual(t, "ERROR", l["level"], c.String())
+	}
+	require.Len(t, linesNamed(logLines(t, c), "writing a photograph to the store"), 1, c.String())
+	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
+}
+
 // A commit that failed after its blob was written leaves the blob; the
 // phone's retry lands on the same name and completes the row (spec,
 // Approaches A).

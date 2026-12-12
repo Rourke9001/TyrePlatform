@@ -46,6 +46,8 @@ const (
 	codeMethodNotAllowed  = "method_not_allowed"
 	codeRateLimited       = "rate_limited"
 	codeInternal          = "internal"
+	// Read by no client: the one who asked has gone (writeFailure).
+	codeClientClosedRequest = "client_closed_request"
 
 	codeFleetNumberTaken    = "fleet_number_taken"
 	codeEmailTaken          = "email_taken"
@@ -82,6 +84,8 @@ const (
 	msgTenantInactive    = "this company's account is not active; contact your fleet office"
 	msgVehicleNotVisible = "vehicle not visible"
 	msgInternal          = "internal error"
+
+	msgClientClosedRequest = "the client closed the request before it was answered"
 
 	msgFleetNumberTaken    = "a unit with that fleet number already exists"
 	msgEmailTaken          = "a user with that email address already exists in this tenant"
@@ -330,11 +334,8 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 		writeError(ctx, w, http.StatusForbidden, codeTenantInactive, msgTenantInactive)
 	case errors.As(err, &setup):
 		// Ahead of isClient, which a wrapped 22P02 also satisfies;
-		// store.ActorSetupError says why this is a 500 (TYRE-383). Logged as
-		// the default arm logs, by store.FailureAttrs and the route, never
-		// the error's text (NFR-PRV-007).
-		slog.ErrorContext(ctx, "actor setup failed", append(store.FailureAttrs(err), "route", routePattern(ctx))...)
-		writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
+		// store.ActorSetupError says why this is a 500 (TYRE-383).
+		writeFailure(ctx, w, "actor setup failed", err)
 	case errors.Is(err, errForbidden):
 		writeError(ctx, w, http.StatusForbidden, codeForbidden, msgForbidden)
 	case errors.Is(err, errVehicleNotVisible):
@@ -361,9 +362,26 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 		}
 		writeError(ctx, w, pgRef.status, pgRef.code, pgRef.message)
 	default:
-		slog.ErrorContext(ctx, "actor transaction failed", append(store.FailureAttrs(err), "route", routePattern(ctx))...)
-		writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
+		writeFailure(ctx, w, "actor transaction failed", err)
 	}
+}
+
+// writeFailure answers a failure that is not the client's, and names it by
+// store.FailureAttrs and the route, never the error's text (NFR-PRV-007).
+// When the request's own context was cancelled, the client left (a dropped
+// connection, or the phone's own deadline), which is not a fault of this
+// service: the line is a WARN and the answer a 499, so neither reaches the
+// alert (NFR-OBS-003). Canceled only, so a deadline the server set still
+// alerts.
+func writeFailure(ctx context.Context, w http.ResponseWriter, msg string, err error) {
+	attrs := append(store.FailureAttrs(err), "route", routePattern(ctx))
+	if errors.Is(ctx.Err(), context.Canceled) {
+		slog.WarnContext(ctx, msg, append(attrs, "client_left", true)...)
+		writeError(ctx, w, statusClientClosedRequest, codeClientClosedRequest, msgClientClosedRequest)
+		return
+	}
+	slog.ErrorContext(ctx, msg, attrs...)
+	writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
 }
 
 // errForbidden lets a handler refuse from inside the transaction and have
@@ -393,3 +411,7 @@ func require(a auth.Actor, c auth.Capability) error {
 	}
 	return nil
 }
+
+// statusClientClosedRequest is nginx's 499, client closed request. No client
+// reads it; it is the request line's record that the one who asked had gone.
+const statusClientClosedRequest = 499

@@ -55,6 +55,11 @@
     "httpStatus": 500,
     "meaning": "an unhandled internal error, or the rate limiter reached with no bound identity (TY010's transport-level counterpart)"
   },
+  "client_closed_request": {
+    "source": "go",
+    "httpStatus": 499,
+    "meaning": "read by no client: the request's context was cancelled, because the client closed the connection or its own deadline aborted the fetch, before the API answered a failure that was not the client's. nginx's status, which the request line logs below ERROR so the API error alert does not count it (NFR-OBS-003)"
+  },
   "invalid_submission": {
     "source": "go",
     "httpStatus": 422,
