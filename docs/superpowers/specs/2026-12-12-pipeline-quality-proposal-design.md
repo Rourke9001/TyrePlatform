@@ -124,6 +124,11 @@ addition A, which U302 sends to January.
   nothing in `pipeline.md` names it. The skill stays in `.claude/skills/`
   for the owner to call by hand.
 
+- **U304 (12 Dec 2026, the same session, TYRE-512 comment 14635).** A
+  red-team bug against rules 1 to 3 that a plan change closes does not
+  stop the run; a verified finding against rules 1 to 3 still stops for
+  the owner, whatever its class.
+
 ## The changes built here
 
 One commit each, in this order. Each names TYRE-512. Change 5 was not
@@ -192,13 +197,13 @@ made, because its replay did not show the gain U301 asked for.
 - **The Red-team dispute row** (`docs/how-work-runs.md`, The stops) is
   widened to: a product dispute, a finding whose fix the approved spec
   rules out, or a Critical open after round 3. No new stop type.
-- **After the final review** (my call): an `introduced` or `on-path` Minor
-  bug is fixed in the plan too, and one the spec rules out goes under
-  Minors left open; the planner's reply is held to the same bar as the red
-  team's; the widened dispute row names a Critical or Important finding;
-  and how-work-runs.md writes down that a red-team bug against rules 1 to
-  3 that a plan change closes is fixed with no stop, which the owner may
-  widen.
+- **After the final review** (my call, and U304): an `introduced` or
+  `on-path` Minor bug is fixed in the plan too, and one the planner does
+  not fix goes to review 0 (`make pipeline`) or under Minors left open
+  (`/ticket`), never to the owner; the planner's reply is held to the same
+  bar as the red team's; the dispute stop names a Critical or Important
+  finding; and a red-team bug against rules 1 to 3 that a plan change
+  closes is fixed with no stop (U304).
 - **`/ticket`** (`.claude/commands/ticket.md`, step 9) already says to fix
   each Critical and Important finding in the plan or put it to the owner.
   It gains the bar above and what the red team's classes need: an
@@ -287,7 +292,8 @@ made, because its replay did not show the gain U301 asked for.
 ## Replays
 
 Each runs once, and replay 1 again after a rework of change 2, as one
-`claude -p` or one subagent, before the PR is handed over, and the PR body records each with its inputs and result.
+`claude -p` or one subagent, before the PR is handed over, and the PR body
+records each with its inputs and result.
 
 1. **The red team, on TYRE-322's round-2 plan, with the amended agent
    file.** It reads what round 2 read, and nothing from after it:
