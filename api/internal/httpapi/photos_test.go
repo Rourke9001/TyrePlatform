@@ -475,6 +475,46 @@ func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
 }
 
+// A database slow on an upload cannot spend the store write's own budget
+// and pass its slowness off as the store's, a 503 no alert counts (TYRE-507
+// review 2 CR-2). record_photo waits on the reading's row lock for most of
+// the bound; the store then needs longer than the bound has left.
+func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantPhotoRig(t, ctx, admin, "photo-slowdb")
+	defer httpapi.SetPhotoTxBound(600 * time.Millisecond)()
+	ms := newMemStore()
+	ms.entered = make(chan struct{}, 1)
+	ms.hold = make(chan struct{})
+	go func() {
+		<-ms.entered
+		time.Sleep(400 * time.Millisecond)
+		close(ms.hold)
+	}()
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+
+	hold, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	_, err = hold.Exec(ctx, `SELECT 1 FROM app.reading
+		 WHERE inspection_id = $1 AND vehicle_id = $2 AND position_id = $3 FOR UPDATE`,
+		f.Inspection, f.Horse, f.LeftPos)
+	require.NoError(t, err)
+	released := make(chan error, 1)
+	time.AfterFunc(400*time.Millisecond, func() { released <- hold.Rollback(ctx) })
+
+	c := captureRequestLog(t)
+	rec := putPhoto(t, h, f, f.Driver, uuid.New(), f.Horse, f.LeftPos, jpeg(16))
+	require.NoError(t, <-released)
+
+	require.Empty(t, linesNamed(logLines(t, c), "writing a photograph to the store"), c.String())
+	require.Equal(t, 1, ms.putCount())
+	require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+	failed := linesNamed(logLines(t, c), "actor transaction failed")
+	require.Len(t, failed, 1, c.String())
+	require.Equal(t, "ERROR", failed[0]["level"])
+}
+
 // A commit that failed after its blob was written leaves the blob; the
 // phone's retry lands on the same name and completes the row (spec,
 // Approaches A).
