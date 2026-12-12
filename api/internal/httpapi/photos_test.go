@@ -582,6 +582,64 @@ func uploadedPhoto(t *testing.T, h http.Handler, f photoRig, vehicle, pos uuid.U
 	return photoIDOf(t, rec)
 }
 
+// slowGetStore is memStore whose Get stream waits before its first byte, as
+// a slow store link does, and fails when its context ends first.
+type slowGetStore struct {
+	*memStore
+	pause time.Duration
+}
+
+func (s slowGetStore) Get(ctx context.Context, name string) (io.ReadCloser, int64, error) {
+	rc, size, err := s.memStore.Get(ctx, name)
+	if err != nil {
+		return nil, 0, err
+	}
+	return &waitingReader{ctx: ctx, rc: rc, pause: s.pause}, size, nil
+}
+
+type waitingReader struct {
+	ctx    context.Context
+	rc     io.ReadCloser
+	pause  time.Duration
+	waited bool
+}
+
+func (w *waitingReader) Read(p []byte) (int, error) {
+	if !w.waited {
+		w.waited = true
+		select {
+		case <-time.After(w.pause):
+		case <-w.ctx.Done():
+			return 0, w.ctx.Err()
+		}
+	}
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return w.rc.Read(p)
+}
+
+func (w *waitingReader) Close() error { return w.rc.Close() }
+
+// The server's bound covers the database's part of a read, not the bytes'
+// journey to the office: a download that outlasts it is the client's to
+// give up on (TYRE-507 review 2 CR-4).
+func TestPhotoReadOutlastingTheBoundIsStreamedWhole(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantPhotoRig(t, ctx, admin, "photo-slowread")
+	ms := slowGetStore{memStore: newMemStore(), pause: 600 * time.Millisecond}
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+	id := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(80))
+	defer httpapi.SetRequestBound(300 * time.Millisecond)()
+
+	c := captureRequestLog(t)
+	rec := get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Empty(t, linesNamed(logLines(t, c), "streaming a photograph"), c.String())
+	require.Equal(t, jpeg(80), rec.Body.Bytes())
+}
+
 func TestPhotoReadStreamsTheBytes(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

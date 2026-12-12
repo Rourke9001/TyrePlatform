@@ -119,6 +119,9 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 			newRateLimiter(accountPhotosPerMinute),
 			newRateLimiter(addressPhotosPerMinute),
 		)).Put("/inspections/{clientUUID}/photos/{photoUUID}", uploadPhoto(s, o.photoStore, uploadSlots))
+		// Outside the group too: its bytes reach the office at the client's
+		// pace, so it bounds its transaction alone (readPhoto).
+		r.Get("/photos/{photoID}", readPhoto(s, o.photoStore))
 		r.Group(func(r chi.Router) {
 			r.Use(boundRequests)
 			r.Get("/me", me(s))
@@ -155,7 +158,6 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 			// VoidInspection, a human role, not on an unattended outbox retrying
 			// a capture (ADR-0013).
 			r.Post("/inspections/{inspectionID}/void", voidInspection(s))
-			r.Get("/photos/{photoID}", readPhoto(s, o.photoStore))
 			r.Get("/org/branding", orgBranding(s))
 			r.Get("/axle-configurations", listAxleConfigurations(s))
 			r.Get("/tyre-catalogue", listTyreCatalogue(s))
