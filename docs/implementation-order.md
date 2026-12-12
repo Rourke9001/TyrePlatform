@@ -99,10 +99,15 @@ TYRE-512's changes are merged (#298, U301 to U304), so every row above runs
 on the amended pipeline. If a lead rules a red-team Critical or Important
 into a ticket, refuse it: U191 says it is fixed on the branch.
 
-**Pilot build 3**
+**Pilot build 3.** Row 56 comes first: it settles the pipeline's open
+questions (TYRE-513), because a change to the pipeline changes how every
+later row runs. TYRE-512's comparison of the first large run on the amended
+pipeline with TYRE-322 decides it (U305). A good comparison parks the
+January list, and the row is the owner's rulings with no run.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
+| 56 | the owner's rulings on TYRE-513; `/ticket TYRE-513` in an owner-terminal session for anything ruled built | TYRE-499, 483 and 255 are ruled here | process | TYRE-512's comparison posted (U305) |
 | 21 | `make pipeline T=TYRE-133` | none | database, API, web | none |
 | 22 | `make pipeline T=TYRE-243` | slice 2, notifications; the `app.exception` write-list slice (U281) | database, API, web | row 9's state directory (`.superpowers/sdd/2026-12-06-pipeline-TYRE-243/`) deleted |
 | 23 | `make pipeline T=TYRE-284` | none | database, API | none |
@@ -180,11 +185,9 @@ raised.
 - TYRE-502 (Medium): what Return to stock records as the tyre's depot. It
   needs the owner's choice before row 24, whose depot reports read it, and
   its fix can ride row 33.
-- TYRE-499 (High): `/pipeline` in a cloud session. It was High for the
-  cloud week, which the pause voids (U296); the owner re-ranks it.
 - TYRE-504 and 506 (Low): an odometer correction record and a raw insert
   naming a past inspection, both from #295. After the pilot.
-- TYRE-469 (U189) and TYRE-483 (needs a spec), both Low.
+- TYRE-469 (U189), Low.
 - TYRE-501 collects the Minors that runs leave open; row 47 cleared its
   predecessor once (#278, U283).
 
@@ -218,7 +221,7 @@ live step needs the PC.
 | Sprint | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|
 | Before build 3 | the TYRE-493 audit, then rows 52, 53, 51, 54 and 55 (U297, U299) | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
-| Pilot build 3 | 21 to 26 | Schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the export ADR (row 24) |
+| Pilot build 3 | 56, then 21 to 26 | The pipeline's open questions settled; schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the owner's rulings on TYRE-513 (row 56); the export ADR (row 24) |
 | Pilot build 4 | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | row 43's overlap check on live rows before its migration reaches them |
 | Pilot build 5 | 31, 44, 48, 49, 33, 34, 45 | An infinite submit time refused; the grant check's gap closed; money and dates right per tenant; the suite covering exceptions | none |
 | Pilot build 6 | 35, 36, 38 to 40 | Hardening; suspending a user; depot capture; the driver's trip tyre change | none |
