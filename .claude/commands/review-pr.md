@@ -57,6 +57,17 @@ does not use step 2: it runs the review and the auditors in place by
    with no `## Sources in force`, read the tickets and the SRS as a review
    with none does.
 
+   Read an SRS ID with `searchConfluence`, CQL
+   `space = "TYRE" AND title ~ "SRS" AND text ~ "\"<ID>\""`, the ID quoted
+   as a phrase, then `getConfluenceContent` with `detail` `full` and
+   `content_format` `markdown` on each part page it returns, both with
+   `cloudId` `rourke9001.atlassian.net`. A part page too large to return
+   inline is saved to a file; search each one for the ID's own row with
+   `rg`. Never read a requirement from `docs/spec/`: it is untracked and
+   may be stale (CLAUDE.md). An ID Confluence does not return goes in
+   step 5's Sources in force as `<ID>: not read`, and no local copy stands
+   in (U301).
+
    A deviation that an owner ruling covers is not a finding, unless you show
    that the ruling itself is wrong.
 2. **Review.** Without `from`, run `/code-review <level> <n>` (default
@@ -152,7 +163,8 @@ does not use step 2: it runs the review and the auditors in place by
    - each owner ruling on the tickets that bears on the change, as its
      U-number and one line, or the word `none`;
    - each SRS ID the spec or a ticket cites, with one line on what it
-     requires, or the word `none`.
+     requires, or `<ID>: not read` when Confluence did not return it, or
+     the word `none`.
 
    A quoted line keeps the rule on class words above: write `introduced`,
    `on-path`, `unrelated` or `not a bug` in it as its meaning in square
