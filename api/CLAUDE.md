@@ -160,6 +160,9 @@ day it is for a tenant stays in SQL.
 - `context.Context` first parameter, always.
 - Errors are values. `fmt.Errorf("fetching vehicle %s: %w", id, err)`. No panic
   in request handling.
+- Log with the request's context (`slog.*Context`), so the line carries
+  `request_id`. A handler's panic is recovered as a logged 500, which is a net,
+  not a licence (`docs/architecture.md`, Observability).
 - Accept interfaces, return structs. Define interfaces where they are consumed.
 - Table-driven tests with `testify/require`. Integration tests hit a real
   Postgres, never a mock — a
