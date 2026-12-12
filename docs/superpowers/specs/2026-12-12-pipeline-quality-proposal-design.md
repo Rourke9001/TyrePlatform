@@ -206,8 +206,9 @@ made, because its replay did not show the gain U301 asked for.
   Every instance on a line the branch adds or changes is `introduced` by
   U191's definition, so the fixer fixes it without classing it. An older
   instance elsewhere, even in a file the branch changes, may be
-  `unrelated`, which U191 does not fix on the branch; the sweep leaves it
-  to the review, which classes it.
+  `unrelated`, which U191 does not fix on the branch, so the sweep does
+  not search for it. A re-review reads only its round's commits, so no
+  review is relied on to find it either.
 - **Not built here:** bullets 2 and 3 of item 2 (a state table before a
   re-fix, and a red team on a structural fix), and the review's `xhigh`
   fixer.
