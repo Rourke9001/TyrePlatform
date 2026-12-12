@@ -71,8 +71,12 @@ under Minors left open (The Minor batch).
 
 ### Severity
 
-The verifier gives each code finding one of these, by its effect (U212). A plan
-finding takes the red team's own scale (`.claude/agents/plan-red-team.md`).
+The verifier gives each code finding one of these, by its effect (U212),
+and the red team gives one, with a class, to each bug it finds in a plan.
+A defect of the plan itself, such as a task that cannot be executed, takes
+the red team's own scale (`.claude/agents/plan-red-team.md`, U301). A plan
+line that describes such a bug, or accepts it as a known gap, does not make
+it a defect of the plan: the effect decides.
 
 - **Critical.** On an input or state the system can reach, it loses or
   corrupts data, shows one tenant another's rows, gets money wrong, lets
@@ -135,12 +139,16 @@ path and walks the stages by hand.
 2. **Plan.** `superpowers:writing-plans` writes
    `docs/superpowers/plans/<date>-<topic>.md`, which is gitignored.
 3. **Red team.** Dispatch the `plan-red-team` agent on the spec and the plan.
-   Each Critical or Important finding is either fixed in the plan or put to the
-   owner, and the agent runs again until it returns no Critical. The verdict
-   and the count of findings fixed and ruled on go in the PR body, because the
-   plan itself is not committed. Under `make pipeline` the lead rules a
-   disputed engineering finding itself, with a source; a product dispute, or
-   a Critical still open after round 3, goes to the owner.
+   Each Critical or Important finding that is not an `unrelated` bug is
+   either fixed in the plan or put to the owner, never closed by a ticket or
+   a known gap, and the agent runs again until it returns no such Critical.
+   An `unrelated` bug it finds is handled by its class (Which bugs a branch
+   fixes). The verdict and the count of findings fixed and ruled on go in
+   the PR body, because the plan itself is not committed. Under
+   `make pipeline` the lead rules only on an engineering finding the
+   planner disputes, with a source. A product dispute, a finding whose fix
+   the approved spec rules out, and a Critical still open after round 3 go
+   to the owner (U301).
 4. **Implement.** Use `superpowers:subagent-driven-development` against the
    plan. Under `make pipeline` the implementer uses
    `superpowers:executing-plans` instead, because a teammate cannot collect
@@ -288,7 +296,7 @@ A `make pipeline` run waits for the owner at these points and no others:
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Product questions         | Large ticket only. One batch, before the spec is written up.                                                                                                                                                                             |
 | Spec approval             | Large ticket only. The written spec, before planning.                                                                                                                                                                                    |
-| Red-team dispute          | Large ticket only. A product dispute, or a Critical open after round 3.                                                                                                                                                                  |
+| Red-team dispute          | Large ticket only. A product dispute, a finding whose fix the approved spec rules out, or a Critical open after round 3.                                                                                                                 |
 | SRS change                | A requirement does not fit, or a better approach exists.                                                                                                                                                                                 |
 | Rules 1 to 3              | A verified finding against rule 1, 2 or 3, once per finding.                                                                                                                                                                             |
 | Live step or decision     | A blocking finding's fix needs a live environment step or a decision the branch cannot make.                                                                                                                                             |
