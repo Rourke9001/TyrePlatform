@@ -1,11 +1,12 @@
 # Pipeline quality: stop defects before review, not after
 
-Date: 2026-12-12. Ticket: TYRE-512. Status: **spec for the six changes U301
-approves**. It began as a proposal for the owner to read and rule on item
-by item (U300). The owner ruled after an independent review
+Date: 2026-12-12. Ticket: TYRE-512. Status: **spec for the changes U301
+approves**; five were built, and change 5 was not made (Change 5, Result).
+It began as a proposal for the owner to read and rule on item by item
+(U300). The owner ruled after an independent review
 (`.superpowers/sdd/2026-12-12-review-TYRE-512/report.md`, gitignored), and
-this file now holds the corrected diagnosis, the rulings, the six changes
-built here, and the rest of the proposal as a record. Builds on ADR-0018,
+this file now holds the corrected diagnosis, the rulings, the changes built
+here, and the rest of the proposal as a record. Builds on ADR-0018,
 ADR-0023 and `.claude/commands/pipeline.md`.
 
 ## Why
@@ -191,10 +192,17 @@ made, because its replay did not show the gain U301 asked for.
 - **The Red-team dispute row** (`docs/how-work-runs.md`, The stops) is
   widened to: a product dispute, a finding whose fix the approved spec
   rules out, or a Critical open after round 3. No new stop type.
+- **After the final review** (my call): an `introduced` or `on-path` Minor
+  bug is fixed in the plan too, and one the spec rules out goes under
+  Minors left open; the planner's reply is held to the same bar as the red
+  team's; the widened dispute row names a Critical or Important finding;
+  and how-work-runs.md writes down that a red-team bug against rules 1 to
+  3 that a plan change closes is fixed with no stop, which the owner may
+  widen.
 - **`/ticket`** (`.claude/commands/ticket.md`, step 9) already says to fix
   each Critical and Important finding in the plan or put it to the owner.
-  It gains only what the red team's classes need: an `unrelated` finding
-  goes where step 11 sends a bug of that class.
+  It gains the bar above and what the red team's classes need: an
+  `unrelated` finding goes where step 11 sends a bug of that class.
 - **Done when.** Replay 1 (below) passes.
 
 ### Change 3 (item 2, bullet 1): a fixer fixes every instance in the branch
@@ -278,8 +286,8 @@ made, because its replay did not show the gain U301 asked for.
 
 ## Replays
 
-Each runs once, as one `claude -p` or one subagent, before the PR is handed
-over, and the PR body records each with its inputs and result.
+Each runs once, and replay 1 again after a rework of change 2, as one
+`claude -p` or one subagent, before the PR is handed over, and the PR body records each with its inputs and result.
 
 1. **The red team, on TYRE-322's round-2 plan, with the amended agent
    file.** It reads what round 2 read, and nothing from after it:
