@@ -510,9 +510,10 @@ ContainerAppConsoleLogs_CL
   }
 }
 
-// One rule for any API ERROR line: a 500, a panic, a failed startup or a
-// dependency that stayed down (NFR-OBS-003). reqlog.AlertLevel is the level
-// it counts, and scripts/check-api-alert-contract.mjs holds the two together.
+// One rule for any API ERROR line: a 500, a handler's panic, a failed
+// startup or a dependency that stayed down (NFR-OBS-003). reqlog.AlertLevel
+// is the level it counts, and scripts/check-api-alert-contract.mjs holds the
+// two together.
 resource apiErrorAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   name: 'alert-tyre-api-errors-${env}'
   location: location
