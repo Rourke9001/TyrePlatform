@@ -386,10 +386,10 @@ For round r = 1, 2, 3:
    wrong, and never closes a true `introduced` or `on-path` bug
    with a ticket or a known gap (U191, U301). Record it under "Lead's
    rulings" in the state file, and send it to `planner`; it takes no
-   U-number. A product dispute, or a finding whose fix the approved spec
-   rules out (a non-goal or a lead's call, which you wrote), is a stop
-   (Red-team dispute): show the finding, the planner's position and the
-   options. Propose one past the highest U-number you can find
+   U-number. A product dispute, or a Critical or Important finding whose
+   fix the approved spec rules out (a non-goal or a lead's call, which you
+   wrote), is a stop (Red-team dispute): show the finding, the planner's
+   position and the options. Propose one past the highest U-number you can find
    (Jira `text ~ "Owner ruling" ORDER BY updated DESC`, newest comments
    first), and the owner confirms or corrects the number with the ruling.
    Record the answer as "Owner ruling U<n>" in a comment on the ticket, and
