@@ -314,10 +314,11 @@ func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
 	require.Equal(t, true, failed[0]["client_left"])
 }
 
-// A COMMIT in flight as the bound fires runs to its end, so the answer says
-// what the database did: a write that committed is not answered 500 for an
-// office user to repeat (TYRE-507 review 2 CR-3). A deferred trigger makes
-// this vehicle's COMMIT outlast the bound.
+// A COMMIT in flight as the bound fires runs to its end, within its own
+// commitBound, so the answer says what the database did: a write that
+// committed is not answered 500 for an office user to repeat (TYRE-507
+// review 2 CR-3). A deferred trigger makes this vehicle's COMMIT outlast
+// the bound.
 func TestAWriteCommittedAsTheBoundFiresIsAnsweredAsCommitted(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
