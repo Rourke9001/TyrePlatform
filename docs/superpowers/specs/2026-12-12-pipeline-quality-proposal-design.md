@@ -155,6 +155,13 @@ made, because its replay did not show the gain U301 asked for.
     plan cannot be executed as written; Important, a gap a careful
     implementer might still fall into; Minor.
 
+  The effect decides the kind: a plan line that is false about what the
+  system will do, or accepts a behaviour as a known gap, is not a defect of
+  the plan when the behaviour is wrong for a reachable input or state; the
+  behaviour is the bug, graded by its effect, and rewording or documenting
+  it never closes it. Replay 1's first run showed the need: it reported
+  the race only as a false sentence to narrow, at Minor.
+
   It never offers a ticket, a "Known gaps" line or a follow-up as the
   change that closes a finding. When the spec rules the fix out (a
   non-goal, a lead's call), it says so and the finding stands: the spec
