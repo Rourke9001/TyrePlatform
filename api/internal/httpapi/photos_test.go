@@ -537,9 +537,23 @@ func TestPhotoReadOfAMissingBlobIsALogged500(t *testing.T) {
 	buf := captureLog(t)
 	requireRefusal(t, get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String()),
 		http.StatusInternalServerError, "internal")
+	// A 500 also leaves its request line at ERROR (NFR-OBS-001), so the
+	// blob's own line is told apart by name.
 	lines := errorLines(t, buf)
-	require.Len(t, lines, 1, buf.String())
-	require.Equal(t, id.String(), lines[0]["photo"])
+	require.Len(t, lines, 2, buf.String())
+	var blob, request []map[string]any
+	for _, l := range lines {
+		switch l["msg"] {
+		case "photograph's blob is missing":
+			blob = append(blob, l)
+		case "request":
+			request = append(request, l)
+		}
+	}
+	require.Len(t, blob, 1, buf.String())
+	require.Equal(t, id.String(), blob[0]["photo"])
+	require.Len(t, request, 1, buf.String())
+	require.Equal(t, float64(http.StatusInternalServerError), request[0]["status"])
 }
 
 type photoRefBody struct {

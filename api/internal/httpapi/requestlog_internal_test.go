@@ -1,0 +1,69 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	req "github.com/stretchr/testify/require"
+)
+
+func decodeLines(t *testing.T, s string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	dec := json.NewDecoder(strings.NewReader(s))
+	for dec.More() {
+		var m map[string]any
+		req.NoError(t, dec.Decode(&m))
+		out = append(out, m)
+	}
+	return out
+}
+
+func TestRequestLevelSplitsTheFiveHundreds(t *testing.T) {
+	for _, status := range []int{200, 404, 499} {
+		req.Equal(t, slog.LevelInfo, requestLevel(status), status)
+	}
+	req.Equal(t, slog.LevelError, requestLevel(500))
+	for _, status := range []int{502, 503, 504} {
+		req.Equal(t, slog.LevelWarn, requestLevel(status), status)
+	}
+}
+
+// Review focus 5: net/http sends 200 when a handler writes nothing.
+func TestAHandlerThatWritesNothingIsLoggedAs200(t *testing.T) {
+	buf := captureLog(t)
+	h := logRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/anything", nil))
+	req.Equal(t, http.StatusOK, rec.Code)
+	lines := decodeLines(t, buf.String())
+	req.Len(t, lines, 1)
+	req.Equal(t, float64(200), lines[0]["status"])
+}
+
+// Review focus 1: uploadPhoto ignores http.ErrNotSupported by design, so a
+// wrapper that hid the real writer would drop the deadline in silence.
+func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		errDeadline := rc.SetReadDeadline(time.Now().Add(time.Minute))
+		errFlush := rc.Flush()
+		_, _ = fmt.Fprint(w, errDeadline, " ", errFlush)
+	})
+	srv := httptest.NewServer(logRequests(h))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL)
+	req.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	req.NoError(t, err)
+	req.Equal(t, "<nil> <nil>", string(body))
+}
