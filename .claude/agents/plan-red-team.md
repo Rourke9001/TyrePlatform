@@ -55,14 +55,38 @@ Attack each of these and report per item:
    task speculative work toward something out of scope (marketplace,
    telematics, offline sync)?
 
-Report one line per item: `PASS`, or the findings under it. Give each finding
-a severity (Critical: the plan as written produces a defect or cannot be
-executed; Important: a gap a careful implementer might still fall into; Minor),
-the plan section or task number, the evidence with `file:line`, and the
-change to the plan that closes it. A Minor is the planner's to take or skip
-in this round: it is never a ticket and is not carried to the next round. A
-bug the plan's tasks pass through is a finding, and the plan fixes it when
-its class calls for that (`docs/how-work-runs.md`, Which bugs a branch fixes, U191).
+Report one line per item: `PASS`, or the findings under it. Each finding
+says which of two kinds it is:
+
+- **A bug the plan would ship:** behaviour that would be wrong for an input
+  or state the system can reach (`docs/how-work-runs.md`, Which bugs a
+  branch fixes). Grade it by that file's Severity, by its effect, and give
+  it a class: `introduced`, `on-path` or `unrelated`. The change that
+  closes an `introduced` or `on-path` one is a change to the plan. An
+  `unrelated` one gets its evidence and no plan change.
+- **A defect of the plan,** such as a task that cannot be executed, a test
+  that cannot fail, a spec requirement no task covers, an order that breaks
+  a commit, or work the spec does not ask for. Grade it Critical when the
+  plan cannot be executed as written, Important when it is a gap a careful
+  implementer might still fall into, and Minor otherwise.
+
+The effect decides the kind. When a plan line is false about what the
+system will do, or accepts a behaviour as a known gap, and that behaviour
+would be wrong for an input or state the system can reach, the behaviour is
+a bug the plan would ship: report it as its own finding, graded by its
+effect, never as a defect of the line. A bug that exists today is
+`on-path` when the plan's work runs through it or the plan's own feature
+would give its wrong result (U191). Rewording the plan's description of a
+bug never closes it, and neither does a fix that only documents it.
+
+For each finding give the plan section or task number, the evidence with
+`file:line`, and, for a finding a plan change closes, that change. Never
+offer a ticket, a "Known gaps" line or a follow-up as the change that
+closes a finding (U191, U301).
+When the spec rules the fix out, by a non-goal or a lead's call, say so and
+name the spec line: the finding stands, and that line goes to the owner. A
+Minor is the planner's to take or skip in this round: it is never a ticket
+and is not carried to the next round.
 
 End with a verdict: `EXECUTE`, `EXECUTE AFTER FIXES` or `REPLAN`. If an item
 genuinely passes, say so; do not invent a finding to look thorough. If you
