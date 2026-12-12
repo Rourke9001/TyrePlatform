@@ -47,10 +47,9 @@ const (
 )
 
 // photoTxBound is the upload's requestBound, counted as that is from the
-// body's arrival, which for a photograph may take a minute. It leaves the
-// store write its photoPutTimeout and the database its share, inside the
-// phone's 120 seconds (NFR-OBS-003); a variable only so a test can shorten
-// it.
+// body's arrival, which for a photograph may take a minute. With the store
+// write's photoPutTimeout it stays inside the phone's 120 seconds
+// (NFR-OBS-003); a variable only so a test can shorten it.
 var photoTxBound = 20 * time.Second
 
 var jpegStart = []byte{0xFF, 0xD8, 0xFF}
@@ -154,6 +153,7 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 		}
 		defer func() { <-slots }()
 		// Counted from here, not from the request's start (photoTxBound).
+		unbounded := ctx
 		ctx, cancel := context.WithTimeout(ctx, photoTxBound)
 		defer cancel()
 		r = r.WithContext(ctx)
@@ -173,8 +173,10 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 				return nil
 			}
 			// A store failure rolls the row back, so a row exists only once
-			// its blob does (ADR-0026).
-			putCtx, cancel := context.WithTimeout(ctx, photoPutTimeout)
+			// its blob does (ADR-0026). Its budget is taken from outside
+			// photoTxBound, so a slow database cannot spend it and be filed
+			// as the store's failure, a 503 no alert counts (NFR-OBS-003).
+			putCtx, cancel := context.WithTimeout(unbounded, photoPutTimeout)
 			defer cancel()
 			already, size, err := ps.Put(putCtx, name, body)
 			if err != nil {
