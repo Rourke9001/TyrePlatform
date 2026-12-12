@@ -47,9 +47,10 @@ const (
 )
 
 // photoTxBound is the upload's requestBound, counted as that is from the
-// body's arrival, which for a photograph may take a minute. With the store
-// write's photoPutTimeout it stays inside the phone's 120 seconds
-// (NFR-OBS-003); a variable only so a test can shorten it.
+// body's arrival, which for a photograph may take a minute (NFR-OBS-003).
+// Like requestBound it does not promise an answer inside the phone's 120
+// seconds, and the phone holds the photograph until one comes (ADR-0026);
+// a variable only so a test can shorten it.
 var photoTxBound = 20 * time.Second
 
 var jpegStart = []byte{0xFF, 0xD8, 0xFF}
