@@ -36,10 +36,19 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, boo
 // writeJSON is the one encode-and-log path shared by the list handlers. It
 // encodes exactly what it is handed. The empty-vs-null guarantee belongs to
 // each caller's slice initialisation, not to this function.
+//
+// A value that cannot be encoded is our fault and logs at ERROR, which the
+// API error alert counts. A write that fails after the client went away is
+// not a fault of this service and logs at WARN (NFR-OBS-003).
 func writeJSON(ctx context.Context, w http.ResponseWriter, body any) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(body); err != nil {
+	b, err := json.Marshal(body)
+	if err != nil {
 		slog.ErrorContext(ctx, "encoding response", "err", err)
+		return
+	}
+	if _, err := w.Write(append(b, '\n')); err != nil {
+		slog.WarnContext(ctx, "writing response", "err", err)
 	}
 }
 
