@@ -90,9 +90,12 @@ control: it changed 16 files and 1,278 lines, none under `web/`.
 
 **A confound: the lead model changed.** Every lead up to TYRE-448 ran on
 Fable 5.2; TYRE-322, 168, 457 and 458 ran on Opus 5.5 (U289). ADR-0023's
-10 Dec amendment named the risk: "a weaker spec". It is a confound for
-causes 1 and 2, not the cause of the fix pattern, which predates it.
-Measuring it is addition A, which U302 sends to January.
+10 Dec amendment named the risk: "a weaker spec". The move was deliberate:
+it took the pipeline off Fable's weekly usage bar, which held five or six
+runs a week, and this spec does not reverse it. It is a confound for causes
+1 and 2, not the cause of the fix pattern, which predates it, and change 2
+closes the lead's part in cause 2 whatever its model. Measuring it is
+addition A, which U302 sends to January.
 
 ## Ruled
 
