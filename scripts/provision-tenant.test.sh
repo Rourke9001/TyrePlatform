@@ -241,6 +241,7 @@ must_run 14 tyre_provision postgres db/tests/provision/bac-strings.sql -v expect
 ok 14 "the probe finds BAC in the local fixture"
 
 # 15. The demonstration tenant, loaded under a role that does not bypass RLS.
+must_refuse 15 'needs the sign-in values' tyre_demo provision_owner db/seeds/demo_tenant.sql
 must_run 15 tyre_demo provision_owner db/seeds/demo_tenant.sql "${signins[@]}"
 must_run 15 tyre_demo postgres db/tests/provision/demo.sql "${signins[@]}"
 must_run 15 tyre_demo postgres db/tests/provision/bac-strings.sql -v expect=none
