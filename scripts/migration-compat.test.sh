@@ -217,5 +217,67 @@ else
   echo "FAIL: old-shas: the job name it reads is the workflows' own"; fails=$((fails + 1))
 fi
 
+# --- readiness on a newer schema (D4) ---
+# curl answers only the one URL the wait polls, and only with --max-time. Call
+# n reads readyz.<n>.code/.body/.exit when present, else readyz.code/.body/.exit.
+cat >"$work/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+out="" url="" maxtime=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --max-time) maxtime=$2; shift ;;
+    -o) out=$2; shift ;;
+    -w) shift ;;
+    -s) ;;
+    *) url=$1 ;;
+  esac
+  shift
+done
+if [ -z "$maxtime" ] || [ "$url" != "http://localhost:18080/readyz" ]; then
+  echo "unexpected curl call: url=$url max-time=$maxtime" >>"$STUB_DIR/bad-call"; exit 3
+fi
+n=$(( $(cat "$STUB_DIR/curl-calls" 2>/dev/null || echo 0) + 1 ))
+echo "$n" >"$STUB_DIR/curl-calls"
+pick() { # suffix
+  if [ -f "$STUB_DIR/readyz.$n.$1" ]; then cat "$STUB_DIR/readyz.$n.$1"
+  elif [ -f "$STUB_DIR/readyz.$1" ]; then cat "$STUB_DIR/readyz.$1"; fi
+}
+body=$(pick body)
+[ -z "$body" ] || printf '%s' "$body" >"$out"
+printf '%s' "$(pick code)"
+exit "$(pick exit || true)"
+EOF
+chmod +x "$work/bin/curl"
+[ "$(command -v curl)" = "$work/bin/curl" ] \
+  || { echo "FAIL: curl on PATH is '$(command -v curl)', not the stub, so no case can run"; exit 1; }
+
+readyz_reset() { rm -f "$work"/readyz* "$work/curl-calls"; }
+readyz() { printf '%s' "$2" >"$work/readyz.$1"; } # SUFFIX VALUE
+ready_body() { # VERSION DIRTY HEAD [SHA]
+  printf '{"status":"ready","sha":"%s","revision":"","schemaVersion":%s,"schemaDirty":%s,"schemaHead":%s}' "${4:-$s1}" "$1" "$2" "$3"
+}
+export MC_POLL_SECONDS=0
+rdy=http://localhost:18080
+
+# A case that must pass gets 5 s and one that must fail 1 s, so a slow stub
+# call on Windows can never carry a passing case across its deadline.
+readyz_reset; readyz code 200; readyz body "$(ready_body 80 false 80)"
+run_case "ready: clean and at the image's head" 0 "*" "" bash "$script" ready "$rdy" "$s1" 5
+readyz_reset; readyz code 200; readyz body "$(ready_body 83 false 80)"
+run_case "ready: clean and above the image's head" 0 "*" "" bash "$script" ready "$rdy" "$s1" 5
+readyz_reset; readyz code 200; readyz body "$(ready_body 79 false 80)"
+run_case "ready: behind the image's head" 1 "*" "did not answer ready" bash "$script" ready "$rdy" "$s1" 1
+readyz_reset; readyz code 200; readyz body "$(ready_body 83 true 80)"
+run_case "ready: dirty" 1 "*" "schemaDirty=true" bash "$script" ready "$rdy" "$s1" 1
+readyz_reset; readyz code 200; readyz body "$(ready_body 80 false 80 "$p1")"
+run_case "ready: another sha" 1 "*" "did not answer ready" bash "$script" ready "$rdy" "$s1" 1
+readyz_reset; readyz code 200; readyz body "{\"status\":\"ready\",\"sha\":\"$s1\"}"
+run_case "ready: no schema fields" 1 "*" "did not answer ready" bash "$script" ready "$rdy" "$s1" 1
+readyz_reset; readyz 1.code 503; readyz 1.body '{"status":"unready"}'; readyz code 200; readyz body "$(ready_body 80 false 80)"
+run_case "ready: unready, then ready" 0 "*" "" bash "$script" ready "$rdy" "$s1" 5
+readyz_reset; readyz 1.code 000; readyz 1.exit 7; readyz code 200; readyz body "$(ready_body 80 false 80)"
+run_case "ready: no answer (000, exit 7), then ready" 0 "*" "" bash "$script" ready "$rdy" "$s1" 5
+run_case "ready: a timeout that is not a number is usage" 2 "*" "" bash "$script" ready "$rdy" "$s1" soon
+
 [ "$fails" -eq 0 ] || { echo "$fails migration-compat case(s) failed"; exit 1; }
 echo "migration-compat: all cases pass"
