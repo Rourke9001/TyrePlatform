@@ -141,9 +141,10 @@ GRANT EXECUTE ON FUNCTION app.capture_odometer(uuid, date, boolean) TO app_rw;
 -- trigger, the import and manual entry all ask this, so each refuses exactly
 -- what the others refuse (DR-020, BR-INS-002, U310): BELOW the floor, ABOVE
 -- the next day's lowest, a CLIMB over the plausible maximum, and a
--- NEXT_CLIMB to the next day's lowest, the reading next in time, faster than
--- that day's ceiling (U311). prev_* is the floor, which the manual form's
--- confirm step names.
+-- NEXT_CLIMB to the next day's highest faster than that day's ceiling, since
+-- once written this reading is the climb base of every reading on that day
+-- (U311 as amended). prev_* is the floor, which the manual form's confirm
+-- step names.
 CREATE OR REPLACE FUNCTION app.odometer_fit(p_tenant uuid, p_vehicle uuid, p_day date, p_km bigint,
                                             p_file jsonb DEFAULT '[]')
 RETURNS TABLE (clash text, other_day date, other_km bigint, other_source text, other_line int,
@@ -156,11 +157,11 @@ BEGIN
          CASE x.cl WHEN 'BELOW' THEN b.floor_day WHEN 'CLIMB' THEN b.base_day
                    WHEN 'ABOVE' THEN b.next_day WHEN 'NEXT_CLIMB' THEN b.next_day END,
          CASE x.cl WHEN 'BELOW' THEN b.floor_km WHEN 'CLIMB' THEN b.base_km
-                   WHEN 'ABOVE' THEN b.next_low_km WHEN 'NEXT_CLIMB' THEN b.next_low_km END,
+                   WHEN 'ABOVE' THEN b.next_low_km WHEN 'NEXT_CLIMB' THEN b.next_high_km END,
          CASE x.cl WHEN 'BELOW' THEN b.floor_source WHEN 'CLIMB' THEN b.base_source
-                   WHEN 'ABOVE' THEN b.next_low_source WHEN 'NEXT_CLIMB' THEN b.next_low_source END,
+                   WHEN 'ABOVE' THEN b.next_low_source WHEN 'NEXT_CLIMB' THEN b.next_high_source END,
          CASE x.cl WHEN 'BELOW' THEN b.floor_line WHEN 'CLIMB' THEN b.base_line
-                   WHEN 'ABOVE' THEN b.next_low_line WHEN 'NEXT_CLIMB' THEN b.next_low_line END,
+                   WHEN 'ABOVE' THEN b.next_low_line WHEN 'NEXT_CLIMB' THEN b.next_high_line END,
          CASE x.cl WHEN 'NEXT_CLIMB' THEN b.next_ceiling_km ELSE b.ceiling_km END,
          b.floor_day, b.floor_km, b.floor_source
     FROM app.odometer_bounds(p_tenant, p_vehicle, p_day, p_file) b
@@ -168,7 +169,7 @@ BEGIN
      SELECT CASE WHEN p_km < b.floor_km THEN 'BELOW'
                  WHEN p_km > b.next_low_km THEN 'ABOVE'
                  WHEN p_km > b.max_km THEN 'CLIMB'
-                 WHEN b.next_low_km - p_km > b.next_ceiling_km::bigint * GREATEST(1, b.next_day - p_day) THEN 'NEXT_CLIMB'
+                 WHEN b.next_high_km - p_km > b.next_ceiling_km::bigint * GREATEST(1, b.next_day - p_day) THEN 'NEXT_CLIMB'
             END AS cl) x;
 END $$;
 

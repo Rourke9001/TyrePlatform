@@ -23002,13 +23002,13 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96e. the trigger refuses exactly what app.odometer_fit classifies: below the floor, its own day included, above the next day''s lowest, a climb from the tied day''s highest, and a climb to the next day''s lowest (DR-020, BR-INS-002, U310, U311; as BAC, rolled back)'
+\echo '== 96e. the trigger refuses exactly what app.odometer_fit classifies: below the floor, its own day included, above the next day''s lowest, a climb from the tied day''s highest, and a climb to the next day''s highest, whatever order the readings arrive in (DR-020, BR-INS-002, U310, U311 as amended; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
   bac constant uuid := '11111111-1111-1111-1111-111111111111';
   u   constant date := (now() AT TIME ZONE 'UTC')::date;
-  a_ uuid; b_ uuid; r_ uuid; x_ uuid;
+  a_ uuid; b_ uuid; r_ uuid; x_ uuid; o_ uuid;
   c record; got text;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
@@ -23017,6 +23017,7 @@ BEGIN
   b_ := pg_temp.t96_unit('tie');
   r_ := pg_temp.t96_unit('round2');
   x_ := pg_temp.t96_unit('next');
+  o_ := pg_temp.t96_unit('order');
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, a_, u - 30, 100000, 'LOGBOOK'), (bac, a_, u - 20, 110000, 'LOGBOOK'),
          (bac, a_, u - 20, 110400, 'FUEL_RECORD'), (bac, a_, u - 10, 118000, 'LOGBOOK');
@@ -23032,11 +23033,18 @@ BEGIN
   VALUES (bac, x_, u - 10, 100000, 'LOGBOOK'), (bac, x_, u - 5, 105000, 'LOGBOOK');
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, x_, u - 5, 106500, 'FUEL_RECORD');
+  -- Review 0's R1, in arrival order: u-10's two readings land before u-11's.
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, o_, u - 12, 100000, 'LOGBOOK'), (bac, o_, u - 10, 101000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, o_, u - 10, 103100, 'FUEL_RECORD');
 
   -- U311: round 2 climbs 900 km from the tied day's highest, 1,800 from its
   -- lowest. The two climbs on A sit 1,700 and 1,600 km above the tie's
-  -- highest, 110,400. X's u-6 leaves 1,500 km to the next day's lowest,
-  -- 105,000, and 3,000 to its highest.
+  -- highest, 110,400. X's u-6 at 103,500 leaves 1,500 km to the next day's
+  -- lowest, 105,000, and 3,000 to its highest, 106,500, which it would
+  -- become the climb base of. O's u-11 at 101,000 leaves 2,100 km to u-10's
+  -- 103,100, the climb the trigger refuses when the rows arrive in date order.
   FOR c IN SELECT * FROM (VALUES
     ('tie next day',             b_, u - 2,  100500::bigint, 'BELOW/TY001'),
     ('U310 own day',             b_, u - 3,  100500, 'BELOW/TY001'),
@@ -23048,8 +23056,10 @@ BEGIN
     ('above',                    a_, u - 15, 118500, 'ABOVE/TY001'),
     ('below the highest',        a_, u - 15, 110300, 'BELOW/TY001'),
     ('between',                  a_, u - 15, 112000, '-/ok'),
-    ('next climb to the lowest', x_, u - 6,  103500, '-/ok'),
-    ('next climb over it',       x_, u - 6,  103300, 'NEXT_CLIMB/TY002')
+    ('next climb to the highest', x_, u - 6, 103500, 'NEXT_CLIMB/TY002'),
+    ('next climb at the ceiling', x_, u - 6, 104900, '-/ok'),
+    ('next climb over it',       x_, u - 6,  104899, 'NEXT_CLIMB/TY002'),
+    ('arrival order',            o_, u - 11, 101000, 'NEXT_CLIMB/TY002')
   ) v(name, veh, day, km, want) LOOP
     got := pg_temp.t96_write(c.veh, c.day, c.km);
     IF got IS DISTINCT FROM c.want THEN
@@ -23063,11 +23073,22 @@ BEGIN
   IF got NOT LIKE 'TY001 %' OR position('101000 km on ' || (u - 3) IN got) = 0 THEN
     RAISE EXCEPTION 'FAIL 96e: the tie''s next day refusal reads %, not TY001 naming 101000 km on %', got, u - 3;
   END IF;
+  got := pg_temp.t76_try(format(
+    'INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source) VALUES (%L, %L, %L, 101000, %L)',
+    bac, o_, u - 11, 'TELEMATICS'));
+  IF got NOT LIKE 'TY002 %' OR position('2100 km in 1 day(s) to 103100 km on ' || (u - 10) IN got) = 0 THEN
+    RAISE EXCEPTION 'FAIL 96e: the arrival-order refusal reads %, not TY002 naming 2100 km to 103100 km on %', got, u - 10;
+  END IF;
+  SELECT format('%s %s %s', f.other_km, f.other_day - u, f.other_source) INTO got
+    FROM app.odometer_fit(bac, o_, u - 11, 101000) f;
+  IF got IS DISTINCT FROM '103100 -10 FUEL_RECORD' THEN
+    RAISE EXCEPTION 'FAIL 96e: the arrival-order clash names %, not 103100 on u-10 from FUEL_RECORD', got;
+  END IF;
   IF EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
-              WHERE o.vehicle_id IN (a_, b_) AND o.source = 'TELEMATICS') THEN
+              WHERE o.vehicle_id IN (a_, b_, o_) AND o.source = 'TELEMATICS') THEN
     RAISE EXCEPTION 'FAIL 96e: a probe reading was left on the timeline';
   END IF;
-  RAISE NOTICE 'PASS  96e the trigger refuses what app.odometer_fit classifies, from the tied day''s highest and to the next day''s lowest';
+  RAISE NOTICE 'PASS  96e the trigger refuses what app.odometer_fit classifies, from the tied day''s highest and to the next day''s highest, in any arrival order';
 END $$;
 ROLLBACK;
 
