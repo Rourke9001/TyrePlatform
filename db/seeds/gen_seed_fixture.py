@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from seed_policy import RETREAD_THRESHOLD_MM
@@ -50,6 +51,8 @@ T3 = "33333333-3333-3333-3333-333333333333"
 # directional wear-pattern diagnosis. Whole-millimetre sheet => granularity 1.0
 # (CHG-012).
 POSITIONS = ["OUTER", "CENTRE", "INNER"]
+# When the Appendix J sheet was started, the latest capture in the fixture.
+LATEST_SHEET_AT = "2026-07-23T05:40:00Z"
 
 
 # sheet position 1..26 -> (member unit, that unit's own position code).
@@ -72,7 +75,9 @@ UNIT = {
 
 # The strings in the fixture's BAC tenant that name BAC, its vehicles or the
 # real sheet the readings were copied from. The demonstration tenant swaps
-# them and keeps every number (U92, OR-TRN-003).
+# them and keeps every number (U92, OR-TRN-003). It also writes each date
+# through dated, which takes a quoted literal and its SQL type, and ends
+# Melusi's open trip with open_trip_end (TYRE-510).
 @dataclass(frozen=True)
 class FixtureNames:
     branding: dict | None
@@ -81,6 +86,12 @@ class FixtureNames:
     comment: str
     defect_report: str
     driver_subject: bool
+    dated: Callable[[str, str], str]
+    open_trip_end: tuple[str, str]
+
+
+def as_written(literal, sql_type):
+    return literal
 
 
 # Branding is tenant configuration like any threshold (rule 5, FR-TEN-011);
@@ -103,6 +114,8 @@ FIXTURE = FixtureNames(
     comment="7/8 are needed to be replaced. 21/22 are almost finished. 18 need its smooth one side. Trailers need to be checked, bushies and alignment.",
     defect_report="Trailers are leaking water when raining.",
     driver_subject=True,
+    dated=as_written,
+    open_trip_end=("NULL", "NULL"),
 )
 OTHER_BRANDING = {
     T2: {
@@ -325,11 +338,15 @@ def fixture_body(names, others):
     L.append(
         "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at,ended_at,started_by,ended_by) VALUES"
     )
+    trip0_start = names.dated("'2024-06-01'", "timestamp")
+    trip0_end = names.dated("'2025-01-01'", "timestamp")
+    trip1_start = names.dated("'2025-01-01'", "timestamp")
+    trip1_end, trip1_ender = names.open_trip_end
     L.append(
-        f"  (md5('trip0')::uuid,'{T}',md5('veh1')::uuid,md5('driver3')::uuid,'2024-06-01'::timestamp AT TIME ZONE 'Africa/Johannesburg','2025-01-01'::timestamp AT TIME ZONE 'Africa/Johannesburg',md5('controller1')::uuid,md5('controller1')::uuid),"
+        f"  (md5('trip0')::uuid,'{T}',md5('veh1')::uuid,md5('driver3')::uuid,{trip0_start}::timestamp AT TIME ZONE 'Africa/Johannesburg',{trip0_end}::timestamp AT TIME ZONE 'Africa/Johannesburg',md5('controller1')::uuid,md5('controller1')::uuid),"
     )
     L.append(
-        f"  (md5('trip1')::uuid,'{T}',md5('veh1')::uuid,md5('driver1')::uuid,'2025-01-01'::timestamp AT TIME ZONE 'Africa/Johannesburg',NULL,md5('controller1')::uuid,NULL);"
+        f"  (md5('trip1')::uuid,'{T}',md5('veh1')::uuid,md5('driver1')::uuid,{trip1_start}::timestamp AT TIME ZONE 'Africa/Johannesburg',{trip1_end},md5('controller1')::uuid,{trip1_ender});"
     )
     L.append("")
     # Tenant 2 gets a vehicle named HORSE (fleet numbers may collide across
@@ -380,13 +397,14 @@ def fixture_body(names, others):
     )
     L.append("-- (CHG-016); a zero would load as NULL, and the sheet carries none.")
     allpos = [(p, member(p)) for p in sorted(R)] + [("S", (3, "S"))]
+    bought = names.dated("'2024-03-01'", "date")
     for p, (mseq, own) in allpos:
         tid = f"tyre{p}"
         L.append(
             "INSERT INTO app.tyre (id,tenant_id,display_code,size_id,brand_id,pattern_id,status,purchase_date,received_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)"
         )
         L.append(
-            f"  VALUES (md5('{tid}')::uuid,'{T}','2102{names.code_fleet}{p}',md5('sz1')::uuid,md5('br1')::uuid,md5('pt1')::uuid,'NEW','2024-03-01','2024-03-01',4319.91,'INVOICE',25.0,app.rand_per_mm(4319.91,25.0,{RETREAD_THRESHOLD_MM}),1837.50,'FITTED');"
+            f"  VALUES (md5('{tid}')::uuid,'{T}','2102{names.code_fleet}{p}',md5('sz1')::uuid,md5('br1')::uuid,md5('pt1')::uuid,'NEW',{bought},{bought},4319.91,'INVOICE',25.0,app.rand_per_mm(4319.91,25.0,{RETREAD_THRESHOLD_MM}),1837.50,'FITTED');"
         )
     L.append("")
     L.append("-- Fitments: each tyre on its own unit's own position code (BR-VEH-003).")
@@ -394,13 +412,14 @@ def fixture_body(names, others):
         "-- Trailers have no odometer (CFL-003): their fitments carry NULL and the"
     )
     L.append("-- distance provenance defaults to UNAVAILABLE (CHG-042, ADR-0010).")
+    fitted = names.dated("'2025-06-01T06:00:00Z'", "timestamptz")
     for p, (mseq, own) in allpos:
         odo = "380000" if mseq == 1 else "NULL"
         L.append(
             "INSERT INTO app.fitment (tenant_id,tyre_id,vehicle_id,position_id,fitted_at,fitted_odometer,fitted_tread_mm)"
         )
         L.append(
-            f"  SELECT '{T}',md5('tyre{p}')::uuid,md5('veh{mseq}')::uuid,pos.id,'2025-06-01T06:00:00Z',{odo},25.0"
+            f"  SELECT '{T}',md5('tyre{p}')::uuid,md5('veh{mseq}')::uuid,pos.id,{fitted},{odo},25.0"
         )
         L.append(
             "    FROM app.position pos JOIN app.vehicle v ON v.configuration_id=pos.configuration_id"
@@ -419,8 +438,10 @@ def fixture_body(names, others):
     L.append(
         f"  VALUES (md5('insp0')::uuid,'{T}',md5('veh1')::uuid,md5('comb1')::uuid,md5('driver1')::uuid,md5('cli0')::uuid,"
     )
+    started = names.dated("'2026-06-28T05:38:00Z'", "timestamptz")
+    submitted = names.dated("'2026-06-28T05:45:00Z'", "timestamptz")
     L.append(
-        "          '2026-06-28T05:38:00Z','2026-06-28T05:45:00Z',402500,'seed-fixture','0.0.0-fixture',420);"
+        f"          {started},{submitted},402500,'seed-fixture','0.0.0-fixture',420);"
     )
     L.append("")
     for p, (mseq, own) in allpos:
@@ -446,8 +467,10 @@ def fixture_body(names, others):
     L.append(
         f"  VALUES (md5('insp1')::uuid,'{T}',md5('veh1')::uuid,md5('comb1')::uuid,md5('driver1')::uuid,md5('cli1')::uuid,"
     )
+    started = names.dated(f"'{LATEST_SHEET_AT}'", "timestamptz")
+    submitted = names.dated("'2026-07-23T05:46:30Z'", "timestamptz")
     L.append(
-        "          '2026-07-23T05:40:00Z','2026-07-23T05:46:30Z',412500,'seed-fixture','0.0.0-fixture',390,"
+        f"          {started},{submitted},412500,'seed-fixture','0.0.0-fixture',390,"
     )
     L.append(f"          $${names.comment}$$,")
     L.append(f"          $${names.defect_report}$$);")

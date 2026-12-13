@@ -89,4 +89,60 @@ BEGIN
   END IF;
 END $$;
 
+-- 6. Every date moves by one whole number of days, so the latest sheet is two
+-- days before the load day where the fleet is and no unit reads stale
+-- (TYRE-510, FR-VAL-021).
+DO $$
+DECLARE
+  t app.tenant;
+  h date;
+  n int;
+  got text;
+  hit int;
+  total int;
+BEGIN
+  SELECT * INTO STRICT t FROM app.tenant;
+  h := t.history_horizon;
+  n := h - 2 - DATE '2026-07-23';
+  SELECT string_agg(app.tenant_today(t.timezone, submitted_at)::text, ',' ORDER BY submitted_at)
+    INTO got FROM app.inspection;
+  IF got IS DISTINCT FROM (h - 27) || ',' || (h - 2) THEN
+    RAISE EXCEPTION 'FAIL D6: the inspections fall on %, expected % and %', got, h - 27, h - 2;
+  END IF;
+  SELECT count(*) FILTER (WHERE purchase_date = DATE '2024-03-01' + n AND received_date = DATE '2024-03-01' + n), count(*)
+    INTO hit, total FROM app.tyre;
+  IF (hit, total) IS DISTINCT FROM (27, 27) THEN
+    RAISE EXCEPTION 'FAIL D6: % of % tyres bought and received on %, expected 27 of 27', hit, total, DATE '2024-03-01' + n;
+  END IF;
+  SELECT count(*) FILTER (WHERE fitted_at = timestamptz '2025-06-01T06:00:00Z' + n * interval '24 hours'), count(*)
+    INTO hit, total FROM app.fitment;
+  IF (hit, total) IS DISTINCT FROM (27, 27) THEN
+    RAISE EXCEPTION 'FAIL D6: % of % fitments moved by % days, expected 27 of 27', hit, total, n;
+  END IF;
+  SELECT count(*) INTO hit FROM app.trip
+   WHERE id = md5('trip1')::uuid
+     AND started_at = ('2025-01-01'::timestamp + n * interval '24 hours') AT TIME ZONE 'Africa/Johannesburg';
+  IF hit <> 1 THEN
+    RAISE EXCEPTION 'FAIL D6: Melusi''s trip does not start % days after 1 January 2025', n;
+  END IF;
+END $$;
+
+BEGIN;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  h date;
+  fresh int;
+  total int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT history_horizon INTO STRICT h FROM app.tenant;
+  SELECT count(*) FILTER (WHERE days_since = 2 AND stale = false), count(*)
+    INTO fresh, total FROM app.unit_inspection_status(h);
+  IF (fresh, total) IS DISTINCT FROM (3, 3) THEN
+    RAISE EXCEPTION 'FAIL D6: % of % units inspected two days back and fresh, expected 3 of 3', fresh, total;
+  END IF;
+END $$;
+ROLLBACK;
+
 \echo 'demo: all checks passed'
