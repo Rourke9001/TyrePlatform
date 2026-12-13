@@ -189,23 +189,36 @@ cmd_failures() {
   failing_tests "$file" || fail "cannot read $file as go test -json"
 }
 
-# The numbers named on the "Two-release change:" lines of BODY_FILE, as plain
-# numbers, one per line. A line counts only when it starts with the phrase, so
-# the PR template's own Migration line, which quotes it, does not (TYRE-508, D6).
+# A digit string with its leading zeros gone, so 000082 and 82 compare equal
+# as text: arithmetic would wrap a number past 64 bits onto another.
+plain_number() { # DIGITS
+  local n=$1
+  while [[ "$n" == 0?* ]]; do n=${n#0}; done
+  printf '%s' "$n"
+}
+
+# The numbers named on the "Two-release change:" lines of BODY_FILE. A line
+# counts only when it starts with the phrase, so the PR template's own
+# Migration line, which quotes it, does not. Only the list right after the
+# colon names migrations, numbers split by commas or spaces with an optional
+# full stop after the last; the first other word ends it, so a ticket key or
+# PR number later on the line excuses nothing (TYRE-508, D6).
 named_two_release() { # BODY_FILE NUMBER... ; prints the numbers not named
-  local file=$1 line want missing="" named=" "
+  local file=$1 line want tok missing="" named=" "
+  local -a toks
   shift
   while IFS= read -r line; do
     line=${line%$'\r'}
     [[ "$line" =~ ^[[:space:]]*Two-release\ change: ]] || continue
     line=${line#*:}
-    while [[ "$line" =~ ([0-9]+) ]]; do
-      named+="$((10#${BASH_REMATCH[1]})) "
-      line=${line#*"${BASH_REMATCH[1]}"}
+    read -ra toks <<<"${line//,/ }"
+    for tok in ${toks[@]+"${toks[@]}"}; do
+      [[ "$tok" =~ ^([0-9]+)\.?$ ]] || break
+      named+="$(plain_number "${BASH_REMATCH[1]}") "
     done
   done <"$file"
   for want in "$@"; do
-    [[ "$named" == *" $((10#$want)) "* ]] || missing+="${missing:+ }$want"
+    [[ "$named" == *" $(plain_number "$want") "* ]] || missing+="${missing:+ }$want"
   done
   [ -z "$missing" ] || { printf '%s\n' "$missing"; return 1; }
 }
