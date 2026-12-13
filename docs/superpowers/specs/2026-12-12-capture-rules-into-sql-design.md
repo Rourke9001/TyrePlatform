@@ -141,7 +141,9 @@ returns, from `odometer_bounds` and nothing else:
 - the projection (`odometerProjectedKm`, new on the wire): the last
   reading plus the rate times its age, rounded to whole km, null where
   `history.ts:73-74` returns null today (no reading, no rate, or an age of
-  zero or less), and null past bigint (review 0's B1).
+  zero or less), and null past bigint (review 0's B1). It is capped at the
+  plausible maximum, so the phone never warns about its own pre-fill when
+  the window's rate outruns today's ceiling (review 0's R2).
 
 `p_keep_later` is today's treatment of a reading dated after the read's day
 (`capture.go:219-222`): a read with no `startedAt` keeps such a reading as

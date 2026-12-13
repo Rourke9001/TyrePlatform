@@ -117,7 +117,8 @@ $$;
 -- FR-INS-033's plausible maximum, and FR-INS-020's projection, the last
 -- reading carried forward by the rate over its age, served only for an age
 -- above zero so a reading is never offered as itself, and only within
--- bigint, as max_km is.
+-- bigint, as max_km is. It is capped at max_km, so the phone never warns
+-- about its own pre-fill: the window's rate can outrun today's ceiling.
 -- p_keep_later serves the latest reading of all as the last, for a read with
 -- no startedAt, since UTC dating writes a reading after a western tenant's
 -- day. TODO TYRE-244 drop it once the write is dated on the tenant's day.
@@ -134,7 +135,8 @@ SET search_path = app, pg_temp AS $$
      SELECT CASE WHEN p_keep_later THEN b.latest_km ELSE b.floor_km END AS km,
             CASE WHEN p_keep_later THEN b.latest_day ELSE b.floor_day END AS d) l
    CROSS JOIN LATERAL (
-     SELECT CASE WHEN p_day - l.d > 0 THEN round(l.km + b.rate_km_per_day * (p_day - l.d)) END AS km) p;
+     SELECT CASE WHEN p_day - l.d > 0 AND b.rate_km_per_day IS NOT NULL
+                 THEN least(round(l.km + b.rate_km_per_day * (p_day - l.d)), b.max_km) END AS km) p;
 $$;
 
 REVOKE ALL ON FUNCTION app.config_whole_number(jsonb) FROM PUBLIC;
