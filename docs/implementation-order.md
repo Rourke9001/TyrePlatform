@@ -92,7 +92,6 @@ resets on Monday at 01:00 SAST.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 53 | `make pipeline T=TYRE-509` | TYRE-244's odometer half, if the spec confirms it (comment 14631) | database, API | none. One valuation-verifier pass only if the spec touches a money path |
 | 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix, and `key={vehicleId}` on the capture route (U308, comment 14642) | web, docs | the owner's dispositions of 501's lines (comment 14628), and the call on its F2. RM-2 is answered (U308) |
 | 54 | `make pipeline T=TYRE-508` | none | CI, database | none |
 | 55 | `make pipeline T=TYRE-510` | none | database, docs | none. Its reset runs on staging after the merge, on the owner's go |
@@ -226,7 +225,7 @@ live step needs the PC.
 
 | Sprint | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|
-| Before build 3 | rows 52, 53, 51, 54 and 55 (U297, U299); the TYRE-493 audit is done | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
+| Before build 3 | rows 52, 51, 54 and 55 (U297, U299); the TYRE-493 audit is done | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
 | Pilot build 3 | 56, 57, then 21 to 26 | The pipeline's open questions settled; manager forms on one hook and a dialog; schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the owner's rulings on TYRE-513 (row 56); the export ADR (row 24) |
 | Pilot build 4 | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | row 43's overlap check on live rows before its migration reaches them |
 | Pilot build 5 | 31, 44, 48, 49, 33, 34, 45 | An infinite submit time refused; the grant check's gap closed; money and dates right per tenant; the suite covering exceptions | none |
