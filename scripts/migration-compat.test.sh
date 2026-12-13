@@ -118,5 +118,104 @@ run_case "added: an unknown sha is red" 1 "*" "::error::" in_repo "$r" added "$b
 run_case "added: one argument is usage" 2 "*" "" in_repo "$r" added "$base"
 run_case "an unknown subcommand is usage" 2 "*" "" in_repo "$r" promote
 
+# --- the stubs (D2 onward) ---
+# gh answers only `api PATH --jq EXPR`, from a fixture named by the path with
+# each of / ? & = . turned to _, through real jq. Any other call is recorded.
+cat >"$work/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+if [ "$#" -ne 4 ] || [ "$1" != api ] || [ "$3" != --jq ]; then
+  echo "unexpected gh call: $*" >>"$STUB_DIR/bad-call"; exit 3
+fi
+printf '%s\n' "$2" >>"$STUB_DIR/gh-calls"
+f="$STUB_DIR/gh/$(printf '%s' "$2" | tr '/?&=.' '_____').json"
+[ -f "$f" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
+jq -r "$4" <"$f" | tr -d '\r'
+EOF
+chmod +x "$work/bin/gh"
+export STUB_DIR="$work" PATH="$work/bin:$PATH"
+# The real gh on a developer's machine is signed in, so no case runs until the
+# stub is the one on PATH (docs/lessons.md, 2026-11-11).
+[ "$(command -v gh)" = "$work/bin/gh" ] \
+  || { echo "FAIL: gh on PATH is '$(command -v gh)', not the stub, so no case can run"; exit 1; }
+
+gh_path_file() { printf '%s/gh/%s.json' "$work" "$(printf '%s' "$1" | tr '/?&=.' '_____')"; }
+gh_answer() { mkdir -p "$work/gh"; printf '%s' "$2" >"$(gh_path_file "$1")"; } # PATH JSON
+gh_drop() { rm -f "$(gh_path_file "$1")"; }
+
+s1=$(printf '1%.0s' $(seq 40))
+p1=$(printf 'a%.0s' $(seq 40))
+p2=$(printf 'b%.0s' $(seq 40))
+p3=$(printf 'c%.0s' $(seq 40))
+p4=$(printf 'd%.0s' $(seq 40))
+floor=f5c1b9c5f2288d430d735b5d84e37a959673d823
+api_job="Deploy production / API to Container Apps"
+runs_path='repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100'
+jobs_path() { echo "repos/o/r/actions/runs/$1/jobs?filter=latest&per_page=100"; }
+job_json() { # API-conclusion [web-conclusion]
+  printf '{"jobs":[{"name":"Deploy production / Web to Static Web Apps","conclusion":"%s"},{"name":"%s","conclusion":"%s"}]}' "${2:-skipped}" "$api_job" "$1"
+}
+
+# main runs 14 to 11, newest first; production's API job passed on 12 and 11
+# (12's web job failed, so its run is red); production is before the floor.
+old_shas_fixture() {
+  rm -rf "$work/gh" "$work/gh-calls" "$work/bad-call"
+  gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":14,\"head_sha\":\"$p4\"},{\"id\":13,\"head_sha\":\"$p3\"},{\"id\":12,\"head_sha\":\"$p2\"},{\"id\":11,\"head_sha\":\"$p1\"}]}"
+  gh_answer "$(jobs_path 14)" "$(job_json failure)"
+  gh_answer "$(jobs_path 13)" "$(job_json skipped)"
+  gh_answer "$(jobs_path 12)" "$(job_json success failure)"
+  gh_answer "$(jobs_path 11)" "$(job_json success)"
+  gh_answer "repos/o/r/compare/$floor...$p2" '{"status":"behind"}'
+  gh_answer "repos/o/r/compare/$floor...main" '{"status":"behind"}'
+}
+
+# D2
+old_shas_fixture
+run_case "old-shas: production before the floor: the base commit alone" 0 "$s1 staging" "" bash "$script" old-shas o/r "$s1"
+if grep -q develop "$work/gh-calls" 2>/dev/null; then
+  echo "FAIL: old-shas: staging took a lookup, so it is not the base commit"; fails=$((fails + 1))
+else
+  echo "ok: old-shas: staging takes no lookup"
+fi
+old_shas_fixture; gh_answer "repos/o/r/compare/$floor...$p2" '{"status":"ahead"}'
+run_case "old-shas: production past the floor is the newest main run whose API deploy job passed, whatever the run's own result" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; gh_answer "repos/o/r/compare/$floor...$p2" '{"status":"identical"}'
+run_case "old-shas: production at the floor itself counts as past" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture
+gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":12,\"head_sha\":\"$s1\"}]}"
+gh_answer "repos/o/r/compare/$floor...$s1" '{"status":"ahead"}'
+run_case "old-shas: production on the base commit is checked once" 0 "$s1 staging and production" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; gh_answer "repos/o/r/compare/$floor...$p2" '{"status":"diverged"}'
+run_case "old-shas: a diverged production is not past the floor" 0 "$s1 staging" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture
+for id in 11 12; do gh_answer "$(jobs_path $id)" "$(job_json failure)"; done
+run_case "old-shas: no production deploy found while main predates the floor is not red" 0 "$s1 staging" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture
+for id in 11 12; do gh_answer "$(jobs_path $id)" "$(job_json failure)"; done
+gh_answer "repos/o/r/compare/$floor...main" '{"status":"ahead"}'
+run_case "old-shas: no production deploy found once main is past the floor is red" 1 "*" "::error::" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; gh_drop "$runs_path"
+run_case "old-shas: a failed runs read is red" 1 "*" "::error::" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; gh_drop "$(jobs_path 12)"
+run_case "old-shas: a failed jobs read is red" 1 "*" "::error::" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; gh_drop "repos/o/r/compare/$floor...$p2"
+run_case "old-shas: a failed compare is red" 1 "*" "::error::" bash "$script" old-shas o/r "$s1"
+old_shas_fixture
+gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":12,\"head_sha\":\"abc\"}]}"
+run_case "old-shas: a run sha that is not 40 hex is red" 1 "*" "::error::" bash "$script" old-shas o/r "$s1"
+run_case "old-shas: a base that is not 40 hex is usage" 2 "*" "" bash "$script" old-shas o/r abc
+run_case "old-shas: a repo that is not owner/name is usage" 2 "*" "" bash "$script" old-shas 'o/r;x' "$s1"
+
+# A rename of either job turns every migration PR red once production is past
+# the floor, so the workflows are held to the name the script reads (D2).
+static_ok=1
+grep -qF "$api_job" "$script" || static_ok=0
+[ "$(tr -d '\r' <"$here/../.github/workflows/ci.yml" | grep -c '^    name: Deploy production$')" -eq 1 ] || static_ok=0
+[ "$(tr -d '\r' <"$here/../.github/workflows/deploy.yml" | grep -c '^    name: API to Container Apps$')" -eq 1 ] || static_ok=0
+if [ "$static_ok" -eq 1 ]; then
+  echo "ok: old-shas: the job name it reads is the workflows' own"
+else
+  echo "FAIL: old-shas: the job name it reads is the workflows' own"; fails=$((fails + 1))
+fi
+
 [ "$fails" -eq 0 ] || { echo "$fails migration-compat case(s) failed"; exit 1; }
 echo "migration-compat: all cases pass"
