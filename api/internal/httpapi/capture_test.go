@@ -18,6 +18,7 @@ import (
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
+	"tyreplatform/api/internal/store"
 )
 
 func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
@@ -92,7 +93,6 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 			require.NotNil(t, cfg["odometerMaxDailyKm"], "FR-INS-033 has no ceiling")
 			// TYRE-155: rule 5, whether spares are captured is served, not assumed.
 			require.Equal(t, true, cfg["captureSpares"], "TYRE-155: whether spares are captured is tenant configuration")
-			require.NotNil(t, body["cohortWearRateMmPerMonth"], "FR-INS-035 has no denominator")
 
 			// A running position must carry a resolvable target; a spare must
 			// not (FR-CFG-013 as amended, a spare's pressure is recorded and
@@ -787,11 +787,11 @@ func TestCaptureContextServesTheHigherOfTwoReadingsOnOneDay(t *testing.T) {
 	}
 }
 
-// DR-020's trigger judges a reading against the last one dated before it
-// (000021), so a reading already dated today is not FR-INS-033's base: the
-// phone divides from yesterday's, as the trigger will once TYRE-244 dates
-// the write on the tenant's day. Both are dated from the tenant's own today,
-// so no Go clock is what the test measures.
+// FR-INS-033's base is the highest reading on the latest day before the
+// read's day (app.odometer_bounds, U311), so a reading already dated today is
+// not the base: the phone divides from yesterday's, as the trigger does once
+// TYRE-244 dates the write on the tenant's day. Both are dated from the
+// tenant's own today, so no Go clock is what the test measures.
 func TestCaptureContextServesTheOdometerBaseFromAnEarlierDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1754,4 +1754,150 @@ func TestCaptureContextServesEachPositionsSlot(t *testing.T) {
 		require.True(t, ok, "%s: slot not served", code)
 		require.Equal(t, want[code], slot, code)
 	}
+}
+
+// The capture read's odometer figures are app.capture_odometer's for the
+// unit and the read's day, field for field (TYRE-509 spec D5), on a read with
+// no startedAt, which keeps a reading dated after today, and on one started
+// four days back. The hand values pin the function itself: the base is a
+// tied day's highest (U311), and the ceiling is the base plus 1,000 km a day.
+func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "odometer-fn")
+	controllerID := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	for _, r := range []struct {
+		day    int
+		km     int64
+		source string
+	}{{-12, 100000, "MANUAL"}, {-6, 103000, "LOGBOOK"}, {-6, 103400, "FUEL_RECORD"},
+		{-2, 105000, "MANUAL"}, {1, 105600, "MANUAL"}} {
+		_, err := admin.Exec(ctx,
+			`INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+			 SELECT $1, $2, app.tenant_today(tn.timezone) + $3::int, $4, $5::app.reading_source
+			   FROM app.tenant tn WHERE tn.id = $1`,
+			tenantID, vehicleID, r.day, r.km, r.source)
+		require.NoError(t, err)
+	}
+
+	type figures struct {
+		LastOdometerKm      *int64     `json:"lastOdometerKm"`
+		LastOdometerAt      *time.Time `json:"lastOdometerAt"`
+		LastOdometerAgeDays *int       `json:"lastOdometerAgeDays"`
+		OdometerBaseKm      *int64     `json:"odometerBaseKm"`
+		OdometerBaseAgeDays *int       `json:"odometerBaseAgeDays"`
+		OdometerCeilingKm   *int64     `json:"odometerCeilingKm"`
+		OdometerProjectedKm *int64     `json:"odometerProjectedKm"`
+		AverageDailyKm      *float64   `json:"averageDailyKm"`
+	}
+	type want struct {
+		last, base, ceiling int64
+		lastAge, baseAge    int
+		projected           *int64
+		rate                float64
+	}
+	projected := int64(104533)
+	started := tenantInstant(t, ctx, admin, tenantID, 4, "12:00")
+	for _, row := range []struct {
+		name      string
+		startedAt *time.Time
+		want      want
+	}{
+		{"no start", nil, want{last: 105600, lastAge: -1, base: 105000, baseAge: 2, ceiling: 107000, rate: 500}},
+		{"started 4 days back", &started,
+			want{last: 103400, lastAge: 2, base: 103400, baseAge: 2, ceiling: 105400, projected: &projected, rate: 566.67}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			rec := get(t, h, contextPath(vehicleID, row.startedAt), tenantID.String(), controllerID.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var got figures
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+
+			var (
+				lastKm, baseKm, maxKm, projKm *int64
+				lastDay                       *string
+				lastAge, baseAge              *int
+				rate                          *float64
+			)
+			require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: tenantID, UserID: controllerID},
+				func(tx pgx.Tx, _ auth.Actor) error {
+					return tx.QueryRow(ctx,
+						`SELECT co.last_km, co.last_day::text, co.last_age_days, co.base_km, co.base_age_days,
+						        co.max_km, co.projected_km, co.rate_km_per_day
+						   FROM app.tenant tn
+						  CROSS JOIN LATERAL app.capture_odometer($2,
+						        app.tenant_today(tn.timezone, least(COALESCE($1::timestamptz, now()), now())),
+						        $1::timestamptz IS NULL) co
+						  WHERE tn.id = app.current_tenant_id()`,
+						row.startedAt, vehicleID).
+						Scan(&lastKm, &lastDay, &lastAge, &baseKm, &baseAge, &maxKm, &projKm, &rate)
+				}))
+
+			require.Equal(t, lastKm, got.LastOdometerKm, "lastOdometerKm")
+			require.NotNil(t, lastDay)
+			require.NotNil(t, got.LastOdometerAt)
+			require.Equal(t, *lastDay, got.LastOdometerAt.UTC().Format("2006-01-02"), "lastOdometerAt")
+			require.Equal(t, lastAge, got.LastOdometerAgeDays, "lastOdometerAgeDays")
+			require.Equal(t, baseKm, got.OdometerBaseKm, "odometerBaseKm")
+			require.Equal(t, baseAge, got.OdometerBaseAgeDays, "odometerBaseAgeDays")
+			require.Equal(t, maxKm, got.OdometerCeilingKm, "odometerCeilingKm")
+			require.Equal(t, projKm, got.OdometerProjectedKm, "odometerProjectedKm")
+			require.Equal(t, rate, got.AverageDailyKm, "averageDailyKm")
+
+			w := row.want
+			require.NotNil(t, got.OdometerCeilingKm)
+			require.Equal(t, w.ceiling, *got.OdometerCeilingKm)
+			require.NotNil(t, got.LastOdometerKm)
+			require.Equal(t, w.last, *got.LastOdometerKm)
+			require.Equal(t, w.lastAge, *got.LastOdometerAgeDays)
+			require.NotNil(t, got.OdometerBaseKm)
+			require.Equal(t, w.base, *got.OdometerBaseKm)
+			require.Equal(t, w.baseAge, *got.OdometerBaseAgeDays)
+			require.Equal(t, w.projected, got.OdometerProjectedKm)
+			require.NotNil(t, got.AverageDailyKm)
+			require.InDelta(t, w.rate, *got.AverageDailyKm, 0.005)
+		})
+	}
+}
+
+// FR-INS-035's denominator is app.v_cohort_wear_rate's rows for the bound
+// fleet, keyed as the phone looks them up, on the seed's BAC.
+func TestCaptureContextServesTheCohortView(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	requireSeed(t, ctx, admin)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	rec := get(t, h, "/api/capture/vehicles/"+seedID("veh1").String(), bacTenant, seedID("controller1").String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body struct {
+		Cohort map[string]float64 `json:"cohortWearRateMmPerMonth"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+
+	want := map[string]float64{}
+	require.NoError(t, s.InActorTx(ctx,
+		store.ActorKey{TenantID: uuid.MustParse(bacTenant), UserID: seedID("controller1")},
+		func(tx pgx.Tx, _ auth.Actor) error {
+			rows, err := tx.Query(ctx,
+				`SELECT c.axle_class::text || ':' || c.axle_type::text, c.rate_mm_per_month
+				   FROM app.v_cohort_wear_rate c`)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var key string
+				var rate float64
+				if err := rows.Scan(&key, &rate); err != nil {
+					return err
+				}
+				want[key] = rate
+			}
+			return rows.Err()
+		}))
+	require.NotEmpty(t, want, "the seed's cohort is empty, so the comparison would be vacuous")
+	require.Equal(t, want, body.Cohort)
 }

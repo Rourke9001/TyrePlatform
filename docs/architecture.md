@@ -362,7 +362,9 @@ if `startedAt` is later. They count from odometer readings dated on or before
 that day and from non-voided sheets submitted by that instant (U187). The rig
 it serves is the one open at that instant, and the capture app walks the units
 the draft was resumed with when that rig is not the one the draft was started
-on (U186).
+on (U186). Its odometer figures are `app.capture_odometer`'s, from the rule
+DR-020's trigger, the import and manual entry ask (`app.odometer_bounds`),
+and its cohort is `app.v_cohort_wear_rate` (TYRE-509).
 
 ## Environments
 

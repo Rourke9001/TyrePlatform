@@ -87,22 +87,29 @@ type captureContextBody struct {
 	// FR-INS-020: a trailer-only inspection has no odometer field at all, and
 	// the client cannot infer that from an absent reading, because no unit
 	// has one until the first inspection writes it.
-	UnitKind       string     `json:"unitKind"`
-	LastOdometerKm *int64     `json:"lastOdometerKm"`
-	LastOdometerAt *time.Time `json:"lastOdometerAt"`
-	// Tenant calendar days from LastOdometerAt to the read's day (captureAsAt;
-	// rule 6, TYRE-342), counted here rather than on the phone; nil when
-	// LastOdometerAt is.
-	LastOdometerAgeDays *int `json:"lastOdometerAgeDays"`
-	// FR-INS-033's base, the last reading on a day before the read's day,
-	// the day DR-020's trigger takes its prev from for a reading dated that
-	// day (000021), and its age. Nil when no reading predates that day.
+	UnitKind string `json:"unitKind"`
+	// The odometer fields below are app.capture_odometer's for the read's
+	// day (captureAsAt; rule 6, TYRE-342), from the rule DR-020's trigger,
+	// the import and manual entry ask (app.odometer_bounds). The last reading
+	// is FR-INS-032's floor, and its age is counted in the tenant's calendar.
+	LastOdometerKm      *int64     `json:"lastOdometerKm"`
+	LastOdometerAt      *time.Time `json:"lastOdometerAt"`
+	LastOdometerAgeDays *int       `json:"lastOdometerAgeDays"`
+	// FR-INS-033's base, the highest reading on the latest day before the
+	// read's day (U311), and its age. The phone words its warning from it.
 	OdometerBaseKm      *int64 `json:"odometerBaseKm"`
 	OdometerBaseAgeDays *int   `json:"odometerBaseAgeDays"`
+	// FR-INS-033's plausible maximum, the highest reading the trigger accepts
+	// on the read's day. Nil when there is no base or no ceiling.
+	OdometerCeilingKm *int64 `json:"odometerCeilingKm"`
 	// FR-INS-020's pre-fill is a PROJECTION: the last known reading carried
 	// forward by this unit's average daily distance over LastOdometerAgeDays.
 	// It is not the last reading itself, which is what stops one tap
 	// recording last inspection's number as this one's.
+	OdometerProjectedKm *int64 `json:"odometerProjectedKm"`
+	// The rate the projection uses. A bundle that projects on the phone
+	// guards it with a strict === null, so it stays served for a tab open
+	// across a deploy.
 	AverageDailyKm *float64          `json:"averageDailyKm"`
 	Positions      []capturePosition `json:"positions"`
 	// Null unless this vehicle heads the rig loadCaptureContext serves, the
@@ -194,53 +201,25 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 			              upper(app.capture_window_between($2::timestamptz, now())))`
 		}
 	}
-	// The average is derived from the odometer timeline (v_removal_forecast's
-	// mean_daily_km is anchored on a tyre's own later reading and is the
-	// wrong window for "how far has this unit gone"). Ninety days matches the
-	// forecast's convention; a unit with one reading, or two on the same day,
-	// correctly yields no rate (FR-INS-020 then starts empty).
-	//
-	// reading_date is a date, not an instant, so its age is the read's day
-	// minus it (captureAsAt, rule 6).
+	// The odometer figures are app.capture_odometer's for the read's day,
+	// so the phone compares with the numbers the trigger will apply (TYRE-509
+	// spec D5). A read with no startedAt keeps a reading dated after today
+	// as its last, for FR-INS-032, which refuses below it: until TYRE-244,
+	// UTC dating writes one for a tenant west of UTC.
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.unit_kind::text,
-		       o.odometer_km, o.reading_date, d.day - o.reading_date,
-		       b.odometer_km, d.day - b.reading_date,
-		       avg_km.km
+		       co.last_km, co.last_day, co.last_age_days,
+		       co.base_km, co.base_age_days, co.max_km, co.projected_km,
+		       co.rate_km_per_day
 		  FROM `+from+`
 		  JOIN app.tenant tn ON tn.id = v.tenant_id
 		  `+captureAsAt+`
-		  LEFT JOIN LATERAL (
-		       -- One reading per source per day is allowed, and an odometer only
-		       -- rises, so on a shared last day the higher reading is the later.
-		       SELECT vo.odometer_km, vo.reading_date
-		         FROM app.vehicle_odometer_reading vo
-		        WHERE vo.vehicle_id = v.id
-		          -- A read with no startedAt keeps a reading dated after today
-		          -- for FR-INS-032, which refuses below it. Until TYRE-244, UTC
-		          -- dating writes one for a tenant west of UTC.
-		          AND ($2::timestamptz IS NULL OR vo.reading_date <= d.day)
-		        ORDER BY vo.reading_date DESC, vo.odometer_km DESC LIMIT 1) o ON true
-		  LEFT JOIN LATERAL (
-		       -- From the day the trigger takes its prev from for a reading
-		       -- dated d.day (000021). On a day two sources share, this takes
-		       -- the higher, while the trigger, with no tiebreak, may take
-		       -- either. Until TYRE-244 the write is dated on UTC's day.
-		       SELECT vo.odometer_km, vo.reading_date
-		         FROM app.vehicle_odometer_reading vo
-		        WHERE vo.vehicle_id = v.id AND vo.reading_date < d.day
-		        ORDER BY vo.reading_date DESC, vo.odometer_km DESC LIMIT 1) b ON true
-		  LEFT JOIN LATERAL (
-		       SELECT round((max(vo.odometer_km) - min(vo.odometer_km))::numeric
-		                  / NULLIF(max(vo.reading_date) - min(vo.reading_date), 0), 2) AS km
-		         FROM app.vehicle_odometer_reading vo
-		        WHERE vo.vehicle_id = v.id
-		          AND vo.reading_date > (d.at AT TIME ZONE 'UTC')::date - 90
-		          AND ($2::timestamptz IS NULL OR vo.reading_date <= d.day)) avg_km ON true
+		  LEFT JOIN LATERAL app.capture_odometer(v.id, d.day, $2::timestamptz IS NULL) co ON true
 		 WHERE v.id = $1`+where, args...).
 		Scan(&out.VehicleID, &out.FleetNumber, &out.Registration, &out.UnitKind,
 			&out.LastOdometerKm, &out.LastOdometerAt, &out.LastOdometerAgeDays,
-			&out.OdometerBaseKm, &out.OdometerBaseAgeDays, &out.AverageDailyKm)
+			&out.OdometerBaseKm, &out.OdometerBaseAgeDays, &out.OdometerCeilingKm,
+			&out.OdometerProjectedKm, &out.AverageDailyKm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errForbidden
 	}
@@ -313,22 +292,12 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		return fmt.Errorf("reading capture positions: %w", err)
 	}
 
-	// FR-INS-035's fleet average, over app.wear_rate_mm_per_month so the
-	// regression rule (BR-ANL-001) keeps exactly one implementation. Spares
-	// are excluded (BR-RPT-007 judges them on age, not wear) and LIFTING
-	// axles assert no rate at all (BR-ANL-009) rather than a flatteringly low
-	// one. A raised axle is not touching the road.
+	// FR-INS-035's fleet average is app.v_cohort_wear_rate's, whose header
+	// says what it leaves out and why.
 	out.CohortWearRateMmPerMonth = map[string]float64{}
 	crows, err := tx.Query(ctx, `
-		SELECT p.axle_class::text || ':' || p.axle_type::text, avg(w.rate_mm_per_month)
-		  FROM app.fitment f
-		  JOIN app.position p ON p.id = f.position_id
-		  CROSS JOIN LATERAL app.wear_rate_mm_per_month(f.tyre_id) w
-		 WHERE f.removed_at IS NULL
-		   AND NOT p.is_spare
-		   AND p.axle_type <> 'LIFTING'
-		   AND w.rate_mm_per_month IS NOT NULL
-		 GROUP BY p.axle_class, p.axle_type`)
+		SELECT c.axle_class::text || ':' || c.axle_type::text, c.rate_mm_per_month
+		  FROM app.v_cohort_wear_rate c`)
 	if err != nil {
 		return fmt.Errorf("loading cohort wear rates: %w", err)
 	}
