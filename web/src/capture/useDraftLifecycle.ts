@@ -56,10 +56,13 @@ export function useDraftLifecycle(
         } else if (existing?.vehicleId === vehicleId) {
           setResumedStartedAt(existing.startedAt);
           setDraft(existing);
+          // FR-INS-062: the walk needs its own unit in the list, or the
+          // motive has no context and Submit silently does nothing
+          // (TYRE-501 #289 M1). First, as the motive leads the walk.
           setAttachedIds(
-            existing.observedMemberVehicleIds.length > 0
+            existing.observedMemberVehicleIds.includes(vehicleId)
               ? existing.observedMemberVehicleIds
-              : [vehicleId],
+              : [vehicleId, ...existing.observedMemberVehicleIds],
           );
           setScreen("capture");
           // TYRE-148: back into the sheet the driver was typing in, if any.
