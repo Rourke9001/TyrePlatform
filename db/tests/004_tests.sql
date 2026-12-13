@@ -23128,6 +23128,98 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 96g. FR-INS-035''s cohort is app.v_cohort_wear_rate: its rows equal the capture read''s query, and a spare and a LIFTING-axle tyre with rates stay out (BR-ANL-009, BR-RPT-007, rule 1; as BAC, then Second Fleet, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  t_l constant uuid := md5('t96tyrel')::uuid;
+  t_s constant uuid := md5('t96tyres')::uuid;
+  cfg uuid; pos_l uuid; pos_s uuid; unit uuid; ins uuid; rd uuid; d int;
+  before_rows text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  IF to_regclass('app.v_cohort_wear_rate') IS NULL THEN
+    RAISE EXCEPTION 'FAIL 96g: app.v_cohort_wear_rate is missing';
+  END IF;
+  SELECT string_agg(format('%s:%s=%s', c.axle_class, c.axle_type, c.rate_mm_per_month), ','
+                    ORDER BY c.axle_class, c.axle_type), count(*)
+    INTO before_rows, n FROM app.v_cohort_wear_rate c;
+  IF n = 0 THEN
+    RAISE EXCEPTION 'FAIL 96g: the fixture''s cohort is empty, so the comparison below would be vacuous';
+  END IF;
+
+  INSERT INTO app.axle_configuration (tenant_id, code, name, axle_count)
+  VALUES (bac, 'T96-LIFT', 'T96 lift rig', 1) RETURNING id INTO cfg;
+  INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number, axle_class, axle_type, side, slot)
+  VALUES (bac, cfg, 'L', 1, 1, 'TRAILER', 'LIFTING', 'LEFT', 'SINGLE') RETURNING id INTO pos_l;
+  INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_class, is_spare)
+  VALUES (bac, cfg, 'S', 2, 'SPARE', true) RETURNING id INTO pos_s;
+  INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind)
+  VALUES (bac, 'T96-COH', 'T96COH GP', cfg, 'TRAILER') RETURNING id INTO unit;
+  INSERT INTO app.tyre (id, tenant_id, display_code, status, state)
+  VALUES (t_l, bac, 'T96L', 'NEW', 'FITTED'), (t_s, bac, 'T96S', 'NEW', 'FITTED');
+  INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer, fitted_tread_mm)
+  VALUES (bac, t_l, unit, pos_l, now() - interval '30 days', NULL, 16.0),
+         (bac, t_s, unit, pos_s, now() - interval '30 days', NULL, 16.0);
+  FOREACH d IN ARRAY ARRAY[14, 7] LOOP
+    INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at)
+    VALUES (bac, unit, md5('driver1')::uuid, gen_random_uuid(),
+            now() - make_interval(days => d) - interval '5 minutes', now() - make_interval(days => d))
+    RETURNING id INTO ins;
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+    VALUES (bac, ins, unit, pos_l, t_l, 750) RETURNING id INTO rd;
+    INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known)
+    VALUES (bac, rd, 1, 'OUTER', CASE d WHEN 14 THEN 15 ELSE 14 END, true);
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+    VALUES (bac, ins, unit, pos_s, t_s, 750) RETURNING id INTO rd;
+    INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known)
+    VALUES (bac, rd, 1, 'OUTER', CASE d WHEN 14 THEN 15 ELSE 14 END, true);
+  END LOOP;
+  -- The control: both tyres have a rate, so leaving them out is the view's
+  -- doing and not the rate's.
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY[t_l, t_s]) t(id)
+              CROSS JOIN LATERAL app.wear_rate_mm_per_month(t.id) w WHERE w.rate_mm_per_month IS NULL) THEN
+    RAISE EXCEPTION 'FAIL 96g: a planted tyre has no wear rate';
+  END IF;
+
+  IF (SELECT string_agg(format('%s:%s=%s', c.axle_class, c.axle_type, c.rate_mm_per_month), ','
+                        ORDER BY c.axle_class, c.axle_type) FROM app.v_cohort_wear_rate c) IS DISTINCT FROM before_rows THEN
+    RAISE EXCEPTION 'FAIL 96g: a spare and a LIFTING-axle tyre changed the cohort from %', before_rows;
+  END IF;
+  -- The oracle: spec D6's grouping, written out.
+  WITH old AS (
+    SELECT p.axle_class, p.axle_type, avg(w.rate_mm_per_month) AS rate
+      FROM app.fitment f
+      JOIN app.position p ON p.id = f.position_id
+     CROSS JOIN LATERAL app.wear_rate_mm_per_month(f.tyre_id) w
+     WHERE f.removed_at IS NULL
+       AND NOT p.is_spare
+       AND p.axle_type <> 'LIFTING'
+       AND w.rate_mm_per_month IS NOT NULL
+     GROUP BY p.axle_class, p.axle_type
+  ), v AS (
+    SELECT c.axle_class, c.axle_type, c.rate_mm_per_month AS rate FROM app.v_cohort_wear_rate c
+  )
+  SELECT count(*) INTO n FROM ((SELECT * FROM old EXCEPT SELECT * FROM v) UNION ALL
+                               (SELECT * FROM v EXCEPT SELECT * FROM old)) x;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 96g: the view and the capture read''s query differ in % rows', n;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.v_cohort_wear_rate c WHERE c.axle_type = 'LIFTING' OR c.axle_class = 'SPARE') THEN
+    RAISE EXCEPTION 'FAIL 96g: the view holds a LIFTING or SPARE row';
+  END IF;
+
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  IF EXISTS (SELECT 1 FROM app.v_cohort_wear_rate c WHERE c.tenant_id = bac) THEN
+    RAISE EXCEPTION 'FAIL 96g: bound to Second Fleet, the view holds BAC''s rows';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  RAISE NOTICE 'PASS  96g the cohort view equals the capture read''s query, leaves out a spare and a LIFTING-axle tyre with rates, and shows another fleet none of BAC''s rows';
+END $$;
+ROLLBACK;
+
 \echo '== 96z. nothing section 96 staged outlives its rollback'
 DO $$
 DECLARE t uuid;

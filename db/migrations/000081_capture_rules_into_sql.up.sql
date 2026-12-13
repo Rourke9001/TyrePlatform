@@ -325,3 +325,20 @@ BEGIN
     FROM r
     LEFT JOIN v ON v.veh = r.veh AND v.day = r.day AND r.has_odo;
 END $$;
+
+-- FR-INS-035's fleet average per position class and axle type (BR-ANL-006),
+-- over app.wear_rate_mm_per_month so the regression rule keeps one
+-- implementation. Spares are left out, since BR-RPT-007 judges them on age,
+-- not wear, and LIFTING axles assert no rate (BR-ANL-009): a raised axle is
+-- not on the road. tenant_id is grouped, so a reader that bypasses RLS gets
+-- one row per fleet and class, never a blend.
+CREATE VIEW app.v_cohort_wear_rate WITH (security_invoker = true) AS
+SELECT f.tenant_id, p.axle_class, p.axle_type, avg(w.rate_mm_per_month) AS rate_mm_per_month
+  FROM app.fitment f
+  JOIN app.position p ON p.id = f.position_id
+ CROSS JOIN LATERAL app.wear_rate_mm_per_month(f.tyre_id) w
+ WHERE f.removed_at IS NULL
+   AND NOT p.is_spare
+   AND p.axle_type <> 'LIFTING'
+   AND w.rate_mm_per_month IS NOT NULL
+ GROUP BY f.tenant_id, p.axle_class, p.axle_type;

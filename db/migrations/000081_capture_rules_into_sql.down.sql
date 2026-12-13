@@ -1,6 +1,8 @@
 -- 000081 down. Restores the state the up migration found (docs/lessons.md,
 -- 2026-10-01).
 
+DROP VIEW app.v_cohort_wear_rate;
+
 -- DR-020's trigger as 000021 wrote it.
 CREATE OR REPLACE FUNCTION app.check_odometer_plausible() RETURNS trigger
 LANGUAGE plpgsql SET search_path = app, pg_temp AS $$
