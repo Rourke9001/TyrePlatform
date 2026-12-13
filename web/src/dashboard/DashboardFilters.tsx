@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { use, useEffect, useEffectEvent, useState } from "react";
+import { UNSAFE_NavigationContext, useLocation } from "react-router";
 
 import type { DashboardParams } from "../api/dashboard";
 import { useActor } from "../auth/actorContext";
@@ -15,6 +16,17 @@ import { FilterBar } from "./FilterBar";
 // narrowed here; which types to offer is display, not a tyre rule.
 const FILTER_DEPOT_TYPES = new Set(["DEPOT", "STORE"]);
 
+// The key of the location the router's history holds now, which is the
+// pending one while a navigation waits on a lazy page. Null when the history
+// does not expose one, so a change in the router's internals is not read as
+// a navigation.
+function historyKey(routerHistory: object): string | null {
+  if (!("location" in routerHistory)) return null;
+  const { location } = routerHistory;
+  if (typeof location !== "object" || location === null || !("key" in location)) return null;
+  return typeof location.key === "string" ? location.key : null;
+}
+
 interface DashboardFiltersProps {
   params: DashboardParams;
   onChange: (params: DashboardParams) => void;
@@ -30,6 +42,8 @@ export function DashboardFilters({
 }: DashboardFiltersProps) {
   const actor = useActor();
   const depots = useDepots();
+  const { navigator: routerHistory } = use(UNSAFE_NavigationContext);
+  const shown = useLocation().key;
   // FR-DSH-011: the fields hold what is being typed and the URL holds the
   // period, so a link or Back that moves the URL resets the fields to it.
   const [draft, setDraft] = useState({ from: params.from ?? "", to: params.to ?? "" });
@@ -70,6 +84,11 @@ export function DashboardFilters({
     settled.kind !== "wait" && (nextFrom !== (params.from ?? "") || nextTo !== (params.to ?? ""));
 
   const sendPeriod = useEffectEvent((from: string, to: string) => {
+    // TYRE-500: a navigation to a lazy page moves the router's history at
+    // once, but this page stays mounted on its old location until that page
+    // loads. A period sent then would take the manager back, so it is dropped.
+    const live = historyKey(routerHistory);
+    if (live !== null && live !== shown) return;
     const rest = { ...params };
     delete rest.from;
     delete rest.to;
