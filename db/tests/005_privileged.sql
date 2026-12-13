@@ -3393,8 +3393,8 @@ ROLLBACK TO SAVEPOINT p47;
 
 -- P47c. Beside a day holding two sources' readings: below against its
 -- higher, the climb from its higher too (U311), above against the later
--- day's lower, the climb up to the later day's lower at that day's ceiling,
--- and what passes the trigger accepts. 06-28's 60,000 km to 01 Aug is over
+-- day's lower, the climb up to the later day's higher at that day's ceiling
+-- (U311 as amended), and what passes the trigger accepts. 06-28's 60,000 km to 01 Aug is over
 -- 1,600 a day but not over the 2,000 in force there.
 DO $$
 DECLARE c record; got text; n int;
@@ -3407,12 +3407,12 @@ BEGIN
     ('HORSE,2026-05-02,150300', 'is below the reading before it, 150,400 km on 01 May 2026, from a fuel record'),
     ('HORSE,2026-05-02,152100', 'climbs 1,700 km in 1 day from 150,400 km on 01 May 2026, from a fuel record'),
     ('HORSE,2026-04-15,150200', 'is above the reading after it, 150,000 km on 01 May 2026, from a logbook'),
-    ('HORSE,2026-04-30,148300', 'leaves 1,700 km in 1 day to the reading after it, 150,000 km on 01 May 2026, from a logbook; this fleet''s ceiling is 1,600 km a day'),
+    ('HORSE,2026-04-30,148500', 'leaves 1,900 km in 1 day to the reading after it, 150,400 km on 01 May 2026, from a fuel record; this fleet''s ceiling is 1,600 km a day'),
     ('HORSE,2026-07-31,240000', 'leaves 10,000 km in 1 day to the reading after it, 250,000 km on 01 Aug 2026, from a logbook; this fleet''s ceiling is 2,000 km a day'),
     ('HORSE,2026-06-28,190000', NULL),
     ('HORSE,2026-05-02,151600', NULL),
     ('HORSE,2026-05-02,151700', NULL),
-    ('HORSE,2026-04-30,148500', NULL)) v(r, want)
+    ('HORSE,2026-04-30,148800', NULL)) v(r, want)
   LOOP
     SELECT string_agg(p.problem, ' / ') INTO got FROM app.odometer_import_problems(pg_temp.p47_one(c.r)) p;
     IF c.want IS NULL AND got IS NOT NULL OR c.want IS NOT NULL AND position(c.want IN COALESCE(got, '')) = 0 THEN
@@ -3423,7 +3423,7 @@ BEGIN
   IF n IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'FAIL P47c: the reading beside the tied day loaded %, not 1', n;
   END IF;
-  RAISE NOTICE 'PASS  P47c beside a tied day the pre-check measures below and the climb from its higher reading, above and the climb to the later day from its lower, at that day''s ceiling, and the trigger accepts what it passes';
+  RAISE NOTICE 'PASS  P47c beside a tied day the pre-check measures below and the climb from its higher reading, above against the later day''s lower and the climb to its higher, at that day''s ceiling, and the trigger accepts what it passes';
 END $$;
 ROLLBACK TO SAVEPOINT p47;
 
