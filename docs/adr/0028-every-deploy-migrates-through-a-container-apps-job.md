@@ -131,6 +131,7 @@ code and the version.
 - **The running image tolerates the new schema on staging too.** Between the
   job and the new revision, the old image serves on the new schema, which was
   already production's rule (spec 5.8).
+  *(Amended 2026-12-13 by TYRE-508: CI's `Migration against the serving image` job runs the release build and own integration tests of each pull request's base commit, and of production's image once production is past TYRE-434, on that pull request's schema, so the rule is checked before a merge (U313).)*
 - **The release window binds at the approval, and nothing checks it.** The
   migrate runs when the owner approves the `deploy-prod` jobs, so a promotion
   that carries a migration is approved only outside 06:00 to 18:00 SAST

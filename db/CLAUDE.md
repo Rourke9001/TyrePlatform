@@ -15,14 +15,13 @@ first, a pg_temp prelude of the helpers they share, so a section cut from
 either needs it too.
 
 What 005 proves: a block that runs as `postgres` proves nothing about
-isolation, and a probe run after `SET LOCAL ROLE` to `app_login`,
-`app_writer` or `app_job`, which asserts `current_user` first, does. Five
-rule 1 proofs live only there, because no `app_login` route reaches them:
-since 000061, the WITH CHECK of `trip` and of `inspection_task_nomination`
-(P27) and section 34's cross-tenant EXCLUDE probe (P20); since 000063,
-`app_job`'s own binding and the listing only it may call (P30). `make
-db-test` stays the suite, and `make test` and CI run both on every build
-(NFR-SEC-005).
+isolation, and a probe run after `SET LOCAL ROLE` to `app_login`, `app_writer`
+or `app_job`, which asserts `current_user` first, does. Five rule 1 proofs
+live only there, because no `app_login` route reaches them: since 000061,
+the WITH CHECK of `trip` and of `inspection_task_nomination` (P27) and section
+34's cross-tenant EXCLUDE probe (P20); since 000063, `app_job`'s own binding
+and the listing only it may call (P30). `make db-test` stays the suite, and
+`make test` and CI run both on every build (NFR-SEC-005).
 
 ## Schema changes are migrations
 
@@ -32,7 +31,9 @@ on `develop` — it has run somewhere and will not run again, and a hook
 refuses the edit (TYRE-250). A down file never retires what its up did not
 create, and an up retires an earlier object only when a decision orders
 it. A DROP followed by its CREATE, under the same or a new signature,
-retires nothing. `make db-reset` owns destruction.
+retires nothing. `make db-reset` owns destruction. CI's migration check runs
+each new one against the serving image (TYRE-508; the rule is in
+`docs/runbooks/environment-release.md`, What this order rests on).
 
 Numbering spans directories because it is load order: migrations, then
 `seeds/002` and `003`, then the suite `tests/004`.
@@ -57,14 +58,13 @@ foreign table, since neither can carry a policy. A partitioned table needs the
 call on the parent and on each partition (`docs/database-rules.md`, The default
 grants).
 
-A tenant-free reference table is the one exception: a fact that belongs to
-no tenant, such as `app.jurisdiction_tread_minimum` or the platform
+A tenant-free reference table is the one exception: a fact that belongs
+to no tenant, such as `app.jurisdiction_tread_minimum` or the platform
 catalogue's `app.platform_tyre_size`, `_brand` and `_pattern` (000058). It
 takes `ENABLE` and `FORCE` and a `FOR SELECT USING (true)` policy instead of
 `enable_tenant_rls`, its write privileges are revoked from `app_rw`, and a
-migration is its only writer. Name it, with its reason, in each of the
-suite's five tenant-free allowlists: checks 2, 4, 12 and 16, and 37b's
-message.
+migration is its only writer. Name it, with its reason, in each of the suite's
+five tenant-free allowlists: checks 2, 4, 12 and 16, and 37b's message.
 
 Nothing to add to the isolation test: its sweep reads `pg_class` for every
 table (`r` or `p`) with RLS on and a `tenant_id` column, so a new table

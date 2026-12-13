@@ -314,9 +314,10 @@ printf 'Two-release change: 82\n' >"$b/short"
 printf 'Prose.\r\nTwo-release change: 000082\r\nMore prose.\r\n' >"$b/crlf"
 printf '   Two-release change: 000082\n' >"$b/indented"
 printf 'This is not a Two-release change: 000082\n' >"$b/midline"
-# The PR template's own Migration line, verbatim: it names the phrase but
-# does not start with it, so it must not count (TYRE-508, D6).
-printf '%s\n' '- [ ] **Migration:** CI'\''s `Migration against the serving image` job runs the image that will serve this schema. A change that cannot keep that image working ships in two releases, and this body then carries a line that starts `Two-release change:` and names every migration the PR adds (`docs/runbooks/environment-release.md`, What this order rests on). Delete this line if the PR adds no migration.' >"$b/template"
+# The PR template's own Migration line, read from the template: it names the
+# phrase but does not start with it, so it must not count (TYRE-508, D6).
+tr -d '\r' <"$here/../.github/pull_request_template.md" | grep -F -- '**Migration:**' >"$b/template"
+[ -s "$b/template" ] || { echo "FAIL: setup: the PR template has no Migration line, so its case would prove nothing"; exit 1; }
 : >"$b/empty"
 
 run_case "escape: the line names the one added migration" 0 "*" "" bash "$script" escape "$b/one" 000082
