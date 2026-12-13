@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
-import type { ReactElement } from "react";
-import { Link, MemoryRouter } from "react-router";
+import { lazy, Suspense, type ReactElement } from "react";
+import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDevTenantId } from "../api/devTenant";
@@ -152,11 +152,39 @@ async function expectPickerOffers(user: ReturnType<typeof userEvent.setup>, name
   }
 }
 
+// A page whose chunk loads only when the test says, so a navigation to it
+// stays pending as a slow network leaves it.
+function slowPage() {
+  let open!: () => void;
+  const loaded = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const Page = lazy(() => loaded.then(() => ({ default: () => <p>Slow page</p> })));
+  return {
+    Page,
+    open: () =>
+      act(async () => {
+        open();
+        await loaded;
+      }),
+  };
+}
+
+function Back() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(-1)}>
+      Back
+    </button>
+  );
+}
+
 beforeEach(() => {
   stubApi();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -589,6 +617,97 @@ describe("Dashboard", () => {
       "/api/dashboard?from=2026-07-01&to=2026-09-01",
       "/api/dashboard",
     ]);
+  });
+
+  // TYRE-500: a navigation to a lazy page leaves this page mounted until its
+  // chunk loads, so a period that settles then must not pull the manager back.
+  it.each([
+    {
+      how: "follows a link",
+      initialEntries: ["/?from=2026-07-01&to=2026-09-01"],
+      leave: { role: "link", name: "Slow" },
+    },
+    {
+      how: "goes back",
+      initialEntries: ["/slow", "/?from=2026-07-01&to=2026-09-01"],
+      leave: { role: "button", name: "Back" },
+    },
+  ] as const)(
+    "drops a pending period once the manager $how to a page still loading",
+    async ({ initialEntries, leave }) => {
+      const { Page, open } = slowPage();
+      renderWithActor(
+        <Suspense fallback={<p>Loading.</p>}>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <>
+                  <Link to="/slow">Slow</Link>
+                  <Back />
+                  <Dashboard />
+                </>
+              }
+            />
+            <Route path="/slow" element={<Page />} />
+          </Routes>
+        </Suspense>,
+        { capabilities: ["ViewFleet"], withRouter: true, initialEntries: [...initialEntries] },
+      );
+      await screen.findByText(/^As at /);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        fireEvent.change(screen.getByLabelText("Inflation period from"), {
+          target: { value: "2026-08-01" },
+        });
+        await user.click(screen.getByRole(leave.role, { name: leave.name }));
+        expect(screen.getByLabelText("Inflation period from")).toBeInTheDocument();
+        expect(screen.queryByText("Loading.")).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
+      } finally {
+        vi.useRealTimers();
+      }
+      await open();
+      expect(calls("/api/dashboard")).toEqual(["/api/dashboard?from=2026-07-01&to=2026-09-01"]);
+      expect(await screen.findByText("Slow page")).toBeInTheDocument();
+    },
+  );
+
+  // TYRE-500: dropping on any navigation would lose a period a same-page
+  // link did not touch.
+  it("sends a pending period with a depot a same-page link set before it settled", async () => {
+    renderWithActor(
+      <>
+        <Link to="/?depot=d1&from=2026-07-01&to=2026-09-01">Johannesburg only</Link>
+        <Dashboard />
+      </>,
+      {
+        capabilities: ["ViewFleet"],
+        withRouter: true,
+        initialEntries: ["/?from=2026-07-01&to=2026-09-01"],
+      },
+    );
+    await screen.findByText(/^As at /);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      fireEvent.change(screen.getByLabelText("Inflation period from"), {
+        target: { value: "2026-08-01" },
+      });
+      await user.click(screen.getByRole("link", { name: "Johannesburg only" }));
+      await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(() => Promise.resolve());
+    await waitFor(() =>
+      expect(calls("/api/dashboard")).toEqual([
+        "/api/dashboard?from=2026-07-01&to=2026-09-01",
+        "/api/dashboard?depot=d1&from=2026-07-01&to=2026-09-01",
+        "/api/dashboard?depot=d1&from=2026-08-01&to=2026-09-01",
+      ]),
+    );
   });
 
   it("explains a failed load and offers a retry, never a blank page", async () => {
