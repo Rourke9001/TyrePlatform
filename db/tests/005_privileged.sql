@@ -115,6 +115,19 @@
 --
 -- P49 sets BAC's horizon, which app_login cannot, and probes manual entry
 -- against it as app_login, then as postgres bound to BAC (TYRE-322).
+--
+-- P50 stages a rate window dated a microsecond into UTC's today, which no
+-- row may be dated before its writer's BEGIN, with configuration_not_backdated
+-- disabled for the one INSERT, and reads the bounds as app_login on either
+-- side of it (TYRE-509, FR-CFG-051).
+--
+-- P51 stages a falling history with odometer_plausibility disabled for its
+-- one INSERT, as P8 disables its trigger, and probes the floor and the
+-- trigger as app_login (TYRE-509, U310).
+--
+-- P54 stages a malformed window and a malformed ceiling a second back, which
+-- only a raw app_rw configuration insert can write (U282), as P42 stages its
+-- key, and probes the bounds and the trigger as app_login (TYRE-509).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -3615,6 +3628,134 @@ BEGIN
     RAISE EXCEPTION 'FAIL P49: as postgres bound to BAC, Second Fleet''s horse answered %', got;
   END IF;
   RAISE NOTICE 'PASS  P49 as postgres, which bypasses RLS, the check finds units in the bound fleet alone';
+END $$;
+ROLLBACK;
+
+\echo '== P50. TYRE-509, suite 96c: the rate''s window is the tenant''s odometer_rate_window_days, read at the day''s instant, so a window of 25 effective this morning shortens today''s rate and not yesterday''s (FR-INS-020, FR-CFG-051, rule 5; as BAC, rolled back) (staged here: the window dated a microsecond into UTC''s today)'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'odometer_rate_window_days', '25',
+        (now() AT TIME ZONE 'UTC')::date::timestamp AT TIME ZONE 'UTC' + interval '1 microsecond');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  veh constant uuid := md5('veh1')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  got numeric;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P50: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P50: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, veh, u - 30, 100000, 'LOGBOOK'), (bac, veh, u - 20, 110000, 'LOGBOOK'),
+         (bac, veh, u - 10, 118000, 'LOGBOOK');
+  SELECT b.rate_km_per_day INTO got FROM app.odometer_bounds(bac, veh, u) b;
+  IF got IS DISTINCT FROM 800.00 THEN
+    RAISE EXCEPTION 'FAIL P50: today''s rate over the 25 day window reads %, not 800.00', got;
+  END IF;
+  -- Yesterday's instant ends before the row, so 90 holds (FR-CFG-051).
+  SELECT b.rate_km_per_day INTO got FROM app.odometer_bounds(bac, veh, u - 1) b;
+  IF got IS DISTINCT FROM 900.00 THEN
+    RAISE EXCEPTION 'FAIL P50: yesterday''s rate reads %, not 900.00 over the 90 day window', got;
+  END IF;
+  SELECT c.projected_km INTO got FROM app.capture_odometer(veh, u, false) c;
+  IF got IS DISTINCT FROM 126000 THEN
+    RAISE EXCEPTION 'FAIL P50: today''s projection reads %, not 126000', got;
+  END IF;
+  RAISE NOTICE 'PASS  P50 a window of 25 effective this morning gives today 800 km a day and yesterday 900';
+END $$;
+ROLLBACK;
+
+\echo '== P51. TYRE-509: on a history that already falls, the floor is the latest day''s highest reading, so the unit stays recordable from where it stands (FR-INS-032, BR-INS-002, U310; as BAC, rolled back) (staged here: the falling history)'
+BEGIN;
+ALTER TABLE app.vehicle_odometer_reading DISABLE TRIGGER odometer_plausibility;
+INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+VALUES ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, (now() AT TIME ZONE 'UTC')::date - 10, 101000, 'LOGBOOK'),
+       ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, (now() AT TIME ZONE 'UTC')::date - 5, 100500, 'LOGBOOK');
+ALTER TABLE app.vehicle_odometer_reading ENABLE TRIGGER odometer_plausibility;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  veh constant uuid := md5('veh1')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P51: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.vehicle_odometer_reading'::regclass AND t.tgname = 'odometer_plausibility') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P51: odometer_plausibility did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  SELECT format('%s %s', b.floor_km, b.floor_day - u) INTO got FROM app.odometer_bounds(bac, veh, u) b;
+  IF got IS DISTINCT FROM '100500 -5' THEN
+    RAISE EXCEPTION 'FAIL P51: the floor over a falling history reads %, not 100500 five days back', got;
+  END IF;
+  got := pg_temp.t76_try(format(
+    'INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source) VALUES (%L, %L, %L, 100400, %L)',
+    bac, veh, u, 'FUEL_RECORD'));
+  IF got NOT LIKE 'TY001 %' THEN
+    RAISE EXCEPTION 'FAIL P51: a reading below the floor answered %', got;
+  END IF;
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, veh, u, 100600, 'FUEL_RECORD');
+  RAISE NOTICE 'PASS  P51 a falling history is recordable above its latest day''s highest reading and refused below it';
+END $$;
+ROLLBACK;
+
+\echo '== P54. TYRE-509: a malformed window or ceiling reads as absent, never as an error, so the rate is withheld and the climb checks stand down (FR-INS-020, DR-020, rule 5; as BAC and Second Fleet, rolled back) (staged here: two malformed rows a second back)'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'odometer_rate_window_days', '90.5', now() - interval '1 second'),
+       ('22222222-2222-2222-2222-222222222222', 'odometer_max_daily_km', '1600.5', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  t2  constant uuid := '22222222-2222-2222-2222-222222222222';
+  veh constant uuid := md5('veh1')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P54: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P54: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, veh, u - 30, 100000, 'LOGBOOK'), (bac, veh, u - 10, 118000, 'LOGBOOK');
+  SELECT format('%s|%s', b.rate_km_per_day, b.ceiling_km) INTO got FROM app.odometer_bounds(bac, veh, u) b;
+  IF got IS DISTINCT FROM '|1600' THEN
+    RAISE EXCEPTION 'FAIL P54: under a window of 90.5 the rate and ceiling read %, not no rate and 1600', got;
+  END IF;
+  IF (SELECT c.projected_km FROM app.capture_odometer(veh, u, false) c) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL P54: under a window of 90.5 a projection is served';
+  END IF;
+  PERFORM set_config('app.tenant_id', t2::text, true);
+  PERFORM set_config('app.actor_id', '', true);
+  SELECT COALESCE(b.ceiling_km::text, 'null') INTO got FROM app.odometer_bounds(t2, md5('t2veh1')::uuid, u) b;
+  IF got IS DISTINCT FROM 'null' THEN
+    RAISE EXCEPTION 'FAIL P54: under a ceiling of 1600.5 the ceiling reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  P54 a malformed window withholds the rate and a malformed ceiling reads as none';
 END $$;
 ROLLBACK;
 
