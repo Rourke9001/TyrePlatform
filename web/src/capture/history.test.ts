@@ -252,7 +252,12 @@ describe("odometerWarnings", () => {
   });
 
   it("says nothing when there is no earlier reading to divide from", () => {
-    const fresh = { ...ctx, odometerBaseKm: null, odometerBaseAgeDays: null, odometerCeilingKm: null };
+    const fresh = {
+      ...ctx,
+      odometerBaseKm: null,
+      odometerBaseAgeDays: null,
+      odometerCeilingKm: null,
+    };
     expect(odometerWarnings(999999, fresh, metric)).toEqual([]);
   });
 
