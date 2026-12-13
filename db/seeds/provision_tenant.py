@@ -342,6 +342,7 @@ DOMAINS = {
     "reading_staleness_days": _positive,
     "wear_rate_min_distance_km": _positive,
     "odometer_max_daily_km": _positive,
+    "odometer_rate_window_days": _positive,
     "duplicate_inspection_min_hours": _positive,
     "submitted_at_future_skew_minutes": _positive,
     "inspection_max_duration_hours": _positive,

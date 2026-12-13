@@ -22746,6 +22746,45 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 96. TYRE-509: one rule for where an odometer reading may fall, asked by the trigger, the import, manual entry and the capture read, and FR-INS-035''s cohort as a view (FR-INS-020, FR-INS-032, FR-INS-033, FR-INS-035, BR-INS-002, DR-020, FR-CFG-051, U310, U311, rules 1, 3 and 5; 005 P50 to P54 hold what needs a staged setting or history)'
+
+\echo '== 96a. each fixture tenant holds odometer_rate_window_days once, at -infinity, reading 90 (FR-INS-020, rule 5)'
+BEGIN;
+DO $$
+DECLARE t uuid; n int; v jsonb;
+BEGIN
+  -- seed_policy.py seeds this window and 000081 backfills it, so one check
+  -- holds both to the default. The suite's migrations run before any tenant
+  -- exists, so the backfill itself is proved by step 17 of
+  -- scripts/provision-tenant.test.sh.
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    SELECT count(*), min(c.value::text)::jsonb INTO n, v FROM app.configuration c
+     WHERE c.tenant_id = t AND c.key = 'odometer_rate_window_days' AND c.effective_from = '-infinity';
+    IF n <> 1 OR v IS DISTINCT FROM '90'::jsonb
+       OR (SELECT count(*) FROM app.configuration c WHERE c.tenant_id = t AND c.key = 'odometer_rate_window_days') <> 1 THEN
+      RAISE EXCEPTION 'FAIL 96a: tenant % holds % odometer_rate_window_days rows at -infinity reading %, not one row reading 90', t, n, v;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  96a each fixture tenant holds odometer_rate_window_days once at -infinity, reading 90';
+END $$;
+ROLLBACK;
+
+\echo '== 96z. nothing section 96 staged outlives its rollback'
+DO $$
+DECLARE t uuid;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                           '33333333-3333-3333-3333-333333333333']::uuid[] LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    IF EXISTS (SELECT 1 FROM app.vehicle v WHERE v.fleet_number LIKE 'T96%') THEN
+      RAISE EXCEPTION 'FAIL 96z: tenant % holds a T96 unit', t;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  96z section 96 leaves no residue';
+END $$;
+
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);

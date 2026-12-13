@@ -226,6 +226,11 @@ REFUSALS = [
     ),
     ("zero days", config("reading_staleness_days", 0), "reading_staleness_days"),
     ("zero horizon", config("forecast_horizon_days", 0), "forecast_horizon_days"),
+    (
+        "zero window",
+        config("odometer_rate_window_days", 0),
+        "odometer_rate_window_days is 0; it must be above 0",
+    ),
     ("bands empty", config("tread_bands", []), "tread_bands"),
     ("bands not from 0", config("tread_bands", [[1, 4], [5, None]]), "tread_bands"),
     (
@@ -939,7 +944,7 @@ class Main(unittest.TestCase):
         with open(out, encoding="utf-8") as f:
             self.assertIn(first.split(": ")[1], f.read())
         self.assertEqual(stdout.split("\n")[1], f"wrote {out}")
-        self.assertIn("configuration 25", stdout)
+        self.assertIn("configuration 26", stdout)
 
     def test_each_run_mints_a_fresh_id(self):
         path = written(minimal())
