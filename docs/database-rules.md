@@ -229,7 +229,8 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
   `app_login` insert under another source, can still put a second reading
   on the day, refused below the day's highest (U310). The next day's climb
   runs from the day's highest, and a reading's climb to the day after runs
-  to that day's lowest (U311).
+  to that day's highest, which the reading becomes the base of (U311 as
+  amended).
 - Two concurrent manual entries for one unit and day queue on the unit's
   row, so the second is refused in `TY037`'s words. Only a caller that
   skips the route's lock can still meet the key's 409 `conflict`.
