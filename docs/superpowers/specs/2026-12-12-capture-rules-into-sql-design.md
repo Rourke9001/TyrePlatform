@@ -1,7 +1,8 @@
 # Capture's odometer bounds and FR-INS-035's cohort move into SQL
 
 TYRE-509, with TYRE-244's odometer half (comments 14138 to 14151). Owner
-ruling U310 (12 Dec 2026) settles the same-day floor.
+ruling U310 (12 Dec 2026) settles the same-day floor, and U311 (12 Dec
+2026) the climb base.
 
 ## Intent
 
@@ -51,9 +52,13 @@ merges them today (`000079:269-277`):
 - **The floor** (FR-INS-032, BR-INS-002): the highest reading dated on or
   before `p_day`, **same day included** (U310), with its day, source and
   file line. A reading below it is refused.
-- **The climb base** (DR-020): the lowest reading on the latest day before
-  `p_day`, with its day, source and line. `odometer_fit` already takes the
-  lowest (`000079:281`), the stricter of a tied day.
+- **The climb base** (DR-020): the highest reading on the latest day before
+  `p_day`, with its day, source and line (U311). Under U310 a day's highest
+  reading is its latest, so the climb is one interval's travel; measured
+  from the day's lowest, a correct reading after a same-day pair is refused
+  (red team round 2, I1). This is TYRE-244 c14138's definition of done.
+  `odometer_fit`'s lowest-of-day base (`000079:281`) existed only because
+  the trigger took a tied day's reading arbitrarily.
 - **The next readings**: the lowest and highest on the earliest day after
   `p_day`, each with day, source and line.
 - **The ceiling** for `p_day` and for that next day, each read from
@@ -79,7 +84,8 @@ ordered, so the climb is judged from the latest earlier day, as today.
   instead of its own CTEs: `BELOW` under the floor, `ABOVE` over the next
   day's lowest, `CLIMB` over the plausible maximum, `NEXT_CLIMB` where the
   next day's highest climbs from this reading faster than that day's
-  ceiling. Its `prev_*` columns are the floor (they feed the manual form's
+  ceiling (measured to the next day's lowest, the reading next in time,
+  U311). Its `prev_*` columns are the floor (they feed the manual form's
   confirm step, `000079:588-591`).
 - **`app.check_odometer_plausible`**, DR-020's trigger, calls
   `odometer_fit` for `NEW`'s tenant, vehicle, day and km and raises `TY001`
@@ -195,7 +201,9 @@ The definition of done, made concrete:
    - several readings: base, plausible maximum, rate and projection equal
      hand-worked values;
    - two readings on one day (100,000 and 200,000): the floor for the next
-     day is 200,000 and the climb base is 100,000 (c14138, c14150);
+     day is 200,000 and the climb base is 200,000 (c14138, c14150, U311);
+   - the round 2 case: 100,000 then 100,900 on day D, and 101,800 on D+1
+     at a 1,600 ceiling, is accepted (U311);
    - a ceiling row effective later today does not change today's maximum
      (c14143);
    - a window shortened by a configuration row changes the rate;
@@ -225,7 +233,10 @@ The definition of done, made concrete:
 6. **Web**: `history.test.ts` covers the comparison with the served ceiling
    and projection; the arithmetic tests for the rate and the base go.
 7. Every existing suite section on the odometer, the import (TYRE-322) and
-   manual entry passes unchanged, and the Appendix J agreement is
+   manual entry passes unchanged, except the cases that pin the
+   lowest-of-day climb base (P47c, 94d's climb), which move with U311, and
+   section 29's same-transaction ceiling case, which moves to a privileged
+   case (D3); and the Appendix J agreement is
    untouched: nothing here reads or writes `app.v_exception`.
 8. `make check` exits 0.
 
@@ -263,9 +274,12 @@ comment on TYRE-509.
   `submit_inspection` (`000076_capture_slice.up.sql:27`, the write at
   `:512-516`) and is a tenant-day change, which is TYRE-244's own subject.
 - **The trigger classifies through `odometer_fit`**, adding `NEXT_CLIMB`
-  and the lowest-of-day climb base to it. Both make it stricter for a raw
-  insert and for an inspection's reading dated before a later one: the
-  import and manual entry already refuse those cases (`000079:302-305`). An
+  to it, and all three take a tied earlier day's highest reading as the
+  climb base (U311), so the import and manual entry accept a correct
+  reading after a same-day pair that their lowest-of-day base refuses
+  today. `NEXT_CLIMB` makes the trigger stricter for a raw insert and for
+  an inspection's reading dated before a later one: the import and manual
+  entry already refuse that case (`000079:305`). An
   inspection's reading is dated by its `submitted_at` (`000076:514`), so a
   late outbox submit can land before a manual or imported reading; its
   refused value is kept on the warning record and never blocks the
