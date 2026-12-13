@@ -23241,6 +23241,65 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 96h. a reading near bigint''s top leaves every later read and write classified, not raising 22003: no maximum or projection beyond bigint is served, and a submit still writes its inspection and reading (FR-INS-020, FR-INS-033, DR-020, review 0''s B1; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  h1  constant uuid := md5('t76h1')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  t1_ uuid; t2_ uuid; n_ uuid;
+  c record; res record; got text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  t1_ := pg_temp.t96_unit('top1');
+  t2_ := pg_temp.t96_unit('top2');
+  n_ := pg_temp.t96_unit('neg');
+  -- A first reading has no base, so nothing refuses it. T2's climb of 1,000
+  -- km a day leaves its maximum and projection past bigint today.
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, t1_, u - 3, 9223372036854775000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, t2_, u - 3, 9223372036854773000, 'LOGBOOK'), (bac, t2_, u - 2, 9223372036854774000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, n_, u, 100, 'LOGBOOK');
+
+  FOR c IN SELECT * FROM (VALUES
+    ('top bounds',          pg_temp.t96_bounds(t1_, u),         'floor 9223372036854775000 -3 LOGBOOK | base 9223372036854775000 -3 LOGBOOK | next - | ceiling 1600/- | max - | rate -'),
+    ('top capture',         pg_temp.t96_capture(t1_, u, false), 'last 9223372036854775000 -3 age 3 | base 9223372036854775000 age 3 | max - | projected - | rate -'),
+    ('top write',           pg_temp.t96_write(t1_, u, 9223372036854775001), '-/ok'),
+    ('top write below',     pg_temp.t96_write(t1_, u, 9223372036854774999), 'BELOW/TY001'),
+    ('climbing capture',    pg_temp.t96_capture(t2_, u, false), 'last 9223372036854774000 -2 age 2 | base 9223372036854774000 age 2 | max - | projected - | rate 1000.00'),
+    ('climbing write',      pg_temp.t96_write(t2_, u, 9223372036854775807), '-/ok'),
+    ('climbing day after',  pg_temp.t96_bounds(t2_, u - 1),     'floor 9223372036854774000 -2 LOGBOOK | base 9223372036854774000 -2 LOGBOOK | next - | ceiling 1600/- | max 9223372036854775600 | rate 1000.00'),
+    -- The CHECK refuses a negative reading, but the trigger runs first and
+    -- measures from it to the next day's highest.
+    ('negative before one', pg_temp.t96_write(n_, u - 1, -9223372036854775000), 'NEXT_CLIMB/TY002')
+  ) x(name, got, want) LOOP
+    IF c.got IS DISTINCT FROM c.want THEN
+      RAISE EXCEPTION 'FAIL 96h: % reads %, expected %', c.name, c.got, c.want;
+    END IF;
+  END LOOP;
+
+  -- FR-INS-020: the submit writes the inspection and, under no maximum,
+  -- the reading.
+  PERFORM set_config('app.actor_id', '', true);
+  PERFORM pg_temp.t76_units();
+  PERFORM set_config('app.actor_id', md5('t76c')::text, true);
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, h1, u - 3, 9223372036854775000, 'MANUAL');
+  SELECT * INTO res FROM app.submit_inspection(
+    pg_temp.t76_capture(ARRAY[h1], now() - interval '2 minutes', now()) || '{"odometer_km": 9223372036854775100}'::jsonb);
+  SELECT count(*) INTO n FROM app.vehicle_odometer_reading o
+   WHERE o.vehicle_id = h1 AND o.odometer_km = 9223372036854775100 AND o.inspection_id = res.inspection_id;
+  IF NOT res.created OR n <> 1 THEN
+    RAISE EXCEPTION 'FAIL 96h: the submit after a near-top reading reads created %, % readings on the timeline', res.created, n;
+  END IF;
+  RAISE NOTICE 'PASS  96h a reading near bigint''s top serves no maximum or projection beyond it, every later write is classified, and the submit writes its reading';
+END $$;
+ROLLBACK;
+
 \echo '== 96z. nothing section 96 staged outlives its rollback'
 DO $$
 DECLARE t uuid;
