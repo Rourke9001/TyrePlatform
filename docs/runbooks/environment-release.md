@@ -1842,9 +1842,9 @@ Once 000060 is applied to a target, that target's floor is TYRE-326's merge
 (PR #148) for good: a rollback runs no down migration, so 000060's drops and
 its revoke stay, and an image from before the merge fails three controller
 routes on that schema (What this order rests on names them). The deploy's
-smoke does not exercise those routes. Production's schema stays below 000060
-until its catch-up promotion migrates it (Promote to production step 2), so
-the floor does not apply there before it.
+smoke does not exercise those routes. Production has been past 000060 since
+its catch-up promotion on 14 Dec 2026 (TYRE-321), so the floor holds there
+too.
 
 A rollback to an image from before TYRE-371 applies today's template, and
 with it `caj-daily-<env>`, with that image. Its `main` ignores `job daily`

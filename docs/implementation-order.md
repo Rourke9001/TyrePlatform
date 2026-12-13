@@ -302,28 +302,6 @@ through while an upload is pending (TYRE-448 comment 14573). The staging
 release log on Confluence page 10682399 stops at 000074 (v25); staging
 itself is at 000080, migrated by its own deploys (#275, U280).
 
-**The owner, at production's next promotion.** Production is at 000058 and
-`main` was last promoted on 20 Oct. `docs/runbooks/environment-release.md`,
-Promote to production, holds each step; in order:
-
-1. Promote a `develop` commit from before #275 first, migrated by hand to
-   000073 or above. Before it reaches 000071, run #268's two read-only
-   queries as `tyreadmin`.
-2. The photographs' storage role (TYRE-152), in its order: migrate,
-   deploy, platform apply, restart, then read the `photo store probe` line.
-3. The daily job's steps (TYRE-371) and their rows on page 10682399.
-4. Narrowing the deploy identity (TYRE-438, U241).
-5. The migration job's platform apply (`id-tyre-migrate-prod`, TYRE-434)
-   before the first promotion that carries #275. From then on each deploy
-   migrates production first (ADR-0028).
-6. The API error alert (TYRE-507): bring-up step 4's what-if and apply, from
-   a commit that carries it, when no earlier step's apply has created
-   `alert-tyre-api-errors-prod`; `docs/runbooks/environment-release.md`,
-   The API error alert.
-7. The production release row.
-
-TYRE-152's, 268's, 434's and 507's steps belong to tickets that are Done, so this
-list and the runbook are their only record until TYRE-321 carries them.
 TYRE-243's email sender domain needs the platform domain, which the team
 registers outside Jira.
 
