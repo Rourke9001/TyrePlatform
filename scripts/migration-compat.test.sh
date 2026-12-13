@@ -408,6 +408,8 @@ printf 'Two-release change: 000082,\xc2\xa0000083\n' >"$b/nbsp"
 printf 'Two-release change:\t000082\t000083\n' >"$b/tabs"
 run_case "escape: a non-breaking space names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/nbsp" 000082 000083
 run_case "escape: tabs separate" 0 "" "" bash "$script" escape "$b/tabs" 000082 000083
+printf 'Prose.\nTwo-release change: 000082, 000083' >"$b/noeol"
+run_case "escape: a last line with no newline is read" 0 "" "" bash "$script" escape "$b/noeol" 000082 000083
 run_case "escape: a full stop before the last number names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/midstop" 000082 000083
 
 # --- the run, its passes and its verdict (D3 to D6) ---

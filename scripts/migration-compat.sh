@@ -212,7 +212,8 @@ named_two_release() { # BODY_FILE NUMBER... ; prints the numbers not named
   local list="^$s*[0-9]+(($s*,$s*|$s+)[0-9]+)*\\.?$s*\$"
   local -a toks
   shift
-  while IFS= read -r line; do
+  # A last line with no newline makes read fail but still fills line.
+  while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     # Text set as markdown code is still the text written, and the PR
     # template sets the phrase as code (TYRE-508, D6).
