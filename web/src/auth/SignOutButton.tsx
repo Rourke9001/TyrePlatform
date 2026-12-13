@@ -31,7 +31,9 @@ function stillHeld(work: HeldWork, whose: Whose): string {
 
 // U108: the refusal names the fix. A draft never sends by itself, so for a
 // draft the fix is to finish it, or for another driver's draft, which this
-// driver may not carry, to leave it to them (U283, TYRE-487 MR-1).
+// driver may not carry, to leave it to them (U283, TYRE-487 MR-1). A draft
+// named for nobody has no fix to name, since no screen clears one
+// (TYRE-501 #278 F1).
 function inspectionsHeld({ draft, entries }: HeldWork, whose: Whose): string {
   const open = "You can't sign out yet. An inspection is still open on this phone.";
   if (whose === "nobody") {
