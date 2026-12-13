@@ -82,7 +82,7 @@ distinct one (owner ruling U313, 13 Dec 2026, which replaces the ticket's
 - **Staging's next:** the PR's base commit, `pull_request.base.sha`. When
   the PR merges, staging's deploy migrates while the image of the commit it
   merged onto still serves, and that is the base (or a commit the PR is
-  rebased onto before the merge, which a re-run picks up). It needs no
+  rebased onto before the merge, which the push's new run picks up). It needs no
   lookup, and it is right while a develop deploy is still in flight, which
   "the image staging last passed" is not (red team round 1, F1).
 - **Production's last deployed:** the `head_sha` of the newest CI run on a
