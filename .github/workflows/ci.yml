@@ -145,6 +145,8 @@ jobs:
         run: make deploy-roles-test
       - name: Deploy migrate cases
         run: make deploy-migrate-test
+      - name: Migration check cases
+        run: make migration-compat-test
       - name: Pipeline launcher cases
         run: make pipeline-launch-test
       - name: Pipeline review script cases
