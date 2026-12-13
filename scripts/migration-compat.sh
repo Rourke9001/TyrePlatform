@@ -199,23 +199,24 @@ plain_number() { # DIGITS
 
 # The numbers named on the "Two-release change:" lines of BODY_FILE. A line
 # counts only when it starts with the phrase, so the PR template's own
-# Migration line, which quotes it, does not. Only the list right after the
-# colon names migrations, numbers split by commas or spaces with an optional
-# full stop after the last; the first other word ends it, so a ticket key or
-# PR number later on the line excuses nothing (TYRE-508, D6).
+# Migration line, which quotes it, does not. A line names migrations only
+# when nothing but numbers, split by commas or spaces, follows its colon, with
+# an optional full stop after the last. Any other line names nothing, not even
+# the numbers it starts with, since a number opening the next sentence or
+# clause reads as one more on the list (TYRE-508, D6).
 named_two_release() { # BODY_FILE NUMBER... ; prints the numbers not named
   local file=$1 line want tok missing="" named=" "
+  local list='^[[:space:]]*[0-9]+(([[:space:]]*,[[:space:]]*|[[:space:]]+)[0-9]+)*\.?[[:space:]]*$'
   local -a toks
   shift
   while IFS= read -r line; do
     line=${line%$'\r'}
     [[ "$line" =~ ^[[:space:]]*Two-release\ change: ]] || continue
     line=${line#*:}
-    read -ra toks <<<"${line//,/ }"
-    for tok in ${toks[@]+"${toks[@]}"}; do
-      [[ "$tok" =~ ^([0-9]+)\.?$ ]] || break
-      named+="$(plain_number "${BASH_REMATCH[1]}") "
-    done
+    [[ "$line" =~ $list ]] || continue
+    line=${line//,/ }
+    read -ra toks <<<"${line//./ }"
+    for tok in "${toks[@]}"; do named+="$(plain_number "$tok") "; done
   done <"$file"
   for want in "$@"; do
     [[ "$named" == *" $(plain_number "$want") "* ]] || missing+="${missing:+ }$want"

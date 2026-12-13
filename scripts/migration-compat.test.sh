@@ -353,8 +353,8 @@ run_case "escape: the PR template's own Migration line is not the line" 1 "*" "0
 run_case "escape: an empty body" 1 "*" "000082" bash "$script" escape "$b/empty" 000082
 run_case "escape: no number is usage" 2 "*" "" bash "$script" escape "$b/one"
 
-# Only the list of numbers right after the colon names migrations: a ticket
-# key or PR number later on the line must not excuse one (TYRE-508, D6).
+# A ticket key or PR number on the line must not excuse a migration
+# (TYRE-508, D6).
 printf 'Two-release change: 000083, see TYRE-82\n' >"$b/ticket"
 printf 'Two-release change: 000083 (PR #82)\n' >"$b/prnum"
 printf 'Two-release change: 000083, column dropped in 82 rows\n' >"$b/prose"
@@ -371,6 +371,24 @@ run_case "escape: a full stop after the list is allowed" 0 "*" "" bash "$script"
 run_case "escape: no space after the colon is allowed" 0 "*" "" bash "$script" escape "$b/nospace" 000082
 run_case "escape: a list separated by spaces" 0 "*" "" bash "$script" escape "$b/spaced" 000082 000083
 run_case "escape: the phrase with no list" 1 "*" "000082" bash "$script" escape "$b/bare" 000082
+
+# A line names migrations only when nothing but numbers, comma or space
+# separators and a full stop after the last follows its colon. Any other line
+# names nothing, not even the list it starts with, so a number that opens the
+# next sentence or clause cannot join the list (TYRE-508, D6).
+printf 'Two-release change: 000083. 82 rows are rewritten.\n' >"$b/stopprose"
+printf 'Two-release change: 000083, 82 rows rewritten\n' >"$b/commaprose"
+printf 'Two-release change: 000082,000083\n' >"$b/tight"
+printf 'Two-release change: 000082 , 000083. \n' >"$b/loose"
+printf 'Two-release change: 000082. 000083\n' >"$b/midstop"
+run_case "escape: a sentence after the full stop names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/stopprose" 000082 000083
+run_case "escape: a clause after a comma names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/commaprose" 000082 000083
+run_case "escape: a ticket key leaves the list unnamed too" 1 "not named: 000083" "" bash "$script" escape "$b/ticket" 000083
+run_case "escape: a PR number leaves the list unnamed too" 1 "not named: 000083" "" bash "$script" escape "$b/prnum" 000083
+run_case "escape: prose after the list leaves it unnamed too" 1 "not named: 000083" "" bash "$script" escape "$b/prose" 000083
+run_case "escape: a comma with no space separates" 0 "" "" bash "$script" escape "$b/tight" 000082 000083
+run_case "escape: spaces round a comma and after the full stop are allowed" 0 "" "" bash "$script" escape "$b/loose" 000082 000083
+run_case "escape: a full stop before the last number names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/midstop" 000082 000083
 
 # --- the run, its passes and its verdict (D3 to D6) ---
 # docker, psql and python3 only log what they are asked; docker's answers come
