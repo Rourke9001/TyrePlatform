@@ -84,8 +84,10 @@ ordered, so the climb is judged from the latest earlier day, as today.
   instead of its own CTEs: `BELOW` under the floor, `ABOVE` over the next
   day's lowest, `CLIMB` over the plausible maximum, `NEXT_CLIMB` where the
   next day's highest climbs from this reading faster than that day's
-  ceiling (measured to the next day's lowest, the reading next in time,
-  U311). Its `prev_*` columns are the floor (they feed the manual form's
+  ceiling. Once written, this reading is the climb base for every reading
+  on the next day, so the check covers that day's highest (U311 as
+  amended after review 0's R1; measured to the lowest, the outcome
+  depended on the order readings arrived). Its `prev_*` columns are the floor (they feed the manual form's
   confirm step, `000079:588-591`).
 - **`app.check_odometer_plausible`**, DR-020's trigger, calls
   `odometer_fit` for `NEW`'s tenant, vehicle, day and km and raises `TY001`
