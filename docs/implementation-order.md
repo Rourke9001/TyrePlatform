@@ -92,7 +92,6 @@ resets on Monday at 01:00 SAST.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 54 | `make pipeline T=TYRE-508` | none | CI, database | none |
 | 55 | `make pipeline T=TYRE-510` | none | database, docs | none. Its reset runs on staging after the merge, on the owner's go |
 
 TYRE-512's changes are merged (#298, U301 to U304), so every row above runs
