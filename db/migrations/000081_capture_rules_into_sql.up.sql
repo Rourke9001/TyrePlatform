@@ -124,7 +124,10 @@ $$;
 -- reading carried forward by the rate over its age, served only for an age
 -- above zero so a reading is never offered as itself, and only within
 -- bigint, as max_km is. It is capped at max_km, so the phone never warns
--- about its own pre-fill: the window's rate can outrun today's ceiling.
+-- about its own pre-fill: the window's rate can outrun today's ceiling. On a
+-- day before a later reading, as a resumed draft's, it is capped at the next
+-- day's lowest too, and none is served that leaves a NEXT_CLIMB to the next
+-- day's highest, since the trigger refuses both (DR-020, U311).
 -- p_keep_later serves the latest reading of all as the last, for a read with
 -- no startedAt, since UTC dating writes a reading after a western tenant's
 -- day. TODO TYRE-244 drop it once the write is dated on the tenant's day.
@@ -134,7 +137,9 @@ RETURNS TABLE (last_km bigint, last_day date, last_age_days int, base_km bigint,
 LANGUAGE sql STABLE
 SET search_path = app, pg_temp AS $$
   SELECT l.km, l.d, p_day - l.d, b.base_km, p_day - b.base_day, b.max_km,
-         CASE WHEN p.km <= 9223372036854775807 THEN p.km::bigint END,
+         CASE WHEN p.km <= 9223372036854775807
+               AND NOT COALESCE(b.next_high_km - p.km > b.next_ceiling_km::numeric * GREATEST(1, b.next_day - p_day), false)
+              THEN p.km::bigint END,
          b.rate_km_per_day
     FROM app.odometer_bounds(app.current_tenant_id(), p_vehicle, p_day) b
    CROSS JOIN LATERAL (
@@ -142,7 +147,7 @@ SET search_path = app, pg_temp AS $$
             CASE WHEN p_keep_later THEN b.latest_day ELSE b.floor_day END AS d) l
    CROSS JOIN LATERAL (
      SELECT CASE WHEN p_day - l.d > 0 AND b.rate_km_per_day IS NOT NULL
-                 THEN least(round(l.km + b.rate_km_per_day * (p_day - l.d)), b.max_km) END AS km) p;
+                 THEN least(round(l.km + b.rate_km_per_day * (p_day - l.d)), b.max_km, b.next_low_km) END AS km) p;
 $$;
 
 REVOKE ALL ON FUNCTION app.config_whole_number(jsonb) FROM PUBLIC;
