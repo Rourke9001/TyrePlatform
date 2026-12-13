@@ -10,9 +10,12 @@
 -- Each tenant that holds configuration gets a first odometer_rate_window_days
 -- row at -infinity, the window seed_policy.py ships (FR-INS-020, rule 5). A
 -- tenant that holds the key is skipped, since 000069 admits a -infinity row
--- only as a key's first.
-INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-SELECT t.tenant_id, 'odometer_rate_window_days', '90'::jsonb, '-infinity'::timestamptz
+-- only as a key's first. Each row's id is derived from its tenant, so the
+-- down finds the rows this wrote and not the same 90 that seeding or
+-- provisioning writes (db/CLAUDE.md, Schema changes are migrations).
+INSERT INTO app.configuration (id, tenant_id, key, value, effective_from)
+SELECT md5('000081 odometer_rate_window_days ' || t.tenant_id)::uuid,
+       t.tenant_id, 'odometer_rate_window_days', '90'::jsonb, '-infinity'::timestamptz
   FROM (SELECT DISTINCT c.tenant_id FROM app.configuration c) t
  WHERE NOT EXISTS (SELECT 1 FROM app.configuration h
                     WHERE h.tenant_id = t.tenant_id AND h.key = 'odometer_rate_window_days');

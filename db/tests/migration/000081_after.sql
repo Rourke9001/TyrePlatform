@@ -2,7 +2,9 @@
 -- (TYRE-509, scripts/provision-tenant.test.sh step 17): a tenant's own window
 -- kept, a configured tenant without one given 90 at -infinity, and a tenant
 -- with no configuration left alone. Then m81c, given 90 too, writes a later
--- window of its own, dated tomorrow, for 000081_down.sql to find.
+-- window of its own, dated tomorrow, and m81d is provisioned with the
+-- shipped 90 at -infinity, a row the up did not write, for 000081_down.sql
+-- to find.
 DO $$
 DECLARE got text;
 BEGIN
@@ -24,3 +26,7 @@ BEGIN
 END $$;
 INSERT INTO app.configuration (tenant_id, key, value, effective_from)
 VALUES (md5('m81c')::uuid, 'odometer_rate_window_days', '30'::jsonb, now() + interval '1 day');
+INSERT INTO app.tenant (id, name, subdomain, timezone, state)
+VALUES (md5('m81d')::uuid, 'Window Provisioned', 'window-provisioned', 'Africa/Johannesburg', 'ACTIVE');
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES (md5('m81d')::uuid, 'odometer_rate_window_days', '90'::jsonb, '-infinity');

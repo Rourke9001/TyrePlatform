@@ -584,7 +584,7 @@ diff "$work/cat80-79.txt" "$work/cat80-down.txt" || fail 17 "000080's down did n
 # 000081: one rule for where an odometer reading may fall, the trigger and
 # the import asking it, and the cohort view; the backfill keeps a tenant's
 # own window, and the down restores 80's catalogue and removes only the
-# default (TYRE-509).
+# rows its backfill wrote (TYRE-509).
 standin_migrate goto 80
 run tyre_standin postgres db/tests/migration/000081_catalogue.sql -At >"$work/cat81-80.txt"
 must_run 17 tyre_standin postgres db/tests/migration/000081_before.sql
