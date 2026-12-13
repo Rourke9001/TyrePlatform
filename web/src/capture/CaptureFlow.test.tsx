@@ -656,6 +656,38 @@ describe("CaptureFlow", () => {
     expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
   });
 
+  // TYRE-501 #289 M1: only a staging build can have written a draft whose
+  // list leaves out its own unit. It fails safe, but Submit did nothing.
+  it.each([
+    { served: "the draft's rig", motive: rigMotive },
+    { served: "no rig", motive: { ...rigMotive, combination: null } },
+  ])(
+    "walks and submits the draft's own unit when its list left it out, $served",
+    async ({ motive }) => {
+      const user = newUser();
+      stubApi(201, [motive, trailer]);
+      await startDraft({
+        driverSubject: DRIVER,
+        vehicleId: "v1",
+        taskId: null,
+        startedAt: "2026-10-22T06:00:00.000Z",
+        fleetNumber: "BAC039SP",
+        combinationId: "c1",
+        observedMemberVehicleIds: ["v2"],
+      });
+      renderFlow();
+
+      expect(await screen.findByRole("heading", { name: /done$/ })).toHaveTextContent(
+        "0 of 3 done",
+      );
+      expect(screen.getByRole("button", { name: /^Position 1, BAC039SP,/ })).toBeInTheDocument();
+      await capturePosition(user);
+      await user.click(screen.getByRole("button", { name: /review and submit/i }));
+      await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+      expect(await screen.findByText("Inspection sent")).toBeInTheDocument();
+    },
+  );
+
   // NFR-USE-001a: finishing a position opens the next outstanding one so the
   // driver pays one tap per walk, not one plus a re-orientation. Both rig
   // units carry ids p1/p2 (BR-VEH-003, draft.cellKey), so "next outstanding"
