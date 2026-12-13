@@ -22738,7 +22738,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96. TYRE-509: one rule for where an odometer reading may fall, asked by the trigger, the import, manual entry and the capture read, and FR-INS-035''s cohort as a view (FR-INS-020, FR-INS-032, FR-INS-033, FR-INS-035, BR-INS-002, DR-020, FR-CFG-051, U310, U311, rules 1, 3 and 5; 005 P50 to P54 hold what needs a staged setting or history)'
+\echo '== 96. TYRE-509: one rule for where an odometer reading may fall, asked by the trigger, the import, manual entry and the capture read, and FR-INS-035''s cohort as a view (FR-INS-020, FR-INS-032, FR-INS-033, FR-INS-035, BR-INS-002, DR-020, FR-CFG-051, U310, U311, rules 1, 3 and 5; 005 P50 to P55 hold what needs a staged setting or history)'
 
 \echo '== 96a. each fixture tenant holds odometer_rate_window_days once, at -infinity, reading 90 (FR-INS-020, rule 5)'
 BEGIN;
@@ -23378,6 +23378,34 @@ BEGIN
     RAISE EXCEPTION 'FAIL 96j: a projection the next day''s highest refuses reads %', got;
   END IF;
   RAISE NOTICE 'PASS  96j before a later reading, the projection is capped at the next day''s lowest, and none is served where the next day''s highest refuses it';
+END $$;
+ROLLBACK;
+
+\echo '== 96k. no projection is served at or below the last reading, so a reading is never offered as itself: a standing unit and a rate that rounds to no distance; P55 stages a ceiling of zero or below (FR-INS-020, review 1''s C2; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  s_ uuid; r_ uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  s_ := pg_temp.t96_unit('standing');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, s_, u - 10, 100000, 'LOGBOOK'), (bac, s_, u - 1, 100000, 'LOGBOOK');
+  got := pg_temp.t96_capture(s_, u, false);
+  IF got IS DISTINCT FROM 'last 100000 -1 age 1 | base 100000 age 1 | max 101600 | projected - | rate 0.00' THEN
+    RAISE EXCEPTION 'FAIL 96k: a standing unit reads %', got;
+  END IF;
+  r_ := pg_temp.t96_unit('roundsdown');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, r_, u - 10, 100000, 'LOGBOOK'), (bac, r_, u - 1, 100003, 'LOGBOOK');
+  got := pg_temp.t96_capture(r_, u, false);
+  IF got IS DISTINCT FROM 'last 100003 -1 age 1 | base 100003 age 1 | max 101603 | projected - | rate 0.33' THEN
+    RAISE EXCEPTION 'FAIL 96k: a rate that rounds to no distance reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  96k a standing unit and a rate that rounds to no distance serve no projection';
 END $$;
 ROLLBACK;
 

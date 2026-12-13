@@ -146,7 +146,10 @@ returns, from `odometer_bounds` and nothing else:
   the window's rate outruns today's ceiling (review 0's R2). On a day before
   a later reading, as a resumed draft's, it is capped at the next day's
   lowest too, and null where it would leave a NEXT_CLIMB to the next day's
-  highest, since the trigger refuses both (review 1's C1).
+  highest, since the trigger refuses both (review 1's C1). It is null at
+  or below the last reading, so a standing unit, a rate that rounds to no
+  distance or a ceiling of zero or below never offers the last reading as
+  itself (review 1's C2).
 
 `p_keep_later` is today's treatment of a reading dated after the read's day
 (`capture.go:219-222`): a read with no `startedAt` keeps such a reading as

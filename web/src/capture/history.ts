@@ -66,8 +66,8 @@ export function historyWarnings(
 // FR-INS-020's pre-fill, verbatim: a projection, never the raw last
 // reading, which cannot manufacture a zero-distance interval FR-INS-032/033
 // would misread. Confirming beats typing six digits (sponsor Q6). The server
-// projects (app.capture_odometer) and serves none where the last reading is
-// today's, so it is never offered as itself; an API that sends none gets no
+// projects (app.capture_odometer) and serves none at or below the last
+// reading, so it is never offered as itself; an API that sends none gets no
 // pre-fill (NFR-PRO-003 prefers absence to invention). The caller decides
 // what an unconfirmed projection means.
 export function projectedOdometerKm(ctx: CaptureContext): number | null {
