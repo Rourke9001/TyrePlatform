@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tenant provisioning, activation and the demonstration load, proved on two
-# fresh databases of their own, never tyre, so the suite's pins and its tenant
+# Tenant provisioning, activation and the demonstration load and its reset,
+# proved on two fresh databases of their own, never tyre, so the suite's pins and its tenant
 # sweep stay defined on the fixture (TYRE-374). make db-provision-test runs it
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
 # last. Step 16 replays 000060's data step on a third (TYRE-326). A stand-in
@@ -55,6 +55,9 @@ S=tyreadmin_standin
 signins=(-v demo_admin_subject=00000000-0000-4000-8000-0000000000a1 -v demo_admin_email=demo-admin@example.invalid
   -v demo_driver_subject=00000000-0000-4000-8000-0000000000a2 -v demo_driver_email=demo-driver@example.invalid
   -v demo_controller_subject=00000000-0000-4000-8000-0000000000a3 -v demo_controller_email=demo-controller@example.invalid)
+# The same with Demo Driver's subject mistyped, a reload that fails after its
+# deletes.
+bad_signins=("${signins[@]/#demo_driver_subject=*/demo_driver_subject=not-a-uuid}")
 
 fail() {
   echo "FAIL $1: $2" >&2
@@ -228,6 +231,13 @@ run tyre_provision postgres db/tests/provision/fixture-counts.sql >"$work/counts
 diff "$work/counts-before.txt" "$work/counts-after.txt" || fail 12 "the fixture's row counts moved"
 ok 12 "fixture row counts unchanged"
 
+# 12b. Run where tenant 1111 is the fixture's, the demonstration file deletes
+# nothing and stops on the tenant's id (TYRE-510, Lead's call 2).
+must_refuse 12b tenant_pkey tyre_provision postgres db/seeds/demo_tenant.sql "${signins[@]}"
+run tyre_provision postgres db/tests/provision/fixture-counts.sql >"$work/counts-mistaken.txt"
+diff "$work/counts-before.txt" "$work/counts-mistaken.txt" || fail 12b "a mistaken demonstration load moved the fixture's row counts"
+ok 12b "the demonstration file leaves a fixture tenant under its id alone"
+
 # 13. Activation, as the runbook runs it, under both kinds of role. Pago Pago's
 # date is a day behind Kiritimati's, so F's horizon must be the earlier one.
 must_run 13 tyre_provision postgres db/tests/provision/activated.sql \
@@ -275,6 +285,20 @@ grep -qF "no unit in this fleet has the fleet number 'NOPE'" <<<"$out" ||
 [ "$(imported)" = 2 ] || fail 15b "a refused file changed the count to $(imported)"
 must_refuse 15b 'imported history behind its horizon' tyre_demo provision_owner db/tests/provision/horizon-locked.sql
 ok 15b "make import-odometer: a dry run (and COMMIT=0) shows the preview and writes nothing, a commit loads 2, a second loads none, a refused file exits non-zero, and the horizon is then fixed"
+
+# 15c. The file is its own reset (TYRE-510): a reload that fails after its
+# deletes keeps the tenant 15b typed into, and two in a row, as the stand-in
+# that migrated tyre_demo, replace it with every check passing after each.
+must_refuse 15c 'invalid input syntax for type uuid' tyre_demo "$S" db/seeds/demo_tenant.sql "${bad_signins[@]}"
+[ "$(imported)" = 2 ] || fail 15c "a refused reload changed the imported count to $(imported)"
+must_run 15c tyre_demo postgres db/tests/provision/demo.sql "${signins[@]}"
+for _ in 1 2; do
+  must_run 15c tyre_demo "$S" db/seeds/demo_tenant.sql "${signins[@]}"
+  must_run 15c tyre_demo postgres db/tests/provision/demo.sql "${signins[@]}"
+done
+[ "$(imported)" = 0 ] || fail 15c "the reset left $(imported) imported odometer readings"
+must_run 15c tyre_demo postgres db/tests/provision/bac-strings.sql -v expect=none
+ok 15c "a failed reload keeps the tenant, and two reloads as $S replace the one 15b typed into"
 
 # 16. The trip migration replayed on the shape staging holds (TYRE-326):
 # make db-reset migrates an empty schema, so only a database planted at 59
