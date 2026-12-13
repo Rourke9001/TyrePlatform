@@ -1923,6 +1923,44 @@ describe("what the done screen says a queued submit waits on", () => {
     },
   );
 
+  // TYRE-501 #278 F2 (U312): the second read can find the entry held for a
+  // reason signal cannot clear, and the screen names that hold, as it does
+  // without a fault, instead of promising a send.
+  it.each([
+    {
+      held: "a 401",
+      words: "Sign in to send it.",
+      submit: () => stubApi(401, [context], "unauthorized"),
+    },
+    {
+      held: "a stamp held for another driver",
+      words: "The driver who captured it needs to sign in here to send it.",
+      submit: () => {
+        const api = stubApi(201);
+        setDevActorId("oid-driver-2");
+        return api;
+      },
+    },
+  ])("names the hold when the second queue read finds $held", async ({ words, submit }) => {
+    const user = newUser();
+    stubApi(201);
+    renderFlow();
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    submit();
+    const outbox = await import("./outbox");
+    vi.spyOn(outbox, "listOutbox").mockRejectedValueOnce(new Error("blocked"));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+
+    expect(await screen.findByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/will send when the signal returns/)).toBeNull();
+    expect(readStorageFaults().degraded).toBe(false);
+    expect(await db.table("outbox").count()).toBe(1);
+  });
+
   it("keeps the saved-on-this-phone words when the queue read fails twice", async () => {
     const user = newUser();
     stubApi(422, [context], "TY003");
