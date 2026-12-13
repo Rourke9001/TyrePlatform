@@ -279,5 +279,30 @@ readyz_reset; readyz 1.code 000; readyz 1.exit 7; readyz code 200; readyz body "
 run_case "ready: no answer (000, exit 7), then ready" 0 "*" "" bash "$script" ready "$rdy" "$s1" 5
 run_case "ready: a timeout that is not a number is usage" 2 "*" "" bash "$script" ready "$rdy" "$s1" soon
 
+# --- failing tests in a go test -json run (D5) ---
+mkdir -p "$work/f"
+ev() { printf '{"Action":"%s","Package":"%s"%s}\n' "$1" "$2" "${3:+,\"Test\":\"$3\"}"; } # ACTION PKG [TEST]
+{ ev pass p TestA; ev pass p; } >"$work/f/pass.json"
+{ ev pass p TestA; ev fail p TestB; ev fail p; } >"$work/f/one.json"
+{ ev pass p TestA; ev fail p TestB; ev fail p TestB/case_one; ev fail p; } >"$work/f/sub.json"
+{ ev pass p TestA; ev pass p; ev fail q; } >"$work/f/main.json"
+sed 's/$/\r/' "$work/f/one.json" >"$work/f/crlf.json"
+{ echo "not json at all"; echo "FAIL p 0.1s"; cat "$work/f/one.json"; } >"$work/f/noise.json"
+{ ev pass p TestA; ev skip p TestC; } >"$work/f/skip.json"
+{ ev pass p TestA; ev skip z; } >"$work/f/notests.json"
+{ ev pass p; printf '{"Action":"output","Package":"p","Output":"ok\\n"}\n'; } >"$work/f/nopass.json"
+
+run_case "failures: all passing lists nothing" 0 "" "" bash "$script" failures "$work/f/pass.json"
+run_case "failures: a failing test is listed by package and name, without its package line" 0 "p TestB" "" bash "$script" failures "$work/f/one.json"
+run_case "failures: a failing subtest lists itself and its parent" 0 "p TestB"$'\n'"p TestB/case_one" "" bash "$script" failures "$work/f/sub.json"
+run_case "failures: a package that fails with no test failing is listed by package" 0 "q" "" bash "$script" failures "$work/f/main.json"
+run_case "failures: CR LF lines read as LF" 0 "p TestB" "" bash "$script" failures "$work/f/crlf.json"
+run_case "failures: a line that is not JSON is passed over" 0 "p TestB" "" bash "$script" failures "$work/f/noise.json"
+run_case "failures: a skipped test is red" 1 "*" "TestC" bash "$script" failures "$work/f/skip.json"
+run_case "failures: a package with no test files is not a skip" 0 "" "" bash "$script" failures "$work/f/notests.json"
+run_case "failures: no test passed is red" 1 "*" "no test passed" bash "$script" failures "$work/f/nopass.json"
+run_case "failures: a missing file is red" 1 "*" "::error::" bash "$script" failures "$work/f/absent.json"
+run_case "failures: no file is usage" 2 "*" "" bash "$script" failures
+
 [ "$fails" -eq 0 ] || { echo "$fails migration-compat case(s) failed"; exit 1; }
 echo "migration-compat: all cases pass"
