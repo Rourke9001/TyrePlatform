@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tenant provisioning, activation and the demonstration load and its reset,
-# proved on two fresh databases of their own, never tyre, so the suite's pins and its tenant
-# sweep stay defined on the fixture (TYRE-374). make db-provision-test runs it
+# proved on two fresh databases of their own, never tyre, so the suite's pins
+# and its tenant sweep stay defined on the fixture (TYRE-374). make db-provision-test runs it
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
 # last. Step 16 replays 000060's data step on a third (TYRE-326). A stand-in
 # for tyreadmin migrates the demonstration database (TYRE-510), and step 17

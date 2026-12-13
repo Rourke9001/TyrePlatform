@@ -51,7 +51,7 @@ T3 = "33333333-3333-3333-3333-333333333333"
 # directional wear-pattern diagnosis. Whole-millimetre sheet => granularity 1.0
 # (CHG-012).
 POSITIONS = ["OUTER", "CENTRE", "INNER"]
-# When the Appendix J sheet was started, the latest capture in the fixture.
+# The demonstration tenant counts its date shift from this capture (TYRE-510).
 LATEST_SHEET_AT = "2026-07-23T05:40:00Z"
 
 
@@ -75,9 +75,8 @@ UNIT = {
 
 # The strings in the fixture's BAC tenant that name BAC, its vehicles or the
 # real sheet the readings were copied from. The demonstration tenant swaps
-# them and keeps every number (U92, OR-TRN-003). It also writes each date
-# through dated, which takes a quoted literal and its SQL type, and ends
-# Melusi's open trip with open_trip_end (TYRE-510).
+# them and keeps every number (U92, OR-TRN-003). dated and open_trip_end let
+# it date itself from its load day and hand the horse over (TYRE-510).
 @dataclass(frozen=True)
 class FixtureNames:
     branding: dict | None

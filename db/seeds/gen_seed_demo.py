@@ -12,18 +12,20 @@ SIGN_INS = (
     ("driver", "DRIVER", "Demo Driver", "DEMO-0002"),
     ("controller", "CONTROLLER", "Demo Controller", "DEMO-0003"),
 )
-# What a tryout needs that the fixture lacks (TYRE-510). The groups are the
-# owner's (Product questions 3), keyed by UNIT seq; the depots are the names
-# option A used on staging (c14629); every unit is inspected weekly
-# (FR-CFG-017), with its task due on the load day plus its days here (owner,
-# Product questions 2). New rows carry fixed ids, so a reset puts the same
-# ids back and the file stays deterministic.
+# What a tryout needs that the fixture lacks (TYRE-510), each new row under a
+# fixed id, so a reset puts the same ids back and the file stays
+# deterministic. The groups are the owner's, keyed by UNIT seq (Product
+# questions 3).
 GROUPS = {"Long haul": ("demo-long-haul", (1, 2)), "Regional": ("demo-regional", (3,))}
+# The names option A used on staging (c14629).
 DEPOTS = (
     ("demo-store", "Demo Tyre Store", "STORE"),
     ("demo-retreaders", "Demo Retreaders", "RETREADER"),
 )
+# Every unit is inspected weekly (FR-CFG-017).
 SCHEDULE_INTERVAL_DAYS = 7
+# Each unit's task falls due this many days from the load day (owner, Product
+# questions 2).
 TASK_DUE_IN_DAYS = {1: 0, 2: -3, 3: 4}
 SIGN_IN_VARIABLES = [
     f"demo_{stem}_{field}" for stem, *_ in SIGN_INS for field in ("subject", "email")
@@ -114,14 +116,14 @@ def demo_sql():
         + ";"
     )
     L.extend(fixture_body(DEMO, others=False))
-    # Melusi's trip ends at the load instant and Demo Driver's opens then, on
-    # the horse's rig, so the tasks and any capture are Demo Driver's (owner,
-    # TYRE-510 Product questions 4). Written as rows before any task exists,
-    # since U148 would refuse app.start_trip after the load (Lead's call 7).
     # Demo Driver is depot-scoped as Melusi is (FR-AUT-007/009).
     L.append(
         f"INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('{T}',md5('demo-driver')::uuid,md5('depot1')::uuid);"
     )
+    # Melusi's trip ends at the load instant and Demo Driver's opens then, on
+    # the horse's rig, so the tasks and any capture are Demo Driver's (owner,
+    # TYRE-510 Product questions 4). Written as rows before any task exists,
+    # since U148 would refuse app.start_trip after the load (Lead's call 7).
     L.append(
         "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at,started_by,combination_id) VALUES"
         f" (md5('demo-trip')::uuid,'{T}',md5('veh1')::uuid,md5('demo-driver')::uuid,now(),md5('demo-controller')::uuid,md5('comb1')::uuid);"

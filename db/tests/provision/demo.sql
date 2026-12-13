@@ -241,7 +241,8 @@ DECLARE
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
   SELECT history_horizon, timezone INTO STRICT h, tz FROM app.tenant;
-  -- Lead's call 3: the nightly generator adds no task on top of the loaded ones.
+  -- The nightly generator adds no task on top of the loaded ones (TYRE-510,
+  -- Lead's call 3).
   n := app.generate_inspection_tasks(app.tenant_today(tz));
   IF n <> 0 THEN
     RAISE EXCEPTION 'FAIL D8: the generator added % tasks', n;
