@@ -287,7 +287,15 @@ run_pass() { # SHA7 SHA OLD_DIR OLD_HEAD PASS RES
   msg=$(wait_ready http://localhost:18080 "$sha" "${MC_READY_TIMEOUT:-60}" 2>&1 >/dev/null) || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "${msg//::error::/}"
-    docker logs mc-api 2>&1 || true
+    docker logs --tail 50 mc-api 2>&1 || true
+    # The API's start reads the database only to ping it, so an image that
+    # exits before it answers failed on the job's own setup, never on this
+    # PR's schema: red, and neither a baseline nor a two-release line excuses
+    # it (TYRE-508, D4, D6).
+    if [ "$(docker inspect -f '{{.State.Running}}' mc-api 2>/dev/null | tr -d '\r')" != true ]; then
+      echo "::endgroup::"
+      fail "the API image of $sha7 exited before answering ready ($pass pass), so its readiness on this schema is unknown: a start variable the placeholders lack? Its log is in the /readyz group above"
+    fi
     echo 1 >"$res/ready"
   else
     echo 0 >"$res/ready"
