@@ -383,40 +383,95 @@ nothing is written. A group is retired by setting `active` to false, never
 deleted (DR-014). A unit keeps a retired group, shown as "(inactive)" on
 its form, until someone clears it.
 
-## The demonstration tenant (staging only)
+## Load or reset the demonstration tenant (staging only)
 
 The fixture's Appendix E and J data under the name Demonstration Fleet, with
 every number kept and every string that names BAC or its vehicles replaced
 (OR-TRN-003, U92). Never on production: it holds specification data under
-the fixture's ids.
+the fixture's ids. Anyone with a demo sign-in tries what is built there, and
+typing into it is fine (U298).
 
-From the repo root, generate it:
+**What it loads.** Every row is dated from the day it loads, so the latest
+sheet is two days old. It adds:
 
-```bash
-cd db/seeds && python gen_seed_demo.py
-```
+- the Demo Tyre Store and Demo Retreaders depots;
+- HORSE and LINK6 in Long haul, LINK12 in Regional;
+- a 7-day schedule per unit, with an open task: the horse's due today,
+  LINK6's three days overdue, LINK12's due in four days;
+- the exception records;
+- the three demo sign-ins, with Demo Driver on the horse.
 
-Open psql as `tyreadmin` from `db/seeds` (**Before any SQL**), then:
+It is its own reset. Run on a database that already holds Demonstration
+Fleet, it removes that tenant's rows, with everything typed into it and
+every user invited in the app, and loads a fresh one, in one transaction.
+Reset it whenever it has gone stale or been typed into. Photographs taken in
+a tryout keep their files in the `photos` container. No row names them after
+a reset, so nothing in the app can show them again (ADR-0026).
 
-```sql
-\i /load/demo_tenant.sql
-```
+1. **Generate**, from the repo root:
 
-It runs as one transaction and commits itself. Then check:
+   ```bash
+   cd db/seeds && python gen_seed_demo.py
+   ```
 
-```sql
-BEGIN;
-SELECT set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-SELECT id, name, subdomain, state, history_horizon FROM app.tenant WHERE id = app.current_tenant_id();
-ROLLBACK;
-```
+2. **The sign-in values.** The load needs each sign-in's Entra object id and
+   email, which stay out of the repo. A sign-in with no row to read, on a
+   first load or one never linked, takes the object id kept at
+   `provision-a-user.md` step 3 and the email its Entra account was created
+   with. Before a reset, read the others off the tenant as it stands:
 
-Expect one row: `Demonstration Fleet`, `demo`, `ACTIVE`, and a history
-horizon of today where the fleet is. It carries no consent record, as a
-platform-owned tenant (U138). The fixture's users stay as the people who
-made its inspections and none of them can sign in. Trainers and trainees
-are new users: the first ORG_ADMIN through `provision-a-user.md`, drivers
-through the in-app invite. Record it on page 10682399 as step 6 does.
+   ```sql
+   BEGIN;
+   SELECT set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+   SELECT role, subject, email FROM app.app_user WHERE tenant_id = app.current_tenant_id() AND subject IS NOT NULL ORDER BY role;
+   ROLLBACK;
+   ```
+
+3. **Load.** Open psql from `db/seeds` as **Before any SQL** says, with the
+   six values added after the connection string:
+
+   ```bash
+     -v demo_admin_subject=<admin oid> -v demo_admin_email=<admin email> \
+     -v demo_driver_subject=<driver oid> -v demo_driver_email=<driver email> \
+     -v demo_controller_subject=<controller oid> -v demo_controller_email=<controller email>
+   ```
+
+   Then:
+
+   ```sql
+   \i /load/demo_tenant.sql
+   ```
+
+   It commits itself. A load missing a value stops before it starts and
+   names the six. After any `ERROR`, type `ROLLBACK;` and stop: nothing was
+   written, and the tenant as it stood is still there. `tenant_pkey` means
+   tenant 1111 on this database is not Demonstration Fleet, so it is the
+   wrong database.
+
+4. **Check:**
+
+   ```sql
+   BEGIN;
+   SELECT set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+   SELECT name, state, history_horizon FROM app.tenant WHERE id = app.current_tenant_id();
+   SELECT display_name, role FROM app.app_user WHERE tenant_id = app.current_tenant_id() AND subject IS NOT NULL ORDER BY role;
+   SELECT v.fleet_number, (k.due_at AT TIME ZONE t.timezone)::date AS due_on
+     FROM app.inspection_task k JOIN app.vehicle v ON v.id = k.vehicle_id JOIN app.tenant t ON t.id = k.tenant_id
+    WHERE k.tenant_id = app.current_tenant_id() AND k.state = 'OPEN' ORDER BY v.fleet_number;
+   SELECT count(*) FROM app.exception WHERE tenant_id = app.current_tenant_id() AND state = 'RAISED';
+   ROLLBACK;
+   ```
+
+   Expect:
+
+   - `Demonstration Fleet`, `ACTIVE`, a horizon of today where the fleet is;
+   - Demo Controller, Demo Driver and Demo Admin with their roles;
+   - HORSE due today, LINK12 in four days, LINK6 three days ago;
+   - `19`.
+
+   Then have each demo sign-in sign in once (`provision-a-user.md` step 6).
+   There is no separate link step. It carries no consent record, as a
+   platform-owned tenant (U138). Record it on page 10682399 as step 6 does.
 
 ## Not covered here
 
