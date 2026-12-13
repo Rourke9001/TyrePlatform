@@ -388,6 +388,20 @@ run_case "escape: a PR number leaves the list unnamed too" 1 "not named: 000083"
 run_case "escape: prose after the list leaves it unnamed too" 1 "not named: 000083" "" bash "$script" escape "$b/prose" 000083
 run_case "escape: a comma with no space separates" 0 "" "" bash "$script" escape "$b/tight" 000082 000083
 run_case "escape: spaces round a comma and after the full stop are allowed" 0 "" "" bash "$script" escape "$b/loose" 000082 000083
+# A number set as markdown code is still the number the author wrote, so the
+# backticks are dropped before the list is read (TYRE-508, D6).
+printf 'Two-release change: `000082`, `000083`\n' >"$b/code"
+printf 'Two-release change: `000082, 000083`.\n' >"$b/codelist"
+printf 'Two-release change: `000083, see TYRE-82`\n' >"$b/codeprose"
+run_case "escape: numbers set as code are named" 0 "" "" bash "$script" escape "$b/code" 000082 000083
+run_case "escape: a list set as one code span is named" 0 "" "" bash "$script" escape "$b/codelist" 000082 000083
+run_case "escape: prose set as code names nothing" 1 "not named: 000083" "" bash "$script" escape "$b/codeprose" 000083
+# The PR template sets the phrase as code, so a line copied from it starts
+# with a backtick.
+printf '`Two-release change:` 000082\n' >"$b/codephrase"
+printf '`Two-release change: 000082`\n' >"$b/codeline"
+run_case "escape: the phrase set as code, as the template writes it" 0 "" "" bash "$script" escape "$b/codephrase" 000082
+run_case "escape: the whole line set as code" 0 "" "" bash "$script" escape "$b/codeline" 000082
 run_case "escape: a full stop before the last number names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/midstop" 000082 000083
 
 # --- the run, its passes and its verdict (D3 to D6) ---

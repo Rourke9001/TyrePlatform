@@ -211,6 +211,9 @@ named_two_release() { # BODY_FILE NUMBER... ; prints the numbers not named
   shift
   while IFS= read -r line; do
     line=${line%$'\r'}
+    # Text set as markdown code is still the text written, and the PR
+    # template sets the phrase as code (TYRE-508, D6).
+    line=${line//\`/}
     [[ "$line" =~ ^[[:space:]]*Two-release\ change: ]] || continue
     line=${line#*:}
     [[ "$line" =~ $list ]] || continue
