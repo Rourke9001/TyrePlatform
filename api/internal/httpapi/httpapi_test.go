@@ -237,9 +237,12 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 	// The six keys every cfg[...] assertion in the test reads, plus
 	// duplicate_inspection_min_hours, which FR-INS-038's 409 needs,
 	// submitted_at_future_skew_minutes, which TYRE-166's future-side bound
-	// reads on every submit, and capture_spares, which cfg["captureSpares"]
-	// (TYRE-155) reads. Dated -infinity, a fresh tenant's first row (000069),
-	// since app.config_for resolves with a strict '<' against the handler's now().
+	// reads on every submit, capture_spares, which cfg["captureSpares"]
+	// (TYRE-155) reads, and odometer_rate_window_days, which the capture
+	// read's FR-INS-020 rate reads (app.odometer_bounds): a tenant without it
+	// is served no rate and no projection, since the SQL has no default (rule
+	// 5). Dated -infinity, a fresh tenant's first row (000069), since
+	// app.config_for resolves with a strict '<' against the handler's now().
 	for _, cfg := range []struct{ key, value string }{
 		{"tread_reading_count", "3"},
 		{"width_spread_warn_mm", "2.0"},
@@ -249,6 +252,7 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 		{"duplicate_inspection_min_hours", "4"},
 		{"submitted_at_future_skew_minutes", "5"},
 		{"capture_spares", "true"},
+		{"odometer_rate_window_days", "90"},
 	} {
 		_, err = admin.Exec(ctx,
 			`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
