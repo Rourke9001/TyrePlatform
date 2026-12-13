@@ -22771,6 +22771,221 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- Section 96's helpers. Each is plpgsql, so it is created before the
+-- functions it calls exist, and each is dropped after 96z. u is UTC's today,
+-- the day app.submit_inspection dates a reading on (000076:514), and a day
+-- prints as its signed offset from u.
+CREATE FUNCTION pg_temp.t96_unit(p_key text) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE v_id uuid;
+BEGIN
+  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
+  SELECT md5('t96' || p_key)::uuid, v.tenant_id, 'T96-' || upper(p_key), 'T96' || upper(p_key) || ' GP',
+         v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid
+  RETURNING app.vehicle.id INTO v_id;
+  RETURN v_id;
+END $fn$;
+
+CREATE FUNCTION pg_temp.t96_bounds(p_veh uuid, p_day date) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE u constant date := (now() AT TIME ZONE 'UTC')::date; b record;
+BEGIN
+  SELECT * INTO b FROM app.odometer_bounds(app.current_tenant_id(), p_veh, p_day);
+  RETURN concat_ws(' | ',
+    CASE WHEN b.floor_km IS NULL THEN 'floor -'
+         ELSE format('floor %s %s %s', b.floor_km, b.floor_day - u, b.floor_source) END,
+    CASE WHEN b.base_km IS NULL THEN 'base -'
+         ELSE format('base %s %s %s', b.base_km, b.base_day - u, b.base_source) END,
+    CASE WHEN b.next_day IS NULL THEN 'next -'
+         ELSE format('next %s..%s %s', b.next_low_km, b.next_high_km, b.next_day - u) END,
+    format('ceiling %s/%s', COALESCE(b.ceiling_km::text, '-'), COALESCE(b.next_ceiling_km::text, '-')),
+    'max ' || COALESCE(b.max_km::text, '-'),
+    'rate ' || COALESCE(b.rate_km_per_day::text, '-'));
+END $fn$;
+
+CREATE FUNCTION pg_temp.t96_capture(p_veh uuid, p_day date, p_keep boolean) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE u constant date := (now() AT TIME ZONE 'UTC')::date; c record;
+BEGIN
+  SELECT * INTO c FROM app.capture_odometer(p_veh, p_day, p_keep);
+  RETURN concat_ws(' | ',
+    CASE WHEN c.last_km IS NULL THEN 'last -'
+         ELSE format('last %s %s age %s', c.last_km, c.last_day - u, c.last_age_days) END,
+    CASE WHEN c.base_km IS NULL THEN 'base -' ELSE format('base %s age %s', c.base_km, c.base_age_days) END,
+    'max ' || COALESCE(c.max_km::text, '-'),
+    'projected ' || COALESCE(c.projected_km::text, '-'),
+    'rate ' || COALESCE(c.rate_km_per_day::text, '-'));
+END $fn$;
+
+\echo '== 96b. the new routines are invoker functions app_rw alone runs, and a configured whole number reads as the cast reads it, anything else as absent (db/CLAUDE.md, Adding a function; FR-INS-020, DR-020)'
+DO $$
+DECLARE
+  sigs constant text[] := ARRAY['app.config_whole_number(jsonb)', 'app.odometer_bounds(uuid,uuid,date,jsonb)',
+                                'app.capture_odometer(uuid,date,boolean)'];
+  s text; n int; got text;
+BEGIN
+  FOREACH s IN ARRAY sigs LOOP
+    SELECT count(*) INTO n FROM pg_proc p
+     WHERE p.oid = to_regprocedure(s)
+       AND NOT p.prosecdef
+       AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
+       AND has_function_privilege('app_rw', p.oid, 'EXECUTE')
+       AND p.proacl IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0);
+    IF n <> 1 THEN
+      RAISE EXCEPTION 'FAIL 96b: % is missing, a definer, unpinned, not run by app_rw, or run by PUBLIC', s;
+    END IF;
+  END LOOP;
+  SELECT string_agg(COALESCE(app.config_whole_number(x.v)::text, 'null'), ',' ORDER BY x.o) INTO got
+    FROM (VALUES (1, '90'::jsonb), (2, '1600'), (3, '"90"'), (4, '90.5'), (5, '90.0'), (6, '"abc"'),
+                 (7, 'null'), (8, '[90]'), (9, NULL)) x(o, v);
+  IF got IS DISTINCT FROM '90,1600,90,null,null,null,null,null,null' THEN
+    RAISE EXCEPTION 'FAIL 96b: 90, 1600, "90", 90.5, 90.0, "abc", null, [90] and NULL read %', got;
+  END IF;
+  RAISE NOTICE 'PASS  96b the new routines are invoker, pinned and run by app_rw alone, and only a whole number reads as one';
+END $$;
+
+\echo '== 96c. app.odometer_bounds and app.capture_odometer over a unit''s history: the floor is the latest day''s highest reading, its own day included, the climb base the highest on the latest day before, and the rate and projection the window''s (FR-INS-020, FR-INS-032, FR-INS-033, DR-020, U310, U311, rule 1; as BAC, then Second Fleet, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  n_ uuid; o_ uuid; a_ uuid; f_ uuid; b_ uuid; r_ uuid;
+  c record; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  n_ := pg_temp.t96_unit('none');
+  o_ := pg_temp.t96_unit('one');
+  a_ := pg_temp.t96_unit('many');
+  f_ := pg_temp.t96_unit('frac');
+  b_ := pg_temp.t96_unit('tie');
+  r_ := pg_temp.t96_unit('round2');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, o_, u - 5, 50000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, a_, u - 30, 100000, 'LOGBOOK'), (bac, a_, u - 20, 110000, 'LOGBOOK'),
+         (bac, a_, u - 20, 110400, 'FUEL_RECORD'), (bac, a_, u - 10, 118000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, f_, u - 4, 100000, 'LOGBOOK'), (bac, f_, u - 1, 101000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, b_, u - 3, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, b_, u - 3, 101000, 'FUEL_RECORD');
+  -- Red team round 2's case (U311): 101,800 the next day climbs 900 km from
+  -- this day's highest, and 1,800 from its lowest.
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, r_, u - 3, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, r_, u - 3, 100900, 'FUEL_RECORD');
+
+  FOR c IN SELECT * FROM (VALUES
+    ('none',             pg_temp.t96_bounds(n_, u),             'floor - | base - | next - | ceiling 1600/- | max - | rate -'),
+    ('one on its day',   pg_temp.t96_bounds(o_, u - 5),         'floor 50000 -5 LOGBOOK | base - | next - | ceiling 1600/- | max - | rate -'),
+    ('one later',        pg_temp.t96_bounds(o_, u),             'floor 50000 -5 LOGBOOK | base 50000 -5 LOGBOOK | next - | ceiling 1600/- | max 58000 | rate -'),
+    ('many today',       pg_temp.t96_bounds(a_, u),             'floor 118000 -10 LOGBOOK | base 118000 -10 LOGBOOK | next - | ceiling 1600/- | max 134000 | rate 900.00'),
+    ('many between',     pg_temp.t96_bounds(a_, u - 15),        'floor 110400 -20 FUEL_RECORD | base 110400 -20 FUEL_RECORD | next 118000..118000 -10 | ceiling 1600/1600 | max 118400 | rate 1040.00'),
+    ('tie next day',     pg_temp.t96_bounds(b_, u - 2),         'floor 101000 -3 FUEL_RECORD | base 101000 -3 FUEL_RECORD | next - | ceiling 1600/- | max 102600 | rate -'),
+    ('tie own day',      pg_temp.t96_bounds(b_, u - 3),         'floor 101000 -3 FUEL_RECORD | base - | next - | ceiling 1600/- | max - | rate -'),
+    ('round 2',          pg_temp.t96_bounds(r_, u - 2),         'floor 100900 -3 FUEL_RECORD | base 100900 -3 FUEL_RECORD | next - | ceiling 1600/- | max 102500 | rate -'),
+    ('capture none',     pg_temp.t96_capture(n_, u, false),     'last - | base - | max - | projected - | rate -'),
+    ('capture one on its day', pg_temp.t96_capture(o_, u - 5, false), 'last 50000 -5 age 0 | base - | max - | projected - | rate -'),
+    ('capture one later', pg_temp.t96_capture(o_, u, false),    'last 50000 -5 age 5 | base 50000 age 5 | max 58000 | projected - | rate -'),
+    ('capture many today', pg_temp.t96_capture(a_, u, false),   'last 118000 -10 age 10 | base 118000 age 10 | max 134000 | projected 127000 | rate 900.00'),
+    ('capture many between', pg_temp.t96_capture(a_, u - 15, false), 'last 110400 -20 age 5 | base 110400 age 5 | max 118400 | projected 115600 | rate 1040.00'),
+    ('capture fraction', pg_temp.t96_capture(f_, u, false),     'last 101000 -1 age 1 | base 101000 age 1 | max 102600 | projected 101333 | rate 333.33')
+  ) x(name, got, want) LOOP
+    IF c.got IS DISTINCT FROM c.want THEN
+      RAISE EXCEPTION 'FAIL 96c: % reads %, expected %', c.name, c.got, c.want;
+    END IF;
+  END LOOP;
+
+  SELECT format('%s %s %s|%s %s %s', b.floor_km, b.floor_source, b.floor_line, b.base_km, b.base_source, b.base_line)
+    INTO got
+    FROM app.odometer_bounds(bac, o_, u, jsonb_build_array(jsonb_build_object('day', u - 2, 'km', 51000, 'line', 7))) b;
+  IF got IS DISTINCT FROM '51000 FILE 7|51000 FILE 7' THEN
+    RAISE EXCEPTION 'FAIL 96c: a file row two days back merges as floor and base %', got;
+  END IF;
+
+  -- Two later days, so the latest day of all and the earliest later one
+  -- differ (red team M1).
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, a_, u + 1, 118500, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, a_, u + 2, 119000, 'LOGBOOK');
+  FOR c IN SELECT * FROM (VALUES
+    ('later kept',       pg_temp.t96_capture(a_, u, true),      'last 119000 2 age -2 | base 118000 age 10 | max 134000 | projected - | rate 900.00'),
+    ('later not kept',   pg_temp.t96_capture(a_, u, false),     'last 118000 -10 age 10 | base 118000 age 10 | max 134000 | projected 127000 | rate 900.00'),
+    ('later next',       pg_temp.t96_bounds(a_, u),             'floor 118000 -10 LOGBOOK | base 118000 -10 LOGBOOK | next 118500..118500 1 | ceiling 1600/1600 | max 134000 | rate 900.00'),
+    ('kept, none later', pg_temp.t96_capture(o_, u, true),      'last 50000 -5 age 5 | base 50000 age 5 | max 58000 | projected - | rate -')
+  ) x(name, got, want) LOOP
+    IF c.got IS DISTINCT FROM c.want THEN
+      RAISE EXCEPTION 'FAIL 96c: % reads %, expected %', c.name, c.got, c.want;
+    END IF;
+  END LOOP;
+  SELECT format('%s %s', b.latest_km, b.latest_day - u) INTO got FROM app.odometer_bounds(bac, a_, u) b;
+  IF got IS DISTINCT FROM '119000 2' THEN
+    RAISE EXCEPTION 'FAIL 96c: the many unit''s latest reading reads %, not 119000 two days ahead', got;
+  END IF;
+  SELECT format('%s %s', b.latest_km, b.latest_day) INTO got FROM app.odometer_bounds(bac, n_, u) b;
+  IF got IS DISTINCT FROM ' ' THEN
+    RAISE EXCEPTION 'FAIL 96c: a unit with no readings has a latest reading %', got;
+  END IF;
+
+  -- Rule 1: under RLS the other fleet sees neither BAC's readings nor its
+  -- configuration.
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  got := pg_temp.t96_capture(a_, u, false);
+  IF got IS DISTINCT FROM 'last - | base - | max - | projected - | rate -' THEN
+    RAISE EXCEPTION 'FAIL 96c: bound to Second Fleet, BAC''s unit reads %', got;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.odometer_bounds(bac, a_, u) b
+              WHERE b.floor_km IS NOT NULL OR b.latest_km IS NOT NULL OR b.ceiling_km IS NOT NULL
+                 OR b.max_km IS NOT NULL OR b.rate_km_per_day IS NOT NULL) THEN
+    RAISE EXCEPTION 'FAIL 96c: bound to Second Fleet, the bounds named for BAC read BAC''s rows';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  got := pg_temp.t96_capture(a_, u, false);
+  IF got IS DISTINCT FROM 'last 118000 -10 age 10 | base 118000 age 10 | max 134000 | projected 127000 | rate 900.00' THEN
+    RAISE EXCEPTION 'FAIL 96c: rebound to BAC, the control reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  96c the bounds and the capture figures equal hand-worked values, a file row merges in, a later reading is served only when kept, and the other fleet sees nothing';
+END $$;
+ROLLBACK;
+
+\echo '== 96d. a ceiling row effective later today does not reach today''s maximum (FR-CFG-051, DR-020, TYRE-244 c14143; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  c_ uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  c_ := pg_temp.t96_unit('ceiling');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, c_, u - 1, 100000, 'LOGBOOK');
+  INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+  VALUES (bac, 'odometer_max_daily_km', '100', now() + (((u + 1)::timestamp AT TIME ZONE 'UTC') - now()) / 2);
+  -- The control: the row is in force at the end of the day, so the
+  -- assertion below is not vacuous.
+  IF app.config_for(bac, 'odometer_max_daily_km', (u + 1)::timestamp AT TIME ZONE 'UTC') #>> '{}' IS DISTINCT FROM '100' THEN
+    RAISE EXCEPTION 'FAIL 96d: the staged ceiling is not in force at the end of the day';
+  END IF;
+  got := pg_temp.t96_bounds(c_, u);
+  IF got IS DISTINCT FROM 'floor 100000 -1 LOGBOOK | base 100000 -1 LOGBOOK | next - | ceiling 1600/- | max 101600 | rate -' THEN
+    RAISE EXCEPTION 'FAIL 96d: with a ceiling of 100 effective later today, today reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  96d a ceiling row effective later today leaves today''s maximum at the ceiling in force now';
+END $$;
+ROLLBACK;
+
 \echo '== 96z. nothing section 96 staged outlives its rollback'
 DO $$
 DECLARE t uuid;
@@ -22784,6 +22999,9 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'PASS  96z section 96 leaves no residue';
 END $$;
+DROP FUNCTION pg_temp.t96_capture(uuid, date, boolean);
+DROP FUNCTION pg_temp.t96_bounds(uuid, date);
+DROP FUNCTION pg_temp.t96_unit(text);
 
 -- The shared prelude's helpers (db/tests/helpers.sql), dropped once the
 -- last section that calls them has run.

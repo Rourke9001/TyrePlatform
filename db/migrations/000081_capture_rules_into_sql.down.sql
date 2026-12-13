@@ -1,6 +1,10 @@
 -- 000081 down. Restores the state the up migration found (docs/lessons.md,
 -- 2026-10-01).
 
+DROP FUNCTION app.capture_odometer(uuid, date, boolean);
+DROP FUNCTION app.odometer_bounds(uuid, uuid, date, jsonb);
+DROP FUNCTION app.config_whole_number(jsonb);
+
 -- Only a -infinity row that still holds the default, with no later row of
 -- the key over it, goes: the backfill wrote only the default, and a baseline
 -- under a tenant's later row could never return, since the up skips a tenant
