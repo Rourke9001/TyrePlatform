@@ -50,12 +50,28 @@ class DemoTenant(unittest.TestCase):
 
     def test_two_operating_groups(self):
         want = (
-            "INSERT INTO app.operating_group (tenant_id,name) VALUES"
-            f" ('{T}','Long haul'),('{T}','Regional');"
+            "INSERT INTO app.operating_group (id,tenant_id,name) VALUES"
+            f" (md5('demo-long-haul')::uuid,'{T}','Long haul'),"
+            f"(md5('demo-regional')::uuid,'{T}','Regional');"
         )
-        self.assertEqual(self.sql.split("\n").count(want), 1)
+        self.assertEqual(self.lines.count(want), 1)
         fixture = "\n".join(fixture_body(FIXTURE, others=False))
         self.assertNotIn("app.operating_group", fixture)
+
+    def test_exceptions_raised_last(self):
+        raised = [
+            i
+            for i, line in enumerate(self.lines)
+            if "PERFORM app.evaluate_exceptions()" in line
+        ]
+        self.assertEqual(len(raised), 1)
+        last_task = max(
+            i
+            for i, line in enumerate(self.lines)
+            if line.startswith("INSERT INTO app.inspection_task ")
+        )
+        self.assertLess(last_task, raised[0])
+        self.assertLess(raised[0], self.lines.index("COMMIT;"))
 
     def test_numbers_kept(self):
         fixture = "\n".join(fixture_body(FIXTURE, others=False)).split("\n")
