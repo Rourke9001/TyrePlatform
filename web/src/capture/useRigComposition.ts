@@ -6,11 +6,6 @@ import { useActor } from "../auth/actorContext";
 import type { CaptureContext } from "./captureContext";
 import { captureContextQuery } from "./captureContext";
 
-interface Held {
-  vehicleId: string;
-  units: ReadonlyMap<string, CaptureContext>;
-}
-
 // Owns the rig's composition (FR-INS-062/063): which member units are
 // confirmed attached, the GETs over them, the toggle, and the held contexts
 // (U186). attachedIds is state the caller owns (CaptureFlow), since the
@@ -27,11 +22,10 @@ export function useRigComposition(
   draftCombinationId: string | null | undefined,
 ) {
   // U186: past Start, the contexts the walk-around and the review read are
-  // held here. The map is read only off the start screen and for the vehicle
-  // it was taken for, so a discard or a vehicle change reads none of it. A
-  // Start replaces it, and so does the first hold for another vehicle.
-  const [held, setHeld] = useState<Held | null>(null);
-  const units = holding && held?.vehicleId === vehicleId ? held.units : null;
+  // held here. The map is read only off the start screen, so a discard reads
+  // none of it. A Start replaces it.
+  const [held, setHeld] = useState<ReadonlyMap<string, CaptureContext> | null>(null);
+  const units = holding ? held : null;
   // The member list is frozen with the held motive, so a renewal that
   // changes the combination does not drop a unit mid-walk-around (U186).
   const shownMotive = units?.get(vehicleId) ?? motive;
@@ -73,11 +67,11 @@ export function useRigComposition(
   }
 
   // U186: past Start, a unit with nothing held for this vehicle yet, a
-  // resumed draft's, a first load that lands after the tap, or any unit after
-  // a vehicle change, is held on the first render that has its data.
+  // resumed draft's or a first load that lands after the tap, is held on the
+  // first render that has its data.
   if (holding) {
     const next = take(units);
-    if (next.size > (units?.size ?? 0)) setHeld({ vehicleId, units: next });
+    if (next.size > (units?.size ?? 0)) setHeld(next);
   }
 
   // U186 to Done: a remount in this tab resumes through the draft's window,
@@ -136,7 +130,7 @@ export function useRigComposition(
   // U186: held at the tap, not when the screen leaves Start, since that waits
   // on the draft write (useDraftLifecycle).
   function hold() {
-    setHeld({ vehicleId, units: take(null) });
+    setHeld(take(null));
   }
 
   function toggleAttached(id: string) {

@@ -46,11 +46,11 @@ export function useTaskGate(args: {
     ? gateFor({ unit: vehicleId, linkTaskId, draft: resumedDraft, tasks: read })
     : { kind: "resume" };
 
-  // Rows 4 to 6 are decided once per vehicle and link task, so a refetch
-  // that lands mid-capture never swaps the walk-around for the choice
-  // screen (TYRE-319). The route keeps one CaptureFlow across a change of
-  // its vehicle or task (routes.tsx), so a new key decides afresh.
-  const key = `${vehicleId}|${linkTaskId ?? ""}`;
+  // Rows 4 to 6 are decided once per link task, so a refetch mid-capture
+  // never swaps the walk-around for the choice screen (TYRE-319). The route
+  // keeps one CaptureFlow across a change of link task on one vehicle
+  // (routes.tsx), so a new task decides afresh.
+  const key = linkTaskId ?? "";
   const [latch, setLatch] = useState<{ key: string; gate: Gate } | null>(null);
   let gate = computed;
   if (resumedDraft === null) {

@@ -255,14 +255,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   // by useRigComposition, since the draft's resume and discard also write
   // it.
   const [attachedIds, setAttachedIds] = useState<string[] | null>(null);
-  // The route keeps one CaptureFlow across a forward (U245), so the units
-  // ticked for one vehicle are dropped before the next one renders, or its
-  // own unit could be left out of its walk (FR-INS-062).
-  const [attachedFor, setAttachedFor] = useState(vehicleId);
-  if (attachedFor !== vehicleId) {
-    setAttachedFor(vehicleId);
-    setAttachedIds(null);
-  }
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Frozen at mount: severityOf runs once per cell per render, and a
@@ -506,9 +498,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   } else if (screen === "start" && draft === null && gate.kind === "forward") {
     // A coupled trailer is captured through its motive, so its address sends
     // the driver there. Replace, so Back does not return to an address that
-    // only sends them on. It fires only with no draft held, so keeping the
-    // one CaptureFlow across the vehicle change carries nothing over
-    // (TYRE-491, U245).
+    // only sends them on (TYRE-491).
     body = <Navigate to={taskPath(gate.task)} replace />;
   } else if (screen === "start" && draft === null && gate.kind === "pick") {
     body = <TaskPick tasks={gate.tasks} />;
