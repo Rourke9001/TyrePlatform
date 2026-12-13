@@ -3,8 +3,9 @@
 # fresh databases of their own, never tyre, so the suite's pins and its tenant
 # sweep stay defined on the fixture (TYRE-374). make db-provision-test runs it
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
-# last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
-# migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 and
+# last. Step 16 replays 000060's data step on a third (TYRE-326). A stand-in
+# for tyreadmin migrates the demonstration database (TYRE-510), and step 17
+# migrates a fourth as that stand-in, proves 000061 to 000063 and
 # 000067 to 000081 up, down and up again there, and 000072 refused over a
 # held count and over one a concurrent writer commits, and probes the daily job's tenant listing under that owner
 # (TYRE-472, TYRE-99, TYRE-371, TYRE-286, TYRE-292, TYRE-434, TYRE-100, TYRE-503, TYRE-168,
@@ -48,6 +49,12 @@ stop_racer() {
 trap 'stop_racer || true; rm -rf "$work"' EXIT
 
 T1=11111111-1111-1111-1111-111111111111
+S=tyreadmin_standin
+# Made-up sign-ins for the demonstration load (TYRE-510); the real values
+# stay outside the repo.
+signins=(-v demo_admin_subject=00000000-0000-4000-8000-0000000000a1 -v demo_admin_email=demo-admin@example.invalid
+  -v demo_driver_subject=00000000-0000-4000-8000-0000000000a2 -v demo_driver_email=demo-driver@example.invalid
+  -v demo_controller_subject=00000000-0000-4000-8000-0000000000a3 -v demo_controller_email=demo-controller@example.invalid)
 
 fail() {
   echo "FAIL $1: $2" >&2
@@ -120,13 +127,39 @@ fi
 # One statement per -c, because a multi-statement -c runs as one transaction
 # and neither DROP DATABASE nor CREATE DATABASE runs inside one.
 super -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'provision_owner') THEN CREATE ROLE provision_owner NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END \$\$"
+# The stand-in owns tyre_demo and tyre_standin, so both go before it does.
+for db in tyre_demo tyre_standin; do
+  super -c "DROP DATABASE IF EXISTS $db WITH (FORCE)"
+done
+super -c "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$S') THEN EXECUTE 'DROP OWNED BY $S'; EXECUTE 'DROP ROLE $S'; END IF; END \$\$"
+super -c "DROP DATABASE IF EXISTS tyre_provision WITH (FORCE)" -c "CREATE DATABASE tyre_provision"
+$MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_provision?sslmode=disable" up \
+  >"$work/migrate-tyre_provision.log" 2>&1 || {
+  cat "$work/migrate-tyre_provision.log" >&2
+  fail 3 "migrations on tyre_provision"
+}
+# The stand-in is shaped like tyreadmin (TYRE-472, TYRE-99, spec section 9):
+# not a superuser, so PostgreSQL's ownership rules bind it as they bind
+# tyreadmin. It must bypass RLS because it joins app_writer, and suite check
+# 8e requires every member to. app_rw, app_login, app_writer and app_job exist
+# once tyre_provision has migrated, so it gets what PostgreSQL gives a role's
+# creator, as tyreadmin holds on each on Azure: ADMIN, no SET, no INHERIT
+# (https://www.postgresql.org/docs/16/role-attributes.html).
+# It migrates tyre_demo, as tyreadmin migrates staging, so the demonstration
+# load and its reset run under staging's ownership (TYRE-510).
+super -c "CREATE ROLE $S LOGIN NOSUPERUSER CREATEROLE CREATEDB BYPASSRLS PASSWORD 'standin'"
+for r in app_rw app_login app_writer app_job; do
+  super -c "GRANT $r TO $S WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
+done
+super -c "CREATE DATABASE tyre_demo OWNER $S"
+$MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_demo?sslmode=disable" up \
+  >"$work/migrate-tyre_demo.log" 2>&1 || {
+  cat "$work/migrate-tyre_demo.log" >&2
+  fail 3 "migrations on tyre_demo as $S"
+}
+[ "$($PSQL -d tyre_demo -At -c "SELECT relowner::regrole FROM pg_class WHERE oid = 'app.tenant'::regclass")" = "$S" ] ||
+  fail 3 "the stand-in does not own tyre_demo's tables"
 for db in tyre_provision tyre_demo; do
-  super -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" -c "CREATE DATABASE $db"
-  $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/$db?sslmode=disable" up \
-    >"$work/migrate-$db.log" 2>&1 || {
-    cat "$work/migrate-$db.log" >&2
-    fail 3 "migrations on $db"
-  }
   # 4. provision_owner holds what the owning role holds in Azure but owns
   # nothing, so ENABLE binds it. Whether RLS binds tyreadmin, which owns the
   # tables, is TYRE-350, so the harness runs both kinds of role.
@@ -140,7 +173,7 @@ done
 # would pass steps 7, 10, 13 and 15 without proving anything (check 0's rule).
 [ "$(super -tAc "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = 'provision_owner'")" = f ] ||
   fail 3 "provision_owner is a superuser or bypasses RLS"
-ok 3 "tyre_provision and tyre_demo at head"
+ok 3 "tyre_provision and tyre_demo at head, tyre_demo migrated by $S"
 
 # 5. The local fixture beside the provisioned tenants, and its counts before.
 must_run 5 tyre_provision postgres db/seeds/002_seed_configurations.sql
@@ -208,8 +241,8 @@ must_run 14 tyre_provision postgres db/tests/provision/bac-strings.sql -v expect
 ok 14 "the probe finds BAC in the local fixture"
 
 # 15. The demonstration tenant, loaded under a role that does not bypass RLS.
-must_run 15 tyre_demo provision_owner db/seeds/demo_tenant.sql
-must_run 15 tyre_demo postgres db/tests/provision/demo.sql
+must_run 15 tyre_demo provision_owner db/seeds/demo_tenant.sql "${signins[@]}"
+must_run 15 tyre_demo postgres db/tests/provision/demo.sql "${signins[@]}"
 must_run 15 tyre_demo postgres db/tests/provision/bac-strings.sql -v expect=none
 ok 15 "demonstration tenant loaded with every number kept and no BAC name"
 
@@ -260,26 +293,17 @@ $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_trip_migratio
 must_run 16 tyre_trip_migration postgres db/tests/migration/000060_after.sql
 ok 16 "000060's data step on the shape staging holds"
 
-# 17. 000061 to 000063 and 000067 to 000081 as a role shaped like tyreadmin
-# (TYRE-472, TYRE-99, spec section 9): not a superuser, so PostgreSQL's
-# ownership rules bind it as they bind tyreadmin.
-# It must bypass RLS because it joins app_writer, and suite check 8e requires
-# every member to. app_rw, app_login, app_writer and app_job already exist in
-# the cluster, so it gets what PostgreSQL gives a role's creator, as tyreadmin
-# holds on each on Azure: ADMIN, no SET, no INHERIT
-# (https://www.postgresql.org/docs/16/role-attributes.html). goto, never up,
-# so a later migration does not move what this proves.
+# 17. 000061 to 000063 and 000067 to 000081 as the stand-in step 3 made.
+# goto, never up, so a later migration does not move what this proves.
 # The limit (TYRE-371): step 3 has already created app_job as postgres, so
 # 000063 here runs only the branch of its guard that skips CREATE ROLE. A
 # role that is not a superuser first creates app_job on staging's migrate.
+# A second limit (TYRE-510): 000061 grants the migrating role SET and INHERIT
+# on app_writer (000061:38), and a membership is the cluster's, not a
+# database's. The stand-in first runs 000061 holding ADMIN alone in step 3's
+# migrate of tyre_demo, so a failure there reads FAIL 3, and here it runs
+# with SET already held.
 t17=$SECONDS
-S=tyreadmin_standin
-super -c "DROP DATABASE IF EXISTS tyre_standin WITH (FORCE)"
-super -c "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$S') THEN EXECUTE 'DROP OWNED BY $S'; EXECUTE 'DROP ROLE $S'; END IF; END \$\$"
-super -c "CREATE ROLE $S LOGIN NOSUPERUSER CREATEROLE CREATEDB BYPASSRLS PASSWORD 'standin'"
-for r in app_rw app_login app_writer app_job; do
-  super -c "GRANT $r TO $S WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
-done
 super -c "CREATE DATABASE tyre_standin OWNER $S"
 standin_migrate() {
   $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=disable" "$@" \
