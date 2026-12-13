@@ -74,7 +74,8 @@ SET search_path = app, pg_temp AS $$
   lt AS (SELECT pool.* FROM pool JOIN days ON pool.d = days.latest_d ORDER BY pool.km DESC, pool.src, pool.line LIMIT 1),
   -- A day's settings are those in force at the end of the day or now,
   -- whichever is earlier, so a row effective later today does not reach this
-  -- morning's reading (FR-CFG-051). TODO TYRE-244 the end of the tenant's day, not UTC's.
+  -- morning's reading (FR-CFG-051).
+  -- TODO TYRE-244 the end of the tenant's day, not UTC's.
   k AS (
     SELECT app.config_whole_number(app.config_for(p_tenant, 'odometer_max_daily_km', i.at)) AS c,
            app.config_whole_number(app.config_for(p_tenant, 'odometer_rate_window_days', i.at)) AS w
@@ -331,7 +332,7 @@ END $$;
 -- implementation. Spares are left out, since BR-RPT-007 judges them on age,
 -- not wear, and LIFTING axles assert no rate (BR-ANL-009): a raised axle is
 -- not on the road. tenant_id is grouped, so a reader that bypasses RLS gets
--- one row per fleet and class, never a blend.
+-- one row per fleet and class, never a blend (rule 1).
 CREATE VIEW app.v_cohort_wear_rate WITH (security_invoker = true) AS
 SELECT f.tenant_id, p.axle_class, p.axle_type, avg(w.rate_mm_per_month) AS rate_mm_per_month
   FROM app.fitment f

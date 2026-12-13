@@ -109,7 +109,7 @@ type captureContextBody struct {
 	OdometerProjectedKm *int64 `json:"odometerProjectedKm"`
 	// The rate the projection uses. A bundle that projects on the phone
 	// guards it with a strict === null, so it stays served for a tab open
-	// across a deploy.
+	// across a deploy (TYRE-509 spec D5).
 	AverageDailyKm *float64          `json:"averageDailyKm"`
 	Positions      []capturePosition `json:"positions"`
 	// Null unless this vehicle heads the rig loadCaptureContext serves, the
@@ -203,9 +203,8 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 	}
 	// The odometer figures are app.capture_odometer's for the read's day,
 	// so the phone compares with the numbers the trigger will apply (TYRE-509
-	// spec D5). A read with no startedAt keeps a reading dated after today
-	// as its last, for FR-INS-032, which refuses below it: until TYRE-244,
-	// UTC dating writes one for a tenant west of UTC.
+	// spec D5). A read with no startedAt passes p_keep_later, whose reason
+	// the function states.
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.unit_kind::text,
 		       co.last_km, co.last_day, co.last_age_days,
