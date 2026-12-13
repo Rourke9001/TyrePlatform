@@ -3,15 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 
-import {
-  Link,
-  Route,
-  Routes,
-  useLocation,
-  useNavigationType,
-  useParams,
-  useSearchParams,
-} from "react-router";
+import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router";
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { myTasksQuery, type MyTask } from "../driver/driver.data";
@@ -28,6 +20,7 @@ import { RouteTitle } from "../shell/RouteTitle";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
+import { CaptureRoute } from "../routes";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
 import { captureContextQuery } from "./captureContext";
@@ -2395,29 +2388,35 @@ function renderScoped(linkTaskId: string | null, client = testQueryClient()) {
   });
 }
 
-// The route's own wiring (routes.tsx CaptureRoute), so a forward can be seen.
-function RoutedFlow() {
-  const { vehicleId = "" } = useParams();
-  const [params] = useSearchParams();
-  return <CaptureFlow vehicleId={vehicleId} taskId={params.get("taskId")} />;
-}
-
 function Where() {
   const at = useLocation();
   const how = useNavigationType();
   return <p>{`${how} ${at.pathname}${at.search}`}</p>;
 }
 
+function BrowserBack() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(-1)}>
+      Browser back
+    </button>
+  );
+}
+
+// The real route (routes.tsx CaptureRoute), so a forward is seen with the
+// remounting the route does.
 function renderRouted(at: string, client = testQueryClient()) {
   return renderWithActor(
     <>
       <Routes>
-        <Route path="/capture/:vehicleId" element={<RoutedFlow />} />
+        <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
         <Route path="/my" element={<p>My page</p>} />
       </Routes>
       <Where />
+      <BrowserBack />
     </>,
     {
+      capabilities: ["CaptureInspection"],
       withRouter: true,
       initialEntries: ["/my", at],
       client,
@@ -2554,6 +2553,29 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k2");
   });
 
+  // TYRE-501 #289 M4, audit A-B1: Back from the motive's walk-around returns
+  // to the trailer's address, and a discarded inspection must not stay on
+  // screen under the trailer's name.
+  it("A-B1: Back from the motive's walk-around to a trailer's pick, then Discard, shows the trailer's pick", async () => {
+    const user = newUser();
+    const k5: MyTask = { ...k3, id: "k5", dueAt: "2026-11-23T21:59:59Z" };
+    stubApi(201, [rigMotive, trailer], null, [k3, k5]);
+    renderRouted("/capture/v2");
+
+    expect(await screen.findByText(PICK)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("link", { name: /^BAC711TR, due / })[0]);
+    expect(await screen.findByText("PUSH /capture/v1?taskId=k3")).toBeInTheDocument();
+    await user.click(await startButton());
+    await walkAround();
+    await user.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(await screen.findByText("POP /capture/v2")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /discard it/i }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(async () => expect(await loadDraft()).toBeUndefined());
+    expect(await screen.findByText(PICK)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^\d+ of \d+ done$/ })).toBeNull();
+  });
+
   it("row 2d: a coupled trailer's address replaces itself with the motive's, naming its task", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer], null, [k3]);
@@ -2583,8 +2605,8 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
-  // TYRE-457 R2: the forward keeps one CaptureFlow, so the units ticked on
-  // the trailer's screen must not decide the motive's walk or its name.
+  // TYRE-457 R2: the units ticked on the trailer's screen must not decide the
+  // motive's walk or its name.
   it("row 2d: a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
     const user = newUser();
     const client = testQueryClient();
@@ -2598,12 +2620,13 @@ describe("the task gate (TYRE-319)", () => {
       <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
         <RouteTitle page="Inspection">
           <Routes>
-            <Route path="/capture/:vehicleId" element={<RoutedFlow />} />
+            <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
           </Routes>
           <Where />
         </RouteTitle>
       </ThemeContext>,
       {
+        capabilities: ["CaptureInspection"],
         withRouter: true,
         initialEntries: ["/my", "/capture/v2?taskId=k4"],
         client,

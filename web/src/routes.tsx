@@ -75,7 +75,7 @@ function Landing() {
 // tenant-wide starts only from one (TYRE-319, U143), and a link with none
 // finds the one due on the unit (TYRE-491). A tenant-wide actor may open the
 // unit alone.
-function CaptureRoute() {
+export function CaptureRoute() {
   const { vehicleId } = useParams();
   const [params] = useSearchParams();
   const can = useCan("CaptureInspection");
@@ -86,7 +86,9 @@ function CaptureRoute() {
   // navigated to.
   if (!can) return <p role="alert">You do not have permission to capture inspections.</p>;
   if (!vehicleId) return <NotFound />;
-  return <CaptureFlow vehicleId={vehicleId} taskId={params.get("taskId")} />;
+  // FR-INS-062, U308: each vehicle gets its own capture, so nothing one
+  // vehicle's holds reaches another's.
+  return <CaptureFlow key={vehicleId} vehicleId={vehicleId} taskId={params.get("taskId")} />;
 }
 
 // D7's unit screen refuses out loud (a destination someone navigated to),
