@@ -266,21 +266,23 @@ prints anything, stop.
    drifted. Stop and fix the template before applying. A Modify of its
    `principalId` to a `reference(...)` is noise, listed below.
 
-   **Staging's what-if noise**, read on 7 Dec 2026 from `develop` at
-   `38f944ae`, after TYRE-152's apply: nine Modifies and nothing else.
+   **Staging's what-if noise**, read on 12 Dec 2026, at TYRE-507's
+   platform apply: eleven Modifies and nothing else.
    They are `cae-tyre-staging` (`peerAuthentication`,
-   `peerTrafficConfiguration`, `customerId`), four role assignments
+   `peerTrafficConfiguration`, `customerId`), six role assignments
    (`principalId`, `principalType`), `psql-tyre-staging` (read-only
    properties), `blobServices/default` (`allowPermanentDelete`), the
    `photos` container (encryption scope) and `stapp-tyre-staging` (its
-   repository properties). The four role assignments are the API
+   repository properties). The six role assignments are the API
    identity's three, AcrPull on `crtyrestaging`, Secrets User on
    `kv-tyre-api-staging` and Storage Blob Data Contributor on `photos`,
-   and the deploy identity's `TyrePlatform deploy staging` on the group
-   (TYRE-438). Anything beyond them is a real change: read it before
-   applying. Staging's first apply after
-   TYRE-397, which added the blob protections, ran on 20 Oct 2026 as step 0
-   of the switch-over below.
+   the deploy identity's `TyrePlatform deploy staging` on the group
+   (TYRE-438), and the migrate identity's two, AcrPull on `crtyrestaging`
+   and Key Vault Secrets User on `kv-tyre-staging` (TYRE-434), each a
+   `principalId` to `reference(...)` Modify like the others. Anything beyond
+   them is a real change: read it before applying. Staging's first apply
+   after TYRE-397, which added the blob protections, ran on 20 Oct 2026 as
+   step 0 of the switch-over below.
 
    Then remove step 1's grant, now that Secrets Officer is live. Re-derive
    every value in this block, because step 1 may have run in another session,
