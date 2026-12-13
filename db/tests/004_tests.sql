@@ -23300,6 +23300,38 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 96i. the served projection never exceeds the served maximum, so the phone is not warned about its own pre-fill: a window whose first day holds a spread pair runs faster than the ceiling, and the projection is capped (FR-INS-020, FR-INS-033, DR-020, review 0''s R2; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  p_ uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  p_ := pg_temp.t96_unit('proj');
+  -- u-2's pair has no earlier day to climb from, and u-1 climbs 1,600 from
+  -- its highest, so every row is accepted while the window's rate is 3,200
+  -- km a day against a ceiling of 1,600.
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, p_, u - 2, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, p_, u - 2, 101600, 'FUEL_RECORD');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, p_, u - 1, 103200, 'LOGBOOK');
+  got := pg_temp.t96_capture(p_, u, false);
+  IF got IS DISTINCT FROM 'last 103200 -1 age 1 | base 103200 age 1 | max 104800 | projected 104800 | rate 3200.00' THEN
+    RAISE EXCEPTION 'FAIL 96i: a rate of 3,200 under a ceiling of 1,600 reads %', got;
+  END IF;
+  got := pg_temp.t96_write(p_, u, 104800);
+  IF got IS DISTINCT FROM '-/ok' THEN
+    RAISE EXCEPTION 'FAIL 96i: the served projection, 104,800, answers % when written', got;
+  END IF;
+  RAISE NOTICE 'PASS  96i a window running faster than the ceiling serves the maximum as its projection, and the trigger accepts it';
+END $$;
+ROLLBACK;
+
 \echo '== 96z. nothing section 96 staged outlives its rollback'
 DO $$
 DECLARE t uuid;
