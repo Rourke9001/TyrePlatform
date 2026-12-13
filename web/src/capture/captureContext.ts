@@ -56,6 +56,8 @@ export interface CaptureConfig {
   // FR-CFG-027, stamped onto every reading (FR-INS-021).
   treadGranularityMm: number;
   widthSpreadWarnMm: number;
+  // Still served for a bundle that divides by it on the phone; this one
+  // compares with odometerCeilingKm instead.
   odometerMaxDailyKm: number;
   wearRateAlertMultiple: number;
   removalThresholdMm: number;
@@ -103,15 +105,18 @@ export interface CaptureContext {
   // rule 6, TYRE-342), counted by the server, not the phone. FR-INS-020
   // projects over it. Optional for the reason previousReadingAgeDays is.
   lastOdometerAgeDays?: number | null;
-  // FR-INS-033's base, the last reading on a day before the read's day, the
-  // day DR-020's trigger takes its prev from for a reading dated that day
-  // (000021), and its age, so at least one day. Null when no reading
-  // predates that day; optional as above.
+  // FR-INS-033's climb base, the highest reading on the latest day before the
+  // read's day (U311), and its age, so at least one day. Used only to word
+  // the warning. Null when no reading predates that day; optional as above.
   odometerBaseKm?: number | null;
   odometerBaseAgeDays?: number | null;
-  // FR-INS-020's pre-fill projects from the last reading at this rate. Null
-  // when the timeline cannot support one (a first inspection, or two
-  // readings the same day); see history.projectedOdometerKm.
+  // FR-INS-033's plausible maximum and FR-INS-020's projection, both
+  // app.capture_odometer's. Optional and tested loosely, so an older API
+  // degrades to no warning and no pre-fill rather than a wrong one.
+  odometerCeilingKm?: number | null;
+  odometerProjectedKm?: number | null;
+  // Still served for a bundle that projects on the phone; this one reads
+  // odometerProjectedKm instead.
   averageDailyKm: number | null;
   positions: CapturePosition[];
   // Null unless this unit heads the rig the read serves, which on a draft's

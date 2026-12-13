@@ -65,16 +65,13 @@ export function historyWarnings(
 
 // FR-INS-020's pre-fill, verbatim: a projection, never the raw last
 // reading, which cannot manufacture a zero-distance interval FR-INS-032/033
-// would misread. Confirming beats typing six digits (sponsor Q6). Null
-// wherever an input is missing, or the last reading is today's and would be
-// offered as itself (NFR-PRO-003 prefers absence to invention); the caller
-// decides what an unconfirmed projection means.
+// would misread. Confirming beats typing six digits (sponsor Q6). The server
+// projects (app.capture_odometer) and serves none where the last reading is
+// today's, so it is never offered as itself; an API that sends none gets no
+// pre-fill (NFR-PRO-003 prefers absence to invention). The caller decides
+// what an unconfirmed projection means.
 export function projectedOdometerKm(ctx: CaptureContext): number | null {
-  if (ctx.lastOdometerKm === null || ctx.lastOdometerAgeDays == null) return null;
-  if (ctx.averageDailyKm === null || ctx.lastOdometerAgeDays <= 0) return null;
-  // The served whole days FR-INS-033 divides by, so an offer at a rate at or
-  // under the ceiling passes its own check.
-  return Math.round(ctx.lastOdometerKm + ctx.averageDailyKm * ctx.lastOdometerAgeDays);
+  return ctx.odometerProjectedKm ?? null;
 }
 
 // FR-INS-032 is a rejection, not a warning: BR-INS-002 is unconditional and
@@ -100,20 +97,18 @@ export function odometerWarnings(
 ): Warning[] {
   const base = ctx.odometerBaseKm;
   const days = ctx.odometerBaseAgeDays;
-  if (odometerKm === null || base == null || days == null) return [];
+  const max = ctx.odometerCeilingKm;
+  if (odometerKm === null || base == null || days == null || max == null) return [];
 
-  // The trigger's pair in whole tenant days (000021), so the driver is asked
-  // about a reading the timeline would refuse as implausible (TY002). The
-  // phone judges against the start screen's copy, and the trigger against the
-  // timeline at the write and the ceiling in force at the end of the
-  // reading's UTC date, so they can part wherever those differ. Causes
-  // include this reading dated on another day than the copy counted to (UTC
-  // dating until TYRE-244, or a later submit such as a resumed draft's), an
-  // earlier-dated reading landing after the copy was read (an outbox, an
-  // import), a base day two sources share (TYRE-244), and a ceiling taking
-  // effect after the copy was read (TYRE-244 for one after the submit).
+  // The served maximum is the one the trigger applies (app.odometer_bounds),
+  // so the driver is asked about exactly the reading the timeline would
+  // refuse as implausible (TY002), as the start screen's copy stood. They
+  // part only where the timeline or the day moves after the read: an
+  // earlier-dated reading landing later (an outbox, an import), or the write
+  // dated on UTC's day (TYRE-244).
+  if (odometerKm <= max) return [];
+  // For the message only: the rate the driver is shown, from the served base.
   const perDay = (odometerKm - base) / days;
-  if (perDay <= ctx.config.odometerMaxDailyKm) return [];
 
   return [
     {

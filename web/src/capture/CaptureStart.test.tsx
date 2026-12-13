@@ -20,7 +20,10 @@ const motive: CaptureContext = {
   lastOdometerAgeDays: 8,
   odometerBaseKm: 412180,
   odometerBaseAgeDays: 8,
-  averageDailyKm: 500,
+  odometerCeilingKm: 424980,
+  odometerProjectedKm: 416180,
+  // The screen reads the served projection, never the rate.
+  averageDailyKm: null,
   combination: null,
   positions: [],
   config: {
@@ -199,15 +202,16 @@ describe("CaptureStart's odometer", () => {
     expect(onStart.mock.calls[0][0].odometerKm).toBe(413507);
   });
 
-  // The offer counts the days FR-INS-033 divides by, so a unit averaging
-  // under the ceiling is never asked to tick its own projection.
+  // A served projection under the served maximum is never asked to tick
+  // its own projection.
   it("offers a projection its own check passes, late on the day after", async () => {
     vi.setSystemTime(new Date("2026-08-24T20:00:00Z"));
     renderStart(vi.fn(), {
       lastOdometerAt: "2026-08-23",
       lastOdometerAgeDays: 1,
       odometerBaseAgeDays: 1,
-      averageDailyKm: 900,
+      odometerProjectedKm: 413080,
+      odometerCeilingKm: 413780,
     });
     const user = setup();
 
@@ -216,19 +220,19 @@ describe("CaptureStart's odometer", () => {
     expect(screen.queryByText(/a day since/)).toBeNull();
   });
 
-  // A projection needs a rate as well as a reading. Without one there is
-  // nothing to project, and the field starts empty rather than falling back to
-  // the last reading, which is the value that must never arrive pre-filled.
-  it("starts empty when the unit has no rate to project at", () => {
-    renderStart(vi.fn(), { averageDailyKm: null });
+  // With no served projection the field starts empty rather than falling
+  // back to the last reading, which is the value that must never arrive
+  // pre-filled.
+  it("starts empty when the server offers no projection", () => {
+    renderStart(vi.fn(), { odometerProjectedKm: null });
     expect(screen.getByText(/000,000/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
   });
 
-  // A second inspection the same day: projecting over no days would offer the
-  // morning's reading itself, so the field starts empty instead.
+  // A second inspection the same day: the server serves no projection at
+  // age 0, so the morning's reading is never offered as itself.
   it("starts empty when the last reading was taken today", () => {
-    renderStart(vi.fn(), { lastOdometerAgeDays: 0 });
+    renderStart(vi.fn(), { lastOdometerAgeDays: 0, odometerProjectedKm: null });
     expect(screen.getByText(/000,000/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
   });
@@ -241,7 +245,7 @@ describe("CaptureStart's odometer", () => {
       lastOdometerKm: null,
       lastOdometerAt: null,
       lastOdometerAgeDays: null,
-      averageDailyKm: null,
+      odometerProjectedKm: null,
     });
     expect(
       screen.getByText("No odometer reading from an inspection yet. This one starts the count."),
@@ -358,7 +362,7 @@ describe("CaptureStart's odometer unit", () => {
 describe("a blocked Start", () => {
   it("offers no button and ignores the keypad's go key", async () => {
     const onStart = vi.fn();
-    renderStart(onStart, { lastOdometerKm: null, averageDailyKm: null }, "BAC711TR");
+    renderStart(onStart, { lastOdometerKm: null, odometerProjectedKm: null }, "BAC711TR");
 
     expect(
       screen.getByText(
