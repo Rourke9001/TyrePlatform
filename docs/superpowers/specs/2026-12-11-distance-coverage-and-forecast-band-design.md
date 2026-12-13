@@ -104,9 +104,17 @@ A forecast needs two readings, so the last entry's `min_readings` is 2.
   force today. `config_for` is strict (`effective_from < p_before`, 000007:19),
   and a row cannot be dated before its transaction's `BEGIN` (000069), so a
   read at `now()` would never see a row written in the same transaction.
-- No band applies, because the key is absent or no entry reaches the tyre's
-  reading count: the range is NULL and `basis` is `'NO_BAND_POLICY'`. A
-  missing policy is shown, never filled in with a number nobody chose.
+- No band applies, because the key is absent, no entry reaches the tyre's
+  reading count, or the value is of a shape the function does not admit: the
+  range is NULL and `basis` is `'NO_BAND_POLICY'`. A missing policy is shown,
+  never filled in with a number nobody chose. A wrong shape is no band and
+  never a raise, because the function runs per row of the view, so one raise
+  would fail every forecast read the tenant makes (TYRE-168 CR-1). The shapes
+  are a value that is not an array, and any entry whose `min_readings` or
+  `slack_pct` is not a number, whose `min_readings` is not whole, or whose
+  `slack_pct` is at or below 0 or above 100; one bad entry voids the list.
+  Provisioning refuses more than this guard checks (an unsorted list, a last
+  `min_readings` other than 2), and the guard reads such a list as a band.
 - `app.v_removal_forecast` (000048) is replaced (`CREATE OR REPLACE`, same
   columns) so `forecast_status` says `'NO_BAND_POLICY'` too, in the branch
   that today says `FORECAST`, when the range came back for want of a band.
@@ -149,8 +157,12 @@ unchanged.
 
 Restores 000012's view, 000013's two function bodies with their comments (the
 lesson TYRE-189 F6 records), 000043's pin on `predicted_threshold_range` and
-000048's `v_removal_forecast`, and deletes the `forecast_band_slack` rows the up wrote, as 000070's down
-deletes its keys (`000070_photo_record_and_settings.down.sql:26`).
+000048's `v_removal_forecast`, and deletes a `forecast_band_slack` row the up
+wrote only where it is still the baseline: a `-infinity` row that holds the
+default value and has no later row of the key for its tenant (TYRE-168 AO-1).
+A baseline a tenant has written over stays, since it could not return: the up
+skips a tenant that holds the key. 000070's down matches on the default value
+too (`000070_photo_record_and_settings.down.sql:26`).
 
 ## Checks
 
