@@ -245,7 +245,8 @@ pick() { # suffix
 body=$(pick body)
 [ -z "$body" ] || printf '%s' "$body" >"$out"
 printf '%s' "$(pick code)"
-exit "$(pick exit || true)"
+ex=$(pick exit)
+exit "${ex:-0}"
 EOF
 chmod +x "$work/bin/curl"
 [ "$(command -v curl)" = "$work/bin/curl" ] \
@@ -328,6 +329,252 @@ run_case "escape: the phrase mid-line is not the line" 1 "*" "000082" bash "$scr
 run_case "escape: the PR template's own Migration line is not the line" 1 "*" "000082" bash "$script" escape "$b/template" 000082
 run_case "escape: an empty body" 1 "*" "000082" bash "$script" escape "$b/empty" 000082
 run_case "escape: no number is usage" 2 "*" "" bash "$script" escape "$b/one"
+
+# --- the run, its passes and its verdict (D3 to D6) ---
+# docker, psql and python3 only log what they are asked; docker's answers come
+# from files the case writes. `calls` is the one log docker and psql share, so
+# the order of resets, old migrations, base and merge migrations is readable.
+cat >"$work/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_DIR/docker-calls"
+echo "docker $*" >>"$STUB_DIR/calls"
+counter() { # NAME: the next number of a run kind
+  local n=$(( $(cat "$STUB_DIR/$1" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" >"$STUB_DIR/$1"
+  echo "$n"
+}
+case "$1" in
+  build) exit "$(cat "$STUB_DIR/build-exit" 2>/dev/null || echo 0)" ;;
+  logs | rm) exit 0 ;;
+  run)
+    if [[ " $* " == *" -d "* ]]; then
+      echo "$*" >>"$STUB_DIR/api-calls"
+      n=$(counter api-runs)
+      rm -f "$STUB_DIR/curl-calls" "$STUB_DIR/readyz.code" "$STUB_DIR/readyz.body"
+      img=$(printf '%s\n' "$@" | grep '^mc-api:' | head -1)
+      sha=${img#mc-api:}
+      if [ -f "$STUB_DIR/api-$n.code" ]; then
+        cp "$STUB_DIR/api-$n.code" "$STUB_DIR/readyz.code"
+        [ ! -f "$STUB_DIR/api-$n.body" ] || sed "s/@SHA@/$sha/" "$STUB_DIR/api-$n.body" >"$STUB_DIR/readyz.body"
+      else
+        echo 200 >"$STUB_DIR/readyz.code"
+        printf '{"status":"ready","sha":"%s","revision":"","schemaVersion":9,"schemaDirty":false,"schemaHead":1}' "$sha" >"$STUB_DIR/readyz.body"
+      fi
+      echo "c$n"
+      exit 0
+    elif [[ "$*" == *"/migrations:ro"* ]]; then
+      folder=$(printf '%s\n' "$@" | grep ':/migrations:ro$' | sed 's/:\/migrations:ro$//')
+      echo "$folder" >>"$STUB_DIR/migrated"
+      if [ -f "$STUB_DIR/migrate-fail" ] && [[ "$folder" == *"$(cat "$STUB_DIR/migrate-fail")" ]]; then exit 1; fi
+      exit 0
+    elif [[ " $* " == *" go test "* ]]; then
+      n=$(counter go-runs)
+      cat "$STUB_DIR/go-$n.json"
+      exit "$(cat "$STUB_DIR/go-$n.exit" 2>/dev/null || echo 0)"
+    fi ;;
+esac
+echo "unexpected docker call: $*" >>"$STUB_DIR/bad-call"
+exit 3
+EOF
+cat >"$work/bin/psql" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_DIR/psql-calls"
+echo "psql $*" >>"$STUB_DIR/calls"
+EOF
+cat >"$work/bin/python3" <<'EOF'
+#!/usr/bin/env bash
+echo "$PWD $*" >>"$STUB_DIR/python-calls"
+EOF
+chmod +x "$work/bin/docker" "$work/bin/psql" "$work/bin/python3"
+for c in docker psql python3 gh curl; do
+  [ "$(command -v "$c")" = "$work/bin/$c" ] \
+    || { echo "FAIL: $c on PATH is '$(command -v "$c")', not the stub, so no check case can run"; exit 1; }
+done
+
+# c1 <- c2 <- merge(c2, c3): the merge ref's first parent is the base.
+repo="$work/repo"
+rg() { git -C "$repo" "$@"; }
+rput() { mkdir -p "$(dirname "$repo/$1")"; printf '%s\n' "$2" >"$repo/$1"; }
+git init -q -b develop "$repo"
+rput db/migrations/000001_a.up.sql "select 1;"
+rput db/migrations/000001_a.down.sql "select 1;"
+rput db/seeds/gen_seed_configurations.py "pass"
+rput db/seeds/gen_seed_fixture.py "pass"
+rput api/Dockerfile "FROM scratch"
+rg add -A && rg commit -q -m c1
+c1=$(rg rev-parse HEAD)
+rput db/migrations/000002_b.up.sql "select 2;"
+rput db/migrations/000002_b.down.sql "select 2;"
+rg add -A && rg commit -q -m c2
+c2=$(rg rev-parse HEAD)
+rg checkout -q -b pr
+rput db/migrations/000003_c.up.sql "select 3;"
+rput db/migrations/000003_c.down.sql "select 3;"
+rg add -A && rg commit -q -m c3
+c3=$(rg rev-parse HEAD)
+rg checkout -q --detach "$c2"
+rg merge -q --no-ff -m merge pr
+
+chk_base="" chk_added="" chk_out=""
+check_reset() {
+  rm -rf "$work"/{calls,docker-calls,api-calls,api-runs,go-runs,migrated,psql-calls,python-calls,gh-calls,bad-call,build-exit,migrate-fail,curl-calls}
+  rm -f "$work"/go-* "$work"/api-[0-9]* "$work"/readyz*
+  chk_base=$c2 chk_added=000003
+  old_shas_fixture
+  # main's one run is c1 with the production job passing, before the floor.
+  gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":21,\"head_sha\":\"$c1\"}]}"
+  gh_answer "$(jobs_path 21)" "$(job_json success)"
+  gh_answer "repos/o/r/compare/$floor...$c1" '{"status":"behind"}'
+  gh_answer repos/o/r/pulls/7 '{"body":"Some prose."}'
+  { ev pass p TestA; ev pass p TestB; ev pass p; } | tee "$work/go-1.json" "$work/go-2.json" >"$work/go-3.json"
+}
+# prod: production is past the floor, so c2's image is checked first, then c1's.
+prod() { gh_answer "repos/o/r/compare/$floor...$c1" '{"status":"ahead"}'; }
+esc() { gh_answer repos/o/r/pulls/7 '{"body":"Two-release change: 000003"}'; }
+go_fail() { # N then the events
+  local n=$1
+  shift
+  printf '%s' "$*" >"$work/go-$n.json"
+  echo 1 >"$work/go-$n.exit"
+}
+check_case() { # NAME WANT_EXIT FRAGMENT
+  local name=$1 want=$2 frag=$3 got why="" rt
+  rm -f "$work/bad-call"
+  rt=$(mktemp -d "$work/rt.XXXXXX")
+  chk_out=$(cd "$repo" && env REPO=o/r PR_NUMBER=7 BASE_SHA="$chk_base" ADDED="$chk_added" \
+    MIGRATE_IMAGE=migrate/migrate:v0@sha256:0 RUNNER_TEMP="$rt" MC_READY_TIMEOUT=1 MC_POLL_SECONDS=0 \
+    bash "$script" check 2>&1)
+  got=$?
+  if [ -e "$work/bad-call" ]; then
+    why="stub: $(cat "$work/bad-call")"
+  elif [ "$got" -ne "$want" ]; then
+    why="exit $got, wanted $want"
+  elif [ -n "$frag" ] && [[ "$chk_out" != *"$frag"* ]]; then
+    why="no '$frag' in the output"
+  fi
+  if [ -n "$why" ]; then
+    echo "FAIL: $name ($why)"
+    printf '%s\n' "$chk_out" | sed 's/^/    /'
+    fails=$((fails + 1))
+  else
+    echo "ok: $name"
+  fi
+}
+# The checks after a case, each its own line of output.
+expect() { # NAME CONDITION-RESULT(0 holds)
+  if [ "$2" -eq 0 ]; then echo "ok:   $1"; else echo "FAIL: $1"; printf '%s\n' "$chk_out" | sed 's/^/    /'; fails=$((fails + 1)); fi
+}
+out_has() { [[ "$chk_out" == *"$1"* ]]; }
+file_has() { grep -qF -- "$2" "$work/$1" 2>/dev/null; } # FILE TEXT
+order() { # resets, old, base and merge migrations in the order they ran
+  local line words=""
+  while IFS= read -r line; do
+    if [[ "$line" == psql\ *"DROP ROLE"* ]]; then words+="reset "
+    elif [[ "$line" == "docker run"*"/migrations:ro"* ]]; then
+      case "$line" in
+        *"/old-"*) words+="old " ;;
+        *"/base/"*) words+="base " ;;
+        *) words+="merge " ;;
+      esac
+    fi
+  done <"$work/calls"
+  printf '%s' "${words% }"
+}
+
+check_reset
+check_case "check: the base commit's image takes one pass, and a clean run passes" 0 "checking"
+expect "order is reset, old, merge" "$([ "$(order)" = "reset old merge" ]; echo $?)"
+expect "the label is staging" "$(out_has "(staging)"; echo $?)"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+expect "the build carries the sha and head" "$({ file_has docker-calls "BUILD_SHA=$c2" && file_has docker-calls "SCHEMA_HEAD=2"; }; echo $?)"
+gotest=$(grep ' go test ' "$work/docker-calls" || true)
+expect "go test runs without vet, with the tags and the skip list" "$([[ "$gotest" == *"-vet=off"* && "$gotest" == *"-count=1"* && "$gotest" == *"-tags devheader"* && "$gotest" == *"-json"* && "$gotest" == *"TestEveryTYCodeRaisedInSchemaIsRegistered|TestEnumMirrorsMatchTheLiveSchema"* ]]; echo $?)"
+expect "go test gets the three TEST_ URLs" "$([[ "$gotest" == *"-e TEST_DATABASE_URL=postgres://app_login:ci@localhost:5433/tyre?sslmode=disable"* \
+  && "$gotest" == *"-e TEST_ADMIN_DATABASE_URL=postgres://postgres:postgres@localhost:5433/tyre?sslmode=disable"* \
+  && "$gotest" == *"-e TEST_JOB_DATABASE_URL=postgres://app_job:ci@localhost:5433/tyre?sslmode=disable"* ]]; echo $?)"
+expect "the API gets its URL, port and the two placeholders" "$({ file_has api-calls "-e DATABASE_URL=postgres://app_login:ci@localhost:5433/tyre?sslmode=disable" \
+  && file_has api-calls "-e PORT=18080" \
+  && file_has api-calls "-e PHOTO_STORE_URL=https://photos.migration-check.invalid/photos" \
+  && file_has api-calls "-e AZURE_CLIENT_ID=00000000-0000-0000-0000-000000000000"; }; echo $?)"
+expect "the old seeds load, configurations then fixture" "$({ file_has psql-calls "old-$c2/db/seeds/002_seed_configurations.sql" && file_has psql-calls "old-$c2/db/seeds/003_seed_fixture.sql"; }; echo $?)"
+expect "both generators run in the old seeds folder" "$({ file_has python-calls "old-$c2/db/seeds gen_seed_configurations.py" && file_has python-calls "old-$c2/db/seeds gen_seed_fixture.py"; }; echo $?)"
+
+check_reset; prod
+check_case "check: past the floor, the base commit's image first, then production's with a baseline pass" 0 "(production)"
+expect "order is one pass for the base commit, a baseline and a merge pass for production" "$([ "$(order)" = "reset old merge reset old base reset old merge" ]; echo $?)"
+expect "production's image is built from its own head" "$({ file_has docker-calls "BUILD_SHA=$c1" && file_has docker-calls "SCHEMA_HEAD=1"; }; echo $?)"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+
+check_reset
+gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":21,\"head_sha\":\"$c2\"}]}"
+gh_answer "repos/o/r/compare/$floor...$c2" '{"status":"ahead"}'
+check_case "check: production on the base commit is checked once" 0 "(staging and production)"
+expect "order is reset, old, merge" "$([ "$(order)" = "reset old merge" ]; echo $?)"
+
+check_reset; go_fail 1 "$(ev pass p TestA; ev fail p TestB; ev fail p)"
+check_case "check: a test failing on the base commit's image fails the PR" 1 "::error::"
+expect "it names the test and the line to add" "$({ out_has "p TestB" && out_has "Two-release change: 000003"; }; echo $?)"
+expect "it does not claim the test passed on a base" "$(! out_has "passed on the base"; echo $?)"
+expect "the PR body was read" "$(file_has gh-calls repos/o/r/pulls/7; echo $?)"
+check_reset; go_fail 1 "$(ev pass p TestA; ev fail p TestB; ev fail p)"; esc
+check_case "check: the two-release line turns that failure into a warning" 0 "two-release"
+expect "no ::error:: line" "$(! out_has "::error::"; echo $?)"
+check_reset; go_fail 1 "$(ev pass p TestA; ev fail p TestB; ev fail p)"; gh_drop repos/o/r/pulls/7
+check_case "check: a failed body read is red" 1 "::error::"
+
+check_reset; prod
+go_fail 2 "$(ev pass p TestA; ev fail p TestB; ev fail p)"
+go_fail 3 "$(ev pass p TestA; ev fail p TestB; ev fail p)"
+check_case "check: a failure on both of production's passes is a warning naming the base's migrations" 0 "000002"
+expect "a warning names the test" "$({ out_has "::warning::" && out_has "p TestB"; }; echo $?)"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+check_reset; prod
+go_fail 3 "$(ev pass p TestA; ev fail p TestB; ev fail p)"
+check_case "check: a test failing on production's image only on this PR's schema fails the PR" 1 "passed on the base branch's schema"
+expect "an error names the test" "$({ out_has "::error::" && out_has "p TestB"; }; echo $?)"
+expect "the PR body was read" "$(file_has gh-calls repos/o/r/pulls/7; echo $?)"
+check_reset; prod
+go_fail 2 "$(ev pass r TestZ; ev fail p)"
+go_fail 3 "$(ev pass r TestZ; ev fail p TestB; ev fail p)"
+check_case "check: a test in a package that failed bare on the base is a warning" 0 "::warning::"
+expect "it does not say the test passed on the base" "$(! out_has "passed on the base"; echo $?)"
+expect "no ::error:: line" "$(! out_has "::error::"; echo $?)"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+
+check_reset
+printf '{"status":"ready","sha":"@SHA@","revision":"","schemaVersion":83,"schemaDirty":true,"schemaHead":1}' >"$work/api-1.body"; echo 200 >"$work/api-1.code"
+check_case "check: the base commit's image not ready on this PR's schema fails the PR" 1 "did not answer ready"
+check_reset; esc
+printf '{"status":"ready","sha":"@SHA@","revision":"","schemaVersion":83,"schemaDirty":true,"schemaHead":1}' >"$work/api-1.body"; echo 200 >"$work/api-1.code"
+check_case "check: not ready, with the two-release line, is a warning" 0 "::warning::"
+expect "no ::error:: line" "$(! out_has "::error::"; echo $?)"
+check_reset; prod
+for n in 2 3; do
+  printf '{"status":"ready","sha":"@SHA@","revision":"","schemaVersion":83,"schemaDirty":true,"schemaHead":1}' >"$work/api-$n.body"; echo 200 >"$work/api-$n.code"
+done
+check_case "check: production's image not ready on both of its schemas is a warning" 0 "::warning::"
+expect "no ::error:: line" "$(! out_has "::error::"; echo $?)"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+
+check_reset; esc; echo "repo/db/migrations" >"$work/migrate-fail"
+check_case "check: a migration that fails is red, and no body is read" 1 "::error::"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+check_reset; esc; echo 1 >"$work/build-exit"
+check_case "check: a build that fails is red, and no body is read" 1 "::error::"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+check_reset; esc; echo 1 >"$work/go-1.exit"
+check_case "check: go test failing with no failing test named is red, and no body is read" 1 "no failing test"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+check_reset
+gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":21,\"head_sha\":\"$c3\"}]}"
+gh_answer "repos/o/r/compare/$floor...$c3" '{"status":"ahead"}'
+check_case "check: production's image ahead of the base is red" 1 "update the branch"
+check_reset; gh_drop "$(jobs_path 21)"
+check_case "check: a failed production lookup is red" 1 "::error::"
+check_reset; chk_base=$c1
+check_case "check: a checkout that is not the merge of the base is red" 1 "::error::"
+check_reset; chk_added='000003;x'
+check_case "check: an ADDED that is not numbers is red" 1 "::error::"
 
 [ "$fails" -eq 0 ] || { echo "$fails migration-compat case(s) failed"; exit 1; }
 echo "migration-compat: all cases pass"
