@@ -346,6 +346,12 @@ counter() { # NAME: the next number of a run kind
 case "$1" in
   build) exit "$(cat "$STUB_DIR/build-exit" 2>/dev/null || echo 0)" ;;
   logs | rm) exit 0 ;;
+  inspect)
+    # The last API container's state: api-<n>.running, else running.
+    n=$(cat "$STUB_DIR/api-runs" 2>/dev/null || echo 0)
+    [ ! -f "$STUB_DIR/api-$n.inspect-exit" ] || exit "$(cat "$STUB_DIR/api-$n.inspect-exit")"
+    if [ -f "$STUB_DIR/api-$n.running" ]; then cat "$STUB_DIR/api-$n.running"; else echo true; fi
+    exit 0 ;;
   run)
     if [[ " $* " == *" -d "* ]]; then
       echo "$*" >>"$STUB_DIR/api-calls"
@@ -555,6 +561,22 @@ done
 check_case "check: production's image not ready on both of its schemas is a warning" 0 "::warning::"
 expect "no ::error:: line" "$(! out_has "::error::"; echo $?)"
 expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+
+# An image that exits before it answers is the job's own setup, never this
+# PR's schema, so neither a two-release line nor a baseline excuses it (D4, D6).
+exited() { echo 000 >"$work/api-$1.code"; echo false >"$work/api-$1.running"; } # N
+check_reset; esc; exited 1
+check_case "check: the base commit's image that exits before answering is red, whatever the body says" 1 "exited before answering"
+expect "the PR body was not read" "$(! file_has gh-calls repos/o/r/pulls/7; echo $?)"
+expect "no two-release advice" "$(! out_has "Two-release change: 000003"; echo $?)"
+check_reset; prod; exited 2; exited 3
+check_case "check: production's image that exits before answering on the baseline is red, not a warning" 1 "exited before answering"
+expect "no baseline warning" "$(! out_has "not this PR's"; echo $?)"
+expect "the merge pass did not run" "$([ "$(order)" = "reset old merge reset old base" ]; echo $?)"
+check_reset; prod; exited 3
+check_case "check: production's image that exits only on the merge pass is red" 1 "exited before answering"
+check_reset; echo 000 >"$work/api-1.code"; echo 1 >"$work/api-1.inspect-exit"
+check_case "check: an API container whose state cannot be read is red" 1 "exited before answering"
 
 check_reset; esc; echo "repo/db/migrations" >"$work/migrate-fail"
 check_case "check: a migration that fails is red, and no body is read" 1 "::error::"
