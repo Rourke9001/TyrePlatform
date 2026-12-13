@@ -75,27 +75,36 @@ neither job runs.
 ### D2. Which image is "old"
 
 The old image is the image that will be serving when this PR's migrations
-run on an environment. Per the ticket, that is the image `main` last
-deployed, and, until production is promoted past TYRE-434, the image
-staging last passed.
+run on an environment. There are two such images, and the job checks each
+distinct one (owner ruling U313, 13 Dec 2026, which replaces the ticket's
+"the image staging last passed"):
 
-- **Staging's last passed:** the `head_sha` of the newest CI run on a push
-  to `develop` whose `Deploy staging / API to Container Apps` job concluded
-  `success`. That job ends on the gate, so once it passes the new revision
-  serves, whatever the web job does after it. Read from GitHub's runs and
-  jobs with `actions: read`, with no Azure login (lead's call 8).
-- **Production's last deployed:** the same, on a push to `main`, with the
-  `Deploy production / API to Container Apps` job.
+- **Staging's next:** the PR's base commit, `pull_request.base.sha`. When
+  the PR merges, staging's deploy migrates while the image of the commit it
+  merged onto still serves, and that is the base (or a commit the PR is
+  rebased onto before the merge, which a re-run picks up). It needs no
+  lookup, and it is right while a develop deploy is still in flight, which
+  "the image staging last passed" is not (red team round 1, F1).
+- **Production's last deployed:** the `head_sha` of the newest CI run on a
+  push to `main` whose `Deploy production / API to Container Apps` job
+  concluded `success`. That job ends on the gate, so once it passes the new
+  revision serves, whatever the web job does after it. Read from GitHub's
+  runs and jobs with `actions: read`, with no Azure login (lead's call 8).
+  A promotion applies every migration `main` lacks while this image serves,
+  so a column read removed in one PR and dropped in a later one breaks
+  production if both land in the same promotion, though each PR passed
+  against its own base.
+- **Past TYRE-434:** production's image is checked only once that sha has
+  TYRE-434's merge commit, `f5c1b9c5f2288d430d735b5d84e37a959673d823`
+  (PR #275), as an ancestor. Production's catch-up promotion to that point
+  runs by the runbook's hand route (Promote to production, The route after
+  TYRE-434), so until then the job checks the base image only.
 - **Not followed:** a rollback dispatch of Deploy with `image_sha`. It puts
   an older image in service by hand, and the runbook already makes the
   rollback floor the owner's to hold (Roll back).
-- **Past TYRE-434:** that production sha has TYRE-434's merge commit,
-  `f5c1b9c5f2288d430d735b5d84e37a959673d823` (PR #275), as an ancestor.
-  Today `main` lacks it, so today the job checks staging's image only.
 
-Once production is past TYRE-434, the job checks staging's and
-production's images both, each in turn, when they differ (lead's call 1).
-No sha found, or an API error, fails the job red.
+When the two shas are the same commit, one pass checks both. No production
+sha found once the floor is past, or an API error, fails the job red.
 
 ### D3. The database, migrated as an environment is
 
@@ -207,17 +216,21 @@ and `curl`, the way `scripts/deploy-gate.test.sh` and
 
 ### D8. The probe (G6)
 
-After the PR opens and its CI is green, the lead pushes a throwaway branch
-on top of this one carrying two commits, each a migration: first one that
-adds a nullable column (the job must pass), then one that drops a column
-the old image reads, such as one `api/internal/store` selects (the job
-must fail). The implementer writes both commits on a local branch named
-`TYRE-508-probe`; the lead pushes it and opens a draft pull request titled
-without a ticket key, "probe: migration compatibility check, do not
-merge", reads the two runs, records both run URLs and their verdicts in
-this PR's body, then closes the draft and deletes its branch. This PR
-itself adds no migration, so on it the job shows skipped, which is G1's
-other half.
+During implementation, once the job is built and before the implementer
+reports ready, the lead pushes a throwaway branch on top of this one
+carrying two commits, each a migration: first one that adds a nullable
+column (the job must pass), then one that drops a column the old image
+reads, such as one `api/internal/store` selects (the job must fail). The
+implementer writes both commits on a local branch named `TYRE-508-probe`;
+the lead pushes commit 1 alone, then the branch, and opens a draft pull
+request titled without a ticket key, "probe: migration compatibility
+check, do not merge". The lead sends the implementer the two runs' URLs,
+verdicts and timing, closes the draft and deletes its branch; the
+implementer sizes the job's timeout from them. The probe runs before the
+review loop so that the timeout commit is reviewed (lead's ruling, red
+team round 1 F9). When this PR opens, its body records both run URLs and
+their verdicts. This PR itself adds no migration, so on it the job shows
+skipped, which is G1's other half.
 
 ### D9. Docs
 
@@ -245,13 +258,13 @@ other half.
 
 ## Lead's calls
 
-1. **Both environments once production is past TYRE-434.** The ticket
-   names `main`'s image alone after that point. The runbook's rule covers
-   staging too ("on staging as on production", What this order rests on),
-   and between promotions staging runs a newer image than production, which
-   can read a column production's cannot. Checking each distinct sha costs
-   one more pass only when the two differ. Source:
-   `docs/runbooks/environment-release.md`, What this order rests on.
+1. **Both environments: the base commit for staging, production's last
+   deployed image once past TYRE-434.** The runbook's rule covers staging
+   too ("on staging as on production", What this order rests on). The base
+   commit replaced "staging's last passed" by owner ruling U313, after red
+   team round 1's F1 showed the latter lags develop for the length of a
+   deploy. Source: `docs/runbooks/environment-release.md`, What this order
+   rests on; U313 on TYRE-508.
 2. **Rebuild the old image from its commit instead of pulling it.** The PR
    job may not hold a registry credential (TYRE-438, ADR-0028). The
    Dockerfile pins its base images by digest and `go.sum` pins every
@@ -283,8 +296,8 @@ other half.
 7. **The probe on a throwaway draft PR.** A probe migration on this
    branch would leave an added and a removed migration in `develop`'s
    history; on a branch of its own, it leaves nothing.
-8. **The API deploy job's success marks the serving image, not the run's.**
-   A run can activate the new revision and then fail in the web job or the
+8. **The API deploy job's success marks production's serving image, not
+   the run's.** A run can activate the new revision and then fail in the web job or the
    web smoke; the database is then migrated and the new image serves.
    Source: `.github/workflows/deploy.yml` (the `api` job ends on the Gate
    step; `web` needs `api`).
