@@ -82,7 +82,7 @@ U306 to U309:
 - **C:** the unit row's lock order. The order stands; the lock mode changes,
   and each of rows 26, 43 and 48 carries its own sites (U307).
 - **A:** how capture reports an outcome. Three slices join TYRE-465's spec
-  in row 27, and `key={vehicleId}` on the capture route rides row 51 (U308).
+  in row 27, and `key={vehicleId}` on the capture route merged in #306 (U308).
 - A tyre removal with no depot scope check, met on the way, is TYRE-515 and
   rides row 43 (U309).
 
@@ -92,7 +92,6 @@ resets on Monday at 01:00 SAST.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 51 | `make pipeline T="TYRE-501 TYRE-500"` | the lines of TYRE-501 left free to fix, and `key={vehicleId}` on the capture route (U308, comment 14642) | web, docs | the owner's dispositions of 501's lines (comment 14628), and the call on its F2. RM-2 is answered (U308) |
 | 54 | `make pipeline T=TYRE-508` | none | CI, database | none |
 | 55 | `make pipeline T=TYRE-510` | none | database, docs | none. Its reset runs on staging after the merge, on the owner's go |
 
@@ -225,7 +224,7 @@ live step needs the PC.
 
 | Sprint | Rows | Unlocks | Waits on the owner or BAC |
 |---|---|---|---|
-| Before build 3 | rows 52, 51, 54 and 55 (U297, U299); the TYRE-493 audit is done | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
+| Before build 3 | rows 52, 54 and 55 (U297, U299); the TYRE-493 audit is done | Request logs and an API error alert; tyre rules out of Go; a migration check; the Minors; a reloadable demo tenant | the owner's calls on TYRE-501's lines and TYRE-502 |
 | Pilot build 3 | 56, 57, then 21 to 26 | The pipeline's open questions settled; manager forms on one hook and a dialog; schedules and the daily tasks; notifications; coverage and compliance; H.1's reports and export | the owner's rulings on TYRE-513 (row 56); the export ADR (row 24) |
 | Pilot build 4 | 27 to 30, 32, 43 | Capture's failure words and keypad; manager writes safe to retry; no overlapping fitments | row 43's overlap check on live rows before its migration reaches them |
 | Pilot build 5 | 31, 44, 48, 49, 33, 34, 45 | An infinite submit time refused; the grant check's gap closed; money and dates right per tenant; the suite covering exceptions | none |
