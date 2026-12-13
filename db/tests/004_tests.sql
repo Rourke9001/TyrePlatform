@@ -22925,14 +22925,15 @@ BEGIN
   END IF;
 
   -- Two later days, so the latest day of all and the earliest later one
-  -- differ (spec D5).
+  -- differ (spec D5). Not kept, the projection is capped at u+1's 118,500,
+  -- since the trigger refuses a reading above it as ABOVE (96j).
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, a_, u + 1, 118500, 'LOGBOOK');
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, a_, u + 2, 119000, 'LOGBOOK');
   FOR c IN SELECT * FROM (VALUES
     ('later kept',       pg_temp.t96_capture(a_, u, true),      'last 119000 2 age -2 | base 118000 age 10 | max 134000 | projected - | rate 900.00'),
-    ('later not kept',   pg_temp.t96_capture(a_, u, false),     'last 118000 -10 age 10 | base 118000 age 10 | max 134000 | projected 127000 | rate 900.00'),
+    ('later not kept',   pg_temp.t96_capture(a_, u, false),     'last 118000 -10 age 10 | base 118000 age 10 | max 134000 | projected 118500 | rate 900.00'),
     ('later next',       pg_temp.t96_bounds(a_, u),             'floor 118000 -10 LOGBOOK | base 118000 -10 LOGBOOK | next 118500..118500 1 | ceiling 1600/1600 | max 134000 | rate 900.00'),
     ('kept, none later', pg_temp.t96_capture(o_, u, true),      'last 50000 -5 age 5 | base 50000 age 5 | max 58000 | projected - | rate -')
   ) x(name, got, want) LOOP
@@ -22963,7 +22964,7 @@ BEGIN
   END IF;
   PERFORM set_config('app.tenant_id', bac::text, true);
   got := pg_temp.t96_capture(a_, u, false);
-  IF got IS DISTINCT FROM 'last 118000 -10 age 10 | base 118000 age 10 | max 134000 | projected 127000 | rate 900.00' THEN
+  IF got IS DISTINCT FROM 'last 118000 -10 age 10 | base 118000 age 10 | max 134000 | projected 118500 | rate 900.00' THEN
     RAISE EXCEPTION 'FAIL 96c: rebound to BAC, the control reads %', got;
   END IF;
   RAISE NOTICE 'PASS  96c the bounds and the capture figures equal hand-worked values, a file row merges in, a later reading is served only when kept, and the other fleet sees nothing';
@@ -23329,6 +23330,54 @@ BEGIN
     RAISE EXCEPTION 'FAIL 96i: the served projection, 104,800, answers % when written', got;
   END IF;
   RAISE NOTICE 'PASS  96i a window running faster than the ceiling serves the maximum as its projection, and the trigger accepts it';
+END $$;
+ROLLBACK;
+
+\echo '== 96j. on a day before a unit''s later reading, as a resumed draft reads it, the served projection is one the trigger accepts: capped at the next day''s lowest, and none where the next day''s highest is out of reach (FR-INS-020, DR-020, U311, review 1''s C1; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  a_ uuid; c_ uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  -- 500 km a day from u-10 projects 103,500 on u-5, above u-4's 103,000.
+  a_ := pg_temp.t96_unit('nextlow');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, a_, u - 12, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, a_, u - 10, 101000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, a_, u - 4, 103000, 'LOGBOOK');
+  got := pg_temp.t96_capture(a_, u - 5, false);
+  IF got IS DISTINCT FROM 'last 101000 -10 age 5 | base 101000 age 5 | max 109000 | projected 103000 | rate 500.00' THEN
+    RAISE EXCEPTION 'FAIL 96j: a projection above the next day''s lowest reads %', got;
+  END IF;
+  got := pg_temp.t96_write(a_, u - 5, 103000);
+  IF got IS DISTINCT FROM '-/ok' THEN
+    RAISE EXCEPTION 'FAIL 96j: the served projection, 103,000, answers % when written', got;
+  END IF;
+  -- 50 km a day from u-10 projects 100,350 on u-5, which leaves 8,650 km in
+  -- one day to u-4's 109,000 against a ceiling of 1,600.
+  c_ := pg_temp.t96_unit('nextclimb');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, c_, u - 12, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, c_, u - 10, 100100, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, c_, u - 4, 109000, 'LOGBOOK');
+  -- The control: the rate's projection is one the trigger refuses.
+  got := pg_temp.t96_write(c_, u - 5, 100350);
+  IF got IS DISTINCT FROM 'NEXT_CLIMB/TY002' THEN
+    RAISE EXCEPTION 'FAIL 96j: 100,350 on u-5 answers %, not NEXT_CLIMB/TY002', got;
+  END IF;
+  got := pg_temp.t96_capture(c_, u - 5, false);
+  IF got IS DISTINCT FROM 'last 100100 -10 age 5 | base 100100 age 5 | max 108100 | projected - | rate 50.00' THEN
+    RAISE EXCEPTION 'FAIL 96j: a projection the next day''s highest refuses reads %', got;
+  END IF;
+  RAISE NOTICE 'PASS  96j before a later reading, the projection is capped at the next day''s lowest, and none is served where the next day''s highest refuses it';
 END $$;
 ROLLBACK;
 
