@@ -47,6 +47,9 @@ const ctx: CaptureContext = {
   // From an earlier day, so the last reading is FR-INS-033's base too.
   odometerBaseKm: 412180,
   odometerBaseAgeDays: 6,
+  // The base plus six days at 1,600 km a day.
+  odometerCeilingKm: 421780,
+  odometerProjectedKm: null,
   averageDailyKm: null,
   combination: null,
   positions: [position],
@@ -230,25 +233,33 @@ describe("odometerWarnings", () => {
     );
   });
 
-  // Boundary: FR-INS-033 exactly at the ceiling (6 days * 1600km/day = 9600km
-  // headroom); lastOdometerKm + 9600 should not warn.
-  it("does not warn when daily distance exactly equals the configured ceiling", () => {
-    const exactDailyDistanceKm = ctx.lastOdometerKm! + 6 * ctx.config.odometerMaxDailyKm;
-    const w = odometerWarnings(exactDailyDistanceKm, ctx, metric);
-    expect(codes(w)).not.toContain("FR-INS-033");
+  // Boundary: the served maximum is the highest reading the trigger accepts.
+  it("accepts the served maximum", () => {
+    expect(odometerWarnings(421780, ctx, metric)).toEqual([]);
   });
 
-  // Boundary test: FR-INS-033 boundary+1.
-  // One kilometre a day more → expect the warning.
-  it("warns when daily distance exceeds the configured ceiling by one km", () => {
-    const exceedsDaily = ctx.lastOdometerKm! + 6 * ctx.config.odometerMaxDailyKm + 1;
-    const w = odometerWarnings(exceedsDaily, ctx, metric);
-    expect(codes(w)).toContain("FR-INS-033");
+  it("warns one km over the served maximum", () => {
+    expect(codes(odometerWarnings(421781, ctx, metric))).toEqual(["FR-INS-033"]);
+  });
+
+  // The phone compares with the server's number, not its own division by
+  // the configured rate, so the two cannot part (TYRE-509).
+  it("judges by the served maximum, not the configured rate", () => {
+    expect(codes(odometerWarnings(416000, { ...ctx, odometerCeilingKm: 415000 }, metric))).toEqual([
+      "FR-INS-033",
+    ]);
+    expect(odometerWarnings(425000, { ...ctx, odometerCeilingKm: 430000 }, metric)).toEqual([]);
   });
 
   it("says nothing when there is no earlier reading to divide from", () => {
-    const fresh = { ...ctx, odometerBaseKm: null, odometerBaseAgeDays: null };
+    const fresh = { ...ctx, odometerBaseKm: null, odometerBaseAgeDays: null, odometerCeilingKm: null };
     expect(odometerWarnings(999999, fresh, metric)).toEqual([]);
+  });
+
+  // An API older than the maximum sends none, and the phone does not work
+  // one out for itself.
+  it("says nothing when the server sends no maximum", () => {
+    expect(odometerWarnings(999999, { ...ctx, odometerCeilingKm: undefined }, metric)).toEqual([]);
   });
 
   // An API older than the base sends none, and the browser clock does not
@@ -258,24 +269,16 @@ describe("odometerWarnings", () => {
     expect(odometerWarnings(999999, unaged, metric)).toEqual([]);
   });
 
-  // DR-020's trigger divides by whole days between reading dates, so 2,000 km
-  // since a reading yesterday is 2,000 a day.
-  it("divides by the served day count", () => {
-    const yesterday = { ...ctx, odometerBaseAgeDays: 1 };
-    expect(codes(odometerWarnings(ctx.lastOdometerKm! + 2000, yesterday, metric))).toEqual([
-      "FR-INS-033",
-    ]);
-  });
-
-  // The trigger judges against the last reading on an earlier day (000021),
-  // so a fuel record already dated today is not the one it divides from:
-  // 1,800 km since yesterday's reading, not 1,300 since today's.
+  // The served base is the highest reading on the latest day before today
+  // (U311), so a fuel record already dated today is not the one the message
+  // divides from: 1,800 km since yesterday's reading, not 1,300 since today's.
   it("divides from the last reading on an earlier day", () => {
     const today = {
       ...ctx,
       lastOdometerKm: 412680,
       lastOdometerAgeDays: 0,
       odometerBaseAgeDays: 1,
+      odometerCeilingKm: 413780,
     };
     const w = odometerWarnings(413980, today, metric);
     // The screen shows only today's reading, so the message names the one
@@ -287,24 +290,22 @@ describe("odometerWarnings", () => {
 });
 
 describe("projectedOdometerKm", () => {
-  // FR-INS-020: the last reading carried forward at the unit's rate over the
-  // count FR-INS-033 divides by.
-  it("projects over the served day count", () => {
-    const yesterday = { ...ctx, lastOdometerAgeDays: 1, averageDailyKm: 900 };
-    expect(projectedOdometerKm(yesterday)).toBe(413080);
+  // FR-INS-020: the server projects (app.capture_odometer), and suite 96c
+  // holds its arithmetic.
+  it("offers the served projection", () => {
+    expect(projectedOdometerKm({ ...ctx, odometerProjectedKm: 416180 })).toBe(416180);
   });
 
-  // A reading already taken today would be offered as itself, the one value
-  // FR-INS-020 never pre-fills, so the field starts empty.
-  it.each([0, -1])("offers nothing at a day count of %s", (age) => {
-    expect(projectedOdometerKm({ ...ctx, lastOdometerAgeDays: age, averageDailyKm: 900 })).toBe(
-      null,
-    );
+  it("offers nothing when the server projects nothing", () => {
+    expect(projectedOdometerKm({ ...ctx, odometerProjectedKm: null })).toBeNull();
   });
 
-  it("offers nothing without a served day count", () => {
-    const unaged = { ...ctx, lastOdometerAgeDays: undefined, averageDailyKm: 900 };
-    expect(projectedOdometerKm(unaged)).toBeNull();
+  // An API older than the projection sends none, and the phone does not
+  // work one out from the rate.
+  it("offers nothing from an API that sends no projection", () => {
+    expect(
+      projectedOdometerKm({ ...ctx, odometerProjectedKm: undefined, averageDailyKm: 900 }),
+    ).toBeNull();
   });
 });
 
