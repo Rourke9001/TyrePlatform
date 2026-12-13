@@ -107,6 +107,9 @@ CONFIG_DEFAULTS = [
     # gauge and operator variation rather than by wear.
     ("wear_rate_min_distance_km", 1000),
     ("odometer_max_daily_km", 1600),  # DR-020's configurable ceiling
+    # FR-INS-020's projection averages the unit's daily distance over
+    # this many days, ending on the read's day (rule 5).
+    ("odometer_rate_window_days", 90),
     (
         "duplicate_inspection_min_hours",
         4,
