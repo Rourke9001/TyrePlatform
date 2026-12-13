@@ -83,23 +83,33 @@ export function DashboardFilters({
   const due =
     settled.kind !== "wait" && (nextFrom !== (params.from ?? "") || nextTo !== (params.to ?? ""));
 
-  const sendPeriod = useEffectEvent((from: string, to: string) => {
+  // False when the period is held back, for the timer to try again.
+  const sendPeriod = useEffectEvent((from: string, to: string): boolean => {
     // TYRE-500: a navigation to a lazy page moves the router's history at
     // once, but this page stays mounted on its old location until that page
-    // loads. A period sent then would take the manager back, so it is dropped.
+    // loads. A period sent then would take the manager back, so it is held.
     const live = historyKey(routerHistory);
-    if (live !== null && live !== shown) return;
+    if (live !== null && live !== shown) return false;
     const rest = { ...params };
     delete rest.from;
     delete rest.to;
     onChange(from && to ? { ...rest, from, to } : rest);
+    return true;
   });
 
   // U41: a period is sent once the fields hold still, so a year typed digit
-  // by digit is one request; a URL change that overtakes it cancels it.
+  // by digit is one request; a URL change that overtakes it cancels it. A
+  // held period is tried again, since a Back to this entry or a link that
+  // keeps the period changes none of what this effect reads (TYRE-501 R2).
   useEffect(() => {
     if (!due) return;
-    const timer = window.setTimeout(() => sendPeriod(nextFrom, nextTo), PERIOD_SETTLE_MS);
+    let timer = 0;
+    const arm = () => {
+      timer = window.setTimeout(() => {
+        if (!sendPeriod(nextFrom, nextTo)) arm();
+      }, PERIOD_SETTLE_MS);
+    };
+    arm();
     return () => window.clearTimeout(timer);
   }, [due, nextFrom, nextTo]);
 

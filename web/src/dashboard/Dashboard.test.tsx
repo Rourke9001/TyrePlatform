@@ -674,6 +674,57 @@ describe("Dashboard", () => {
     },
   );
 
+  // TYRE-501 R2: Back to the dashboard's own entry before the page loads
+  // leaves the period's inputs unchanged, so a drop alone would never send
+  // the period the fields show.
+  it("sends a dropped period once the manager comes back before the page loads", async () => {
+    const { Page, open } = slowPage();
+    renderWithActor(
+      <Suspense fallback={<p>Loading.</p>}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <>
+                <Link to="/slow">Slow</Link>
+                <Back />
+                <Dashboard />
+              </>
+            }
+          />
+          <Route path="/slow" element={<Page />} />
+        </Routes>
+      </Suspense>,
+      {
+        capabilities: ["ViewFleet"],
+        withRouter: true,
+        initialEntries: ["/?from=2026-07-01&to=2026-09-01"],
+      },
+    );
+    await screen.findByText(/^As at /);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      fireEvent.change(screen.getByLabelText("Inflation period from"), {
+        target: { value: "2026-08-01" },
+      });
+      await user.click(screen.getByRole("link", { name: "Slow" }));
+      await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
+    } finally {
+      vi.useRealTimers();
+    }
+    await open();
+    await waitFor(() =>
+      expect(calls("/api/dashboard")).toEqual([
+        "/api/dashboard?from=2026-07-01&to=2026-09-01",
+        "/api/dashboard?from=2026-08-01&to=2026-09-01",
+      ]),
+    );
+    expect(screen.queryByText("Slow page")).toBeNull();
+  });
+
   // TYRE-500: dropping on any navigation would lose a period a same-page
   // link did not touch.
   it("sends a pending period with a depot a same-page link set before it settled", async () => {
