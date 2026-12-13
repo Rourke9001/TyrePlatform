@@ -206,7 +206,10 @@ plain_number() { # DIGITS
 # clause reads as one more on the list (TYRE-508, D6).
 named_two_release() { # BODY_FILE NUMBER... ; prints the numbers not named
   local file=$1 line want tok missing="" named=" "
-  local list='^[[:space:]]*[0-9]+(([[:space:]]*,[[:space:]]*|[[:space:]]+)[0-9]+)*\.?[[:space:]]*$'
+  # Only a space or tab separates: what [[:space:]] takes past ASCII depends
+  # on the runner's locale.
+  local s=$'[ \t]'
+  local list="^$s*[0-9]+(($s*,$s*|$s+)[0-9]+)*\\.?$s*\$"
   local -a toks
   shift
   while IFS= read -r line; do

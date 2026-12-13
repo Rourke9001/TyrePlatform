@@ -402,6 +402,12 @@ printf '`Two-release change:` 000082\n' >"$b/codephrase"
 printf '`Two-release change: 000082`\n' >"$b/codeline"
 run_case "escape: the phrase set as code, as the template writes it" 0 "" "" bash "$script" escape "$b/codephrase" 000082
 run_case "escape: the whole line set as code" 0 "" "" bash "$script" escape "$b/codeline" 000082
+# Whether a regex space class takes a non-breaking space depends on the
+# locale, so only a space or tab separates, the same on every runner.
+printf 'Two-release change: 000082,\xc2\xa0000083\n' >"$b/nbsp"
+printf 'Two-release change:\t000082\t000083\n' >"$b/tabs"
+run_case "escape: a non-breaking space names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/nbsp" 000082 000083
+run_case "escape: tabs separate" 0 "" "" bash "$script" escape "$b/tabs" 000082 000083
 run_case "escape: a full stop before the last number names nothing" 1 "not named: 000082 000083" "" bash "$script" escape "$b/midstop" 000082 000083
 
 # --- the run, its passes and its verdict (D3 to D6) ---
