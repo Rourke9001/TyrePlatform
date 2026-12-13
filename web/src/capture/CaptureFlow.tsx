@@ -17,7 +17,7 @@ import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { RecordedWarning } from "./draft";
 import { draftPath, saveHeader } from "./draft";
 import { useCaptureContext } from "./captureContext";
-import { attemptSend, listOutbox, queueDraft } from "./outbox";
+import { attemptSend, heldBy, listOutbox, queueDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
 import { lostWords, draftLostWords } from "./lostWords";
@@ -63,9 +63,10 @@ async function queueOutcome(clientUuid: string): Promise<Outcome> {
       };
 }
 
-// A fault after the queue write. A send that has already landed or been
-// refused is said as such once the queue reads; an entry still waiting, or a
-// second read that fails, gets the owner's words (U285, TYRE-487 R2).
+// A fault after the queue write. A send that has landed, been refused or is
+// held for a reason signal cannot clear is said as such once the queue reads;
+// only an entry that is waiting, or a second read that fails, gets the
+// owner's "will send" words (U285, U312, TYRE-487 R2).
 async function outcomeAfterFault(clientUuid: string): Promise<Outcome> {
   const waiting: Outcome = {
     state: "queued",
@@ -76,7 +77,8 @@ async function outcomeAfterFault(clientUuid: string): Promise<Outcome> {
   };
   try {
     const known = await queueOutcome(clientUuid);
-    return known.state === "queued" ? waiting : known;
+    if (known.state !== "queued") return known;
+    return known.stampHeld || heldBy(known.lastStatus, known.lastCode) !== null ? known : waiting;
   } catch {
     return waiting;
   }
