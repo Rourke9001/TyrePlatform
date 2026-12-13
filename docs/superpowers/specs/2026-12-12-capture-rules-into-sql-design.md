@@ -68,7 +68,8 @@ merges them today (`000079:269-277`):
   ceiling times the days since it, at least one day, as the trigger and
   `odometer_fit` count them today (`000021:43-44`, `000079:304`). Null
   when there is no base or no ceiling is configured (`000021:12-15`, the
-  check stands down).
+  check stands down), and null past bigint, which no reading can exceed
+  (review 0's B1).
 - **The rate** (FR-INS-020): the average daily distance over the readings
   dated in the window that ends on `p_day` (D4), the same formula as
   `capture.go:234-235`, null when the window holds fewer than two days.
@@ -140,7 +141,7 @@ returns, from `odometer_bounds` and nothing else:
 - the projection (`odometerProjectedKm`, new on the wire): the last
   reading plus the rate times its age, rounded to whole km, null where
   `history.ts:73-74` returns null today (no reading, no rate, or an age of
-  zero or less).
+  zero or less), and null past bigint (review 0's B1).
 
 `p_keep_later` is today's treatment of a reading dated after the read's day
 (`capture.go:219-222`): a read with no `startedAt` keeps such a reading as

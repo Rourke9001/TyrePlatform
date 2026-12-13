@@ -39,7 +39,10 @@ $$;
 --   next: the lowest and highest readings on the earliest day after p_day.
 --   latest: the highest reading on the latest day of all.
 --   max_km: the base plus the ceiling per day since it, at least one day
---     (FR-INS-033). Null with no base or no ceiling, so the check stands down.
+--     (FR-INS-033). Null with no base or no ceiling, so the check stands down,
+--     and null past bigint, which no reading can exceed: summed in numeric,
+--     since a raise there would fail every later write and submit for the
+--     unit (FR-INS-020).
 --   rate_km_per_day: the average daily distance over the configured window
 --     ending on p_day (FR-INS-020), null with fewer than two days in it.
 -- Ties order by km, then source, then file line.
@@ -90,15 +93,17 @@ SET search_path = app, pg_temp AS $$
     SELECT round((max(pool.km) - min(pool.km))::numeric / NULLIF(max(pool.d) - min(pool.d), 0), 2) AS rate
       FROM pool CROSS JOIN k
      WHERE pool.d <= p_day AND pool.d > p_day - k.w
-  )
+  ),
+  mx AS (SELECT bs.km + k.c::numeric * GREATEST(1, p_day - bs.d) AS km FROM bs CROSS JOIN k)
   SELECT fl.km, fl.d, fl.src, fl.line,
          bs.km, bs.d, bs.src, bs.line,
          days.next_d, nl.km, nl.src, nl.line, nh.km, nh.src, nh.line,
          lt.km, lt.d,
-         k.c, kn.c, bs.km + k.c::bigint * GREATEST(1, p_day - bs.d), r.rate
+         k.c, kn.c, CASE WHEN mx.km <= 9223372036854775807 THEN mx.km::bigint END, r.rate
     FROM days
    CROSS JOIN k
    CROSS JOIN r
+    LEFT JOIN mx ON true
     LEFT JOIN kn ON true
     LEFT JOIN fl ON true
     LEFT JOIN bs ON true
@@ -111,7 +116,8 @@ $$;
 -- app.odometer_bounds alone: the last reading (the floor), the climb base,
 -- FR-INS-033's plausible maximum, and FR-INS-020's projection, the last
 -- reading carried forward by the rate over its age, served only for an age
--- above zero so a reading is never offered as itself.
+-- above zero so a reading is never offered as itself, and only within
+-- bigint, as max_km is.
 -- p_keep_later serves the latest reading of all as the last, for a read with
 -- no startedAt, since UTC dating writes a reading after a western tenant's
 -- day. TODO TYRE-244 drop it once the write is dated on the tenant's day.
@@ -121,12 +127,14 @@ RETURNS TABLE (last_km bigint, last_day date, last_age_days int, base_km bigint,
 LANGUAGE sql STABLE
 SET search_path = app, pg_temp AS $$
   SELECT l.km, l.d, p_day - l.d, b.base_km, p_day - b.base_day, b.max_km,
-         CASE WHEN p_day - l.d > 0 THEN round(l.km + b.rate_km_per_day * (p_day - l.d))::bigint END,
+         CASE WHEN p.km <= 9223372036854775807 THEN p.km::bigint END,
          b.rate_km_per_day
     FROM app.odometer_bounds(app.current_tenant_id(), p_vehicle, p_day) b
    CROSS JOIN LATERAL (
      SELECT CASE WHEN p_keep_later THEN b.latest_km ELSE b.floor_km END AS km,
-            CASE WHEN p_keep_later THEN b.latest_day ELSE b.floor_day END AS d) l;
+            CASE WHEN p_keep_later THEN b.latest_day ELSE b.floor_day END AS d) l
+   CROSS JOIN LATERAL (
+     SELECT CASE WHEN p_day - l.d > 0 THEN round(l.km + b.rate_km_per_day * (p_day - l.d)) END AS km) p;
 $$;
 
 REVOKE ALL ON FUNCTION app.config_whole_number(jsonb) FROM PUBLIC;
@@ -169,7 +177,8 @@ BEGIN
      SELECT CASE WHEN p_km < b.floor_km THEN 'BELOW'
                  WHEN p_km > b.next_low_km THEN 'ABOVE'
                  WHEN p_km > b.max_km THEN 'CLIMB'
-                 WHEN b.next_high_km - p_km > b.next_ceiling_km::bigint * GREATEST(1, b.next_day - p_day) THEN 'NEXT_CLIMB'
+                 WHEN b.next_high_km - p_km::numeric > b.next_ceiling_km::numeric * GREATEST(1, b.next_day - p_day)
+                 THEN 'NEXT_CLIMB'
             END AS cl) x;
 END $$;
 
@@ -202,7 +211,7 @@ BEGIN
         USING ERRCODE = 'TY002';
     WHEN 'NEXT_CLIMB' THEN
       RAISE EXCEPTION 'implausible distance for vehicle %: % km on % leaves % km in % day(s) to % km on %; the ceiling is % km a day',
-        NEW.vehicle_id, NEW.odometer_km, NEW.reading_date, f.other_km - NEW.odometer_km,
+        NEW.vehicle_id, NEW.odometer_km, NEW.reading_date, f.other_km - NEW.odometer_km::numeric,
         f.other_day - NEW.reading_date, f.other_km, f.other_day, f.ceiling_km
         USING ERRCODE = 'TY002';
     ELSE

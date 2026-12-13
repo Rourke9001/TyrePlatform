@@ -100,7 +100,8 @@ type captureContextBody struct {
 	OdometerBaseKm      *int64 `json:"odometerBaseKm"`
 	OdometerBaseAgeDays *int   `json:"odometerBaseAgeDays"`
 	// FR-INS-033's plausible maximum, the highest reading the trigger accepts
-	// on the read's day. Nil when there is no base or no ceiling.
+	// on the read's day. Nil when there is no base, no ceiling, or none
+	// within int64.
 	OdometerCeilingKm *int64 `json:"odometerCeilingKm"`
 	// FR-INS-020's pre-fill is a PROJECTION: the last known reading carried
 	// forward by this unit's average daily distance over LastOdometerAgeDays.
