@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // U200: a ceiling is its measured figure plus 10%, rounded down, so none is
-// more than 10% above the figure its reason names (capture bundle ceilings
-// design, 2026-11-12). The rule is a control here, not a convention.
+// more than 10% above the figure its reason names
+// (docs/superpowers/specs/2026-11-12-capture-bundle-ceilings-design.md).
 const budget = JSON.parse(
   readFileSync(resolve(import.meta.dirname, "../bundle-budget.json"), "utf8"),
 ) as Record<string, { ceiling: number; reason: string }>;

@@ -649,8 +649,8 @@ describe("CaptureFlow", () => {
     expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
   });
 
-  // TYRE-501 #289 M1: only a staging build can have written a draft whose
-  // list leaves out its own unit. It fails safe, but Submit did nothing.
+  // TYRE-501 #289 M1: a draft written by a staging build can list its members
+  // without its own unit, and must still walk and submit it.
   it.each([
     { served: "the draft's rig", motive: rigMotive },
     { served: "no rig", motive: { ...rigMotive, combination: null } },
