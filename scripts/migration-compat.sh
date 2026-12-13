@@ -6,12 +6,13 @@
 # usage: migration-compat.sh SUBCOMMAND ...
 #   added BASE_SHA HEAD_SHA   the numbers of the migration files a PR adds
 #   old-shas REPO BASE_SHA    the commits whose images serve, one per line
+#   ready BASE_URL SHA SECONDS  waits for the old image to answer ready on this schema
 # Exit 0 passes, 1 refuses or fails with one ::error:: line, 2 is usage.
 # Errors and notices go to stderr, so a caller that captures stdout still shows them.
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA" >&2
+  echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS" >&2
   exit 2
 }
 
@@ -102,11 +103,48 @@ cmd_old_shas() {
   fi
 }
 
+# Polls BASE_URL/readyz until it answers HTTP 200 for WANT_SHA with a clean
+# schema at or above the image's own head: the rollback-mode verdict of
+# deploy-gate.sh, here for an old image on a newer, clean schema (TYRE-508, D4).
+wait_ready() { # BASE_URL WANT_SHA TIMEOUT_SECONDS
+  local url=$1 want=$2 timeout=$3 poll=${MC_POLL_SECONDS:-2} body deadline
+  local code="" got_sha="" sv="" sd="" sh=""
+  body=$(mktemp)
+  deadline=$((SECONDS + timeout))
+  field() { tr -d '\r' <"$body" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\([0-9a-z]*\).*/\1/p"; }
+  # Ask first and read the deadline after, so an answer on the first try is
+  # never timed out.
+  while :; do
+    # Clear the file so an earlier answer is never read as this one's.
+    : >"$body"
+    code=$(curl -s --max-time 5 -o "$body" -w '%{http_code}' "$url/readyz") || true
+    got_sha=$(tr -d '\r' <"$body" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-zA-Z]*\)".*/\1/p')
+    sv=$(field schemaVersion) sd=$(field schemaDirty) sh=$(field schemaHead)
+    if [ "$code" = 200 ] && [ "$got_sha" = "$want" ] && [ "$sd" = false ] \
+      && [[ "$sv" =~ ^[0-9]+$ ]] && [[ "$sh" =~ ^[0-9]+$ ]] && [ "$sv" -ge "$sh" ]; then
+      rm -f "$body"
+      return 0
+    fi
+    [ "$SECONDS" -lt "$deadline" ] || break
+    sleep "$poll"
+  done
+  rm -f "$body"
+  echo "::error::$want did not answer ready within ${timeout}s on this schema (/readyz status=${code:-none} sha=${got_sha:-none} schemaVersion=${sv:-none} schemaDirty=${sd:-none} schemaHead=${sh:-none})" >&2
+  return 1
+}
+
+cmd_ready() {
+  [ "$#" -eq 3 ] || usage
+  [[ "$3" =~ ^[0-9]+$ ]] || usage
+  wait_ready "$@"
+}
+
 [ "$#" -ge 1 ] || usage
 sub=$1
 shift
 case "$sub" in
   added) cmd_added "$@" ;;
   old-shas) cmd_old_shas "$@" ;;
+  ready) cmd_ready "$@" ;;
   *) usage ;;
 esac
