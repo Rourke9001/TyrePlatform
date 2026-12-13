@@ -43,6 +43,23 @@ citation that matches no entry here points at a deleted one, and
 `git log -p -S "<yyyy-mm-dd or title words>" -- docs/lessons.md` finds the
 commit that deleted it.
 
+## 2026-12-13 - Review auditors dispatched together broke each other's database runs (TYRE-510)
+
+**What happened:** review 0 dispatched `rls-auditor`, `append-only-auditor`
+and `valuation-verifier` at once, as `/pipeline` Review loop step 3 reads.
+Each ran `make db-provision-test` or `make db-reset` on the one local
+cluster. One run's step 3 dropped and recreated `tyre_standin` while
+another's step 17 was using it, which failed with `database "tyre_standin"
+does not exist`, and two runs wrote the same log name in the shared
+scratchpad. Each auditor re-ran clean, so no verdict was wrong, but a red
+run read alone looks like a branch bug.
+
+**The rule:** when more than one auditor is due, tell each one in its
+dispatch not to reset or load the shared database, or dispatch them one
+after another. A provision-test or db-reset failure that names a missing
+database during parallel agents is a collision until a quiet re-run says
+otherwise.
+
 ## 2026-12-11 - Turning `security_invoker` off on one view did not make a cross-tenant check fail (TYRE-503, #287)
 
 **What happened:** to show suite check 93f fails first, a fixer set
