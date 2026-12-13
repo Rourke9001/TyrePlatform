@@ -193,7 +193,7 @@ cmd_failures() {
 # numbers, one per line. A line counts only when it starts with the phrase, so
 # the PR template's own Migration line, which quotes it, does not (TYRE-508, D6).
 named_two_release() { # BODY_FILE NUMBER... ; prints the numbers not named
-  local file=$1 line n want missing="" named=" "
+  local file=$1 line want missing="" named=" "
   shift
   while IFS= read -r line; do
     line=${line%$'\r'}
@@ -368,7 +368,7 @@ cmd_check() {
   # Both the base commit's image and the baseline rest on the checkout being
   # the merge of exactly this base (TYRE-508, spec D3).
   [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ] && git rev-parse -q --verify HEAD^2 >/dev/null \
-    || fail "the checkout is not a merge of $BASE_SHA, so the migrations on this PR's schema are unknown"
+    || fail "the checkout is not a merge of $BASE_SHA, so the migrations on this PR's schema are unknown: develop moved since this run started, so push or re-run the whole workflow"
   WORK=$RUNNER_TEMP/migration-compat
   local here
   here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
