@@ -101,17 +101,23 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- 5. Two groups, so a freshly loaded tenant shows the unit form's picker,
--- and no unit in one, so D3 and D4's figures are the fixture's (TYRE-109).
+-- 5. The units grouped as the owner chose (TYRE-510, Product questions 3);
+-- D3 and D4 left unchanged prove grouping moves no figure.
 DO $$
+DECLARE
+  got text;
 BEGIN
   IF (SELECT array_agg(name || ':' || active ORDER BY name) FROM app.operating_group)
      IS DISTINCT FROM ARRAY['Long haul:true', 'Regional:true'] THEN
     RAISE EXCEPTION 'FAIL D5: the groups are %, not Long haul and Regional, both active',
       (SELECT array_agg(name || ':' || active ORDER BY name) FROM app.operating_group);
   END IF;
-  IF EXISTS (SELECT 1 FROM app.vehicle WHERE operating_group_id IS NOT NULL) THEN
-    RAISE EXCEPTION 'FAIL D5: a unit holds a group, and the fixture''s units hold none';
+  SELECT string_agg(coalesce(g.name, 'none') || ':' || v.fleet_number, ',' ORDER BY coalesce(g.name, 'none'), v.fleet_number)
+    INTO got
+    FROM app.vehicle v
+    LEFT JOIN app.operating_group g ON g.tenant_id = v.tenant_id AND g.id = v.operating_group_id;
+  IF got IS DISTINCT FROM 'Long haul:HORSE,Long haul:LINK6,Regional:LINK12' THEN
+    RAISE EXCEPTION 'FAIL D5: the units are grouped %, expected Long haul:HORSE,Long haul:LINK6,Regional:LINK12', got;
   END IF;
 END $$;
 
@@ -171,6 +177,108 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- 7. A store and a retreader beside the fixture's depot, so a transfer and a
+-- dispatch have somewhere to go (TYRE-510, c14629).
+DO $$
+DECLARE
+  got text;
+BEGIN
+  SELECT string_agg(name || ':' || type, ',' ORDER BY name) INTO got FROM app.depot;
+  IF got IS DISTINCT FROM 'Demo Retreaders:RETREADER,Demo Tyre Store:STORE,Johannesburg:DEPOT' THEN
+    RAISE EXCEPTION 'FAIL D7: the depots are %', got;
+  END IF;
+END $$;
+
+-- 8. A 7-day schedule per unit and one open task citing it: the horse's due
+-- today, LINK6's three days back and LINK12's in four, each due at the last
+-- microsecond of its day where the fleet is (TYRE-510, FR-CFG-017; 000038).
+DO $$
+DECLARE
+  h date;
+  tz text;
+  n int;
+  got text;
+BEGIN
+  SELECT history_horizon, timezone INTO STRICT h, tz FROM app.tenant;
+  SELECT count(*) INTO n FROM app.inspection_schedule;
+  SELECT string_agg(v.fleet_number || ':' || s.interval_days || ':' || s.active, ',' ORDER BY v.fleet_number)
+    INTO got
+    FROM app.inspection_schedule s JOIN app.vehicle v ON v.tenant_id = s.tenant_id AND v.id = s.vehicle_id;
+  IF n <> 3 OR got IS DISTINCT FROM 'HORSE:7:true,LINK12:7:true,LINK6:7:true' THEN
+    RAISE EXCEPTION 'FAIL D8: % schedules, %', n, got;
+  END IF;
+  SELECT count(*) INTO n FROM app.inspection_task;
+  IF n <> 3 THEN
+    RAISE EXCEPTION 'FAIL D8: % tasks, expected 3', n;
+  END IF;
+  SELECT count(*) FILTER (WHERE k.state = 'OPEN' AND k.schedule_id = s.id) INTO n
+    FROM app.inspection_task k
+    JOIN app.inspection_schedule s ON s.tenant_id = k.tenant_id AND s.vehicle_id = k.vehicle_id;
+  IF n <> 3 THEN
+    RAISE EXCEPTION 'FAIL D8: % tasks open and citing their unit''s schedule, expected 3', n;
+  END IF;
+  SELECT string_agg(v.fleet_number || ':' || ((k.due_at AT TIME ZONE tz)::date - h), ',' ORDER BY v.fleet_number)
+    INTO got
+    FROM app.inspection_task k JOIN app.vehicle v ON v.tenant_id = k.tenant_id AND v.id = k.vehicle_id;
+  IF got IS DISTINCT FROM 'HORSE:0,LINK12:4,LINK6:-3' THEN
+    RAISE EXCEPTION 'FAIL D8: the tasks fall due %, in days from the load day', got;
+  END IF;
+  SELECT count(*) FILTER (WHERE due_at + interval '1 microsecond' = (((due_at AT TIME ZONE tz)::date + 1)::timestamp AT TIME ZONE tz))
+    INTO n FROM app.inspection_task;
+  IF n <> 3 THEN
+    RAISE EXCEPTION 'FAIL D8: % tasks due at the last microsecond of their day, expected 3', n;
+  END IF;
+END $$;
+
+BEGIN;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  h date;
+  tz text;
+  n int;
+  got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT history_horizon, timezone INTO STRICT h, tz FROM app.tenant;
+  -- Lead's call 3: the nightly generator adds no task on top of the loaded ones.
+  n := app.generate_inspection_tasks(app.tenant_today(tz));
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL D8: the generator added % tasks', n;
+  END IF;
+  -- The horse's task reads overdue only once the tenant's day has ended, so
+  -- a check run after midnight still holds.
+  SELECT string_agg(v.fleet_number || ':' || k.overdue, ',' ORDER BY v.fleet_number)
+    INTO got
+    FROM app.v_inspection_task k JOIN app.vehicle v ON v.tenant_id = k.tenant_id AND v.id = k.vehicle_id;
+  IF got IS DISTINCT FROM format('HORSE:%s,LINK12:false,LINK6:true', (app.tenant_today(tz) > h)::text) THEN
+    RAISE EXCEPTION 'FAIL D8: overdue reads %', got;
+  END IF;
+  SELECT count(*) FILTER (WHERE scheduled AND covered) INTO n FROM app.unit_inspection_status(h);
+  IF n <> 3 THEN
+    RAISE EXCEPTION 'FAIL D8: % units scheduled and covered, expected 3', n;
+  END IF;
+END $$;
+ROLLBACK;
+
+-- 9. The 19/11/9 set raised as records, as 003_seed_fixture.sql raises the
+-- fixture tenants' (TYRE-510, TYRE-243).
+DO $$
+DECLARE
+  total int;
+  urgent int;
+  below int;
+  raised int;
+BEGIN
+  SELECT count(*), count(*) FILTER (WHERE e.severity = 'CRITICAL'), count(*) FILTER (WHERE r.code = 'FR-EXC-020'),
+         count(*) FILTER (WHERE e.state = 'RAISED')
+    INTO total, urgent, below, raised
+    FROM app.exception e JOIN app.exception_rule r ON r.id = e.rule_id;
+  IF (total, urgent, below, raised) IS DISTINCT FROM (19, 11, 9, 19) THEN
+    RAISE EXCEPTION 'FAIL D9: exception records %/%/%, % raised, expected 19/11/9, all raised', total, urgent, below, raised;
+  END IF;
+END $$;
+
 -- 10. Melusi's trip on the horse ends at the load instant and Demo Driver's
 -- opens then on the horse's rig, because U148 would refuse app.start_trip
 -- after the load (TYRE-510, Lead's call 7).
@@ -211,5 +319,28 @@ BEGIN
     RAISE EXCEPTION 'FAIL D10: the handover at % is not on the load day %', handover.started_at, h;
   END IF;
 END $$;
+
+-- U148 then holds Demo Driver's next trip on the horse's due tasks.
+BEGIN;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  driver uuid;
+  n int;
+  got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT id INTO STRICT driver FROM app.app_user WHERE subject = current_setting('demo.driver_subject')::uuid;
+  SELECT count(*) FILTER (WHERE app.task_driver_at(id, now()) = driver) INTO n FROM app.inspection_task;
+  IF n <> 3 THEN
+    RAISE EXCEPTION 'FAIL D10: Demo Driver holds % of the tasks, expected 3', n;
+  END IF;
+  SELECT string_agg(fleet_number, ',' ORDER BY walk_order) INTO got
+    FROM app.trip_start_blockers(md5('veh1')::uuid);
+  IF got IS DISTINCT FROM 'HORSE,LINK6' THEN
+    RAISE EXCEPTION 'FAIL D10: the horse''s trip is held by %, expected HORSE,LINK6', got;
+  END IF;
+END $$;
+ROLLBACK;
 
 \echo 'demo: all checks passed'

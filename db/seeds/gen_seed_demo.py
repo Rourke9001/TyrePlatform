@@ -12,6 +12,19 @@ SIGN_INS = (
     ("driver", "DRIVER", "Demo Driver", "DEMO-0002"),
     ("controller", "CONTROLLER", "Demo Controller", "DEMO-0003"),
 )
+# What a tryout needs that the fixture lacks (TYRE-510). The groups are the
+# owner's (Product questions 3), keyed by UNIT seq; the depots are the names
+# option A used on staging (c14629); every unit is inspected weekly
+# (FR-CFG-017), with its task due on the load day plus its days here (owner,
+# Product questions 2). New rows carry fixed ids, so a reset puts the same
+# ids back and the file stays deterministic.
+GROUPS = {"Long haul": ("demo-long-haul", (1, 2)), "Regional": ("demo-regional", (3,))}
+DEPOTS = (
+    ("demo-store", "Demo Tyre Store", "STORE"),
+    ("demo-retreaders", "Demo Retreaders", "RETREADER"),
+)
+SCHEDULE_INTERVAL_DAYS = 7
+TASK_DUE_IN_DAYS = {1: 0, 2: -3, 3: 4}
 SIGN_IN_VARIABLES = [
     f"demo_{stem}_{field}" for stem, *_ in SIGN_INS for field in ("subject", "email")
 ]
@@ -74,9 +87,11 @@ def demo_sql():
         "-- and is dated from when it loads, not when it was generated (TYRE-510).",
         f"SELECT app.tenant_today(timezone) - {LATEST_SHEET_DAYS_AGO} - app.tenant_today(timezone, '{LATEST_SHEET_AT}') AS demo_shift_days FROM app.tenant WHERE id = '{T}' \\gset",
         f"INSERT INTO app.display_code_counter (tenant_id,prefix) VALUES ('{T}','DEMO');",
-        # A freshly loaded demonstration tenant shows the unit form's group
-        # picker (U147 B24); the fixture has no group.
-        f"INSERT INTO app.operating_group (tenant_id,name) VALUES ('{T}','Long haul'),('{T}','Regional');",
+        "INSERT INTO app.operating_group (id,tenant_id,name) VALUES "
+        + ",".join(
+            f"(md5('{key}')::uuid,'{T}','{name}')" for name, (key, _) in GROUPS.items()
+        )
+        + ";",
         "",
     ]
     L.extend(baseline_lines(T))
@@ -102,6 +117,43 @@ def demo_sql():
         "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at,started_by,combination_id) VALUES"
         f" (md5('demo-trip')::uuid,'{T}',md5('veh1')::uuid,md5('demo-driver')::uuid,now(),md5('demo-controller')::uuid,md5('comb1')::uuid);"
     )
+    L.append(
+        "INSERT INTO app.depot (id,tenant_id,name,type) VALUES "
+        + ",".join(
+            f"(md5('{key}')::uuid,'{T}','{name}','{kind}')"
+            for key, name, kind in DEPOTS
+        )
+        + ";"
+    )
+    for key, seqs in GROUPS.values():
+        units = ",".join(f"md5('veh{seq}')::uuid" for seq in seqs)
+        L.append(
+            f"UPDATE app.vehicle SET operating_group_id = md5('{key}')::uuid WHERE tenant_id = '{T}' AND id IN ({units});"
+        )
+    L.append(
+        "INSERT INTO app.inspection_schedule (id,tenant_id,vehicle_id,interval_days) VALUES "
+        + ",".join(
+            f"(md5('demo-schedule{seq}')::uuid,'{T}',md5('veh{seq}')::uuid,{SCHEDULE_INTERVAL_DAYS})"
+            for seq in TASK_DUE_IN_DAYS
+        )
+        + ";"
+    )
+    # The tasks are rows citing their schedules, so the nightly generator adds
+    # none on top (Lead's call 3, 000060:1345). Each is due at the last
+    # microsecond of its day where the fleet is, app.create_inspection_task's
+    # convention (000038:108).
+    for seq, days in TASK_DUE_IN_DAYS.items():
+        after = days + 1
+        sign = "+" if after >= 0 else "-"
+        L.append(
+            "INSERT INTO app.inspection_task (id,tenant_id,schedule_id,vehicle_id,due_at,state)"
+            f" SELECT md5('demo-task{seq}')::uuid,'{T}',md5('demo-schedule{seq}')::uuid,md5('veh{seq}')::uuid,"
+            f"((app.tenant_today(t.timezone) {sign} {abs(after)})::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond','OPEN'"
+            f" FROM app.tenant t WHERE t.id = '{T}';"
+        )
+    # The file is loaded on its own, so it raises its own exception records,
+    # as 003_seed_fixture.sql does for the fixture tenants (TYRE-243).
+    L.append("DO $$ BEGIN PERFORM app.evaluate_exceptions(); END $$;")
     L.append("COMMIT;")
     return "\n".join(L) + "\n"
 
