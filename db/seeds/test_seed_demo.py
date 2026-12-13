@@ -10,6 +10,12 @@ from gen_seed_fixture import FIXTURE, LATEST_SHEET_AT, T, fixture_body
 BAC = re.compile(r"BAC|Bac|\bbac\b")
 DATE = re.compile(r"'(\d{4}-\d{2}-\d{2}[^']*)'")
 SHIFTED = re.compile(r"::(date|timestamp|timestamptz) \+ :demo_shift_days\b")
+EMAIL = re.compile(r"[\w.+-]+@[\w.-]+")
+SIGN_IN_VARIABLES = [
+    f"demo_{stem}_{field}"
+    for stem in ("admin", "driver", "controller")
+    for field in ("subject", "email")
+]
 
 
 class DemoTenant(unittest.TestCase):
@@ -102,6 +108,66 @@ class DemoTenant(unittest.TestCase):
         fixture = "\n".join(fixture_body(FIXTURE, others=True))
         self.assertNotIn("demo_shift_days", fixture)
         self.assertIn(f"'{LATEST_SHEET_AT}'", fixture)
+
+    def test_sign_ins_come_from_variables(self):
+        begin = self.sql.index("BEGIN;")
+        for var in SIGN_IN_VARIABLES:
+            self.assertEqual(self.sql.count(f":'{var}'"), 1, var)
+            self.assertLess(begin, self.sql.index(f":'{var}'"), var)
+        emails = EMAIL.findall(self.sql)
+        self.assertGreater(len(emails), 0)
+        for email in emails:
+            self.assertTrue(email.endswith("@example.invalid"), email)
+
+    def test_sign_in_guard_runs_before_begin(self):
+        begin = self.lines.index("BEGIN;")
+        guard = self.lines.index("\\if :demo_sign_ins_given")
+        self.assertLess(guard, begin)
+        self.assertLess(
+            self.sql.index("needs the sign-in values"), self.sql.index("BEGIN;")
+        )
+        given = [
+            line
+            for line in self.lines
+            if line.endswith("\\gset") and "demo_sign_ins_given" in line
+        ]
+        self.assertEqual(len(given), 1)
+        for var in SIGN_IN_VARIABLES:
+            self.assertIn(f":{{?{var}}}", given[0], var)
+
+    def test_horse_handed_over_at_the_load(self):
+        trip1 = [line for line in self.lines if "md5('trip1')::uuid" in line]
+        self.assertEqual(len(trip1), 1)
+        self.assertTrue(
+            trip1[0].endswith(
+                ",now(),md5('controller1')::uuid,md5('demo-controller')::uuid);"
+            ),
+            trip1[0],
+        )
+        handover = [
+            i for i, line in enumerate(self.lines) if "md5('demo-trip')" in line
+        ]
+        self.assertEqual(len(handover), 1)
+        line = self.lines[handover[0]]
+        for want in (
+            "md5('demo-driver')::uuid",
+            "now()",
+            "md5('demo-controller')::uuid",
+            "md5('comb1')::uuid",
+        ):
+            self.assertIn(want, line)
+        self.assertGreater(handover[0], self.lines.index(trip1[0]))
+        users = next(
+            i
+            for i, line in enumerate(self.lines)
+            if line.startswith("INSERT INTO app.app_user ") and ":'demo_" in line
+        )
+        first_trip = next(
+            i
+            for i, line in enumerate(self.lines)
+            if line.startswith("INSERT INTO app.trip ")
+        )
+        self.assertLess(users, first_trip)
 
 
 if __name__ == "__main__":
