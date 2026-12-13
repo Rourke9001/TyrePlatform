@@ -134,3 +134,194 @@ REVOKE ALL ON FUNCTION app.odometer_bounds(uuid, uuid, date, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.odometer_bounds(uuid, uuid, date, jsonb) TO app_rw;
 REVOKE ALL ON FUNCTION app.capture_odometer(uuid, date, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.capture_odometer(uuid, date, boolean) TO app_rw;
+
+-- Where a reading on p_day of p_km fits a unit's odometer history, with
+-- p_file's rows merged in, classified against app.odometer_bounds. DR-020's
+-- trigger, the import and manual entry all ask this, so each refuses exactly
+-- what the others refuse (DR-020, BR-INS-002, U310): BELOW the floor, ABOVE
+-- the next day's lowest, a CLIMB over the plausible maximum, and a
+-- NEXT_CLIMB to the next day's lowest, the reading next in time, faster than
+-- that day's ceiling (U311). prev_* is the floor, which the manual form's
+-- confirm step names.
+CREATE OR REPLACE FUNCTION app.odometer_fit(p_tenant uuid, p_vehicle uuid, p_day date, p_km bigint,
+                                            p_file jsonb DEFAULT '[]')
+RETURNS TABLE (clash text, other_day date, other_km bigint, other_source text, other_line int,
+               ceiling_km int, prev_day date, prev_km bigint, prev_source text)
+LANGUAGE plpgsql STABLE
+SET search_path = app, pg_temp AS $$
+BEGIN
+  RETURN QUERY
+  SELECT x.cl,
+         CASE x.cl WHEN 'BELOW' THEN b.floor_day WHEN 'CLIMB' THEN b.base_day
+                   WHEN 'ABOVE' THEN b.next_day WHEN 'NEXT_CLIMB' THEN b.next_day END,
+         CASE x.cl WHEN 'BELOW' THEN b.floor_km WHEN 'CLIMB' THEN b.base_km
+                   WHEN 'ABOVE' THEN b.next_low_km WHEN 'NEXT_CLIMB' THEN b.next_low_km END,
+         CASE x.cl WHEN 'BELOW' THEN b.floor_source WHEN 'CLIMB' THEN b.base_source
+                   WHEN 'ABOVE' THEN b.next_low_source WHEN 'NEXT_CLIMB' THEN b.next_low_source END,
+         CASE x.cl WHEN 'BELOW' THEN b.floor_line WHEN 'CLIMB' THEN b.base_line
+                   WHEN 'ABOVE' THEN b.next_low_line WHEN 'NEXT_CLIMB' THEN b.next_low_line END,
+         CASE x.cl WHEN 'NEXT_CLIMB' THEN b.next_ceiling_km ELSE b.ceiling_km END,
+         b.floor_day, b.floor_km, b.floor_source
+    FROM app.odometer_bounds(p_tenant, p_vehicle, p_day, p_file) b
+   CROSS JOIN LATERAL (
+     SELECT CASE WHEN p_km < b.floor_km THEN 'BELOW'
+                 WHEN p_km > b.next_low_km THEN 'ABOVE'
+                 WHEN p_km > b.max_km THEN 'CLIMB'
+                 WHEN b.next_low_km - p_km > b.next_ceiling_km::bigint * GREATEST(1, b.next_day - p_day) THEN 'NEXT_CLIMB'
+            END AS cl) x;
+END $$;
+
+-- DR-020's trigger refuses what app.odometer_fit classifies as a clash, so
+-- it refuses exactly what the import and manual entry refuse. The refusals
+-- carry their own SQLSTATEs so app.submit_inspection can contain a timeline
+-- refusal (FR-INS-020: it never blocks the inspection) without swallowing an
+-- FK violation or a serialisation failure on the same INSERT.
+--   TY001 monotonicity: this reading contradicts one already on the timeline
+--   TY002 plausibility: a climb to or from it exceeds the tenant ceiling
+CREATE OR REPLACE FUNCTION app.check_odometer_plausible() RETURNS trigger
+LANGUAGE plpgsql SET search_path = app, pg_temp AS $$
+DECLARE
+  f record;
+BEGIN
+  SELECT * INTO f FROM app.odometer_fit(NEW.tenant_id, NEW.vehicle_id, NEW.reading_date, NEW.odometer_km);
+  CASE f.clash
+    WHEN 'BELOW' THEN
+      RAISE EXCEPTION 'odometer went backwards for vehicle % (% km on %, % km on %)',
+        NEW.vehicle_id, f.other_km, f.other_day, NEW.odometer_km, NEW.reading_date
+        USING ERRCODE = 'TY001';
+    WHEN 'ABOVE' THEN
+      RAISE EXCEPTION 'odometer reading % km on % for vehicle % exceeds later reading % km on %',
+        NEW.odometer_km, NEW.reading_date, NEW.vehicle_id, f.other_km, f.other_day
+        USING ERRCODE = 'TY001';
+    WHEN 'CLIMB' THEN
+      RAISE EXCEPTION 'implausible distance for vehicle %: % km on % is % km in % day(s) from % km on %; the ceiling is % km a day',
+        NEW.vehicle_id, NEW.odometer_km, NEW.reading_date, NEW.odometer_km - f.other_km,
+        NEW.reading_date - f.other_day, f.other_km, f.other_day, f.ceiling_km
+        USING ERRCODE = 'TY002';
+    WHEN 'NEXT_CLIMB' THEN
+      RAISE EXCEPTION 'implausible distance for vehicle %: % km on % leaves % km in % day(s) to % km on %; the ceiling is % km a day',
+        NEW.vehicle_id, NEW.odometer_km, NEW.reading_date, f.other_km - NEW.odometer_km,
+        f.other_day - NEW.reading_date, f.other_km, f.other_day, f.ceiling_km
+        USING ERRCODE = 'TY002';
+    ELSE
+      NULL;
+  END CASE;
+  RETURN NEW;
+END $$;
+
+-- Every row of an odometer sheet file with what the load does with it, by
+-- spec D2 items 4 to 6 (FR-IMP-014). A trailer's odometer_km is ignored, as
+-- a keyer copies the horse's down the sheet (BR-FIT-004, FR-INS-064).
+CREATE OR REPLACE FUNCTION app.odometer_import_rows(p_text text)
+RETURNS TABLE (line_no int, vehicle_id uuid, fleet_number text, reading_date date, odometer_km bigint,
+               outcome text, column_name text, problem text)
+LANGUAGE plpgsql STABLE
+SET search_path = app, pg_temp AS $$
+DECLARE
+  tid constant uuid := app.current_tenant_id();
+BEGIN
+  RETURN QUERY
+  WITH s AS (
+    SELECT * FROM app.import_sheet_rows(p_text, ARRAY['odometer_km'])
+  ),
+  -- DR-009: whole kilometres, digits only, and within a bigint.
+  r AS (
+    SELECT s.line_no AS ln, s.vehicle_id AS veh, s.fleet_number AS fleet, s.has_odometer AS has_odo,
+           s.sheet_date AS day, s.vals[1] AS km_text,
+           CASE WHEN s.problem IS NOT NULL THEN s.column_name
+                WHEN s.has_odometer AND s.vals[1] <> '' AND s.vals[1] !~ '^[0-9]{1,18}$' THEN 'odometer_km' END AS col,
+           CASE WHEN s.problem IS NOT NULL THEN s.problem
+                WHEN s.has_odometer AND s.vals[1] <> '' AND s.vals[1] !~ '^[0-9]{1,18}$'
+                THEN format('odometer_km %L is not a whole number of kilometres; write digits only', s.vals[1])
+           END AS prob
+      FROM s
+  ),
+  g AS (
+    SELECT r.veh, r.day, min(r.fleet) AS fleet, min(r.ln) AS first_line, bool_or(r.prob IS NOT NULL) AS has_prob,
+           array_agg(DISTINCT r.km_text::bigint ORDER BY r.km_text::bigint)
+             FILTER (WHERE r.prob IS NULL AND r.km_text <> '') AS kms
+      FROM r
+     WHERE r.veh IS NOT NULL AND r.day IS NOT NULL AND r.has_odo
+     GROUP BY r.veh, r.day
+  ),
+  -- The day's own history: the same km is on record; another km is a clash.
+  d AS (
+    SELECT g.*, (g.kms)[1] AS km,
+           CASE WHEN g.has_prob THEN 'REFUSED'
+                WHEN g.kms IS NULL THEN 'BLANK'
+                WHEN cardinality(g.kms) > 1 THEN 'MULTI'
+                WHEN EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+                              WHERE o.tenant_id = tid AND o.vehicle_id = g.veh AND o.reading_date = g.day
+                                AND o.odometer_km = (g.kms)[1]) THEN 'ON_RECORD'
+                WHEN EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+                              WHERE o.tenant_id = tid AND o.vehicle_id = g.veh AND o.reading_date = g.day) THEN 'DAY'
+                ELSE 'FIT'
+           END AS st
+      FROM g
+  ),
+  v AS (
+    SELECT d.veh, d.day, d.km, d.st,
+           CASE d.st
+             WHEN 'MULTI' THEN
+               format('%s on %s has %s different odometers in this file (%s); one sheet gives one reading',
+                      d.fleet, to_char(d.day, 'DD Mon YYYY'), cardinality(d.kms),
+                      (SELECT string_agg(to_char(k, 'FM9,999,999,999,999,999,990'), ', ' ORDER BY k)
+                         FROM unnest(d.kms) k))
+             WHEN 'DAY' THEN
+               (SELECT format('%s already has %s on record, and this file gives %s km', d.fleet,
+                              app.odometer_reading_words(o.odometer_km, o.reading_date, o.source::text),
+                              to_char(d.km, 'FM9,999,999,999,999,999,990'))
+                  FROM app.vehicle_odometer_reading o
+                 WHERE o.tenant_id = tid AND o.vehicle_id = d.veh AND o.reading_date = d.day
+                 ORDER BY o.odometer_km DESC, o.source::text LIMIT 1)
+             WHEN 'FIT' THEN
+               CASE f.clash
+                 WHEN 'BELOW' THEN
+                   format('%s km on %s is below the reading before it, %s', to_char(d.km, 'FM9,999,999,999,999,999,990'),
+                          to_char(d.day, 'DD Mon YYYY'),
+                          app.odometer_reading_words(f.other_km, f.other_day, f.other_source, f.other_line))
+                 WHEN 'ABOVE' THEN
+                   format('%s km on %s is above the reading after it, %s', to_char(d.km, 'FM9,999,999,999,999,999,990'),
+                          to_char(d.day, 'DD Mon YYYY'),
+                          app.odometer_reading_words(f.other_km, f.other_day, f.other_source, f.other_line))
+                 WHEN 'CLIMB' THEN
+                   format('%s km on %s climbs %s km in %s from %s; this fleet''s ceiling is %s km a day',
+                          to_char(d.km, 'FM9,999,999,999,999,999,990'), to_char(d.day, 'DD Mon YYYY'),
+                          to_char(d.km - f.other_km, 'FM9,999,999,999,999,999,990'),
+                          CASE WHEN d.day - f.other_day = 1 THEN '1 day' ELSE (d.day - f.other_day) || ' days' END,
+                          app.odometer_reading_words(f.other_km, f.other_day, f.other_source, f.other_line),
+                          to_char(f.ceiling_km, 'FM9,999,999,999,999,999,990'))
+                 WHEN 'NEXT_CLIMB' THEN
+                   format('%s km on %s leaves %s km in %s to the reading after it, %s; this fleet''s ceiling is %s km a day',
+                          to_char(d.km, 'FM9,999,999,999,999,999,990'), to_char(d.day, 'DD Mon YYYY'),
+                          to_char(f.other_km - d.km, 'FM9,999,999,999,999,999,990'),
+                          CASE WHEN f.other_day - d.day = 1 THEN '1 day' ELSE (f.other_day - d.day) || ' days' END,
+                          app.odometer_reading_words(f.other_km, f.other_day, f.other_source, f.other_line),
+                          to_char(f.ceiling_km, 'FM9,999,999,999,999,999,990'))
+               END
+           END AS msg
+      FROM d
+      -- The commit inserts in date order, so the trigger judges each row
+      -- against the history and the file's earlier rows alone, and this
+      -- check sees the same (DR-020).
+      LEFT JOIN LATERAL app.odometer_fit(
+             tid, d.veh, d.day, d.km,
+             (SELECT COALESCE(jsonb_agg(jsonb_build_object('day', o.day, 'km', o.km, 'line', o.first_line)), '[]')
+                FROM d o WHERE o.veh = d.veh AND o.st = 'FIT' AND o.day < d.day)) f ON d.st = 'FIT'
+  )
+  SELECT r.ln, r.veh, r.fleet, r.day,
+         CASE WHEN v.st IN ('ON_RECORD', 'FIT') THEN v.km END,
+         CASE WHEN r.prob IS NOT NULL THEN 'REFUSED'
+              WHEN r.veh IS NOT NULL AND NOT r.has_odo THEN 'NO_ODOMETER'
+              WHEN v.st = 'BLANK' THEN 'BLANK'
+              WHEN v.st = 'ON_RECORD' THEN 'ON_RECORD'
+              WHEN v.st = 'FIT' AND v.msg IS NULL THEN 'LOAD'
+              ELSE 'REFUSED'
+         END,
+         CASE WHEN r.prob IS NOT NULL THEN r.col
+              WHEN v.msg IS NOT NULL AND (v.st <> 'MULTI' OR r.km_text <> '') THEN 'odometer_km' END,
+         CASE WHEN r.prob IS NOT NULL THEN r.prob
+              WHEN v.msg IS NOT NULL AND (v.st <> 'MULTI' OR r.km_text <> '') THEN v.msg END
+    FROM r
+    LEFT JOIN v ON v.veh = r.veh AND v.day = r.day AND r.has_odo;
+END $$;

@@ -214,7 +214,10 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
 - The UNIQUE key `(tenant_id, vehicle_id, reading_date, source)` holds one
   reading per source per day.
 - `odometer_plausibility` (000021) checks each insert for order and the
-  daily ceiling against the rows committed when it runs. Before it,
+  daily ceiling against the rows committed when it runs. It asks
+  `app.odometer_fit`, which classifies against `app.odometer_bounds`
+  (000081), so it refuses exactly what the import and manual entry refuse.
+  Before it,
   `odometer_history_queued` (000080) writes the unit's `app.vehicle` row, so
   every writer on one unit, in every role, waits for the one before it to
   commit and then checks against its reading (U295, TYRE-505). That write
@@ -224,7 +227,9 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
 - The rule that a day holds one reading whatever its source belongs to
   `app.record_odometer_reading` alone. A submit, or a raw
   `app_login` insert under another source, can still put a second reading
-  on the day, a tie the trigger and `app.odometer_fit` tolerate.
+  on the day, refused below the day's highest (U310). The next day's climb
+  runs from the day's highest, and a reading's climb to the day after runs
+  to that day's lowest (U311).
 - Two concurrent manual entries for one unit and day queue on the unit's
   row, so the second is refused in `TY037`'s words. Only a caller that
   skips the route's lock can still meet the key's 409 `conflict`.

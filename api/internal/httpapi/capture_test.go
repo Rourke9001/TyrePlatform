@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -738,9 +739,10 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 }
 
 // The unique key admits one reading per source per day, so two sources can
-// share the last date. An odometer only rises, so the higher one is the later
-// reading. The higher is planted first, so a pick in insertion order or its
-// reverse would each serve the wrong one in one of the two runs.
+// share the last date. A second reading below one already on its day is
+// refused (U310), so the higher is the later, and the run that plants the
+// higher first sees the lower refused TY001. The other run serves the higher
+// as the last reading and as the climb base, a tied day's highest (U311).
 func TestCaptureContextServesTheHigherOfTwoReadingsOnOneDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -758,6 +760,12 @@ func TestCaptureContextServesTheHigherOfTwoReadingsOnOneDay(t *testing.T) {
 					   (tenant_id, vehicle_id, reading_date, odometer_km, source)
 					 VALUES ($1, $2, (now() AT TIME ZONE 'UTC')::date - 2, $3, $4)`,
 					tenantID, vehicleID, km, []string{"MANUAL", "FUEL_RECORD"}[i])
+				if i == 1 && km < order[0] {
+					var pgErr *pgconn.PgError
+					require.ErrorAs(t, err, &pgErr, "a lower second reading on the day was written")
+					require.Equal(t, "TY001", pgErr.Code, pgErr.Message)
+					continue
+				}
 				require.NoError(t, err)
 			}
 
