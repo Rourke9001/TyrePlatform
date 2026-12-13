@@ -300,9 +300,7 @@ tenant, created at TYRE-321's live onboarding (U139).
 Safari. TYRE-381's sign-in on a weak signal (comment 14137); TYRE-154's
 install checks (#234, closed on 20 Nov with them owed, comment 14331); and
 #282's photo button, which opens the camera, with a submit that goes
-through while an upload is pending (TYRE-448 comment 14573). Also TYRE-507's staging steps: the alert's platform apply, its
-firing check and the request-id check (`docs/runbooks/environment-release.md`,
-The API error alert). The staging
+through while an upload is pending (TYRE-448 comment 14573). The staging
 release log on Confluence page 10682399 stops at 000074 (v25); staging
 itself is at 000080, migrated by its own deploys (#275, U280).
 
