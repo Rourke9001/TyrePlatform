@@ -125,6 +125,15 @@
 -- one INSERT, as P8 disables its trigger, and probes the floor and the
 -- trigger as app_login (TYRE-509, U310).
 --
+-- P52 stages a raised ceiling a second back, as P42 stages its key, since a
+-- row dated now() is in force only from the next transaction and a
+-- configuration change commits on its own (U131), and writes a climb over
+-- the seeded ceiling as app_login (TYRE-509, suite 29).
+--
+-- P53 sets BAC's horizon and two backdated ceilings, as P47 does, plants a
+-- reading as postgres, and probes the import as app_login against a ceiling
+-- lowered between a file's rows (TYRE-509).
+--
 -- P54 stages a malformed window and a malformed ceiling a second back, which
 -- only a raw app_rw configuration insert can write (U282), as P42 stages its
 -- key, and probes the bounds and the trigger as app_login (TYRE-509).
@@ -3383,10 +3392,10 @@ END $$;
 ROLLBACK TO SAVEPOINT p47;
 
 -- P47c. Beside a day holding two sources' readings: below against its
--- higher, the climb from its lower, above against the later day's lower,
--- the climb up to the later day's higher at that day's ceiling, and what
--- passes the trigger accepts. 06-28's 60,000 km to 01 Aug is over 1,600 a
--- day but not over the 2,000 in force there.
+-- higher, the climb from its higher too (U311), above against the later
+-- day's lower, the climb up to the later day's lower at that day's ceiling,
+-- and what passes the trigger accepts. 06-28's 60,000 km to 01 Aug is over
+-- 1,600 a day but not over the 2,000 in force there.
 DO $$
 DECLARE c record; got text; n int;
 BEGIN
@@ -3396,12 +3405,14 @@ BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
   FOR c IN SELECT * FROM (VALUES
     ('HORSE,2026-05-02,150300', 'is below the reading before it, 150,400 km on 01 May 2026, from a fuel record'),
-    ('HORSE,2026-05-02,151700', 'climbs 1,700 km in 1 day from 150,000 km on 01 May 2026, from a logbook'),
+    ('HORSE,2026-05-02,152100', 'climbs 1,700 km in 1 day from 150,400 km on 01 May 2026, from a fuel record'),
     ('HORSE,2026-04-15,150200', 'is above the reading after it, 150,000 km on 01 May 2026, from a logbook'),
-    ('HORSE,2026-04-30,148500', 'leaves 1,900 km in 1 day to the reading after it, 150,400 km on 01 May 2026, from a fuel record; this fleet''s ceiling is 1,600 km a day'),
+    ('HORSE,2026-04-30,148300', 'leaves 1,700 km in 1 day to the reading after it, 150,000 km on 01 May 2026, from a logbook; this fleet''s ceiling is 1,600 km a day'),
     ('HORSE,2026-07-31,240000', 'leaves 10,000 km in 1 day to the reading after it, 250,000 km on 01 Aug 2026, from a logbook; this fleet''s ceiling is 2,000 km a day'),
     ('HORSE,2026-06-28,190000', NULL),
-    ('HORSE,2026-05-02,151600', NULL)) v(r, want)
+    ('HORSE,2026-05-02,151600', NULL),
+    ('HORSE,2026-05-02,151700', NULL),
+    ('HORSE,2026-04-30,148500', NULL)) v(r, want)
   LOOP
     SELECT string_agg(p.problem, ' / ') INTO got FROM app.odometer_import_problems(pg_temp.p47_one(c.r)) p;
     IF c.want IS NULL AND got IS NOT NULL OR c.want IS NOT NULL AND position(c.want IN COALESCE(got, '')) = 0 THEN
@@ -3412,7 +3423,7 @@ BEGIN
   IF n IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'FAIL P47c: the reading beside the tied day loaded %, not 1', n;
   END IF;
-  RAISE NOTICE 'PASS  P47c beside a tied day the pre-check takes the stricter neighbour, a row too far below the reading after it is refused at that reading''s ceiling, and the trigger accepts what it passes';
+  RAISE NOTICE 'PASS  P47c beside a tied day the pre-check measures below and the climb from its higher reading, above and the climb to the later day from its lower, at that day''s ceiling, and the trigger accepts what it passes';
 END $$;
 ROLLBACK TO SAVEPOINT p47;
 
@@ -3715,6 +3726,81 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== P52. TYRE-509, suite 29: the odometer ceiling is tenant configuration, so raised to 6000 a climb of 5000 km in one day is written (DR-020, FR-INS-033, rule 5; as BAC, rolled back) (staged here: the ceiling dated before the write''s now())'
+BEGIN;
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'odometer_max_daily_km', '6000', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  veh constant uuid := md5('veh1')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P52: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  IF (SELECT t.tgenabled FROM pg_trigger t
+       WHERE t.tgrelid = 'app.configuration'::regclass AND t.tgname = 'configuration_not_backdated') IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION 'FAIL P52: configuration_not_backdated did not come back enabled';
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, veh, u, 100000, 'MANUAL');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, veh, u + 1, 105000, 'MANUAL');
+  IF NOT EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+                  WHERE o.vehicle_id = veh AND o.reading_date = u + 1 AND o.odometer_km = 105000) THEN
+    RAISE EXCEPTION 'FAIL P52: the climb of 5000 km under a ceiling of 6000 was not written';
+  END IF;
+  RAISE NOTICE 'PASS  P52 raised to 6000, the ceiling lets a climb of 5000 km in one day through';
+END $$;
+ROLLBACK;
+
+\echo '== P53. TYRE-509: the import judges each file row against the history and the file''s earlier rows, as its commit''s trigger does, so a row the trigger would refuse is reported, not loaded (DR-020, FR-IMP-014; as BAC, rolled back) (staged here: BAC''s horizon and two backdated ceilings)'
+BEGIN;
+UPDATE app.tenant SET history_horizon = '2026-10-21' WHERE id = '11111111-1111-1111-1111-111111111111';
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'odometer_max_daily_km', '2000', TIMESTAMPTZ '2026-06-01 00:00+00'),
+       ('11111111-1111-1111-1111-111111111111', 'odometer_max_daily_km', '1000', TIMESTAMPTZ '2026-06-10 00:00+00');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+VALUES ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, '2026-06-10', 103000, 'LOGBOOK');
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  file constant text := 'fleet_number,inspection_date,odometer_km' || E'\n' || 'HORSE,2026-06-08,100000'
+                        || E'\n' || 'HORSE,2026-06-09,102000';
+  got text; n int;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P53: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  -- 06-09 climbs 2,000 km from 06-08 at 2,000 a day, and leaves 1,000 to
+  -- 06-10 at 1,000. 06-08 alone leaves 3,000 in 2 days to 06-10, which the
+  -- commit's trigger judges before 06-09 is written.
+  SELECT count(*), string_agg(p.line_no || ': ' || p.problem, ' / ') INTO n, got
+    FROM app.odometer_import_problems(file) p;
+  IF n <> 1 OR position('2: 100,000 km on 08 Jun 2026 leaves 3,000 km in 2 days to the reading after it, 103,000 km on 10 Jun 2026, from a logbook; this fleet''s ceiling is 1,000 km a day' IN got) = 0 THEN
+    RAISE EXCEPTION 'FAIL P53: the dry run reports % problems: %', n, COALESCE(got, 'none');
+  END IF;
+  got := pg_temp.t76_try('SELECT app.odometer_import_commit(' || quote_literal(file) || ')');
+  IF got NOT LIKE 'TY038 %' THEN
+    RAISE EXCEPTION 'FAIL P53: the commit answered %, not TY038', got;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+              WHERE o.vehicle_id = md5('veh1')::uuid AND o.source = 'IMPORT') THEN
+    RAISE EXCEPTION 'FAIL P53: the refused file wrote an IMPORT row';
+  END IF;
+  RAISE NOTICE 'PASS  P53 a file row its commit''s trigger would refuse is reported on its line, and the file loads nothing';
+END $$;
+ROLLBACK;
+
 \echo '== P54. TYRE-509: a malformed window or ceiling reads as absent, never as an error, so the rate is withheld and the climb checks stand down (FR-INS-020, DR-020, rule 5; as BAC and Second Fleet, rolled back) (staged here: two malformed rows a second back)'
 BEGIN;
 ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
@@ -3755,7 +3841,14 @@ BEGIN
   IF got IS DISTINCT FROM 'null' THEN
     RAISE EXCEPTION 'FAIL P54: under a ceiling of 1600.5 the ceiling reads %', got;
   END IF;
-  RAISE NOTICE 'PASS  P54 a malformed window withholds the rate and a malformed ceiling reads as none';
+  -- 40,000 km in a day, judged today, when the malformed ceiling is in
+  -- force: written, since it stands the climb checks down as an absent one
+  -- does.
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (t2, md5('t2veh1')::uuid, u - 1, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (t2, md5('t2veh1')::uuid, u, 140000, 'LOGBOOK');
+  RAISE NOTICE 'PASS  P54 a malformed window withholds the rate, and a malformed ceiling reads as none and lets a climb of 40,000 km in a day through';
 END $$;
 ROLLBACK;
 

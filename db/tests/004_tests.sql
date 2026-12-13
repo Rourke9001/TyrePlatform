@@ -3248,15 +3248,13 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 29. Odometer ceiling is tenant configuration, and refusals are trappable (DR-020, FR-INS-033)'
--- Transaction-scoped: the probe readings and the raised ceiling both roll
--- back (DR-018 leaves the app role no DELETE on the timeline).
+\echo '== 29. Odometer refusals are trappable at the seeded ceiling (DR-020, FR-INS-033; 005 P52 holds a raised ceiling)'
+-- Transaction-scoped: the probe readings roll back (DR-018 leaves the app
+-- role no DELETE on the timeline).
 BEGIN;
 DO $$
 DECLARE
   t_id  constant uuid := '11111111-1111-1111-1111-111111111111';
-  -- The ceiling is read at the start of the day after the reading
-  -- (000021:28), which follows now(), so a row dated now() governs both days.
   d1    constant date := (now() AT TIME ZONE 'UTC')::date;
   d2    constant date := d1 + 1;
   v_id  uuid;
@@ -3279,8 +3277,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL: a backwards odometer did not raise TY001 (got %)', COALESCE(got, 'no error');
   END IF;
 
-  -- the ceiling is configuration, not a constant: 5000 km in one day is
-  -- refused at the seeded 1600 and accepted once the tenant raises it
+  -- 5000 km in one day is refused at the seeded 1600
   got := NULL;
   BEGIN
     INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
@@ -3291,13 +3288,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL: an implausible odometer did not raise TY002 (got %)', COALESCE(got, 'no error');
   END IF;
 
-  INSERT INTO app.configuration (tenant_id, key, value)
-  VALUES (t_id, 'odometer_max_daily_km', '6000'::jsonb);
-
-  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
-  VALUES (t_id, v_id, d2, 105000, 'MANUAL');
-
-  RAISE NOTICE 'PASS  the odometer ceiling is tenant configuration and its refusals carry TY001/TY002';
+  RAISE NOTICE 'PASS  the odometer refusals carry TY001/TY002 at the seeded ceiling';
 END $$;
 ROLLBACK;
 
@@ -22609,8 +22600,8 @@ BEGIN
   PERFORM pg_temp.t94_says('94d above', format('SELECT app.check_odometer_reading(%L, %L, 121000)', veh, today - 15),
                            format('That is above the reading after it: 120,000 km on %s, from a logbook.',
                                   to_char(today - 10, 'DD Mon YYYY')));
-  PERFORM pg_temp.t94_says('94d climb', format('SELECT app.check_odometer_reading(%L, %L, 112000)', veh, today - 19),
-                           format('That is 2,000 km in 1 day since 110,000 km on %s, from a logbook; this fleet allows 1,600 km a day.',
+  PERFORM pg_temp.t94_says('94d climb', format('SELECT app.check_odometer_reading(%L, %L, 112400)', veh, today - 19),
+                           format('That is 2,000 km in 1 day since 110,400 km on %s, from a fuel record; this fleet allows 1,600 km a day.',
                                   to_char(today - 20, 'DD Mon YYYY')));
   PERFORM pg_temp.t94_says('94d no day', format('SELECT app.record_odometer_reading(%L, NULL, 1)', veh),
                            'A reading needs a day and an odometer of zero or more.');
@@ -22635,7 +22626,8 @@ BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   RAISE NOTICE 'PASS  94d a manual reading checks against the reading before its own day, each refusal names its clash, and the write is MANUAL by the actor';
 
-  -- 94e. Beside a day with two sources' readings, the climb from the lower.
+  -- 94e. Beside a day with two sources' readings, the climb runs from the
+  -- tied day's higher reading (U311).
   PERFORM app.record_odometer_reading(veh, today - 19, 111600);
   IF NOT EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
                   WHERE o.vehicle_id = veh AND o.reading_date = today - 19 AND o.odometer_km = 111600) THEN
@@ -22821,6 +22813,26 @@ BEGIN
     'rate ' || COALESCE(c.rate_km_per_day::text, '-'));
 END $fn$;
 
+-- odometer_fit's clash for a reading, then what the trigger answers when
+-- the reading is written, the write undone either way.
+CREATE FUNCTION pg_temp.t96_write(p_veh uuid, p_day date, p_km bigint) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE fit text; st text;
+BEGIN
+  SELECT f.clash INTO fit FROM app.odometer_fit(app.current_tenant_id(), p_veh, p_day, p_km) f;
+  BEGIN
+    INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+    VALUES (app.current_tenant_id(), p_veh, p_day, p_km, 'TELEMATICS');
+    RAISE EXCEPTION USING ERRCODE = 'T9600';
+  EXCEPTION
+    WHEN SQLSTATE 'T9600' THEN st := 'ok';
+    WHEN SQLSTATE 'TY001' THEN st := 'TY001';
+    WHEN SQLSTATE 'TY002' THEN st := 'TY002';
+  END;
+  RETURN COALESCE(fit, '-') || '/' || st;
+END $fn$;
+
 \echo '== 96b. the new routines are invoker functions app_rw alone runs, and a configured whole number reads as the cast reads it, anything else as absent (db/CLAUDE.md, Adding a function; FR-INS-020, DR-020)'
 DO $$
 DECLARE
@@ -22982,7 +22994,137 @@ BEGIN
   IF got IS DISTINCT FROM 'floor 100000 -1 LOGBOOK | base 100000 -1 LOGBOOK | next - | ceiling 1600/- | max 101600 | rate -' THEN
     RAISE EXCEPTION 'FAIL 96d: with a ceiling of 100 effective later today, today reads %', got;
   END IF;
-  RAISE NOTICE 'PASS  96d a ceiling row effective later today leaves today''s maximum at the ceiling in force now';
+  got := pg_temp.t96_write(c_, u, 101000);
+  IF got IS DISTINCT FROM '-/ok' THEN
+    RAISE EXCEPTION 'FAIL 96d: 1,000 km in a day under today''s ceiling of 1600 answers %', got;
+  END IF;
+  RAISE NOTICE 'PASS  96d a ceiling row effective later today leaves today''s maximum at the ceiling in force now, and the trigger writes under it';
+END $$;
+ROLLBACK;
+
+\echo '== 96e. the trigger refuses exactly what app.odometer_fit classifies: below the floor, its own day included, above the next day''s lowest, a climb from the tied day''s highest, and a climb to the next day''s lowest (DR-020, BR-INS-002, U310, U311; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  a_ uuid; b_ uuid; r_ uuid; x_ uuid;
+  c record; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  a_ := pg_temp.t96_unit('many');
+  b_ := pg_temp.t96_unit('tie');
+  r_ := pg_temp.t96_unit('round2');
+  x_ := pg_temp.t96_unit('next');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, a_, u - 30, 100000, 'LOGBOOK'), (bac, a_, u - 20, 110000, 'LOGBOOK'),
+         (bac, a_, u - 20, 110400, 'FUEL_RECORD'), (bac, a_, u - 10, 118000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, b_, u - 3, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, b_, u - 3, 101000, 'FUEL_RECORD');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, r_, u - 3, 100000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, r_, u - 3, 100900, 'FUEL_RECORD');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, x_, u - 10, 100000, 'LOGBOOK'), (bac, x_, u - 5, 105000, 'LOGBOOK');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, x_, u - 5, 106500, 'FUEL_RECORD');
+
+  -- U311: round 2 climbs 900 km from the tied day's highest, 1,800 from its
+  -- lowest. The two climbs on A sit 1,700 and 1,600 km above the tie's
+  -- highest, 110,400. X's u-6 leaves 1,500 km to the next day's lowest,
+  -- 105,000, and 3,000 to its highest.
+  FOR c IN SELECT * FROM (VALUES
+    ('tie next day',             b_, u - 2,  100500::bigint, 'BELOW/TY001'),
+    ('U310 own day',             b_, u - 3,  100500, 'BELOW/TY001'),
+    ('own day above',            b_, u - 3,  101200, '-/ok'),
+    ('round 2',                  r_, u - 2,  101800, '-/ok'),
+    ('next climb',               a_, u - 11, 115000, 'NEXT_CLIMB/TY002'),
+    ('climb from the highest',   a_, u - 19, 112100, 'CLIMB/TY002'),
+    ('climb at the ceiling',     a_, u - 19, 112000, '-/ok'),
+    ('above',                    a_, u - 15, 118500, 'ABOVE/TY001'),
+    ('below the highest',        a_, u - 15, 110300, 'BELOW/TY001'),
+    ('between',                  a_, u - 15, 112000, '-/ok'),
+    ('next climb to the lowest', x_, u - 6,  103500, '-/ok'),
+    ('next climb over it',       x_, u - 6,  103300, 'NEXT_CLIMB/TY002')
+  ) v(name, veh, day, km, want) LOOP
+    got := pg_temp.t96_write(c.veh, c.day, c.km);
+    IF got IS DISTINCT FROM c.want THEN
+      RAISE EXCEPTION 'FAIL 96e: % (% km, day %) answers %, expected %', c.name, c.km, c.day - u, got, c.want;
+    END IF;
+  END LOOP;
+
+  got := pg_temp.t76_try(format(
+    'INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source) VALUES (%L, %L, %L, 100500, %L)',
+    bac, b_, u - 2, 'TELEMATICS'));
+  IF got NOT LIKE 'TY001 %' OR position('101000 km on ' || (u - 3) IN got) = 0 THEN
+    RAISE EXCEPTION 'FAIL 96e: the tie''s next day refusal reads %, not TY001 naming 101000 km on %', got, u - 3;
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o
+              WHERE o.vehicle_id IN (a_, b_) AND o.source = 'TELEMATICS') THEN
+    RAISE EXCEPTION 'FAIL 96e: a probe reading was left on the timeline';
+  END IF;
+  RAISE NOTICE 'PASS  96e the trigger refuses what app.odometer_fit classifies, from the tied day''s highest and to the next day''s lowest';
+END $$;
+ROLLBACK;
+
+\echo '== 96f. an inspection whose odometer the trigger refuses is still written, with the odometer kept on its DR-020 warning: a second writer below the day''s reading, and a late outbox submit that leaves a later reading an implausible climb (FR-INS-020, DR-020, U310; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  h1  constant uuid := md5('t76h1')::uuid;
+  h2  constant uuid := md5('t76h2')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  res record; got text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', '', true);
+  PERFORM pg_temp.t76_units();
+  PERFORM set_config('app.actor_id', md5('t76c')::text, true);
+
+  -- Same day: a reading already on u, and an inspection below it.
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, h1, u, 200000, 'MANUAL');
+  SELECT f.clash INTO got FROM app.odometer_fit(bac, h1, u, 199000) f;
+  IF got IS DISTINCT FROM 'BELOW' THEN
+    RAISE EXCEPTION 'FAIL 96f: 199,000 below the day''s 200,000 classifies as %', got;
+  END IF;
+  SELECT * INTO res FROM app.submit_inspection(
+    pg_temp.t76_capture(ARRAY[h1], now() - interval '2 minutes', now()) || '{"odometer_km": 199000}'::jsonb);
+  SELECT count(*) INTO n FROM app.inspection_warning w
+   WHERE w.inspection_id = res.inspection_id AND w.warning_code = 'DR-020' AND w.source = 'SERVER'
+     AND w.entered_value = '199000' AND w.response IS NULL;
+  IF NOT res.created OR n <> 1
+     OR EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = h1 AND o.odometer_km = 199000) THEN
+    RAISE EXCEPTION 'FAIL 96f: the same-day submit reads created %, % DR-020 warnings, and 199000 on the timeline %',
+      res.created, n, EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = h1 AND o.odometer_km = 199000);
+  END IF;
+
+  -- Late outbox: dated u-2 by its submitted_at, before a reading on u-1.
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, h2, u - 5, 100000, 'MANUAL');
+  INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+  VALUES (bac, h2, u - 1, 104000, 'MANUAL');
+  SELECT f.clash INTO got FROM app.odometer_fit(bac, h2, u - 2, 100500) f;
+  IF got IS DISTINCT FROM 'NEXT_CLIMB' THEN
+    RAISE EXCEPTION 'FAIL 96f: 100,500 on u-2 before 104,000 on u-1 classifies as %', got;
+  END IF;
+  SELECT * INTO res FROM app.submit_inspection(
+    pg_temp.t76_capture(ARRAY[h2], now() - interval '2 days 2 minutes', now() - interval '2 days')
+    || '{"odometer_km": 100500}'::jsonb);
+  SELECT count(*) INTO n FROM app.inspection_warning w
+   WHERE w.inspection_id = res.inspection_id AND w.warning_code = 'DR-020' AND w.source = 'SERVER'
+     AND w.entered_value = '100500' AND w.response IS NULL;
+  IF NOT res.created OR n <> 1
+     OR EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = h2 AND o.odometer_km = 100500) THEN
+    RAISE EXCEPTION 'FAIL 96f: the late submit reads created %, % DR-020 warnings, and 100500 on the timeline %',
+      res.created, n, EXISTS (SELECT 1 FROM app.vehicle_odometer_reading o WHERE o.vehicle_id = h2 AND o.odometer_km = 100500);
+  END IF;
+  RAISE NOTICE 'PASS  96f both refused odometers leave the inspection written with a DR-020 warning holding the value, and off the timeline';
 END $$;
 ROLLBACK;
 
@@ -22999,6 +23141,7 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'PASS  96z section 96 leaves no residue';
 END $$;
+DROP FUNCTION pg_temp.t96_write(uuid, date, bigint);
 DROP FUNCTION pg_temp.t96_capture(uuid, date, boolean);
 DROP FUNCTION pg_temp.t96_bounds(uuid, date);
 DROP FUNCTION pg_temp.t96_unit(text);
