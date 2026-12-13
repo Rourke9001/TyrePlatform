@@ -1791,8 +1791,12 @@ push `main` (`.claude/commands/close-out.md`).
 the image that is running, on staging as on production, since the job
 migrates before the new revision serves. One that cannot, such as a
 dropped or renamed column the running code reads, ships in two releases.
-The pull request template asks this of every PR that adds a migration, and
-the gate checks that the new revision reports the database at its head
+CI's `Migration against the serving image` job checks it on every pull
+request that adds a migration, against the image of the PR's base commit,
+which serves while the merge's deploy migrates staging, and, once production
+is past TYRE-434, against production's too (U313). A PR whose body names its
+migrations on a `Two-release change:` line passes with a warning (TYRE-508).
+The gate checks that the new revision reports the database at its head
 (TYRE-434).
 
 Migration 000060 (TYRE-326, owner ruling U151, TYRE-326 comment 14041) is
