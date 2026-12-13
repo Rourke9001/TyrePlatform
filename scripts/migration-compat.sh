@@ -186,7 +186,7 @@ cmd_failures() {
   fi
   passed=$(passing_tests "$file") || fail "cannot read $file as go test -json"
   [ -n "$passed" ] || fail "no test passed in $file, so the old image's tests did not run"
-  failing_tests "$file"
+  failing_tests "$file" || fail "cannot read $file as go test -json"
 }
 
 # The numbers named on the "Two-release change:" lines of BODY_FILE, as plain
@@ -318,13 +318,28 @@ run_pass() { # SHA7 SHA OLD_DIR OLD_HEAD PASS RES
   # failing_tests refuses a skipped test, a run with no passing test and an
   # unreadable file, each red with its own ::error:: line (D5).
   cmd_failures "$res/go.json" >"$res/go.fail" || exit 1
-  passing_tests "$res/go.json" >"$res/go.pass"
+  passing_tests "$res/go.json" >"$res/go.pass" || fail "cannot read the go test -json of $sha7 ($pass pass)"
   if [ "$rc" -ne 0 ] && [ ! -s "$res/go.fail" ]; then
     tail -n 20 "$res/go.stderr" >&2 || true
     fail "go test failed with no failing test named for $sha7 ($pass pass), exit $rc"
   fi
-  if [ "$pass" = base ]; then migrations_above "$WORK/base/db/migrations" "$old_head" >"$res/above"; fi
+  if [ "$pass" = base ]; then
+    migrations_above "$WORK/base/db/migrations" "$old_head" >"$res/above" \
+      || fail "cannot list the base's migrations above $old_head"
+  fi
   echo "timing: $pass pass for $sha7 in $((SECONDS - started))s"
+}
+
+# migration-head.sh writes its ::error:: on stdout, where a caller that
+# captures the head would drop it, so a failure's output goes to stderr.
+migration_head() { # DIR
+  local out
+  if out=$(bash "$here/migration-head.sh" "$1"); then
+    printf '%s\n' "$out"
+  else
+    printf '%s\n' "${out:-::error::migration-head.sh could not read $1}" >&2
+    return 1
+  fi
 }
 
 migrate_up() { # DIR
@@ -386,7 +401,7 @@ cmd_check() {
   local shas sha label old old_head base_head sha7 started pass res
   shas=$(cmd_old_shas "$REPO" "$BASE_SHA") || exit 1
   git archive "$BASE_SHA" db/migrations | tar -x -C "$WORK/base" || fail "cannot read the migrations of $BASE_SHA"
-  base_head=$(bash "$here/migration-head.sh" "$WORK/base/db/migrations") || exit 1
+  base_head=$(migration_head "$WORK/base/db/migrations") || exit 1
 
   local fails_found=() warns_found=() line
   while read -r sha label; do
@@ -396,7 +411,7 @@ cmd_check() {
     old=$WORK/old-$sha
     mkdir -p "$old"
     git archive "$sha" api db | tar -x -C "$old" || fail "cannot read $sha, so its image cannot be built"
-    old_head=$(bash "$here/migration-head.sh" "$old/db/migrations") || exit 1
+    old_head=$(migration_head "$old/db/migrations") || exit 1
     if [ "$old_head" -gt "$base_head" ]; then
       fail "$sha7 ($label) has migrations up to $old_head, above the base's $base_head: update the branch onto develop, since the merge ref lacks a migration the database already has"
     fi
@@ -425,10 +440,13 @@ cmd_check() {
     for pass in "${passes[@]}"; do
       run_pass "$sha7" "$sha" "$old" "$old_head" "$pass" "$res/$pass"
     done
+    # A process substitution's exit status is never read, so a judge that
+    # failed partway would leave its verdict short and the job could pass.
+    judge "$res" >"$res/verdict" || fail "cannot judge the results of $sha7 ($label)"
     while IFS=$'\t' read -r kind line; do
       [ -n "$kind" ] || continue
       if [ "$kind" = fail ]; then fails_found+=("$line"); else warns_found+=("$line"); fi
-    done < <(judge "$res")
+    done <"$res/verdict"
   done <<<"$shas"
 
   local w

@@ -304,6 +304,29 @@ run_case "failures: no test passed is red" 1 "*" "no test passed" bash "$script"
 run_case "failures: a missing file is red" 1 "*" "::error::" bash "$script" failures "$work/f/absent.json"
 run_case "failures: no file is usage" 2 "*" "" bash "$script" failures
 
+# A jq that fails on the Nth call whose program holds JQ_FAIL_MATCH, and
+# passes every other call to the real jq, so a parse failure must reach an
+# ::error:: line rather than end the job silently.
+real_jq=$(command -v jq)
+mkdir -p "$work/jqshim"
+cat >"$work/jqshim/jq" <<EOF
+#!/usr/bin/env bash
+if [ -n "\${JQ_FAIL_MATCH:-}" ]; then
+  for a in "\$@"; do
+    if [[ "\$a" == *"\$JQ_FAIL_MATCH"* ]]; then
+      n=\$(( \$(cat "\$STUB_DIR/jq-calls" 2>/dev/null || echo 0) + 1 ))
+      echo "\$n" >"\$STUB_DIR/jq-calls"
+      [ "\$n" -le "\${JQ_FAIL_AFTER:-0}" ] || { echo "jq: error (stub)" >&2; exit 5; }
+    fi
+  done
+fi
+exec "$real_jq" "\$@"
+EOF
+chmod +x "$work/jqshim/jq"
+rm -f "$work/jq-calls"
+run_case "failures: a jq failure on the failing tests is red with an error line" 1 "*" "::error::" \
+  env PATH="$work/jqshim:$PATH" JQ_FAIL_MATCH='$tested' bash "$script" failures "$work/f/one.json"
+
 # --- the two-release line in a PR body (D6) ---
 b="$work/b"
 mkdir -p "$b"
@@ -601,6 +624,26 @@ expect "it names a new push or Update branch as the remedy" "$(out_has "Update b
 expect "it does not offer a re-run" "$(! out_has "re-run"; echo $?)"
 check_reset; chk_added='000003;x'
 check_case "check: an ADDED that is not numbers is red" 1 "::error::"
+
+# migration-head.sh writes its ::error:: on stdout, which a caller that
+# captures the head would drop: an old commit with no up file must still
+# show it.
+noup=$(cd "$repo" && {
+  tree=$(printf '100644 blob %s\tDockerfile\n' "$(printf 'FROM scratch\n' | git hash-object -w --stdin)" | git mktree)
+  mig=$(printf '100644 blob %s\tnotes.md\n' "$(printf 'notes\n' | git hash-object -w --stdin)" | git mktree)
+  dbt=$(printf '040000 tree %s\tmigrations\n' "$mig" | git mktree)
+  top=$(printf '040000 tree %s\tapi\n040000 tree %s\tdb\n' "$tree" "$dbt" | git mktree)
+  git commit-tree -m noup "$top"
+})
+check_reset
+gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":21,\"head_sha\":\"$noup\"}]}"
+gh_answer "repos/o/r/compare/$floor...$noup" '{"status":"ahead"}'
+check_case "check: an old commit whose head cannot be read is red with migration-head's own error" 1 "::error::no NNN_*.up.sql"
+# The go test results are read twice, so the second read failing must be
+# red with its own line too.
+check_reset; rm -f "$work/jq-calls"
+PATH="$work/jqshim:$PATH" JQ_FAIL_MATCH='Action == "pass"' JQ_FAIL_AFTER=1 \
+  check_case "check: a failed second read of the passing tests is red with an error line" 1 "::error::"
 
 [ "$fails" -eq 0 ] || { echo "$fails migration-compat case(s) failed"; exit 1; }
 echo "migration-compat: all cases pass"
