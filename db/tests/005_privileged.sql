@@ -137,6 +137,11 @@
 -- P54 stages a malformed window and a malformed ceiling a second back, which
 -- only a raw app_rw configuration insert can write (U282), as P42 stages its
 -- key, and probes the bounds and the trigger as app_login (TYRE-509).
+--
+-- P55 stages a ceiling of 0, then one of -100, each a second back and in
+-- its own transaction, which only a raw app_rw configuration insert can
+-- write (U282), as P54 does, and probes the capture read as app_login
+-- (TYRE-509, review 1's C2).
 -- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
@@ -3849,6 +3854,62 @@ BEGIN
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (t2, md5('t2veh1')::uuid, u, 140000, 'LOGBOOK');
   RAISE NOTICE 'PASS  P54 a malformed window withholds the rate, and a malformed ceiling reads as none and lets a climb of 40,000 km in a day through';
+END $$;
+ROLLBACK;
+
+\echo '== P55. TYRE-509: a ceiling of 0 or below serves no projection, so the last reading is never offered as itself or under itself (FR-INS-020, FR-INS-033, review 1''s C2; as BAC, rolled back) (staged here: each ceiling a second back)'
+BEGIN;
+INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+VALUES ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, (now() AT TIME ZONE 'UTC')::date - 10, 100000, 'LOGBOOK'),
+       ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, (now() AT TIME ZONE 'UTC')::date - 1, 101000, 'LOGBOOK');
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'odometer_max_daily_km', '0', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  veh constant uuid := md5('veh1')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P55: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT format('%s %s %s', c.last_km, c.max_km, COALESCE(c.projected_km::text, '-')) INTO got
+    FROM app.capture_odometer(veh, u, false) c;
+  IF got IS DISTINCT FROM '101000 101000 -' THEN
+    RAISE EXCEPTION 'FAIL P55: under a ceiling of 0 the last, maximum and projection read %', got;
+  END IF;
+  RAISE NOTICE 'PASS  P55 a ceiling of 0 serves no projection as the last reading itself';
+END $$;
+ROLLBACK;
+BEGIN;
+INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+VALUES ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, (now() AT TIME ZONE 'UTC')::date - 10, 100000, 'LOGBOOK'),
+       ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, (now() AT TIME ZONE 'UTC')::date - 1, 101000, 'LOGBOOK');
+ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
+INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+VALUES ('11111111-1111-1111-1111-111111111111', 'odometer_max_daily_km', '-100', now() - interval '1 second');
+ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  veh constant uuid := md5('veh1')::uuid;
+  u   constant date := (now() AT TIME ZONE 'UTC')::date;
+  got text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P55: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT format('%s %s %s', c.last_km, c.max_km, COALESCE(c.projected_km::text, '-')) INTO got
+    FROM app.capture_odometer(veh, u, false) c;
+  IF got IS DISTINCT FROM '101000 100900 -' THEN
+    RAISE EXCEPTION 'FAIL P55: under a ceiling of -100 the last, maximum and projection read %', got;
+  END IF;
+  RAISE NOTICE 'PASS  P55 a ceiling of -100 serves no projection below the last reading';
 END $$;
 ROLLBACK;
 

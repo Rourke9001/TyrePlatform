@@ -5,7 +5,7 @@
 --  Design: docs/superpowers/specs/2026-12-12-capture-rules-into-sql-design.md
 -- ============================================================================
 -- Every routine here is written as db/CLAUDE.md, Adding a function, says.
--- Suite sections 96a to 96z and privileged cases P50 to P54 pin it.
+-- Suite sections 96a to 96z and privileged cases P50 to P55 pin it.
 
 -- Each tenant that holds configuration gets a first odometer_rate_window_days
 -- row at -infinity, the window seed_policy.py ships (FR-INS-020, rule 5). A
@@ -121,11 +121,12 @@ $$;
 -- What the capture read serves for a unit's odometer on p_day, from
 -- app.odometer_bounds alone: the last reading (the floor), the climb base,
 -- FR-INS-033's plausible maximum, and FR-INS-020's projection, the last
--- reading carried forward by the rate over its age, served only for an age
--- above zero so a reading is never offered as itself, and only within
--- bigint, as max_km is. It is capped at max_km, so the phone never warns
--- about its own pre-fill: the window's rate can outrun today's ceiling. On a
--- day before a later reading, as a resumed draft's, it is capped at the next
+-- reading carried forward by the rate over its age, served only above the
+-- last reading, so a reading is never offered as itself or under itself
+-- whatever the rate, its rounding or the ceiling, and only within bigint,
+-- as max_km is. It is capped at max_km, so the phone never warns about its
+-- own pre-fill: the window's rate can outrun today's ceiling. On a day
+-- before a later reading, as a resumed draft's, it is capped at the next
 -- day's lowest too, and none is served that leaves a NEXT_CLIMB to the next
 -- day's highest, since the trigger refuses both (DR-020, U311).
 -- p_keep_later serves the latest reading of all as the last, for a read with
@@ -137,7 +138,7 @@ RETURNS TABLE (last_km bigint, last_day date, last_age_days int, base_km bigint,
 LANGUAGE sql STABLE
 SET search_path = app, pg_temp AS $$
   SELECT l.km, l.d, p_day - l.d, b.base_km, p_day - b.base_day, b.max_km,
-         CASE WHEN p.km <= 9223372036854775807
+         CASE WHEN p.km > l.km AND p.km <= 9223372036854775807
                AND NOT COALESCE(b.next_high_km - p.km > b.next_ceiling_km::numeric * GREATEST(1, b.next_day - p_day), false)
               THEN p.km::bigint END,
          b.rate_km_per_day
