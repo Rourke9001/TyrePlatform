@@ -7,12 +7,13 @@
 #   added BASE_SHA HEAD_SHA   the numbers of the migration files a PR adds
 #   old-shas REPO BASE_SHA    the commits whose images serve, one per line
 #   ready BASE_URL SHA SECONDS  waits for the old image to answer ready on this schema
+#   failures GO_JSON_FILE     the failing tests of a go test -json run
 # Exit 0 passes, 1 refuses or fails with one ::error:: line, 2 is usage.
 # Errors and notices go to stderr, so a caller that captures stdout still shows them.
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS" >&2
+  echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS | failures GO_JSON_FILE" >&2
   exit 2
 }
 
@@ -139,6 +140,53 @@ cmd_ready() {
   wait_ready "$@"
 }
 
+# go test -json events of FILE as objects: lines that are not JSON (a build's
+# plain-text output) are passed over, and CRs are stripped from both ends.
+go_events() { # FILE, then a jq program over the array of events
+  local file=$1
+  shift
+  tr -d '\r' <"$file" | jq -rRs "split(\"\n\") | map(fromjson? | select(type == \"object\")) | $*" | tr -d '\r'
+}
+
+# One key per failure: "<package> <test>" for a test or subtest, and the bare
+# package for a package that failed with no test failing in it, which is a
+# TestMain, setup or build failure and would otherwise vanish (TYRE-508, D5).
+failing_tests() { # FILE
+  go_events "$1" '
+    (map(select(.Action == "fail" and (.Test // "") != "") | .Package) | unique) as $tested
+    | ( map(select(.Action == "fail" and (.Test // "") != "") | "\(.Package) \(.Test)")
+      + (map(select(.Action == "fail" and (.Test // "") == "") | .Package)
+         | map(select(. as $p | $tested | index($p) | not))) )
+    | unique | .[]' | LC_ALL=C sort -u
+}
+
+passing_tests() { # FILE
+  go_events "$1" '
+    map(select(.Action == "pass" and (.Test // "") != "") | "\(.Package) \(.Test)") | unique | .[]' | LC_ALL=C sort -u
+}
+
+skipped_tests() { # FILE
+  go_events "$1" '
+    map(select(.Action == "skip" and (.Test // "") != "") | "\(.Package) \(.Test)") | unique | .[]' | LC_ALL=C sort -u
+}
+
+cmd_failures() {
+  [ "$#" -eq 1 ] || usage
+  local file=$1 skipped passed
+  [ -f "$file" ] || fail "$file does not exist, so the old image's tests were not read"
+  # An integration test skips when its TEST_* URL is unset or misnamed
+  # (api/internal/store/store_test.go:31) while the tests that need no database
+  # still pass, so a run with every integration test skipped would read green.
+  # A check that cannot run fails red (TYRE-508, D5).
+  skipped=$(skipped_tests "$file") || fail "cannot read $file as go test -json"
+  if [ -n "$skipped" ]; then
+    fail "go test skipped $(printf '%s' "$skipped" | paste -sd, -): a skipped integration test means a TEST_* URL did not reach it"
+  fi
+  passed=$(passing_tests "$file") || fail "cannot read $file as go test -json"
+  [ -n "$passed" ] || fail "no test passed in $file, so the old image's tests did not run"
+  failing_tests "$file"
+}
+
 [ "$#" -ge 1 ] || usage
 sub=$1
 shift
@@ -146,5 +194,6 @@ case "$sub" in
   added) cmd_added "$@" ;;
   old-shas) cmd_old_shas "$@" ;;
   ready) cmd_ready "$@" ;;
+  failures) cmd_failures "$@" ;;
   *) usage ;;
 esac
