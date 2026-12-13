@@ -304,5 +304,30 @@ run_case "failures: no test passed is red" 1 "*" "no test passed" bash "$script"
 run_case "failures: a missing file is red" 1 "*" "::error::" bash "$script" failures "$work/f/absent.json"
 run_case "failures: no file is usage" 2 "*" "" bash "$script" failures
 
+# --- the two-release line in a PR body (D6) ---
+b="$work/b"
+mkdir -p "$b"
+printf 'Prose.\nTwo-release change: 000082\n' >"$b/one"
+printf 'Two-release change: 000082, 000083\n' >"$b/two"
+printf 'Two-release change: 82\n' >"$b/short"
+printf 'Prose.\r\nTwo-release change: 000082\r\nMore prose.\r\n' >"$b/crlf"
+printf '   Two-release change: 000082\n' >"$b/indented"
+printf 'This is not a Two-release change: 000082\n' >"$b/midline"
+# The PR template's own Migration line, verbatim: it names the phrase but
+# does not start with it, so it must not count (TYRE-508, D6).
+printf '%s\n' '- [ ] **Migration:** CI'\''s `Migration against the serving image` job runs the image that will serve this schema. A change that cannot keep that image working ships in two releases, and this body then carries a line that starts `Two-release change:` and names every migration the PR adds (`docs/runbooks/environment-release.md`, What this order rests on). Delete this line if the PR adds no migration.' >"$b/template"
+: >"$b/empty"
+
+run_case "escape: the line names the one added migration" 0 "*" "" bash "$script" escape "$b/one" 000082
+run_case "escape: two named, comma separated" 0 "*" "" bash "$script" escape "$b/two" 000082 000083
+run_case "escape: one of two named" 1 "*" "000083" bash "$script" escape "$b/one" 000082 000083
+run_case "escape: numbers compare as numbers" 0 "*" "" bash "$script" escape "$b/short" 000082
+run_case "escape: a CR LF body" 0 "*" "" bash "$script" escape "$b/crlf" 000082
+run_case "escape: leading spaces are allowed" 0 "*" "" bash "$script" escape "$b/indented" 000082
+run_case "escape: the phrase mid-line is not the line" 1 "*" "000082" bash "$script" escape "$b/midline" 000082
+run_case "escape: the PR template's own Migration line is not the line" 1 "*" "000082" bash "$script" escape "$b/template" 000082
+run_case "escape: an empty body" 1 "*" "000082" bash "$script" escape "$b/empty" 000082
+run_case "escape: no number is usage" 2 "*" "" bash "$script" escape "$b/one"
+
 [ "$fails" -eq 0 ] || { echo "$fails migration-compat case(s) failed"; exit 1; }
 echo "migration-compat: all cases pass"
