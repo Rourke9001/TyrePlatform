@@ -658,7 +658,7 @@ describe("CaptureFlow", () => {
     "walks and submits the draft's own unit when its list left it out, $served",
     async ({ motive }) => {
       const user = newUser();
-      stubApi(201, [motive, trailer]);
+      const api = stubApi(201, [motive, trailer]);
       await startDraft({
         driverSubject: DRIVER,
         vehicleId: "v1",
@@ -678,6 +678,11 @@ describe("CaptureFlow", () => {
       await user.click(screen.getByRole("button", { name: /review and submit/i }));
       await user.click(screen.getByRole("button", { name: /submit inspection/i }));
       expect(await screen.findByText("Inspection sent")).toBeInTheDocument();
+      // The list sent is the units walked, or the server records a rig
+      // without its motive (FR-INS-063).
+      const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
+      const body = JSON.parse(String(posted?.body)) as { observed_member_vehicle_ids: string[] };
+      expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
     },
   );
 

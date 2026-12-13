@@ -190,7 +190,15 @@ export function toSubmitPayload(draft: Draft, meta: SubmitMeta): SubmitPayload {
     client_uuid: draft.clientUuid,
     vehicle_id: draft.vehicleId,
     combination_id: draft.combinationId,
-    observed_member_vehicle_ids: draft.observedMemberVehicleIds,
+    // FR-INS-063: the driver cannot untick their own unit
+    // (CaptureStart.tsx), so a list without it is a staging build's draft,
+    // and the walk covers it (TYRE-501 #289 M1). An empty list is no
+    // observation, which the server does not reconcile.
+    observed_member_vehicle_ids:
+      draft.observedMemberVehicleIds.length === 0 ||
+      draft.observedMemberVehicleIds.includes(draft.vehicleId)
+        ? draft.observedMemberVehicleIds
+        : [draft.vehicleId, ...draft.observedMemberVehicleIds],
     task_id: draft.taskId,
     started_at: draft.startedAt,
     submitted_at: meta.submittedAt,

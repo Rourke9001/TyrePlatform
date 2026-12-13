@@ -199,6 +199,18 @@ describe("toSubmitPayload", () => {
     ]);
   });
 
+  // TYRE-501 #289 M1: a draft from a staging build can list its members
+  // without its own unit. An empty list is no observation at all, and the
+  // server reconciles nothing for it, so it stays empty.
+  it.each([
+    { listed: ["v-link6"], sent: ["v-horse", "v-link6"] },
+    { listed: ["v-link6", "v-horse"], sent: ["v-link6", "v-horse"] },
+    { listed: [], sent: [] },
+  ])("sends its own unit in an observed list of $listed", ({ listed, sent }) => {
+    const payload = toSubmitPayload({ ...draft, observedMemberVehicleIds: listed }, meta);
+    expect(payload.observed_member_vehicle_ids).toEqual(sent);
+  });
+
   // FR-INS-020: optional, and a trailer-only inspection has no field at all.
   it("omits the odometer where there is none", () => {
     const trailerOnly = { ...draft, odometerKm: null };
