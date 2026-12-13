@@ -725,6 +725,47 @@ describe("Dashboard", () => {
     expect(screen.queryByText("Slow page")).toBeNull();
   });
 
+  // TYRE-501 IMPL-1: a same-page link that keeps the period changes none of
+  // its inputs either, so a timer that fires before the link's location
+  // renders must still send once it has.
+  it("sends a period whose timer fired while a same-page link was still rendering", async () => {
+    renderWithActor(
+      <>
+        <Link to="/?depot=d1&from=2026-07-01&to=2026-09-01">Johannesburg only</Link>
+        <Dashboard />
+      </>,
+      {
+        capabilities: ["ViewFleet"],
+        withRouter: true,
+        initialEntries: ["/?from=2026-07-01&to=2026-09-01"],
+      },
+    );
+    await screen.findByText(/^As at /);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByLabelText("Inflation period from"), {
+        target: { value: "2026-08-01" },
+      });
+      const link = screen.getByRole("link", { name: "Johannesburg only" });
+      // One act: the history moves at the click, and the location it moved
+      // to renders only when the act ends, after the timer has fired.
+      act(() => {
+        link.click();
+        vi.advanceTimersByTime(PERIOD_SETTLE_MS + 200);
+      });
+      await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() =>
+      expect(calls("/api/dashboard")).toEqual([
+        "/api/dashboard?from=2026-07-01&to=2026-09-01",
+        "/api/dashboard?depot=d1&from=2026-07-01&to=2026-09-01",
+        "/api/dashboard?depot=d1&from=2026-08-01&to=2026-09-01",
+      ]),
+    );
+  });
+
   // TYRE-500: dropping on any navigation would lose a period a same-page
   // link did not touch.
   it("sends a pending period with a depot a same-page link set before it settled", async () => {
