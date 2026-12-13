@@ -5,10 +5,10 @@
 # locally and in a cloud session (TYRE-497), and the CI database job runs it
 # last. Step 16 replays 000060's data step on a third (TYRE-326). Step 17
 # migrates a fourth as a stand-in for tyreadmin, proves 000061 to 000063 and
-# 000067 to 000080 up, down and up again there, and 000072 refused over a
+# 000067 to 000081 up, down and up again there, and 000072 refused over a
 # held count and over one a concurrent writer commits, and probes the daily job's tenant listing under that owner
 # (TYRE-472, TYRE-99, TYRE-371, TYRE-286, TYRE-292, TYRE-434, TYRE-100, TYRE-503, TYRE-168,
-# TYRE-322).
+# TYRE-322, TYRE-509).
 #
 # Environment, set by each caller:
 #   PSQL         a superuser psql command naming no database; SQL goes in on
@@ -260,7 +260,7 @@ $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_trip_migratio
 must_run 16 tyre_trip_migration postgres db/tests/migration/000060_after.sql
 ok 16 "000060's data step on the shape staging holds"
 
-# 17. 000061 to 000063 and 000067 to 000080 as a role shaped like tyreadmin
+# 17. 000061 to 000063 and 000067 to 000081 as a role shaped like tyreadmin
 # (TYRE-472, TYRE-99, spec section 9): not a superuser, so PostgreSQL's
 # ownership rules bind it as they bind tyreadmin.
 # It must bypass RLS because it joins app_writer, and suite check 8e requires
@@ -581,6 +581,29 @@ grep -F 'queue_odometer_writers' "$work/cat80-80.txt" | grep -qF 'config={"searc
 standin_migrate goto 79
 run tyre_standin postgres db/tests/migration/000080_catalogue.sql -At >"$work/cat80-down.txt"
 diff "$work/cat80-79.txt" "$work/cat80-down.txt" || fail 17 "000080's down did not restore 79's catalogue"
+# 000081: one rule for where an odometer reading may fall, the trigger and
+# the import asking it, and the cohort view; the backfill keeps a tenant's
+# own window, and the down restores 80's catalogue and removes only the
+# default (TYRE-509).
+standin_migrate goto 80
+run tyre_standin postgres db/tests/migration/000081_catalogue.sql -At >"$work/cat81-80.txt"
+must_run 17 tyre_standin postgres db/tests/migration/000081_before.sql
+standin_migrate goto 81
+must_run 17 tyre_standin postgres db/tests/migration/000081_after.sql
+run tyre_standin postgres db/tests/migration/000081_catalogue.sql -At >"$work/cat81-81.txt"
+if diff -q "$work/cat81-80.txt" "$work/cat81-81.txt" >/dev/null; then
+  fail 17 "000081's up did not change the odometer routines or the cohort view"
+fi
+grep -qF 'view app.v_cohort_wear_rate options={security_invoker=true}' "$work/cat81-81.txt" \
+  || fail 17 "000081's up lost app.v_cohort_wear_rate's security_invoker"
+grep -F 'odometer_bounds' "$work/cat81-81.txt" | grep -qF 'config={"search_path=app, pg_temp"}' \
+  || fail 17 "000081's up lost app.odometer_bounds's search_path pin"
+grep -F 'capture_odometer' "$work/cat81-81.txt" | grep -qF 'config={"search_path=app, pg_temp"}' \
+  || fail 17 "000081's up lost app.capture_odometer's search_path pin"
+standin_migrate goto 80
+run tyre_standin postgres db/tests/migration/000081_catalogue.sql -At >"$work/cat81-down.txt"
+diff "$work/cat81-80.txt" "$work/cat81-down.txt" || fail 17 "000081's down did not restore 80's catalogue"
+must_run 17 tyre_standin postgres db/tests/migration/000081_down.sql
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -588,7 +611,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000080 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "000061 to 000063 and 000067 to 000081 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 # 18. Clean up only on success, so a failure leaves the databases to inspect;
 # the next run drops them first. DROP ROLE refuses a role that granted a
