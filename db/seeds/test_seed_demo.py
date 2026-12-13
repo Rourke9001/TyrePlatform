@@ -10,6 +10,7 @@ from gen_seed_fixture import FIXTURE, LATEST_SHEET_AT, T, fixture_body
 BAC = re.compile(r"BAC|Bac|\bbac\b")
 DATE = re.compile(r"'(\d{4}-\d{2}-\d{2}[^']*)'")
 SHIFTED = re.compile(r"::(date|timestamp|timestamptz) \+ :demo_shift_days\b")
+UUID = re.compile(r"'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'")
 EMAIL = re.compile(r"[\w.+-]+@[\w.-]+")
 SIGN_IN_VARIABLES = [
     f"demo_{stem}_{field}"
@@ -184,6 +185,33 @@ class DemoTenant(unittest.TestCase):
             if line.startswith("INSERT INTO app.trip ")
         )
         self.assertLess(users, first_trip)
+
+    def test_reset_reaches_only_the_demonstration_tenant(self):
+        deletes = [i for i, line in enumerate(self.lines) if line.startswith("DELETE")]
+        self.assertEqual(
+            [self.lines[i] for i in deletes],
+            [
+                "DELETE FROM app.display_code_counter c USING app.tenant t"
+                f" WHERE c.tenant_id = t.id AND t.id = '{T}'"
+                " AND t.name = 'Demonstration Fleet';",
+                f"DELETE FROM app.tenant WHERE id = '{T}' AND name = 'Demonstration Fleet';",
+            ],
+        )
+        self.assertNotIn("TRUNCATE", self.sql.upper())
+        bind = next(
+            i
+            for i, line in enumerate(self.lines)
+            if "set_config('app.tenant_id'" in line
+        )
+        tenant = next(
+            i
+            for i, line in enumerate(self.lines)
+            if line.startswith("INSERT INTO app.tenant ")
+        )
+        for i in deletes:
+            self.assertLess(bind, i)
+            self.assertLess(i, tenant)
+        self.assertEqual(set(UUID.findall(self.sql)), {f"'{T}'"})
 
 
 if __name__ == "__main__":
