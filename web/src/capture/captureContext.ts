@@ -57,7 +57,7 @@ export interface CaptureConfig {
   treadGranularityMm: number;
   widthSpreadWarnMm: number;
   // Still served for a bundle that divides by it on the phone; this one
-  // compares with odometerCeilingKm instead.
+  // compares with odometerCeilingKm instead (TYRE-509 spec D5).
   odometerMaxDailyKm: number;
   wearRateAlertMultiple: number;
   removalThresholdMm: number;
@@ -116,7 +116,7 @@ export interface CaptureContext {
   odometerCeilingKm?: number | null;
   odometerProjectedKm?: number | null;
   // Still served for a bundle that projects on the phone; this one reads
-  // odometerProjectedKm instead.
+  // odometerProjectedKm instead (TYRE-509 spec D5).
   averageDailyKm: number | null;
   positions: CapturePosition[];
   // Null unless this unit heads the rig the read serves, which on a draft's

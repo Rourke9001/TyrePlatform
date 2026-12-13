@@ -22889,8 +22889,8 @@ BEGIN
   VALUES (bac, b_, u - 3, 100000, 'LOGBOOK');
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, b_, u - 3, 101000, 'FUEL_RECORD');
-  -- Red team round 2's case (U311): 101,800 the next day climbs 900 km from
-  -- this day's highest, and 1,800 from its lowest.
+  -- U311: 101,800 the next day climbs 900 km from this day's highest, and
+  -- 1,800 from its lowest.
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, r_, u - 3, 100000, 'LOGBOOK');
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
@@ -22925,7 +22925,7 @@ BEGIN
   END IF;
 
   -- Two later days, so the latest day of all and the earliest later one
-  -- differ (red team M1).
+  -- differ (spec D5).
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, a_, u + 1, 118500, 'LOGBOOK');
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
