@@ -3,8 +3,7 @@
 # docs/superpowers/specs/2026-12-13-migration-old-image-check-design.md).
 # git runs for real on repositories built here; gh, curl, docker, psql and
 # python3 are stubs, each asserted to be the one on PATH before a case uses
-# it, since the real gh on a developer's machine is signed in
-# (docs/lessons.md, 2026-11-11).
+# it (docs/lessons.md, 2026-11-11).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/migration-compat.sh"

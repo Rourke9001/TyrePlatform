@@ -362,8 +362,8 @@ jobs:
     needs: migration-changes
     if: needs.migration-changes.outputs.added != ''
     runs-on: ubuntu-latest
-    # The worst case is the base image's one pass and production's two: two
-    # builds of about 3 min and three passes of about 4.5 min, doubled (D7).
+    # Twice the worst case: two builds, and three passes (the base image's one
+    # and production's two). Sized from the probe's timing lines (D7, D8).
     timeout-minutes: 40 # TYRE-508; docs/superpowers/specs/2026-12-13-migration-old-image-check-design.md, D7
     permissions:
       contents: read

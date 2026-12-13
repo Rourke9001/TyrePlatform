@@ -54,7 +54,7 @@ cmd_added() {
   printf '%s' "$out" | LC_ALL=C sort -u | paste -sd' ' -
 }
 
-# True when the compare API calls TO ahead of or identical to the floor.
+# True when REF is ahead of or identical to the floor on the compare API.
 past_floor() { # REPO REF
   local status
   status=$(gh api "repos/$1/compare/$FLOOR...$2" --jq .status | tr -d '\r') \
@@ -233,7 +233,7 @@ SKIP_TESTS=(
 )
 
 # The number of each migration up file in DIR above HEAD_NUMBER, as the
-# file names write it, comma separated (the base's migrations a baseline pass met).
+# file names write it, comma separated.
 migrations_above() { # DIR HEAD_NUMBER
   local f v out=""
   for f in "$1"/*.up.sql; do
@@ -366,8 +366,7 @@ cmd_check() {
   [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "BASE_SHA '$BASE_SHA' is not a full commit SHA"
   [[ "$ADDED" =~ ^[0-9]+( [0-9]+)*$ ]] || fail "ADDED '$ADDED' is not a list of migration numbers"
   # Both the base commit's image and the baseline rest on the checkout being
-  # the merge of exactly this base (TYRE-508; ci.yml's
-  # bundle-size job reads the same).
+  # the merge of exactly this base (TYRE-508, spec D3).
   [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ] && git rev-parse -q --verify HEAD^2 >/dev/null \
     || fail "the checkout is not a merge of $BASE_SHA, so the migrations on this PR's schema are unknown"
   WORK=$RUNNER_TEMP/migration-compat
