@@ -476,21 +476,27 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     expect(link?.getAttribute("href") ?? null).toBe(href);
   });
 
-  // TYRE-487 R1: a draft with no stamp that is not legacy has no other
-  // driver, so the refusal keeps the plain words and never names one.
+  // TYRE-487 R1, TYRE-501 #278 F1: a draft with no stamp that is not legacy
+  // names no driver, and nobody can finish or send it, so the refusal says
+  // neither that it belongs to another driver nor to finish it.
   it.each([
     {
       entries: 0,
       words:
-        "You can't sign out yet. An inspection is still open on this phone. Finish it, then sign out.",
+        "You can't sign out yet. An inspection is still open on this phone. No driver is named on it, so no one can finish or send it.",
     },
     {
       entries: 1,
       words:
-        "You can't sign out yet. An inspection is still open on this phone. Finish it. 1 more inspection is on this phone too. Sign out once they have all sent, or remove any the office refused.",
+        "You can't sign out yet. An inspection is still open on this phone. No driver is named on it, so no one can finish or send it. 1 more inspection is on this phone too.",
+    },
+    {
+      entries: 2,
+      words:
+        "You can't sign out yet. An inspection is still open on this phone. No driver is named on it, so no one can finish or send it. 2 more inspections are on this phone too.",
     },
   ])(
-    "does not say an unstamped draft belongs to another driver, with $entries entries",
+    "says an unstamped draft names no driver, and never says to finish it, with $entries entries",
     async ({ entries, words }) => {
       const outbox = await import("../capture/outbox");
       vi.spyOn(outbox, "heldCount").mockResolvedValue({
@@ -510,6 +516,8 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
       await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
 
       await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe(words));
+      expect(screen.getByRole("status").textContent).not.toContain("Finish it");
+      expect(screen.getByRole("status").textContent).not.toContain("another driver");
     },
   );
 
