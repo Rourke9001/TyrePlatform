@@ -284,6 +284,18 @@ prints anything, stop.
    after TYRE-397, which added the blob protections, ran on 20 Oct 2026 as
    step 0 of the switch-over below.
 
+   **Production's what-if noise**, read on 14 Dec 2026, after the catch-up
+   promotion's apply (TYRE-438 comment 14714): nine Modifies, no Create or
+   Delete. They are `cae-tyre-prod` (`customerId`, `peerAuthentication`,
+   `peerTrafficConfiguration`), four role assignments (`principalId` to a
+   `reference(...)`, `principalType` no effect: `TyrePlatform deploy prod`,
+   and the API identity's Secrets User, photos Blob Data Contributor and
+   AcrPull), `psql-tyre-prod` (read-only properties: `dataEncryption`,
+   `network`, `replica`, `replicationRole`, `storage.iops/tier/type`),
+   `blobServices/default` (`allowPermanentDelete`), the `photos` container
+   (encryption scope) and `stapp-tyre-prod` (its repository properties).
+   Anything beyond them is a real change: read it before applying.
+
    Then remove step 1's grant, now that Secrets Officer is live. Re-derive
    every value in this block, because step 1 may have run in another session,
    and an empty `--scope` widens the delete to every match. List first, and

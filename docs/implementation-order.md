@@ -167,9 +167,9 @@ raised.
 
 - TYRE-381: merged in #165. It closes on the device check on deployed
   staging, on Android Chrome and iPhone Safari (comment 14137).
-- TYRE-438: merged as #231; staging's deploy identity was narrowed on
-  19 Nov. It closes when production runs the same record at its next
-  promotion (U241), before BAC onboards.
+- TYRE-438: merged as #231; the deploy identity was narrowed on staging
+  on 19 Nov and on production on 14 Dec (comment 14714). It closes on the
+  owner's word.
 - TYRE-498: its measurement of a run on the Opus lead is posted (TYRE-322,
   comment 14625), so it closes on the owner's word.
 - TYRE-321: the readiness week: driver training, BAC onboarded on
