@@ -1,5 +1,19 @@
 from gen_seed_configurations import baseline_lines
-from gen_seed_fixture import T, FixtureNames, fixture_body
+from gen_seed_fixture import LATEST_SHEET_AT, T, FixtureNames, fixture_body
+
+# The latest sheet is two days old where the fleet is on the load day (owner,
+# TYRE-510 Product questions 1), inside the staleness window (FR-VAL-021).
+LATEST_SHEET_DAYS_AGO = 2
+
+
+# One whole-day shift for every date keeps every interval, wear rate and pin
+# (TYRE-510, Lead's call 1). A timestamp moves by 24 hours a day, so the
+# session's time zone cannot move it.
+def shifted(literal, sql_type):
+    if sql_type == "date":
+        return f"({literal}::date + :demo_shift_days)"
+    return f"({literal}::{sql_type} + :demo_shift_days * interval '24 hours')"
+
 
 # The fixture's ids are kept so the demonstration tenant's figures equal the
 # local fixture's; the pilot's id is minted fresh, so it never shares one
@@ -11,6 +25,8 @@ DEMO = FixtureNames(
     comment="Demonstration inspection. The readings are specification data, not a finding about any vehicle.",
     defect_report="Demonstration defect report.",
     driver_subject=False,
+    dated=shifted,
+    open_trip_end=("NULL", "NULL"),
 )
 
 
@@ -32,6 +48,9 @@ def demo_sql():
         "-- where the fleet is (FR-TEN-021), and the fixture's readings sit behind",
         "-- it as imported history would.",
         f"UPDATE app.tenant SET history_horizon = app.tenant_today(timezone) WHERE id = '{T}';",
+        "-- The shift is worked out in SQL at load, so the file stays deterministic",
+        "-- and is dated from when it loads, not when it was generated (TYRE-510).",
+        f"SELECT app.tenant_today(timezone) - {LATEST_SHEET_DAYS_AGO} - app.tenant_today(timezone, '{LATEST_SHEET_AT}') AS demo_shift_days FROM app.tenant WHERE id = '{T}' \\gset",
         f"INSERT INTO app.display_code_counter (tenant_id,prefix) VALUES ('{T}','DEMO');",
         # A freshly loaded demonstration tenant shows the unit form's group
         # picker (U147 B24); the fixture has no group.
