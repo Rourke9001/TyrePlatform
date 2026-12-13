@@ -8,12 +8,13 @@
 #   old-shas REPO BASE_SHA    the commits whose images serve, one per line
 #   ready BASE_URL SHA SECONDS  waits for the old image to answer ready on this schema
 #   failures GO_JSON_FILE     the failing tests of a go test -json run
+#   escape BODY_FILE NUMBER...  whether the PR body names every NUMBER as a two-release change
 # Exit 0 passes, 1 refuses or fails with one ::error:: line, 2 is usage.
 # Errors and notices go to stderr, so a caller that captures stdout still shows them.
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS | failures GO_JSON_FILE" >&2
+  echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS | failures GO_JSON_FILE | escape BODY_FILE NUMBER..." >&2
   exit 2
 }
 
@@ -187,6 +188,36 @@ cmd_failures() {
   failing_tests "$file"
 }
 
+# The numbers named on the "Two-release change:" lines of BODY_FILE, as plain
+# numbers, one per line. A line counts only when it starts with the phrase, so
+# the PR template's own Migration line, which quotes it, does not (TYRE-508, D6).
+named_two_release() { # BODY_FILE NUMBER... ; prints the numbers not named
+  local file=$1 line n want missing="" named=" "
+  shift
+  while IFS= read -r line; do
+    line=${line%$'\r'}
+    [[ "$line" =~ ^[[:space:]]*Two-release\ change: ]] || continue
+    line=${line#*:}
+    while [[ "$line" =~ ([0-9]+) ]]; do
+      named+="$((10#${BASH_REMATCH[1]})) "
+      line=${line#*"${BASH_REMATCH[1]}"}
+    done
+  done <"$file"
+  for want in "$@"; do
+    [[ "$named" == *" $((10#$want)) "* ]] || missing+="${missing:+ }$want"
+  done
+  [ -z "$missing" ] || { printf '%s\n' "$missing"; return 1; }
+}
+
+# The body is only ever read from a file, never interpolated into a command
+# (spec anti-goal on PR-supplied text; TYRE-508, D6).
+cmd_escape() {
+  [ "$#" -ge 2 ] || usage
+  [ -f "$1" ] || usage
+  local missing
+  missing=$(named_two_release "$@") || { echo "not named: $missing"; return 1; }
+}
+
 [ "$#" -ge 1 ] || usage
 sub=$1
 shift
@@ -195,5 +226,6 @@ case "$sub" in
   old-shas) cmd_old_shas "$@" ;;
   ready) cmd_ready "$@" ;;
   failures) cmd_failures "$@" ;;
+  escape) cmd_escape "$@" ;;
   *) usage ;;
 esac
