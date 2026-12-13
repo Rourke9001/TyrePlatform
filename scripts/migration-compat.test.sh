@@ -353,6 +353,25 @@ run_case "escape: the PR template's own Migration line is not the line" 1 "*" "0
 run_case "escape: an empty body" 1 "*" "000082" bash "$script" escape "$b/empty" 000082
 run_case "escape: no number is usage" 2 "*" "" bash "$script" escape "$b/one"
 
+# Only the list of numbers right after the colon names migrations: a ticket
+# key or PR number later on the line must not excuse one (TYRE-508, D6).
+printf 'Two-release change: 000083, see TYRE-82\n' >"$b/ticket"
+printf 'Two-release change: 000083 (PR #82)\n' >"$b/prnum"
+printf 'Two-release change: 000083, column dropped in 82 rows\n' >"$b/prose"
+printf 'Two-release change: 18446744073709551698\n' >"$b/wrap"
+printf 'Two-release change: 000082.\n' >"$b/stop"
+printf 'Two-release change:000082\n' >"$b/nospace"
+printf 'Two-release change: 000082 000083\n' >"$b/spaced"
+printf 'Two-release change:\n' >"$b/bare"
+run_case "escape: a ticket key on the line names nothing" 1 "*" "000082" bash "$script" escape "$b/ticket" 000082
+run_case "escape: a PR number on the line names nothing" 1 "*" "000082" bash "$script" escape "$b/prnum" 000082
+run_case "escape: a number in prose after the list names nothing" 1 "*" "000082" bash "$script" escape "$b/prose" 000082
+run_case "escape: a number past 64 bits does not wrap onto a migration" 1 "*" "000082" bash "$script" escape "$b/wrap" 000082
+run_case "escape: a full stop after the list is allowed" 0 "*" "" bash "$script" escape "$b/stop" 000082
+run_case "escape: no space after the colon is allowed" 0 "*" "" bash "$script" escape "$b/nospace" 000082
+run_case "escape: a list separated by spaces" 0 "*" "" bash "$script" escape "$b/spaced" 000082 000083
+run_case "escape: the phrase with no list" 1 "*" "000082" bash "$script" escape "$b/bare" 000082
+
 # --- the run, its passes and its verdict (D3 to D6) ---
 # docker, psql and python3 only log what they are asked; docker's answers come
 # from files the case writes. `calls` is the one log docker and psql share, so
