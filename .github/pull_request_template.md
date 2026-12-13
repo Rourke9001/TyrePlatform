@@ -19,7 +19,7 @@ docs-only PR does not use, and say which one it is.
 
 - [ ] `make check` passes locally
 - [ ] `make db-test` reports ALL CHECKS PASSED **as a non-superuser** (check 0 confirms this)
-- [ ] **Migration:** CI's `Migration against the serving image` job runs the image that will serve this schema. A change that cannot keep that image working ships in two releases, and this body then carries a line that starts `Two-release change:` and names every migration the PR adds (`docs/runbooks/environment-release.md`, What this order rests on). Delete this line if the PR adds no migration.
+- [ ] **Migration:** CI's `Migration against the serving image` job runs the image that will serve this schema. A change that cannot keep that image working ships in two releases, and this body then carries a line that starts `Two-release change:` and holds nothing after the colon but the number of every migration the PR adds (`docs/runbooks/environment-release.md`, What this order rests on). Delete this line if the PR adds no migration.
 - [ ] Requirement IDs cited in comments for any non-obvious rule, taken from the SRS in Confluence, never invented
 - [ ] `/comment-audit` run over the branch diff; every comment states a constraint the code cannot, and reads per the Prose section of `docs/comments.md` (`/unslop`)
 
