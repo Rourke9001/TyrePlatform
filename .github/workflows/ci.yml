@@ -329,6 +329,72 @@ jobs:
       - name: Size report
         run: node scripts/check-capture-bundle.mjs --report "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/pr.json"
 
+  # Lists what the check below needs, so the check shows as skipped on a pull
+  # request that adds no migration (TYRE-508, spec D1).
+  migration-changes:
+    name: Migrations this PR adds
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # TYRE-508; docs/superpowers/specs/2026-12-13-migration-old-image-check-design.md, D1
+    outputs:
+      added: ${{ steps.added.outputs.added }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: List the migrations this PR adds
+        id: added
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          added=$(bash scripts/migration-compat.sh added "$BASE_SHA" "$HEAD_SHA")
+          echo "added migrations: ${added:-none}"
+          echo "added=$added" >> "$GITHUB_OUTPUT"
+
+  # The image that serves when this PR's migrations land, run on a database
+  # migrated to this PR as an environment is (TYRE-508, ADR-0028). Read
+  # scopes only: no Azure login, no registry and no deployed database
+  # (TYRE-438).
+  migration-compat:
+    name: Migration against the serving image
+    needs: migration-changes
+    if: needs.migration-changes.outputs.added != ''
+    runs-on: ubuntu-latest
+    # The worst case is the base image's one pass and production's two: two
+    # builds of about 3 min and three passes of about 4.5 min, doubled (D7).
+    timeout-minutes: 40 # TYRE-508; docs/superpowers/specs/2026-12-13-migration-old-image-check-design.md, D7
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tyre
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run the serving images on this PR's schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ADDED: ${{ needs.migration-changes.outputs.added }}
+          MIGRATE_IMAGE: migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7
+        run: bash scripts/migration-compat.sh check
+
   e2e:
     name: Browser smoke
     runs-on: ubuntu-latest
