@@ -442,8 +442,8 @@ a reset, so nothing in the app can show them again (ADR-0026).
    \i /load/demo_tenant.sql
    ```
 
-   It commits itself. A load missing a value stops before it starts and
-   names the six. After any `ERROR`, type `ROLLBACK;` and stop: nothing was
+   It commits itself. A load missing a value, or given one empty, stops
+   before it starts and names the six. After any `ERROR`, type `ROLLBACK;` and stop: nothing was
    written, and the tenant as it stood is still there. `tenant_pkey` means
    tenant 1111 on this database is not Demonstration Fleet, so it is the
    wrong database.

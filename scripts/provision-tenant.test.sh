@@ -58,6 +58,9 @@ signins=(-v demo_admin_subject=00000000-0000-4000-8000-0000000000a1 -v demo_admi
 # The same with Demo Driver's subject mistyped, a reload that fails after its
 # deletes.
 bad_signins=("${signins[@]/#demo_driver_subject=*/demo_driver_subject=not-a-uuid}")
+# The same with Demo Driver's email given empty, which a check for a defined
+# variable alone lets through to a blank sign-in (TYRE-510, G11).
+blank_signins=("${signins[@]/#demo_driver_email=*/demo_driver_email=}")
 
 fail() {
   echo "FAIL $1: $2" >&2
@@ -252,6 +255,7 @@ ok 14 "the probe finds BAC in the local fixture"
 
 # 15. The demonstration tenant, loaded under a role that does not bypass RLS.
 must_refuse 15 'needs the sign-in values' tyre_demo provision_owner db/seeds/demo_tenant.sql
+must_refuse 15 'needs the sign-in values' tyre_demo provision_owner db/seeds/demo_tenant.sql "${blank_signins[@]}"
 must_run 15 tyre_demo provision_owner db/seeds/demo_tenant.sql "${signins[@]}"
 must_run 15 tyre_demo postgres db/tests/provision/demo.sql "${signins[@]}"
 must_run 15 tyre_demo postgres db/tests/provision/bac-strings.sql -v expect=none

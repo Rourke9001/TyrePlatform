@@ -68,8 +68,15 @@ def demo_sql():
         "\\set ON_ERROR_STOP on",
         "-- The sign-ins stay out of the public repo, so the load is given them and",
         "-- stops before it starts without them (TYRE-510).",
+        "-- A value given empty or blank would load a blank sign-in, so a missing",
+        "-- one is set empty and the guard refuses either (TYRE-510, G11).",
+        *(
+            line
+            for v in SIGN_IN_VARIABLES
+            for line in (f"\\if :{{?{v}}}", "\\else", f"\\set {v} ''", "\\endif")
+        ),
         "SELECT "
-        + " AND ".join(f":{{?{v}}}" for v in SIGN_IN_VARIABLES)
+        + " AND ".join(f"btrim(:'{v}') <> ''" for v in SIGN_IN_VARIABLES)
         + " AS demo_sign_ins_given \\gset",
         "\\if :demo_sign_ins_given",
         "\\else",
