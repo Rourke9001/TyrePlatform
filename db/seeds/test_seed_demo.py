@@ -129,8 +129,7 @@ class DemoTenant(unittest.TestCase):
     def test_sign_ins_come_from_variables(self):
         begin = self.sql.index("BEGIN;")
         for var in SIGN_IN_VARIABLES:
-            self.assertEqual(self.sql.count(f":'{var}'"), 1, var)
-            self.assertLess(begin, self.sql.index(f":'{var}'"), var)
+            self.assertEqual(self.sql[begin:].count(f":'{var}'"), 1, var)
         emails = EMAIL.findall(self.sql)
         self.assertGreater(len(emails), 0)
         for email in emails:
@@ -150,7 +149,18 @@ class DemoTenant(unittest.TestCase):
         ]
         self.assertEqual(len(given), 1)
         for var in SIGN_IN_VARIABLES:
-            self.assertIn(f":{{?{var}}}", given[0], var)
+            self.assertIn(f"btrim(:'{var}') <> ''", given[0], var)
+
+    # An empty or blank value is given, not missing, so a check for a defined
+    # variable alone lets it through to a blank sign-in (TYRE-510, G11).
+    def test_sign_in_guard_refuses_a_blank_value(self):
+        begin = self.lines.index("BEGIN;")
+        for var in SIGN_IN_VARIABLES:
+            defined = self.lines.index(f"\\if :{{?{var}}}")
+            self.assertEqual(self.lines[defined + 1], "\\else", var)
+            self.assertEqual(self.lines[defined + 2], f"\\set {var} ''", var)
+            self.assertEqual(self.lines[defined + 3], "\\endif", var)
+            self.assertLess(defined, begin, var)
 
     def test_horse_handed_over_at_the_load(self):
         trip1 = [line for line in self.lines if "md5('trip1')::uuid" in line]
