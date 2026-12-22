@@ -29,7 +29,7 @@ Tick only what this change actually touches; delete the rest.
 
 - [ ] **Tenancy**: new tables have RLS `ENABLE`d *and* `FORCE`d, with `USING` and `WITH CHECK`
 - [ ] **Views**: every new view sets `security_invoker = true`
-- [ ] **Connections**: tenant context is bound with `set_config(..., true)` in the same transaction as the queries, never plain `SET`
+- [ ] **Connections**: tenant context is bound in the same transaction as the queries (`set_config(..., true)` in Go, `SET LOCAL` in a SQL script), never plain `SET`
 - [ ] **Money**: `numeric`/`DECIMAL` end to end; no float anywhere near an amount
 - [ ] **Immutability**: no new `UPDATE`/`DELETE` grant on readings, measurements, events or audit
 - [ ] **Configuration**: no threshold, band or rate hard-coded
