@@ -14,9 +14,9 @@ Write a new ADR for: **$ARGUMENTS**
    - **Decision** is one sentence, in the active voice.
    - **Consequences** includes what this makes harder, not only what it
      unlocks, and what would make us revisit it.
-4. If the decision touches tenancy, RLS, money arithmetic, or the offline
-   sync model, say so explicitly and cross-reference the relevant rule in
-   CLAUDE.md.
+4. If the decision touches tenancy, RLS, money arithmetic, or the
+   online-first submit outbox (ADR-0009), say so explicitly and
+   cross-reference the relevant rule in CLAUDE.md.
 5. Add a line to the index table at the bottom of `docs/architecture.md`.
 
 Do not implement anything yet. The ADR is the deliverable.
