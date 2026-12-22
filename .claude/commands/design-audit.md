@@ -40,7 +40,7 @@ a different design, not another patch.
    and rulings rather than in rounds. Repo-wide, research the top five and
    list the rest.
 3. **Research each picked mechanism** in its own subagent, in parallel,
-   with `model: "fable"`, read-only. The brief gives the mechanism, its
+   with `model: "opus"`, read-only. The brief gives the mechanism, its
    evidence and its files, and asks:
    - What problem it solves, and what belief about a library or platform it
      rests on. Check that belief against the installed source

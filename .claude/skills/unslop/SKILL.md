@@ -11,10 +11,13 @@ Edit text to remove AI patterns and add human voice.
 
 1. Scan for the patterns below.
 2. Rewrite. Preserve meaning, match intended tone.
-3. Add soul (see next section).
+3. Add soul where the next section applies.
 4. Self-audit: "What makes this obviously AI generated?" Fix remaining tells.
 
 ## Adding soul
+
+This section is for documents people read end to end. Skip it for code comments,
+UI text, commit messages, tickets and PR bodies.
 
 Removing patterns is half the job. Sterile, voiceless writing is just as obvious.
 
