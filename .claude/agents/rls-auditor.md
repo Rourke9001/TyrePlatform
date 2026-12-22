@@ -28,8 +28,9 @@ For the change under review, check every one of these and report per item:
    (`app.start_trip`, `app.end_trip`, `app.nominate_for_task`,
    `app.mark_code_on_sidewall`) is owned by `app_writer`; confirm that role is NOSUPERUSER and NOBYPASSRLS and owns no
    relation (suite 8e, ADR-0024).
-5. **Tenant context binding.** Is it `SET LOCAL` inside a transaction, never
-   plain `SET`? With a pooled connection, a plain `SET` carries one tenant's
+5. **Tenant context binding.** Is it bound transaction-locally, with
+   `set_config(..., true)` in the same transaction as the queries, never plain
+   `SET`? With a pooled connection, a plain `SET` carries one tenant's
    context into the next request. This is the Go-side equivalent of #3.
 6. **Fail-closed.** With no tenant context set, does the change still return
    zero rows? `app.current_tenant_id()` returns NULL and every policy compares
