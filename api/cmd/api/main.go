@@ -1,6 +1,6 @@
-// The API is deliberately thin: auth, tenant context, transport, sync
-// reconciliation. Business rules about tyres live in SQL (see
-// docs/architecture.md). Do not add them here.
+// The API is deliberately thin: auth, tenant context and transport. Business
+// rules about tyres live in SQL (see docs/architecture.md). Do not add them
+// here.
 package main
 
 import (

@@ -35,7 +35,7 @@ db/          PostgreSQL 16. The business rules live here, deliberately.
   migrations/  schema, RLS policies, roles, valuation functions, views
   seeds/       generators — the source of truth for the axle configuration library
   tests/       the verification suite, run in CI on every build
-api/         Go. Thin: auth, tenant context, transport, sync reconciliation.
+api/         Go. Thin: auth, tenant context and transport.
 web/         React + Vite. Driver capture PWA and manager dashboard.
 infra/       Bicep. Azure.
 docs/adr/    Architecture decision records.

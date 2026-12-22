@@ -1,6 +1,6 @@
 # api/
 
-Go. Deliberately thin — auth, tenant context, transport, sync reconciliation.
+Go. Deliberately thin: auth, tenant context and transport.
 Business rules belong in `db/`.
 
 ## Stack
