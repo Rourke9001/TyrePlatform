@@ -11,9 +11,9 @@ Run the full verification and report honestly.
    `app.v_exception`, and check 59's numbers: **19 exceptions, 11 urgent,
    9 running positions below the removal threshold**, plus the value-at-risk
    figure R16,537.50 running and R1,837.50 spare. The view is the one
-   implementation of those counts; the API relays it (B7.2), and
-   `web/e2e/dashboard.spec.ts` asserts the rendered numbers. A suite run is
-   the whole of the database leg, not the whole agreement.
+   implementation of those counts. What the API relays and the dashboard e2e
+   asserts is in `docs/architecture.md`, The Appendix J agreement. A suite run
+   is the whole of the database leg, not the whole agreement.
 5. `cd web && npm test -- src/capture/warnings.test.ts`. The capture leg is
    live today: it never reads the view and never will (CLAUDE.md, Testing),
    so what it shares is the thresholds, not the counts. This file pins the
