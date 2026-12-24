@@ -142,6 +142,9 @@ for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make p
   'make pipeline-lint-log LOG=x | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
   'npx vitest run src/a.test.ts | tail' 'cd web && npx tsc --noEmit 2>&1 | head' 'npm run build | tail' \
   'go test ./... | tail' 'gh pr checks 58 --watch --fail-fast | tail -20' 'gh run watch 1 | tail' 'gh run view 1 | grep ok' \
+  'make check | grep make -n' "make lint 2>&1 | grep -E 'make .*Error' -n" 'gh pr checks 5 | jq --json x' \
+  'npm --prefix web run lint 2>&1 | tail' 'npm run --silent test | tail' 'npx --no-install tsc | tail' \
+  'go -C api test ./... | tail' 'gh -R o/r pr checks 5 | tail' 'bash -c "make check" | tail' "sh -e -c 'cd web && npm test' | tail" \
   'make lint | tail # pipefail' $'make \\\n lint | tail' $'make check \\\n  | tail' 'bash -c "make check | tail"' \
   "sh -c 'make check 2>&1 | tail'" 'bash -lc "make check | tail"' 'eval "make check | tail"' 'out=$(make check | tail)' 'echo "$(make check | tail)"' 'echo "`make check | tail`"' \
   'sleep 1 & make check | tail' $'# it\'s the full gate\nmake check 2>&1 | tail -40\necho \'done\'' \
@@ -154,7 +157,8 @@ done
 for cmd in 'make pipeline-test-log LOG=x' "set -o pipefail; go test -run 'A|B' ./..." 'make -n lint | head' \
   'set -o pipefail; make check | tail' 'set -euo pipefail; make check | tail' 'make check | tail; echo "${PIPESTATUS[0]}"' \
   'make check > log 2>&1; tail log | cat' 'make lint || echo failed' 'git log | make lint' 'gh pr view 3 | head' \
-  'gh pr diff 3 | head' 'gh run view 123 --log-failed | tail -50' 'gh pr checks 5 --json name,state | jq .' 'git log | head'; do
+  'gh pr diff 3 | head' 'gh run view 123 --log-failed | tail -50' 'gh pr checks 5 --json name,state | jq .' 'git log | head' \
+  'rg "run make check" docs | head' 'rg -c "npm test" docs | head' 'npm --prefix web ls | head' 'gh -R o/r run view 1 --log | tail'; do
   pipe_case "pipe hook allows: $cmd" 0 "$cmd"
 done
 
