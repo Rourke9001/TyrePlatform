@@ -38,8 +38,14 @@ fi
 servers=$(git -C "$root" grep -hoE 'mcp__claude_ai_Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u)
 if [ "$(printf '%s\n' "$servers" | grep -c .)" = 1 ]; then echo "PASS: everything under .claude names one Atlassian connector, $servers"; else
   echo "FAIL: .claude names these Atlassian connectors: ${servers:-none}"; fails=$((fails + 1)); fi
-# executeWrite runs any write the connector has, so it is left to ask (TYRE-481).
-if jq -e '.permissions.allow | any(test("Atlassian.*__execute(Write|Destructive)$"))' "$root/.claude/settings.json" >/dev/null; then
+# executeWrite runs any write the connector has, so it is left to ask. A rule
+# for the whole connector would allow it too (TYRE-481).
+write_rule='any(test("Atlassian") and (test("^mcp__claude_ai_Atlassian[A-Za-z_]*__[A-Za-z]+$") | not) or test("__execute(Write|Destructive)$"))'
+for rules in '["mcp__claude_ai_Atlassian"]' '["mcp__claude_ai_Atlassian__*"]' '["mcp__claude_ai_Atlassian__executeWrite"]'; do
+  if jq -e "$write_rule" <<<"$rules" >/dev/null; then echo "PASS: the connector check catches $rules"; else
+    echo "FAIL: the connector check misses $rules"; fails=$((fails + 1)); fi
+done
+if jq -e ".permissions.allow | $write_rule" "$root/.claude/settings.json" >/dev/null; then
   echo "FAIL: settings.json allows the connector's executeWrite or executeDestructive"; fails=$((fails + 1)); else
   echo "PASS: settings.json leaves the connector's executeWrite to ask"; fi
 want_tools="getJiraIssue listJiraIssueComments searchConfluence getConfluenceContent"
@@ -118,32 +124,38 @@ if env -u GH_TOKEN -u CLAUDE_CODE_REMOTE bash "$root/.claude/hooks/gh-token-requ
 
 # The pipe hook: a gate piped into another command is refused, including the
 # pipeline's gate-log targets, whose own status is the one the lead reads
-# (TYRE-498), and gh's own verdicts (TYRE-255). The second list is text that
-# only looks like a piped gate: a refusal there teaches people to dodge the hook.
+# (TYRE-498), and gh's own verdicts (TYRE-255). The last three refusals are text
+# and not a pipe: the hook judges what it reads and does not parse quotes.
 pipe_case() {
   local label=$1 want=$2 cmd=$3 rc json
-  json=$(jq -n --arg c "$cmd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}')
+  json=$(jq -Rs '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:.}}' <<<"$cmd")
   bash "$root/.claude/hooks/gate-not-piped.sh" <<<"$json" >"$work/pipe.out" 2>"$work/pipe.err"
   rc=$?
+  label=${label//$'\n'/ }
   if [ "$rc" -ne "$want" ]; then
-    echo "FAIL: $label exited $rc, not $want"; fails=$((fails + 1)); return
+    echo "FAIL: ${label:0:110} exited $rc, not $want"; fails=$((fails + 1)); return
   fi
-  echo "PASS: $label"
+  echo "PASS: ${label:0:110}"
 }
-for cmd in 'make lint | tail -5' 'make api-test | tail' 'make pipeline-test-log LOG=x | tail -5' \
+long=$(printf 'a line of a long file\n%.0s' $(seq 2000))
+for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make pipeline-test-log LOG=x | tail -5' \
   'make pipeline-lint-log LOG=x | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
   'npx vitest run src/a.test.ts | tail' 'cd web && npx tsc --noEmit 2>&1 | head' 'npm run build | tail' \
   'go test ./... | tail' 'gh pr checks 58 --watch --fail-fast | tail -20' 'gh run watch 1 | tail' 'gh run view 1 | grep ok' \
-  'make lint | tail # pipefail' $'make \\\n lint | tail' 'bash -c "make check | tail"' "sh -c 'make check 2>&1 | tail'" \
-  'out=$(make check | tail)' 'echo "$(make check | tail)"' 'echo "`make check | tail`"' 'sleep 1 & make check | tail'; do
-  pipe_case "pipe hook refuses: ${cmd//$'\n'/ }" 2 "$cmd"
+  'make lint | tail # pipefail' $'make \\\n lint | tail' $'make check \\\n  | tail' 'bash -c "make check | tail"' \
+  "sh -c 'make check 2>&1 | tail'" 'bash -lc "make check | tail"' 'eval "make check | tail"' 'out=$(make check | tail)' 'echo "$(make check | tail)"' 'echo "`make check | tail`"' \
+  'sleep 1 & make check | tail' $'# it\'s the full gate\nmake check 2>&1 | tail -40\necho \'done\'' \
+  "echo it\\'s; make check | tail; echo it\\'s" $'bash <<\'EOF\'\nmake check | tail\nEOF' \
+  $'docker compose exec -T api bash <<\'EOF\'\ngo test ./... 2>&1 | tail -20\nEOF' \
+  $'cat <<\'EOF\' | bash\nmake check | tail\nEOF' $'cat > f <<\'EOF\'\n'"$long"$'\nEOF\nmake check | tail -5' \
+  "go test -run 'A|B' ./..." $'cat > f <<\'EOF\'\nmake check | tail\nEOF' 'git commit -m "fix: refuse make check | tail"'; do
+  pipe_case "pipe hook refuses: $cmd" 2 "$cmd"
 done
-for cmd in 'make pipeline-test-log LOG=x' "go test -run 'A|B' ./..." 'go test -run "A|B" ./... > log 2>&1; echo $?' \
-  'make -n lint | head' 'set -o pipefail; make check | tail' 'make check | tail; echo "${PIPESTATUS[0]}"' \
-  'make check > log 2>&1; tail log | cat' "sed -i 's|x|make check exit 0|' state.md" \
-  $'cat > f <<\'EOF\'\nmake check | tail\nEOF' $'git commit -m "$(cat <<\'EOF\'\nfix: refuse make check | tail\nEOF\n)"' \
-  'make lint || echo failed' 'gh pr view 3 | head' 'gh pr diff 3 | head' 'git log | head'; do
-  pipe_case "pipe hook allows: ${cmd//$'\n'/ }" 0 "$cmd"
+for cmd in 'make pipeline-test-log LOG=x' "set -o pipefail; go test -run 'A|B' ./..." 'make -n lint | head' \
+  'set -o pipefail; make check | tail' 'set -euo pipefail; make check | tail' 'make check | tail; echo "${PIPESTATUS[0]}"' \
+  'make check > log 2>&1; tail log | cat' 'make lint || echo failed' 'git log | make lint' 'gh pr view 3 | head' \
+  'gh pr diff 3 | head' 'gh run view 123 --log-failed | tail -50' 'gh pr checks 5 --json name,state | jq .' 'git log | head'; do
+  pipe_case "pipe hook allows: $cmd" 0 "$cmd"
 done
 
 # Real pushes to a bare remote through .githooks/pre-push, installed the way

@@ -1001,7 +1001,7 @@ files. Without that guard, a config gap that stubs every sheet to `""`
 passes silently, because an empty haystack also satisfies "found no
 offenders".
 
-## 2026-09-24 - A gate's verdict is its own exit code, never the status of whatever wraps it (2026-08-26, 2026-08-31, 2026-09-05, 2026-09-06, 2026-09-16; TYRE-4, TYRE-101, TYRE-250, TYRE-252, TYRE-255)
+## 2026-09-24 - A gate's verdict is its own exit code, never the status of whatever wraps it (2026-08-26, 2026-08-31, 2026-09-05, 2026-09-06, 2026-09-16, 2026-12-24; TYRE-4, TYRE-101, TYRE-250, TYRE-252, TYRE-255, TYRE-303)
 
 **What happened:** a failing gate read as green through `| tail` with
 no `pipefail` and through a subshell ending in `echo` (2026-08-26,
@@ -1012,7 +1012,11 @@ it a hook (2026-09-05, TYRE-101); and through `gh pr checks 58 --watch
 (2026-09-16, TYRE-252). A passed `make e2e` read as failed because a trailing
 `grep -c` exited 1 (2026-09-06). `gh pr merge 35` ended in `fatal: Not
 possible to fast-forward` after the merge landed, on gh's local update
-(2026-08-31).
+(2026-08-31). The hook refused a `go test -run 'A|B'` alternation as a pipe
+(2026-09-24, TYRE-303). A rewrite of it that read quotes as text let a real
+piped gate through after an apostrophe in a comment, in a heredoc fed to a
+shell, and in a command over 32 KB. Review caught all three (2026-12-24,
+TYRE-255).
 
 **The rule:**
 
@@ -1024,8 +1028,8 @@ possible to fast-forward` after the merge landed, on gh's local update
   command containing a pipe as having reported nothing about that gate
   (2026-08-26, 2026-09-05).
 - Enforced in part: `.claude/hooks/gate-not-piped.sh` refuses a piped
-  `make`, `npm`, `npx`, `go` or `gh` gate at PreToolUse, and reads a `|` inside
-  quotes or a heredoc as text (TYRE-250, TYRE-255). `set -o pipefail`
+  `make`, `npm`, `npx`, `go` or `gh` gate at PreToolUse (TYRE-250,
+  TYRE-255). `set -o pipefail`
   or an explicit `${PIPESTATUS[0]}` read is the way through, or run the
   gate unpiped and let its own status stand; read the output for the
   `make: *** … Error` line either way (2026-09-05).
@@ -1043,6 +1047,11 @@ possible to fast-forward` after the merge landed, on gh's local update
   Put diagnostics such as a match count before the `EXIT=` write or in a
   separate command, and read the log before believing a "failed"
   notification (2026-09-06).
+- To run several Go tests by name, put `set -o pipefail;` first (the hook
+  lets any command that sets it through), or run the package. Do not
+  rewrite the regex to dodge the `|`, and do not weaken the hook to parse
+  quotes: a false refusal costs one retry, and a missed pipe costs a green
+  gate that never ran (2026-09-24, 2026-12-24).
 - After any `gh pr merge` failure, check
   `gh pr view <n> --json state,mergeCommit` before concluding anything or
   retrying. gh's exit code covers the local housekeeping as well as the
