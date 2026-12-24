@@ -42,6 +42,8 @@ export function PositionSheet({
   onClose,
   absent,
   onAbsent,
+  inspection,
+  onEnded,
 }: {
   rig: RigPosition;
   ctx: CaptureContext;
@@ -60,6 +62,10 @@ export function PositionSheet({
   // the register, never this.
   absent?: boolean;
   onAbsent?: (position: CapturePosition, absent: boolean) => void;
+  // The inspection this sheet's photographs belong to, and what to do when the
+  // phone holds another one, or none (TYRE-543).
+  inspection: string;
+  onEnded: () => void;
 }) {
   const count = ctx.config.treadReadingCount;
   const [state, setState] = useState<EntryState>(() => {
@@ -124,7 +130,13 @@ export function PositionSheet({
   const held = complete && warnings.length > 0 && !acknowledged;
   const settings = useMemo(() => photoSettings(ctx.config), [ctx.config]);
   const damageTypes = ctx.config.damageTypes ?? [];
-  const cell = useCellPhotos(rig.position.vehicleId, rig.position.id, settings);
+  const cell = useCellPhotos(
+    inspection,
+    rig.position.vehicleId,
+    rig.position.id,
+    settings,
+    onEnded,
+  );
   // FR-INS-039 as revised by E-61 (U287 items 3 and 4(d)): the tenant's
   // setting and this tyre's standing warnings decide the photo step.
   const asked = photoAsked(settings?.requirement ?? null, warnings, treadsRead(state.treads));

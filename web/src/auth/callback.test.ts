@@ -81,7 +81,7 @@ async function holdEntryStampedFor(
     seconds: 5,
     warnings: [],
   });
-  await draft.saveCell(started.clientUuid, draft.cellOf(read, "v1", "p1"));
+  await draft.saveCell(started.clientUuid, draft.cellOf(started, read, "v1", "p1"));
   const entry = await outbox.queueDraft({
     granularityMm: 1,
     deviceId: "d",

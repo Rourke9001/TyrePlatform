@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import Dexie from "dexie";
@@ -3024,6 +3024,27 @@ describe("a reading whose save failed (TYRE-543)", () => {
     expect(body.readings).toMatchObject([{ position_id: "p1", treads: [9, 9, 9] }]);
   }, 15000);
 
+  // CR-4: a driver who has marked "No spare" in another tab has settled that
+  // cell, and a change here that holds no reading does not reopen it.
+  it("leaves another tab's No spare when a tyre here gets a note and no reading", async () => {
+    const user = newUser();
+    const spare = { ...withSpare.positions[1], tyreId: "t9", tyreCode: "T-0009" };
+    const api = stubApi(201, [{ ...withSpare, positions: [withSpare.positions[0], spare] }]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await screen.findByRole("region", { name: /spare/i });
+    await markSpareAbsent("v1", "s1");
+    const toggle = screen.getByRole("button", { name: /not the tyre i expected/i });
+    await user.click(toggle);
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    const body = await submitted(user, api);
+
+    expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
+  }, 15000);
+
   it("stays through No spare on this unit, and through taking that back", async () => {
     const user = newUser();
     const api = stubApi(201, [withSpare]);
@@ -3206,7 +3227,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
 // inspection at a time (FR-OFF-014).
 describe("an inspection sent or discarded in another window (TYRE-543)", () => {
   const ENDED =
-    "This inspection was sent or discarded in another window. Anything entered here after that was not kept.";
+    "The inspection you had open here was sent or discarded in another window. Anything you entered after that was not kept.";
   const OTHER = "An inspection for another vehicle is still open on this phone.";
 
   // The other window ends the inspection on screen and starts one for v9.
@@ -3277,6 +3298,59 @@ describe("an inspection sent or discarded in another window (TYRE-543)", () => {
     await user.click(screen.getByRole("button", { name: /discard this inspection/i }));
     await user.click(screen.getByRole("button", { name: "Discard" }));
     await expectOnlyV9(other);
+  }, 15000);
+
+  it("files no photograph under it", async () => {
+    const user = newUser();
+    const photos = { photoRequirement: "optional", photoMaxPerPosition: 2 };
+    const config = {
+      ...context.config,
+      ...photos,
+      photoMaxDimensionPx: 1600,
+      photoJpegQualityPct: 70,
+    };
+    stubApi(201, [{ ...twoPositions, config }]);
+    await startAndCaptureOne(user);
+    const other = await otherWindowStartsV9();
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no camera input");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+    await expectOnlyV9(other);
+    expect(await photoTable().count()).toBe(0);
+  }, 15000);
+
+  it("drops the notice once the driver works on the one that is open now", async () => {
+    const user = newUser();
+    stubApi(201, [twoPositions]);
+    await startAndCaptureOne(user);
+    await clearDraft();
+    await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: HELD_AT,
+      fleetNumber: "BAC039SP",
+    });
+    await user.click(screen.getByRole("button", { name: "1" }));
+    expect(await screen.findByText(ENDED)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "0 of 2 done" })).toBeInTheDocument();
+    await capturePosition(user);
+    expect(await screen.findByRole("heading", { name: "1 of 2 done" })).toBeInTheDocument();
+    expect(screen.queryByText(ENDED)).toBeNull();
+  }, 15000);
+
+  it("does not take a second tap on Discard for another window", async () => {
+    const user = newUser();
+    stubApi(201, [twoPositions]);
+    await startAndCaptureOne(user);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /discard this inspection/i }));
+    const discard = screen.getByRole("button", { name: "Discard" });
+    fireEvent.click(discard);
+    fireEvent.click(discard);
+    expect(await screen.findByRole("button", { name: /start inspection/i })).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(ENDED)).toBeNull();
   }, 15000);
 
   it("offers Start when nothing is open now, and drops the notice once started", async () => {

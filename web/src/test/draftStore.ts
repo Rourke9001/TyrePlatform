@@ -13,7 +13,7 @@ import {
 async function change(vehicleId: string, positionId: string, make: (draft: Draft) => Draft) {
   const draft = await loadDraft();
   if (!draft) throw new Error("The test has no inspection in progress.");
-  await saveCell(draft.clientUuid, cellOf(make(draft), vehicleId, positionId));
+  await saveCell(draft.clientUuid, cellOf(draft, make(draft), vehicleId, positionId));
 }
 
 export const savePosition = (position: DraftPosition) =>

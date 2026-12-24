@@ -76,6 +76,8 @@ function props(overrides: {
     onChange: overrides.onChange ?? vi.fn(),
     onDone: overrides.onDone ?? vi.fn(),
     onClose: overrides.onClose ?? vi.fn(),
+    inspection: "insp-1",
+    onEnded: vi.fn(),
   };
 }
 
@@ -1096,6 +1098,8 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
         onChange={over.onChange ?? vi.fn()}
         onDone={over.onDone ?? vi.fn()}
         onClose={over.onClose ?? vi.fn()}
+        inspection="insp-1"
+        onEnded={vi.fn()}
       />
     );
   }
@@ -1206,6 +1210,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     fireEvent.change(input, { target: { files: [file] } });
     await advance(0);
     expect(add).toHaveBeenCalledWith(
+      "insp-1",
       file,
       "v1",
       "p1",
@@ -1546,6 +1551,8 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
         onDone={vi.fn()}
         onClose={vi.fn()}
         onAbsent={onAbsent}
+        inspection="insp-1"
+        onEnded={vi.fn()}
       />,
     );
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');

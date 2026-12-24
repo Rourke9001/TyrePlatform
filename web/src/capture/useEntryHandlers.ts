@@ -27,10 +27,12 @@ export function useEntryHandlers(deps: {
   rig: RigPosition[];
   doneCells: ReadonlySet<string>;
   absent: ReadonlySet<string>;
+  // The driver has entered something on the inspection now on screen.
+  onEntry: () => void;
   // Called when the phone holds another inspection, or none.
   onEnded: () => void;
 }) {
-  const { draft, setDraft, setActiveKey, rig, doneCells, absent, onEnded } = deps;
+  const { draft, setDraft, setActiveKey, rig, doneCells, absent, onEntry, onEnded } = deps;
   // Each cell whose latest save has not landed, for Submit to save again.
   // Named by inspection, because one mount can hold several in turn and two of
   // them on one vehicle share their cells.
@@ -38,11 +40,16 @@ export function useEntryHandlers(deps: {
 
   // The screen changes at once and the save follows. The store takes the saves
   // in the order they were made, so it ends where the screen does (TYRE-543).
-  function change(next: Draft, vehicleId: string, positionId: string) {
-    const { clientUuid } = next;
-    const cell = cellOf(next, vehicleId, positionId);
+  function change(before: Draft, after: Draft, vehicleId: string, positionId: string) {
+    const { clientUuid } = after;
     const key = cellKey(vehicleId, positionId);
+    const cell = cellOf(before, after, vehicleId, positionId);
+    const waiting = unsaved.current.get(key);
+    // This save takes the place of one that has not landed, so it carries on
+    // the mark that one took back.
+    if (waiting?.clientUuid === clientUuid && waiting.cell.takenBack) cell.takenBack = !cell.absent;
     const latest = { clientUuid, cell };
+    onEntry();
     setDraft((d) => (d ? withCell(d, cell) : d));
     unsaved.current.set(key, latest);
     void saveCell(clientUuid, cell).then(
@@ -60,7 +67,7 @@ export function useEntryHandlers(deps: {
   // with an identical payload, so nothing may depend on the write count.
   function handleChange(position: DraftPosition) {
     if (draft === null) return;
-    change(withPosition(draft, position), position.vehicleId, position.positionId);
+    change(draft, withPosition(draft, position), position.vehicleId, position.positionId);
   }
 
   function unsavedOf(inspection: string): Cell[] {
@@ -89,10 +96,10 @@ export function useEntryHandlers(deps: {
     if (draft === null) return;
     const { vehicleId, id } = position;
     if (!isAbsent) {
-      change(withoutSpareAbsent(draft, vehicleId, id), vehicleId, id);
+      change(draft, withoutSpareAbsent(draft, vehicleId, id), vehicleId, id);
       return;
     }
-    change(withSpareAbsent(draft, vehicleId, id), vehicleId, id);
+    change(draft, withSpareAbsent(draft, vehicleId, id), vehicleId, id);
     const cell = cellKey(vehicleId, id);
     const settled = new Set([...doneCells, ...absent]).add(cell);
     setActiveKey(nextOutstanding(rig, settled, cell)?.key ?? null);

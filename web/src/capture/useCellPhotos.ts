@@ -22,9 +22,11 @@ export interface CellPhotos {
 }
 
 export function useCellPhotos(
+  inspection: string,
   vehicleId: string,
   positionId: string,
   settings: PhotoSettings | null,
+  onEnded: () => void,
 ): CellPhotos {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -35,11 +37,15 @@ export function useCellPhotos(
   const urls = useRef(new Map<string, string>());
   const alive = useRef(true);
   const lastTry = useRef(0);
+  const ended = useRef(onEnded);
+  useEffect(() => {
+    ended.current = onEnded;
+  });
 
   const load = useCallback(async () => {
     let rows;
     try {
-      rows = await heldPhotosAt(vehicleId, positionId);
+      rows = await heldPhotosAt(inspection, vehicleId, positionId);
     } catch {
       // A failed read shows what was shown; the store still holds them.
       return;
@@ -58,7 +64,7 @@ export function useCellPhotos(
     setPhotos(
       rows.map((r) => ({ id: r.clientUuid, src: next.get(r.clientUuid) ?? "", state: "saved" })),
     );
-  }, [vehicleId, positionId]);
+  }, [inspection, vehicleId, positionId]);
 
   useEffect(() => {
     alive.current = true;
@@ -77,12 +83,16 @@ export function useCellPhotos(
       setInFlight((n) => n + 1);
       lastTry.current += 1;
       const thisTry = lastTry.current;
-      void addPhoto(file, vehicleId, positionId, settings)
+      void addPhoto(inspection, file, vehicleId, positionId, settings)
         .then(async (result) => {
           // A failed photo write is the store failing, as a reading's is,
           // whether or not the sheet is still open (TYRE-448).
           if (!result.ok && result.reason === "write_failed") writeFailed();
           if (!alive.current) return;
+          if (!result.ok && result.reason === "no_draft") {
+            ended.current();
+            return;
+          }
           if (result.ok) await load();
           // The notice answers the last try, so an earlier one settling
           // after it says nothing, and each outcome sets both of its halves
@@ -111,7 +121,7 @@ export function useCellPhotos(
           if (alive.current) setInFlight((n) => n - 1);
         });
     },
-    [vehicleId, positionId, settings, load],
+    [inspection, vehicleId, positionId, settings, load],
   );
 
   const remove = useCallback(

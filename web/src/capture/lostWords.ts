@@ -7,7 +7,7 @@ import { absentCells, capturedCells } from "./payload";
 // deletes in the same transaction (TYRE-448).
 const ALSO = "photo, damage note, tyre report or review comment";
 
-// TYRE-146: markSpareAbsent is an observation, not a reading, and
+// TYRE-146: a "No spare" mark is an observation, not a reading, and
 // clearDraft discards it too. A draft holding only that mark is not empty.
 export function lostWords(captured: number, absent: number): string {
   if (captured === 0 && absent === 0) {

@@ -280,21 +280,28 @@ export interface Cell {
   positionId: string;
   position: DraftPosition | null;
   absent: boolean;
+  // This screen showed the "No spare" mark and the change took it away. A
+  // screen that never showed the mark must not remove it (CR-4).
+  takenBack: boolean;
   // When this change was made, and the last one this screen had seen then.
   at: number;
   seen: number;
 }
 
-export function cellOf(draft: Draft, vehicleId: string, positionId: string): Cell {
+function isAbsent(draft: Draft, vehicleId: string, positionId: string): boolean {
+  return draft.absentSpares.some((s) => s.vehicleId === vehicleId && s.positionId === positionId);
+}
+
+export function cellOf(before: Draft, after: Draft, vehicleId: string, positionId: string): Cell {
   const key = cellKey(vehicleId, positionId);
-  const seen = changedAt(draft, key);
+  const seen = changedAt(before, key);
+  const absent = isAbsent(after, vehicleId, positionId);
   return {
     vehicleId,
     positionId,
-    position: key in draft.positions ? draft.positions[key] : null,
-    absent: draft.absentSpares.some(
-      (s) => s.vehicleId === vehicleId && s.positionId === positionId,
-    ),
+    position: key in after.positions ? after.positions[key] : null,
+    absent,
+    takenBack: !absent && isAbsent(before, vehicleId, positionId),
     // Later than what it follows, even if the phone's clock was set back.
     at: Math.max(Date.now(), seen + 1),
     seen,
@@ -310,18 +317,19 @@ function withoutPosition(positions: Draft["positions"], key: string): Draft["pos
 }
 
 export function withCell(draft: Draft, cell: Cell): Draft {
-  const { vehicleId, positionId, position, absent, at, seen } = cell;
+  const { vehicleId, positionId, position, absent, takenBack, at, seen } = cell;
   const key = cellKey(vehicleId, positionId);
-  const marked = absent
-    ? withSpareAbsent(draft, vehicleId, positionId)
-    : withoutSpareAbsent(draft, vehicleId, positionId);
-  // "Spare is here" empties the cell on this screen, but a reading another
-  // window has saved there since is not this screen's to drop.
-  const unseen = !absent && changedAt(draft, key) > seen;
-  let positions = marked.positions;
+  let next = draft;
+  if (absent) next = withSpareAbsent(draft, vehicleId, positionId);
+  else if (takenBack || (position !== null && holdsReading(position))) {
+    next = withoutSpareAbsent(draft, vehicleId, positionId);
+  }
+  let positions = next.positions;
   if (position !== null) positions = { ...positions, [key]: position };
-  else if (!unseen) positions = withoutPosition(positions, key);
-  return { ...marked, positions, changedAt: { ...draft.changedAt, [key]: at } };
+  // "Spare is here" empties the cell, but not of a reading another window has
+  // saved there since.
+  else if (changedAt(draft, key) <= seen) positions = withoutPosition(positions, key);
+  return { ...next, positions, changedAt: { ...draft.changedAt, [key]: at } };
 }
 
 export async function saveCell(clientUuid: string, cell: Cell): Promise<void> {
@@ -394,9 +402,7 @@ export function withSpareAbsent(draft: Draft, vehicleId: string, positionId: str
     // Discarded together with the mark so the combination is unreachable,
     // not merely filtered downstream.
     positions: withoutPosition(draft.positions, cell),
-    absentSpares: draft.absentSpares.some(
-      (s) => s.vehicleId === vehicleId && s.positionId === positionId,
-    )
+    absentSpares: isAbsent(draft, vehicleId, positionId)
       ? draft.absentSpares
       : [...draft.absentSpares, { vehicleId, positionId }],
   };
