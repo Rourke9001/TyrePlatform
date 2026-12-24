@@ -4,10 +4,11 @@ import type { Draft, DraftPosition } from "./draft";
 import {
   absentAfterSave,
   cellKey,
-  loadDraft,
   markSpareAbsent,
   savePosition,
   unmarkSpareAbsent,
+  withoutSpareAbsent,
+  withSpareAbsent,
 } from "./draft";
 import type { CapturePosition } from "./captureContext";
 import type { RigPosition } from "./rig";
@@ -67,8 +68,9 @@ export function useEntryHandlers(deps: {
         ? markSpareAbsent(position.vehicleId, position.id)
         : unmarkSpareAbsent(position.vehicleId, position.id)
     )
-      .then(async () => {
-        setDraft((await loadDraft()) ?? null);
+      .then(() => {
+        const settle = isAbsent ? withSpareAbsent : withoutSpareAbsent;
+        setDraft((d) => (d ? settle(d, position.vehicleId, position.id) : d));
         if (isAbsent) {
           const settled = new Set([...doneCells, ...absent]).add(cell);
           setActiveKey(nextOutstanding(rig, settled, cell)?.key ?? null);

@@ -7,6 +7,7 @@ import { SUBJECT_KEY, sender } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
+import { queueStored } from "../test/queueStored";
 import { clearDraft, db, loadDraft, savePosition, startDraft, type Draft } from "./draft";
 import {
   attemptSend,
@@ -48,6 +49,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const reading = {
+  positionId: "p1",
+  vehicleId: "v1",
+  tyreId: null,
+  treads: [13, 13, 14],
+  pressureKpa: 800,
+  pressureTemperature: "COLD" as const,
+  damageFlag: false,
+  damageType: null,
+  tyreDiffers: false,
+  note: null,
+  seconds: 6,
+  warnings: [],
+};
+
 async function queueOne(opts: { fleetNumber?: string | null } = {}) {
   await startDraft({
     driverSubject: DRIVER,
@@ -56,21 +72,8 @@ async function queueOne(opts: { fleetNumber?: string | null } = {}) {
     startedAt: "2026-08-25T06:12:00Z",
     fleetNumber: opts.fleetNumber ?? null,
   });
-  await savePosition({
-    positionId: "p1",
-    vehicleId: "v1",
-    tyreId: null,
-    treads: [13, 13, 14],
-    pressureKpa: 800,
-    pressureTemperature: "COLD",
-    damageFlag: false,
-    damageType: null,
-    tyreDiffers: false,
-    note: null,
-    seconds: 6,
-    warnings: [],
-  });
-  return queueDraft({ ...meta, submittedAt: "2026-08-25T06:14:40Z" });
+  await savePosition(reading);
+  return queueStored({ ...meta, submittedAt: "2026-08-25T06:14:40Z" });
 }
 
 describe("classify", () => {
@@ -356,13 +359,33 @@ describe("the outbox", () => {
       seconds: 2,
       warnings: [],
     });
-    await expect(queueDraft({ ...meta, submittedAt: "2026-08-25T06:14:40Z" })).rejects.toThrow(
+    await expect(queueStored({ ...meta, submittedAt: "2026-08-25T06:14:40Z" })).rejects.toThrow(
       "No completed positions",
     );
     // The rollback is the assertion that matters: without it the driver's
     // partial walk-around is gone.
     expect(await loadDraft()).toBeDefined();
     expect(await listOutbox()).toHaveLength(0);
+  });
+
+  it("queues the draft it is given, and leaves another inspection's draft stored", async () => {
+    const started = {
+      driverSubject: DRIVER,
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: "2026-08-25T06:12:00Z",
+    };
+    await startDraft(started);
+    await savePosition(reading);
+    const onScreen = await loadDraft();
+    if (!onScreen) throw new Error("The draft was not stored.");
+    await clearDraft();
+    const second = await startDraft({ ...started, vehicleId: "v2" });
+
+    await queueDraft(onScreen, { ...meta, submittedAt: "2026-08-25T06:14:40Z" });
+
+    expect((await listOutbox()).map((e) => e.clientUuid)).toEqual([onScreen.clientUuid]);
+    expect((await loadDraft())?.clientUuid).toBe(second.clientUuid);
   });
 
   // TYRE-215: the one 422 that time cures. Classified by CODE, not status:

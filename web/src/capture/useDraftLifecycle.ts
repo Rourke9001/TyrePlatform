@@ -23,9 +23,9 @@ export function useDraftLifecycle(
   setActiveKey: Dispatch<SetStateAction<string | null>>,
   setAttachedIds: Dispatch<SetStateAction<string[] | null>>,
 ) {
-  // React state mirrors the draft for rendering; the draft in IndexedDB is the
-  // truth (FR-OFF-005/006). Every mutation writes there first and updates this
-  // to match, never the other way round. A reload has to find the work.
+  // What the driver sees, and what Submit sends. IndexedDB holds a copy so a
+  // reload finds the work (FR-OFF-006). A save there can fail, so once capture
+  // has started nothing replaces this with the stored copy.
   const [draft, setDraft] = useState<Draft | null>(null);
   const [resumed, setResumed] = useState(false);
   // The resumed draft's startedAt, for the context reads (U148). A Start does
@@ -130,7 +130,7 @@ export function useDraftLifecycle(
   async function carryOn(taskId: string): Promise<boolean> {
     try {
       await repointTask(taskId);
-      setDraft((await loadDraft()) ?? null);
+      setDraft((d) => (d ? { ...d, taskId } : d));
       return true;
     } catch {
       writeFailed();

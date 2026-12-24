@@ -81,7 +81,9 @@ async function holdEntryStampedFor(
     seconds: 5,
     warnings: [],
   });
-  const entry = await outbox.queueDraft({
+  const held = await draft.loadDraft();
+  if (!held) throw new Error("The draft was not stored.");
+  const entry = await outbox.queueDraft(held, {
     granularityMm: 1,
     deviceId: "d",
     appVersion: "0",

@@ -181,7 +181,11 @@ function contextReads(api: ReturnType<typeof stubApi>): string[] {
 // Each step waits for the settle's own effect (aria-current), not a tick count.
 async function capturePosition(user: UserEvent) {
   await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
+  await enterReadings(user);
+}
 
+// Into the sheet that is open.
+async function enterReadings(user: UserEvent) {
   const treads = [
     ["1", "3"],
     ["1", "3"],
@@ -832,8 +836,7 @@ describe("CaptureFlow", () => {
     await capturePosition(user);
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
 
-    // Installed only now: the capture above has to reach the draft normally.
-    vi.spyOn(db.drafts, "put").mockRejectedValue(new Error("storage blocked"));
+    vi.spyOn(db.table("outbox"), "put").mockRejectedValue(new Error("storage blocked"));
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
 
     // The mid-inspection wording, not the standing refusal: the readings are
@@ -2922,6 +2925,99 @@ describe("the choice screen (TYRE-323, B7)", () => {
     expect(screen.getByText(CHOICE)).toBeInTheDocument();
     expect((await loadDraft())?.taskId).toBe("k1");
   });
+});
+
+// Every save fails while this runs, and storage works again after it.
+async function whileSavesFail(act: () => Promise<void>) {
+  const put = vi.spyOn(db.drafts, "put").mockRejectedValue(new Error("storage blocked"));
+  await act();
+  expect(await screen.findByText(DEGRADED)).toBeInTheDocument();
+  put.mockRestore();
+}
+
+describe("a reading whose save failed (TYRE-543)", () => {
+  async function submitted(user: UserEvent, api: ReturnType<typeof stubApi>) {
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await screen.findByRole("heading", { name: "Inspection sent" });
+    const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
+    return JSON.parse(String(posted?.body)) as {
+      completeness_pct: number;
+      comment: string | null;
+      task_id: string | null;
+      readings: { position_id: string; treads: number[]; pressure_kpa: number | null }[];
+      absent_spares: { vehicle_id: string; position_id: string }[];
+    };
+  }
+
+  it("is in what Submit sends", async () => {
+    const user = newUser();
+    const api = stubApi(201, [twoPositions]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await screen.findByRole("region", { name: "Position 2" });
+    await whileSavesFail(() => enterReadings(user));
+    expect(await screen.findByRole("heading", { name: "2 of 2 done" })).toBeInTheDocument();
+
+    const body = await submitted(user, api);
+
+    expect(body.completeness_pct).toBe(100);
+    expect(body.readings).toMatchObject([
+      { position_id: "p1", treads: [13, 13, 14], pressure_kpa: 800 },
+      { position_id: "p2", treads: [13, 13, 14], pressure_kpa: 800 },
+    ]);
+    expect(await loadDraft()).toBeUndefined();
+  }, 15000);
+
+  it("stays through No spare on this unit, and through taking that back", async () => {
+    const user = newUser();
+    const api = stubApi(201, [withSpare]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await whileSavesFail(() => capturePosition(user));
+
+    await user.click(await screen.findByRole("button", { name: /no spare on this unit/i }));
+    expect(await screen.findByRole("heading", { name: "1 of 1 done" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Spare/ }));
+    await user.click(await screen.findByRole("button", { name: "Spare is here" }));
+    await user.click(await screen.findByRole("button", { name: /no spare on this unit/i }));
+    expect(await screen.findByRole("heading", { name: "1 of 1 done" })).toBeInTheDocument();
+
+    const body = await submitted(user, api);
+    expect(body.readings).toMatchObject([{ position_id: "p1", treads: [13, 13, 14] }]);
+    expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
+  }, 15000);
+
+  it("stays through Carry on for this task", async () => {
+    const user = newUser();
+    await holdDraft();
+    const api = stubApi(201, [context], null, [k1, k2]);
+    renderWithActor(
+      <>
+        <Link to="/capture/v1?taskId=k2">Open the other task</Link>
+        <Routes>
+          <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
+        </Routes>
+      </>,
+      {
+        capabilities: ["CaptureInspection"],
+        withRouter: true,
+        initialEntries: ["/capture/v1?taskId=k1"],
+        actor: { role: "DRIVER", scope: "DEPOT" },
+      },
+    );
+    await walkAround();
+    await whileSavesFail(() => capturePosition(user));
+
+    await user.click(screen.getByRole("link", { name: "Open the other task" }));
+    await user.click(await screen.findByRole("button", { name: "Carry on for this task" }));
+    expect(await screen.findByRole("heading", { name: "1 of 1 done" })).toBeInTheDocument();
+
+    const body = await submitted(user, api);
+    expect(body.task_id).toBe("k2");
+    expect(body.readings).toMatchObject([{ position_id: "p1", treads: [13, 13, 14] }]);
+  }, 15000);
 });
 
 describe("the cited task at Start (TYRE-319, the owner's answer 3)", () => {
