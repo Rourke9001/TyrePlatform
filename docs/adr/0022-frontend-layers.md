@@ -1,6 +1,8 @@
 # ADR-0022: The web app is held to four layers: data, transform, domain, presentation
 
-- **Status:** Accepted (owner, 26 Oct 2026, with U156)
+- **Status:** Accepted (owner, 26 Oct 2026, with U156). Amended 24 Dec 2026
+  by owner rulings U324 and U326 (TYRE-517): a home for failed reads, for
+  what a save makes out of date and for a form's rules (Amendment, below)
 - **Date:** 2026-10-26
 - **Deciders:** Rourke (owner), with the TYRE-443 rebuild
 - **Related:** ADR-0009 (outbox), ADR-0015 and ADR-0020 (substrate and
@@ -118,3 +120,59 @@ hooks and view models, not on the client (dependency inversion).
 - a frontend rule other than `warnings.ts` is proposed, which would mean
   the domain layer is starting to hold logic the database owns;
 - the lint scope still excludes screens after the last Tread port.
+
+## Amendment, 2026-12-24 (U324, U326, TYRE-517)
+
+The four layers left three things without a home, so each office screen
+decides them for itself: what to do when a read fails, what a save makes out
+of date, and the rules of a form. The Tread review of December 2026 counted
+22 components that fetch and judge a failure on their own, 25 hand-written
+lists of what a save makes out of date, and one failure sentence typed in 15
+places. The first page is changed by 27 of the office's 33 saves and is told
+about 5. A fault fixed on one page stayed live on the next, twice.
+
+Each of the three gets one home. No layer is added.
+
+- **`src/office/`**, in presentation, holds `Load` and `Save`, and knows
+  nothing of tyres. `Load` is the only way an office page reaches its data.
+  It draws loading, missing, refused and failed. Missing and refused replace
+  what is on screen. Any other failure keeps it, and the typed text, under
+  one notice. `Save` is the only way an office page changes something. It
+  guards the press, says the answer, and holds the question that a final
+  action asks first.
+- **What a save makes out of date** is every office read, after any answer
+  but a sign-in problem. There is no list to keep. The phone's own reads, who
+  the person is, the fleet's colours and photographs are not office reads.
+- **`src/api/answerOf.ts`**, in data, says what an answer means: missing,
+  refused, signed out, no answer or failed. `Load`, `Save` and the sign-in
+  gate all read it. An answer from 400 to 499 is final and is not retried.
+- **A form's rules** are a plain function in a file beside the form: what is
+  still missing, what is sent, what is said afterwards and how to put it
+  right. It imports no React, so its tests need no screen. It holds no tyre
+  rule. The server judges, and this says only what the form still needs.
+
+A read is asked again when somebody comes back to a page more than a minute
+after it was read, and after any save (U324, which amends U41). Nothing runs
+on a timer.
+
+**What lint covers.** The import rules named the library and the transforms,
+and held a screen to the `fetch` and Dexie bans alone. From TYRE-531 on, lint
+also refuses `useQuery` in a component in every folder under `web/src` but a
+named list, and from TYRE-514 on `useMutation` too. That covers the office
+screens in `dashboard/`, `fleet/` and `admin/`, and each folder a later page
+adds, from its first file. Three reads stay outside, each in a file of its
+own: the odometer's "is this right?" question, the long list of a truck's
+past inspections, and, until TYRE-530, the form that moves a tyre. Capture is
+not moved. Its outbox already does this job for a harder case.
+
+**What was weighed.** Three designs, and why this one, are in
+`docs/superpowers/specs/2026-12-office-redesign/09-target-structure.md`. A
+working sketch with 84 tests stands beside it. A layer between the query
+library and the pages stays refused, for the reason under Option B.
+
+**Its real downside:** a save asks again for everything on screen, where a
+correct list would ask for less. The old lists were not correct, and nothing
+failed when they were wrong.
+
+TYRE-531 builds the reads and TYRE-514 the saves. Until they merge, the
+Decision above describes the code.

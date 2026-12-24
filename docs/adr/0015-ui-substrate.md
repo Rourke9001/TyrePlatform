@@ -139,3 +139,8 @@ guarantees text on the brand, not the brand as text or as a ring: a light
 brand falls to 1.6:1 on the surface, and a red one reads as a CRITICAL
 severity. `src/theme/brandConfinement.test.ts` keeps the brand out of
 page content.
+
+**Amended 2026-12-24 (TYRE-517, U318):** the tenant's colour leaves filled
+controls as well. The primary button and the keypad's go key take the fixed
+`--interactive`, and the brand stays on chrome alone. ADR-0020, Brand, holds
+the rule and its reason. TYRE-528 builds it.

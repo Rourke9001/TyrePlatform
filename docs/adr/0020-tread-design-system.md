@@ -16,6 +16,9 @@
   the capture budget is three ceilings with 10% headroom, raised by hand,
   and no flag writes it
   (`docs/superpowers/specs/2026-11-12-capture-bundle-ceilings-design.md`).
+  Amended 24 Dec 2026 by owner rulings U318 and U327 (TYRE-517): under
+  Brand, the main button is Tread's blue for every fleet; under
+  Navigation, the menu is no longer frozen until the pilot ends.
 - **Date:** 2026-10-20
 - **Deciders:** Rourke (owner decision of 20 Oct 2026)
 - **Related:** ADR-0015 (UI substrate; this keeps its substrate and
@@ -167,6 +170,14 @@ What this record settles beyond ADR-0015:
 - **Brand.** The tenant colour reaches chrome only: the app bar band, the
   logo tile, the one primary action per screen, the keypad's go key and the
   active nav marker. It never reaches status, charts, links or focus.
+
+  *Amended by owner ruling U318 (24 Dec 2026, TYRE-517), built by TYRE-528.
+  The brand leaves the primary action and the keypad's go key. Both take
+  the fixed `--interactive`, for every tenant, on the phone and in the
+  office, so U53 (ADR-0015, the amendment of 25 Sep 2026) now stops at the
+  frame: the app bar band, the logo tile and the active nav marker. A red
+  fleet colour made the safe button, the harmful button and a critical tyre
+  one colour, and U53 guarded only links and status against that.*
 - **Status.** Condition and severity share one scale, so one colour means
   one thing on both sides of the app. Every use carries an icon and a word
   (NFR-USE-009). The `ok` and `critical` fills differ by at least 3:1
@@ -210,6 +221,12 @@ What this record settles beyond ADR-0015:
 - **Navigation.** Until the pilot ends, Tread changes how screens look and
   the two shells, not the navigation: Exceptions keeps its name, and the
   rigs and fitments pages stay.
+
+  *Superseded by owner ruling U327 (24 Dec 2026, TYRE-517). Menu items may
+  be renamed, merged and moved while the pilot runs. TYRE-521 brings the
+  plain names (Tyre problems, Trucks and trailers) and the shorter menu.
+  The rigs and fitments pages leave the menu only when the truck page does
+  every job they do. Addresses do not change, so a saved link still opens.*
 - **Sequence.** U16 is retired: capture moves to Tread in one slice, before
   driver training, and does not change during the pilot. The colour and
   type tokens come first (TYRE-445, 446), then the core and manager
