@@ -1,0 +1,49 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedSideEffectImports": true,
+    "types": [],
+    "paths": {
+      "@web/*": ["../../../../../web/src/*"],
+      "react": [
+        "../../../../../web/node_modules/@types/react/index.d.ts"
+      ],
+      "react/jsx-runtime": [
+        "../../../../../web/node_modules/@types/react/jsx-runtime.d.ts"
+      ],
+      "@tanstack/react-query": [
+        "../../../../../web/node_modules/@tanstack/react-query/build/modern/index.d.ts"
+      ],
+      "vitest": [
+        "../../../../../web/node_modules/vitest/dist/index.d.ts"
+      ],
+      "@testing-library/react": [
+        "../../../../../web/node_modules/@testing-library/react/types/index.d.ts"
+      ],
+      "@testing-library/user-event": [
+        "../../../../../web/node_modules/@testing-library/user-event/dist/types/index.d.ts"
+      ]
+    }
+  },
+  "files": ["../../../../../web/node_modules/vite/client.d.ts"],
+  "include": [
+    "office",
+    "trucks",
+    "testServer.ts",
+    "../../../../../web/src/vite-env.d.ts",
+    "../../../../../web/src/test/setup.ts"
+  ]
+}
