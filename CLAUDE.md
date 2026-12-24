@@ -6,8 +6,8 @@ get a live dashboard of condition, value and cost-per-kilometre.
 
 **Jira is the current state of the work; Confluence is the authority.** The
 SRS, POC scope and agreement, project brief, axle configuration reference and
-capture sheet analysis live in Confluence, and `.mcp.json` ships the Atlassian
-server. Read a ticket from Jira and the requirements it cites from Confluence,
+capture sheet analysis live in Confluence, and the account's Atlassian connector
+reads both. Read a ticket from Jira and the requirements it cites from Confluence,
 never from a local copy: anything under `docs/spec/` is untracked and may be
 stale. Read the project brief before substantive design work. Search the SRS;
 do not read it end to end.
@@ -93,8 +93,8 @@ with the files it names. Keep each of these files under 200 lines: detail goes
 to a rules file or to `docs/`, with a line left behind that points at it.
 
 **UI design skills advise; ADR-0015 and ADR-0020 decide.** No Tailwind, shadcn,
-GSAP, component library or CDN font, whatever a skill recommends, and never
-`ui-ux-pro-max` with `--persist`. Read `web/CLAUDE.md`, The design system, first.
+GSAP, component library or CDN font, whatever a skill recommends. Read
+`web/CLAUDE.md`, The design system, first.
 
 **Formatting and linting are not advisory.** Every command in `make lint`
 can fail the build. If a gate cannot run, fix the gate; do not let it pass
