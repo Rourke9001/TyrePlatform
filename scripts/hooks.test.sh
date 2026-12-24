@@ -31,38 +31,21 @@ else
   echo "FAIL: gh-token-required.sh registration is '$reg'"; fails=$((fails + 1))
 fi
 
-# The connector's tools: settings.json allows exactly these twelve, and
-# executeWrite is left to ask, since it runs any write the connector has
-# (TYRE-481). No tracked file under .claude names the removed connector.
-want_mcp=$(printf 'mcp__claude_ai_Atlassian_MCP__%s\n' getJiraIssue listJiraIssueComments \
-  searchJiraIssuesUsingJql getConfluenceContent searchConfluence getAccessibleAtlassianResources \
-  search addOrEditJiraIssueComment transitionJiraIssue createJiraIssue discover executeRead | LC_ALL=C sort)
-got_mcp=$(jq -r '.permissions.allow[] | select(startswith("mcp__claude_ai_Atlassian"))' "$root/.claude/settings.json" | tr -d '\r' | LC_ALL=C sort)
-if [ "$got_mcp" = "$want_mcp" ]; then echo "PASS: settings.json allows the connector's twelve tools and no other Atlassian tool"; else
-  echo "FAIL: settings.json's Atlassian allow rules are: $got_mcp"; fails=$((fails + 1)); fi
-# Only exit 1, no match, passes: a git failure exits 128 with nothing on
-# stdout, so an empty list proves nothing (TYRE-481).
-rovo_check() { rovo_out=$(git -C "$1" grep -l Atlassian_Rovo -- .claude 2>&1); rovo_rc=$?; [ "$rovo_rc" -eq 1 ]; }
-if rovo_check "$root"; then echo "PASS: no tracked file under .claude names Atlassian_Rovo"; else
-  echo "FAIL: git grep for Atlassian_Rovo exited $rovo_rc: $rovo_out"; fails=$((fails + 1)); fi
-# The fixture's git runs in its own home, whose global ignore holds .claude/,
-# and add -f tracks the file anyway, so a developer's ignore cannot leave it
-# untracked and fail a correct tree (TYRE-481).
-rovo_home="$work/rovo/home"
-mkdir -p "$work/rovo/repo/.claude" "$rovo_home/git"
-printf '.claude/\n' >"$rovo_home/git/ignore"
-printf 'Atlassian_Rovo\n' >"$work/rovo/repo/.claude/named.md"
-rovo_git() { HOME="$rovo_home" XDG_CONFIG_HOME="$rovo_home" GIT_CONFIG_NOSYSTEM=1 git "$@"; }
-if ! rovo_fx=$({ rovo_git init -q "$work/rovo/repo" && rovo_git -C "$work/rovo/repo" -c core.autocrlf=false add -f .claude/named.md; } 2>&1); then
-  echo "FAIL: the Atlassian_Rovo fixture was not built: $rovo_fx"; fails=$((fails + 1))
-elif rovo_check "$work/rovo/repo"; [ "$rovo_rc" -eq 0 ]; then echo "PASS: the Atlassian_Rovo check fails a tracked file naming it"; else
-  echo "FAIL: the Atlassian_Rovo check on a tracked file naming it exited $rovo_rc: $rovo_out"; fails=$((fails + 1)); fi
-if rovo_check "$work/rovo/missing"; then echo "FAIL: the Atlassian_Rovo check passes when git grep fails"; fails=$((fails + 1)); else
-  echo "PASS: the Atlassian_Rovo check fails when git grep fails (exit $rovo_rc)"; fi
-want_tools="tools: Read, Grep, Glob, Bash, mcp__claude_ai_Atlassian_MCP__getJiraIssue, mcp__claude_ai_Atlassian_MCP__listJiraIssueComments, mcp__claude_ai_Atlassian_MCP__searchConfluence, mcp__claude_ai_Atlassian_MCP__getConfluenceContent"
-got_tools=$(grep -m1 '^tools: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')
-if [ "$got_tools" = "$want_tools" ]; then echo "PASS: plan-red-team names the connector's four tools"; else
-  echo "FAIL: plan-red-team's tools line is '$got_tools'"; fails=$((fails + 1)); fi
+# The Atlassian connector's name is set in the owner's account, not here, and a
+# tools line with an old name loses Jira without a word (TYRE-481, TYRE-513).
+# This proves only that .claude agrees with itself. A git failure gives no name
+# and fails too.
+servers=$(git -C "$root" grep -hoE 'mcp__claude_ai_Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u)
+if [ "$(printf '%s\n' "$servers" | grep -c .)" = 1 ]; then echo "PASS: everything under .claude names one Atlassian connector, $servers"; else
+  echo "FAIL: .claude names these Atlassian connectors: ${servers:-none}"; fails=$((fails + 1)); fi
+# executeWrite runs any write the connector has, so it is left to ask (TYRE-481).
+if jq -e '.permissions.allow | any(test("Atlassian.*__execute(Write|Destructive)$"))' "$root/.claude/settings.json" >/dev/null; then
+  echo "FAIL: settings.json allows the connector's executeWrite or executeDestructive"; fails=$((fails + 1)); else
+  echo "PASS: settings.json leaves the connector's executeWrite to ask"; fi
+want_tools="getJiraIssue listJiraIssueComments searchConfluence getConfluenceContent"
+got_tools=$(grep -m1 '^tools: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r' | grep -oE '[A-Za-z]+(,|$)' | tr -d ',' | tail -n 4 | xargs)
+if [ "$got_tools" = "$want_tools" ]; then echo "PASS: plan-red-team can read Jira and Confluence"; else
+  echo "FAIL: plan-red-team's last four tools are '$got_tools'"; fails=$((fails + 1)); fi
 # Effort sets how much the agent thinks and how many tool calls it makes. The
 # line outranks the level of the session that starts the agent, so the level
 # does not depend on the caller (TYRE-484). The red team and the three
@@ -91,10 +74,11 @@ if [ "$got" = "$want" ]; then echo "PASS: make pipeline installs the hook first"
 
 # The gh hook: a gh call without the restricted token is refused with the
 # runbook named, and the token's value is never echoed (TYRE-473).
+gh_cmd='gh pr view 1'
 token_case() {
-  local label=$1 want=$2 rc
+  local label=$1 want=$2 rc json
   shift 2
-  local json='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"gh pr view 1"}}'
+  json=$(jq -n --arg c "$gh_cmd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}')
   env -u GH_TOKEN -u CLAUDE_CODE_REMOTE "$@" bash "$root/.claude/hooks/gh-token-required.sh" <<<"$json" >"$work/tok.out" 2>"$work/tok.err"
   rc=$?
   if [ "$rc" -ne "$want" ]; then
@@ -124,10 +108,18 @@ token_case "T6 gh hook passes a cloud session whatever the token" 0 CLAUDE_CODE_
 token_case "T7 gh hook refuses an empty CLAUDE_CODE_REMOTE" 2 CLAUDE_CODE_REMOTE=
 token_case "T8 gh hook refuses CLAUDE_CODE_REMOTE=false" 2 CLAUDE_CODE_REMOTE=false
 token_case "T9 gh hook refuses CLAUDE_CODE_REMOTE=1" 2 CLAUDE_CODE_REMOTE=1
+# Claude Code runs the hook for any command it cannot parse, whatever "if" says.
+gh_cmd=$'for f in a b; do\n  echo "$f"\ndone'
+token_case "T10 gh hook passes a loop that never calls gh" 0
+gh_cmd=$'for n in 1 2; do\n  gh pr view "$n"\ndone'
+token_case "T11 gh hook refuses a loop that calls gh" 2
+if env -u GH_TOKEN -u CLAUDE_CODE_REMOTE bash "$root/.claude/hooks/gh-token-required.sh" <<<'not json' >/dev/null 2>&1; then
+  echo "FAIL: T12 gh hook passes a call it cannot read"; fails=$((fails + 1)); else echo "PASS: T12 gh hook refuses a call it cannot read"; fi
 
 # The pipe hook: a gate piped into another command is refused, including the
 # pipeline's gate-log targets, whose own status is the one the lead reads
-# (TYRE-498).
+# (TYRE-498), and gh's own verdicts (TYRE-255). The second list is text that
+# only looks like a piped gate: a refusal there teaches people to dodge the hook.
 pipe_case() {
   local label=$1 want=$2 cmd=$3 rc json
   json=$(jq -n --arg c "$cmd" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}')
@@ -138,10 +130,21 @@ pipe_case() {
   fi
   echo "PASS: $label"
 }
-pipe_case "P1 pipe hook blocks pipeline-test-log piped" 2 'make pipeline-test-log LOG=x | tail -5'
-pipe_case "P2 pipe hook blocks pipeline-lint-log piped" 2 'make pipeline-lint-log LOG=x | tail -5'
-pipe_case "P3 pipe hook allows pipeline-test-log unpiped" 0 'make pipeline-test-log LOG=x'
-pipe_case "P4 pipe hook blocks make lint piped" 2 'make lint | tail -5'
+for cmd in 'make lint | tail -5' 'make api-test | tail' 'make pipeline-test-log LOG=x | tail -5' \
+  'make pipeline-lint-log LOG=x | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
+  'npx vitest run src/a.test.ts | tail' 'cd web && npx tsc --noEmit 2>&1 | head' 'npm run build | tail' \
+  'go test ./... | tail' 'gh pr checks 58 --watch --fail-fast | tail -20' 'gh run watch 1 | tail' 'gh run view 1 | grep ok' \
+  'make lint | tail # pipefail' $'make \\\n lint | tail' 'bash -c "make check | tail"' "sh -c 'make check 2>&1 | tail'" \
+  'out=$(make check | tail)' 'echo "$(make check | tail)"' 'echo "`make check | tail`"' 'sleep 1 & make check | tail'; do
+  pipe_case "pipe hook refuses: ${cmd//$'\n'/ }" 2 "$cmd"
+done
+for cmd in 'make pipeline-test-log LOG=x' "go test -run 'A|B' ./..." 'go test -run "A|B" ./... > log 2>&1; echo $?' \
+  'make -n lint | head' 'set -o pipefail; make check | tail' 'make check | tail; echo "${PIPESTATUS[0]}"' \
+  'make check > log 2>&1; tail log | cat' "sed -i 's|x|make check exit 0|' state.md" \
+  $'cat > f <<\'EOF\'\nmake check | tail\nEOF' $'git commit -m "$(cat <<\'EOF\'\nfix: refuse make check | tail\nEOF\n)"' \
+  'make lint || echo failed' 'gh pr view 3 | head' 'gh pr diff 3 | head' 'git log | head'; do
+  pipe_case "pipe hook allows: ${cmd//$'\n'/ }" 0 "$cmd"
+done
 
 # Real pushes to a bare remote through .githooks/pre-push, installed the way
 # make hooks-install installs it (TYRE-473). The hook judges the remote ref git
