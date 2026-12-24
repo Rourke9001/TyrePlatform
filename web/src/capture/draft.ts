@@ -72,6 +72,9 @@ export interface Draft {
   // TYRE-155/FR-INS-066: spares the driver said this unit does not carry;
   // see withSpareAbsent below.
   absentSpares: { vehicleId: string; positionId: string }[];
+  // When each cell was last changed on a screen, by cellKey, for saveScreen.
+  // Absent on a draft written before the field existed (TYRE-543).
+  changedAt?: Record<string, number>;
   // U104: the Entra oid of the driver who captured this, taken from the
   // last-known subject at start. Null only on a legacy row.
   driverSubject: string | null;
@@ -221,10 +224,21 @@ export async function startDraft(init: {
   return draft;
 }
 
-async function mutate(fn: (draft: Draft) => Draft): Promise<void> {
+// Two windows on one phone share the one draft, so the inspection a screen
+// shows can be sent or discarded, and another started, in the other window.
+// Every write names its inspection and is refused with this when another one,
+// or none, is stored (FR-OFF-014, TYRE-543).
+export class InspectionEnded extends Error {
+  constructor() {
+    super("This inspection is no longer open on this phone.");
+    this.name = "InspectionEnded";
+  }
+}
+
+async function mutate(clientUuid: string, fn: (draft: Draft) => Draft): Promise<void> {
   await db.transaction("rw", db.drafts, async () => {
     const row = await db.drafts.get(DRAFT_KEY);
-    if (!row) throw new Error("No inspection in progress.");
+    if (row?.draft.clientUuid !== clientUuid) throw new InspectionEnded();
     await db.drafts.put({ key: DRAFT_KEY, draft: fn(normalise(row.draft)) });
   });
 }
@@ -259,52 +273,105 @@ export function withPosition(draft: Draft, position: DraftPosition): Draft {
   };
 }
 
-export async function savePosition(position: DraftPosition): Promise<void> {
-  await mutate((draft) => withPosition(draft, position));
+// One cell as the screen shows it. Saved whole, so the store and the screen
+// agree on it whichever of its changes failed to save (TYRE-543).
+export interface Cell {
+  vehicleId: string;
+  positionId: string;
+  position: DraftPosition | null;
+  absent: boolean;
+  // When this change was made, and the last one this screen had seen then.
+  at: number;
+  seen: number;
 }
 
-// What Submit saves again: the review's two boxes, and each position whose
-// own save failed.
+export function cellOf(draft: Draft, vehicleId: string, positionId: string): Cell {
+  const key = cellKey(vehicleId, positionId);
+  const seen = changedAt(draft, key);
+  return {
+    vehicleId,
+    positionId,
+    position: key in draft.positions ? draft.positions[key] : null,
+    absent: draft.absentSpares.some(
+      (s) => s.vehicleId === vehicleId && s.positionId === positionId,
+    ),
+    // Later than what it follows, even if the phone's clock was set back.
+    at: Math.max(Date.now(), seen + 1),
+    seen,
+  };
+}
+
+function changedAt(draft: Draft, key: string): number {
+  return draft.changedAt?.[key] ?? 0;
+}
+
+function withoutPosition(positions: Draft["positions"], key: string): Draft["positions"] {
+  return Object.fromEntries(Object.entries(positions).filter(([k]) => k !== key));
+}
+
+export function withCell(draft: Draft, cell: Cell): Draft {
+  const { vehicleId, positionId, position, absent, at, seen } = cell;
+  const key = cellKey(vehicleId, positionId);
+  const marked = absent
+    ? withSpareAbsent(draft, vehicleId, positionId)
+    : withoutSpareAbsent(draft, vehicleId, positionId);
+  // "Spare is here" empties the cell on this screen, but a reading another
+  // window has saved there since is not this screen's to drop.
+  const unseen = !absent && changedAt(draft, key) > seen;
+  let positions = marked.positions;
+  if (position !== null) positions = { ...positions, [key]: position };
+  else if (!unseen) positions = withoutPosition(positions, key);
+  return { ...marked, positions, changedAt: { ...draft.changedAt, [key]: at } };
+}
+
+export async function saveCell(clientUuid: string, cell: Cell): Promise<void> {
+  await mutate(clientUuid, (draft) => withCell(draft, cell));
+}
+
+// What Submit saves again: the review's two boxes, and each cell whose own
+// save has not landed.
 export interface ScreenWork {
   clientUuid: string;
   comment: string | null;
   defectReport: string | null;
-  unsaved: DraftPosition[];
+  unsaved: Cell[];
 }
 
-// Laid over the stored draft, never in place of it: a second tab may have
-// saved positions to the same inspection that this screen has not seen
-// (TYRE-543).
+// Laid over the stored draft, never in place of it: a second window may have
+// saved cells to the same inspection that this screen has not seen. On one
+// cell the later change stands (TYRE-543).
 export async function saveScreen(work: ScreenWork): Promise<void> {
-  await mutate((draft) => {
-    if (draft.clientUuid !== work.clientUuid) {
-      throw new Error("Another inspection is in progress on this device.");
-    }
-    const { comment, defectReport } = work;
-    return work.unsaved.reduce(withPosition, { ...draft, comment, defectReport });
-  });
+  const { clientUuid, comment, defectReport, unsaved } = work;
+  await mutate(clientUuid, (draft) =>
+    unsaved
+      .filter((c) => c.at >= changedAt(draft, cellKey(c.vehicleId, c.positionId)))
+      .reduce(withCell, { ...draft, comment, defectReport }),
+  );
 }
 
-export async function saveHeader(patch: {
-  odometerKm?: number | null;
-  comment?: string | null;
-  defectReport?: string | null;
-  combinationId?: string | null;
-  observedMemberVehicleIds?: string[];
-  warnings?: RecordedWarning[];
-}): Promise<void> {
-  await mutate((draft) => ({ ...draft, ...patch }));
+export async function saveHeader(
+  clientUuid: string,
+  patch: {
+    odometerKm?: number | null;
+    comment?: string | null;
+    defectReport?: string | null;
+    combinationId?: string | null;
+    observedMemberVehicleIds?: string[];
+    warnings?: RecordedWarning[];
+  },
+): Promise<void> {
+  await mutate(clientUuid, (draft) => ({ ...draft, ...patch }));
 }
 
-export async function saveUnits(units: DraftUnit[]): Promise<void> {
-  await mutate((draft) => ({ ...draft, units }));
+export async function saveUnits(clientUuid: string, units: DraftUnit[]): Promise<void> {
+  await mutate(clientUuid, (draft) => ({ ...draft, units }));
 }
 
 // TYRE-323 (U147 B7): "Carry on for this task" files the readings already
 // taken against the task the driver opened. Only the driver's tap calls it
 // (FR-OFF-014).
-export async function repointTask(taskId: string): Promise<void> {
-  await mutate((draft) => ({ ...draft, taskId }));
+export async function repointTask(clientUuid: string, taskId: string): Promise<void> {
+  await mutate(clientUuid, (draft) => ({ ...draft, taskId }));
 }
 
 // The capture address a held draft reopens at, its task in the query so the
@@ -326,17 +393,13 @@ export function withSpareAbsent(draft: Draft, vehicleId: string, positionId: str
     // is refused outright, and the outbox treats that 422 as permanent.
     // Discarded together with the mark so the combination is unreachable,
     // not merely filtered downstream.
-    positions: Object.fromEntries(Object.entries(draft.positions).filter(([key]) => key !== cell)),
+    positions: withoutPosition(draft.positions, cell),
     absentSpares: draft.absentSpares.some(
       (s) => s.vehicleId === vehicleId && s.positionId === positionId,
     )
       ? draft.absentSpares
       : [...draft.absentSpares, { vehicleId, positionId }],
   };
-}
-
-export async function markSpareAbsent(vehicleId: string, positionId: string): Promise<void> {
-  await mutate((draft) => withSpareAbsent(draft, vehicleId, positionId));
 }
 
 // TYRE-155: taking the mark back does not restore the discarded reading.
@@ -347,10 +410,6 @@ export function withoutSpareAbsent(draft: Draft, vehicleId: string, positionId: 
       (s) => !(s.vehicleId === vehicleId && s.positionId === positionId),
     ),
   };
-}
-
-export async function unmarkSpareAbsent(vehicleId: string, positionId: string): Promise<void> {
-  await mutate((draft) => withoutSpareAbsent(draft, vehicleId, positionId));
 }
 
 export async function clearDraft(): Promise<void> {

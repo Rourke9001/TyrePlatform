@@ -1,20 +1,24 @@
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { markSpareAbsent, savePosition, unmarkSpareAbsent } from "../test/draftStore";
 import type { Draft, DraftPosition } from "./draft";
 import {
   cellKey,
+  cellOf,
   clearDraft,
   db,
   draftPath,
+  InspectionEnded,
   loadDraft,
-  markSpareAbsent,
   repointTask,
+  saveCell,
   saveHeader,
-  savePosition,
   saveUnits,
   startDraft,
-  unmarkSpareAbsent,
+  withCell,
+  withoutSpareAbsent,
+  withSpareAbsent,
 } from "./draft";
 
 const DRIVER = "oid-driver-1";
@@ -105,13 +109,17 @@ describe("the draft buffer", () => {
   });
 
   it("keeps the header fields the review screen collects", async () => {
-    await startDraft({
+    const { clientUuid } = await startDraft({
       driverSubject: DRIVER,
       vehicleId: "v1",
       taskId: null,
       startedAt: "2026-08-25T06:00:00Z",
     });
-    await saveHeader({ odometerKm: 412500, comment: "7/8 need replacing", defectReport: null });
+    await saveHeader(clientUuid, {
+      odometerKm: 412500,
+      comment: "7/8 need replacing",
+      defectReport: null,
+    });
 
     const reloaded = await loadDraft();
     expect(reloaded?.odometerKm).toBe(412500);
@@ -298,7 +306,7 @@ describe("the draft buffer", () => {
   });
 
   it("writes the unit summary and keeps every position", async () => {
-    await startDraft({
+    const { clientUuid } = await startDraft({
       driverSubject: DRIVER,
       vehicleId: "h",
       taskId: null,
@@ -323,7 +331,7 @@ describe("the draft buffer", () => {
       { vehicleId: "h", fleetNumber: "H14", positions: 10 },
       { vehicleId: "a", fleetNumber: "LINK-A", positions: 8 },
     ];
-    await saveUnits(units);
+    await saveUnits(clientUuid, units);
     const reloaded = await loadDraft();
     expect(reloaded?.units).toEqual(units);
     expect(reloaded?.positions[cellKey("h", "p1")]).toEqual(position);
@@ -385,6 +393,8 @@ describe("the draft buffer", () => {
         "positions",
         "warnings",
         "absentSpares",
+        // The times the driver changed each cell of this inspection.
+        "changedAt",
         "driverSubject",
         "legacy",
         "units",
@@ -574,7 +584,7 @@ describe("the draft buffer", () => {
   });
 
   it("repoints the task and keeps every entry (TYRE-323)", async () => {
-    await startDraft({
+    const { clientUuid } = await startDraft({
       driverSubject: DRIVER,
       vehicleId: "v1",
       taskId: "k1",
@@ -597,13 +607,13 @@ describe("the draft buffer", () => {
       warnings: [],
     });
     await markSpareAbsent("v2", "s1");
-    await saveHeader({
+    await saveHeader(clientUuid, {
       odometerKm: 1,
       warnings: [{ code: "FR-INS-037", enteredValue: "1", response: "CONFIRMED" }],
     });
     const before = await loadDraft();
 
-    await repointTask("k2");
+    await repointTask(clientUuid, "k2");
 
     const after = await loadDraft();
     expect(after?.taskId).toBe("k2");
@@ -611,7 +621,88 @@ describe("the draft buffer", () => {
   });
 
   it("refuses to repoint with no draft", async () => {
-    await expect(repointTask("k2")).rejects.toThrow(/No inspection in progress/);
+    await expect(repointTask("gone", "k2")).rejects.toBeInstanceOf(InspectionEnded);
+  });
+
+  it("refuses every write for an inspection that is not the one stored (TYRE-543)", async () => {
+    const open = await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v9",
+      taskId: null,
+      startedAt: "2026-12-24T06:00:00Z",
+    });
+    const cell = cellOf(open, "v1", "s1");
+    const writes = [
+      () => saveCell("ended", { ...cell, absent: true }),
+      () => saveHeader("ended", { comment: "x" }),
+      () => saveUnits("ended", []),
+      () => repointTask("ended", "k2"),
+    ];
+    for (const write of writes) await expect(write()).rejects.toBeInstanceOf(InspectionEnded);
+    expect(await loadDraft()).toEqual(open);
+  });
+
+  describe("Spare is here (TYRE-543)", () => {
+    const reading = (treads: number[]): DraftPosition => ({
+      positionId: "s1",
+      vehicleId: "v1",
+      tyreId: null,
+      treads,
+      pressureKpa: 800,
+      pressureTemperature: "COLD",
+      damageFlag: false,
+      damageType: null,
+      tyreDiffers: false,
+      note: null,
+      seconds: 6,
+      warnings: [],
+    });
+    const taken = (screen: Draft) => cellOf(withoutSpareAbsent(screen, "v1", "s1"), "v1", "s1");
+    async function onScreen(): Promise<Draft> {
+      const draft = await loadDraft();
+      if (!draft) throw new Error("The test has no inspection in progress.");
+      return draft;
+    }
+
+    beforeEach(async () => {
+      await startDraft({
+        driverSubject: DRIVER,
+        vehicleId: "v1",
+        taskId: null,
+        startedAt: "2026-12-24T06:00:00Z",
+      });
+    });
+
+    it("keeps a reading another window saved there since", async () => {
+      await markSpareAbsent("v1", "s1");
+      const screen = await onScreen();
+      await savePosition(reading([9, 9, 9]));
+
+      await saveCell(screen.clientUuid, taken(screen));
+
+      expect((await loadDraft())?.positions["v1:s1"].treads).toEqual([9, 9, 9]);
+    });
+
+    it("leaves the cell empty when it was the No spare before it that did not save", async () => {
+      await savePosition(reading([3, 3, 4]));
+      const read = await onScreen();
+      const marked = withCell(read, cellOf(withSpareAbsent(read, "v1", "s1"), "v1", "s1"));
+
+      await saveCell(marked.clientUuid, taken(marked));
+
+      expect((await loadDraft())?.positions).toEqual({});
+    });
+  });
+
+  it("dates a change after every one its screen has seen, whatever the clock says (TYRE-543)", async () => {
+    const open = await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: "2026-12-24T06:00:00Z",
+    });
+    const ahead = Date.now() + 3_600_000;
+    expect(cellOf({ ...open, changedAt: { "v1:s1": ahead } }, "v1", "s1").at).toBe(ahead + 1);
   });
 
   it("names a draft's address with and without its task", () => {

@@ -2,12 +2,13 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
+import { savePosition } from "../test/draftStore";
 import {
   cellKey,
   clearDraft,
   db,
+  InspectionEnded,
   loadDraft,
-  savePosition,
   startDraft,
   type DraftPosition,
 } from "./draft";
@@ -229,7 +230,7 @@ describe("discarding a draft", () => {
     const cli = await draftWithACompletedCell();
     await photoTable().bulkPut([photo(cli, "v1", "p1"), photo("other", "v9", "p1")]);
 
-    await discardDraft();
+    await discardDraft(cli);
 
     expect(await loadDraft()).toBeUndefined();
     expect(await states(cli)).toEqual([]);
@@ -241,10 +242,22 @@ describe("discarding a draft", () => {
     await photoTable().bulkPut([photo(cli, "v1", "p1")]);
     const restore = failing("deleting");
     try {
-      await expect(discardDraft()).rejects.toThrow();
+      await expect(discardDraft(cli)).rejects.toThrow();
     } finally {
       restore();
     }
+    expect((await loadDraft())?.clientUuid).toBe(cli);
+    expect(await states(cli)).toEqual(["held"]);
+  });
+});
+
+describe("discarding a draft another window has replaced", () => {
+  it("refuses, and leaves the open one and its photographs (TYRE-543)", async () => {
+    const cli = await draftWithACompletedCell();
+    await photoTable().bulkPut([photo(cli, "v1", "p1")]);
+
+    await expect(discardDraft("ended-elsewhere")).rejects.toBeInstanceOf(InspectionEnded);
+
     expect((await loadDraft())?.clientUuid).toBe(cli);
     expect(await states(cli)).toEqual(["held"]);
   });
