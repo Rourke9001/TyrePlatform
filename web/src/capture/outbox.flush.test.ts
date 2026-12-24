@@ -20,8 +20,9 @@ import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { SUBJECT_KEY } from "../api/token";
 import { renew } from "../auth/oidc";
 import { bearerSession } from "../test/bearerSession";
+import { savePosition } from "../test/draftStore";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, savePosition, startDraft } from "./draft";
+import { clearDraft, db, startDraft } from "./draft";
 import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
 
 const DRIVER = "oid-driver-1";

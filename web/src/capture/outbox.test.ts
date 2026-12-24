@@ -5,9 +5,10 @@ import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { RuntimeConfigError } from "../api/runtimeConfig";
 import { SUBJECT_KEY, sender } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
+import { savePosition } from "../test/draftStore";
 import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, loadDraft, savePosition, startDraft, type Draft } from "./draft";
+import { clearDraft, db, InspectionEnded, loadDraft, startDraft, type Draft } from "./draft";
 import {
   attemptSend,
   classify,
@@ -373,8 +374,8 @@ describe("the outbox", () => {
     const at = { ...meta, submittedAt: "2026-08-25T06:15:00Z" };
     const work = { comment: null, defectReport: null, unsaved: [] };
 
-    await expect(submitDraft({ ...work, clientUuid: first.clientUuid }, at)).rejects.toThrow(
-      "No inspection in progress.",
+    await expect(submitDraft({ ...work, clientUuid: first.clientUuid }, at)).rejects.toBeInstanceOf(
+      InspectionEnded,
     );
     const { clientUuid } = await startDraft({
       driverSubject: DRIVER,
@@ -382,8 +383,8 @@ describe("the outbox", () => {
       taskId: null,
       startedAt: "2026-08-25T06:14:50Z",
     });
-    await expect(submitDraft({ ...work, clientUuid: first.clientUuid }, at)).rejects.toThrow(
-      "Another inspection is in progress",
+    await expect(submitDraft({ ...work, clientUuid: first.clientUuid }, at)).rejects.toBeInstanceOf(
+      InspectionEnded,
     );
 
     expect(await listOutbox()).toEqual([first]);

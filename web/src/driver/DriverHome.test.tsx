@@ -713,8 +713,8 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
   });
 
   it("lists each unit of the rig the draft holds", async () => {
-    await hold();
-    await saveUnits([
+    const { clientUuid } = await hold();
+    await saveUnits(clientUuid, [
       { vehicleId: "h1", fleetNumber: "H14", positions: 22 },
       { vehicleId: "a", fleetNumber: "LINK-A", positions: 8 },
       { vehicleId: "b", fleetNumber: "LINK-B", positions: 8 },

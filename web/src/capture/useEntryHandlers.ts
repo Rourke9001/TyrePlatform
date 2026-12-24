@@ -1,12 +1,13 @@
 import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { Draft, DraftPosition } from "./draft";
+import type { Cell, Draft, DraftPosition } from "./draft";
 import {
   cellKey,
-  markSpareAbsent,
-  savePosition,
-  unmarkSpareAbsent,
+  cellOf,
+  InspectionEnded,
+  saveCell,
+  withCell,
   withoutSpareAbsent,
   withPosition,
   withSpareAbsent,
@@ -20,40 +21,52 @@ import { writeFailed } from "./storageFaults";
 // draft's positions change once capture has started (FR-OFF-005,
 // TYRE-155/FR-INS-066).
 export function useEntryHandlers(deps: {
-  // The inspection on screen.
-  clientUuid: string | undefined;
+  draft: Draft | null;
   setDraft: Dispatch<SetStateAction<Draft | null>>;
   setActiveKey: Dispatch<SetStateAction<string | null>>;
   rig: RigPosition[];
   doneCells: ReadonlySet<string>;
   absent: ReadonlySet<string>;
+  // Called when the phone holds another inspection, or none.
+  onEnded: () => void;
 }) {
-  const { clientUuid, setDraft, setActiveKey, rig, doneCells, absent } = deps;
+  const { draft, setDraft, setActiveKey, rig, doneCells, absent, onEnded } = deps;
   // Each cell whose latest save has not landed, for Submit to save again.
   // Named by inspection, because one mount can hold several in turn and two of
   // them on one vehicle share their cells.
-  const unsaved = useRef(new Map<string, { clientUuid: string; position: DraftPosition }>());
+  const unsaved = useRef(new Map<string, { clientUuid: string; cell: Cell }>());
+
+  // The screen changes at once and the save follows. The store takes the saves
+  // in the order they were made, so it ends where the screen does (TYRE-543).
+  function change(next: Draft, vehicleId: string, positionId: string) {
+    const { clientUuid } = next;
+    const cell = cellOf(next, vehicleId, positionId);
+    const key = cellKey(vehicleId, positionId);
+    const latest = { clientUuid, cell };
+    setDraft((d) => (d ? withCell(d, cell) : d));
+    unsaved.current.set(key, latest);
+    void saveCell(clientUuid, cell).then(
+      () => {
+        if (unsaved.current.get(key) === latest) unsaved.current.delete(key);
+      },
+      (error: unknown) => {
+        if (error instanceof InspectionEnded) onEnded();
+        else writeFailed();
+      },
+    );
+  }
 
   // FR-OFF-005: written per keystroke, plus once more for auto-advance,
   // with an identical payload, so nothing may depend on the write count.
   function handleChange(position: DraftPosition) {
-    if (clientUuid === undefined) return;
-    setDraft((d) => (d ? withPosition(d, position) : d));
-    const cell = cellKey(position.vehicleId, position.positionId);
-    const latest = { clientUuid, position };
-    unsaved.current.set(cell, latest);
-    void savePosition(position).then(
-      () => {
-        if (unsaved.current.get(cell) === latest) unsaved.current.delete(cell);
-      },
-      () => writeFailed(),
-    );
+    if (draft === null) return;
+    change(withPosition(draft, position), position.vehicleId, position.positionId);
   }
 
-  function unsavedOf(inspection: string): DraftPosition[] {
+  function unsavedOf(inspection: string): Cell[] {
     return [...unsaved.current.values()]
       .filter((u) => u.clientUuid === inspection)
-      .map((u) => u.position);
+      .map((u) => u.cell);
   }
 
   function handleDone(position: DraftPosition) {
@@ -73,24 +86,16 @@ export function useEntryHandlers(deps: {
   // settled, so the walk moves on to whatever is still outstanding; taking a
   // mark back does not, since the driver is staying on this sheet to enter it.
   function handleAbsent(position: CapturePosition, isAbsent: boolean) {
-    const cell = cellKey(position.vehicleId, position.id);
-    void (
-      isAbsent
-        ? markSpareAbsent(position.vehicleId, position.id)
-        : unmarkSpareAbsent(position.vehicleId, position.id)
-    )
-      .then(() => {
-        // A reading that never saved goes with the mark too, or Submit would
-        // bring it back.
-        if (isAbsent) unsaved.current.delete(cell);
-        const settle = isAbsent ? withSpareAbsent : withoutSpareAbsent;
-        setDraft((d) => (d ? settle(d, position.vehicleId, position.id) : d));
-        if (isAbsent) {
-          const settled = new Set([...doneCells, ...absent]).add(cell);
-          setActiveKey(nextOutstanding(rig, settled, cell)?.key ?? null);
-        }
-      })
-      .catch(() => writeFailed());
+    if (draft === null) return;
+    const { vehicleId, id } = position;
+    if (!isAbsent) {
+      change(withoutSpareAbsent(draft, vehicleId, id), vehicleId, id);
+      return;
+    }
+    change(withSpareAbsent(draft, vehicleId, id), vehicleId, id);
+    const cell = cellKey(vehicleId, id);
+    const settled = new Set([...doneCells, ...absent]).add(cell);
+    setActiveKey(nextOutstanding(rig, settled, cell)?.key ?? null);
   }
 
   return { handleChange, handleDone, handleAbsent, unsavedOf };

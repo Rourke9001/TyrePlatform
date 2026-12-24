@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import Dexie from "dexie";
 
 import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router";
 
@@ -15,6 +16,7 @@ import {
   stubObjectUrls,
   testQueryClient,
 } from "../test/fixtures";
+import { markSpareAbsent, savePosition } from "../test/draftStore";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { RouteTitle } from "../shell/RouteTitle";
 import { deriveBrandTheme } from "../theme/derive";
@@ -24,15 +26,7 @@ import { CaptureRoute } from "../routes";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
 import { captureContextQuery } from "./captureContext";
-import {
-  clearDraft,
-  db,
-  loadDraft,
-  markSpareAbsent,
-  savePosition,
-  startDraft,
-  type DraftPosition,
-} from "./draft";
+import { clearDraft, db, loadDraft, startDraft, type Draft, type DraftPosition } from "./draft";
 import { listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
@@ -193,7 +187,7 @@ async function capturePosition(user: UserEvent) {
 }
 
 // Into the sheet that is open.
-async function enterReadings(user: UserEvent) {
+async function enterTreads(user: UserEvent) {
   const treads = [
     ["1", "3"],
     ["1", "3"],
@@ -208,7 +202,10 @@ async function enterReadings(user: UserEvent) {
       expect(screen.getByLabelText(next)).toHaveAttribute("aria-current", "true"),
     );
   }
+}
 
+async function enterReadings(user: UserEvent) {
+  await enterTreads(user);
   for (const d of ["8", "0", "0"]) {
     await user.click(screen.getByRole("button", { name: d }));
   }
@@ -2936,7 +2933,8 @@ describe("the choice screen (TYRE-323, B7)", () => {
   });
 });
 
-// Every save fails while this runs, and storage works again after it.
+// Every save fails while this runs, and storage works again after it. Start
+// writes too, so a test waits for the walk-around before it.
 async function whileSavesFail(act: () => Promise<void>) {
   const put = vi.spyOn(db.drafts, "put").mockRejectedValue(new Error("storage blocked"));
   await act();
@@ -3000,6 +2998,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
     const api = stubApi(201, [twoPositions]);
     renderFlow();
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await walkAround();
     await whileSavesFail(() => capturePosition(user));
     await savePosition({ ...stored, positionId: "p2", treads: [9, 9, 9] });
 
@@ -3030,6 +3029,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
     const api = stubApi(201, [withSpare]);
     renderFlow();
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await walkAround();
     await whileSavesFail(() => capturePosition(user));
 
     await user.click(await screen.findByRole("button", { name: /no spare on this unit/i }));
@@ -3066,6 +3066,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
     const api = stubApi(201, [twoPositions]);
     renderFlow();
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await walkAround();
     await whileSavesFail(() => capturePosition(user));
     await user.click(screen.getByRole("button", { name: /discard this inspection/i }));
     await user.click(screen.getByRole("button", { name: "Discard" }));
@@ -3106,6 +3107,189 @@ describe("a reading whose save failed (TYRE-543)", () => {
     const body = await submitted(user, api);
     expect(body.task_id).toBe("k2");
     expect(body.readings).toMatchObject([{ position_id: "p1", treads: [13, 13, 14] }]);
+  }, 15000);
+
+  // The phone is slow, not failing: another write has the store, so the saves
+  // made here wait behind it.
+  async function whileStoreIsBusy(act: () => Promise<void>) {
+    let release: () => void = () => undefined;
+    const free = new Promise<void>((resolve) => (release = resolve));
+    const busy = db.transaction("rw", db.drafts, () => Dexie.waitFor(free, 10_000));
+    await act();
+    release();
+    await busy;
+  }
+
+  it("sends No spare tapped over a digit whose save is still waiting", async () => {
+    const user = newUser();
+    const api = stubApi(201, [withSpare]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await screen.findByRole("region", { name: /spare/i });
+    await whileStoreIsBusy(async () => {
+      await user.click(screen.getByRole("button", { name: "1" }));
+      await user.click(screen.getByRole("button", { name: /no spare on this unit/i }));
+      expect(await screen.findByRole("heading", { name: "1 of 1 done" })).toBeInTheDocument();
+    });
+
+    const body = await submitted(user, api);
+    expect(body.readings).toMatchObject([{ position_id: "p1" }]);
+    expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
+  }, 15000);
+
+  it("keeps No spare tapped before the last pressure digit has settled", async () => {
+    const user = newUser();
+    const api = stubApi(201, [withSpare]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await screen.findByRole("region", { name: /spare/i });
+    await whileStoreIsBusy(async () => {
+      await enterTreads(user);
+      for (const d of ["8", "0", "0"]) await user.click(screen.getByRole("button", { name: d }));
+      await user.click(screen.getByRole("button", { name: /no spare on this unit/i }));
+      // Past the hold that finishes a tyre by itself (PRESSURE_HOLD_MS).
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+
+    const body = await submitted(user, api);
+    expect(body.readings).toMatchObject([{ position_id: "p1" }]);
+    expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
+  }, 15000);
+
+  it("holds a No spare that did not save through a later save of that cell", async () => {
+    const user = newUser();
+    const api = stubApi(201, [withSpare]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await screen.findByRole("region", { name: /spare/i });
+    await whileSavesFail(() =>
+      user.click(screen.getByRole("button", { name: /no spare on this unit/i })),
+    );
+    expect(await screen.findByRole("heading", { name: "1 of 1 done" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Spare/ }));
+    await user.click(screen.getByRole("button", { name: "Not the tyre I expected" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(async () =>
+      expect((await loadDraft())?.positions["v1:s1"]?.tyreDiffers).toBe(true),
+    );
+
+    const body = await submitted(user, api);
+    expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
+  }, 15000);
+
+  it("gives way to what another tab saved later on the same tyre", async () => {
+    const user = newUser();
+    const api = stubApi(201, [twoPositions]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
+    await whileSavesFail(async () => {
+      await user.click(screen.getByRole("button", { name: "1" }));
+      await user.click(screen.getByRole("button", { name: "Close" }));
+    });
+    await savePosition({ ...stored, treads: [9, 9, 9] });
+    await user.click(screen.getByRole("button", { name: /^Position 2,/ }));
+    await enterReadings(user);
+
+    const body = await submitted(user, api);
+    expect(body.readings).toMatchObject([
+      { position_id: "p1", treads: [9, 9, 9] },
+      { position_id: "p2", treads: [13, 13, 14] },
+    ]);
+  }, 15000);
+});
+
+// Two windows on one phone share its storage, and the phone holds one
+// inspection at a time (FR-OFF-014).
+describe("an inspection sent or discarded in another window (TYRE-543)", () => {
+  const ENDED =
+    "This inspection was sent or discarded in another window. Anything entered here after that was not kept.";
+  const OTHER = "An inspection for another vehicle is still open on this phone.";
+
+  // The other window ends the inspection on screen and starts one for v9.
+  async function otherWindowStartsV9(): Promise<Draft> {
+    await clearDraft();
+    return startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v9",
+      taskId: null,
+      startedAt: HELD_AT,
+      fleetNumber: "BAC100SP",
+    });
+  }
+
+  async function startAndCaptureOne(user: UserEvent) {
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await screen.findByRole("region", { name: "Position 2" });
+  }
+
+  async function expectOnlyV9(other: Draft) {
+    expect(await screen.findByText(ENDED)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(OTHER))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to it" })).toHaveAttribute("href", "/capture/v9");
+    expect(screen.queryByText(DEGRADED)).toBeNull();
+    expect(await loadDraft()).toEqual(other);
+    expect(await db.table("outbox").count()).toBe(0);
+  }
+
+  it("saves no reading into the one that is open now", async () => {
+    const user = newUser();
+    stubApi(201, [twoPositions]);
+    await startAndCaptureOne(user);
+    const other = await otherWindowStartsV9();
+    await user.click(screen.getByRole("button", { name: "1" }));
+    await expectOnlyV9(other);
+  }, 15000);
+
+  it("saves no comment into it", async () => {
+    const user = newUser();
+    stubApi(201, [twoPositions]);
+    await startAndCaptureOne(user);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    const other = await otherWindowStartsV9();
+    await user.type(screen.getByLabelText(/comment/i), "x");
+    await expectOnlyV9(other);
+  }, 15000);
+
+  it("says so when Submit finds it gone", async () => {
+    const user = newUser();
+    stubApi(201, [twoPositions]);
+    await startAndCaptureOne(user);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    const other = await otherWindowStartsV9();
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await expectOnlyV9(other);
+  }, 15000);
+
+  it("does not discard the one that is open now", async () => {
+    const user = newUser();
+    stubApi(201, [twoPositions]);
+    await startAndCaptureOne(user);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    const other = await otherWindowStartsV9();
+    await user.click(screen.getByRole("button", { name: /discard this inspection/i }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await expectOnlyV9(other);
+  }, 15000);
+
+  it("offers Start when nothing is open now, and drops the notice once started", async () => {
+    const user = newUser();
+    stubApi(201, [twoPositions]);
+    await startAndCaptureOne(user);
+    await clearDraft();
+    await user.click(screen.getByRole("button", { name: "1" }));
+    expect(await screen.findByText(ENDED)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    expect(await screen.findByRole("heading", { name: "0 of 2 done" })).toBeInTheDocument();
+    expect(screen.queryByText(ENDED)).toBeNull();
+    expect(screen.queryByText(DEGRADED)).toBeNull();
   }, 15000);
 });
 

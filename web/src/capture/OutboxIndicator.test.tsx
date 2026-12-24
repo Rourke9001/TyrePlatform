@@ -3,9 +3,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ActorContext } from "../auth/actorContext";
+import { savePosition } from "../test/draftStore";
 import { heldPhoto, me } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
-import { clearDraft, db, savePosition, startDraft } from "./draft";
+import { clearDraft, db, startDraft } from "./draft";
 import type { OutboxEntry, OutboxState } from "./outbox";
 import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY, queueDraft } from "./outbox";
 import { OutboxIndicator } from "./OutboxIndicator";

@@ -61,13 +61,13 @@ async function holdEntryStampedFor(
   draft: typeof import("../capture/draft"),
   subject: string,
 ) {
-  await draft.startDraft({
+  const started = await draft.startDraft({
     driverSubject: subject,
     vehicleId: "v1",
     taskId: null,
     startedAt: "2026-09-30T06:00:00Z",
   });
-  await draft.savePosition({
+  const read = draft.withPosition(started, {
     positionId: "p1",
     vehicleId: "v1",
     tyreId: null,
@@ -81,6 +81,7 @@ async function holdEntryStampedFor(
     seconds: 5,
     warnings: [],
   });
+  await draft.saveCell(started.clientUuid, draft.cellOf(read, "v1", "p1"));
   const entry = await outbox.queueDraft({
     granularityMm: 1,
     deviceId: "d",

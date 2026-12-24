@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { stampSubject } from "../api/token";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { Draft } from "./draft";
-import { loadDraft } from "./draft";
+import { InspectionEnded, loadDraft } from "./draft";
 import { draftLostWords } from "./lostWords";
 import { discardDraft } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -36,17 +36,22 @@ export function ErrorDiscard({ onDiscarded }: { onDiscarded: () => void }) {
 
   if (draft === null) return null;
 
-  function discard() {
-    void discardDraft().then(
-      () => {
-        inspectionEnded();
-        if (!dropped.current) onDiscarded();
-      },
-      () => {
-        writeFailed();
-        if (!dropped.current) setFailed(true);
-      },
-    );
+  function discard(clientUuid: string) {
+    void discardDraft(clientUuid)
+      // Ended in another window already, which is what the driver asked for.
+      .catch((error: unknown) => {
+        if (!(error instanceof InspectionEnded)) throw error;
+      })
+      .then(
+        () => {
+          inspectionEnded();
+          if (!dropped.current) onDiscarded();
+        },
+        () => {
+          writeFailed();
+          if (!dropped.current) setFailed(true);
+        },
+      );
   }
 
   return (
@@ -60,7 +65,7 @@ export function ErrorDiscard({ onDiscarded }: { onDiscarded: () => void }) {
         }
         consequence={draftLostWords(draft)}
         confirm="Discard"
-        onConfirm={discard}
+        onConfirm={() => discard(draft.clientUuid)}
       />
       {failed && <p>Could not discard it. This phone is not saving reliably.</p>}
     </>

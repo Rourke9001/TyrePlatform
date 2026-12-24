@@ -15,7 +15,7 @@ import { CaptureReview } from "./CaptureReview";
 import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { RecordedWarning } from "./draft";
-import { draftPath, saveHeader } from "./draft";
+import { draftPath, InspectionEnded, saveHeader } from "./draft";
 import { useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
@@ -330,12 +330,13 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   const active = activeKey === null ? undefined : progress.byCell.get(activeKey);
 
   const { handleChange, handleDone, handleAbsent, unsavedOf } = useEntryHandlers({
-    clientUuid: draft?.clientUuid,
+    draft,
     setDraft,
     setActiveKey,
     rig: progress.rig,
     doneCells,
     absent,
+    onEnded: lifecycle.leaveEnded,
   });
 
   const cited = scoped
@@ -368,9 +369,12 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   // (FR-OFF-005). Once Submit is tapped the queue write takes the draft, so a
   // later word has no draft to reach (TYRE-448).
   function handleText(patch: { comment: string | null } | { defectReport: string | null }) {
-    if (submitting) return;
+    if (submitting || !draft) return;
     setDraft((d) => (d ? { ...d, ...patch } : d));
-    void saveHeader(patch).catch(() => writeFailed());
+    void saveHeader(draft.clientUuid, patch).catch((error: unknown) => {
+      if (error instanceof InspectionEnded) lifecycle.leaveEnded();
+      else writeFailed();
+    });
   }
 
   function handleSubmit(patch: { comment: string | null; defectReport: string | null }) {
@@ -403,7 +407,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         setOutcome(await queueOutcome(entry.clientUuid));
         setDraft(null);
         setScreen("done");
-      } catch {
+      } catch (error) {
         if (queued !== null) {
           // The entry is held, so Review has nothing to retry and no write
           // failed: degraded stays unset (capture-error-recovery spec
@@ -413,10 +417,11 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
           setScreen("done");
           return;
         }
+        setSubmitting(false);
+        if (error instanceof InspectionEnded) lifecycle.leaveEnded();
         // An inspection is in hand and still on screen, so this is recoverable
         // in a way the pre-start case is not.
-        writeFailed();
-        setSubmitting(false);
+        else writeFailed();
       }
     })();
   }
@@ -467,7 +472,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
           question={`Discard the inspection of ${heldName}?`}
           consequence={draftLostWords(held)}
           confirm="Discard"
-          onConfirm={lifecycle.discardHeld}
+          onConfirm={() => lifecycle.discardHeld(held.clientUuid)}
         />
       </section>
     );
@@ -480,11 +485,11 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
       <TaskChoice
         draft={resumedDraft}
         onCarryOn={() =>
-          void lifecycle.carryOn(task.id).then((ok) => {
+          void lifecycle.carryOn(resumedDraft.clientUuid, task.id).then((ok) => {
             if (ok) settle();
           })
         }
-        onStartAgain={lifecycle.discardCurrent}
+        onStartAgain={() => lifecycle.discardCurrent(resumedDraft.clientUuid)}
       />
     );
   } else if (screen === "start" && draft === null && gate.kind === "loading") {
@@ -667,7 +672,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
           question={`Discard the inspection of ${motiveCtx?.fleetNumber ?? draft.fleetNumber ?? "this vehicle"}?`}
           consequence={lostWords(doneCount, absent.size)}
           confirm="Discard"
-          onConfirm={lifecycle.discardCurrent}
+          onConfirm={() => lifecycle.discardCurrent(draft.clientUuid)}
         />
 
         {/* Laid over the diagram rather than replacing it: the active cell is
@@ -717,6 +722,12 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
             </Button>
           )}
         </div>
+      )}
+      {lifecycle.endedElsewhere && screen !== "done" && (
+        <p role="alert" className="cap-alert cap-alert--caution">
+          This inspection was sent or discarded in another window. Anything entered here after that
+          was not kept.
+        </p>
       )}
       {lifecycle.signInNeeded && (
         <div className="cap-alert cap-alert--stop cap-signin">

@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import type { CaptureContext } from "./captureContext";
 import type { Draft, RecordedWarning } from "./draft";
-import { loadDraft, repointTask, saveHeader, startDraft } from "./draft";
+import { InspectionEnded, loadDraft, repointTask, saveHeader, startDraft } from "./draft";
 import { stampSubject } from "../api/token";
 import { discardDraft } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -39,6 +39,7 @@ export function useDraftLifecycle(
   // U104: no subject, no draft; and another driver's draft never resumes here.
   const [signInNeeded, setSignInNeeded] = useState(false);
   const [otherDriverHeld, setOtherDriverHeld] = useState(false);
+  const [endedElsewhere, setEndedElsewhere] = useState(false);
 
   // FR-OFF-006 / NFR-USE-011: a remount is a reload, such as a killed browser,
   // a phone call, or a driver returning after lunch, and it has to find the work.
@@ -102,7 +103,7 @@ export function useDraftLifecycle(
     }
     setSignInNeeded(false);
     try {
-      await startDraft({
+      const { clientUuid } = await startDraft({
         driverSubject,
         vehicleId,
         taskId: init.taskId,
@@ -113,8 +114,9 @@ export function useDraftLifecycle(
         combinationId: ctx.combination?.id ?? null,
         observedMemberVehicleIds: init.observedMemberVehicleIds,
       });
-      await saveHeader({ odometerKm: init.odometerKm, warnings: init.warnings });
+      await saveHeader(clientUuid, { odometerKm: init.odometerKm, warnings: init.warnings });
       setDraft((await loadDraft()) ?? null);
+      setEndedElsewhere(false);
       setScreen("capture");
     } catch {
       // No draft was written, so there is nothing to keep open and nothing
@@ -127,13 +129,14 @@ export function useDraftLifecycle(
   // TYRE-323 (U147 B7): "Carry on for this task". The resume's start stays,
   // so the walk-around still says when the inspection began. A failed write
   // leaves the draft on its own task, so the caller keeps the choice open.
-  async function carryOn(taskId: string): Promise<boolean> {
+  async function carryOn(clientUuid: string, taskId: string): Promise<boolean> {
     try {
-      await repointTask(taskId);
+      await repointTask(clientUuid, taskId);
       setDraft((d) => (d ? { ...d, taskId } : d));
       return true;
-    } catch {
-      writeFailed();
+    } catch (error) {
+      if (error instanceof InspectionEnded) leaveEnded();
+      else writeFailed();
       return false;
     }
   }
@@ -145,32 +148,53 @@ export function useDraftLifecycle(
     setStorageAttempt((n) => n + 1);
   }
 
+  function closeInspection() {
+    inspectionEnded();
+    setDraft(null);
+    setActiveKey(null);
+    setAttachedIds(null);
+    // A new capture is judged over its own window, so its Start screen
+    // reads at now (FR-AUT-005).
+    setResumedStartedAt(null);
+    setScreen("start");
+  }
+
+  // Another window sent or discarded the inspection on screen. The read this
+  // re-runs shows what the phone holds now: another inspection, or none.
+  function leaveEnded() {
+    closeInspection();
+    setEndedElsewhere(true);
+    retryStorage();
+  }
+
   // TYRE-146: the only way out of a wrong-vehicle Start. Everything the
   // driver typed for that vehicle goes with it, which is why ConfirmDiscard
   // is told the number, and the device is then free to start this one.
-  function discardHeld() {
-    void discardDraft().then(
+  function discardHeld(clientUuid: string) {
+    void discardDraft(clientUuid).then(
       () => {
         inspectionEnded();
         setHeld(null);
       },
-      () => writeFailed(),
+      (error: unknown) => {
+        if (error instanceof InspectionEnded) {
+          setHeld(null);
+          retryStorage();
+        } else writeFailed();
+      },
     );
   }
 
-  function discardCurrent() {
-    void discardDraft().then(
+  function discardCurrent(clientUuid: string) {
+    void discardDraft(clientUuid).then(
       () => {
-        inspectionEnded();
-        setDraft(null);
-        setActiveKey(null);
-        setAttachedIds(null);
-        // A new capture is judged over its own window, so its Start screen
-        // reads at now (FR-AUT-005).
-        setResumedStartedAt(null);
-        setScreen("start");
+        closeInspection();
+        setEndedElsewhere(false);
       },
-      () => writeFailed(),
+      (error: unknown) => {
+        if (error instanceof InspectionEnded) leaveEnded();
+        else writeFailed();
+      },
     );
   }
 
@@ -184,6 +208,8 @@ export function useDraftLifecycle(
     setScreen,
     signInNeeded,
     otherDriverHeld,
+    endedElsewhere,
+    leaveEnded,
     startDraftAndAdvance,
     carryOn,
     retryStorage,

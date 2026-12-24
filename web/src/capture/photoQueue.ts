@@ -9,7 +9,7 @@ import { PHOTO_REFUSAL_CODES, uploadPhoto } from "../api/photos";
 import { sender, type Sender } from "../api/token";
 
 import type { CaptureConfig } from "./captureContext";
-import { cellKey, clearDraft, db, loadDraft } from "./draft";
+import { cellKey, clearDraft, db, InspectionEnded, loadDraft } from "./draft";
 import { compressPhoto } from "./photoCompress";
 import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
@@ -89,11 +89,13 @@ export async function dropPhotos(inspectionClientUuid: string): Promise<void> {
 }
 
 // Discarding the draft, and its photographs in the same transaction, so
-// neither outlives the other (FR-OFF-014).
-export async function discardDraft(): Promise<void> {
+// neither outlives the other. It deletes only the inspection the driver was
+// asked about (FR-OFF-014, TYRE-543).
+export async function discardDraft(clientUuid: string): Promise<void> {
   await db.transaction("rw", db.drafts, photoTable(), async () => {
     const draft = await loadDraft();
-    if (draft) await dropPhotos(draft.clientUuid);
+    if (draft?.clientUuid !== clientUuid) throw new InspectionEnded();
+    await dropPhotos(clientUuid);
     await clearDraft();
   });
 }
