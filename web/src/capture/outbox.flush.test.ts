@@ -21,9 +21,8 @@ import { SUBJECT_KEY } from "../api/token";
 import { renew } from "../auth/oidc";
 import { bearerSession } from "../test/bearerSession";
 import { plantSession } from "../test/librarySession";
-import { queueStored } from "../test/queueStored";
 import { clearDraft, db, savePosition, startDraft } from "./draft";
-import { attemptSend, discardEntry, flushOutbox, listOutbox } from "./outbox";
+import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
 
 const DRIVER = "oid-driver-1";
 const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 1 };
@@ -65,7 +64,7 @@ async function queueOne() {
     seconds: 6,
     warnings: [],
   });
-  return queueStored({ ...meta, submittedAt: "2026-11-03T06:14:40Z" });
+  return queueDraft({ ...meta, submittedAt: "2026-11-03T06:14:40Z" });
 }
 
 const sent = () => ({ ok: true, status: 201, json: () => Promise.resolve({}) });

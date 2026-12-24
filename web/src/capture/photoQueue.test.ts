@@ -2,7 +2,6 @@ import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
-import { queueStored } from "../test/queueStored";
 import {
   cellKey,
   clearDraft,
@@ -12,7 +11,7 @@ import {
   startDraft,
   type DraftPosition,
 } from "./draft";
-import { attemptSend, discardEntry, flushOutbox, listOutbox } from "./outbox";
+import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
 import {
   addPhoto,
   discardDraft,
@@ -126,7 +125,7 @@ describe("queueing a draft", () => {
       photo(cli, "v1", "p2"),
     ]);
 
-    await queueStored({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
+    await queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
 
     const rows = await photoTable().where("inspectionClientUuid").equals(cli).toArray();
     expect(rows.map((r) => [cellKey(r.vehicleId, r.positionId), r.state])).toEqual([
@@ -144,7 +143,7 @@ describe("queueing a draft", () => {
     ]);
     const restore = failing("deleting");
     try {
-      await expect(queueStored({ ...meta, submittedAt: "2026-12-07T06:05:00Z" })).rejects.toThrow();
+      await expect(queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" })).rejects.toThrow();
     } finally {
       restore();
     }
@@ -157,7 +156,7 @@ describe("queueing a draft", () => {
 describe("an acknowledgement", () => {
   async function queued(): Promise<string> {
     const cli = await draftWithACompletedCell();
-    await queueStored({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
+    await queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
     await photoTable().bulkPut([
       photo(cli, "v1", "p1"),
       photo(cli, "v1", "p1"),
@@ -196,7 +195,7 @@ describe("an acknowledgement", () => {
 describe("removing a refused entry", () => {
   async function refused(): Promise<string> {
     const cli = await draftWithACompletedCell();
-    await queueStored({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
+    await queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
     await db.table("outbox").update(cli, { state: "failed" });
     await photoTable().bulkPut([photo(cli, "v1", "p1"), photo("other", "v9", "p1")]);
     return cli;
@@ -711,7 +710,7 @@ describe("sending photographs", () => {
     );
     const cli = await draftWithACompletedCell();
     await photoTable().put(photo(cli, "v1", "p1"));
-    await queueStored({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
+    await queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" });
 
     await flushOutbox();
 

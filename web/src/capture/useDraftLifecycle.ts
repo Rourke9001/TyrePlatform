@@ -23,9 +23,9 @@ export function useDraftLifecycle(
   setActiveKey: Dispatch<SetStateAction<string | null>>,
   setAttachedIds: Dispatch<SetStateAction<string[] | null>>,
 ) {
-  // What the driver sees, and what Submit sends. IndexedDB holds a copy so a
-  // reload finds the work (FR-OFF-006). A save there can fail, so once capture
-  // has started nothing replaces this with the stored copy.
+  // The screen's copy of the draft; IndexedDB holds the one a reload finds
+  // (FR-OFF-006). A save there can fail, so once capture has started nothing
+  // replaces this with the stored one, which may lack a reading.
   const [draft, setDraft] = useState<Draft | null>(null);
   const [resumed, setResumed] = useState(false);
   // The resumed draft's startedAt, for the context reads (U148). A Start does

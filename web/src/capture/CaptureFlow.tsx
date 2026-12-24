@@ -17,7 +17,7 @@ import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { RecordedWarning } from "./draft";
 import { draftPath, saveHeader } from "./draft";
 import { useCaptureContext } from "./captureContext";
-import { attemptSend, heldBy, listOutbox, queueDraft } from "./outbox";
+import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
 import { lostWords, draftLostWords } from "./lostWords";
@@ -329,7 +329,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   useRecordTitle(motiveCtx ? `Inspection of ${motiveCtx.fleetNumber}` : null);
   const active = activeKey === null ? undefined : progress.byCell.get(activeKey);
 
-  const { handleChange, handleDone, handleAbsent } = useEntryHandlers({
+  const { handleChange, handleDone, handleAbsent, unsavedOf } = useEntryHandlers({
+    clientUuid: draft?.clientUuid,
     setDraft,
     setActiveKey,
     rig: progress.rig,
@@ -378,8 +379,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     void (async () => {
       let queued: string | null = null;
       try {
-        const entry = await queueDraft(
-          { ...draft, ...patch },
+        const entry = await submitDraft(
+          { ...patch, clientUuid: draft.clientUuid, unsaved: unsavedOf(draft.clientUuid) },
           {
             submittedAt: new Date().toISOString(),
             // The configured granularity, stamped on every reading (FR-INS-021).

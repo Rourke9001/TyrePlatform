@@ -1,7 +1,15 @@
 import { ApiError, apiPostAs } from "../api/client";
 import { sender, type Sender } from "../api/token";
 import { ACCESS_COPY } from "../auth/actorContext";
-import { cellKey, clearDraft, db, loadDraft, type Draft } from "./draft";
+import {
+  cellKey,
+  clearDraft,
+  db,
+  loadDraft,
+  saveScreen,
+  type Draft,
+  type ScreenWork,
+} from "./draft";
 import type { SubmitMeta, SubmitPayload } from "./payload";
 import { toSubmitPayload } from "./payload";
 import {
@@ -143,11 +151,13 @@ export async function discardEntry(clientUuid: string): Promise<void> {
   });
 }
 
-// Takes the draft on screen, because the stored one lacks any save that failed.
 // One transaction: no moment between removing the draft and inserting the
 // queue entry where a crash loses the inspection (FR-OFF-014).
-export async function queueDraft(draft: Draft, meta: SubmitMeta): Promise<OutboxEntry> {
+export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
   return db.transaction("rw", db.drafts, table(), photoTable(), async () => {
+    const draft = await loadDraft();
+    if (!draft) throw new Error("No inspection in progress.");
+
     // 000023 refuses an empty readings array (TY005 -> 422, permanent), so
     // queueing one would strand a finishable draft; left as a draft
     // instead (FR-OFF-014, SRS Appendix H).
@@ -175,9 +185,20 @@ export async function queueDraft(draft: Draft, meta: SubmitMeta): Promise<Outbox
       draft.clientUuid,
       new Set(payload.readings.map((r) => cellKey(r.vehicle_id, r.position_id))),
     );
-    // The stored draft can be another inspection's, started in a second tab.
-    if ((await loadDraft())?.clientUuid === draft.clientUuid) await clearDraft();
+    // Through the module that owns the key, not a second copy of the string:
+    // a draft this fails to delete leaves the next startDraft refusing for
+    // good (FR-OFF-014's "already in progress").
+    await clearDraft();
     return entry;
+  });
+}
+
+// Submit. The save and the queue write are one transaction, so no other tab
+// changes the draft between them (FR-OFF-014).
+export async function submitDraft(work: ScreenWork, meta: SubmitMeta): Promise<OutboxEntry> {
+  return db.transaction("rw", db.drafts, table(), photoTable(), async () => {
+    await saveScreen(work);
+    return queueDraft(meta);
   });
 }
 

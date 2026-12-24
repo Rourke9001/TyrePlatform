@@ -7,7 +7,6 @@ import { SUBJECT_KEY, sender } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
-import { queueStored } from "../test/queueStored";
 import { clearDraft, db, loadDraft, savePosition, startDraft, type Draft } from "./draft";
 import {
   attemptSend,
@@ -19,6 +18,7 @@ import {
   isStale,
   listOutbox,
   queueDraft,
+  submitDraft,
   readHeldDraft,
   readHeldWork,
   startOutboxHeartbeat,
@@ -49,21 +49,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const reading = {
-  positionId: "p1",
-  vehicleId: "v1",
-  tyreId: null,
-  treads: [13, 13, 14],
-  pressureKpa: 800,
-  pressureTemperature: "COLD" as const,
-  damageFlag: false,
-  damageType: null,
-  tyreDiffers: false,
-  note: null,
-  seconds: 6,
-  warnings: [],
-};
-
 async function queueOne(opts: { fleetNumber?: string | null } = {}) {
   await startDraft({
     driverSubject: DRIVER,
@@ -72,8 +57,21 @@ async function queueOne(opts: { fleetNumber?: string | null } = {}) {
     startedAt: "2026-08-25T06:12:00Z",
     fleetNumber: opts.fleetNumber ?? null,
   });
-  await savePosition(reading);
-  return queueStored({ ...meta, submittedAt: "2026-08-25T06:14:40Z" });
+  await savePosition({
+    positionId: "p1",
+    vehicleId: "v1",
+    tyreId: null,
+    treads: [13, 13, 14],
+    pressureKpa: 800,
+    pressureTemperature: "COLD",
+    damageFlag: false,
+    damageType: null,
+    tyreDiffers: false,
+    note: null,
+    seconds: 6,
+    warnings: [],
+  });
+  return queueDraft({ ...meta, submittedAt: "2026-08-25T06:14:40Z" });
 }
 
 describe("classify", () => {
@@ -359,7 +357,7 @@ describe("the outbox", () => {
       seconds: 2,
       warnings: [],
     });
-    await expect(queueStored({ ...meta, submittedAt: "2026-08-25T06:14:40Z" })).rejects.toThrow(
+    await expect(queueDraft({ ...meta, submittedAt: "2026-08-25T06:14:40Z" })).rejects.toThrow(
       "No completed positions",
     );
     // The rollback is the assertion that matters: without it the driver's
@@ -368,24 +366,28 @@ describe("the outbox", () => {
     expect(await listOutbox()).toHaveLength(0);
   });
 
-  it("queues the draft it is given, and leaves another inspection's draft stored", async () => {
-    const started = {
+  // Two tabs, or the installed app beside a browser tab, can show one
+  // inspection. The first Submit takes the draft (TYRE-543).
+  it("refuses a second submit of the same inspection, and keeps the first", async () => {
+    const first = await queueOne();
+    const at = { ...meta, submittedAt: "2026-08-25T06:15:00Z" };
+    const work = { comment: null, defectReport: null, unsaved: [] };
+
+    await expect(submitDraft({ ...work, clientUuid: first.clientUuid }, at)).rejects.toThrow(
+      "No inspection in progress.",
+    );
+    const { clientUuid } = await startDraft({
       driverSubject: DRIVER,
-      vehicleId: "v1",
+      vehicleId: "v2",
       taskId: null,
-      startedAt: "2026-08-25T06:12:00Z",
-    };
-    await startDraft(started);
-    await savePosition(reading);
-    const onScreen = await loadDraft();
-    if (!onScreen) throw new Error("The draft was not stored.");
-    await clearDraft();
-    const second = await startDraft({ ...started, vehicleId: "v2" });
+      startedAt: "2026-08-25T06:14:50Z",
+    });
+    await expect(submitDraft({ ...work, clientUuid: first.clientUuid }, at)).rejects.toThrow(
+      "Another inspection is in progress",
+    );
 
-    await queueDraft(onScreen, { ...meta, submittedAt: "2026-08-25T06:14:40Z" });
-
-    expect((await listOutbox()).map((e) => e.clientUuid)).toEqual([onScreen.clientUuid]);
-    expect((await loadDraft())?.clientUuid).toBe(second.clientUuid);
+    expect(await listOutbox()).toEqual([first]);
+    expect((await loadDraft())?.clientUuid).toBe(clientUuid);
   });
 
   // TYRE-215: the one 422 that time cures. Classified by CODE, not status:
