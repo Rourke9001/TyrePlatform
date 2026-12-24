@@ -154,8 +154,8 @@ stays closed until then.
   review, and fix commits (its definition of done). Row 56 waits for it.
 - TYRE-510: merged in #313. The reset of the demonstration tenant runs on
   staging on the owner's go, and the demo sign-ins are checked after it.
-- TYRE-517: slice 1 of the office redesign, records only. It closes when the
-  SRS rows are pasted and Tread's artifact is changed.
+- TYRE-517: slice 1 of the office redesign, records only. Tread's artifact
+  is changed. It closes when the SRS rows are pasted.
 - TYRE-453: during the pilot, once BAC has keyed its sheets.
 
 **Open with no place yet**, for the owner to place:
@@ -246,7 +246,9 @@ that a page is worth showing to people and not that they will cope.
 
 - `07-prototypes.md`: every page, what the build changes on the drawings, and
   what the last round still found on each. Read both lists with the drawing.
-- `08-tread-rules.md`: the changed rules of Tread, by code (TK1, OF2).
+- `08-tread-rules.md`: the changed rules of Tread, by code (TK1, OF2). Tread's
+  artifact (ADR-0020) has them under "The rules for an office page", and
+  draws the first five pages under "Office pages".
 - `09-target-structure.md`: `Load` and `Save`, and the eight things a page
   still has to get right. `sketch/` and `sketch-report.md` are the proof.
 - `words.ts`, every word for a tyre, a problem, a place and a day, and

@@ -6,7 +6,7 @@ Written 22 December 2026, sections 11 and 12 on 24 December. Session 1 marked ev
 
 Of the 99 marked keep, 80 stay as they are. The other 19 were followed at first and then broken for a reason that testing showed. Section 11 gives their new wording. One of the 80, TK4, was marked change until session 2: it asked for a plain zero in money, and none of the app's six font files has one.
 
-Nothing here is in Tread yet. If you approve it, the change to Tread is one slice of the plan, and each ADR-0020 amendment it needs is named there.
+The owner approved these rules on 24 December 2026. Tread has had them since that day, under "The rules for an office page", with the same ids. This file adds the fault that each rule stops.
 
 **Reading a row.** "Say" is the text to put into Tread. "Because" is the fault it stops. Ids are session 1's, so each can be traced back.
 
