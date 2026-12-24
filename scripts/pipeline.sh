@@ -21,8 +21,8 @@ export CLAUDE_CODE_SUBAGENT_MODEL=opus
 unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE
 # Set in the caller's shell, it would outrank --effort (TYRE-476).
 unset CLAUDE_CODE_EFFORT_LEVEL
-# The settings name a Fable advisor, and every agent of a run would send it
-# its whole transcript uncached. Each agent has a checker after it, so no
+# A user's own settings can name an advisor, and every agent of a run would send
+# it its whole transcript uncached. Each agent has a checker after it, so no
 # agent of a run calls the advisor (TYRE-485, U219).
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 # A subagent whose dispatch and agent file name no effort runs at high, not at
@@ -34,5 +34,9 @@ unset MAKEFLAGS MFLAGS MAKELEVEL
 # The lead runs on Opus at high effort (U289). No --autocompact here: it would
 # reach the red team too (docs/lessons.md, 2026-12-10).
 lead=(--model opus --effort high)
+# No agent of a run touches a live environment, and an "ask" rule would leave the
+# run waiting for a person. The refusal reaches its subagents too (TYRE-513). The
+# flag takes every word up to the next one, so it goes before --model.
+deny=(--disallowedTools 'Bash(az:*)' 'Bash(terraform:*)')
 # Git Bash rewrites a leading / into a Windows path when it starts claude.exe.
-MSYS2_ARG_CONV_EXCL='/pipeline ' exec claude "${lead[@]}" "/pipeline $1"
+MSYS2_ARG_CONV_EXCL='/pipeline ' exec claude "${deny[@]}" "${lead[@]}" "/pipeline $1"
