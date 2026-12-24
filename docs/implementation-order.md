@@ -3,8 +3,9 @@
 Reordered **24 Dec 2026** for the office redesign (TYRE-517, U315), at
 `develop` @ `a2db8789`: every open ticket without the `post-poc` label was
 listed against the queue. The plan before it was the pilot audit's of 21 Oct
-2026 (TYRE-452, U145 to U147). **Development is paused until January 2027**
-(U296), and **the launch date is open** (The pilot plan).
+2026 (TYRE-452, U145 to U147). The agent-setup audit's tickets, TYRE-543 to
+556, were placed on 25 Dec (TYRE-513, U361). **Development is paused until
+January 2027** (U296), and **the launch date is open** (The pilot plan).
 
 **Jira is the live authority.** This page exists so a session working in the
 repo can see the shape of the queue without leaving the codebase. Where this
@@ -68,11 +69,13 @@ If a lead rules a red-team Critical or Important into a ticket, refuse it:
 U191 says it is fixed on the branch. Read `/usage` before each launch: the
 weekly limit resets on Monday at 01:00 SAST.
 
-**Row 56 is not a run and holds nothing up.** It is the owner's rulings on
-TYRE-513, which also rules TYRE-499, 483 and 255. It waits for TYRE-512's
-comparison of the first large run on the amended pipeline with TYRE-322,
-and the first large run below gives that. A good comparison parks the
-January list. A bad one puts the spike of items 7 and 8 before row 21 (U305).
+**The pull requests of TYRE-513 come before the queue.** The owner ruled on
+the agent-setup audit on 24 Dec (U336 to U377, comment 14763). What is left
+is a few small pull requests, in this order: CI skips its slow jobs when only
+documents change (U351), `make check-changed`, the comment standard (U353),
+the new instructions with subagents in place of the agent team and the cloud
+session's part (U339, U343, U348, TYRE-499), and the faults in the `Save`
+sketch that slice 4 copies. Row 74 is the first run on the new instructions.
 
 ### Before BAC starts
 
@@ -80,14 +83,20 @@ Slice numbers are those of The office redesign, below.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
+| 74 | `/pipeline TYRE-529`, in a cloud session | slice 2, one small fix, as the test of a cloud run (U343) | web | the new instructions merged |
 | 58 | `make pipeline T=TYRE-518` | slice 2, the first job | web | TYRE-517's pull request merged, so the run can read the design files |
-| 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528 TYRE-529"` | slice 2, nine small fixes | web, API | none |
+| 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, eight small fixes | web, API | none |
+| 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection (U367) | web, capture | none |
 | 32 | `make pipeline T=TYRE-479` | none | process | none |
 | 60 | `make pipeline T=TYRE-531` | slice 3, one way to read | web | none. A large run |
+| 76 | `make pipeline T=TYRE-556` | the 610 faults under comments sorted, each with a home ticket, and the check on it (U362) | process | none |
 | 57 | `make pipeline T=TYRE-514` | slice 4, one way to save; folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 (U306) | web | row 60. A large run: its spec takes the owner's look at one form in `/dev/design` |
+| 77 | `make pipeline T=TYRE-555` | the 81 down files deleted (U360) | database, process | none |
 | 30 | `make pipeline T=TYRE-462` | none (U173). Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | row 57 |
-| 61 | `make pipeline T=TYRE-521` | slice 5, plain names and a shorter menu | web | none. A large run |
+| 78 | `make pipeline T=TYRE-544` | none | database, API | row 30 |
+| 61 | `make pipeline T=TYRE-521` | slice 5, plain names and a shorter menu | web | two or three people have tried the prototypes (U372). A large run |
 | 23 | `make pipeline T=TYRE-284` | slice 6, which trucks are late | database, API, web | none. Its spec names the read that hands out the on-time figures |
+| 80 | `make pipeline T=TYRE-256` | none (U370) | database, API | none |
 | 62 | `make pipeline T=TYRE-525` | slice 7, Today; 363 | database, API, web | **BAC's answer: will it use depot managers and technicians?** If it will, row 67 comes before the launch too. A large run |
 | 29 | `make pipeline T=TYRE-464` | slice 11a (U178) | web, capture | a note on the Confluence prototype page is in its definition of done |
 | 63 | `make pipeline T=TYRE-533` | slice 11b | web, capture | none |
@@ -95,9 +104,10 @@ Slice numbers are those of The office redesign, below.
 | 26 | `make pipeline T=TYRE-459` | its sites of the lock-mode change (U307, comment 14643) | database, API | none. It and TYRE-105 in row 33 both restate `app.set_vehicle_status`; the second one rebases |
 | 21 | `make pipeline T=TYRE-133` | slice 9, inspections and asking for them | database, API, web | row 26, which it builds on. A large run |
 | 43 | `make pipeline T=TYRE-496` | the `app.fitment` write-list slice and its two EXCLUDE constraints (U281); its sites of the lock-mode change and the lock order comment (U307, comment 14644); TYRE-515 (U309) | database, API | none. If the fix is the exclusion constraint, staging's and production's fitment rows are checked for overlaps before its migration reaches them, a release step on the PC |
+| 79 | `make pipeline T=TYRE-553` | none (U369) | database, API, web | none |
 | 65 | `make pipeline T=TYRE-530` | slice 10, the truck page; 140 and 115, fold 141; TYRE-493's #262-2 | database, API, web | row 43, which changes the same functions. A large run |
 | 66 | `make pipeline T=TYRE-535` | slice 11c; TYRE-501's #304 CR1 | web, capture, database | none |
-| 22 | `make pipeline T=TYRE-243` | slice 2 of the ticket, notifications | database, API, web | the owner's word on which service sends the email; row 9's state directory (`.superpowers/sdd/2026-12-06-pipeline-TYRE-243/`) deleted |
+| 22 | `make pipeline T=TYRE-243` | slice 2 of the ticket, notifications | database, API, web | the owner's word on which service sends the email, which is parked (TYRE-513, comment 14763), so the queue passes this row until it is given; row 9's state directory (`.superpowers/sdd/2026-12-06-pipeline-TYRE-243/`) deleted |
 | 24 | `make pipeline T=TYRE-320` | 502; fold 290 | database, API, web | the export ADR first; the owner's word on TYRE-502 |
 | 27 | `make pipeline T=TYRE-465` | the audit's three capture slices: Review and Done, the photo notice, the keep above the sheet (U180, U308, comment 14641); the skipped photo (comment 14736) | web, capture | the owner's words for the sending state, asked at the spec |
 | 28 | `make pipeline T=TYRE-466` | none (U188) | web, capture | a design choice that the spec settles |
@@ -105,9 +115,15 @@ Slice numbers are those of The office redesign, below.
 | 44 | `make pipeline T=TYRE-490` | none (U238) | database tests | none |
 | 48 | `make pipeline T=TYRE-467` | the `app.combination` write-list slice and its end-after-start CHECK (U281); its sites of the lock-mode change (U307, comment 14645) | database, API | none |
 | 49 | `make pipeline T=TYRE-489` | the `app.tyre_receipt` and tyre price columns write-list slice (U281) | database | none |
+| 81 | `make pipeline T=TYRE-546` | none (U363) | database, API, web | row 49, which writes the rule for the price columns. One valuation-verifier pass |
+| 82 | `make pipeline T=TYRE-504` | none (U364) | database, API, web | none |
 | 33 | `make pipeline T=TYRE-123` | 120, 121, 244, 131, 113 and 105: the register batch, one migration and one valuation-verifier pass; folds 221, 360 and 310's item 2 | database, API | none. It merges before the measured window |
 | 34 | `make pipeline T=TYRE-245` | 112: the suite PR; folds 246, 294, 316 and 375, 62's suite half and one assertion of 248 | database tests | none |
 | 45 | `make pipeline T=TYRE-495` | the `app.retread_job` and `app.casing_valuation` write-list slice, with one open job per tyre (U281) | database, API | none. One valuation-verifier pass |
+| 83 | `make pipeline T=TYRE-377` | only the button that turns a person off (U365) | database, API, web | none |
+| 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow (U375, U376) | process | none |
+| 84 | `make pipeline T=TYRE-547` | none (U366) | web | the owner's yes to its words |
+| 85 | `make pipeline T=TYRE-549` | none (U371) | API, process | none |
 
 Then TYRE-321, the readiness week.
 
@@ -123,9 +139,9 @@ launched again.
 | 68 | `make pipeline T=TYRE-534` | slice 13, tyres | database, API, web | none |
 | 69 | `make pipeline T=TYRE-536` | slice 14, deliveries and the retreader | database, API, web | none |
 | 70 | `make pipeline T=TYRE-537` | slice 15, money and reports; 354 and 367; folds 362 and 355; 366 only if BAC runs two or more operating groups (B26) | database, API, web | row 24 |
-| 38 | `make pipeline T=TYRE-377` | slice 16, people | database, API, web | none |
+| 38 | `make pipeline T=TYRE-377` | slice 16, people | database, API, web | row 83's state directory and branch deleted |
 | 41 | `make pipeline T=TYRE-243` | slice 17, fleet rules: slice 3 of the ticket, and 58's check | database, API, web | row 22's state directory and branch deleted |
-| 40 | `make pipeline T=TYRE-441` | 455: one spec (U162) | database, API, web, capture | the end of the four measured weeks, because it changes the driver's phone (U317). 455's SRS errata paste blocks its close |
+| 40 | `make pipeline T=TYRE-441` | 455: one spec (U162) | database, API, web, capture | the end of the four measured weeks, because it changes the driver's phone (U317). 455's SRS errata paste blocks its close. It adds a trailer's distance up from its horses' odometers (U369), and takes over from row 79 |
 | 71 | `make pipeline T=TYRE-538` | slice 18, trailers changed on the truck; Rigs and Fitments retired | database, API, web | row 40 |
 | 72 | `make pipeline T=TYRE-539` | slice 19, the driver's smaller faults | database, API, web, capture | the end of the four measured weeks, so that drivers have used the app for a month; row 28, which it builds on |
 | 73 | `make pipeline T=TYRE-186` | slice 20, tidying up; 156 and 157. TYRE-443 closes with it | web, API | every row above |
@@ -149,9 +165,6 @@ stays closed until then.
 - TYRE-493: candidates B, C and A are audited (12 Dec, comments 14627 and
   14640), and their Replaces are placed in rows 57, 26, 43, 48 and 27 (U306
   to U309). It stays open for the candidates later runs add.
-- TYRE-512: merged in #298. It closes when the next large run is compared
-  with TYRE-322 on review rounds, Critical and Important findings found at
-  review, and fix commits (its definition of done). Row 56 waits for it.
 - TYRE-510: merged in #313. The reset of the demonstration tenant runs on
   staging on the owner's go, and the demo sign-ins are checked after it.
 - TYRE-517: slice 1 of the office redesign, records only. Tread's artifact
@@ -167,8 +180,8 @@ stays closed until then.
   say what kind of vehicle it is for (FR-VEH-011); the database does not
   check the odometer of a tyre move; and a form that receives and fits all
   tyres of one truck, only if setting BAC up proves slow.
-- TYRE-504 and 506 (Low): an odometer correction record and a raw insert
-  naming a past inspection, both from #295. After the pilot.
+- TYRE-506 (Low): a raw insert naming a past inspection, from #295. After
+  the pilot.
 - TYRE-469 (U189), Low.
 - TYRE-501 collects the Minors that runs leave open; row 47 cleared its
   predecessor once (#278, U283).
@@ -178,31 +191,37 @@ stays closed until then.
 **Paused 14 Dec 2026 to January 2027 (U296).** The owner took on contract
 work; a run may still happen now and then, but the plan assumes none.
 
-**The launch date is the owner's to choose, and is open (U315).** The first
-eleven rows of the queue, 58 to 63, are the same for all three choices, so
-work can start before it is chosen. Only BAC needs to hear a date sooner.
+**The launch date is the owner's to choose, and is open (U315).** The rows of
+the queue from 74 down to 63 are the same for all three choices, so work can
+start before it is chosen. Only BAC needs to hear a date sooner.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
-| Every row under Before BAC starts | about 36 | week of 22 Feb 2027 | about 1 Mar |
-| **The same, without the three parts that can wait. Recommended** | about 33 | week of 15 Feb | **about 22 Feb** |
-| Rows 58 to 63 with everything between them, then rows 43, 48 and 33 | 14 to 17 | week of 25 Jan | about 1 Feb |
+| Every row under Before BAC starts | about 49 | week of 8 Mar 2027 | about 15 Mar |
+| **The same, without the three parts that can wait. Recommended** | about 46 | week of 1 Mar | **about 8 Mar** |
+| Rows 74 down to 63, then rows 43, 48, 33, 81, 84, 85 and 86 | 24 to 27 | week of 8 Feb | about 15 Feb |
 
 The dates assume that full-time work starts again on Mon 4 Jan 2027, at the
 pace of pilot builds 1 and 2: 15 rows merged from 5 to 11 Dec (#261 to #295),
 against a plan of 15 over two weeks. The rows left are larger. Every week
-later moves the dates a week, and there is no slack in any of them.
+later moves the dates a week, and there is no slack in any of them. The 13
+rows the audit added, 74 to 86, put about two weeks on each choice. Runs from
+the cloud in the week of 28 Dec take some of that back (U343).
 
-- **How to know in time.** If rows 58, 59, 32, 60 and 57 have merged by the
-  evening of 12 Jan, seven runs with their cuts, then 22 Feb holds. If they
-  have not, rows 34 and 44 go out first, because they change only the
-  database's own tests, and the date is set again from the pace seen.
+- **How to know in time.** If rows 74, 58, 59, 75, 32, 60, 76 and 57 have
+  merged by the evening of 12 Jan, ten runs with their cuts, then 8 Mar
+  holds. If they have not, rows 34 and 44 go out first, because they change
+  only the database's own tests, and the date is set again from the pace seen.
 - **What waits until BAC has started (U317),** each with a Must: TYRE-441
   with 455 (FR-FIT-025), 76 (FR-AUT-008), 366 (FR-DSH-011), 377 (FR-AUT-010),
   the last part of 243 (FR-EXC-004, 005), and 354 with 367 (FR-ANL-007).
+- **What the four measured weeks refuse (U373).** No change to the phone
+  merges in them, except a fix for a fault that loses, blocks or corrupts an
+  inspection.
 - **What the smallest set leaves out.** A worn tyre moved to another wheel
   still drops off every list. A controller asks for every inspection by hand.
-  Nobody gets an email about an urgent tyre, and there are no reports. Rows
+  Nobody gets an email about an urgent tyre, and there are no reports. A
+  wrong odometer reading stays, and turning a person off is not a button. Rows
   27, 28 and 66 change the driver's phone, so they wait until the four
   measured weeks are over.
 
@@ -212,8 +231,9 @@ Postgres 16, `migrate`, Node 24 and the superpowers plugin (`docs/lessons.md`,
 2026-11-29 and 2026-10-20). A cloud session has no Docker daemon, so
 `make check` there runs the gates that need no Docker and the PR's CI is the
 full gate (TYRE-497); CI runs on a pull request, not on a push to a session
-branch. `make pipeline` cannot launch there yet (TYRE-499), and a row with a
-live step needs the PC.
+branch. `make pipeline` cannot launch there: a cloud session starts a run as
+`/pipeline`, once the new instructions have merged (TYRE-499, row 74). A row
+with a live step needs the PC.
 
 The database lane takes the next migration number and suite section in
 turn: the next free pair is **000082 and section 97** (24 Dec), taken by
@@ -229,8 +249,10 @@ pilot once BAC has keyed its sheets; it is not a pilot gate (U147 A11).
 
 ### After the pilot
 
-TYRE-449, Tread's per-device settings (C8). Also 209 with 236, 227, 255,
-263, 311 and 361, and the `post-poc` tickets below.
+TYRE-449, Tread's per-device settings (C8). TYRE-554, the major library
+upgrades that Renovate proposed, once the four measured weeks are over; its
+security check and its `renovate.json` rule come first (U355). Also 209 with
+236, 227, 263, 311 and 361, and the `post-poc` tickets below.
 
 ## The office redesign
 
@@ -264,7 +286,7 @@ their rows.
 | Slice | What it gives | Ticket | Row |
 |---|---|---|---|
 | 1 | The rules settled on paper | TYRE-517 | none |
-| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-518; then 519, 520, 522, 523, 524, 526, 527, 528 and 529 as one bundle | 58, 59 |
+| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-529 alone; TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | 74, 58, 59 |
 | 3 | One way to read | TYRE-531 | 60 |
 | 4 | One way to save | TYRE-514 | 57 |
 | 5 | Plain names and a shorter menu | TYRE-521 | 61 |
@@ -278,7 +300,7 @@ their rows.
 | 13 | Tyres | TYRE-534 | 68 |
 | 14 | Deliveries and the retreader | TYRE-536 | 69 |
 | 15 | Money and reports | TYRE-537, with 354, 366 and 367 | 70 |
-| 16 | People | TYRE-377 | 38 |
+| 16 | People | TYRE-377 | 83, 38 |
 | 17 | Fleet rules | TYRE-243, last part | 41 |
 | 18 | Trailers changed on the truck, then Rigs and Fitments retired | TYRE-538 | 71 |
 | 19 | The driver's smaller faults | TYRE-539 | 72 |
@@ -414,8 +436,8 @@ the project; Jira carries codebase and infrastructure work only (owner,
 **Parked post-POC.** TYRE-59, 60, 61, 73, 106, 214, 228 and 295 were closed
 for the POC on 8 Oct 2026 and keep the label `post-poc`, so they can be
 reopened after the pilot. Open with the same label, all at Low: TYRE-58,
-114, 156, 157, 186, 187, 191, 210, 230, 232, 251, 253, 256, 257, 258, 262,
-264 to 268, 289, 296, 315, 337, 347, 393, 417, 428, 431, 451, 454 and 511
+114, 156, 157, 186, 187, 191, 210, 230, 232, 251, 253, 257, 258, 262, 264
+to 268, 289, 296, 315, 337, 347, 393, 417, 428, 431, 451, 454, 511 and 550
 (TYRE-97's open refactor proposals). Of these 58, 114, 156, 157, 186 and 268
 have a place in the office redesign.
 
