@@ -143,13 +143,11 @@ export async function discardEntry(clientUuid: string): Promise<void> {
   });
 }
 
+// Takes the draft on screen, because the stored one lacks any save that failed.
 // One transaction: no moment between removing the draft and inserting the
 // queue entry where a crash loses the inspection (FR-OFF-014).
-export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
+export async function queueDraft(draft: Draft, meta: SubmitMeta): Promise<OutboxEntry> {
   return db.transaction("rw", db.drafts, table(), photoTable(), async () => {
-    const draft = await loadDraft();
-    if (!draft) throw new Error("No inspection in progress.");
-
     // 000023 refuses an empty readings array (TY005 -> 422, permanent), so
     // queueing one would strand a finishable draft; left as a draft
     // instead (FR-OFF-014, SRS Appendix H).
@@ -177,10 +175,8 @@ export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
       draft.clientUuid,
       new Set(payload.readings.map((r) => cellKey(r.vehicle_id, r.position_id))),
     );
-    // Through the module that owns the key, not a second copy of the string:
-    // a draft this fails to delete leaves the next startDraft refusing for
-    // good (FR-OFF-014's "already in progress").
-    await clearDraft();
+    // The stored draft can be another inspection's, started in a second tab.
+    if ((await loadDraft())?.clientUuid === draft.clientUuid) await clearDraft();
     return entry;
   });
 }

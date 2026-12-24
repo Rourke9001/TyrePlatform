@@ -378,16 +378,18 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     void (async () => {
       let queued: string | null = null;
       try {
-        await saveHeader(patch);
-        const entry = await queueDraft({
-          submittedAt: new Date().toISOString(),
-          // The configured granularity, stamped on every reading (FR-INS-021).
-          // The payload carries one value for the whole inspection (payload.ts).
-          granularityMm: motiveCtx.config.treadGranularityMm,
-          deviceId: deviceId(),
-          appVersion,
-          totalPositions,
-        });
+        const entry = await queueDraft(
+          { ...draft, ...patch },
+          {
+            submittedAt: new Date().toISOString(),
+            // The configured granularity, stamped on every reading (FR-INS-021).
+            // The payload carries one value for the whole inspection (payload.ts).
+            granularityMm: motiveCtx.config.treadGranularityMm,
+            deviceId: deviceId(),
+            appVersion,
+            totalPositions,
+          },
+        );
         // Queued: the inspection is off the draft, so a warning about its
         // writes has nothing left to warn of (TYRE-339).
         inspectionEnded();

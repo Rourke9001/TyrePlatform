@@ -70,7 +70,7 @@ export interface Draft {
   positions: Record<string, DraftPosition>;
   warnings: RecordedWarning[];
   // TYRE-155/FR-INS-066: spares the driver said this unit does not carry;
-  // see markSpareAbsent below.
+  // see withSpareAbsent below.
   absentSpares: { vehicleId: string; positionId: string }[];
   // U104: the Entra oid of the driver who captured this, taken from the
   // last-known subject at start. Null only on a legacy row.
@@ -229,7 +229,7 @@ async function mutate(fn: (draft: Draft) => Draft): Promise<void> {
   });
 }
 
-// TYRE-155: a reading reverses markSpareAbsent's mark (canonical rationale
+// TYRE-155: a reading reverses withSpareAbsent's mark (canonical rationale
 // there), and only a reading: a damage type, the tyre toggle or a tap on a
 // box holds none, and dropping the mark for one would send neither the
 // reading nor the observation (CR-4).
@@ -293,9 +293,9 @@ export function draftPath(d: { vehicleId: string; taskId: string | null }): stri
 // observation. Idempotent on the mark: a stale double-tap must not double
 // the row app.submit_inspection would otherwise reject as a repeat reading
 // (000041, TY005 in reverse).
-export async function markSpareAbsent(vehicleId: string, positionId: string): Promise<void> {
+export function withSpareAbsent(draft: Draft, vehicleId: string, positionId: string): Draft {
   const cell = cellKey(vehicleId, positionId);
-  await mutate((draft) => ({
+  return {
     ...draft,
     // TY005/000041: a reading and an absent_spares entry on the same cell
     // is refused outright, and the outbox treats that 422 as permanent.
@@ -307,18 +307,25 @@ export async function markSpareAbsent(vehicleId: string, positionId: string): Pr
     )
       ? draft.absentSpares
       : [...draft.absentSpares, { vehicleId, positionId }],
-  }));
+  };
 }
 
-// TYRE-155: unmarking does not restore the discarded reading; canonical
-// rationale at markSpareAbsent above.
-export async function unmarkSpareAbsent(vehicleId: string, positionId: string): Promise<void> {
-  await mutate((draft) => ({
+export async function markSpareAbsent(vehicleId: string, positionId: string): Promise<void> {
+  await mutate((draft) => withSpareAbsent(draft, vehicleId, positionId));
+}
+
+// TYRE-155: taking the mark back does not restore the discarded reading.
+export function withoutSpareAbsent(draft: Draft, vehicleId: string, positionId: string): Draft {
+  return {
     ...draft,
     absentSpares: draft.absentSpares.filter(
       (s) => !(s.vehicleId === vehicleId && s.positionId === positionId),
     ),
-  }));
+  };
+}
+
+export async function unmarkSpareAbsent(vehicleId: string, positionId: string): Promise<void> {
+  await mutate((draft) => withoutSpareAbsent(draft, vehicleId, positionId));
 }
 
 export async function clearDraft(): Promise<void> {
