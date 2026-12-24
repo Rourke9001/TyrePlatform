@@ -503,17 +503,6 @@ naming another tenant still reaches its policy. Probe any such check
 with `WITH x AS (INSERT ...) INSERT|UPDATE ...` where the CTE is not
 referenced.
 
-## 2026-10-22 - The format hook rewraps JSON outside web/, and no gate notices
-
-**What happened:** on TYRE-326 an Edit to `api/internal/httpapi/refusal_codes.json`
-rewrapped lines nobody touched. `.claude/hooks/format.sh` runs web's prettier
-(`cd web && npx prettier --write`) on every edited `*.json`, `api/` included,
-while `make lint` checks prettier only over `web/` (`npm run format:check`).
-The hook changes the file and the gate that would flag it never looks there.
-
-**The rule:** edit JSON outside `web/` from the shell, or revert the hook's
-rewrap before committing, and check that `git diff` shows only your lines.
-
 ## 2026-10-20 - A cloud session has no Docker daemon and loads no project plugin (TYRE-445)
 
 **What happened:** in a claude.ai cloud session, `docker` and `dockerd`
@@ -1012,19 +1001,18 @@ files. Without that guard, a config gap that stubs every sheet to `""`
 passes silently, because an empty haystack also satisfies "found no
 offenders".
 
-## 2026-09-24 - A gate's verdict is its own exit code, never the status of whatever wraps it (2026-08-26, 2026-08-31, 2026-09-05, 2026-09-06, 2026-09-16; TYRE-4, TYRE-101, TYRE-250, TYRE-252, TYRE-303)
+## 2026-09-24 - A gate's verdict is its own exit code, never the status of whatever wraps it (2026-08-26, 2026-08-31, 2026-09-05, 2026-09-06, 2026-09-16; TYRE-4, TYRE-101, TYRE-250, TYRE-252, TYRE-255)
 
 **What happened:** a failing gate read as green through `| tail` with
 no `pipefail` and through a subshell ending in `echo` (2026-08-26,
 TYRE-4); through `make db-test 2>&1 | tail -25`, which recurred on
 2026-09-15 with docker down and this rule in context, so TYRE-250 made
 it a hook (2026-09-05, TYRE-101); and through `gh pr checks 58 --watch
---fail-fast | tail -20`, which the hook does not match (2026-09-16,
-TYRE-252). A passed `make e2e` read as failed because a trailing
+--fail-fast | tail -20`, which the hook did not match until TYRE-255
+(2026-09-16, TYRE-252). A passed `make e2e` read as failed because a trailing
 `grep -c` exited 1 (2026-09-06). `gh pr merge 35` ended in `fatal: Not
 possible to fast-forward` after the merge landed, on gh's local update
-(2026-08-31). The hook refused a `go test -run 'A|B'` alternation as a pipe
-(2026-09-24, TYRE-303).
+(2026-08-31).
 
 **The rule:**
 
@@ -1036,14 +1024,15 @@ possible to fast-forward` after the merge landed, on gh's local update
   command containing a pipe as having reported nothing about that gate
   (2026-08-26, 2026-09-05).
 - Enforced in part: `.claude/hooks/gate-not-piped.sh` refuses a piped
-  `make`, `npm` or `go test` gate at PreToolUse (TYRE-250). `set -o pipefail`
+  `make`, `npm`, `npx`, `go` or `gh` gate at PreToolUse, and reads a `|` inside
+  quotes or a heredoc as text (TYRE-250, TYRE-255). `set -o pipefail`
   or an explicit `${PIPESTATUS[0]}` read is the way through, or run the
   gate unpiped and let its own status stand; read the output for the
   `make: *** … Error` line either way (2026-09-05).
 - A gate is anything whose exit code you are about to believe, not the
-  commands the hook can spell. `gh pr checks`, `gh run watch` and
-  `gh run view` are gates the hook does not know: never pipe one. Redirect
-  to a file and read the file, or put `set -o pipefail` first. Whatever the
+  commands the hook can spell. Never pipe one it does not know, such as a
+  script of the repo's own: redirect to a file and read the file, or put
+  `set -o pipefail` first. Whatever the
   watch reported, re-read plain `gh pr checks <n>` before merging and
   require every row to carry a terminal state. A `pending` row means only
   that the watch stopped before that check finished, which `--fail-fast`, a
@@ -1054,11 +1043,6 @@ possible to fast-forward` after the merge landed, on gh's local update
   Put diagnostics such as a match count before the `EXIT=` write or in a
   separate command, and read the log before believing a "failed"
   notification (2026-09-06).
-- To run several Go tests by name, put `set -o pipefail;` first (the hook
-  lets any command naming pipefail through), or run the package. Do not
-  rewrite the regex to dodge the `|`, and do not weaken the hook to parse
-  quotes: a false refusal costs one retry, and a missed pipe costs a green
-  gate that never ran (2026-09-24).
 - After any `gh pr merge` failure, check
   `gh pr view <n> --json state,mergeCommit` before concluding anything or
   retrying. gh's exit code covers the local housekeeping as well as the
