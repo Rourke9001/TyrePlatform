@@ -3,9 +3,10 @@
 Reordered **24 Dec 2026** for the office redesign (TYRE-517, U315), at
 `develop` @ `a2db8789`: every open ticket without the `post-poc` label was
 listed against the queue. The plan before it was the pilot audit's of 21 Oct
-2026 (TYRE-452, U145 to U147). The agent-setup audit's tickets, TYRE-543 to
-556, were placed on 25 Dec (TYRE-513, U361). **Development is paused until
-January 2027** (U296), and **the launch date is open** (The pilot plan).
+2026 (TYRE-452, U145 to U147). The agent-setup audit's tickets, TYRE-544 to
+556, were placed on 25 Dec (TYRE-513, U361); TYRE-543 has its own pull
+request and no row. **Development is paused until January 2027** (U296), and
+**the launch date is open** (The pilot plan).
 
 **Jira is the live authority.** This page exists so a session working in the
 repo can see the shape of the queue without leaving the codebase. Where this
@@ -199,7 +200,7 @@ start before it is chosen. Only BAC needs to hear a date sooner.
 |---|---|---|---|
 | Every row under Before BAC starts | about 49 | week of 8 Mar 2027 | about 15 Mar |
 | **The same, without the three parts that can wait. Recommended** | about 46 | week of 1 Mar | **about 8 Mar** |
-| Rows 74 down to 63, then rows 43, 48, 33, 81, 84, 85 and 86 | 24 to 27 | week of 8 Feb | about 15 Feb |
+| Rows 74 down to 63, then rows 43, 48, 49, 81, 33, 84, 85 and 86 | 25 to 28 | week of 8 Feb | about 15 Feb |
 
 The dates assume that full-time work starts again on Mon 4 Jan 2027, at the
 pace of pilot builds 1 and 2: 15 rows merged from 5 to 11 Dec (#261 to #295),
@@ -213,8 +214,9 @@ the cloud in the week of 28 Dec take some of that back (U343).
   holds. If they have not, rows 34 and 44 go out first, because they change
   only the database's own tests, and the date is set again from the pace seen.
 - **What waits until BAC has started (U317),** each with a Must: TYRE-441
-  with 455 (FR-FIT-025), 76 (FR-AUT-008), 366 (FR-DSH-011), 377 (FR-AUT-010),
-  the last part of 243 (FR-EXC-004, 005), and 354 with 367 (FR-ANL-007).
+  with 455 (FR-FIT-025), 76 (FR-AUT-008), 366 (FR-DSH-011), the rest of 377
+  (FR-AUT-010), the last part of 243 (FR-EXC-004, 005), and 354 with 367
+  (FR-ANL-007).
 - **What the four measured weeks refuse (U373).** No change to the phone
   merges in them, except a fix for a fault that loses, blocks or corrupts an
   inspection.
@@ -418,7 +420,9 @@ registers outside Jira.
 on the ticket: which service sends the email about an urgent tyre (row 22),
 where a tyre is that came back from a roadside supplier (row 24, TYRE-502),
 what the phone says while it sends (row 27), and whether the office may type
-the truck's odometer when a trailer is let go (row 40). And the launch date.
+the truck's odometer when a trailer is let go (row 40). One waits on its own run:
+the words a person reads when something is refused (row 84). And the launch
+date.
 
 **BAC, before row 62:** whether it will use depot managers and technicians
 from the first day. Before the readiness week: when its first trucks leave on
