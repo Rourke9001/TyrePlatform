@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 import type { CaptureContext } from "./captureContext";
@@ -39,7 +39,11 @@ export function useDraftLifecycle(
   // U104: no subject, no draft; and another driver's draft never resumes here.
   const [signInNeeded, setSignInNeeded] = useState(false);
   const [otherDriverHeld, setOtherDriverHeld] = useState(false);
+  // Up from leaveEnded until the driver works on what the phone holds now.
   const [endedElsewhere, setEndedElsewhere] = useState(false);
+  // The inspection whose discard was tapped here, so a second tap on the
+  // button is not taken for another window's (TYRE-543).
+  const discarding = useRef<string | null>(null);
 
   // FR-OFF-006 / NFR-USE-011: a remount is a reload, such as a killed browser,
   // a phone call, or a driver returning after lunch, and it has to find the work.
@@ -186,12 +190,15 @@ export function useDraftLifecycle(
   }
 
   function discardCurrent(clientUuid: string) {
+    if (discarding.current === clientUuid) return;
+    discarding.current = clientUuid;
     void discardDraft(clientUuid).then(
       () => {
         closeInspection();
         setEndedElsewhere(false);
       },
       (error: unknown) => {
+        discarding.current = null;
         if (error instanceof InspectionEnded) leaveEnded();
         else writeFailed();
       },
@@ -209,6 +216,7 @@ export function useDraftLifecycle(
     signInNeeded,
     otherDriverHeld,
     endedElsewhere,
+    dismissEnded: () => setEndedElsewhere(false),
     leaveEnded,
     startDraftAndAdvance,
     carryOn,

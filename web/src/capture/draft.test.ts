@@ -18,6 +18,7 @@ import {
   startDraft,
   withCell,
   withoutSpareAbsent,
+  withPosition,
   withSpareAbsent,
 } from "./draft";
 
@@ -631,7 +632,7 @@ describe("the draft buffer", () => {
       taskId: null,
       startedAt: "2026-12-24T06:00:00Z",
     });
-    const cell = cellOf(open, "v1", "s1");
+    const cell = cellOf(open, open, "v1", "s1");
     const writes = [
       () => saveCell("ended", { ...cell, absent: true }),
       () => saveHeader("ended", { comment: "x" }),
@@ -657,7 +658,8 @@ describe("the draft buffer", () => {
       seconds: 6,
       warnings: [],
     });
-    const taken = (screen: Draft) => cellOf(withoutSpareAbsent(screen, "v1", "s1"), "v1", "s1");
+    const taken = (screen: Draft) =>
+      cellOf(screen, withoutSpareAbsent(screen, "v1", "s1"), "v1", "s1");
     async function onScreen(): Promise<Draft> {
       const draft = await loadDraft();
       if (!draft) throw new Error("The test has no inspection in progress.");
@@ -683,10 +685,26 @@ describe("the draft buffer", () => {
       expect((await loadDraft())?.positions["v1:s1"].treads).toEqual([9, 9, 9]);
     });
 
+    // CR-4: this screen never showed the mark, so it cannot be what the
+    // driver took back.
+    it("is not what a damage note says on a screen that has not seen the mark", async () => {
+      let screen = await onScreen();
+      await markSpareAbsent("v1", "s1");
+
+      for (const damageType of ["CUT", null]) {
+        const note = { ...reading([]), treads: [null, null, null], pressureKpa: null, damageType };
+        const cell = cellOf(screen, withPosition(screen, note), "v1", "s1");
+        await saveCell(screen.clientUuid, cell);
+        screen = withCell(screen, cell);
+      }
+
+      expect((await loadDraft())?.absentSpares).toEqual([{ vehicleId: "v1", positionId: "s1" }]);
+    });
+
     it("leaves the cell empty when it was the No spare before it that did not save", async () => {
       await savePosition(reading([3, 3, 4]));
       const read = await onScreen();
-      const marked = withCell(read, cellOf(withSpareAbsent(read, "v1", "s1"), "v1", "s1"));
+      const marked = withCell(read, cellOf(read, withSpareAbsent(read, "v1", "s1"), "v1", "s1"));
 
       await saveCell(marked.clientUuid, taken(marked));
 
@@ -702,7 +720,8 @@ describe("the draft buffer", () => {
       startedAt: "2026-12-24T06:00:00Z",
     });
     const ahead = Date.now() + 3_600_000;
-    expect(cellOf({ ...open, changedAt: { "v1:s1": ahead } }, "v1", "s1").at).toBe(ahead + 1);
+    const seen = { ...open, changedAt: { "v1:s1": ahead } };
+    expect(cellOf(seen, seen, "v1", "s1").at).toBe(ahead + 1);
   });
 
   it("names a draft's address with and without its task", () => {

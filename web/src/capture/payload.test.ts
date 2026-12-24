@@ -353,7 +353,7 @@ describe("toSubmitPayload", () => {
   });
 
   // TYRE-155: submit_inspection refuses TY005 outright on a cell with both
-  // a reading and an absent_spares entry; markSpareAbsent discards the
+  // a reading and an absent_spares entry; withSpareAbsent discards the
   // position in the same transaction, so this pins that the payload
   // reflects that structurally.
   it("carries no reading for a cell the draft records as an absent spare", () => {

@@ -336,6 +336,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     rig: progress.rig,
     doneCells,
     absent,
+    onEntry: lifecycle.dismissEnded,
     onEnded: lifecycle.leaveEnded,
   });
 
@@ -694,6 +695,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
               onClose={() => setActiveKey(null)}
               absent={absent.has(active.key)}
               onAbsent={handleAbsent}
+              inspection={draft.clientUuid}
+              onEnded={lifecycle.leaveEnded}
             />
           </div>
         )}
@@ -725,8 +728,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
       )}
       {lifecycle.endedElsewhere && screen !== "done" && (
         <p role="alert" className="cap-alert cap-alert--caution">
-          This inspection was sent or discarded in another window. Anything entered here after that
-          was not kept.
+          The inspection you had open here was sent or discarded in another window. Anything you
+          entered after that was not kept.
         </p>
       )}
       {lifecycle.signInNeeded && (

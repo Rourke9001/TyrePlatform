@@ -195,12 +195,14 @@ export interface HeldPhoto {
 
 // The open draft's photographs at one cell, oldest first, for the tyre
 // sheet's thumbnails (spec D4).
-export async function heldPhotosAt(vehicleId: string, positionId: string): Promise<HeldPhoto[]> {
-  const draft = await loadDraft();
-  if (!draft) return [];
+export async function heldPhotosAt(
+  inspectionClientUuid: string,
+  vehicleId: string,
+  positionId: string,
+): Promise<HeldPhoto[]> {
   const rows = await photoTable()
     .where("[inspectionClientUuid+vehicleId+positionId]")
-    .equals([draft.clientUuid, vehicleId, positionId])
+    .equals([inspectionClientUuid, vehicleId, positionId])
     .toArray();
   return rows
     .sort((a, b) => a.addedAt - b.addedAt)
@@ -230,11 +232,13 @@ export async function heldPhotoCounts(inspectionClientUuid: string): Promise<Map
   return out;
 }
 
-// A photograph for the open draft's cell, refused with a reason rather than
-// a throw. Compression and the room check run outside the transaction, since
+// A photograph for a cell of the inspection on screen, refused with a reason
+// rather than a throw. "no_draft" is that inspection ended, as mutate's
+// InspectionEnded is for a reading (TYRE-543). Compression and the room check run outside the transaction, since
 // an await on anything but IndexedDB commits a Dexie transaction; the
 // transaction then re-reads the draft and recounts before it writes.
 export async function addPhoto(
+  inspectionClientUuid: string,
   file: Blob,
   vehicleId: string,
   positionId: string,
@@ -242,9 +246,10 @@ export async function addPhoto(
   compress: typeof compressPhoto = compressPhoto,
 ): Promise<AddPhotoResult> {
   const capturedAt = new Date().toISOString();
-  const draft = await loadDraft();
-  if (!draft) return { ok: false, reason: "no_draft" };
-  if ((await countAt(draft.clientUuid, vehicleId, positionId)) >= settings.maxPerPosition) {
+  if ((await loadDraft())?.clientUuid !== inspectionClientUuid) {
+    return { ok: false, reason: "no_draft" };
+  }
+  if ((await countAt(inspectionClientUuid, vehicleId, positionId)) >= settings.maxPerPosition) {
     return { ok: false, reason: "limit" };
   }
   const compressed = await compress(file, {
@@ -263,7 +268,7 @@ export async function addPhoto(
       photoTable(),
       async (): Promise<AddPhotoResult> => {
         const current = await loadDraft();
-        if (current?.clientUuid !== draft.clientUuid) return { ok: false, reason: "no_draft" };
+        if (current?.clientUuid !== inspectionClientUuid) return { ok: false, reason: "no_draft" };
         if ((await countAt(current.clientUuid, vehicleId, positionId)) >= settings.maxPerPosition) {
           return { ok: false, reason: "limit" };
         }

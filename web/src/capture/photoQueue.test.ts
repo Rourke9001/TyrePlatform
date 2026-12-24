@@ -370,15 +370,15 @@ describe("addPhoto", () => {
   }
 
   it("holds the compressed photograph for the draft's cell", async () => {
-    const cli = await draft();
+    const insp = await draft();
     const before = Date.now();
 
-    const got = await addPhoto(file, "v1", "p1", settings, ok);
+    const got = await addPhoto(insp, file, "v1", "p1", settings, ok);
 
     expect(got.ok).toBe(true);
     const row = got.ok ? await photoTable().get(got.clientUuid) : undefined;
     expect(row).toMatchObject({
-      inspectionClientUuid: cli,
+      inspectionClientUuid: insp,
       vehicleId: "v1",
       positionId: "p1",
       driverSubject: "oid-1",
@@ -394,49 +394,70 @@ describe("addPhoto", () => {
   });
 
   it("refuses one past the limit before compressing", async () => {
-    await draft();
-    await addPhoto(file, "v1", "p1", settings, ok);
-    await addPhoto(file, "v1", "p1", settings, ok);
+    const insp = await draft();
+    await addPhoto(insp, file, "v1", "p1", settings, ok);
+    await addPhoto(insp, file, "v1", "p1", settings, ok);
     ok.mockClear();
 
-    expect(await addPhoto(file, "v1", "p1", settings, ok)).toEqual({ ok: false, reason: "limit" });
+    expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
+      ok: false,
+      reason: "limit",
+    });
     expect(ok).not.toHaveBeenCalled();
     expect(await photoTable().count()).toBe(2);
   });
 
   it("refuses with no draft open", async () => {
-    expect(await addPhoto(file, "v1", "p1", settings, ok)).toEqual({
+    expect(await addPhoto("ended", file, "v1", "p1", settings, ok)).toEqual({
       ok: false,
       reason: "no_draft",
     });
   });
 
-  it("passes compression's refusals through", async () => {
+  // TYRE-543: a second window can end the inspection on screen and start
+  // another, before the photograph or while it is being compressed.
+  it("files nothing under an inspection that is not the one on screen", async () => {
     await draft();
+    const refused = { ok: false, reason: "no_draft" };
+    expect(await addPhoto("ended", file, "v1", "p1", settings, ok)).toEqual(refused);
+    expect(ok).not.toHaveBeenCalled();
+
+    const insp = (await loadDraft())?.clientUuid ?? "";
+    const meanwhile = vi.fn(async () => {
+      await clearDraft();
+      await draft();
+      return { ok: true as const, bytes };
+    });
+    expect(await addPhoto(insp, file, "v1", "p1", settings, meanwhile)).toEqual(refused);
+    expect(await photoTable().count()).toBe(0);
+  });
+
+  it("passes compression's refusals through", async () => {
+    const insp = await draft();
     for (const reason of ["too_large", "undecodable"] as const) {
       const fail = vi.fn(() => Promise.resolve({ ok: false as const, reason }));
-      expect(await addPhoto(file, "v1", "p1", settings, fail)).toEqual({ ok: false, reason });
+      expect(await addPhoto(insp, file, "v1", "p1", settings, fail)).toEqual({ ok: false, reason });
     }
     expect(await photoTable().count()).toBe(0);
   });
 
   it("refuses when the phone is short of room", async () => {
-    await draft();
+    const insp = await draft();
     stubStorage({ estimate: () => Promise.resolve({ quota: 1_000_000, usage: 999_999 }) });
-    expect(await addPhoto(file, "v1", "p1", settings, ok)).toEqual({
+    expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
       ok: false,
       reason: "no_room",
     });
   });
 
   it("reports a write that fails", async () => {
-    await draft();
+    const insp = await draft();
     const fn = () => {
       throw new Error("quota");
     };
     photoTable().hook("creating").subscribe(fn);
     try {
-      expect(await addPhoto(file, "v1", "p1", settings, ok)).toEqual({
+      expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
         ok: false,
         reason: "write_failed",
       });
@@ -455,13 +476,13 @@ describe("addPhoto", () => {
       () => new Dexie.AbortError("aborted", new DOMException("full", "QuotaExceededError")),
     ],
   ])("answers short of room when the write passes the browser's quota, %s", async (_, made) => {
-    await draft();
+    const insp = await draft();
     const fn = () => {
       throw made();
     };
     photoTable().hook("creating").subscribe(fn);
     try {
-      expect(await addPhoto(file, "v1", "p1", settings, ok)).toEqual({
+      expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
         ok: false,
         reason: "no_room",
       });
@@ -472,12 +493,12 @@ describe("addPhoto", () => {
   });
 
   it("asks once for persistent storage, and its absence is no error", async () => {
-    await draft();
-    expect((await addPhoto(file, "v1", "p1", settings, ok)).ok).toBe(true);
+    const insp = await draft();
+    expect((await addPhoto(insp, file, "v1", "p1", settings, ok)).ok).toBe(true);
     const persist = vi.fn(() => Promise.resolve(true));
     stubStorage({ persist, estimate: () => Promise.resolve({ quota: 10_000_000, usage: 0 }) });
-    await addPhoto(file, "v1", "p2", settings, ok);
-    await addPhoto(file, "v1", "p3", settings, ok);
+    await addPhoto(insp, file, "v1", "p2", settings, ok);
+    await addPhoto(insp, file, "v1", "p3", settings, ok);
     expect(persist).toHaveBeenCalledTimes(1);
   });
 });
@@ -745,13 +766,9 @@ describe("the sheet's reads of the photograph store", () => {
       first,
       photo("other", "v1", "p1"),
     ]);
-    const got = await heldPhotosAt("v1", "p1");
+    const got = await heldPhotosAt(insp, "v1", "p1");
     expect(got.map((p) => p.clientUuid)).toEqual([first.clientUuid, second.clientUuid]);
     expect(got[0].bytes.byteLength).toBe(3);
-  });
-
-  it("lists nothing with no draft open", async () => {
-    expect(await heldPhotosAt("v1", "p1")).toEqual([]);
   });
 
   it("removes a held photograph and refuses one already queued", async () => {
