@@ -237,9 +237,8 @@ export function holdsReading(position: DraftPosition): boolean {
   return position.treads.some((t) => t !== null) || position.pressureKpa !== null;
 }
 
-// The marks left once this position is saved, the one rule for the store
-// and for the screen's copy of the draft.
-export function absentAfterSave(
+// The marks left once this position is saved.
+function absentAfterSave(
   absentSpares: Draft["absentSpares"],
   position: DraftPosition,
 ): Draft["absentSpares"] {
@@ -249,15 +248,41 @@ export function absentAfterSave(
   );
 }
 
-export async function savePosition(position: DraftPosition): Promise<void> {
-  await mutate((draft) => ({
+export function withPosition(draft: Draft, position: DraftPosition): Draft {
+  return {
     ...draft,
     positions: {
       ...draft.positions,
       [cellKey(position.vehicleId, position.positionId)]: position,
     },
     absentSpares: absentAfterSave(draft.absentSpares, position),
-  }));
+  };
+}
+
+export async function savePosition(position: DraftPosition): Promise<void> {
+  await mutate((draft) => withPosition(draft, position));
+}
+
+// What Submit saves again: the review's two boxes, and each position whose
+// own save failed.
+export interface ScreenWork {
+  clientUuid: string;
+  comment: string | null;
+  defectReport: string | null;
+  unsaved: DraftPosition[];
+}
+
+// Laid over the stored draft, never in place of it: a second tab may have
+// saved positions to the same inspection that this screen has not seen
+// (TYRE-543).
+export async function saveScreen(work: ScreenWork): Promise<void> {
+  await mutate((draft) => {
+    if (draft.clientUuid !== work.clientUuid) {
+      throw new Error("Another inspection is in progress on this device.");
+    }
+    const { comment, defectReport } = work;
+    return work.unsaved.reduce(withPosition, { ...draft, comment, defectReport });
+  });
 }
 
 export async function saveHeader(patch: {
@@ -299,8 +324,8 @@ export function withSpareAbsent(draft: Draft, vehicleId: string, positionId: str
     ...draft,
     // TY005/000041: a reading and an absent_spares entry on the same cell
     // is refused outright, and the outbox treats that 422 as permanent.
-    // Discarded in the same mutate as the mark so the combination is
-    // unreachable, not merely filtered downstream.
+    // Discarded together with the mark so the combination is unreachable,
+    // not merely filtered downstream.
     positions: Object.fromEntries(Object.entries(draft.positions).filter(([key]) => key !== cell)),
     absentSpares: draft.absentSpares.some(
       (s) => s.vehicleId === vehicleId && s.positionId === positionId,

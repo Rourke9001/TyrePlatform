@@ -24,7 +24,15 @@ import { CaptureRoute } from "../routes";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
 import { captureContextQuery } from "./captureContext";
-import { clearDraft, db, loadDraft, markSpareAbsent, savePosition, startDraft } from "./draft";
+import {
+  clearDraft,
+  db,
+  loadDraft,
+  markSpareAbsent,
+  savePosition,
+  startDraft,
+  type DraftPosition,
+} from "./draft";
 import { listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
@@ -836,7 +844,8 @@ describe("CaptureFlow", () => {
     await capturePosition(user);
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
 
-    vi.spyOn(db.table("outbox"), "put").mockRejectedValue(new Error("storage blocked"));
+    // Installed only now: the capture above has to reach the draft normally.
+    vi.spyOn(db.drafts, "put").mockRejectedValue(new Error("storage blocked"));
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
 
     // The mid-inspection wording, not the standing refusal: the readings are
@@ -2936,6 +2945,21 @@ async function whileSavesFail(act: () => Promise<void>) {
 }
 
 describe("a reading whose save failed (TYRE-543)", () => {
+  const stored: DraftPosition = {
+    positionId: "p1",
+    vehicleId: "v1",
+    tyreId: null,
+    treads: [13, 13, 14],
+    pressureKpa: 800,
+    pressureTemperature: "COLD",
+    damageFlag: false,
+    damageType: null,
+    tyreDiffers: false,
+    note: null,
+    seconds: 6,
+    warnings: [],
+  };
+
   async function submitted(user: UserEvent, api: ReturnType<typeof stubApi>) {
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
@@ -2970,6 +2994,37 @@ describe("a reading whose save failed (TYRE-543)", () => {
     expect(await loadDraft()).toBeUndefined();
   }, 15000);
 
+  // A second tab, or the installed app beside a browser tab, shares the storage.
+  it("goes on top of what another tab saved to the same inspection", async () => {
+    const user = newUser();
+    const api = stubApi(201, [twoPositions]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await whileSavesFail(() => capturePosition(user));
+    await savePosition({ ...stored, positionId: "p2", treads: [9, 9, 9] });
+
+    const body = await submitted(user, api);
+
+    expect(body.completeness_pct).toBe(100);
+    expect(body.readings).toMatchObject([
+      { position_id: "p1", treads: [13, 13, 14] },
+      { position_id: "p2", treads: [9, 9, 9] },
+    ]);
+  }, 15000);
+
+  it("does not undo a later save of the same tyre", async () => {
+    const user = newUser();
+    const api = stubApi(201, [context]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await savePosition({ ...stored, treads: [9, 9, 9] });
+
+    const body = await submitted(user, api);
+
+    expect(body.readings).toMatchObject([{ position_id: "p1", treads: [9, 9, 9] }]);
+  }, 15000);
+
   it("stays through No spare on this unit, and through taking that back", async () => {
     const user = newUser();
     const api = stubApi(201, [withSpare]);
@@ -2987,6 +3042,40 @@ describe("a reading whose save failed (TYRE-543)", () => {
     const body = await submitted(user, api);
     expect(body.readings).toMatchObject([{ position_id: "p1", treads: [13, 13, 14] }]);
     expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
+  }, 15000);
+
+  it("goes when its own cell is marked as carrying no spare", async () => {
+    const user = newUser();
+    const api = stubApi(201, [withSpare]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await screen.findByRole("region", { name: /spare/i });
+    await whileSavesFail(() => enterReadings(user));
+    await user.click(screen.getByRole("button", { name: /^Spare/ }));
+    await user.click(await screen.findByRole("button", { name: /no spare on this unit/i }));
+    expect(await screen.findByRole("heading", { name: "1 of 1 done" })).toBeInTheDocument();
+
+    const body = await submitted(user, api);
+    expect(body.readings).toMatchObject([{ position_id: "p1" }]);
+    expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
+  }, 15000);
+
+  it("does not reach the next inspection of the same vehicle", async () => {
+    const user = newUser();
+    const api = stubApi(201, [twoPositions]);
+    renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await whileSavesFail(() => capturePosition(user));
+    await user.click(screen.getByRole("button", { name: /discard this inspection/i }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await user.click(await screen.findByRole("button", { name: /^Position 2,/ }));
+    await enterReadings(user);
+
+    const body = await submitted(user, api);
+    expect(body.readings).toMatchObject([{ position_id: "p2" }]);
   }, 15000);
 
   it("stays through Carry on for this task", async () => {

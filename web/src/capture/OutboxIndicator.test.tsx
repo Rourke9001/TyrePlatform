@@ -4,11 +4,10 @@ import userEvent from "@testing-library/user-event";
 
 import { ActorContext } from "../auth/actorContext";
 import { heldPhoto, me } from "../test/fixtures";
-import { queueStored } from "../test/queueStored";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { clearDraft, db, savePosition, startDraft } from "./draft";
 import type { OutboxEntry, OutboxState } from "./outbox";
-import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY } from "./outbox";
+import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY, queueDraft } from "./outbox";
 import { OutboxIndicator } from "./OutboxIndicator";
 import type { SubmitPayload } from "./payload";
 
@@ -630,7 +629,7 @@ describe("photographs in the band", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container).toBeEmptyDOMElement();
 
-    await queueStored({
+    await queueDraft({
       granularityMm: 1,
       deviceId: "d",
       appVersion: "0",

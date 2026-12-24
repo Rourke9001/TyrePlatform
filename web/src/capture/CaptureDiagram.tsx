@@ -16,7 +16,7 @@ interface Props {
   onOpen: (cell: string) => void;
   activeKey: string | null;
   // TYRE-155: an absent spare is a settled observation, not a reading; see
-  // markSpareAbsent in draft.ts.
+  // withSpareAbsent in draft.ts.
   absentCells: ReadonlySet<string>;
 }
 
