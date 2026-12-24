@@ -8,8 +8,8 @@
 # authority, the exact failure the project brief exists to prevent.
 #
 # `docs/spec/` may hold a local untracked mirror for offline work and for
-# grepping. It is a cache, never the source. `.mcp.json` ships the Atlassian
-# server so a session in this repo can read Confluence directly.
+# grepping. It is a cache, never the source. A session reads Confluence through
+# the account's Atlassian connector.
 #
 # What IS committed: ADRs, architecture, runbooks, CONTRIBUTING, which is
 # documentation ABOUT the repository and belongs beside the code it describes.

@@ -125,13 +125,12 @@ loads with `e2e/`.
 
 ## The design system (ADR-0015, ADR-0020)
 
-**UI design skills advise; this file, ADR-0015 and ADR-0020 decide.** `ui-ux-pro-max`
-(project plugin) is for design direction: palette, type, layout, UX rules.
+**UI design skills advise; this file, ADR-0015 and ADR-0020 decide.**
 `web-design-guidelines` (`.claude/skills/`) is a `file:line` audit for
 accessibility, forms, focus and motion, for the owner to call by hand. It is
 not a step of a plan or a PR: it fetches its rules from a third-party URL
 each time it runs, and on TYRE-322 it passed a panel whose focus and
-live-region bugs reached review (TYRE-512, U303). Where either one
+live-region bugs reached review (TYRE-512, U303). Where a skill
 contradicts the repo, the repo wins:
 
 - ADR-0015 is the one styling substrate: `tokens.ts` and plain CSS, Radix for
@@ -139,8 +138,7 @@ contradicts the repo, the repo wins:
   built on it. No Tailwind, shadcn, GSAP or component library, whatever a
   search result recommends. Fonts stay self-hosted
   (`web/src/theme/fonts.ts`), never a CDN.
-- Never run `ui-ux-pro-max` with `--persist`. The token file is the design
-  authority, and a `design-system/MASTER.md` would be a second one.
+- The token file is the design authority. No skill writes a second one.
 - ADR-0020's Tread design system replaces the TYRE-238 kit and its accepted
   mockups on every route, capture included (epic TYRE-443).
 

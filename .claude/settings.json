@@ -35,18 +35,18 @@
       "Bash(gh run:*)",
       "Bash(timeout 540 gh run watch:*)",
       "Bash(bash scripts/pipeline-review.sh:*)",
-      "mcp__claude_ai_Atlassian_MCP__getJiraIssue",
-      "mcp__claude_ai_Atlassian_MCP__listJiraIssueComments",
-      "mcp__claude_ai_Atlassian_MCP__searchJiraIssuesUsingJql",
-      "mcp__claude_ai_Atlassian_MCP__getConfluenceContent",
-      "mcp__claude_ai_Atlassian_MCP__searchConfluence",
-      "mcp__claude_ai_Atlassian_MCP__getAccessibleAtlassianResources",
-      "mcp__claude_ai_Atlassian_MCP__search",
-      "mcp__claude_ai_Atlassian_MCP__addOrEditJiraIssueComment",
-      "mcp__claude_ai_Atlassian_MCP__transitionJiraIssue",
-      "mcp__claude_ai_Atlassian_MCP__createJiraIssue",
-      "mcp__claude_ai_Atlassian_MCP__discover",
-      "mcp__claude_ai_Atlassian_MCP__executeRead"
+      "mcp__claude_ai_Atlassian__getJiraIssue",
+      "mcp__claude_ai_Atlassian__listJiraIssueComments",
+      "mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql",
+      "mcp__claude_ai_Atlassian__getConfluenceContent",
+      "mcp__claude_ai_Atlassian__searchConfluence",
+      "mcp__claude_ai_Atlassian__getAccessibleAtlassianResources",
+      "mcp__claude_ai_Atlassian__search",
+      "mcp__claude_ai_Atlassian__addOrEditJiraIssueComment",
+      "mcp__claude_ai_Atlassian__transitionJiraIssue",
+      "mcp__claude_ai_Atlassian__createJiraIssue",
+      "mcp__claude_ai_Atlassian__discover",
+      "mcp__claude_ai_Atlassian__executeRead"
     ],
     "deny": [
       "Bash(git push --force:*)",
@@ -103,17 +103,5 @@
         ]
       }
     ]
-  },
-  "extraKnownMarketplaces": {
-    "ui-ux-pro-max-skill": {
-      "source": {
-        "source": "github",
-        "repo": "nextlevelbuilder/ui-ux-pro-max-skill"
-      }
-    }
-  },
-  "advisorModel": "fable",
-  "enabledPlugins": {
-    "ui-ux-pro-max@ui-ux-pro-max-skill": true
   }
 }
