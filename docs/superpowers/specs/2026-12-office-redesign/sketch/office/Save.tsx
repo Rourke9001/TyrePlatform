@@ -55,8 +55,8 @@ interface SaveProps<Draft, Body, Reply> {
   quiet?: true;
   // Only on a yes, and only while this Save is still on the page.
   done?: (body: Body, reply: Reply) => void;
-  // Empties the form after a yes, but only if the draft on screen is still the
-  // one that was sent: what was typed while it saved is kept.
+  // Empties the form after a yes, but only if every field of the draft on
+  // screen still holds what was sent: what was typed while it saved is kept.
   clear?: () => void;
   children?: (
     faultAt: (field: keyof Draft & string) => string | undefined,
@@ -98,11 +98,15 @@ export function Save<Draft, Body, Reply>({
   const gone = useRef(false);
   const pressedFrom = useRef<Element | null>(null);
   const onScreen = useRef(draft);
-  onScreen.current = draft;
   const sentFrom = useRef<Draft | null>(null);
   const drawn = useRef<Ending | null>(null);
   // The ending whose own re-reads may still take this form off the page.
   const settling = useRef<Ending | null>(null);
+
+  // After the draw, so a render React throws away leaves no draft behind.
+  useLayoutEffect(() => {
+    onScreen.current = draft;
+  });
 
   useLayoutEffect(() => {
     gone.current = false;
@@ -189,12 +193,27 @@ export function Save<Draft, Body, Reply>({
         if (settling.current === end) settling.current = null;
       }),
     );
+    if (yes !== undefined && asking) {
+      // The question closes first and its words come a turn later, so they
+      // land in a line already back on the page.
+      setAsking(false);
+      await new Promise((later) => setTimeout(later));
+      if (gone.current) {
+        page?.say(asSaid(end, false));
+        return;
+      }
+    }
     setEnding(end);
     if (yes === undefined) return;
     setAsking(false);
     // The save landed, and a fault in the page's own code does not undo it.
     orElse(() => done?.(body, yes.reply), undefined);
-    if (onScreen.current === sentFrom.current) orElse(() => clear?.(), undefined);
+    if (
+      sentFrom.current !== null &&
+      sameFields(onScreen.current, sentFrom.current)
+    ) {
+      orElse(() => clear?.(), undefined);
+    }
   }
 
   function open() {
@@ -258,7 +277,10 @@ export function Save<Draft, Body, Reply>({
       <Button variant={look} onClick={open} {...waiting}>
         {busy && question === null ? "Saving…" : button}
       </Button>
-      {lines(question === null)}
+      {/* Hidden while the question has its own lines. */}
+      <div aria-hidden={question !== null || undefined}>
+        {lines(question === null)}
+      </div>
       {question === null ? null : (
         <Dialog
           open
@@ -394,6 +416,29 @@ function orElse<T>(run: () => T, otherwise: T): T {
     console.error(error);
     return otherwise;
   }
+}
+
+// A page may build a new draft object with the same fields, so the fields
+// are compared, not the object.
+function sameFields<Draft>(now: Draft, sent: Draft): boolean {
+  if (Object.is(now, sent)) return true;
+  if (
+    typeof now !== "object" ||
+    typeof sent !== "object" ||
+    now === null ||
+    sent === null
+  )
+    return false;
+  const keys = Object.keys(now);
+  return (
+    keys.length === Object.keys(sent).length &&
+    keys.every((key) =>
+      Object.is(
+        (now as Record<string, unknown>)[key],
+        (sent as Record<string, unknown>)[key],
+      ),
+    )
+  );
 }
 
 function awayAs(button: string, words: string): Ending {

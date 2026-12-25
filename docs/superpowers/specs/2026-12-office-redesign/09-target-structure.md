@@ -255,7 +255,7 @@ The first version of the interface was wrong in several places, and only running
 
 The module cannot see these. Slice 4 puts them in the rules file for office pages, `.claude/rules/web-manager-screens.md`.
 
-*25 Dec 2026, TYRE-513: rule 4 is replaced. Pass `clear` to `Save`, which empties the draft after a yes only when the draft on screen is still the one that was sent. Emptying it in `done` also wiped what was typed while the save ran. `Save` also keeps its two answer lines on the page from the first draw, so its words are read out.*
+*25 Dec 2026, TYRE-513: rule 4 is replaced. Pass `clear` to `Save`, which empties the draft after a yes only when every field of the draft on screen still holds what was sent. Emptying it in `done` also wiped what was typed while the save ran. `Save` also keeps its two answer lines on the page from the first draw, and closes a question before its answer is written, so the words land in a line already on the page.*
 
 1. Key a form by the thing it acts on, such as the fitting.
 2. Give `faultAt` to every field, and open a hidden field when it has a fault.
