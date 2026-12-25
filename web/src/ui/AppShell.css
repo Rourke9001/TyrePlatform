@@ -31,7 +31,7 @@
 
 .tr-shell__skip {
   position: absolute;
-  top: var(--space-1);
+  top: calc((var(--appbar) - var(--target-min)) / 2);
   left: var(--space-2);
   z-index: 1;
   display: inline-flex;
