@@ -36,7 +36,6 @@ come early. The owner can change the order, but not what the last column says.
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
 | 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow | process | none |
 | 85 | `make pipeline T=TYRE-549` | none | API, process | none |
-| 32 | `make pipeline T=TYRE-479` | none | process | none |
 | 60 | `make pipeline T=TYRE-531` | slice 3, one way to read | web | none. A large run |
 | 57 | `make pipeline T=TYRE-514` | slice 4, one way to save; folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | web | row 60. A large run: its spec takes the owner's look at one form in `/dev/design` |
 | 30 | `make pipeline T=TYRE-462` | none. Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | row 57 |
@@ -84,7 +83,7 @@ First the parts of rows 57, 64 and 65 that could wait, if they were cut off.
 | 70 | `make pipeline T=TYRE-537` | slice 15, money and reports; 354 and 367; folds 362 and 355; 366 only if BAC runs two or more operating groups | database, API, web | row 24 |
 | 38 | `make pipeline T=TYRE-377` | slice 16, people | database, API, web | row 83 merged |
 | 41 | `make pipeline T=TYRE-243` | slice 17, fleet rules: slice 3 of the ticket, and 58's check | database, API, web | row 22 merged |
-| 40 | `make pipeline T=TYRE-441` | 455: one spec | database, API, web, capture | the end of the four measured weeks, because it changes the driver's phone. 455 closes once its SRS row is in. It adds a trailer's distance up from its horses' odometers, and takes over from row 79 |
+| 40 | `make pipeline T=TYRE-441` | 455: one spec | database, API, web, capture | the end of the four measured weeks, because it changes the driver's phone; the owner's word on whether the office may type the truck's odometer when a trailer is let go. 455 closes once its SRS row is in. It adds a trailer's distance up from its horses' odometers, and takes over from row 79 |
 | 71 | `make pipeline T=TYRE-538` | slice 18, trailers changed on the truck; Rigs and Fitments retired | database, API, web | row 40 |
 | 72 | `make pipeline T=TYRE-539` | slice 19, the driver's smaller faults | database, API, web, capture | the end of the four measured weeks, so that drivers have used the app for a month; row 28, which it builds on |
 | 73 | `make pipeline T=TYRE-186` | slice 20, tidying up; 156 and 157. TYRE-443 closes with it | web, API | every row above |
@@ -120,15 +119,15 @@ all three choices, so work can start before it is chosen.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
-| Every row under Before BAC starts | about 47 | week of 8 Mar 2027 | about 15 Mar |
-| **The same, without the three parts that can wait. Recommended** | about 44 | week of 1 Mar | **about 8 Mar** |
-| Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 24 to 27 | week of 8 Feb | about 15 Feb |
+| Every row under Before BAC starts | about 46 | week of 8 Mar 2027 | about 15 Mar |
+| **The same, without the three parts that can wait. Recommended** | about 43 | week of 1 Mar | **about 8 Mar** |
+| Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 23 to 26 | week of 8 Feb | about 15 Feb |
 
 The dates assume full-time work from Mon 4 Jan 2027 at the pace of 5 to 11 December, when 15
 smaller rows merged. There is no slack in them, and each week later moves them a week.
 
-- **How to know in time.** If rows 58, 59, 75, 76, 79, 86, 85 and 32 have merged by the evening
-  of 12 Jan, 8 March holds. If not, rows 34 and 44 go out first, because they change only the
+- **How to know in time.** If rows 58, 59, 75, 76, 79, 86 and 85 have merged by the evening of
+  12 Jan, 8 March holds. If not, rows 34 and 44 go out first, because they change only the
   database's own tests, and the date is set again.
 - **What waits until BAC has started,** each with a Must: TYRE-441 with 455 (FR-FIT-025), 76
   (FR-AUT-008), 366 (FR-DSH-011), the rest of 377 (FR-AUT-010), the last part of 243
@@ -231,11 +230,11 @@ take it or leave it, and each later part launches the same key again. The cuts o
 signal, TYRE-154's install checks (comment 14331), and the photo button, which opens the
 camera, with a submit that goes through while an upload is pending (TYRE-448, comment 14573).
 
-**The owner, before a row starts.** The ticket has an answer ready for each: which service sends
-the email about an urgent tyre, and the domain it sends from (row 22); where a tyre is that came
-back from a roadside supplier (row 24, TYRE-502); what the phone says while it sends (row 27);
-the words of the privacy page (row 84); and whether the office may type the
-truck's odometer when a trailer is let go (row 40). And the launch date.
+**The owner, before a row starts.** The ticket has an answer ready for each: where a tyre is that
+came back from a roadside supplier (row 24, TYRE-502); what the phone says while it sends (row
+27); the words of the privacy page (row 84); and whether the office may type the truck's odometer
+when a trailer is let go (row 40). And the launch date. **While row 22 runs:** which service sends
+the email about an urgent tyre, and the domain it sends from. Only the sending waits for it.
 
 **BAC, before row 62:** whether it will use depot managers and technicians from the first day.
 **Before the readiness week:** when its first trucks leave on a Wednesday, because an inspection
