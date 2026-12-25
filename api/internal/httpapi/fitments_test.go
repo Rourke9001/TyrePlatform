@@ -887,14 +887,14 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 			body:   swap(`,"odometer":"1500"`),
 			status: http.StatusBadRequest,
 			code:   "malformed_json",
-			exact:  "odometer holds a value of the wrong type",
+			exact:  "malformed json",
 		},
 		{
 			name:   "a reading that is not a number",
 			body:   swap(fmt.Sprintf(`,"odometers":{%q:"1500"}`, horse)),
 			status: http.StatusBadRequest,
 			code:   "malformed_json",
-			exact:  "odometers holds a value of the wrong type",
+			exact:  "malformed json",
 		},
 		{
 			name: "a destination that is not a uuid",

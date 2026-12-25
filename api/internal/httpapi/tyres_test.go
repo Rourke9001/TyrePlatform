@@ -748,8 +748,8 @@ func TestReceiveTyresQuantityIsReadAsAnInt4(t *testing.T) {
 		want     refusalBody
 	}{
 		{"2147483647", http.StatusUnprocessableEntity, refusalBody{Code: "TY011", Message: "a receive is between 1 and 200 tyres"}},
-		{"2147483648", http.StatusBadRequest, refusalBody{Code: "malformed_json", Message: "quantity holds a number this field does not accept"}},
-		{"3000000000", http.StatusBadRequest, refusalBody{Code: "malformed_json", Message: "quantity holds a number this field does not accept"}},
+		{"2147483648", http.StatusBadRequest, refusalBody{Code: "malformed_json", Message: "malformed json"}},
+		{"3000000000", http.StatusBadRequest, refusalBody{Code: "malformed_json", Message: "malformed json"}},
 	} {
 		t.Run(tc.quantity, func(t *testing.T) {
 			rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),

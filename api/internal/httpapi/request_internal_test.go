@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -17,256 +16,32 @@ import (
 	req "github.com/stretchr/testify/require"
 )
 
-type probeMove struct {
-	TreadMm string `json:"treadMm"`
-}
-
-type probeInner struct {
-	Kpa int `json:"kpa"`
-}
-
-type probeEmbedded struct {
-	Note int `json:"note"`
-}
-
 type probeBody struct {
-	probeEmbedded
-	Odometer  *int                  `json:"odometer"`
-	Odometers map[string]int        `json:"odometers"`
-	Moves     []probeMove           `json:"moves"`
-	Nested    probeInner            `json:"nested"`
-	Ptr       *probeInner           `json:"ptr"`
-	ByKey     map[string]probeInner `json:"byKey"`
-	Addr      uintptr               `json:"addr"`
-	Untagged  int
+	Odometer *int           `json:"odometer"`
+	Count    int            `json:"count,string"`
+	ByNum    map[int]string `json:"byNum"`
 }
 
-func TestTypeErrorFieldNamesOnlyTags(t *testing.T) {
-	longKey := strings.Repeat("k", 5000)
-	for _, tt := range []struct {
-		body string
-		want string
-	}{
-		{`{"odometer":"x"}`, "odometer"},
-		{`{"odometers":{"a.b.c":"x"}}`, "odometers"},
-		{`{"odometers":{"` + longKey + `":"x"}}`, "odometers"},
-		{`{"moves":[{"treadMm":"1"},{"treadMm":5}]}`, "moves.treadMm"},
-		{`{"moves":"x"}`, "moves"},
-		{`{"nested":{"kpa":"x"}}`, "nested.kpa"},
-		{`{"ptr":{"kpa":"x"}}`, "ptr.kpa"},
-		{`{"byKey":{"key.with.kpa":{"kpa":"x"}}}`, "byKey"},
-		{`{"note":"x"}`, "note"},
-		{`{"NESTED":{"KPA":"x"}}`, "nested.kpa"},
-		{`{"Untagged":"x"}`, "Untagged"},
-	} {
-		t.Run(tt.body[:min(len(tt.body), 40)], func(t *testing.T) {
-			var into probeBody
-			err := json.Unmarshal([]byte(tt.body), &into)
-			req.Error(t, err)
-			field, named := typeErrorField(typeErrorOf(t, err), &into)
-			req.True(t, named)
-			req.Equal(t, tt.want, field)
-		})
+func TestDecodingRefusesAValueItCannotStoreAndNamesNoField(t *testing.T) {
+	decoders := map[string]func(http.ResponseWriter, *http.Request, any) bool{
+		"decodeJSON": decodeJSON, "decodeJSONStrict": decodeJSONStrict,
 	}
-}
-
-func typeErrorOf(t *testing.T, err error) *json.UnmarshalTypeError {
-	t.Helper()
-	var typeErr *json.UnmarshalTypeError
-	req.ErrorAs(t, err, &typeErr)
-	return typeErr
-}
-
-func TestTypeErrorMessageLeavesOtherErrorsUnnamed(t *testing.T) {
-	var into probeBody
-	err := json.Unmarshal([]byte(`{"odometer":`), &into)
-	req.Error(t, err)
-	_, named := typeErrorMessage(err, &into)
-	req.False(t, named)
-}
-
-func TestTypeErrorFieldLeavesAnUnresolvablePathUnnamed(t *testing.T) {
-	err := &json.UnmarshalTypeError{Field: "nosuch.x", Type: reflect.TypeOf(0)}
-	_, named := typeErrorField(err, &probeBody{})
-	req.False(t, named)
-}
-
-type probeCollide struct {
-	A int    `json:"Name"`
-	B string `json:"name"`
-}
-
-type probeShadowInner struct {
-	X int `json:"x"`
-}
-
-type probeShadow struct {
-	probeShadowInner
-	X string `json:"x"`
-}
-
-type probeDeepInner struct {
-	N string `json:"name"`
-}
-
-type probeDeepFirst struct {
-	probeDeepInner
-	M int `json:"nAme"`
-}
-
-type probeDeepLast struct {
-	M int `json:"nAme"`
-	probeDeepInner
-}
-
-type probeSelf struct {
-	*probeSelf
-	X int `json:"x"`
-}
-
-type probeSameType struct {
-	A int `json:"Name"`
-	B int `json:"name"`
-}
-
-type probeSameShadowInner struct {
-	Y int `json:"y"`
-}
-
-type probeSameShadow struct {
-	probeSameShadowInner
-	Y int `json:"Y"`
-}
-
-type probeMapPair struct {
-	A map[string]int    `json:"Name"`
-	B map[string]string `json:"name"`
-}
-
-type probeUnexpInner struct {
-	Kpa int `json:"kpa"`
-}
-
-type probeUnexpAlone struct {
-	probeUnexpInner `json:"inner"`
-}
-
-type probeUnexpPtr struct {
-	*probeUnexpInner
-}
-
-type probeUnexpPair struct {
-	probeUnexpInner `json:"inner"`
-	Other           probeUnexpInner `json:"INNER"`
-}
-
-type probeDashComma struct {
-	//lint:ignore SA5008 the tag is the shape under test
-	D int `json:"-,"`
-}
-
-type probeSameNameShadow struct {
-	probeSameShadowInner
-	Y int `json:"y"`
-}
-
-func TestTypeErrorFieldNamesNoOtherFieldInTheseShapes(t *testing.T) {
-	for _, tt := range []struct {
-		name  string
-		into  any
-		body  string
-		field string
-		named bool
-	}{
-		{"two names that fold equal, of two types", &probeCollide{}, `{"name":5}`, "", false},
-		{"two names that fold equal, of one type", &probeSameType{}, `{"name":"s"}`, "", false},
-		{"an embedded field the decoder skips, of another type", &probeShadow{}, `{"x":true}`, "", false},
-		{"an embedded field the decoder skips, of the same type", &probeSameShadow{}, `{"Y":"x"}`, "", false},
-		{"an embedded field the decoder skips, of the same name and type", &probeSameNameShadow{}, `{"y":"x"}`, "", false},
-		{"an exact name inside an embedded struct, first", &probeDeepFirst{}, `{"name":5}`, "", false},
-		{"an exact name inside an embedded struct, last", &probeDeepLast{}, `{"name":5}`, "", false},
-		{"two maps whose names fold equal", &probeMapPair{}, `{"name":{"k":5}}`, "", false},
-		{"a tagged embedded struct of an unexported type", &probeUnexpAlone{}, `{"inner":{"kpa":"x"}}`, "inner.kpa", true},
-		{"a tagged unexported embed beside a fold-equal field", &probeUnexpPair{}, `{"inner":{"kpa":"x"}}`, "", false},
-		{"an embedded pointer to an unexported struct", &probeUnexpPtr{}, `{"kpa":5}`, "", false},
-		{"a type that embeds itself", &probeSelf{probeSelf: &probeSelf{}}, `{"x":"s"}`, "x", true},
-		{"a field tagged -,", &probeDashComma{}, `{"-":"s"}`, "-", true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			err := json.Unmarshal([]byte(tt.body), tt.into)
-			req.Error(t, err)
-			field, named := typeErrorField(typeErrorOf(t, err), tt.into)
-			req.Equal(t, tt.named, named)
-			req.Equal(t, tt.field, field)
-		})
-	}
-}
-
-type probeLoop []probeLoop
-
-func TestTypeErrorFieldStopsOnANonIndexSliceSegment(t *testing.T) {
-	err := &json.UnmarshalTypeError{Field: "a", Type: reflect.TypeOf(0)}
-	_, named := typeErrorField(err, &probeLoop{})
-	req.False(t, named)
-}
-
-func decodeJSONRefusal(t *testing.T, body string, into any) string {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-	req.False(t, decodeJSON(rec, r, into))
-	req.Equal(t, http.StatusBadRequest, rec.Code)
-	var refusal errorBody
-	req.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
-	req.Equal(t, "malformed_json", refusal.Code)
-	return refusal.Message
-}
-
-func TestDecodeJSONWordsAValueItCannotStore(t *testing.T) {
-	for _, tt := range []struct {
-		body string
-		want string
-	}{
-		{`{"odometer":1e400}`, "odometer holds a number this field does not accept"},
-		{`{"odometer":99999999999999999999}`, "odometer holds a number this field does not accept"},
-		{`{"odometer":1.5}`, "odometer holds a number this field does not accept"},
-		{`{"odometer":"1500"}`, "odometer holds a value of the wrong type"},
-		{`{"moves":[{"treadMm":5}]}`, "moves.treadMm holds a value of the wrong type"},
-		{`{"odometer":1e3}`, "odometer holds a number this field does not accept"},
-		{`{"odometer":5.0}`, "odometer holds a number this field does not accept"},
-		{`{"odometers":{"FL":1.5}}`, "odometers holds a number this field does not accept"},
-		{`{"addr":-1}`, "addr holds a number this field does not accept"},
-		{`{"odometers":{"FL":"1500"}}`, "odometers holds a value of the wrong type"},
-		{`{"moves":"x"}`, "moves holds a value of the wrong type"},
-	} {
-		t.Run(tt.body, func(t *testing.T) {
-			req.Equal(t, tt.want, decodeJSONRefusal(t, tt.body, &probeBody{}))
-		})
-	}
-}
-
-type probeTextShapes struct {
-	Count  int           `json:"count,string"`
-	Ratio  float32       `json:"ratio,string"`
-	Blob   []byte        `json:"blob"`
-	ByNum  map[int]int   `json:"byNum"`
-	ByByte map[uint8]int `json:"byByte"`
-}
-
-func TestDecodeJSONWordsTextTheseShapesCannotRead(t *testing.T) {
-	for _, tt := range []struct {
-		body string
-		want string
-	}{
-		{`{"count":"abc"}`, "count holds a number this field does not accept"},
-		{`{"ratio":"1e39"}`, "ratio holds a number this field does not accept"},
-		{`{"blob":"!!"}`, "blob holds a value of the wrong type"},
-		{`{"byNum":{"abc":1}}`, "byNum holds a number this field does not accept"},
-		{`{"byByte":{"300":1}}`, "byByte holds a number this field does not accept"},
-	} {
-		t.Run(tt.body, func(t *testing.T) {
-			req.Equal(t, tt.want, decodeJSONRefusal(t, tt.body, &probeTextShapes{}))
-		})
+	for name, decode := range decoders {
+		for _, body := range []string{
+			`{"odometer":"1500"}`, `{"odometer":1.5}`, `{"odometer":1e400}`,
+			`{"count":"abc"}`, `{"byNum":{"abc":"x"}}`, `{"odometer":`,
+		} {
+			t.Run(name+" "+body, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+				var into probeBody
+				req.False(t, decode(rec, r, &into))
+				req.Equal(t, http.StatusBadRequest, rec.Code)
+				var refusal errorBody
+				req.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
+				req.Equal(t, errorBody{Code: "malformed_json", Message: "malformed json"}, refusal)
+			})
+		}
 	}
 }
 
@@ -379,19 +154,4 @@ func TestDateChecksAgreeWithTheCast(t *testing.T) {
 	req.Empty(t, disagree, "texts where a date check and the cast disagree")
 	req.NotZero(t, read, "a control: the cast reads some of these texts")
 	req.Less(t, read, checked, "a control: the cast refuses some of these texts")
-}
-
-func TestDecodeJSONStrictNamesNoFieldForAValueItCannotStore(t *testing.T) {
-	for _, body := range []string{`{"odometer":"1500"}`, `{"odometer":1.5}`} {
-		t.Run(body, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodPatch, "/", strings.NewReader(body))
-			var into probeBody
-			req.False(t, decodeJSONStrict(rec, r, &into))
-			req.Equal(t, http.StatusBadRequest, rec.Code)
-			var refusal errorBody
-			req.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
-			req.Equal(t, errorBody{Code: "malformed_json", Message: "malformed json"}, refusal)
-		})
-	}
 }

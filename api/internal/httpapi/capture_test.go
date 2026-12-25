@@ -259,10 +259,7 @@ func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			var ref refusalBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-			require.Equal(t, refusalBody{
-				Code:    "malformed_json",
-				Message: "vehicle_id holds a uuid in a form this field does not accept",
-			}, ref)
+			require.Equal(t, refusalBody{Code: "malformed_json", Message: "malformed json"}, ref)
 		})
 	}
 	require.Equal(t, planted, inspections(), "a refused submit lands no inspection")

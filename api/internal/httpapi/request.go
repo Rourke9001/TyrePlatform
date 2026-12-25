@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -81,10 +80,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 		return false
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
-		if message, named := typeErrorMessage(err, into); named {
-			writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, message)
-			return false
-		}
 		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
 		return false
 	}
@@ -136,133 +131,6 @@ func unknownJSONField(err error) (string, bool) {
 	return name, true
 }
 
-func typeErrorMessage(err error, into any) (string, bool) {
-	var typeErr *json.UnmarshalTypeError
-	if !errors.As(err, &typeErr) {
-		return "", false
-	}
-	field, named := typeErrorField(typeErr, into)
-	if !named {
-		return "", false
-	}
-	if strings.HasPrefix(typeErr.Value, "number ") && isNumber(deref(typeErr.Type)) {
-		return field + " holds a number this field does not accept", true
-	}
-	return field + " holds a value of the wrong type", true
-}
-
-func isNumber(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-		reflect.Float32, reflect.Float64:
-		return true
-	default:
-		return false
-	}
-}
-
-func typeErrorField(typeErr *json.UnmarshalTypeError, into any) (string, bool) {
-	if typeErr.Field == "" {
-		return "", false
-	}
-	names, leaf, ok := tagPath(reflect.TypeOf(into), strings.Split(typeErr.Field, "."))
-	if !ok || len(names) == 0 {
-		return "", false
-	}
-	if leaf != nil && typeErr.Type != nil && leaf != deref(typeErr.Type) {
-		return "", false
-	}
-	return strings.Join(names, "."), true
-}
-
-func tagPath(t reflect.Type, segments []string) ([]string, reflect.Type, bool) {
-	t = deref(t)
-	if t == nil {
-		return nil, nil, false
-	}
-	if len(segments) == 0 {
-		return nil, t, true
-	}
-	switch t.Kind() {
-	case reflect.Map:
-		return nil, nil, true
-	case reflect.Slice, reflect.Array:
-		if !isIndex(segments[0]) {
-			return nil, nil, false
-		}
-		return tagPath(t.Elem(), segments[1:])
-	case reflect.Struct:
-		name, field, ok := jsonField(t, segments[0])
-		if !ok {
-			return nil, nil, false
-		}
-		rest, leaf, ok := tagPath(field, segments[1:])
-		if !ok {
-			return nil, nil, false
-		}
-		return append([]string{name}, rest...), leaf, true
-	default:
-		return nil, nil, false
-	}
-}
-
-func deref(t reflect.Type) reflect.Type {
-	for t != nil && t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	return t
-}
-
-func isIndex(segment string) bool {
-	_, err := strconv.ParseUint(segment, 10, 0)
-	return err == nil
-}
-
-type jsonMatch struct {
-	name string
-	typ  reflect.Type
-}
-
-func jsonField(t reflect.Type, segment string) (string, reflect.Type, bool) {
-	found := foldMatches(t, segment, map[reflect.Type]bool{})
-	if len(found) != 1 {
-		return "", nil, false
-	}
-	return found[0].name, found[0].typ, true
-}
-
-func foldMatches(t reflect.Type, segment string, seen map[reflect.Type]bool) []jsonMatch {
-	if seen[t] {
-		return nil
-	}
-	seen[t] = true
-	var found []jsonMatch
-	for i := range t.NumField() {
-		f := t.Field(i)
-		tag := f.Tag.Get("json")
-		if tag == "-" {
-			continue
-		}
-		name, _, _ := strings.Cut(tag, ",")
-		embeddedStruct := f.Anonymous && deref(f.Type).Kind() == reflect.Struct
-		if embeddedStruct && name == "" {
-			found = append(found, foldMatches(deref(f.Type), segment, seen)...)
-			continue
-		}
-		if !f.IsExported() && !embeddedStruct {
-			continue
-		}
-		if name == "" {
-			name = f.Name
-		}
-		if strings.EqualFold(name, segment) {
-			found = append(found, jsonMatch{name, f.Type})
-		}
-	}
-	return found
-}
-
 func refuseInvalid(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
 		return false
@@ -293,8 +161,6 @@ func uuidField(field, raw string) (uuid.UUID, error) {
 	return id, nil
 }
 
-var errUUIDForm = errors.New("a uuid in a form Postgres does not read")
-
 // Use this to validate, never for its value. With repeated keys, Go matches
 // names in any case and Postgres only the exact name, so the two can read
 // different ids.
@@ -305,7 +171,7 @@ func (id *castableUUID) UnmarshalText(text []byte) error {
 		return err
 	}
 	if !postgresReadsUUID(string(text)) {
-		return errUUIDForm
+		return errors.New("a uuid in a form Postgres does not read")
 	}
 	return nil
 }

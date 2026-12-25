@@ -279,11 +279,7 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 			VehicleID castableUUID `json:"vehicle_id"`
 		}
 		if err := json.Unmarshal(raw, &body); err != nil {
-			message := "malformed json"
-			if errors.Is(err, errUUIDForm) {
-				message = "vehicle_id holds a uuid in a form this field does not accept"
-			}
-			writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, message)
+			writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
 			return
 		}
 
