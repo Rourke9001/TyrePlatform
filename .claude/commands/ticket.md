@@ -8,7 +8,8 @@ which does the same with one subagent at a time.
 1. **Read** the ticket and its comments (`listJiraIssueComments`, because `getJiraIssue`
    only counts them). Search the SRS for each requirement, its ID as a quoted phrase. Say
    who uses this, where it starts today, what changes, what must not, and how we will know
-   it works. Give the size and why, then go on.
+   it works. Give the size and why, and every open "Before it starts" item of the job's row in
+   `docs/implementation-order.md`. An item with no answer stops its ticket. Otherwise go on.
 
 2. **Branch.** If a pipeline is working in this checkout, stop and say so. Do the same if
    `git status --porcelain` prints anything, unless this ticket's own branch is checked out.
@@ -20,12 +21,11 @@ which does the same with one subagent at a time.
 
 3. **Spec**, if it is large.
 
-4. **Plan**, unless it is small: `superpowers:writing-plans`. The owner does not review it.
+4. **Plan**, unless it is small: `superpowers:writing-plans`.
 
 5. **Red team**, if it is large: the `plan-red-team` agent, with the spec path, the plan
-   path and the key. For a second round, add the first one's findings and what you changed
-   for each. Keep for step 8 every bug the plan does not fix, and every finding you think is
-   wrong.
+   path and the key, and in a second round the first one's findings and your changes. Keep for
+   step 8 every bug the plan does not fix, and every finding you think is wrong.
 
 6. **Build**, with `superpowers:subagent-driven-development` when the plan has three or
    more tasks. Then run `/comment-audit`.
@@ -45,9 +45,8 @@ which does the same with one subagent at a time.
    Record the last pass under Decisions as `Minor batch: <before>..<after>`.
 
 9. **Hand over** when the spec is deleted and CI is green on the last commit pushed.
-   - Raise a ticket for each `unrelated` Critical or Important bug that has none. A parked one
-     (`post-poc`) does not count. List
-     `unrelated` Minors under Bugs left open.
+   - Raise a ticket for each `unrelated` Critical or Important bug that has none open. A parked
+     one (`post-poc`) does not count. List `unrelated` Minors under Bugs left open.
    - Check every commit against the pull request's text. Add each mechanism that has drawn
      two fixes under Design audit candidates, with its files and those commits.
    - Mark it ready, move the tickets to In Review and link it on each.

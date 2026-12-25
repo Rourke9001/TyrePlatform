@@ -18,8 +18,7 @@ that turns out not to be small drops out, with a comment on its ticket, and the 
 go on. Its fault then stays with that ticket, unless the branch makes it worse or the
 work that is left runs through it.
 
-`make pipeline T=TYRE-123` runs a job from start to a reviewed pull request.
-`/ticket` does the same by hand.
+`make pipeline T=TYRE-123` runs a job to a reviewed pull request. `/ticket` does it by hand.
 
 **First, check that the ticket is still true.** Read it, its comments and the requirements
 it names. Find the screen, file or data it starts from. If another ticket blocks it, stop
@@ -40,13 +39,16 @@ pull request keeps it. A design that open tickets still build from stays until t
 them is done.
 
 **Plan.** For the builder and the red team. Each task builds, passes the tests of what
-it changes, and needs nothing from a later task. It is not committed.
+it changes, and needs nothing from a later task. It is not committed. A check asks the tool that
+owns the format, such as git or a ruleset, before anyone writes a parser. It is proved with one
+planted case for each rule and each form that could get past it, and one valid sample that must pass.
 
 **Red team.** A fresh agent attacks the plan before any code exists. Every bug it finds in
 the plan is fixed in the plan, small ones included. A ticket, a known gap or a softer
 sentence never closes one. If the fix of a Minor would do harm, or the approved spec rules
-it out, pass it to the review with that reason. A Critical or Important one is a stop. After a Critical or Important finding it
-reads the whole plan once more. Two rounds at most.
+it out, pass it to the review with that reason. A Critical or Important one like that is a stop.
+After a Critical or Important finding a fresh agent reads the whole plan once more. Two rounds
+at most.
 
 **Build.** One writer in the checkout at a time. Before the push, the builder reads the
 whole diff once against the spec. Then open a draft pull request. CI on the last commit
@@ -65,9 +67,8 @@ A bug is behaviour that is wrong for an input or state the system can reach, or 
 that sends its reader to a wrong action. What the app's own database role can run by hand
 counts as reachable. On a table whose writes are not yet behind a function, a fault that only
 such a command reaches is Minor, and its fix is to move the writes, never another guard.
-That does not cover rules 1 to 3, a grant or row security. A false or needless comment is not a bug: the
-verifier lists it, and it is corrected or deleted before the merge, above all in a
-migration, which can never be edited.
+That does not cover rules 1 to 3, a grant or row security. A false or needless comment is not a
+bug: the verifier lists it, and it is corrected or deleted before the merge.
 
 | Class | Meaning | What happens |
 | --- | --- | --- |
@@ -79,9 +80,9 @@ migration, which can never be edited.
 
 Four things are always findings: a test or gate that cannot fail, a missing test for
 rules 1 to 3, a gap a user can see, and a way for stored data to go wrong. Grade each by the
-fault it lets through. What an
-approved spec decides in words is settled, unless you can show a result it did not
-foresee.
+fault it lets through. Before you rely on a control, new or old, run it and see it refuse
+something: reading its setting back is no proof. What an approved spec decides in words is
+settled, unless you can show a result it did not foresee.
 
 | Severity | Meaning |
 | --- | --- |
@@ -145,17 +146,13 @@ recommend, and what happens if nobody answers.
 5. **The merge.** Always the owner's.
 
 For everything else, take the option you would recommend, go on, and list it under Decisions
-in the pull request. Give the limits you know of on what you chose, with the figures, and
-not only on what you rejected. An answer counts only when the owner gives it. Record it as a
-comment on the ticket the same day, with its items numbered, and cite it as
-`TYRE-123 comment 14726 item 3`. If it changes a requirement, put the full new SRS row in
-that comment. The run that asked then adds that row to the errata table at the top of SRS
-Part 3 itself, checks that nothing else on the page changed, and links the new page version
-on the ticket. The first such edit waits until the owner can watch it.
+in the pull request, with the limits you know of on what you chose. An answer counts only when
+the owner gives it. Record it as a comment on the ticket the same day, with its items numbered,
+and cite it as `TYRE-123 comment 14726 item 3`. If it changes a requirement, put the full new SRS
+row in that comment. The run that asked then adds that row to the errata table at the top of SRS
+Part 3 itself, checks that nothing else on the page changed, and links the new page version.
 
 ## After the merge
 
 A routine runs close-out. Run `/close-out <n>` yourself only when that did not finish, or
-something it waited for is done. Once CI on `develop` is green it checks each ticket against
-its definition of done. A requirement that changed has its SRS row in before the ticket
-closes.
+something it waited for is done.
