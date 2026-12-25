@@ -528,7 +528,8 @@ in_order "C4 the lint skips hold CI's order" "$lint" 'go tool staticcheck' "$ski
 t=$(dry -- test CLOUD=1)
 [ "$(count_of "$t" 'SKIPPED in a cloud session: ')" -eq 1 ]
 ok "C4 make test skips one"
-in_order "C4 the test skip holds its place" "$t" 'cd web && npm test' "$skip4" 'bash scripts/deploy-gate.test.sh'
+in_order "C4 the test skip holds its place" "$t" 'cd web && npm test' "$skip4"
+in_order "C4 check runs the tools tests after the skip" "$cloud" "$skip4" 'bash scripts/deploy-gate.test.sh'
 for pair in "api-release-check:$skip1" "web-production:$skip4"; do
   target=${pair%%:*}
   want=${pair#*:}

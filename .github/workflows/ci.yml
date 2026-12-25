@@ -168,38 +168,10 @@ jobs:
       # that would fail at deploy time fails here first (TYRE-79).
       - name: Bicep and workflow lint
         run: make infra-lint
-      - name: Deploy gate cases
-        run: make deploy-gate-test
-      - name: Deploy guard cases
-        run: make deploy-guard-test
-      - name: Deploy smoke cases
-        run: make deploy-smoke-test
-      - name: Deploy role check cases
-        run: make deploy-roles-test
-      - name: Deploy migrate cases
-        run: make deploy-migrate-test
-      - name: Migration check cases
-        run: make migration-compat-test
-      - name: Pipeline launcher cases
-        run: make pipeline-launch-test
-      - name: Pipeline review script cases
-        run: make pipeline-review-test
-      - name: Pipeline wait cases
-        run: make pipeline-wait-test
-      - name: Pipeline usage sum cases
-        run: make pipeline-usage-test
-      - name: Pipeline gate log cases
-        run: make pipeline-gate-log-test
-      - name: Pipeline snapshot cases
-        run: make pipeline-snapshot-test
-      - name: Hook cases
-        run: make hooks-test
-      - name: Guard check cases
-        run: make guard-check-test
-      - name: Cloud path cases
-        run: make cloud-path-test
-      - name: CI job choice cases
-        run: make ci-changes-test
+      # The Makefile's own list, so a script test added there runs here too
+      # (TYRE-513). -k runs every target and reports each failure.
+      - name: Script, hook and workflow cases
+        run: make -k tools-test
 
   api:
     name: Go
