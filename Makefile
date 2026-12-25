@@ -88,8 +88,8 @@ endif
 cloud_skip = SKIPPED in a cloud session: $(1): $(2). CI runs it: $(3), $(4).
 
 # Four test workers on a developer's PC: with vitest's default of one per
-# core, jsdom tests time out in files nobody changed (docs/lessons.md,
-# 2026-10-01). CI sets CI and keeps vitest's default. A value already set wins.
+# core, jsdom tests time out in files nobody changed. CI sets CI and keeps
+# vitest's default. A value already set wins.
 ifeq ($(CI),)
 export VITEST_MAX_WORKERS ?= 4
 endif
@@ -280,13 +280,13 @@ provision-catalogue: db-up ## Load a tenant's catalogue file locally (T=<tenant 
 	  -c "SELECT * FROM app.provision_catalogue((SELECT app.catalogue_file_parse(string_agg(line, E'\n' ORDER BY n)) FROM catalogue_file))" \
 	  < "$(F)"
 
-# A tenant's keyed inspection sheets, loaded as app_login in one transaction:
-# a dry run unless COMMIT=1, and only the value 1 commits. The file reaches
-# Postgres as raw text, as provision-catalogue's does, and is parsed there.
-# T is checked as a uuid before it is written into the SQL, since psql does
-# not interpolate a variable inside -c (docs/lessons.md, 2026-10-15). A
-# loader is a target that sets SHEET_SHOW, what the dry run prints, and
-# SHEET_COMMIT, what the load runs; TYRE-453 adds its own.
+# Loads a tenant's keyed inspection sheets as app_login in one transaction: a
+# dry run unless COMMIT=1, and only the value 1 commits. The file reaches
+# Postgres as raw text and is parsed there.
+
+# T is checked as a uuid before it enters the SQL, because psql does not
+# interpolate a variable inside -c. A loader sets SHEET_SHOW, what the dry run
+# prints, and SHEET_COMMIT, what the load runs.
 sheet_psql = $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
   -c "CREATE TEMP TABLE sheet_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
   -c "\copy sheet_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
@@ -314,18 +314,17 @@ import-odometer: SHEET_COMMIT = -c "SELECT app.odometer_import_commit((SELECT do
 import-odometer: db-up ## Load a tenant's odometer history, a dry run unless COMMIT=1 (T=<tenant uuid> F=<file>, TYRE-322)
 	$(sheet_import)
 
-# Records or withdraws one consent purpose for a tenant through
-# app.record_consent, the writer provisioning and the runbook share (000059,
-# FR-TEN-022). Each value is read from the environment, where make exports a
-# command-line variable, and checked in the shell, so a quote in a value is
-# refused rather than spliced into the recipe. The statements go on stdin,
-# because psql interpolates a variable there and not inside -c
-# (docs/lessons.md, 2026-10-15). ON is a day in the tenant's calendar,
-# recorded as that day's first instant in the tenant's timezone whatever the
-# session's TimeZone (rule 6), so an agreement dated the tenant's today is
-# never refused as future (docs/lessons.md, 2026-09-01). With no ON, consent
-# is dated now. Staging and production follow
-# docs/runbooks/provision-a-tenant.md (TYRE-283).
+# Records or withdraws one consent purpose through app.record_consent, the
+# writer that provisioning and the runbook share. Staging and production follow
+# docs/runbooks/provision-a-tenant.md.
+
+# Each value is read from the environment and checked in the shell, so a quote
+# is refused, not spliced into the recipe. The statements go on stdin, because
+# psql interpolates a variable there and not inside -c.
+
+# ON is a day in the tenant's calendar, stored as that day's first instant in
+# the tenant's timezone, so an agreement dated the tenant's today is never
+# refused as future. With no ON, consent is dated now.
 .PHONY: record-consent
 record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenant uuid> P=<purpose> G=<true|false> N=<notice version> [ON=<YYYY-MM-DD>], TYRE-283)
 	@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make record-consent T=<tenant uuid> P=<purpose> G=<true|false> N=<notice version> [ON=<YYYY-MM-DD>]"; exit 2; }
@@ -618,14 +617,9 @@ cloud-env-check:
 	@bash scripts/cloud-preflight.sh env
 endif
 
-# web/package.json's engines field is documentation, not a control: without
-# `engine-strict` (deliberately unset, TYRE-188 F7: CI's e2e job runs `npm ci`
-# on setup-node's bundled npm with no pin step and would break under it), npm
-# only warns and never fails a `npm run`/`npm ci`. web/.npmrc's own comment
-# already names the real risk: an npm below 11.10.0 silently enforces nothing
-# (the 2026-08-20 lesson). This is the same assertion ci.yml's "Release-age
-# gate is active" step runs, so a local make lint on the wrong npm fails the
-# same way CI would.
+# The engines field in web/package.json only warns, since engine-strict would
+# break CI's e2e job, which runs npm ci on setup-node's own npm. An npm below
+# 11.10.0 enforces no release age, so this runs CI's release-age check locally.
 .PHONY: npm-release-age-check
 npm-release-age-check:
 	@cd web && age=$$(npm config get min-release-age); \

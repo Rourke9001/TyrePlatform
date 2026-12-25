@@ -223,8 +223,7 @@ the cloud in the week of 28 Dec take some of that back (U343).
 
 A run during the pause can start from a cloud session on the
 "TyrePlatform" environment, whose setup script gives each container
-Postgres 16, `migrate`, Node 24 and the superpowers plugin (`docs/lessons.md`,
-2026-11-29 and 2026-10-20). A cloud session has no Docker daemon, so
+Postgres 16, `migrate`, Node 24 and the superpowers plugin. A cloud session has no Docker daemon, so
 `make check` there runs the gates that need no Docker and the PR's CI is the
 full gate (TYRE-497); CI runs on a pull request, not on a push to a session
 branch. `make pipeline` cannot launch there: a cloud session starts a run as

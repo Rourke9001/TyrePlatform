@@ -32,8 +32,8 @@ export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 export CLAUDE_CODE_SUBAGENT_EFFORT=high
 # Cleared so the lead's make calls run as top-level makes, not nested ones (TYRE-498).
 unset MAKEFLAGS MFLAGS MAKELEVEL
-# The lead runs on Opus at high effort (U289). No --autocompact here: it would
-# reach the red team too (docs/lessons.md, 2026-12-10).
+# The lead runs on Opus at high effort. No --autocompact here: it reaches every
+# subagent too.
 lead=(--model opus --effort high)
 # No agent of a run touches a live environment, and an "ask" rule would leave the
 # run waiting for a person. The refusal reaches its subagents too (TYRE-513). The
