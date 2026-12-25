@@ -128,6 +128,12 @@ function show(ui: ReactNode) {
 
 const button = (name = "Save the note") => screen.getByRole("button", { name });
 const press = (name?: string) => userEvent.click(button(name));
+// The answer lines are on the page before the answer, so a find by role
+// returns at once: these wait for the words.
+const says = (role: "status" | "alert", words: string) =>
+  waitFor(() => expect(screen.getByRole(role).textContent).toBe(words));
+const holds = (role: "status" | "alert", words: string) =>
+  waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(words));
 const aWhile = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 40)));
 
@@ -147,9 +153,7 @@ describe("Save", () => {
       button().click();
       button().click();
     });
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Note 7 is saved: flat.",
-    );
+    await holds("status", "Note 7 is saved: flat.");
     expect(office.times(SEND)).toBe(1);
   });
 
@@ -201,7 +205,7 @@ describe("Save", () => {
     show(<Load of={openNotes}>{() => <NotePage text="flat" />}</Load>);
     await screen.findByLabelText("Note");
     await press();
-    expect((await screen.findByRole("alert")).textContent).toBe(NO_ANSWER);
+    await says("alert", NO_ANSWER);
     await aWhile();
     expect(document.body).not.toHaveTextContent(
       /try again|could not be saved/i,
@@ -213,7 +217,7 @@ describe("Save", () => {
     server({ [SEND]: refuse(500, "internal", "internal error") });
     show(<NotePage text="flat" />);
     await press();
-    expect((await screen.findByRole("alert")).textContent).toBe(NO_ANSWER);
+    await says("alert", NO_ANSWER);
   });
 
   describe("a refusal uses the words for its code", () => {
@@ -221,18 +225,14 @@ describe("Save", () => {
       server({ [SEND]: refuse(422, "TY012") });
       show(<NotePage text="flat" />);
       await press();
-      expect((await screen.findByRole("alert")).textContent).toBe(
-        "There is a note that says flat already.",
-      );
+      await says("alert", "There is a note that says flat already.");
     });
 
     it("the server's own", async () => {
       server({ [SEND]: refuse(422, "TY028", "this note was closed by Nomsa") });
       show(<NotePage text="flat" />);
       await press();
-      expect((await screen.findByRole("alert")).textContent).toBe(
-        "this note was closed by Nomsa",
-      );
+      await says("alert", "this note was closed by Nomsa");
     });
 
     it("at the field they are about", async () => {
@@ -279,7 +279,7 @@ describe("Save", () => {
       server({ [SEND]: refuse(status, code, "duplicate key (FR-FIT-004)") });
       show(<NotePage text="flat" />);
       await press();
-      expect((await screen.findByRole("alert")).textContent).toBe(words);
+      await says("alert", words);
     });
   });
 
@@ -292,9 +292,7 @@ describe("Save", () => {
     await userEvent.type(screen.getByLabelText("Note"), " and worn");
     answer.settle(respond(200, { number: 7 }));
 
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "Note 7 is saved: flat. Open it to change it.",
-    );
+    await says("status", "Note 7 is saved: flat. Open it to change it.");
     expect(done).toHaveBeenCalledExactlyOnceWith(
       { text: "flat" },
       { number: 7 },
@@ -313,7 +311,9 @@ describe("Save", () => {
       expect(line).toBeEmptyDOMElement();
       await press();
       await waitFor(() =>
-        expect(line).toHaveTextContent("Note 7 is saved: flat. Open it to change it."),
+        expect(line).toHaveTextContent(
+          "Note 7 is saved: flat. Open it to change it.",
+        ),
       );
       expect(screen.getByRole("status")).toBe(line);
     });
@@ -324,7 +324,9 @@ describe("Save", () => {
       const line = screen.getByRole("alert");
       expect(line).toBeEmptyDOMElement();
       await press();
-      await waitFor(() => expect(line).toHaveTextContent("The note is closed."));
+      await waitFor(() =>
+        expect(line).toHaveTextContent("The note is closed."),
+      );
       expect(screen.getByRole("alert")).toBe(line);
     });
 
@@ -338,6 +340,7 @@ describe("Save", () => {
         expect(line).toHaveTextContent("Note 7 is saved: flat."),
       );
       expect(screen.queryByRole("dialog")).toBeNull();
+      expect(line.closest("[aria-hidden]")).toBeNull();
     });
   });
 
@@ -361,6 +364,61 @@ describe("Save", () => {
       answer.settle(respond(200, { number: 7 }));
       await screen.findByText("Note 7 is saved: one. Open it to change it.");
       expect(field).toHaveValue("two");
+    });
+
+    it("empties a draft the page builds anew on every draw", async () => {
+      const answer = held();
+      server({ [SEND]: answer.reply });
+      function Rebuilt() {
+        const [text, setText] = useState("flat");
+        const [, redraw] = useState(0);
+        return (
+          <>
+            <button type="button" onClick={() => redraw((n) => n + 1)}>
+              Redraw
+            </button>
+            <Save
+              of={addNote}
+              draft={{ text, day: "" }}
+              button="Save the note"
+              clear={() => setText("")}
+            >
+              {() => (
+                <Field label="Note">
+                  <TextInput
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                  />
+                </Field>
+              )}
+            </Save>
+          </>
+        );
+      }
+      show(<Rebuilt />);
+      await press();
+      await press("Redraw");
+      answer.settle(respond(200, { number: 7 }));
+      await screen.findByText("Note 7 is saved: flat. Open it to change it.");
+      expect(screen.getByLabelText("Note")).toHaveValue("");
+    });
+
+    it("that throws does not turn a yes into a failure", async () => {
+      server({ [SEND]: ok({ number: 7 }) });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      show(
+        <Save
+          of={addNote}
+          draft={{ text: "flat", day: "" }}
+          button="Save the note"
+          clear={() => {
+            throw new Error("a fault in the page");
+          }}
+        />,
+      );
+      await press();
+      await says("status", "Note 7 is saved: flat. Open it to change it.");
+      expect(screen.getByRole("alert")).toBeEmptyDOMElement();
     });
 
     it("is not called after a no", async () => {
@@ -496,7 +554,7 @@ describe("Save", () => {
       show(<Load of={openNotes}>{() => <NotePage text="flat" />}</Load>);
       await screen.findByLabelText("Note");
       await press();
-      expect((await screen.findByRole("alert")).textContent).toBe(words);
+      await says("alert", words);
       await aWhile();
       expect(office.times(LIST)).toBe(1);
     });
@@ -515,7 +573,7 @@ describe("Save", () => {
       });
       show(<NotePage text="flat" />);
       await press();
-      expect((await screen.findByRole("alert")).textContent).toBe(words);
+      await says("alert", words);
       expect(office.times(SEND)).toBe(0);
     });
   });
@@ -786,9 +844,7 @@ describe("Save", () => {
       />,
     );
     await press();
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Note 7 is saved: flat.",
-    );
+    await holds("status", "Note 7 is saved: flat.");
     expect(screen.getByRole("alert")).toBeEmptyDOMElement();
     expect(shout).toHaveBeenCalledWith(new Error("a fault in the page"));
     await press();
