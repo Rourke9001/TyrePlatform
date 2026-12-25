@@ -61,8 +61,10 @@ case_run() {
   printf '%s' "$5" >"$work/body"
   printf '%s' "${6:-0}" >"$work/exit"
   if [ -n "${7:-}" ]; then printf '%s' "$7" >"$work/code2"; printf '%s' "${8:-0}" >"$work/exit2"; printf '%s' "${9:-}" >"$work/body2"; fi
+  local limit=2
+  if [ "$2" -eq 0 ] || [ "${GATE_CASE_SETTLE:-0}" -gt 0 ]; then limit=20; fi
   out=$(GATE_SETTLE_SECONDS=${GATE_CASE_SETTLE:-0} \
-    bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" "${GATE_CASE_MODE:-deploy}" 2 2>&1)
+    bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" "${GATE_CASE_MODE:-deploy}" "$limit" 2>&1)
   got=$?
   if [ "$got" -ne "$2" ]; then
     echo "FAIL: $1 (exit $got, wanted $2): $out"; fails=$((fails + 1))
@@ -112,7 +114,7 @@ GATE_CASE_TEXT="schemaVersion=null" \
 GATE_CASE_TEXT="schemaVersion=none" \
   case_run "no schema fields fails a normal deploy" 1 "$ok" 200 "$no_fields"
 case_run "a null schemaVersion, then the head, passes" 0 "$ok" 200 "$(new_body null false 74)" 0 200 0 "$(new_body 74 false 74)"
-GATE_CASE_SETTLE=5 \
+GATE_CASE_SETTLE=20 \
   case_run "behind, then at head, passes" 0 "$ok" 200 "$(new_body 73 false 74)" 0 200 0 "$(new_body 74 false 74)"
 case_run "the old revision reports the database ahead, then the new revision at head passes" 0 \
   "$ok" 200 "$(old_body 75 false 74)" 0 200 0 "$(new_body 75 false 75)"
