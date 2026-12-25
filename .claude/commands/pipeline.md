@@ -253,7 +253,7 @@ is open. Leave the branch, and record `ended`.
 ## Stops
 
 The stops and how to write one are in `docs/how-work-runs.md`. Record the stop under `Now:`, send
-a push notification if you can, and wait. Write the answer word for word in the state file, with
+a push notification, and wait. Write the answer word for word in the state file, with
 the time and what it settles, and comment it on the ticket.
 
 At a usage limit, stop. `make pipeline T="$ARGUMENTS"` picks the job up again.
@@ -279,11 +279,23 @@ With `Now:` empty, start the step after the last finished stage.
 
 ## In a cloud session
 
+The owner starts a cloud run by typing `/pipeline TYRE-123` in a session on `develop`.
+`make pipeline` cannot start there, so nothing the launcher sets holds. Give every agent the
+model and effort in the table, and never run `az` or `terraform`. A cloud session differs
+in these ways too:
+
+- **Before Start:** the session begins on its own `claude/...` branch with a shallow clone.
+  If `git rev-parse --is-shallow-repository` prints `true`, run `git fetch --unshallow origin`.
+  Then run `git fetch origin develop`, before anything that compares with `develop`. Cut the job's
+  branch from `origin/develop` as Triage says, and work only on it.
 - Use `make guard-check CLOUD=1`.
-- `gh pr` is refused. Use `gh api` with `repos/Rourke9001/TyrePlatform/pulls`.
+- `gh pr` is refused. Use `gh api` with `repos/Rourke9001/TyrePlatform/pulls` for every pull
+  request call. `gh run list` and `gh run watch` work.
 - A draft cannot be made ready there. Run the review loop on the pushed branch first, with
   `make check` as the gate. Then open the pull request without draft and wait for CI, which is
   the first run of the gates the cloud skipped.
+- A question at the end of a turn does not reach the owner's phone. Call `PushNotification`
+  before every stop that waits for the owner, and at the hand-over.
 - Nothing there refuses a merge. Never call a merge endpoint.
 
 ## State file
