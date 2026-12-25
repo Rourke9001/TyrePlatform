@@ -6,7 +6,7 @@ After this report the change it recommends was made: the take-off job is now a f
 
 **The interface works for this page, with two type changes and one fix to the double-press guard.** The sketch compiles, all 83 tests pass, and web's React lint rules find nothing. I broke what each test guards (90 breaks, all put back) and saw every one fail, one of them in the type check.
 
-It is in `sketch/`. It is evidence and not product code: no gate runs it, and slices 3 and 4 rebuild it under `web/src/office/`.
+It is in `sketch/`. No gate runs it here. Slices 3 and 4 move its files and tests into `web/src/office/`, where the gates run, and slice 4 deletes this folder.
 
 ## 1. What differs from the document
 
@@ -57,9 +57,7 @@ One job is hardly shorter. The gain is rules tested without a screen, and failur
 
 ## 4. What a page still has to get right
 
-*25 Dec 2026, TYRE-513: the first point below is replaced by `Save`'s `clear`, which empties the draft only when its fields still hold what was sent (`09-target-structure.md`, What a page still has to get right).*
-
-- Clear the draft in `done` if the form stays, or a second press sends it again.
+- If the form stays, pass `clear` to `Save`, or a second press sends the draft again.
 - Never keep facts in state. `check` must refuse a fact that is still `null`, and cover everything `required` did.
 - Give `faultAt` to every field, and open a hidden field when it has a fault. That is also how a page reacts to a refusal.
 - Key the form by the thing it acts on.
@@ -67,7 +65,7 @@ One job is hardly shorter. The gain is rules tested without a screen, and failur
 - Never put a `Save` among another `Save`'s fields.
 - Check rights with `useCan`.
 - Word `told` so it stays true, because it stays until the next press.
-- When the form goes, the answer appears at the top of the nearest `Load`. Here that is the top of the page, and focus moves there.
+- When the form goes, the sketch shows the answer at the top of the nearest `Load`. Slice 4 shows it at the foot of the menu (OF11) instead.
 
 ## 5. Surprises
 

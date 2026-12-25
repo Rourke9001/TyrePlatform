@@ -119,17 +119,17 @@ export const foundWords = (p: Pick<Problem, "since">) =>
   `found ${ago(p.since)}`;
 export const gapOf = (p: Problem) =>
   `${Number(Math.abs(p.pair![0] - p.pair![1]).toFixed(1))} mm`;
-const ON_TYRE: Record<ProblemKind, string> = {
+const ON_TYRE: Record<Exclude<ProblemKind, "twins">, string> = {
   worn: "Too low",
   spareworn: "Too low",
   flat: "Very low",
   wearing: "Getting low",
   low: "Low",
   uneven: "Uneven wear",
-  twins: "Twins differ",
   damage: "Damage",
 };
-export const wordOnTyre = (p: Problem) => ON_TYRE[p.kind];
+export const wordOnTyre = (p: Problem) =>
+  p.kind === "twins" ? `${gapOf(p)} apart` : ON_TYRE[p.kind];
 
 const list = (xs: number[]) =>
   xs.length < 2
@@ -311,8 +311,6 @@ export const MARK_SIDES: { value: string; label: string }[] = [
 ];
 export const NOT_AT_A_DEPOT =
   "If it is at a breakdown supplier, or thrown away, choose a depot now. After you save, its own page asks where it went.";
-
-export const KM_A_DAY = 1600;
 
 export const STOCK_SIZE = "315/80R22.5";
 export const stockChoice = (row: TyreRow, depot: string) =>

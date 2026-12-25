@@ -125,7 +125,7 @@ Only a page for each task would meet the target, and then people have more pages
 
 | What it is | Where it goes |
 |---|---|
-| A trip starts with one press although tyres are urgent | Slice 10 names them before the press. Whether to refuse is question 8 in 11-open-decisions.md |
+| A trip starts with one press although tyres are urgent | Slice 10 names them before the press. It warns and never refuses |
 | The page says that a depot has 4 tyres of the 6 a truck needs, promises the same 4 to a second truck, and offers no way on | Slice 10 counts for all urgent trucks of the depot and names a depot that has enough |
 | "33 found, 9 gone" opens all 29 closed problems | Slices 7 and 8 open the list of just those seven days |
 | The box for the admin speaks of 10 problems, and its form starts with 37 | Slice 7. It starts with the 10 |
@@ -183,7 +183,7 @@ In both sets every cold read was right, and no route has a serious fault or fail
 - Heron asks the server for one answer more, the list of trucks that have problems (slice 8). The order of the slices and the dates are the same for both.
 - I leaned towards Heron before the last round was scored. No agent that scored or compared the sets was told, and you should know it.
 
-If you would rather have Wren on every page, that is question 9 in 11-open-decisions.md. You can change your mind until slice 7, the first one that builds a page. Before that only the drawings in Tread follow the choice (slice 1).
+The owner can change this choice until slice 7 starts, the first one that builds a page.
 
 ### What the build changes on the drawings
 
@@ -228,7 +228,7 @@ The build does not copy the drawings as they are. The number says how many of th
 
 ### Suggestions that are not in the plan
 
-The design reviews of the two sets hold 210 points. Most are small and went into the slices or into the third round. These sounded good, and I left them out:
+The design reviews of the two sets hold 210 points. Most are small and went into the slices or into the third round. These sounded good, and I left them out. A spec may still propose one, or a better way than the drawing:
 
 | Suggestion | Why not |
 |---|---|
@@ -238,7 +238,7 @@ The design reviews of the two sets hold 210 points. Most are small and went into
 | Only the driver's wheel numbers, everywhere | You ruled that the driver keeps their own (ADR-0020). The office shows both |
 | "Undo" after a problem is closed, or after an inspection is taken out | The server treats both as final, so that history cannot be rewritten. The page says so before the press |
 | Colour for two tyres that do not match | Neither tyre has to be bad (rule S2-1) |
-| Hold a truck that stands as "In the workshop" | The server lets it go today. It is part of question 8 |
+| Hold a truck that stands as "In the workshop" | The server lets it go today. The page warns, and a trip is never refused for it |
 | Change a trailer's truck on the trailer's own page | It comes with slice 18, on the truck |
 
 ## Where everything went
@@ -360,12 +360,12 @@ These are the answers that the recommended pages need. Set Wren would need the s
 
 The second-level pages need more: which truck a fitted tyre is on, a list of people, the rules the settings page leaves out. Those are in slices 12 to 17.
 
-**Six things in the prototypes go further than the first build.**
+**Six things in the prototypes go further than the first build.** No page draws one of them until the server keeps it.
 
 - Both sets offer "Undo" and "Take this change back" after a change of tyres. The first build says before the press that a change cannot be taken back.
 - Both open a driver's report again when somebody undoes the answer to it. The server keeps one answer for each report, for good, so in the build it stays answered. If the trailer is still not there, the next inspection says so.
 - Both name a truck's usual driver in places. The app knows who has a truck out now and who inspected it last, and the build says that.
-- Heron has a form that puts all tyres of a new truck in at once. That needs a ticket of its own, and I would wait and see.
+- Heron has a form that puts all tyres of a new truck in at once. That is TYRE-542, and I would wait and see.
 - Heron's form for giving work to somebody has a field for a few words to them. The server keeps no such words, so the build leaves the field out.
 - Both show a depot manager and a technician the tyres of every trailer behind their trucks. The server shows a trailer only to the depot it belongs to, and the build keeps that. Such a trailer then has its number on the drawing and nothing else. Whether that fits BAC is a question for slice 12.
 
@@ -386,7 +386,7 @@ Both sets are drawn with Tread's own parts, colours and type, in both themes. Of
 | A menu of three to six items, no headings, "39 urgent" and "5 late" | Groups with headings, and bare numbers | The judges counted a bare 39 and 5 as figures that nobody explains | NV2, NV16 |
 | The line that says it is saved names what changed, and holds "Undo" where the server can take it back | No rule | About ten places print a plain line today, and nothing can be taken back | OF11, S2-3 |
 | A figure that looks wrong is asked about once | No rule | Today's forms take 412,000 km for a truck that was at 232,500 km | S2-4 |
-| The first page leads with the work, and the money is one line on it | It leads with the money | Question 2 in `11-open-decisions.md` | OV1, OV6 |
+| The first page leads with the work, and the money is one line on it | It leads with the money | People open it to find the day's work | OV1, OV6 |
 | The truck and its trailers stand on one drawing, and what happened to them is one list by date | The truck, with tabs for inspections, history and details | What happened to a truck is one story. In three tabs the reader has to put it together, and all three agents who compared the sets said so | VE1, VE3 |
 
 **Parts that Tread does not have, and both sets had to make:** a list with a real link in each row, so that a screen reader hears it (N2). Pages of a list, a search box, and headings that sort. A panel that asks before it throws away what was typed. A field for a tread or an odometer, with the last figure one press away. The question about an odd figure. A day picked by its name. They go into `web/src/ui/` first, in slices 4, 8 and 10, and every page uses them from there.
@@ -459,7 +459,7 @@ The data is Sandbox Fleet's own, read from the review copy of the database, and 
 - **Every reading belongs to an inspection.** In the first round 162 of the 3,844 past readings stood on a day on which nobody had inspected that truck. In the second round each one comes from the inspection that took it. Trucks with a worn tyre have their older inspections two weeks apart.
 - **Tread that wears.** Past readings of worn tyres fall step by step, where the test data jumped. Ten worn tyres had gone on only weeks before their last reading, which no road can do. They now went on on 10 October 2025, and the tyre before each came off that day.
 - **One driver's note**, on SBX-H01: "Brakes pull to the left when I stop. Worse when the trailers are empty."
-- **Phone numbers,** in the second round: 099 555 01 and two more digits. The app keeps none today (question 7 in `11-open-decisions.md`).
+- **Phone numbers,** in the second round: 099 555 01 and two more digits. The app keeps none today.
 - **Work in progress.** Three problems are with Chantal Steyn, one of them marked fixed, and one is with Naledi Smit.
 - **Closed problems.** The test data raised every problem on one day, so none had ended. The first two rounds showed three closed ones. For the third, 29 were worked out from Sandbox's own inspections and tyre changes since 24 November, the way the server would have closed them: 14 worn tyres that came off, and 15 low pressures that the next inspection found put right. Two of those low pressures are made up, on SBX-T12 and SBX-H13. The later pressures are real.
 - **Three older pressures.** Three tyres that are very low now were very low at the inspection before as well. That older pressure was put right, so that every urgent problem of a truck begins with its newest inspection.

@@ -42,7 +42,7 @@ The office has no missing layer. It has a missing module. Every page decides for
 - **A tyre rule** lives in SQL, with a test. The page shows what the server judged. That now covers the five words Urgent, Watch, OK, Not read and No spare for the office, because two of today's faults (F78 and F79) come from the page judging for itself.
 - **A form's rules** live in a plain file beside the form, so a test needs no screen.
 - **Words** live in `domain/vocabulary.ts`, for the phone and the office alike.
-- **`ui/`** stays as it is: no fetching, no rights, no knowledge of tyres. It is the healthiest part of the app.
+- **`ui/`** draws what it is given: it fetches nothing, checks no rights and judges no tyre.
 - **A folder has the name of its menu item**: `today/`, `problems/`, `inspections/`, `tyres/`, `money/`. Whoever reads "the Tyre problems page is wrong" knows where to look. The truck page stays with its list, in `fleet/truck/`. Pages move when they are rebuilt, and nothing moves for its own sake.
 
 ## The module
@@ -115,7 +115,7 @@ And this about `Save`:
 - There are six endings, and each has its own words: saved, something missing, refused, no answer, no signal, and a sign-in that could not be confirmed.
 - With no signal it sends nothing, then or later. While one is under way, the same job sends nothing more, even when its form was closed and opened again.
 - `told` and `done` get what was sent, not what has been typed since. `done` runs only while the form is still there.
-- The answer is said at the button. If the button has gone, the nearest `Load` above says it.
+- The answer is said at the button. If the form or button has gone, it stands at the foot of the menu (OF11).
 - After any answer but a sign-in problem, every office read counts as out of date. The phone's own reads, who you are, the fleet's colours and photos do not.
 
 **Three things stay outside**, on the query library, in their own files: the odometer's "is this right?" check, which is a question and not a save. The long list of a truck's past inspections, which loads page by page. And, until slice 10, the form that moves a tyre, which reads each trailer behind the truck at once (`RotateForm.tsx:80`). The new truck page gets those trailers in its one answer.
@@ -156,7 +156,7 @@ The new page is drawn in `07-prototypes.md` as set Heron's truck page. Four kind
 | `fleet/truck/jobs/`, one file for each job: change a tyre, take one off, put one on, move, start a trip, end a trip, ask a driver, settle a report | What is missing, what is sent, what is said before and after, and the way back | Which page opened it. So Today, Tyre problems, Inspections and this page can share "ask a driver" |
 | `office/Load.tsx` and `office/Save.tsx` | Everything about waiting, failing and answering, for every office page | Trucks |
 
-The first view is one read, `GET /api/vehicles/{id}/now`, in place of 18. A first draft of it took about 130 ms for the 29 wheels of a truck with two trailers, on the copy with two years of data (slice 10 in `10-plan.md`). The story, and the tyres in stock, are read by themselves, so neither can hold up the drawing. So is about when a tyre will have to come off: a full second for a whole truck, and 10 ms for the one tyre whose panel is open.
+The first view is one read, `GET /api/vehicles/{id}/now`, in place of 18. A first draft of it took about 130 ms for the 29 wheels of a truck with two trailers, on the copy with two years of data (`queries/truck-now-read.sql`). The story, and the tyres in stock, are read by themselves, so neither can hold up the drawing. So is about when a tyre will have to come off: a full second for a whole truck, and 10 ms for the one tyre whose panel is open.
 
 **It was built and tried, outside the product.** A helper wrote both halves of the module and the hard parts of this page: the first read, the condition of each wheel, taking a tyre off, and ending a trip. It stands on the app's own `ui/` parts and on the server's answers as they are today. The code is in `sketch/` and its 84 tests pass. We also broke 96 of the lines those tests guard, one at a time. One break got through, and it now has a test of its own.
 
@@ -255,12 +255,10 @@ The first version of the interface was wrong in several places, and only running
 
 The module cannot see these. Slice 4 puts them in the rules file for office pages, `.claude/rules/web-manager-screens.md`.
 
-*25 Dec 2026, TYRE-513: rule 4 is replaced. Pass `clear` to `Save`, which empties the draft after a yes only when every field of the draft on screen still holds what was sent, compared one level deep, so keep a list such as the readings in state, not built in render. Emptying it in `done` also wiped what was typed while the save ran. `Save` also keeps its two answer lines on the page from the first draw, and closes a question before its answer is written, so the words land in a line already on the page.*
-
 1. Key a form by the thing it acts on, such as the fitting.
 2. Give `faultAt` to every field, and open a hidden field when it has a fault.
 3. Pass facts as the page draws them, never out of state. `check` refuses a fact that has not arrived yet.
-4. Empty the typed text in `done` if the form stays open.
+4. If the form stays open, pass `clear` to `Save`. It empties the draft after a yes, but only when every field still holds what was sent, so nothing typed during the save is lost. Fields are compared one level deep, so keep a list such as the readings in state and never build it in render.
 5. Keep a filter outside the `Load` whose question it changes.
 6. Never put a `Save` among another `Save`'s fields.
 7. Ask `useCan` before drawing a job.
@@ -302,7 +300,7 @@ The other findings are not about reading and saving. The plan's coverage table s
 - **No front-end home for tyre rules.** The phone keeps its own warnings, because it must judge with no signal.
 - **No split of `UnitDetail.tsx` for its length.** It is 183 lines. Its fault is what it shows.
 - **Capture is not moved onto this module.** Its outbox already does this job, for a harder case. Slice 11 gives its frame a footer, slice 20 joins its two sending loops, and that is all.
-- **No new library.**
+- **This module needs no new library.**
 
 ## How it lands
 
