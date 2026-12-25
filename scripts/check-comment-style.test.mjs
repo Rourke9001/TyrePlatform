@@ -163,6 +163,19 @@ const CASES = [
     expectFail: true,
   },
   {
+    name: 'url-string-then-comment',
+    file: 'url.ts',
+    content: `const u = "http:${C}example.test"; ${C} ${'previously'} slow\n`,
+    expectRule: 'change-narration',
+    expectFail: true,
+  },
+  {
+    name: 'ticket-before-todo',
+    file: 'todo-before.go',
+    content: `${C} TYRE-12 ${'TODO'}: retry\nfunc f() {}\n`,
+    expectFail: false,
+  },
+  {
     name: 'lone-em-dash-glyph',
     file: 'glyph.ts',
     content: `const a = "${String.fromCharCode(0x2014)}";\n`,
@@ -185,6 +198,10 @@ const TOUCHED = [
   ['i.ts', `const a = "https:${C}example.test/browse/${'TYRE'}-1"`, null],
   ['j.sh', `#!/usr/bin/env bash\n# ${many(39)}`, null],
   ['k.sh', `#!/usr/bin/env bash\n# ${many(41)}`, 'long-comment'],
+  ['l.tsx', `<input accept="image/*" />\n<p>${many(45)}</p>`, null],
+  ['m.go', `${C} TYRE-12 ${'TODO'}: retry`, null],
+  ['n.go', `${C} ${'TODO'} TYRE-1: retry, as ${'FR-INS'}-012 asks`, 'id-in-comment'],
+  ['o.go', `${C} amounts round 2 decimals, then Q4 totals`, null],
 ];
 
 const dir = mkdtempSync(join(tmpdir(), 'comment-style-'));
@@ -235,7 +252,9 @@ const put = (file, text) => {
   mkdirSync(dirname(join(repo, file)), { recursive: true });
   writeFileSync(join(repo, file), text + '\n');
 };
+let checked = 0;
 const expect = (name, r, rule) => {
+  checked++;
   const ok = rule ? r.status === 1 && r.stderr.includes(`[${rule}]`) : r.status === 0;
   if (!ok) fail(`${name}: expected ${rule ?? 'a pass'}, got exit ${r.status} ${r.stderr.trim()}`);
 };
@@ -254,8 +273,20 @@ try {
   put('base.go', `${C} An older comment (${'TYRE'}-1).\n${C} One more line.\nfunc f() {}`);
   expect('a line added to an old comment', run('--since', 'HEAD', 'base.go'), 'id-in-comment');
   const listed = run('--since', 'HEAD', '--list', 'base.go');
+  checked++;
   if (listed.status !== 0 || !listed.stdout.includes('base.go:1: An older comment')) fail(`--list: got exit ${listed.status} ${listed.stdout}`);
-  if (run('--since', 'no-such-ref').status === 0) fail('a missing ref passed');
+  const missing = run('--since', 'no-such-ref');
+  checked++;
+  if (missing.status !== 1 || !missing.stderr.includes('cannot compare with no-such-ref') || missing.stderr.includes('    at ')) {
+    fail(`a missing ref: got exit ${missing.status} ${missing.stderr}`);
+  }
+  mkdirSync(join(repo, 'sub'), { recursive: true });
+  put('sub/s.go', 'func s() {}');
+  git('add', 'sub/s.go');
+  git('commit', '-qm', 'sub');
+  put('sub/s.go', `${C} A new rule (${'FR-INS'}-012)\nfunc s() {}`);
+  const sub = spawnSync('node', [SCRIPT, '--since', 'HEAD', 's.go'], { cwd: join(repo, 'sub'), encoding: 'utf8' });
+  expect('a tracked file named from a subfolder', sub, 'id-in-comment');
 } finally {
   rmSync(repo, { recursive: true, force: true });
 }
@@ -264,4 +295,4 @@ if (failures) {
   console.error(`\n${failures} comment-style case(s) failed.`);
   process.exit(1);
 }
-console.log(`${CASES.length + TOUCHED.length + 4} comment-style cases passed.`);
+console.log(`${CASES.length + checked} comment-style cases passed.`);
