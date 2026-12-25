@@ -1837,15 +1837,37 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 21c. the mm per month slope is least squares in numeric, with no float in its body (TYRE-189, BR-ANL-001; as Second Fleet, rolled back)'
+\echo '== 21c. no function in app uses a float, and the mm per month slope is least squares in numeric (TYRE-189, BR-ANL-001; as Second Fleet, rolled back)'
+CREATE FUNCTION pg_temp.t21c_uses_float(p_definition text) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $fn$
+  SELECT regexp_replace(p_definition, $re$'([^']|'')*'|--[^\n]*|/\*([^*]|\*+[^*/])*\*+/$re$, ' ', 'g')
+         ~* '(\mfloat[48]?\M|\mdouble\s+precision\M|\mreal\M|\mregr_)'
+$fn$;
 DO $$
+DECLARE bad text; n int;
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_proc p
-              WHERE p.oid = 'app.wear_rate_mm_per_month(uuid)'::regprocedure
-                AND p.prosrc ~* '(regr_|float|double precision|\mreal\M)') THEN
-    RAISE EXCEPTION 'FAIL 21c: app.wear_rate_mm_per_month''s body names regr_slope or a float type';
+  SELECT string_agg(v.sample, ' | ') INTO bad
+    FROM (VALUES ('SELECT x::float8', true), ('v FLOAT;', true), ('v double  precision;', true),
+                 ('p_mm real', true), ('SELECT regr_slope(y, x)', true),
+                 ('SELECT ''it''''s''::text, x::float', true),
+                 (E'-- the driver''s day\nSELECT x::float4', true),
+                 ('/* a ''quote */ SELECT x::real', true),
+                 (E'SELECT 1 -- a real float\n', false), ('SELECT 1 /* a real * float **/', false),
+                 ('SELECT ''never a float''', false), ('SELECT really, floating', false)) v(sample, uses)
+   WHERE pg_temp.t21c_uses_float(v.sample) <> v.uses;
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 21c: the float check misreads: %', bad;
   END IF;
-  RAISE NOTICE 'PASS  21c app.wear_rate_mm_per_month''s body holds no float';
+  SELECT count(*), string_agg(p.oid::regprocedure::text, ', ') FILTER (WHERE pg_temp.t21c_uses_float(pg_get_functiondef(p.oid)))
+    INTO n, bad
+    FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace AND p.prokind IN ('f', 'p');
+  IF n = 0 THEN
+    RAISE EXCEPTION 'FAIL 21c: the sweep read no function';
+  END IF;
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 21c: a float type or a regr_ function in %; use numeric', bad;
+  END IF;
+  RAISE NOTICE 'PASS  21c none of the % functions in app uses a float', n;
 END $$;
 BEGIN;
 DO $$
@@ -13863,31 +13885,31 @@ SET search_path = app, pg_temp AS $fn$
    WHERE t.id = ANY (p_ids)
 $fn$;
 
-\echo '== 77a. the app login holds UPDATE on every app.tyre column but brand_pending, and a raw UPDATE of the flag is refused either way (000062)'
+\echo '== 77a. the app login updates only the listed columns of app.tyre, and a raw UPDATE of brand_pending is refused either way (000062)'
 DO $$
-DECLARE bad text; n int;
+DECLARE
+  may constant text[] := ARRAY[
+    'id', 'tenant_id', 'display_code', 'size_id', 'brand_id', 'pattern_id', 'status', 'retread_count',
+    'purchase_date', 'purchase_price', 'new_tread_mm', 'rand_per_mm', 'casing_value', 'state',
+    'current_depot_id', 'last_tread_mm', 'last_tread_at', 'created_at', 'cost_source', 'received_date',
+    'created_by', 'updated_at', 'updated_by', 'receipt_id'];
+  held text[]; extra text; missing text;
 BEGIN
-  SELECT count(*) INTO n FROM pg_attribute
-   WHERE attrelid = 'app.tyre'::regclass AND attnum > 0 AND NOT attisdropped
-     AND attname <> 'brand_pending';
-  IF n < 20 THEN
-    RAISE EXCEPTION 'FAIL 77a: app.tyre has only % columns besides brand_pending; the sweep would prove nothing', n;
+  held := ARRAY(SELECT a.attname::text FROM pg_attribute a
+                 WHERE a.attrelid = 'app.tyre'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+                   AND has_column_privilege(current_user, 'app.tyre', a.attname, 'UPDATE'));
+  extra := array_to_string(ARRAY(SELECT h FROM unnest(held) h WHERE h <> ALL (may) ORDER BY 1), ', ');
+  missing := array_to_string(ARRAY(SELECT m FROM unnest(may) m WHERE m <> ALL (held) ORDER BY 1), ', ');
+  IF extra <> '' THEN
+    RAISE EXCEPTION 'FAIL 77a: the app login can UPDATE app.tyre (%), which is not on this check''s list; revoke it, or list the column if a raw statement may change it', extra;
   END IF;
-  SELECT string_agg(a.attname, ', ' ORDER BY a.attnum) INTO bad
-    FROM pg_attribute a
-   WHERE a.attrelid = 'app.tyre'::regclass AND a.attnum > 0 AND NOT a.attisdropped
-     AND a.attname <> 'brand_pending'
-     AND NOT has_column_privilege(current_user, 'app.tyre', a.attname, 'UPDATE');
-  IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL 77a: the app login cannot UPDATE app.tyre %; the invoker functions that edit a tyre need every column but brand_pending', bad;
-  END IF;
-  IF has_column_privilege(current_user, 'app.tyre', 'brand_pending', 'UPDATE') THEN
-    RAISE EXCEPTION 'FAIL 77a: the app login can UPDATE app.tyre.brand_pending, so a raw statement clears a code nobody marked';
+  IF missing <> '' THEN
+    RAISE EXCEPTION 'FAIL 77a: the app login cannot UPDATE app.tyre (%), which this check lists', missing;
   END IF;
   IF has_table_privilege(current_user, 'app.tyre', 'UPDATE') THEN
     RAISE EXCEPTION 'FAIL 77a: the app login holds UPDATE on app.tyre at table level';
   END IF;
-  RAISE NOTICE 'PASS  77a the app login updates every app.tyre column but brand_pending';
+  RAISE NOTICE 'PASS  77a the app login updates only the listed columns of app.tyre';
 END $$;
 
 BEGIN;
@@ -14421,7 +14443,7 @@ BEGIN
   END IF;
   got := pg_temp.app_job_grant_faults();
   IF got IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL 80: app_job''s own grants in schema app are not EXECUTE on app.active_tenant_ids() alone, or a default privilege, role setting or parameter privilege names it: %', got;
+    RAISE EXCEPTION 'FAIL 80: app_job''s own grants in schema app are not EXECUTE on app.active_tenant_ids() alone, or a default privilege, role setting or parameter privilege names it: %. If a new grant is wanted, add it to want in pg_temp.app_job_grant_faults (db/tests/helpers.sql)', got;
   END IF;
   -- MEMBER counts every membership, even one granted without INHERIT or SET,
   -- which USAGE and SET would miss.
@@ -20176,14 +20198,25 @@ BEGIN
   IF n <> 1 THEN
     RAISE EXCEPTION 'FAIL 95a: app.queue_odometer_writers() is missing, a definer, unpinned or not a trigger function';
   END IF;
-  SELECT string_agg(t.tgname || ':' || t.tgenabled::text || ':' || p.proname, ' ' ORDER BY t.tgname) INTO got
-    FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-   WHERE t.tgrelid = 'app.vehicle_odometer_reading'::regclass AND NOT t.tgisinternal
-     AND (t.tgtype & 2) <> 0 AND (t.tgtype & 1) <> 0 AND (t.tgtype & 4) <> 0 AND (t.tgtype & 16) <> 0;
-  IF got IS DISTINCT FROM 'odometer_history_queued:O:queue_odometer_writers odometer_plausibility:O:check_odometer_plausible' THEN
-    RAISE EXCEPTION 'FAIL 95a: the BEFORE INSERT OR UPDATE row triggers on app.vehicle_odometer_reading fire as %', COALESCE(got, 'nothing');
+  SELECT string_agg(w.trigger_name, ', ') INTO got
+    FROM (VALUES ('odometer_history_queued', 'app.queue_odometer_writers()'),
+                 ('odometer_plausibility', 'app.check_odometer_plausible()')) w(trigger_name, function_name)
+   WHERE NOT EXISTS (
+     SELECT 1 FROM pg_trigger t
+      WHERE t.tgrelid = 'app.vehicle_odometer_reading'::regclass AND t.tgname = w.trigger_name
+        AND t.tgfoid = to_regprocedure(w.function_name) AND t.tgenabled IN ('O', 'A')
+        AND (t.tgtype & 23) = 23 AND t.tgqual IS NULL AND t.tgattr::text = '');
+  IF got IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 95a: on app.vehicle_odometer_reading, % is missing, is disabled, calls another function or does not fire before every row inserted or updated', got;
   END IF;
-  RAISE NOTICE 'PASS  95a odometer_history_queued is an enabled invoker trigger that fires before odometer_plausibility';
+  SELECT string_agg(t.tgname, ', ') INTO got
+    FROM pg_trigger t
+   WHERE t.tgrelid = 'app.vehicle_odometer_reading'::regclass AND NOT t.tgisinternal
+     AND (t.tgtype & 3) = 3 AND t.tgname > 'odometer_plausibility';
+  IF got IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 95a: % fires after odometer_plausibility, so it could write a reading nothing checked; name it to sort before', got;
+  END IF;
+  RAISE NOTICE 'PASS  95a odometer_history_queued is an enabled invoker trigger that fires before odometer_plausibility, which fires last';
 END $$;
 
 \echo '== 95b. an odometer reading writes its unit''s row and leaves it as it was but for the stamps, and files no audit entry (as BAC, rolled back)'

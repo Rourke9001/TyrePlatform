@@ -100,10 +100,9 @@ every `app.tyre` column but `brand_pending`, `receipt_id` included.
 
 ### tyre.brand_pending
 
-`app.tyre.brand_pending` is held by its grant (000062): `app_rw` holds `UPDATE`
-on every other column of `app.tyre`, so only `app.mark_code_on_sidewall`,
-running as `app_writer`, clears the flag, and section 77a fails until a new
-column has its own grant.
+`app.tyre.brand_pending` is held by its grant (000062): `app_rw` may not
+`UPDATE` it, so only `app.mark_code_on_sidewall`, running as `app_writer`,
+clears the flag.
 
 ### Two movements at one instant
 
