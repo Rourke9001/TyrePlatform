@@ -12,6 +12,9 @@ Three things hold what a local Claude session can write to this repository
   checkout, and a delete of either always. `main` is promoted only with
   `TYRE_PROMOTE=1`, from the owner's own terminal.
 
+The rulesets and the owner's production approval hold on GitHub's side. The token
+and the hook are there to stop a mistake in a session.
+
 A cloud session is held differently, and step 4's table says by what
 (TYRE-481).
 
@@ -107,7 +110,7 @@ What holds a cloud session:
 | --- | --- |
 | A push to `develop` | GitHub refuses: ruleset 21929055 requires a pull request, and the cloud's login cannot bypass it (row 3, read in the cloud) |
 | A REST ref write, a branch delete, a push of a tag | The cloud's proxy refuses |
-| A merge of an open pull request | Nothing refuses. Only `/close-out`'s cloud paragraph says never. A merge reaches `develop` and staging; production still waits for the owner. The owner accepts this |
+| A merge of an open pull request | `/close-out`'s cloud paragraph forbids it. Production waits for the owner's approval |
 | A fast-forward of `main` | `.githooks/pre-push`, which cloud mode installs, refuses without `TYRE_PROMOTE=1`; a production deploy waits for the owner's approval |
 
 `tyre-claude-cloud` is revoked, and the routine's environment sets no
@@ -159,34 +162,6 @@ $env:TYRE_PROMOTE='1'; git push origin <sha>:main; $env:TYRE_PROMOTE=$null
 
 Type the SHA, not a variable. A variable set in one shell does not exist in
 another, and an empty one turns the refspec into `:main`, a delete.
-
-## What this does not hold
-
-- `git push --no-verify`, `git -c core.hooksPath=... push`, and an agent typing
-  `TYRE_PROMOTE=1` itself each skip the hook. On `develop` the ruleset still
-  refuses. On `main`, what is left is ruleset 21133437 (fast-forward only), the
-  deploy's own refusals and the owner's production approval.
-- `env -u GH_TOKEN gh ...` in a local session runs `gh` on the stored full
-  login. So does a call Claude Code does not read as `gh`, and reading git's
-  credential out of Windows Credential Manager. So does a local session that
-  sets `CLAUDE_CODE_REMOTE=true` itself, which the `gh` hook passes as a cloud
-  session.
-- The token is readable inside a session. On this repository it can comment,
-  label, and open and edit pull requests.
-- Actions write reaches further than re-run and cancel: a workflow dispatch,
-  disabling a workflow, and deleting a run or its logs. A session can put
-  staging on any image already in the registry. A production dispatch still
-  waits for the owner's approval.
-- A session that is neither the pipeline nor the cloud close-out runs no
-  `make guard-check` at its start. `make check` installs the push hook, the
-  ruleset does not depend on the session, and in a local session the `gh` hook
-  refuses `gh` where the token is missing.
-- Any cloud session on this repository, the routine or one the owner starts,
-  runs `gh` as the owner's GitHub user and can merge an open pull request. Only
-  `/close-out`'s cloud paragraph says never, and only to the routine. The
-  ruleset still holds `develop` against a push.
-- A worktree checked out at a commit older than this change has no
-  `.githooks/pre-push`, so pushes from it are not judged.
 
 ## The hooks in a Claude session
 

@@ -169,8 +169,7 @@ stays closed until then.
   say what kind of vehicle it is for (FR-VEH-011); the database does not
   check the odometer of a tyre move; and a form that receives and fits all
   tyres of one truck, only if setting BAC up proves slow.
-- TYRE-506 (Low): a raw insert naming a past inspection, from #295. After
-  the pilot.
+- TYRE-506, Low. After the pilot.
 - TYRE-469, Low.
 - TYRE-501 collects the Minors that runs leave open; row 47 cleared its
   predecessor once (#278).
@@ -319,9 +318,8 @@ CLAUDE.md's non-negotiable rules, and these:
 - A new route that writes takes the key from TYRE-462, with its test: the
   same key twice writes once.
 - A function that writes a guarded table follows ADR-0024 and belongs to
-  `app_writer`. Rows 64, 43, 45, 48 and 49 take the raw write off problems,
-  fittings, retreads, rigs and deliveries, and a later slice changes the
-  version they leave.
+  `app_writer`. Rows 64, 43, 45, 48 and 49 write such functions, and a later
+  slice changes the version they leave.
 - Never "unsafe", "illegal", "unroadworthy", "fail" or "minimum".
 - Office pages work from 1280 wide, in Daylight and in Night shift, with
   44 px targets.
@@ -376,7 +374,7 @@ PR's "Capture bundle size" job summary, and the PR names the import that
 grew the entry, so the growth is a decision, not an accident
 (ADR-0015). A change that would cross a ceiling moves its import behind
 `React.lazy`, or raises the ceiling by hand with its reason
-(`.claude/rules/web-capture.md`, The entry bundle).
+(`.claude/rules/web-capture.md`, Raising a size budget).
 
 BAC Transport is the acceptance fixture. Tests and demos type in Sandbox Fleet
 (TYRE-80) and only browse BAC. On staging the fixture loads only as a

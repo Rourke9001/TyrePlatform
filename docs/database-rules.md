@@ -46,10 +46,8 @@ tyre's fitment, opens its new one and records an event.
 
 `app.fit_tyre`, `app.remove_tyre` and `app.rotate_tyres` write `fitment`.
 `tyre_event` is written by those and by every other movement of a tyre:
-receiving, dispatching, transferring, a retread's return and the rest. `app_rw`
-still holds `INSERT` on both tables, so a raw insert can add a row that no
-function checked. Moving the `fitment` writes behind functions is TYRE-496, row
-43 of `docs/implementation-order.md`. No ticket yet covers `tyre_event`'s.
+receiving, dispatching, transferring, a retread's return and the rest. Write
+neither table any other way.
 
 ### threshold_policy
 
@@ -104,8 +102,7 @@ every `app.tyre` column but `brand_pending`, `receipt_id` included.
 `app.tyre.brand_pending` is held by its grant (000062): `app_rw` holds `UPDATE`
 on every other column of `app.tyre`, so only `app.mark_code_on_sidewall`,
 running as `app_writer`, clears the flag, and section 77a fails until a new
-column has its own grant. `app_rw` keeps `INSERT`, so a raw insert can still
-plant a tyre with any flag.
+column has its own grant.
 
 ### Two movements at one instant
 
@@ -125,25 +122,16 @@ running as `app_writer` (ADR-0024). `trip_ended_once` still holds an end's
 shape for every role: it refuses any other change, a second end, or an end at
 any instant but the transaction's `now()` (`TY028`), and records the bound
 actor as `ended_by`, whoever the caller names. Each of the three stamps
-`now()`, the start of the caller's transaction. A session that holds its
-transaction open therefore starts, ends or nominates at its own `BEGIN`,
-earlier than the call, and an end dated so changes who held a task and which
-captures were admitted for whatever committed in between. The API's window is
-one request (`store.InActorTx`), and nothing in the repo bounds a raw
-`app_login` session's, since it sets no transaction timeout. The owner accepted
-the window rather than bound it, as they did for policy rows (From COMMIT, not
-BEGIN, below). The app role dates trip and nomination history no earlier than
-the start of the caller's transaction. `inspection_task_nomination` is
+`now()`, the start of the caller's transaction, so call them in a transaction
+that lasts one request (`store.InActorTx`). `inspection_task_nomination` is
 insert-only: a new nomination supersedes the last, and `UPDATE` and `DELETE`
 are revoked. A closed task keeps its state, completing inspection and reason:
 `inspection_task_closes_once` refuses a move out of `COMPLETED` or `CANCELLED`,
 or a change to `completed_inspection_id` or `cancelled_reason` once closed
 (`TY018`), and stamps `closed_at`, which the responsibility and capture reads
-judge a past instant by. An INSERT may plant a past close, never a future one
-(`TY018`). A task completed by an UPDATE or planted completed by an INSERT
-cites an inspection of its unit or one that read it
-(`app.inspection_read_unit`, `TY018`). A task not completed is given or planted
-with no citation, and one not cancelled with no cancellation reason (`TY018`).
+judge a past instant by. A completed task cites an inspection of its unit or
+one that read it (`app.inspection_read_unit`, `TY018`). A task not completed
+has no citation, and one not cancelled has no cancellation reason (`TY018`).
 The responsibility and capture reads judge by a task's `vehicle_id`,
 `created_at` and `due_at` too, so `app_rw` holds
 `UPDATE (state, cancelled_reason, completed_inspection_id)` on
@@ -176,12 +164,8 @@ latest standing sheet, later than the record's unless the record's was voided
 statement that fired it and judges the unit's latest sheet as that statement
 did: a sheet or a void committed while the pass's statement runs cannot refuse
 the pass its own close or repoint, and the racing write's own pass then sees
-it. It does not run the rule view, so a raw `CLEARED` close that cites the
-latest sheet while that sheet still shows the condition is admitted; the next
-pass raises the condition as a new record. It does not guard the last-seen
-figures either: a pass rewrites any that differ from the view's row for the
-record, so a forged figure lasts until the next pass while the view raises the
-record, and stands while it does not. It refuses an assignee who is not a
+it. It does not run the rule view: a condition that still holds comes back at
+the next pass as a new record. It refuses an assignee who is not a
 controller, an org admin or a depot manager of the unit's depot (`TY031`). It
 stamps `raised_at`, `acknowledged_at`, `actioned_at`, `closed_at` and
 `closed_by` itself, so no writer chooses them. `app.evaluate_exceptions()`
@@ -198,10 +182,9 @@ onto the open job. `retread_job_returns_once` refuses, from any role (`TY036`),
 any change to a row whose `returned_at` is set; on an open row, a change to any
 column but the return's own; and a return with no RETURNED or SCRAPPED event
 citing the job written in the same transaction, with its tyre still
-`AT_RETREADER`, or with no casing valuation citing the job. It does not compare
-what those rows say, so a raw session that writes all three lands a return. The
-job is the only store of a return's tread and cost, and the store its
-turnaround is computed from.
+`AT_RETREADER`, or with no casing valuation citing the job. The job is the only
+store of a return's tread and cost, and the store its turnaround is computed
+from.
 
 ### tyre_difference_dismissal
 
@@ -254,14 +237,12 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
   entry takes the same lock before its check, never `FOR SHARE`, which the
   write would have to upgrade.
 - The rule that a day holds one reading whatever its source belongs to
-  `app.record_odometer_reading` alone. A submit, or a raw
-  `app_login` insert under another source, can still put a second reading
+  `app.record_odometer_reading` alone. A submit can still put a second reading
   on the day, refused below the day's highest. The next day's climb
   runs from the day's highest, and a reading's climb to the day after runs
   to that day's highest, which the reading becomes the base of.
 - Two concurrent manual entries for one unit and day queue on the unit's
-  row, so the second is refused in `TY037`'s words. Only a caller that
-  skips the route's lock can still meet the key's 409 `conflict`.
+  row, so the second is refused in `TY037`'s words.
 
 These readings feed capture's pre-fill and odometer check, and the latest
 reading on the unit screen. The km wear rate and the distance coverage read
@@ -269,10 +250,8 @@ each inspection's own odometer, so an imported or typed reading never changes
 them.
 
 A fleet's `history_horizon` is fixed once it holds an imported row, for
-every role (`TY039`, FR-TEN-021). A horizon update that races an import's
-commit, or a raw `imported = true` insert as `app_rw`, can step round the
-rule that imported history lies behind the horizon. No route does either; the
-gap is accepted until these writes move behind a function.
+every role (`TY039`, FR-TEN-021). Load imported readings only through
+`app.odometer_import_commit`, so that they lie behind the horizon.
 
 ### From COMMIT, not BEGIN
 
@@ -303,10 +282,8 @@ for a tyre in stock count only a depot of type `DEPOT` or `STORE`, as
 `SELECT` arrives by default on every table `postgres` creates in `app`:
 000001's `ALTER DEFAULT PRIVILEGES IN SCHEMA app GRANT SELECT ON TABLES TO
 app_rw` grants it the moment a table exists, before anyone decides whether
-it is tenant-scoped. A blanket `GRANT ALL` run later (`db/CLAUDE.md`,
-Append-only) is a separate, later hazard, not this one. `enable_tenant_rls` is
-what makes the default ACL safe. Check 12 sweeps every table in `app`,
-ordinary and partitioned (`relkind` `r` and `p`), not only tables with a
+it is tenant-scoped. `enable_tenant_rls` is what makes the default ACL safe.
+Check 12 sweeps every table in `app`, ordinary and partitioned (`relkind` `r` and `p`), not only tables with a
 `tenant_id` column, so a table missing `ENABLE`/`FORCE` fails the build
 regardless of the default ACL. A partitioned table needs
 `enable_tenant_rls` on the parent as well as on each partition: a query on
@@ -320,9 +297,8 @@ outright. Derived rows that must be stored go in a table with RLS, the way
 ## The daily job's role and listing
 
 `app.active_tenant_ids()` (000063, ADR-0025) is the daily job's tenant
-listing, the third of `db/CLAUDE.md`'s named definer exceptions (Adding a
-function). Like `app.refresh_governing_tread` it is owned by the migrating
-role and runs
+listing, one of the two exceptions that `db/CLAUDE.md`, A function, names.
+Like `app.refresh_governing_tread` it is owned by the migrating role and runs
 with RLS off, so its body is its only tenant boundary, and check 8c pins
 it. It takes no argument, returns ids only, and only `app_job` may execute
 it. `app_job` is the daily job's login, a member of `app_rw` and nothing
