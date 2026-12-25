@@ -53,15 +53,18 @@ if jq -e '.permissions.allow | any(test("^mcp__Atlassian__"))' "$root/.claude/se
 if jq -e ".permissions.allow | $write_rule" "$root/.claude/settings.json" >/dev/null; then
   echo "FAIL: settings.json allows the connector's executeWrite or executeDestructive"; fails=$((fails + 1)); else
   echo "PASS: settings.json leaves the connector's executeWrite to ask"; fi
-tools_line=$(grep -m1 '^tools: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')
-lacking=$fails
-for server in mcp__claude_ai_Atlassian__ mcp__Atlassian__; do
-  for tool in getJiraIssue listJiraIssueComments searchConfluence getConfluenceContent; do
-    if [[ "$tools_line" =~ (^|[ ,])$server$tool(,|$) ]]; then :; else
-      echo "FAIL: plan-red-team's tools lack $server$tool"; fails=$((fails + 1)); fi
+# An agent that reads Jira must reach it in both kinds of session.
+for agent in plan-red-team verifier; do
+  tools_line=$(grep -m1 '^tools: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
+  lacking=$fails
+  for server in mcp__claude_ai_Atlassian__ mcp__Atlassian__; do
+    for tool in getJiraIssue listJiraIssueComments searchConfluence getConfluenceContent; do
+      if [[ "$tools_line" =~ (^|[ ,])$server$tool(,|$) ]]; then :; else
+        echo "FAIL: $agent's tools lack $server$tool"; fails=$((fails + 1)); fi
+    done
   done
+  [ "$fails" -ne "$lacking" ] || echo "PASS: $agent can read Jira and Confluence under both names"
 done
-[ "$fails" -ne "$lacking" ] || echo "PASS: plan-red-team can read Jira and Confluence under both names"
 # Effort sets how much the agent thinks and how many tool calls it makes. The
 # line outranks the level of the session that starts the agent, so the level
 # does not depend on the caller (TYRE-484). The red team and the three

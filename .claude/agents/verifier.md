@@ -1,7 +1,7 @@
 ---
 name: verifier
 description: Check raw review findings against the code, try to make them happen, and grade them. Use after a code review. Never edits code.
-tools: Read, Grep, Glob, Bash, Write, mcp__claude_ai_Atlassian__getJiraIssue, mcp__claude_ai_Atlassian__listJiraIssueComments, mcp__claude_ai_Atlassian__searchConfluence, mcp__claude_ai_Atlassian__getConfluenceContent
+tools: Read, Grep, Glob, Bash, Write, mcp__claude_ai_Atlassian__getJiraIssue, mcp__claude_ai_Atlassian__listJiraIssueComments, mcp__claude_ai_Atlassian__searchConfluence, mcp__claude_ai_Atlassian__getConfluenceContent, mcp__Atlassian__getJiraIssue, mcp__Atlassian__listJiraIssueComments, mcp__Atlassian__searchConfluence, mcp__Atlassian__getConfluenceContent
 model: opus
 effort: high
 ---
