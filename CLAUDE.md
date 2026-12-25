@@ -104,15 +104,13 @@ pipefail` is the way through), an edit to a migration already on
 restricted token. Without `jq` on `PATH` the first two let the call through.
 `docs/runbooks/github-access.md` has these, and what holds a merge and a push.
 
-**Comments.** `docs/comments.md` is the full standard. Comment *why*, never
-*what*, and never narrate a change or compare to the old code. **One constraint
-per comment, in a few lines, with its requirement ID** (`FR-VAL-006`, `CR-011`),
-so the code and the spec stay findable from each other. One rationale lives in
-one place; other files cite it. Measurements, rejected alternatives and
-cross-file storytelling go to `docs/lessons.md`, the ADR or the spec. `TODO`
-needs a ticket ID on the same line. Comments and user-facing strings follow
-`/unslop`: no em dashes, straight quotes, plain words. Run `/comment-audit` when
-closing out a branch. `db/migrations/000001_init.up.sql` shows the house style.
+**Comments.** `docs/comments.md` is the full standard. **Write no comment by
+default.** If you need to explain or excuse code, change the code; the standard
+lists the few things a comment may say. New comments carry no IDs: a test that
+proves a requirement starts its name with the ID, so `rg FR-FIT-016` finds it.
+`TODO` needs an open ticket on the same line. Comments and user-facing strings
+follow `/unslop`: no em dashes, straight quotes, plain words. Old comments are
+not a model. Run `/comment-audit` when closing out a branch (U353).
 
 ## Testing
 

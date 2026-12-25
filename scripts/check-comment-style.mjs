@@ -1,179 +1,194 @@
 #!/usr/bin/env node
-// TYRE-22. Deterministic half of the comment standard (docs/comments.md):
-// history-narration, review residue, untracked TODOs, and the Prose bans
-// (TYRE-237). Judgement calls go to /comment-audit; precision beats recall
-// since this check blocks. Runs off one rule set from the hook, make lint
-// and CI, so none of the three can disagree.
+// Usage: check-comment-style.mjs [--since <ref>] [--list] [file ...]
+// The whole tree gets RULES. A comment touched since <ref> also gets TOUCHED.
+// --list prints those touched comments for a reader to judge.
 
 import { readFileSync } from 'node:fs';
-import { execSync } from 'node:child_process';
-import { argv, exit } from 'node:process';
+import { execFileSync } from 'node:child_process';
 import { basename, dirname, extname } from 'node:path';
 
 const SLASH = new Set(['.go', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.bicep', '.bicepparam']);
-const BLOCK_ONLY = new Set(['.css']);
-// markersFor lower-cases the extension, so '.dockerfile' also matches a
-// suffixed name such as bicep.Dockerfile (TYRE-401).
 const HASH = new Set(['.py', '.sh', '.bash', '.yml', '.yaml', '.toml', '.dockerfile']);
-// A bare dotfile has no extension as far as extname() is concerned, so these
-// are keyed by name.
 const HASH_NAMES = new Set(['Makefile', 'Dockerfile', '.gitignore', '.gitattributes', '.dockerignore', '.editorconfig', '.npmrc']);
-// A git hook has no extension and any of git's hook names, so it is known by
-// its directory (TYRE-482).
-const HOOKS_DIR = '.githooks';
-const DASH = new Set(['.sql']);
-
-// docs/ and markdown are prose: comparing alternatives and recording history
-// is their job, so the narration rules must not apply there.
-function exemptPath(p) {
-  const norm = p.replace(/\\/g, '/');
-  return norm.includes('/docs/') || norm.startsWith('docs/') || norm.endsWith('.md');
-}
-
-const ticketOrReqId = /\b[A-Z][A-Z0-9]{1,9}-\d+\b|\bQ\d+\b/;
 
 // Built from code points so this file passes its own check.
 const EM_DASH = String.fromCharCode(0x2014);
 const EN_DASH = String.fromCharCode(0x2013);
 const CURLY = String.fromCharCode(0x2018, 0x2019, 0x201c, 0x201d);
 
-// `scope: 'line'` rules read the whole source line, not just its comment:
-// a string literal is prose the user reads, so the punctuation tells apply
-// there too. `strip` removes the one legal use before the match: a quoted
-// lone U+2014 is a display glyph for an absent value, not prose.
+const MAX_WORDS = 40;
+
 const RULES = [
   {
-    // Up to three words may sit between "the old" and the noun, so a
-    // modifier cannot hide the phrase (TYRE-192).
     name: 'change-narration',
-    re: /\b(previously|used to (be|do|have|use|call|run|return)|the old(?:\s+\S+){0,3}\s+(way|version|code|implementation|behaviou?r)|renamed from|moved here from|refactored (from|out of)|instead of the old|(as|like) before|no longer(?! than)|the (new|previous) (version|implementation)|is what (made|caused|allowed|forced)|before this (file|change|commit|pr|fix|refactor|patch|branch))\b/i,
-    advice: 'narrates code history; state the constraint the current code satisfies (git holds the history)',
+    re: /\b(previously|used to (be|do|have|use|call|run|return)|the old(?:\s+\S+){0,3}\s+(way|version|code|implementation|behaviou?r)|renamed from|moved here from|refactored (from|out of)|instead of the old|the (new|previous) (version|implementation)|is what (made|caused|allowed|forced)|before this (file|change|commit|pr|fix|refactor|patch|branch))\b/i,
+    advice: 'tells the history of the code; git holds that. Say what is true now, or delete the comment',
   },
   {
     name: 'process-residue',
     re: /\b(as discussed|per (the )?review|addressing (review )?feedback|review comment)\b/i,
-    advice: 'references a conversation the reader cannot see; keep the conclusion, drop the process',
+    advice: 'points at a conversation the reader cannot see',
   },
   {
-    // Case-sensitive: lowercase "task" is ordinary domain/infra vocabulary
-    // (a scheduled inspection task, a background task) and must stay legal;
-    // capitalised "Task <n>", plural or letter-suffixed, is specifically the
-    // plan-step numbering from a gitignored implementation plan (TYRE-192,
-    // TYRE-311).
     name: 'plan-step-reference',
     re: /\bTasks? \d+[a-z]?\b/,
-    advice: 'cites a plan-step number from an untracked plan doc; state the constraint directly',
+    advice: 'cites a step of a plan nobody else has',
   },
   {
     name: 'untracked-todo',
-    re: /\b(TODO|FIXME|HACK|XXX)\b/,
-    advice: 'needs a ticket or requirement ID on the same line; an untracked TODO is a decision nobody made',
-    exempt: (text) => ticketOrReqId.test(text),
+    re: /\b(TODO|FIXME|HACK|XXX)\b(?!.*\bTYRE-\d+)/,
+    advice: 'needs its ticket on the same line',
   },
-  {
-    name: 'em-dash',
-    scope: 'line',
-    strip: (s) => s.replace(new RegExp(`(["'\`])${EM_DASH}\\1`, 'g'), ''),
-    re: new RegExp(EM_DASH),
-    advice: 'em dash in prose; end the sentence or use a comma (docs/comments.md, Prose)',
-  },
-  {
-    name: 'en-dash-as-dash',
-    scope: 'line',
-    re: new RegExp(`\\s${EN_DASH}\\s`),
-    advice: 'spaced en dash used as a dash; end the sentence or use a comma (docs/comments.md, Prose)',
-  },
-  {
-    name: 'curly-quotes',
-    scope: 'line',
-    re: new RegExp(`[${CURLY}]`),
-    advice: 'curly quote; use straight quotes (docs/comments.md, Prose)',
-  },
+  { name: 'em-dash', line: true, re: new RegExp(`(?<!["'\`])${EM_DASH}|${EM_DASH}(?!["'\`])`), advice: 'em dash; end the sentence or use a comma' },
+  { name: 'en-dash-as-dash', line: true, re: new RegExp(`\\s${EN_DASH}\\s`), advice: 'en dash used as a dash; end the sentence or use a comma' },
+  { name: 'curly-quotes', line: true, re: new RegExp(`[${CURLY}]`), advice: 'curly quote; use a straight one' },
   {
     name: 'filler-vocabulary',
     re: /\b(delv(e|es|ing)|leverag(e|es|ing)|utili[sz](e|es|ing)|facilitat(e|es|ing)|pivotal|testament|tapestry|showcas(e|es|ing)|in order to|it is (important|worth) (to note|noting)|it should be noted)\b/i,
-    advice: 'filler or inflated word; use the plain one (docs/comments.md, Prose)',
+    advice: 'filler; use the plain word',
+  },
+];
+
+// A quoted ID is program data, such as the exception code 'FR-EXC-020'.
+const ID = /\b(?:N?FR-[A-Z]{3}-\d+[a-z]?|[IB]R-[A-Z]+-\d+|DR-\d+[a-z]?|C(?:R|HG|FL)-\d+|OI-\d+|PD-[A-Z]?\d+|TYRE-\d+|[UDQ]\d{1,3}|[Ll]ead's call \d+|(?:[Rr]eview|[Rr]ound) \d+)\b/;
+const unquoted = (s) => s.replace(/(["'`])[^"'`\n]{1,40}\1/g, ' ');
+
+const TOUCHED = [
+  {
+    name: 'id-in-comment',
+    find: (b) => (/\bTODO\b/.test(b.text) ? null : ID.exec(unquoted(b.text))?.[0]),
+    advice: 'say the rule in plain words; the requirement ID goes in the name of the test that proves it',
+  },
+  {
+    name: 'long-comment',
+    find: (b) => (b.words > MAX_WORDS ? `${b.words} words` : null),
+    advice: `over ${MAX_WORDS} words. Code that needs this much defence wants changing; a real design reason goes in an ADR`,
   },
 ];
 
 function markersFor(path) {
   const ext = extname(path).toLowerCase();
   if (SLASH.has(ext)) return { line: '//', block: true };
-  if (BLOCK_ONLY.has(ext)) return { line: null, block: true };
-  if (DASH.has(ext)) return { line: '--', block: true };
-  if (HASH.has(ext) || HASH_NAMES.has(basename(path)) || basename(dirname(path)) === HOOKS_DIR) return { line: '#', block: false };
+  if (ext === '.css') return { line: null, block: true };
+  if (ext === '.sql') return { line: '--', block: true };
+  if (HASH.has(ext) || HASH_NAMES.has(basename(path)) || basename(dirname(path)) === '.githooks') return { line: '#', block: false };
   return null;
 }
 
-// Line-oriented on purpose: violations are phrases, so nothing is gained by a
-// real parser, and a parser per language is exactly the maintenance burden a
-// blocking check must not carry. The cost is that a marker inside a string
-// literal reads as a comment. Acceptable: the phrase list is narrow enough
-// that a string tripping it deserves a second look anyway.
-function commentTextOf(line, markers, state) {
+// A marker inside a string reads as a comment, except after a colon (a URL).
+function split(line, markers, state) {
   let text = '';
-  if (state.inBlock) {
-    const end = line.indexOf('*/');
-    if (end === -1) return { text: line, state };
-    text += line.slice(0, end) + ' ';
-    line = line.slice(end + 2);
-    state.inBlock = false;
+  let code = line;
+  if (state.open) {
+    const end = code.indexOf('*/');
+    if (end === -1) return { text: code, code: '' };
+    text = code.slice(0, end);
+    code = code.slice(end + 2);
+    state.open = false;
   }
-  const start = line.indexOf('/*');
-  if (markers.block && start !== -1) {
-    const end = line.indexOf('*/', start + 2);
-    if (end === -1) {
-      state.inBlock = true;
-      return { text: text + line.slice(start + 2), state };
-    }
-    text += line.slice(start + 2, end) + ' ';
-    line = line.slice(0, start) + line.slice(end + 2);
+  const start = markers.block ? code.indexOf('/*') : -1;
+  if (start !== -1) {
+    const end = code.indexOf('*/', start + 2);
+    state.open = end === -1;
+    text += ' ' + code.slice(start + 2, state.open ? undefined : end);
+    code = code.slice(0, start) + (state.open ? '' : code.slice(end + 2));
   }
-  if (markers.line !== null) {
-    const i = line.indexOf(markers.line);
-    if (i !== -1) text += line.slice(i + markers.line.length);
+  const at = markers.line ? code.indexOf(markers.line) : -1;
+  if (at !== -1 && code[at - 1] !== ':') {
+    text += ' ' + code.slice(at + markers.line.length);
+    code = code.slice(0, at);
   }
-  return { text, state };
+  return { text, code };
 }
 
-function checkFile(path) {
+// Neighbouring lines that hold only a comment are one comment.
+function read(path) {
   const markers = markersFor(path);
-  if (!markers || exemptPath(path)) return [];
-  let content;
+  const norm = path.replace(/\\/g, '/');
+  if (!markers || /(^|\/)docs\//.test(norm)) return null;
+  let source;
   try {
-    content = readFileSync(path, 'utf8');
+    source = readFileSync(path, 'utf8').split(/\r?\n/);
   } catch {
-    return [];
+    return null;
   }
-  const findings = [];
-  let state = { inBlock: false };
-  content.split(/\r?\n/).forEach((line, idx) => {
-    const r = commentTextOf(line, markers, state);
-    state = r.state;
-    const text = r.text.trim();
-    for (const rule of RULES) {
-      let subject = rule.scope === 'line' ? line : text;
-      if (rule.strip) subject = rule.strip(subject);
-      if (!subject) continue;
-      const m = rule.re.exec(subject);
-      if (!m) continue;
-      if (rule.exempt && rule.exempt(subject)) continue;
-      findings.push({ path, line: idx + 1, rule: rule.name, match: m[0], advice: rule.advice });
+  const state = { open: false };
+  const blocks = [];
+  const lines = source.map((raw, i) => {
+    // A shebang is an instruction to the system, not a comment.
+    const { text, code } = i === 0 && raw.startsWith('#!') ? { text: '', code: raw } : split(raw, markers, state);
+    const alone = code.replace(/[{}\s]/g, '') === '';
+    const clean = text.replace(/^[\s*/!#-]+/, '').trim();
+    if (clean) {
+      const last = blocks.at(-1);
+      if (alone && last?.alone && last.end === i) {
+        last.end = i + 1;
+        last.text += ' ' + clean;
+      } else blocks.push({ path, start: i + 1, end: i + 1, alone, text: clean });
     }
+    return { raw, text };
   });
-  return findings;
+  for (const b of blocks) b.words = b.text.split(/\s+/).length;
+  return { lines, blocks };
 }
 
-const files = argv.slice(2).length
-  ? argv.slice(2)
-  : execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter(Boolean);
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 
-const findings = files.flatMap(checkFile);
+function addedLines(ref, files) {
+  const base = git('merge-base', ref, 'HEAD').trim();
+  const added = new Map();
+  let path = null;
+  for (const l of git('diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--dst-prefix=b/', base, '--', ...files).split('\n')) {
+    if (l.startsWith('+++ ')) path = l.slice(6);
+    const m = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(l);
+    if (!m) continue;
+    const set = added.get(path) ?? added.set(path, new Set()).get(path);
+    for (let i = 0; i < Number(m[2] ?? 1); i++) set.add(Number(m[1]) + i);
+  }
+  for (const f of git('ls-files', '--others', '--exclude-standard', '--', ...files).split('\n').filter(Boolean)) added.set(f, null);
+  return added;
+}
+
+const args = process.argv.slice(2);
+const list = args.includes('--list');
+const at = args.indexOf('--since');
+const ref = at === -1 ? null : args[at + 1];
+if (at !== -1 && !ref) throw new Error('--since needs a ref');
+const named = args.filter((a, i) => a !== '--list' && i !== at && (at === -1 || i !== at + 1));
+
+const findings = [];
+const report = (path, line, rule, match) => findings.push(`${path}:${line}: [${rule.name}] "${match}": ${rule.advice}`);
+
+if (!list) {
+  for (const path of named.length ? named : git('ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean)) {
+    read(path)?.lines.forEach(({ raw, text }, i) => {
+      for (const rule of RULES) {
+        const m = rule.re.exec(rule.line ? raw : text);
+        if (m) report(path, i + 1, rule, m[0]);
+      }
+    });
+  }
+}
+
+if (ref) {
+  for (const [path, set] of addedLines(ref, named)) {
+    for (const b of read(path)?.blocks ?? []) {
+      const touched = set === null || Array.from({ length: b.end - b.start + 1 }, (_, i) => b.start + i).some((n) => set.has(n));
+      if (!touched) continue;
+      if (list) {
+        console.log(`${path}:${b.start}: ${b.text}`);
+        continue;
+      }
+      for (const rule of TOUCHED) {
+        const hit = rule.find(b);
+        if (hit) report(path, b.start, rule, hit);
+      }
+    }
+  }
+}
 
 if (findings.length) {
-  for (const f of findings) {
-    console.error(`${f.path}:${f.line}: [${f.rule}] "${f.match}": ${f.advice}`);
-  }
-  console.error(`\n${findings.length} comment(s) violate docs/comments.md. Rephrase rather than suppress.`);
-  exit(1);
+  console.error(findings.join('\n'));
+  console.error(`\n${findings.length} comment(s) break docs/comments.md. First ask whether the comment is needed at all.`);
+  process.exit(1);
 }

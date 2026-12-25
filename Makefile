@@ -677,7 +677,7 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 	$(RUFF) format --check db/seeds
 	$(RUFF) check db/seeds
 	node scripts/check-comment-style.test.mjs
-	node scripts/check-comment-style.mjs
+	node scripts/check-comment-style.mjs --since origin/develop
 	node scripts/check-go-pins.mjs --self-test
 	node scripts/check-go-pins.mjs
 	node scripts/check-money-types.mjs --self-test
