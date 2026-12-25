@@ -282,9 +282,10 @@ With `Now:` empty, start the step after the last finished stage.
 
 ## In a cloud session
 
-The owner types `/pipeline TYRE-123` in a session on `develop`. Nothing that `make pipeline` sets
-holds there, so give every agent the model and effort in the table, and never run `az` or
-`terraform`.
+The owner types `/pipeline TYRE-123` in a session on `develop`, on the "TyrePlatform" cloud
+environment, whose setup script installs what the gates need. A job with a live step runs on the
+owner's PC instead. Nothing that `make pipeline` sets holds there, so give every agent the model
+and effort in the table, and never run `az` or `terraform`.
 
 - **Before Start:** the session begins on its own `claude/...` branch with a shallow clone.
   If `git rev-parse --is-shallow-repository` prints `true`, run `git fetch --unshallow origin`.
