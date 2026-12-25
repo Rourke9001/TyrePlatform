@@ -226,8 +226,7 @@ through `app.submit_inspection` (`TY003`–`TY007`) by forwarding them verbatim,
 and cans every other refusal.
 
 The plan is at `docs/superpowers/plans/2026-08-28-submit-refusal-contract.md`
-(gitignored per TYRE-128 decision 4), the design at
-`docs/superpowers/specs/2026-08-28-submit-refusal-contract-design.md`.
+(gitignored per TYRE-128 decision 4), and the decision is ADR-0012.
 
 Delivered on `TYRE-77-refusal-contract` as ADR-0012 plus two feature commits:
 
@@ -253,9 +252,8 @@ than to unpick from code. TYRE-83 sits directly on `POST /api/users` and
 cannot start before it exists.
 
 The plan is at `docs/superpowers/plans/2026-08-28-admin-write-surface.md`
-(gitignored per TYRE-128 decision 4), the design at
-`docs/superpowers/specs/2026-08-28-admin-write-surface-design.md`,
-the closing proof at `web/e2e/admin.spec.ts`. It covers **TYRE-81 only** — ten
+(gitignored per TYRE-128 decision 4), the decision is ADR-0013, and the
+closing proof is `web/e2e/admin.spec.ts`. It covers **TYRE-81 only** — ten
 tasks on branch `TYRE-81-admin-write-surface`, cut from `develop` @
 `3a3d6c2`. TYRE-83 gets its own plan now that this has landed.
 
@@ -361,14 +359,13 @@ first writes it, so slice 2 cannot be planned to executable detail before
 slice 1's writes exist — a full-B5 plan would be the abstract freeze this
 section warns against.
 
-- **Slice 1 — delivered 2026-09-01 (PR #39).** TYRE-88 → TYRE-87 → the
-  D12/D13 schema and TYRE-48's vocabulary → TYRE-91's register surface.
-  Plan at `docs/superpowers/plans/2026-09-01-b5-tyre-register.md` (gitignored
-  per TYRE-128 decision 4), design at
-  `docs/superpowers/specs/2026-09-01-b5-tyre-register-design.md`; branch
-  `TYRE-91-tyre-register`; migrations `000028`–`000031`; suite sections
-  36–39. TYRE-88, TYRE-87 and TYRE-91 closed with it; **TYRE-48** closed with
-  slice 2, which carries the retread paths it needed.
+- **Slice 1 — delivered 2026-09-01 (PR #39).** TYRE-88 → TYRE-87 → the D12/D13
+  schema and TYRE-48's vocabulary → TYRE-91's register surface. Plan at
+  `docs/superpowers/plans/2026-09-01-b5-tyre-register.md` (gitignored per
+  TYRE-128 decision 4); branch `TYRE-91-tyre-register`; migrations
+  `000028`–`000031`; suite sections 36–39. TYRE-88, TYRE-87 and TYRE-91 closed
+  with it; **TYRE-48** closed with slice 2, which carries the retread paths it
+  needed.
 
   **TYRE-87's actual sweep found eight offenders, not the ticket's seven** —
   the ticket's manual audit missed `reading`'s 3-uuid tuple. Final
@@ -394,15 +391,11 @@ section warns against.
   body for the full rulings.
 - **Slice 2 — plan after slice 1 merges, against the then-frozen
   vocabulary.** TYRE-92 with TYRE-93, then TYRE-94. It discharges TY009's
-  `submitStatus` deferral; TY008 never enters (below). Pick up here: read
-  slice 1's design doc §Out-of-scope table first — it names what was
-  deliberately deferred and to which ticket.
+  `submitStatus` deferral; TY008 never enters (below).
 
-  **Slice 2 — delivered 2026-09-03 (TYRE-92/93/94/48, PR #41).** Plan and
-  design at `docs/superpowers/plans/2026-09-01-b5-fitment-surface.md`
-  (gitignored per TYRE-128 decision 4) and
-  `docs/superpowers/specs/2026-09-01-b5-fitment-surface-design.md`; branch
-  `TYRE-92-fitment-surface`.
+  **Slice 2 — delivered 2026-09-03 (TYRE-92/93/94/48, PR #41).** Plan at
+  `docs/superpowers/plans/2026-09-01-b5-fitment-surface.md` (gitignored per
+  TYRE-128 decision 4); branch `TYRE-92-fitment-surface`.
 
   | Migration | What it does |
   |---|---|
@@ -427,14 +420,13 @@ section warns against.
 
   The web surface: the unit screen (`UnitDetail` — a data-driven plan view,
   fit, remove, rotate, edit and status), the register's dispatch and
-  return-to-stock actions, the retread queue, and the fleet-wide fitments
-  list, routed behind their capabilities per the corrected D7 (spec
-  correction, 2026-09-03). `web/e2e/fitments.spec.ts` is the proof: one
-  continuous, serial Playwright run against Sandbox Fleet that receives
-  stock, fits a trailer and a horse, rotates, removes, dispatches a casing
-  to the retreader, logs its return, then parks and disposes the unit —
-  every write this slice added, in one chain where each step reads what the
-  step before it wrote.
+  return-to-stock actions, the retread queue, and the fleet-wide fitments list,
+  routed behind their capabilities. `web/e2e/fitments.spec.ts` is the proof:
+  one continuous, serial Playwright run against Sandbox Fleet that receives
+  stock, fits a trailer and a horse, rotates, removes, dispatches a casing to
+  the retreader, logs its return, then parks and disposes the unit — every
+  write this slice added, in one chain where each step reads what the step
+  before it wrote.
 
   **Close-out review, 3 Sep 2026.** An independent five-lane review of PR
   #41 (with the rls-auditor and valuation-verifier on the database delta)
@@ -501,22 +493,21 @@ trigger, and with every SRS reference from FR-VEH-010 on. The Fleet tab is
 
 ### B6 — the rig-setup surface — **delivered**
 
-*Numbered B5 until 31 Aug 2026, when the asset flow took that slot.* Design:
-`docs/superpowers/specs/2026-09-03-b6-rig-setup-design.md`. It ran as four
-slices with a review-sweep remediation between the third and the fourth, each
-its own branch, PR and independent review; slice plans are gitignored under
-`docs/superpowers/plans/` (TYRE-128 decision 4).
+*Numbered B5 until 31 Aug 2026, when the asset flow took that slot.* It ran as
+four slices with a review-sweep remediation between the third and the fourth,
+each its own branch, PR and independent review; slice plans are gitignored
+under `docs/superpowers/plans/` (TYRE-128 decision 4).
 
 | Slice | Ticket | Landed |
 |---|---|---|
 | B6.1 | TYRE-72 — create and end a dated rig; the Rigs screen; carries TYRE-124 | PR #43, 3 Sep 2026 (migration 000037) |
-| B6.2 | TYRE-90 — the ad-hoc inspection task (FR-INS-051/052; spec U3) | PR #44, 5 Sep 2026 |
+| B6.2 | TYRE-90 — the ad-hoc inspection task (FR-INS-051/052) | PR #44, 5 Sep 2026 |
 | B6.3 | TYRE-101 — cross-unit rotation within a rig; carries TYRE-126, TYRE-127, TYRE-128 item 8 | PR #45, 5 Sep 2026 |
 | B6.3.5 | TYRE-143 sweep remediation R1–R4: TYRE-144/145/146 Critical plus the Important set the sweep named as blockers | PRs #47–#50, 6–7 Sep 2026 (migrations 000041–000043) |
 | B6.4 | TYRE-75 — reconcile reported composition into a dated rig change; closes TYRE-222 and TYRE-226 | PR #51, 9 Sep 2026 (migration 000044, suite section 58, SQLSTATE TY022) |
 
 TYRE-73, the in-transport lock, is not part of B6: the ticket says post-pilot
-and the board wins over this page (spec U1, 3 Sep 2026). Nothing in B6's
+and the board wins over this page (3 Sep 2026). Nothing in B6's
 schema forecloses it. The recurring schedule and daily task generator left B6
 at B6.2 as TYRE-133. B6.4's own residue is TYRE-229–236, all under TYRE-55.
 
@@ -527,8 +518,7 @@ browser or CI clock (`docs/lessons.md`, 2026-09-03).
 
 ### B7 - analytics and dashboard - **delivered**
 
-Cut 10 Sep 2026 on the owner's call. Design:
-`docs/superpowers/specs/2026-09-10-b7-analytics-dashboard-design.md`.
+Cut 10 Sep 2026 on the owner's call.
 
 | Slice | Tickets | State |
 |---|---|---|
@@ -551,7 +541,7 @@ permanent once real rows exist taken first. What merged, in order:
 | 29 Sep | [#83](https://github.com/Rourke9001/TyrePlatform/pull/83) | TYRE-259 with 348, migration 000050, suite sections 65 and 66. The definer chain's MIN() and latest-reading lookup name their tenant; the volume load went from 862 s to 248 s |
 | 30 Sep | [#87](https://github.com/Rourke9001/TyrePlatform/pull/87) | TYRE-239, the dashboard, with the chart half of TYRE-275. The capture entry budget rose once, from 135255 to 135877 gzip bytes (U84) |
 | 30 Sep | [#89](https://github.com/Rourke9001/TyrePlatform/pull/89) | TYRE-346 with 300: the definer's EXECUTE is revoked from PUBLIC and app_rw (migration 000051, suite section 67) |
-| 2 Oct | [#92](https://github.com/Rourke9001/TyrePlatform/pull/92), [#93](https://github.com/Rourke9001/TyrePlatform/pull/93), [#94](https://github.com/Rourke9001/TyrePlatform/pull/94) | Sign-in (TYRE-317, ADR-0016, spec `2026-09-30-b9-sign-in-design.md`): a bearer token validated in Go, the tenant as an Entra claim proven by the RLS lookup by `oid`, the dev header resolver compiled out, held inspections stamped with their driver. Migration 000052, suite section 68; TYRE-376 closed with it. The CIAM checks a, b, c and c2 passed on 2 Oct (comment 13468); the first staging sign-ins ran on 19 Oct (comments 13832 and 13836); TYRE-317 closed 21 Oct (U147 A1) |
+| 2 Oct | [#92](https://github.com/Rourke9001/TyrePlatform/pull/92), [#93](https://github.com/Rourke9001/TyrePlatform/pull/93), [#94](https://github.com/Rourke9001/TyrePlatform/pull/94) | Sign-in (TYRE-317, ADR-0016): a bearer token validated in Go, the tenant as an Entra claim proven by the RLS lookup by `oid`, the dev header resolver compiled out, held inspections stamped with their driver. Migration 000052, suite section 68; TYRE-376 closed with it. The CIAM checks a, b, c and c2 passed on 2 Oct (comment 13468); the first staging sign-ins ran on 19 Oct (comments 13832 and 13836); TYRE-317 closed 21 Oct (U147 A1) |
 | 9 Oct | #101 | TYRE-396, U111 B: renewal keeps the driver (overtook 382) |
 | 11 Oct | [#105](https://github.com/Rourke9001/TyrePlatform/pull/105) | Staging (TYRE-79 with 368 and 53, ADR-0017): staging deploys from `develop` through CI, and `docs/runbooks/environment-release.md` brings an environment up and migrates it |
 | 13 Oct | [#110](https://github.com/Rourke9001/TyrePlatform/pull/110) | TYRE-318 with 370, 421 and 422 (migration 000053), the first ticket through `make pipeline` (TYRE-412, ADR-0018): `GET /api/tyre-catalogue` and the Receive pickers; `receive_tyres` refuses a tyre it cannot rate |

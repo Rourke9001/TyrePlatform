@@ -41,8 +41,9 @@ that runs after a write. Never use it to avoid a capability check.
 - Hidden money is `null`, and the body carries `moneyVisible`. Never `0`.
 - A figure comes from a SQL column. If you are adding, dividing or comparing against a
   threshold in Go, move it to SQL.
-- Limit text by characters (`utf8.RuneCountInString`), the same way the database and the
-  web do, not by `len`.
+- An open tab or an installed app runs the old web code until it reloads. Add a new
+  response field and keep the old one for a release.
+- Limit text by characters (`utf8.RuneCountInString`), as the database and web do.
 - Text bound for a SQL cast goes through `castableUUID`, `isISODate` or a parse into a type
   no wider than the cast's (`int32` for `int4`). A new shape joins the agreement tests
   beside `TestDateChecksAgreeWithTheCast`.
@@ -67,9 +68,8 @@ and never an error's text.
 ## Go
 
 - Wrap errors with what was being done: `fmt.Errorf("fetching vehicle %s: %w", id, err)`.
-- Log with the request's context. A failure line carries `store.FailureAttrs(err)`, never the
-  error's own text, which can hold a person's name.
-- Define an interface where it is used.
+- Log with the request's context. A failure line carries `store.FailureAttrs(err)`, never
+  the error's own text, which can hold a person's name.
 - Tests are table-driven with `testify/require`, against a real Postgres. Run them with
   `make api-test`. A bare `go test` skips every database test and still prints `ok`.
 - See a new test fail with the feature removed, and check that a control's own figure is

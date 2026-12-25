@@ -1,14 +1,12 @@
 # Provision a tenant
 
-The owner's procedure for a new fleet, from the TYRE-374 design
-(`docs/superpowers/specs/2026-10-17-tenant-provisioning-design.md`). It takes
-a platform admin from an empty provisioning file to an ACTIVE tenant whose
-first ORG_ADMIN can be linked through `provision-a-user.md`. A tenant is
-provisioned from configuration only, under a fresh id (U92), and a platform
-admin makes it ACTIVE by hand once its reference data and configuration are
-in place, before its first ORG_ADMIN is linked (TYRE-387, option A). No
-route or screen creates a tenant (Appendix H.1), so every step here is an
-owner action.
+The owner's procedure for a new fleet (TYRE-374). It takes a platform admin
+from an empty provisioning file to an ACTIVE tenant whose first ORG_ADMIN can
+be linked through `provision-a-user.md`. A tenant is provisioned from
+configuration only, under a fresh id (U92), and a platform admin makes it
+ACTIVE by hand once its reference data and configuration are in place, before
+its first ORG_ADMIN is linked (TYRE-387, option A). No route or screen creates
+a tenant (Appendix H.1), so every step here is an owner action.
 
 Staging holds Sandbox Fleet and the demonstration tenant only (U116). The
 pilot tenant is provisioned in production (TYRE-397), never on staging. The
@@ -63,10 +61,10 @@ environment.
 ## 1. Fill in the provisioning file
 
 Copy `db/seeds/provision_template.json` and fill it in with the policy the
-client confirmed against the platform's defaults (onboarding step 1 of the
-design) and the consent records from the agreement the client signed. For
-Sandbox Fleet, state `"platform_owned": true` and leave `consent` out
-(U138). **The file** below says what each field takes.
+client confirmed against the platform's defaults and the consent records from
+the agreement the client signed. For Sandbox Fleet, state
+`"platform_owned": true` and leave `consent` out (U138). **The file** below
+says what each field takes.
 
 Name it `<subdomain>.tenant.json` and keep it in a folder outside the
 repository. The repository ignores that name as a second guard, but the

@@ -1,11 +1,9 @@
 # Provision a person for sign-in
 
-The sign-in design's runbook
-(`docs/superpowers/specs/2026-09-30-b9-sign-in-design.md`, section 5;
-ADR-0016). Checks a, b, c and c2 on TYRE-317 passed on 2 Oct 2026 (comment
-13468), and the values they proved are written in below. Every step is an
-owner action: CI cannot reach the Entra tenant, and the app cannot write the
-link.
+How a person is given a sign-in (ADR-0016). Checks a, b, c and c2 on TYRE-317
+passed on 2 Oct 2026 (comment 13468), and the values they proved are written in
+below. Every step is an owner action: CI cannot reach the Entra tenant, and the
+app cannot write the link.
 
 ## Before any SQL
 

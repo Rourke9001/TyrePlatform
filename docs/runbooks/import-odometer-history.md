@@ -1,11 +1,10 @@
 # Import a tenant's odometer history
 
-The tech team's procedure for staging and the pilot, from the TYRE-322
-design (`docs/superpowers/specs/2026-12-11-odometer-import-and-entry-design.md`).
-It loads the odometer readings a tenant's keyed inspection sheets record for
-the days before the tenant went live, so capture's pre-fill and odometer
-check have a history to work from (FR-IMP-014 as amended, U293). Every row
-loads as `IMPORT`, `imported`, with no `created_by`.
+The tech team's procedure for staging and the pilot (TYRE-322). It loads the
+odometer readings a tenant's keyed inspection sheets record for the days before
+the tenant went live, so capture's pre-fill and odometer check have a history
+to work from (FR-IMP-014 as amended, U293). Every row loads as `IMPORT`,
+`imported`, with no `created_by`.
 
 The tenant keys each sheet once, into the per-position template TYRE-453
 loads its position readings from. This import reads three of its columns,
@@ -178,7 +177,6 @@ nothing: every reading is already on record.
 ## Not covered here
 
 - Correcting a reading the checks accepted. The history is written once
-  (DR-018), and a compensating record is a decision of its own (spec,
-  Non-goals).
+  (DR-018). Withdrawing one is TYRE-504.
 - Position readings from the same sheets: TYRE-453.
 - Vehicle and tyre import: TYRE-454.

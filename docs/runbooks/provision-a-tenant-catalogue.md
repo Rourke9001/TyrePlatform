@@ -1,11 +1,10 @@
 # Provision a tenant's tyre catalogue
 
-The owner's procedure for staging and the pilot, from the TYRE-369 design
-(`docs/superpowers/specs/2026-10-15-tenant-catalogue-provisioning-design.md`).
-It gives a tenant the platform catalogue of sizes, brands and patterns, then
-loads the tenant's own file of sizes, brands, patterns, per-size casing
-estimates and price list. No route or screen writes these rows yet
-(TYRE-417 adds editing in the app), so every step here is an owner action.
+The owner's procedure for staging and the pilot (TYRE-369). It gives a tenant
+the platform catalogue of sizes, brands and patterns, then loads the tenant's
+own file of sizes, brands, patterns, per-size casing estimates and price list.
+No route or screen writes these rows yet (TYRE-417 adds editing in the app), so
+every step here is an owner action.
 
 It starts once the tenant row exists. Creating the tenant, and the rest of
 what a new tenant needs, is `provision-a-tenant.md`, which runs this
@@ -101,7 +100,7 @@ Each copy records the platform entry it came from in
 A refusal that starts `this fleet already has its own` names rows the
 fleet added under a platform entry's name before it was seeded. The seed
 never adopts such a row and never merges two by name: `ROLLBACK;` and take
-the names to the owner, who decides what happens to them (spec D4).
+the names to the owner, who decides what happens to them.
 
 ## 3. Load the tenant's file
 

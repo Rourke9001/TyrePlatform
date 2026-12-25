@@ -19,6 +19,16 @@ U251), so a submitted reading cannot gain a measurement, nor a submitted
 capture a warning or an absent spare. Correcting a capture is
 `app.void_inspection` and a new capture.
 
+`app.inspection.vehicle_id` is the unit the capture was opened for, and each
+reading names its own unit. To ask whether an inspection read a unit, use
+`app.inspection_read_unit`; for a unit's newest one, use
+`app.v_latest_unit_inspection`.
+
+A reading flagged "Not the tyre I expected" keeps the tyre the phone showed,
+and the flag only adds a warning beside it. The rules in `app.v_exception`
+that judge one tyre skip a reading with no tyre, so storing a flagged reading
+without one would hide a worn or damaged tyre.
+
 ### fitment and tyre_event
 
 `tyre_event` is append-only by its grants: `app_rw` holds no `UPDATE` or
@@ -91,12 +101,11 @@ every `app.tyre` column but `brand_pending`, `receipt_id` included.
 
 ### tyre.brand_pending
 
-`app.tyre.brand_pending` is held by its grant (000062): `app_rw` holds
-`UPDATE` on every other column of `app.tyre`, so only
-`app.mark_code_on_sidewall`, running as `app_writer`, clears the flag, and
-section 77a fails until a new column has its own grant. `app_rw` keeps
-`INSERT`, so a raw insert can still plant a tyre with any flag (TYRE-99
-spec, Non-goals).
+`app.tyre.brand_pending` is held by its grant (000062): `app_rw` holds `UPDATE`
+on every other column of `app.tyre`, so only `app.mark_code_on_sidewall`,
+running as `app_writer`, clears the flag, and section 77a fails until a new
+column has its own grant. `app_rw` keeps `INSERT`, so a raw insert can still
+plant a tyre with any flag.
 
 ### Two movements at one instant
 
@@ -111,38 +120,41 @@ at one instant is later when one transaction wrote both.
 
 A trip ends once (000060). `app_rw` holds neither `INSERT` nor `UPDATE` on
 `app.trip` and no `INSERT` on `app.inspection_task_nomination` (000061), so
-`app.start_trip`, `app.end_trip` and `app.nominate_for_task` are the
-writers, running as `app_writer` (ADR-0024). `trip_ended_once` still holds an
-end's shape for every role: it refuses any other change, a second end, or an
-end at any instant but the transaction's `now()` (`TY028`), and records the
-bound actor as `ended_by`, whoever the caller names.
-Each of the three stamps `now()`, the start of the caller's transaction. A
-session that holds its transaction open therefore starts, ends or nominates
-at its own `BEGIN`, earlier than the call, and an end dated so changes who
-held a task and which captures were admitted for whatever committed in
-between. The API's window is one request (`store.InActorTx`), and nothing in
-the repo bounds a raw `app_login` session's, since it sets no transaction
-timeout. The owner accepted the window rather than bound it, as U131 did
-for policy rows (U218, 16 Nov 2026). The app role dates trip and nomination
-history no earlier than the start of the caller's transaction.
-`inspection_task_nomination` is insert-only: a new nomination supersedes the
-last, and `UPDATE` and `DELETE` are revoked. A closed task keeps its state,
-completing inspection and reason: `inspection_task_closes_once` refuses a
-move out of `COMPLETED` or `CANCELLED`, or a change to
-`completed_inspection_id` or `cancelled_reason` once closed (`TY018`), and
-stamps `closed_at`, which the responsibility and capture reads judge a past
-instant by. An INSERT may plant a past close,
-never a future one (`TY018`). A task completed by an UPDATE or planted
-completed by an INSERT cites an inspection of its unit or one that read it
-(`app.inspection_read_unit`, `TY018`). A task not completed is given or
-planted with no citation, and one not cancelled with no cancellation reason
-(`TY018`). The responsibility and capture reads
-judge by a task's `vehicle_id`, `created_at` and `due_at` too, so `app_rw`
-holds `UPDATE (state, cancelled_reason, completed_inspection_id)` on
+`app.start_trip`, `app.end_trip` and `app.nominate_for_task` are the writers,
+running as `app_writer` (ADR-0024). `trip_ended_once` still holds an end's
+shape for every role: it refuses any other change, a second end, or an end at
+any instant but the transaction's `now()` (`TY028`), and records the bound
+actor as `ended_by`, whoever the caller names. Each of the three stamps
+`now()`, the start of the caller's transaction. A session that holds its
+transaction open therefore starts, ends or nominates at its own `BEGIN`,
+earlier than the call, and an end dated so changes who held a task and which
+captures were admitted for whatever committed in between. The API's window is
+one request (`store.InActorTx`), and nothing in the repo bounds a raw
+`app_login` session's, since it sets no transaction timeout. The owner accepted
+the window rather than bound it, as U131 did for policy rows (U218, 16 Nov
+2026). The app role dates trip and nomination history no earlier than the start
+of the caller's transaction. `inspection_task_nomination` is insert-only: a new
+nomination supersedes the last, and `UPDATE` and `DELETE` are revoked. A closed
+task keeps its state, completing inspection and reason:
+`inspection_task_closes_once` refuses a move out of `COMPLETED` or `CANCELLED`,
+or a change to `completed_inspection_id` or `cancelled_reason` once closed
+(`TY018`), and stamps `closed_at`, which the responsibility and capture reads
+judge a past instant by. An INSERT may plant a past close, never a future one
+(`TY018`). A task completed by an UPDATE or planted completed by an INSERT
+cites an inspection of its unit or one that read it
+(`app.inspection_read_unit`, `TY018`). A task not completed is given or planted
+with no citation, and one not cancelled with no cancellation reason (`TY018`).
+The responsibility and capture reads judge by a task's `vehicle_id`,
+`created_at` and `due_at` too, so `app_rw` holds
+`UPDATE (state, cancelled_reason, completed_inspection_id)` on
 `inspection_task` only.
-`vehicle_driver` is the history of assignments before trips, with
-`INSERT`, `UPDATE` and `DELETE` revoked, and nothing reads it for a
-decision.
+
+`app.trip.combination_id` is the rig as it stood when the trip started. A rig
+can change during a trip, so read the truck's open rig at the instant in
+question, never this column.
+
+`vehicle_driver` is the history of assignments before trips, with `INSERT`,
+`UPDATE` and `DELETE` revoked, and nothing reads it for a decision.
 
 ### exception
 
@@ -151,36 +163,32 @@ An exception record moves forward once (000068, ADR-0027). `app_rw` holds
 close's reason and citations) and on the ones the pass refreshes (the
 inspection last seen on, its instant, the measure and threshold, and the
 detail); where and from what the record was raised are outside the grant.
-`exception_moves_once` refuses a move its state does not allow, any change
-to a closed record, a note or a close's reason written outside its move, a
-close by hand with no note or no one bound, a system close whose reason
-does not hold against the facts it reads (the rule still on, the
-inspection not voided, the tyre still at its position, a cited event that
-is not the one, or a cited inspection that fails
-`app.inspection_clears_exception`: not the unit's latest standing sheet,
-not later than the record's, or not a reading of what the rule asks), and
-a change of the inspection last seen on to anything but the unit's latest
-standing sheet, later than the record's unless the record's was voided
-(`TY030`). The guard
-is `STABLE`, so it reads under the snapshot of the statement that fired it
-and judges the unit's latest sheet as that statement did: a sheet or a void
-committed while the pass's statement runs cannot refuse the pass its own
-close or repoint, and the racing write's own pass then sees it (CR2-1). It
-does not run the rule view, so a raw `CLEARED` close that cites the latest
-sheet while that sheet still shows the condition is admitted; the next pass
-raises the condition as a new record (spec, lead's call 18; U266). It does
-not guard the last-seen figures either: a pass rewrites any that differ
-from the view's row for the record, so a forged figure lasts until the
-next pass while the view raises the record, and stands while it does not
-(D2 C6). It
-refuses an assignee who is not a controller, an org admin or a depot
-manager of the unit's depot (`TY031`).
-It stamps `raised_at`, `acknowledged_at`, `actioned_at`, `closed_at` and
+`exception_moves_once` refuses a move its state does not allow, any change to a
+closed record, a note or a close's reason written outside its move, a close by
+hand with no note or no one bound, a system close whose reason does not hold
+against the facts it reads (the rule still on, the inspection not voided, the
+tyre still at its position, a cited event that is not the one, or a cited
+inspection that fails `app.inspection_clears_exception`: not the unit's latest
+standing sheet, not later than the record's, or not a reading of what the rule
+asks), and a change of the inspection last seen on to anything but the unit's
+latest standing sheet, later than the record's unless the record's was voided
+(`TY030`). The guard is `STABLE`, so it reads under the snapshot of the
+statement that fired it and judges the unit's latest sheet as that statement
+did: a sheet or a void committed while the pass's statement runs cannot refuse
+the pass its own close or repoint, and the racing write's own pass then sees
+it. It does not run the rule view, so a raw `CLEARED` close that cites the
+latest sheet while that sheet still shows the condition is admitted; the next
+pass raises the condition as a new record. It does not guard the last-seen
+figures either: a pass rewrites any that differ from the view's row for the
+record, so a forged figure lasts until the next pass while the view raises the
+record, and stands while it does not. It refuses an assignee who is not a
+controller, an org admin or a depot manager of the unit's depot (`TY031`). It
+stamps `raised_at`, `acknowledged_at`, `actioned_at`, `closed_at` and
 `closed_by` itself, so no writer chooses them. `app.evaluate_exceptions()`
-closes, refreshes and raises against `app.v_exception` for the bound fleet,
-one pass at a time per fleet under advisory lock class 243 (the daily job
-takes 371 first). The record's timeline is its `app.audit_log` rows,
-written by `exception_audited`.
+closes, refreshes and raises against `app.v_exception` for the bound fleet, one
+pass at a time per fleet under advisory lock class 243 (the daily job takes 371
+first). The record's timeline is its `app.audit_log` rows, written by
+`exception_audited`.
 
 ### retread_job
 
@@ -257,6 +265,11 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
   row, so the second is refused in `TY037`'s words. Only a caller that
   skips the route's lock can still meet the key's 409 `conflict`.
 
+These readings feed capture's pre-fill and odometer check, and the latest
+reading on the unit screen. The km wear rate and the distance coverage read
+each inspection's own odometer, so an imported or typed reading never changes
+them.
+
 A fleet's `history_horizon` is fixed once it holds an imported row, for
 every role (`TY039`, FR-TEN-021). A horizon update that races an import's
 commit, or a raw `imported = true` insert as `app_rw`, can step round the
@@ -278,6 +291,15 @@ transaction can see the tenant before it commits (TYRE-374). A
 commit-time check against `clock_timestamp()` would close the gap but
 refuses `DEFAULT now()` rows; it waits for the first route that writes
 policy rows.
+
+## Where a tyre is
+
+`app.tyre.current_depot_id` is the last depot recorded for a tyre, not always
+where the tyre is. A scrapped, sold or lost tyre keeps the depot it left from,
+and a tyre returned to stock with no depot named keeps the breakdown
+supplier's. To show or filter by a tyre's place, leave out disposed tyres, and
+for a tyre in stock count only a depot of type `DEPOT` or `STORE`, as
+`listTyres` does.
 
 ## The default grants
 

@@ -345,10 +345,9 @@ and 7 are not. Each later part launches the same key again.
 ## The Tread rework (epic TYRE-443)
 
 Every route moved to Tread in #151 to #154 (U156, 26 Oct 2026);
-`docs/delivery-history.md` records the stack. The design spec is
-`docs/superpowers/specs/2026-10-26-tread-frontend-design.md`, ADR-0020
-holds the capture rulings and the navigation rule, and ADR-0022 the
-frontend layers. The epic stays open for:
+`docs/delivery-history.md` records the stack. ADR-0020 holds the capture
+rulings and the navigation rule, and ADR-0022 the frontend layers. The epic
+stays open for:
 
 - The office redesign, above. It closes with slice 20.
 - TYRE-449, after the pilot.
@@ -392,7 +391,9 @@ tenant, created at TYRE-321's live onboarding (U139).
 Safari. TYRE-381's sign-in on a weak signal (comment 14137); TYRE-154's
 install checks (#234, closed on 20 Nov with them owed, comment 14331); and
 #282's photo button, which opens the camera, with a submit that goes
-through while an upload is pending (TYRE-448 comment 14573). The staging
+through while an upload is pending (TYRE-448 comment 14573). If the button
+does not open the camera, look first at `camera=()` in the
+`Permissions-Policy` header (`web/staticwebapp.config.json`). The staging
 release log on Confluence page 10682399 stops at 000074 (v25); staging
 itself is at 000081, migrated by its own deploys (#275, U280); production
 took the same commit on 14 Dec (TYRE-321 comment 14717).

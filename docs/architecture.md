@@ -77,6 +77,9 @@ load-bearing for three reasons:
    because `UPDATE` and `DELETE` are *revoked* from the app role. That is a
    property of the database, not a convention someone can quietly break.
 
+`app.v_estate_valuation` splits the fleet's value by operating group for today
+only. A unit holds only its present group, so a past date has no such split.
+
 So: **if it is a rule about tyres, it goes in SQL with a test in `db/tests/`.
 If it is about HTTP, auth, or moving bytes, it goes in Go.**
 

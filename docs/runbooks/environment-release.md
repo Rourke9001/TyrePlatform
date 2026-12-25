@@ -1,9 +1,7 @@
 # Release an environment
 
-The owner's runbook for both environments: staging (TYRE-368 and TYRE-79,
-spec `docs/superpowers/specs/2026-10-09-staging-deploy-path-design.md`,
-section 4) and production (TYRE-397, spec
-`docs/superpowers/specs/2026-10-19-production-environment-design.md`).
+The owner's runbook for both environments, staging (TYRE-368 and TYRE-79) and
+production (TYRE-397). ADR-0017 and ADR-0028 say why they are built this way.
 `ENV` names the environment in every command: `staging` or `prod`. Every
 `az` write here is the owner's. CI never runs these.
 
@@ -244,9 +242,7 @@ prints anything, stop.
    - Rule 4 or 5: there is no grant to remove. The check could not read what
      it needs to prove the vault clean, and a check that cannot see is not
      weakened to pass. Post the log as a comment on the Jira ticket of the
-     work in hand (spec
-     `docs/superpowers/specs/2026-11-19-deploy-role-check-and-identity-hardening-design.md`,
-     section 7).
+     work in hand.
 
    After every platform apply, list the deploy identity's own roles too:
 
@@ -367,26 +363,23 @@ Done on 20 Oct 2026 (TYRE-435 comments 13861 and 13865). The steps stay
 as the record of how a vault split reaches a running environment, and they
 are not run again.
 
-Staging's API moves to `kv-tyre-api-staging` around the TYRE-435 merge
-(spec `docs/superpowers/specs/2026-10-19-api-own-vault-design.md`,
-section 4.2). Every merge to `develop` applies `infra/app.bicep`, and from
-that merge on it names the new vault. So the vault, its grant and its
-secret exist, and the API identity has read the secret from the new vault,
-before the merge. The old grant goes only after the merge's deploy is
-green: until then it keeps any other deploy to staging working. The branch,
-`TYRE-435-scope-api-vault-grant`, adds no migration. Its PR stays a draft
-until steps 0 to 2 are done.
+Staging's API moves to `kv-tyre-api-staging` around the TYRE-435 merge. Every
+merge to `develop` applies `infra/app.bicep`, and from that merge on it names
+the new vault. So the vault, its grant and its secret exist, and the API
+identity has read the secret from the new vault, before the merge. The old
+grant goes only after the merge's deploy is green: until then it keeps any
+other deploy to staging working. The branch, `TYRE-435-scope-api-vault-grant`,
+adds no migration. Its PR stays a draft until steps 0 to 2 are done.
 
-0. **Staging's first apply after TYRE-397**, from `develop` as it stood
-   before the TYRE-435 merge, if it has not run. Its what-if was read
-   against a baseline from the parent of TYRE-397's spec commit, in that
-   template's own form (`-f infra/platform.bicep -p env=$ENV ...`), and the
-   two runs differed only in the Modify of `blobServices/default`. It has
-   run when
+0. **Staging's first apply after TYRE-397**, from `develop` as it stood before
+   the TYRE-435 merge, if it has not run. Its what-if was read against a
+   baseline from before TYRE-397's branch, in that template's own form
+   (`-f infra/platform.bicep -p env=$ENV ...`), and the two runs differed only
+   in the Modify of `blobServices/default`. It has run when
    `az storage account blob-service-properties show --account-name sttyre$ENV -g $RG --query isVersioningEnabled -o tsv`
-   prints `true`. If it runs, its role listing shows two rows here:
-   `AcrPull` on `crtyrestaging` and `Key Vault Secrets User` on
-   `kv-tyre-staging`. Any other row stops.
+   prints `true`. If it runs, its role listing shows two rows here: `AcrPull`
+   on `crtyrestaging` and `Key Vault Secrets User` on `kv-tyre-staging`. Any
+   other row stops.
 
 1. **Apply from the branch**, once stage 5 shows no open Critical or
    Important finding and before the merge. First:
@@ -535,10 +528,10 @@ until steps 0 to 2 are done.
      first execution's lines are the ones step 2 kept.
 
 **The proof job.** The API image is distroless with no shell, so the proof
-cannot run inside the API (TYRE-435 spec, section 4.4). It runs as a
-one-off Container Apps job with the API identity attached. Every value is
-checked, and the guard keeps it on staging. The script goes to a temporary
-file through a quoted heredoc, so nothing in it expands in your shell:
+cannot run inside the API. It runs as a one-off Container Apps job with the API
+identity attached. Every value is checked, and the guard keeps it on staging.
+The script goes to a temporary file through a quoted heredoc, so nothing in it
+expands in your shell:
 
 ```bash
 sub=$(az account show --query id -o tsv)
@@ -639,9 +632,7 @@ stop and post the log on TYRE-435.
 Run once per environment. It replaces Contributor on `rg-tyre-<env>`, which
 could set a new `tyreadmin` password and list the storage keys, with the
 custom role `TyrePlatform deploy <env>` that `infra/platform.bicep`
-declares, and turns shared-key access off on `sttyre<env>` (spec
-`docs/superpowers/specs/2026-11-19-deploy-role-check-and-identity-hardening-design.md`,
-sections 4.3, 4.4 and 6; U241).
+declares, and turns shared-key access off on `sttyre<env>`.
 
 - **Staging:** after the TYRE-438 merge's own staging deploy is green, from
   a clean `develop` worktree that includes the merge, with `ENV=staging` set
@@ -1073,8 +1064,7 @@ before its first platform apply, so the order differs from staging's.
    `infra/app.bicep` points production's API at `kv-tyre-prod`, where the
    API's identity holds no role, so its revision never starts.
 
-8. **Verify and record** (TYRE-397 spec, section 5). Each of these must
-   hold:
+8. **Verify and record.** Each of these must hold:
    - CI's `deploy-prod` jobs are green: the guard, staging's record, the
      gate, the bundle checks and the smoke.
    - When a migrate fails' hand `version` with `ENV=prod` shows the
@@ -1867,12 +1857,11 @@ is no longer its branch's head is refused, and going back is only by this
 dispatch.
 
 "Re-run failed jobs" on the `web` job alone may not find the `web-dist`
-artifact an earlier attempt's `web-build` uploaded (TYRE-438 spec, section
-7). If its download step fails, use "Re-run all jobs", which the guard
-admits while the commit is its branch's head.
+artifact an earlier attempt's `web-build` uploaded. If its download step
+fails, use "Re-run all jobs", which the guard admits while the commit is its
+branch's head.
 
 A rollback to a commit from before TYRE-51 ships a web with no `config.json`
 handling. That web calls a relative `/api` and 404s, and the web job's smoke
 fails, since the commit has no `scripts/deploy-smoke.sh`. This is accepted
-while nobody signs in to staging (TYRE-51 spec, What the owner does after
-merge).
+while nobody signs in to staging.
