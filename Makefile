@@ -2,44 +2,17 @@
 SHELL := /bin/bash
 
 # Make expands a command-line variable when it exports it, so $(shell ...) in
-# the value would run. $(value) exports it verbatim.
-ifeq ($(origin T),command line)
-override T := $(value T)
-export T
-endif
-
-ifeq ($(origin S),command line)
-override S := $(value S)
-export S
-endif
-
-ifeq ($(origin LOG),command line)
-override LOG := $(value LOG)
-export LOG
+# the value would run. $(value) exports it verbatim. An inherited COMMIT=1 must
+# not load, so a name nobody typed is unexported.
+define typed_only
+ifeq ($(origin $(1)),command line)
+override $(1) := $$(value $(1))
+export $(1)
 else
-unexport LOG
+unexport $(1)
 endif
-
-ifeq ($(origin PLAN),command line)
-override PLAN := $(value PLAN)
-export PLAN
-else
-unexport PLAN
-endif
-
-ifeq ($(origin A),command line)
-override A := $(value A)
-export A
-else
-unexport A
-endif
-
-ifeq ($(origin COMMIT),command line)
-override COMMIT := $(value COMMIT)
-export COMMIT
-else
-unexport COMMIT
-endif
+endef
+$(foreach name,T S A F COMMIT P G N ON,$(eval $(call typed_only,$(name))))
 
 override CLOUD_SWITCH :=
 ifeq ($(CLOUD),1)
@@ -179,14 +152,14 @@ db-shell: ## Interactive psql as the application role
 .PHONY: provision-catalogue
 provision-catalogue: db-up ## Load a tenant's catalogue file locally (T=<tenant uuid> F=<file>)
 	@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make provision-catalogue T=<tenant uuid> F=<catalogue file>"; exit 2; }
-	@[ -f "$(F)" ] || { echo "no catalogue file at $(F)"; exit 2; }
+	@[ -f "$$F" ] || { echo "no catalogue file at $$F"; exit 2; }
 	$(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
 	  -c "CREATE TEMP TABLE catalogue_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
 	  -c "\copy catalogue_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
-	  -c "SELECT set_config('app.tenant_id', '$(T)', true) AS tenant" \
+	  -c "SELECT set_config('app.tenant_id', '$$T', true) AS tenant" \
 	  -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
 	  -c "SELECT * FROM app.provision_catalogue((SELECT app.catalogue_file_parse(string_agg(line, E'\n' ORDER BY n)) FROM catalogue_file))" \
-	  < "$(F)"
+	  < "$$F"
 
 # psql does not substitute variables inside -c, so T goes into the SQL as text.
 # The uuid check in sheet_import is what keeps it safe.
@@ -194,17 +167,17 @@ sheet_psql = $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
   -c "CREATE TEMP TABLE sheet_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
   -c "\copy sheet_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
   -c "CREATE TEMP VIEW sheet_text AS SELECT COALESCE(string_agg(COALESCE(line, ''), E'\n' ORDER BY n), '') AS doc FROM sheet_file" \
-  -c "SELECT set_config('app.tenant_id', '$(T)', true) AS tenant" \
+  -c "SELECT set_config('app.tenant_id', '$$T', true) AS tenant" \
   -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
   $(SHEET_SHOW)
 
 define sheet_import
 @[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
-@[ -f "$(F)" ] || { echo "no file at $(F)"; echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
+@[ -f "$$F" ] || { echo "no file at $$F"; echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
 @if [ "$${COMMIT-}" = 1 ]; then \
-  $(sheet_psql) $(SHEET_COMMIT) < "$(F)"; \
+  $(sheet_psql) $(SHEET_COMMIT) < "$$F"; \
 else \
-  $(sheet_psql) -c "SELECT 'nothing was written: this was a dry run, and COMMIT=1 loads the file' AS dry_run" < "$(F)"; \
+  $(sheet_psql) -c "SELECT 'nothing was written: this was a dry run, and COMMIT=1 loads the file' AS dry_run" < "$$F"; \
 fi
 endef
 

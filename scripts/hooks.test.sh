@@ -59,6 +59,20 @@ got=$(mk_lines pipeline T=TYRE-1 | head -n 1)
 if [ "$got" = "$want" ]; then echo "PASS: make pipeline installs the hook first"; else
   echo "FAIL: make pipeline printed '$got' first"; fails=$((fails + 1)); fi
 
+import_as() {
+  : >"$work/sheet.csv"
+  imported=$(env "$1" make -s -C "$root" -o db-up import-odometer PSQL_APP="echo psql" T=00000000-0000-4000-8000-000000000001 F="$work/sheet.csv" "${@:2}" 2>&1)
+}
+import_as COMMIT=1
+if [[ "$imported" == *'nothing was written'* && "$imported" != *odometer_import_commit* ]]; then echo "PASS: an inherited COMMIT=1 still runs dry"; else
+  echo "FAIL: an inherited COMMIT=1 ran: $imported"; fails=$((fails + 1)); fi
+import_as X=1 COMMIT=1
+if [[ "$imported" == *odometer_import_commit* ]]; then echo "PASS: a typed COMMIT=1 loads"; else
+  echo "FAIL: a typed COMMIT=1 ran: $imported"; fails=$((fails + 1)); fi
+import_as X=1 'F=$(shell echo INJECTED >&2)x"; echo INJECTED; "'
+if grep -qx INJECTED <<<"$imported"; then echo "FAIL: make ran a command in F: $imported"; fails=$((fails + 1)); else
+  echo "PASS: make runs no command in F"; fi
+
 gh_cmd='gh pr view 1'
 token_case() {
   local label=$1 want=$2 rc json
