@@ -7,12 +7,11 @@ import { TyreIcon } from "../icons/Tyre";
 import { SeverityBadge } from "../SeverityBadge";
 import { Skeleton } from "../Skeleton";
 import { StatusBadge } from "../StatusBadge";
-import { SyncStatus } from "../SyncStatus";
 import type { GallerySection } from "./types";
 
 export const section: GallerySection = {
   id: "status",
-  title: "Status: badges, banners, sync, empty and loading",
+  title: "Status: badges, banners, empty and loading",
   render: () => (
     <div className="tr-stack">
       <div className="tr-cluster">
@@ -52,13 +51,6 @@ export const section: GallerySection = {
         Every figure here is an example.
       </Banner>
       <Banner tone="success" title="Inspection sent" />
-      <div className="tr-cluster">
-        <SyncStatus state="sent" />
-        <SyncStatus state="saved" />
-        <SyncStatus state="sending" count={3} />
-        <SyncStatus state="waiting" count={2} onClick={() => undefined} />
-        <SyncStatus state="failed" count={1} />
-      </div>
       <EmptyState
         title="No exceptions"
         headingLevel={4}

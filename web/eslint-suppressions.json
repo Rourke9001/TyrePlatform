@@ -1,0 +1,42 @@
+{
+  "src/fleet/FitmentList.tsx": {
+    "house/tables-in-ui": {
+      "count": 1
+    }
+  },
+  "src/fleet/RetreadQueue.tsx": {
+    "house/tables-in-ui": {
+      "count": 1
+    }
+  },
+  "src/fleet/receipts/ReceiptList.tsx": {
+    "house/tables-in-ui": {
+      "count": 1
+    }
+  },
+  "src/fleet/rigs/RigList.tsx": {
+    "house/tables-in-ui": {
+      "count": 2
+    }
+  },
+  "src/fleet/tyres/TyreList.tsx": {
+    "house/tables-in-ui": {
+      "count": 1
+    }
+  },
+  "src/fleet/unit/FitmentHistory.tsx": {
+    "house/tables-in-ui": {
+      "count": 1
+    }
+  },
+  "src/fleet/unit/UnitTaskList.tsx": {
+    "house/tables-in-ui": {
+      "count": 1
+    }
+  },
+  "src/settings/FleetSettings.tsx": {
+    "house/tables-in-ui": {
+      "count": 4
+    }
+  }
+}

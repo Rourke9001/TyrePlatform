@@ -5,8 +5,11 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier/flat";
 import { moneyStaysString } from "./lint/moneyStaysString.js";
+import { tablesInUi } from "./lint/tablesInUi.js";
 
-const house = { rules: { "money-stays-string": moneyStaysString } };
+const house = {
+  rules: { "money-stays-string": moneyStaysString, "tables-in-ui": tablesInUi },
+};
 
 const toLocaleBans = [
   {
@@ -371,6 +374,11 @@ export default tseslint.config(
         { patterns: [dexieBan, entryForbidden, transformBans] },
       ],
     },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/ui/**", ...testFiles],
+    rules: { "house/tables-in-ui": "error" },
   },
   {
     files: ["src/**/*.{ts,tsx}"],
