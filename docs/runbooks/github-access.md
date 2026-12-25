@@ -105,7 +105,7 @@ What holds a cloud session:
 | --- | --- |
 | A push to `develop` | GitHub refuses: ruleset 21929055 requires a pull request, and the cloud's login cannot bypass it (row 3, read in the cloud) |
 | A REST ref write, a branch delete, a push of a tag | The cloud's proxy refuses |
-| A merge of an open pull request | `/close-out`'s cloud paragraph forbids it. Production waits for the owner's approval |
+| A merge of an open pull request | Only the owner merges. Production waits for the owner's approval |
 | A fast-forward of `main` | `.githooks/pre-push`, which cloud mode installs, refuses without `TYRE_PROMOTE=1`; a production deploy waits for the owner's approval |
 
 Check: in a cloud session on this repository, `gh api user --jq .login` prints
