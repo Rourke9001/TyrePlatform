@@ -12,7 +12,7 @@ Closes TYRE- <!-- one line for each ticket this finishes, `Refs` for one with wo
 
 ## Spec and red team
 
-<!-- The spec's path, and the red team's verdict in one line. -->
+<!-- The spec's path, the last commit that holds it, and the red team's verdict in one line. -->
 
 ## Decisions
 

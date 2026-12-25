@@ -165,17 +165,12 @@ another, and an empty one turns the refspec into `:main`, a delete.
 
 ## The hooks in a Claude session
 
-Three hooks in `.claude/hooks/` refuse the edit or command rather than warn
-after it, because each rule had already been written down and did not hold
-(TYRE-250, TYRE-413, TYRE-473). `gate-not-piped.sh` blocks a gate piped into anything, since the
-status you read back is the pipe's; `set -o pipefail` is the way through.
-`migration-immutable.sh` blocks an edit to a migration already on
-`origin/develop` — a migration on a feature branch stays editable, an applied
-one is replaced by a new pair. `gh-token-required.sh` refuses a `gh` command in
-a local session without the restricted token, which would run on `gh`'s full
-stored login; in a cloud session it lets `gh` through, since GitHub sees the
-cloud's own login there whatever the token. It does not judge `gh` run through
-`timeout` or `env`, such as the playbooks' `timeout 540 gh run watch`, a read
-each playbook reaches only after a plain `gh` call has passed the hook. `gate-not-piped.sh` and `migration-immutable.sh`
-read the call with `jq` and let it through when `jq` is missing (TYRE-265), so
-`jq` must be on `PATH`.
+Three hooks in `.claude/hooks/` refuse a command or an edit instead of warning after it:
+
+- `gate-not-piped.sh` refuses a gate piped into anything, because the exit code would be the
+  pipe's.
+- `migration-immutable.sh` refuses an edit to a migration already on `origin/develop`.
+- `gh-token-required.sh` refuses `gh` in a local session without the restricted token. In a
+  cloud session GitHub sees the cloud's own login, whatever the token is.
+
+They need `jq` on `PATH`.

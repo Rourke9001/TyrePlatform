@@ -10,8 +10,9 @@ any of the code, stop and say so.
 
 1. **Read** the pull request, its diff and spec, each ticket, its comments
    (`listJiraIssueComments`: `getJiraIssue` only counts them), and the requirements they
-   cite: `space = "TYRE" AND title ~ "SRS" AND text ~ "\"<ID>\""`. For a fix round, start
-   from the last report and read only newer comments.
+   cite: `space = "TYRE" AND title ~ "SRS" AND text ~ "\"<ID>\""`. If the spec is already
+   deleted, read it at the commit that the pull request names. For a fix round, start from
+   the last report and read only newer comments.
 
 2. **Run the code review** in a worktree. Never switch branches in the main checkout.
    First create the report folder there: `.superpowers/sdd/<date>-review-pr<n>/`. Remove any
