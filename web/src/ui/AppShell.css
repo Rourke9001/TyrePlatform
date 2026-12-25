@@ -29,6 +29,25 @@
   box-shadow: 0 0 0 2px var(--surface);
 }
 
+.tr-shell__skip {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-2);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--interactive);
+  font-weight: 700;
+}
+
+.tr-shell__skip:not(:focus) {
+  transform: translateY(calc(-100% - var(--space-4)));
+}
+
 .tr-shell__menu {
   position: relative;
   display: none;

@@ -1,5 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
@@ -28,7 +29,11 @@ const nav: NavGroup[] = [
   },
 ];
 
-function renderShell(path = "/fleet/tyres/retreads", groups: NavGroup[] = nav) {
+function renderShell(
+  path = "/fleet/tyres/retreads",
+  groups: NavGroup[] = nav,
+  page: ReactNode = null,
+) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AppShell
@@ -47,6 +52,7 @@ function renderShell(path = "/fleet/tyres/retreads", groups: NavGroup[] = nav) {
         data-shell="manager"
       >
         <h1>Retreads</h1>
+        {page}
       </AppShell>
     </MemoryRouter>,
   );
@@ -134,6 +140,31 @@ describe("AppShell", () => {
       restore();
     }
   });
+
+  it.each([
+    ["desk", false],
+    ["drawer", true],
+  ])(
+    "NFR-USE-008 at %s width, one Tab and Enter lands in the page and leaves the URL alone",
+    async (_, narrow) => {
+      const restore = forceMatchMedia(narrow);
+      try {
+        const user = userEvent.setup();
+        renderShell("/", nav, <button type="button">Refresh</button>);
+        await user.tab();
+        expect(screen.getByRole("link", { name: "Skip to the page" })).toHaveFocus();
+        await user.keyboard("{Enter}");
+        const main = screen.getByRole("main");
+        expect(main).toHaveFocus();
+        expect(window.location.hash).toBe("");
+        await user.tab();
+        expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
+        expect(main).not.toHaveAttribute("tabindex");
+      } finally {
+        restore();
+      }
+    },
+  );
 
   // A tablet turned to landscape and back must not bring the drawer back
   // open over its scrim without a tap.

@@ -54,8 +54,8 @@
   color: var(--ink);
 }
 
-/* TYRE-335: the main takes focus only by script, after an in-place retry;
-   the ring belongs to its controls, not round the whole page. */
+/* main takes focus only by script, so the ring belongs to the controls in
+   it, not round the whole page. */
 main[tabindex="-1"]:focus {
   outline: none;
 }
