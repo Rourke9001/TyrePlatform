@@ -57,6 +57,8 @@ One job is hardly shorter. The gain is rules tested without a screen, and failur
 
 ## 4. What a page still has to get right
 
+*25 Dec 2026, TYRE-513: the first point below is replaced by `Save`'s `clear`, which empties the draft only when it is still the one that was sent (`09-target-structure.md`, What a page still has to get right).*
+
 - Clear the draft in `done` if the form stays, or a second press sends it again.
 - Never keep facts in state. `check` must refuse a fact that is still `null`, and cover everything `required` did.
 - Give `faultAt` to every field, and open a hidden field when it has a fault. That is also how a page reacts to a refusal.
