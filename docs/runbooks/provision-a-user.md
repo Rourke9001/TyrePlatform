@@ -84,12 +84,7 @@ Owner actions, recorded on Confluence page 10682399.
 
 - SPA redirect URIs `http://localhost:5173/` and each Static Web App's
   origin, staging's and production's, followed by `/`, and nothing else,
-  with implicit grant off (`environment-release.md`, Production bring-up
-  step 6). On
-  2 Oct 2026 the registration held `http://localhost:5173/auth` and
-  `http://localhost:5173`; both are replaced when the Static Web App's
-  origin is added for the first staging sign-in. `https://jwt.ms` and the
-  implicit grant added for checks b and c were removed the same day.
+  with implicit grant off (`environment-bring-up.md`, step 6).
 - Admin consent to tyre-api's `access_as_user`.
 
 ## Provision a person
@@ -217,14 +212,15 @@ them. The leaver step below exists so that never happens.
    step 2, the leaver opens the app on each phone, signed in as themselves
    (they sign in again if it asks), and works through these in order:
 
-   - **An inspection in progress.** They open it from the "Carry on with
-     <fleet number>, started <date and time>" row at the top of "My
-     inspections", or from "Go to it" under the sign-out refusal (TYRE-319).
-     A task for another vehicle says "An inspection for another vehicle is
-     still open on this phone", and "Go to it" opens it. Then either
-     "Review and submit ›" and "Submit inspection", or "Discard this
-     inspection" and "Discard". On the "another vehicle" screen, "Discard
-     it" and "Discard" do the same without opening it.
+   - **An inspection in progress.** They open it with the "Continue <fleet
+     number>" button at the foot of the home screen ("Continue your
+     inspection" if the phone does not know the number), or with "Go to it"
+     under the sign-out refusal. A task for another vehicle says "An
+     inspection for another vehicle is still open on this phone", and "Go to
+     it" opens it. Then either "Review and submit ›" and "Submit
+     inspection", or "Discard this inspection" and "Discard". On the
+     "another vehicle" screen, "Discard it" and "Discard" do the same
+     without opening it.
    - **"1 inspection needs the office"** (or "2 inspections need the
      office"). The office takes those readings by phone first. Then, for
      each one, the leaver taps "The office has <fleet number>" and
@@ -233,12 +229,15 @@ them. The leaver step below exists so that never happens.
    - **"1 inspection waiting to send"** (or more). With signal, they tap
      "Sync now" until the line goes. If the office refuses one, its line
      changes to "needs the office". Deal with it as in the item above.
+   - **"1 photo waiting to send"** goes the same way. For "1 photo could not
+     be sent", they tap "Remove the photo of <fleet number>", or "Remove this
+     photo", and then "Remove".
 
    Then they tap "Sign out". The step passes when the app returns to its
-   "Sign in" screen with no "waiting to send" or "needs the office" line
-   above it. Sign-out is refused while the phone holds an open inspection
-   or anything in the outbox (PD-S3). The refusal starts "You can't sign out
-   yet." and says what is left.
+   "Sign in" screen with no "waiting to send", "needs the office" or "could
+   not be sent" line above it. Sign-out is refused while the phone holds an
+   open inspection, or an inspection or photo that has not been sent. The
+   refusal starts "You can't sign out yet." and says what is left.
 
    That check holds only while the phone can read the app's storage. A read
    that fails counts as nothing held, so sign-out goes ahead and the lines
