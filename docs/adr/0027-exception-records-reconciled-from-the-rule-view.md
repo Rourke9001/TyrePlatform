@@ -20,9 +20,6 @@ run again at any time.
 - The guard on a record does not run the view again. A record closed as cleared
   while its condition still holds comes back at the next pass, as a new record.
 - A record's timeline is its audit log. There is no second history table.
-- The phone's capture warnings are the only copy of a rule that judges an
-  inspection. SQL and Go never hold one, even for a sheet the view does not
-  judge.
 
 ## Why
 

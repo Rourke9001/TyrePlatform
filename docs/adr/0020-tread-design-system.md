@@ -34,6 +34,7 @@ across the truck and its trailers, as FR-INS-060 asks.
 
 **Capture.**
 
+- Today has no vehicle search. A driver starts only from a task of their own.
 - Tread boxes are numbered left to right as seen from above. They are never named outer,
   centre or inner. A place on the truck may be, such as "axle 1, right inner".
 - The keypad has no decimal key. A fleet that reads to 0.5 mm gets a half key in place of

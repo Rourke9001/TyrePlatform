@@ -49,6 +49,10 @@
 - **The admin login bypasses row-level security.** Whatever can read its password can read
   every fleet, so in a deploy only the migration job is given it (ADR-0028).
 - **The daily job and its alert need a database that is running** (ADR-0025).
+- **Spending has a limit.** The pilot agreement caps what infrastructure and outside services
+  cost in a month, and more needs written approval (Confluence, POC Scope and Working
+  Agreement, section 16). Two environments fit under it. Read it before you add one or choose
+  a larger size.
 - One server with two databases was the nearest other choice. It lost because the two would
   share an admin login, the connection limit and each other's load.
 

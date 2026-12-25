@@ -38,6 +38,8 @@
   and, once production's own deploy migrates this way, against production's. It skips only
   the tests that compare the code's lists with the schema's: a failing route test is a real
   break.
+- A check by hand between two migrations of one release. The job runs them all, so a
+  migration that needs one ships in its own release.
 - The API migrating when it starts.
 - Loosening what guards the deploy identity's token, because the jobs that hold it migrate
   the database. It exists only in the two deploy jobs, comes from OIDC and is never stored.
