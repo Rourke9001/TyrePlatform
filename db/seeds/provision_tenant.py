@@ -500,8 +500,8 @@ def _consent(doc, platform_owned):
         notice = rec.get("notice_version")
         if not isinstance(notice, str) or not notice.strip():
             raise Refusal(
-                f"{path}.notice_version names the notice the client signed; only the"
-                " owner can fill it in"
+                f"{path}.notice_version names the notice the client signed; copy it from"
+                " the signed agreement"
             )
         out.append(
             {

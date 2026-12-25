@@ -911,13 +911,18 @@ class Template(unittest.TestCase):
             },
         )
 
-    def test_template_refused_until_notice_filled(self):
+    def test_template_refused_until_consent_is_copied_in(self):
         doc = self.template()
         with self.assertRaises(Refusal) as caught:
             validate(doc)
         self.assertIn("notice_version", str(caught.exception))
         for rec in doc["consent"]:
             rec["notice_version"] = "signed-2026-10"
+        with self.assertRaises(Refusal) as caught:
+            validate(doc)
+        self.assertIn("granted", str(caught.exception))
+        for rec in doc["consent"]:
+            rec["granted"] = True
         validate(doc)
 
 

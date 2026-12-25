@@ -58,10 +58,11 @@ the transaction that writes it; `threshold_policy_not_backdated` refuses an
 earlier `effective_from`, except an empty scope's first row at `-infinity`
 (SRS §5.1, errata E1). There is no tolerance, so a writer stamps `DEFAULT
 now()` or a later instant computed in SQL, never one taken from a client
-clock or before its `BEGIN`. A tenant's first row decides its history:
-provisioning that writes a first row dated `DEFAULT now()` can never add a
-`-infinity` baseline afterwards, and the tenant's history before that row
-stays UNVALUED.
+clock or before its `BEGIN`.
+
+A scope's first row, or a configuration key's, is dated `-infinity`, whether
+provisioning writes it or a migration that ships a new key. One dated `now()`
+can never be given an earlier baseline.
 
 ### configuration and target_pressure
 
@@ -214,9 +215,7 @@ bytes live. `DELETE` has been revoked from `app_rw` since 000018.
 `effective_from` (FR-CFG-042). `app.provision_catalogue` refuses an estimate
 dated before the current UTC day once its size has an estimate or the
 tenant holds a tyre of the size, since it would re-price valuations already
-computed (FR-CFG-051). A size's first estimate may be dated back only
-until the tenant holds such a tyre, so a new tenant loads its estimates
-before its tyres.
+computed (FR-CFG-051).
 
 ### vehicle_odometer_reading and the history horizon
 

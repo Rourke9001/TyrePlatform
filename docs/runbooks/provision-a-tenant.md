@@ -8,10 +8,10 @@ ACTIVE by hand once its reference data and configuration are in place, before
 its first ORG_ADMIN is linked (TYRE-387, option A). No route or screen creates
 a tenant (Appendix H.1), so every step here is an owner action.
 
-Staging holds Sandbox Fleet and the demonstration tenant only. The
-pilot tenant is provisioned in production (TYRE-397), never on staging. The
-verification suite (`db/tests/004_tests.sql`) never runs against a deployed
-environment.
+Staging holds Sandbox Fleet and the demonstration tenant only. A real fleet,
+the pilot's included, is provisioned in production, because every merge deploys
+to staging and real people's data stays out of it. The verification suite
+(`db/tests/004_tests.sql`) never runs against a deployed environment.
 
 ## Before any SQL
 
@@ -56,9 +56,16 @@ environment.
   before `COMMIT`.
 - Nothing here binds an app user, so the rows written carry no
   `created_by`, and the consent rows no `actor_id`.
-- **Production only:** TYRE-397's backup gate is met before step 2.
 
 ## 1. Fill in the provisioning file
+
+**Settle two things with the client first:**
+
+- **The policy figures.** The client has confirmed them. They judge all history
+  and cannot be back-dated later.
+- **The unit types the fleet runs.** Three layouts are unconfirmed: trailer
+  3-axle, rigid 4x2 and light vehicle 4x2. If the fleet runs one, check its wheel
+  positions with the client before you go on.
 
 Copy `db/seeds/provision_template.json` and fill it in with the policy the
 client confirmed against the platform's defaults and the consent records from
@@ -315,9 +322,10 @@ platform's defaults.
   consent records from the agreement that client signed, at least one. Each
   has a `purpose` (`SERVICE_DELIVERY` or `ANONYMISED_BENCHMARKING`, each at
   most once; a new purpose is a code change), `granted` true or false, and
-  `notice_version`, which names the document the client signed. Only the
-  owner can fill it in, so the template's are blank and it is refused until
-  they are. A platform-owned tenant such as Sandbox Fleet states
+  `notice_version`, which names the document the client signed. Copy both from
+  the signed agreement. Without it, stop and ask the owner: a consent record
+  can never be edited. The template leaves both blank, and the file is refused
+  until they are filled in. A platform-owned tenant such as Sandbox Fleet states
   `"platform_owned": true` and carries no consent record, because no client
   signed anything for it.
 - **Refused before any SQL is written:** an `id` field (the generator mints
