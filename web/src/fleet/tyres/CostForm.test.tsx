@@ -3,25 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CostForm } from "./CostForm";
-import type { Tyre } from "../../api/tyres";
-import { renderWithActor, requestedUrl, respond, sentBody } from "../../test/fixtures";
+import {
+  registerTyre,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  sentBody,
+} from "../../test/fixtures";
 
-const TYRE: Tyre = {
-  id: "t1",
-  displayCode: "POS1",
-  state: "IN_STOCK",
-  status: "OK",
-  retreadCount: 0,
-  sizeName: "295/80R22.5",
-  brandName: "Bridgestone",
-  patternName: "R150",
-  receivedDate: "2026-01-05",
-  awaitingCost: true,
-  receiptId: null,
-  codePending: false,
-  depotId: null,
-  depotName: null,
-};
+const TYRE = registerTyre({ awaitingCost: true });
 
 const PRICE_SHAPE_COPY =
   "Enter the price as digits with a point before the cents, for example 4319.91. Leave out spaces, commas and the currency sign.";

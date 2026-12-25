@@ -12,12 +12,12 @@ export interface Tyre {
   patternName: string | null;
   receivedDate: string | null;
   awaitingCost: boolean;
-  purchasePrice?: Money;
-  randPerMm?: Money;
-  casingValue?: Money;
-  costSource?: string;
-  rateBasis?: string;
-  casingBasis?: string;
+  purchasePrice: Money | null;
+  randPerMm: Money | null;
+  casingValue: Money | null;
+  costSource: string | null;
+  rateBasis: string | null;
+  casingBasis: string | null;
   receiptId: string | null;
   codePending: boolean;
   depotId: string | null;
@@ -83,16 +83,20 @@ export interface TyreRegisterFilters {
   codesToMark?: boolean;
 }
 
-export function fetchTyreRegister(
-  opts?: TyreRegisterFilters,
-): Promise<{ tyres: Tyre[]; codesToMark: number }> {
+export interface TyreRegister {
+  tyres: Tyre[];
+  codesToMark: number;
+  moneyVisible: boolean;
+}
+
+export function fetchTyreRegister(opts?: TyreRegisterFilters): Promise<TyreRegister> {
   const params = new URLSearchParams();
   if (opts?.code) params.set("code", opts.code);
   if (opts?.on) params.set("on", opts.on);
   if (opts?.awaitingCost) params.set("awaitingCost", "true");
   if (opts?.codesToMark) params.set("codesToMark", "true");
   const qs = params.toString();
-  return apiGet<{ tyres: Tyre[]; codesToMark: number }>(`/api/tyres${qs ? `?${qs}` : ""}`);
+  return apiGet<TyreRegister>(`/api/tyres${qs ? `?${qs}` : ""}`);
 }
 
 export function fetchTyres(opts?: TyreRegisterFilters): Promise<Tyre[]> {

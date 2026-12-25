@@ -18,6 +18,7 @@ function receipt(overrides: Partial<OpenReceipt> & { id: string }): OpenReceipt 
     quantity: 2,
     inFleet: 2,
     displayCodes: ["BAC-00010", "BAC-00011"],
+    unitPrice: null,
     ...overrides,
   };
 }
@@ -39,12 +40,16 @@ type Reply = () => Response | Promise<Response>;
 const PRICE_SHAPE_COPY =
   "Enter the price as digits with a point before the cents, for example 4319.91. Leave out spaces, commas and the currency sign.";
 
-function mockApi({ open = OPEN, moves = [] }: { open?: OpenReceipt[]; moves?: Reply[] } = {}) {
+function mockApi({
+  open = OPEN,
+  moves = [],
+  moneyVisible = true,
+}: { open?: OpenReceipt[]; moves?: Reply[]; moneyVisible?: boolean } = {}) {
   const queue = [...moves];
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestedUrl(input);
     if (url === "/api/tyre-receipts/open" && init?.method !== "POST") {
-      return Promise.resolve(respond(200, { receipts: open }));
+      return Promise.resolve(respond(200, { receipts: open, moneyVisible }));
     }
     const reply = queue.shift();
     if (init?.method === "POST" && reply !== undefined) return Promise.resolve(reply());
@@ -73,7 +78,7 @@ function openReads(): number {
 
 function renderScreen() {
   return renderWithActor(<ReceiptList />, {
-    capabilities: ["ManageAssets", "ViewValuation"],
+    capabilities: ["ManageAssets"],
     withRouter: true,
   });
 }
@@ -110,6 +115,19 @@ describe("open receipts", () => {
     expect(
       within(estimated).getByRole("cell", { name: "Price list estimate" }),
     ).toBeInTheDocument();
+  });
+
+  it("reads a hidden price as Hidden, and a price nobody has given as Not valued", async () => {
+    mockApi({ open: [receipt({ id: "r1" })], moneyVisible: false });
+    const { unmount } = renderScreen();
+    expect(within(await rowFor("BAC-00010")).getByRole("cell", { name: "Hidden" })).toBeVisible();
+    unmount();
+
+    mockApi({ open: [receipt({ id: "r1" })] });
+    renderScreen();
+    expect(
+      within(await rowFor("BAC-00010")).getByRole("cell", { name: "Not valued" }),
+    ).toBeVisible();
   });
 
   it("the row header is the row's first cell", async () => {

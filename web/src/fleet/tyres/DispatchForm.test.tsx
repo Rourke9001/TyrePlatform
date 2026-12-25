@@ -5,25 +5,16 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { DispatchForm } from "./DispatchForm";
 import type { Tyre } from "../../api/tyres";
 import { deferred } from "../../test/deferred";
-import { renderWithActor, requestedUrl, respond, sentBody } from "../../test/fixtures";
+import {
+  registerTyre,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  sentBody,
+} from "../../test/fixtures";
 
-function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
-  return {
-    displayCode: "POS1",
-    state: "REMOVED",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    receiptId: null,
-    codePending: false,
-    depotId: null,
-    depotName: null,
-    ...overrides,
-  };
+function tyre(overrides: Partial<Tyre> = {}): Tyre {
+  return registerTyre({ state: "REMOVED", ...overrides });
 }
 
 const RETREADERS = [{ id: "r1", name: "Retread Co", type: "RETREADER" }];

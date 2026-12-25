@@ -47,19 +47,19 @@ type tyreJSON struct {
 	PatternName   *string `json:"patternName"`
 	ReceivedDate  *string `json:"receivedDate"`
 	AwaitingCost  bool    `json:"awaitingCost"`
-	PurchasePrice *string `json:"purchasePrice,omitempty"`
-	RandPerMm     *string `json:"randPerMm,omitempty"`
-	CasingValue   *string `json:"casingValue,omitempty"`
-	CostSource    *string `json:"costSource,omitempty"`
-	RateBasis     *string `json:"rateBasis,omitempty"`
-	CasingBasis   *string `json:"casingBasis,omitempty"`
+	PurchasePrice *string `json:"purchasePrice"`
+	RandPerMm     *string `json:"randPerMm"`
+	CasingValue   *string `json:"casingValue"`
+	CostSource    *string `json:"costSource"`
+	RateBasis     *string `json:"rateBasis"`
+	CasingBasis   *string `json:"casingBasis"`
 	ReceiptID     *string `json:"receiptId"`
 	CodePending   bool    `json:"codePending"`
 	DepotID       *string `json:"depotId"`
 	DepotName     *string `json:"depotName"`
 }
 
-func tyreJSONFor(row tyreRow, canSeeMoney bool) tyreJSON {
+func tyreJSONFor(row tyreRow, moneyVisible bool) tyreJSON {
 	j := tyreJSON{
 		ID:            row.id.String(),
 		DisplayCode:   row.displayCode,
@@ -82,7 +82,7 @@ func tyreJSONFor(row tyreRow, canSeeMoney bool) tyreJSON {
 		DepotID:       row.depotID,
 		DepotName:     row.depotName,
 	}
-	if !canSeeMoney {
+	if !moneyVisible {
 		j.PurchasePrice = nil
 		j.RandPerMm = nil
 		j.CasingValue = nil
@@ -114,11 +114,12 @@ func listTyres(s *store.Store) http.HandlerFunc {
 
 		var out []tyreJSON
 		var codesToMark int
+		var moneyVisible bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			canSeeMoney := a.Can(auth.ViewValuation)
+			moneyVisible = a.Can(auth.ViewValuation)
 			sql := `SELECT t.id, t.display_code, t.state::text, t.status::text,
 			               t.retread_count, s.name, b.name, p.name,
 			               t.received_date::text, (v.tyre_id IS NOT NULL),
@@ -170,7 +171,7 @@ func listTyres(s *store.Store) http.HandlerFunc {
 					&row.codePending, &row.depotID, &row.depotName); err != nil {
 					return fmt.Errorf("scanning tyre: %w", err)
 				}
-				out = append(out, tyreJSONFor(row, canSeeMoney))
+				out = append(out, tyreJSONFor(row, moneyVisible))
 			}
 			if err := rows.Err(); err != nil {
 				return fmt.Errorf("listing tyres: %w", err)
@@ -183,7 +184,7 @@ func listTyres(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		writeJSON(ctx, w, map[string]any{"tyres": out, "codesToMark": codesToMark})
+		writeJSON(ctx, w, map[string]any{"tyres": out, "codesToMark": codesToMark, "moneyVisible": moneyVisible})
 	}
 }
 

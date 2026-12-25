@@ -42,8 +42,9 @@ type tyreBody struct {
 }
 
 type tyresListBody struct {
-	Tyres       []tyreBody `json:"tyres"`
-	CodesToMark *int       `json:"codesToMark"`
+	Tyres        []tyreBody `json:"tyres"`
+	CodesToMark  *int       `json:"codesToMark"`
+	MoneyVisible bool       `json:"moneyVisible"`
 }
 
 func plantTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code string, purchasePrice *string) uuid.UUID {
@@ -269,6 +270,7 @@ func TestListTyresIncludesMoneyForAViewValuationHolder(t *testing.T) {
 			found = &body.Tyres[i]
 		}
 	}
+	require.True(t, body.MoneyVisible)
 	require.NotNil(t, found, "the planted tyre must appear in the list")
 	require.NotNil(t, found.PurchasePrice)
 	require.Equal(t, "2000.00", *found.PurchasePrice)

@@ -5,35 +5,16 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { TyreList } from "./TyreList";
 import type { Money } from "../../api/money";
 import type { Tyre } from "../../api/tyres";
-import { renderWithActor, requestedUrl, respond, sentBody } from "../../test/fixtures";
+import {
+  registerTyre,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  sentBody,
+} from "../../test/fixtures";
 
-function renderScreen(capabilities: string[] = ["ManageAssets", "ViewValuation"]) {
+function renderScreen(capabilities: string[] = ["ManageAssets"]) {
   return renderWithActor(<TyreList />, { capabilities, withRouter: true });
-}
-
-function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
-  return {
-    displayCode: "POS1",
-    state: "IN_STOCK",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    purchasePrice: "1200.00" as Money,
-    randPerMm: "150.25" as Money,
-    casingValue: "800.00" as Money,
-    costSource: "INVOICE",
-    rateBasis: "INVOICE",
-    casingBasis: "ACTUAL",
-    receiptId: null,
-    codePending: false,
-    depotId: null,
-    depotName: null,
-    ...overrides,
-  };
 }
 
 function cellUnder(row: HTMLElement, header: string): HTMLElement {
@@ -60,7 +41,10 @@ describe("the tyre register", () => {
   it("lists tyres in natural display-code order regardless of server order", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t10", displayCode: "POS10" }), tyre({ id: "t2", displayCode: "POS2" })],
+        tyres: [
+          registerTyre({ id: "t10", displayCode: "POS10" }),
+          registerTyre({ id: "t2", displayCode: "POS2" }),
+        ],
       }),
     );
 
@@ -73,8 +57,9 @@ describe("the tyre register", () => {
   it("formats money in the tenant's currency under a cost per mm column", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             purchasePrice: "4319.91" as Money,
             randPerMm: "205.7100" as Money,
@@ -94,8 +79,10 @@ describe("the tyre register", () => {
 
   it("filters to the awaiting-cost backlog when the toggle is switched on", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", awaitingCost: true })] }));
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", awaitingCost: true })] }),
+      );
 
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -108,12 +95,12 @@ describe("the tyre register", () => {
 
   it("shows every match for a code+date lookup and the resolve-by-eye note when more than one carried it", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }))
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }))
       .mockResolvedValueOnce(
         respond(200, {
           tyres: [
-            tyre({ id: "dup-a", displayCode: "DUP1" }),
-            tyre({ id: "dup-b", displayCode: "DUP1" }),
+            registerTyre({ id: "dup-a", displayCode: "DUP1" }),
+            registerTyre({ id: "dup-b", displayCode: "DUP1" }),
           ],
         }),
       );
@@ -135,8 +122,10 @@ describe("the tyre register", () => {
 
   it("does not show the resolve-by-eye note for a lookup with a single match", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "SOLO1" })] }));
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "SOLO1" })] }),
+      );
 
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -151,7 +140,7 @@ describe("the tyre register", () => {
 
   it("shows the reason field only for a scrap and the proceeds field only for a sale", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -171,7 +160,7 @@ describe("the tyre register", () => {
 
   it("offers no sale on an IN_STOCK tyre, only the disposals the write accepts", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -188,8 +177,8 @@ describe("the tyre register", () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
         tyres: [
-          tyre({ id: "t1", displayCode: "POS1", state: "SCRAPPED", awaitingCost: true }),
-          tyre({ id: "t2", displayCode: "POS2", state: "IN_STOCK", awaitingCost: true }),
+          registerTyre({ id: "t1", displayCode: "POS1", state: "SCRAPPED", awaitingCost: true }),
+          registerTyre({ id: "t2", displayCode: "POS2", state: "IN_STOCK", awaitingCost: true }),
         ],
       }),
     );
@@ -213,7 +202,9 @@ describe("the tyre register", () => {
 
   it("renders the server's own refusal for a disposal it will not allow", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(
         respond(422, { code: "TY012", message: "no such tyre in this fleet" }),
       );
@@ -236,9 +227,9 @@ describe("the tyre register", () => {
   it("posts proceeds and no reason when disposing as a sale, then refreshes the register", async () => {
     const removed = { id: "t1", displayCode: "POS1", state: "REMOVED" };
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre(removed)] }))
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre(removed)] }))
       .mockResolvedValueOnce(respond(204, undefined))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre(removed)] }));
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre(removed)] }));
 
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -257,7 +248,7 @@ describe("the tyre register", () => {
 
   it("refuses locally, without sending a request, when proceeds is whitespace only", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -277,7 +268,9 @@ describe("the tyre register", () => {
 
   it("falls back to a generic message for a disposal refusal with an unrecognised code", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(respond(500, { code: "boom", message: "unrecognised" }));
 
     renderScreen();
@@ -296,7 +289,7 @@ describe("the tyre register", () => {
 
   it("links each code to its tyre's history", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t7", displayCode: "POS7" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t7", displayCode: "POS7" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -310,7 +303,9 @@ describe("the tyre register", () => {
   it("a receipted tyre points to its receipt", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true, receiptId: "r1" })],
+        tyres: [
+          registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true, receiptId: "r1" }),
+        ],
       }),
     );
     renderScreen();
@@ -326,7 +321,7 @@ describe("the tyre register", () => {
   it("offers a price input, a cost-source select, and submit for a tyre still awaiting cost", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
       }),
     );
     renderScreen();
@@ -337,10 +332,10 @@ describe("the tyre register", () => {
     expect(screen.getByRole("button", { name: /set cost/i })).toBeInTheDocument();
   });
 
-  it("offers the cost form to an actor without ViewValuation, same as DisposeForm", async () => {
+  it("offers the cost form when the server hides the money, same as DisposeForm", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
       }),
     );
     renderScreen(["ManageAssets"]);
@@ -354,7 +349,7 @@ describe("the tyre register", () => {
   it("shows a dash, never a cost form, for a tyre that already has a cost recorded", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
       }),
     );
     renderScreen(["ManageAssets"]);
@@ -371,13 +366,13 @@ describe("the tyre register", () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
         }),
       )
       .mockResolvedValueOnce(respond(204, undefined))
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
         }),
       );
 
@@ -400,7 +395,7 @@ describe("the tyre register", () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
         }),
       )
       .mockResolvedValueOnce(respond(500, { code: "boom", message: "unrecognised" }));
@@ -423,7 +418,7 @@ describe("the tyre register", () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
         }),
       )
       .mockResolvedValueOnce(
@@ -443,19 +438,28 @@ describe("the tyre register", () => {
     );
   });
 
-  it("hides the money columns from an actor without ViewValuation", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }));
-    renderScreen(["ManageAssets"]);
+  it("shows no money column when the server hides the money", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, {
+        moneyVisible: false,
+        tyres: [
+          registerTyre({ id: "t1", purchasePrice: null, randPerMm: null, casingValue: null }),
+        ],
+      }),
+    );
+    renderScreen();
 
     await screen.findAllByRole("rowheader");
-    expect(screen.queryByRole("columnheader", { name: /purchase price/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: /cost per mm/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: /casing value/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/1,200\.00/)).not.toBeInTheDocument();
+    for (const name of [/purchase price/i, /cost per mm/i, /casing value/i]) {
+      expect(screen.queryByRole("columnheader", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(/not valued/i)).not.toBeInTheDocument();
   });
 
-  it("shows the money columns to an actor with ViewValuation", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }));
+  it("shows the money columns when the server shows the money", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, { moneyVisible: true, tyres: [registerTyre({ id: "t1" })] }),
+    );
     renderScreen(["ManageAssets", "ViewValuation"]);
 
     await screen.findAllByRole("rowheader");
@@ -473,7 +477,7 @@ describe("the tyre register", () => {
 
   it("offers Transfer and Dispose for a tyre IN_STOCK, never dispatch or return", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -486,7 +490,7 @@ describe("the tyre register", () => {
 
   it("offers return to stock, dispatch and dispose for a REMOVED tyre", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -499,7 +503,7 @@ describe("the tyre register", () => {
   it("offers only return to stock, no dispose control, for a tyre AT_BREAKDOWN_SUPPLIER", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", state: "AT_BREAKDOWN_SUPPLIER" })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "AT_BREAKDOWN_SUPPLIER" })],
       }),
     );
     renderScreen();
@@ -512,7 +516,9 @@ describe("the tyre register", () => {
 
   it("tells the operator to log the return under Retreads for a tyre AT_RETREADER, and offers no form", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "AT_RETREADER" })] }),
+      respond(200, {
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "AT_RETREADER" })],
+      }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -526,7 +532,7 @@ describe("the tyre register", () => {
 
   it("shows a see-the-unit note for a FITTED tyre, and offers no form", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "FITTED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "FITTED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -550,7 +556,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               state: dispatched ? "AT_RETREADER" : "REMOVED",
@@ -590,7 +596,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               state: returned ? "IN_STOCK" : "REMOVED",
@@ -617,23 +623,23 @@ describe("the tyre register", () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
         tyres: [
-          tyre({ id: "a1", displayCode: "A1", depotId: "d1", depotName: "Johannesburg" }),
-          tyre({ id: "a2", displayCode: "A2" }),
-          tyre({
+          registerTyre({ id: "a1", displayCode: "A1", depotId: "d1", depotName: "Johannesburg" }),
+          registerTyre({ id: "a2", displayCode: "A2" }),
+          registerTyre({
             id: "a3",
             displayCode: "A3",
             state: "AT_RETREADER",
             depotId: "r1",
             depotName: "Retread Co",
           }),
-          tyre({
+          registerTyre({
             id: "a4",
             displayCode: "A4",
             state: "FITTED",
             depotId: "d1",
             depotName: "Johannesburg",
           }),
-          tyre({ id: "a5", displayCode: "A5", state: "SOLD" }),
+          registerTyre({ id: "a5", displayCode: "A5", state: "SOLD" }),
         ],
       }),
     );
@@ -669,7 +675,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               depotId: transferred ? "s1" : "d1",
@@ -729,7 +735,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               state: refused ? "FITTED" : "IN_STOCK",
@@ -776,7 +782,11 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({ id: "t1", displayCode: "POS1", state: disposed ? "SCRAPPED" : "IN_STOCK" }),
+            registerTyre({
+              id: "t1",
+              displayCode: "POS1",
+              state: disposed ? "SCRAPPED" : "IN_STOCK",
+            }),
           ],
         }),
       );
@@ -804,10 +814,16 @@ describe("the tyre register", () => {
 
   it("clears the confirmation once a lookup is submitted", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }));
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      );
 
     const user = userEvent.setup();
     renderScreen();
@@ -830,9 +846,13 @@ describe("the tyre register", () => {
 
   it("clears the confirmation once the awaiting-cost filter changes", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(respond(200, { tyres: [] }));
 
     const user = userEvent.setup();
@@ -862,7 +882,7 @@ describe("the tyre register", () => {
       }
       return Promise.resolve(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: !costed })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: !costed })],
         }),
       );
     });
@@ -885,8 +905,8 @@ describe("the tyre register", () => {
 
   describe("codes to mark", () => {
     const PENDING = [
-      tyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
-      tyre({ id: "t2", displayCode: "BAC-00002" }),
+      registerTyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
+      registerTyre({ id: "t2", displayCode: "BAC-00002" }),
     ];
 
     function mockRegister({
@@ -998,9 +1018,9 @@ describe("the tyre register", () => {
     it("offers the whole receipt when another loaded row waits on it, and confirms every code", async () => {
       mockRegister({
         rows: [
-          tyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
-          tyre({ id: "t2", displayCode: "BAC-00002", codePending: true, receiptId: "r1" }),
-          tyre({ id: "t3", displayCode: "BAC-00003", codePending: true, receiptId: "r2" }),
+          registerTyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
+          registerTyre({ id: "t2", displayCode: "BAC-00002", codePending: true, receiptId: "r1" }),
+          registerTyre({ id: "t3", displayCode: "BAC-00003", codePending: true, receiptId: "r2" }),
         ],
         count: 3,
         afterCount: 1,
@@ -1090,7 +1110,7 @@ describe("the tyre register", () => {
     const alert = await screen.findByRole("alert");
     const retry = within(alert).getByRole("button", { name: /retry/i });
 
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }));
+    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }));
     await userEvent.click(retry);
 
     await screen.findAllByRole("rowheader");
@@ -1109,14 +1129,15 @@ describe("the register's money bases and absences", () => {
   it("names an estimate, an unknown source and an audit casing value", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             displayCode: "EST1",
             costSource: "PRICE_LIST_ESTIMATE",
             rateBasis: "PRICE_LIST_ESTIMATE",
           }),
-          tyre({
+          registerTyre({
             id: "t2",
             displayCode: "UNK1",
             costSource: "UNKNOWN",
@@ -1138,8 +1159,9 @@ describe("the register's money bases and absences", () => {
   it("names a retreaded casing's rate the retread cost, and keeps its price's basis", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             displayCode: "RET1",
             costSource: "PRICE_LIST_ESTIMATE",
@@ -1159,13 +1181,14 @@ describe("the register's money bases and absences", () => {
   it("reads an absent figure as not valued, never as a dash", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             displayCode: "BARE1",
-            purchasePrice: undefined,
-            randPerMm: undefined,
-            casingValue: undefined,
+            purchasePrice: null,
+            randPerMm: null,
+            casingValue: null,
           }),
         ],
       }),
@@ -1182,9 +1205,10 @@ describe("the register's money bases and absences", () => {
   it("names the state in words and shows the retread count of an unfitted casing", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({ id: "t1", displayCode: "STK1", state: "IN_STOCK", retreadCount: 2 }),
-          tyre({ id: "t2", displayCode: "BRK1", state: "AT_BREAKDOWN_SUPPLIER" }),
+          registerTyre({ id: "t1", displayCode: "STK1", state: "IN_STOCK", retreadCount: 2 }),
+          registerTyre({ id: "t2", displayCode: "BRK1", state: "AT_BREAKDOWN_SUPPLIER" }),
         ],
       }),
     );

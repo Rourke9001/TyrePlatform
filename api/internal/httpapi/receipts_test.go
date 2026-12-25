@@ -173,8 +173,10 @@ func TestOpenReceiptsListsUnpricedAndEstimated(t *testing.T) {
 			DisplayCodes []string `json:"displayCodes"`
 			UnitPrice    *string  `json:"unitPrice"`
 		} `json:"receipts"`
+		MoneyVisible bool `json:"moneyVisible"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.True(t, body.MoneyVisible, "a controller may see values")
 	require.Len(t, body.Receipts, 2, "the invoiced receipt %s is final and not listed", invoiced)
 	require.Equal(t, estimated.String(), body.Receipts[0].ID)
 	require.Equal(t, "ESTIMATED", body.Receipts[0].PriceState)

@@ -10,7 +10,6 @@ import {
   type MoveResult,
   type OpenReceipt,
 } from "../../api/receipts";
-import { useCan } from "../../auth/actorContext";
 import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -31,12 +30,12 @@ import "../fleet.css";
 function ReceiptRow({
   receipt,
   tenantKey,
-  canSeeMoney,
+  moneyVisible,
   onMoved,
 }: {
   receipt: OpenReceipt;
   tenantKey: string;
-  canSeeMoney: boolean;
+  moneyVisible: boolean;
   onMoved: (message: string) => void;
 }) {
   const asDate = useTenantDate();
@@ -81,7 +80,7 @@ function ReceiptRow({
       <td>{receipt.patternName}</td>
       <td>{quantity}</td>
       <td data-align="right" data-mono="true">
-        {moneyText(receipt.unitPrice ?? null, canSeeMoney, currency)}
+        {moneyText(receipt.unitPrice, moneyVisible, currency)}
       </td>
       <td>{receiptStateLabel(receipt.priceState)}</td>
       <td>
@@ -135,7 +134,6 @@ function ReceiptRow({
 
 export function ReceiptList() {
   const tenantKey = getDevTenantId() ?? "default";
-  const canSeeMoney = useCan("ViewValuation");
   const [moved, setMoved] = useState<string | null>(null);
   const receipts = useQuery({ queryKey: openReceiptsKey(tenantKey), queryFn: fetchOpenReceipts });
 
@@ -160,11 +158,11 @@ export function ReceiptList() {
         </Banner>
       )}
 
-      {receipts.isSuccess && receipts.data.length === 0 && (
+      {receipts.isSuccess && receipts.data.receipts.length === 0 && (
         <p className="fleet-note">No receipts are waiting for their price.</p>
       )}
 
-      {receipts.isSuccess && receipts.data.length > 0 && (
+      {receipts.isSuccess && receipts.data.receipts.length > 0 && (
         <Card padding="none">
           <TableScroll label="Receipts table">
             <table className="fleet-table">
@@ -185,12 +183,12 @@ export function ReceiptList() {
                 </tr>
               </thead>
               <tbody>
-                {receipts.data.map((r) => (
+                {receipts.data.receipts.map((r) => (
                   <ReceiptRow
                     key={r.id}
                     receipt={r}
                     tenantKey={tenantKey}
-                    canSeeMoney={canSeeMoney}
+                    moneyVisible={receipts.data.moneyVisible}
                     onMoved={setMoved}
                   />
                 ))}

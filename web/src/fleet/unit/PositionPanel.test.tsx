@@ -8,13 +8,13 @@ import { PositionPanel } from "./PositionPanel";
 import { onboardingProgressKey, openFitmentsKey, vehiclesKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
-import type { Tyre } from "../../api/tyres";
 import type { Unit, UnitPosition } from "../../api/units";
 import {
   exceptionRow,
   inspectionReading,
   me,
   openFitment,
+  registerTyre,
   renderWithActor,
   requestedUrl,
   respond,
@@ -25,39 +25,9 @@ import {
   unitPosition,
 } from "../../test/fixtures";
 
-const STOCK: Tyre[] = [
-  {
-    id: "t7",
-    displayCode: "TY007",
-    state: "IN_STOCK",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    receiptId: null,
-    codePending: false,
-    depotId: null,
-    depotName: null,
-  },
-  {
-    id: "t8",
-    displayCode: "TY008",
-    state: "FITTED",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    receiptId: null,
-    codePending: false,
-    depotId: null,
-    depotName: null,
-  },
+const STOCK = [
+  registerTyre({ id: "t7", displayCode: "TY007" }),
+  registerTyre({ id: "t8", displayCode: "TY008", state: "FITTED" }),
 ];
 
 function renderPanel(

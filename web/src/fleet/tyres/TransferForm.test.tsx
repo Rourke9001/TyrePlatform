@@ -6,6 +6,7 @@ import { TransferForm } from "./TransferForm";
 import type { Tyre } from "../../api/tyres";
 import { deferred } from "../../test/deferred";
 import {
+  registerTyre,
   renderWithActor,
   requestedUrl,
   respond,
@@ -15,23 +16,7 @@ import {
 import { depotsKey, tyresKey } from "../unit/queryKeys";
 
 function tyre(overrides: Partial<Tyre> = {}): Tyre {
-  return {
-    id: "t1",
-    displayCode: "POS1",
-    state: "IN_STOCK",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    receiptId: null,
-    codePending: false,
-    depotId: "d1",
-    depotName: "Johannesburg",
-    ...overrides,
-  };
+  return registerTyre({ depotId: "d1", depotName: "Johannesburg", ...overrides });
 }
 
 const DEPOTS = [

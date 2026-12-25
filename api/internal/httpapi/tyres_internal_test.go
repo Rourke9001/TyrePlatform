@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
@@ -43,6 +44,11 @@ func TestTyreJSONForProjectsMoneyByCapability(t *testing.T) {
 	req.Equal(t, basis, *withMoney.CasingBasis)
 
 	withoutMoney := tyreJSONFor(row, false)
+	wire, err := json.Marshal(withoutMoney)
+	req.NoError(t, err)
+	for _, field := range []string{"purchasePrice", "randPerMm", "casingValue", "costSource", "rateBasis", "casingBasis"} {
+		req.Contains(t, string(wire), `"`+field+`":null`)
+	}
 	req.Nil(t, withoutMoney.PurchasePrice)
 	req.Nil(t, withoutMoney.RandPerMm)
 	req.Nil(t, withoutMoney.CasingValue)

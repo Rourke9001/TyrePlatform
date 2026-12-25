@@ -32,13 +32,16 @@ export interface OpenReceipt {
   quantity: number;
   inFleet: number;
   displayCodes: string[];
-  unitPrice?: Money;
+  unitPrice: Money | null;
 }
 
-export function fetchOpenReceipts(): Promise<OpenReceipt[]> {
-  return apiGet<{ receipts: OpenReceipt[] }>("/api/tyre-receipts/open").then(
-    (body) => body.receipts,
-  );
+export interface OpenReceipts {
+  receipts: OpenReceipt[];
+  moneyVisible: boolean;
+}
+
+export function fetchOpenReceipts(): Promise<OpenReceipts> {
+  return apiGet<OpenReceipts>("/api/tyre-receipts/open");
 }
 
 export interface MoveResult {

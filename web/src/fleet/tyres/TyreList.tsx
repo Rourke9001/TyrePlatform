@@ -45,14 +45,14 @@ function MoneyCell({
   basis,
   currency,
 }: {
-  value: Money | undefined;
+  value: Money | null;
   basis: string;
   currency: string;
 }) {
   return (
     <td data-align="right" data-mono="true">
-      {moneyText(value ?? null, true, currency)}
-      {value !== undefined && (
+      {moneyText(value, true, currency)}
+      {value !== null && (
         <>
           {" "}
           <span className="fleet-basis">{basis}</span>
@@ -161,7 +161,6 @@ function locationText(t: Tyre): string {
 
 export function TyreList() {
   const tenantKey = getDevTenantId() ?? "default";
-  const canSeeMoney = useCan("ViewValuation");
   const currency = useCurrency();
   const canLogRetread = useCan("LogRetread");
   const asOf = useTenantDate();
@@ -199,6 +198,7 @@ export function TyreList() {
   const rows = tyres.isSuccess
     ? [...tyres.data.tyres].sort((a, b) => byNaturalCode(a.displayCode, b.displayCode))
     : [];
+  const moneyVisible = tyres.data?.moneyVisible ?? false;
 
   function sharesPendingReceipt(t: Tyre): boolean {
     return (
@@ -310,9 +310,9 @@ export function TyreList() {
                   <th scope="col">Received</th>
                   <th scope="col">Awaiting cost</th>
                   <th scope="col">Set cost</th>
-                  {canSeeMoney && <th scope="col">Purchase price</th>}
-                  {canSeeMoney && <th scope="col">Cost per mm</th>}
-                  {canSeeMoney && <th scope="col">Casing value</th>}
+                  {moneyVisible && <th scope="col">Purchase price</th>}
+                  {moneyVisible && <th scope="col">Cost per mm</th>}
+                  {moneyVisible && <th scope="col">Casing value</th>}
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -369,21 +369,21 @@ export function TyreList() {
                         "—"
                       )}
                     </td>
-                    {canSeeMoney && (
+                    {moneyVisible && (
                       <MoneyCell
                         value={t.purchasePrice}
                         basis={costSourceLabel(t.costSource ?? "UNKNOWN")}
                         currency={currency}
                       />
                     )}
-                    {canSeeMoney && (
+                    {moneyVisible && (
                       <MoneyCell
                         value={t.randPerMm}
                         basis={rateBasisLabel(t.rateBasis ?? "UNKNOWN")}
                         currency={currency}
                       />
                     )}
-                    {canSeeMoney && (
+                    {moneyVisible && (
                       <MoneyCell
                         value={t.casingValue}
                         basis={basisLabel(t.casingBasis ?? "UNVALUED")}

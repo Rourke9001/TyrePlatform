@@ -24,8 +24,8 @@ type priceEstimateJSON struct {
 	BrandSpecific bool   `json:"brandSpecific"`
 }
 
-func estimateJSONFor(row *priceEstimateRow, canSeeMoney bool) *priceEstimateJSON {
-	if row == nil || !canSeeMoney {
+func estimateJSONFor(row *priceEstimateRow, moneyVisible bool) *priceEstimateJSON {
+	if row == nil || !moneyVisible {
 		return nil
 	}
 	return &priceEstimateJSON{
@@ -112,10 +112,10 @@ type openReceiptJSON struct {
 	Quantity     int      `json:"quantity"`
 	InFleet      int      `json:"inFleet"`
 	DisplayCodes []string `json:"displayCodes"`
-	UnitPrice    *string  `json:"unitPrice,omitempty"`
+	UnitPrice    *string  `json:"unitPrice"`
 }
 
-func openReceiptJSONFor(row openReceiptRow, canSeeMoney bool) openReceiptJSON {
+func openReceiptJSONFor(row openReceiptRow, moneyVisible bool) openReceiptJSON {
 	j := openReceiptJSON{
 		ID:           row.id.String(),
 		PriceState:   row.priceState,
@@ -129,7 +129,7 @@ func openReceiptJSONFor(row openReceiptRow, canSeeMoney bool) openReceiptJSON {
 		DisplayCodes: row.displayCodes,
 		UnitPrice:    row.unitPrice,
 	}
-	if !canSeeMoney {
+	if !moneyVisible {
 		j.UnitPrice = nil
 	}
 	return j
@@ -139,11 +139,12 @@ func listOpenReceipts(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		out := []openReceiptJSON{}
+		var moneyVisible bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			canSeeMoney := a.Can(auth.ViewValuation)
+			moneyVisible = a.Can(auth.ViewValuation)
 			rows, err := tx.Query(ctx,
 				`SELECT v.receipt_id, v.price_state::text, v.received_date::text, v.depot_name,
 				        v.size_name, v.brand_name, v.pattern_name, v.quantity, v.in_fleet,
@@ -161,14 +162,14 @@ func listOpenReceipts(s *store.Store) http.HandlerFunc {
 					&row.displayCodes, &row.unitPrice); err != nil {
 					return fmt.Errorf("scanning open receipt: %w", err)
 				}
-				out = append(out, openReceiptJSONFor(row, canSeeMoney))
+				out = append(out, openReceiptJSONFor(row, moneyVisible))
 			}
 			return rows.Err()
 		})
 		if !ok {
 			return
 		}
-		writeJSON(ctx, w, map[string]any{"receipts": out})
+		writeJSON(ctx, w, map[string]any{"receipts": out, "moneyVisible": moneyVisible})
 	}
 }
 

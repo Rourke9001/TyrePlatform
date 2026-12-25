@@ -13,7 +13,7 @@ import type { PhotoRow } from "../capture/photoQueue";
 import type { InspectionDetail, InspectionReading, UnitInspection } from "../api/inspections";
 import type { Money } from "../api/money";
 import type { CaptureContext } from "../capture/captureContext";
-import type { TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
+import type { Tyre, TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
 
 export function testQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
@@ -750,6 +750,32 @@ export function tyreHistoryEntry(
     voidedBy: null,
     voidedAt: null,
     fitmentDiffers: false,
+    ...o,
+  };
+}
+
+export function registerTyre(o: Partial<Tyre> = {}): Tyre {
+  return {
+    id: "t1",
+    displayCode: "POS1",
+    state: "IN_STOCK",
+    status: "OK",
+    retreadCount: 0,
+    sizeName: "295/80R22.5",
+    brandName: "Bridgestone",
+    patternName: "R150",
+    receivedDate: "2026-01-05",
+    awaitingCost: false,
+    purchasePrice: "1200.00" as Money,
+    randPerMm: "150.25" as Money,
+    casingValue: "800.00" as Money,
+    costSource: "INVOICE",
+    rateBasis: "INVOICE",
+    casingBasis: "ACTUAL",
+    receiptId: null,
+    codePending: false,
+    depotId: null,
+    depotName: null,
     ...o,
   };
 }
