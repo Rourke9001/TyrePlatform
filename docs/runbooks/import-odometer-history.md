@@ -166,8 +166,10 @@ COMMIT;
 
 Expect `readings_loaded` to equal the dry run's `readings_to_load`. The
 function checks the file again and, with any problem, refuses with `TY038`
-and writes nothing: `ROLLBACK;`. Run it against staging first, then against
-production once the fleet is activated there with its horizon set.
+and writes nothing: `ROLLBACK;`. Run the dry run and the commit against
+production, once the fleet is activated there with its horizon set. Staging
+holds no customer data (`provision-a-tenant.md`): to practise a file's
+format there, use one made for Sandbox Fleet.
 
 After a commit the fleet's horizon is fixed (`TY039`), since moving it
 would reclassify the imported history. Loading the same file again writes
