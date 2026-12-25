@@ -31,11 +31,10 @@ else
   echo "FAIL: gh-token-required.sh registration is '$reg'"; fails=$((fails + 1))
 fi
 
-# The Atlassian connector's name is set in the owner's account, not here, and a
-# tools line with an old name loses Jira without a word (TYRE-481, TYRE-513).
-# A cloud session names it mcp__Atlassian__, the desktop mcp__claude_ai_Atlassian__,
-# and .claude names no third. This proves only that .claude agrees with itself.
-# A git failure gives no name and fails too.
+# The connector's name is set in the owner's account, and a tools line with an
+# old name loses Jira without a word. A cloud session names it mcp__Atlassian__,
+# the desktop mcp__claude_ai_Atlassian__. This proves only that .claude agrees
+# with itself.
 servers=$(git -C "$root" grep -hoE 'mcp__(claude_ai_)?Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u | xargs)
 if [ "$servers" = "mcp__Atlassian__ mcp__claude_ai_Atlassian__" ]; then echo "PASS: .claude names the desktop and the cloud connector, and no other"; else
   echo "FAIL: .claude names these Atlassian connectors: ${servers:-none}"; fails=$((fails + 1)); fi

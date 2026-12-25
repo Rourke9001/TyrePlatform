@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs the review loop's code review as its own Opus process and passes it only
-# when every check below holds (TYRE-476, U205, ADR-0023).
-# usage: bash scripts/pipeline-review.sh <state dir> <review id> <from>
-# <from> is the commit the reviewed range starts at (/pipeline, Review).
-# Prints one REVIEW: line and nothing else; the caller gates on the exit code
-# (0 passed, 1 a check failed, 2 refused before claude ran) and that line.
+# Runs a job's code review in its own Opus process, and passes it only when
+# every check below holds.
+
+# usage: bash scripts/pipeline-review.sh <state dir> <review id> <from commit>
+# Prints one REVIEW: line. Exit 0 passed, 1 a check failed, 2 refused before
+# claude ran.
 set -euo pipefail
 
 refuse() {
@@ -51,10 +51,9 @@ export CLAUDE_CODE_SUBAGENT_MODEL=opus
 # advisor that the review's subagent inherits. This variable makes the child
 # ignore any advisorModel (TYRE-476).
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
-# A cloud session does not trust its checkout, so the child ignores the allow
-# list in .claude/settings.json and any tool not named here is a denial, which
-# fails the review. Deny rules still hold. The flag takes every word up to the
-# next flag, so it goes before --model.
+# A cloud session does not trust its checkout, so the child ignores the
+# project's allow list, and any other tool call is a denial that fails the
+# review. The flag takes every word up to the next flag.
 allowed=(--allowedTools Read Grep Glob Agent Skill
   'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git blame:*)'
   'Bash(git grep:*)' 'Bash(git ls-files:*)' 'Bash(git rev-parse:*)'
@@ -63,18 +62,18 @@ allowed=(--allowedTools Read Grep Glob Agent Skill
   'Bash(ls:*)')
 rc=0
 start=$SECONDS
-# The range is the review's target, both ends in full: with no target the
-# review can read a wider diff than the round (TYRE-488, U222;
-# docs/lessons.md, 2026-11-17).
-# --max-findings default: the skill keeps the last value typed, so a cap set in
-# another session would limit every review unseen (TYRE-476).
-# --include-pre-existing: without it the review leaves out older bugs, and an
-# older bug on the branch's path is still fixed on the branch.
-# </dev/null: print mode reads a piped stdin, and the CLI's own warning says to
-# redirect it from /dev/null when nothing is piped, so the review never depends
-# on the caller's stdin (TYRE-476).
-# The path exclusion is the one scripts/pipeline.sh sets, for the reason given
-# there.
+# Both ends of the range in full: with no target the review can read a wider
+# diff than the round.
+
+# --max-findings default: the skill keeps the last cap typed, even one set in
+# another session.
+
+# --include-pre-existing: without it the review leaves out older bugs, and one
+# on the branch's path is fixed on the branch.
+
+# </dev/null: print mode reads a piped stdin, so the review never depends on
+# the caller's. MSYS2_ARG_CONV_EXCL stops Git Bash rewriting the leading / of
+# /code-review into a Windows path.
 MSYS2_ARG_CONV_EXCL='/code-review' timeout -k 60 "$bound" \
   claude -p "${allowed[@]}" --model opus --output-format json \
   "/code-review high --max-findings default --include-pre-existing $from...$head" \

@@ -23,11 +23,9 @@ export STUB_DIR="$work" PATH="$work/bin:$PATH"
 unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS MSYS2_ARG_CONV_EXCL
 # A launch that missed the stub would exec a real /pipeline session.
 [ "$(command -v claude)" = "$work/bin/claude" ] || { echo "FAIL: the stub claude is not first on PATH"; exit 1; }
-# Values a caller's shell can hold. The launcher overrides the first, clears
-# the next two (U205, TYRE-476), overrides the advisor switch, which would
-# leave the advisor on (TYRE-485, U219), and overrides the subagent effort
-# (TYRE-498, U258).
-# The agent-teams flag would turn a named helper into a teammate.
+# Values a caller's shell can hold. The launcher overrides the backstop model,
+# the advisor switch and the subagent effort, and clears FORCE, EFFORT_LEVEL
+# and the agent-teams flag, which would make a named helper a teammate.
 export CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low \
   CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0 CLAUDE_CODE_SUBAGENT_EFFORT=low
