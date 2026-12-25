@@ -46,6 +46,9 @@ startup and exits without it, and fails the nightly job, which raises its
 alert. Azure can still stop a server, so the staging deploy starts it
 first. Production's server is never stopped.
 
+Take every `az` flag from `az <command> -h` on the installed CLI, in the
+owner's session, never from memory or a web page.
+
 ## One-time bring-up: staging
 
 The record of staging's bring-up, run before the TYRE-79 merge on 11 Oct
@@ -409,8 +412,7 @@ until steps 0 to 2 are done.
    the merge's `develop` run while it is still queued (`gh run cancel <id>`),
    so its deploy never applies `infra/app.bicep`. Apply from the merge
    commit once `git diff --quiet <reviewed head> HEAD -- infra` succeeds,
-   run step 2, and then `gh run rerun <id>` as step 3's deploy
-   (`docs/lessons.md`, 2026-10-20).
+   run step 2, and then `gh run rerun <id>` as step 3's deploy.
 
    Then run the branch's **Before anything** again, so `KVAPI` is set:
    step 0 ran under `develop`'s, which sets none. Then run bring-up step 4's
@@ -1266,8 +1268,7 @@ command below reads `ENV` and `RG` from a shell that ran **Before anything**.
         --revision-suffix t507-bad-$(date +%m%d%H%M) -o none
       ```
    3. Confirm the live revision still serves, by `/readyz`'s `revision` and
-      `latestReadyRevisionName`, never by `trafficWeight`
-      (`docs/lessons.md`, 2026-10-11). The listing shows the new revision
+      `latestReadyRevisionName`, never by `trafficWeight`. The listing shows the new revision
       failing:
 
       ```bash
