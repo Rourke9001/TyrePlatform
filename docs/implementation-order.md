@@ -72,11 +72,9 @@ weekly limit resets on Monday at 01:00 SAST.
 
 **The pull requests of TYRE-513 come before the queue.** The owner ruled on
 the agent-setup audit on 24 Dec (U336 to U377, comment 14763). What is left
-is a few small pull requests, in this order: `make check-changed`, the
-comment standard (U353), the new instructions with subagents in place of the
-agent team and the cloud session's part (U339, U343, U348, TYRE-499), and the
-faults in the `Save` sketch that slice 4 copies. Row 74 is the first run on
-the new instructions.
+is the new instructions, with subagents in place of the agent team and the
+cloud session's part (U339, U343, U348, TYRE-499). Row 74 is the first run on
+them.
 
 ### Before BAC starts
 
