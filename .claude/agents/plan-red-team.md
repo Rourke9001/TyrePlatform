@@ -30,7 +30,7 @@ Attack each of these:
    `origin/develop`, with that name and signature? Open it. Does the plan write something
    that already exists?
 2. **The spec and requirements.** Is each one covered by a task? Is any task not asked for?
-3. **The eight rules in `CLAUDE.md`.** Follow money from column to screen. Look for any path
+3. **The rules in `CLAUDE.md`.** Follow money from column to screen. Look for any path
    that edits a record, and any query that could cross tenants.
 4. **Order.** Does each task build, pass the tests of what it changes, and need nothing from
    a later one? A task that changes `db/` must pass the database suite and the Go tests.

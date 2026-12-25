@@ -2,8 +2,7 @@
 description: Write an architecture decision record
 argument-hint: <short title of the decision>
 ---
-Write an ADR for **$ARGUMENTS**. If an existing ADR
-covers the decision, edit that one instead.
+Write an ADR for **$ARGUMENTS**. If an existing ADR covers the decision, edit that one instead.
 
 Copy `docs/adr/0000-template.md` to `docs/adr/NNNN-short-title.md`, with the next free
 number, and keep it under 80 lines:

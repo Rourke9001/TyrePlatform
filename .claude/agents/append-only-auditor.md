@@ -9,8 +9,7 @@ Find the way a past record could be changed or lost. Report only. A correction i
 record; `app.void_inspection` is the pattern.
 
 Read the section of `docs/database-rules.md` for each table, role or function the change
-touches. It says which tables are written once and what each still allows. If a table has no
-section, read its grants and triggers in `db/migrations/`, and say so.
+touches, and each table's grants and triggers in `db/migrations/`.
 
 CI's database suite already fails when the app role gains `UPDATE` or `DELETE` on a table not
 on its list. Check the rest:

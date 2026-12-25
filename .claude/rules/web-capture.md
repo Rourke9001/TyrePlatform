@@ -20,28 +20,27 @@ paths:
   that driver's session. While anything is held, anyone else's sign-in is undone and sign-out
   is refused. Phones are personal, so do not polish the words for a second driver. Work sent
   under, or thrown away by, someone else is still a bug.
-- Photographs have their own queue. One never delays an inspection, travels inside it or makes
-  it fail. They go one at a time once the server has the inspection, and each stays until the
-  API has it.
-- `outbox.ts` and `photoQueue.ts` have separate send loops. A fault in one is probably in the
-  other.
-- A write that fails is remembered in memory, in `storageFaults.ts`, never in the store that
-  failed.
+- Photographs have their own queue. One never delays an inspection or makes it fail. They go one
+  at a time once the server has the inspection, and each stays until the API has it. The send
+  loops in `outbox.ts` and `photoQueue.ts` are separate: a fault in one is probably in the other.
+- A write that fails is remembered in memory (`storageFaults.ts`), never in the failed store.
 
 ## The driver's flow
 
 - An inspection starts only from an open task of the driver's own on that unit. The server
   refuses one without it.
-- An unread tyre, a warning or a missing photograph never stops Send.
+- An unread tyre, a warning or a missing photograph never stops Send. There is no navigation
+  between tyres.
+- A control on a driver's screen takes `--target-glove`, a keypad key `--target-key`. 44 px is for
+  desks only.
 - `warnings.ts` works out its own warnings from the tenant's settings, because it cannot wait
   for the network. It repeats some of the rules in `app.v_exception`, so change the two
   together.
 
 ## Without signal
 
-- There is no service worker, so a page reload without signal leaves the driver on the
-  browser's error page. Retry in place, and keep the shell and the outbox band on screen.
-  Only the office routes may reload to recover, because React keeps a failed lazy import.
+- There is no service worker, so a reload without signal ends on the browser's error page. Retry
+  in place, and keep the shell and the outbox band on screen. Only the office routes may reload.
 - Never reset or remove the capture query for a unit. Fetch again and keep the old copy until
   the new one arrives.
 - The API's address comes from `/config.json` at the start. A production build that cannot
@@ -56,7 +55,8 @@ paths:
   library's stored user is the only copy of the tokens. Read it through `src/api/token.ts`.
 - `vite dev` signs in with headers. To use the real path there, set
   `localStorage["tyre.dev.auth"]` to `"bearer"`. Keep anything that names a dev header or key
-  behind `import.meta.env.DEV`: `make web-bundle` fails a build that still holds one.
+  behind `import.meta.env.DEV`, and add its name to `scripts/check-dist-dev-strings.mjs`, which
+  finds only the names it lists.
 
 ## Raising a size budget
 
