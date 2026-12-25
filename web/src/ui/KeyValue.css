@@ -3,10 +3,7 @@
   grid-template-columns: repeat(
     auto-fill,
     minmax(
-      max(
-        var(--tr-kv-min, 9rem),
-        calc((100% - (var(--tr-kv-cols, 1) - 1) * var(--space-6)) / var(--tr-kv-cols, 1))
-      ),
+      max(9rem, calc((100% - (var(--tr-kv-cols, 1) - 1) * var(--space-6)) / var(--tr-kv-cols, 1))),
       1fr
     )
   );

@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-Tyre management for truck fleets, sold to logistics operators as one multi-tenant
-service. Drivers capture tread and pressure per tyre on a phone. Managers see the
+Tyre Track manages tyres for truck fleets, as one multi-tenant service for logistics
+operators. Drivers capture tread and pressure per tyre on a phone. Managers see the
 condition, value and cost per kilometre of every tyre.
 
 Jira holds the work. Confluence holds what the product must do: the SRS, scope and

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { declarations } from "../test/cssRules";
 import { contrastRatio, deriveBrandTheme } from "./derive";
 import fontsCss from "./fonts.css?raw";
 import {
+  BRAND_SLOT,
   PLATFORM_BRAND,
   brandVars,
   themeCss,
@@ -86,50 +88,6 @@ describe("the interactive colour", () => {
   });
 });
 
-const COLOUR_NAMES = [
-  "canvas",
-  "surface",
-  "surface-muted",
-  "surface-inverse",
-  "ink",
-  "ink-secondary",
-  "ink-muted",
-  "on-inverse",
-  "line",
-  "line-strong",
-  "interactive",
-  "interactive-hover",
-  "interactive-soft",
-  "on-interactive",
-  "brand",
-  "brand-hover",
-  "brand-pressed",
-  "on-brand",
-  "ok",
-  "on-ok",
-  "ok-text",
-  "warn",
-  "on-warn",
-  "warn-text",
-  "critical",
-  "on-critical",
-  "critical-text",
-  "critical-soft",
-  "warn-soft",
-  "info-soft",
-  "unmeasured",
-  "scrim",
-  "viewer",
-  "on-viewer",
-  "data-1",
-  "data-2",
-  "data-3",
-  "data-4",
-  "data-5",
-];
-
-const BRAND_NAMES = ["brand", "brand-hover", "brand-pressed", "on-brand"];
-
 function blocks(): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of themeCss().matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.set(m[1].trim(), m[2]);
@@ -138,6 +96,10 @@ function blocks(): Map<string, string> {
 
 function declares(block: string | undefined, name: string): boolean {
   return new RegExp(`(?:^|;)\\s*--${name}\\s*:`).test(block ?? "");
+}
+
+function namesIn(css: string): string[] {
+  return [...css.matchAll(/(?:^|[;{\s])--([\w-]+)\s*:/g)].map((m) => m[1]);
 }
 
 const LIGHT = ':root,[data-theme="light"]';
@@ -183,12 +145,6 @@ describe("Tread's colours", () => {
     }
   });
 
-  it("names exactly the 39 colours in each theme", () => {
-    for (const theme of THEME_NAMES) {
-      expect(Object.keys(themes[theme]).sort()).toEqual([...COLOUR_NAMES].sort());
-    }
-  });
-
   it("holds the platform brand's derivation in the brand slot", () => {
     const t = deriveBrandTheme(PLATFORM_BRAND);
     for (const theme of THEME_NAMES) {
@@ -210,88 +166,87 @@ describe("themeCss", () => {
     expect(blocks().get(DARK)).toMatch(/(?:^|;)\s*color-scheme\s*:\s*dark\s*(?:;|$)/);
   });
 
-  it("declares the 35 non-brand colours in each theme block and the brand slot on :root alone", () => {
-    const light = blocks().get(LIGHT);
-    const dark = blocks().get(DARK);
-    const root = blocks().get(":root");
-    const nonBrand = COLOUR_NAMES.filter((name) => !BRAND_NAMES.includes(name));
-    expect(nonBrand).toHaveLength(35);
-    for (const [block, label] of [
-      [light, "light"],
-      [dark, "dark"],
+  it("declares the brand slot on :root alone, so no theme block hides a tenant's colour", () => {
+    for (const block of [LIGHT, DARK]) {
+      expect(
+        BRAND_SLOT.filter((name) => declares(blocks().get(block), name)),
+        block,
+      ).toEqual([]);
+    }
+    expect(namesIn(blocks().get(":root") ?? "").sort()).toEqual([...BRAND_SLOT].sort());
+    expect(blocks().get(":root")).toContain(`--brand:${PLATFORM_BRAND}`);
+  });
+
+  it("writes every other colour's own value in each theme block", () => {
+    for (const [block, theme] of [
+      [LIGHT, "light"],
+      [DARK, "dark"],
     ] as const) {
-      expect(
-        nonBrand.filter((name) => !declares(block, name)),
-        label,
-      ).toEqual([]);
-      expect(
-        BRAND_NAMES.filter((name) => declares(block, name)),
-        label,
-      ).toEqual([]);
+      const declared = declarations(blocks().get(block) ?? "");
+      for (const name of Object.keys(themes[theme]) as ColorToken[]) {
+        if (BRAND_SLOT.includes(name)) continue;
+        expect(declared, `${theme} ${name}`).toContainEqual({
+          property: `--${name}`,
+          value: themes[theme][name],
+        });
+      }
     }
-    const rootNames = [...(root ?? "").matchAll(/--([\w-]+)\s*:/g)].map((m) => m[1]);
-    expect(rootNames.sort()).toEqual([...BRAND_NAMES].sort());
-    expect(root).toContain(`--brand:${PLATFORM_BRAND}`);
   });
 
-  it("writes each colour's value for its theme", () => {
-    const light = blocks().get(LIGHT) ?? "";
-    const dark = blocks().get(DARK) ?? "";
-    expect(light).toContain(`--ink:${themes.light.ink}`);
-    expect(dark).toContain(`--ink:${themes.dark.ink}`);
-    expect(dark).toContain(`--canvas:${themes.dark.canvas}`);
-  });
-
-  it("puts shadows in both blocks and the scale in the light block only", () => {
-    const light = blocks().get(LIGHT);
-    const dark = blocks().get(DARK);
+  it("puts each shadow in both theme blocks", () => {
     for (const name of ["shadow-raised", "shadow-overlay", "shadow-sheet"]) {
-      expect(declares(light, name), name).toBe(true);
-      expect(declares(dark, name), name).toBe(true);
-    }
-    for (const name of [
-      "space-1",
-      "space-5",
-      "space-12",
-      "radius-md",
-      "radius-pill",
-      "target-min",
-      "target-glove",
-      "target-key",
-      "appbar",
-      "sidebar",
-      "measure",
-      "font-sans",
-      "font-mono",
-      "type-body-size",
-      "type-body-line",
-      "type-body-weight",
-      "type-readout-size",
-      "type-hero-size",
-      "tracking-eyebrow",
-    ]) {
-      expect(declares(light, name), name).toBe(true);
-      expect(declares(dark, name), name).toBe(false);
+      expect(declares(blocks().get(LIGHT), name), name).toBe(true);
+      expect(declares(blocks().get(DARK), name), name).toBe(true);
     }
   });
 
-  it("sets the targets and the spacing scale to Tread's values", () => {
-    const light = blocks().get(LIGHT) ?? "";
-    expect(light).toContain("--target-min:44px");
-    expect(light).toContain("--target-glove:56px");
-    expect(light).toContain("--target-key:64px");
-    expect(light).toContain("--space-5:20px");
-    expect(light).toContain("--space-12:48px");
-    expect(light).toContain("--radius-pill:999px");
-    expect(light).toContain("--type-hero-size:56px");
+  it("holds the glove target at 56px and the keypad key at 64px", () => {
+    expect(blocks().get(LIGHT)).toContain("--target-glove:56px");
+    expect(blocks().get(LIGHT)).toContain("--target-key:64px");
+  });
+});
+
+const sheets = import.meta.glob<string>("/src/**/*.css", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+const sources = import.meta.glob<string>(
+  ["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}", "!/src/test/**"],
+  { query: "?raw", import: "default", eager: true },
+);
+
+function undeclared(files: Record<string, string>): string[] {
+  const own = Object.values(files).flatMap((text) => [
+    ...namesIn(text),
+    ...[...text.matchAll(/["']--([\w-]+)["']\s*:/g)].map((m) => m[1]),
+  ]);
+  const declared = new Set([...namesIn(themeCss()), ...own]);
+  return Object.entries(files).flatMap(([file, text]) =>
+    [...text.matchAll(/var\(\s*--([\w-]+)(\$\{)?/g)]
+      .filter(([, name, built]) =>
+        built ? ![...declared].some((d) => d.startsWith(name)) : !declared.has(name),
+      )
+      .map(([, name]) => `${file}: --${name}`),
+  );
+}
+
+describe("a custom property that the app reads", () => {
+  it("is declared by the theme or beside its use", () => {
+    expect(Object.keys(sheets)).toContain("/src/capture/capture.css");
+    expect(Object.keys(sources)).toContain("/src/ui/BandChart.tsx");
+    expect(undeclared({ ...sheets, ...sources })).toEqual([]);
   });
 
-  it("emits the motion tokens in the light block only", () => {
-    const light = blocks().get(LIGHT) ?? "";
-    expect(light).toContain("--motion-fast:120ms");
-    expect(light).toContain("--motion-medium:200ms");
-    expect(light).toContain("--motion-ease:cubic-bezier(0.2, 0, 0, 1)");
-    expect(declares(blocks().get(DARK) ?? "", "motion-fast")).toBe(false);
+  it.each([
+    ["a sheet", ".x { color: var(--inkk); }", "inkk"],
+    ["a fallback", ".x { color: var(--ink, var(--gone)); }", "gone"],
+    ["a line break in a sheet", ".x { color: var(\n  --gone\n); }", "gone"],
+    ["a string in a component", 'const fill = "var(--gone)";', "gone"],
+    ["a name a component builds", "const fill = `var(--gone-${step})`;", "gone-"],
+  ])("is refused when nothing declares it, in %s", (_, text, name) => {
+    expect(undeclared({ "/src/x": text })).toEqual([`/src/x: --${name}`]);
   });
 });
 

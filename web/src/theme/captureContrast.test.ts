@@ -4,34 +4,11 @@ import { cssRules, declarations } from "../test/cssRules";
 import { contrastRatio } from "./derive";
 import { themes, type ColorToken, type ThemeName } from "./tokens";
 
-const sheets = import.meta.glob<string>(
-  [
-    "/src/capture/**/*.css",
-    "/src/driver/**/*.css",
-    "/src/shell/shell.css",
-    "/src/auth/auth.css",
-    "/src/ui/base.css",
-    "/src/ui/DriverShell.css",
-    "/src/ui/AxleDiagram.css",
-    "/src/ui/Banner.css",
-    "/src/ui/BrandMark.css",
-    "/src/ui/Button.css",
-    "/src/ui/Card.css",
-    "/src/ui/Checkbox.css",
-    "/src/ui/ChoiceChips.css",
-    "/src/ui/DamageNote.css",
-    "/src/ui/Icon.css",
-    "/src/ui/Keypad.css",
-    "/src/ui/PhotoCapture.css",
-    "/src/ui/ListRow.css",
-    "/src/ui/Sheet.css",
-    "/src/ui/TextArea.css",
-    "/src/ui/TextInput.css",
-    "/src/ui/TreadReadings.css",
-    "/src/ui/TyreTile.css",
-  ],
-  { query: "?raw", import: "default", eager: true },
-);
+const everySheet = import.meta.glob<string>("/src/**/*.css", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
 
 const NOT_READ: Record<string, string> = {
   "/src/ui/AppShell.css": "a manager's shell; Chrome.tsx gives a driver DriverShell",
@@ -78,6 +55,12 @@ function driverSheets(): string[] {
   }
   return [...found].sort();
 }
+
+const sheets = Object.fromEntries(
+  driverSheets()
+    .filter((file) => !(file in NOT_READ))
+    .map((file) => [file, everySheet[file]]),
+);
 
 const DEV_ONLY = [".dev-bar", ".shell-tenant"];
 
@@ -308,10 +291,8 @@ describe("capture contrast (IR-UI-005)", () => {
     expect(unread?.body).toContain("var(--unmeasured)");
   });
 
-  it("reads every sheet the driver's modules import", () => {
-    const reached = driverSheets();
-    expect(reached).toEqual(expect.arrayContaining(["/src/ui/base.css", "/src/ui/AppShell.css"]));
-    expect(reached.filter((s) => !(s in sheets) && !(s in NOT_READ))).toEqual([]);
+  it("leaves out only the two sheets named, and both are still imported", () => {
+    expect(driverSheets()).toEqual(expect.arrayContaining(Object.keys(NOT_READ)));
   });
 
   it("puts each fill's own text on it, pressed fills included", () => {

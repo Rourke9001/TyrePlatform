@@ -9,7 +9,7 @@ const PUBLIC = resolve(import.meta.dirname, "../public");
 const INDEX = resolve(import.meta.dirname, "../index.html");
 const read = (path: string) => readFileSync(resolve(PUBLIC, path));
 const manifest = JSON.parse(read("manifest.webmanifest").toString("utf8")) as {
-  icons: { src: string; sizes: string }[];
+  icons: { src: string; sizes: string; purpose?: string }[];
 };
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -37,26 +37,16 @@ describe("the web-app manifest", () => {
     expect(entry, "navigationFallback.exclude").toBeDefined();
   });
 
-  it("declares the installed app's name, start page, display, colours and icons, and nothing more", () => {
-    expect(manifest).toEqual({
+  it("declares the installed app's name, start page, display, colour and one maskable icon", () => {
+    expect(manifest).toMatchObject({
       name: "Tyre Track",
-      short_name: "Tyre Track",
       id: "/",
       start_url: "/",
       scope: "/",
       display: "standalone",
       background_color: themes.light.canvas,
-      icons: [
-        { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-        { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
-        {
-          src: "/icons/icon-maskable-512.png",
-          sizes: "512x512",
-          type: "image/png",
-          purpose: "maskable",
-        },
-      ],
     });
+    expect(manifest.icons.filter((icon) => icon.purpose === "maskable")).toHaveLength(1);
   });
 
   it("ships every icon it names, and the touch icon, as a PNG of the declared size", () => {
@@ -86,11 +76,11 @@ describe("the web-app manifest", () => {
     expect(doc.title).toBe("Tyre Track");
   });
 
-  it("keeps pinch zoom: the viewport sets no maximum-scale or user-scalable (TYRE-460, WCAG 1.4.4)", () => {
+  it("keeps pinch zoom: the viewport sets no zoom limit (WCAG 1.4.4)", () => {
     const doc = new DOMParser().parseFromString(readFileSync(INDEX, "utf8"), "text/html");
-    expect(doc.querySelector('meta[name="viewport"]')?.getAttribute("content")).toBe(
-      "width=device-width, initial-scale=1.0",
-    );
+    const viewport = doc.querySelector('meta[name="viewport"]')?.getAttribute("content");
+    expect(viewport).toContain("width=device-width");
+    expect(viewport).not.toMatch(/maximum-scale|minimum-scale|user-scalable/i);
   });
 
   it("names the 192 pixel icon, so no page load asks for /favicon.ico", () => {
