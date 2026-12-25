@@ -143,14 +143,14 @@ recommend, and what happens if nobody answers.
    twice. Writing to a live environment, or destroying work that is not this run's own.
 5. **The merge.** Always the owner's.
 
-For everything else, take the option you would recommend, go on, and list it under
-Decisions in the pull request. Give the limits you know of on what you chose, with the
-figures, and not only on what you rejected. An answer counts only when the owner gives it. Record it
-as a comment on the ticket the same day, with its items numbered, and cite it as
+For everything else, take the option you would recommend, go on, and list it under Decisions
+in the pull request. Give the limits you know of on what you chose, with the figures, and
+not only on what you rejected. An answer counts only when the owner gives it. Record it as a
+comment on the ticket the same day, with its items numbered, and cite it as
 `TYRE-123 comment 14726 item 3`. If it changes a requirement, put the full new SRS row in
 that comment. The run that asked then adds that row to the errata table at the top of SRS
 Part 3 itself, checks that nothing else on the page changed, and links the new page version
-on the ticket. The first such edit waits until the owner can watch it (U352).
+on the ticket. The first such edit waits until the owner can watch it.
 
 ## After the merge
 

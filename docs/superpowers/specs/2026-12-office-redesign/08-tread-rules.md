@@ -33,7 +33,7 @@ The owner approved these rules on 24 December 2026, and Tread has had them since
 | OF8 | MISSING | **More than 20 rows has a search box** that works while you type and finds the number painted on the truck or tyre. At most three filters, each in plain words with its count. Filters live in the address, so a filtered list can be shared. "Clear" shows as soon as one is on. | Fitments has 580 rows and no way to find one |
 | OF17 | MISSING | **A row is 48 to 64 px tall at every width.** Dates and numbers never wrap. | Rows grow from 69 to 135 px as the screen gets smaller |
 | CM3 | CHANGE | **A row opens beside its list.** The list stays, the address changes, and the address works when it is shared. The panel has "next". On Tyre problems the list is of trucks, and a problem opens in its truck. Below 1024 px the panel becomes a page with a way back. A long history, such as a tyre's, keeps its own page. | Decision 5. Today every problem means leaving the list and coming back |
-| CM4 | CHANGE | **At most one button in a row**, the next step for that row, in the last column, in the secondary look. Never a field. | The ban on every button is out of date (U286, U306), and Tread gives no limit |
+| CM4 | CHANGE | **At most one button in a row**, the next step for that row, in the last column, in the secondary look. Never a field. | The ban on every button is out of date: a transfer starts from its register row, and row forms open in dialogs. And Tread gives no limit |
 | ND1 | MISSING | **Trucks and trailers:** number, how it is doing in one word, what is wrong, who has it, depot, last inspection. | The list says how many tyres are fitted and nothing about their state |
 
 ## 3. Forms and buttons
@@ -42,9 +42,9 @@ The owner approved these rules on 24 December 2026, and Tread has had them since
 |---|---|---|---|
 | OF2 | MISSING | **A form opens when somebody asks for it.** Up to three fields: a dialog. Four to ten: a panel at the side, with what it is about still in view. Something new, such as a delivery: its own page. | Five homes for a form today. The truck page keeps up to 25 fields open |
 | OF9 | MISSING | **One column, in the order people know the facts, ten fields at most.** Fill in what the system knows and say where it came from. A figure that somebody has to measure starts empty, with the last one and its day beside the field. Never choose for somebody. The button names the result, Cancel stands beside it. An error stands at its field, and the first one gets the focus. What was typed survives a save that did not work. | "Add a unit" starts with an axle layout already picked that nobody chose |
-| PR4 | CHANGE | **The main button is the next step for this thing in its present state**, as the server says it (U264). Never a removal. If two steps are equal, neither is main. | Tread makes "Remove the tyre" the main button even on a healthy tyre |
+| PR4 | CHANGE | **The main button is the next step for this thing in its present state**, as the server says it. Never a removal. If two steps are equal, neither is main. | Tread makes "Remove the tyre" the main button even on a healthy tyre |
 | CL1 | CHANGE | **The main button is Tread's blue for every fleet.** The fleet's colour stays on the frame: the logo, the menu mark and the phone's bar. | The pilot fleet's own colour is red (`#E2202A` in the seed data). Its "Start trip" would look like a danger button and like an urgent tyre |
-| CM10 | CHANGE | **A dialog is for a short confirm, or for up to three fields about one row.** It names the truck, tyre or person. It cannot be closed while it saves. | U306 moved row forms into dialogs and the note does not allow it |
+| CM10 | CHANGE | **A dialog is for a short confirm, or for up to three fields about one row.** It names the truck, tyre or person. It cannot be closed while it saves. | The owner moved row forms into dialogs on 12 December 2026 and the note does not allow it |
 | CM26 | MISSING | **Dates:** "Today" and "Yesterday" as buttons, then the browser's own date box for the rest. Once picked, the day is written in words: "Friday 25 December". | No rule, so every form uses a bare date box |
 | RC2 | CHANGE | **Never promise a code before the save.** Say "You get 12 new codes when you save". | Two people receiving at once could be promised the same codes |
 | VE2 | MISSING | **The truck page's forms** follow OF2: start a trip, ask for an inspection, take a tyre off and fit one open at the side. Change details, status and distance are behind one "Change" button each. | Tread never drew them |
@@ -92,12 +92,12 @@ The owner approved these rules on 24 December 2026, and Tread has had them since
 | WD1 | CHANGE | **Five words for how a tyre is doing: Urgent, Watch, OK, Not read, No spare.** The same tests give the same word to the driver and the office. They also take the place of Critical, Warning and Info (WD12). | "At limit" is false for a soft tyre. There are three sets of words today. Decision 7 |
 | WD4 | MISSING | **One name for one thing.** Truck or trailer, not unit. Tyre problem, not exception. Trip, not rig. "Take off at 4.0 mm", not removal threshold. Money at risk, not value at risk. Delivery, not receipt. Inspection, everywhere. The list lives in one file. The few words that the phone shares stand in a small file of their own, because of its download limit. | "Exceptions" was not understood by 9 of 9 readers, "Units" by 7, "Rigs" by 8 |
 | S2-5 | NEW | **A figure says what it is a figure of.** "26 worn tyres could lose casings worth R47,100.00 if they stay on", not "At risk R47,100.00". "All 29 tyres measured", not "29 of 29 read". | In the first round, words and figures that nobody explained were the one fault the judges found in all 14 jobs |
-| PR6 | CHANGE | **The office shows its own number and the driver's when they differ:** "Position 2 (12 on the driver's phone)". | The driver says 13 and the office sees 3. U145 keeps the driver's number |
+| PR6 | CHANGE | **The office shows its own number and the driver's when they differ:** "Position 2 (12 on the driver's phone)". | The driver says 13 and the office sees 3. ADR-0020 keeps the driver's number |
 | PR13 | CHANGE | **How sure a figure is stands beside it, always:** measured, what you paid, the price given when the tyre was put into this app, the price list's estimate, no value yet. One sentence is enough while every row has the same basis. As soon as one differs, it stands beside the row. How it was worked out may fold away. | As written, the rule would also hide the first, which NFR-PRO-001 forbids |
 | WD6 | CHANGE | **Sentence case everywhere, small labels too.** Nothing is typed or styled in capitals. "None" is a word, never a dash. | Tread's own small label prints FLEET and LEFT |
-| WD7 | CHANGE | **"4.0 mm" in the office, "4mm" on the phone** (U164). | Tread shows one form for both |
-| WD8 | CHANGE | **Where a tyre is:** On trucks. In stock. Taken off, needs a decision. At the retreader. At a breakdown supplier. Scrapped. Sold. Lost. | U254 set the list. Two names are plainer here, so U254 needs your word on them |
-| EX4 | CHANGE | **A problem closes when an inspection shows it is gone, or when a person closes it with a reason.** The page says which. A tyre closed by hand keeps the colour of its last reading. | U264, and decision 25 |
+| WD7 | CHANGE | **"4.0 mm" in the office, "4mm" on the phone**. | Tread shows one form for both |
+| WD8 | CHANGE | **Where a tyre is:** On trucks. In stock. Taken off, needs a decision. At the retreader. At a breakdown supplier. Scrapped. Sold. Lost. | The November back-dating design set the list. Two names are plainer here, which the owner has since approved |
+| EX4 | CHANGE | **A problem closes when an inspection shows it is gone, or when a person closes it with a reason.** The page says which. A tyre closed by hand keeps the colour of its last reading. | The stored record already closes that way (decision 25) |
 
 ## 8. The truck and the tyre
 
@@ -114,7 +114,7 @@ The owner approved these rules on 24 December 2026, and Tread has had them since
 | Id | Mark | Say | Because |
 |---|---|---|---|
 | TK1 | CHANGE | **The scale says what the parts do:** card title 20 px, table text 15 px in the word face. No size is typed by hand. | Tread's parts do not use Tread's scale. About 30 sizes are typed in |
-| TK2 | CHANGE | **Eight colours take the values in the code** (U46, U56, U157, U158). | Tread still shows the old ones |
+| TK2 | CHANGE | **Eight colours take the values in the code**. | Tread still shows the old ones |
 | TK3 | CHANGE | **13 px is the smallest text.** Tread's own 11 and 12 px sizes go up to it. | Tread breaks its own floor, so every office page has 12 px text |
 | TK6 | MISSING | **Motion, breakpoints and page width become tokens:** 120 and 200 ms, 640 and 1024 px, 1360 px. | They live only in the text |
 | CL2 | CHANGE | **Tread left: any band that starts below the fleet's own limit takes the critical colour.** The limit is written in words under the chart. No line is drawn. | The worst band is the faintest bar today |
@@ -128,11 +128,11 @@ The driver's flow is the part that works. These rows only correct what Tread say
 | Id | Mark | Say | Because |
 |---|---|---|---|
 | DR3 | CHANGE | **Today's main button is the inspection that is due:** "Start SBX-H01". When one is half done it says "Carry on". | The most common start of a driver's day has no main button |
-| DR10 | CHANGE | **A photo is asked for at or below the fleet's limit, or at the spread the fleet has set, and only where the fleet wants photos** (U287). | Tread names a fixed 4 mm |
+| DR10 | CHANGE | **A photo is asked for at or below the fleet's limit, or at the spread the fleet has set, and only where the fleet wants photos**. | Tread names a fixed 4 mm |
 | DR12 | CHANGE | **Sign in lasts up to 24 hours** (TYRE-373). | Tread says once per phone |
-| DR1 | REMOVE | Take out "Any other vehicle is one search away". | U143 and U145 C6. A driver sees only their own trucks |
-| DR2 | REMOVE | Take out Outer, Centre and Inner **on the phone only**. The cells are 1, 2, 3. The office keeps the names. | U145 C2 |
-| DR9 | REMOVE | Take out the decimal key. A half key stays for a fleet that reads in 0.5 mm. | U145 C4 |
+| DR1 | REMOVE | Take out "Any other vehicle is one search away". | A driver sees only their own trucks (ADR-0020) |
+| DR2 | REMOVE | Take out Outer, Centre and Inner **on the phone only**. The cells are 1, 2, 3. The office keeps the names. | ADR-0020: a driver reads numbered boxes |
+| DR9 | REMOVE | Take out the decimal key. A half key stays for a fleet that reads in 0.5 mm. | ADR-0020: the phone has no decimal key |
 
 ## 11. Rules marked keep that testing changed after all
 
@@ -185,8 +185,8 @@ Eleven more of the 49 only look broken. Another row of this file has already cha
 | EX4 | FR-INS-030b sends a driver's note to a workshop queue that does not exist. It gains an amendment, and the phone's line "Goes to the workshop, not the tyre office" changes with it |
 | S2-3 | The server learns three steps back: a note that is no longer passed on (slice 7), a problem that is no longer marked as fixed (slice 8, with an SRS row for FR-EXC-007 and Appendix C.3), and a request with nobody on it (slice 9). Two more need nothing new in the database: a trailer that came off after a driver's report (slice 7) and a trip started by mistake (slice 10). **A change of tyres has no way back** until TYRE-214 is reopened after the pilot, so its form says so before the press (slice 10) |
 | CL1 | The fleet's colour leaves the main button, as ADR-0020 says. The list in `web/src/theme/brandConfinement.test.ts` changes with TYRE-528 |
-| WD8 | U254: two plainer names |
-| CM3 | Replaces U265 and U270 for problems. U273 stands for a tyre |
+| WD8 | Two plainer names |
+| CM3 | Replaces the decision that a problem opens on its own page, with its photos there. A tyre's history keeps its own page |
 | OF7 | TYRE-358 grows to cover tyres and fittings |
 | NV1 | A new read on the server: trucks with their next due date and who was asked |
 | OF13 | D7, which kept two pages blank, is withdrawn |

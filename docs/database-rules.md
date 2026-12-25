@@ -14,10 +14,10 @@ here, and its line there when the rule itself moves.
 transition — to `VOIDED`, with a reason, once; a voided row is frozen.
 `reading`, `reading_measurement`, `inspection_warning` and
 `inspection_absent_spare` also refuse an `INSERT` whose inspection was
-committed by an earlier transaction (`TY020`; the last two since 000066,
-U251), so a submitted reading cannot gain a measurement, nor a submitted
-capture a warning or an absent spare. Correcting a capture is
-`app.void_inspection` and a new capture.
+committed by an earlier transaction (`TY020`; the last two since 000066), so a
+submitted reading cannot gain a measurement, nor a submitted capture a warning
+or an absent spare. Correcting a capture is `app.void_inspection` and a new
+capture.
 
 `app.inspection.vehicle_id` is the unit the capture was opened for, and each
 reading names its own unit. To ask whether an inspection read a unit, use
@@ -75,7 +75,7 @@ refuse an `UPDATE` from any role, and `configuration_not_backdated` and
 (`TY023`). Each allows one earlier instant, `-infinity`: a `configuration`
 key the tenant has no row for, and a `target_pressure` row no row of the
 tenant overlaps, where two rows overlap when size and class each match or
-are NULL on either side (U268). Each holds one row per tenant, scope and
+are NULL on either side. Each holds one row per tenant, scope and
 instant.
 
 ### tenant_consent
@@ -85,7 +85,7 @@ from `app_rw` (000012), and `tenant_consent_written_once` refuses an
 `UPDATE` from any role (`TY027`, 000059), because the runbook connects as
 the owning role. `DELETE` stays grant-only, since a tenant's deletion
 cascades through its ledger (DR-014). A change of consent is a new row
-through `app.record_consent`, dated after the purpose's latest row (U144).
+through `app.record_consent`, dated after the purpose's latest row.
 `tenant_consent_not_future_dated` refuses a row dated after `now()` from
 every role (`TY027`, 000062), since it would become the current consent
 and lock out every later record.
@@ -131,11 +131,11 @@ earlier than the call, and an end dated so changes who held a task and which
 captures were admitted for whatever committed in between. The API's window is
 one request (`store.InActorTx`), and nothing in the repo bounds a raw
 `app_login` session's, since it sets no transaction timeout. The owner accepted
-the window rather than bound it, as U131 did for policy rows (U218, 16 Nov
-2026). The app role dates trip and nomination history no earlier than the start
-of the caller's transaction. `inspection_task_nomination` is insert-only: a new
-nomination supersedes the last, and `UPDATE` and `DELETE` are revoked. A closed
-task keeps its state, completing inspection and reason:
+the window rather than bound it, as they did for policy rows (From COMMIT, not
+BEGIN, below). The app role dates trip and nomination history no earlier than
+the start of the caller's transaction. `inspection_task_nomination` is
+insert-only: a new nomination supersedes the last, and `UPDATE` and `DELETE`
+are revoked. A closed task keeps its state, completing inspection and reason:
 `inspection_task_closes_once` refuses a move out of `COMPLETED` or `CANCELLED`,
 or a change to `completed_inspection_id` or `cancelled_reason` once closed
 (`TY018`), and stamps `closed_at`, which the responsibility and capture reads
@@ -192,20 +192,20 @@ first). The record's timeline is its `app.audit_log` rows, written by
 
 ### retread_job
 
-A retread job is final once returned (000071, TYRE-287, U275). `app_rw`
-holds `UPDATE` on `retread_job`, since `app.log_retread_return` writes the
-return onto the open job. `retread_job_returns_once` refuses, from any
-role (`TY036`), any change to a row whose `returned_at` is set; on an open
-row, a change to any column but the return's own (U276); and a return with
-no RETURNED or SCRAPPED event citing the job written in the same
-transaction, with its tyre still `AT_RETREADER`, or with no casing
-valuation citing the job. It does not compare what those rows say, so a
-raw session that writes all three lands a return. The job is the only store of a return's tread and cost, and
-the store its turnaround is computed from.
+A retread job is final once returned (000071, TYRE-287). `app_rw` holds
+`UPDATE` on `retread_job`, since `app.log_retread_return` writes the return
+onto the open job. `retread_job_returns_once` refuses, from any role (`TY036`),
+any change to a row whose `returned_at` is set; on an open row, a change to any
+column but the return's own; and a return with no RETURNED or SCRAPPED event
+citing the job written in the same transaction, with its tyre still
+`AT_RETREADER`, or with no casing valuation citing the job. It does not compare
+what those rows say, so a raw session that writes all three lands a return. The
+job is the only store of a return's tread and cost, and the store its
+turnaround is computed from.
 
 ### tyre_difference_dismissal
 
-`tyre_difference_dismissal` is written once (000076, TYRE-448, U287):
+`tyre_difference_dismissal` is written once (000076, TYRE-448):
 `UPDATE` and `DELETE` are revoked from `app_rw`. It holds one row per
 dismissed tyre report, written by `app.dismiss_tyre_difference`, and a
 report leaves `app.v_tyre_difference` by that row or by its fitment
@@ -213,7 +213,7 @@ closing.
 
 ### photo
 
-`photo` is written once (000070, TYRE-152, U271): `UPDATE` is revoked from
+`photo` is written once (000070, TYRE-152): `UPDATE` is revoked from
 `app_rw`, and `photo_written_once` refuses an `UPDATE` from any role
 (`TY035`). `app.record_photo` is the API's writer and answers a replay of a
 recorded id with the row it holds. A raw insert is judged by
@@ -231,7 +231,7 @@ bytes live. `DELETE` has been revoked from `app_rw` since 000018.
 `effective_from` (FR-CFG-042). `app.provision_catalogue` refuses an estimate
 dated before the current UTC day once its size has an estimate or the
 tenant holds a tyre of the size, since it would re-price valuations already
-computed (FR-CFG-051, U135). A size's first estimate may be dated back only
+computed (FR-CFG-051). A size's first estimate may be dated back only
 until the tenant holds such a tyre, so a new tenant loads its estimates
 before its tyres.
 
@@ -243,24 +243,22 @@ three writers are `app.submit_inspection`, `app.odometer_import_commit` and
 
 - The UNIQUE key `(tenant_id, vehicle_id, reading_date, source)` holds one
   reading per source per day.
-- `odometer_plausibility` (000021) checks each insert for order and the
-  daily ceiling against the rows committed when it runs. It asks
-  `app.odometer_fit`, which classifies against `app.odometer_bounds`
-  (000081), so it refuses exactly what the import and manual entry refuse.
-  Before it,
+- `odometer_plausibility` (000021) checks each insert for order and the daily
+  ceiling against the rows committed when it runs. It asks `app.odometer_fit`,
+  which classifies against `app.odometer_bounds` (000081), so it refuses
+  exactly what the import and manual entry refuse. Before it,
   `odometer_history_queued` (000080) writes the unit's `app.vehicle` row, so
   every writer on one unit, in every role, waits for the one before it to
-  commit and then checks against its reading (U295, TYRE-505). That write
-  advances the unit's `updated_at` and `updated_by` and files no audit
-  entry. Manual entry takes the same lock before its check, never `FOR
-  SHARE`, which the write would have to upgrade.
+  commit and then checks against its reading (TYRE-505). That write advances
+  the unit's `updated_at` and `updated_by` and files no audit entry. Manual
+  entry takes the same lock before its check, never `FOR SHARE`, which the
+  write would have to upgrade.
 - The rule that a day holds one reading whatever its source belongs to
   `app.record_odometer_reading` alone. A submit, or a raw
   `app_login` insert under another source, can still put a second reading
-  on the day, refused below the day's highest (U310). The next day's climb
+  on the day, refused below the day's highest. The next day's climb
   runs from the day's highest, and a reading's climb to the day after runs
-  to that day's highest, which the reading becomes the base of (U311 as
-  amended).
+  to that day's highest, which the reading becomes the base of.
 - Two concurrent manual entries for one unit and day queue on the unit's
   row, so the second is refused in `TY037`'s words. Only a caller that
   skips the route's lock can still meet the key's 409 `conflict`.
@@ -273,24 +271,23 @@ them.
 A fleet's `history_horizon` is fixed once it holds an imported row, for
 every role (`TY039`, FR-TEN-021). A horizon update that races an import's
 commit, or a raw `imported = true` insert as `app_rw`, can step round the
-rule that imported history lies behind the horizon (U282).
+rule that imported history lies behind the horizon. No route does either; the
+gap is accepted until these writes move behind a function.
 
 ### From COMMIT, not BEGIN
 
 The guarantee holds from the row's `COMMIT`, not its `BEGIN`. A row dated
-`now()` takes effect at the writer's `BEGIN` and is seen only once it
-commits, so a read at an instant in between resolves without it and a later
-read of the same instant resolves to it. A rate stored or an exception
-judged inside that window can then re-resolve to another row (FR-VAL-020).
-The gap is bounded by the writing transaction, so a `threshold_policy`,
-`configuration` or `target_pressure` row is written by a transaction that
-does nothing else and commits at once (U131). The
-transaction that inserts a tenant row is the exception: it may write that
-tenant's first policy rows beside everything else, because no other
-transaction can see the tenant before it commits (TYRE-374). A
-commit-time check against `clock_timestamp()` would close the gap but
-refuses `DEFAULT now()` rows; it waits for the first route that writes
-policy rows.
+`now()` takes effect at the writer's `BEGIN` and is seen only once it commits,
+so a read at an instant in between resolves without it and a later read of the
+same instant resolves to it. A rate stored or an exception judged inside that
+window can then re-resolve to another row (FR-VAL-020). The gap is bounded by
+the writing transaction, so a `threshold_policy`, `configuration` or
+`target_pressure` row is written by a transaction that does nothing else and
+commits at once. The transaction that inserts a tenant row is the exception: it
+may write that tenant's first policy rows beside everything else, because no
+other transaction can see the tenant before it commits (TYRE-374). A
+commit-time check against `clock_timestamp()` would close the gap but refuses
+`DEFAULT now()` rows; it waits for the first route that writes policy rows.
 
 ## Where a tyre is
 

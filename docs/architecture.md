@@ -15,7 +15,7 @@ the ADRs say why each was chosen and what it costs.
    ┌──────────────────────────┐   │  External ID access token as a
    │  Azure Static Web Apps   │   │  bearer (ADR-0016). The dev
    │  React + Vite: capture   │   │  header resolver exists only in
-   │  app, manager dashboard  │   │  -tags devheader builds (U103)
+   │  app, manager dashboard  │   │  -tags devheader builds
    └──────────────────────────┘   │
                                   ▼
    ┌─────────────────────────────────────┐
@@ -215,7 +215,7 @@ live schema (ADR-0012):
 | TY025 | 000058 | a platform catalogue seed refused; no route can reach it, so no entry exists |
 | TY026 | 000059 | a receipt refused: a move its state does not allow, or a tyre's receipt changed |
 | TY027 | 000059, 000062 | a consent record refused; no route can reach it, so no entry exists |
-| TY028 | 000060 | a trip write refused: a start or an end, including a due inspection not done on a unit the trip would cover (U148) |
+| TY028 | 000060 | a trip write refused: a start or an end, including a due inspection not done on a unit the trip would cover |
 | TY029 | 000064 | a scoped submit that cites no inspection task, a task not in this fleet, or one on a unit it does not cover |
 | TY030 | 000068 | an exception move refused: a move its state does not allow, a closed record changed, a close by hand with no note or no one bound, a system close whose reason does not hold, or the pass with no fleet bound |
 | TY031 | 000068 | an exception assigned to someone who is not a controller, an org admin or a depot manager of the unit's depot, or not active |
@@ -228,15 +228,15 @@ live schema (ADR-0012):
 | TY038 | 000079 | a sheet import refused: no fleet bound, or a commit of a file with problems; no route can reach it, so no entry exists |
 | TY039 | 000079 | a fleet's history horizon changed once history is imported behind it, from any role; no route can reach it, so no entry exists |
 
-`httpapi.unitSource` is the one place a fleet handler chooses its relation
-for a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every
-caller composes it, most through `unitInScope`, `checkUnitInScope` or
-`lockUnitInScope` (`units.go`); `rg unitSource api/internal/httpapi` lists
-the callers. A write or read that reaches a unit through another row (a
-nomination through its task, a trip through its motive, a composition
-report or a void through its inspection) is judged by that unit, and the
-rig register shows a rig when any of its units is in scope (U149;
-FR-AUT-008, TYRE-162, TYRE-226, TYRE-326, TYRE-325, TYRE-286, TYRE-322).
+`httpapi.unitSource` is the one place a fleet handler chooses its relation for
+a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every caller
+composes it, most through `unitInScope`, `checkUnitInScope` or
+`lockUnitInScope` (`units.go`); `rg unitSource api/internal/httpapi` lists the
+callers. A write or read that reaches a unit through another row (a nomination
+through its task, a trip through its motive, a composition report or a void
+through its inspection) is judged by that unit, and the rig register shows a
+rig when any of its units is in scope (FR-AUT-008, TYRE-162, TYRE-226,
+TYRE-326, TYRE-325, TYRE-286, TYRE-322).
 
 `patchUnit`'s UPDATE always runs, even naming no column, because it is
 doing two further jobs beyond the edit itself. It is the existence check,
@@ -300,8 +300,8 @@ is the one in-progress inspection.
 - Reads (vehicle lists, configuration) are fetched online; nothing replicates
   the register to the phone.
 - Each held inspection is stamped with the driver who captured it and sends
-  only under that driver's session (U104, ADR-0016). The session's tokens sit
-  in `localStorage` for at most 24 hours (U102).
+  only under that driver's session (ADR-0016). The session's tokens sit
+  in `localStorage` for at most 24 hours.
 - The in-progress inspection is durably held on-device until the server
   acknowledges it — a submit outbox, with an explicit "Sync now" and a
   stale-queue warning, never a background-sync dependency (iOS Safari has no
@@ -342,30 +342,29 @@ an array is left to `app.submit_inspection`, which refuses it by name. A
 replay of the actor's own stored capture is answered as one whoever holds
 the unit now (FR-OFF-011).
 
-Since U143 a driver inspects a unit only when a task asks for it, so a
-scoped actor's submit must also cite a task (`app.submit_cites_task`,
-000064, TYRE-319). The task's unit must be one the submit covers: its own
-unit, the units confirmed attached at Start, or any unit it attributes a
-reading or an absent spare to (FR-INS-052 as amended). It must also be one
-the actor could capture during the capture, since the confirmed list is
-recorded unchecked. A reading on that unit is not needed, so a partial
-walk-around passes. A task closed or cancelled after the capture began
-still passes, and so does a replay. For a scoped actor the order on the
-wire is the capability, the own-units check (`TY007`), the task check
-(`TY029`), then `app.submit_inspection`'s own refusals. A tenant-wide actor
-meets neither check.
+A driver inspects a unit only when a task asks for it (FR-AUT-005 as amended),
+so a scoped actor's submit must also cite a task (`app.submit_cites_task`,
+000064, TYRE-319). The task's unit must be one the submit covers: its own unit,
+the units confirmed attached at Start, or any unit it attributes a reading or
+an absent spare to (FR-INS-052 as amended). It must also be one the actor could
+capture during the capture, since the confirmed list is recorded unchecked. A
+reading on that unit is not needed, so a partial walk-around passes. A task
+closed or cancelled after the capture began still passes, and so does a replay.
+For a scoped actor the order on the wire is the capability, the own-units check
+(`TY007`), the task check (`TY029`), then `app.submit_inspection`'s own
+refusals. A tenant-wide actor meets neither check.
 
 The capture read, `GET /api/capture/vehicles/{id}`, judges at now through
 `app.v_capture_vehicle`, as `/api/my/vehicles` does. A resumed draft sends
 its own `startedAt`, and the read then admits a unit the actor could capture
 over the window its submit will be judged on, so a trip that ended while the
-draft sat on the phone does not strand it (U148). On that read, for any role,
+draft sat on the phone does not strand it. On that read, for any role,
 the day figures count to the tenant day of one instant, `startedAt`, or now
 if `startedAt` is later. They count from odometer readings dated on or before
-that day and from non-voided sheets submitted by that instant (U187). The rig
+that day and from non-voided sheets submitted by that instant. The rig
 it serves is the one open at that instant, and the capture app walks the units
 the draft was resumed with when that rig is not the one the draft was started
-on (U186). Its odometer figures are `app.capture_odometer`'s, from the rule
+on. Its odometer figures are `app.capture_odometer`'s, from the rule
 DR-020's trigger, the import and manual entry ask (`app.odometer_bounds`),
 and its cohort is `app.v_cohort_wear_rate` (TYRE-509).
 
@@ -376,7 +375,7 @@ and its cohort is `app.v_cohort_wear_rate` (TYRE-509).
 | Local | docker-compose Postgres 16 on :5433. Same major version as production so RLS and `security_invoker` behave identically. |
 | CI | GitHub Actions. Ephemeral Postgres service container. The verification suite is the gate. |
 | Staging | Deploys from `develop` through CI's `deploy-staging` job, which calls `.github/workflows/deploy.yml` with `target` staging. The deploy migrates through `caj-migrate-staging` first (ADR-0028). The gate is `scripts/deploy-gate.sh` (ADR-0017). |
-| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod, which migrates through `caj-migrate-prod` first (ADR-0028). `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). It was brought up on 20 Oct 2026 (U141, `docs/runbooks/environment-release.md`, Production bring-up). |
+| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod, which migrates through `caj-migrate-prod` first (ADR-0028). `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). It was brought up on 20 Oct 2026 (`docs/runbooks/environment-release.md`, Production bring-up). |
 
 Each environment runs `caj-daily-<env>`, a Container Apps job on the API's
 image (`api job daily`), at 22:15 UTC. It connects as `app_job`, lists the

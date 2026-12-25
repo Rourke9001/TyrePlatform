@@ -311,13 +311,12 @@ prints anything, stop.
      az role assignment delete --assignee-object-id "$me" --role "Key Vault Secrets User" --scope "$kvid"
    ```
 
-5. **Reset, then migrate (staging only).** Staging's data is disposable
-   (U116), and its schema predates 000001's later edits (TYRE-368 comment
-   13572).
-   **First, drop** the database through ARM, which needs no assumption
-   about who owns it inside Postgres. The command asks for confirmation;
-   answer it yourself. The guard keeps it from running against production,
-   whose database is never dropped:
+5. **Reset, then migrate (staging only).** Staging's data is disposable, and
+   its schema predates 000001's later edits (TYRE-368 comment 13572). **First,
+   drop** the database through ARM, which needs no assumption about who owns it
+   inside Postgres. The command asks for confirmation; answer it yourself. The
+   guard keeps it from running against production, whose database is never
+   dropped:
 
    ```bash
    [ "$ENV" = staging ] && az postgres flexible-server db delete -g $RG -s $PG -n tyre
@@ -343,11 +342,11 @@ prints anything, stop.
    prints, wait and re-run.
 
    Then When a migrate fails' hand `up` and `version`, below, from this
-   checkout, and **Each release** step 4. Leave Each release step 5 for
-   step 6 below: the image serving now is the one the merge replaces, and
-   it never serves this schema. Tenants come from `provision-a-tenant.md`: on staging,
-   Sandbox Fleet through that runbook and the demonstration tenant, and
-   nothing else (U116).
+   checkout, and **Each release** step 4. Leave Each release step 5 for step 6
+   below: the image serving now is the one the merge replaces, and it never
+   serves this schema. Tenants come from `provision-a-tenant.md`: on staging,
+   Sandbox Fleet through that runbook and the demonstration tenant, and nothing
+   else.
 
 6. **Merge TYRE-79.** The merge is the new pipeline's first run. Do not apply
    `infra/app.bicep` by hand first: the 21 Aug image has no `/readyz` and
@@ -733,7 +732,7 @@ declares, and turns shared-key access off on `sttyre<env>`.
 
    **What staging's dispatch does not prove.** A rollback skips "Build and
    push images" and "Record that staging passed these images", the deploy's
-   only pushes, and staging's server stays running (U232), so the
+   only pushes, and staging's server stays running, so the
    server start is not exercised either. The next merge to `develop` is the
    push's proof: watch its deploy, and if a push fails with an
    authorization error, run step 7. The start is proved only the first time
@@ -754,10 +753,10 @@ declares, and turns shared-key access off on `sttyre<env>`.
 
 ## Production bring-up
 
-The owner runs this after TYRE-435 merges (U141), from a checkout at or
-after that merge, with `ENV=prod` set in Before anything. Production starts
+The owner runs this once for a new production, from a checkout of `develop`,
+with `ENV=prod` set in Before anything. Production starts
 empty: no tenant is created here, and BAC's account is made at TYRE-321's
-live onboarding (U139). A new production has no vault and no secrets
+live onboarding. A new production has no vault and no secrets
 before its first platform apply, so the order differs from staging's.
 
 1. **The containers.** The resource group, the workspace with staging's
@@ -1649,10 +1648,10 @@ abandoned PR would leave an environment at a version `develop` never had.
    again, because a hand rotation to the admin's DSN would run the API
    outside RLS (CLAUDE.md rule 1) with every gate green.
 
-5. **Record the release** in the release table on Confluence page 10682399
-   (U118): date, environment, image, the schema version and dirty flag
-   step 3 read, who ran it. Production runs its image by digest (U140), so its row also
-   names the promoted commit. The image, read live:
+5. **Record the release** in the release table on Confluence page 10682399:
+   date, environment, image, the schema version and dirty flag step 3 read, who
+   ran it. Production runs its image by digest, so its row also names the
+   promoted commit. The image, read live:
 
    ```bash
    az containerapp show -g $RG -n ca-api-$ENV --query "properties.template.containers[0].image" -o tsv
@@ -1673,7 +1672,7 @@ abandoned PR would leave an environment at a version `develop` never had.
    exception step, and raises nothing.
 
 The suite (`db/tests/004_tests.sql`) never runs against a deployed
-environment (TYRE-374, U92).
+environment (TYRE-374).
 
 ## Promote to production
 
@@ -1751,11 +1750,10 @@ not at the image's head.
    automatically (TYRE-313).
 
    **The first promotion after TYRE-438 only**, before the push: on a clean
-   tree, `git switch --detach "$sha"` (step 2 ended with `git switch -`),
-   set
+   tree, `git switch --detach "$sha"` (step 2 ended with `git switch -`), set
    `ENV=prod; RG=rg-tyre-$ENV; PG=psql-tyre-$ENV; KV=kv-tyre-$ENV; KVAPI=kv-tyre-api-$ENV`,
-   run Narrowing the deploy identity steps 1 to 5, then `git switch -`.
-   Step 4's deploy is that record's step 6 (U241).
+   run Narrowing the deploy identity steps 1 to 5, then `git switch -`. Step
+   4's deploy is that record's step 6.
 
    First print the SHA in the shell that ran steps 1 and 2: `echo "$sha"`.
    Then run the push with that 40-character value typed in. Git Bash:
@@ -1789,7 +1787,7 @@ not at the image's head.
    The `deploy-prod` jobs' migrate, gate and smoke must pass. Then run
    Each release step 4 with `ENV=prod`.
 
-5. **Record the release** (Each release step 5, `ENV=prod`, U118).
+5. **Record the release** (Each release step 5, `ENV=prod`).
 
 Close-out's step 7 makes this section's reads when the owner asks, and never
 writes to a database: it lists what is owed for the owner. It also hands
@@ -1803,7 +1801,7 @@ dropped or renamed column the running code reads, ships in two releases.
 CI's `Migration against the serving image` job checks it on every pull
 request that adds a migration, against the image of the PR's base commit,
 which serves while the merge's deploy migrates staging, and, once production
-is past TYRE-434, against production's too (U313). A PR whose body names its
+is past TYRE-434, against production's too. A PR whose body names its
 migrations on a `Two-release change:` line passes with a warning (TYRE-508).
 The gate checks that the new revision reports the database at its head
 (TYRE-434).

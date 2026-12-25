@@ -1,10 +1,8 @@
 # db/
 
 Rules about tyres live here, in SQL, so that there is one copy and it can be tested
-against known figures. `make db-reset && make db-test` must pass.
-
-The suite prints a check's number and says what is wrong when it fails. The checks hold
-most of what follows, so this file only says what to do. Read the failure, not the file.
+against known figures. `make db-reset && make db-test` must pass. A check that fails prints
+its number and what is wrong.
 
 ## A migration
 
@@ -64,6 +62,9 @@ index.
 - A `plpgsql` function sets `search_path = app, pg_temp`. A plain SQL function that a view
   is built on does not, because that stops Postgres folding it into the view's plan.
 - Parameters start with `p_`.
+- Lock a truck, rig or tyre row with `FOR NO KEY UPDATE`, never `FOR UPDATE`, which also
+  blocks an insert that only points at the row and so can deadlock an inspection being
+  sent. A lock taken first in Go changes with its SQL function or after it, never before.
 - A key the function casts out of its own `jsonb` payload is checked with
   `pg_input_is_valid` and refused by name: a raw call never passes through Go's checks.
 - Row security does the tenant filtering. Name the tenant as well only in a function that

@@ -1,9 +1,9 @@
 # Restore a database
 
 The owner's runbook for restoring an environment's Postgres from its backups
-(NFR-BAK-004, NFR-BAK-005; TYRE-321, owner ruling U147 B34). It was first
-run as a rehearsal on 3 Nov 2026; the timings and findings below are from
-that run. Every `az` write here is the owner's. CI never runs these.
+(NFR-BAK-004, NFR-BAK-005; TYRE-321). It was first run as a rehearsal on 3 Nov
+2026; the timings and findings below are from that run. Every `az` write here
+is the owner's. CI never runs these.
 
 Run every block in Git Bash, in one shell. The first block exports
 `MSYS_NO_PATHCONV=1`, because Git Bash otherwise rewrites the
@@ -102,16 +102,15 @@ az postgres flexible-server geo-restore -g $TRG -n psql-tyre-georestore-$DAY \
 ```
 
 **On 3 Nov this was refused before anything was created:**
-`NoRegisteredProviderFound: No registered resource provider found for
-location 'southafricawest' ... for type 'locations/checkNameAvailability'`.
+`NoRegisteredProviderFound: No registered resource provider found for location 'southafricawest' ... for type 'locations/checkNameAvailability'`.
 `Microsoft.DBforPostgreSQL/flexibleServers` lists South Africa North and no
-South Africa West for this subscription, and Azure lists South Africa West
-as a restricted region ("Other"). Opening it takes an Azure support request,
-and the owner ruled not to raise one (U166, TYRE-321 comment 14113). So
-production's geo-redundant backup cannot be restored by us, and the recovery
-from a South Africa North outage is a point-in-time restore once the region
-is back. NFR-BAK-005 and NFR-BAK-006 exclude that case (SRS errata,
-TYRE-321). Run this section only if the region is ever opened.
+South Africa West for this subscription, and Azure lists South Africa West as a
+restricted region ("Other"). Opening it takes an Azure support request, and the
+owner ruled not to raise one (TYRE-321 comment 14113). So production's
+geo-redundant backup cannot be restored by us, and the recovery from a South
+Africa North outage is a point-in-time restore once the region is back.
+NFR-BAK-005 and NFR-BAK-006 exclude that case (SRS errata, TYRE-321). Run this
+section only if the region is ever opened.
 
 ## 4. Verify
 
@@ -156,5 +155,5 @@ touches them. On 3 Nov the delete took about 2.5 minutes.
 ## 6. Record
 
 Post the duration, the restore point, the result of the diff and anything
-refused as a comment on the Jira ticket of the work in hand, and add a row to the release table on
-Confluence page 10682399 (U118), as a release row does.
+refused as a comment on the Jira ticket of the work in hand, and add a row to
+the release table on Confluence page 10682399, as a release row does.

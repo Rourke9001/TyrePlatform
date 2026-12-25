@@ -18,12 +18,11 @@ all right. When something fails in a way that would fool the next session,
 fix the cause or add a check in the same branch, and write an entry only if
 neither is possible.
 
-When a check comes to hold an entry, delete the entry in the same commit. Find
-what cites it first: `rg --hidden -n --glob '!.git/**' -e '2026-08-31' -e '31 Aug'`
-for each date in its heading, and its title words. Point each citing line at
-where the rule now lives, or drop the citation. Leave citations in migrations
-already on `develop`, specs, reviews and `docs/delivery-history.md`: they are
-records.
+When a check comes to hold an entry, or its cause is gone, delete the entry in
+the same commit. Find what cites it first:
+`rg --hidden -n --glob '!.git/**' -e '2026-08-31' -e '31 Aug'` for each date in
+its heading, and its title words. Point each citing line at where the rule now
+lives, or drop the citation, except in a merged migration.
 
 ## 2026-11-29 - A cloud session has no Docker daemon (2026-10-20; TYRE-445, TYRE-321)
 

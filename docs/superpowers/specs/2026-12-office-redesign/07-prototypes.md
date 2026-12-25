@@ -235,7 +235,7 @@ The design reviews of the two sets hold 210 points. Most are small and went into
 | Put the worst tyre first, and not the longest wait | Every tyre on that list is past the fleet's own limit. The agreement counts the 48 hours from the day a problem was found |
 | A button on every row of the first page | Eight equal buttons take away the one that says where to start. A press on the row opens that truck, with its button |
 | One sheet for all the tyre changes of a visit | One refusal would then hold up all of them. Slice 10 goes from one tyre to the next and keeps the day and the odometer |
-| Only the driver's wheel numbers, everywhere | You ruled that the driver keeps their own (U145). The office shows both |
+| Only the driver's wheel numbers, everywhere | You ruled that the driver keeps their own (ADR-0020). The office shows both |
 | "Undo" after a problem is closed, or after an inspection is taken out | The server treats both as final, so that history cannot be rewritten. The page says so before the press |
 | Colour for two tyres that do not match | Neither tyre has to be bad (rule S2-1) |
 | Hold a truck that stands as "In the workshop" | The server lets it go today. It is part of question 8 |
@@ -410,8 +410,8 @@ The ten measures and their targets are session 1's, from `02-scorecard.md`, unch
 
 **What changed before anybody scored a page.** On 23 December I checked the plan against the server's own functions, and both sets turned out to promise things that the server refuses. A page that promises too much would have scored too well, so both were corrected first.
 
-- No trip starts while an inspection is due or late (your ruling U148). Both sets had let SBX-H05 leave, nine days late. The job "start a trip" now uses SBX-H04, which may leave, and the late truck's page says why it may not.
-- A problem cannot be given to a technician (U264).
+- No trip starts while an inspection is due or late (your ruling). Both sets had let SBX-H05 leave, nine days late. The job "start a trip" now uses SBX-H04, which may leave, and the late truck's page says why it may not.
+- A problem cannot be given to a technician.
 - A trip takes every trailer that is on record behind the truck. It can only add a free one.
 - A tyre that goes on needs its tread and how it is mounted. One that comes off needs its tread.
 - "Outer, centre, inner" is written only where the side of the tyre is known.

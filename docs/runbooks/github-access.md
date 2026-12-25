@@ -1,7 +1,7 @@
 # GitHub access: what holds a merge and a push
 
 Three things hold what a local Claude session can write to this repository
-(TYRE-473, U201):
+(TYRE-473):
 
 - **The `develop` ruleset** (ruleset 21929055) requires a pull request on
   `develop`. GitHub enforces it on the server, for every client.
@@ -13,7 +13,7 @@ Three things hold what a local Claude session can write to this repository
   `TYRE_PROMOTE=1`, from the owner's own terminal.
 
 A cloud session is held differently, and step 4's table says by what
-(TYRE-481, U213).
+(TYRE-481).
 
 `make guard-check` reads each of them and prints one line per row: `OK`;
 `FAIL`, with what installs the missing control; or `UNCHECKED` when GitHub gave
@@ -31,13 +31,13 @@ deletion" and add the rule "Require a pull request before merging" with 0
 required approvals. The bypass list stays empty and the target stays
 `refs/heads/develop`. The owner still merges with the rebase or squash button.
 
-Then add "Require status checks to pass" with the one check `CI result` (U351),
-its source set to GitHub Actions, so a status of that name posted by any
-other token does not count.
-It passes when every CI job passed, or was skipped because the pull request
-changes only documents (`scripts/ci-changes.sh`), so a close-out does not wait
-for the slow jobs. Add no other check: a skipped job counts as passed to
-GitHub, and only `CI result` judges whether a skip was allowed.
+Then add "Require status checks to pass" with the one check `CI result`, its
+source set to GitHub Actions, so a status of that name posted by any other
+token does not count. It passes when every CI job passed, or was skipped
+because the pull request changes only documents (`scripts/ci-changes.sh`), so a
+close-out does not wait for the slow jobs. Add no other check: a skipped job
+counts as passed to GitHub, and only `CI result` judges whether a skip was
+allowed.
 
 Check: `make guard-check`, row 3, for the pull request rule. It does not read
 the required check: open a pull request and see `CI result` listed as
@@ -107,7 +107,7 @@ What holds a cloud session:
 | --- | --- |
 | A push to `develop` | GitHub refuses: ruleset 21929055 requires a pull request, and the cloud's login cannot bypass it (row 3, read in the cloud) |
 | A REST ref write, a branch delete, a push of a tag | The cloud's proxy refuses |
-| A merge of an open pull request | Nothing refuses. Only `/close-out`'s cloud paragraph says never. A merge reaches `develop` and staging; production still waits for the owner. The owner accepts this (U213) |
+| A merge of an open pull request | Nothing refuses. Only `/close-out`'s cloud paragraph says never. A merge reaches `develop` and staging; production still waits for the owner. The owner accepts this |
 | A fast-forward of `main` | `.githooks/pre-push`, which cloud mode installs, refuses without `TYRE_PROMOTE=1`; a production deploy waits for the owner's approval |
 
 `tyre-claude-cloud` is revoked, and the routine's environment sets no
@@ -183,7 +183,7 @@ another, and an empty one turns the refspec into `:main`, a delete.
   refuses `gh` where the token is missing.
 - Any cloud session on this repository, the routine or one the owner starts,
   runs `gh` as the owner's GitHub user and can merge an open pull request. Only
-  `/close-out`'s cloud paragraph says never, and only to the routine (U213). The
+  `/close-out`'s cloud paragraph says never, and only to the routine. The
   ruleset still holds `develop` against a push.
 - A worktree checked out at a commit older than this change has no
   `.githooks/pre-push`, so pushes from it are not judged.

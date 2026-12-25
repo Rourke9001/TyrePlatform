@@ -7,14 +7,14 @@ paths:
 # Browser tests
 
 **To run them:** `make api-run` in one terminal, then `make e2e` in another. It reseeds first,
-and it must: the specs submit inspections, and a second one for the same unit is refused.
-CI runs them on every pull request, in Chromium and WebKit.
+and it must. CI runs them on every pull request, in Chromium and WebKit.
 
 - **They drive the real API and database and never mock.** Two places stub, because the real
   thing cannot be reached there: sign-in (`auth.spec.ts`, `idp.ts`) and the production bundle
   (`production.spec.ts`, `productionApi.ts`). Add no third.
-- **All specs share one database.** `playwright.config.ts` says which project runs each spec
-  and in what order. A spec that writes runs in one project, or the second run is refused.
+- **All specs share one database.** `playwright.config.ts` says which project runs each spec and
+  in what order. A spec that writes runs in one project, or the second run is refused. A spec that
+  writes creates its own units and tyres, because another spec may dispose of a seeded one.
   Nothing writes the tenant that `dashboard.spec.ts` reads until it has finished.
 - **Find things by role and visible text**, not CSS. The exception is a requirement or
   position ID, which drivers never see: use its `data-` attribute, such as

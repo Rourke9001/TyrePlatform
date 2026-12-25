@@ -156,8 +156,8 @@ One JSON object. Every section is optional:
   `BOTH`. Receipt offers a pattern for a new tyre only when it applies to
   `NEW` or `BOTH`. `brand` is optional. A fleet that retreads lists its
   retreader's patterns as `RETREAD` or `BOTH`: an accepted retread return
-  leaves the casing on one, and is refused while the fleet has none (U225,
-  TYRE-102).
+  leaves the casing on one, and is refused while the fleet has none
+  (TYRE-102).
 - **Casing estimates** need a `size`, an `estimated_value` and an
   `effective_from`.
 - **Price list** rows need a `size`, a `typical_price` and an
@@ -175,7 +175,7 @@ One JSON object. Every section is optional:
   that already has one, or a price for a size, brand and date that already
   has one. A changed figure is a new row with a later `effective_from`, and
   the row it supersedes stays.
-- **Estimates are never dated back over a valuation** (FR-CFG-051, U135).
+- **Estimates are never dated back over a valuation** (FR-CFG-051).
   A size's first estimate may carry a past date while the fleet holds no
   tyre of that size, which is how a new tenant's file is loaded. Once the
   size has an estimate, or the fleet holds a tyre of it, an estimate is

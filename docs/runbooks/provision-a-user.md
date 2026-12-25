@@ -50,14 +50,14 @@ Owner actions, recorded on Confluence page 10682399.
 - `acceptMappedClaims` set to true. Microsoft accepts it only when the
   requested audience is the app's GUID or an identifier URI on a verified
   domain; otherwise sign-in fails with `AADSTS501461`. The identifier URI is
-  `api://7804c37b-de70-4e9d-8700-f7f7a70fc988`, and check c2 signed in
-  through it without that error, so it stays. To change an `api` setting,
+  `api://7804c37b-de70-4e9d-8700-f7f7a70fc988`, and check c2 signed in through
+  it without that error, so it stays. To change an `api` setting,
   `az ad app update --set api.*` fails and changes nothing: GET the app with
   `az rest`, edit the whole `api` block, PATCH `{"api": <block>}`, and read it
-  back. If the error ever appears,
-  change the identifier URI to `https://<tenant>.onmicrosoft.com/tyre-api`,
-  change `VITE_AUTH_API_SCOPE` to match, and sign in again. That is
-  configuration, not a failure of U101.
+  back. If the error ever appears, change the identifier URI to
+  `https://<tenant>.onmicrosoft.com/tyre-api`, change `VITE_AUTH_API_SCOPE` to
+  match, and sign in again. That is configuration, not a failure of the sign-in
+  design.
 - `isFallbackPublicClient` stays false. Microsoft's how-to for mapped claims
   sets it, but it serves an app that requests tokens itself, and tyre-api
   only receives them.
@@ -141,7 +141,7 @@ Owner actions, recorded on Confluence page 10682399.
    ```
 
    Microsoft does not document creating this shape. It is what the passcode
-   sign-up writes (Microsoft Q&A 5592937; U113, TYRE-317 comment 13469). If
+   sign-up writes (Microsoft Q&A 5592937; TYRE-317 comment 13469). If
    the person is asked for a password at step 6, the shape has stopped
    working: stop and raise it.
 
@@ -205,17 +205,17 @@ name.
 
 Inspections the rehire left unsent on a phone under their old account stay
 blocked: each is stamped with the old `oid`, and the new account cannot send
-them (U104). The leaver step below exists so that never happens.
+them. The leaver step below exists so that never happens.
 
 ## A leaver
 
-1. **Clear their work off every phone they used.** A disabled account can
-   never send the inspections it left on a phone. The U104 stamp keeps
-   anyone else from sending those inspections, and from discarding an
-   inspection the leaver left open. While any of the leaver's work is on a
-   phone, every other driver's sign-in there is undone. So before step 2,
-   the leaver opens the app on each phone, signed in as themselves (they
-   sign in again if it asks), and works through these in order:
+1. **Clear their work off every phone they used.** A disabled account can never
+   send the inspections it left on a phone. The driver's mark on each
+   inspection keeps anyone else from sending those inspections, and from
+   discarding an inspection the leaver left open. While any of the leaver's
+   work is on a phone, every other driver's sign-in there is undone. So before
+   step 2, the leaver opens the app on each phone, signed in as themselves
+   (they sign in again if it asks), and works through these in order:
 
    - **An inspection in progress.** They open it from the "Carry on with
      <fleet number>, started <date and time>" row at the top of "My
@@ -238,7 +238,7 @@ them (U104). The leaver step below exists so that never happens.
    "Sign in" screen with no "waiting to send" or "needs the office" line
    above it. Sign-out is refused while the phone holds an open inspection
    or anything in the outbox (PD-S3). The refusal starts "You can't sign out
-   yet." and says what is left (U108).
+   yet." and says what is left.
 
    That check holds only while the phone can read the app's storage. A read
    that fails counts as nothing held, so sign-out goes ahead and the lines

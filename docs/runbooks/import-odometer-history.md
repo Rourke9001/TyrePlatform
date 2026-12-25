@@ -3,7 +3,7 @@
 The tech team's procedure for staging and the pilot (TYRE-322). It loads the
 odometer readings a tenant's keyed inspection sheets record for the days before
 the tenant went live, so capture's pre-fill and odometer check have a history
-to work from (FR-IMP-014 as amended, U293). Every row loads as `IMPORT`,
+to work from (FR-IMP-014 as amended). Every row loads as `IMPORT`,
 `imported`, with no `created_by`.
 
 The tenant keys each sheet once, into the per-position template TYRE-453
