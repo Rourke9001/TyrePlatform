@@ -509,7 +509,7 @@ BEGIN
     FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
    WHERE ns.nspname = 'app' AND c.relkind IN ('m', 'f');
   IF found IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL: app holds relation(s) that cannot carry RLS: %', found;
+    RAISE EXCEPTION 'FAIL: app holds relation(s) that cannot carry RLS: %; store derived rows in a table with row security, as valuation_snapshot does', found;
   END IF;
   RAISE NOTICE 'PASS  app holds no materialized view and no foreign table';
 END $$;

@@ -49,7 +49,9 @@ try {
   process.exit(2);
 }
 if (found.length > 0) {
-  for (const f of found) console.error(`FAIL: ${f}`);
+  for (const f of found) {
+    console.error(`FAIL: ${f}; put the code that holds this string behind import.meta.env.DEV`);
+  }
   process.exit(1);
 }
 console.log("OK: no dev-only strings in web/dist");
