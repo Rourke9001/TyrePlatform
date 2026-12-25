@@ -69,19 +69,12 @@ If a lead rules a red-team Critical or Important into a ticket, refuse it:
 U191 says it is fixed on the branch. Read `/usage` before each launch: the
 weekly limit resets on Monday at 01:00 SAST.
 
-**The pull requests of TYRE-513 come before the queue.** The owner ruled on
-the agent-setup audit on 24 Dec (U336 to U377, comment 14763). What is left
-is the new instructions, with subagents in place of the agent team and the
-cloud session's part (U339, U343, U348, TYRE-499). Row 74 is the first run on
-them.
-
 ### Before BAC starts
 
 Slice numbers are those of The office redesign, below.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 74 | `/pipeline TYRE-529`, in a cloud session | slice 2, one small fix, as the test of a cloud run (U343) | web | the new instructions merged |
 | 58 | `make pipeline T=TYRE-518` | slice 2, the first job | web | none |
 | 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, eight small fixes | web, API | none |
 | 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection (U367) | web, capture | none |
@@ -188,14 +181,14 @@ stays closed until then.
 work; a run may still happen now and then, but the plan assumes none.
 
 **The launch date is the owner's to choose, and is open (U315).** The rows of
-the queue from 74 down to 63 are the same for all three choices, so work can
+the queue from 58 down to 63 are the same for all three choices, so work can
 start before it is chosen. Only BAC needs to hear a date sooner.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
 | Every row under Before BAC starts | about 49 | week of 8 Mar 2027 | about 15 Mar |
 | **The same, without the three parts that can wait. Recommended** | about 46 | week of 1 Mar | **about 8 Mar** |
-| Rows 74 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 26 to 29 | week of 8 Feb | about 15 Feb |
+| Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 25 to 28 | week of 8 Feb | about 15 Feb |
 
 The dates assume that full-time work starts again on Mon 4 Jan 2027, at the
 pace of pilot builds 1 and 2: 15 rows merged from 5 to 11 Dec (#261 to #295),
@@ -204,8 +197,8 @@ later moves the dates a week, and there is no slack in any of them. The 13
 rows the audit added, 74 to 86, put about two weeks on each choice. Runs from
 the cloud in the week of 28 Dec take some of that back (U343).
 
-- **How to know in time.** If rows 74, 58, 59, 75, 76, 77, 79, 86, 85 and
-  32 have merged by the evening of 12 Jan, ten runs, then 8 Mar holds. If they have not, rows 34 and 44 go out first, because they change
+- **How to know in time.** If rows 58, 59, 75, 76, 77, 79, 86, 85 and 32
+  have merged by the evening of 12 Jan, nine runs, then 8 Mar holds. If they have not, rows 34 and 44 go out first, because they change
   only the database's own tests, and the date is set again from the pace seen.
 - **What waits until BAC has started (U317),** each with a Must: TYRE-441
   with 455 (FR-FIT-025), 76 (FR-AUT-008), 366 (FR-DSH-011), the rest of 377
@@ -227,8 +220,7 @@ Postgres 16, `migrate`, Node 24 and the superpowers plugin. A cloud session has 
 `make check` there runs the gates that need no Docker and the PR's CI is the
 full gate (TYRE-497); CI runs on a pull request, not on a push to a session
 branch. `make pipeline` cannot launch there: a cloud session starts a run as
-`/pipeline`, once the new instructions have merged (TYRE-499, row 74). A row
-with a live step needs the PC.
+`/pipeline`. A row with a live step needs the PC.
 
 The database lane takes the next migration number and suite section in
 turn: the next free pair is **000082 and section 97** (24 Dec), taken by
@@ -281,7 +273,7 @@ their rows.
 | Slice | What it gives | Ticket | Row |
 |---|---|---|---|
 | 1 | The rules settled on paper | TYRE-517 | none |
-| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-529 alone; TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | 74, 58, 59 |
+| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | 58, 59 |
 | 3 | One way to read | TYRE-531 | 60 |
 | 4 | One way to save | TYRE-514 | 57 |
 | 5 | Plain names and a shorter menu | TYRE-521 | 61 |
