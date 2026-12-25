@@ -132,7 +132,7 @@ and a fresh fixer each round (Option B).
   have caught a superset diff, and a review of the wrong diff would end the
   loop falsely.
   *(Amended 2026-11-17 by TYRE-485, U221. A re-review that read the whole
-  PR still cited files in its range (docs/lessons.md, 2026-11-17), so the
+  PR still cited files in its range, so the
   lead reads which diff the review ran in its transcript instead, by
   `pipeline.md`, Review loop step 4.)*
   *(Amended 2026-11-17 by TYRE-488, U222. The review gets the range as its
