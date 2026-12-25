@@ -156,5 +156,5 @@ touches them. On 3 Nov the delete took about 2.5 minutes.
 ## 6. Record
 
 Post the duration, the restore point, the result of the diff and anything
-refused as a comment on TYRE-321, and add a row to the release table on
+refused as a comment on the Jira ticket of the work in hand, and add a row to the release table on
 Confluence page 10682399 (U118), as a release row does.

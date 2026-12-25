@@ -240,7 +240,8 @@ prints anything, stop.
      restores it; then re-run the failed jobs.
    - Rule 4 or 5: there is no grant to remove. The check could not read what
      it needs to prove the vault clean, and a check that cannot see is not
-     weakened to pass. Post the log on TYRE-438 (spec
+     weakened to pass. Post the log as a comment on the Jira ticket of the
+     work in hand (spec
      `docs/superpowers/specs/2026-11-19-deploy-role-check-and-identity-hardening-design.md`,
      section 7).
 
@@ -696,8 +697,8 @@ sections 4.3, 4.4 and 6; U241).
    Expect `false`. Then run the what-if once more. A Modify of the new role
    definition or its assignment that changes no value, as the API
    identity's assignments show (`principalId`, `principalType`), is noise:
-   post the lines on TYRE-438, and close-out adds them to the noise list in
-   bring-up step 4.
+   post the lines as a comment on the Jira ticket of the work in hand, and
+   add them to the noise list in bring-up step 4 by pull request.
 
 3. **Remove Contributor.** Every value is re-derived and checked, and the
    rows are counted before the delete:
@@ -722,7 +723,7 @@ sections 4.3, 4.4 and 6; U241).
 
 5. **The deploy identity's listing** (bring-up step 4) again: the custom
    role and the registry role, and no Contributor. A missing registry row
-   stops: run step 7's grant-back.
+   stops: grant it with step 2's registry block, then list again.
 
 6. **The proof.** A deploy that goes green under the narrow role, its "API
    identity's roles" step included.
@@ -747,22 +748,16 @@ sections 4.3, 4.4 and 6; U241).
    then.
 
 7. **If a deploy fails on a missing permission** (an `AuthorizationFailed`
-   naming an action, or a refused push), grant Contributor back, re-run the
-   failed jobs, and post the action on TYRE-438 as a finding. Once its fix
-   is applied, run this record again from step 3. Every value is
-   re-derived, since this can run days after step 3 in another shell:
+   naming an action, or a refused push), never give Contributor back: it
+   can reset the database admin's password, which gets round rule 1. A
+   refused push is a missing registry row first: run step 5's listing. An
+   `AuthorizationFailed` is a change to the custom role: add the one action
+   it names to `deployRole` in `infra/platform.bicep` by pull request, apply
+   it with bring-up step 4's apply block, wait ten minutes as step 4 does,
+   and re-run the failed jobs.
 
-   ```bash
-   dpid=$(az identity show -g $RG -n id-tyre-deploy-$ENV --query principalId -o tsv)
-   rgid=$(az group show -n $RG --query id -o tsv)
-   echo "dpid=$dpid rgid=$rgid"   # both non-empty, rgid ends in /resourceGroups/rg-tyre-<env>
-   case "$rgid" in */resourceGroups/rg-tyre-$ENV) ;; *) echo "not this environment's group"; rgid="" ;; esac
-   [ -n "$dpid" ] && [ -n "$rgid" ] && az role assignment create --assignee-object-id "$dpid" \
-     --assignee-principal-type ServicePrincipal --role Contributor --scope "$rgid" -o none
-   ```
-
-8. **Post on TYRE-438**: the what-if's extra lines, both listings, the
-   storage read and the proof run's link.
+8. **Post** the what-if's extra lines, both listings, the storage read and
+   the proof run's link as a comment on the Jira ticket of the work in hand.
 
 ## Production bring-up
 
@@ -833,9 +828,11 @@ before its first platform apply, so the order differs from staging's.
    `$ENV`. List staging's live credential and copy its owner and repo
    portion byte for byte, as staging's step 3 says; the form below is what
    it showed on 9 Oct 2026. The block also writes the GitHub environment, its
-   branch policy and a variable, which need Administration and Environments
-   write, so it runs in the owner's own terminal, not in a Claude session
-   (`docs/runbooks/github-access.md`):
+   required reviewer, its branch policy and a variable, which need
+   Administration and Environments write, so it runs in the owner's own
+   terminal, not in a Claude session (`docs/runbooks/github-access.md`).
+   The reviewer is the owner: every `deploy-prod` job waits for their
+   approval in the run's "Review deployments" box (Promote to production):
 
    ```bash
    az identity federated-credential list -g rg-tyre-staging --identity-name id-tyre-deploy-staging --query "[].{name:name,subject:subject}" -o table
@@ -843,16 +840,24 @@ before its first platform apply, so the order differs from staging's.
      -n github-env-production --issuer https://token.actions.githubusercontent.com \
      --subject "repo:Rourke9001@92760271/TyrePlatform@1340948199:environment:production" \
      --audiences api://AzureADTokenExchange
-   gh api -X PUT repos/Rourke9001/TyrePlatform/environments/production \
-     -F "deployment_branch_policy[protected_branches]=false" \
-     -F "deployment_branch_policy[custom_branch_policies]=true"
+   uid=$(gh api users/Rourke9001 --jq .id)
+   echo "uid=$uid"   # must be non-empty
+   [ -n "$uid" ] && gh api -X PUT repos/Rourke9001/TyrePlatform/environments/production --input - <<EOF
+   {"reviewers": [{"type": "User", "id": $uid}],
+    "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   EOF
    gh api -X POST repos/Rourke9001/TyrePlatform/environments/production/deployment-branch-policies \
      -f name=main -f type=branch
+   gh api repos/Rourke9001/TyrePlatform/environments/production \
+     --jq '.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].reviewer.login'
    [ -n "$cid" ] && gh variable set AZURE_CLIENT_ID --env production --body "$cid" -R Rourke9001/TyrePlatform
    gh variable list --env production -R Rourke9001/TyrePlatform
    ```
 
-   The read-back must show `AZURE_CLIENT_ID` with production's client id.
+   The reviewer read-back must print `Rourke9001`, and nothing else. With no
+   line, production deploys on the push alone: stop and set the reviewer
+   before any promotion. The variable read-back must show `AZURE_CLIENT_ID`
+   with production's client id.
    An environment variable overrides the repository's, which is staging's:
    without it the deploy would log in with staging's client id, whose
    credentials never match `environment:production`, so the login fails.
@@ -1447,8 +1452,9 @@ Run it once per environment:
    returns an execution name whose statuses are the ones
    `scripts/deploy-migrate.sh` knows. A red one goes to When a migrate
    fails.
-6. **Post on TYRE-434** the what-if's extra lines and the run's link.
-   Close-out adds any new noise to bring-up step 4's list.
+6. **Post** the what-if's extra lines and the run's link as a comment on
+   the Jira ticket of the work in hand. Add any new noise to bring-up step
+   4's list by pull request.
 
 ## When a migrate fails
 
@@ -1811,16 +1817,6 @@ migrations on a `Two-release change:` line passes with a warning (TYRE-508).
 The gate checks that the new revision reports the database at its head
 (TYRE-434).
 
-Migration 000060 (TYRE-326, owner ruling U151, TYRE-326 comment 14041) is
-the one recorded exception: it ships in one release. Production's image
-from before 000060 fails three controller routes on 000060's schema, the
-`vehicle_driver` INSERT behind POST `/api/vehicles/{id}/drivers`, the
-`assigned_user_id` read behind GET `/api/vehicles/{id}/inspection-tasks`,
-and the `create_inspection_task(uuid, uuid, date)` call behind POST
-`/api/vehicles/{id}/inspection-tasks`. Production has no tenants, so no one
-meets the failure. The exception covers this PR only. The rule applies
-again from the moment BAC is live on production.
-
 ## Roll back
 
 A rollback is a dispatch of **Deploy** from the repo's Actions tab with
@@ -1853,7 +1849,8 @@ with a notice. Every floor below stays yours to hold.
 Once 000060 is applied to a target, that target's floor is TYRE-326's merge
 (PR #148) for good: a rollback runs no down migration, so 000060's drops and
 its revoke stay, and an image from before the merge fails three controller
-routes on that schema (What this order rests on names them). The deploy's
+routes on that schema: POST `/api/vehicles/{id}/drivers`, and GET and POST
+`/api/vehicles/{id}/inspection-tasks`. The deploy's
 smoke does not exercise those routes. Production has been past 000060 since
 its catch-up promotion on 14 Dec 2026 (TYRE-321), so the floor holds there
 too.
