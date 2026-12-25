@@ -75,10 +75,6 @@ else
 endif
 	@echo "postgres ready on $(PG_PORT)"
 
-.PHONY: db-down
-db-down: ## Stop and remove the database container
-	docker compose down -v
-
 .PHONY: db-seeds
 db-seeds: ## Regenerate the machine-generated seed SQL
 	cd db/seeds && $(PYTHON) gen_seed_configurations.py && $(PYTHON) gen_seed_fixture.py && $(PYTHON) gen_seed_demo.py
@@ -91,10 +87,6 @@ db-seeds-check: ## Assert every seed generator is deterministic (mirrors the CI-
 	cd db/seeds && $(PYTHON) gen_seed_configurations.py && $(PYTHON) gen_seed_fixture.py && $(PYTHON) gen_seed_volume.py && $(PYTHON) gen_seed_demo.py && cd ../.. && \
 	sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql > "$$tmp_b" && \
 	diff "$$tmp_a" "$$tmp_b" && echo "seed generation is deterministic"
-
-.PHONY: db-migrate
-db-migrate: db-up ## Apply pending migrations (golang-migrate, versioned in schema_migrations)
-	$(MIGRATE) up
 
 .PHONY: db-reset
 db-reset: db-up db-seeds ## Drop everything, re-run all migrations, load seeds

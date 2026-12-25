@@ -426,10 +426,3 @@ resource apiErrorAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
     actions: { actionGroups: [ ownerAlerts.id ] }
   }
 }
-
-output pgFqdn string = pg.properties.fullyQualifiedDomainName
-output swaHostname string = swa.properties.defaultHostname
-output kvUri string = kv.properties.vaultUri
-output kvApiUri string = kvApi.properties.vaultUri
-output blobEndpoint string = storage.properties.primaryEndpoints.blob
-output apiIdentityClientId string = apiIdentity.properties.clientId

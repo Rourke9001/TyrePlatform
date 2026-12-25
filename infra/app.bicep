@@ -182,6 +182,3 @@ resource dailyJob 'Microsoft.App/jobs@2024-03-01' = {
     }
   }
 }
-
-output apiFqdn string = api.properties.configuration.ingress.fqdn
-output latestRevisionName string = api.properties.latestRevisionName
