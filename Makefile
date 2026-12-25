@@ -532,7 +532,7 @@ deps-age: ## Assert nothing in the web lockfile is younger than the .npmrc windo
 ## ---------------------------------------------------------------- workflow
 
 .PHONY: pipeline
-pipeline: hooks-install ## One job from triage to a reviewed PR with an agent team: make pipeline T=TYRE-123, or T="TYRE-1 TYRE-2" for a small-fix bundle (TYRE-412, TYRE-470)
+pipeline: hooks-install ## One job from triage to a reviewed PR: make pipeline T=TYRE-123, or T="TYRE-1 TYRE-2" for a small-fix bundle (TYRE-412, TYRE-470)
 	@bash scripts/pipeline.sh "$$T"
 
 .PHONY: pipeline-launch-test
@@ -562,28 +562,6 @@ pipeline-usage: ## A run's token usage per agent, from its session transcripts: 
 .PHONY: pipeline-usage-test
 pipeline-usage-test: ## The usage sum on planted transcripts: one count per reply, advisor calls, cache writes by lifetime, cold calls, its refusals, and A through make (TYRE-498)
 	node scripts/pipeline-usage.test.mjs
-
-# Literal make, not $(MAKE): make runs a $(MAKE) line even under make -n, and
-# the script clears MAKEFLAGS, so a dry run would start a real gate (TYRE-498).
-.PHONY: pipeline-lint-log
-pipeline-lint-log: ## make lint into LOG, printing only the verdict and, on red, the last 40 lines (TYRE-498)
-	@bash scripts/pipeline-gate-log.sh "$$LOG" make lint
-
-.PHONY: pipeline-test-log
-pipeline-test-log: ## make test into LOG, printing only the verdict and, on red, the last 40 lines (TYRE-498)
-	@VITEST_MAX_WORKERS=4 bash scripts/pipeline-gate-log.sh "$$LOG" make test
-
-.PHONY: pipeline-gate-log-test
-pipeline-gate-log-test: ## The gate log's verdict, red tail, cleared environment and refusals, direct and through make (TYRE-498)
-	bash scripts/pipeline-gate-log.test.sh
-
-.PHONY: pipeline-snapshot
-pipeline-snapshot: ## One line of the five values a wake compares: plan time, HEAD, tree, numstat, ledger time. Not pipeline-wait, the timer (TYRE-498)
-	@bash scripts/pipeline-snapshot.sh "$$PLAN"
-
-.PHONY: pipeline-snapshot-test
-pipeline-snapshot-test: ## The snapshot's five values on an isolated repo, its refusals, and PLAN through make (TYRE-498)
-	bash scripts/pipeline-snapshot.test.sh
 
 .PHONY: hooks-install
 hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main (TYRE-473)
@@ -699,7 +677,7 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production ## The product's tests: database, Go and web. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
 
 .PHONY: tools-test
-tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## The tests of our own scripts, hooks and workflows. CI's infra job runs this target, so the two lists cannot drift (TYRE-513)
+tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## The tests of our own scripts, hooks and workflows. CI's infra job runs this target, so the two lists cannot drift (TYRE-513)
 
 .PHONY: check-changed
 check-changed: fmt ## Lint, then every test of each folder this branch touches, in minutes. CI is the full gate (TYRE-513)

@@ -27,7 +27,9 @@ unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS MSYS2_ARG_CONV_EXCL
 # the next two (U205, TYRE-476), overrides the advisor switch, which would
 # leave the advisor on (TYRE-485, U219), and overrides the subagent effort
 # (TYRE-498, U258).
-export CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low
+# The agent-teams flag would turn a named helper into a teammate.
+export CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low \
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0 CLAUDE_CODE_SUBAGENT_EFFORT=low
 # Values make pipeline's recipe holds, which the launcher clears (TYRE-498).
 # Each make case below gives its own T, which outranks this one.
@@ -66,7 +68,7 @@ refused "a leading zero" "TYRE-012"
 # The stub's record: the argument count, each argument, then the agent-teams
 # flag, the path exclusion, the backstop model, FORCE, EFFORT_LEVEL, the
 # advisor switch, the subagent effort, MAKEFLAGS, MFLAGS and MAKELEVEL.
-shape() { printf '%s\n' 8 --disallowedTools 'Bash(az:*)' 'Bash(terraform:*)' --model opus --effort high "/pipeline $1" 1 '/pipeline ' opus unset unset 1 high unset unset unset; }
+shape() { printf '%s\n' 8 --disallowedTools 'Bash(az:*)' 'Bash(terraform:*)' --model opus --effort high "/pipeline $1" unset '/pipeline ' opus unset unset 1 high unset unset unset; }
 want=$(shape TYRE-412)
 rm -f "$work/called"
 if bash "$launcher" TYRE-412 && [ "$(cat "$work/called")" = "$want" ]; then

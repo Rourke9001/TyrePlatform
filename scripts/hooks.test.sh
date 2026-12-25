@@ -138,8 +138,8 @@ pipe_case() {
   echo "PASS: ${label:0:110}"
 }
 long=$(printf 'a line of a long file\n%.0s' $(seq 2000))
-for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make pipeline-test-log LOG=x | tail -5' \
-  'make pipeline-lint-log LOG=x | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
+for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make db-test | tail -5' \
+  'make web-test | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
   'npx vitest run src/a.test.ts | tail' 'cd web && npx tsc --noEmit 2>&1 | head' 'npm run build | tail' \
   'go test ./... | tail' 'gh pr checks 58 --watch --fail-fast | tail -20' 'gh run watch 1 | tail' 'gh run view 1 | grep ok' \
   'make check | grep make -n' "make lint 2>&1 | grep -E 'make .*Error' -n" 'gh pr checks 5 | jq --json x' \
@@ -154,7 +154,7 @@ for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make p
   "go test -run 'A|B' ./..." $'cat > f <<\'EOF\'\nmake check | tail\nEOF' 'git commit -m "fix: refuse make check | tail"'; do
   pipe_case "pipe hook refuses: $cmd" 2 "$cmd"
 done
-for cmd in 'make pipeline-test-log LOG=x' "set -o pipefail; go test -run 'A|B' ./..." 'make -n lint | head' \
+for cmd in 'make db-test' "set -o pipefail; go test -run 'A|B' ./..." 'make -n lint | head' \
   'set -o pipefail; make check | tail' 'set -euo pipefail; make check | tail' 'make check | tail; echo "${PIPESTATUS[0]}"' \
   'make check > log 2>&1; tail log | cat' 'make lint || echo failed' 'git log | make lint' 'gh pr view 3 | head' \
   'gh pr diff 3 | head' 'gh run view 123 --log-failed | tail -50' 'gh pr checks 5 --json name,state | jq .' 'git log | head' \
