@@ -10,8 +10,8 @@ ADR-0020 holds what the design looks like. This record holds what it is built fr
 - `web/src/theme/tokens.ts` holds every colour, size and font. Components read them as CSS
   custom properties, in plain CSS files.
 - We write our own components. For a control that is hard to make accessible by hand, a
-  headless Radix primitive is allowed, wrapped once in `src/ui/`. One is left, the select in
-  `src/ui/legacy/`. A new one needs no new record.
+  headless Radix primitive is allowed, wrapped once in `src/ui/`, and needs no new record.
+  None is in use today.
 - Charts are our own components, in HTML or SVG, coloured by tokens, with a table behind
   each.
 - Office pages load behind `React.lazy`. Capture and the driver's pages do not. A build

@@ -139,9 +139,8 @@ describe("Exceptions", () => {
       );
     });
     const status = screen.getByRole("combobox", { name: "Status" });
-    status.focus();
-    await user.keyboard("{Enter}");
-    await user.click(await screen.findByRole("option", { name: "Closed" }));
+    expect(status).toHaveDisplayValue("Open");
+    await user.selectOptions(status, "Closed");
     await waitFor(() => {
       const calls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
       expect(calls.filter((u) => u.startsWith("/api/exceptions")).at(-1)).toBe(
@@ -203,9 +202,8 @@ describe("Exceptions", () => {
     });
     await screen.findByText("4 exceptions, as inspected, at Johannesburg");
     const severity = screen.getByRole("combobox", { name: "Severity" });
-    severity.focus();
-    await user.keyboard("{Enter}");
-    await user.click(await screen.findByRole("option", { name: "Critical" }));
+    expect(severity).toHaveDisplayValue("All severities");
+    await user.selectOptions(severity, "Critical");
     await waitFor(() => {
       const calls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
       expect(calls.filter((u) => u.startsWith("/api/exceptions")).at(-1)).toBe(

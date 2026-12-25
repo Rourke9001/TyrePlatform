@@ -21,7 +21,7 @@ export function readExceptionsParams(search: URLSearchParams): ExceptionsParams 
   const rule = search.get("rule");
   const depot = search.get("depot");
   const status = search.get("status");
-  if (severity) params.severity = severity;
+  if (severity && SEVERITY_CODES.includes(severity)) params.severity = severity;
   if (rule) params.rule = rule;
   if (depot) params.depot = depot;
   if (status === "closed" || status === "all") params.state = status;

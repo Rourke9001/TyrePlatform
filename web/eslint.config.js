@@ -49,8 +49,7 @@ const intlNumberFormatBan = {
 const classComponentBan = {
   selector:
     "ClassDeclaration[superClass.name=/^(Pure)?Component$/], ClassDeclaration[superClass.property.name=/^(Pure)?Component$/], ClassExpression[superClass.name=/^(Pure)?Component$/], ClassExpression[superClass.property.name=/^(Pure)?Component$/], ImportDeclaration[importKind!='type'] > ImportSpecifier[importKind!='type'][imported.name=/^(Pure)?Component$/]",
-  message:
-    "Function components only (CLAUDE.md). The one exception is src/shell/RouteErrorBoundary.tsx.",
+  message: "Function components only. The one exception is src/shell/RouteErrorBoundary.tsx.",
 };
 
 // In flat config a later block's options for a rule replace an earlier block's,
@@ -208,23 +207,6 @@ const transformBans = {
     "A *.view.ts is a transform: plain functions from wire shapes to what a screen shows, tested without React. It imports domain, format and other transforms; units/ and time/ read the actor, so the screen passes the formatted string (ADR-0022).",
 };
 
-const legacyBan = {
-  group: [
-    "**/ui/legacy/**",
-    "!**/ui/legacy/Select",
-    "!**/ui/legacy/Select.*",
-    "!**/ui/legacy/ui.css",
-  ],
-  allowTypeImports: true,
-  message:
-    "The old kit is retired (TYRE-443). Use Tread's component in src/ui/; only the Radix Select is left in src/ui/legacy/.",
-};
-
-const legacyBanInUi = {
-  ...legacyBan,
-  group: ["**/legacy/**", "!**/legacy/Select", "!**/legacy/Select.*", "!**/legacy/ui.css"],
-};
-
 // These patterns are gitignore globs: no brace expansion, and Metric does not
 // match Metric.tsx, so each file needs its own entry and a .* twin.
 const managerOnlyUi = [
@@ -242,8 +224,6 @@ const entryForbidden = {
   group: [
     "**/domain/vocabulary",
     "**/domain/vocabulary.*",
-    "**/ui/legacy/**",
-    "@radix-ui/*",
     ...managerOnlyUi.flatMap((name) => [`**/ui/${name}`, `**/ui/${name}.*`]),
   ],
   allowTypeImports: true,
@@ -320,10 +300,7 @@ export default tseslint.config(
     files: ["src/ui/**/*.{ts,tsx}"],
     ignores: ["src/ui/gallery/**", ...testFiles],
     rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [dexieBan, uiBans, legacyBanInUi] },
-      ],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan, uiBans] }],
     },
   },
   {
@@ -350,7 +327,7 @@ export default tseslint.config(
     files: ["src/{dashboard,fleet,admin,settings}/**/*.{ts,tsx}"],
     ignores: testFiles,
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan, legacyBan] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan] }],
     },
   },
   {

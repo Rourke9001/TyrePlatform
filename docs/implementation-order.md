@@ -349,9 +349,6 @@ stays open for:
 
 - The office redesign, above. It closes with slice 20.
 - TYRE-449, after the pilot.
-- The old Radix Select (`web/src/ui/legacy/`), which Dashboard's and
-  Exceptions' filters keep until a Tread select keeps the combobox role.
-  Until then not every route renders only Tread.
 
 Screens still to build are built on Tread's components. They do not copy the
 artifact's hard-coded mm and kPa, its missing tread age, its number format

@@ -43,7 +43,7 @@ function isWebConfig(url: URL): boolean {
   return url.origin === webOrigin && url.pathname === "/config.json";
 }
 
-test("the production bundle runs under its CSP, signed in, with a Radix Select open", async ({
+test("the production bundle runs under its CSP, signed in, with a list filtered", async ({
   page,
 }) => {
   await stubIdentityProvider(page, PROD, { swapApi: false });
@@ -72,8 +72,8 @@ test("the production bundle runs under its CSP, signed in, with a Radix Select o
   await page.goto("/exceptions");
   await expect(page.getByRole("heading", { name: "Exceptions", exact: true })).toBeVisible();
   expect(configRequests).toBe(1);
-  await page.getByRole("combobox", { name: "Severity" }).click();
-  await expect(page.getByRole("option", { name: "All severities" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Severity" }).selectOption({ label: "Critical" });
+  await expect(page).toHaveURL(/severity=CRITICAL/);
 
   expect(api.calls).toContain("GET /api/me bearer");
   expect(violations).toEqual([]);

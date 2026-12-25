@@ -5,11 +5,11 @@ import type { DashboardParams } from "../api/dashboard";
 import { useActor } from "../auth/actorContext";
 import { absenceLabel } from "../domain/vocabulary";
 import { Field } from "../ui/Field";
-import { Select } from "../ui/legacy/Select";
 import { TextInput } from "../ui/TextInput";
 import { useDepots } from "./dashboard.data";
 import { PERIOD_SETTLE_MS, settlePeriod } from "./dashboardParams";
 import { FilterBar } from "./FilterBar";
+import { FilterSelect } from "./FilterSelect";
 
 const FILTER_DEPOT_TYPES = new Set(["DEPOT", "STORE"]);
 
@@ -89,10 +89,10 @@ export function DashboardFilters({
   return (
     <FilterBar onRefresh={onRefresh} refreshing={refreshing}>
       <Field label="Depot" hint={depots.isError ? "Depots did not load" : undefined}>
-        <Select
+        <FilterSelect
           id="depot"
           value={naming ? "" : (params.depot ?? "")}
-          placeholder="Loading depots"
+          placeholder={naming ? "Loading depots" : undefined}
           onValueChange={(value) => {
             const rest = { ...params };
             delete rest.depot;

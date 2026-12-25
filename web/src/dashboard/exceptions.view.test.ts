@@ -29,10 +29,11 @@ describe("the exceptions URL", () => {
     expect(readExceptionsParams(new URLSearchParams("status=all")).state).toBe("all");
   });
 
-  it("drops an empty filter, a status it does not know, mine but true, and the old resolved", () => {
+  it("drops an empty filter, a severity or status it does not know, mine but true, and the old resolved", () => {
     expect(
       readExceptionsParams(new URLSearchParams("severity=&status=open&mine=yes&resolved=true")),
     ).toEqual({});
+    expect(readExceptionsParams(new URLSearchParams("severity=LOUD"))).toEqual({});
   });
 
   it("writes status and mine, and nothing for an unset filter", () => {

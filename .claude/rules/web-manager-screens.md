@@ -12,8 +12,6 @@ paths:
 
 - **A new or changed part in `src/ui/` gets a sample** in `src/ui/gallery/`. Open the real
   page in both themes, and report which page you looked at and what you saw.
-- **`src/ui/legacy/` is closed.** Use `src/ui/Select.tsx`, and move the dashboard and
-  Exceptions filters to it when you change them.
 - **A list is a `DataTable`**, which draws cards on a phone. Never do that with
   `display: block`: a screen reader loses the table. `usePhone()` gives the width in code, and
   CSS uses the same 640px.

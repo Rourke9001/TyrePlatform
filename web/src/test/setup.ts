@@ -31,14 +31,3 @@ if (typeof window !== "undefined") {
   (window as { matchMedia?: Window["matchMedia"] }).matchMedia ??= (query) =>
     new TestMediaQueryList(query, false);
 }
-
-if (typeof Element !== "undefined") {
-  const proto = Element.prototype as unknown as {
-    hasPointerCapture?: Element["hasPointerCapture"];
-    releasePointerCapture?: Element["releasePointerCapture"];
-    scrollIntoView?: Element["scrollIntoView"];
-  };
-  proto.hasPointerCapture ??= () => false;
-  proto.releasePointerCapture ??= () => undefined;
-  proto.scrollIntoView ??= () => undefined;
-}

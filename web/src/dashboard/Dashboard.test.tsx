@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { lazy, Suspense, type ReactElement } from "react";
@@ -126,14 +126,16 @@ function stubFailedDepots() {
   });
 }
 
-async function expectPickerOffers(user: ReturnType<typeof userEvent.setup>, names: string[]) {
-  const picker = screen.getByRole("combobox", { name: "Depot" });
-  picker.focus();
-  await user.keyboard("{Enter}");
-  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(names.length));
-  for (const name of names) {
-    expect(screen.getByRole("option", { name })).toBeInTheDocument();
-  }
+const depotPicker = () => screen.getByRole("combobox", { name: "Depot" });
+
+async function expectPickerOffers(names: string[]) {
+  await waitFor(() =>
+    expect(
+      within(depotPicker())
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(names),
+  );
 }
 
 function slowPage() {
@@ -258,7 +260,8 @@ describe("Dashboard", () => {
       withRouter: true,
       initialEntries: ["/?depot=d1"],
     });
-    expect(screen.getByRole("combobox", { name: "Depot" })).toHaveTextContent("Loading depots");
+    expect(depotPicker()).toHaveDisplayValue("Loading depots");
+    await expectPickerOffers(["Loading depots"]);
     await screen.findByText("R16,537.50");
   });
 
@@ -285,9 +288,9 @@ describe("Dashboard", () => {
       initialEntries: ["/?depot=d1"],
     });
     await screen.findByText("Depots did not load");
-    expect(screen.getByRole("combobox", { name: "Depot" })).toHaveTextContent("Depot not listed");
-    await expectPickerOffers(user, ["All depots", "Depot not listed"]);
-    await user.click(screen.getByRole("option", { name: "All depots" }));
+    expect(depotPicker()).toHaveDisplayValue("Depot not listed");
+    await expectPickerOffers(["All depots", "Depot not listed"]);
+    await user.selectOptions(depotPicker(), "All depots");
     await waitFor(() => expect(calls("/api/dashboard")).toContain("/api/dashboard"));
   });
 
@@ -295,7 +298,6 @@ describe("Dashboard", () => {
     ["a retreader, to a tenant-wide actor", "r1", false],
     ["another depot, to a depot-scoped actor", "d3", true],
   ])("names %s as a depot not listed", async (_, depot, depotScoped) => {
-    const user = userEvent.setup();
     stubDepotScopedApi({ depotScoped });
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet"],
@@ -303,11 +305,8 @@ describe("Dashboard", () => {
       initialEntries: [`/?depot=${depot}`],
       actor: depotScoped ? technician : tenantWideTechnician,
     });
-    const picker = screen.getByRole("combobox", { name: "Depot" });
-    await waitFor(() => expect(picker).toHaveTextContent("Depot not listed"));
-    expect(picker).not.toHaveTextContent(/Retreaders|Cape Town/);
+    await waitFor(() => expect(depotPicker()).toHaveDisplayValue("Depot not listed"));
     await expectPickerOffers(
-      user,
       depotScoped
         ? ["All my depots", "Johannesburg", "Durban", "Depot not listed"]
         : ["All depots", "Johannesburg", "Durban", "Cape Town", "Depot not listed"],
@@ -324,16 +323,15 @@ describe("Dashboard", () => {
     });
     expect(await screen.findByText(/across your 3 depots$/)).toBeInTheDocument();
     expect(screen.getByText("Not available for a depot view yet.")).toBeInTheDocument();
-    await expectPickerOffers(user, ["All my depots", "Johannesburg", "Durban"]);
-    await user.click(screen.getByRole("option", { name: "Johannesburg" }));
+    await expectPickerOffers(["All my depots", "Johannesburg", "Durban"]);
+    await user.selectOptions(depotPicker(), "Johannesburg");
     await waitFor(() => expect(calls("/api/dashboard")).toContain("/api/dashboard?depot=d1"));
-    expect(screen.getByRole("combobox", { name: "Depot" })).toHaveTextContent("Johannesburg");
+    expect(depotPicker()).toHaveDisplayValue("Johannesburg");
     expect(await screen.findByText("Not available for a depot view yet.")).toBeInTheDocument();
-    await expectPickerOffers(user, ["All my depots", "Johannesburg", "Durban"]);
+    await expectPickerOffers(["All my depots", "Johannesburg", "Durban"]);
   });
 
   it("narrows the picker for a depot-scoped actor who arrives on a depot view", async () => {
-    const user = userEvent.setup();
     stubDepotScopedApi();
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet"],
@@ -341,16 +339,13 @@ describe("Dashboard", () => {
       initialEntries: ["/?depot=d1"],
       actor: technician,
     });
-    await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Depot" })).toHaveTextContent("Johannesburg"),
-    );
+    await waitFor(() => expect(depotPicker()).toHaveDisplayValue("Johannesburg"));
     expect(calls("/api/dashboard")).toEqual(["/api/dashboard?depot=d1"]);
     expect(await screen.findByText("Not available for a depot view yet.")).toBeInTheDocument();
-    await expectPickerOffers(user, ["All my depots", "Johannesburg", "Durban"]);
+    await expectPickerOffers(["All my depots", "Johannesburg", "Durban"]);
   });
 
   it("offers a tenant-wide actor every depot and store whatever the role", async () => {
-    const user = userEvent.setup();
     stubDepotScopedApi({ depotScoped: false });
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet"],
@@ -358,11 +353,10 @@ describe("Dashboard", () => {
       actor: tenantWideTechnician,
     });
     await screen.findByText(/^As at /);
-    await expectPickerOffers(user, ["All depots", "Johannesburg", "Durban", "Cape Town"]);
+    await expectPickerOffers(["All depots", "Johannesburg", "Durban", "Cape Town"]);
   });
 
   it("offers a depot-scoped actor their own depots whatever the role", async () => {
-    const user = userEvent.setup();
     stubDepotScopedApi({ depotCount: 1 });
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet"],
@@ -370,11 +364,10 @@ describe("Dashboard", () => {
       actor: depotScopedController,
     });
     await screen.findByText(/across your 1 depot$/);
-    await expectPickerOffers(user, ["All my depots", "Johannesburg"]);
+    await expectPickerOffers(["All my depots", "Johannesburg"]);
   });
 
   it("offers a depot-scoped depot manager only their own depots though the list names every depot", async () => {
-    const user = userEvent.setup();
     stubDepotScopedApi({ depotCount: 1 });
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet", "ManageAssets"],
@@ -382,11 +375,10 @@ describe("Dashboard", () => {
       actor: depotScopedManager,
     });
     await screen.findByText(/across your 1 depot$/);
-    await expectPickerOffers(user, ["All my depots", "Johannesburg"]);
+    await expectPickerOffers(["All my depots", "Johannesburg"]);
   });
 
   it("offers a technician with no depot only the whole of their scope", async () => {
-    const user = userEvent.setup();
     stubDepotScopedApi({ depotCount: 0 });
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet"],
@@ -394,7 +386,7 @@ describe("Dashboard", () => {
       actor: unassignedTechnician,
     });
     await screen.findByText(/^As at /);
-    await expectPickerOffers(user, ["All my depots"]);
+    await expectPickerOffers(["All my depots"]);
   });
 
   it("words the tenant-only inflation by the actor's scope, not the role", async () => {
@@ -468,7 +460,6 @@ describe("Dashboard", () => {
   });
 
   it("offers an actor of an unknown breadth only their own depots", async () => {
-    const user = userEvent.setup();
     stubDepotScopedApi();
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet"],
@@ -476,7 +467,7 @@ describe("Dashboard", () => {
       actor: { role: "CONTROLLER", depots: ["d1"], scope: "REGION" },
     });
     await screen.findByText(/^As at /);
-    await expectPickerOffers(user, ["All my depots", "Johannesburg"]);
+    await expectPickerOffers(["All my depots", "Johannesburg"]);
   });
 
   it("sends one request for a year typed into the period", async () => {

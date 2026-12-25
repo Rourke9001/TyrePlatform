@@ -37,8 +37,8 @@ Three details look wrong and are right:
   a 401 or a 429.
 - **A browser may keep a preflight answer for 7200 seconds,** because Chromium uses no more
   than that.
-- **Inline styles are allowed and inline scripts are not.** Radix Select adds a `<style>`
-  element while the app runs, and a fixed header cannot carry a nonce.
+- **Inline styles are allowed and inline scripts are not.** The app writes its theme into a
+  `<style>` element as it starts, and a fixed header cannot carry a nonce.
 
 ## What this rules out
 

@@ -1,4 +1,3 @@
-import "../ui/legacy/ui.css";
 import { useSearchParams } from "react-router";
 
 import { useActor } from "../auth/actorContext";

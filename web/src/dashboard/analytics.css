@@ -108,6 +108,10 @@
   flex: 1 1 auto;
 }
 
+.list-filters .tr-input--select {
+  min-width: 12rem;
+}
+
 .list-filters .tr-btn.tr-btn--secondary[aria-disabled="true"] {
   border-style: dashed;
   background: var(--surface-muted);

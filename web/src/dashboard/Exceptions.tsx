@@ -1,4 +1,3 @@
-import "../ui/legacy/ui.css";
 import { Link, useSearchParams } from "react-router";
 
 import type { ExceptionsParams } from "../api/dashboard";
@@ -11,7 +10,6 @@ import { Checkbox } from "../ui/Checkbox";
 import { DataTable, type Column } from "../ui/DataTable";
 import { EmptyState } from "../ui/EmptyState";
 import { Field } from "../ui/Field";
-import { Select } from "../ui/legacy/Select";
 import { PageHeader } from "../ui/PageHeader";
 import { useDepotName, useExceptions } from "./dashboard.data";
 import { ExceptionSeverity } from "./ExceptionSeverity";
@@ -26,6 +24,7 @@ import {
   type ExceptionRowView,
 } from "./exceptions.view";
 import { FilterBar } from "./FilterBar";
+import { FilterSelect } from "./FilterSelect";
 import "./analytics.css";
 
 const columns: Column<ExceptionRowView>[] = [
@@ -91,7 +90,7 @@ export default function Exceptions() {
       />
       <FilterBar onRefresh={() => void list.refetch()} refreshing={list.isFetching}>
         <Field label="Severity">
-          <Select
+          <FilterSelect
             id="severity"
             value={params.severity ?? ""}
             onValueChange={(v) => update({ severity: v === "" ? undefined : v })}
@@ -99,7 +98,7 @@ export default function Exceptions() {
           />
         </Field>
         <Field label="Rule">
-          <Select
+          <FilterSelect
             id="rule"
             value={params.rule ?? ""}
             onValueChange={(v) => update({ rule: v === "" ? undefined : v })}
@@ -107,7 +106,7 @@ export default function Exceptions() {
           />
         </Field>
         <Field label="Status">
-          <Select
+          <FilterSelect
             id="status"
             value={params.state ?? ""}
             onValueChange={(v) => update({ state: v === "closed" || v === "all" ? v : undefined })}
