@@ -45,8 +45,8 @@ Close out merged pull request **$ARGUMENTS**. With no number, take the newest on
    comments with `listJiraIssueComments`: `getJiraIssue` only counts them. Comment
    the pull request's link, what landed and what is left. Move it to Done only if all of it is
    met, steps after the merge included, and each requirement its comments say changed has its
-   row in the errata table of SRS Part 3. Never write that row yourself: it waits on the
-   owner. Search the code for the ticket's key first: if a comment still waits for it, it is
+   row in the errata table of SRS Part 3. The run that changed it writes that row. If it is
+   missing, list it under Waiting on the owner and never write it yourself. Search the code for the ticket's key first: if a comment still waits for it, it is
    not finished. Otherwise leave the ticket open and say why. Writing is not building.
 
 4. **Move what is left** out of the pull request's text.
