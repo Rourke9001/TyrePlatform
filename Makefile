@@ -532,7 +532,7 @@ deps-age: ## Assert nothing in the web lockfile is younger than the .npmrc windo
 ## ---------------------------------------------------------------- workflow
 
 .PHONY: pipeline
-pipeline: hooks-install ## One job from triage to a reviewed PR: make pipeline T=TYRE-123, or T="TYRE-1 TYRE-2" for a small-fix bundle (TYRE-412, TYRE-470)
+pipeline: hooks-install ## One job from triage to a reviewed PR: make pipeline T=TYRE-nnn, or several keys in quotes for a bundle of small fixes
 	@bash scripts/pipeline.sh "$$T"
 
 .PHONY: pipeline-launch-test
@@ -677,7 +677,7 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production ## The product's tests: database, Go and web. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
 
 .PHONY: tools-test
-tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## The tests of our own scripts, hooks and workflows. CI's infra job runs this target, so the two lists cannot drift (TYRE-513)
+tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## The tests of our own scripts, hooks and workflows. CI's infra job runs this target, so the two lists cannot drift
 
 .PHONY: check-changed
 check-changed: fmt ## Lint, then every test of each folder this branch touches, in minutes. CI is the full gate (TYRE-513)
