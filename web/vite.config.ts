@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { configDefaults, defineConfig } from "vitest/config";
-import type { Plugin } from "vite";
+import { normalizePath, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 function preloadRuntimeConfig(): Plugin {
@@ -19,6 +20,29 @@ function preloadRuntimeConfig(): Plugin {
   };
 }
 
+// Vite's manifest does not say which files were folded into a chunk.
+function listChunkModules(): Plugin {
+  const root = fileURLToPath(new URL(".", import.meta.url));
+  return {
+    name: "list-chunk-modules",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const modules: Record<string, string[]> = {};
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        modules[chunk.fileName] = chunk.moduleIds
+          .map((id) => normalizePath(relative(root, id)))
+          .filter((path) => path.startsWith("src/"));
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: ".vite/chunk-modules.json",
+        source: JSON.stringify(modules),
+      });
+    },
+  };
+}
+
 function previewHeaders(): Record<string, string> {
   const file = fileURLToPath(new URL("./dist/staticwebapp.config.json", import.meta.url));
   if (!existsSync(file)) {
@@ -31,7 +55,7 @@ function previewHeaders(): Record<string, string> {
 }
 
 export default defineConfig(({ isPreview }) => ({
-  plugins: [react(), preloadRuntimeConfig()],
+  plugins: [react(), preloadRuntimeConfig(), listChunkModules()],
   define: {
     __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? "dev"),
   },

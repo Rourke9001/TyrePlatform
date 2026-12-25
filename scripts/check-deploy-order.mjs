@@ -12,6 +12,20 @@ const APPLY_APP = 'Apply the app template';
 const MIGRATE_STEPS = [CHOOSE, APPLY_MIGRATE, MIGRATE];
 const SKIP = "inputs.image_sha == ''";
 const MIGRATE_RUN = 'bash scripts/deploy-migrate.sh "$TARGET"';
+const STAGING_IMAGE = 'Image exists';
+const PROD_IMAGE = 'Staging passed this image';
+const LOGIN = 'az acr login --name "$ACR"';
+const pinned = (repo, name) => [
+  `bash scripts/deploy-guard.sh image "$ACR.azurecr.io" tyre-${repo} "$IMAGE_SHA" "$RUNNER_TEMP/${repo}-image"`,
+  `echo "${name}=$(cat "$RUNNER_TEMP/${repo}-image")" >> "$GITHUB_ENV"`,
+];
+const tagged = (repo, name) => `echo "${name}=$ACR.azurecr.io/tyre-${repo}:$IMAGE_SHA" >> "$GITHUB_ENV"`;
+const PINNED_API = pinned('api', 'API_IMAGE');
+const PINNED_MIGRATE = pinned('migrate', 'MIGRATE_IMAGE');
+const TAGGED_API = tagged('api', 'API_IMAGE');
+const TAGGED_MIGRATE = tagged('migrate', 'MIGRATE_IMAGE');
+const IMAGE_NAME = /\b(API|MIGRATE)_IMAGE\b/;
+const IMAGE_CHOSEN = /^\[ -n "\$\{(API|MIGRATE)_IMAGE:-\}" \] \|\| \{ echo "::error::[\w $]*"; exit 1; \}$/;
 const STATUS_FN = /\b(always|failure|cancelled|success)\s*\(/;
 
 const unquote = (v) => {
@@ -97,11 +111,53 @@ function readKey(text, n, ind, step, lines, i, file, problems) {
   if (m[1] === 'name') step.name = unquote(value);
 }
 
+function imageProblems(lines, steps, file) {
+  const problems = [];
+  const body = (name, condition) => {
+    const found = steps.filter((s) => s.name === name);
+    if (found.length !== 1) {
+      problems.push(`${file}: the api job must name '${name}' exactly once`);
+      return '';
+    }
+    const values = (key) => found[0].keys.filter((k) => k.key === key).map((k) => k.value);
+    if (values('if').join('\n') !== condition) {
+      problems.push(`${file}:${found[0].line}: '${name}' must carry exactly if: ${condition}`);
+    }
+    return values('run').join('\n');
+  };
+
+  if (body(PROD_IMAGE, "inputs.target == 'prod'") !== [LOGIN, ...PINNED_API].join('\n')) {
+    problems.push(`${file}: '${PROD_IMAGE}' must take API_IMAGE only from the file that deploy-guard.sh image writes`);
+  }
+  if (!body(STAGING_IMAGE, "inputs.target == 'staging'").split('\n').includes(TAGGED_API)) {
+    problems.push(`${file}: '${STAGING_IMAGE}' must be the step that takes API_IMAGE from the tag`);
+  }
+  const [prod, staging, ...rest] = body(CHOOSE, SKIP).split(/\nelse\n/);
+  if (
+    rest.length > 0 ||
+    prod !== [LOGIN, 'if [ "$TARGET" = prod ]; then', ...PINNED_MIGRATE].join('\n') ||
+    !staging?.endsWith(`${TAGGED_MIGRATE}\nfi`)
+  ) {
+    problems.push(
+      `${file}: '${CHOOSE}' must take MIGRATE_IMAGE on prod only from the file that deploy-guard.sh image writes`,
+    );
+  }
+
+  const once = new Set([PINNED_API[1], TAGGED_API, PINNED_MIGRATE[1], TAGGED_MIGRATE]);
+  lines.forEach((line, i) => {
+    const text = line.trim();
+    if (blank(line) || !IMAGE_NAME.test(text) || IMAGE_CHOSEN.test(text) || once.delete(text)) return;
+    problems.push(`${file}:${i + 1}: this line names an image outside the steps that choose it: '${text}'`);
+  });
+  return problems;
+}
+
 export function check(text, file = workflow) {
   const problems = [];
   const lines = text.split(/\r?\n/);
   const job = readApiJob(lines, file, problems);
   if (job === null) return problems;
+  problems.push(...imageProblems(lines, job.steps, file));
 
   for (const k of job.jobKeys) {
     if (k.key === 'continue-on-error') {
@@ -179,12 +235,34 @@ if (args.includes('--self-test')) {
       '      - run: true',
       '',
     ].join('\n');
-  const choose = (...x) => step(CHOOSE, `if: ${SKIP}`, 'run: |', '  echo chosen', ...x);
+  const block = (...body) => ['run: |', ...body.map((l) => `  ${l}`)];
+  const choose = () => [
+    ...step(STAGING_IMAGE, "if: inputs.target == 'staging'", ...block(LOGIN, TAGGED_API)),
+    ...step(PROD_IMAGE, "if: inputs.target == 'prod'", ...block(LOGIN, ...PINNED_API)),
+    ...step(
+      CHOOSE,
+      `if: ${SKIP}`,
+      ...block(
+        LOGIN,
+        'if [ "$TARGET" = prod ]; then',
+        ...PINNED_MIGRATE.map((l) => `  ${l}`),
+        'else',
+        `  ${TAGGED_MIGRATE}`,
+        'fi',
+      ),
+    ),
+  ];
   const applyM = (...x) => step(APPLY_MIGRATE, `if: ${SKIP}`, 'run: az deployment group create', ...x);
   const mig = (...x) => step(MIGRATE, `if: ${SKIP}`, `run: ${MIGRATE_RUN}`, ...x);
   const applyA = (...x) => step(APPLY_APP, 'env:', '  X: y', 'run: |', '  az deployment group create', ...x);
   const gate = (...x) => step('Gate', 'run: bash scripts/deploy-gate.sh', ...x);
   const good = [...choose(), ...applyM(), ...mig(), ...applyA(), ...gate()];
+  const edited = (from, to) => {
+    const text = job(good);
+    if (text.split(from).length !== 2) throw new Error(`self-test: '${from}' is not in the good job once`);
+    return text.replace(from, () => to);
+  };
+  const outside = 'names an image outside the steps that choose it';
 
   const cases = [
     ['a good job', job(good), null],
@@ -230,6 +308,41 @@ if (args.includes('--self-test')) {
     ],
     ['a repeated Migrate', job([...choose(), ...applyM(), ...mig(), ...mig(), ...applyA(), ...gate()]), 'more than once'],
     ['CR LF line ends, good', job(good).replace(/\n/g, '\r\n'), null],
+    ['production takes the API image from the tag', edited(PINNED_API[1], TAGGED_API), `'${PROD_IMAGE}' must take API_IMAGE only`],
+    ['production does not ask the guard for the API image', edited(PINNED_API[0], 'true'), `'${PROD_IMAGE}' must take API_IMAGE only`],
+    [
+      'production takes the migrate image from the tag',
+      edited(PINNED_MIGRATE[1], TAGGED_MIGRATE),
+      `'${CHOOSE}' must take MIGRATE_IMAGE on prod only`,
+    ],
+    [
+      'the tag branch of the migrate image runs on prod too',
+      edited('if [ "$TARGET" = prod ]; then', 'if [ "$TARGET" = other ]; then'),
+      `'${CHOOSE}' must take MIGRATE_IMAGE on prod only`,
+    ],
+    [
+      'the tagged API image is chosen on every target',
+      edited("if: inputs.target == 'staging'", "if: inputs.image_sha != ''"),
+      `'${STAGING_IMAGE}' must carry exactly if`,
+    ],
+    [
+      'the pinned API image is not chosen on production',
+      edited("if: inputs.target == 'prod'", "if: inputs.target == 'staging'"),
+      `'${PROD_IMAGE}' must carry exactly if`,
+    ],
+    ['a later step sets the API image from the tag', job([...good, ...step('Again', `run: ${TAGGED_API}`)]), outside],
+    ['a step exports the API image', job([...good, ...step('Again', 'run: export API_IMAGE=x')]), outside],
+    ['a step sets the migrate image in its env', job([...good, ...step('Again', 'env:', '  MIGRATE_IMAGE: x', 'run: true')]), outside],
+    [
+      'the test for a chosen image sets one instead',
+      job([...good, ...step('Again', 'run: |', '  [ -n "${API_IMAGE:-}" ] || API_IMAGE=x')]),
+      outside,
+    ],
+    [
+      'a step that only tests that an image was chosen',
+      job([...good, ...step('Again', 'run: |', '  [ -n "${API_IMAGE:-}" ] || { echo "::error::no image was chosen for $TARGET"; exit 1; }')]),
+      null,
+    ],
     ['no api job', job(good).replace('  api:', '  build:'), 'no api job'],
   ];
 
@@ -259,8 +372,9 @@ const problems = check(readFileSync(join(root, workflow), 'utf8'));
 if (problems.length > 0) {
   for (const p of problems) console.error(p);
   console.error('Every deploy migrates before the app template applies, and a rollback skips the migrate (TYRE-434, ADR-0028).');
+  console.error('Production runs only the images that deploy-guard.sh admitted, by digest and never by tag (ADR-0017).');
   process.exit(1);
 }
 console.log(
-  `deploy order: '${CHOOSE}', '${APPLY_MIGRATE}' and '${MIGRATE}' run before '${APPLY_APP}' in ${workflow}'s api job, each skipped only on a rollback`,
+  `deploy order: '${CHOOSE}', '${APPLY_MIGRATE}' and '${MIGRATE}' run before '${APPLY_APP}' in ${workflow}'s api job, each skipped only on a rollback, and production's images come only from deploy-guard.sh`,
 );

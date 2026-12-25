@@ -162,15 +162,39 @@ function entryFigures(manifest, entryKey, readBytes) {
   };
 }
 
-function lazyDriverFindings(manifest, entryKey) {
+function readChunkModules(distDir) {
+  const path = resolve(distDir, ".vite/chunk-modules.json");
+  try {
+    return { modules: JSON.parse(readFileSync(path, "utf8")), problem: null };
+  } catch (err) {
+    return {
+      problem: `no list of each chunk's files at ${path}; web/vite.config.ts writes it, so run "npm run build" in web/ first (${err.message})`,
+    };
+  }
+}
+
+function lazyDriverFindings(manifest, entryKey, modules) {
   const { seen, reachable } = closures(manifest, entryKey);
-  return [...reachable]
-    .filter((key) => !seen.has(key) && /^src\/(capture|driver)\//.test(key))
-    .map(
-      (key) =>
-        `${key} is reachable from the entry only through a dynamic import. ` +
-        "The capture and driver modules load with the entry (ADR-0009, CLAUDE.md rule 7); import it statically.",
-    );
+  const late = new Map();
+  const unlisted = [];
+  for (const key of reachable) {
+    if (seen.has(key)) continue;
+    const { file } = manifest[key];
+    if (!modules[file])
+      unlisted.push(
+        `${file} is not in .vite/chunk-modules.json, so what it holds cannot be checked`,
+      );
+    for (const path of [key, ...(modules[file] ?? [])])
+      if (/^src\/(capture|driver)\//.test(path)) late.set(path, file);
+  }
+  return [
+    ...unlisted,
+    ...[...late].map(
+      ([path, file]) =>
+        `${path} is reachable from the entry only through a dynamic import, in ${file}. ` +
+        "The capture and driver modules load with the entry (ADR-0009, CLAUDE.md rule 7); import it statically from a file that loads with the entry.",
+    ),
+  ];
 }
 
 function isByteCount(v) {
@@ -514,7 +538,10 @@ if (parsed.mode === "self-test") {
     },
     "src/capture/Sheet.tsx": { file: "sheet.js" },
   };
-  const lazyFound = lazyDriverFindings(lazyCapture, "index.html");
+  const sheet = "src/capture/Sheet.tsx";
+  const lazyFound = lazyDriverFindings(lazyCapture, "index.html", {
+    "sheet.js": [sheet],
+  });
   same("a capture module only lazily reachable: count", lazyFound.length, 1);
   if (
     !lazyFound[0].startsWith(
@@ -524,9 +551,56 @@ if (parsed.mode === "self-test") {
     fail(`lazy capture module: got ${JSON.stringify(lazyFound)}`);
   same(
     "a capture module imported statically",
-    lazyDriverFindings(eagerCapture, "index.html"),
+    lazyDriverFindings(eagerCapture, "index.html", { "sheet.js": [sheet] }),
     [],
   );
+
+  const office = "src/views/Office.tsx";
+  const lateOffice = {
+    "index.html": {
+      file: "entry.js",
+      isEntry: true,
+      dynamicImports: [office],
+    },
+    [office]: { file: "office.js", imports: ["_shared"] },
+    _shared: { file: "shared.js" },
+  };
+  const lateCases = [
+    [
+      "folded into a late office page",
+      { "entry.js": [], "office.js": [office, sheet], "shared.js": [] },
+      `${sheet} is reachable from the entry only through a dynamic import, in office.js.`,
+    ],
+    [
+      "in a chunk that late pages share",
+      { "entry.js": [], "office.js": [office], "shared.js": [sheet] },
+      `${sheet} is reachable from the entry only through a dynamic import, in shared.js.`,
+    ],
+    [
+      "a driver screen folded into a late office page",
+      {
+        "entry.js": [],
+        "office.js": [office, "src/driver/Home.tsx"],
+        "shared.js": [],
+      },
+      "src/driver/Home.tsx is reachable from the entry only through a dynamic import, in office.js.",
+    ],
+    [
+      "a late chunk that the list leaves out",
+      { "entry.js": [], "office.js": [office] },
+      "shared.js is not in .vite/chunk-modules.json",
+    ],
+    [
+      "loaded with the entry, which a late office page also imports",
+      { "entry.js": [sheet], "office.js": [office], "shared.js": [] },
+      null,
+    ],
+  ];
+  for (const [name, modules, want] of lateCases) {
+    const found = lazyDriverFindings(lateOffice, "index.html", modules);
+    same(`${name}: count`, found.length, want === null ? 0 : 1);
+    if (want !== null) includes(name, found[0], want);
+  }
 
   const [JS, CSS, FONT] = FIGURES.map((f) => f.key);
   const figs = (js, css, fonts) => ({
@@ -891,12 +965,17 @@ if (read.problem !== null) {
   process.exit(2);
 }
 const { manifest, entryKey } = read;
+const listed = readChunkModules(dist);
+if (listed.problem !== null) {
+  console.error(listed.problem);
+  process.exit(2);
+}
 
 const findings = [
   ...authLibraryFindings(manifest, entryKey, (file) =>
     readFileSync(resolve(dist, file), "utf8"),
   ),
-  ...lazyDriverFindings(manifest, entryKey),
+  ...lazyDriverFindings(manifest, entryKey, listed.modules),
 ].map((f) => `FAIL: ${f}`);
 
 const { chunks, cssFiles, fontFiles, figures } = entryFigures(
