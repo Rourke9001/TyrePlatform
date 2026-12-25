@@ -32,9 +32,10 @@ fix(valuation): TYRE-51 floor tread value at zero below the removal threshold
 chore(ci): TYRE-60 assert seed generation is deterministic
 ```
 
-Cut feature branches from `develop`, and rebase onto `develop`. Do not merge
-`develop` into your branch. (This said `main` until TYRE-21; ADR-0004 made
-`develop` the integration branch and this line was missed.)
+Cut a branch from `develop`, named `TYRE-123-short-description`. Work reaches
+`develop` only through a pull request, and the owner merges it. Rebase onto
+`develop` only before the first push: after it, a rebase needs a forced push,
+and only the owner runs one.
 
 ## Promoting to `main`
 
@@ -91,7 +92,7 @@ These are not style preferences. Each one has a specific failure behind it.
 | A float anywhere near money | The acceptance gate is cent-exact reproduction of a 2021 valuation. |
 | A hard-coded threshold | Correct for this tenant, wrong for the second customer. Everything is configuration. |
 | Editing a reading instead of appending a compensating event | Readings are immutable by grant, not convention. If you needed `UPDATE`, the model is wrong. |
-| Anything that adds taps to the driver flow | Adoption is the whole game. A slower capture screen fails the POC regardless of what it enables. |
+| A tap on a clean tyre beyond its digits, or one elsewhere in capture with no reason in the spec | Adoption is the whole game. A slower capture screen fails the POC regardless of what it enables. |
 
 ## Writing an ADR
 

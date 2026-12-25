@@ -681,7 +681,7 @@ check_reset; chk_base=$c1
 check_case "check: a checkout that is not the merge of the base is red" 1 "::error::"
 # A re-run reuses the event's merge commit and payload, so only a new event
 # clears it (spec, lead's call 5).
-expect "it names a new push or Update branch as the remedy" "$(out_has "Update branch"; echo $?)"
+expect "it names a new push as the remedy" "$(out_has "A new push to the branch starts a new event"; echo $?)"
 expect "it does not offer a re-run" "$(! out_has "re-run"; echo $?)"
 check_reset; chk_added='000003;x'
 check_case "check: an ADDED that is not numbers is red" 1 "::error::"
