@@ -202,6 +202,21 @@ Conditions: build `a2db8789`, Sandbox Fleet with 62 units, 960 tyres and about 2
 | 9 | Nielsen's ten heuristics | Severity 0 none, 1 cosmetic, 2 minor, 3 major, 4 disaster. One agent rates, a second tries to lower or raise each 3 and 4 from the screen. | Nothing at 3 or 4 | **This is severity. impeccable's own score runs the other way (4 = excellent) and is reported in its own column.** |
 | 10 | WCAG 2.2 AA | Scripted: contrast, target size, field labels, names, headings, landmarks, focus ring, focus hidden, reflow at 320 px. Judged: errors, consistent help, status messages, use of colour, dragging, redundant entry. | Pass | No scripted check such as axe was used, so a pass here means "no failure found by these checks". |
 
+### The menu items behind measure 7
+
+The scores count today's menu. For a new menu, count again from the tasks above. These are the tasks done less than monthly: DM-8, ADM-4, ADM-5, ADM-6, ADM-8, EXE-3 and DRV-6. How often each task is done is mostly an assumption, because nobody at the pilot fleet has been asked.
+
+| Role | Never | Rare |
+|---|---|---|
+| Controller | Fitments, My inspections | Retreads, Fleet settings, Add a unit, Add a user |
+| Depot manager | Receipts, Rigs, Fitments, Retreads, Fleet settings | Add a unit, Add a user |
+| Technician | Rigs, Fitments | none |
+| Organisation admin | Tyres, Receipts, Rigs, Fitments, Retreads, My inspections | Fleet settings |
+| Fleet manager | Receipts, Rigs, Fitments, My inspections, Fleet settings, Add a unit, Add a user | Exceptions, Units |
+| Asset controller | Dashboard, Exceptions, Units, Rigs, Fitments, My inspections, Add a unit, Add a user | Fleet settings |
+| Director | all but Dashboard | none |
+| Driver | none | none |
+
 ### How a row passes
 
 A task passes when every measure meets its target on every screen of its route. The **task score** is measures met / measures scored, across its screens. The three worst role and task pairs are ranked by: how costly a mistake is, then how often the task is done, then measures failed.
@@ -214,7 +229,7 @@ Measures 2, 3, 6, 7, 8 and 9 are scored by one agent and redone by another who h
 
 The review's own scripts are not in this repo. These steps need only the app and a browser.
 
-1. Start the database, the API and the web app (`make help`), and sign in to Sandbox Fleet in the role of the task.
+1. Run `make db-reset`, then `make db-volume` for the Sandbox Fleet trucks, `make api-run`, and `npm run dev` in `web/`. Open the app in the role of the task. The review also added a second depot, people, trips, tasks and stock by hand, so a count or a long page can come out lower than here. Run `make db-reset` when you are done.
 2. For each screen on the task's route, take one picture of the first view and one of the whole page, at the sizes above. Take them again in the dark theme and at 1280 and 390 wide, and look only for what breaks.
 3. In the browser, read the height of the page and count the filled main buttons. Mark each block of the page as needed or not needed for the task, and add up the heights. Run the checks of measure 10.
 4. Write down the accepted answers. Then give three fresh agents the picture of the first view and the one sentence of measure 1.

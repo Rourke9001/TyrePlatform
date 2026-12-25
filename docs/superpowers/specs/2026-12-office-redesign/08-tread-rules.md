@@ -96,7 +96,7 @@ The owner approved these rules on 24 December 2026, and Tread has had them since
 | PR13 | CHANGE | **How sure a figure is stands beside it, always:** measured, what you paid, the price given when the tyre was put into this app, the price list's estimate, no value yet. One sentence is enough while every row has the same basis. As soon as one differs, it stands beside the row. How it was worked out may fold away. | As written, the rule would also hide the first, which NFR-PRO-001 forbids |
 | WD6 | CHANGE | **Sentence case everywhere, small labels too.** Nothing is typed or styled in capitals. "None" is a word, never a dash. | Tread's own small label prints FLEET and LEFT |
 | WD7 | CHANGE | **"4.0 mm" in the office, "4mm" on the phone**. | Tread shows one form for both |
-| WD8 | CHANGE | **Where a tyre is:** On trucks. In stock. Taken off, needs a decision. At the retreader. At a breakdown supplier. Scrapped. Sold. Lost. | The November back-dating design set the list. Two names are plainer here, which the owner has since approved |
+| WD8 | CHANGE | **Where a tyre is:** On trucks. In stock. Taken off, needs a decision. At the retreader. At a breakdown supplier. Scrapped. Sold. Lost. | The list is the app's own, `tyreStateLabel` in `web/src/domain/vocabulary.ts`. Some names are plainer here, which the owner has since approved |
 | EX4 | CHANGE | **A problem closes when an inspection shows it is gone, or when a person closes it with a reason.** The page says which. A tyre closed by hand keeps the colour of its last reading. | The stored record already closes that way (decision 25) |
 
 ## 8. The truck and the tyre
@@ -130,7 +130,7 @@ The driver's flow is the part that works. These rows only correct what Tread say
 | DR3 | CHANGE | **Today's main button is the inspection that is due:** "Start SBX-H01". When one is half done it says "Carry on". | The most common start of a driver's day has no main button |
 | DR10 | CHANGE | **A photo is asked for at or below the fleet's limit, or at the spread the fleet has set, and only where the fleet wants photos**. | Tread names a fixed 4 mm |
 | DR12 | CHANGE | **Sign in lasts up to 24 hours** (TYRE-373). | Tread says once per phone |
-| DR1 | REMOVE | Take out "Any other vehicle is one search away". | A driver sees only their own trucks (ADR-0020) |
+| DR1 | REMOVE | Take out "Any other vehicle is one search away". | A driver sees only their own trucks (ADR-0006), and Today has no search (ADR-0020) |
 | DR2 | REMOVE | Take out Outer, Centre and Inner **on the phone only**. The cells are 1, 2, 3. The office keeps the names. | ADR-0020: a driver reads numbered boxes |
 | DR9 | REMOVE | Take out the decimal key. A half key stays for a fleet that reads in 0.5 mm. | ADR-0020: the phone has no decimal key |
 

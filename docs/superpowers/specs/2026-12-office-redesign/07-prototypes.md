@@ -365,7 +365,7 @@ The second-level pages need more: which truck a fitted tyre is on, a list of peo
 - Both sets offer "Undo" and "Take this change back" after a change of tyres. The first build says before the press that a change cannot be taken back.
 - Both open a driver's report again when somebody undoes the answer to it. The server keeps one answer for each report, for good, so in the build it stays answered. If the trailer is still not there, the next inspection says so.
 - Both name a truck's usual driver in places. The app knows who has a truck out now and who inspected it last, and the build says that.
-- Heron has a form that puts all tyres of a new truck in at once. That needs a ticket of its own, and I would wait and see (`10-plan.md`, "Left out on purpose").
+- Heron has a form that puts all tyres of a new truck in at once. That needs a ticket of its own, and I would wait and see.
 - Heron's form for giving work to somebody has a field for a few words to them. The server keeps no such words, so the build leaves the field out.
 - Both show a depot manager and a technician the tyres of every trailer behind their trucks. The server shows a trailer only to the depot it belongs to, and the build keeps that. Such a trailer then has its number on the drawing and nothing else. Whether that fits BAC is a question for slice 12.
 

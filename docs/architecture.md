@@ -289,7 +289,7 @@ TYRE-152).
 ## Capture and the network
 
 The capture path is designed to a UX target of about three minutes per
-vehicle (CLAUDE.md, The capture target). It is a target, not an acceptance
+vehicle (`web/CLAUDE.md`, Capture). It is a target, not an acceptance
 criterion.
 
 Per ADR-0009 (client platform and on-device data): the client is
@@ -329,7 +329,7 @@ its truck and the trailers of its rig, and a nominee the unit they are
 nominated for and, on a motive, its rig (`app.v_capture_span`). A superlink
 payload legitimately carries readings against several `vehicle_id`s in one
 submit: the motive unit plus each coupled trailer, so a completed sheet is
-108 numeric entries, not 52 (`CLAUDE.md`, The capture target). Checking only
+108 numeric entries, not 52. Checking only
 the top-level `vehicle_id` would let a driver on unit A's trip embed a
 reading against unrelated unit B in the same tenant: `TY004` in
 `app.submit_inspection` only confirms a position belongs to its own

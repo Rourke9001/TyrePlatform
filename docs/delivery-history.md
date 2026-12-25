@@ -6,8 +6,8 @@ the body of `docs/implementation-order.md`; that page now holds only the
 queue, and this one holds the batches it has already retired, through B7
 and the B9 and platform-lane PRs to 21 Oct 2026, then trips and Tread to
 1 Nov 2026. Citations of
-the form `docs/implementation-order.md §B5` (migration 000035, ADR-0012, the
-B5 and B6 design specs) resolve to the same-named section here.
+the form `docs/implementation-order.md §B5` (migration 000035) resolve to the
+same-named section here.
 
 **Jira is the authority on every ticket named below.** This page is a
 sequencing record, kept because the rationale for an ordering is worth more
