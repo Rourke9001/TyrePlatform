@@ -363,7 +363,6 @@ frontend layers. The epic stays open for:
 - The old Radix Select (`web/src/ui/legacy/`), which Dashboard's and
   Exceptions' filters keep until a Tread select keeps the combobox role.
   Until then not every route renders only Tread.
-- A web-design-guidelines audit of #151's files, which no review round ran.
 
 Screens still to build are built on Tread's components. They do not copy the
 artifact's hard-coded mm and kPa, its missing tread age, its number format

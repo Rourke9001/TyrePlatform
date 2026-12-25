@@ -4,8 +4,6 @@ Multi-tenant tyre management for road transport operators. Drivers capture
 tread and pressure per tyre position during a walk-around; fleet managers get a
 live view of condition, estate value and cost-per-kilometre.
 
-**Status:** proof of concept. Nothing here is deployed.
-
 ## Quick start
 
 ```bash
