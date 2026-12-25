@@ -2,7 +2,7 @@
 # Runs the review loop's code review as its own Opus process and passes it only
 # when every check below holds (TYRE-476, U205, ADR-0023).
 # usage: bash scripts/pipeline-review.sh <state dir> <review id> <from>
-# <from> is the commit the reviewed range starts at (Review loop step 2).
+# <from> is the commit the reviewed range starts at (/pipeline, Review).
 # Prints one REVIEW: line and nothing else; the caller gates on the exit code
 # (0 passed, 1 a check failed, 2 refused before claude ran) and that line.
 set -euo pipefail

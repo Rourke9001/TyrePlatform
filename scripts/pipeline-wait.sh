@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# The pipeline lead's bounded wait: a foreground pause between reads of the
-# team listing, and the background timer that wakes it while it waits for a
-# teammate's message (.claude/commands/pipeline.md, Teammates; TYRE-478).
+# A bounded wait in the foreground, for a step that must look again after a
+# pause, such as close-out waiting for a CI run to be listed.
 # usage: make pipeline-wait S=<whole seconds, 1 to 600>
 #
 # 600 s is the Bash tool's limit for one call, and make's own start-up can
