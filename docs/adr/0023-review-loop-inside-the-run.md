@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (owner, 9 Nov 2026, with U191 to U195). Its PR is
   #208. It supersedes ADR-0018's stage 5
-  decision and its push stop. Amended 10 Nov 2026 (TYRE-476, U205), 14 Nov 2026 (TYRE-481, U212), 16 Nov 2026 (TYRE-484, U215), 17 Nov 2026 (TYRE-485, U219, U221; TYRE-488, U222), 5 Dec 2026 (TYRE-498, U258) and 10 Dec 2026 (TYRE-498, U289).
+  decision and its push stop. Amended 10 Nov 2026 (TYRE-476, U205), 14 Nov 2026 (TYRE-481, U212), 16 Nov 2026 (TYRE-484, U215), 17 Nov 2026 (TYRE-485, U219, U221; TYRE-488, U222), 5 Dec 2026 (TYRE-498, U258), 10 Dec 2026 (TYRE-498, U289) and 25 Dec 2026 (TYRE-513, U338, U339).
 - **Date:** 2026-11-09
 - **Deciders:** Rourke (owner)
 - **Related:** ADR-0018 · TYRE-470, TYRE-395, TYRE-476, TYRE-484, TYRE-485, TYRE-488, TYRE-498 · U123, U124, U125, U146,
@@ -338,3 +338,19 @@ follow it. The next run is measured with both bars read before and after. The
 red team stays on Opus at xhigh: at high, none of the 10 runs from 17 to 25
 Nov had a Critical in its plan, and at xhigh 6 of the 10 red-teamed runs from
 5 to 10 Dec did.
+
+**Amended 2026-12-25 (TYRE-513, U338, U339):** with the agent team gone, every step is a subagent the lead starts and collects, so no step is left that a teammate could lose. CI on the last commit pushed is the gate, and the lead runs no gate of its own. The last pass of Minor fixes is reviewed again only when it changed something on the "always large" list of `docs/how-work-runs.md` (U338). The review's child gets its own narrow allow list, because a cloud session does not trust its checkout, and `--include-pre-existing`, so an older bug on the branch's path is reported. The table of 10 Nov now reads:
+
+| Step | Model | Where it is set |
+| --- | --- | --- |
+| Lead | Opus, effort high | `scripts/pipeline.sh`; in a cloud session, the session's own |
+| Spec builder check | Opus, effort high | `.claude/commands/pipeline.md`, Spec |
+| Planner | Opus, effort xhigh | `pipeline.md`, its table of agents |
+| Red team of the plan | Opus, effort xhigh | `.claude/agents/plan-red-team.md` |
+| Implementer | Sonnet, or Opus when its files meet an auditor's trigger; effort high | `pipeline.md`, Build |
+| Code review | Opus | `scripts/pipeline-review.sh` |
+| Auditors | Opus, effort xhigh | their agent files |
+| Verifier | Opus, effort high | `.claude/agents/verifier.md` |
+| Fixer | Opus, effort high | `.claude/agents/fixer.md` |
+| Anything else | Opus, effort high | `scripts/pipeline.sh`; in a cloud session, the lead names both |
+| Close-out routine | Sonnet | the cloud routine, set by the owner |
