@@ -186,8 +186,8 @@ start before it is chosen. Only BAC needs to hear a date sooner.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
-| Every row under Before BAC starts | about 49 | week of 8 Mar 2027 | about 15 Mar |
-| **The same, without the three parts that can wait. Recommended** | about 46 | week of 1 Mar | **about 8 Mar** |
+| Every row under Before BAC starts | about 48 | week of 8 Mar 2027 | about 15 Mar |
+| **The same, without the three parts that can wait. Recommended** | about 45 | week of 1 Mar | **about 8 Mar** |
 | Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 25 to 28 | week of 8 Feb | about 15 Feb |
 
 The dates assume that full-time work starts again on Mon 4 Jan 2027, at the
