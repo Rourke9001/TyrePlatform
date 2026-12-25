@@ -24,6 +24,11 @@ the same commit. Find what cites it first:
 its heading, and its title words. Point each citing line at where the rule now
 lives, or drop the citation, except in a merged migration.
 
+## 2026-12-25 - The migrate tool goes back without undoing anything (TYRE-555)
+
+With no down file, `migrate goto` to a lower number (v4.20.1) exits 0 and
+records it, and the schema stays as it was. Never run `down` or a lower `goto`.
+
 ## 2026-11-29 - A cloud session has no Docker daemon (2026-10-20; TYRE-445, TYRE-321)
 
 Never start `dockerd` there. Run gates through `make`: `make check` takes its
@@ -103,14 +108,6 @@ result: query-core notifies observers on `setTimeout(0)`.
 - A worktree's gate loads its branch's schema into the shared `tyre-pg`: run
   it with `COMPOSE_PROJECT_NAME=tyreplatform`, and reset before the next
   checkout uses the database.
-
-## 2026-10-01 - Down files restore state, not text (2026-08-26, 2026-09-05, 2026-09-15; TYRE-252, TYRE-317)
-
-A down file restores the state its up found: the first definition plus every
-later `ALTER`. Read that from the migrated database, never from one migration
-file. Prove it by catalogue (`migrate down 1`, read the property the up set,
-`up 1`), never by a suite run, and check the `NN/d name` line names the
-migration under test.
 
 ## 2026-09-29 - `npm ci` beside a running dev server leaves `node_modules` short (2026-09-23; TYRE-143, TYRE-180)
 

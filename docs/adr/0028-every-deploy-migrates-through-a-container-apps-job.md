@@ -15,8 +15,8 @@
 - Production runs only the migration image that staging passed, by digest.
 - The job has its own identity, the only one that a deploy uses to read the admin password.
   Staging logs the migration in full. Production logs only the exit code and the version.
-- A rollback runs no migration. No environment runs a down migration. Recovery is a new
-  migration or a restore.
+- A rollback runs no migration, and a migration has no down file. Going back is a new
+  migration, or a restore.
 
 ## Why
 

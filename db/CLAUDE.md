@@ -6,15 +6,14 @@ its number and what is wrong.
 
 ## A migration
 
-A change is a new pair, `migrations/NNNNNN_name.up.sql` and `.down.sql`. Never edit one
+A change is one new file, `migrations/NNNNNN_name.up.sql`, with no down file. Never edit one
 that is on `develop`: it has already run somewhere.
 
-- **To change a function or view, start from its newest version and change only what you
-  need.** Leave its old comments behind: a new migration carries only comments that would
-  still help a reader who has never seen the old one. Keep what the old one declared:
+- **To change a function or view, start from its newest version, which the migrated
+  database shows, and change only what you need.** Leave its old comments behind, unless one
+  still helps a reader who has never seen the old version. Keep what it declared:
   `SECURITY DEFINER`, `SET search_path`, `security_invoker`, owner and grants.
 - Before you drop a trigger, constraint, policy or revoke, say what holds its rule instead.
-- The down file never gives back a write that was revoked.
 - The API that is already running must keep working after your migration has run. Add
   first, and remove in a later release.
 - If a change would alter which rows a view returns or what a figure comes to, that is a

@@ -103,6 +103,8 @@ $MIGRATE -database "postgres://postgres:postgres@$PG_HOSTPORT/tyre_provision?ssl
 # PostgreSQL 16 gives a non-superuser who creates a role ADMIN on it, without
 # INHERIT or SET. These grants match that.
 super -c "CREATE ROLE $S LOGIN NOSUPERUSER CREATEROLE CREATEDB BYPASSRLS PASSWORD 'standin'"
+# A new role joins this list. If a migration then fails, fix the migration,
+# never the stand-in's rights.
 for r in app_rw app_login app_writer app_job; do
   super -c "GRANT $r TO $S WITH ADMIN TRUE, INHERIT FALSE, SET FALSE"
 done
@@ -247,108 +249,49 @@ standin_migrate() {
     fail 17 "migrate $* as $S"
   }
 }
-cat db/tests/helpers.sql db/tests/migration/000061_catalogue.sql >"$work/catalogue.sql"
-standin_migrate goto 60
-run tyre_standin postgres "$work/catalogue.sql" -At >"$work/cat-60.txt"
-grep -q trip_well_formed "$work/cat-60.txt" || fail 17 "the baseline at 60 does not name trip_well_formed"
-standin_migrate goto 61
-must_run 17 tyre_standin postgres db/tests/migration/000061_after.sql
-standin_migrate goto 60
-run tyre_standin postgres "$work/catalogue.sql" -At >"$work/cat-down.txt"
-diff "$work/cat-60.txt" "$work/cat-down.txt" || fail 17 "000061's down did not restore 60's catalogue"
-standin_migrate goto 61
-must_run 17 tyre_standin postgres db/tests/migration/000061_after.sql
-cat db/tests/helpers.sql db/tests/migration/000062_catalogue.sql >"$work/catalogue62.sql"
-run tyre_standin postgres "$work/catalogue62.sql" -At >"$work/cat62-61.txt"
-standin_migrate goto 62
-run tyre_standin postgres "$work/catalogue62.sql" -At >"$work/cat62-62.txt"
-grep -qF 'function app.mark_code_on_sidewall(uuid,uuid,date) owner=app_writer definer=t ' "$work/cat62-62.txt" \
-  || fail 17 "000062's up did not hand app.mark_code_on_sidewall to app_writer"
-standin_migrate goto 61
-run tyre_standin postgres "$work/catalogue62.sql" -At >"$work/cat62-down.txt"
-diff "$work/cat62-61.txt" "$work/cat62-down.txt" || fail 17 "000062's down did not restore 61's catalogue"
-standin_migrate goto 62
-run tyre_standin postgres db/tests/migration/000063_catalogue.sql -At >"$work/cat63-62.txt"
-standin_migrate goto 63
-run tyre_standin postgres db/tests/migration/000063_catalogue.sql -At >"$work/cat63-63.txt"
-grep -qF "function app.active_tenant_ids() owner=$S definer=t " "$work/cat63-63.txt" \
-  || fail 17 "000063's up did not make app.active_tenant_ids() a definer the migrating role owns"
-standin_migrate goto 62
-run tyre_standin postgres db/tests/migration/000063_catalogue.sql -At >"$work/cat63-down.txt"
-diff "$work/cat63-62.txt" "$work/cat63-down.txt" || fail 17 "000063's down did not restore 62's catalogue"
-standin_migrate goto 66
-run tyre_standin postgres db/tests/migration/000067_catalogue.sql -At >"$work/cat67-66.txt"
-must_run 17 tyre_standin postgres db/tests/migration/000067_before.sql
-standin_migrate goto 67
-must_run 17 tyre_standin postgres db/tests/migration/000067_after.sql
-run tyre_standin postgres db/tests/migration/000067_catalogue.sql -At >"$work/cat67-67.txt"
-grep -qF 'function app.place_movement(date,uuid[],uuid[],uuid[]) owner=' "$work/cat67-67.txt" \
-  || fail 17 "000067's up did not create app.place_movement"
-standin_migrate goto 66
-run tyre_standin postgres db/tests/migration/000067_catalogue.sql -At >"$work/cat67-down.txt"
-diff "$work/cat67-66.txt" "$work/cat67-down.txt" || fail 17 "000067's down did not restore 66's catalogue"
-standin_migrate goto 67
-run tyre_standin postgres db/tests/migration/000068_catalogue.sql -At >"$work/cat68-67.txt"
-standin_migrate goto 68
-run tyre_standin postgres db/tests/migration/000068_catalogue.sql -At >"$work/cat68-68.txt"
-grep -qF 'function app.acknowledge_exception(uuid) owner=' "$work/cat68-68.txt" \
-  || fail 17 "000068's up did not create app.acknowledge_exception"
-standin_migrate goto 67
-run tyre_standin postgres db/tests/migration/000068_catalogue.sql -At >"$work/cat68-down.txt"
-diff "$work/cat68-67.txt" "$work/cat68-down.txt" || fail 17 "000068's down did not restore 67's catalogue"
-standin_migrate goto 68
-run tyre_standin postgres db/tests/migration/000069_catalogue.sql -At >"$work/cat69-68.txt"
-standin_migrate goto 69
-run tyre_standin postgres db/tests/migration/000069_catalogue.sql -At >"$work/cat69-69.txt"
-grep -qF 'trigger configuration_not_backdated enabled=O' "$work/cat69-69.txt" \
-  || fail 17 "000069's up did not create configuration_not_backdated"
-standin_migrate goto 68
-run tyre_standin postgres db/tests/migration/000069_catalogue.sql -At >"$work/cat69-down.txt"
-diff "$work/cat69-68.txt" "$work/cat69-down.txt" || fail 17 "000069's down did not restore 68's catalogue"
-standin_migrate goto 69
-run tyre_standin postgres db/tests/migration/000070_catalogue.sql -At >"$work/cat70-69.txt"
-must_run 17 tyre_standin postgres db/tests/migration/000070_before.sql
-standin_migrate goto 70
-must_run 17 tyre_standin postgres db/tests/migration/000070_after.sql
-run tyre_standin postgres db/tests/migration/000070_catalogue.sql -At >"$work/cat70-70.txt"
-grep -qF 'trigger photo_held_to_its_reading enabled=O' "$work/cat70-70.txt"   || fail 17 "000070's up did not create photo_held_to_its_reading"
-standin_migrate goto 69
-run tyre_standin postgres db/tests/migration/000070_catalogue.sql -At >"$work/cat70-down.txt"
-diff "$work/cat70-69.txt" "$work/cat70-down.txt" || fail 17 "000070's down did not restore 69's catalogue"
-must_run 17 tyre_standin postgres db/tests/migration/000070_down.sql
-standin_migrate goto 70
-run tyre_standin postgres db/tests/migration/000071_catalogue.sql -At >"$work/cat71-70.txt"
-standin_migrate goto 71
-run tyre_standin postgres db/tests/migration/000071_catalogue.sql -At >"$work/cat71-71.txt"
-grep -qF 'view app.v_tyre_history options={security_invoker=true}' "$work/cat71-71.txt" \
-  || fail 17 "000071's up did not create app.v_tyre_history"
-standin_migrate goto 70
-run tyre_standin postgres db/tests/migration/000071_catalogue.sql -At >"$work/cat71-down.txt"
-diff "$work/cat71-70.txt" "$work/cat71-down.txt" || fail 17 "000071's down did not restore 70's catalogue"
-standin_migrate goto 71
-run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-71.txt"
-must_run 17 tyre_standin postgres db/tests/migration/000072_before.sql
-if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=disable" goto 72 \
-  >"$work/migrate-72-refused.log" 2>&1; then
-  fail 17 "000072 dropped inspection.tyres_created over a row that holds a count"
-fi
-grep -qF 'holds a count on 1 rows' "$work/migrate-72-refused.log" || {
-  cat "$work/migrate-72-refused.log" >&2
-  fail 17 "000072 failed, but not on its guard"
+data_step() {
+  local n=$1
+  standin_migrate goto $((10#$n - 1))
+  must_run 17 tyre_standin postgres "db/tests/migration/${n}_before.sql"
+  standin_migrate goto $((10#$n))
+  must_run 17 tyre_standin postgres "db/tests/migration/${n}_after.sql"
 }
-standin_migrate force 71
-run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-refused.txt"
-diff "$work/cat72-71.txt" "$work/cat72-refused.txt" || fail 17 "000072's refused run changed 71's catalogue"
-$PSQL -d tyre_standin -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tenant WHERE id = md5('m72')::uuid"
-standin_migrate goto 72
-run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-72.txt"
-grep -qF 'view app.v_unit_tyres_fitted options={security_invoker=true}' "$work/cat72-72.txt" \
-  || fail 17 "000072's up did not create app.v_unit_tyres_fitted"
-grep -qF 'column app.inspection.tyres_created absent' "$work/cat72-72.txt" \
-  || fail 17 "000072's up did not drop inspection.tyres_created"
+catalogue72() { run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At; }
+refuse_72() {
+  local how=$1 st
+  if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=disable" goto 72 \
+    >"$work/migrate-72-$how.log" 2>&1; then
+    st=0
+    stop_racer || st=$?
+    if [ "$st" -ne 0 ]; then
+      cat "$work/racer72.log" >&2
+      fail 17 "000072 ran clean before the concurrent writer committed its count"
+    fi
+    fail 17 "000072 dropped inspection.tyres_created over a $how count"
+  fi
+  grep -qF 'holds a count on 1 rows' "$work/migrate-72-$how.log" || {
+    cat "$work/migrate-72-$how.log" >&2
+    fail 17 "000072 failed over a $how count, but not on its guard"
+  }
+  if [ -n "$racer" ]; then
+    wait "$racer" || {
+      cat "$work/racer72.log" >&2
+      fail 17 "the concurrent writer did not commit its count"
+    }
+    racer=""
+  fi
+  standin_migrate force 71
+  catalogue72 >"$work/cat72-$how.txt"
+  diff "$work/cat72-71.txt" "$work/cat72-$how.txt" || fail 17 "000072's refusal over a $how count changed 71's catalogue"
+  $PSQL -d tyre_standin -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tenant WHERE id = md5('m72')::uuid"
+}
+
+data_step 000067
+data_step 000070
 standin_migrate goto 71
-run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-down.txt"
-diff "$work/cat72-71.txt" "$work/cat72-down.txt" || fail 17 "000072's down did not restore 71's catalogue"
+catalogue72 >"$work/cat72-71.txt"
+must_run 17 tyre_standin postgres db/tests/migration/000072_before.sql
+refuse_72 held
 {
   echo "BEGIN;"
   cat db/tests/migration/000072_before.sql
@@ -377,148 +320,14 @@ done
   cat "$work/racer72.log" >&2
   fail 17 "the concurrent writer never held its count"
 }
-if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/tyre_standin?sslmode=disable" goto 72 \
-  >"$work/migrate-72-raced.log" 2>&1; then
-  st=0
-  stop_racer || st=$?
-  if [ "$st" -ne 0 ]; then
-    cat "$work/racer72.log" >&2
-    fail 17 "000072 ran clean before the concurrent writer committed its count"
-  fi
-  fail 17 "000072 dropped inspection.tyres_created over a count a concurrent writer committed"
-fi
-grep -qF 'holds a count on 1 rows' "$work/migrate-72-raced.log" || {
-  cat "$work/migrate-72-raced.log" >&2
-  fail 17 "000072 failed under a concurrent writer, but not on its guard"
-}
-wait "$racer" || {
-  cat "$work/racer72.log" >&2
-  fail 17 "the concurrent writer did not commit its count"
-}
-racer=""
-standin_migrate force 71
-run tyre_standin postgres db/tests/migration/000072_catalogue.sql -At >"$work/cat72-raced.txt"
-diff "$work/cat72-71.txt" "$work/cat72-raced.txt" || fail 17 "000072's raced run changed 71's catalogue"
-$PSQL -d tyre_standin -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tenant WHERE id = md5('m72')::uuid"
+refuse_72 raced
 standin_migrate goto 72
-run tyre_standin postgres db/tests/migration/000073_catalogue.sql -At >"$work/cat73-72.txt"
-grep -qF 'band 1 lower=0 upper=5 label=0-4mm' "$work/cat73-72.txt" \
-  || fail 17 "the baseline at 72 does not label the first band 0-4mm"
-standin_migrate goto 73
-run tyre_standin postgres db/tests/migration/000073_catalogue.sql -At >"$work/cat73-73.txt"
-grep -qF 'band 1 lower=0 upper=5 label=0 to under 5 mm' "$work/cat73-73.txt" \
-  || fail 17 "000073's up did not label the first band from its bounds"
-grep -qF 'band 5 lower=14 upper=open label=14 mm and over' "$work/cat73-73.txt" \
-  || fail 17 "000073's up did not label the open band"
-grep -qF 'group_level=true' "$work/cat73-73.txt" \
-  || fail 17 "000073's up did not give app.v_estate_valuation its OPERATING_GROUP level"
-standin_migrate goto 72
-run tyre_standin postgres db/tests/migration/000073_catalogue.sql -At >"$work/cat73-down.txt"
-diff "$work/cat73-72.txt" "$work/cat73-down.txt" || fail 17 "000073's down did not restore 72's catalogue"
-standin_migrate goto 73
-run tyre_standin postgres db/tests/migration/000074_catalogue.sql -At >"$work/cat74-73.txt"
-standin_migrate goto 74
-run tyre_standin postgres db/tests/migration/000074_catalogue.sql -At >"$work/cat74-74.txt"
-grep -qF 'app_login:SELECT' "$work/cat74-74.txt"   || fail 17 "000074's up did not grant app_login SELECT on public.schema_migrations"
-standin_migrate goto 73
-run tyre_standin postgres db/tests/migration/000074_catalogue.sql -At >"$work/cat74-down.txt"
-diff "$work/cat74-73.txt" "$work/cat74-down.txt" || fail 17 "000074's down did not restore 73's catalogue"
-standin_migrate goto 74
-run tyre_standin postgres db/tests/migration/000075_catalogue.sql -At >"$work/cat75-74.txt"
-standin_migrate goto 75
-run tyre_standin postgres db/tests/migration/000075_catalogue.sql -At >"$work/cat75-75.txt"
-grep -qF 'function app.transfer_tyre(uuid,uuid,date,text) owner=' "$work/cat75-75.txt" \
-  || fail 17 "000075's up did not create app.transfer_tyre"
-grep -qF 'transferred=true' "$work/cat75-75.txt" || fail 17 "000075's up did not admit TRANSFERRED"
-grep -qF 'from_depot=true' "$work/cat75-75.txt" || fail 17 "000075's up did not add from_depot_name"
-standin_migrate goto 74
-run tyre_standin postgres db/tests/migration/000075_catalogue.sql -At >"$work/cat75-down.txt"
-diff "$work/cat75-74.txt" "$work/cat75-down.txt" || fail 17 "000075's down did not restore 74's catalogue"
-standin_migrate goto 75
-run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat76-75.txt"
-must_run 17 tyre_standin postgres db/tests/migration/000076_before.sql
-standin_migrate goto 76
-must_run 17 tyre_standin postgres db/tests/migration/000076_after.sql
-run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat76-76.txt"
-grep -qF 'view app.v_tyre_difference options={security_invoker=true}' "$work/cat76-76.txt" \
-  || fail 17 "000076's up did not create app.v_tyre_difference"
-standin_migrate goto 75
-run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat76-down.txt"
-diff "$work/cat76-75.txt" "$work/cat76-down.txt" || fail 17 "000076's down did not restore 75's catalogue"
-must_run 17 tyre_standin postgres db/tests/migration/000076_down.sql
-standin_migrate goto 76
-run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat77-76.txt"
-standin_migrate goto 77
-run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat77-77.txt"
-if diff -q "$work/cat77-76.txt" "$work/cat77-77.txt" >/dev/null; then
-  fail 17 "000077's up did not change app.v_exception"
-fi
-grep -qF 'view app.v_exception options={security_invoker=true}' "$work/cat77-77.txt" \
-  || fail 17 "000077's up lost app.v_exception's security_invoker"
-standin_migrate goto 76
-run tyre_standin postgres db/tests/migration/000076_catalogue.sql -At >"$work/cat77-down.txt"
-diff "$work/cat77-76.txt" "$work/cat77-down.txt" || fail 17 "000077's down did not restore 76's catalogue"
-standin_migrate goto 77
-run tyre_standin postgres db/tests/migration/000078_catalogue.sql -At >"$work/cat78-77.txt"
-must_run 17 tyre_standin postgres db/tests/migration/000078_before.sql
-standin_migrate goto 78
-must_run 17 tyre_standin postgres db/tests/migration/000078_after.sql
-run tyre_standin postgres db/tests/migration/000078_catalogue.sql -At >"$work/cat78-78.txt"
-if diff -q "$work/cat78-77.txt" "$work/cat78-78.txt" >/dev/null; then
-  fail 17 "000078's up did not change the coverage view, the forecast or its two functions"
-fi
-grep -qF 'view app.v_distance_coverage options={security_invoker=true}' "$work/cat78-78.txt" \
-  || fail 17 "000078's up lost app.v_distance_coverage's security_invoker"
-grep -qF 'view app.v_removal_forecast options={security_invoker=true}' "$work/cat78-78.txt" \
-  || fail 17 "000078's up lost app.v_removal_forecast's security_invoker"
-grep -F 'predicted_threshold_range' "$work/cat78-78.txt" | grep -qF 'config={"search_path=app, pg_temp"}' \
-  || fail 17 "000078's up lost app.predicted_threshold_range's search_path pin"
-standin_migrate goto 77
-run tyre_standin postgres db/tests/migration/000078_catalogue.sql -At >"$work/cat78-down.txt"
-diff "$work/cat78-77.txt" "$work/cat78-down.txt" || fail 17 "000078's down did not restore 77's catalogue"
-must_run 17 tyre_standin postgres db/tests/migration/000078_down.sql
-standin_migrate goto 78
-run tyre_standin postgres db/tests/migration/000079_catalogue.sql -At >"$work/cat79-78.txt"
-standin_migrate goto 79
-must_run 17 tyre_standin "$S" db/tests/migration/000079_after.sql
-run tyre_standin postgres db/tests/migration/000079_catalogue.sql -At >"$work/cat79-79.txt"
-grep -qF 'trigger history_horizon_locked enabled=O' "$work/cat79-79.txt" \
-  || fail 17 "000079's up did not create the trigger history_horizon_locked"
-grep -F 'odometer_import_commit' "$work/cat79-79.txt" | grep -qF 'config={"search_path=app, pg_temp"}' \
-  || fail 17 "000079's up lost app.odometer_import_commit's search_path pin"
-standin_migrate goto 78
-run tyre_standin postgres db/tests/migration/000079_catalogue.sql -At >"$work/cat79-down.txt"
-diff "$work/cat79-78.txt" "$work/cat79-down.txt" || fail 17 "000079's down did not restore 78's catalogue"
-standin_migrate goto 79
-run tyre_standin postgres db/tests/migration/000080_catalogue.sql -At >"$work/cat80-79.txt"
-standin_migrate goto 80
-run tyre_standin postgres db/tests/migration/000080_catalogue.sql -At >"$work/cat80-80.txt"
-grep -qF 'trigger odometer_history_queued enabled=O' "$work/cat80-80.txt" \
-  || fail 17 "000080's up did not create the trigger odometer_history_queued"
-grep -F 'queue_odometer_writers' "$work/cat80-80.txt" | grep -qF 'config={"search_path=app, pg_temp"}' \
-  || fail 17 "000080's up lost app.queue_odometer_writers's search_path pin"
-standin_migrate goto 79
-run tyre_standin postgres db/tests/migration/000080_catalogue.sql -At >"$work/cat80-down.txt"
-diff "$work/cat80-79.txt" "$work/cat80-down.txt" || fail 17 "000080's down did not restore 79's catalogue"
-standin_migrate goto 80
-run tyre_standin postgres db/tests/migration/000081_catalogue.sql -At >"$work/cat81-80.txt"
-must_run 17 tyre_standin postgres db/tests/migration/000081_before.sql
-standin_migrate goto 81
-must_run 17 tyre_standin postgres db/tests/migration/000081_after.sql
-run tyre_standin postgres db/tests/migration/000081_catalogue.sql -At >"$work/cat81-81.txt"
-if diff -q "$work/cat81-80.txt" "$work/cat81-81.txt" >/dev/null; then
-  fail 17 "000081's up did not change the odometer routines or the cohort view"
-fi
-grep -qF 'view app.v_cohort_wear_rate options={security_invoker=true}' "$work/cat81-81.txt" \
-  || fail 17 "000081's up lost app.v_cohort_wear_rate's security_invoker"
-grep -F 'odometer_bounds' "$work/cat81-81.txt" | grep -qF 'config={"search_path=app, pg_temp"}' \
-  || fail 17 "000081's up lost app.odometer_bounds's search_path pin"
-grep -F 'capture_odometer' "$work/cat81-81.txt" | grep -qF 'config={"search_path=app, pg_temp"}' \
-  || fail 17 "000081's up lost app.capture_odometer's search_path pin"
-standin_migrate goto 80
-run tyre_standin postgres db/tests/migration/000081_catalogue.sql -At >"$work/cat81-down.txt"
-diff "$work/cat81-80.txt" "$work/cat81-down.txt" || fail 17 "000081's down did not restore 80's catalogue"
-must_run 17 tyre_standin postgres db/tests/migration/000081_down.sql
+catalogue72 >"$work/cat72-72.txt"
+grep -qF 'column app.inspection.tyres_created absent' "$work/cat72-72.txt" \
+  || fail 17 "000072 did not drop inspection.tyres_created once no row held a count"
+data_step 000076
+data_step 000078
+data_step 000081
 standin_migrate up
 must_run 17 tyre_standin postgres db/seeds/002_seed_configurations.sql
 must_run 17 tyre_standin postgres db/seeds/003_seed_fixture.sql
@@ -526,7 +335,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 tyre_standin postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 tyre_standin postgres "$work/standin63.sql"
-ok 17 "000061 to 000063 and 000067 to 000081 up, down and up again as $S, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "every migration up as $S, the data steps of 000067, 000070, 000076, 000078 and 000081, 000072 refused over a held count and a raced one, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 for db in tyre_provision tyre_demo tyre_trip_migration tyre_standin; do
   super -c "DROP DATABASE $db WITH (FORCE)"

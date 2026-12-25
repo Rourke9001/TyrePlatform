@@ -53,17 +53,14 @@ put() {
 }
 git init -q -b develop "$r"
 put db/migrations/000001_a.up.sql "select 1;"
-put db/migrations/000001_a.down.sql "select 1;"
 g add -A && g commit -q -m c1
 first=$(g rev-parse HEAD)
 g branch topic
 put db/migrations/000002_b.up.sql "select 2;"
-put db/migrations/000002_b.down.sql "select 2;"
 g add -A && g commit -q -m base
 base=$(g rev-parse HEAD)
 g checkout -q topic
 put db/migrations/000003_c.up.sql "select 3;"
-put db/migrations/000003_c.down.sql "select 3;"
 put db/migrations/000001_a.up.sql "select 11;"
 put db/migrations/notes.md "notes"
 put api/x.go "package x"
@@ -72,16 +69,13 @@ head=$(g rev-parse HEAD)
 
 g checkout -q -b two "$first"
 put db/migrations/000004_d.up.sql "select 4;"
-put db/migrations/000004_d.down.sql "select 4;"
 g add -A && g commit -q -m d
 put db/migrations/000003_c.up.sql "select 3;"
-put db/migrations/000003_c.down.sql "select 3;"
 g add -A && g commit -q -m c
 two=$(g rev-parse HEAD)
 
 g checkout -q -b renamed "$first"
 g mv db/migrations/000001_a.up.sql db/migrations/000005_a.up.sql
-g mv db/migrations/000001_a.down.sql db/migrations/000005_a.down.sql
 g commit -q -m renamed
 renamed=$(g rev-parse HEAD)
 
@@ -95,7 +89,7 @@ put db/migrations/notes.md "notes"
 g add -A && g commit -q -m notes
 notes=$(g rev-parse HEAD)
 
-run_case "added: an added pair is one number; the base's own and a modified file are not" 0 "000003" "" in_repo "$r" added "$base" "$head"
+run_case "added: an added migration is named; the base's own and a modified file are not" 0 "000003" "" in_repo "$r" added "$base" "$head"
 run_case "added: two added migrations, sorted" 0 "000003 000004" "" in_repo "$r" added "$base" "$two"
 run_case "added: a migration renamed onto a new number counts as added" 0 "000005" "" in_repo "$r" added "$base" "$renamed"
 run_case "added: nothing added prints an empty line" 0 "" "" in_repo "$r" added "$base" "$none"
@@ -432,19 +426,16 @@ rg() { git -C "$repo" "$@"; }
 rput() { mkdir -p "$(dirname "$repo/$1")"; printf '%s\n' "$2" >"$repo/$1"; }
 git init -q -b develop "$repo"
 rput db/migrations/000001_a.up.sql "select 1;"
-rput db/migrations/000001_a.down.sql "select 1;"
 rput db/seeds/gen_seed_configurations.py "pass"
 rput db/seeds/gen_seed_fixture.py "pass"
 rput api/Dockerfile "FROM scratch"
 rg add -A && rg commit -q -m c1
 c1=$(rg rev-parse HEAD)
 rput db/migrations/000002_b.up.sql "select 2;"
-rput db/migrations/000002_b.down.sql "select 2;"
 rg add -A && rg commit -q -m c2
 c2=$(rg rev-parse HEAD)
 rg checkout -q -b pr
 rput db/migrations/000003_c.up.sql "select 3;"
-rput db/migrations/000003_c.down.sql "select 3;"
 rg add -A && rg commit -q -m c3
 c3=$(rg rev-parse HEAD)
 rg checkout -q --detach "$c2"

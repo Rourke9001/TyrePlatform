@@ -20,9 +20,7 @@ cat >&2 <<EOF
 Blocked: $rel is already on $ref, which means it has been applied. golang-migrate
 will not re-run it, so this edit would only reach databases built from scratch.
 
-Write a new pair instead, up and down. The next free number is ${next:-<check db/migrations>}.
-
-To reverse something, the new pair's up file undoes it. Never edit the pair that
-added it. db/CLAUDE.md, A migration: never edit one that is on develop.
+Write a new migration instead, also to undo something. The next free number is
+${next:-<check db/migrations>}. db/CLAUDE.md, A migration.
 EOF
 exit 2

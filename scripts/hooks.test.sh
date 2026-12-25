@@ -311,6 +311,29 @@ cs_case "comment hook without origin/develop still refuses a TODO with no ticket
 printf '// %s: retry\n' "TO""DO" >"$work/outside.go"
 cs_case "comment hook leaves a file outside the project alone" 0 "$(cd "$work" && { pwd -W 2>/dev/null || pwd; })/outside.go"
 
+mig="$work/migration"
+mkdir -p "$mig/db/migrations"
+git -C "$mig" init -q -b develop
+echo "select 1;" >"$mig/db/migrations/000001_a.up.sql"
+git -C "$mig" add -A
+git -C "$mig" commit -q -m base
+git -C "$mig" update-ref refs/remotes/origin/develop HEAD
+git -C "$mig" switch -q -c topic
+echo "select 2;" >"$mig/db/migrations/000002_b.up.sql"
+git -C "$mig" add -A
+git -C "$mig" commit -q -m topic
+mig=$(cd "$mig" && { pwd -W 2>/dev/null || pwd; })
+mig_case() {
+  local label=$1 want=$2 file=$3 said=$4 rc
+  jq -n --arg f "$file" '{tool_input:{file_path:$f}}' | CLAUDE_PROJECT_DIR="$mig" bash "$root/.claude/hooks/migration-immutable.sh" >/dev/null 2>"$work/mig.err"
+  rc=$?
+  if [ "$rc" -eq "$want" ] && { [ -z "$said" ] || grep -qF -- "$said" "$work/mig.err"; }; then echo "PASS: $label"; else
+    echo "FAIL: $label: exit $rc, wanted $want: $(cat "$work/mig.err")"; fails=$((fails + 1)); fi
+}
+mig_case "migration hook refuses an edit to a merged migration, and names the next number" 2 "$mig/db/migrations/000001_a.up.sql" 000003
+mig_case "migration hook leaves the branch's own migration alone" 0 "$mig/db/migrations/000002_b.up.sql" ""
+mig_case "migration hook leaves a new migration alone" 0 "$mig/db/migrations/000003_c.up.sql" ""
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails CASE(S) FAILED"
   exit 1

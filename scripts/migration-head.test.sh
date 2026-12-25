@@ -28,9 +28,9 @@ case_run() {
 }
 
 case_run "the highest up file" 0 73 "$work/d1" \
-  000072_a.up.sql 000072_a.down.sql 000073_b.up.sql 000073_b.down.sql
+  000072_a.up.sql 000073_b.up.sql
 case_run "numeric, not lexical" 0 10 "$work/d2" 9_a.up.sql 10_b.up.sql
-case_run "a down file alone does not count" 0 5 "$work/d3" 000005_a.up.sql 000006_b.down.sql
+case_run "a file that is not a migration does not count" 0 5 "$work/d3" 000005_a.up.sql 000006_b.sql
 case_run "an empty directory" 1 "" "$work/d4"
 case_run "a missing directory" 1 "" "$work/missing"
 case_run "no argument" 2 "" ""

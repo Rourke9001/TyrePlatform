@@ -30,9 +30,3 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  M81 the up gives each configured tenant without odometer_rate_window_days 90, keeps a tenant''s own, leaves an unconfigured tenant alone, and skips a tenant whose derived id is taken';
 END $$;
-INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-VALUES (md5('m81c')::uuid, 'odometer_rate_window_days', '30'::jsonb, now() + interval '1 day');
-INSERT INTO app.tenant (id, name, subdomain, timezone, state)
-VALUES (md5('m81d')::uuid, 'Window Provisioned', 'window-provisioned', 'Africa/Johannesburg', 'ACTIVE');
-INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-VALUES (md5('m81d')::uuid, 'odometer_rate_window_days', '90'::jsonb, '-infinity');

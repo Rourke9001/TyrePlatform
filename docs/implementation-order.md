@@ -79,7 +79,6 @@ Slice numbers are those of The office redesign, below.
 | 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, eight small fixes | web, API | none |
 | 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection | web, capture | none |
 | 76 | `make pipeline T=TYRE-556` | the 610 faults found under comments, each to be fixed. The check that would have tracked them is cancelled | process | none |
-| 77 | `make pipeline T=TYRE-555` | the 81 down files deleted | database, process | none |
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
 | 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow | process | none |
 | 85 | `make pipeline T=TYRE-549` | none | API, process | none |
@@ -185,9 +184,9 @@ start before it is chosen. Only BAC needs to hear a date sooner.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
-| Every row under Before BAC starts | about 48 | week of 8 Mar 2027 | about 15 Mar |
-| **The same, without the three parts that can wait. Recommended** | about 45 | week of 1 Mar | **about 8 Mar** |
-| Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 25 to 28 | week of 8 Feb | about 15 Feb |
+| Every row under Before BAC starts | about 47 | week of 8 Mar 2027 | about 15 Mar |
+| **The same, without the three parts that can wait. Recommended** | about 44 | week of 1 Mar | **about 8 Mar** |
+| Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 24 to 27 | week of 8 Feb | about 15 Feb |
 
 The dates assume that full-time work starts again on Mon 4 Jan 2027, at the
 pace of pilot builds 1 and 2: 15 rows merged from 5 to 11 Dec (#261 to #295),
@@ -196,8 +195,8 @@ later moves the dates a week, and there is no slack in any of them. The 13
 rows the audit added, 74 to 86, put about two weeks on each choice. Runs from
 the cloud in the week of 28 Dec take some of that back.
 
-- **How to know in time.** If rows 58, 59, 75, 76, 77, 79, 86, 85 and 32
-  have merged by the evening of 12 Jan, nine runs, then 8 Mar holds. If they have not, rows 34 and 44 go out first, because they change
+- **How to know in time.** If rows 58, 59, 75, 76, 79, 86, 85 and 32
+  have merged by the evening of 12 Jan, eight runs, then 8 Mar holds. If they have not, rows 34 and 44 go out first, because they change
   only the database's own tests, and the date is set again from the pace seen.
 - **What waits until BAC has started,** each with a Must: TYRE-441
   with 455 (FR-FIT-025), 76 (FR-AUT-008), 366 (FR-DSH-011), the rest of 377

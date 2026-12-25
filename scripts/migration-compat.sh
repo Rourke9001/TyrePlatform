@@ -20,7 +20,7 @@ cmd_added() {
   local base=$1 head=$2 names
   names=$(git diff --name-only --no-renames --diff-filter=A "$base...$head" -- db/migrations) \
     || fail "git could not diff $base...$head, so the migrations the PR adds are unknown"
-  local re='^db/migrations/([0-9]+)_[^/]+\.(up|down)\.sql$' line out=""
+  local re='^db/migrations/([0-9]+)_[^/]+\.up\.sql$' line out=""
   while IFS= read -r line; do
     line=${line%$'\r'}
     if [[ "$line" =~ $re ]]; then
