@@ -191,13 +191,34 @@ describe("Save", () => {
     show(<NotePage text="flat" />);
     act(() => signal(false));
     await press();
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    await holds(
+      "alert",
       "You have no signal, so nothing was sent. Press again when it is back.",
     );
     act(() => signal(true));
     await aWhile();
     expect(office.times(SEND)).toBe(0);
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("a second press with no signal empties the line before it says so again", async () => {
+    server({ [SEND]: ok({ number: 7 }) });
+    show(<NotePage text="flat" />);
+    act(() => signal(false));
+    await press();
+    const line = screen.getByRole("alert");
+    await waitFor(() => expect(line).not.toBeEmptyDOMElement());
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(line.textContent ?? ""));
+    watch.observe(line, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    await press();
+    await waitFor(() => expect(seen.at(-1)).toContain("You have no signal"));
+    watch.disconnect();
+    expect(seen).toContain("");
   });
 
   it("a dropped connection reads as may be saved, and never as Try again or could not be saved", async () => {
