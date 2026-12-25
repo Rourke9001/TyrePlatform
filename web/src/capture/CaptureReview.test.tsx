@@ -121,7 +121,9 @@ describe("CaptureReview", () => {
     expect(rows.map((r) => r.textContent)).toEqual(["Spare, BAC039SP", "Spare, LINK6"]);
   });
 
-  it("lists no flag for a recorded photograph ask", async () => {
+  it("lists no flag for a recorded photograph ask, and sends with the photograph still owed", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
     const contexts = [unit("v1", "BAC039SP")];
     const asked: DraftPosition = {
       ...flaggedSpare("v1"),
@@ -156,13 +158,17 @@ describe("CaptureReview", () => {
         onBack={vi.fn()}
         onOpen={vi.fn()}
         onText={vi.fn()}
-        onSubmit={vi.fn()}
+        onSubmit={onSubmit}
       />,
     );
     expect(document.querySelector('[data-warning-code="FR-INS-039"]')).toBeNull();
     expect(
       await screen.findByRole("button", { name: /photo asked for, none taken/ }),
     ).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Submit inspection" });
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 
   it("lists damage as a row that opens its tyre", async () => {

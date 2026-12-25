@@ -4,9 +4,11 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/apiError";
-import { testQueryClient } from "../test/fixtures";
+import { ActorContext } from "../auth/actorContext";
+import { me, testQueryClient } from "../test/fixtures";
 import type { CaptureContext } from "./captureContext";
 import { captureContextQuery, fetchCaptureContext, useCaptureContext } from "./captureContext";
+import { useRigComposition } from "./useRigComposition";
 
 const body: CaptureContext = {
   vehicleId: "11111111-1111-1111-1111-111111111111",
@@ -181,6 +183,68 @@ describe("useCaptureContext's cache", () => {
     vi.setSystemTime(new Date("2026-08-28T00:30:00Z"));
     rerender();
     expect(result.current.isStale).toBe(true);
+  });
+
+  it("goes out of date at the fleet's midnight and not at midnight UTC, for a truck and the trailer on its rig", async () => {
+    const ids = ["v1", "v2"];
+    const truck: CaptureContext = {
+      ...body,
+      vehicleId: "v1",
+      combination: {
+        id: "rig1",
+        members: ids.map((vehicleId, i) => ({
+          vehicleId,
+          fleetNumber: vehicleId,
+          sequence: i + 1,
+          descriptor: null,
+        })),
+      },
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-27T23:30:00Z"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        Promise.resolve(Response.json(url.endsWith("v1") ? truck : { ...body, vehicleId: "v2" })),
+      ),
+    );
+    const client = testQueryClient();
+    const signedIn = { actor: me({ timezone: "Pacific/Kiritimati" }), settled: true };
+    const { rerender } = renderHook(
+      () => {
+        const motive = useCaptureContext("v1").data;
+        useRigComposition(
+          motive,
+          "v1",
+          false,
+          ids,
+          vi.fn(),
+          undefined,
+          false,
+          undefined,
+          undefined,
+        );
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(
+            ActorContext.Provider,
+            { value: signedIn },
+            createElement(QueryClientProvider, { client }, children),
+          ),
+      },
+    );
+    const cached = (id: string) =>
+      client.getQueryCache().find({ queryKey: captureContextQuery(id).queryKey });
+    await waitFor(() => expect(cached("v2")?.state.status).toBe("success"));
+
+    vi.setSystemTime(new Date("2026-08-28T09:59:00Z"));
+    rerender();
+    expect(ids.map((id) => cached(id)?.isStale())).toEqual([false, false]);
+
+    vi.setSystemTime(new Date("2026-08-28T10:01:00Z"));
+    rerender();
+    expect(ids.map((id) => cached(id)?.isStale())).toEqual([true, true]);
   });
 
   it("never goes stale through a draft's window", async () => {
