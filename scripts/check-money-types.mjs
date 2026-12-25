@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
-const MONEY = /(price|rand_?per_?mm|casing_?value|tread_?value|total_?value|proceeds|at_?risk)/i;
-const FLOAT = /\bfloat(32|64)\b/;
+const MONEY = /(price|cost|amount|valuation|(?<!b)rand(?!om)|casing_?value|tread_?value|total_?value|estimated_?value|proceeds|at_?risk)/i;
+const FLOAT = /\b(float(32|64)|NullFloat64|ParseFloat)\b/;
 
 function strip(source) {
   let raw = false;
@@ -44,30 +44,40 @@ function scan(name, source) {
 
 const args = process.argv.slice(2);
 if (args.includes('--self-test')) {
-  const control = [
-    'type row struct {',
+  const planted = [
     '\tpurchasePrice *float64',
-    '\tTyreCount int64 `json:"tyreCount"`',
     '\tCasingValue *float64 `json:"casingValue"`',
-    '}',
-    'const q = `SELECT now()`',
-    'var treadValue float64',
-  ].join('\n');
-  if (scan('(self-test)', control) !== 3) {
-    console.error('money gate self-test: the control did not fire on all three shapes');
+    'const q = `SELECT now()`; var treadValue float64',
+    '\tTotalValue float32',
+    '\tRetreadCost *float64',
+    '\tamount float64',
+    '\tvaluation float64',
+    '\tEstimatedValue *float64',
+    '\trandPerMm float64',
+    '\tproceeds float64',
+    '\tvalueAtRisk float64',
+    '\tRetreadCost sql.NullFloat64',
+    '\tcost, err := strconv.ParseFloat(s, 64)',
+  ];
+  const missed = planted.filter((line) => scan('(self-test)', line) !== 1);
+  if (missed.length > 0) {
+    console.error(`money gate self-test: no refusal for\n${missed.join('\n')}`);
     process.exit(1);
   }
   const quiet = [
-    '// purchasePrice is never a float64 (rule 2)',
+    '\tRetreadCost *string',
+    '\tTreadMM float64',
+    '\tbrandShare, random float64',
+    '// purchasePrice is never a float64',
     '/* purchasePrice float64 */',
     'const q = "purchasePrice float64"',
     'const s = `SELECT purchase_price::float64`',
   ].join('\n');
   if (scan('(self-test)', quiet) !== 0) {
-    console.error('money gate self-test: a comment or literal was read as code');
+    console.error('money gate self-test: a money string, a tread, a comment or a literal was refused');
     process.exit(1);
   }
-  console.log('money gate self-test: control fires, comments and literals stay quiet');
+  console.log(`money gate self-test: ${planted.length} planted floats refused, good code stays quiet`);
   process.exit(0);
 }
 
