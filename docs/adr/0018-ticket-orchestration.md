@@ -1,7 +1,8 @@
-# ADR-0018: An agent team runs each ticket to its PR; a routine runs close-out
+# ADR-0018: One run takes each ticket to its PR; a routine runs close-out
 
 - **Status:** Accepted. Its PR, #107, merged on 12 Oct 2026. Its stage 5
-  decision and its push stop are superseded by ADR-0023 (U192, U193).
+  decision and its push stop are superseded by ADR-0023 (U192, U193). Its
+  agent team is replaced by subagents (amended 25 Dec 2026, U339).
 - **Date:** 2026-10-12
 - **Deciders:** Rourke
 - **Related:** TYRE-412, TYRE-394 (the five stages), TYRE-395 (the stage 5
@@ -65,6 +66,8 @@ launched by `make pipeline`, and close it out with a Claude Code routine
 triggered by a PR merged into `develop`. Stage 5 stays a separate session
 the owner starts (owner ruling U125), because a teammate cannot collect
 what `/review-pr` dispatches.
+*(Amended 2026-12-25 by TYRE-513, U339: the run uses subagents, not an agent
+team. See the amendment below.)*
 
 ## Consequences
 
@@ -113,3 +116,5 @@ engineer needs pipelines to run at the same time.
 | A REST ref write, a branch delete, a push of a tag | The cloud's proxy refuses |
 | A merge of an open pull request | Nothing refuses. Only `/close-out`'s cloud paragraph says never. A merge reaches `develop` and staging; production still waits for the owner. The owner accepts this (U213) |
 | A fast-forward of `main` | `.githooks/pre-push`, which cloud mode installs, refuses without `TYRE_PROMOTE=1`; a production deploy waits for the owner's approval |
+
+**Amended 2026-12-25 (TYRE-513, U339, U343):** a run no longer uses an agent team. The lead starts each helper as a plain subagent, one at a time, and is woken when it ends, so every result reaches the lead, which a teammate's own subagents never did. Anthropic's advice for work done in order is subagents, and 145 lines of the old playbook were about waiting on teammates and shutting them down. The same playbook now runs in a cloud session as `/pipeline TYRE-123` (TYRE-499). A helper may start read-only subagents of its own, never a second writer or a review. The Bad points about an experimental feature and usage per teammate no longer apply. Going back is one revert. **Revisit when:** the first runs on subagents find more serious bugs after the first review than the median of the last ten runs.
