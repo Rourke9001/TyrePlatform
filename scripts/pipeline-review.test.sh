@@ -29,8 +29,7 @@ cat >"$work/bin/claude" <<'EOF'
 # Status 1 is an empty stdin at once; 0 would be the caller's input reaching it.
 read -r -t 5 _
 got=$?
-printf '%s\n' "$#" "$@" "${CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS-unset}" \
-  "${MSYS2_ARG_CONV_EXCL-unset}" "${CLAUDE_CODE_SUBAGENT_MODEL-unset}" \
+printf '%s\n' "$#" "$@" "${MSYS2_ARG_CONV_EXCL-unset}" "${CLAUDE_CODE_SUBAGENT_MODEL-unset}" \
   "${CLAUDE_CODE_DISABLE_ADVISOR_TOOL-unset}" "$PWD" "stdin $got" >"$STUB_DIR/called"
 echo "stub stderr" >&2
 # exec, so the time bound's signal reaches sleep and no orphan holds the
@@ -41,9 +40,9 @@ exit "${STUB_EXIT:-0}"
 EOF
 chmod +x "$work/bin/claude"
 
-# The lead's session holds the agent-teams flag, and a caller may hold another
-# backstop or leave the advisor tool on. The child gets none of them.
-export STUB_DIR="$work" PATH="$work/bin:$PATH" CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 CLAUDE_CODE_SUBAGENT_MODEL=haiku \
+# A caller may hold another backstop or leave the advisor tool on. The child
+# gets neither.
+export STUB_DIR="$work" PATH="$work/bin:$PATH" CLAUDE_CODE_SUBAGENT_MODEL=haiku \
   CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0
 unset MSYS2_ARG_CONV_EXCL
 # A case that missed the stub would start a real review.
@@ -127,8 +126,14 @@ refused() {
 
 canned .
 passes "a result with findings" 0 "models claude-opus-5-5, findings 2"
-want=$(printf '%s\n' 6 -p --model opus --output-format json \
-  "/code-review high --max-findings default $c1...$c2" unset /code-review opus 1 "$root" "stdin 1")
+want=$(printf '%s\n' 29 -p --allowedTools Read Grep Glob Agent Skill \
+  'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git blame:*)' \
+  'Bash(git grep:*)' 'Bash(git ls-files:*)' 'Bash(git rev-parse:*)' \
+  'Bash(git merge-base:*)' 'Bash(git status:*)' 'Bash(rg:*)' 'Bash(fd:*)' \
+  'Bash(cat:*)' 'Bash(head:*)' 'Bash(tail:*)' 'Bash(sed -n:*)' 'Bash(wc:*)' \
+  'Bash(ls:*)' --model opus --output-format json \
+  "/code-review high --max-findings default --include-pre-existing $c1...$c2" \
+  /code-review opus 1 "$root" "stdin 1")
 if [ "$(cat "$work/called")" = "$want" ]; then
   echo "PASS: the child's arguments, environment, checkout and stdin"; else
   echo "FAIL: the child was started as: $(cat "$work/called")"; fails=$((fails + 1)); fi
