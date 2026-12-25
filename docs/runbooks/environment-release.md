@@ -258,12 +258,13 @@ Nothing retries by itself. **Do not force a version until you know what the fail
    If the version is clean, no file failed. The job could not start, or could not take the lock
    because another execution held it. Re-run the failed jobs once that one has ended.
 
-2. **Find what the failed file left.** A file runs as one transaction, and `make lint` refuses
-   the statements that would break that.
-   - **The file's own SQL error:** it left nothing. Force the version back by one.
-   - **The run was killed, timed out or lost its connection:** look for what the file makes. If
-     none of it is there, force back by one. If all of it is there, force to the file's own
-     number.
+2. **Find what the failed file left.** Look in the database for what the file makes and changes,
+   whatever the log shows. A file normally runs as one transaction, so its own SQL error leaves
+   nothing. One that holds a `COMMIT`, or a statement that cannot run in a transaction, can leave
+   part of its work.
+   - **None of it is there:** force the version back by one.
+   - **All of it is there:** force to the file's own number.
+   - **Part of it is there:** force nothing. Work out the repair with a session.
 
    A cancelled deploy does not stop the job. It runs until it ends, or for 30 minutes at most.
 
@@ -313,6 +314,7 @@ failed jobs.
      && az postgres flexible-server start -g $RG -n $PG -o none
    az postgres flexible-server parameter show -g $RG -s $PG -n azure.extensions --query value -o tsv
    pw=$(az keyvault secret show --vault-name $KV -n psql-admin-password --query value -o tsv)
+   pwenv=$ENV
    ip=$(curl -s https://api.ipify.org)
    me=$(az ad signed-in-user show --query id -o tsv)
    email=$(az monitor action-group show -g $RG -n ag-tyre-owner --query "emailReceivers[0].emailAddress" -o tsv)
@@ -326,6 +328,7 @@ failed jobs.
    ```bash
    platform() {
      [ -n "$pw" ] && [ -n "$ip" ] && [ -n "$me" ] && [ -n "$email" ] || { echo "an input is empty"; return 1; }
+     [ "$pwenv" = "$ENV" ] || { echo "the password was read for '$pwenv', not $ENV: run step 1 again"; return 1; }
      PG_ADMIN_PASSWORD="$pw" DEPLOYER_OBJECT_ID="$me" DEV_MACHINE_IP="$ip" OWNER_ALERT_EMAIL="$email" \
        az deployment group "$@" -g $RG -p infra/platform.$ENV.bicepparam
    }
@@ -352,7 +355,7 @@ failed jobs.
 
    ```bash
    platform create -n platform-$(date +%Y%m%d%H%M) -o none
-   unset pw email
+   unset pw pwenv email
    ```
 
    On `RoleDefinitionDoesNotExist`, a new role has not reached every region yet: wait five

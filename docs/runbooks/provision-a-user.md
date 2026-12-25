@@ -8,8 +8,9 @@ app cannot write the link.
 ## Before any SQL
 
 - Connect as the database's owning role: `postgres` locally, the Flexible
-  Server admin `tyreadmin` in Azure. The app role cannot write
-  `app.app_user.subject` (migration 000052).
+  Server admin `tyreadmin` in Azure. `provision-a-tenant.md`, Before any SQL,
+  has the command for each. The app role cannot write `app.app_user.subject`
+  (migration 000052).
 - Run each SQL step in its own transaction that binds the tenant first:
 
   ```sql
@@ -151,7 +152,13 @@ Owner actions, recorded on Confluence page 10682399.
    az rest --method GET --url 'https://graph.microsoft.com/v1.0/users/<oid>?$select=displayName,extension_f0b6d011402f4b70b8336c088c46bd97_platformTenantId'
    ```
 
-   Expect their name and the tenant id step 1 showed.
+   Expect their name and the tenant id step 1 showed. Then go back to the
+   subscription, which the vault and the database need:
+
+   ```sh
+   az login --tenant 9688ca2b-20f0-45ba-a560-11b5cfbde338
+   az account set --subscription 5a61b832-e331-4529-95ed-ae7b07a9697d
+   ```
 3. **Keep their object id** (`oid`): the value the `POST` in step 2 printed.
 4. **Create their app user** through the app's admin screen, with the same
    email address. A tenant's first `ORG_ADMIN` has nobody to invite them and

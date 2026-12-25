@@ -89,12 +89,13 @@ python db/seeds/provision_tenant.py <folder>/<subdomain>.tenant.json <folder>/<s
 ```
 
 Expect the tenant id on the first line, then the file written, then one
-count per table:
+count per table. The counts depend on the file. These are the template's, with
+its consent filled in:
 
 ```
 tenant id: 6f0b3c2e-...
 wrote <folder>/<subdomain>.tenant.sql
-configuration 16
+configuration 26
 threshold_policy 2
 target_pressure 4
 axle_configuration 6
@@ -102,6 +103,7 @@ position 52
 exception_rule 9
 display_code_counter 1
 depot 1
+operating_group 0
 tenant_consent 2
 ```
 
@@ -137,6 +139,7 @@ UNION ALL SELECT 'position', count(*) FROM app.position WHERE tenant_id = app.cu
 UNION ALL SELECT 'exception_rule', count(*) FROM app.exception_rule WHERE tenant_id = app.current_tenant_id()
 UNION ALL SELECT 'display_code_counter', count(*) FROM app.display_code_counter WHERE tenant_id = app.current_tenant_id()
 UNION ALL SELECT 'depot', count(*) FROM app.depot WHERE tenant_id = app.current_tenant_id()
+UNION ALL SELECT 'operating_group', count(*) FROM app.operating_group WHERE tenant_id = app.current_tenant_id()
 UNION ALL SELECT 'tenant_consent', count(*) FROM app.tenant_consent WHERE tenant_id = app.current_tenant_id();
 ROLLBACK;
 ```

@@ -104,6 +104,7 @@ commit that step 7 will promote.
      pw=""
    done
    [ "$ENV" = prod ] || pw=""   # on staging this would change the admin's password
+   pwenv=$ENV
    ip=$(curl -s https://api.ipify.org)
    me=$(az ad signed-in-user show --query id -o tsv)
    email=   # type the owner's alert address after the =; never write it in a file

@@ -29,12 +29,17 @@ TRG=rg-tyre-restore-$DAY; NEW=psql-tyre-restore-$DAY
 az group create -n $TRG -l southafricanorth --tags purpose=restore-rehearsal -o none
 ```
 
-**A real recovery** restores into the environment's own group
-(`TRG=$RG`) under a new name, and then the API and the daily job have to
-be pointed at the new server: `database-url` and `job-database-url` in
-`kv-tyre-api-$ENV` name the server, and the restored server keeps
-`app_login` and `app_job` and their passwords. That cutover has not been
-rehearsed.
+**A real recovery** restores into the environment's own group, under a new
+name:
+
+```bash
+DAY=$(date -u +%Y%m%d)
+TRG=$RG; NEW=$PG-$DAY
+```
+
+**This page takes a real recovery only as far as a verified copy.** Moving the
+environment to that copy is not designed or rehearsed: work it out with a
+session first. Section 5 lists what it has to change.
 
 The restore window is the source's backup retention: 7 days on staging and
 30 on production (`az postgres flexible-server show -g $RG -n $PG --query
@@ -45,8 +50,7 @@ backup`, `earliestRestoreDate`).
 The source's exact row count per `app` table, its schema version and dirty
 flag, and the four roles, as `tyreadmin`. `tyreadmin` bypasses RLS, so the
 counts cover every tenant; `pg_stat_user_tables` estimates are not evidence.
-On a real recovery the source may be gone; skip this step and compare the
-restored counts with what the tenant expects instead.
+First write the query that counts, which section 4 uses too:
 
 ```bash
 cat > counts.sql <<'EOF'
@@ -56,6 +60,12 @@ SELECT format('SELECT %L, count(*)::text FROM app.%I', c.relname, c.relname)
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname = 'app' AND c.relkind = 'r' ORDER BY c.relname \gexec
 EOF
+```
+
+Then run it on the source. On a real recovery the source may be gone: skip
+this block.
+
+```bash
 pw=$(az keyvault secret show --vault-name $KV -n psql-admin-password --query value -o tsv)
 docker run --rm -i -e PGPASSWORD="$pw" $PGI psql \
   "host=$PG.postgres.database.azure.com dbname=tyre user=tyreadmin sslmode=require" \
@@ -111,19 +121,41 @@ unset pw
 diff source.txt restored.txt && echo identical
 ```
 
-Expect `identical`: the same schema version, not dirty; `app_login`,
-`app_rw` and `app_writer` neither superuser nor bypassing RLS (CLAUDE.md
-rule 1, ADR-0024); every table
-count equal. On 3 Nov all 50 tables matched (679 rows) at schema 60.
+With no `source.txt`, read `restored.txt` and compare its counts with what the
+tenant expects. Otherwise expect `identical`. Either way the schema version is
+not dirty, and `app_login`, `app_rw` and `app_writer` are neither superuser nor
+bypassing RLS (CLAUDE.md rule 1, ADR-0024). On 3 Nov all 50 tables matched (679 rows) at schema 60.
 
-## 5. Clean up
+## 5. Move a real recovery to the copy
+
+Not designed yet. The restored server keeps `app_login`, `app_job` and their
+passwords, but everything else still names the old server:
+
+- `database-url` and `job-database-url` in `kv-tyre-api-$ENV`, which the API
+  and the daily job read.
+- The firewall. The copy has only the rule that section 4 made. The API, the
+  daily job and the migration job need `AllowAzureServices` too, as
+  `infra/platform.bicep` declares it.
+- The server's name, `psql-tyre-<env>`, in `infra/platform.bicep`,
+  `infra/migrate.bicep` and `.github/workflows/deploy.yml`. Until they change,
+  a deploy checks and migrates the old server.
+- The delete lock, which the platform template puts on the server it names.
+- `PG` in `environment-release.md`, Before anything. Each release step 3 stops
+  a release whose connection strings do not name it.
+
+Never run section 6 after a real recovery.
+
+## 6. Clean up a rehearsal
 
 A rehearsal deletes its own group, after checking that it holds only the
 new server:
 
 ```bash
 az resource list -g $TRG --query "[].name" -o tsv
-az group delete -n $TRG --yes
+case "$TRG" in
+  rg-tyre-restore-*) az group delete -n "$TRG" --yes ;;
+  *) echo "'$TRG' is not a rehearsal's group: nothing deleted" ;;
+esac
 az group exists -n $TRG    # false
 az postgres flexible-server show -g $RG -n $PG --query state -o tsv   # the source, still Ready
 ```
@@ -133,7 +165,7 @@ Production's server and storage account carry CanNotDelete locks
 so they neither block the restore nor its clean-up, and the clean-up never
 touches them. On 3 Nov the delete took about 2.5 minutes.
 
-## 6. Record
+## 7. Record
 
 Post the duration, the restore point, the result of the diff and anything
 refused as a comment on the Jira ticket of the work in hand, and add a row to
