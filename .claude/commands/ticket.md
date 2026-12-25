@@ -44,7 +44,7 @@ which does the same with one subagent at a time.
    follow the review loop. Each round's review starts from the commit before the round.
    Record the last pass under Decisions as `Minor batch: <before>..<after>`.
 
-9. **Hand over** when CI is green on the last commit pushed.
+9. **Hand over** when the spec is deleted and CI is green on the last commit pushed.
    - Raise a ticket for each `unrelated` Critical or Important bug that has none. A parked one
      (`post-poc`) does not count. List
      `unrelated` Minors under Bugs left open.

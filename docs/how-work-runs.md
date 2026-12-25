@@ -35,8 +35,9 @@ leave one out, try it, and judge each one by itself: an easy part is not left ou
 it sits beside a hard one. Settle engineering questions yourself, from a source you
 opened. Commit the spec. In these pages an approved spec is one the owner approved. One
 that went on with a summary can be changed when a finding shows it is wrong: say so there.
-After the merge it is history: add nothing but one dated line above a section that code
-cites and that is no longer true.
+The build puts each fact that must last in its home: a SQL test, an ADR, a `CLAUDE.md` or a
+runbook. At the hand-over, delete the spec: the pull request keeps it. A design that open
+tickets still build from stays until the last of them is done.
 
 **Plan.** For the builder and the red team. Each task builds, passes the tests of what
 it changes, and needs nothing from a later task. It is not committed.
