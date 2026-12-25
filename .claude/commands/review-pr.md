@@ -35,7 +35,7 @@ any of the code, stop and say so.
    - `<from>`: what `git merge-base origin/<base branch> HEAD` prints, or the round's
      `<sha>`. If that is not an ancestor of HEAD, review the whole branch, as `0`.
 
-   It can take 45 minutes. It passed only if it exits 0 and prints `REVIEW: ok`. At
+   It stops itself after 20 minutes. It passed only if it exits 0 and prints `REVIEW: ok`. At
    `findings 0`, check in `code-review-<id>.md` that it did review. If it failed, run it once
    more, then stop.
 

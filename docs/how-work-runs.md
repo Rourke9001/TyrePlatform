@@ -26,18 +26,18 @@ it names. Find the screen, file or data it starts from. If another ticket blocks
 there and say so.
 
 **Spec.** One page in `docs/superpowers/specs/`: why, what a user sees, what is out, the
-constraints, the real choices, and how we will know it works. Where an approved design
-draws the screen, write only what differs. Where none does, give the way in, each field,
-what saving does, and the empty, failed and refused states. Ask the owner every product
-question in one message, with any choice that accepts wrong behaviour or leaves something
-out. The spec covers every line of the ticket's definition of done. Before you ask to
-leave one out, try it, and judge each one by itself: an easy part is not left out because
-it sits beside a hard one. Settle engineering questions yourself, from a source you
-opened. Commit the spec. In these pages an approved spec is one the owner approved. One
-that went on with a summary can be changed when a finding shows it is wrong: say so there.
-The build puts each fact that must last in its home: a SQL test, an ADR, a `CLAUDE.md` or a
-runbook. At the hand-over, delete the spec: the pull request keeps it. A design that open
-tickets still build from stays until the last of them is done.
+constraints, the real choices, and how we will know it works. Where an approved design draws
+the screen, write only what differs. Where none does, give the way in, each field, what
+saving does, and the empty, failed and refused states. Ask the owner every product question
+in one message. The spec covers every line of the ticket's definition of done. Before you
+ask to leave one out, try that one by itself. A spec that rests on the live state of Azure
+lists the exact reads it needs, and never takes a ticket's word for them. Settle engineering
+questions yourself, from a source you opened. Commit the spec. In these pages an approved
+spec is one the owner approved. One that went on with a summary can be changed when a
+finding shows it is wrong: say so there. The build puts each fact that must last in its
+home: a SQL test, an ADR, a `CLAUDE.md` or a runbook. At the hand-over, delete the spec: the
+pull request keeps it. A design that open tickets still build from stays until the last of
+them is done.
 
 **Plan.** For the builder and the red team. Each task builds, passes the tests of what
 it changes, and needs nothing from a later task. It is not committed.

@@ -20,7 +20,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 [[ "$3" =~ ^[0-9a-f]{7,40}$ ]] || refuse usage "from '$3' is not a commit sha"
 from=$(git -C "$here/.." rev-parse --verify --quiet "$3^{commit}") || refuse usage "from '$3' names no commit"
 head=$(git -C "$here/.." rev-parse --verify --quiet HEAD) || refuse setup "HEAD names no commit"
-bound=${PIPELINE_REVIEW_TIMEOUT:-2700}
+bound=${PIPELINE_REVIEW_TIMEOUT:-1200}
 [[ "$bound" =~ ^[1-9][0-9]*$ ]] || refuse usage "PIPELINE_REVIEW_TIMEOUT '$bound' is not a number of seconds"
 command -v jq >/dev/null 2>&1 || refuse setup "jq is not on PATH"
 
