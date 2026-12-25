@@ -46,17 +46,10 @@ PR into `main` is the one way to break the rule while appearing to follow it.
 A workflow closes any pull request opened into `main` (TYRE-313).
 
 `main` is what production runs, so a promotion is a production release. It
-follows `docs/runbooks/environment-release.md`, Promote to production: choose a
-`develop` commit staging ran green, check the release window and any pre-check
-a pending migration's PR names, then the owner pushes from their own terminal
-with `TYRE_PROMOTE=1` and the 40-character SHA typed out: Git Bash
-`TYRE_PROMOTE=1 git push origin <sha>:main`, PowerShell
-`$env:TYRE_PROMOTE='1'; git push origin <sha>:main; $env:TYRE_PROMOTE=$null`.
-Type the SHA, not a variable: an empty one turns the refspec into `:main`, a
-delete. CI on `main` then migrates and deploys production once the owner
-approves it, outside 06:00 to 18:00 SAST when it carries a migration. A change
-reaches `develop` only by pull request (ruleset 21929055); see
-`docs/runbooks/github-access.md`.
+follows `docs/runbooks/environment-release.md`, Promote to production. The owner
+pushes from their own terminal and then approves the deploy. A change reaches
+`develop` only by pull request; `docs/runbooks/github-access.md` says what holds
+that.
 
 If that push is rejected as non-fast-forward, `main` has diverged and
 something has been committed or merged into it directly. Fix the divergence;

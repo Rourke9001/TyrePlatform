@@ -122,7 +122,7 @@ out=""
 fail_case() { echo "FAIL: $1 ($2)"; if [ -n "$out" ]; then printf '%s\n' "$out" | sed 's/^/    /'; fi; fails=$((fails + 1)); }
 
 check_case() {
-  local label=$1 want=$2 rows=$3 rc problems="" got n i line r step
+  local label=$1 want=$2 rows=$3 rc problems="" got n i line r section
   shift 3
   cases=$((cases + 1))
   out=$(cd "$repo" && bash "$here/guard-check.sh" "$@" 2>&1)
@@ -152,15 +152,15 @@ check_case() {
         r=${line#UNCHECKED row }
         r=${r%%:*}
         case "$r" in
-          3) step=1 ;;
-          5) step=3 ;;
-          6) step=2 ;;
+          3) section="The ruleset" ;;
+          5) section="The local token" ;;
+          6) section="Git's own credential" ;;
           *) problems="$problems row $r cannot be UNCHECKED;"; continue ;;
         esac
         case "$line" in
           *"Fix:"*) problems="$problems UNCHECKED row $r names a fix;" ;;
-          "UNCHECKED row $r: "?*". Run make guard-check again once any FAIL row is fixed; if row $r stays UNCHECKED, docs/runbooks/github-access.md step $step") ;;
-          *) problems="$problems UNCHECKED row $r does not end with the re-run, then step $step;" ;;
+          "UNCHECKED row $r: "?*". Run make guard-check again once any FAIL row is fixed; if row $r stays UNCHECKED, docs/runbooks/github-access.md, $section") ;;
+          *) problems="$problems UNCHECKED row $r does not end with the re-run, then the section '$section';" ;;
         esac ;;
       *) [ "$rc" -gt 1 ] || problems="$problems a line that is not a row: '$line';" ;;
     esac
@@ -199,9 +199,9 @@ good; export TYRE_PROMOTE=
 check_case "P2 TYRE_PROMOTE set but empty" 1 F2
 
 good; echo '[{"type":"deletion","ruleset_id":21929055}]' >"$work/rules.json"
-check_case "R1 no pull_request rule" 1 F3 && { line_has '^FAIL row 3:.*step 1$' || extra R1 "the fix does not name step 1"; }
+check_case "R1 no pull_request rule" 1 F3 && { line_has '^FAIL row 3:.*, The ruleset$' || extra R1 "the fix does not name The ruleset"; }
 good; echo '{"id":21929055,"current_user_can_bypass":"pull_requests_only"}' >"$work/ruleset-21929055.json"
-check_case "R2 the token's user can bypass" 1 F3 && { line_has '^FAIL row 3:.*step 1$' || extra R2 "the fix does not name step 1"; }
+check_case "R2 the token's user can bypass" 1 F3 && { line_has '^FAIL row 3:.*, The ruleset$' || extra R2 "the fix does not name The ruleset"; }
 good; echo '{"id":21929055}' >"$work/ruleset-21929055.json"
 check_case "R3 the ruleset lacks the field" 1 F3
 good
@@ -213,7 +213,7 @@ good; touch "$work/jq-crlf"
 check_case "R7 gh output ending in a CR" 0 -
 
 good; unset GH_TOKEN
-check_case "K1 no token" 1 F4 && { line_has '^FAIL row 4:.*step 3$' || extra K1 "the fix does not name step 3"; }
+check_case "K1 no token" 1 F4 && { line_has '^FAIL row 4:.*, The local token$' || extra K1 "the fix does not name The local token"; }
 good; export GH_TOKEN=
 check_case "K2 empty token" 1 F4
 good; export GH_TOKEN=ghp_TYRE473SENTINEL
@@ -222,17 +222,17 @@ check_case "K3 classic token" 1 F4
 good; printf 'HTTP/1.1 403 Forbidden%s\n\n{"message":"Resource not accessible by personal access token"}\n' "$cr" >"$work/patch.out"
 check_case "W5 a status line ending in a CR" 0 -
 
-names_step() { line_has "^FAIL row $2:.*step $3\$" || extra "$1" "row $2 does not name step $3"; }
+names_section() { line_has "^FAIL row $2:.*, $3\$" || extra "$1" "row $2 does not name $3"; }
 good; set_patch 'HTTP/2.0 422 Unprocessable Entity' 'Validation Failed (HTTP 422)' 1
-check_case "W1 a 422" 1 F5 && names_step "W1" 5 3
+check_case "W1 a 422" 1 F5 && names_section W1 5 "The local token"
 good; set_patch 'HTTP/2.0 200 OK' '' 0
-check_case "W3 a 200 with gh exiting 0" 1 F5 && names_step "W3" 5 3
+check_case "W3 a 200 with gh exiting 0" 1 F5 && names_section W3 5 "The local token"
 good; set_patch 'HTTP/2.0 409 Conflict' 'Conflict (HTTP 409)' 1
-check_case "W8 a 409" 1 F5 && names_step "W8" 5 3
+check_case "W8 a 409" 1 F5 && names_section W8 5 "The local token"
 good; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "W2 a 401" 1 F5 && names_step W2 5 6
+check_case "W2 a 401" 1 F5 && names_section W2 5 "When a token expires or leaks"
 good; touch "$work/rules.401"; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "R8 an expired token fails the rules read and the probe write" 1 "unchecked-3 F5" && names_step R8 5 6
+check_case "R8 an expired token fails the rules read and the probe write" 1 "unchecked-3 F5" && names_section R8 5 "When a token expires or leaks"
 
 good; no_answer
 check_case "W4 no status line" 1 unchecked-5
@@ -266,17 +266,17 @@ check_case "R10 a failed rules read and a 503 on the probe write" 1 "unchecked-3
 good; git -C "$repo" config --unset-all credential.https://github.com.helper
 check_case "C1 the gh helper is git's last" 1 F6 && { [ ! -e "$work/push-argv" ] || extra C1 "the dry run ran with a failed helper check"; }
 good; git -C "$repo" remote set-url origin "$work/missing.git"
-check_case "C2 the dry run cannot push" 1 F6 && names_step C2 6 2
+check_case "C2 the dry run cannot push" 1 F6 && names_section C2 6 "Git's own credential"
 good; git -C "$repo" config --unset-all credential.https://github.com.helper; git -C "$repo" remote set-url origin "$work/missing.git"
 check_case "C3 the cloud skips row 6" 0 - --cloud
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/ruleset-21929055.fail"
-check_case "C4 the dry run cannot push after the rules read succeeded" 1 "unchecked-3 F6" && names_step C4 6 2
+check_case "C4 the dry run cannot push after the rules read succeeded" 1 "unchecked-3 F6" && names_section C4 6 "Git's own credential"
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/rules.fail"; no_answer
 check_case "C5 the dry run cannot push and GitHub gave no answer" 1 "unchecked-3 unchecked-5 unchecked-6"
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/rules.401"; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "C6 an expired token and a dry run that cannot push" 1 "unchecked-3 F5 unchecked-6" && names_step C6 5 6
+check_case "C6 an expired token and a dry run that cannot push" 1 "unchecked-3 F5 unchecked-6" && names_section C6 5 "When a token expires or leaks"
 good; git -C "$repo" config --unset-all credential.https://github.com.helper; touch "$work/rules.fail"; no_answer
-check_case "C7 the gh helper is git's last and GitHub gave no answer" 1 "unchecked-3 unchecked-5 F6" && names_step C7 6 2
+check_case "C7 the gh helper is git's last and GitHub gave no answer" 1 "unchecked-3 unchecked-5 F6" && names_section C7 6 "Git's own credential"
 
 for answer in 200 422 401 none; do
   good; unset GH_TOKEN
@@ -285,7 +285,7 @@ for answer in 200 422 401 none; do
     { [ ! -e "$work/patch-called" ] || extra Q1 "the ref write ran in cloud mode"; }
 done
 good; echo '[{"type":"deletion","ruleset_id":21929055}]' >"$work/rules.json"
-check_case "Q2 no pull_request rule fails row 3 in cloud mode" 1 F3 --cloud && names_step Q2 3 1
+check_case "Q2 no pull_request rule fails row 3 in cloud mode" 1 F3 --cloud && names_section Q2 3 "The ruleset"
 good; echo '{"id":21929055,"current_user_can_bypass":"pull_requests_only"}' >"$work/ruleset-21929055.json"
 check_case "Q3 a login that can bypass fails row 3 in cloud mode" 1 F3 --cloud
 good; touch "$work/rules.fail"
@@ -301,6 +301,18 @@ good
 check_case "A1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra A1 "no usage line"; }
 
 mk_last() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
+runbook=docs/runbooks/github-access.md
+named=$(grep -oE "$runbook, [^\"]+" "$here/guard-check.sh" | sed "s|^$runbook, ||" | sort -u)
+missing=""
+while IFS= read -r section; do
+  tr -d '\r' <"$root/$runbook" | grep -qE "^## ([0-9]+\. )?$section\$" || missing="$missing '$section'"
+done <<<"$named"
+if [ "$(wc -l <<<"$named")" -eq 4 ] && [ -z "$missing" ]; then
+  echo "PASS: S1 every section the script names is a heading of the runbook"
+else
+  fail_case S1 "no heading for:${missing:- none, but the sections named were '$named'}"
+fi
+
 out=""
 got=$(mk_last guard-check CLOUD=1)
 case "$got" in *"guard-check.sh --cloud") echo "PASS: M1 make guard-check CLOUD=1 passes --cloud" ;; *) fail_case M1 "printed '$got'" ;; esac

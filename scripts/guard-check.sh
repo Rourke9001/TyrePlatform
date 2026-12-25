@@ -54,16 +54,16 @@ fi
 if [ "$pr_held" -eq 1 ]; then
   ok 3 "develop needs a pull request"
 elif [ -n "$unread" ]; then
-  unchecked 3 "develop needs a pull request" "gh could not read $unread" "docs/runbooks/github-access.md step 1"
+  unchecked 3 "develop needs a pull request" "gh could not read $unread" "docs/runbooks/github-access.md, The ruleset"
 elif [ -z "$ids" ]; then
-  bad 3 "develop needs a pull request" "no ruleset requires a pull request on develop" "docs/runbooks/github-access.md step 1"
+  bad 3 "develop needs a pull request" "no ruleset requires a pull request on develop" "docs/runbooks/github-access.md, The ruleset"
 else
-  bad 3 "develop needs a pull request" "no pull request ruleset on develop is one this session's GitHub user cannot bypass" "docs/runbooks/github-access.md step 1"
+  bad 3 "develop needs a pull request" "no pull request ruleset on develop is one this session's GitHub user cannot bypass" "docs/runbooks/github-access.md, The ruleset"
 fi
 
 if [ "$cloud" -eq 1 ]; then exit "$failed"; fi
 
-token_step="docs/runbooks/github-access.md step 3"
+token_step="docs/runbooks/github-access.md, The local token"
 case "${GH_TOKEN:-}" in
   github_pat_*) ok 4 "restricted gh token" ;;
   *) bad 4 "restricted gh token" "GH_TOKEN is not a fine-grained github_pat_ token" "$token_step" ;;
@@ -78,7 +78,7 @@ code=$(printf '%s\n' "$resp" | grep -Eo -m1 '^HTTP/[0-9.]+ [0-9]{3}' | grep -Eo 
 if [ "$code" = 403 ] && [[ "$resp" == *"Resource not accessible by personal access token"* ]]; then
   ok 5 "token cannot write a branch"
 elif [ "$code" = 401 ]; then
-  bad 5 "token cannot write a branch" "GitHub refused the token (HTTP 401), so it is expired or revoked" "docs/runbooks/github-access.md step 6"
+  bad 5 "token cannot write a branch" "GitHub refused the token (HTTP 401), so it is expired or revoked" "docs/runbooks/github-access.md, When a token expires or leaks"
 elif [[ "$code" == 2?? || "$code" == 409 || "$code" == 422 ]]; then
   bad 5 "token cannot write a branch" "the probe write got HTTP $code, so GitHub let this token try the write" "$token_step"
 else
@@ -89,13 +89,13 @@ fi
 
 helper=$(git config --get-all credential.https://github.com.helper 2>/dev/null | tail -n 1 | tr -d '\r')
 if [[ "$helper" == *"auth git-credential"* ]]; then
-  bad 6 "git signs in by its own credential" "git's last helper for github.com is gh's, so a push would sign in as the token" "docs/runbooks/github-access.md step 2"
+  bad 6 "git signs in by its own credential" "git's last helper for github.com is gh's, so a push would sign in as the token" "docs/runbooks/github-access.md, Git's own credential"
 elif GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_ASKPASS= SSH_ASKPASS= git push --dry-run origin HEAD:refs/heads/tyre-473-guard-check >/dev/null 2>&1; then
   ok 6 "git signs in by its own credential"
 elif [ "$rules_rc" -eq 0 ]; then
-  bad 6 "git signs in by its own credential" "a dry-run push to origin failed without a prompt" "docs/runbooks/github-access.md step 2"
+  bad 6 "git signs in by its own credential" "a dry-run push to origin failed without a prompt" "docs/runbooks/github-access.md, Git's own credential"
 else
-  unchecked 6 "git signs in by its own credential" "a dry-run push to origin failed without a prompt, and so did row 3's rules read" "docs/runbooks/github-access.md step 2"
+  unchecked 6 "git signs in by its own credential" "a dry-run push to origin failed without a prompt, and so did row 3's rules read" "docs/runbooks/github-access.md, Git's own credential"
 fi
 
 exit "$failed"

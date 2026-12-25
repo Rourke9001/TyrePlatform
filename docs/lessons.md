@@ -35,12 +35,6 @@ Never start `dockerd` there. Run gates through `make`: `make check` takes its
 cloud path by itself, while a bare `go test` skips every database test and
 prints `ok`.
 
-## 2026-11-14 - A routine keeps its own connector list (TYRE-481)
-
-When a connector is renamed or re-added, update each routine's stored
-connectors as well (its page, or RemoteTrigger `get`, `mcp_connections`). When
-a close-out cannot reach Jira, check that list first.
-
 ## 2026-11-14 - A credential's rights are probed where they apply (TYRE-473)
 
 Probe a cloud session's rights from inside a cloud session, never from this
