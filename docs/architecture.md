@@ -159,7 +159,7 @@ as 422), canned so a client mistake never reads as a 500 the outbox retries
 forever (ADR-0009), a deadlock (`40P01`, below), and everything else
 (defaults to 500, the honest answer for an invariant breach). Class 22 answers as a class because one
 code can come from a caller's value or from arithmetic on stored data, so
-no list of its codes stays complete (ADR-0012 as amended 8 Nov 2026, U189).
+no list of its codes stays complete (ADR-0012).
 A class-22 refusal is logged at warn with its SQLSTATE and route, since it
 may be a server fault, and without Postgres's message, which can echo the
 caller's value (NFR-PRV-007). A blanket `23503` is safe across every write path because the
@@ -408,7 +408,7 @@ request writes, and the response returns it as `X-Request-Id`. A handler's
 panic is recovered by middleware: it logs the value's type and stack, and
 answers the envelope's 500 (ADR-0012).
 
-Two rules email the owner (ADR-0025): the daily job's missing success line,
+Two rules email the owner: the daily job's missing success line (ADR-0025),
 and any `ERROR` line from the API. The request line and the actor
 transaction's 500 lines (`actor setup failed`, `actor transaction failed`)
 carry no personal information: such a 500 is named by its SQLSTATE or Go
@@ -421,30 +421,30 @@ error alert, holds the checks and the read.
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](adr/0001-stack.md) | Platform stack — Azure, Go API, React PWA, PostgreSQL | Proposed |
+| [0001](adr/0001-stack.md) | Platform stack: Azure, Go API, React PWA, PostgreSQL | Accepted |
 | [0002](adr/0002-region-and-data-residency.md) | Azure region and POPIA data residency | Accepted |
-| [0003](adr/0003-tenancy-model.md) | Tenancy model: a tenant is a fleet; the marketplace is post-POC | Accepted |
-| [0004](adr/0004-branching-strategy.md) | Branching — develop integrates, main mirrors production | Accepted |
-| [0005](adr/0005-environments-and-hosting.md) | Environments — staging is production for the pilot | Superseded by 0017 |
+| [0003](adr/0003-tenancy-model.md) | Tenancy model | Accepted |
+| [0004](adr/0004-branching-strategy.md) | Branching: develop integrates, main mirrors production | Accepted |
+| [0005](adr/0005-environments-and-hosting.md) | Environments: staging is production for the pilot | Superseded by ADR-0017 |
 | [0006](adr/0006-role-depot-scoping-enforcement.md) | Where role and depot scoping is enforced | Accepted |
-| [0007](adr/0007-unit-centric-fleet-model.md) | Unit-centric fleet model | Accepted |
+| [0007](adr/0007-unit-centric-fleet-model.md) | The unit-centric fleet model | Accepted |
 | [0008](adr/0008-tyre-identity-and-display-codes.md) | Tyre identity and display codes | Accepted |
 | [0009](adr/0009-client-platform-and-on-device-data.md) | Client platform and on-device data | Accepted |
-| [0010](adr/0010-provenance-measured-vs-derived.md) | Provenance — measured vs derived | Accepted |
+| [0010](adr/0010-provenance-measured-vs-derived.md) | Provenance, measured versus derived values | Accepted |
 | [0011](adr/0011-actor-context-and-authorisation.md) | How the actor is established and the role resolved | Accepted |
 | [0012](adr/0012-api-error-envelope.md) | The API error envelope | Accepted |
 | [0013](adr/0013-write-surface-contract.md) | The write-surface contract | Accepted |
 | [0014](adr/0014-audit-mechanism.md) | How mutations are audited | Accepted |
-| [0015](adr/0015-ui-substrate.md) | UI substrate: tokens, plain CSS, three Radix primitives, inline SVG charts | Accepted; superseded in part by 0020 (one Radix primitive left, `web/src/ui/legacy/Select.tsx`) |
+| [0015](adr/0015-ui-substrate.md) | The web app is styled with tokens and plain CSS | Accepted |
 | [0016](adr/0016-identity-provider-and-token-to-actor.md) | Identity provider and token-to-actor resolution | Accepted |
-| [0017](adr/0017-staging-and-production-environments.md) | Staging holds no real data; production is a second environment | Accepted |
-| [0018](adr/0018-ticket-orchestration.md) | One run takes each ticket to its PR; a routine runs close-out | Accepted; superseded in part by 0023; amended for subagents |
+| [0017](adr/0017-staging-and-production-environments.md) | Staging holds no real data; production is a second environment | Accepted. Supersedes ADR-0005 |
+| [0018](adr/0018-ticket-orchestration.md) | One run takes each ticket to its PR; a routine runs close-out | Accepted |
 | [0019](adr/0019-web-calls-api-over-cors.md) | The web calls the API at its own origin, over CORS | Accepted |
-| [0020](adr/0020-tread-design-system.md) | The Tread design system replaces the TYRE-238 kit | Accepted |
+| [0020](adr/0020-tread-design-system.md) | Tread is the design system for the whole web app | Accepted |
 | [0021](adr/0021-governing-tread-definer-owner.md) | The governing-tread definer runs as the migrating role | Accepted |
-| [0022](adr/0022-frontend-layers.md) | The web app is held to four layers: data, transform, domain, presentation | Accepted |
+| [0022](adr/0022-frontend-layers.md) | The web app has four layers: data, transform, domain and presentation | Accepted |
 | [0023](adr/0023-review-loop-inside-the-run.md) | The lead runs the review and fix loop inside the run | Accepted |
-| [0024](adr/0024-trip-writes-run-as-a-definer-rls-binds.md) | Trip and nomination writes run as a definer that row security binds | Accepted |
+| [0024](adr/0024-trip-writes-run-as-a-definer-rls-binds.md) | A guarded table is written by functions that run as a role row security binds | Accepted |
 | [0025](adr/0025-scheduled-work-runs-as-a-container-apps-job.md) | Scheduled work runs as a Container Apps job under its own database role | Accepted |
 | [0026](adr/0026-photos-move-through-the-api.md) | Photographs move through the API, never straight to blob storage | Accepted |
 | [0027](adr/0027-exception-records-reconciled-from-the-rule-view.md) | Exception records are reconciled from the rule view by one pass | Accepted |

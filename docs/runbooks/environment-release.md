@@ -40,7 +40,7 @@ environments live in this subscription (ADR-0017).
 API's and holds `database-url` and `job-database-url` and nothing else
 (TYRE-435, TYRE-371).
 
-Staging's server is left running (U232, ADR-0017's 2026-11-18 amendment).
+Staging's server is left running (ADR-0017).
 A stopped one takes the API down, since the API pings the database at
 startup and exits without it, and fails the nightly job, which raises its
 alert. Azure can still stop a server, so the staging deploy starts it
@@ -128,7 +128,7 @@ prints anything, stop.
    Then expect `database-url names no pool_max_conns`. The `case` prints a
    verdict, never the value. If it prints `database-url names
    pool_max_conns`, rewrite the secret without it before the next release:
-   a DSN's own `pool_max_conns` overrides the pool of 7 (ADR-0005,
+   a DSN's own `pool_max_conns` overrides the pool of 7 (ADR-0017,
    TYRE-305). Post the result on TYRE-305.
 
 3. **The deploy identity's credential and the GitHub environment.**
@@ -869,7 +869,7 @@ before its first platform apply, so the order differs from staging's.
    otherwise log in as staging's deployer.
 
    Production's identity has AcrPull alone, not Reader, on `crtyrestaging`
-   (ADR-0017's 2026-10-19 amendment). Two things the first deploy can show:
+   (ADR-0017). Two things the first deploy can show:
    - The "Staging passed this image" step may print a warning that names
      `crtyrestaging.azurecr.io` as the default registry login server. That
      is the CLI's fallback for a registry the identity cannot list, and it
@@ -1135,8 +1135,8 @@ unset jobpw enc
 ```
 
 If the block does not print its last line, re-run the whole block. The DSN
-names no `pool_max_conns`: the job sets its pool of 2 in code (ADR-0005,
-2026-11-18 amendment).
+names no `pool_max_conns`: the job sets its pool of 2 in code
+(ADR-0017).
 
 **Staging, after the merge's deploy is green.**
 
@@ -1533,7 +1533,7 @@ make it only once you know what the failed file left.
 ## Each release
 
 Every deploy migrates its environment first, from the image built from
-the commit it deploys (ADR-0028, The migration job). Run these steps once
+the commit it deploys (The migration job, above). Run these steps once
 the deploy is green. Staging runs them from the repo root on a clean
 checkout of the `develop` commit its deploy ran, never from a feature
 branch; production from a checkout of exactly the commit promoted (Promote

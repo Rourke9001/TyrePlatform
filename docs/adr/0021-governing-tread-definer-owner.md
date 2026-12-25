@@ -1,82 +1,37 @@
 # ADR-0021: The governing-tread definer runs as the migrating role
 
-- **Status:** Accepted (owner, 21 Oct 2026, U147 A14)
+- **Status:** Accepted
 - **Date:** 2026-10-21
-- **Deciders:** Rourke
-- **Related:** TYRE-350 (this record), TYRE-399, TYRE-305 comment 13834,
-  TYRE-347, TYRE-256, TYRE-437 · migrations 000004, 000050, 000051 · suite
-  sections 65 and 67, check 8c · CR-011 · CLAUDE.md rule 1
-
-## Context
-
-`app.refresh_governing_tread` is the one SECURITY DEFINER routine (check
-8c). It materialises the MIN() across a reading's measurements (CR-011) and
-reconciles valuation snapshots, so it writes rows its caller cannot. Its
-owner is the role that ran the migrations: `postgres` locally and in CI
-(rolsuper), `tyreadmin` on staging and production (rolsuper false,
-rolbypassrls true; TYRE-305 comment 13834). FORCE ROW LEVEL SECURITY binds
-neither, so everything the chain reaches runs with RLS off in every
-environment.
-
-Tenant scoping inside the chain is written by hand: 000050 names the tenant
-in each lookup and suite section 65 pins those predicates as text; the
-composite FKs of 000004 keep a reading and its measurements in one tenant;
-000051 revokes EXECUTE so no caller can attach the definer to a table of its
-own (section 67). TYRE-347 records two lookups that still lack a
-tenant-leading index, which is a cost, not a leak.
-
-## Options considered
-
-### Option A: keep the migrating role as owner
-
-No change to grants, checks or privileged controls, and the chain behaves
-the same everywhere.
-
-**Its real downside:** isolation inside the chain rests on each lookup
-naming its tenant. A new lookup that forgets is caught by review, by
-db/CLAUDE.md's "Adding a function" and by section 65, not by RLS.
-
-### Option B: a dedicated NOLOGIN NOBYPASSRLS owner
-
-RLS would add the tenant to every lookup in the chain.
-
-**Its real downside:** the owner needs UPDATE (governing_tread_mm) on
-`app.reading` and the valuation snapshot writes, and check 4 must admit
-them. The backstop's cross-tenant read would return nothing, so
-005_privileged's refusal becomes the cascade branch. A trigger fired with no
-`app.tenant_id` (seed load, `make db-volume`, P11) would leave
-governing_tread_mm NULL. RLS predicates in the chain risk the row-estimate
-collapse TYRE-256 found, so the submit and the volume load would need
-measuring again. The role would also have to be created on both Azure
-servers before the migration that hands it ownership.
 
 ## Decision
 
-We will keep `app.refresh_governing_tread` owned by the migrating role, with
-its tenant predicates written in the text and pinned by section 65.
+`app.refresh_governing_tread` stays owned by the role that runs the
+migrations: `postgres` locally and in CI, `tyreadmin` on Azure. Row security
+binds neither, so the function's own text keeps it inside one tenant.
+`app.active_tenant_ids()` has the same owner for a related reason: with no
+tenant bound, row security would hide every tenant from it (ADR-0025).
+Every other definer is owned by `app_writer`, which row security binds
+(ADR-0024).
 
-## Consequences
+## Why
 
-**Good:** nothing changes weeks before the BAC pilot, and the suite and the
-deployed databases run the chain under the same rules, so section 65 and
-005_privileged test what production runs.
+The trigger stores a reading's lowest tread, which the app may not update,
+and brings the valuation snapshots into line. Local, CI and Azure run it
+under the same rules, so the suite tests what production runs.
 
-**Bad:** a lookup added to the chain without a tenant predicate reads every
-tenant's rows until review catches it. No suite check can assert a deployed
-owner's attributes, because the suite never runs on a deployed database
-(U92); if an environment's admin role ever stops bypassing RLS, governing
-treads go NULL there, and TYRE-305's role query is how to tell.
+Four things keep it inside one tenant: composite foreign keys tie a measurement to its
+reading's tenant, the function refuses a mismatch, suite section 65 pins the
+tenant in the lowest-tread, latest-reading and fitment lookups, and section 67
+shows that the app's login cannot run it or attach it to a table.
 
-**Revisit when:** a second SECURITY DEFINER routine is proposed, TYRE-347
-is picked up after the pilot, a deployed owner reads rolbypassrls false, or
-TYRE-437's follow-up narrows the admin role.
+An owner that row security binds, such as `app_writer`, lost on three costs.
+A write with no tenant bound, such as a seed load, would leave the governing
+tread NULL. The check for a mismatch would see nothing to refuse. Query plans
+would have to be measured again.
 
-16 Nov 2026 (TYRE-472): the second-definer clause fired. ADR-0024 answered
-it with three definers owned by `app_writer`, a role RLS binds; this
-record's decision stands.
+## What this rules out
 
-18 Nov 2026 (TYRE-371): `app.active_tenant_ids()` is a second definer the
-migrating role owns, for this record's reason: with no tenant bound, row
-security hides every tenant from a role it binds. ADR-0025 records it, and
-every release reads its owner's bypass attribute; this record's decision
-stands.
+A migrating role that row security binds. The daily job would visit nobody,
+and a load with no tenant bound would leave governing treads NULL. The suite
+never runs on a deployed database, so each release reads the owner's bypass
+attribute (`docs/runbooks/environment-release.md`, Each release).

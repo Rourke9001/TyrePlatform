@@ -126,7 +126,7 @@ launched again.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 67 | `make pipeline T=TYRE-532` | slice 12, depots; 76 (an ADR-0006 amendment rides in the PR); 268 | database, API, web | BAC's answers about its depots |
+| 67 | `make pipeline T=TYRE-532` | slice 12, depots; 76 (a change to ADR-0006 rides in the PR); 268 | database, API, web | BAC's answers about its depots |
 | 68 | `make pipeline T=TYRE-534` | slice 13, tyres | database, API, web | none |
 | 69 | `make pipeline T=TYRE-536` | slice 14, deliveries and the retreader | database, API, web | none |
 | 70 | `make pipeline T=TYRE-537` | slice 15, money and reports; 354 and 367; folds 362 and 355; 366 only if BAC runs two or more operating groups (B26) | database, API, web | row 24 |

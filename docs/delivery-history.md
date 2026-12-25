@@ -236,7 +236,7 @@ Delivered on `TYRE-77-refusal-contract` as ADR-0012 plus two feature commits:
 | TYRE-77 | `writeError` envelope; `refusalForPgError` cans every non-`TY` refusal; chi's 404/405 get handlers | table-driven `refusal_internal_test.go`; router-level `TestRefusalsCarryTheEnvelope` |
 | TYRE-78 | `ApiError.code`; the outbox and `CaptureFlow` thread it; `CaptureDone` branches on `TY003` rather than on the 409 status | vitest per branch; `capture.spec.ts`'s duplicate-window e2e spec, unchanged and still green |
 
-`TY008` and `TY009` stay out of `submitStatus` — deliberately, per ADR-0012:
+`TY008` and `TY009` stay out of `submitStatus`, deliberately:
 neither is reachable through any endpoint that exists yet, so an entry now
 could carry no test able to fail. B4 did not build such a surface either; the
 deferral is re-pointed at whichever batch does (see B4's carry-forward).
@@ -283,16 +283,15 @@ next batch should expect rather than because they are history:
   `POST /api/vehicles/{vehicleID}/drivers`; the plan added it because the
   definition of done — "the driver can then be assigned and reach a
   capture" — cannot be met through the product without it. It shipped on that
-  assumption rather than waiting on an answer, and the assumption is recorded
-  in ADR-0013 and stated plainly in the PR body rather than left to be
-  inferred. If the ticket owner rules it out after the fact,
+  assumption rather than waiting on an answer, and the PR body states the
+  assumption plainly rather than leaving it to be inferred. If the ticket owner rules it out after the fact,
   Task 5 and the assign panel in Task 8 are what to remove.
 - **`unit_kind` is required by the API and the schema, landed in 000042
   (TYRE-172).** The column is `NOT NULL`: every `INSERT INTO app.vehicle`
   statement in `db/tests/004_tests.sql` and every Go fixture names a kind,
   and migration 000042 refuses to run over a row it cannot derive one for.
-- **`TY008`/`TY009` are still not in `submitStatus`, and B4 did not discharge
-  ADR-0012's deferral.** Both need a write surface this batch does not build —
+- **`TY008`/`TY009` are still not in `submitStatus`, and B4 did not
+  change that.** Both need a write surface this batch does not build —
   `TY008` fires on an *update* of `vehicle.configuration_id`, `TY009` on a
   fitment write. B4 only creates a vehicle and assigns a driver; it never
   updates a configuration or writes a fitment, so neither code is reachable
@@ -332,8 +331,8 @@ Neither is large; both edit files B4 has just written, and the order matters in
 one direction only: TYRE-83 changes what a create may do, TYRE-89 changes when
 it does it.
 
-TYRE-83 refines the invite surface that did not exist until B4. ADR-0013
-recorded the D9/D10 constraints specifically so this would be an edit rather
+TYRE-83 refines the invite surface that did not exist until B4. The
+D9/D10 constraints were recorded early so this would be an edit rather
 than a restructure, and the 409 already carries `email_taken` rather than a
 generic conflict, which is what the reactivate branch keys on.
 
@@ -424,7 +423,7 @@ section warns against.
   `POST /retread-jobs/{id}/return`). `TY008`'s non-entry in `submitStatus`
   is done in code, not merely decided: `patchUnit`'s request type carries no
   `configurationId`/`unitKind` field, and `decodeJSONStrict` refuses either
-  key outright (ADR-0012's amendment).
+  key outright.
 
   The web surface: the unit screen (`UnitDetail` — a data-driven plan view,
   fit, remove, rotate, edit and status), the register's dispatch and
@@ -468,8 +467,8 @@ D13's `mount_orientation` column and D12's `display_code_policy`. That is also
 why TYRE-87's constraint sweep rides with it rather than waiting for the
 analytics tail — B5 is adding constraints of exactly the class TYRE-87 sweeps.
 
-**This batch discharges ADR-0012's deferral — but only half of it, and the
-other half resolves rather than moves again.**
+**This batch gives `TY009` its `submitStatus` entry. `TY008` never gets
+one.**
 
 `TY009` becomes reachable here. **TYRE-92 writes the first fitment**, which is
 exactly what it fires on, so it gets its `submitStatus` entry and its wire code

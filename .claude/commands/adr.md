@@ -6,12 +6,13 @@ Write an ADR for **$ARGUMENTS**, before the code that depends on it. If an exist
 covers the decision, edit that one instead.
 
 Copy `docs/adr/0000-template.md` to `docs/adr/NNNN-short-title.md`, with the next free
-number, and keep it to a page:
+number, and keep it under 80 lines:
 
-- **Context:** what makes this hard, not the answer.
-- **Options considered:** at least two you would really take, each with its real downside.
-- **Decision:** one active sentence.
-- **Consequences:** what gets harder as well as what gets easier, and what would make us
+- **Status** and **Date**.
+- **Decision:** what we do, as it is today.
+- **Why:** the reasons, the nearest other choice you would really have taken, and what it
+  lost on.
+- **What this rules out:** what gets harder or is no longer allowed, and what would make us
   look again.
 
 Add its row to the index at the end of `docs/architecture.md`.

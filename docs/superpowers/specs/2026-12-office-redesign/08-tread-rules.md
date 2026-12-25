@@ -6,9 +6,7 @@ Written 22 December 2026, sections 11 and 12 on 24 December. Session 1 marked ev
 
 Of the 99 marked keep, 80 stay as they are. The other 19 were followed at first and then broken for a reason that testing showed. Section 11 gives their new wording. One of the 80, TK4, was marked change until session 2: it asked for a plain zero in money, and none of the app's six font files has one.
 
-*The next paragraph is out of date. The owner approved these rules on 24 December 2026, and Tread has had them since that day, under "The rules for an office page", with the same ids. This file adds the fault that each rule stops.*
-
-Nothing here is in Tread yet. If you approve it, the change to Tread is one slice of the plan, and each ADR-0020 amendment it needs is named there.
+The owner approved these rules on 24 December 2026, and Tread has had them since that day, under "The rules for an office page", with the same ids. This file adds the fault that each rule stops.
 
 **Reading a row.** "Say" is the text to put into Tread. "Because" is the fault it stops. Ids are session 1's, so each can be traced back.
 
@@ -186,7 +184,7 @@ Eleven more of the 49 only look broken. Another row of this file has already cha
 | WD1, WD4 | The phone's condition words change with the office's, from one shared word file. FR-INS-036 holds no words, so the SRS stays as it is |
 | EX4 | FR-INS-030b sends a driver's note to a workshop queue that does not exist. It gains an amendment, and the phone's line "Goes to the workshop, not the tyre office" changes with it |
 | S2-3 | The server learns three steps back: a note that is no longer passed on (slice 7), a problem that is no longer marked as fixed (slice 8, with an SRS row for FR-EXC-007 and Appendix C.3), and a request with nobody on it (slice 9). Two more need nothing new in the database: a trailer that came off after a driver's report (slice 7) and a trip started by mistake (slice 10). **A change of tyres has no way back** until TYRE-214 is reopened after the pilot, so its form says so before the press (slice 10) |
-| CL1 | U53 amended: the fleet's colour leaves the main button. ADR-0020's confinement list and its test change |
+| CL1 | The fleet's colour leaves the main button, as ADR-0020 says. The list in `web/src/theme/brandConfinement.test.ts` changes with TYRE-528 |
 | WD8 | U254: two plainer names |
 | CM3 | Replaces U265 and U270 for problems. U273 stands for a tyre |
 | OF7 | TYRE-358 grows to cover tyres and fittings |

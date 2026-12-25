@@ -1,32 +1,23 @@
-# ADR-NNNN: <title>
+# ADR-NNNN: <the decision, in a few words>
 
 - **Status:** Proposed | Accepted | Superseded by ADR-NNNN
 - **Date:** YYYY-MM-DD
-- **Deciders:** 
-
-## Context
-
-What forces are at play? What makes this decision non-obvious? State the
-constraints — technical, commercial, and the ones about who is building this
-and how much time they have. Do not state the answer here.
-
-## Options considered
-
-### Option A — <name>
-What it is. Why it is attractive. **Its real downside.**
-
-### Option B — <name>
-Same. If an option appears to have no downside, you have not understood it yet.
 
 ## Decision
 
-One sentence, active voice. "We will use X."
+What we do, as it is today. Number the parts only if other files will cite one.
 
-## Consequences
+## Why
 
-**Good:** what this unlocks.
+The reasons that would change our mind if they stopped being true. Name the nearest other
+choice and what it lost on. If the choice has a price, say it.
 
-**Bad:** what this makes harder or forecloses. Be honest — this section is why
-the ADR is worth writing.
+## What this rules out
 
-**Revisit when:** the specific condition that should make us reopen this.
+What nobody may now do or build, and what would make us look at this again.
+
+<!--
+Keep it under 80 lines. When the decision changes, edit the text so that it says what is true
+now. Do not add an amendment. Leave out what the code, a runbook or a ticket already says.
+Delete this note.
+-->

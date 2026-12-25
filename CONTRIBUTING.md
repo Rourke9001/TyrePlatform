@@ -97,5 +97,5 @@ These are not style preferences. Each one has a specific failure behind it.
 ## Writing an ADR
 
 Any architectural choice gets one before the code. `/adr <title>` scaffolds it.
-The **Consequences** section must say what the decision makes *harder* — an ADR
-that only lists benefits is advocacy, not a record.
+**What this rules out** must say what the decision makes harder. An ADR that only
+lists benefits is advocacy, not a record. Keep it under 80 lines.

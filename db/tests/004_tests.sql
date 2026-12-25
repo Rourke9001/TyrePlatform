@@ -7110,7 +7110,7 @@ BEGIN
   RAISE NOTICE 'PASS  56 session TimeZone is UTC for %', current_user;
 END $$;
 
-\echo '== 57. TYRE-172: unit_kind is required by the schema, not only by the API (ADR-0013 accepted gap, closed)'
+\echo '== 57. TYRE-172: unit_kind is required by the schema, not only by the API'
 BEGIN;
 DO $$
 DECLARE ok boolean := false; nullable text; cfg uuid;

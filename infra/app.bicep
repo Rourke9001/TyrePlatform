@@ -15,7 +15,7 @@ param revisionSuffix string
 // and production's deploy identity has none in the staging group.
 param acrLoginServer string = 'crtyrestaging${environment().suffixes.acrLoginServer}'
 
-@description('Production keeps one replica running so the first driver of the day does not wait on a cold start (U139); staging scales to zero (ADR-0001).')
+@description('Production keeps one replica running so the first driver of the day does not wait on a cold start; staging scales to zero (ADR-0017).')
 @minValue(0)
 @maxValue(2)
 param minReplicas int

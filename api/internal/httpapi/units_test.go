@@ -929,7 +929,7 @@ func TestPatchUnitRefusesConfigurationID(t *testing.T) {
 			require.Equal(t, "invalid_submission", ref.Code)
 			require.Contains(t, ref.Message, tc.key, "the refusal names the field the caller sent")
 			require.NotContains(t, ref.Message, "app.vehicle",
-				"a decoder refusal names no schema object (ADR-0012)")
+				"a decoder refusal names no schema object (ADR-0013)")
 		})
 	}
 
