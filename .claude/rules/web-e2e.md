@@ -4,55 +4,25 @@ paths:
   - 'web/playwright*.config.ts'
 ---
 
-# Browser tests (e2e/)
+# Browser tests
 
-`e2e/` holds Playwright specs; vitest never runs them (excluded in
-vite.config.ts) and they never mock — they drive the real dev stack in
-headless browsers. One exception: the `auth` project stubs the identity
-provider with `page.route` and, on `/api`, swaps the bearer for the Sandbox dev
-headers or answers 401 itself where a case needs one, such as a call with no
-bearer or a refused submit (`e2e/idp.ts`; spec section 7 of
-`docs/superpowers/specs/2026-09-30-b9-sign-in-design.md`), because the provider
-cannot be reached from CI and the Go half of sign-in is proved by its own tests
-(TYRE-317). Six projects:
-`bac-setup` (Desktop Chrome, `bacTasks.setup.ts` only, which plants BAC's
-standing task on HORSE, due 2099-12-31, through the API before any project
-reads BAC, since a driver's capture opens only from a task, TYRE-319),
-`bac-readonly` (Desktop Chrome, `dashboard.spec.ts` only, the web leg of the
-three-way agreement, which `android` depends on so no BAC write races a BAC
-read), `chromium` at a desktop viewport, `android` (Pixel 7), `ios` (iPhone 14,
-WebKit) and `auth` (Pixel 7, `auth.spec.ts` only). The capture app is judged
-at phone dimensions, so `reach.spec.ts` runs on the
-three device projects and `capture.spec.ts` on `android` alone — FR-INS-038's
-duplicate window is tenant state in one shared database, and the same vehicle
-submitted from a second project is refused by the first.
+**To run them:** `make api-run` in one terminal, then `make e2e` in another. It reseeds first,
+and it must: the specs submit inspections, and a second one for the same unit is refused.
+CI runs them on every pull request, in Chromium and WebKit.
 
-**A green `make e2e` says nothing about the capture target.** The M2
-airplane-mode run was performed against **emulated** evidence — the Pixel 7
-project with `setOffline(true)`, no real handset — and Playwright taps as fast
-as the browser accepts. **NFR-USE-001's three minutes and NFR-USE-001a's seven
-remain unmeasured**; measuring them takes a trained driver on a real phone,
-with gloves, in the sun. What these specs do establish is that the flow completes offline, syncs
-on reconnect, and files every reading against the unit that owns the position.
+- **They drive the real API and database and never mock.** Two places stub, because the real
+  thing cannot be reached there: sign-in (`auth.spec.ts`, `idp.ts`) and the production bundle
+  (`production.spec.ts`, `productionApi.ts`). Add no third.
+- **All specs share one database.** `playwright.config.ts` says which project runs each spec
+  and in what order. A spec that writes runs in one project, or the second run is refused.
+  Nothing writes the tenant that `dashboard.spec.ts` reads until it has finished.
+- **Find things by role and visible text**, not CSS. The exception is a requirement or
+  position ID, which drivers never see: use its `data-` attribute, such as
+  `data-warning-code`.
+- **`make web-production` tests the production build** under the deploy's own headers and
+  `config.json`. It needs no API. Use it for a content policy, a header, startup or anything
+  `vite dev` hides.
 
-Run with `make e2e`, which reseeds and requires `make api-run` in another
-terminal; CI's "Browser smoke" job builds that stack itself on every PR. The
-reseed is not optional: `capture.spec.ts` submits, so a second run against the
-same seed is refused at the first spec. Identity is the dev actor headers
-everywhere but `auth`, so specs run against `vite dev`, never a production
-build (playwright.config.ts says why), with one exception below.
-
-`playwright.production.config.ts` is the one config that runs a production
-build: `vite preview` on 4173, serving the deploy's own headers and a
-`config.json` naming `https://api.test`, both written by
-`scripts/write-web-config.mjs`. It is the second place that stubs:
-`e2e/productionApi.ts` fulfils every API call and `e2e/idp.ts` the
-production authority, since a production bundle has no dev header path.
-`production.spec.ts` fails on any CSP violation, on an API origin the CSP
-does not list going unblocked, on a second `config.json` request per load,
-and on a missing `config.json` that does not show `ConfigFailure`. It needs
-no stack: run it with `make web-production`, which `make test` includes. Assert on roles and visible text, not
-CSS — with one deliberate exception: a requirement id may be reached through a `data-` attribute
-(`data-position-id`, `data-warning-code`), because CR-010 keeps those ids out
-of driver-facing wording and a spec keyed on the friendly name would fail on
-the next copy edit.
+A green run says nothing about how long a driver takes. Playwright taps as fast as the browser
+accepts, and "offline" is simulated. Never report the three-minute aim as met: that takes a
+trained driver, a real phone, gloves and the sun.

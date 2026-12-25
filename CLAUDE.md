@@ -1,199 +1,116 @@
 # CLAUDE.md
 
-Fleet tyre management platform. Multi-tenant SaaS sold to logistics operators.
-Drivers capture tread and pressure per tyre position on a phone; fleet managers
-get a live dashboard of condition, value and cost-per-kilometre.
+Tyre management for truck fleets, sold to logistics operators as one multi-tenant
+service. Drivers capture tread and pressure per tyre on a phone. Managers see the
+condition, value and cost per kilometre of every tyre.
 
-**Jira is the current state of the work; Confluence is the authority.** The
-SRS, POC scope and agreement, project brief, axle configuration reference and
-capture sheet analysis live in Confluence, and the account's Atlassian connector
-reads both. Read a ticket from Jira and the requirements it cites from Confluence,
-never from a local copy: anything under `docs/spec/` is untracked and may be
-stale. Read the project brief before substantive design work. Search the SRS;
-do not read it end to end.
+Jira holds the work. Confluence holds what the product must do: the SRS, scope and
+project brief. Read a requirement there by searching for its ID, never from a copy on
+disk. If you cannot reach it, say which IDs you did not read. Agreed changes sit in the
+errata table at the top of SRS Part 3, and the latest row that names an ID wins.
 
-A requirement that does not fit, or a better approach than the SRS
-describes, stops the work and is put to the owner. On a yes, the change is
-recorded as a comment on the ticket being worked, and the SRS row is
-prepared for the owner's Cowork agent. No new ticket is raised, and the SRS
-is updated, never worked around (U194, owner, 9 Nov 2026).
+## Rules that hold everywhere
 
-## The capture target
+Breaking one is a bug even when every test passes.
 
-> A driver captures a vehicle in about three minutes, on a phone, in the sun,
-> with gloves on.
+1. **Tenant isolation lives in the database.** Row-level security on every table,
+   `security_invoker` on every view, and an app role that is never a superuser.
+   Never application code alone.
+2. **Money is exact.** `numeric` in SQL, a string in Go, JSON and TypeScript. No
+   float, no arithmetic on money outside SQL.
+3. **Readings and fitment events never change.** A correction is a new event.
+   Never add a route that edits one.
+4. **Tread is an ordered set of readings across the tyre, not one number.** The
+   lowest governs. Positions are outer, centre and inner, seen from the vehicle's
+   centre line.
+5. **Every threshold, band and rate is the tenant's setting.** Never a constant.
+   If you are about to type `4.0`, read it from configuration. If the tenant has not set
+   one, say so. Never fall back to a number.
+6. **A moment is stored in UTC. A day is the tenant's day.** Use
+   `app.tenant_today`, never a UTC date, and show times in the tenant's timezone.
+7. **Online first, with a durable outbox on the phone.** An inspection and its
+   photographs are held until the server has them. No sync engine, no background
+   sync.
+8. **`rand_per_mm` belongs to the tyre**, never to its pattern or size.
 
-This is the UX target capture is designed to, not a rule, an acceptance
-criterion or a KPI (owner, 29 Sep 2026); web/CLAUDE.md carries the SRS figures.
-A completed sheet carries **three tread readings per position**, so a superlink
-is 108 numeric entries, not 52, and a change that adds taps or seconds per
-position needs a reason that outweighs them. Adoption is the whole game.
+The platform reports the tenant's own thresholds. It never says a vehicle is
+roadworthy or legal. The sample readings in the seeds are test data, never findings
+about real vehicles.
 
-## Non-negotiable rules
+## Building well
 
-Carry these without being reminded. Violating one is a bug even if tests pass.
+- **Agents copy what they find, so leave only what is worth copying.** If the
+  pattern beside you is a workaround, fix it or use a better one. Do not repeat it.
+- **Fix the cause.** Look for the other places with the same fault in the code you
+  touch, and fix them together. If a fix needs more fixes to stand up, take it out
+  and find another way.
+- **Delete before you add.**
+- **Make a mistake impossible before you warn about it**: design first, then a
+  type or constraint, then lint, then a test. Written rules come last. To add a line
+  to a `CLAUDE.md`, take one out.
+- **Write no comment by default.** If you need to explain or excuse code, change the
+  code. `docs/comments.md` has the few exceptions. New comments carry no IDs; a test
+  that proves a requirement starts its name with the ID.
+- **Check a claim before you build on it**: read the code, the running system or the
+  tool's own documentation.
+- Plain words and straight quotes, in code, docs and anything a user reads.
 
-1. **Tenant isolation lives in the database.** Row-level security, never
-   application code alone. Two traps, both covered by tests: the app must not
-   connect as a superuser (`FORCE ROW LEVEL SECURITY` does not bind one), and
-   every view needs `security_invoker = true` or it runs as its owner and
-   returns every tenant's rows.
-2. **All money is `DECIMAL`/`numeric`.** Never float. Never `float64`. The
-   acceptance gate is cent-exact reproduction of a 2021 valuation.
-3. **Readings and fitment events are immutable.** Enforced by revoking
-   `UPDATE`/`DELETE` from the app role, not by convention. Do not add an
-   endpoint that edits one; add a compensating event.
-4. **Tread is never a scalar.** It is an ordered set of width-wise readings
-   with a materialised `MIN()` as the governing value (CR-011).
-5. **Every threshold, band and rate is tenant configuration.** Never a
-   hard-coded constant. If you are about to type `4.0` for the removal
-   threshold, stop.
-6. **Timestamps stored UTC**, displayed in tenant timezone.
-7. **Online-first, with a durable submit outbox** (ADR-0009). Reads are
-   fetched live; what is protected on-device is the in-progress inspection,
-   held durably until the server acknowledges it, and its photographs, each
-   held until the API acknowledges it (ADR-0026). Do not build an offline
-   sync engine, and do not depend on background sync.
-8. **`rand_per_mm` lives on the individual tyre**, not on the pattern or size.
-   The same pattern appears at R205.71/mm and R284.38/mm in real data.
+## Where things go
+
+- A business rule about tyres goes in SQL, with a test in `db/tests/`.
+- HTTP, sign-in and moving bytes go in Go. Go never repeats a rule about tyres.
+- `api/`, `db/` and `web/` each have a `CLAUDE.md`, and `.claude/rules/` holds rules
+  for smaller parts. They load by themselves.
+- `docs/architecture.md` says how the parts fit, and `docs/adr/` says why. Write an
+  ADR for a choice that later work must live with: tenancy, sign-in, hosting, how
+  data moves, a new dependency. Edit it when the decision changes.
+- Product documents stay in Confluence, never here.
 
 ## Commands
 
-Every command is in the Makefile, and `make help` lists them.
+`make help` lists them all.
 
 ```
-make db-up          # Postgres 16 in docker, port 5433
-make db-reset       # drop, apply schema, regenerate and load seeds
-make db-test        # the verification suite, as a non-superuser
-make test           # the product's tests: db, api, web
-make lint           # every static gate, the same set as CI in the same order
-make check          # hooks-install + fmt + lint + test + tools-test. Run before every commit.
-make check-changed  # lint, then the tests of each folder this branch touches
-make tools-test     # the tests of our own scripts, hooks and workflows
-make pipeline T=TYRE-123  # one job (a ticket, or T="TYRE-1 TYRE-2" for a small-fix bundle) to a reviewed PR
+make db-up          # Postgres in Docker, port 5433
+make db-reset       # a fresh database with the seeds
+make db-test        # the database suite
+make api-test       # the Go tests
+make web-test       # the web tests
+make lint           # every format and lint check
+make check-changed  # lint, and the tests of what you changed
+make check          # everything CI runs, except the browser tests
 ```
 
-`make db-test` is the important one. It asserts tenant isolation, append-only
-grants, `security_invoker` on every view, all 15 Appendix E valuations to the
-cent, and the Appendix J exception set. **If it fails, nothing else matters.**
-`make db-test-privileged` is not the suite; `db/CLAUDE.md` says what it proves.
-In a cloud session `make check` runs every gate that needs no Docker, and the
-PR's CI is the full gate (TYRE-497).
+Run `make check-changed` before each commit. CI on the pushed commit is the full gate. Read a gate's own exit code and never pipe it: a hook refuses the pipe.
 
-## Architecture
+The suite pins two sets of figures: the fifteen Appendix E valuations to the cent,
+and the Appendix J exceptions (19, of them 11 urgent, with 9 positions below the
+threshold). If one of those moves, your change is wrong. Never skip, loosen or retry a
+test, or give it more time, to get it green. Change one only when the behaviour changed on
+purpose or you have shown the test is wrong, in the same commit, and say so in the pull
+request. Never loosen a test about isolation, money or immutable rows.
 
-See `docs/architecture.md` and the ADRs in `docs/adr/`. **Where logic belongs:**
-if it is a business rule about tyres, it goes in SQL and gets a test in
-`db/tests/`. If it is about HTTP, auth, or moving bytes, it goes in Go. Never
-reimplement a valuation rule in Go: the acceptance gate rests on there being one.
+## Working
 
-## Code style
+- `docs/how-work-runs.md` says which steps a ticket needs, how a review runs, and the
+  few times to stop for the owner. Read it before you start a ticket or a review.
+- Cut a branch from `develop`, named `TYRE-123-short-description`. Commits look like
+  `feat(capture): TYRE-42 add auto-advance`. Work reaches `develop` only through a pull
+  request, and the owner merges it. Never push to `main`.
+- Ask the owner when the answer changes what a user sees, a figure, which data is kept or
+  who may see it, or what the product promises. Settle everything else yourself and say
+  what you chose.
+- A ruling or document that stands in the way of good work is there to be changed.
+  Change an engineering one in your pull request and say so. Ask before you change a
+  product one. Never change a rule or a check to close a finding against your own work, or
+  to turn a red check green. If a check is wrong, fix it in its own commit, with a case it
+  must still refuse, and name it first under Decisions.
+- `docs/lessons.md` holds traps that no check can catch yet. Search it when something
+  fails in a way you did not expect. An entry never makes a failed test all right.
+- Post nothing outside this repo, Jira and Confluence without the owner's word.
 
-`api/CLAUDE.md`, `db/CLAUDE.md` and `web/CLAUDE.md` each load when you work in
-that folder. A rule for one part of a folder is in `.claude/rules/` and loads
-with the files it names. Keep each of these files under 200 lines: detail goes
-to a rules file or to `docs/`, with a line left behind that points at it.
+## Not in scope
 
-**UI design skills advise; ADR-0015 and ADR-0020 decide.** No Tailwind, shadcn,
-GSAP, component library or CDN font, whatever a skill recommends. Read
-`web/CLAUDE.md`, The design system, first.
-
-**Formatting and linting are not advisory.** Every command in `make lint`
-can fail the build. If a gate cannot run, fix the gate; do not let it pass
-silently. Three hooks refuse a call outright: a gate piped into anything (`set -o
-pipefail` is the way through), an edit to a migration already on
-`origin/develop` (write a new pair), and a local `gh` command without the
-restricted token. Without `jq` on `PATH` the first two let the call through.
-`docs/runbooks/github-access.md` has these, and what holds a merge and a push.
-
-**Comments.** `docs/comments.md` is the full standard. **Write no comment by
-default.** If you need to explain or excuse code, change the code; the standard
-lists the few things a comment may say. New comments carry no IDs: a test that
-proves a requirement starts its name with the ID, so `rg FR-FIT-016` finds it.
-`TODO` needs an open ticket on the same line. Comments and user-facing strings
-follow `/unslop`: no em dashes, straight quotes, plain words. Old comments are
-not a model. Run `/comment-audit` when closing out a branch (U353).
-
-## Testing
-
-- Business rules are tested in SQL, against the golden fixture, not mocked.
-- The Appendix J fixture produces exactly **19 exceptions, 11 urgent, 9 running
-  positions below the removal threshold**, computed by one view,
-  `app.v_exception`. "Three tiers agree" means each checks the same pinned
-  expectation independently (`docs/architecture.md`, The Appendix J agreement).
-  Capture never reads the view and never will: it warns from its own
-  implementation of the same thresholds (`web/src/capture/warnings.ts`).
-- Do not weaken a test to make it pass. If a test is wrong, say so and explain
-  why before changing it.
-
-## How work runs
-
-Every ticket runs five stages in order: spec, plan, red team, implement,
-code review. `make pipeline T=TYRE-nnn` runs them with an agent team, and
-`/ticket` is the manual path. `docs/how-work-runs.md` is the authority for
-the stages, small fixes, which bugs a branch fixes, severity, the review
-loop and the owner's stops. Read it before you work a ticket, review a
-branch, fix a finding or class a bug. Hold these without opening it:
-
-- A bug the branch introduced, or one on its path, is fixed on the branch.
-- Nothing that wrote the code reviews it.
-- A verified finding against rules 1 to 3 stops for the owner (U304).
-- The owner merges, always.
-
-## Repo etiquette
-
-- `develop` is the integration branch and what staging runs; `main` is what
-  production runs, and it only advances by fast-forwarding to a vetted `develop`
-  commit (ADR-0004, ADR-0017). Do not commit to `main` directly. `develop` takes
-  a change only through a pull request (ruleset 21929055, U201).
-- Branch: `TYRE-123-short-description`, cut from `develop`. Rebase, do not merge,
-  onto `develop`.
-- Commits: conventional commits with the key, such as `feat(capture): TYRE-42 add
-  thumb keypad auto-advance`.
-- Run `make check` when you finish a task and before committing, not just the
-  test you were working on.
-
-## What this project is NOT
-
-- **Not an audit of anyone's fleet.** The sample readings and photographed
-  sheets are specification input and test data. Never present them as findings
-  about real vehicles.
-- **Not the full SRS.** We build the POC subset in SRS Appendix H. The SRS
-  marks ~250 requirements Must; Appendix H is the real list.
-- **Not a compliance system.** The platform reports the tenant's *configured
-  policy* thresholds. It does not determine roadworthiness or legal minimums
-  and must never be described as doing so.
-- **Not a marketplace.** The tyre-seller marketplace is post-POC (ADR-0003).
-  It implies a second customer type, which is a tenancy decision, not a
-  feature. Do not build toward it without an explicit decision.
-- Out of scope: telematics/TPMS, native apps (PWA only), ML tread reading from
-  photos, procurement and accounting integration.
-
-Sponsor, commercial, IP and legal questions are handled outside the project, and
-Jira carries codebase and infrastructure work only (owner, 29 Sep 2026). One
-answer shapes the schema throughout: tread positions are outer/centre/inner
-relative to the vehicle centreline (CHG-010), and pre-convention captures carry
-`orientation_known = false`.
-
-## Working with me
-
-- **`docs/lessons.md` is the register of things that did not work.** Check it
-  before retrying anything that may have been tried before: an entry means **do
-  not try it again**; do what its rule says. You may edit it without asking. When
-  an approach, tool or command fails in a way that would fool the next session
-  too, append an entry in the same session, never for a typo or a transient
-  error. When you can show an entry's cause is gone, delete it with the evidence
-  in the commit message, and fix each line that cites it, as the register's
-  header says (TYRE-484, U215).
-- **Do not force code to work.** If a fix causes more problems than the one it
-  solves, or only stands up with workarounds propped against it, delete it and
-  say so rather than patching around it (owner, 6 Sep 2026).
-- Prefer `rg` over `grep`, `fd` over `find`. Create no README or unneeded file.
-- Before an architectural decision, write an ADR (`/adr` scaffolds one).
-- If a requirement in the SRS conflicts with the project brief, flag the
-  conflict. Do not silently pick one.
-- Anything about the code (ADRs, architecture, runbooks) is committed in `docs/`.
-  Anything about the product (requirements, scope, agreements, domain analysis)
-  lives in Confluence, and a committed copy becomes a stale second authority.
-  Design specs (`docs/superpowers/specs/`) are committed because comments cite
-  them; plans and handoff prompts are gitignored (TYRE-128).
+The first release is the list in SRS Appendix H, not the whole SRS. Not in it: a tyre
+marketplace, tracking devices and pressure sensors, native apps, reading tread from
+photographs, and purchasing or accounting links.
