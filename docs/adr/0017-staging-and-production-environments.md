@@ -62,7 +62,8 @@ change is first exercised in front of pilot users.
 Staging (`rg-tyre-staging`, as it exists) holds Sandbox Fleet and the
 demonstration fixture and is deployed from `develop`. A new production
 environment, stamped from the same Bicep, holds the pilot tenant only and is
-deployed from `main`. Staging's Postgres is stopped while idle.
+deployed from `main`. Staging's Postgres stays running, for the daily job
+and its alert (ADR-0025).
 **Its real downside:**
 
 - It costs about R350 to R400 a month more, at the 20 Aug 2026 South Africa
@@ -144,16 +145,16 @@ The parts of the decision, each with the alternative not taken:
   identity with both credentials, which would give either branch the right
   to deploy either environment.
 - **Approval, and the guard that makes it safe.** Production's GitHub
-  environment has no required reviewer. The fast-forward push of `main` is
-  the deliberate act. Discipline alone does not hold that: ruleset 21133437
+  environment names the owner as its required reviewer, so every production
+  deploy waits for their approval after the fast-forward push of `main`.
+  The approval does not prove the commit was vetted: ruleset 21133437
   refuses force pushes and deletion on `main`, but a squash or rebase pull
   request into `main` is linear and passes it. So the production deploy
   refuses to run unless both of these hold:
   - the commit is an ancestor of `origin/develop`;
   - its image tag exists.
 
-  A commit authored on `main` fails both. *Not taken:* a reviewer click per
-  release. It can be added later without other changes.
+  A commit authored on `main` fails both.
 - **Registry.** Both environments pull from `crtyrestaging`. Production's API
   identity gets AcrPull on it, a cross-resource-group assignment the owner
   applies. *Not taken:* `az acr import` into a production registry, about R90
@@ -190,9 +191,10 @@ The parts of the decision, each with the alternative not taken:
   tenant for staging, which would mean duplicate app registrations, claim
   mapping and user flows for one engineer to keep in step. Test users and
   pilot users share one directory, and that is accepted for the pilot.
-- **Staging's database is stopped while idle.** The owner stops it after a
-  test session. The staging deploy starts it if it is stopped, which
-  Contributor permits, and waits until it is ready before it deploys.
+- **Staging's database stays running.** A stopped server fails the daily
+  job and raises its alert (ADR-0025). Azure can still stop it, so the
+  staging deploy starts it if it is stopped, and waits until it is ready
+  before it deploys.
 - **Production's backups are a gate, not a step.** The pilot tenant is not
   provisioned in production until production carries the backup settings
   the NFR-BAK requirements call for (TYRE-203's Bicep half). That is a
