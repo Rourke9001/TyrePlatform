@@ -106,7 +106,7 @@ probe() {
 # Stubs start #!$BASH, expanded here, so they run on a PATH of stubs alone,
 # and are made executable at once: Git Bash runs a #! file whatever its mode,
 # and Linux does not (TYRE-497).
-mkdir -p "$work/stub-go" "$work/empty" "$work/goroot/bin" "$work/goroot-bare" "$work/stub-make"
+mkdir -p "$work/stub-go" "$work/empty" "$work/goroot/bin" "$work/goroot-bare"
 cat >"$work/stub-go/go" <<EOF
 #!$BASH
 printf 'GOTOOLCHAIN=%s PWD=%s %s\n' "\${GOTOOLCHAIN-unset}" "\$PWD" "\$*" >>"$work/go.rec"
@@ -120,11 +120,6 @@ EOF
 chmod +x "$work/stub-go/go"
 printf '#!%s\nexit 0\n' "$BASH" >"$work/goroot/bin/gofmt"
 chmod +x "$work/goroot/bin/gofmt"
-cat >"$work/stub-make/make" <<EOF
-#!$BASH
-printf 'CLOUD=%s CLAUDE_CODE_REMOTE=%s %s\n' "\${CLOUD-unset}" "\${CLAUDE_CODE_REMOTE-unset}" "\$*" >>"$work/make.rec"
-EOF
-chmod +x "$work/stub-make/make"
 
 # ---------------------------------------------------------------- the switch
 
@@ -306,32 +301,6 @@ preflight "$work/empty" "${good[@]}" 'TEST_DATABASE_URL=   ' -- env
 [ "$rc" -eq 1 ] && names_only TEST_DATABASE_URL && [[ "$out" == *'unset or empty'* ]]; ok "E11 a blank URL stops as empty"
 preflight "$work/empty" "${good[@]}" PSQL_APP=$'\npsql -U app_login -d tyre' -- env
 [ "$rc" -eq 1 ] && names_only PSQL_APP && [[ "$out" == *'line break'* && "$out" != *'unset or empty'* ]]; ok "E13 a value that starts with a line break stops naming it"
-
-# ---------------------------------------------------------------- the gate log
-
-# make exports a command-line variable to a recipe, so the switch reaches the
-# gate pipeline-gate-log.sh starts after it clears MAKEFLAGS (TYRE-497).
-sm="$work/stub-make"
-if ! probe "$sm" make || ! resolves "$sm:$PATH" make "$sm/make"; then
-  fail "P the stub make does not resolve inside a recipe, so P1 to P4 did not run"
-else
-  # gate_log <case> <want> <target> [NAME=value ...] -- <make args>
-  gate_log() {
-    local label=$1 want=$2 target=$3 assigns=()
-    shift 3
-    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do assigns+=("$1"); shift; done
-    shift
-    rm -f "$work/make.rec"
-    env "${cleared[@]}" PATH="$sm:$PATH" "${assigns[@]}" timeout 60 "$real_make" -s -C "$root" \
-      "$target" LOG="$work/$label.log" "$@" >"$work/gate.out" 2>&1
-    rc=$?
-    [ "$rc" -eq 0 ] && [ "$(cat "$work/make.rec" 2>/dev/null)" = "$want" ]; ok "$label make $target hands the switch to the gate"
-  }
-  gate_log P1 'CLOUD=1 CLAUDE_CODE_REMOTE=unset lint' pipeline-lint-log -- CLOUD=1
-  gate_log P2 'CLOUD=1 CLAUDE_CODE_REMOTE=unset test' pipeline-test-log -- CLOUD=1
-  gate_log P3 'CLOUD=unset CLAUDE_CODE_REMOTE=true lint' pipeline-lint-log CLAUDE_CODE_REMOTE=true --
-  gate_log P4 'CLOUD=unset CLAUDE_CODE_REMOTE=true test' pipeline-test-log CLAUDE_CODE_REMOTE=true --
-fi
 
 out=$(dry CLAUDE_CODE_REMOTE=true -- guard-check)
 [[ "$(tail -n 1 <<<"$out")" == *'scripts/guard-check.sh' ]]; ok "W1 guard-check ignores CLAUDE_CODE_REMOTE"

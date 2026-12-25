@@ -12,8 +12,9 @@ if [ -n "$(printf '%s\n' "${keys[@]}" | sort | uniq -d)" ]; then
   echo "$usage" >&2
   exit 2
 fi
-# Exported here, never in settings: every named subagent would be a teammate.
-export CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
+# A run's helpers are plain subagents. Set in the caller's shell, this would
+# make a named one a teammate, whose result never reaches the lead.
+unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS
 # An agent whose dispatch and agent file name no model runs on Opus, whatever
 # model the lead is on (U205, ADR-0023).
 export CLAUDE_CODE_SUBAGENT_MODEL=opus
