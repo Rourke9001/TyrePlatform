@@ -44,9 +44,6 @@ md=$state/code-review-$k.md
 rm -f "$md"
 cd "$here/.."
 
-# The flag makes every named subagent a teammate (scripts/pipeline.sh), and the
-# review needs none (TYRE-476).
-unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS
 # The backstop the launcher sets (scripts/pipeline.sh), set here too so it
 # holds whoever calls this script (TYRE-476).
 export CLAUDE_CODE_SUBAGENT_MODEL=opus
@@ -54,6 +51,16 @@ export CLAUDE_CODE_SUBAGENT_MODEL=opus
 # advisor that the review's subagent inherits. This variable makes the child
 # ignore any advisorModel (TYRE-476).
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+# A cloud session does not trust its checkout, so the child ignores the allow
+# list in .claude/settings.json and any tool not named here is a denial, which
+# fails the review. Deny rules still hold. The flag takes every word up to the
+# next flag, so it goes before --model.
+allowed=(--allowedTools Read Grep Glob Agent Skill
+  'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git blame:*)'
+  'Bash(git grep:*)' 'Bash(git ls-files:*)' 'Bash(git rev-parse:*)'
+  'Bash(git merge-base:*)' 'Bash(git status:*)' 'Bash(rg:*)' 'Bash(fd:*)'
+  'Bash(cat:*)' 'Bash(head:*)' 'Bash(tail:*)' 'Bash(sed -n:*)' 'Bash(wc:*)'
+  'Bash(ls:*)')
 rc=0
 start=$SECONDS
 # The range is the review's target, both ends in full: with no target the
@@ -61,13 +68,16 @@ start=$SECONDS
 # docs/lessons.md, 2026-11-17).
 # --max-findings default: the skill keeps the last value typed, so a cap set in
 # another session would limit every review unseen (TYRE-476).
+# --include-pre-existing: without it the review leaves out older bugs, and an
+# older bug on the branch's path is still fixed on the branch.
 # </dev/null: print mode reads a piped stdin, and the CLI's own warning says to
 # redirect it from /dev/null when nothing is piped, so the review never depends
 # on the caller's stdin (TYRE-476).
 # The path exclusion is the one scripts/pipeline.sh sets, for the reason given
 # there.
 MSYS2_ARG_CONV_EXCL='/code-review' timeout -k 60 "$bound" \
-  claude -p --model opus --output-format json "/code-review high --max-findings default $from...$head" \
+  claude -p "${allowed[@]}" --model opus --output-format json \
+  "/code-review high --max-findings default --include-pre-existing $from...$head" \
   >"$out" 2>"$err" </dev/null || rc=$?
 
 # jq on Windows ends each line with a CR (docs/lessons.md, 2026-11-03), so every
