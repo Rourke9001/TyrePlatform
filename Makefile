@@ -276,7 +276,7 @@ ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47e
 BICEP_RUN = MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
 .PHONY: infra-lint
-infra-lint: ## Lint the Bicep templates and the workflows, and check the deploy's order and token rules
+infra-lint: ## Lint the Bicep templates, and check the workflows' limits, token and deploy order
 ifeq ($(CLOUD_SWITCH),)
 	docker build -q -t $(BICEP_IMAGE) -f infra/bicep.Dockerfile infra
 	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep; do \
@@ -296,12 +296,8 @@ else
 	@echo "$(call cloud_skip,Bicep lint and build-params,the Bicep CLI runs from a Docker image,Infrastructure and workflows,Bicep and workflow lint)"
 	@echo "$(call cloud_skip,actionlint,actionlint runs from a Docker image,Infrastructure and workflows,Bicep and workflow lint)"
 endif
-	node scripts/check-workflow-timeouts.mjs --self-test
-	node scripts/check-workflow-timeouts.mjs
-	node scripts/check-workflow-token-jobs.mjs --self-test
-	node scripts/check-workflow-token-jobs.mjs
-	node scripts/check-deploy-order.mjs --self-test
-	node scripts/check-deploy-order.mjs
+	node scripts/check-workflows.mjs --self-test
+	node scripts/check-workflows.mjs
 
 .PHONY: web-test
 web-test: ## Frontend tests

@@ -11,6 +11,7 @@
 - **Around them:** Blob Storage for photographs, Microsoft Entra External ID for
   sign-in, Azure Container Registry, Bicep for the infrastructure, and GitHub Actions
   signing in to Azure with OIDC, so the repo stores no long-lived Azure secret.
+- **Our checks of the workflows** read them with `js-yaml`, a dev dependency of `web/`.
 
 ## Why
 
