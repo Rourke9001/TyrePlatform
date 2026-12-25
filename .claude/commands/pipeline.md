@@ -93,8 +93,11 @@ the spec and comment its path on the ticket. Stop for the owner's approval only 
 in plain words, whatever only the owner can answer and every choice that accepts wrong behaviour
 or leaves something out. If there is one, wait for the answer.
 
-When the owner agrees to change a requirement, also write the SRS row from your ticket comment to
-`docs/HANDOFF_srs_errata_<key>_<date>.md`. It is not committed. Name it at the hand-over.
+When the owner agrees to change a requirement, add the SRS row from your ticket comment to the
+errata table at the top of SRS Part 3 yourself. Find the page with `searchConfluence`, read it
+with `getConfluenceContent`, write it with `updateConfluenceContent`, then read it again and
+check that only your row changed. Comment the page's new version on the ticket. Until the
+owner has watched one such edit, stop before the write and ask.
 
 ## Plan and red team: Large only
 
