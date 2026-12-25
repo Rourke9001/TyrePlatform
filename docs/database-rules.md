@@ -19,6 +19,26 @@ U251), so a submitted reading cannot gain a measurement, nor a submitted
 capture a warning or an absent spare. Correcting a capture is
 `app.void_inspection` and a new capture.
 
+### fitment and tyre_event
+
+`tyre_event` is append-only by its grants: `app_rw` holds no `UPDATE` or
+`DELETE` on it (000001). A correction is a new event, and the table has
+`compensates_event_id` for it, which no function writes yet.
+
+`fitment` keeps `UPDATE`, because closing a fitment is an update of its
+`removed_*` columns; only `DELETE` is revoked (000018). The
+`fitment_written_once` trigger (000032) bounds that update to one shape: the
+statement that sets `removed_at` is the only one that may write the removal
+tread, odometer, reason or distance, no column of the fitting ever moves, and
+a closed row is frozen (`TY014`). `removal_does_not_predate_fitment` holds the
+order of the two instants. A rotation writes both tables: it closes each moved
+tyre's fitment, opens its new one and records an event.
+
+`app.fit_tyre`, `app.remove_tyre` and `app.rotate_tyres` are the way to write
+them, but `app_rw` still holds `INSERT` on both tables, so a raw insert can
+add a fitment or an event that no function checked. Moving those writes
+behind functions is TYRE-496, row 43 of `docs/implementation-order.md`.
+
 ### threshold_policy
 
 `threshold_policy` is written once too (000054): `UPDATE` is revoked from
