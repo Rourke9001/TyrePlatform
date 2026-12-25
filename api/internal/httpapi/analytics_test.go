@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -320,6 +321,29 @@ func TestRemovalForecastPinsTheHorizonAtADate(t *testing.T) {
 	require.Nil(t, body.HorizonDays)
 	require.Equal(t, "NO_HORIZON", *body.Unavailable)
 	require.Empty(t, body.Tyres)
+}
+
+func TestRemovalForecastStartsOnTheTenantsDay(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	differs := 0
+	for _, zone := range []string{"Pacific/Kiritimati", "Pacific/Pago_Pago"} {
+		tenantID, _ := plantTenantInZone(t, ctx, admin, "forecast-day", zone)
+		user := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+		today, _ := tenantDay(t, ctx, admin, tenantID, 0)
+		if today != time.Now().UTC().Format(time.DateOnly) {
+			differs++
+		}
+		rec := get(t, h, "/api/analytics/removal-forecast", tenantID.String(), user.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct {
+			From string `json:"from"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Equal(t, today, body.From, zone)
+	}
+	require.Positive(t, differs, "at any hour one of the two fleets is on another day than UTC")
 }
 
 func TestInflationComplianceWindowAndScope(t *testing.T) {

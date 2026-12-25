@@ -248,10 +248,14 @@ func TestTripRoutesAreCapabilityGated(t *testing.T) {
 	trip := plantTrip(t, ctx, admin, tenantID, horse, driver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	require.Equal(t, http.StatusForbidden,
-		post(t, h, "/api/trips", tenantID.String(), driver.String(), startTripBody(horse, driver)).Code)
-	require.Equal(t, http.StatusForbidden,
-		post(t, h, "/api/trips/"+trip.String()+"/end", tenantID.String(), driver.String(), ``).Code)
+	for role, user := range map[auth.Role]uuid.UUID{auth.RoleDriver: driver, auth.RoleTechnician: technician} {
+		require.Equal(t, http.StatusForbidden,
+			post(t, h, "/api/trips", tenantID.String(), user.String(), startTripBody(horse, driver)).Code,
+			"%s starts a trip", role)
+		require.Equal(t, http.StatusForbidden,
+			post(t, h, "/api/trips/"+trip.String()+"/end", tenantID.String(), user.String(), ``).Code,
+			"%s ends a trip", role)
+	}
 	require.Equal(t, http.StatusForbidden, get(t, h, "/api/drivers", tenantID.String(), driver.String()).Code)
 	require.Equal(t, http.StatusOK,
 		get(t, h, "/api/vehicles/"+horse.String()+"/trip", tenantID.String(), technician.String()).Code)
