@@ -80,15 +80,15 @@ function markersFor(path) {
   return null;
 }
 
-// Where MARKER starts outside a string, or -1. A marker after a colon is a URL.
-// Only the languages with block comments track quotes: in shell and YAML an
-// apostrophe in plain text is no string.
-function find(code, marker, quotes) {
+// Where MARKER starts outside a string, or -1; after a colon it is a URL.
+// Shell and YAML track no quotes. Quotes are read per line, so a quote in a
+// regex or JSX text can hide a later comment.
+function find(code, marker, quotes, escapes = true) {
   let quote = null;
   for (let i = 0; i < code.length; i++) {
     const c = code[i];
     if (quote) {
-      if (c === '\\') i++;
+      if (escapes && c === '\\') i++;
       else if (c === quote) quote = null;
     } else if (quotes && (c === '"' || c === "'" || c === '`')) quote = c;
     else if (code.startsWith(marker, i) && code[i - 1] !== ':') return i;
@@ -113,7 +113,8 @@ function split(line, markers, state) {
     text += ' ' + code.slice(start + 2, state.open ? undefined : end);
     code = code.slice(0, start) + (state.open ? '' : code.slice(end + 2));
   }
-  const at = markers.line ? find(code, markers.line, markers.block) : -1;
+  // SQL doubles a quote to escape it, so a backslash ends nothing there.
+  const at = markers.line ? find(code, markers.line, markers.block, markers.line !== '--') : -1;
   if (at !== -1) {
     text += ' ' + code.slice(at + markers.line.length);
     code = code.slice(0, at);
