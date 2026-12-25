@@ -5,13 +5,13 @@
 # from a label or a title, which anyone can set.
 #
 # usage: ci-changes.sh SUBCOMMAND ...
-#   docs-only BASE_SHA HEAD_SHA  prints true when every file the PR changes is a document, else false
+#   docs-only BASE_REF BASE_SHA HEAD_SHA  prints true when the PR targets develop or main and every file it changes is a document, else false
 #   result NEEDS_JSON_FILE       passes when every job passed, or was skipped where it may be
 # Exit 0 passes, 1 refuses with one ::error:: line, 2 is usage.
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 docs-only BASE_SHA HEAD_SHA | result NEEDS_JSON_FILE" >&2
+  echo "usage: $0 docs-only BASE_REF BASE_SHA HEAD_SHA | result NEEDS_JSON_FILE" >&2
   exit 2
 }
 
@@ -25,9 +25,8 @@ fail() {
 ALWAYS="changes comments infra"
 SLOW="database api web e2e"
 
-# No database, Go or web job reads a file under docs/ or a Markdown file
-# outside web/. web/ is out because its Prettier check formats web/'s own
-# Markdown.
+# No slow job reads a file under docs/ or a Markdown file outside web/.
+# Nothing in web/ counts, so a change there always runs its jobs.
 is_doc() {
   case $1 in
     docs/*) return 0 ;;
@@ -38,8 +37,19 @@ is_doc() {
 }
 
 cmd_docs_only() {
-  [ "$#" -eq 2 ] || usage
-  local names line any=false
+  [ "$#" -eq 3 ] || usage
+  local ref=$1 names line any=false
+  shift
+  # GitHub keeps the result on the head commit, whatever the base. A pass
+  # against a side branch that already holds untested code would still count
+  # once the PR is retargeted to develop, so only develop and main may skip.
+  case $ref in
+    develop | main) ;;
+    *)
+      echo false
+      return
+      ;;
+  esac
   # A diff that cannot be read runs every job: a wrong "false" costs minutes,
   # a wrong "true" merges untested code.
   if ! names=$(git diff --name-only --no-renames "$1...$2" 2>/dev/null); then

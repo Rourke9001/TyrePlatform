@@ -67,28 +67,30 @@ change() {
 }
 
 head=$(change docs/adr/0001.md README.md)
-run_case "docs and a root Markdown file are documents" 0 true "" bash "$script" docs-only "$base" "$head"
+run_case "docs and a root Markdown file are documents" 0 true "" bash "$script" docs-only develop "$base" "$head"
+run_case "a pull request into main may skip too" 0 true "" bash "$script" docs-only main "$base" "$head"
+run_case "a pull request into any other branch runs everything" 0 false "" bash "$script" docs-only TYRE-1-side "$base" "$head"
 head=$(change docs/superpowers/specs/panels.ts)
-run_case "any file under docs/ is a document" 0 true "" bash "$script" docs-only "$base" "$head"
+run_case "any file under docs/ is a document" 0 true "" bash "$script" docs-only develop "$base" "$head"
 head=$(change api/CLAUDE.md db/CLAUDE.md .claude/x.md CLAUDE.md)
-run_case "instructions outside web/ are documents" 0 true "" bash "$script" docs-only "$base" "$head"
+run_case "instructions outside web/ are documents" 0 true "" bash "$script" docs-only develop "$base" "$head"
 head=$(change web/CLAUDE.md)
-run_case "web/'s Markdown runs the web job's Prettier, so it is not" 0 false "" bash "$script" docs-only "$base" "$head"
+run_case "nothing in web/ is a document, Markdown included" 0 false "" bash "$script" docs-only develop "$base" "$head"
 head=$(change docs/adr/0001.md api/main.go)
-run_case "one code file among documents runs everything" 0 false "" bash "$script" docs-only "$base" "$head"
+run_case "one code file among documents runs everything" 0 false "" bash "$script" docs-only develop "$base" "$head"
 head=$(change web/src/a.ts)
-run_case "a code file alone runs everything" 0 false "" bash "$script" docs-only "$base" "$head"
+run_case "a code file alone runs everything" 0 false "" bash "$script" docs-only develop "$base" "$head"
 git checkout -q --detach "$base"
 git mv api/main.go docs/main.md && git commit -q -m move
 head=$(git rev-parse HEAD)
-run_case "a code file moved into docs/ is still a code change" 0 false "" bash "$script" docs-only "$base" "$head"
+run_case "a code file moved into docs/ is still a code change" 0 false "" bash "$script" docs-only develop "$base" "$head"
 git checkout -q --detach "$base"
 git commit -q --allow-empty -m nothing
 head=$(git rev-parse HEAD)
-run_case "a pull request with no files runs everything" 0 false "" bash "$script" docs-only "$base" "$head"
+run_case "a pull request with no files runs everything" 0 false "" bash "$script" docs-only develop "$base" "$head"
 run_case "a diff git cannot read runs everything" 0 false "every job runs" \
-  bash "$script" docs-only 0000000000000000000000000000000000000000 "$head"
-run_case "docs-only takes two shas" 2 "" usage bash "$script" docs-only "$base"
+  bash "$script" docs-only develop 0000000000000000000000000000000000000000 "$head"
+run_case "docs-only takes a base branch and two shas" 2 "" usage bash "$script" docs-only "$base" "$head"
 cd "$work" || exit 1
 
 # --- result ---------------------------------------------------------------
