@@ -112,7 +112,8 @@ are gated on capabilities rather than on role names.**
 
 **Good:** a deactivated user loses access on their next request, not on their
 next token. `app.app_user` stays the single register of who may do what, which
-is where FR-AUT-009/010 put it. The definer allowlist stays at one entry. Every
+is where FR-AUT-009/010 put it. Which functions run with their owner's rights
+is ADR-0024's to say. Every
 surface above this (capture, assets, reports) can be built against a stable
 actor seam without waiting for sign-in to be built.
 

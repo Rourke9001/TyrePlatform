@@ -228,7 +228,7 @@ What this record settles beyond ADR-0015:
   The rigs and fitments pages leave the menu only when the truck page does
   every job they do. Addresses do not change, so a saved link still opens.*
 - **Sequence.** U16 is retired: capture moves to Tread in one slice, before
-  driver training, and does not change during the pilot. The colour and
+  driver training, and does not change during the four measured weeks. The colour and
   type tokens come first (TYRE-445, 446), then the core and manager
   components, then the capture slice with photos, damage and the found-tyre
   flag (TYRE-447, 152, 448, 285). The older screens move after the pilot.
