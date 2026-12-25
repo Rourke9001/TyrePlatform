@@ -118,7 +118,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P4. TYRE-299: with no removal threshold in force a priced receive is refused as TY011 and an unpriced one lands awaiting cost (U129, TYRE-421)'
+\echo '== P4. TYRE-299: with no removal threshold in force a priced receive is refused as TY011 and an unpriced one lands awaiting cost (TYRE-421)'
 BEGIN;
 DELETE FROM app.threshold_policy
  WHERE tenant_id = '11111111-1111-1111-1111-111111111111'
@@ -164,7 +164,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P5. TYRE-299: with no removal threshold in force set_tyre_cost refuses a new tyre''s cost as TY013, and a retreaded tyre is still costed (U129, FR-VAL-006, FR-TYR-019)'
+\echo '== P5. TYRE-299: with no removal threshold in force set_tyre_cost refuses a new tyre''s cost as TY013, and a retreaded tyre is still costed (FR-VAL-006, FR-TYR-019)'
 BEGIN;
 SET LOCAL ROLE app_login;
 DO $$
@@ -263,7 +263,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P7. TYRE-299: the written-once and back-date triggers bind a superuser, which no grant does (U69, U70, FR-CFG-051)'
+\echo '== P7. TYRE-299: the written-once and back-date triggers bind a superuser, which no grant does (FR-CFG-051)'
 BEGIN;
 DO $$
 DECLARE t1   constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -973,7 +973,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P19. TYRE-326: an open task history left carrying a reason or a citation is not re-judged by an edit that changes neither state nor citation, cannot be cancelled while it cites, and a capture still closes it, by name and by the sweep (FR-INS-052, U150)'
+\echo '== P19. TYRE-326: an open task history left carrying a reason or a citation is not re-judged by an edit that changes neither state nor citation, cannot be cancelled while it cites, and a capture still closes it, by name and by the sweep (FR-INS-052)'
 BEGIN;
 INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
 SELECT md5('p19-horse')::uuid, x.tenant_id, 'P19-H', 'P19H GP', x.configuration_id, 'HORSE', 'ACTIVE'
@@ -1045,7 +1045,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P20. TYRE-472, suite 34 (b) to (e): a trip overlaps no other on its unit or its driver, one driver per motive (U143), back to back is accepted, and a probe of another tenant''s trip answers the same inside it and outside it (staged here: its trips overlap or are dated in the past)'
+\echo '== P20. TYRE-472, suite 34 (b) to (e): a trip overlaps no other on its unit or its driver, one driver per motive, back to back is accepted, and a probe of another tenant''s trip answers the same inside it and outside it (staged here: its trips overlap or are dated in the past)'
 BEGIN;
 DO $$
 DECLARE
@@ -1143,7 +1143,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL P20 (34e): a probe outside another tenant''s trip answered % (expected 23503)', COALESCE(got, 'success');
   END IF;
 
-  RAISE NOTICE 'PASS  P20 (34) trips overlap neither on a unit nor for a driver, one driver per motive (U143), back to back is accepted, and a probe of another tenant''s trip answers the same inside it and outside it';
+  RAISE NOTICE 'PASS  P20 (34) trips overlap neither on a unit nor for a driver, one driver per motive, back to back is accepted, and a probe of another tenant''s trip answers the same inside it and outside it';
 END $$;
 ROLLBACK;
 
@@ -1661,7 +1661,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P25. TYRE-472, suite 76i: a capture longer than the setting is accepted on its last part, a driver who held the unit only before the judged window is refused, and a started_at after submitted_at is judged at submitted_at, beside its control (U148, rule 5, FR-OFF-013; as BAC, each case rolled back) (staged here: its trips are dated in the past)'
+\echo '== P25. TYRE-472, suite 76i: a capture longer than the setting is accepted on its last part, a driver who held the unit only before the judged window is refused, and a started_at after submitted_at is judged at submitted_at, beside its control (rule 5, FR-OFF-013; as BAC, each case rolled back) (staged here: its trips are dated in the past)'
 BEGIN;
 DO $$
 DECLARE
@@ -1945,7 +1945,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P28. TYRE-99: app.mark_code_on_sidewall stays in the bound fleet as app_login, and row security binds app_writer on the three tables it reads and writes, beside P27''s BYPASSRLS control (rule 1, DoD 5, ADR-0024)'
+\echo '== P28. TYRE-99: app.mark_code_on_sidewall stays in the bound fleet as app_login, and row security binds app_writer on the three tables it reads and writes, beside P27''s BYPASSRLS control (rule 1, ADR-0024)'
 BEGIN;
 DO $$
 DECLARE
@@ -2043,7 +2043,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P29. TYRE-102: under a role that bypasses RLS, a retread return naming another fleet''s pattern is refused by the function''s own tenant predicate (rule 1, FR-TEN-003, U225)'
+\echo '== P29. TYRE-102: under a role that bypasses RLS, a retread return naming another fleet''s pattern is refused by the function''s own tenant predicate (rule 1, FR-TEN-003)'
 BEGIN;
 DO $$
 DECLARE
@@ -2289,7 +2289,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P33. TYRE-243: under a role that bypasses RLS, the exception pass bound to one fleet writes nothing in another (rule 1, spec test 15)'
+\echo '== P33. TYRE-243: under a role that bypasses RLS, the exception pass bound to one fleet writes nothing in another (rule 1)'
 BEGIN;
 DO $$
 DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -2320,7 +2320,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P34. TYRE-432: the configuration and target_pressure triggers bind a superuser, which no grant does (U267, FR-CFG-051)'
+\echo '== P34. TYRE-432: the configuration and target_pressure triggers bind a superuser, which no grant does (FR-CFG-051)'
 BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -2412,7 +2412,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P36. TYRE-432 U268: on a fleet with no pressure targets a -infinity row is accepted where no row overlaps it and refused where one does, two overlapping rows in one statement included, and the fleet still closes (DR-014; as app_login) (staged here: a planted tenant)'
+\echo '== P36. TYRE-432: on a fleet with no pressure targets a -infinity row is accepted where no row overlaps it and refused where one does, two overlapping rows in one statement included, and the fleet still closes (DR-014; as app_login) (staged here: a planted tenant)'
 BEGIN;
 INSERT INTO app.tenant (id, name, subdomain, state)
 VALUES (md5('p36')::uuid, 'P36 Targets', 'p36-targets', 'ACTIVE');
@@ -2483,7 +2483,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P37. TYRE-432: each first-row check names its tenant, so under a role row security does not bind another fleet''s key or class row does not refuse this fleet''s baseline (rule 1, U268)'
+\echo '== P37. TYRE-432: each first-row check names its tenant, so under a role row security does not bind another fleet''s key or class row does not refuse this fleet''s baseline (rule 1)'
 BEGIN;
 DO $$
 DECLARE x      constant uuid := md5('p37x')::uuid;
@@ -2748,7 +2748,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P42. TYRE-432, suite 76i: the tenant''s inspection_max_duration_hours of 2 judges a 14 hour capture over its last 2 hours (U148, rule 5; as BAC, rolled back) (staged here: the setting dated before the capture''s now())'
+\echo '== P42. TYRE-432, suite 76i: the tenant''s inspection_max_duration_hours of 2 judges a 14 hour capture over its last 2 hours (rule 5; as BAC, rolled back) (staged here: the setting dated before the capture''s now())'
 BEGIN;
 ALTER TABLE app.configuration DISABLE TRIGGER configuration_not_backdated;
 INSERT INTO app.configuration (tenant_id, key, value, effective_from)
@@ -2813,7 +2813,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P44. TYRE-152, suite 86e: an UPDATE of a photograph is refused to app_job and app_writer by grant, and to postgres by photo_written_once (rule 3, DR-011, U271; as BAC, rolled back)'
+\echo '== P44. TYRE-152, suite 86e: an UPDATE of a photograph is refused to app_job and app_writer by grant, and to postgres by photo_written_once (rule 3, DR-011; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE r record;
@@ -3340,7 +3340,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P51. TYRE-509: on a history that already falls, the floor is the latest day''s highest reading, so the unit stays recordable from where it stands (FR-INS-032, BR-INS-002, U310; as BAC, rolled back) (staged here: the falling history)'
+\echo '== P51. TYRE-509: on a history that already falls, the floor is the latest day''s highest reading, so the unit stays recordable from where it stands (FR-INS-032, BR-INS-002; as BAC, rolled back) (staged here: the falling history)'
 BEGIN;
 ALTER TABLE app.vehicle_odometer_reading DISABLE TRIGGER odometer_plausibility;
 INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
@@ -3500,7 +3500,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P55. TYRE-509: a ceiling of 0 or below serves no projection, so the last reading is never offered as itself or under itself (FR-INS-020, FR-INS-033, review 1''s C2; as BAC, rolled back) (staged here: each ceiling a second back)'
+\echo '== P55. TYRE-509: a ceiling of 0 or below serves no projection, so the last reading is never offered as itself or under itself (FR-INS-020, FR-INS-033; as BAC, rolled back) (staged here: each ceiling a second back)'
 BEGIN;
 INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
 VALUES ('11111111-1111-1111-1111-111111111111', md5('veh1')::uuid, (now() AT TIME ZONE 'UTC')::date - 10, 100000, 'LOGBOOK'),

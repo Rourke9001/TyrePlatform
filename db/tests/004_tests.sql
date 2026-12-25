@@ -1781,7 +1781,7 @@ BEGIN
   RETURN v_u;
 END $fn$;
 
-\echo '== 21a. distance coverage counts the units app.v_tyre_wear_rate rates MEASURED, trailers included (CHG-062, ADR-0010 rule 3, TYRE-168, U291; as BAC)'
+\echo '== 21a. distance coverage counts the units app.v_tyre_wear_rate rates MEASURED, trailers included (CHG-062, ADR-0010 rule 3, TYRE-168; as BAC)'
 DO $$
 DECLARE tot bigint; cov bigint; nocov bigint; pct numeric; probe bigint; trl bigint;
 BEGIN
@@ -1837,7 +1837,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 21c. the mm per month slope is least squares in numeric, with no float in its body (TYRE-189 F4, BR-ANL-001; as Second Fleet, rolled back)'
+\echo '== 21c. the mm per month slope is least squares in numeric, with no float in its body (TYRE-189, BR-ANL-001; as Second Fleet, rolled back)'
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc p
@@ -1865,7 +1865,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 21d. each fixture tenant holds forecast_band_slack once, at -infinity, at the default band (CHG-113, rule 5, TYRE-190 F10)'
+\echo '== 21d. each fixture tenant holds forecast_band_slack once, at -infinity, at the default band (CHG-113, rule 5, TYRE-190)'
 BEGIN;
 DO $$
 DECLARE t uuid; n int; v jsonb;
@@ -1885,7 +1885,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 21e. the removal forecast widens its range by the tenant''s forecast_band_slack, from the first entry the tyre''s reading count reaches, and with none reached it is NO_BAND_POLICY with no range (CHG-113, rule 5, TYRE-190 F10; as Second Fleet, then BAC, rolled back)'
+\echo '== 21e. the removal forecast widens its range by the tenant''s forecast_band_slack, from the first entry the tyre''s reading count reaches, and with none reached it is NO_BAND_POLICY with no range (CHG-113, rule 5, TYRE-190; as Second Fleet, then BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE d1 date; d2 date; bs text; st text;
@@ -5059,7 +5059,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 44. TYRE-92: the as-at register reads a dated tread only from its own date on (FR-VAL-020, CR-012, U10)'
+\echo '== 44. TYRE-92: the as-at register reads a dated tread only from its own date on (FR-VAL-020, CR-012)'
 BEGIN;
 DO $$
 DECLARE
@@ -5151,7 +5151,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 45. TYRE-72: a rig is created once, ended once, and offered to the driver the same minute (FR-VEH-030/031, FR-INS-062, INV-4, U5-U9)'
+\echo '== 45. TYRE-72: a rig is created once, ended once, and offered to the driver the same minute (FR-VEH-030/031, FR-INS-062, INV-4)'
 BEGIN;
 DO $$
 DECLARE
@@ -5405,7 +5405,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 46. TYRE-90: an inspection task is scheduled on a unit, goes to the driver who holds it, is seen on DriverHome, and is closed by the submit (FR-INS-048/051/052/053 as amended, FR-AUT-005, U4, U11, U12)'
+\echo '== 46. TYRE-90: an inspection task is scheduled on a unit, goes to the driver who holds it, is seen on DriverHome, and is closed by the submit (FR-INS-048/051/052/053 as amended, FR-AUT-005)'
 BEGIN;
 DO $$
 DECLARE
@@ -5611,7 +5611,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 47. TYRE-101: a rotation moves casings across the units of one open rig (FR-FIT-010, BR-FIT-005, U15-U23)'
+\echo '== 47. TYRE-101: a rotation moves casings across the units of one open rig (FR-FIT-010, BR-FIT-005)'
 BEGIN;
 DO $$
 DECLARE
@@ -6695,7 +6695,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 50a. TYRE-325: a warning or an absent spare is written in its inspection''s own transaction only, as a reading is (TY020, DR-021, FR-INS-066, U251; as BAC, rolled back)'
+\echo '== 50a. TYRE-325: a warning or an absent spare is written in its inspection''s own transaction only, as a reading is (TY020, DR-021, FR-INS-066; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -7566,7 +7566,7 @@ BEGIN
   RETURNING id INTO w_dismiss;
   new_rig := app.apply_composition_observation(w_dismiss, NULL);
   IF new_rig IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL 58f: an uncoupled motive opened rig %, but U10 declines a one-member rig', new_rig;
+    RAISE EXCEPTION 'FAIL 58f: an uncoupled motive opened rig %, but a rig of one unit is never opened', new_rig;
   END IF;
   SELECT c.effective_to INTO started FROM app.combination c WHERE c.id = rig5;
   IF started IS NULL THEN RAISE EXCEPTION 'FAIL 58f: the uncoupled motive''s rig is still open'; END IF;
@@ -7669,9 +7669,9 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 59. B7.1: the exception view, the resolvers and value at risk (TYRE-41, TYRE-211, TYRE-183, TYRE-193)'
+\echo '== 59. the exception view, the resolvers and value at risk (TYRE-41, TYRE-211, TYRE-183, TYRE-193)'
 
-\echo '== 59a. threshold_policy_for and target_pressure_for resolve the tenant-wide row, never a spare target (spec D1, U5, U10)'
+\echo '== 59a. threshold_policy_for and target_pressure_for resolve the tenant-wide row, never a spare target'
 BEGIN;
 DO $$
 DECLARE t1  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -7757,7 +7757,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 59b. The numbers: 19 exceptions, 11 urgent, 9 running below the removal threshold (TYRE-183, spec D6)'
+\echo '== 59b. The numbers: 19 exceptions, 11 urgent, 9 running below the removal threshold (TYRE-183)'
 BEGIN;
 DO $$
 DECLARE total int; urgent int; below int; total_open int; urgent_open int; below_open int;
@@ -7836,7 +7836,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 59c. FR-EXC-039 raises once per inspection, subject the motive unit (spec D3, U13)'
+\echo '== 59c. FR-EXC-039 raises once per inspection, subject the motive unit'
 BEGIN;
 DO $$
 DECLARE t1 constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -7931,7 +7931,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 59e. Spares judged on age on the tenant day; unit inspection status; the forecast horizon is configuration (FR-DSH-005/006/009/019, FR-EXC-027; spec D7, U9)'
+\echo '== 59e. Spares judged on age on the tenant day; unit inspection status; the forecast horizon is configuration (FR-DSH-005/006/009/019, FR-EXC-027)'
 BEGIN;
 DO $$
 DECLARE r record; n int; sched int; cov int; st int; horizon int; due int;
@@ -8113,7 +8113,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 61. B7.1.5: the dashboard substrate index exists as declared (TYRE-247)'
+\echo '== 61. the dashboard substrate index exists as declared (TYRE-247)'
 BEGIN;
 DO $$
 DECLARE n int;
@@ -8129,7 +8129,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 62. B7.2: inflation_compliance_window_days resolves to the seeded default (TYRE-36, U28)'
+\echo '== 62. inflation_compliance_window_days resolves to the seeded default (TYRE-36)'
 BEGIN;
 DO $$
 DECLARE tid uuid; got int;
@@ -8361,7 +8361,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 63c. a class row and a group row in force at now() reach none of the class-blind readers (U5, FR-CFG-044)'
+\echo '== 63c. a class row and a group row in force at now() reach none of the class-blind readers (FR-CFG-044)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -8412,7 +8412,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 63d. fit_tyre reads the axle-class row in force at now(), so a DRIVE rule written in the transaction reaches the next fit (FR-FIT-006, FR-CFG-044, U11)'
+\echo '== 63d. fit_tyre reads the axle-class row in force at now(), so a DRIVE rule written in the transaction reaches the next fit (FR-FIT-006, FR-CFG-044)'
 BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -8482,7 +8482,7 @@ BEGIN
   RAISE NOTICE 'PASS  63e section 63 leaves no residue';
 END $$;
 
-\echo '== 64. An estate group with no valued member totals NULL, not 0 (TYRE-269, U36, NFR-PRO-002)'
+\echo '== 64. An estate group with no valued member totals NULL, not 0 (TYRE-269, NFR-PRO-002)'
 BEGIN;
 DO $$
 DECLARE n int; v numeric; c numeric; tot numeric;
@@ -8967,7 +8967,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 69. TYRE-318: a receive names an active size and a new-tyre pattern, a new tread above the removal threshold, and a source for its price (FR-TYR-031, FR-CFG-004, FR-CFG-007, NFR-USE-006, U93)'
+\echo '== 69. TYRE-318: a receive names an active size and a new-tyre pattern, a new tread above the removal threshold, and a source for its price (FR-TYR-031, FR-CFG-004, FR-CFG-007, NFR-USE-006)'
 
 \echo '== 69a. every refusal is TY011 with its own message, and a deactivated row, a missing id and Second Fleet''s size, pattern and brand read alike (as BAC, rolled back)'
 BEGIN;
@@ -9207,7 +9207,7 @@ BEGIN
   RAISE NOTICE 'PASS  69c section 69 leaves no residue';
 END $$;
 
-\echo '== 69e. set_tyre_cost refuses a price with UNKNOWN as TY013 and stores an INVOICE or PRICE_LIST_ESTIMATE cost with its rate (U128, TYRE-422; as BAC, rolled back)'
+\echo '== 69e. set_tyre_cost refuses a price with UNKNOWN as TY013 and stores an INVOICE or PRICE_LIST_ESTIMATE cost with its rate (TYRE-422; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -9297,7 +9297,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 69g. set_tyre_cost refuses as TY013 a cost it cannot rate, and the tyre stays awaiting cost (U129, FR-VAL-006; as BAC, rolled back)'
+\echo '== 69g. set_tyre_cost refuses as TY013 a cost it cannot rate, and the tyre stays awaiting cost (FR-VAL-006; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -9382,7 +9382,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 70. TYRE-299: a threshold policy row is written once, one per scope and instant, and never back-dated (U68, U69, U70, FR-CFG-051, FR-VAL-020)'
+\echo '== 70. TYRE-299: a threshold policy row is written once, one per scope and instant, and never back-dated (FR-CFG-051, FR-VAL-020)'
 
 \echo '== 70a. the app role cannot UPDATE a policy row, and the written-once trigger stands behind the grant (as BAC, rolled back)'
 BEGIN;
@@ -9536,7 +9536,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 70d. the scrap and insurance columns are gone, the threshold and cap carry no default, and a warning sits above the retread threshold (U68, TYRE-189 F5, S1; as BAC, rolled back)'
+\echo '== 70d. the scrap and insurance columns are gone, the threshold and cap carry no default, and a warning sits above the retread threshold (TYRE-189; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -9602,7 +9602,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 70e. a back-dated retread return is priced and capped by the policy of its own day, and a return dated today by the policy in force now (U70 item 1, TYRE-310, FR-VAL-020, BR-FIT-009; as BAC, rolled back)'
+\echo '== 70e. a back-dated retread return is priced and capped by the policy of its own day, and a return dated today by the policy in force now (TYRE-310, FR-VAL-020, BR-FIT-009; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac   constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -10480,7 +10480,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 73c. app.v_axle_side_divergence is gone (owner decision 6 on TYRE-143; FR-ANL-029 and FR-EXC-037 are deferred to Appendix H.2)'
+\echo '== 73c. app.v_axle_side_divergence is gone (FR-ANL-029 and FR-EXC-037 are deferred to Appendix H.2)'
 DO $$
 BEGIN
   IF to_regclass('app.v_axle_side_divergence') IS NOT NULL THEN
@@ -10582,7 +10582,7 @@ SET search_path = app, pg_temp AS $fn$
          || '/' || (SELECT count(*) FROM app.tyre_price_list)
 $fn$;
 
-\echo '== 74a. a seed copies every platform entry once into a tenant with no catalogue, each with its lineage, and each starter pattern with no brand (FR-CFG-005, D2, D8; as Second Fleet, rolled back)'
+\echo '== 74a. a seed copies every platform entry once into a tenant with no catalogue, each with its lineage, and each starter pattern with no brand (FR-CFG-005; as Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE t2 constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -10631,7 +10631,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 74b. a second seed inserts nothing, and a copy the tenant deactivated is neither duplicated nor restored (FR-CFG-005, D2; as Second Fleet, rolled back)'
+\echo '== 74b. a second seed inserts nothing, and a copy the tenant deactivated is neither duplicated nor restored (FR-CFG-005; as Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE t2 constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -10720,7 +10720,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 74d. a file loads sizes, brands, patterns, casing estimates and price rows with no lineage, resolving seeded and own names alike; every amount round-trips to the cent, every row names the bound actor or none, and every row is audited under Second Fleet (FR-CFG-001 to 003, FR-CFG-040, FR-CFG-042, FR-CFG-043, DR-007, FR-AUD-001, D4; as Second Fleet, rolled back)'
+\echo '== 74d. a file loads sizes, brands, patterns, casing estimates and price rows with no lineage, resolving seeded and own names alike; every amount round-trips to the cent, every row names the bound actor or none, and every row is audited under Second Fleet (FR-CFG-001 to 003, FR-CFG-040, FR-CFG-042, FR-CFG-043, DR-007, FR-AUD-001; as Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE t2 constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -10818,7 +10818,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 74e. each refusal names its section, row and reason, under TY024 for a file and TY025 for a seed, and an estimate dated back is refused once it would re-price a valuation (DR-007, D3 to D5, FR-CFG-051, U135, TYRE-369 comment 13592; as Second Fleet, rolled back)'
+\echo '== 74e. each refusal names its section, row and reason, under TY024 for a file and TY025 for a seed, and an estimate dated back is refused once it would re-price a valuation (DR-007, FR-CFG-051, TYRE-369 comment 13592; as Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE t2 constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -10984,7 +10984,7 @@ BEGIN
      OR has_any_column_privilege(current_user, 'app.tyre_price_list', 'UPDATE') THEN
     RAISE EXCEPTION 'FAIL 74e: the app role can UPDATE a casing estimate or a price row';
   END IF;
-  RAISE NOTICE 'PASS  74e an estimate dated before today is TY024 once its size has an estimate or the fleet holds a tyre of it, and the app role cannot rewrite one (FR-CFG-051, U135)';
+  RAISE NOTICE 'PASS  74e an estimate dated before today is TY024 once its size has an estimate or the fleet holds a tyre of it, and the app role cannot rewrite one (FR-CFG-051)';
 END $$;
 ROLLBACK;
 
@@ -11164,7 +11164,7 @@ BEGIN
   RETURN rc;
 END $fn$;
 
-\echo '== 75a. app.record_consent writes one row for the bound fleet with no actor, refuses each bad input and a time not after the purpose''s latest record (U144) as TY027, and the app role can neither edit nor delete a row, and a raw row dated in the future is refused (FR-TEN-022, OR-LEG-005, ADR-0012; as Second Fleet, rolled back)'
+\echo '== 75a. app.record_consent writes one row for the bound fleet with no actor, refuses each bad input and a time not after the purpose''s latest record as TY027, and the app role can neither edit nor delete a row, and a raw row dated in the future is refused (FR-TEN-022, OR-LEG-005, ADR-0012; as Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE t2 constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -12664,7 +12664,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 76i. the window judged runs to submitted_at from started_at or the tenant''s setting before it, whichever is later, and from submitted_at when started_at is after it; no capture is refused for its length, and an absent started_at is a named refusal (U148, rule 5, FR-OFF-013; as BAC, each case rolled back); the cases that need a past trip or nomination are P25 in db/tests/005_privileged.sql'
+\echo '== 76i. the window judged runs to submitted_at from started_at or the tenant''s setting before it, whichever is later, and from submitted_at when started_at is after it; no capture is refused for its length, and an absent started_at is a named refusal (rule 5, FR-OFF-013; as BAC, each case rolled back); the cases that need a past trip or nomination are P25 in db/tests/005_privileged.sql'
 BEGIN;
 DO $$
 DECLARE
@@ -12964,7 +12964,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 76l. a trip cannot start while a unit it would cover has an open task due on the tenant''s today or earlier, the start names each, and nothing changes; a later day, a closed task and the setting off do not block, a rig capture clears the gate, and an added unit that is not a free trailer is never read (U148, U150, FR-VEH-007, FR-INS-052, FR-AUT-008; as BAC, each case rolled back)'
+\echo '== 76l. a trip cannot start while a unit it would cover has an open task due on the tenant''s today or earlier, the start names each, and nothing changes; a later day, a closed task and the setting off do not block, a rig capture clears the gate, and an added unit that is not a free trailer is never read (FR-VEH-007, FR-INS-052, FR-AUT-008; as BAC, each case rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -13242,7 +13242,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 76m. an inspection covers the configuration as a whole: a submit closes the task it names on any unit it read, and every open task due by its day on each unit it read and created before it; a later day, an unread unit and a cancelled task are left alone, and a replay closes nothing more (U150, FR-INS-052, FR-INS-062, criterion 4; as BAC, each case rolled back)'
+\echo '== 76m. an inspection covers the configuration as a whole: a submit closes the task it names on any unit it read, and every open task due by its day on each unit it read and created before it; a later day, an unread unit and a cancelled task are left alone, and a replay closes nothing more (FR-INS-052, FR-INS-062; as BAC, each case rolled back)'
 CREATE FUNCTION pg_temp.t76_rig6() RETURNS void
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -13643,7 +13643,7 @@ BEGIN
   RAISE NOTICE 'PASS  76z section 76 leaves no residue';
 END $$;
 
-\echo '== 77. TYRE-99: a tyre received under GENERATED waits to be marked, and only app.mark_code_on_sidewall records the marking (B22, FR-TYR-035 as amended, U224, rule 1, rule 3, ADR-0024)'
+\echo '== 77. TYRE-99: a tyre received under GENERATED waits to be marked, and only app.mark_code_on_sidewall records the marking (FR-TYR-035 as amended, rule 1, rule 3, ADR-0024)'
 
 CREATE FUNCTION pg_temp.t77_flags(p_ids uuid[]) RETURNS text
 LANGUAGE sql
@@ -13657,7 +13657,7 @@ SET search_path = app, pg_temp AS $fn$
    WHERE t.id = ANY (p_ids)
 $fn$;
 
-\echo '== 77a. the app login holds UPDATE on every app.tyre column but brand_pending, and a raw UPDATE of the flag is refused either way (DoD 5, 000062)'
+\echo '== 77a. the app login holds UPDATE on every app.tyre column but brand_pending, and a raw UPDATE of the flag is refused either way (000062)'
 DO $$
 DECLARE bad text; n int;
 BEGIN
@@ -13720,7 +13720,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 77b. a receive under GENERATED is pending and one under FREE is not, and the receipt-time BRANDED event is unchanged (B22, DoD 1; as BAC and Second Fleet, rolled back)'
+\echo '== 77b. a receive under GENERATED is pending and one under FREE is not, and the receipt-time BRANDED event is unchanged (as BAC and Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -13752,7 +13752,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 77c. marking one tyre, and every pending tyre still in the fleet on a receipt, writes a marked BRANDED event and clears the flag, audited as the bound actor (B22, DoD 2; as BAC, rolled back)'
+\echo '== 77c. marking one tyre, and every pending tyre still in the fleet on a receipt, writes a marked BRANDED event and clears the flag, audited as the bound actor (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -13775,7 +13775,7 @@ BEGIN
                                      AND e.to_state IS NULL AND e.occurred_at = now()) INTO got
     FROM app.tyre_event e WHERE e.tyre_id = one AND e.type = 'BRANDED' AND e.payload ? 'marked';
   IF got IS DISTINCT FROM '1/true' THEN
-    RAISE EXCEPTION 'FAIL 77c: the marking wrote marked BRANDED events/shaped as the spec says %', got;
+    RAISE EXCEPTION 'FAIL 77c: the count of marked BRANDED events, and whether each is well shaped, reads %, not 1/true', got;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM app.audit_log a
                   WHERE a.entity_type = 'tyre' AND a.entity_id = one AND a.action = 'UPDATE'
@@ -13815,7 +13815,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 77d. a marking dated on a back-dated receipt''s day is stamped at its receipt, never before it, and a later day at that day''s start (spec section 2, Lead''s call 13; as BAC, rolled back)'
+\echo '== 77d. a marking dated on a back-dated receipt''s day is stamped at its receipt, never before it, and a later day at that day''s start (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -13849,7 +13849,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 77e. each refusal is TY012 in its own words, and no fleet bound reads as no such tyre or receipt (DoD 2; as BAC, rolled back)'
+\echo '== 77e. each refusal is TY012 in its own words, and no fleet bound reads as no such tyre or receipt (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -13906,7 +13906,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 77f. another fleet neither lists nor marks a fleet''s pending tyre or receipt, and the fleet''s own marking is the control (DoD 5, rule 1; as BAC and Second Fleet, rolled back)'
+\echo '== 77f. another fleet neither lists nor marks a fleet''s pending tyre or receipt, and the fleet''s own marking is the control (rule 1; as BAC and Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -13965,7 +13965,7 @@ BEGIN
   RAISE NOTICE 'PASS  77z section 77 leaves no residue';
 END $$;
 
-\echo '== 78. TYRE-102, TYRE-420: an accepted retread return leaves the tyre on an active retread pattern of the fleet, named or kept, and the RETURNED event records both patterns (B23, U225, U227, FR-FIT-021, FR-CFG-004, FR-CFG-007; as BAC, rolled back)'
+\echo '== 78. TYRE-102, TYRE-420: an accepted retread return leaves the tyre on an active retread pattern of the fleet, named or kept, and the RETURNED event records both patterns (FR-FIT-021, FR-CFG-004, FR-CFG-007; as BAC, rolled back)'
 
 CREATE FUNCTION pg_temp.t78_job(p_depot uuid, p_code text, p_pattern uuid) RETURNS uuid
 LANGUAGE plpgsql
@@ -14099,7 +14099,7 @@ BEGIN
   RAISE NOTICE 'PASS  78z section 78 leaves no residue';
 END $$;
 
-\echo '== 79. TYRE-450: a receive names an active depot or store of the fleet, required when it has one (B39, FR-TYR-040 as amended, rule 1; as BAC and Second Fleet, rolled back)'
+\echo '== 79. TYRE-450: a receive names an active depot or store of the fleet, required when it has one (FR-TYR-040 as amended, rule 1; as BAC and Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -14225,7 +14225,7 @@ BEGIN
   RAISE NOTICE 'PASS  80 app_job logs in, bypasses no row security, is a member of app_rw alone, owns nothing, is granted nothing itself in schema app but EXECUTE on the tenant listing, is named by no default privilege, role setting or parameter privilege, and app_login holds no membership in it';
 END $$;
 
-\echo '== 81. TYRE-319: a scoped submit cites an inspection task on a unit it covers and the actor could capture during it; a closed task, a late task and a replay pass (FR-AUT-005 as amended, FR-INS-052, FR-OFF-011, FR-OFF-015, U143, U147 B16; as BAC, each case rolled back)'
+\echo '== 81. TYRE-319: a scoped submit cites an inspection task on a unit it covers and the actor could capture during it; a closed task, a late task and a replay pass (FR-AUT-005 as amended, FR-INS-052, FR-OFF-011, FR-OFF-015; as BAC, each case rolled back)'
 \echo '== 81a. the rule is an invoker plpgsql function with its search path pinned, executable by app_rw alone (db/CLAUDE.md, Adding a function)'
 DO $$
 DECLARE got text;
@@ -14250,7 +14250,7 @@ BEGIN
   RAISE NOTICE 'PASS  81a app.submit_cites_task(jsonb) is a stable invoker plpgsql function with its search path pinned, executable by app_rw alone';
 END $$;
 
-\echo '== 81b. no task, a task not in the fleet, a task on a unit the submit does not cover, and one on a unit listed as attached that the actor never held are refused by name; a covered towed unit passes (U147 B16, FR-INS-052; as BAC, rolled back)'
+\echo '== 81b. no task, a task not in the fleet, a task on a unit the submit does not cover, and one on a unit listed as attached that the actor never held are refused by name; a covered towed unit passes (FR-INS-052; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -14333,7 +14333,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 81d. a task on the motive or on a towed unit the submit covers passes, read or not, whatever the shape of the observed list; an unread unit''s task stays open after the submit (FR-INS-052, U150; as BAC, rolled back)'
+\echo '== 81d. a task on the motive or on a towed unit the submit covers passes, read or not, whatever the shape of the observed list; an unread unit''s task stays open after the submit (FR-INS-052; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -14496,7 +14496,7 @@ BEGIN
   RAISE NOTICE 'PASS  81z section 81 leaves no residue';
 END $$;
 
-\echo '== 82. TYRE-325: a unit''s inspections, the warnings that concern it and an inspection''s readings, voided ones included (FR-INS-012 as amended, FR-RPT-015, CR-011, FR-INS-020, FR-INS-064, U248, U249; as BAC, staged cases rolled back)'
+\echo '== 82. TYRE-325: a unit''s inspections, the warnings that concern it and an inspection''s readings, voided ones included (FR-INS-012 as amended, FR-RPT-015, CR-011, FR-INS-020, FR-INS-064; as BAC, staged cases rolled back)'
 \echo '== 82a. the three views are invoker views carrying tenant_id, so check 8b''s sweep covers them and is not vacuous for them (rule 1, db/CLAUDE.md, Adding a view)'
 DO $$
 DECLARE got text;
@@ -14515,7 +14515,7 @@ BEGIN
   RAISE NOTICE 'PASS  82a app.v_unit_inspection, app.v_unit_inspection_warning and app.v_inspection_reading are invoker views carrying tenant_id';
 END $$;
 
-\echo '== 82b. each of BAC''s three units lists both fixture inspections, addressed to HORSE at HORSE''s odometer, with the latest that app.v_latest_unit_inspection names (U249; as BAC)'
+\echo '== 82b. each of BAC''s three units lists both fixture inspections, addressed to HORSE at HORSE''s odometer, with the latest that app.v_latest_unit_inspection names (as BAC)'
 DO $$
 DECLARE
   i0 constant uuid := md5('insp0')::uuid; i1 constant uuid := md5('insp1')::uuid;
@@ -14553,7 +14553,7 @@ BEGIN
   RAISE NOTICE 'PASS  82b each unit lists both fixture inspections, addressed to HORSE at its odometer, with the latest the view names';
 END $$;
 
-\echo '== 82c. a void keeps the inspection listed, voided with its reason, the voider and the instant, moves latest to the inspection before it, and leaves its readings readable (FR-INS-012 as amended, U248; as BAC, rolled back)'
+\echo '== 82c. a void keeps the inspection listed, voided with its reason, the voider and the instant, moves latest to the inspection before it, and leaves its readings readable (FR-INS-012 as amended; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -14641,7 +14641,7 @@ BEGIN
   RAISE NOTICE 'PASS  82d the readings view agrees with app.v_reading_detail, marks the first measurement at the stored minimum, and carries app.v_exception''s target, a spare''s none included';
 END $$;
 
-\echo '== 82e. a warning concerns its reading''s unit, or the addressed unit when it hangs off no reading, and a rig report''s unit ids never leave the table (TYRE-325 Anti-goals; as BAC, rolled back)'
+\echo '== 82e. a warning concerns its reading''s unit, or the addressed unit when it hangs off no reading, and a rig report''s unit ids never leave the table (TYRE-325; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -14689,7 +14689,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 82f. a unit lists an inspection exactly where app.inspection_read_unit holds, both ways; a towed unit''s row names the addressed unit and its odometer; the governing ordinal and a tyre-less reading''s class target (U249, Lead''s calls 17 and 20; as BAC, rolled back)'
+\echo '== 82f. a unit lists an inspection exactly where app.inspection_read_unit holds, both ways; a towed unit''s row names the addressed unit and its odometer; the governing ordinal and a tyre-less reading''s class target (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -14828,7 +14828,7 @@ BEGIN
   RAISE NOTICE 'PASS  82z section 82 leaves no residue';
 END $$;
 
-\echo '== 83. TYRE-240: a movement recorded for an earlier day lands on that day, after what is already recorded, and says why (FR-FIT-016, BR-FIT-006 as amended, BR-FIT-002, U253; as BAC, rolled back)'
+\echo '== 83. TYRE-240: a movement recorded for an earlier day lands on that day, after what is already recorded, and says why (FR-FIT-016, BR-FIT-006 as amended, BR-FIT-002; as BAC, rolled back)'
 \echo '== 83a. placement and the reason test, on a tyre with no history'
 BEGIN;
 DO $$
@@ -14987,7 +14987,7 @@ BEGIN
   RAISE NOTICE 'PASS  83h % leaves no two state events of a tyre at one instant and no overlapping fitments', p_case;
 END $fn$;
 
-\echo '== 83b. each movement for today, for an earlier day with and without a reason, and for a later day (FR-FIT-016 as amended, U253; as BAC, rolled back)'
+\echo '== 83b. each movement for today, for an earlier day with and without a reason, and for a later day (FR-FIT-016 as amended; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -15128,7 +15128,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 83c. a tyre moved several times for one earlier day lands in order, each after the last; a day or an instant before its last movement is refused; a fitment or a closure with no event still bounds it (U253, U255, red team I-6, TYRE-240 F13; as BAC, rolled back)'
+\echo '== 83c. a tyre moved several times for one earlier day lands in order, each after the last; a day or an instant before its last movement is refused; a fitment or a closure with no event still bounds it (TYRE-240; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -15320,7 +15320,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 83e. a rotation reaches more than a day back with a reason, by instant or by day, and one for a day before its rig was coupled is refused in the rotation''s own words (FR-FIT-016, U16; as BAC, rolled back)'
+\echo '== 83e. a rotation reaches more than a day back with a reason, by instant or by day, and one for a day before its rig was coupled is refused in the rotation''s own words (FR-FIT-016; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -15394,7 +15394,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 83f. a dispatch and a retread return for the day of a removal land after it, one microsecond apart, and the return''s money is as it was; a day before the removal, or today behind a later movement, is refused (FR-FIT-016 as amended, BR-VAL-002, red team I-5; as BAC, rolled back)'
+\echo '== 83f. a dispatch and a retread return for the day of a removal land after it, one microsecond apart, and the return''s money is as it was; a day before the removal, or today behind a later movement, is refused (FR-FIT-016 as amended, BR-VAL-002; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -15500,7 +15500,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 83i. every fixture tenant has words for each removal reason in force, and BAC''s are the shipped words (FR-FIT-008, TYRE-330 f8)'
+\echo '== 83i. every fixture tenant has words for each removal reason in force, and BAC''s are the shipped words (FR-FIT-008, TYRE-330)'
 DO $$
 DECLARE
   shipped jsonb := '{"worn_to_threshold": "Worn to threshold", "damage": "Damage", "irregular_wear": "Irregular wear", "casing_failure": "Casing failure", "vehicle_disposal": "Vehicle disposal", "rotation": "Rotation", "correction": "Correction", "puncture": "Puncture"}';
@@ -15562,7 +15562,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 83k. a fit, a removal and a rotation each hold the lock on every (unit, position) pair they fill or vacate, to the end of the transaction (BR-FIT-002, TYRE-240 F1; two sessions: TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt; as BAC, rolled back)'
+\echo '== 83k. a fit, a removal and a rotation each hold the lock on every (unit, position) pair they fill or vacate, to the end of the transaction (BR-FIT-002, TYRE-240; two sessions: TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -15641,7 +15641,7 @@ BEGIN
   RAISE NOTICE 'PASS  83l a fit, a removal and a rotation at % are refused', p_level;
 END $fn$;
 
-\echo '== 83l. a fit, a removal and a rotation refuse a transaction above READ COMMITTED, whose snapshot the pair lock''s wait cannot refresh (BR-FIT-002, TYRE-240 F7; 83k is the READ COMMITTED control; as BAC, rolled back)'
+\echo '== 83l. a fit, a removal and a rotation refuse a transaction above READ COMMITTED, whose snapshot the pair lock''s wait cannot refresh (BR-FIT-002, TYRE-240; 83k is the READ COMMITTED control; as BAC, rolled back)'
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SELECT pg_temp.t83_above_read_committed('repeatable read');
 ROLLBACK;
@@ -15656,7 +15656,7 @@ DROP FUNCTION pg_temp.t83_tyre(text, app.tyre_state);
 DROP FUNCTION pg_temp.t83_pos(text);
 DROP FUNCTION pg_temp.t83_units();
 
-\echo '== 84. TYRE-243: the stored exception record, its moves, the pass that raises and closes it, and its timeline (FR-EXC-001, 002, 006 to 011, 015, FR-CFG-051, FR-AUD-001, U264, ADR-0027; as BAC, staged cases rolled back)'
+\echo '== 84. TYRE-243: the stored exception record, its moves, the pass that raises and closes it, and its timeline (FR-EXC-001, 002, 006 to 011, 015, FR-CFG-051, FR-AUD-001, ADR-0027; as BAC, staged cases rolled back)'
 
 CREATE FUNCTION pg_temp.t84_record(p_rule text, p_reading uuid) RETURNS uuid
 LANGUAGE sql
@@ -15684,7 +15684,7 @@ BEGIN
   END IF;
 END $fn$;
 
-\echo '== 84a. the shape: the clearance and closure types, the rule''s clearance per fixture tenant, the guard, and the new functions invoker, pinned and run by app_rw alone (TYRE-243 D1, D4, D5; db/CLAUDE.md, Adding a function)'
+\echo '== 84a. the shape: the clearance and closure types, the rule''s clearance per fixture tenant, the guard, and the new functions invoker, pinned and run by app_rw alone (TYRE-243; db/CLAUDE.md, Adding a function)'
 DO $$
 DECLARE got text; t uuid; n int;
   want_rules constant text := 'FR-EXC-020:TREAD_READING,FR-EXC-021:TREAD_READING,FR-EXC-022:PRESSURE_READING,'
@@ -15779,7 +15779,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84e. the moves: each allowed one with its stamps, a system close judged against the facts, and every other change refused by the guard or the grant (FR-EXC-007 to 010, U264 items 2 and 8, TYRE-243 D4; as BAC, rolled back)'
+\echo '== 84e. the moves: each allowed one with its stamps, a system close judged against the facts, and every other change refused by the guard or the grant (FR-EXC-007 to 010, TYRE-243; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -15979,7 +15979,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84f. assignment: controllers, org admins and the unit''s depot managers, active and of this fleet; judged when made (U264 items 1 and 5, TYRE-243 D5; as BAC, rolled back)'
+\echo '== 84f. assignment: controllers, org admins and the unit''s depot managers, active and of this fleet; judged when made (TYRE-243; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -16063,7 +16063,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84q. the app login updates only the move and refresh columns of app.exception (TYRE-243 D4; section 77a''s shape)'
+\echo '== 84q. the app login updates only the move and refresh columns of app.exception (TYRE-243; section 77a''s shape)'
 DO $$
 DECLARE got text; n int;
 BEGIN
@@ -16145,7 +16145,7 @@ SET search_path = app, pg_temp AS $fn$
    WHERE e.tyre_id = md5(p_tyre)::uuid;
 $fn$;
 
-\echo '== 84a. the shape, part B: the two read views carry tenant_id and are invoker; the pass is invoker, pinned and run by app_rw alone (rule 1, check 8b; TYRE-243 D2, D6, D7)'
+\echo '== 84a. the shape, part B: the two read views carry tenant_id and are invoker; the pass is invoker, pinned and run by app_rw alone (rule 1, check 8b; TYRE-243)'
 DO $$
 DECLARE v text;
 BEGIN
@@ -16166,7 +16166,7 @@ BEGIN
   RAISE NOTICE 'PASS  84a two invoker views with tenant_id, and an invoker pass app_rw alone runs';
 END $$;
 
-\echo '== 84e. the moves, part B: a raw CLEARED close must cite the unit''s latest standing sheet, later than the record''s, that read what the rule asks, and is not judged against the rule view, so the next pass raises a condition it falsely closed; a raw repoint meets the guard''s own tests (review 0 F1, review 1 R1-1; spec, lead''s call 18, U266; D2 C4 and C5; as BAC, rolled back)'
+\echo '== 84e. the moves, part B: a raw CLEARED close must cite the unit''s latest standing sheet, later than the record''s, that read what the rule asks, and is not judged against the rule view, so the next pass raises a condition it falsely closed; a raw repoint meets the guard''s own tests (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -16240,7 +16240,7 @@ BEGIN
     format(clear, clean, tread), 'TY030 %that inspection cannot clear this exception%');
   -- The guard does not run the rule view: the next pass raises the condition
   -- again as a new record.
-  PERFORM pg_temp.t84_says('84e CLEARED citing the latest sheet while it breaches (U266)',
+  PERFORM pg_temp.t84_says('84e CLEARED citing the latest sheet while it breaches',
     format(clear, sheet, tread), 'ok');
   PERFORM pg_temp.t84_pass();
   IF pg_temp.t84_of('tyre7') IS DISTINCT FROM 'FR-EXC-020:CLOSED:CLEARED,FR-EXC-020:RAISED:-,FR-EXC-035:CLOSED:CLEARED' THEN
@@ -16261,7 +16261,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84e. the moves, part C: off a voided sheet a record moves only to the unit''s latest standing sheet, and a voided close cannot repoint (review 1 R1-2, R1-3; spec, lead''s call 18; D2 C4; as BAC, rolled back)'
+\echo '== 84e. the moves, part C: off a voided sheet a record moves only to the unit''s latest standing sheet, and a voided close cannot repoint (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -16303,7 +16303,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84b. the fixture''s records are the view''s unresolved rows, raised from the Appendix J sheet by the system (test 1; FR-EXC-001, D10; sections 8 and 59 pin the view)'
+\echo '== 84b. the fixture''s records are the view''s unresolved rows, raised from the Appendix J sheet by the system (FR-EXC-001; sections 8 and 59 pin the view)'
 DO $$
 DECLARE t uuid; n int; got text;
 BEGIN
@@ -16356,7 +16356,7 @@ BEGIN
   RAISE NOTICE 'PASS  84b each fixture tenant''s open records equal its unresolved view rows; BAC holds 19, 11 critical, 9 below the removal threshold';
 END $$;
 
-\echo '== 84c. a pass with nothing to do writes nothing, not even an audit row (test 2; as BAC, rolled back)'
+\echo '== 84c. a pass with nothing to do writes nothing, not even an audit row (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE n0 int; n1 int; u0 timestamptz; u1 timestamptz; got int;
@@ -16374,7 +16374,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84g. the tyre left: a removal, a rotation and a fitment closed with no event each close the record, citing the departure from its own position; a refitted tyre raises nothing from a sheet older than its removal (test 6; FR-EXC-010, D2 C1; as BAC, each case rolled back)'
+\echo '== 84g. the tyre left: a removal, a rotation and a fitment closed with no event each close the record, citing the departure from its own position; a refitted tyre raises nothing from a sheet older than its removal (FR-EXC-010; as BAC, each case rolled back)'
 BEGIN;
 DO $$
 DECLARE ev uuid; n int; got text;
@@ -16504,7 +16504,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84h. a later inspection clears a record by its rule''s clearance, and only the rule it no longer fires (test 7; FR-EXC-010, D1, D2 C5 and C6; as BAC, each case rolled back)'
+\echo '== 84h. a later inspection clears a record by its rule''s clearance, and only the rule it no longer fires (FR-EXC-010; as BAC, each case rolled back)'
 BEGIN;
 DO $$
 DECLARE sheet uuid; got text;
@@ -16589,7 +16589,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84i. a damage record stays open after a clean sheet, closes on a removal, and is not raised again on a refit (test 8; U264 item 3, lead''s call 14; as BAC, each case rolled back)'
+\echo '== 84i. a damage record stays open after a clean sheet, closes on a removal, and is not raised again on a refit (as BAC, each case rolled back)'
 BEGIN;
 DO $$
 DECLARE sheet uuid; got text;
@@ -16636,7 +16636,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84j. a persisting condition refreshes its one record and keeps its state, assignee and raise (test 9; FR-EXC-006, 015; as BAC, rolled back)'
+\echo '== 84j. a persisting condition refreshes its one record and keeps its state, assignee and raise (FR-EXC-006, 015; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE rec uuid; sheet uuid; raised timestamptz; x record; n0 int; n1 int; n int;
@@ -16668,7 +16668,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84j. part B: a pass rewrites last-seen figures a raw statement forged, at the same inspection, NULLs included, and adds no timeline row (review 0 AOA-A; spec, Refresh, lead''s call 18, U266; as BAC, rolled back)'
+\echo '== 84j. part B: a pass rewrites last-seen figures a raw statement forged, at the same inspection, NULLs included, and adds no timeline row (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE forged uuid; nulled uuid; t0 int; t1 int; n0 int; n1 int; n int; seen int := 0; x record;
@@ -16723,7 +16723,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84k. a record closed by hand is not raised again from the same sheet, and is from a newer one (test 10; U264 item 7; as BAC, rolled back)'
+\echo '== 84k. a record closed by hand is not raised again from the same sheet, and is from a newer one (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE rec uuid; before text; n int;
@@ -16748,7 +16748,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84l. a voided sheet closes its records or hands them to the sheet before it (test 11; D2 C4; as BAC, rolled back)'
+\echo '== 84l. a voided sheet closes its records or hands them to the sheet before it (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE ids uuid[]; kept int; voided int; bad int;
@@ -16776,7 +16776,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84m. a rule turned off closes its records, and turned on raises them afresh (test 12; D2 C3; as BAC, rolled back)'
+\echo '== 84m. a rule turned off closes its records, and turned on raises them afresh (as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE n int;
@@ -16796,7 +16796,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84n. the timeline: one row each for raise, acknowledge, assign, action and close, with actor and time; a refresh adds none (test 13; FR-EXC-011, D6; as BAC, rolled back)'
+\echo '== 84n. the timeline: one row each for raise, acknowledge, assign, action and close, with actor and time; a refresh adds none (FR-EXC-011; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE rec uuid; got text; first uuid; n int;
@@ -16827,7 +16827,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84o. app.tyre_holds_position agrees with the view''s resolved_by_fitment on every row with a tyre (test 14; 000045:394-398)'
+\echo '== 84o. app.tyre_holds_position agrees with the view''s resolved_by_fitment on every row with a tyre (000045:394-398)'
 BEGIN;
 DO $$
 DECLARE n int; bad int; t int;
@@ -16852,7 +16852,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84p. a pass bound to one fleet writes nothing in another, and no move reaches another fleet''s record (test 15; rule 1; as BAC and Second Fleet, rolled back)'
+\echo '== 84p. a pass bound to one fleet writes nothing in another, and no move reaches another fleet''s record (rule 1; as BAC and Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -16912,7 +16912,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 84r. the pass with no fleet bound is refused (TYRE-243 D2; rule 1)'
+\echo '== 84r. the pass with no fleet bound is refused (TYRE-243; rule 1)'
 BEGIN;
 DO $$
 BEGIN
@@ -16945,7 +16945,7 @@ DROP FUNCTION pg_temp.t84_sheet(uuid, timestamptz, jsonb);
 DROP FUNCTION pg_temp.t84_says(text, text, text);
 DROP FUNCTION pg_temp.t84_record(text, uuid);
 
-\echo '== 85. TYRE-432: configuration and pressure target rows are written once, one per scope and instant, and never back-dated (U267, U268, FR-CFG-051, FR-VAL-020; as BAC, rolled back)'
+\echo '== 85. TYRE-432: configuration and pressure target rows are written once, one per scope and instant, and never back-dated (FR-CFG-051, FR-VAL-020; as BAC, rolled back)'
 CREATE FUNCTION pg_temp.t85_expect(p_case text, p_sql text, p_want text) RETURNS void
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -17080,7 +17080,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 85e. target_pressure at -infinity over BAC''s four class rows: a size row, a size-and-class row and a tenant-wide row are each refused (U268); another fleet''s is refused by RLS'
+\echo '== 85e. target_pressure at -infinity over BAC''s four class rows: a size row, a size-and-class row and a tenant-wide row are each refused; another fleet''s is refused by RLS'
 BEGIN;
 DO $$
 DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -17107,7 +17107,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 85f. prospective only: a size row for the size BAC''s tyres carry moves no past judgement (U268)'
+\echo '== 85f. prospective only: a size row for the size BAC''s tyres carry moves no past judgement'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -17187,7 +17187,7 @@ BEGIN
 END $$;
 DROP FUNCTION pg_temp.t85_expect(text, text, text);
 
-\echo '== 86. TYRE-152: photographs are written once, held to their reading, kept apart by tenant, and configured per tenant (rule 1, rule 3, NFR-CST-006, FR-CFG-020, U270, U271; rolled back)'
+\echo '== 86. TYRE-152: photographs are written once, held to their reading, kept apart by tenant, and configured per tenant (rule 1, rule 3, NFR-CST-006, FR-CFG-020; rolled back)'
 
 CREATE FUNCTION pg_temp.t86_fk(p_sql text) RETURNS text
 LANGUAGE plpgsql
@@ -17207,7 +17207,7 @@ DECLARE def text; bad text; c text; acl aclitem[];
 BEGIN
   IF has_any_column_privilege(current_user, 'app.photo'::regclass, 'UPDATE')
      OR has_table_privilege(current_user, 'app.photo'::regclass, 'DELETE') THEN
-    RAISE EXCEPTION 'FAIL 86a: the app role read an UPDATE or DELETE right on app.photo, not none (rule 3, U271)';
+    RAISE EXCEPTION 'FAIL 86a: the app role read an UPDATE or DELETE right on app.photo, not none (rule 3)';
   END IF;
   SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
    WHERE g.tgrelid = 'app.photo'::regclass AND g.tgname = 'photo_held_to_its_reading' AND g.tgenabled = 'O';
@@ -17374,7 +17374,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 86d. a raw insert as the app role meets the table''s own rules: the name, the slot, the state, the capturer, the limit and the reading (Lead''s call 18)'
+\echo '== 86d. a raw insert as the app role meets the table''s own rules: the name, the slot, the state, the capturer, the limit and the reading'
 BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -17451,7 +17451,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 86e. the app role neither edits nor deletes a photograph (rule 3, DR-011, U271)'
+\echo '== 86e. the app role neither edits nor deletes a photograph (rule 3, DR-011)'
 BEGIN;
 DO $$
 DECLARE r record; got text;
@@ -17512,7 +17512,7 @@ BEGIN
 END $$;
 DROP FUNCTION pg_temp.t86_fk(text);
 
-\echo '== 87. TYRE-287: one tyre''s history is every entry recorded about it, once each, in a total order, from the view TYRE-320 will read (FR-TYR-015, FR-RPT-030, FR-FIT-009, FR-FIT-016, FR-FIT-022, FR-INS-012, FR-OFF-016, U227, U253; as BAC, staged cases rolled back)'
+\echo '== 87. TYRE-287: one tyre''s history is every entry recorded about it, once each, in a total order, from the view TYRE-320 will read (FR-TYR-015, FR-RPT-030, FR-FIT-009, FR-FIT-016, FR-FIT-022, FR-INS-012, FR-OFF-016; as BAC, staged cases rolled back)'
 
 CREATE FUNCTION pg_temp.t87_pos(p_code text) RETURNS uuid
 LANGUAGE sql
@@ -18106,7 +18106,7 @@ DROP FUNCTION pg_temp.t87_line(jsonb);
 DROP FUNCTION pg_temp.t87_tyre(text, app.tyre_state);
 DROP FUNCTION pg_temp.t87_pos(text);
 
-\echo '== 88. TYRE-109, TYRE-286: tyres fitted per counted unit, one percentage rule, and operating groups kept apart by fleet (FR-TYR-034, FR-VEH-040, BR-VEH-005, U277, rule 1; as BAC, staged cases rolled back)'
+\echo '== 88. TYRE-109, TYRE-286: tyres fitted per counted unit, one percentage rule, and operating groups kept apart by fleet (FR-TYR-034, FR-VEH-040, BR-VEH-005, rule 1; as BAC, staged cases rolled back)'
 
 CREATE FUNCTION pg_temp.t88_line(p_like text) RETURNS text
 LANGUAGE plpgsql
@@ -18296,7 +18296,7 @@ BEGIN
 END $$;
 DROP FUNCTION pg_temp.t88_line(text);
 
-\echo '== 89. TYRE-292: the estate rolls up by operating group to the fleet total, and tags never reach it (FR-RPT-017, FR-VEH-040, FR-VEH-041, FR-VAL-012, U147 B25, rule 1; as BAC, staged cases rolled back)'
+\echo '== 89. TYRE-292: the estate rolls up by operating group to the fleet total, and tags never reach it (FR-RPT-017, FR-VEH-040, FR-VEH-041, FR-VAL-012, rule 1; as BAC, staged cases rolled back)'
 
 CREATE FUNCTION pg_temp.t89_level(p_class text) RETURNS text
 LANGUAGE plpgsql
@@ -18907,7 +18907,7 @@ DROP FUNCTION pg_temp.t91_says(text, text, text);
 DROP FUNCTION pg_temp.t91_pos(text);
 DROP FUNCTION pg_temp.t91_tyre(text, app.tyre_state, uuid);
 
-\echo '== 92. TYRE-448: damage types are tenant configuration, a driver''s tyre report is a server warning that leaves the list by a fitment change or a dismissal with a reason, and FR-EXC-028 names the damage type (FR-INS-024, FR-INS-027, FR-EXC-028, FR-EXC-029, E-57, E-59, U287, rule 1, rule 3, rule 5; as BAC, staged cases rolled back)'
+\echo '== 92. TYRE-448: damage types are tenant configuration, a driver''s tyre report is a server warning that leaves the list by a fitment change or a dismissal with a reason, and FR-EXC-028 names the damage type (FR-INS-024, FR-INS-027, FR-EXC-028, FR-EXC-029, E-57, E-59, rule 1, rule 3, rule 5; as BAC, staged cases rolled back)'
 
 CREATE FUNCTION pg_temp.t92_says(p_case text, p_sql text, p_want text) RETURNS void
 LANGUAGE plpgsql
@@ -18920,7 +18920,7 @@ BEGIN
   END IF;
 END $fn$;
 
-\echo '== 92a. each fixture tenant holds damage_types once, at -infinity, at the default list (E-57, U287 item 4(a))'
+\echo '== 92a. each fixture tenant holds damage_types once, at -infinity, at the default list (E-57)'
 BEGIN;
 DO $$
 DECLARE t uuid; n int; v jsonb;
@@ -19802,7 +19802,7 @@ BEGIN
   RAISE NOTICE 'PASS  94a the new routines are invoker, pinned and run by app_rw alone, only a horse, rigid or light unit has an odometer, and the horizon lock is an enabled invoker trigger on app.tenant';
 END $$;
 
-\echo '== 94b. app.import_csv_records reads RFC 4180: a byte-order mark, CRLF, quoted commas, doubled quotes and line breaks, blank records skipped, and each fault on its own record (spec D1)'
+\echo '== 94b. app.import_csv_records reads RFC 4180: a byte-order mark, CRLF, quoted commas, doubled quotes and line breaks, blank records skipped, and each fault on its own record'
 DO $$
 DECLARE c record; got text;
 BEGIN
@@ -19831,7 +19831,7 @@ BEGIN
   RAISE NOTICE 'PASS  94b app.import_csv_records reads RFC 4180 records with their starting lines, skips blank ones and flags each fault on its own record';
 END $$;
 
-\echo '== 94c. a fleet with no history horizon refuses the whole file, and no bound fleet raises TY038 (spec D2 item 3; as BAC)'
+\echo '== 94c. a fleet with no history horizon refuses the whole file, and no bound fleet raises TY038 (as BAC)'
 DO $$
 DECLARE got text;
 BEGIN
@@ -19971,7 +19971,7 @@ END $$;
 DROP FUNCTION pg_temp.t94_csv(text);
 DROP FUNCTION pg_temp.t94_says(text, text, text);
 
-\echo '== 95. TYRE-322 R1: every write to a unit''s odometer history writes the unit''s row before its order is checked, so two writers on one unit queue (BR-INS-002, DR-018, U295, TYRE-505; the two-session proof is TestOdometerWritersOnOneUnitRunOneAtATime)'
+\echo '== 95. TYRE-322 R1: every write to a unit''s odometer history writes the unit''s row before its order is checked, so two writers on one unit queue (BR-INS-002, DR-018, TYRE-505; the two-session proof is TestOdometerWritersOnOneUnitRunOneAtATime)'
 
 \echo '== 95a. the queue is an enabled invoker trigger that fires before odometer_plausibility, for every insert and update'
 DO $$
@@ -20030,7 +20030,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96. TYRE-509: one rule for where an odometer reading may fall, asked by the trigger, the import, manual entry and the capture read, and FR-INS-035''s cohort as a view (FR-INS-020, FR-INS-032, FR-INS-033, FR-INS-035, BR-INS-002, DR-020, FR-CFG-051, U310, U311, rules 1, 3 and 5; 005 P50 to P55 hold what needs a staged setting or history)'
+\echo '== 96. TYRE-509: one rule for where an odometer reading may fall, asked by the trigger, the import, manual entry and the capture read, and FR-INS-035''s cohort as a view (FR-INS-020, FR-INS-032, FR-INS-033, FR-INS-035, BR-INS-002, DR-020, FR-CFG-051, rules 1, 3 and 5; 005 P50 to P55 hold what needs a staged setting or history)'
 
 \echo '== 96a. each fixture tenant holds odometer_rate_window_days once, at -infinity, reading 90 (FR-INS-020, rule 5)'
 BEGIN;
@@ -20143,7 +20143,7 @@ BEGIN
   RAISE NOTICE 'PASS  96b the new routines are invoker, pinned and run by app_rw alone, and only a whole number reads as one';
 END $$;
 
-\echo '== 96c. app.odometer_bounds and app.capture_odometer over a unit''s history: the floor is the latest day''s highest reading, its own day included, the climb base the highest on the latest day before, and the rate and projection the window''s (FR-INS-020, FR-INS-032, FR-INS-033, DR-020, U310, U311, rule 1; as BAC, then Second Fleet, rolled back)'
+\echo '== 96c. app.odometer_bounds and app.capture_odometer over a unit''s history: the floor is the latest day''s highest reading, its own day included, the climb base the highest on the latest day before, and the rate and projection the window''s (FR-INS-020, FR-INS-032, FR-INS-033, DR-020, rule 1; as BAC, then Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20276,7 +20276,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96e. the trigger refuses exactly what app.odometer_fit classifies: below the floor, its own day included, above the next day''s lowest, a climb from the tied day''s highest, and a climb to the next day''s highest, whatever order the readings arrive in (DR-020, BR-INS-002, U310, U311 as amended; as BAC, rolled back)'
+\echo '== 96e. the trigger refuses exactly what app.odometer_fit classifies: below the floor, its own day included, above the next day''s lowest, a climb from the tied day''s highest, and a climb to the next day''s highest, whatever order the readings arrive in (DR-020, BR-INS-002; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20314,7 +20314,7 @@ BEGIN
 
   FOR c IN SELECT * FROM (VALUES
     ('tie next day',             b_, u - 2,  100500::bigint, 'BELOW/TY001'),
-    ('U310 own day',             b_, u - 3,  100500, 'BELOW/TY001'),
+    ('below on its own day',     b_, u - 3,  100500, 'BELOW/TY001'),
     ('own day above',            b_, u - 3,  101200, '-/ok'),
     ('round 2',                  r_, u - 2,  101800, '-/ok'),
     ('next climb',               a_, u - 11, 115000, 'NEXT_CLIMB/TY002'),
@@ -20359,7 +20359,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96f. an inspection whose odometer the trigger refuses is still written, with the odometer kept on its DR-020 warning: a second writer below the day''s reading, and a late outbox submit that leaves a later reading an implausible climb (FR-INS-020, DR-020, U310; as BAC, rolled back)'
+\echo '== 96f. an inspection whose odometer the trigger refuses is still written, with the odometer kept on its DR-020 warning: a second writer below the day''s reading, and a late outbox submit that leaves a later reading an implausible climb (FR-INS-020, DR-020; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20503,7 +20503,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96h. a reading near bigint''s top leaves every later read and write classified, not raising 22003: no maximum or projection beyond bigint is served, and a submit still writes its inspection and reading (FR-INS-020, FR-INS-033, DR-020, review 0''s B1; as BAC, rolled back)'
+\echo '== 96h. a reading near bigint''s top leaves every later read and write classified, not raising 22003: no maximum or projection beyond bigint is served, and a submit still writes its inspection and reading (FR-INS-020, FR-INS-033, DR-020; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20556,7 +20556,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96i. the served projection never exceeds the served maximum, so the phone is not warned about its own pre-fill: a window whose first day holds a spread pair runs faster than the ceiling, and the projection is capped (FR-INS-020, FR-INS-033, DR-020, review 0''s R2; as BAC, rolled back)'
+\echo '== 96i. the served projection never exceeds the served maximum, so the phone is not warned about its own pre-fill: a window whose first day holds a spread pair runs faster than the ceiling, and the projection is capped (FR-INS-020, FR-INS-033, DR-020; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20585,7 +20585,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96j. on a day before a unit''s later reading, as a resumed draft reads it, the served projection is one the trigger accepts: capped at the next day''s lowest, and none where the next day''s highest is out of reach (FR-INS-020, DR-020, U311, review 1''s C1; as BAC, rolled back)'
+\echo '== 96j. on a day before a unit''s later reading, as a resumed draft reads it, the served projection is one the trigger accepts: capped at the next day''s lowest, and none where the next day''s highest is out of reach (FR-INS-020, DR-020; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20629,7 +20629,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 96k. no projection is served at or below the last reading, so a reading is never offered as itself: a standing unit and a rate that rounds to no distance; P55 stages a ceiling of zero or below (FR-INS-020, review 1''s C2; as BAC, rolled back)'
+\echo '== 96k. no projection is served at or below the last reading, so a reading is never offered as itself: a standing unit and a rate that rounds to no distance; P55 stages a ceiling of zero or below (FR-INS-020; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
