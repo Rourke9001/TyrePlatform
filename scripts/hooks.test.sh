@@ -33,25 +33,35 @@ fi
 
 # The Atlassian connector's name is set in the owner's account, not here, and a
 # tools line with an old name loses Jira without a word (TYRE-481, TYRE-513).
-# This proves only that .claude agrees with itself. A git failure gives no name
-# and fails too.
-servers=$(git -C "$root" grep -hoE 'mcp__claude_ai_Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u)
-if [ "$(printf '%s\n' "$servers" | grep -c .)" = 1 ]; then echo "PASS: everything under .claude names one Atlassian connector, $servers"; else
+# A cloud session names it mcp__Atlassian__, the desktop mcp__claude_ai_Atlassian__,
+# and .claude names no third. This proves only that .claude agrees with itself.
+# A git failure gives no name and fails too.
+servers=$(git -C "$root" grep -hoE 'mcp__(claude_ai_)?Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u | xargs)
+if [ "$servers" = "mcp__Atlassian__ mcp__claude_ai_Atlassian__" ]; then echo "PASS: .claude names the desktop and the cloud connector, and no other"; else
   echo "FAIL: .claude names these Atlassian connectors: ${servers:-none}"; fails=$((fails + 1)); fi
 # executeWrite runs any write the connector has, so it is left to ask. A rule
 # for the whole connector would allow it too (TYRE-481).
-write_rule='any(test("Atlassian") and (test("^mcp__claude_ai_Atlassian[A-Za-z_]*__[A-Za-z]+$") | not) or test("__execute(Write|Destructive)$"))'
-for rules in '["mcp__claude_ai_Atlassian"]' '["mcp__claude_ai_Atlassian__*"]' '["mcp__claude_ai_Atlassian__executeWrite"]'; do
+write_rule='any(test("Atlassian") and (test("^mcp__(claude_ai_)?Atlassian[A-Za-z_]*__[A-Za-z]+$") | not) or test("__execute(Write|Destructive)$"))'
+for rules in '["mcp__claude_ai_Atlassian"]' '["mcp__claude_ai_Atlassian__*"]' '["mcp__claude_ai_Atlassian__executeWrite"]' \
+  '["mcp__Atlassian"]' '["mcp__Atlassian__*"]' '["mcp__Atlassian__executeDestructive"]'; do
   if jq -e "$write_rule" <<<"$rules" >/dev/null; then echo "PASS: the connector check catches $rules"; else
     echo "FAIL: the connector check misses $rules"; fails=$((fails + 1)); fi
 done
+if jq -e '.permissions.allow | any(test("^mcp__Atlassian__"))' "$root/.claude/settings.json" >/dev/null; then
+  echo "FAIL: settings.json allows the cloud connector, whose session ignores the list"; fails=$((fails + 1)); else
+  echo "PASS: settings.json names only the desktop connector"; fi
 if jq -e ".permissions.allow | $write_rule" "$root/.claude/settings.json" >/dev/null; then
   echo "FAIL: settings.json allows the connector's executeWrite or executeDestructive"; fails=$((fails + 1)); else
   echo "PASS: settings.json leaves the connector's executeWrite to ask"; fi
-want_tools="getJiraIssue listJiraIssueComments searchConfluence getConfluenceContent"
-got_tools=$(grep -m1 '^tools: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r' | grep -oE '[A-Za-z]+(,|$)' | tr -d ',' | tail -n 4 | xargs)
-if [ "$got_tools" = "$want_tools" ]; then echo "PASS: plan-red-team can read Jira and Confluence"; else
-  echo "FAIL: plan-red-team's last four tools are '$got_tools'"; fails=$((fails + 1)); fi
+tools_line=$(grep -m1 '^tools: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')
+lacking=$fails
+for server in mcp__claude_ai_Atlassian__ mcp__Atlassian__; do
+  for tool in getJiraIssue listJiraIssueComments searchConfluence getConfluenceContent; do
+    if [[ "$tools_line" =~ (^|[ ,])$server$tool(,|$) ]]; then :; else
+      echo "FAIL: plan-red-team's tools lack $server$tool"; fails=$((fails + 1)); fi
+  done
+done
+[ "$fails" -ne "$lacking" ] || echo "PASS: plan-red-team can read Jira and Confluence under both names"
 # Effort sets how much the agent thinks and how many tool calls it makes. The
 # line outranks the level of the session that starts the agent, so the level
 # does not depend on the caller (TYRE-484). The red team and the three

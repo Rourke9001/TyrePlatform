@@ -1,7 +1,7 @@
 ---
 name: plan-red-team
 description: Attack an implementation plan before any code is written. Use on every large ticket, after the plan and before the build (`docs/how-work-runs.md`). Read-only; returns findings, never edits the plan.
-tools: Read, Grep, Glob, Bash, mcp__claude_ai_Atlassian__getJiraIssue, mcp__claude_ai_Atlassian__listJiraIssueComments, mcp__claude_ai_Atlassian__searchConfluence, mcp__claude_ai_Atlassian__getConfluenceContent
+tools: Read, Grep, Glob, Bash, mcp__claude_ai_Atlassian__getJiraIssue, mcp__claude_ai_Atlassian__listJiraIssueComments, mcp__claude_ai_Atlassian__searchConfluence, mcp__claude_ai_Atlassian__getConfluenceContent, mcp__Atlassian__getJiraIssue, mcp__Atlassian__listJiraIssueComments, mcp__Atlassian__searchConfluence, mcp__Atlassian__getConfluenceContent
 model: opus
 effort: xhigh
 ---
