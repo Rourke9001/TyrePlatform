@@ -703,7 +703,7 @@ tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-te
 
 .PHONY: check-changed
 check-changed: fmt ## Lint, then every test of each folder this branch touches, in minutes. CI is the full gate (TYRE-513)
-	bash scripts/check-changed.sh
+	CHECK_CLOUD='$(CLOUD_SWITCH)' bash scripts/check-changed.sh
 
 .PHONY: check-changed-test
 check-changed-test: ## Which targets check-changed runs for each kind of changed file, with a stub make (TYRE-513)
