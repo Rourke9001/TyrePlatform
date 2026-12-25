@@ -37,7 +37,7 @@ runbook adds the position columns.
   ```
 
   Expect `app_login | f`. Anything else: quit, and check `database-url` as
-  `environment-release.md` bring-up step 2 does.
+  `environment-release.md`, Each release, step 3 does.
 - Locally, `make import-odometer T=<tenant id> F=<file>` runs steps 1 and 3
   from a file on your machine and writes nothing. `COMMIT=1` runs step 5
   instead, in the same transaction, and exits non-zero, writing nothing, if

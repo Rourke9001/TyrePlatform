@@ -37,7 +37,7 @@ platform catalogue, so step 2 below inserts 0 for it.
   ```
 
   Expect `app_login | f`. Anything else: quit, and check `database-url` as
-  `environment-release.md` bring-up step 2 does.
+  `environment-release.md`, Each release, step 3 does.
 - Locally, `make db-shell` opens psql as `app_login` for steps 1 and 2, and
   `make provision-catalogue T=<tenant id> F=<file>` runs step 3 from a file
   on your machine, in one transaction, printing the fleet's name and the

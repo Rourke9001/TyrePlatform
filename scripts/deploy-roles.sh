@@ -12,7 +12,7 @@ case "$target" in staging | prod) ;; *) usage ;; esac
 rg=rg-tyre-$target
 api_name=id-tyre-api-$target
 
-pointer='(runbook: docs/runbooks/environment-release.md, One-time bring-up: staging, step 4)'
+pointer='(runbook: docs/runbooks/environment-release.md, The platform template)'
 failed=0
 flag() {
   echo "::error::deploy-roles rule $1: $2 $pointer"

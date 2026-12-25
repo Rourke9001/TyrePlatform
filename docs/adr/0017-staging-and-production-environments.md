@@ -17,6 +17,7 @@
 - **Two kinds of template.** The pipeline applies the app and migration templates on a
   deploy. The platform template holds the roles, Postgres and the vaults. It is applied by
   hand, in a session the owner is present in, and never by CI.
+  `docs/runbooks/environment-release.md` says which steps are the owner's alone.
 - **Separate identities.** Each environment's deploy identity can change its own resource
   group only. Production's can also pull images from the registry in staging's group.
   Neither has a right to set the database admin's password, read storage keys or grant a

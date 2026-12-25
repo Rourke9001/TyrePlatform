@@ -375,14 +375,14 @@ and its cohort is `app.v_cohort_wear_rate` (TYRE-509).
 | Local | docker-compose Postgres 16 on :5433. Same major version as production so RLS and `security_invoker` behave identically. |
 | CI | GitHub Actions. Ephemeral Postgres service container. The verification suite is the gate. |
 | Staging | Deploys from `develop` through CI's `deploy-staging` job, which calls `.github/workflows/deploy.yml` with `target` staging. The deploy migrates through `caj-migrate-staging` first (ADR-0028). The gate is `scripts/deploy-gate.sh` (ADR-0017). |
-| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod, which migrates through `caj-migrate-prod` first (ADR-0028). `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). It was brought up on 20 Oct 2026 (`docs/runbooks/environment-release.md`, Production bring-up). |
+| Production | Deploys from `main` through CI's `deploy-prod` job, the same workflow with `target` prod, which migrates through `caj-migrate-prod` first (ADR-0028). `scripts/deploy-guard.sh` refuses a commit not on `develop` and an image staging did not pass (ADR-0017). It was brought up on 20 Oct 2026 (`docs/runbooks/environment-bring-up.md`). |
 
 Each environment runs `caj-daily-<env>`, a Container Apps job on the API's
 image (`api job daily`), at 22:15 UTC. It connects as `app_job`, lists the
 ACTIVE tenants through `app.active_tenant_ids()`, and runs each tenant's
 daily steps in one transaction bound to that tenant. An alert on the
 absence of its `daily_job_succeeded` line emails the owner (ADR-0025,
-`docs/runbooks/environment-release.md`, The daily job).
+`docs/runbooks/environment-release.md`, Read the logs).
 
 ## Observability (TYRE-507)
 
@@ -416,8 +416,8 @@ transaction's 500 lines (`actor setup failed`, `actor transaction failed`)
 carry no personal information: such a 500 is named by its SQLSTATE or Go
 type and its route, never the error's text (NFR-PRV-007). The refusal
 lines carry the client address and the identity FR-AUD-004 records, which
-the request id now joins to the request line. `docs/runbooks/environment-release.md`, The API
-error alert, holds the checks and the read.
+the request id now joins to the request line. `docs/runbooks/environment-release.md`,
+Read the logs, holds the queries.
 
 ## Decision record index
 
