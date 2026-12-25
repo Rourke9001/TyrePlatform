@@ -23,7 +23,7 @@ for marker in X-Tenant-ID X-User-ID PHOTO_STORE_DIR; do
     exit 1
   fi
   if found "$marker" "$release"; then
-    echo "the release binary contains $marker, which belongs to a devheader build only (U103, TYRE-152)" >&2
+    echo "the release binary contains $marker, which belongs to a devheader build only" >&2
     exit 1
   fi
 done

@@ -170,7 +170,7 @@ func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var trailerTask unitTaskRow
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &trailerTask))
-	require.Equal(t, driver.String(), *trailerTask.ResponsibleUserID, "the horse's driver takes the trailer's task (U4)")
+	require.Equal(t, driver.String(), *trailerTask.ResponsibleUserID, "the horse's driver takes the trailer's task")
 
 	rec = get(t, h, "/api/my/tasks", tenantID.String(), driver.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

@@ -1,5 +1,5 @@
 {
-  "_comment": "The refusal-code registry (ADR-0012, TYRE-153, TYRE-212, TYRE-191 F2). Every wire code writeError can emit, and every TY code app schema functions raise (whether or not it reaches the wire), lives here once. Three tests hold this file to account: TestRefusalCodesRegistryCoversGoWireVocabulary (api, this package) and TestEveryTYCodeRaisedInSchemaIsRegistered (api, this package, needs TEST_ADMIN_DATABASE_URL) check it from the Go and database sides; web/lint/refusal.test.ts checks it from the TypeScript side. A code missing here fails at least one of the three. httpStatus is null for a TY code no route can reach (ADR-0012, decision 2). TY001 and TY002 are among them, because app.submit_inspection and app.record_odometer_reading trap both. raisedBy names the live function(s); a wrapper that only calls another function (app.create_combination calling app.create_combination_at) is not listed, only the function whose body contains the RAISE.",
+  "_comment": "The refusal-code registry (ADR-0012): every code the API can put on the wire, and every TY code a function in schema app raises, reachable or not. Tests on the Go, database and TypeScript sides fail on a code missing here. httpStatus is null for a TY code that no route can reach. raisedBy names each function whose own body holds the RAISE, never a wrapper that only calls one.",
   "unauthorized": {
     "source": "go",
     "httpStatus": 401,
@@ -68,17 +68,17 @@
   "photo_too_large": {
     "source": "go",
     "httpStatus": 413,
-    "meaning": "a photograph upload whose body is larger than 1 MiB (TYRE-152, Lead's call 11)"
+    "meaning": "a photograph upload whose body is larger than 1 MiB (TYRE-152)"
   },
   "photo_not_jpeg": {
     "source": "go",
     "httpStatus": 415,
-    "meaning": "a photograph upload whose body does not begin with a JPEG's start of image, an empty body included; judged by the bytes, never the Content-Type sent (TYRE-152, spec D4)"
+    "meaning": "a photograph upload whose body does not begin with a JPEG's start of image, an empty body included; judged by the bytes, never the Content-Type sent (TYRE-152)"
   },
   "photo_store_unavailable": {
     "source": "go",
     "httpStatus": 503,
-    "meaning": "the photograph store cannot be written or read right now: none configured, the store refused or failed, or the replica's upload slots are all in use; the phone retries (TYRE-152, D4's rider)"
+    "meaning": "the photograph store cannot be written or read right now: none configured, the store refused or failed, or the replica's upload slots are all in use; the phone retries (TYRE-152)"
   },
   "conflict": {
     "source": "go",
@@ -207,7 +207,7 @@
   "TY011": {
     "source": "db",
     "httpStatus": 422,
-    "meaning": "a receive refused by app.receive_tyres: a received date after the tenant's today (FR-TYR-040 as amended by TYRE-418; TYRE-175), the display-code policy (D12), a quantity outside 1 to 200, a missing size, pattern or new tread, a new tread outside 0 to app.max_tread_mm(), an inactive size, pattern or brand (a pattern's own brand included), a retread-only pattern, a brand the pattern does not belong to, a new tread at or below the removal threshold, a price with no cost source or with UNKNOWN, a cost source other than UNKNOWN with no price (TYRE-318, U128), a price with no removal threshold in force (U129), a rate past what rand_per_mm's numeric(12,4) carries (TYRE-421), an invoice number with any price but an invoice price, a price list estimate that is not the list's figure or has no list entry in force on the received date (FR-CFG-041, TYRE-283), a NaN or negative price (X12), or a depot that is not an active depot or store of the fleet, or none while it has one (B39, TYRE-450)",
+    "meaning": "a receive refused by app.receive_tyres: a received date after the tenant's today (FR-TYR-040 as amended by TYRE-418; TYRE-175), the display-code policy (D12), a quantity outside 1 to 200, a missing size, pattern or new tread, a new tread outside 0 to app.max_tread_mm(), an inactive size, pattern or brand (a pattern's own brand included), a retread-only pattern, a brand the pattern does not belong to, a new tread at or below the removal threshold, a price with no cost source or with UNKNOWN, a cost source other than UNKNOWN with no price (TYRE-318), a price with no removal threshold in force, a rate past what rand_per_mm's numeric(12,4) carries (TYRE-421), an invoice number with any price but an invoice price, a price list estimate that is not the list's figure or has no list entry in force on the received date (FR-CFG-041, TYRE-283), a NaN or negative price, or a depot that is not an active depot or store of the fleet, or none while it has one (TYRE-450)",
     "raisedBy": ["app.receive_tyres"]
   },
   "TY012": {
@@ -251,13 +251,13 @@
   "TY013": {
     "source": "db",
     "httpStatus": 422,
-    "meaning": "a cost entry refused: a tyre received on a receipt, whose price is recorded on the receipt (TYRE-283), already recorded, not a non-negative amount, a price with UNKNOWN as its source (U128, TYRE-422), or a cost the threshold in force cannot rate (U129), or a rate past what rand_per_mm's numeric(12,4) carries (TYRE-421)",
+    "meaning": "a cost entry refused: a tyre received on a receipt, whose price is recorded on the receipt (TYRE-283), already recorded, not a non-negative amount, a price with UNKNOWN as its source (TYRE-422), or a cost the threshold in force cannot rate, or a rate past what rand_per_mm's numeric(12,4) carries (TYRE-421)",
     "raisedBy": ["app.costed_rand_per_mm", "app.set_tyre_cost"]
   },
   "TY014": {
     "source": "db",
     "httpStatus": 422,
-    "meaning": "a fitment write refused: a closed row is frozen entire, and an open row's removal columns may only move together (rule 3, FR-FIT-014/015, CR-004); or a retread return's pattern that is not an active retread pattern of the fleet (U225, TYRE-102); or a movement given a day and an instant together, a later day, or an earlier day with no reason (FR-FIT-016, TYRE-240); or a dispatch, return or transfer naming a depot that is missing, another fleet's, inactive, of the wrong type, or the tyre's own (TYRE-100)",
+    "meaning": "a fitment write refused: a closed row is frozen entire, and an open row's removal columns may only move together (rule 3, FR-FIT-014/015, CR-004); or a retread return's pattern that is not an active retread pattern of the fleet (TYRE-102); or a movement given a day and an instant together, a later day, or an earlier day with no reason (FR-FIT-016, TYRE-240); or a dispatch, return or transfer naming a depot that is missing, another fleet's, inactive, of the wrong type, or the tyre's own (TYRE-100)",
     "raisedBy": [
       "app.backdate_reason_ok",
       "app.dispatch_tyre",
@@ -337,7 +337,7 @@
   "TY023": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a threshold policy, configuration or target_pressure row edited, or dated before the transaction that writes it; the one earlier instant allowed is a first row at -infinity under its table's rule (U69, U70, U268, FR-CFG-051)",
+    "meaning": "a threshold policy, configuration or target_pressure row edited, or dated before the transaction that writes it; the one earlier instant allowed is a first row at -infinity under its table's rule (FR-CFG-051)",
     "note": "no route writes app.threshold_policy, app.configuration or app.target_pressure",
     "raisedBy": [
       "app.threshold_policy_is_written_once",
@@ -351,7 +351,7 @@
   "TY024": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a tenant's catalogue file refused by app.provision_catalogue, naming the section, the row and the reason: a key repeated inside one object of the file's text, no tenant bound or one that does not exist, a payload that is not one object of known sections, a section that is not a list, a row that is not an object or names an unknown field, a required field missing, a name that is not a string or is empty or padded, a construction or applies_to outside its set, a name the fleet already has or the file repeats, a size or brand the fleet does not have, an amount that is a JSON number, negative, past two decimal places or above 9999999999.99, an effective_from that is not a YYYY-MM-DD date, an estimate or price that repeats or already exists for its size, brand and date, or an estimate dated before the current UTC day for a size that already has one or that the fleet holds a tyre of (TYRE-369, U135)",
+    "meaning": "a tenant's catalogue file refused by app.provision_catalogue, naming the section, the row and the reason: a key repeated inside one object of the file's text, no tenant bound or one that does not exist, a payload that is not one object of known sections, a section that is not a list, a row that is not an object or names an unknown field, a required field missing, a name that is not a string or is empty or padded, a construction or applies_to outside its set, a name the fleet already has or the file repeats, a size or brand the fleet does not have, an amount that is a JSON number, negative, past two decimal places or above 9999999999.99, an effective_from that is not a YYYY-MM-DD date, an estimate or price that repeats or already exists for its size, brand and date, or an estimate dated before the current UTC day for a size that already has one or that the fleet holds a tyre of (TYRE-369)",
     "note": "no route loads a catalogue file; make provision-catalogue and docs/runbooks/provision-a-tenant-catalogue.md do",
     "raisedBy": [
       "app.catalogue_file_date",
@@ -365,7 +365,7 @@
   "TY025": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a platform catalogue seed refused by app.seed_tenant_catalogue: no tenant bound or one that does not exist, or a platform entry whose name the fleet already holds as a row of its own, which a seed never adopts (FR-CFG-005, TYRE-369 D4)",
+    "meaning": "a platform catalogue seed refused by app.seed_tenant_catalogue: no tenant bound or one that does not exist, or a platform entry whose name the fleet already holds as a row of its own, which a seed never adopts (FR-CFG-005, TYRE-369)",
     "note": "no route seeds a catalogue; docs/runbooks/provision-a-tenant-catalogue.md does",
     "raisedBy": ["app.seed_tenant_catalogue"]
   },
@@ -384,7 +384,7 @@
   "TY027": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a consent record refused: by app.record_consent for no tenant bound or one that does not exist, a purpose outside SERVICE_DELIVERY and ANONYMISED_BENCHMARKING, no granted or withdrawn, a notice version missing or blank, no time given, a time after now, or a time not after the purpose's latest record (U144); or by the written-once trigger for any UPDATE of a recorded row, from any role (FR-TEN-022, OR-LEG-005, TYRE-283); or by tenant_consent_not_future_dated for a row dated after now, from any role (TYRE-99)",
+    "meaning": "a consent record refused: by app.record_consent for no tenant bound or one that does not exist, a purpose outside SERVICE_DELIVERY and ANONYMISED_BENCHMARKING, no granted or withdrawn, a notice version missing or blank, no time given, a time after now, or a time not after the purpose's latest record; or by the written-once trigger for any UPDATE of a recorded row, from any role (FR-TEN-022, OR-LEG-005, TYRE-283); or by tenant_consent_not_future_dated for a row dated after now, from any role (TYRE-99)",
     "note": "no route writes consent; make record-consent, provision_tenant.py and docs/runbooks/provision-a-tenant.md do",
     "raisedBy": [
       "app.record_consent",
@@ -395,7 +395,7 @@
   "TY028": {
     "source": "db",
     "httpStatus": 422,
-    "meaning": "a trip write refused: started on a trailer, a retired unit or for an inactive driver, an added unit that is not a free trailer, a due inspection not done on a unit the trip would cover (U148), a trip already ended or ended at any instant but now, a start or end that lost a race, or an edit to a trip other than its end (TYRE-326)",
+    "meaning": "a trip write refused: started on a trailer, a retired unit or for an inactive driver, an added unit that is not a free trailer, a due inspection not done on a unit the trip would cover, a trip already ended or ended at any instant but now, a start or end that lost a race, or an edit to a trip other than its end (TYRE-326)",
     "raisedBy": ["app.end_trip", "app.start_trip", "app.trip_is_ended_once"]
   },
   "TY029": {
@@ -420,7 +420,7 @@
   "TY031": {
     "source": "db",
     "httpStatus": 422,
-    "meaning": "an exception assigned to a user who is not a controller, an org admin or a depot manager of the unit's home depot, or not active (TYRE-243, U264 item 1)",
+    "meaning": "an exception assigned to a user who is not a controller, an org admin or a depot manager of the unit's home depot, or not active (TYRE-243)",
     "raisedBy": ["app.exception_moves_once"]
   },
   "TY032": {
@@ -444,14 +444,14 @@
   "TY035": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a photograph's record edited, from any role; it is written once (DR-011, U271, TYRE-152)",
+    "meaning": "a photograph's record edited, from any role; it is written once (DR-011, TYRE-152)",
     "note": "the app role holds no UPDATE on app.photo and no route edits one",
     "raisedBy": ["app.photo_is_written_once"]
   },
   "TY036": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a retread job changed after its return, an open job's dispatch (its tyre, sent day, retreader or creation) changed, or a return written onto an open job with no RETURNED or SCRAPPED event citing it in the same transaction, with its tyre still at the retreader, or with no casing valuation citing it, from any role; a returned job is final and an open one changes only in its return's columns (rule 3, U275, U276, TYRE-287)",
+    "meaning": "a retread job changed after its return, an open job's dispatch (its tyre, sent day, retreader or creation) changed, or a return written onto an open job with no RETURNED or SCRAPPED event citing it in the same transaction, with its tyre still at the retreader, or with no casing valuation citing it, from any role; a returned job is final and an open one changes only in its return's columns (rule 3, TYRE-287)",
     "note": "app.log_retread_return answers a returned job with TY012 before it writes, and no other route updates a job",
     "raisedBy": ["app.retread_job_returns_once"]
   },

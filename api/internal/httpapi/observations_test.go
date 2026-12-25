@@ -341,7 +341,7 @@ func TestObservationSurfaceIsDepotScoped(t *testing.T) {
 	require.Equal(t, http.StatusOK, reach.Code, reach.Body.String())
 	var result applyResult
 	require.NoError(t, json.Unmarshal(reach.Body.Bytes(), &result))
-	require.Nil(t, result.ResultingRigID, "the motive alone ends the rig and opens none (U10)")
+	require.Nil(t, result.ResultingRigID, "the motive alone ends the rig and opens none")
 	require.False(t, rigIsOpen(t, ctx, admin, elsewhereRig))
 }
 

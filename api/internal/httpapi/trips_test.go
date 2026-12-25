@@ -550,7 +550,7 @@ func TestTripBlockersStayInScope(t *testing.T) {
 		require.Empty(t, read(actor, mine, away), "%s naming another depot's horse", name)
 		require.Empty(t, read(actor, mine, towed), "%s naming a trailer another truck tows", name)
 		require.Equal(t, []string{freeTask}, read(actor, mine, free),
-			"%s naming a free trailer elsewhere, judged through the motive (spec, Depot scope)", name)
+			"%s naming a free trailer elsewhere, judged through the motive", name)
 	}
 
 	rec := post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(mine, driver, away))

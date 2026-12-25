@@ -324,7 +324,7 @@ func TestUnitInspectionReadsAreDepotScoped(t *testing.T) {
 	insp := plantRigInspection(t, ctx, admin, f, time.Now().Add(-24*time.Hour), true)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	t.Run("the controller reads the horse's id and odometer on the trailer's row (U249)", func(t *testing.T) {
+	t.Run("the controller reads the horse's id and odometer on the trailer's row", func(t *testing.T) {
 		page := listUnitInspectionsAs(t, h, inspectionsPath(f.Trailer), f.Tenant, f.Controller)
 		require.Len(t, page.Inspections, 1)
 		row := page.Inspections[0]
