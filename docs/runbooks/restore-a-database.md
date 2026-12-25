@@ -1,19 +1,16 @@
 # Restore a database
 
-The owner's runbook for restoring an environment's Postgres from its backups
-(NFR-BAK-004, NFR-BAK-005; TYRE-321). It was first run as a rehearsal on 3 Nov
-2026; the timings and findings below are from that run. Every `az` write here
-is the owner's. CI never runs these.
+How to restore an environment's Postgres from its backups (NFR-BAK-004, NFR-BAK-005). It was
+rehearsed on staging on 3 Nov 2026, and the timings are from that run. `environment-release.md`,
+Who runs what, says who may do it: on production, only the owner.
 
-Run every block in Git Bash, in one shell. The first block exports
-`MSYS_NO_PATHCONV=1`, because Git Bash otherwise rewrites the
-`/subscriptions/...` arguments into Windows paths. A restore never writes to
-its source: it creates a new server, and the source keeps running.
+Run every block in Git Bash, in one shell. A restore never writes to its source. It makes a new
+server, and the source keeps running.
 
 ## Before anything
 
 ```bash
-export MSYS_NO_PATHCONV=1
+export MSYS_NO_PATHCONV=1   # or Git Bash rewrites /subscriptions/...
 az login --tenant 9688ca2b-20f0-45ba-a560-11b5cfbde338
 az account show --query "{subscription:id, tenant:tenantId}" -o table
 ENV=staging   # or prod
@@ -36,8 +33,8 @@ az group create -n $TRG -l southafricanorth --tags purpose=restore-rehearsal -o 
 (`TRG=$RG`) under a new name, and then the API and the daily job have to
 be pointed at the new server: `database-url` and `job-database-url` in
 `kv-tyre-api-$ENV` name the server, and the restored server keeps
-`app_login` and `app_job` and their passwords (TYRE-371). That cutover has
-not been rehearsed.
+`app_login` and `app_job` and their passwords. That cutover has not been
+rehearsed.
 
 The restore window is the source's backup retention: 7 days on staging and
 30 on production (`az postgres flexible-server show -g $RG -n $PG --query
@@ -91,26 +88,10 @@ done; date -u +%FT%TZ
 The 3 Nov rehearsal (staging, 32 GB, Standard_B1ms) took about 8 minutes:
 submitted 08:06:47Z, `Ready` by 08:15:05Z.
 
-## 3. Geo-restore (production only)
+## 3. A region-wide outage
 
-Production's backups are geo-redundant to the paired region, South Africa
-West. A geo-restore creates the new server there:
-
-```bash
-az postgres flexible-server geo-restore -g $TRG -n psql-tyre-georestore-$DAY \
-  --source-server $SRC -l southafricawest --no-wait
-```
-
-**On 3 Nov this was refused before anything was created:**
-`NoRegisteredProviderFound: No registered resource provider found for location 'southafricawest' ... for type 'locations/checkNameAvailability'`.
-`Microsoft.DBforPostgreSQL/flexibleServers` lists South Africa North and no
-South Africa West for this subscription, and Azure lists South Africa West as a
-restricted region ("Other"). Opening it takes an Azure support request, and the
-owner ruled not to raise one (TYRE-321 comment 14113). So production's
-geo-redundant backup cannot be restored by us, and the recovery from a South
-Africa North outage is a point-in-time restore once the region is back.
-NFR-BAK-005 and NFR-BAK-006 exclude that case (SRS errata, TYRE-321). Run this
-section only if the region is ever opened.
+It waits until the region is back, and then a point-in-time restore recovers it. Production's
+geo-redundant copy cannot be restored from this subscription (ADR-0017).
 
 ## 4. Verify
 
