@@ -170,6 +170,13 @@ const CASES = [
     expectFail: true,
   },
   {
+    name: 'sql-backslash-ends-no-string',
+    file: 'path.sql',
+    content: `SELECT 'C:\\'; -- ${'previously'} slow\n`,
+    expectRule: 'change-narration',
+    expectFail: true,
+  },
+  {
     name: 'ticket-before-todo',
     file: 'todo-before.go',
     content: `${C} TYRE-12 ${'TODO'}: retry\nfunc f() {}\n`,
