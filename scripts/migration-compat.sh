@@ -413,7 +413,7 @@ cmd_check() {
   # Both the base commit's image and the baseline rest on the checkout being
   # the merge of exactly this base (TYRE-508, spec D3).
   [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ] && git rev-parse -q --verify HEAD^2 >/dev/null \
-    || fail "the checkout is not a merge of $BASE_SHA, so the migrations on this PR's schema are unknown: the event's merge commit was not made on its own base sha. A new push to the branch, or Update branch, starts a new event that clears it"
+    || fail "the checkout is not a merge of $BASE_SHA, so the migrations on this PR's schema are unknown: the event's merge commit was not made on its own base sha. A new push to the branch starts a new event that clears it"
   WORK=$RUNNER_TEMP/migration-compat
   local here
   here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
