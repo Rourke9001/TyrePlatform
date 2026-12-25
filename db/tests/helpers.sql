@@ -286,3 +286,65 @@ BEGIN
               WHERE a.grantee = j ORDER BY 1),
     '; '), '');
 END $fn$;
+
+CREATE FUNCTION pg_temp.planted_unit(p_fleet_number text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind,
+                           home_depot_id, status)
+  SELECT app.current_tenant_id(), p_fleet_number, replace(p_fleet_number, '-', '') || ' GP',
+         v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid
+  RETURNING id;
+$fn$;
+
+-- Each row is {unit, code, tread, tyre}, and may name inner_tread, kpa and damage.
+CREATE FUNCTION pg_temp.planted_sheet(p_motive uuid, p_at timestamptz, p_rows jsonb) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE v_i uuid; v_r uuid; v_t uuid; x record;
+BEGIN
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at,
+                              received_at, state)
+  VALUES (app.current_tenant_id(), p_motive, app.current_actor_id(), gen_random_uuid(),
+          p_at - interval '2 minutes', p_at, p_at, 'SYNCED')
+  RETURNING id INTO v_i;
+  FOR x IN SELECT r.*, v.fleet_number
+             FROM jsonb_to_recordset(p_rows) AS r(unit uuid, code text, tread numeric, inner_tread numeric,
+                                                  kpa int, damage boolean, tyre boolean)
+             JOIN app.vehicle v ON v.id = r.unit LOOP
+    v_t := NULL;
+    IF x.tyre THEN
+      INSERT INTO app.tyre (tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
+                            current_depot_id)
+      VALUES (app.current_tenant_id(), x.fleet_number || '/' || x.code || '/' || v_i,
+              md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid)
+      RETURNING id INTO v_t;
+    END IF;
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa,
+                             pressure_temperature, damage_flag)
+    SELECT app.current_tenant_id(), v_i, x.unit, p.id, v_t, COALESCE(x.kpa, 800), 'COLD',
+           COALESCE(x.damage, false)
+      FROM app.position p
+      JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+     WHERE v.id = md5('veh1')::uuid AND p.code = x.code
+    RETURNING id INTO STRICT v_r;
+    IF x.tread IS NOT NULL THEN
+      INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm,
+                                           orientation_known, granularity_mm)
+      VALUES (app.current_tenant_id(), v_r, 1, 'OUTER', x.tread, true, 1.0),
+             (app.current_tenant_id(), v_r, 2, 'CENTRE', x.tread, true, 1.0),
+             (app.current_tenant_id(), v_r, 3, 'INNER', COALESCE(x.inner_tread, x.tread), true, 1.0);
+    END IF;
+  END LOOP;
+  RETURN v_i;
+END $fn$;
+
+CREATE FUNCTION pg_temp.exceptions_on(p_unit uuid) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT COALESCE(string_agg(concat_ws(' ', e.position_code, e.rule_code, e.severity), ', '
+                             ORDER BY e.position_code, e.rule_code), 'none')
+    FROM app.v_exception e
+   WHERE e.vehicle_id = p_unit;
+$fn$;

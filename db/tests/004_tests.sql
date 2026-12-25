@@ -3659,7 +3659,7 @@ ROLLBACK;
 BEGIN;
 DO $$
 DECLARE r record; a uuid; b uuid; c uuid; d uuid; e uuid; n int; rate numeric;
-        stored_price numeric; stored_rate numeric; tcost uuid; tgone uuid;
+        stored_price numeric; stored_rate numeric; tcost uuid; tgone uuid; held app.tyre_state;
         cat1 jsonb := jsonb_build_object('size_id', md5('sz1')::uuid,
                                          'pattern_id', md5('pt1')::uuid, 'new_tread_mm', '25.0');
         cat2 jsonb := jsonb_build_object('size_id', md5('t39t2sz')::uuid,
@@ -3852,6 +3852,25 @@ BEGIN
   EXCEPTION WHEN sqlstate 'TY012' THEN
     RAISE NOTICE 'PASS  39t a disposal cannot predate the tyre''s last movement';
   END;
+
+  FOREACH held IN ARRAY ARRAY['AT_BREAKDOWN_SUPPLIER', 'AT_RETREADER', 'FITTED']::app.tyre_state[] LOOP
+    INSERT INTO app.tyre (tenant_id, display_code, status, state)
+    VALUES (app.current_tenant_id(), 'T39-' || held, 'NEW', held)
+    RETURNING id INTO d;
+    BEGIN
+      PERFORM app.dispose_tyre(d, 'LOST', 'missing at stock take', NULL);
+      RAISE EXCEPTION 'FAIL 39u: a tyre that is % was marked lost', held;
+    EXCEPTION WHEN sqlstate 'TY012' THEN
+      IF SQLERRM <> format('this tyre is %s; close its fitment or log its retread return first', held) THEN
+        RAISE EXCEPTION 'FAIL 39u: a tyre that is % was refused for another reason: %', held, SQLERRM;
+      END IF;
+    END;
+    IF (SELECT t.state FROM app.tyre t WHERE t.id = d) IS DISTINCT FROM held
+       OR EXISTS (SELECT 1 FROM app.tyre_event e WHERE e.tyre_id = d) THEN
+      RAISE EXCEPTION 'FAIL 39u: the refused loss changed a tyre that was %', held;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  39u a tyre at a breakdown supplier, at a retreader or fitted is not marked lost until it is back';
 END $$;
 ROLLBACK;
 
@@ -5151,6 +5170,74 @@ BEGIN
 END $$;
 ROLLBACK;
 
+CREATE FUNCTION pg_temp.t44_held(p_tyre uuid) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT concat_ws(' / ', t.last_tread_mm, t.last_tread_at, COALESCE(v.tread_value::text, ''))
+    FROM app.tyre t JOIN app.v_tyre_valuation v ON v.tyre_id = t.id
+   WHERE t.id = p_tyre;
+$fn$;
+
+\echo '== 44e. a fit, a rotation, a removal or a retread return dated before a tyre''s last tread leaves that tread and its value alone (FR-FIT-016, CR-012; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac  constant uuid := '11111111-1111-1111-1111-111111111111';
+  ty   constant uuid := md5('t44e')::uuid;
+  mate constant uuid := md5('t44emate')::uuid;
+  d_rt constant uuid := md5('t44ert')::uuid;
+  unit uuid; p1 uuid; p2 uuid; fit uuid; job uuid; today date; want text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  SELECT app.tenant_today(t.timezone) INTO today FROM app.tenant t WHERE t.id = bac;
+  INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
+  SELECT bac, 'T44-E', 'T44E GP', v.configuration_id, 'TRAILER', 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid
+  RETURNING id INTO unit;
+  SELECT max(p.id::text) FILTER (WHERE p.code = '1'), max(p.id::text) FILTER (WHERE p.code = '2') INTO p1, p2
+    FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id WHERE v.id = unit;
+  INSERT INTO app.depot (id, tenant_id, name, type) VALUES (d_rt, bac, 'T44 Retreaders', 'RETREADER');
+  INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count,
+                        purchase_price, cost_source, new_tread_mm, rand_per_mm, last_tread_mm, last_tread_at, state)
+  VALUES (ty, bac, 'T44TYREE', md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 4319.91, 'INVOICE', 25.0,
+          app.rand_per_mm(4319.91, 25.0, app.current_removal_threshold_mm()), 9.0, now(), 'IN_STOCK');
+  INSERT INTO app.tyre (id, tenant_id, display_code, status, state) VALUES (mate, bac, 'T44MATE', 'NEW', 'IN_STOCK');
+  want := pg_temp.t44_held(ty);
+  IF split_part(want, ' / ', 3) IN ('', '0.00') THEN
+    RAISE EXCEPTION 'FAIL 44e: the staged tyre has no value to hold: %', want;
+  END IF;
+
+  SELECT f.fitment_id INTO fit
+    FROM app.fit_tyre(ty, unit, p1, 20.0, 'MARK_OUTBOARD', p_reason => '44e job card', p_occurred_on => today - 6) f;
+  IF pg_temp.t44_held(ty) IS DISTINCT FROM want THEN
+    RAISE EXCEPTION 'FAIL 44e: a fit dated six days ago moved the tyre from % to %', want, pg_temp.t44_held(ty);
+  END IF;
+  PERFORM app.fit_tyre(mate, unit, p2, 20.0, 'MARK_OUTBOARD', p_reason => '44e job card', p_occurred_on => today - 6);
+  SELECT r.fitment_id INTO fit
+    FROM app.rotate_tyres(unit, jsonb_build_array(
+           jsonb_build_object('tyre_id', ty, 'to_position_id', p2, 'tread_mm', 19.0),
+           jsonb_build_object('tyre_id', mate, 'to_position_id', p1, 'tread_mm', 19.0)),
+         p_backdate_reason => '44e job card', p_occurred_on => today - 5) r
+   WHERE r.tyre_id = ty;
+  IF pg_temp.t44_held(ty) IS DISTINCT FROM want THEN
+    RAISE EXCEPTION 'FAIL 44e: a rotation dated five days ago moved the tyre from % to %', want, pg_temp.t44_held(ty);
+  END IF;
+  PERFORM app.remove_tyre(fit, 'damage', 18.0, p_backdate_reason => '44e job card', p_occurred_on => today - 4);
+  IF pg_temp.t44_held(ty) IS DISTINCT FROM want THEN
+    RAISE EXCEPTION 'FAIL 44e: a removal dated four days ago moved the tyre from % to %', want, pg_temp.t44_held(ty);
+  END IF;
+  SELECT j.retread_job_id INTO job FROM app.dispatch_tyre(ty, 'AT_RETREADER', d_rt, today - 3) j;
+  PERFORM app.log_retread_return(job, today - 2, true, 'T44-RPT', 2500.00, 16.0, 800.00,
+                                 p_new_pattern_id => pg_temp.retread_pattern());
+  IF (SELECT (t.last_tread_mm, t.last_tread_at, t.new_tread_mm) IS DISTINCT FROM (9.0, now(), 16.0)
+        FROM app.tyre t WHERE t.id = ty) THEN
+    RAISE EXCEPTION 'FAIL 44e: a return dated two days ago left the last tread at %', pg_temp.t44_held(ty);
+  END IF;
+  RAISE NOTICE 'PASS  44e a movement dated before the last tread moves neither the tread, its date nor, but for a new retread''s rate, its value';
+END $$;
+ROLLBACK;
+DROP FUNCTION pg_temp.t44_held(uuid);
+
 \echo '== 45. TYRE-72: a rig is created once, ended once, and offered to the driver the same minute (FR-VEH-030/031, FR-INS-062, INV-4)'
 BEGIN;
 DO $$
@@ -5162,6 +5249,10 @@ DECLARE
   ta    uuid := md5('t45ta')::uuid;
   tb    uuid := md5('t45tb')::uuid;
   tp    uuid := md5('t45tp')::uuid;
+  hw    uuid := md5('t45hw')::uuid;
+  ti    uuid := md5('t45ti')::uuid;
+  tw    uuid := md5('t45tw')::uuid;
+  tos   uuid := md5('t45tos')::uuid;
   drv   uuid := md5('t45drv')::uuid;
   ctl   uuid := md5('t45ctl')::uuid;
   cfg uuid; rig uuid; rig2 uuid; tz text; today date; r record; n int;
@@ -5178,7 +5269,11 @@ BEGIN
          (hz, bac, 'T45-HZ', 'T45HZ GP', cfg, 'LIGHT',   'ACTIVE'),
          (ta, bac, 'T45-TA', 'T45TA GP', cfg, 'TRAILER', 'ACTIVE'),
          (tb, bac, 'T45-TB', 'T45TB GP', cfg, 'TRAILER', 'PARKED'),
-         (tp, bac, 'T45-TP', 'T45TP GP', cfg, 'TRAILER', 'PARKED');
+         (tp, bac, 'T45-TP', 'T45TP GP', cfg, 'TRAILER', 'PARKED'),
+         (hw, bac, 'T45-HW', 'T45HW GP', cfg, 'HORSE',   'ACTIVE'),
+         (ti, bac, 'T45-TI', 'T45TI GP', cfg, 'TRAILER', 'INACTIVE'),
+         (tw, bac, 'T45-TW', 'T45TW GP', cfg, 'TRAILER', 'WORKSHOP'),
+         (tos, bac, 'T45-TO', 'T45TO GP', cfg, 'TRAILER', 'OUT_OF_SERVICE');
   INSERT INTO app.app_user (id, tenant_id, email, display_name, role)
   VALUES (drv, bac, 't45drv@example.invalid', 'T45 Driver', 'DRIVER'),
          (ctl, bac, 't45ctl@example.invalid', 'T45 Controller', 'CONTROLLER');
@@ -5270,7 +5365,22 @@ BEGIN
       RAISE EXCEPTION 'FAIL 45c: wrong message %', msg;
     END IF;
   END;
-  RAISE NOTICE 'PASS  45c a rig is a horse, rigid or light unit towing distinct trailers, PARKED included';
+  BEGIN
+    PERFORM app.create_combination(hw, jsonb_build_array(jsonb_build_object('vehicle_id', ti)));
+    RAISE EXCEPTION 'FAIL 45c: an inactive trailer was coupled';
+  EXCEPTION WHEN SQLSTATE 'TY017' THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg <> 'T45-TI is inactive; a retired unit is not coupled' THEN
+      RAISE EXCEPTION 'FAIL 45c: wrong message %', msg;
+    END IF;
+  END;
+  rig2 := app.create_combination(hw, jsonb_build_array(jsonb_build_object('vehicle_id', tw),
+                                                       jsonb_build_object('vehicle_id', tos)));
+  SELECT count(*) INTO n FROM app.combination_member cm WHERE cm.combination_id = rig2 AND cm.vehicle_id IN (tw, tos);
+  IF n <> 2 THEN
+    RAISE EXCEPTION 'FAIL 45c: % of a workshop and an out-of-service trailer were coupled, not both', n;
+  END IF;
+  RAISE NOTICE 'PASS  45c a rig is a horse, rigid or light unit towing distinct trailers; a parked, workshop or out-of-service one is coupled and an inactive one is not';
 
   INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
   VALUES (md5('t45h2')::uuid, bac, 'T45-H2', 'T45H2 GP', cfg, 'RIGID', 'ACTIVE'),
@@ -8001,6 +8111,76 @@ BEGIN
   IF (horizon, due) IS DISTINCT FROM (7, 2) THEN
     RAISE EXCEPTION 'FAIL 59e: on a shortened horizon of % days the count is %, expected 7/2', horizon, due; END IF;
   RAISE NOTICE 'PASS  59e spare on the tenant day from its reading; status computable and honest about schedules; the forecast horizon answers to configuration';
+END $$;
+ROLLBACK;
+
+\echo '== 59f. a spare whose tread is exactly the removal threshold is raised as critical (FR-EXC-038)'
+BEGIN;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        at  constant timestamptz := now() - interval '1 minute';
+        u uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  u := pg_temp.planted_unit('T59-F');
+  PERFORM pg_temp.planted_sheet(u, at, jsonb_build_array(jsonb_build_object(
+    'unit', u, 'code', 'S', 'tread', app.removal_threshold_mm_for(bac, at), 'tyre', true)));
+  got := pg_temp.exceptions_on(u);
+  IF got IS DISTINCT FROM 'S FR-EXC-038 CRITICAL' THEN
+    RAISE EXCEPTION 'FAIL 59f: a spare at the removal threshold raises %, not S FR-EXC-038 CRITICAL', got;
+  END IF;
+  RAISE NOTICE 'PASS  59f a spare at the removal threshold is critical, like one below it';
+END $$;
+ROLLBACK;
+
+\echo '== 59g. a fleet with no warning threshold is never told that a tyre approaches the removal threshold (FR-EXC-021, FR-EXC-020)'
+BEGIN;
+DO $$
+DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
+        rows constant text := '[{"code":"3","tread":4.1,"tyre":true},{"code":"7","tread":4.0,"tyre":true}]';
+        u uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  u := pg_temp.planted_unit('T59-G');
+  PERFORM pg_temp.planted_sheet(u, now() - interval '1 minute',
+    (SELECT jsonb_agg(r || jsonb_build_object('unit', u)) FROM jsonb_array_elements(rows::jsonb) r));
+  got := pg_temp.exceptions_on(u);
+  IF got IS DISTINCT FROM '3 FR-EXC-021 WARNING, 7 FR-EXC-020 CRITICAL' THEN
+    RAISE EXCEPTION 'FAIL 59g: with a warning threshold set the unit raises %', got;
+  END IF;
+  INSERT INTO app.threshold_policy (tenant_id, retread_threshold_mm, warning_threshold_mm, max_retreads, effective_from)
+  VALUES (bac, 4.0, NULL, 2, now());
+  PERFORM pg_temp.planted_sheet(u, now() + interval '1 minute',
+    (SELECT jsonb_agg(r || jsonb_build_object('unit', u)) FROM jsonb_array_elements(rows::jsonb) r));
+  got := pg_temp.exceptions_on(u);
+  IF got IS DISTINCT FROM '7 FR-EXC-020 CRITICAL' THEN
+    RAISE EXCEPTION 'FAIL 59g: with no warning threshold the unit raises %, not 7 FR-EXC-020 CRITICAL', got;
+  END IF;
+  RAISE NOTICE 'PASS  59g with no warning threshold a tyre just above the removal threshold raises nothing, and one at it still does';
+END $$;
+ROLLBACK;
+
+\echo '== 59h. a pressure between the critical and the warning limits is a warning, and not dangerously low (FR-EXC-023, FR-EXC-022)'
+BEGIN;
+DO $$
+DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
+        at  constant timestamptz := now() - interval '1 minute';
+        tgt app.target_pressure; u uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  tgt := app.target_pressure_for(bac, md5('sz1')::uuid, 'DRIVE', at);
+  u := pg_temp.planted_unit('T59-H');
+  PERFORM pg_temp.planted_sheet(u, at, jsonb_build_array(jsonb_build_object(
+    'unit', u, 'code', '3', 'tread', 15, 'tyre', true,
+    'kpa', round(tgt.target_kpa * (100 - (tgt.warn_under_pct + tgt.critical_under_pct) / 2) / 100))));
+  got := pg_temp.exceptions_on(u);
+  IF got IS DISTINCT FROM '3 FR-EXC-023 WARNING' THEN
+    RAISE EXCEPTION 'FAIL 59h: a pressure between the two limits raises %, not 3 FR-EXC-023 WARNING', got;
+  END IF;
+  RAISE NOTICE 'PASS  59h a pressure between the two limits raises one warning';
 END $$;
 ROLLBACK;
 
@@ -13367,6 +13547,32 @@ BEGIN;
 DO $$
 DECLARE
   bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  h6 constant uuid := md5('t76h6')::uuid; d1 constant uuid := md5('t76d1')::uuid;
+  k_named uuid; k_other uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', '', true);
+  PERFORM pg_temp.t76_units();
+  PERFORM pg_temp.t76_rig6();
+  k_named := pg_temp.t76_task(h6, -1, interval '1 hour');
+  k_other := pg_temp.t76_task(h6, -1, interval '1 hour');
+  PERFORM set_config('app.actor_id', d1::text, true);
+  PERFORM app.submit_inspection(
+    pg_temp.t76_capture(ARRAY[h6], now() - interval '130 minutes', now() - interval '2 hours')
+      || jsonb_build_object('task_id', k_named));
+  SELECT string_agg(k.state::text, ',' ORDER BY o.ord) INTO got
+    FROM app.inspection_task k JOIN (VALUES (k_named, 1), (k_other, 2)) o(id, ord) ON o.id = k.id;
+  IF got IS DISTINCT FROM 'COMPLETED,OPEN' THEN
+    RAISE EXCEPTION 'FAIL 76m: a late-delivered capture left the task it names and another, both created after it, %, not COMPLETED,OPEN', got;
+  END IF;
+  RAISE NOTICE 'PASS  76m a capture completes the task it names though the task was created after it';
+END $$;
+ROLLBACK;
+
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
   h6 constant uuid := md5('t76h6')::uuid; t4 constant uuid := md5('t76t4')::uuid;
   d1 constant uuid := md5('t76d1')::uuid;
   k uuid; res record; got text;
@@ -17107,7 +17313,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 85f. prospective only: a size row for the size BAC''s tyres carry moves no past judgement'
+\echo '== 85f. prospective only: a size row for the size BAC''s tyres carry moves no past judgement; a row for the size and the axle class outranks a later row for the size alone (FR-CFG-013)'
 BEGIN;
 DO $$
 DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -17128,6 +17334,19 @@ BEGIN
     RAISE EXCEPTION 'FAIL 85f: after now() the STEER position read target %, not the size row %', got, md5('t85f')::uuid;
   END IF;
   RAISE NOTICE 'PASS  85f a size row dated now() governs from now on and leaves the past to the class row';
+
+  INSERT INTO app.target_pressure (id, tenant_id, size_id, axle_class, target_kpa, effective_from)
+  VALUES (md5('t85f-steer')::uuid, bac, sz1, 'STEER', 910, now()),
+         (md5('t85f-later')::uuid, bac, sz1, NULL, 920, now() + interval '1 minute');
+  got := (app.target_pressure_for(bac, sz1, 'STEER', now() + interval '2 minutes')).id;
+  IF got IS DISTINCT FROM md5('t85f-steer')::uuid THEN
+    RAISE EXCEPTION 'FAIL 85f: a later size row took the STEER position to target %, not the size-and-class row', got;
+  END IF;
+  got := (app.target_pressure_for(bac, sz1, 'DRIVE', now() + interval '2 minutes')).id;
+  IF got IS DISTINCT FROM md5('t85f-later')::uuid THEN
+    RAISE EXCEPTION 'FAIL 85f: the DRIVE position read target %, not the later size row', got;
+  END IF;
+  RAISE NOTICE 'PASS  85f a size-and-class row outranks a later size row on its own class and on no other';
 END $$;
 ROLLBACK;
 
@@ -19436,57 +19655,6 @@ BEGIN
   RAISE NOTICE 'PASS  93a app.v_exception is built over its twelve relations and not over app.v_dual_mate_difference';
 END $$;
 
-CREATE FUNCTION pg_temp.t93_unit(p_name text) RETURNS uuid
-LANGUAGE plpgsql
-SET search_path = app, pg_temp AS $fn$
-BEGIN
-  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind,
-                           home_depot_id, status)
-  SELECT md5('t93' || p_name)::uuid, app.current_tenant_id(), 'T93-' || upper(p_name),
-         'T93' || upper(p_name) || ' GP', v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
-    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
-  RETURN md5('t93' || p_name)::uuid;
-END $fn$;
-
-CREATE FUNCTION pg_temp.t93_sheet(p_motive uuid, p_at timestamptz, p_rows jsonb) RETURNS uuid
-LANGUAGE plpgsql
-SET search_path = app, pg_temp AS $fn$
-DECLARE v_i uuid; v_r uuid; v_t uuid; k text; x record;
-BEGIN
-  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at,
-                              received_at, state)
-  VALUES (app.current_tenant_id(), p_motive, app.current_actor_id(), gen_random_uuid(),
-          p_at - interval '2 minutes', p_at, p_at, 'SYNCED')
-  RETURNING id INTO v_i;
-  FOR x IN SELECT r.unit, r.code, r.tread, r.tyre
-             FROM jsonb_to_recordset(p_rows) AS r(unit uuid, code text, tread numeric, tyre boolean) LOOP
-    v_t := NULL;
-    IF x.tyre THEN
-      k := v_i || '/' || x.unit || '/' || x.code;
-      INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
-                            current_depot_id)
-      VALUES (md5('t93' || k)::uuid, app.current_tenant_id(), 'T93-' || k,
-              md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid)
-      RETURNING id INTO v_t;
-    END IF;
-    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa,
-                             pressure_temperature)
-    SELECT app.current_tenant_id(), v_i, x.unit, p.id, v_t, 800, 'COLD'
-      FROM app.position p
-      JOIN app.vehicle v ON v.configuration_id = p.configuration_id
-     WHERE v.id = md5('veh1')::uuid AND p.code = x.code
-    RETURNING id INTO STRICT v_r;
-    IF x.tread IS NOT NULL THEN
-      INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm,
-                                           orientation_known, granularity_mm)
-      VALUES (app.current_tenant_id(), v_r, 1, 'OUTER', x.tread, true, 1.0),
-             (app.current_tenant_id(), v_r, 2, 'CENTRE', x.tread, true, 1.0),
-             (app.current_tenant_id(), v_r, 3, 'INNER', x.tread, true, 1.0);
-    END IF;
-  END LOOP;
-  RETURN v_i;
-END $fn$;
-
 CREATE FUNCTION pg_temp.t93_raised(p_unit uuid) RETURNS text
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
@@ -19511,11 +19679,11 @@ BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', nomsa::text, true);
 
-  u_a := pg_temp.t93_unit('a');
-  PERFORM pg_temp.t93_sheet(u_a, now() - interval '2 days',
+  u_a := pg_temp.planted_unit('T93-A');
+  PERFORM pg_temp.planted_sheet(u_a, now() - interval '2 days',
     (SELECT jsonb_agg(jsonb_build_object('unit', u_a, 'code', r.code, 'tread', r.tread, 'tyre', true))
        FROM (VALUES ('3', 17), ('4', 8)) r(code, tread)));
-  a_latest := pg_temp.t93_sheet(u_a, at,
+  a_latest := pg_temp.planted_sheet(u_a, at,
     (SELECT jsonb_agg(jsonb_build_object('unit', u_a, 'code', r.code, 'tread', r.tread, 'tyre', true))
        FROM (VALUES ('3', 10), ('4', 8), ('6', 11), ('5', 8), ('7', 13), ('8', 8),
                     ('10', 14), ('9', NULL)) r(code, tread)));
@@ -19523,17 +19691,17 @@ BEGIN
   IF got IS DISTINCT FROM a_want THEN
     RAISE EXCEPTION 'FAIL 93b: unit A raises %, not %', got, a_want;
   END IF;
-  u_b := pg_temp.t93_unit('b');
-  u_c := pg_temp.t93_unit('c');
-  PERFORM pg_temp.t93_sheet(u_b, at,
+  u_b := pg_temp.planted_unit('T93-B');
+  u_c := pg_temp.planted_unit('T93-C');
+  PERFORM pg_temp.planted_sheet(u_b, at,
     (SELECT jsonb_agg(jsonb_build_object('unit', r.unit, 'code', r.code, 'tread', r.tread, 'tyre', true))
        FROM (VALUES (u_b, '3', 10), (u_b, '4', 10), (u_c, '3', 14), (u_c, '4', 14)) r(unit, code, tread)));
   got := pg_temp.t93_raised(u_b) || ' and ' || pg_temp.t93_raised(u_c);
   IF got IS DISTINCT FROM 'none and none' THEN
     RAISE EXCEPTION 'FAIL 93b: two units on one sheet, each with even pairs, raise %, not none and none', got;
   END IF;
-  u_d := pg_temp.t93_unit('d');
-  PERFORM pg_temp.t93_sheet(u_d, at,
+  u_d := pg_temp.planted_unit('T93-D');
+  PERFORM pg_temp.planted_sheet(u_d, at,
     (SELECT jsonb_agg(jsonb_build_object('unit', u_d, 'code', r.code, 'tread', r.tread, 'tyre', r.tyre))
        FROM (VALUES ('3', 14, false), ('4', 8, true)) r(code, tread, tyre)));
   got := pg_temp.t93_raised(u_d);
@@ -19541,8 +19709,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 93b: a pair with no outer tyre on record raises %, not none', got;
   END IF;
   INSERT INTO app.configuration (tenant_id, key, value) VALUES (bac, 'dual_mate_warn_mm', '5');
-  u_e := pg_temp.t93_unit('e');
-  PERFORM pg_temp.t93_sheet(u_e, now() + interval '1 minute',
+  u_e := pg_temp.planted_unit('T93-E');
+  PERFORM pg_temp.planted_sheet(u_e, now() + interval '1 minute',
     (SELECT jsonb_agg(jsonb_build_object('unit', u_e, 'code', r.code, 'tread', r.tread, 'tyre', true))
        FROM (VALUES ('3', 12), ('4', 8), ('7', 13), ('8', 8)) r(code, tread)));
   got := pg_temp.t93_raised(u_e);
@@ -19624,7 +19792,7 @@ BEGIN
   SELECT p.tenant_id, cfg_v2, p.code, p.sequence, p.axle_number,
          p.axle_class, p.side, p.slot, p.is_spare, p.unit_label, p.axle_type, p.spare_ordinal
     FROM app.position p WHERE p.configuration_id = cfg_v1;
-  v_u := pg_temp.t93_unit('v');
+  v_u := pg_temp.planted_unit('T93-V');
   INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
                         current_depot_id)
   SELECT x.id, bac, x.code, md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid
@@ -19715,6 +19883,31 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== 93g. a wheel with no tyre on record raises none of the seven rules about a single tyre, and the same readings with their tyres raise all seven (FR-EXC-020, 021, 022, 023, 028, 035 and 038; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  want constant text := '3 FR-EXC-020 CRITICAL, 3 FR-EXC-022 CRITICAL, 3 FR-EXC-028 WARNING, 3 FR-EXC-035 WARNING, '
+                     || '7 FR-EXC-021 WARNING, 7 FR-EXC-023 WARNING, S FR-EXC-038 CRITICAL';
+  known boolean; u uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  FOREACH known IN ARRAY ARRAY[true, false] LOOP
+    u := pg_temp.planted_unit('T93-G' || known::int);
+    PERFORM pg_temp.planted_sheet(u, now() - interval '1 minute',
+      (SELECT jsonb_agg(to_jsonb(r) || jsonb_build_object('unit', u, 'tyre', known))
+         FROM (VALUES ('3', 9, 2, 200, true), ('7', 5, 5, 640, false), ('S', 2, 2, 800, false))
+              r(code, tread, inner_tread, kpa, damage)));
+    got := pg_temp.exceptions_on(u);
+    IF got IS DISTINCT FROM (CASE WHEN known THEN want ELSE 'none' END) THEN
+      RAISE EXCEPTION 'FAIL 93g: three bad wheels, tyres on record %, raise %', known, got;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  93g a wheel with no tyre on record raises no tyre problem';
+END $$;
+ROLLBACK;
+
 \echo '== 93z. nothing section 93 staged outlives its rollback'
 DO $$
 DECLARE t uuid;
@@ -19730,8 +19923,6 @@ BEGIN
   RAISE NOTICE 'PASS  93z section 93 leaves no residue';
 END $$;
 DROP FUNCTION pg_temp.t93_raised(uuid);
-DROP FUNCTION pg_temp.t93_sheet(uuid, timestamptz, jsonb);
-DROP FUNCTION pg_temp.t93_unit(text);
 
 \echo '== 94. TYRE-322: the sheet file reader, the odometer import, manual odometer entry and the horizon lock (FR-IMP-004 to FR-IMP-008, FR-IMP-014, FR-IMP-015, FR-TEN-021, DR-018, DR-020, rules 1, 3 and 5; 005 P47 to P49 hold what needs a horizon)'
 
