@@ -137,10 +137,6 @@ def fixture_body(names, others):
         "INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('%s',md5('driver1')::uuid,md5('depot1')::uuid);"
         % T
     )
-    L.append("-- Sipho deliberately has no user_depot row: the verification suite pins")
-    L.append(
-        "-- the depot-scoping count, and nothing about assignment needs depot scope."
-    )
     L.append(
         "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role) VALUES"
     )
@@ -297,26 +293,6 @@ def fixture_body(names, others):
             f"INSERT INTO app.combination_member (tenant_id,combination_id,vehicle_id,sequence,descriptor) VALUES ('{T}',md5('comb1')::uuid,md5('veh{seq}')::uuid,{seq},$${label}$$);"
         )
     L.append("")
-    L.append(
-        "-- rand_per_mm derivation (BR-VAL-002) matches SRS Appendix E (seed_policy.py);"
-    )
-    L.append("-- the seed states inputs only, never the answer (rule 2).")
-    L.append(
-        "-- display_code keeps the sheet's branded strings verbatim: codes are opaque"
-    )
-    L.append(
-        "-- display data, not keys (CHG-021, ADR-0008), and the historical sheet is the"
-    )
-    L.append(
-        "-- fixture's source of truth. cost_source INVOICE: these prices are the SRS"
-    )
-    L.append(
-        "-- worked examples' purchase figures, not estimates (CHG-036). The uniform"
-    )
-    L.append(
-        "-- casing figure is the onboarding audit value, not a retreader valuation"
-    )
-    L.append("-- (CHG-016); a zero would load as NULL, and the sheet carries none.")
     allpos = [(p, member(p)) for p in sorted(R)] + [("S", (3, "S"))]
     bought = names.dated("'2024-03-01'", "date")
     for p, (mseq, own) in allpos:
@@ -328,11 +304,6 @@ def fixture_body(names, others):
             f"  VALUES (md5('{tid}')::uuid,'{T}','2102{names.code_fleet}{p}',md5('sz1')::uuid,md5('br1')::uuid,md5('pt1')::uuid,'NEW',{bought},{bought},4319.91,'INVOICE',25.0,app.rand_per_mm(4319.91,25.0,{RETREAD_THRESHOLD_MM}),1837.50,'FITTED');"
         )
     L.append("")
-    L.append("-- Fitments: each tyre on its own unit's own position code (BR-VEH-003).")
-    L.append(
-        "-- Trailers have no odometer (CFL-003): their fitments carry NULL and the"
-    )
-    L.append("-- distance provenance defaults to UNAVAILABLE (CHG-042, ADR-0010).")
     fitted = names.dated("'2025-06-01T06:00:00Z'", "timestamptz")
     for p, (mseq, own) in allpos:
         odo = "380000" if mseq == 1 else "NULL"
@@ -409,9 +380,6 @@ def fixture_body(names, others):
 
 def main():
     L = [
-        "-- Seed: R13 acceptance fixture (SRS v1.3 Appendix J)",
-        "-- ONE completed capture sheet, used as a golden test case. Test data, not a",
-        "-- condition assessment of any vehicle.",
         "SET search_path = app, public;",
         f"SET app.tenant_id = '{T}';",
         "BEGIN;",

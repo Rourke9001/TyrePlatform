@@ -133,7 +133,7 @@ async function sameDriver(tokens: Renewed): Promise<Renewed> {
   try {
     await discardUser(tokens.accessToken);
   } catch {
-    // Best effort.
+    // A user left in storage serves no call unless it is the last-known subject.
   }
   return null;
 }

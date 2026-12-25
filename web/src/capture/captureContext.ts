@@ -83,8 +83,8 @@ export interface CaptureContext {
   // uncoupled.
   combination: CaptureCombination | null;
   config: CaptureConfig;
-  // Keyed "AXLE_CLASS:AXLE_TYPE". A missing key means no rate is known. A
-  // lifting axle never has one, because it is often off the road.
+  // Keyed "AXLE_CLASS:AXLE_TYPE"; a missing key means no known rate. A lifting
+  // axle never has one, because it is often off the road.
   cohortWearRateMmPerMonth: Record<string, number>;
 }
 

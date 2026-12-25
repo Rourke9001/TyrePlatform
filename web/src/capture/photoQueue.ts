@@ -9,8 +9,8 @@ import { cellKey, clearDraft, db, InspectionEnded, loadDraft } from "./draft";
 import { compressPhoto } from "./photoCompress";
 import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
-// held: the server does not have its inspection yet. queued: it does, so the
-// photograph may send. failed: refused for good. A sent photograph is deleted.
+// A held photograph waits until the server has its inspection, and a failed one
+// was refused for good. A sent one is deleted.
 export type PhotoState = "held" | "queued" | "sending" | "failed";
 
 export interface PhotoRow {

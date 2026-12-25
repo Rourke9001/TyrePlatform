@@ -67,8 +67,6 @@ resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: 'log-tyre-${env}'
 }
 
-// With no VNet, this account answers on its public endpoint. Refusing public
-// blobs and account keys is what limits that.
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: 'sttyre${env}'
   location: location
@@ -293,9 +291,6 @@ resource storageLock 'Microsoft.Authorization/locks@2020-05-01' = if (lockData) 
   }
 }
 
-// 0.0.0.0 admits all of Azure. Without a VNet, Container Apps has no fixed
-// outbound address to allow, so passwords and row-level security are the
-// barrier.
 resource pgAllowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
   parent: pg
   name: 'AllowAzureServices'

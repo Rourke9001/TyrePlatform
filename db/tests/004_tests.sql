@@ -16238,9 +16238,8 @@ BEGIN
   sheet := pg_temp.t84_sheet(veh1, now() + interval '8 minutes', '{"7": {"treads": [1.0, 1.0, 1.0]}}');
   PERFORM pg_temp.t84_says('84e CLEARED citing a clean sheet a later breaching sheet superseded',
     format(clear, clean, tread), 'TY030 %that inspection cannot clear this exception%');
-  -- Accepted: the guard does not run the rule view, so a close can cite a latest
-  -- sheet that still shows the condition. The next pass raises it again as a new
-  -- record.
+  -- The guard does not run the rule view: the next pass raises the condition
+  -- again as a new record.
   PERFORM pg_temp.t84_says('84e CLEARED citing the latest sheet while it breaches (U266)',
     format(clear, sheet, tread), 'ok');
   PERFORM pg_temp.t84_pass();

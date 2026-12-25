@@ -2,8 +2,6 @@ import { expect, test, type Locator } from "@playwright/test";
 
 import { actAsDriver, assignedVehicle, standingTask } from "./driver";
 
-// Under mobile emulation a page wider than the phone widens innerWidth too, and
-// the checks below would pass against the wider width.
 test.beforeEach(async ({ page }) => {
   await actAsDriver(page);
 });
@@ -35,6 +33,8 @@ for (const phone of PHONES) {
     await expect(page.getByText("Enter left to right, as seen from above.")).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
+    // Under mobile emulation a page wider than the phone widens innerWidth too, and
+    // the checks after this one would then pass.
     expect(await page.evaluate(() => window.innerWidth)).toBe(phone.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       phone.width,

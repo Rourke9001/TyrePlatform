@@ -162,10 +162,10 @@ to `(state, cancelled_reason, completed_inspection_id)`.
 **Amended 2026-12-24 (U325, TYRE-517):** a refused page always explains
 itself. When a person opens an address their role does not hold, the page
 says what it is, that this role cannot open it and who to ask, and gives a
-way back. This ends the web rule cited as D7 in `web/src/routes.tsx`, by
-which the unit list and the fitments list draw nothing when refused: a
-person sent there by a link reads a blank page as a broken app. The check
-does not change. The server still decides on every request (NFR-SEC-006), the
-page names no record, and a record outside a person's depots still answers
-404, not 403, so a refusal never says that it exists. A menu item a role does
-not hold still just disappears. TYRE-531 builds it.
+way back. This ends the web rule by which the unit list and the fitments
+list draw nothing when refused: a person sent there by a link reads a blank
+page as a broken app. The check does not change. The server still decides
+on every request (NFR-SEC-006), the page names no record, and a record
+outside a person's depots still answers 404, not 403, so a refusal never
+says that it exists. A menu item a role does not hold still just disappears.
+TYRE-531 builds it.

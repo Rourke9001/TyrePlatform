@@ -44,7 +44,7 @@ async function undoSignIn(): Promise<void> {
   try {
     await signOut();
   } catch {
-    // Best effort.
+    // Local state is already cleared.
   }
 }
 
@@ -52,7 +52,7 @@ async function discardLate(late: SignedIn): Promise<void> {
   try {
     await discardUser(late.accessToken);
   } catch {
-    // Best effort.
+    // A user left in storage serves no call unless it is the last-known subject.
   }
 }
 
@@ -88,7 +88,7 @@ export async function completeRedirect(): Promise<RedirectOutcome> {
     try {
       await discardUser(signedIn.accessToken);
     } catch {
-      // Best effort.
+      // A user left in storage serves no call unless it is the last-known subject.
     }
     didNotFinish = true;
     return "failed";

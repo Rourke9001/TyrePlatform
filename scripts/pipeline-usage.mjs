@@ -104,6 +104,7 @@ function label(path, firstPrompt) {
         if (flat(m.agentType))
           return [m.agentType, m.description].map(flat).filter(Boolean).join(': ');
       } catch {
+        // An unreadable meta file costs the row its name, not its numbers.
       }
     }
     return basename(path, '.jsonl');

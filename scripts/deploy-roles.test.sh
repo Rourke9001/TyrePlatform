@@ -34,7 +34,6 @@ case "$args" in
   *) trap_call ;;
 esac
 
-# The URL, relative as the script sends it, or a later page's absolute form.
 url=$5 page=1
 re='^(.*)&%24skiptoken=([0-9]+)$'
 case "$url" in
@@ -71,7 +70,6 @@ else trap_call
 fi
 fail_if "$kind"
 
-# STUB_BODY_KIND, when set, limits STUB_BODY to that kind of listing.
 if [ -z "${STUB_BODY_KIND:-}" ] || [ "$STUB_BODY_KIND" = "$kind" ]; then
   case "${STUB_BODY:-}" in
     novalue) echo '{"error":{"code":"Stubbed"}}'; exit 0 ;;
@@ -87,7 +85,6 @@ while IFS='|' read -r g m; do
   [ "$m" != "$STUB_API_PID" ] || holders+="$g "
 done <"$STUB_DIR/groups"
 
-# above: the root, a management group, or a prefix of the other scope.
 above() { [ "$1" = / ] || [[ "$1" == /providers/microsoft.management/managementgroups/* ]] || [[ "$2" == "$1"/* ]]; }
 
 sel=()

@@ -211,7 +211,7 @@ if [ -z "$maxtime" ] || [ "$url" != "http://localhost:18080/readyz" ]; then
 fi
 n=$(( $(cat "$STUB_DIR/curl-calls" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$STUB_DIR/curl-calls"
-pick() { # suffix
+pick() {
   if [ -f "$STUB_DIR/readyz.$n.$1" ]; then cat "$STUB_DIR/readyz.$n.$1"
   elif [ -f "$STUB_DIR/readyz.$1" ]; then cat "$STUB_DIR/readyz.$1"; fi
 }
@@ -369,7 +369,7 @@ cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_DIR/docker-calls"
 echo "docker $*" >>"$STUB_DIR/calls"
-counter() { # NAME: the next number of a run kind
+counter() {
   local n=$(( $(cat "$STUB_DIR/$1" 2>/dev/null || echo 0) + 1 ))
   echo "$n" >"$STUB_DIR/$1"
   echo "$n"
@@ -378,7 +378,6 @@ case "$1" in
   build) exit "$(cat "$STUB_DIR/build-exit" 2>/dev/null || echo 0)" ;;
   logs | rm) exit 0 ;;
   inspect)
-    # The last API container's state: api-<n>.running, else running.
     n=$(cat "$STUB_DIR/api-runs" 2>/dev/null || echo 0)
     [ ! -f "$STUB_DIR/api-$n.inspect-exit" ] || exit "$(cat "$STUB_DIR/api-$n.inspect-exit")"
     if [ -f "$STUB_DIR/api-$n.running" ]; then cat "$STUB_DIR/api-$n.running"; else echo true; fi

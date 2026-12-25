@@ -79,15 +79,6 @@ EXCEPTION_RULES = [
 
 def library_lines(tid):
     L = []
-    L.append("-- The exception rule catalogue (FR-EXC-004): severity and enabled live")
-    L.append("-- here; every threshold lives in threshold_policy, target_pressure or")
-    L.append("-- configuration, so this table never carries a number (B7 spec U6).")
-    L.append("-- FR-EXC-038 is CRITICAL, not the SRS table's WARNING: it is the only")
-    L.append("-- reading under which Appendix J's 19 exceptions carry 11 urgent, and a")
-    L.append("-- spare at scrap depth fails when it is finally needed (Q21; spec U1,")
-    L.append("-- errata row prepared). FR-EXC-032 has no row on purpose: it is the")
-    L.append("-- money attribute of the 020 and 038 rows, served by v_tyre_at_risk")
-    L.append("-- (spec U19). FR-EXC-037 has none because Appendix H.2 defers it.")
     for code, name, sev, cleared in EXCEPTION_RULES:
         L.append(
             f"INSERT INTO app.exception_rule (id,tenant_id,code,name,enabled,severity,cleared_by) VALUES (md5('{tid}excr-{code}')::uuid,'{tid}','{code}',$${name}$$,true,'{sev}','{cleared}');"

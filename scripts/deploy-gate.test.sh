@@ -32,8 +32,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$url" = "https://ca-api-staging.example.test/readyz" ] || { echo "curl to the wrong URL: $url" >&2; exit 3; }
-# A call counter lets a case answer differently from the second call on; a
-# non-empty body is written to -o, an empty one leaves -o untouched.
 n=$(( $(cat "$STUB_DIR/calls" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$STUB_DIR/calls"
 if [ "$n" -ge 2 ] && [ -e "$STUB_DIR/code2" ]; then

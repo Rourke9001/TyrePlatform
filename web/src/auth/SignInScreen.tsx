@@ -21,7 +21,7 @@ export function SignInScreen() {
     try {
       window.sessionStorage.removeItem(OTHER_DRIVER_KEY);
     } catch {
-      // Best effort.
+      // The other-driver line may show once more.
     }
   }, []);
 
