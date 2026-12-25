@@ -305,35 +305,24 @@ export function AppRoutes() {
             </RouteTitle>
           }
         />
-        {galleries ? (
-          <>
-            <Route
-              path="/dev/design"
-              element={
-                <RouteTitle page="Design gallery">
-                  <galleries.Design />
-                </RouteTitle>
-              }
-            />
-            <Route
-              path="*"
-              element={
-                <RouteTitle page="Not found">
-                  <NotFound />
-                </RouteTitle>
-              }
-            />
-          </>
-        ) : (
+        {galleries && (
           <Route
-            path="*"
+            path="/dev/design"
             element={
-              <RouteTitle page="Not found">
-                <NotFound />
+              <RouteTitle page="Design gallery">
+                <galleries.Design />
               </RouteTitle>
             }
           />
         )}
+        <Route
+          path="*"
+          element={
+            <RouteTitle page="Not found">
+              <NotFound />
+            </RouteTitle>
+          }
+        />
       </Routes>
     </Suspense>
   );

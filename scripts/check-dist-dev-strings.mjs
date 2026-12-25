@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const FORBIDDEN = ["X-Tenant-ID", "X-User-ID", "tyre.dev."];
+const FORBIDDEN = ["X-Tenant-ID", "X-User-ID", "tyre.dev.", "/dev/design"];
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function findings(dir) {
@@ -22,8 +22,10 @@ if (process.argv.includes("--self-test")) {
   try {
     writeFileSync(join(dir, "clean.js"), "const a = 1;");
     if (findings(dir).length !== 0) throw new Error("a clean file was flagged");
-    writeFileSync(join(dir, "dirty.js"), 'h["X-User-ID"] = u;');
-    if (findings(dir).length !== 1) throw new Error("a planted header name was missed");
+    for (const s of FORBIDDEN) {
+      writeFileSync(join(dir, "dirty.js"), `f("${s}")`);
+      if (findings(dir).length !== 1) throw new Error(`a planted ${s} was missed`);
+    }
   } catch (err) {
     console.error(`self-test: ${err.message}`);
     process.exit(1);
@@ -50,4 +52,4 @@ if (found.length > 0) {
   for (const f of found) console.error(`FAIL: ${f}`);
   process.exit(1);
 }
-console.log("OK: no dev identity strings in web/dist");
+console.log("OK: no dev-only strings in web/dist");
