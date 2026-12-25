@@ -167,7 +167,12 @@ export function Save<Draft, Body, Reply>({
     // Never handed to the library: it would hold the save and send it by
     // itself when the signal came back, after the person had moved on (N1).
     if (!navigator.onLine) {
-      setEnding({ words: NO_SIGNAL });
+      // The same words again change nothing a screen reader hears, so the
+      // line is empty for a frame first.
+      setEnding(null);
+      requestAnimationFrame(() => {
+        if (!gone.current) setEnding({ words: NO_SIGNAL });
+      });
       return;
     }
     setBusy(true);
