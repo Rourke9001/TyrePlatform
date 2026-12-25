@@ -632,7 +632,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P12. TYRE-369 D8: platform entries a later migration adds reach a tenant already seeded, only those entries, and a new pattern takes the tenant''s own copy of its brand'
+\echo '== P12. TYRE-369: platform entries a later migration adds reach a tenant already seeded, only those entries, and a new pattern takes the tenant''s own copy of its brand'
 BEGIN;
 SET LOCAL ROLE app_login;
 DO $$

@@ -14432,7 +14432,7 @@ BEGIN
 END $$;
 
 \echo '== 81. TYRE-319: a scoped submit cites an inspection task on a unit it covers and the actor could capture during it; a closed task, a late task and a replay pass (FR-AUT-005 as amended, FR-INS-052, FR-OFF-011, FR-OFF-015; as BAC, each case rolled back)'
-\echo '== 81a. the rule is an invoker plpgsql function with its search path pinned, executable by app_rw alone (db/CLAUDE.md, Adding a function)'
+\echo '== 81a. the rule is an invoker plpgsql function with its search path pinned, executable by app_rw alone (db/CLAUDE.md, A function)'
 DO $$
 DECLARE got text;
 BEGIN
@@ -14703,7 +14703,7 @@ BEGIN
 END $$;
 
 \echo '== 82. TYRE-325: a unit''s inspections, the warnings that concern it and an inspection''s readings, voided ones included (FR-INS-012 as amended, FR-RPT-015, CR-011, FR-INS-020, FR-INS-064; as BAC, staged cases rolled back)'
-\echo '== 82a. the three views are invoker views carrying tenant_id, so check 8b''s sweep covers them and is not vacuous for them (rule 1, db/CLAUDE.md, Adding a view)'
+\echo '== 82a. the three views are invoker views carrying tenant_id, so check 8b''s sweep covers them and is not vacuous for them (rule 1, db/CLAUDE.md, A view)'
 DO $$
 DECLARE got text;
 BEGIN
@@ -15890,7 +15890,7 @@ BEGIN
   END IF;
 END $fn$;
 
-\echo '== 84a. the shape: the clearance and closure types, the rule''s clearance per fixture tenant, the guard, and the new functions invoker, pinned and run by app_rw alone (TYRE-243; db/CLAUDE.md, Adding a function)'
+\echo '== 84a. the shape: the clearance and closure types, the rule''s clearance per fixture tenant, the guard, and the new functions invoker, pinned and run by app_rw alone (TYRE-243; db/CLAUDE.md, A function)'
 DO $$
 DECLARE got text; t uuid; n int;
   want_rules constant text := 'FR-EXC-020:TREAD_READING,FR-EXC-021:TREAD_READING,FR-EXC-022:PRESSURE_READING,'
@@ -17789,7 +17789,7 @@ BEGIN
   END LOOP;
 END $fn$;
 
-\echo '== 87a. the history is an invoker view carrying tenant_id that took no grant of its own (rule 1, db/CLAUDE.md, Adding a view)'
+\echo '== 87a. the history is an invoker view carrying tenant_id that took no grant of its own (rule 1, db/CLAUDE.md, A view)'
 DO $$
 DECLARE got text;
 BEGIN
@@ -18337,7 +18337,7 @@ BEGIN
            WHERE v.fleet_number LIKE p_like);
 END $fn$;
 
-\echo '== 88a. the figure is an invoker view carrying tenant_id with no grant of its own, its rule an invoker function app_rw alone runs, and inspection holds no tyres_created (rule 1, FR-INS-013; db/CLAUDE.md, Adding a view, Adding a function)'
+\echo '== 88a. the figure is an invoker view carrying tenant_id with no grant of its own, its rule an invoker function app_rw alone runs, and inspection holds no tyres_created (rule 1, FR-INS-013; db/CLAUDE.md, A view, A function)'
 DO $$
 DECLARE got text; n int;
 BEGIN
@@ -18827,7 +18827,7 @@ BEGIN
   END IF;
 END $fn$;
 
-\echo '== 91a. the transfer is an invoker function app_rw alone runs, TRANSFERRED is in the vocabulary, and the history is still an invoker view with from_depot_name last (rule 1; db/CLAUDE.md, Adding a function, Adding a view)'
+\echo '== 91a. the transfer is an invoker function app_rw alone runs, TRANSFERRED is in the vocabulary, and the history is still an invoker view with from_depot_name last (rule 1; db/CLAUDE.md, A function, A view)'
 DO $$
 DECLARE got text; n int;
 BEGIN
@@ -19945,7 +19945,7 @@ BEGIN
   END IF;
 END $fn$;
 
-\echo '== 94a. each new routine is an invoker function app_rw alone runs, and a unit has an odometer unless it is a trailer or of no known kind (db/CLAUDE.md, Adding a function; BR-FIT-004)'
+\echo '== 94a. each new routine is an invoker function app_rw alone runs, and a unit has an odometer unless it is a trailer or of no known kind (db/CLAUDE.md, A function; BR-FIT-004)'
 DO $$
 DECLARE
   sigs constant text[] := ARRAY['app.import_csv_records(text)', 'app.import_sheet_rows(text,text[])',
@@ -20306,7 +20306,7 @@ BEGIN
   RETURN COALESCE(fit, '-') || '/' || st;
 END $fn$;
 
-\echo '== 96b. the new routines are invoker functions app_rw alone runs, and a configured whole number reads as the cast reads it, anything else as absent (db/CLAUDE.md, Adding a function; FR-INS-020, DR-020)'
+\echo '== 96b. the new routines are invoker functions app_rw alone runs, and a configured whole number reads as the cast reads it, anything else as absent (db/CLAUDE.md, A function; FR-INS-020, DR-020)'
 DO $$
 DECLARE
   sigs constant text[] := ARRAY['app.config_whole_number(jsonb)', 'app.odometer_bounds(uuid,uuid,date,jsonb)',
