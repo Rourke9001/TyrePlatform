@@ -34,10 +34,12 @@ a closed row is frozen (`TY014`). `removal_does_not_predate_fitment` holds the
 order of the two instants. A rotation writes both tables: it closes each moved
 tyre's fitment, opens its new one and records an event.
 
-`app.fit_tyre`, `app.remove_tyre` and `app.rotate_tyres` are the way to write
-them, but `app_rw` still holds `INSERT` on both tables, so a raw insert can
-add a fitment or an event that no function checked. Moving those writes
-behind functions is TYRE-496, row 43 of `docs/implementation-order.md`.
+`app.fit_tyre`, `app.remove_tyre` and `app.rotate_tyres` write `fitment`.
+`tyre_event` is written by those and by every other movement of a tyre:
+receiving, dispatching, transferring, a retread's return and the rest. `app_rw`
+still holds `INSERT` on both tables, so a raw insert can add a row that no
+function checked. Moving the `fitment` writes behind functions is TYRE-496, row
+43 of `docs/implementation-order.md`. No ticket yet covers `tyre_event`'s.
 
 ### threshold_policy
 

@@ -126,10 +126,11 @@ refused() {
 
 canned .
 passes "a result with findings" 0 "models claude-opus-5-5, findings 2"
-want=$(printf '%s\n' 29 -p --allowedTools Read Grep Glob Agent Skill \
+want=$(printf '%s\n' 31 -p --allowedTools Read Grep Glob Agent Skill \
   'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git blame:*)' \
   'Bash(git grep:*)' 'Bash(git ls-files:*)' 'Bash(git rev-parse:*)' \
-  'Bash(git merge-base:*)' 'Bash(git status:*)' 'Bash(rg:*)' 'Bash(fd:*)' \
+  'Bash(git merge-base:*)' 'Bash(git rev-list:*)' 'Bash(git status:*)' \
+  'Bash(rg:*)' 'Bash(grep:*)' 'Bash(fd:*)' \
   'Bash(cat:*)' 'Bash(head:*)' 'Bash(tail:*)' 'Bash(sed -n:*)' 'Bash(wc:*)' \
   'Bash(ls:*)' --model opus --output-format json \
   "/code-review high --max-findings default --include-pre-existing $c1...$c2" \

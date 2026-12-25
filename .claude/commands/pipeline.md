@@ -96,7 +96,8 @@ or leaves something out. If there is one, wait for the answer.
 When the owner agrees to change a requirement, add the SRS row from your ticket comment to the
 errata table at the top of SRS Part 3 yourself. Find the page with `searchConfluence`, read it
 with `getConfluenceContent`, write it with `updateConfluenceContent`, then read it again and
-check that only your row changed. Comment the page's new version on the ticket. Until the
+check that only your row changed. Comment the page's new version on the ticket. Make the write straight
+after the owner's yes, while the owner is there: on the desktop it asks for permission. Until the
 owner has watched one such edit, stop before the write and ask.
 
 ## Plan and red team: Large only
@@ -259,7 +260,9 @@ The stops and how to write one are in `docs/how-work-runs.md`. Record the stop u
 a push notification, and wait. Write the answer word for word in the state file, with
 the time and what it settles, and comment it on the ticket.
 
-At a usage limit, stop. `make pipeline T="$ARGUMENTS"` picks the job up again.
+At a usage limit, stop. On the desktop, `make pipeline T="$ARGUMENTS"` picks the job up again.
+In a cloud session, type `/pipeline $ARGUMENTS` again in the same session. A new cloud session
+has no state file, so it stops at Start; say so when you stop.
 
 ## Resume
 
