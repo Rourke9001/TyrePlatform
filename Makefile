@@ -93,7 +93,7 @@ help: ## Show this help
 	  awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: db-up
-db-up: ## Start Postgres 16 in docker, or in a cloud session the container's own cluster (TYRE-497)
+db-up: ## Start Postgres 16, in Docker or as the cloud session's own cluster
 ifeq ($(CLOUD_SWITCH),)
 	docker compose up -d postgres
 	@until docker exec $(PG_CONTAINER) pg_isready -U postgres -q; do sleep 0.5; done
@@ -132,7 +132,7 @@ db-reset: db-up db-seeds ## Drop everything, re-run all migrations, load seeds
 	@echo "migrations and seeds applied"
 
 .PHONY: db-volume
-db-volume: db-up ## Load the Sandbox Fleet volume tenant (TYRE-247); db-reset restores the pinned state
+db-volume: db-up ## Load the Sandbox Fleet volume tenant; db-reset puts the pinned state back
 	cd db/seeds && $(PYTHON) gen_seed_volume.py
 	@set -e; start=$$(date +%s); \
 	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -q < db/seeds/006_seed_volume.sql; \
@@ -140,7 +140,7 @@ db-volume: db-up ## Load the Sandbox Fleet volume tenant (TYRE-247); db-reset re
 	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -qc "ANALYZE;"
 
 .PHONY: db-explain
-db-explain: ## EXPLAIN (ANALYZE, BUFFERS) the dashboard read path over the volume tenant (TYRE-247)
+db-explain: ## EXPLAIN (ANALYZE, BUFFERS) the dashboard's reads over the volume tenant
 	$(PSQL_APP) -v ON_ERROR_STOP=1 < db/perf/dashboard.sql
 
 .PHONY: db-test
@@ -162,7 +162,7 @@ PROVISION_HOSTPORT = localhost:$(PG_PORT)
 endif
 
 .PHONY: db-provision-test
-db-provision-test: db-up ## Tenant provisioning, activation and the demonstration load on fresh databases (TYRE-374)
+db-provision-test: db-up ## Test provisioning, activation and the demonstration load on fresh databases
 ifneq ($(CLOUD_SWITCH),)
 	@bash scripts/cloud-preflight.sh migrate
 endif
@@ -177,7 +177,7 @@ db-shell: ## Interactive psql as the application role
 # psql does not substitute variables inside -c, so T goes into the SQL as text.
 # The uuid check is what keeps it safe.
 .PHONY: provision-catalogue
-provision-catalogue: db-up ## Load a tenant's catalogue file locally (T=<tenant uuid> F=<file>, TYRE-369)
+provision-catalogue: db-up ## Load a tenant's catalogue file locally (T=<tenant uuid> F=<file>)
 	@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make provision-catalogue T=<tenant uuid> F=<catalogue file>"; exit 2; }
 	@[ -f "$(F)" ] || { echo "no catalogue file at $(F)"; exit 2; }
 	$(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
@@ -214,11 +214,11 @@ import-odometer: SHEET_SHOW = \
   -c "SELECT * FROM app.odometer_import_preview((SELECT doc FROM sheet_text))" \
   -c "SELECT sum(to_load) AS readings_to_load, sum(on_record) AS already_on_record, sum(rows_without_reading) AS rows_without_reading FROM app.odometer_import_preview((SELECT doc FROM sheet_text))"
 import-odometer: SHEET_COMMIT = -c "SELECT app.odometer_import_commit((SELECT doc FROM sheet_text)) AS readings_loaded"
-import-odometer: db-up ## Load a tenant's odometer history, a dry run unless COMMIT=1 (T=<tenant uuid> F=<file>, TYRE-322)
+import-odometer: db-up ## Load a tenant's odometer history, a dry run unless COMMIT=1 (T=<tenant uuid> F=<file>)
 	$(sheet_import)
 
 .PHONY: record-consent
-record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenant uuid> P=<purpose> G=<true|false> N=<notice version> [ON=<YYYY-MM-DD>], TYRE-283)
+record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenant uuid> P=<purpose> G=<true|false> N=<notice version> [ON=<YYYY-MM-DD>])
 	@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make record-consent T=<tenant uuid> P=<purpose> G=<true|false> N=<notice version> [ON=<YYYY-MM-DD>]"; exit 2; }
 	@[[ "$$P" =~ ^[A-Z_]+$$ ]] || { echo "P is a purpose code, such as SERVICE_DELIVERY"; exit 2; }
 	@[[ "$$G" =~ ^(true|false)$$ ]] || { echo "G is true to grant or false to withdraw"; exit 2; }
@@ -249,7 +249,7 @@ GOFMT = "$$(go env GOROOT)/bin/gofmt"
 endif
 
 .PHONY: api-test
-api-test: $(CLOUD_API_PRE) ## Go tests (docker; needs db-up for the integration tests). In a cloud session, on the host in api/ with the environment's TEST_* URLs (TYRE-497)
+api-test: $(CLOUD_API_PRE) ## Run the Go tests; the integration tests need db-up
 	echo "ALTER ROLE app_login PASSWORD 'dev'; ALTER ROLE app_job PASSWORD 'dev';" | $(PSQL_SUPER) -q
 ifeq ($(CLOUD_SWITCH),)
 	$(GO_DOCKER) go test -tags devheader ./...
@@ -264,7 +264,7 @@ api-run: ## Run the API locally on :8080 (needs db-up and a .env file)
 	  $(GO_IMAGE) go run -tags devheader ./cmd/api
 
 .PHONY: api-release-check
-api-release-check: ## The release binary names no dev header (U103)
+api-release-check: ## Check that the release binary names no dev header
 ifeq ($(CLOUD_SWITCH),)
 	docker build --target build --output type=cacheonly api
 else
@@ -276,13 +276,13 @@ ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47e
 BICEP_RUN = MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
 .PHONY: infra-lint
-infra-lint: ## Bicep lint on every template (warnings fail), every param file builds, actionlint on the workflows, every runs-on job has a timeout (TYRE-478), no job with the OIDC token runs npm and the web build's artifact outlives an approval (TYRE-438), and the deploy migrates before the app template applies (TYRE-434)
+infra-lint: ## Lint the Bicep templates and the workflows, and check the deploy's order and token rules
 ifeq ($(CLOUD_SWITCH),)
 	docker build -q -t $(BICEP_IMAGE) -f infra/bicep.Dockerfile infra
 	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep; do \
 	  out=$$($(BICEP_RUN) lint $$f 2>&1); st=$$?; echo "$$out"; \
 	  [ $$st -eq 0 ] || { echo "bicep lint $$f exited $$st"; exit 1; }; \
-	  if grep -q "Warning" <<<"$$out"; then echo "bicep lint $$f: a warning fails the gate (TYRE-79)"; exit 1; fi; \
+	  if grep -q "Warning" <<<"$$out"; then echo "bicep lint $$f: a warning fails the gate"; exit 1; fi; \
 	done
 	@for p in app.staging app.prod platform.staging platform.prod migrate.staging migrate.prod; do \
 	  MSYS_NO_PATHCONV=1 docker run --rm -e API_IMAGE=lint.example/tyre-api:lint -e REVISION_SUFFIX=lint -e MIGRATE_IMAGE=lint.example/tyre-migrate:lint \
@@ -308,7 +308,7 @@ web-test: ## Frontend tests
 	cd web && npm test
 
 .PHONY: web-production
-web-production: ## The production bundle in Chromium under its CSP and config.json (TYRE-51)
+web-production: ## Test the production bundle in Chromium, under its CSP and config.json
 ifeq ($(CLOUD_SWITCH),)
 	cd web && npx playwright install chromium && npm run e2e:production
 else
@@ -316,33 +316,33 @@ else
 endif
 
 .PHONY: deploy-gate-test
-deploy-gate-test: ## The deploy gate's pass and fail cases, with stub az and curl (TYRE-79)
+deploy-gate-test: ## Test the deploy gate, with stub az and curl
 	bash scripts/deploy-gate.test.sh
 
 .PHONY: deploy-guard-test
-deploy-guard-test: ## The deploy refusals' cases, on real git history with stub docker and az (TYRE-397, TYRE-403)
+deploy-guard-test: ## Test what the deploy refuses, on real git history with stub docker and az
 	bash scripts/deploy-guard.test.sh
 
 .PHONY: deploy-smoke-test
-deploy-smoke-test: ## The post-deploy smoke's pass and fail cases, with a stub curl (TYRE-51)
+deploy-smoke-test: ## Test the smoke check after a deploy, with a stub curl
 	bash scripts/deploy-smoke.test.sh
 
 .PHONY: deploy-roles-test
-deploy-roles-test: ## The deploy's check of the API identity's roles, against a stub az that answers as ARM does (TYRE-438), the deploy role's four lists pinned, and each template naming only its own identity (TYRE-434)
+deploy-roles-test: ## Test the deploy's check of its Azure roles, with a stub az
 	bash scripts/deploy-roles.test.sh
 
 .PHONY: deploy-migrate-test
-deploy-migrate-test: ## The migration job's start and judgement against a stub az, the head number the image reports, and what the migrate image's entry logs against a stub migrate (TYRE-434)
+deploy-migrate-test: ## Test the deploy's migration job, with stub az and migrate
 	bash scripts/deploy-migrate.test.sh
 	bash scripts/migration-head.test.sh
 	bash scripts/migrate-entry.test.sh
 
 .PHONY: migration-compat-test
-migration-compat-test: ## The migration check's added files, serving images, readiness read, test results, two-release line and run order, with stub gh, curl, docker, psql and python3 (TYRE-508)
+migration-compat-test: ## Test the check that the serving release still works on the new schema, with stubs
 	bash scripts/migration-compat.test.sh
 
 .PHONY: web-bundle
-web-bundle: ## The capture route's JavaScript budget (TYRE-238, ADR-0015), the sign-in library in the entry (U175), no dev identity in the build (TYRE-317), its sign-in values (TYRE-79) and the deploy's web config writer (TYRE-51)
+web-bundle: ## Check the driver's first download: its size budget, its sign-in code and its build values
 	node scripts/check-capture-bundle.mjs --self-test
 	cd web && npm run build && npm run bundle:check
 	node scripts/check-dist-dev-strings.mjs --self-test
@@ -367,11 +367,11 @@ pipeline: hooks-install ## One job from triage to a reviewed PR: make pipeline T
 	@bash scripts/pipeline.sh "$$T"
 
 .PHONY: pipeline-launch-test
-pipeline-launch-test: ## The pipeline launcher's key check and launch shape, models and environment included, with a stub claude (TYRE-412, TYRE-476)
+pipeline-launch-test: ## Test the pipeline launcher, with a stub claude
 	bash scripts/pipeline.test.sh
 
 .PHONY: pipeline-review-test
-pipeline-review-test: ## The review script's checks on a stub claude: exit, model, permissions, findings block, time bound (TYRE-476)
+pipeline-review-test: ## Test the review script, with a stub claude
 	bash scripts/pipeline-review.test.sh
 
 .PHONY: pipeline-wait
@@ -379,39 +379,39 @@ pipeline-wait: ## Wait S whole seconds, 1 to 600, in the foreground, as close-ou
 	@bash scripts/pipeline-wait.sh "$$S"
 
 .PHONY: pipeline-wait-test
-pipeline-wait-test: ## The wait's refusals and a 1 s wait, direct and through make (TYRE-478)
+pipeline-wait-test: ## Test what the wait refuses, and a wait of 1 s
 	bash scripts/pipeline-wait.test.sh
 
 .PHONY: pipeline-usage
-pipeline-usage: ## A run's token usage per agent, from its session transcripts: make pipeline-usage A="--since 2026-11-25T05:00:00Z --until 2026-11-25T16:00:00Z" (TYRE-498)
+pipeline-usage: ## Print a run's token usage per agent: make pipeline-usage A="--since 2026-11-25T05:00:00Z --until 2026-11-25T16:00:00Z"
 	@set -f; node scripts/pipeline-usage.mjs $$A
 
 .PHONY: pipeline-usage-test
-pipeline-usage-test: ## The usage sum on planted transcripts: one count per reply, advisor calls, cache writes by lifetime, cold calls, its refusals, and A through make (TYRE-498)
+pipeline-usage-test: ## Test the usage sum on planted transcripts
 	node scripts/pipeline-usage.test.mjs
 
 .PHONY: hooks-install
-hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main (TYRE-473)
+hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main
 	@git config core.hooksPath .githooks
 
 .PHONY: guard-check
-guard-check: ## Read-only proof of the develop ruleset, the gh token, the push hook and git's credential; CLOUD=1 runs rows 1 to 3 only (docs/runbooks/github-access.md, TYRE-473, TYRE-481)
+guard-check: ## Prove, read-only, the develop ruleset, the gh token, the push hook and git's credential; CLOUD=1 runs rows 1 to 3
 	@bash scripts/guard-check.sh $(if $(filter 1,$(CLOUD)),--cloud)
 
 .PHONY: guard-check-test
-guard-check-test: ## The guard check's rows on a temp repository, with a stub gh and a recording git (TYRE-473)
+guard-check-test: ## Test the guard check's rows, with a stub gh and a recording git
 	bash scripts/guard-check.test.sh
 
 .PHONY: hooks-test
-hooks-test: ## The hooks: the pipe hook refuses a gate piped into anything, each one settings.json names and .githooks/pre-push is executable, the connector allow rules, the make wiring, the gh hook's registration and cases, and 35 real pushes through the pre-push hook (TYRE-473)
+hooks-test: ## Test the hooks, with real pushes through pre-push
 	bash scripts/hooks.test.sh
 
 .PHONY: cloud-path-test
-cloud-path-test: ## The cloud path's switch, checks, Postgres start and skips, by dry runs and stubs (TYRE-497)
+cloud-path-test: ## Test how the targets behave in a cloud session, by dry runs and stubs
 	bash scripts/cloud-path.test.sh
 
 .PHONY: ci-changes-test
-ci-changes-test: ## CI's documents-only choice from a pull request's files, the CI result job's verdict, and every job in its needs (TYRE-513, U351)
+ci-changes-test: ## Test which CI jobs a pull request's files need, and the CI result job's verdict
 	bash scripts/ci-changes.test.sh
 
 .PHONY: py-tools
@@ -447,13 +447,13 @@ npm-release-age-check:
 	echo "min-release-age=$$age enforced by npm $$have"
 
 .PHONY: fmt
-fmt: $(CLOUD_PRE) py-tools-check ## Format everything. In a cloud session gofmt is the toolchain's own, read in api/ (TYRE-497)
+fmt: $(CLOUD_PRE) py-tools-check ## Format everything
 	$(GO_API) $(GOFMT) -w .
 	cd web && npm run format
 	$(RUFF) format db/seeds
 
 .PHONY: lint
-lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, staticcheck, Bicep lint, actionlint, eslint, tsc, comment standard, stylelint, Go pins, money paths, job log contract, API alert contract, bundle. In a cloud session the Go steps run on the host and the three Docker gates are skipped and named (TYRE-497)
+lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and lint check
 	$(GO_API) sh -c 'out=$$($(GOFMT) -l .) || exit 1; test -z "$$out" || { echo "$$out"; echo "run make fmt"; exit 1; }'
 	$(GO_API) go vet -tags devheader ./...
 	$(GO_API) go tool staticcheck -tags devheader ./...
@@ -475,18 +475,18 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production ## The product's tests: database, Go and web. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
+test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production ## Run the product's tests: database, Go and web
 
 .PHONY: tools-test
-tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## The tests of our own scripts, hooks and workflows. CI's infra job runs this target, so the two lists cannot drift
+tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## Run the tests of our own scripts, hooks and workflows
 
 .PHONY: check-changed
-check-changed: fmt ## Lint, then every test of each folder this branch touches, in minutes. CI is the full gate (TYRE-513)
+check-changed: fmt ## Lint, then run every test of each folder this branch touches
 	CHECK_CLOUD='$(CLOUD_SWITCH)' bash scripts/check-changed.sh
 
 .PHONY: check-changed-test
-check-changed-test: ## Which targets check-changed runs for each kind of changed file, with a stub make (TYRE-513)
+check-changed-test: ## Test which targets check-changed runs, with a stub make
 	bash scripts/check-changed.test.sh
 
 .PHONY: check
-check: hooks-install fmt lint test tools-test ## What CI runs. Run this before you commit. In a cloud session it runs the gates that need no Docker and names the rest, which the PR's CI runs (TYRE-497)
+check: hooks-install fmt lint test tools-test ## Run what CI runs, or in a cloud session what needs no Docker

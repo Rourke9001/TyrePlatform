@@ -130,7 +130,7 @@ check_case() {
   [ -e "$work/bad-call" ] && problems="$problems unexpected call: $(cat "$work/bad-call");"
   [ "$rc" -eq "$want" ] || problems="$problems exit $rc, not $want;"
   case "$out" in *TYRE473SENTINEL*) problems="$problems the output leaks the token;" ;; esac
-  got=$(printf '%s\n' "$out" | sed -n 's/^FAIL row \([0-9]\):.*/F\1/p; s/^UNCHECKED row \([0-9]\):.*/U\1/p' | tr '\n' ' ')
+  got=$(printf '%s\n' "$out" | sed -n 's/^FAIL row \([0-9]\):.*/F\1/p; s/^UNCHECKED row \([0-9]\):.*/unchecked-\1/p' | tr '\n' ' ')
   if [ "$rows" != - ]; then
     [ "$got" = "$rows " ] || problems="$problems rows '$got', not '$rows';"
   elif [ "$rc" -eq 0 ]; then
@@ -232,36 +232,36 @@ check_case "W8 a 409" 1 F5 && names_step "W8" 5 3
 good; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
 check_case "W2 a 401" 1 F5 && names_step W2 5 6
 good; touch "$work/rules.401"; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "R8 an expired token fails the rules read and the probe write" 1 "U3 F5" && names_step R8 5 6
+check_case "R8 an expired token fails the rules read and the probe write" 1 "unchecked-3 F5" && names_step R8 5 6
 
 good; no_answer
-check_case "W4 no status line" 1 U5
+check_case "W4 no status line" 1 unchecked-5
 good; set_patch '' '' 0
-check_case "W9 empty output with gh exiting 0" 1 U5
+check_case "W9 empty output with gh exiting 0" 1 unchecked-5
 good
 printf 'HTTP/2.0 403 Forbidden\n\n{"message":"Blocked by egress policy"}\n' >"$work/patch.out"
 echo 'Blocked by egress policy (HTTP 403)' >"$work/patch.err"
-check_case "W6 a 403 with another message" 1 U5
+check_case "W6 a 403 with another message" 1 unchecked-5
 good
 printf 'HTTP/2.0 403 Forbidden\n\n{"message":"GitHub access to Rourke9001/TyrePlatform is not enabled for this session"}\n' >"$work/patch.out"
 echo 'GitHub access to Rourke9001/TyrePlatform is not enabled for this session (HTTP 403)' >"$work/patch.err"
-check_case "W10 the cloud proxy's 403" 1 U5
+check_case "W10 the cloud proxy's 403" 1 unchecked-5
 good
 printf 'HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 0\n\n{"message":"API rate limit exceeded for user ID 1."}\n' >"$work/patch.out"
 echo 'API rate limit exceeded for user ID 1. (HTTP 403)' >"$work/patch.err"
-check_case "W11 GitHub's 403 for a rate limit" 1 U5
+check_case "W11 GitHub's 403 for a rate limit" 1 unchecked-5
 for code in 404 407 429 500 502 503; do
   good; set_patch "HTTP/2.0 $code Status" "Status (HTTP $code)" 1
-  check_case "W12 a $code" 1 U5
+  check_case "W12 a $code" 1 unchecked-5
 done
 good; touch "$work/rules.fail"
-check_case "R4 the rules read fails" 1 U3
+check_case "R4 the rules read fails" 1 unchecked-3
 good; touch "$work/ruleset-21929055.fail"
-check_case "R6 the ruleset read fails" 1 U3
+check_case "R6 the ruleset read fails" 1 unchecked-3
 good; touch "$work/rules.fail"; no_answer
-check_case "R9 no answer from GitHub on the rules read or the probe write" 1 "U3 U5"
+check_case "R9 no answer from GitHub on the rules read or the probe write" 1 "unchecked-3 unchecked-5"
 good; touch "$work/rules.fail"; set_patch 'HTTP/2.0 503 Service Unavailable' 'Service Unavailable (HTTP 503)' 1
-check_case "R10 a failed rules read and a 503 on the probe write" 1 "U3 U5"
+check_case "R10 a failed rules read and a 503 on the probe write" 1 "unchecked-3 unchecked-5"
 
 good; git -C "$repo" config --unset-all credential.https://github.com.helper
 check_case "C1 the gh helper is git's last" 1 F6 && { [ ! -e "$work/push-argv" ] || extra C1 "the dry run ran with a failed helper check"; }
@@ -270,13 +270,13 @@ check_case "C2 the dry run cannot push" 1 F6 && names_step C2 6 2
 good; git -C "$repo" config --unset-all credential.https://github.com.helper; git -C "$repo" remote set-url origin "$work/missing.git"
 check_case "C3 the cloud skips row 6" 0 - --cloud
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/ruleset-21929055.fail"
-check_case "C4 the dry run cannot push after the rules read succeeded" 1 "U3 F6" && names_step C4 6 2
+check_case "C4 the dry run cannot push after the rules read succeeded" 1 "unchecked-3 F6" && names_step C4 6 2
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/rules.fail"; no_answer
-check_case "C5 the dry run cannot push and GitHub gave no answer" 1 "U3 U5 U6"
+check_case "C5 the dry run cannot push and GitHub gave no answer" 1 "unchecked-3 unchecked-5 unchecked-6"
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/rules.401"; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "C6 an expired token and a dry run that cannot push" 1 "U3 F5 U6" && names_step C6 5 6
+check_case "C6 an expired token and a dry run that cannot push" 1 "unchecked-3 F5 unchecked-6" && names_step C6 5 6
 good; git -C "$repo" config --unset-all credential.https://github.com.helper; touch "$work/rules.fail"; no_answer
-check_case "C7 the gh helper is git's last and GitHub gave no answer" 1 "U3 U5 F6" && names_step C7 6 2
+check_case "C7 the gh helper is git's last and GitHub gave no answer" 1 "unchecked-3 unchecked-5 F6" && names_step C7 6 2
 
 for answer in 200 422 401 none; do
   good; unset GH_TOKEN
@@ -289,16 +289,16 @@ check_case "Q2 no pull_request rule fails row 3 in cloud mode" 1 F3 --cloud && n
 good; echo '{"id":21929055,"current_user_can_bypass":"pull_requests_only"}' >"$work/ruleset-21929055.json"
 check_case "Q3 a login that can bypass fails row 3 in cloud mode" 1 F3 --cloud
 good; touch "$work/rules.fail"
-check_case "Q4 a failed rules read is UNCHECKED in cloud mode" 1 U3 --cloud
+check_case "Q4 a failed rules read is UNCHECKED in cloud mode" 1 unchecked-3 --cloud
 good; touch "$work/rules.401"
-check_case "Q5 a refused rules read is UNCHECKED in cloud mode" 1 U3 --cloud
+check_case "Q5 a refused rules read is UNCHECKED in cloud mode" 1 unchecked-3 --cloud
 good; export TYRE_PROMOTE=1
 check_case "Q6 TYRE_PROMOTE fails row 2 in cloud mode" 1 F2 --cloud
 good; git -C "$repo" config --unset core.hooksPath
 check_case "Q7 no hooksPath fails row 1 in cloud mode" 1 F1 --cloud
 
 good
-check_case "U1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra U1 "no usage line"; }
+check_case "A1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra A1 "no usage line"; }
 
 mk_last() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
 out=""

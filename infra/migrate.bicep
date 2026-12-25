@@ -3,7 +3,7 @@ param location string = 'southafricanorth'
 
 param env string
 
-@description('Full image reference: on staging the commit tag (crtyrestaging.azurecr.io/tyre-migrate:<sha>), on production the digest the deploy pinned (crtyrestaging.azurecr.io/tyre-migrate@sha256:<digest>, U140).')
+@description('Full image reference: on staging the commit tag (crtyrestaging.azurecr.io/tyre-migrate:<sha>), on production the digest the deploy pinned (crtyrestaging.azurecr.io/tyre-migrate@sha256:<digest>).')
 param migrateImage string
 
 // Postgres errors can quote row values, and job output goes to Log Analytics, so

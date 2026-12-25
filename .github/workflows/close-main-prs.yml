@@ -22,5 +22,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          MSG: Pull requests into main are closed automatically. main moves only by a fast-forward push of a develop commit that staging has passed (ADR-0004, U73). Open this against develop instead.
+          MSG: Pull requests into main are closed automatically. main moves only by a fast-forward push of a develop commit that staging has passed (ADR-0004). Open this against develop instead.
         run: gh pr close "$PR" --repo "$GITHUB_REPOSITORY" --comment "$MSG"

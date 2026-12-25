@@ -187,7 +187,7 @@ const many = (n) => Array(n).fill('word').join(' ');
 
 const TOUCHED = [
   ['a.go', `${C} Readings are write-once (${'FR-INS'}-012)`, 'id-in-comment'],
-  ['b.sql', `-- ${'U2'}80: every deploy migrates first`, 'id-in-comment'],
+  ['b.sql', `-- ${'U'}42: every deploy migrates first`, 'id-in-comment'],
   ['c.ts', `{/* ${'D'}7: refuses out loud */}`, 'id-in-comment'],
   ['d.go', `${C} raises '${'FR-EXC'}-020' when the rig has no spare`, null],
   ['e.go', `${C} dates are ISO-8601, text is UTF-8`, null],

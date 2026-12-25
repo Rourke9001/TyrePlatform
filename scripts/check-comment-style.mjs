@@ -151,7 +151,7 @@ function addedLines(ref, files) {
   }
   const added = new Map();
   let path = null;
-  for (const l of git('diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--dst-prefix=b/', base, '--', ...files).split('\n')) {
+  for (const l of git('diff', '--unified=0', '-M', '--no-color', '--no-ext-diff', '--dst-prefix=b/', base, '--', ...files).split('\n')) {
     if (l.startsWith('+++ ')) path = l.slice(6);
     const m = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(l);
     if (!m) continue;

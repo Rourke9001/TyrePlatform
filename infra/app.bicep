@@ -3,7 +3,7 @@ param location string = 'southafricanorth'
 
 param env string
 
-@description('Full image reference: on staging the commit tag (crtyrestaging.azurecr.io/tyre-api:<sha>), on production the digest the deploy pinned (crtyrestaging.azurecr.io/tyre-api@sha256:<digest>, U140).')
+@description('Full image reference: on staging the commit tag (crtyrestaging.azurecr.io/tyre-api:<sha>), on production the digest the deploy pinned (crtyrestaging.azurecr.io/tyre-api@sha256:<digest>).')
 param apiImage string
 
 @description('<c|d><run_number>-<run_attempt>-<sha7>: unique per deploy, so a rollback never reuses a revision name.')
