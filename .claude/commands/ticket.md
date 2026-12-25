@@ -3,7 +3,7 @@ description: Work a ticket by hand, from reading it to a reviewed pull request
 argument-hint: <TYRE-123> [more keys for related small fixes]
 ---
 Work **$ARGUMENTS** by `docs/how-work-runs.md`. Only the owner starts `make pipeline`,
-which does the same with a team of agents.
+which does the same with one subagent at a time.
 
 1. **Read** the ticket and its comments (`listJiraIssueComments`, because `getJiraIssue`
    only counts them). Search the SRS for each requirement, its ID as a quoted phrase. Say

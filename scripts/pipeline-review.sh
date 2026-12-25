@@ -57,7 +57,8 @@ export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 allowed=(--allowedTools Read Grep Glob Agent Skill
   'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git blame:*)'
   'Bash(git grep:*)' 'Bash(git ls-files:*)' 'Bash(git rev-parse:*)'
-  'Bash(git merge-base:*)' 'Bash(git status:*)' 'Bash(rg:*)' 'Bash(fd:*)'
+  'Bash(git merge-base:*)' 'Bash(git rev-list:*)' 'Bash(git status:*)'
+  'Bash(rg:*)' 'Bash(grep:*)' 'Bash(fd:*)'
   'Bash(cat:*)' 'Bash(head:*)' 'Bash(tail:*)' 'Bash(sed -n:*)' 'Bash(wc:*)'
   'Bash(ls:*)')
 rc=0

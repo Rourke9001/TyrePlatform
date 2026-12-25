@@ -4,8 +4,7 @@
 # usage: make pipeline-wait S=<whole seconds, 1 to 600>
 #
 # 600 s is the Bash tool's limit for one call, and make's own start-up can
-# carry a wait at the cap past it, so the playbook's foreground wait is 30 s
-# (TYRE-478).
+# carry a wait at the cap past it, so keep a foreground wait well under it.
 set -euo pipefail
 
 usage="usage: make pipeline-wait S=<whole seconds, 1 to 600>"
@@ -15,5 +14,5 @@ if [ "$#" -ne 1 ] || ! [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] || [ "$1" -gt 600 ]; then
   echo "$usage" >&2
   exit 2
 fi
-# exec leaves no shell between make and sleep when TaskStop ends the timer.
+# exec leaves no shell between make and sleep when the wait is stopped.
 exec sleep "$1"

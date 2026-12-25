@@ -543,7 +543,7 @@ pipeline-review-test: ## The review script's checks on a stub claude: exit, mode
 	bash scripts/pipeline-review.test.sh
 
 .PHONY: pipeline-wait
-pipeline-wait: ## Wait S whole seconds, 1 to 600: the pipeline lead's bounded wait and its wake timer (TYRE-478)
+pipeline-wait: ## Wait S whole seconds, 1 to 600, in the foreground, as close-out does before it looks again
 	@bash scripts/pipeline-wait.sh "$$S"
 
 .PHONY: pipeline-wait-test
