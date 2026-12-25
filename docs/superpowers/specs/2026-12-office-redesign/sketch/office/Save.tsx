@@ -194,14 +194,14 @@ export function Save<Draft, Body, Reply>({
       }),
     );
     if (yes !== undefined && asking) {
-      // The question closes first and its words come a turn later, so they
-      // land in a line already back on the page.
+      // The question closes and is drawn first, and its words come a frame
+      // later, so they land in a line already back on the page. If the form
+      // leaves meanwhile, its own clean-up passes the words to the page.
       setAsking(false);
-      await new Promise((later) => setTimeout(later));
-      if (gone.current) {
-        page?.say(asSaid(end, false));
-        return;
-      }
+      await new Promise((later) =>
+        requestAnimationFrame(() => setTimeout(later)),
+      );
+      if (gone.current) return;
     }
     setEnding(end);
     if (yes === undefined) return;

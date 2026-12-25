@@ -342,6 +342,35 @@ describe("Save", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(line.closest("[aria-hidden]")).toBeNull();
     });
+
+    it("beside a question's button is hidden while the question is open", async () => {
+      server({ [SEND]: ok({ number: 7 }) });
+      show(<NotePage job={closeNote} text="flat" />);
+      const line = screen.getByRole("status");
+      await press();
+      expect(line.closest("[aria-hidden='true']")).not.toBeNull();
+      expect(
+        within(screen.getByRole("dialog")).getByRole("status"),
+      ).toBeEmptyDOMElement();
+    });
+
+    it("beside a question's button is still empty when the question goes", async () => {
+      server({ [SEND]: ok({ number: 7 }) });
+      show(<NotePage job={closeNote} text="flat" />);
+      const line = screen.getByRole("status");
+      await press();
+      // The words must come after the question has gone, not in the same draw.
+      let whenGone: string | null = null;
+      const watch = new MutationObserver(() => {
+        if (whenGone === null && screen.queryByRole("dialog") === null)
+          whenGone = line.textContent;
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+      await press("Close the note");
+      await holds("status", "Note 7 is saved: flat.");
+      watch.disconnect();
+      expect(whenGone).toBe("");
+    });
   });
 
   describe("clear", () => {
@@ -620,9 +649,7 @@ describe("Save", () => {
 
       answer.settle(respond(200, { number: 7 }));
       await waitFor(() => expect(dialog()).toBeNull());
-      expect(screen.getByRole("status").textContent).toBe(
-        "Note 7 is saved: flat.",
-      );
+      await says("status", "Note 7 is saved: flat.");
       expect(button()).toHaveFocus();
       expect(office.times(SEND)).toBe(1);
     });
