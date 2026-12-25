@@ -97,8 +97,8 @@ When the owner agrees to change a requirement, add the SRS row from your ticket 
 errata table at the top of SRS Part 3 yourself. Find the page with `searchConfluence`, read it
 with `getConfluenceContent`, write it with `updateConfluenceContent`, then read it again and
 check that only your row changed. Comment the page's new version on the ticket. Make the write straight
-after the owner's yes, while the owner is there: on the desktop it asks for permission. Until the
-owner has watched one such edit, stop before the write and ask.
+after the owner's yes, while the owner is there: on the desktop it asks for permission. The
+first such edit waits until the owner can watch it.
 
 ## Plan and red team: Large only
 

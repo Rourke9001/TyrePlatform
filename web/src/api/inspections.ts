@@ -138,9 +138,9 @@ async function readPair(unitId: string) {
   return { latestId: page.latestInspectionId, known, exceptions: body.exceptions };
 }
 
-// Open records are facts, so none from an older sheet is dropped. Sorting
-// sheets here would copy SQL's rule, so an unknown inspection id costs one
-// more read, every load when its sheet is past the first page.
+// Open records are facts: none is dropped. Sorting sheets would copy SQL's
+// rule, and the two reads may straddle a capture, so an unknown inspection id
+// costs one more read, every load once its sheet is past the first page.
 export async function fetchUnitCondition(unitId: string): Promise<UnitCondition> {
   let pair = await readPair(unitId);
   if (pair.exceptions.some((row) => !pair.known.has(row.inspectionId))) {
