@@ -809,11 +809,11 @@ and `VITEST_MAX_WORKERS=4 make check` passed (2026-10-01, TYRE-317).
   is short. Re-run the whole `make check` when the machine is quiet, and
   quote that run as the gate. Run it in the foreground, in the parts the
   2026-11-10 entry lists, so an idle session never holds it (2026-09-24).
-- On this host run the gate as `VITEST_MAX_WORKERS=4 make check`. When web
-  tests time out in files the branch did not touch, cap the workers and
-  re-run before reading the diff for a cause. Never raise a test timeout or
-  add `maxWorkers` to `vite.config.ts` to get there: the limit is the
-  host's, not the repo's. Here the workers ran and were too slow, where on
+- The Makefile caps the web tests at four workers outside CI (TYRE-513).
+  When web tests time out in files the branch did not touch, check that
+  cap holds and re-run before reading the diff for a cause. Never raise a
+  test timeout or add `maxWorkers` to `vite.config.ts` to get there: the
+  limit is the host's, not the repo's, and CI keeps vitest's default. Here the workers ran and were too slow, where on
   2026-09-24 they exited (2026-10-01).
 
 ## 2026-10-01 - Down files restore state, not text, and one migration file is not the schema (2026-08-26, 2026-09-05, 2026-09-15; TYRE-4, TYRE-101, TYRE-252, TYRE-317)

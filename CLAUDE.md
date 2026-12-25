@@ -65,7 +65,7 @@ Every command is in the Makefile, and `make help` lists them.
 make db-up          # Postgres 16 in docker, port 5433
 make db-reset       # drop, apply schema, regenerate and load seeds
 make db-test        # the verification suite, as a non-superuser
-make test           # everything: db, api, web
+make test           # the product's tests: db, api, web
 make lint           # every static gate, the same set as CI in the same order
 make check          # hooks-install + fmt + lint + test + tools-test. Run before every commit.
 make check-changed  # lint, then the tests of each folder this branch touches

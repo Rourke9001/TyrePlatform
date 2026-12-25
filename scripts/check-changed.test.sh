@@ -39,7 +39,7 @@ repo="$work/repo"
 git init -q -b develop "$repo"
 cd "$repo" || exit 1
 mkdir -p docs db api web .claude scripts infra .github
-for f in docs/a.md README.md db/a.sql api/a.go web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
+for f in docs/a.md README.md db/a.sql api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
   echo one >"$f"
 done
 git add -A && git commit -q -m base
@@ -87,10 +87,40 @@ db-reset
 api-test"
 
 echo two >>db/a.sql
-check "db/ runs the database suites and the Go tests" 0 "$lint
+check "db/ runs the database suites, the Go tests and the tools tests" 0 "$lint
 db-reset
 $db
+api-test
+tools-test"
+
+echo two >>api/go.mod
+check "api/go.mod also runs the tools tests" 0 "$lint
+db-reset
+api-test
+tools-test"
+
+echo two >>scripts/provision-tenant.test.sh
+check "the provisioning suite runs the database suites" 0 "$lint
+db-reset
+$db
+tools-test"
+
+for f in scripts/write-web-config.mjs scripts/read-env.mjs; do
+  echo two >>"$f"
+  check "$f runs the web tests" 0 "$lint
+web-test web-production
+tools-test"
+done
+
+echo two >>api/a.go
+CHECK_CLOUD=CLOUD=1 check "in a cloud session the database targets check the environment first" 0 "$lint
+cloud-env-check
+db-reset
 api-test"
+
+echo two >>web/a.ts
+CHECK_CLOUD=CLOUD=1 check "in a cloud session a web change needs no database check" 0 "$lint
+web-test web-production"
 
 for f in .claude/a.md scripts/a.sh infra/a.bicep .github/a.yml Makefile; do
   echo two >>"$f"
@@ -136,7 +166,10 @@ $db
 api-test
 web-test web-production
 tools-test"
+echo "a b" >"web/c d.ts"
 git update-ref refs/remotes/origin/develop "$base"
+check "a name with a space counts" 0 "$lint
+web-test web-production"
 
 cd "$work" || exit 1
 if [ "$fails" -gt 0 ]; then

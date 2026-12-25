@@ -326,7 +326,7 @@ good
 check_case "U1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra U1 "no usage line"; }
 
 # The make contract: CLOUD=1, not --cloud. A caller's CLOUD=1, as a
-# cloud-mode make test hands it down, is cleared or it reaches M2 (TYRE-497).
+# cloud-mode make tools-test hands it down, is cleared or it reaches M2 (TYRE-497).
 mk_last() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
 out=""
 got=$(mk_last guard-check CLOUD=1)

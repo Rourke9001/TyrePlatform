@@ -164,7 +164,7 @@ jobs:
     timeout-minutes: 5 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Same targets make lint and make test run, so a template or workflow
+      # Same targets make lint and make tools-test run, so a template or workflow
       # that would fail at deploy time fails here first (TYRE-79).
       - name: Bicep and workflow lint
         run: make infra-lint
