@@ -148,15 +148,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
     steps:
+      # Two commits: on a pull request HEAD is the merge, and its first
+      # parent is the base the touched comments are judged against.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Regression cases for the RULES patterns themselves (TYRE-192), before
-      # the run that judges this tree.
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - name: Comment standard regression cases
         run: node scripts/check-comment-style.test.mjs
-      # Same script the edit hook and `make lint` run, so a comment that slips
-      # past both locally still cannot merge (docs/comments.md, TYRE-22).
-      - name: Comment standard (deterministic subset)
-        run: node scripts/check-comment-style.mjs
+      # The same script the edit hook and `make lint` run, so a comment that
+      # slips past both still cannot merge (docs/comments.md).
+      - name: Comment standard
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            node scripts/check-comment-style.mjs --since HEAD^1
+          else
+            node scripts/check-comment-style.mjs
+          fi
 
   infra:
     name: Infrastructure and workflows

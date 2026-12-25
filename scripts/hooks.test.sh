@@ -307,6 +307,38 @@ pushed P17 refs/tags/main "$F" git push -q origin TYRE-1-feature:refs/tags/main
 noop N33 git push -q origin "$(remote_ref refs/heads/main):refs/heads/main"
 if [ "$push_cases" -ne 35 ]; then push_fail "push cases" "ran $push_cases push cases, not 35"; fi
 
+# The comment hook judges a comment the branch touched for IDs and length,
+# and the rest of the file by the tree-wide rules alone (docs/comments.md).
+cs="$work/comment-style"
+mkdir -p "$cs/scripts" "$cs/api"
+cp "$root/scripts/check-comment-style.mjs" "$cs/scripts/"
+id="FR-INS"-012
+git -C "$cs" init -q -b develop
+printf '// An older rule (%s)\nfunc f() {}\n' "$id" >"$cs/api/old.go"
+git -C "$cs" add -A
+git -C "$cs" -c user.name=t -c user.email=t@example.test commit -q -m base
+git -C "$cs" update-ref refs/remotes/origin/develop HEAD
+# Git Bash hands native jq and node a /tmp path as C:/..., so the paths given
+# to the hook take that form wherever pwd -W gives one.
+cs=$(cd "$cs" && { pwd -W 2>/dev/null || pwd; })
+cs_case() {
+  local label=$1 want=$2 file=$3 rc
+  jq -n --arg f "$file" '{tool_input:{file_path:$f}}' | CLAUDE_PROJECT_DIR="$cs" bash "$root/.claude/hooks/comment-style.sh" >/dev/null 2>"$work/cs.err"
+  rc=$?
+  if [ "$rc" -eq "$want" ]; then echo "PASS: $label"; else
+    echo "FAIL: $label: exit $rc, wanted $want: $(cat "$work/cs.err")"; fails=$((fails + 1)); fi
+}
+printf '// A new rule (%s)\nfunc g() {}\n' "$id" >"$cs/api/new.go"
+cs_case "comment hook refuses an ID in a new comment" 2 "$cs/api/new.go"
+printf '// An older rule (%s)\nfunc f() { g() }\n' "$id" >"$cs/api/old.go"
+cs_case "comment hook leaves an ID in a comment the branch did not touch" 0 "$cs/api/old.go"
+git -C "$cs" update-ref -d refs/remotes/origin/develop
+cs_case "comment hook without origin/develop judges only the tree-wide rules" 0 "$cs/api/new.go"
+printf '// %s: retry\nfunc g() {}\n' "TO""DO" >"$cs/api/new.go"
+cs_case "comment hook without origin/develop still refuses a TODO with no ticket" 2 "$cs/api/new.go"
+printf '// %s: retry\n' "TO""DO" >"$work/outside.go"
+cs_case "comment hook leaves a file outside the project alone" 0 "$(cd "$work" && { pwd -W 2>/dev/null || pwd; })/outside.go"
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails CASE(S) FAILED"
   exit 1

@@ -1,18 +1,13 @@
 #!/usr/bin/env node
-// TYRE-192. Regression cases for the RULES patterns, each with a negative
-// control so a broadened pattern cannot start flagging ordinary prose.
-// Fixtures go to a temp directory rather than committed: a positive case is
-// text that must fail the gate, and a tracked copy would fail `make lint`'s
-// repo-wide scan. Fixture bodies build their comment marker and flagged
-// phrase from parts rather than typing them literally, the same reason
-// check-comment-style.mjs builds EM_DASH from a code point: this source line
-// must not itself contain the text the fixture plants.
+// Each rule gets a text it must refuse and a near miss it must pass.
+// Fixtures live in a temp folder, and refused words are built from parts,
+// so this file passes its own check.
 
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const SCRIPT = join(fileURLToPath(new URL('.', import.meta.url)), 'check-comment-style.mjs');
 const SLASH = '/';
@@ -141,6 +136,55 @@ const CASES = [
     content: `#!/bin/sh\n# Git hands the hook each target after resolving the command (TYRE-473)\nexit 0\n`,
     expectFail: false,
   },
+  {
+    name: 'no-longer-is-present-tense',
+    file: 'no-longer.go',
+    content: `${C} a tenant deleted before its visit is no longer listed\nfunc f() {}\n`,
+    expectFail: false,
+  },
+  {
+    name: 'todo-without-ticket',
+    file: 'todo.go',
+    content: `${C} ${'TODO'}: retry\nfunc f() {}\n`,
+    expectRule: 'untracked-todo',
+    expectFail: true,
+  },
+  {
+    name: 'todo-with-ticket',
+    file: 'todo-ticket.go',
+    content: `${C} ${'TODO'} TYRE-1: retry\nfunc f() {}\n`,
+    expectFail: false,
+  },
+  {
+    name: 'em-dash-in-a-string',
+    file: 'dash.ts',
+    content: `const a = "one ${String.fromCharCode(0x2014)} two";\n`,
+    expectRule: 'em-dash',
+    expectFail: true,
+  },
+  {
+    name: 'lone-em-dash-glyph',
+    file: 'glyph.ts',
+    content: `const a = "${String.fromCharCode(0x2014)}";\n`,
+    expectFail: false,
+  },
+];
+
+
+const many = (n) => Array(n).fill('word').join(' ');
+
+const TOUCHED = [
+  ['a.go', `${C} Readings are write-once (${'FR-INS'}-012)`, 'id-in-comment'],
+  ['b.sql', `-- ${'U2'}80: every deploy migrates first`, 'id-in-comment'],
+  ['c.ts', `{/* ${'D'}7: refuses out loud */}`, 'id-in-comment'],
+  ['d.go', `${C} raises '${'FR-EXC'}-020' when the rig has no spare`, null],
+  ['e.go', `${C} dates are ISO-8601, text is UTF-8`, null],
+  ['f.go', `${C} ${'TODO'} TYRE-1: retry`, null],
+  ['g.go', `${C} ${many(25)}\n${C} ${many(20)}`, 'long-comment'],
+  ['h.go', `${C} ${many(25)}\nfunc f() {}\n${C} ${many(20)}`, null],
+  ['i.ts', `const a = "https:${C}example.test/browse/${'TYRE'}-1"`, null],
+  ['j.sh', `#!/usr/bin/env bash\n# ${many(39)}`, null],
+  ['k.sh', `#!/usr/bin/env bash\n# ${many(41)}`, 'long-comment'],
 ];
 
 const dir = mkdtempSync(join(tmpdir(), 'comment-style-'));
@@ -175,8 +219,49 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
+// A comment the branch touched: --since judges only comments on added lines,
+// and --list prints them for the review.
+const fail = (text) => {
+  failures++;
+  console.error(text);
+};
+const repo = mkdtempSync(join(tmpdir(), 'comment-style-since-'));
+const run = (...args) => spawnSync('node', [SCRIPT, ...args], { cwd: repo, encoding: 'utf8' });
+const git = (...args) => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'core.autocrlf=false', ...args], { cwd: repo, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(r.stderr);
+};
+const put = (file, text) => {
+  mkdirSync(dirname(join(repo, file)), { recursive: true });
+  writeFileSync(join(repo, file), text + '\n');
+};
+const expect = (name, r, rule) => {
+  const ok = rule ? r.status === 1 && r.stderr.includes(`[${rule}]`) : r.status === 0;
+  if (!ok) fail(`${name}: expected ${rule ?? 'a pass'}, got exit ${r.status} ${r.stderr.trim()}`);
+};
+
+try {
+  git('init', '-q');
+  put('base.go', `${C} An older comment (${'TYRE'}-1).\nfunc f() {}\n\nfunc g() {}`);
+  git('add', 'base.go');
+  git('commit', '-qm', 'base');
+  for (const [file, text, rule] of TOUCHED) {
+    put(`new/${file}`, text);
+    expect(`touched ${file}`, run('--since', 'HEAD', `new/${file}`), rule);
+  }
+  put('base.go', `${C} An older comment (${'TYRE'}-1).\nfunc f() {}\n\nfunc g() { f() }`);
+  expect('an untouched comment', run('--since', 'HEAD', 'base.go'), null);
+  put('base.go', `${C} An older comment (${'TYRE'}-1).\n${C} One more line.\nfunc f() {}`);
+  expect('a line added to an old comment', run('--since', 'HEAD', 'base.go'), 'id-in-comment');
+  const listed = run('--since', 'HEAD', '--list', 'base.go');
+  if (listed.status !== 0 || !listed.stdout.includes('base.go:1: An older comment')) fail(`--list: got exit ${listed.status} ${listed.stdout}`);
+  if (run('--since', 'no-such-ref').status === 0) fail('a missing ref passed');
+} finally {
+  rmSync(repo, { recursive: true, force: true });
+}
+
 if (failures) {
-  console.error(`\n${failures} comment-style regression case(s) failed.`);
+  console.error(`\n${failures} comment-style case(s) failed.`);
   process.exit(1);
 }
-console.log(`${CASES.length} comment-style regression cases passed.`);
+console.log(`${CASES.length + TOUCHED.length + 4} comment-style cases passed.`);
