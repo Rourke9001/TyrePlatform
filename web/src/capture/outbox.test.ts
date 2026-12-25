@@ -455,7 +455,7 @@ describe("classify, by code (TYRE-376, PD-S1)", () => {
   });
 });
 
-describe("the driver stamp (U104)", () => {
+describe("the driver stamp", () => {
   it("stamps the entry with the draft's driver", async () => {
     const entry = await queueOne();
     expect(entry.driverSubject).toBe(DRIVER);
@@ -609,7 +609,7 @@ describe("the driver stamp under a bearer session", () => {
   });
 });
 
-describe("heldStamps and heldCount when storage fails (spec section 4)", () => {
+describe("heldStamps and heldCount when storage fails", () => {
   it("read as nothing held, a draft that did read included", async () => {
     await queueOne();
     await startDraft({

@@ -111,7 +111,7 @@ function writersAndInlineReads(css: Files, source: Files): string[] {
   return [...inCss, ...inSource];
 }
 
-describe("the tenant brand stays in chrome (U53)", () => {
+describe("the tenant brand stays in chrome", () => {
   it("sees the stylesheets and the chrome rules in them", () => {
     expect(Object.keys(sheets).length).toBeGreaterThanOrEqual(6);
     const selectors = brandReads(sheets).map((r) => r.selector);

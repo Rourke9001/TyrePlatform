@@ -16,7 +16,7 @@ export default {
       {
         message: (name) =>
           loadsUrl.has(name.toLowerCase())
-            ? `${name}() can load a data: URL from a bare string, which no rule here reads. Write a plain url() instead (ADR-0019, U206).`
+            ? `${name}() can load a data: URL from a bare string, which no rule here reads. Write a plain url() instead (ADR-0019).`
             : `A colour function outside src/theme/tokens.ts. ${remedy}`,
       },
     ],
@@ -24,14 +24,14 @@ export default {
       ["data"],
       {
         message:
-          "A data: URL, which the production CSP refuses to load (ADR-0019, U206). Put the file under src/ and url() its path.",
+          "A data: URL, which the production CSP refuses to load (ADR-0019). Put the file under src/ and url() its path.",
       },
     ],
     "at-rule-disallowed-list": [
       [/^import$/i],
       {
         message:
-          "@import in a stylesheet. Import the stylesheet from TS, as every stylesheet in src/ is (U206).",
+          "@import in a stylesheet. Import the stylesheet from TS, as every stylesheet in src/ is.",
       },
     ],
   },

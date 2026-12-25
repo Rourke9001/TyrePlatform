@@ -712,7 +712,7 @@ describe("the version 3 upgrade (TYRE-152)", () => {
   });
 });
 
-describe("the version 2 upgrade (U104)", () => {
+describe("the version 2 upgrade", () => {
   it("marks every row that existed before it legacy, and nothing written after", async () => {
     db.close();
     await Dexie.delete("tyre-capture");

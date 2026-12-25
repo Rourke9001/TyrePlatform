@@ -196,7 +196,7 @@ describe("Dashboard", () => {
     await waitFor(() => expect(calls("/api/spares")).toHaveLength(2));
   });
 
-  it("does not refetch when the window regains focus (U41)", async () => {
+  it("does not refetch when the window regains focus", async () => {
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet", "ViewValuation"],
       withRouter: true,
@@ -218,7 +218,7 @@ describe("Dashboard", () => {
     }
   });
 
-  it("does not retry a failed load (U41)", async () => {
+  it("does not retry a failed load", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),

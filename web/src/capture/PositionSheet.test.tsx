@@ -861,7 +861,7 @@ describe("Next on an empty box (TYRE-491)", () => {
     expect(screen.getByText(spoken("Pressure"))).toBeInTheDocument();
   });
 
-  it("Review Focus 1: a second Next stays again, shakes again and is said again", async () => {
+  it("a second Next stays again, shakes again and is said again", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onChange = vi.fn<(p: DraftPosition) => void>();
     render(<PositionSheet {...props({ onChange })} />);
@@ -881,7 +881,7 @@ describe("Next on an empty box (TYRE-491)", () => {
     expect(onChange).toHaveBeenCalledTimes(writes);
   });
 
-  it("Review Focus 2: a tap on another box clears the mark, which does not follow focus", async () => {
+  it("a tap on another box clears the mark, which does not follow focus", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<PositionSheet {...props({})} />);
     await user.click(screen.getByRole("button", { name: "8" }));
@@ -896,7 +896,7 @@ describe("Next on an empty box (TYRE-491)", () => {
     expect(screen.queryByText(/ is empty\.$/)).toBeNull();
   });
 
-  it("Review Focus 3: at 0.5 mm a half after the auto-advance and a stayed Next reaches back (U160)", async () => {
+  it("at 0.5 mm a half after the auto-advance and a stayed Next reaches back", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
     render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);

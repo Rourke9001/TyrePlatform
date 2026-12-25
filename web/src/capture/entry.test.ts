@@ -167,7 +167,7 @@ describe("Next on an empty box (TYRE-491, the owner's answer 2)", () => {
     expect(applyKey(done, { type: "next" }, whole).stayed).toBeFalsy();
   });
 
-  it("a stay keeps the reach-back armed, so a half still finds the reading the keypad left (U160)", () => {
+  it("a stay keeps the reach-back armed, so a half still finds the reading the keypad left", () => {
     const moved = applyKey(
       type(newEntryState(3), "13", halves).state,
       { type: "next" },

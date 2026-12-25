@@ -1,11 +1,14 @@
 {
   "entryClosureGzipBytes": {
     "ceiling": 210521,
-    "reason": "191383 on 10 Dec 2026 plus 10% (U200): TYRE-448 adds PhotoCapture, DamageNote, ChoiceChips, the review rows and Today's greeting to the entry"
+    "reason": "191383 on 10 Dec 2026 plus 10%: TYRE-448 adds PhotoCapture, DamageNote, ChoiceChips, the review rows and Today's greeting to the entry"
   },
   "entryCssGzipBytes": {
     "ceiling": 8202,
-    "reason": "7457 on 10 Dec 2026 plus 10% (U200): TYRE-448 adds DamageNote, ChoiceChips, PhotoCapture and the capture slice's modules to the entry"
+    "reason": "7457 on 10 Dec 2026 plus 10%: TYRE-448 adds DamageNote, ChoiceChips, PhotoCapture and the capture slice's modules to the entry"
   },
-  "entryFontBytes": { "ceiling": 77206, "reason": "70188 on 12 Nov 2026 plus 10% (U200)" }
+  "entryFontBytes": {
+    "ceiling": 77206,
+    "reason": "70188 on 12 Nov 2026 plus 10%: the font files the entry loads, as they were when this ceiling was set"
+  }
 }

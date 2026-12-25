@@ -157,7 +157,7 @@ async function expectShellMounted() {
   expect(await screen.findByText("1 inspection waiting to send")).toBeInTheDocument();
 }
 
-describe("RouteErrorBoundary (U54)", () => {
+describe("RouteErrorBoundary", () => {
   it("shows the message in the shell when a page throws while rendering", async () => {
     const { onCaughtError } = renderAt("/fleet", <Route path="/fleet" element={<Boom />} />);
 

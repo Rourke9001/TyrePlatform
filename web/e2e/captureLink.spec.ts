@@ -41,7 +41,7 @@ async function unitWithTasks(
   return { id, fleet, taskIds };
 }
 
-test.describe("a capture link with no task (U245)", () => {
+test.describe("a capture link with no task", () => {
   test.skip(
     ({ browserName }) => browserName !== "chromium",
     "one set of writes and one walk prove the gate; ios buys the choice screen's viewport",

@@ -46,7 +46,7 @@ describe("severityCondition", () => {
 });
 
 describe("positionStates", () => {
-  it("row 1: a spare the latest inspection reported absent is nospare, even with a tyre fitted", () => {
+  it("a spare the latest inspection reported absent is nospare, even with a tyre fitted", () => {
     const s = at(
       positionStates(
         UNIT,
@@ -60,14 +60,14 @@ describe("positionStates", () => {
     expect(s.why).toBe("absent");
   });
 
-  it("row 2: a position with no tyre fitted carries no condition", () => {
+  it("a position with no tyre fitted carries no condition", () => {
     const empty = unit({ id: "u9", positions: [unitPosition({ id: "p1", code: "1" })] });
     const s = at(positionStates(empty, condition()), "p1");
     expect(s.condition).toBeNull();
     expect(s.why).toBe("empty");
   });
 
-  it("row 3: no latest inspection, one that did not read it, or another tyre read, is unread", () => {
+  it("no latest inspection, one that did not read it, or another tyre read, is unread", () => {
     expect(at(positionStates(UNIT, condition({ latest: null })), "p1")).toMatchObject({
       condition: "unread",
       why: "never",
@@ -87,7 +87,7 @@ describe("positionStates", () => {
     });
   });
 
-  it("row 4: an open CRITICAL row naming it is limit, with the row and the reading", () => {
+  it("an open CRITICAL row naming it is limit, with the row and the reading", () => {
     const row = exceptionRow({
       subjectId: "t1",
       vehicleId: "u9",
@@ -101,7 +101,7 @@ describe("positionStates", () => {
     expect(s.reading).toEqual(READ);
   });
 
-  it("row 5: only a WARNING row is near", () => {
+  it("only a WARNING row is near", () => {
     const row = exceptionRow({
       subjectId: "t1",
       vehicleId: "u9",
@@ -111,7 +111,7 @@ describe("positionStates", () => {
     expect(at(positionStates(UNIT, condition({ exceptions: [row] })), "p1").condition).toBe("near");
   });
 
-  it("row 6: no row, or only an INFO row, is ok, the INFO row still listed", () => {
+  it("no row, or only an INFO row, is ok, the INFO row still listed", () => {
     expect(at(positionStates(UNIT, condition()), "p1").condition).toBe("ok");
     const info = exceptionRow({
       subjectId: "t1",

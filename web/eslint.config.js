@@ -22,7 +22,7 @@ const toLocaleBans = [
   {
     selector: "MemberExpression[property.name='toLocaleString']",
     message:
-      "Render dates through web/src/time/tenantTime.ts (rule 6) and group numbers through groupThousands (web/src/format/groupThousands.ts, U55). Lint cannot tell the receivers apart.",
+      "Render dates through web/src/time/tenantTime.ts (rule 6) and group numbers through groupThousands (web/src/format/groupThousands.ts). Lint cannot tell the receivers apart.",
   },
 ];
 
@@ -36,21 +36,21 @@ const intlDateTimeFormatBan = {
 const intlAliasBan = {
   selector: "VariableDeclarator[init.name='Intl']",
   message:
-    "Do not alias or destructure Intl. It reaches DateTimeFormat and NumberFormat around their bans: dates go through web/src/time/tenantTime.ts (rule 6), numbers through groupThousands (web/src/format/groupThousands.ts, U55).",
+    "Do not alias or destructure Intl. It reaches DateTimeFormat and NumberFormat around their bans: dates go through web/src/time/tenantTime.ts (rule 6), numbers through groupThousands (web/src/format/groupThousands.ts).",
 };
 
 const intlNumberFormatBan = {
   selector:
     "MemberExpression[object.name='Intl'][property.name='NumberFormat'], MemberExpression[object.property.name='Intl'][property.name='NumberFormat']",
   message:
-    "Group a displayed number through groupThousands (web/src/format/groupThousands.ts). A comma everywhere, as money does (U55).",
+    "Group a displayed number through groupThousands (web/src/format/groupThousands.ts). A comma everywhere, as money does.",
 };
 
 const classComponentBan = {
   selector:
     "ClassDeclaration[superClass.name=/^(Pure)?Component$/], ClassDeclaration[superClass.property.name=/^(Pure)?Component$/], ClassExpression[superClass.name=/^(Pure)?Component$/], ClassExpression[superClass.property.name=/^(Pure)?Component$/], ImportDeclaration[importKind!='type'] > ImportSpecifier[importKind!='type'][imported.name=/^(Pure)?Component$/]",
   message:
-    "Function components only (CLAUDE.md). The one exception is src/shell/RouteErrorBoundary.tsx (U54).",
+    "Function components only (CLAUDE.md). The one exception is src/shell/RouteErrorBoundary.tsx.",
 };
 
 // In flat config a later block's options for a rule replace an earlier block's,

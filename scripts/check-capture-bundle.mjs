@@ -40,7 +40,7 @@ function authLibraryFindings(manifest, entryKey, readChunk) {
     !order.some((key) => readChunk(manifest[key].file).includes(LIBRARY_MARKER))
   )
     out.push(
-      `the entry's static closure does not carry oidc-client-ts ("${LIBRARY_MARKER}"), so a renewal, sign-in or sign-out would wait on a chunk fetch (U175)`,
+      `the entry's static closure does not carry oidc-client-ts ("${LIBRARY_MARKER}"), so a renewal, sign-in or sign-out would wait on a chunk fetch`,
     );
   for (const [key, chunk] of Object.entries(manifest)) {
     if (seen.has(key) || !chunk.file.endsWith(".js")) continue;
@@ -124,7 +124,7 @@ function parseArgs(args) {
     mode: "refused",
     problem:
       `unknown arguments: ${args.join(" ")}. Run with no argument to check, or with --self-test, --figures <dist> or --report <base.json> <pr.json>. ` +
-      "No flag writes web/bundle-budget.json; a ceiling is raised by hand (U200).",
+      "No flag writes web/bundle-budget.json; a ceiling is raised by hand.",
   };
 }
 
@@ -186,7 +186,7 @@ function loadBudget(readText) {
       budget: null,
       problem:
         err.code === "ENOENT"
-          ? "no web/bundle-budget.json. It holds the capture entry's three ceilings and their reasons (U200); restore it from develop."
+          ? "no web/bundle-budget.json. It holds the capture entry's three ceilings and their reasons; restore it from develop."
           : `web/bundle-budget.json cannot be read (${err.message})`,
     };
   }
@@ -203,7 +203,7 @@ function loadBudget(readText) {
     return {
       budget: null,
       problem:
-        "web/bundle-budget.json is not a JSON object holding the three ceilings (U200).",
+        "web/bundle-budget.json is not a JSON object holding the three ceilings.",
     };
   }
   const bad = FIGURES.filter(({ key }) => {
@@ -222,7 +222,7 @@ function loadBudget(readText) {
       problem: bad
         .map(
           ({ key }) =>
-            `web/bundle-budget.json: ${key} needs a "ceiling" in whole bytes and a non-empty "reason" (U200).`,
+            `web/bundle-budget.json: ${key} needs a "ceiling" in whole bytes and a non-empty "reason".`,
         )
         .join("\n"),
     };
@@ -238,8 +238,8 @@ function budgetFindings(figures, budget) {
     if (value > ceiling) {
       out.push(
         `${name} is ${value} ${unit}, ${value - ceiling} past its ceiling of ${ceiling} (${key} in web/bundle-budget.json). ` +
-          "Put the new import behind React.lazy (never oidc-client-ts, U175). " +
-          "If the growth is the capture route's own, raise the ceiling by hand in web/bundle-budget.json with its reason, and say why in the PR (U84, U200).",
+          "Put the new import behind React.lazy (never oidc-client-ts). " +
+          "If the growth is the capture route's own, raise the ceiling by hand in web/bundle-budget.json with its reason, and say why in the PR.",
       );
     }
   }
@@ -312,7 +312,7 @@ function reportTable(base, pr, budget) {
     "| --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
-    "A rise is a decision, so the PR names the import that grew the entry. The fix for an unplanned rise is the import (U84).",
+    "A rise is a decision, so the PR names the import that grew the entry. The fix for an unplanned rise is the import.",
   ].join("\n");
 }
 
@@ -342,7 +342,7 @@ if (parsed.mode === "self-test") {
   };
   const noFlag = /(^|\s)--[a-z]/;
 
-  const inClosure = `the entry's static closure does not carry oidc-client-ts ("${LIBRARY_MARKER}"), so a renewal, sign-in or sign-out would wait on a chunk fetch (U175)`;
+  const inClosure = `the entry's static closure does not carry oidc-client-ts ("${LIBRARY_MARKER}"), so a renewal, sign-in or sign-out would wait on a chunk fetch`;
   const outside = (file) =>
     `${file} carries oidc-client-ts ("${LIBRARY_MARKER}") outside the entry's static closure`;
   const dynamicOnly = `${AUTH_CHUNK} is reachable only through a dynamic import`;
@@ -557,9 +557,9 @@ if (parsed.mode === "self-test") {
       f.key,
       "1 past its ceiling",
       "React.lazy",
-      "by hand",
-      "U84",
-      "U200",
+      "raise the ceiling by hand",
+      "with its reason",
+      "say why in the PR",
     );
     if (noFlag.test(found[0])) fail(`${f.name} one byte past names a flag`);
     console.log(`self-test (${f.name}): ${found[0]}`);
@@ -694,7 +694,7 @@ if (parsed.mode === "self-test") {
       got.problem,
       "unknown arguments",
       ...args,
-      "(U200)",
+      "a ceiling is raised by hand",
     );
   }
 
@@ -820,7 +820,7 @@ if (parsed.mode === "self-test") {
     ])
       if (!lines.includes(row))
         fail(`${name}: no line ${JSON.stringify(row)} in\n${table}`);
-    includes(name, table, "(U84)");
+    includes(name, table, "The fix for an unplanned rise is the import");
     for (const bad of ["NaN", "Infinity", "undefined"])
       if (table.includes(bad)) fail(`${name}: the table holds ${bad}`);
   }

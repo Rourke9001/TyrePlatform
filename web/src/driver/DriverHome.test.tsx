@@ -656,7 +656,7 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
     expect(screen.queryByRole("link", { name: /^Continue/ })).toBeNull();
   });
 
-  it("a rejected draft read shows the task rows without the held draft (Lead's call 14)", async () => {
+  it("a rejected draft read shows the task rows without the held draft", async () => {
     vi.spyOn(outbox, "readHeldDraft").mockRejectedValue(new Error("idb"));
     lists();
     renderHome();
@@ -685,7 +685,7 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
     expect(screen.getByRole("link", { name: `H1, due ${DUE_TEXT}` })).toBeInTheDocument();
   });
 
-  it("reads a draft from before the slice as a count (Review Focus 2)", async () => {
+  it("reads a draft from before the slice as a count", async () => {
     await hold();
     lists();
     renderHome();

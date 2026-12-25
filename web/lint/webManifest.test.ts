@@ -37,7 +37,7 @@ describe("the web-app manifest", () => {
     expect(entry, "navigationFallback.exclude").toBeDefined();
   });
 
-  it("declares the app as spec section 1's table, no more", () => {
+  it("declares the installed app's name, start page, display, colours and icons, and nothing more", () => {
     expect(manifest).toEqual({
       name: "Tyre Track",
       short_name: "Tyre Track",

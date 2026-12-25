@@ -2233,13 +2233,13 @@ const tasksAsked = (api: ReturnType<typeof stubApi>) =>
   api.mock.calls.some(([url]) => url.startsWith("/api/my/tasks"));
 
 describe("the task gate (TYRE-319)", () => {
-  it("row 1: a link to an open task shows Start", async () => {
+  it("a link to an open task shows Start", async () => {
     stubApi(201, [context], null, [k1]);
     renderScoped("k1");
     await startButton();
   });
 
-  it("row 1, cached: Start shows at once while the list's refetch is still in flight", async () => {
+  it("a cached link task shows Start at once while the list's refetch is still in flight", async () => {
     stubApi(201, [context], null, "pending");
     const client = testQueryClient();
     client.setQueryData(myTasksQuery().queryKey, [k1]);
@@ -2249,7 +2249,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
-  it("row 2c: no task of the driver's on this unit shows no form, the words and the way back", async () => {
+  it("no task of the driver's on this unit shows no form, the words and the way back", async () => {
     stubApi(201, [context], null, [k9]);
     renderScoped(null);
 
@@ -2258,7 +2258,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
   });
 
-  it("row 2c: a link task not listed, with nothing due on the unit, is nothing due", async () => {
+  it("a link task not listed, with nothing due on the unit, is nothing due", async () => {
     stubApi(201, [context], null, [k9]);
     renderScoped("k1");
 
@@ -2277,7 +2277,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
   });
 
-  it("row 2a: one open task shows Start with nothing else to tap, and the submit cites it", async () => {
+  it("one open task shows Start with nothing else to tap, and the submit cites it", async () => {
     const user = newUser();
     const api = stubApi(201, [context], null, [k1]);
     renderScoped(null);
@@ -2296,7 +2296,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((JSON.parse(init?.body ?? "{}") as { task_id?: string }).task_id).toBe("k1");
   });
 
-  it("row 2a: a link task that is not usable stands aside for the one open task", async () => {
+  it("a link task that is not usable stands aside for the one open task", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k1]);
     renderScoped("k9");
@@ -2306,7 +2306,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k1");
   });
 
-  it("row 2a: a towed unit's lone task, unticked, blocks Start with that unit's fleet number", async () => {
+  it("a towed unit's lone task, unticked, blocks Start with that unit's fleet number", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderScoped(null);
@@ -2324,7 +2324,7 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
-  it("row 2b: several tasks show the pick screen, and a row opens that task's Start", async () => {
+  it("several tasks show the pick screen, and a row opens that task's Start", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k2, k1]);
     renderRouted("/capture/v1");
@@ -2342,7 +2342,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k2");
   });
 
-  it("A-B1: Back from the motive's walk-around to a trailer's pick, then Discard, shows the trailer's pick", async () => {
+  it("Back from the motive's walk-around to a trailer's pick, then Discard, shows the trailer's pick", async () => {
     const user = newUser();
     const k5: MyTask = { ...k3, id: "k5", dueAt: "2026-11-23T21:59:59Z" };
     stubApi(201, [rigMotive, trailer], null, [k3, k5]);
@@ -2362,7 +2362,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("heading", { name: /^\d+ of \d+ done$/ })).toBeNull();
   });
 
-  it("row 2d: a coupled trailer's address replaces itself with the motive's, naming its task", async () => {
+  it("a coupled trailer's address replaces itself with the motive's, naming its task", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderRouted("/capture/v2");
@@ -2375,7 +2375,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(draft?.vehicleId).toBe("v1");
   });
 
-  it("row 2d: the same when the link names the trailer's own task", async () => {
+  it("a coupled trailer's address does the same when the link names the trailer's own task", async () => {
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderRouted("/capture/v2?taskId=k3");
 
@@ -2383,7 +2383,7 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
-  it("Review Focus 4: row 2d forwards when the trailer's own read is refused", async () => {
+  it("a coupled trailer's address forwards when the trailer's own read is refused", async () => {
     stubApi(201, [rigMotive], null, [k3]);
     renderRouted("/capture/v2");
 
@@ -2391,7 +2391,7 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
-  it("row 2d: a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
+  it("a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
     const user = newUser();
     const client = testQueryClient();
     const ownTask: MyTask = { ...k3, id: "k4", captureVehicleId: "v2" };
@@ -2431,7 +2431,7 @@ describe("the task gate (TYRE-319)", () => {
     await waitFor(() => expect(document.title).toBe("Inspection of BAC039SP, Sandbox Fleet"));
   });
 
-  it("Review Focus 5: a refetch that leaves one task on the pick screen shows its Start and writes nothing", async () => {
+  it("a refetch that leaves one task on the pick screen shows its Start and writes nothing", async () => {
     const client = testQueryClient();
     stubApi(201, [context], null, [k1, k2]);
     renderRouted("/capture/v1", client);
@@ -2444,7 +2444,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(await loadDraft()).toBeUndefined();
   });
 
-  it("row 3: a failed read says so, reloads, and offers the way back", async () => {
+  it("a failed read says so, reloads, and offers the way back", async () => {
     const user = newUser();
     stubApi(201, [context], null, "failed");
     renderScoped("k1");
@@ -2470,21 +2470,21 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
   });
 
-  it("row 4: the draft's own task resumes at once, read pending", async () => {
+  it("the draft's own task resumes at once, read pending", async () => {
     await holdDraft();
     stubApi(201, [context], null, "pending");
     renderScoped("k1");
     await walkAround();
   });
 
-  it("row 4: a link with no task resumes the draft", async () => {
+  it("a link with no task resumes the draft", async () => {
     await holdDraft();
     stubApi(201, [context], null, "pending");
     renderScoped(null);
     await walkAround();
   });
 
-  it("row 5: a different open task on a unit the draft covers offers the choice", async () => {
+  it("a different open task on a unit the draft covers offers the choice", async () => {
     await holdDraft();
     stubApi(201, [context], null, [k1, k2]);
     renderScoped("k2");
@@ -2497,7 +2497,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("heading", { name: /^\d+ of \d+ done$/ })).toBeNull();
   });
 
-  it("row 5: a towed unit's task the draft confirmed attached offers the choice", async () => {
+  it("a towed unit's task the draft confirmed attached offers the choice", async () => {
     await holdDraft(["v1", "v2"]);
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderScoped("k3");
@@ -2507,7 +2507,7 @@ describe("the task gate (TYRE-319)", () => {
   it.each([
     ["a task not open", ["v1"], [k1], "k2"],
     ["a towed unit's task the draft does not cover", ["v1"], [k3], "k3"],
-  ])("row 6: %s resumes with the draft's own task", async (_name, observed, tasks, link) => {
+  ])("%s resumes with the draft's own task", async (_name, observed, tasks, link) => {
     await holdDraft(observed);
     stubApi(201, [context], null, tasks);
     renderScoped(link);
@@ -2517,7 +2517,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k1");
   });
 
-  it("row 6: a failed read resumes", async () => {
+  it("a failed read resumes", async () => {
     await holdDraft();
     stubApi(201, [context], null, "failed");
     renderScoped("k2");
@@ -2525,7 +2525,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k1");
   });
 
-  it("row 6: offline, a read that is paused resumes the draft at once (NFR-AVL-002)", async () => {
+  it("offline, a read that is paused resumes the draft at once (NFR-AVL-002)", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k1]);
     const client = testQueryClient();
@@ -2546,7 +2546,7 @@ describe("the task gate (TYRE-319)", () => {
     }
   });
 
-  it("row 6: a read that has failed once and is retrying resumes the draft", async () => {
+  it("a read that has failed once and is retrying resumes the draft", async () => {
     await holdDraft();
     stubApi(201, [context], null, "failed");
     const client = new QueryClient({
@@ -2562,7 +2562,7 @@ describe("the task gate (TYRE-319)", () => {
     }
   });
 
-  it("Review Focus 1: a refetch that lists the link's task after a row 6 resume keeps the walk-around", async () => {
+  it("a refetch that lists the link's task after a failed read resumed the draft keeps the walk-around", async () => {
     await holdDraft();
     stubApi(201, [context], null, "failed");
     const client = testQueryClient();
@@ -2586,7 +2586,7 @@ describe("the task gate (TYRE-319)", () => {
   });
 });
 
-describe("the choice screen (TYRE-323, B7)", () => {
+describe("the choice screen (TYRE-323)", () => {
   async function holdWithReading() {
     await holdDraft();
     await savePosition({

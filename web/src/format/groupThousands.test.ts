@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { groupThousands, groupWhole } from "./groupThousands";
 
 describe("groupThousands", () => {
-  it("writes a comma between each three digits from the right (U55)", () => {
+  it("writes a comma between each three digits from the right", () => {
     expect(groupThousands("0")).toBe("0");
     expect(groupThousands("999")).toBe("999");
     expect(groupThousands("1000")).toBe("1,000");

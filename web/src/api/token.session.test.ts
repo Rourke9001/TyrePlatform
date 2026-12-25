@@ -311,7 +311,7 @@ describe("fetchMe after a 401 from the API", () => {
   });
 });
 
-describe("a renewal past its bound (U199)", () => {
+describe("a renewal past its bound", () => {
   beforeEach(() => {
     plantSession({
       accessToken: "at-s0",

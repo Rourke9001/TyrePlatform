@@ -232,7 +232,7 @@ describe("completeRedirect", () => {
     expect(markerAtSignOut).toBe("1");
   });
 
-  it("reads a failed stamp read as nothing held, so the sign-in proceeds, and the send guard still holds (TYRE-317, spec section 4)", async () => {
+  it("reads a failed stamp read as nothing held, so the sign-in proceeds, and the send guard still holds (TYRE-317)", async () => {
     const { callback, oidc, token, draft, outbox } = await fresh();
     await holdEntryStampedFor(outbox, draft, "oid-b");
     signsIn(oidc);
