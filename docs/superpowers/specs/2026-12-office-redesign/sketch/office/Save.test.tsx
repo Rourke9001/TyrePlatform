@@ -74,14 +74,22 @@ function NotePage({
   job = addNote,
   text = "",
   done,
+  clears,
 }: {
   job?: typeof addNote;
   text?: string;
   done?: (body: { text: string }, reply: { number: number }) => void;
+  clears?: true;
 }) {
   const [draft, setDraft] = useState({ text, day: "" });
   return (
-    <Save of={job} draft={draft} button="Save the note" done={done}>
+    <Save
+      of={job}
+      draft={draft}
+      button="Save the note"
+      done={done}
+      clear={clears && (() => setDraft({ text: "", day: "" }))}
+    >
       {(faultAt) => (
         <>
           <Field label="Note" error={faultAt("text")}>
@@ -154,7 +162,7 @@ describe("Save", () => {
     expect(field).toBeInvalid();
     expect(field).toHaveFocus();
     expect(screen.getByLabelText("Day")).toBeValid();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
     expect(office.times(SEND)).toBe(0);
   });
 
@@ -185,7 +193,7 @@ describe("Save", () => {
     act(() => signal(true));
     await aWhile();
     expect(office.times(SEND)).toBe(0);
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("a dropped connection reads as may be saved, and never as Try again or could not be saved", async () => {
@@ -237,7 +245,7 @@ describe("Save", () => {
         ),
       );
       expect(screen.getByLabelText("Day")).toHaveFocus();
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("alert")).toBeEmptyDOMElement();
     });
 
     it("without taking the focus from a person who has moved on", async () => {
@@ -293,6 +301,75 @@ describe("Save", () => {
     );
     expect(office.sent(SEND)).toEqual({ text: "flat" });
     expect(screen.getByLabelText("Note")).toHaveValue("flat and worn");
+  });
+
+  // A screen reader reads out words put into a region already on the page,
+  // and may say nothing for a region that arrives with its words in it.
+  describe("the answer line", () => {
+    it("is on the page, empty, before the press, and the yes is put into it", async () => {
+      server({ [SEND]: ok({ number: 7 }) });
+      show(<NotePage text="flat" />);
+      const line = screen.getByRole("status");
+      expect(line).toBeEmptyDOMElement();
+      await press();
+      await waitFor(() =>
+        expect(line).toHaveTextContent("Note 7 is saved: flat. Open it to change it."),
+      );
+      expect(screen.getByRole("status")).toBe(line);
+    });
+
+    it("is on the page, empty, before the press, and the no is put into it", async () => {
+      server({ [SEND]: refuse(409, "TY028", "The note is closed.") });
+      show(<NotePage text="flat" />);
+      const line = screen.getByRole("alert");
+      expect(line).toBeEmptyDOMElement();
+      await press();
+      await waitFor(() => expect(line).toHaveTextContent("The note is closed."));
+      expect(screen.getByRole("alert")).toBe(line);
+    });
+
+    it("beside a question's button is there before the question, and holds the yes after it closes", async () => {
+      server({ [SEND]: ok({ number: 7 }) });
+      show(<NotePage job={closeNote} text="flat" />);
+      const line = screen.getByRole("status");
+      await press();
+      await press("Close the note");
+      await waitFor(() =>
+        expect(line).toHaveTextContent("Note 7 is saved: flat."),
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  describe("clear", () => {
+    it("empties the draft when it is still what was sent", async () => {
+      server({ [SEND]: ok({ number: 7 }) });
+      show(<NotePage text="flat" clears />);
+      await press();
+      await screen.findByText("Note 7 is saved: flat. Open it to change it.");
+      expect(screen.getByLabelText("Note")).toHaveValue("");
+    });
+
+    it("leaves what was typed while the save was under way", async () => {
+      const answer = held();
+      server({ [SEND]: answer.reply });
+      show(<NotePage text="one" clears />);
+      await press();
+      const field = screen.getByLabelText("Note");
+      await userEvent.clear(field);
+      await userEvent.type(field, "two");
+      answer.settle(respond(200, { number: 7 }));
+      await screen.findByText("Note 7 is saved: one. Open it to change it.");
+      expect(field).toHaveValue("two");
+    });
+
+    it("is not called after a no", async () => {
+      server({ [SEND]: refuse(409, "TY028", "The note is closed.") });
+      show(<NotePage text="flat" clears />);
+      await press();
+      await screen.findByText("The note is closed.");
+      expect(screen.getByLabelText("Note")).toHaveValue("flat");
+    });
   });
 
   describe("after a save", () => {
@@ -516,14 +593,14 @@ describe("Save", () => {
       show(<NotePage job={closeNote} text="flat" />);
       await press();
       await press("Close the note");
-      await screen.findByRole("alert");
+      await screen.findByText("There is a note that says flat already.");
       await press("Keep it open");
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("alert")).toBeEmptyDOMElement();
 
       office.now(SEND, dropped);
       await press();
       await press("Close the note");
-      await screen.findByRole("alert");
+      await screen.findByText(NO_ANSWER);
       await press("Keep it open");
       expect(dialog()).toBeNull();
       expect(screen.getByRole("alert").textContent).toBe(NO_ANSWER);
@@ -712,7 +789,7 @@ describe("Save", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Note 7 is saved: flat.",
     );
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
     expect(shout).toHaveBeenCalledWith(new Error("a fault in the page"));
     await press();
     await waitFor(() => expect(office.times(SEND)).toBe(2));

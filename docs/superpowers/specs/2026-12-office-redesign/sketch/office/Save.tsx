@@ -55,6 +55,9 @@ interface SaveProps<Draft, Body, Reply> {
   quiet?: true;
   // Only on a yes, and only while this Save is still on the page.
   done?: (body: Body, reply: Reply) => void;
+  // Empties the form after a yes, but only if the draft on screen is still the
+  // one that was sent: what was typed while it saved is kept.
+  clear?: () => void;
   children?: (
     faultAt: (field: keyof Draft & string) => string | undefined,
   ) => ReactNode;
@@ -78,6 +81,7 @@ export function Save<Draft, Body, Reply>({
   button,
   quiet,
   done,
+  clear,
   children,
 }: SaveProps<Draft, Body, Reply>) {
   const client = useQueryClient();
@@ -93,6 +97,9 @@ export function Save<Draft, Body, Reply>({
   const underWay = useRef<Promise<unknown> | null>(null);
   const gone = useRef(false);
   const pressedFrom = useRef<Element | null>(null);
+  const onScreen = useRef(draft);
+  onScreen.current = draft;
+  const sentFrom = useRef<Draft | null>(null);
   const drawn = useRef<Ending | null>(null);
   // The ending whose own re-reads may still take this form off the page.
   const settling = useRef<Ending | null>(null);
@@ -161,6 +168,7 @@ export function Save<Draft, Body, Reply>({
     }
     setBusy(true);
     setEnding(null);
+    sentFrom.current = draft;
     underWay.current = deliver(checked.body);
   }
 
@@ -186,6 +194,7 @@ export function Save<Draft, Body, Reply>({
     setAsking(false);
     // The save landed, and a fault in the page's own code does not undo it.
     orElse(() => done?.(body, yes.reply), undefined);
+    if (onScreen.current === sentFrom.current) orElse(() => clear?.(), undefined);
   }
 
   function open() {
@@ -215,10 +224,15 @@ export function Save<Draft, Body, Reply>({
       {send}
     </form>
   );
-  const words =
-    ending === null || ending.at !== undefined ? null : (
-      <p role={ending.good ? "status" : "alert"}>{ending.words}</p>
-    );
+  // Both lines are on the page from the first draw, empty until they have
+  // words, because a region that arrives with its words may not be read out.
+  const said = ending === null || ending.at !== undefined ? null : ending;
+  const lines = (shown: boolean) => (
+    <>
+      <p role="status">{shown && said?.good ? said.words : null}</p>
+      <p role="alert">{shown && said && !said.good ? said.words : null}</p>
+    </>
+  );
   const look = quiet ? "secondary" : "primary";
   // aria-disabled, not disabled, so the keyboard keeps its place.
   const waiting = busy
@@ -233,7 +247,7 @@ export function Save<Draft, Body, Reply>({
             {busy ? "Saving…" : button}
           </Button>,
         )}
-        {words}
+        {lines(true)}
       </div>
     );
   }
@@ -244,9 +258,8 @@ export function Save<Draft, Body, Reply>({
       <Button variant={look} onClick={open} {...waiting}>
         {busy && question === null ? "Saving…" : button}
       </Button>
-      {question === null ? (
-        words
-      ) : (
+      {lines(question === null)}
+      {question === null ? null : (
         <Dialog
           open
           onClose={close}
@@ -264,7 +277,7 @@ export function Save<Draft, Body, Reply>({
           }
         >
           {form(null)}
-          {words}
+          {lines(true)}
         </Dialog>
       )}
     </div>
