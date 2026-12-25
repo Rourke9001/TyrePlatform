@@ -279,7 +279,9 @@ for r, k, d, horse_odo, rows in inspections:
     L.append("  " + ",\n  ".join(mvals) + ";")
 L.append("")
 L.append("COMMIT;")
-open("006_seed_volume.sql", "w").write("\n".join(L) + "\n")
+open("006_seed_volume.sql", "w", encoding="utf-8", newline="\n").write(
+    "\n".join(L) + "\n"
+)
 print(
     f"volume written: {len(units)} units, {len(tyres)} tyres, {len(fitments)} fitments, {len(inspections)} inspections"
 )

@@ -77,7 +77,9 @@ def main():
     L.append("")
     for tid in TENANTS:
         L.extend(baseline_lines(tid))
-    open("002_seed_configurations.sql", "w").write("\n".join(L) + "\n")
+    open("002_seed_configurations.sql", "w", encoding="utf-8", newline="\n").write(
+        "\n".join(L) + "\n"
+    )
     print("seed written")
 
 

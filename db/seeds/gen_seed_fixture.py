@@ -391,7 +391,9 @@ def main():
         L.append(
             f"DO $$ BEGIN PERFORM set_config('app.tenant_id', '{tid}', true); PERFORM app.evaluate_exceptions(); END $$;"
         )
-    open("003_seed_fixture.sql", "w").write("\n".join(L) + "\n")
+    open("003_seed_fixture.sql", "w", encoding="utf-8", newline="\n").write(
+        "\n".join(L) + "\n"
+    )
     print("fixture written")
 
 
