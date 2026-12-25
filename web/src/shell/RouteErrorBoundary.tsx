@@ -84,10 +84,9 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   // The main landmark the error screen sits in, set when a recovery starts.
   private refocus: HTMLElement | null = null;
 
-  // TYRE-335: the Try again button is removed with the error screen, so focus
-  // falls to the body (WAI-ARIA APG, keyboard interface). It moves to the main
-  // landmark unless the recovered page took focus in its own commit, such as a
-  // reopened position sheet, which wins.
+  // The pressed button goes with the error screen, which drops focus to the
+  // body. Focus moves on to the main landmark, unless the recovered page took
+  // it in its own commit.
   componentDidUpdate(): void {
     const main = this.refocus;
     this.refocus = null;
