@@ -83,18 +83,6 @@ describe("the branding tenant", () => {
   });
 });
 
-describe("the key a phone signed in before TYRE-471 still holds", () => {
-  it("is removed when the store loads and when the session is cleared", async () => {
-    window.localStorage.setItem("tyre.auth.mirror", "{}");
-    const { token } = await fresh();
-    expect(window.localStorage.getItem("tyre.auth.mirror")).toBeNull();
-
-    window.localStorage.setItem("tyre.auth.mirror", "{}");
-    token.clearSession();
-    expect(window.localStorage.getItem("tyre.auth.mirror")).toBeNull();
-  });
-});
-
 describe("clearSession", () => {
   it("clears the subject, the tenant key and what the store compares against", async () => {
     bearerSession();

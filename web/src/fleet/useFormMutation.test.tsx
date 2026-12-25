@@ -7,17 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 import { useFormMutation } from "./useFormMutation";
 import { ApiError } from "../api/client";
 import { refusalMessage } from "../api/refusal";
+import { deferred } from "../test/deferred";
 import { testQueryClient } from "../test/fixtures";
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 const PROBE_WORDING = {
   speakable: ["TY999"],

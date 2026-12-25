@@ -8,15 +8,6 @@ export const TENANT_KEY = "tyre.auth.tenant";
 export const BRANDING_PREFIX = "tyre.branding.";
 export const OTHER_DRIVER_KEY = "tyre.auth.other-driver";
 
-function forgetOldCopy(): void {
-  try {
-    window.localStorage.removeItem("tyre.auth.mirror");
-  } catch {
-    // Storage is blocked: nothing to remove.
-  }
-}
-forgetOldCopy();
-
 export function lastKnownSubject(): string | null {
   try {
     return window.localStorage.getItem(SUBJECT_KEY);
@@ -115,7 +106,6 @@ export function recordObtained(accessToken: string): void {
 export function clearSession(): void {
   obtained = null;
   refusedToken = null;
-  forgetOldCopy();
   window.localStorage.removeItem(SUBJECT_KEY);
   window.localStorage.removeItem(TENANT_KEY);
 }

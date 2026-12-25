@@ -1,10 +1,9 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
-import { getDevTenantId } from "../api/devTenant";
 import { fetchPhoto } from "../api/photos";
 
-const photoKey = (id: string) => ["photo", getDevTenantId() ?? "default", id] as const;
+const photoKey = (id: string) => ["photo", id] as const;
 
 export interface PhotoSources {
   sources: ReadonlyMap<string, string>;

@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { DispatchForm } from "./DispatchForm";
 import type { Tyre } from "../../api/tyres";
+import { deferred } from "../../test/deferred";
 import { renderWithActor, requestedUrl, respond, sentBody } from "../../test/fixtures";
 
 function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
@@ -23,14 +24,6 @@ function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
     depotName: null,
     ...overrides,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
 }
 
 const RETREADERS = [{ id: "r1", name: "Retread Co", type: "RETREADER" }];
