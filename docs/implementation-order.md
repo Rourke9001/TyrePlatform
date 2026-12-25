@@ -252,6 +252,8 @@ that they will cope.
 **What a run reads.** The ticket, then the files it names in
 `docs/superpowers/specs/2026-12-office-redesign/`:
 
+- `02-scorecard.md`: how today's screens score, by role, task and screen, and the
+  method to score a page again.
 - `07-prototypes.md`: every page, what the build changes on the drawings, and
   what the last round still found on each. Read both lists with the drawing.
 - `08-tread-rules.md`: the changed rules of Tread, by code (TK1, OF2). Tread's
@@ -264,7 +266,7 @@ that they will cope.
 - `queries/`: the SQL that showed each fault, on a copy of the test database.
   They are evidence. Never run one on staging or production.
 
-The review's other files (the scorecard, the roles, the screenshots, the
+The review's other files (the findings, the roles, the screenshots, the
 plan) stay on the owner's PC until slice 20 is done, so a ticket repeats
 what its run needs from them. A code such as F8, MA-14 or AR20 is one of
 their rows.
