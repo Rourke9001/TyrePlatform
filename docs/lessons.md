@@ -118,8 +118,7 @@ its `ROLLBACK;`, as `app_login`.
 ## 2026-09-03 - A test date that depends on the clock (TYRE-91, TYRE-92, TYRE-93, TYRE-121)
 
 A test date the tenant must call future is a fixed far-future literal, never
-arithmetic on the browser or CI clock. Until TYRE-121 adds a tie-break, check
-39p proves nothing between 22:00 and 24:00 UTC.
+arithmetic on the browser or CI clock.
 
 ## 2026-09-01 - `app.display_code_counter` does not cascade a tenant delete (TYRE-91)
 

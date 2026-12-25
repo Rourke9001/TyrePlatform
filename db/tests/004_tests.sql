@@ -3829,6 +3829,11 @@ BEGIN
   END;
 
   SELECT tyre_id INTO e FROM app.receive_tyres(pg_temp.at_depot(cat2 || '{"display_code":"CLAMP-1"}'::jsonb));
+  IF EXISTS (SELECT 1 FROM app.tyre_event ev WHERE ev.tyre_id = e AND ev.occurred_at > now()) THEN
+    RAISE EXCEPTION 'FAIL 39p: a tyre received today carries an event later than now';
+  END IF;
+  SELECT tyre_id INTO e FROM app.receive_tyres(pg_temp.at_depot(
+    cat2 || format('{"display_code":"CLAMP-2","received_date":"%s"}', current_date)::jsonb));
   PERFORM app.dispose_tyre(e, 'SCRAPPED', 'audit', NULL, now());
   IF app.tyre_in_estate_asof(e, current_date + 365) THEN
     RAISE EXCEPTION 'FAIL: a disposed tyre is back in the estate, its receipt outranks its disposal';
