@@ -3,6 +3,7 @@ import { NavLink } from "react-router";
 
 import { formatCount } from "../format/numbers";
 import { cx } from "./cx";
+import { focusRegion } from "./focusRegion";
 import { useFocusTrap } from "./focusTrap";
 import { useMediaQuery } from "./useMediaQuery";
 import { useScrollPadding } from "./useScrollPadding";
@@ -73,6 +74,8 @@ export function AppShell({
   const menu = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const drawerId = useId();
+  const main = useRef<HTMLElement>(null);
+  const mainId = useId();
   const groupId = useId();
   const groups = nav.filter((g) => g.items.length > 0);
   // Open over a scrim, the drawer is modal: Tab stays in it, Escape closes
@@ -86,6 +89,16 @@ export function AppShell({
   return (
     <div className={cx("tr-shell", className)} data-open={open ? "true" : undefined} {...rest}>
       <header ref={bar} className="tr-shell__top">
+        <a
+          className="tr-shell__skip"
+          href={`#${mainId}`}
+          onClick={(event) => {
+            event.preventDefault();
+            if (main.current) focusRegion(main.current);
+          }}
+        >
+          Skip to the page
+        </a>
         {groups.length > 0 ? (
           <button
             ref={menu}
@@ -170,7 +183,9 @@ export function AppShell({
           </>
         ) : null}
         <div className="tr-shell__main">
-          <main className="tr-shell__content">{children}</main>
+          <main ref={main} id={mainId} className="tr-shell__content">
+            {children}
+          </main>
           {devBar}
         </div>
       </div>

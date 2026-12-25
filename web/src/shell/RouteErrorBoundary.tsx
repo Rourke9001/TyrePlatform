@@ -9,6 +9,7 @@ import { ErrorDiscard } from "../capture/ErrorDiscard";
 import { useStorageFaults, type StorageFaults } from "../capture/storageFaults";
 import { refreshDriverHome } from "../driver/driver.data";
 import { Button } from "../ui/Button";
+import { focusRegion } from "../ui/focusRegion";
 import "./shell.css";
 
 interface BoundaryProps {
@@ -93,8 +94,7 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
     if (main === null || this.state.failed) return;
     const active = document.activeElement;
     if (active !== null && active !== document.body && active.isConnected) return;
-    if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");
-    main.focus();
+    focusRegion(main);
   }
 
   private recover(retries: number): void {
