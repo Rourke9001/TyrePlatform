@@ -55,7 +55,7 @@ function tokens(accessToken: string, refreshToken: string) {
 }
 
 // Headers now, the body only when the test finishes it. The library's own
-// timeout ends at the headers (docs/lessons.md, 2026-10-02).
+// timeout ends at the headers.
 function stalled(status: number) {
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   const response = new Response(

@@ -91,8 +91,7 @@ if (args.includes('--self-test')) {
   process.exit(0);
 }
 
-// Untracked files too: the comment checker's blind spot (docs/lessons.md,
-// 2026-08-27) is not repeated here.
+// Untracked files too, so a new file is checked before it is staged.
 const listed = () =>
   execSync('git ls-files api && git ls-files --others --exclude-standard api', { encoding: 'utf8' })
     .split('\n')

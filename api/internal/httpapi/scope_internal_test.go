@@ -7,8 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	// Aliased: this file shares package httpapi with the capability-check
-	// function named require, so the unaliased import would shadow it
-	// (docs/lessons.md, 2026-08-28).
+	// function named require, so the unaliased import would shadow it.
 	req "github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"

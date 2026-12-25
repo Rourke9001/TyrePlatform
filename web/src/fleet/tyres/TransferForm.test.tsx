@@ -34,7 +34,7 @@ function tyre(overrides: Partial<Tyre> = {}): Tyre {
 }
 
 // A deferred whose executor assigns the resolver, released before the test
-// ends (docs/lessons.md, 31 Aug 2026).
+// ends.
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -114,7 +114,7 @@ describe("transferring a tyre in stock", () => {
   });
 
   // The choices are display: active depots and stores other than the tyre's
-  // own; app.transfer_tyre decides (docs/lessons.md, 2026-11-05).
+  // own; app.transfer_tyre decides.
   it("offers the other depots and stores, never the tyre's own or a supplier", async () => {
     stub();
     const user = userEvent.setup();

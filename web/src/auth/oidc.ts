@@ -117,7 +117,7 @@ export function createAuth(settings: AuthSettings, redirectNavigator?: INavigato
     loadUserInfo: false,
     // oidc-client-ts sets no request timeout of its own. This one ends once
     // the response headers arrive, so the caller bounds the code exchange's
-    // body (callback.ts, TYRE-388; docs/lessons.md, 2026-10-02).
+    // body (callback.ts).
     requestTimeoutInSeconds: REQUEST_TIMEOUT_SECONDS,
   };
 
@@ -203,10 +203,9 @@ export function createAuth(settings: AuthSettings, redirectNavigator?: INavigato
       if (sent === null) return null;
       let renewed: User | null;
       try {
-        // The settings' timeout does not reach the refresh request
-        // (docs/lessons.md, 2026-10-01). Passed here it bounds only the wait
-        // for headers, so the token store bounds the whole renewal
-        // (TYRE-471 spec, Renewal).
+        // The settings' timeout does not reach the refresh request. Passed
+        // here it bounds only the wait for headers, so the token store bounds
+        // the whole renewal.
         renewed = await manager.signinSilent({
           silentRequestTimeoutInSeconds: REQUEST_TIMEOUT_SECONDS,
         });

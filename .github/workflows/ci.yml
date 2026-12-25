@@ -57,6 +57,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    # A hang here is a plan chosen on half-refreshed statistics until shown
+    # otherwise. Never re-run it or raise the limit: reproduce it on copies of
+    # the database, with fast autovacuum, beside the unchanged code, and no
+    # ANALYZE between the two.
     timeout-minutes: 5 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
     services:
       postgres:

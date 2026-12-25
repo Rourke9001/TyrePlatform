@@ -43,6 +43,9 @@ that runs after a write. Never use it to avoid a capability check.
   threshold in Go, move it to SQL.
 - Limit text by characters (`utf8.RuneCountInString`), the same way the database and the
   web do, not by `len`.
+- Text bound for a SQL cast goes through `castableUUID`, `isISODate` or a parse into a type
+  no wider than the cast's (`int32` for `int4`). A new shape joins the agreement tests
+  beside `TestDateChecksAgreeWithTheCast`.
 
 ## Sign-in on this machine
 
@@ -69,3 +72,5 @@ and never an error's text.
 - Define an interface where it is used.
 - Tests are table-driven with `testify/require`, against a real Postgres. Run them with
   `make api-test`. A bare `go test` skips every database test and still prints `ok`.
+- See a new test fail with the feature removed, and check that a control's own figure is
+  not empty before you compare with it.

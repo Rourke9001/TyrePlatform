@@ -436,13 +436,9 @@ func TestGetUnitLastTreadIsTheLatestReadingSinceTheFit(t *testing.T) {
 	require.Nil(t, byCode["SP1"].Fitment)
 }
 
-// A missing or another tenant's unit answers 404 not_found, never TY012,
-// this handler writes nothing, so it must not reach for the write path's
-// vocabulary. Tenant A's own read is asserted 200 first, on the identical
-// unit and an actor holding the identical capability, so a missing route (or
-// any other blanket failure) cannot pass the 404 assertion that follows for
-// the wrong reason. The tenant-B reader genuinely holds ViewFleet, so that
-// 404 is provably RLS and not a capability refusal (lesson 2026-08-26).
+// A missing or another tenant's unit answers 404, never TY012: this handler
+// writes nothing. Tenant A's read is asserted 200 first, by a reader with the
+// same capability, so only row security can explain tenant B's 404.
 func TestGetUnitIsTenantScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1660,10 +1656,9 @@ func TestSetUnitStatusReasonIsLengthCapped(t *testing.T) {
 }
 
 // The handler-level invisibility probe. Tenant A's unit is ACTIVE and the
-// target is PARKED, so a leak would let this call SUCCEED outright rather
-// than meet a second refusal sharing TY016's SQLSTATE (lesson 2026-09-01),
-// and tenant A performing the identical transition afterwards is what proves
-// the move itself was legal.
+// target PARKED, so a leak would succeed outright rather than meet another
+// refusal with TY016's SQLSTATE, and tenant A's identical transition proves
+// the move legal.
 func TestUnitStatusCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

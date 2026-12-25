@@ -86,8 +86,8 @@ components, a large ecosystem of copyable patterns.
 **Its real downside:** colour and type decisions move into `className`
 strings across every component, where `web/CLAUDE.md`'s "a hex literal in a
 component is a bug" cannot be checked and where the tokens rule becomes a
-convention. `docs/lessons.md` (2026-09-01) already records that nothing in
-the codebase connects a class name to a stylesheet; utilities make that the
+convention. Nothing in the codebase connects a class name to a stylesheet;
+utilities make that the
 whole system.
 
 ### Option D: a chart library (Recharts, Chart.js, Nivo)

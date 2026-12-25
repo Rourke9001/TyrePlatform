@@ -37,7 +37,7 @@ const navigator = {
 } as unknown as INavigator;
 
 // Discovery's headers arrive and its body never does: the library's own
-// timeout ends at the headers (docs/lessons.md, 2026-10-02).
+// timeout ends at the headers.
 function discoveryBodyStalls() {
   vi.stubGlobal(
     "fetch",

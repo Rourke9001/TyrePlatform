@@ -10,7 +10,7 @@ import { refusalMessage } from "../api/refusal";
 import { testQueryClient } from "../test/fixtures";
 
 // A deferred whose executor assigns the resolver, released before the test
-// ends (docs/lessons.md, 31 Aug 2026). Holds the mutation in flight long
+// ends. Holds the mutation in flight long
 // enough to assert the pending-disabled button, without a fake timer.
 function deferred<T>() {
   let resolve!: (value: T) => void;

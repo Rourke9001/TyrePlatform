@@ -25,7 +25,7 @@ function respondNoContent(): Response {
 }
 
 // A POST body is a string per RequestInit#body; a guard that throws (rather
-// than a cast, docs/lessons.md 2026-08-31) keeps this from vacuously passing
+// than a cast) keeps this from vacuously passing
 // against a Blob/FormData/URLSearchParams body.
 function jsonBody(init: RequestInit | undefined): unknown {
   if (typeof init?.body !== "string") throw new Error("expected a JSON string body");

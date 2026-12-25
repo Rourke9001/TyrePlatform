@@ -26,7 +26,7 @@ function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
 }
 
 // A deferred whose executor assigns the resolver, released before the test
-// ends (docs/lessons.md, 31 Aug 2026), holds the depot read in flight to
+// ends, holds the depot read in flight to
 // assert the pending option without a fake timer.
 function deferred<T>() {
   let resolve!: (value: T) => void;

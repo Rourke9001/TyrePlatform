@@ -81,9 +81,8 @@ type unitPositionJSON struct {
 }
 
 // unitJSON is the GET /api/vehicles/{id} body, and the unit PATCH's response.
-// Registration is *string rather than a bare string: app.vehicle.registration
-// is a nullable column (000001), and tyres.go's own idiom is to scan a
-// nullable column into a pointer rather than coerce it (lesson 2026-08-26).
+// Registration is a *string because app.vehicle.registration is nullable, and
+// tyres.go scans a nullable column into a pointer rather than coerce it.
 type unitJSON struct {
 	ID                string  `json:"id"`
 	FleetNumber       string  `json:"fleetNumber"`

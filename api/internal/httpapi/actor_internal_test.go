@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	// Aliased: package httpapi declares its own require (docs/lessons.md, 2026-08-28).
+	// Aliased: package httpapi declares its own require.
 	req "github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/reqlog"
