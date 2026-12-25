@@ -31,6 +31,12 @@ deletion" and add the rule "Require a pull request before merging" with 0
 required approvals. The bypass list stays empty and the target stays
 `refs/heads/develop`. The owner still merges with the rebase or squash button.
 
+Then add "Require status checks to pass" with the one check `CI result` (U351).
+It passes when every CI job passed, or was skipped because the pull request
+changes only documents (`scripts/ci-changes.sh`), so a close-out does not wait
+for the slow jobs. Add no other check: a skipped job counts as passed to
+GitHub, and only `CI result` judges whether a skip was allowed.
+
 Check: `make guard-check`, row 3.
 
 ## 2. Git's own credential

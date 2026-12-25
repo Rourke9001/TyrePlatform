@@ -21,8 +21,39 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Whether this run may skip the slow jobs: only a pull request whose every
+  # file is a document may (TYRE-513, U351). A push to develop or main runs
+  # them all, because staging's deploy tags the commit a promotion needs.
+  changes:
+    name: Files this run changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # TYRE-513; U351
+    outputs:
+      docs_only: ${{ steps.docs.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Only documents?
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          docs_only=false
+          if [ "$EVENT" = pull_request ]; then
+            docs_only=$(bash scripts/ci-changes.sh docs-only "$BASE_SHA" "$HEAD_SHA")
+          fi
+          echo "only documents: $docs_only"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   database:
     name: Schema, isolation and valuation
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
     services:
@@ -165,9 +196,13 @@ jobs:
         run: make guard-check-test
       - name: Cloud path cases
         run: make cloud-path-test
+      - name: CI job choice cases
+        run: make ci-changes-test
 
   api:
     name: Go
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
     # The store and httpapi tests are integration tests against RLS itself.
@@ -233,6 +268,8 @@ jobs:
 
   web:
     name: Frontend
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
     steps:
@@ -295,7 +332,8 @@ jobs:
   # from another commit (TYRE-474).
   bundle-size:
     name: Capture bundle size
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10 # TYRE-474; docs/superpowers/specs/2026-11-12-capture-bundle-ceilings-design.md, CI
     steps:
@@ -397,6 +435,8 @@ jobs:
 
   e2e:
     name: Browser smoke
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
     # The one job that runs the real stack end to end (seeded Postgres, the
@@ -513,6 +553,26 @@ jobs:
           name: playwright-traces
           path: web/test-results/
           retention-days: 7
+
+  # The one check develop's ruleset requires (U351). GitHub counts a skipped
+  # job as passed, so this job judges each skip itself (TYRE-513). A job
+  # added to this file goes in its needs; ci-changes.test.sh fails until it does.
+  result:
+    name: CI result
+    if: always()
+    needs: [changes, database, comments, infra, api, web, bundle-size, migration-changes, migration-compat, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # TYRE-513; U351
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or was skipped where it may be
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
+          bash scripts/ci-changes.sh result "$RUNNER_TEMP/needs.json"
 
   # Deploys staging from inside CI's own run, so github.ref is develop and the
   # staging environment's branch rule admits it; a workflow_run trigger would

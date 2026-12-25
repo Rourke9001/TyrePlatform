@@ -598,6 +598,10 @@ hooks-test: ## The hooks: the pipe hook refuses a gate piped into anything, each
 cloud-path-test: ## The cloud path's switch, checks, Postgres start and skips, by dry runs and stubs (TYRE-497)
 	bash scripts/cloud-path.test.sh
 
+.PHONY: ci-changes-test
+ci-changes-test: ## CI's documents-only choice from a pull request's files, the CI result job's verdict, and every job in its needs (TYRE-513, U351)
+	bash scripts/ci-changes.test.sh
+
 ## ---------------------------------------------------------------- aggregate
 
 .PHONY: py-tools
@@ -685,7 +689,7 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ## Every test in the repo. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
+test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ci-changes-test ## Every test in the repo. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
 
 .PHONY: check
 check: hooks-install fmt lint test ## What CI runs. Run this before you commit. In a cloud session it runs the gates that need no Docker and names the rest, which the PR's CI runs (TYRE-497)
