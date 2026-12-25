@@ -87,6 +87,13 @@ endif
 # splits on it (TYRE-497).
 cloud_skip = SKIPPED in a cloud session: $(1): $(2). CI runs it: $(3), $(4).
 
+# Four test workers on a developer's PC: with vitest's default of one per
+# core, jsdom tests time out in files nobody changed (docs/lessons.md,
+# 2026-10-01). CI sets CI and keeps vitest's default. A value already set wins.
+ifeq ($(CI),)
+export VITEST_MAX_WORKERS ?= 4
+endif
+
 PG_CONTAINER ?= tyre-pg
 PG_PORT      ?= 5433
 PG_DB        ?= tyre
@@ -689,7 +696,18 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Format check, vet, st
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ci-changes-test ## Every test in the repo. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
+test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production ## The product's tests: database, Go and web. In a cloud session on the environment's Postgres, with the browser test skipped and named (TYRE-497)
+
+.PHONY: tools-test
+tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test pipeline-gate-log-test pipeline-snapshot-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## The tests of our own scripts, hooks and workflows. CI's infra job runs this target, so the two lists cannot drift (TYRE-513)
+
+.PHONY: check-changed
+check-changed: fmt ## Lint, then every test of each folder this branch touches, in minutes. CI is the full gate (TYRE-513)
+	bash scripts/check-changed.sh
+
+.PHONY: check-changed-test
+check-changed-test: ## Which targets check-changed runs for each kind of changed file, with a stub make (TYRE-513)
+	bash scripts/check-changed.test.sh
 
 .PHONY: check
-check: hooks-install fmt lint test ## What CI runs. Run this before you commit. In a cloud session it runs the gates that need no Docker and names the rest, which the PR's CI runs (TYRE-497)
+check: hooks-install fmt lint test tools-test ## What CI runs. Run this before you commit. In a cloud session it runs the gates that need no Docker and names the rest, which the PR's CI runs (TYRE-497)

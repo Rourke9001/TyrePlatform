@@ -67,7 +67,9 @@ make db-reset       # drop, apply schema, regenerate and load seeds
 make db-test        # the verification suite, as a non-superuser
 make test           # everything: db, api, web
 make lint           # every static gate, the same set as CI in the same order
-make check          # hooks-install + fmt + lint + test. Run before every commit.
+make check          # hooks-install + fmt + lint + test + tools-test. Run before every commit.
+make check-changed  # lint, then the tests of each folder this branch touches
+make tools-test     # the tests of our own scripts, hooks and workflows
 make pipeline T=TYRE-123  # one job (a ticket, or T="TYRE-1 TYRE-2" for a small-fix bundle) to a reviewed PR
 ```
 
