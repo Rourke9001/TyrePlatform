@@ -1,7 +1,7 @@
 {
   "entryClosureGzipBytes": {
     "ceiling": 210521,
-    "reason": "191383 on 10 Dec 2026 plus 10%: TYRE-448 adds PhotoCapture, DamageNote, ChoiceChips, the review rows and Today's greeting to the entry"
+    "reason": "191383 on 10 Dec 2026 plus 10%: 5984 bytes came with TYRE-448 (PhotoCapture, DamageNote, ChoiceChips, the review rows, Today's greeting) and 9280 with the package updates of 24 Nov (react-dom, react-router, dexie, react-query)"
   },
   "entryCssGzipBytes": {
     "ceiling": 8202,

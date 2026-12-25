@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,19 +79,16 @@ const FIGURES = [
     key: "entryClosureGzipBytes",
     name: "entry JS",
     unit: "gzip bytes",
-    row: "Entry JS (gzip)",
   },
   {
     key: "entryCssGzipBytes",
     name: "entry CSS",
     unit: "gzip bytes",
-    row: "Entry CSS (gzip)",
   },
   {
     key: "entryFontBytes",
     name: "entry fonts",
     unit: "bytes",
-    row: "Entry fonts",
   },
 ];
 
@@ -99,31 +96,10 @@ function parseArgs(args) {
   if (args.length === 0) return { mode: "check" };
   if (args.length === 1 && args[0] === "--self-test")
     return { mode: "self-test" };
-  const operand = (a) => !a.startsWith("--");
-  if (args.length === 2 && args[0] === "--figures" && operand(args[1]))
-    return { mode: "figures", dist: args[1] };
-  if (
-    args.length === 3 &&
-    args[0] === "--report" &&
-    operand(args[1]) &&
-    operand(args[2])
-  )
-    return { mode: "report", base: args[1], pr: args[2] };
-  const takes = new Map([
-    ["--self-test", "no operand (--self-test)"],
-    ["--figures", "one build directory (--figures <dist>)"],
-    ["--report", "two figures files (--report <base.json> <pr.json>)"],
-  ]);
-  const unknownFlag = args.some((a) => a.startsWith("--") && !takes.has(a));
-  if (!unknownFlag && takes.has(args[0]))
-    return {
-      mode: "refused",
-      problem: `${args[0]} takes ${takes.get(args[0])}, not "${args.join(" ")}".`,
-    };
   return {
     mode: "refused",
     problem:
-      `unknown arguments: ${args.join(" ")}. Run with no argument to check, or with --self-test, --figures <dist> or --report <base.json> <pr.json>. ` +
+      `unknown arguments: ${args.join(" ")}. Run with no argument to check, or with --self-test. ` +
       "No flag writes web/bundle-budget.json; a ceiling is raised by hand.",
   };
 }
@@ -279,65 +255,6 @@ function verdict(findings, loaded, figures) {
     ...budgetFindings(figures, loaded.budget).map((f) => `FAIL: ${f}`),
   ];
   return { errors, code: errors.length > 0 ? 1 : 0 };
-}
-
-function readFigures(text) {
-  let figures;
-  try {
-    figures = JSON.parse(text);
-  } catch (err) {
-    return {
-      figures: null,
-      problem: `the figures file does not parse (${err.message})`,
-    };
-  }
-  if (figures === null || typeof figures !== "object" || Array.isArray(figures))
-    return {
-      figures: null,
-      problem:
-        "the figures file is not a JSON object holding the three figures",
-    };
-  const bad = FIGURES.filter(({ key }) => !isByteCount(figures[key]));
-  if (bad.length > 0)
-    return {
-      figures: null,
-      problem: `the figures file needs a whole-byte count for ${bad.map((f) => f.key).join(", ")}`,
-    };
-  return {
-    figures: Object.fromEntries(FIGURES.map(({ key }) => [key, figures[key]])),
-    problem: null,
-  };
-}
-
-function formatChange(base, pr) {
-  if (pr === base) return "no change";
-  const sign = pr > base ? "+" : "-";
-  const abs = Math.abs(pr - base);
-  if (base === 0) return `${sign}${abs}`;
-  return `${sign}${abs} (${sign}${((abs / base) * 100).toFixed(2)}%)`;
-}
-
-function formatRoom(ceiling, pr) {
-  const room = ceiling - pr;
-  return room < 0 ? `${room}, past the ceiling` : String(room);
-}
-
-function reportTable(base, pr, budget) {
-  const rows = FIGURES.map(
-    ({ key, row }) =>
-      `| ${row} | ${base[key]} | ${pr[key]} | ${formatChange(base[key], pr[key])} | ${budget[key].ceiling} | ${formatRoom(budget[key].ceiling, pr[key])} |`,
-  );
-  return [
-    "### Capture bundle size",
-    "",
-    "Base is the base branch's tip, the merge commit's first parent; this PR is the merge commit CI builds. JS and CSS are gzip bytes, fonts raw bytes.",
-    "",
-    "| Figure | Base | This PR | Change | Ceiling | Room left |",
-    "| --- | --- | --- | --- | --- | --- |",
-    ...rows,
-    "",
-    "A rise is a decision, so the PR names the import that grew the entry. The fix for an unplanned rise is the import.",
-  ].join("\n");
 }
 
 const parsed = parseArgs(process.argv.slice(2));
@@ -757,8 +674,6 @@ if (parsed.mode === "self-test") {
     ["--ceiling"],
     ["--write"],
     ["--self-test", "--write"],
-    ["--figures", "--ceiling"],
-    ["--report", "--write", "a", "b"],
     ["extra"],
   ]) {
     const got = parseArgs(args);
@@ -772,190 +687,7 @@ if (parsed.mode === "self-test") {
     );
   }
 
-  same("figures mode", parseArgs(["--figures", "dist"]), {
-    mode: "figures",
-    dist: "dist",
-  });
-  same("report mode", parseArgs(["--report", "a.json", "b.json"]), {
-    mode: "report",
-    base: "a.json",
-    pr: "b.json",
-  });
-  const usage = {
-    "--self-test": "--self-test",
-    "--figures": "--figures <dist>",
-    "--report": "--report <base.json> <pr.json>",
-  };
-  same(
-    "self-test with an operand",
-    parseArgs(["--self-test", "--figures", "dist"]).problem,
-    '--self-test takes no operand (--self-test), not "--self-test --figures dist".',
-  );
-  for (const args of [
-    ["--self-test", "--figures", "dist"],
-    ["--self-test", "--self-test"],
-    ["--self-test", "--report", "a.json", "b.json"],
-    ["--self-test", "--figures"],
-    ["--self-test", "extra"],
-    ["--figures"],
-    ["--figures", "a", "b"],
-    ["--figures", "--self-test"],
-    ["--report"],
-    ["--report", "a.json"],
-    ["--report", "a", "b", "c"],
-    ["--report", "--figures", "dist"],
-  ]) {
-    const name = `bad operands ${args.join(" ")}`;
-    const got = parseArgs(args);
-    same(name, got.mode, "refused");
-    if (!got.problem.startsWith(`${args[0]} takes `))
-      fail(
-        `${name}: expected the problem to start with "${args[0]} takes ", got ${JSON.stringify(got.problem)}`,
-      );
-    includes(name, got.problem, usage[args[0]], ...args.slice(1));
-    if (got.problem.includes("unknown"))
-      fail(
-        `${name}: ${JSON.stringify(got.problem)} calls a known flag unknown`,
-      );
-  }
-
-  same("figures read", readFigures(JSON.stringify(figs(1, 2, 3))), {
-    figures: figs(1, 2, 3),
-    problem: null,
-  });
-  const withFigure = (key, value) =>
-    JSON.stringify({ ...figs(1, 2, 3), [key]: value });
-  const figureRefusals = [
-    ["empty", "", ["does not parse"]],
-    ["open brace", "{", ["does not parse"]],
-    ["null", "null", ["not a JSON object"]],
-    ["number", "5", ["not a JSON object"]],
-    ["key left out", JSON.stringify({ [JS]: 1, [CSS]: 2 }), [FONT]],
-    ["a string", withFigure(CSS, "6607"), [CSS]],
-    ["negative", withFigure(JS, -1), [JS]],
-    ["fractional", withFigure(JS, 1.5), [JS]],
-  ];
-  for (const [name, input, want] of figureRefusals) {
-    const got = readFigures(input);
-    if (got.figures !== null || typeof got.problem !== "string")
-      fail(`figures ${name}: expected a refusal, got ${JSON.stringify(got)}`);
-    includes(`figures ${name}`, got.problem, ...want);
-  }
-
-  same(
-    "change",
-    [
-      formatChange(1000, 1010),
-      formatChange(200, 190),
-      formatChange(300, 300),
-      formatChange(0, 50),
-      formatChange(0, 0),
-    ],
-    ["+10 (+1.00%)", "-10 (-5.00%)", "no change", "+50", "no change"],
-  );
-  same(
-    "room",
-    [formatRoom(1100, 1010), formatRoom(300, 300), formatRoom(1005, 1010)],
-    ["90", "0", "-5, past the ceiling"],
-  );
-  const tableFixtures = [
-    [
-      "fixture A",
-      reportTable(
-        figs(1000, 200, 300),
-        figs(1010, 190, 300),
-        ceilings(1100, 220, 330),
-      ),
-      [
-        "| Entry JS (gzip) | 1000 | 1010 | +10 (+1.00%) | 1100 | 90 |",
-        "| Entry CSS (gzip) | 200 | 190 | -10 (-5.00%) | 220 | 30 |",
-        "| Entry fonts | 300 | 300 | no change | 330 | 30 |",
-      ],
-    ],
-    [
-      "fixture B",
-      reportTable(
-        figs(1000, 0, 300),
-        figs(1010, 50, 300),
-        ceilings(1005, 40, 300),
-      ),
-      [
-        "| Entry JS (gzip) | 1000 | 1010 | +10 (+1.00%) | 1005 | -5, past the ceiling |",
-        "| Entry CSS (gzip) | 0 | 50 | +50 | 40 | -10, past the ceiling |",
-        "| Entry fonts | 300 | 300 | no change | 300 | 0 |",
-      ],
-    ],
-  ];
-  for (const [name, table, rows] of tableFixtures) {
-    const lines = table.split("\n");
-    for (const row of [
-      "| Figure | Base | This PR | Change | Ceiling | Room left |",
-      ...rows,
-    ])
-      if (!lines.includes(row))
-        fail(`${name}: no line ${JSON.stringify(row)} in\n${table}`);
-    includes(name, table, "The fix for an unplanned rise is the import");
-    for (const bad of ["NaN", "Infinity", "undefined"])
-      if (table.includes(bad)) fail(`${name}: the table holds ${bad}`);
-  }
-
   console.log("self-test: OK");
-  process.exit(0);
-}
-
-if (parsed.mode === "figures") {
-  const distDir = resolve(process.cwd(), parsed.dist);
-  console.error(`figures from ${distDir}`);
-  const built = readDist(distDir);
-  if (built.problem !== null) {
-    console.error(built.problem);
-    process.exit(2);
-  }
-  const measured = entryFigures(built.manifest, built.entryKey, (file) =>
-    readFileSync(resolve(distDir, file)),
-  );
-  console.log(JSON.stringify(measured.figures));
-  process.exit(0);
-}
-
-if (parsed.mode === "report") {
-  const inputs = {};
-  for (const [label, path] of [
-    ["base", parsed.base],
-    ["pr", parsed.pr],
-  ]) {
-    let text;
-    try {
-      text = readFileSync(path, "utf8");
-    } catch (err) {
-      console.error(`cannot read ${path} (${err.message})`);
-      process.exit(2);
-    }
-    const got = readFigures(text);
-    if (got.problem !== null) {
-      console.error(`${path}: ${got.problem}`);
-      process.exit(2);
-    }
-    inputs[label] = got.figures;
-  }
-  const loadedBudget = loadBudget(() => readFileSync(budgetPath, "utf8"));
-  if (loadedBudget.problem !== null) {
-    console.error(loadedBudget.problem);
-    process.exit(2);
-  }
-  const table = reportTable(inputs.base, inputs.pr, loadedBudget.budget);
-  console.log(table);
-  const summary = process.env.GITHUB_STEP_SUMMARY;
-  if (summary) {
-    try {
-      appendFileSync(summary, `${table}\n`);
-    } catch (err) {
-      console.error(
-        `cannot write the job summary to ${summary} (${err.message})`,
-      );
-      process.exit(2);
-    }
-  }
   process.exit(0);
 }
 

@@ -366,14 +366,7 @@ and copies neither. Never `document`, `extract`, `hooks` or `live`.
 A bug found on a branch is handled by its class (`docs/how-work-runs.md`,
 Findings).
 
-The capture route's entry has three ceilings, JavaScript and CSS in gzip
-bytes and fonts in raw bytes, each with 10% headroom over the figure it was
-set from (TYRE-474). A rise under a ceiling passes and shows in the
-PR's "Capture bundle size" job summary, and the PR names the import that
-grew the entry, so the growth is a decision, not an accident
-(ADR-0015). A change that would cross a ceiling moves its import behind
-`React.lazy`, or raises the ceiling by hand with its reason
-(`.claude/rules/web-capture.md`, Raising a size budget).
+`web/CLAUDE.md`, Capture, says what to do when the first download grows past its budget.
 
 BAC Transport is the acceptance fixture. Tests and demos type in Sandbox Fleet
 (TYRE-80) and only browse BAC. On staging the fixture loads only as a

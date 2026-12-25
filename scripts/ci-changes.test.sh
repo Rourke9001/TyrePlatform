@@ -97,11 +97,11 @@ needs() {
 
 all_pass="comments=success infra=success database=success api=success web=success e2e=success"
 run_case "every job passed" 0 "CI passed" "" \
-  bash "$script" result "$(needs false $all_pass bundle-size=success migration-changes=success migration-compat=skipped)"
+  bash "$script" result "$(needs false $all_pass migration-changes=success migration-compat=skipped)"
 run_case "a push run skips the pull-request-only jobs" 0 "CI passed" "" \
-  bash "$script" result "$(needs false $all_pass bundle-size=skipped migration-changes=skipped migration-compat=skipped)"
+  bash "$script" result "$(needs false $all_pass migration-changes=skipped migration-compat=skipped)"
 run_case "documents only: the slow jobs skipped" 0 "*" "slow jobs were skipped" \
-  bash "$script" result "$(needs true comments=success infra=success database=skipped api=skipped web=skipped e2e=skipped bundle-size=skipped)"
+  bash "$script" result "$(needs true comments=success infra=success database=skipped api=skipped web=skipped e2e=skipped)"
 run_case "a slow job skipped when code changed fails" 1 "" "database skipped" \
   bash "$script" result "$(needs false comments=success infra=success database=skipped api=success web=success e2e=success)"
 run_case "the comment check skipped fails, documents or not" 1 "" "comments skipped" \
@@ -123,11 +123,11 @@ jobs=$(tr -d '\r' <"$ci" | awk '/^jobs:/{on=1; next} on && /^[^ #]/{on=0} on && 
 listed=$(tr -d '\r' <"$ci" | awk '/^  result:$/{on=1; next} on && /^  [a-z0-9_-]+:$/{on=0} on && /^    needs: \[/{print}' \
   | sed -E 's/^    needs: \[//; s/\].*$//' | tr ',' '\n' | tr -d ' ' | LC_ALL=C sort)
 run_case "the result job waits on every job" 0 "$jobs" "" printf '%s' "$listed"
-[ "$(printf '%s\n' "$jobs" | wc -l)" -ge 10 ] || { echo "FAIL: read fewer than 10 jobs from ci.yml"; fails=$((fails + 1)); }
+[ "$(printf '%s\n' "$jobs" | wc -l)" -ge 9 ] || { echo "FAIL: read fewer than 9 jobs from ci.yml"; fails=$((fails + 1)); }
 
 slow=$(sed -n 's/^SLOW="\(.*\)"$/\1/p' "$script")
 [ -n "$slow" ] || { echo "FAIL: no SLOW list in ci-changes.sh"; fails=$((fails + 1)); }
-for job in $slow bundle-size; do
+for job in $slow; do
   body=$(tr -d '\r' <"$ci" | awk -v j="  $job:" '$0 == j {on=1; next} on && /^  [a-z0-9_-]+:$/{on=0} on')
   if grep -q "^    needs: changes$" <<<"$body" && grep -q "^    if: .*needs.changes.outputs.docs_only != 'true'" <<<"$body"; then
     echo "ok: $job skips only on a documents-only pull request"
