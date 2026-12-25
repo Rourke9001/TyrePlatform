@@ -49,3 +49,8 @@ router's own 404 and 405.
   without one, so the web's `code` may be null.
 - Explaining a `TY` code anywhere but the registry. A migration that raises one neither
   explains it nor cites the entry.
+
+## Still to do
+
+One place still goes by the sentence. `web/src/fleet/occurredOn.ts` reads the words of `TY014` to
+tell a movement for an earlier day that gives no reason. That refusal needs a code of its own.

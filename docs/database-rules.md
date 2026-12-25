@@ -43,9 +43,9 @@ either side.
 
 **The accepted window.** A row dated `now()` takes effect at the writer's `BEGIN` and is seen only
 after its `COMMIT`. A figure stored between the two can come out differently when it is worked out
-again. So write such a row in a transaction that does nothing else. The transaction that creates a
-tenant is the exception, because nobody can see that tenant before it commits. Refusing the row at
-commit would close the window, but it would also refuse `DEFAULT now()`.
+again. So keep that transaction short, as `db/CLAUDE.md` says. The transaction that creates a
+tenant is the exception, because nobody can see that tenant before it commits. Refusing the row
+at commit would close the window, but it would also refuse `DEFAULT now()`.
 
 ## tenant_consent
 
