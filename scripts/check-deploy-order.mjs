@@ -26,6 +26,16 @@ const TAGGED_API = tagged('api', 'API_IMAGE');
 const TAGGED_MIGRATE = tagged('migrate', 'MIGRATE_IMAGE');
 const IMAGE_NAME = /\b(API|MIGRATE)_IMAGE\b/;
 const IMAGE_CHOSEN = /^\[ -n "\$\{(API|MIGRATE)_IMAGE:-\}" \] \|\| \{ echo "::error::[\w $]*"; exit 1; \}$/;
+const IMAGE_REF = /\btyre-(api|migrate)[:@]/;
+const IMAGE_SET = /\b(api|migrate)Image\b|--image\b|\baz\s+containerapp\s+(?!\s|show\b)/;
+const inspected = (repo) => [
+  `docker buildx imagetools inspect "$ACR.azurecr.io/tyre-${repo}:$IMAGE_SHA" >/dev/null \\`,
+  `|| { echo "::error::tyre-${repo}:$IMAGE_SHA is not in $ACR"; exit 1; }`,
+];
+const BUILT = [
+  'push_once "$ACR.azurecr.io/tyre-api:$IMAGE_SHA" api \\',
+  'push_once "$ACR.azurecr.io/tyre-migrate:$IMAGE_SHA" db -f db/migrate.Dockerfile',
+];
 const STATUS_FN = /\b(always|failure|cancelled|success)\s*\(/;
 
 const unquote = (v) => {
@@ -143,11 +153,23 @@ function imageProblems(lines, steps, file) {
     );
   }
 
-  const once = new Set([PINNED_API[1], TAGGED_API, PINNED_MIGRATE[1], TAGGED_MIGRATE]);
+  const once = new Set([
+    PINNED_API[1],
+    TAGGED_API,
+    PINNED_MIGRATE[1],
+    TAGGED_MIGRATE,
+    ...BUILT,
+    ...inspected('api'),
+    ...inspected('migrate'),
+  ]);
   lines.forEach((line, i) => {
     const text = line.trim();
-    if (blank(line) || !IMAGE_NAME.test(text) || IMAGE_CHOSEN.test(text) || once.delete(text)) return;
-    problems.push(`${file}:${i + 1}: this line names an image outside the steps that choose it: '${text}'`);
+    if (blank(line)) return;
+    if (IMAGE_SET.test(text)) {
+      problems.push(`${file}:${i + 1}: this line can set an image past the parameter files: '${text}'`);
+    } else if ((IMAGE_NAME.test(text) || IMAGE_REF.test(text)) && !IMAGE_CHOSEN.test(text) && !once.delete(text)) {
+      problems.push(`${file}:${i + 1}: this line names an image outside the steps that choose it: '${text}'`);
+    }
   });
   return problems;
 }
@@ -263,6 +285,7 @@ if (args.includes('--self-test')) {
     return text.replace(from, () => to);
   };
   const outside = 'names an image outside the steps that choose it';
+  const past = 'can set an image past the parameter files';
 
   const cases = [
     ['a good job', job(good), null],
@@ -343,6 +366,26 @@ if (args.includes('--self-test')) {
       job([...good, ...step('Again', 'run: |', '  [ -n "${API_IMAGE:-}" ] || { echo "::error::no image was chosen for $TARGET"; exit 1; }')]),
       null,
     ],
+    [
+      'the app template takes the tagged image as an inline parameter',
+      job([...good, ...step('Again', 'run: |', '  az deployment group create \\', '    -p apiImage="$ACR.azurecr.io/tyre-api:$IMAGE_SHA"')]),
+      past,
+    ],
+    ['a migrate image is an inline parameter', job([...good, ...step('Again', 'run: az deployment group create -p migrateImage="$X"')]), past],
+    [
+      'a step updates the container app by hand',
+      job([...good, ...step('Again', 'run: az containerapp update -g "$RG" -n "$APP" --image "$ACR.azurecr.io/tyre-api:$IMAGE_SHA"')]),
+      past,
+    ],
+    ['a step updates the container app from a file', job([...good, ...step('Again', 'run: az containerapp update --yaml x.yml')]), past],
+    ['an image argument on its own line', job([...good, ...step('Again', 'run: |', '  "$cmd" \\', '    --image "$X"')]), past],
+    ['a step puts the tagged image in another name', job([...good, ...step('Again', 'run: X="$ACR.azurecr.io/tyre-api:$IMAGE_SHA"')]), outside],
+    ['a step names an image by a digest of its own', job([...good, ...step('Again', 'run: X="$ACR.azurecr.io/tyre-migrate@$D"')]), outside],
+    [
+      'a step that only reads the container app',
+      job([...good, ...step('Again', 'run: az containerapp show -g "$RG" -n "$APP" -o tsv')]),
+      null,
+    ],
     ['no api job', job(good).replace('  api:', '  build:'), 'no api job'],
   ];
 
@@ -372,9 +415,9 @@ const problems = check(readFileSync(join(root, workflow), 'utf8'));
 if (problems.length > 0) {
   for (const p of problems) console.error(p);
   console.error('Every deploy migrates before the app template applies, and a rollback skips the migrate (TYRE-434, ADR-0028).');
-  console.error('Production runs only the images that deploy-guard.sh admitted, by digest and never by tag (ADR-0017).');
+  console.error('On production the workflow takes its images only from the files that deploy-guard.sh writes, by digest and never by tag (ADR-0017).');
   process.exit(1);
 }
 console.log(
-  `deploy order: '${CHOOSE}', '${APPLY_MIGRATE}' and '${MIGRATE}' run before '${APPLY_APP}' in ${workflow}'s api job, each skipped only on a rollback, and production's images come only from deploy-guard.sh`,
+  `deploy order: '${CHOOSE}', '${APPLY_MIGRATE}' and '${MIGRATE}' run before '${APPLY_APP}' in ${workflow}'s api job, each skipped only on a rollback; on production API_IMAGE and MIGRATE_IMAGE come only from deploy-guard.sh, and no line passes an image parameter, --image or an az containerapp write`,
 );
