@@ -53,7 +53,10 @@ Owner actions, recorded on Confluence page 10682399.
   requested audience is the app's GUID or an identifier URI on a verified
   domain; otherwise sign-in fails with `AADSTS501461`. The identifier URI is
   `api://7804c37b-de70-4e9d-8700-f7f7a70fc988`, and check c2 signed in
-  through it without that error, so it stays. If the error ever appears,
+  through it without that error, so it stays. To change an `api` setting,
+  `az ad app update --set api.*` fails and changes nothing: GET the app with
+  `az rest`, edit the whole `api` block, PATCH `{"api": <block>}`, and read it
+  back. If the error ever appears,
   change the identifier URI to `https://<tenant>.onmicrosoft.com/tyre-api`,
   change `VITE_AUTH_API_SCOPE` to match, and sign in again. That is
   configuration, not a failure of U101.

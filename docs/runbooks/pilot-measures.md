@@ -38,8 +38,7 @@ psql "$DSN" -v tenant=<tenant id> -v from=2026-12-01 -v to=2026-12-07 -v hours=4
 ```
 
 or feed the file on standard input. Never pass it with `-c`: psql sends a
-`-c` string as written, and `:'from'` arrives unexpanded
-(`docs/lessons.md`, 2026-10-15).
+`-c` string as written, and `:'from'` arrives unexpanded.
 
 `from` and `to` are the tenant's calendar days, both included, read in the
 tenant's own time zone (rule 6). `hours` is the bound, 48 for the agreement.

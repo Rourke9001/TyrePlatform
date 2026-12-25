@@ -121,6 +121,11 @@ If `make guard-check CLOUD=1` exits non-zero, that report is the check's output
 instead, or, when `gh` is refused, you get a push notification and no report
 (`.claude/commands/close-out.md`, cloud mode).
 
+Set and check a routine's trigger filters on its claude.ai page, never
+through the API. Never add a second trigger to correct the first: the API
+cannot delete one, and both fire. Run now starts on `main`, so test a routine
+with a real merge into `develop`.
+
 ## 5. Remove the plaintext credentials
 
 Remove the `github.com` lines from `~/.git-credentials` and revoke those tokens
