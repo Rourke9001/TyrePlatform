@@ -4,8 +4,8 @@ Reordered **24 Dec 2026** for the office redesign (TYRE-517, U315), at
 `develop` @ `a2db8789`: every open ticket without the `post-poc` label was
 listed against the queue. The plan before it was the pilot audit's of 21 Oct
 2026 (TYRE-452, U145 to U147). The agent-setup audit's tickets, TYRE-544 to
-556, were placed on 25 Dec (TYRE-513, U361); TYRE-543 has its own pull
-request and no row. **Development is paused until January 2027** (U296), and
+556, were placed on 25 Dec (TYRE-513, U361); TYRE-543 merged as #316 with
+no row. **Development is paused until January 2027** (U296), and
 **the launch date is open** (The pilot plan).
 
 **Jira is the live authority.** This page exists so a session working in the
@@ -72,11 +72,11 @@ weekly limit resets on Monday at 01:00 SAST.
 
 **The pull requests of TYRE-513 come before the queue.** The owner ruled on
 the agent-setup audit on 24 Dec (U336 to U377, comment 14763). What is left
-is a few small pull requests, in this order: CI skips its slow jobs when only
-documents change (U351), `make check-changed`, the comment standard (U353),
-the new instructions with subagents in place of the agent team and the cloud
-session's part (U339, U343, U348, TYRE-499), and the faults in the `Save`
-sketch that slice 4 copies. Row 74 is the first run on the new instructions.
+is a few small pull requests, in this order: `make check-changed`, the
+comment standard (U353), the new instructions with subagents in place of the
+agent team and the cloud session's part (U339, U343, U348, TYRE-499), and the
+faults in the `Save` sketch that slice 4 copies. Row 74 is the first run on
+the new instructions.
 
 ### Before BAC starts
 
@@ -85,7 +85,7 @@ Slice numbers are those of The office redesign, below.
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
 | 74 | `/pipeline TYRE-529`, in a cloud session | slice 2, one small fix, as the test of a cloud run (U343) | web | the new instructions merged |
-| 58 | `make pipeline T=TYRE-518` | slice 2, the first job | web | TYRE-517's pull request merged, so the run can read the design files |
+| 58 | `make pipeline T=TYRE-518` | slice 2, the first job | web | none |
 | 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, eight small fixes | web, API | none |
 | 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection (U367) | web, capture | none |
 | 32 | `make pipeline T=TYRE-479` | none | process | none |
@@ -168,8 +168,6 @@ stays closed until then.
   to U309). It stays open for the candidates later runs add.
 - TYRE-510: merged in #313. The reset of the demonstration tenant runs on
   staging on the owner's go, and the demo sign-ins are checked after it.
-- TYRE-517: slice 1 of the office redesign, records only. Tread's artifact
-  is changed. It closes when the SRS rows are pasted.
 - TYRE-453: during the pilot, once BAC has keyed its sheets.
 
 **Open with no place yet**, for the owner to place:
