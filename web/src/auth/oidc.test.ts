@@ -291,7 +291,7 @@ describe("renew", () => {
   });
 
   // The settings' timeout does not reach the refresh request, so renew()
-  // passes its own (docs/lessons.md, 2026-10-01). Unbounded, one stalled
+  // passes its own. Unbounded, one stalled
   // refresh holds every caller of the shared renewal.
   it("bounds its refresh request with an abort signal", async () => {
     const id = idToken("oid-a");

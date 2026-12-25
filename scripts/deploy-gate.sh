@@ -57,10 +57,9 @@ while :; do
   sv=$(field schemaVersion) sd=$(field schemaDirty) sh=$(field schemaHead)
   fields=no
   if grep -qE '"schema(Version|Dirty|Head)"' "$body"; then fields=yes; fi
-  # The schema is judged only on the new revision's answer. Until it is
-  # ready the old revision answers through the same FQDN (docs/lessons.md,
-  # 2026-10-11), and after the job it truthfully reports a database ahead of
-  # its own head, so its answer is never a verdict and clears a sighting.
+  # Only the new revision's answer judges the schema. Until it is ready the old
+  # one answers through the same FQDN, and afterwards it truthfully reports a
+  # database ahead of its own head, so its answer only clears a sighting.
   schema_ok=no notice=""
   if [ "$code" = "200" ] && [ "$got_sha" = "$want" ] && [ "$got_rev" = "$rev" ]; then
     if [ "$fields" = no ] && [ "$mode" = rollback ]; then

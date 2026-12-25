@@ -37,8 +37,8 @@ func TestWriteJSONErrsWhenTheValueCannotBeEncoded(t *testing.T) {
 	req.Empty(t, rec.Body.String())
 }
 
-// Holds the change to the wire as it is, under whichever encoding/json files
-// Go 1.27 compiles (docs/lessons.md, 2026-11-06).
+// Holds the change to the wire as it is. Go 1.27 builds encoding/json from
+// its v2_*.go files, so decode.go and encode.go are not what runs.
 func TestWriteJSONWritesWhatTheEncoderWrote(t *testing.T) {
 	captureLog(t)
 	body := map[string]any{"html": "<a&b>", "text": "naïve", "n": 1}

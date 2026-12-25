@@ -164,7 +164,7 @@ describe("the retread queue", () => {
     expect(posts()).toHaveLength(0);
   });
 
-  // 2026-08-26 lesson: literal inputs, unrounded, exactly as typed; the
+  // Literal inputs, unrounded, exactly as typed; the
   // database rounds. open=true excludes a closed job, so every post-write
   // refetch reads the empty list.
   it("posts the accepted body with money as strings", async () => {

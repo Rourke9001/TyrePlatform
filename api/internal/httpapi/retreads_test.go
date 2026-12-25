@@ -146,14 +146,9 @@ func retreadReturnBody(returnedOn, reportReference, retreadCost, postTreadMm, ca
 		returnedOn, reportReference, retreadCost, postTreadMm, casingValue)
 }
 
-// FR-TYR-018/019: a retread is a new tread on the same casing, re-rated at
-// what that tread cost, and this is the one test that watches the money
-// reach the wire. The expected rate is fetched from app.rand_per_mm on the
-// figures the function stored, the test computes nothing (rule 2), and the
-// cost carries three decimals so that a rate derived before the
-// numeric(12,2) rounding lands on a different number from one derived after
-// it (lesson 2026-09-01: a parameter's numeric(p,s) is discarded, only a
-// local rounds).
+// The one test that watches a retread's money reach the wire. The expected
+// rate comes from app.rand_per_mm on the stored figures, and the cost has
+// three decimals, so a rate divided before the numeric(12,2) rounding differs.
 //
 // The policy's threshold is 5.0, not the column default, and the expected
 // rate names that 5.0 rather than asking the resolver, so a return rated
@@ -311,11 +306,8 @@ func TestLogRetreadRequiresLogRetread(t *testing.T) {
 }
 
 // The invisibility probe for the one write that names a retread job. Tenant
-// A's job is genuinely open with its casing AT_RETREADER, and tenant B holds
-// its own cap and its own removal threshold, so a leak would let this
-// SUCCEED outright rather than merely change the wording of a refusal, which
-// is what makes the probe worth having (lesson 2026-09-01: two branches
-// sharing a SQLSTATE make a cross-tenant probe vacuous).
+// A's job is open and tenant B has its own cap and threshold, so a leak would
+// succeed outright, not merely change which refusal answers.
 func TestRetreadReturnCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

@@ -37,11 +37,10 @@ interface TransferBody {
   backdateReason?: string;
 }
 
-// FR-FIT-011, U286: a tyre in stock moves to another depot or store. The
-// choices are display only; whether a destination is valid is
-// app.transfer_tyre's (docs/lessons.md, 2026-11-05). The list is the
-// tenant-wide one a ManageAssets holder reads (TYRE-372), and the
-// confirmation lives at the register (ActedOn, TyreList.tsx, NFR-USE-010).
+// A tyre in stock moves to another depot or store. The choices are display
+// only: app.transfer_tyre decides. The list is the tenant-wide one a
+// ManageAssets holder reads, and the confirmation lives at the register
+// (ActedOn, TyreList.tsx).
 export function TransferForm({
   tyre,
   tenantKey,

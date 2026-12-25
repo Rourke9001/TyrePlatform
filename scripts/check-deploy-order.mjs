@@ -2,12 +2,9 @@
 // deploy but a rollback (TYRE-434, ADR-0028, U280; spec 5.5 of
 // docs/superpowers/specs/2026-12-08-migrate-first-deploy-design.md).
 //
-// Why: a red migrate must end the job before any revision changes, and the
-// web job, which needs api, must not run. Each refusal below is a way a
-// workflow edit could let the app template apply after a failed or skipped
-// migrate. A status function in a later step's if: is one such way, so
-// every form of one is refused, not only the forms written so far
-// (docs/lessons.md, 2026-09-01, a ban proven against the forms written).
+// Why: a red migrate must end the job before any revision changes or the web
+// job runs. Each refusal is one way, in any form, that an edit could apply the
+// app template after a failed or skipped migrate.
 //
 // There is no YAML library at the repo root, so this reads lines and relies
 // on the two-space job indent every workflow here uses, as

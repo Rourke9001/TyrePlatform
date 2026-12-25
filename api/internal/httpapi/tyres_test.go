@@ -1919,7 +1919,7 @@ func TestTransferTyreTakesTheDay(t *testing.T) {
 }
 
 // app.transfer_tyre's refusals (000075), each relayed as 422 with its own
-// message, since two branches share each code (docs/lessons.md, 2026-09-01).
+// message, since two branches share each code.
 func TestTransferTyreRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

@@ -27,7 +27,7 @@ const TRAILER = "a8f398e2-2ede-a028-986b-22b86f1d36d5";
 
 // One fact of a history entry, matched whole: facts are joined with " · ",
 // so a bare substring would let "500 km (Measured)" pass on "1,500 km
-// (Measured)" (docs/lessons.md, 2026-09-29).
+// (Measured)".
 function fact(text: string): RegExp {
   return new RegExp(`(^|· )${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( ·|$)`, "m");
 }

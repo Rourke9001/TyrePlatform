@@ -64,6 +64,8 @@ index.
 - A `plpgsql` function sets `search_path = app, pg_temp`. A plain SQL function that a view
   is built on does not, because that stops Postgres folding it into the view's plan.
 - Parameters start with `p_`.
+- A key the function casts out of its own `jsonb` payload is checked with
+  `pg_input_is_valid` and refused by name: a raw call never passes through Go's checks.
 - Row security does the tenant filtering. Name the tenant as well only in a function that
   runs with row security off, or where an index needs it to be used.
 - A message that reaches a person is written for that person. A refusal gets its own
@@ -104,6 +106,8 @@ Never load `reading_measurement` with triggers off: the valuation would then see
   `\echo '== 90. FR-FIT-016 refuses a tyre already fitted'`.
 - See a new test fail before you trust it. A test of a refusal checks the message as well
   as the code, because several controls share one code.
+- Date a planted setting before the day the function reads: `-infinity`, or a later as-at
+  day. The policy tables refuse a back-dated row.
 - To compare two versions of a view, compare every column of every row, on the fixture and
   on `make db-volume`.
 - A case that `app_login` cannot reach goes in `005_privileged.sql`. Set it up as

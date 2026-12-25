@@ -5255,11 +5255,10 @@ BEGIN
     RAISE NOTICE 'PASS  41q a breakdown return restocks; a retreader return does not';
   END;
 
-  -- (r) Two independent cross-tenant probes through two functions (lesson
-  -- 2026-09-01: two refusal branches sharing a SQLSTATE make a cross-tenant
-  -- probe vacuous). Neither target can refuse for any reason but
-  -- invisibility here. app.actor_id is left unset throughout so nothing can
-  -- fail on the created_by FK instead (lesson 2026-08-28).
+  -- (r) Two cross-tenant probes through two functions, since two refusal
+  -- branches sharing a SQLSTATE make one probe vacuous. Neither target can
+  -- refuse but by invisibility, and app.actor_id stays unset so the created_by
+  -- FK cannot fail first.
   SELECT f.id INTO fitd1 FROM app.fitment f
    WHERE f.tyre_id = tyd1 AND f.removed_at IS NULL;
   PERFORM set_config('app.tenant_id', t_two::text, true);
@@ -5476,15 +5475,9 @@ BEGIN
   SELECT * INTO r FROM app.dispatch_tyre(ta, 'AT_RETREADER', d_rt, app.tenant_today(tz) - 5);
   ja := r.retread_job_id;
 
-  -- (a) FR-TYR-018/019, BR-VAL-006. Both stored figures are quoted past
-  -- their column's scale so the rounding order is observable: a cost at three
-  -- decimals and a tread at two, each rounded into its column's own type
-  -- before the divide, yield a rate reproducible from the row it is stored
-  -- beside; dividing either raw parameter does not (lesson 2026-09-01: a
-  -- function parameter's numeric(p,s) is discarded; only a local rounds). Both
-  -- inputs
-  -- are read back off the rows rather than restated, so only the stored
-  -- figures are on trial.
+  -- (a) Each stored figure is quoted past its column's scale and rounded into
+  -- the column's type before the divide, since a parameter's numeric(p,s) is
+  -- discarded. Both are read back off the rows.
   PERFORM app.log_retread_return(ja, app.tenant_today(tz) - 1, true, 'T42-RPT-A',
                                  2500.005, 16.04, 800.00, p_new_pattern_id => pg_temp.retread_pattern());
   SELECT t.retread_count, t.status, t.new_tread_mm, t.pattern_id, t.state,
@@ -5758,11 +5751,10 @@ BEGIN
     RAISE NOTICE 'PASS  42h the only scrap path from the retreader is the retread return';
   END;
 
-  -- (i) Two cross-tenant probes through two functions (lesson 2026-09-01:
-  -- two refusal branches sharing a SQLSTATE make a cross-tenant probe
-  -- vacuous). Neither target can refuse for any reason but invisibility.
-  -- app.actor_id is left unset throughout so nothing fails on the
-  -- created_by FK instead (lesson 2026-08-28).
+  -- (i) Two cross-tenant probes through two functions, since two refusal
+  -- branches sharing a SQLSTATE make one probe vacuous. Neither target can
+  -- refuse but by invisibility, and app.actor_id stays unset so the created_by
+  -- FK cannot fail first.
   SELECT * INTO r FROM app.dispatch_tyre(ti, 'AT_RETREADER', d_rt, app.tenant_today(tz) - 5);
   ji := r.retread_job_id;
   PERFORM set_config('app.tenant_id', t_two::text, true);
@@ -5980,10 +5972,9 @@ BEGIN
     RAISE NOTICE 'PASS  43a a unit with an open fitment cannot be disposed';
   END;
 
-  -- (b) FR-AUD-001, ADR-0014: counted as a delta, not a literal, since the
-  -- planting above already wrote INSERT rows and an absolute count would
-  -- pass on those alone (lesson 2026-08-26). The actor is bound here and
-  -- only here, so a NULL would be visible as a failure.
+  -- (b) Counted as a delta, not a literal: the planting above already wrote
+  -- INSERT rows, and an absolute count would pass on those alone. The actor
+  -- is bound here only, so a NULL shows as a failure.
   PERFORM set_config('app.actor_id', act::text, true);
   SELECT count(*) INTO before_n FROM app.audit_log al
    WHERE al.entity_type = 'vehicle' AND al.entity_id = vu AND al.action = 'UPDATE';
@@ -6002,7 +5993,7 @@ BEGIN
    ORDER BY al.id DESC LIMIT 1;
   -- IS DISTINCT FROM, not <>: a trigger writing NULL into before on an
   -- UPDATE would make <> evaluate to NULL and the branch fall through, so
-  -- the assertion would pass on a missing value (lesson 2026-08-26).
+  -- the assertion would pass on a missing value.
   IF a.before->>'status' IS DISTINCT FROM 'ACTIVE'
      OR a.after->>'status' IS DISTINCT FROM 'PARKED' THEN
     RAISE EXCEPTION 'FAIL 43b: the audit row reads % to %', a.before->>'status', a.after->>'status';
@@ -6105,11 +6096,9 @@ BEGIN
     RAISE NOTICE 'PASS  43f audit rows stay append-only for the app role';
   END;
 
-  -- (g) Two cross-tenant probes (lesson 2026-09-01: two refusal branches
-  -- sharing a SQLSTATE make a cross-tenant probe vacuous). veh1 is ACTIVE
-  -- with no open-fitment bar, so a leaked row would be parked, not refused.
-  -- The raw UPDATE writes description, which has no constraint or history
-  -- trigger, so 0 rows can only mean RLS hid it.
+  -- (g) Two cross-tenant probes, as a shared SQLSTATE makes one vacuous. veh1
+  -- has no open-fitment bar, so a leak would park it; the raw UPDATE's column
+  -- has no constraint or trigger, so 0 rows means RLS hid it.
   PERFORM set_config('app.actor_id', '', true);
   PERFORM set_config('app.tenant_id', t_two::text, true);
   BEGIN
@@ -6651,11 +6640,10 @@ BEGIN
   END;
   RAISE NOTICE 'PASS  45f a rig is written once and ended once; members are never updated or deleted, and never added to an ended rig';
 
-  -- (g) Cross-tenant, through both functions, with the pinned message: a
-  -- composite-FK death (000004/000017) would also be red but not TY012, so
-  -- the message is the discriminating assert (lesson 2026-09-01). h/ta stay
-  -- out of the probe (already in the open rig from 45e); hx/tb are free,
-  -- and the same two calls succeeding for the owning tenant is the control.
+  -- (g) Cross-tenant, through both functions. A composite-FK death would also
+  -- be red but not TY012, so the message is the assertion. h/ta stay out,
+  -- being in 45e's open rig; the owning tenant's two calls succeeding is the
+  -- control.
   PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
   BEGIN
     PERFORM app.create_combination(hx, jsonb_build_array(jsonb_build_object('vehicle_id', tb)));
@@ -7253,11 +7241,9 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  47e the register reads each rotated casing against the unit it now sits on';
 
-  -- (f) The DoD's cross-tenant half, both directions a rotation can name
-  -- another fleet: destination resolves by visibility, casing by the OPEN
-  -- fitment its move derives its source from (U15). Every other-fleet row is
-  -- shown invisible first, with the policy off, so neither can refuse for a
-  -- second reason (lesson 2026-09-01; 41r), and the TY012 asserted below can
+  -- (f) Cross-tenant, both ways a rotation can name another fleet: the
+  -- destination by visibility, the casing by the open fitment its move starts
+  -- from. Each other-fleet row is shown invisible first, so the TY012 below can
   -- only be RLS.
   PERFORM set_config('app.tenant_id', t_two::text, true);
   -- Unbound with '': app.current_actor_id is nullif(..., ''), so BAC's
@@ -8500,8 +8486,8 @@ BEGIN
   IF wst IS DISTINCT FROM 'INSUFFICIENT_READINGS' THEN
     RAISE EXCEPTION 'FAIL 52: a voided inspection still feeds the wear rate (status %, expected INSUFFICIENT_READINGS)', wst; END IF;
   -- tenant-bound: another tenant's inspection is invisible, and the answer is
-  -- TY012, not a silent zero-row update (lesson 2026-09-01: a shared
-  -- SQLSTATE makes the probe vacuous, so this one is the only TY012 here)
+  -- TY012, not a silent zero-row update (a shared SQLSTATE makes the probe
+  -- vacuous, so this one is the only TY012 here)
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
   ok := false;
   BEGIN
@@ -8715,15 +8701,10 @@ BEGIN
   SELECT count(*) INTO n FROM app.tenant WHERE id = app.current_tenant_id();
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL 55: own tenant row not visible (%)', n; END IF;
   SELECT subdomain INTO own FROM app.tenant WHERE id = app.current_tenant_id();
-  -- The oracle: app.tenant's UNIQUE (subdomain) is global, so it alone can
-  -- answer whether a guessed subdomain belongs to another tenant. Both
-  -- probes must be refused by the grant (insufficient_privilege) and not by
-  -- anything else that could still carry the answer: RLS's WITH CHECK also
-  -- raises 42501 but with a different message (lesson 2026-09-01), and the
-  -- unique key itself raises 23505 for the taken value while succeeding for
-  -- a free one, so a probe that reaches the key answers with the very oracle
-  -- this section closes. That class is caught and named, not left to escape
-  -- the DO block as a raw error.
+  -- The oracle: app.tenant's global UNIQUE (subdomain) tells whether a
+  -- subdomain is taken. Both probes must be refused by the grant, not by RLS
+  -- (42501, another message) or the key (23505), the oracle itself, which is
+  -- caught and named.
   BEGIN
     UPDATE app.tenant SET subdomain = 'sandbox' WHERE id = app.current_tenant_id();
     updated := true;
@@ -9354,10 +9335,9 @@ BEGIN
   END;
   RAISE NOTICE 'PASS  58f an uncoupled motive ends its rig and opens none; a dismissal needs a trimmed reason, changes no rig, and happens once';
 
-  -- (g) Rule 1, both halves, plus the append-only grants. The cross-tenant
-  -- probe pairs the SAME call under both tenants: under the owning tenant it
-  -- answers TY022 "already applied", so a leak could not present as TY012 and
-  -- the refusal cannot be some other branch firing (lesson 2026-09-01).
+  -- (g) Rule 1 both ways, plus the append-only grants. The cross-tenant probe
+  -- makes the same call under both tenants: the owner gets TY022 "already
+  -- applied", so a leak cannot pass as TY012 or another branch.
   PERFORM set_config('app.tenant_id', t_one::text, true);
   SELECT count(*) INTO n FROM app.composition_observation;
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL 58g: another tenant reads % resolution row(s)', n; END IF;
@@ -9370,17 +9350,10 @@ BEGIN
       RAISE EXCEPTION 'FAIL 58g: wrong message %', msg;
     END IF;
   END;
-  -- The write half of the policy. Every column is a value the policy is not
-  -- under test for: created_by and both combination references are the
-  -- TARGET tenant's, so the row is valid in every way but the one being
-  -- proved (lesson 2026-09-01), and w_outside is unresolved so
-  -- composition_observation_once cannot answer first. The mutation this
-  -- stands against is `WITH CHECK (true)`, since a FOR ALL policy omitting
-  -- the clause reuses USING for writes and would change nothing. The message
-  -- is trapped, not the SQLSTATE, because this table is audited: a row that
-  -- cleared its own WITH CHECK would carry the other tenant's id into
-  -- app.audit_log, whose identical 42501 would otherwise stand in for the
-  -- check under test (section 46g's pattern, lesson 2026-09-08).
+  -- The write half of the policy: the row is valid but for its tenant, and
+  -- w_outside is unresolved so composition_observation_once cannot answer
+  -- first. The message is trapped, since the audit log refuses with the same
+  -- 42501.
   BEGIN
     INSERT INTO app.composition_observation
       (tenant_id, warning_id, combination_id, action, note, created_by)
@@ -11822,7 +11795,7 @@ BEGIN
   END IF;
   -- Against the literals bound above, with IS DISTINCT FROM: a NULL in either
   -- column fails instead of comparing as unknown, and reading the setting
-  -- back would let two NULLs agree (lesson 2026-08-26).
+  -- back would let two NULLs agree.
   IF a.source_ip IS DISTINCT FROM '203.0.113.9'::inet
      OR a.session_id IS DISTINCT FROM 'sid:probe-71a' THEN
     RAISE EXCEPTION 'FAIL 71a: the insert''s audit row records address % and session %',
@@ -12024,7 +11997,7 @@ BEGIN
   SELECT * INTO a FROM app.audit_log al
    WHERE al.entity_type = p_type AND al.entity_id = p_entity AND al.action = p_action;
   -- Against the values passed, not the settings read back: two NULLs would
-  -- agree (lesson 2026-08-26).
+  -- agree.
   IF a.tenant_id IS DISTINCT FROM p_tenant OR a.actor_id IS DISTINCT FROM p_actor THEN
     RAISE EXCEPTION 'FAIL 72: the % % entry for % landed under tenant % and actor %',
       p_action, p_type, p_entity, a.tenant_id, a.actor_id;
@@ -12337,9 +12310,9 @@ DECLARE bac  constant uuid := '11111111-1111-1111-1111-111111111111';
         pos2 uuid; task2 uuid; r record; msg text;
 BEGIN
   -- Second Fleet's own rows for every reference, planted under its own
-  -- binding, so each forged row is valid in every way but its writer
-  -- (lesson 2026-09-01). No actor is bound, so created_by defaults to NULL
-  -- rather than to a BAC user behind a composite FK (lesson 2026-08-28).
+  -- binding, so each forged row is valid in every way but its writer. No
+  -- actor is bound, so created_by is NULL, not a BAC user behind a composite
+  -- FK.
   PERFORM set_config('app.actor_id', '', true);
   PERFORM set_config('app.tenant_id', t2::text, true);
   INSERT INTO app.tyre (id, tenant_id, display_code, state) VALUES (ty2, t2, 'T72CTYRE2', 'IN_STOCK');
@@ -14163,7 +14136,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 75m. another fleet''s receipt is no receipt here: an invoice and a keep that would succeed if seen are TY012, its rows stay as they were, and the open list shows none of it (FR-TEN-003, NFR-SEC-004, docs/lessons.md 2026-09-01; rolled back)'
+\echo '== 75m. another fleet''s receipt is no receipt here: an invoice and a keep that would succeed if seen are TY012, its rows stay as they were, and the open list shows none of it (FR-TEN-003, NFR-SEC-004; rolled back)'
 BEGIN;
 DO $$
 DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -19690,8 +19663,7 @@ DROP FUNCTION pg_temp.t85_expect(text, text, text);
 \echo '== 86. TYRE-152: photographs are written once, held to their reading, kept apart by tenant, and configured per tenant (rule 1, rule 3, NFR-CST-006, FR-CFG-020, U270, U271; rolled back)'
 
 -- One statement, answered 'ok' or 'SQLSTATE constraint', for the refusals
--- that only the constraint's name tells apart (t76_try returns the message,
--- docs/lessons.md 2026-10-26).
+-- that only the constraint's name tells apart (t76_try returns the message).
 CREATE FUNCTION pg_temp.t86_fk(p_sql text) RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -19943,7 +19915,7 @@ BEGIN
   END IF;
 
   -- The reading an unreferenced CTE inserts is unseen by the trigger and
-  -- found by the FK at the statement's end (docs/lessons.md 2026-10-26).
+  -- found by the FK at the statement's end.
   SELECT x.vehicle_id, x.position_id INTO v, pos FROM app.reading x WHERE x.id = md5('rd1')::uuid;
   INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
   VALUES (cteinsp, bac, v, md5('driver1')::uuid, md5('t86d-cli')::uuid, now(), now(), 100000);
@@ -21199,7 +21171,7 @@ SET search_path = app, pg_temp AS $fn$
 $fn$;
 
 -- The whole answer, exact: two branches share each code, so the message is
--- the assertion (docs/lessons.md, 2026-09-01).
+-- the assertion.
 CREATE FUNCTION pg_temp.t91_says(p_case text, p_sql text, p_want text) RETURNS void
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -21371,7 +21343,7 @@ BEGIN
   RAISE NOTICE 'PASS  91d each refusal answers in its own words and moves nothing';
 
   -- 91e. A return and a transfer logged for one earlier day land in that
-  -- order, from the shared helpers (docs/lessons.md, 2026-11-25).
+  -- order, from the shared helpers.
   PERFORM app.return_tyre_to_stock(v_d, NULL, NULL, '91e job card', today - 3);
   PERFORM app.transfer_tyre(v_d, v_st, today - 3, '91e job card');
   SELECT format('%s/%s/%s', e.occurred_at = app.tenant_day_instant(today - 3) + interval '1 microsecond', e.reason,
@@ -21430,7 +21402,7 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  91g the history names a transfer''s origin and destination, and its back-date reason apart';
 
-  -- 91h. Another fleet (rule 1; docs/lessons.md, 2026-09-01). x is in stock
+  -- 91h. Another fleet (rule 1). x is in stock
   -- and depot2 is Second Fleet's own active DEPOT, so a leak would pass every
   -- later branch and meet the composite FK as 23503, a different answer.
   IF NOT EXISTS (SELECT 1 FROM app.tyre t WHERE t.id = v_x) THEN
@@ -21531,7 +21503,7 @@ DROP FUNCTION pg_temp.t91_tyre(text, app.tyre_state, uuid);
 \echo '== 92. TYRE-448: damage types are tenant configuration, a driver''s tyre report is a server warning that leaves the list by a fitment change or a dismissal with a reason, and FR-EXC-028 names the damage type (FR-INS-024, FR-INS-027, FR-EXC-028, FR-EXC-029, E-57, E-59, U287, rule 1, rule 3, rule 5; as BAC, staged cases rolled back)'
 
 -- The whole answer, exact: two refusals share each code, so the message is
--- the assertion (docs/lessons.md, 2026-09-01).
+-- the assertion.
 CREATE FUNCTION pg_temp.t92_says(p_case text, p_sql text, p_want text) RETURNS void
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -22344,8 +22316,9 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- The pair's join names no tenant and the fixture gives Second Fleet no
--- inspection, so 8b's sweep has nothing of this rule's to find (rule 1).
+-- The pair's join names no tenant and Second Fleet has no inspection, so 8b
+-- finds nothing. To see this fail, run it as postgres: one view's
+-- security_invoker off is not enough, as nested views still bind.
 \echo '== 93f. a dual pair planted in Second Fleet raises there and nowhere in BAC''s app.v_exception (rule 1; as Second Fleet, then BAC, rolled back)'
 BEGIN;
 DO $$
@@ -22442,7 +22415,7 @@ SET search_path = app, pg_temp AS $fn$
 $fn$;
 
 -- The whole refusal, exact: TY037 has one code for every rule, so the
--- message is the assertion (docs/lessons.md, 2026-09-01).
+-- message is the assertion.
 CREATE FUNCTION pg_temp.t94_says(p_case text, p_sql text, p_want text) RETURNS void
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$

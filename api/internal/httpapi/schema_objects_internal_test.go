@@ -54,16 +54,10 @@ func discoverSchemaReferences(t *testing.T) (functions map[string]bool, views ma
 	return functions, views
 }
 
-// TestSchemaFunctionsAndViewsExistLive is TestConflictCodesNameLiveSchemaObjects'
-// sibling for the objects a constraint-name check does not reach: a function
-// call or a view name that this package's SQL strings hardcode. A renamed
-// function or view fails loudly only when a test happens to drive that
-// route, and only at run time (docs/lessons.md, 2026-09-01, TYRE-95);
-// conflictCodes' constraint check and TestEnumMirrorsMatchTheLiveSchema do
-// not reach either kind of object, so this is what does. Rename a call this
-// package makes and this goes red on the new name; the old one simply stops
-// appearing in discoverSchemaReferences's result, so nothing pins it as
-// missing, which is the correct behaviour for a name genuinely retired.
+// TestSchemaFunctionsAndViewsExistLive checks each function and view this
+// package's SQL strings name against the live schema, which no constraint
+// check reaches: a renamed one otherwise fails only when a test drives that
+// route. A retired name stops appearing.
 func TestSchemaFunctionsAndViewsExistLive(t *testing.T) {
 	ctx := context.Background()
 	adminURL := os.Getenv("TEST_ADMIN_DATABASE_URL")

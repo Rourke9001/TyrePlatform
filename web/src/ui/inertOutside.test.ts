@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { inertOutside } from "./inertOutside";
 
+// jsdom and user-event move focus past inert, so these tests check which
+// elements carry it, and a browser test proves the Tab key.
+
 afterEach(() => {
   document.body.replaceChildren();
 });

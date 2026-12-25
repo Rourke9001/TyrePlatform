@@ -19,6 +19,10 @@ CI runs them on every pull request, in Chromium and WebKit.
 - **Find things by role and visible text**, not CSS. The exception is a requirement or
   position ID, which drivers never see: use its `data-` attribute, such as
   `data-warning-code`.
+- **Focus is proved here**, with real key presses: jsdom and user-event move focus past
+  `inert`.
+- **Text beside a figure** is read with `{ useInnerText: true }`: `toContainText` runs block
+  text together. Prove the assertion with a wrong value planted on the real page.
 - **`make web-production` tests the production build** under the deploy's own headers and
   `config.json`. It needs no API. Use it for a content policy, a header, startup or anything
   `vite dev` hides.

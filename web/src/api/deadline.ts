@@ -5,12 +5,9 @@
 // (RouteErrorBoundary.tsx) share this one value.
 export const REQUEST_TIMEOUT_SECONDS = 10;
 
-// A fetch or library timeout ends at the response headers, so a stalled body
-// would hold its caller (docs/lessons.md, 2026-10-02). One deadline covers a
-// request and its body reads: the signal aborts the fetch, and within()
-// races each await against the expiry, since a stubbed or older fetch may
-// never pass the abort on to the body. Past it the caller gets a plain
-// Error, which the outbox (classify) and the queries read as offline.
+// A library timeout ends at the headers, so one deadline covers a request and
+// its body: within() races each await, since a stubbed fetch may not abort the
+// body. Past it comes a plain Error, read as offline.
 export function deadline(what = "request", ms = REQUEST_TIMEOUT_SECONDS * 1000) {
   const controller = new AbortController();
   const expired = new Promise<never>((_resolve, reject) => {

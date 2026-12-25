@@ -47,7 +47,8 @@ React, TypeScript and Vite. One app: drivers capture on a phone, managers work a
 
 Colours, type and sizes come from `src/theme/tokens.ts`, through CSS variables. Plain CSS,
 Radix for the hard controls, SVG or HTML for charts, and fonts from our own origin. No other
-UI library, whatever a design skill suggests.
+UI library, whatever a design skill suggests. After renaming a class, search `web/src` for
+the old name: nothing ties a `className` to its stylesheet.
 
 ## Everyone can use it
 
@@ -84,6 +85,8 @@ A new image source, camera or location use needs a change in `staticwebapp.confi
 - Test what a person sees and does: roles and visible text, not CSS or internals.
 - See a new test fail before you trust it. Count a save's calls only after its success text
   shows.
+- Prove a new lint ban or check, here or in `scripts/`, with one planted case per form the
+  language allows: a call, a destructure, an alias, bracket access, each folder depth.
 - Break the network, press twice, and change a field while a save is running. Most of our
   faults were in one of those three.
 - `make e2e` drives the real stack in a browser.

@@ -23,7 +23,7 @@ export function testQueryClient(): QueryClient {
 }
 
 // The one construction site for a test actor: when Me gains a field, tsc
-// fails here, not silently in every test file (docs/lessons.md, 31 Aug 2026).
+// fails here, not silently in every test file.
 export function me(overrides: Partial<Me> = {}): Me {
   return {
     userId: "u0",
@@ -81,7 +81,7 @@ export function respond(status: number, body: unknown): Response {
 
 // The narrowing throws rather than casts: RequestInit.body is BodyInit, and
 // String() on a Blob or FormData yields "[object Object]", which would make
-// a JSON assertion pass while testing nothing (docs/lessons.md, 31 Aug 2026).
+// a JSON assertion pass while testing nothing.
 export function sentBody(call: number): unknown {
   const init = vi.mocked(fetch).mock.calls[call][1];
   if (typeof init?.body !== "string") {
@@ -92,7 +92,7 @@ export function sentBody(call: number): unknown {
 
 // The unit surface's construction sites, for the reason me() is one: a
 // field the server adds must fail tsc in one place, not pass silently in
-// half a dozen (docs/lessons.md, 31 Aug 2026).
+// half a dozen.
 export function openFitment(overrides: Partial<OpenFitment> = {}): OpenFitment {
   return {
     fitmentId: "f1",
@@ -251,7 +251,7 @@ export function fitmentRow(
 
 // fetch takes RequestInfo | URL; String() on a Request/URL yields text a
 // path assertion could match by accident, so the shape is checked, not
-// coerced (docs/lessons.md, 31 Aug 2026).
+// coerced.
 export function requestedUrl(input: RequestInfo | URL): string {
   if (typeof input !== "string") {
     throw new Error("fetch was called with something other than a path string");
@@ -272,7 +272,7 @@ export function withSentinelBandLabels(body: DashboardBody): DashboardBody {
   };
 }
 
-// The dashboard's one construction site (docs/lessons.md, 31 Aug 2026).
+// The dashboard's one construction site.
 // Every default is the BAC fixture's own answer, the figures
 // dashboard_test.go pins, so a test that passes here passes on the wire's
 // shape.

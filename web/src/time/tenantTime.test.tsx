@@ -24,7 +24,7 @@ describe("formatTenantDate", () => {
   const instant = "2026-01-01T23:00:00Z";
 
   // Exact strings, not toContain: "2026" contains "02", so a substring
-  // assertion on the day could never fail (docs/lessons.md, 20 Aug).
+  // assertion on the day could never fail.
   it("renders the tenant's civil date, not the runner's", () => {
     expect(formatTenantDate(instant, "Pacific/Kiritimati")).toBe("02 Jan 2026");
     expect(formatTenantDate(instant, "Pacific/Midway")).toBe("01 Jan 2026");
