@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 
-const MONEY = /(price|cost|amount|valuation|(?<!b)rand(?!om)|casing_?value|tread_?value|total_?value|estimated_?value|proceeds|at_?risk)/i;
+const MONEY = /(price|cost|amount|valuation|rand_?per_?mm|(?<!b)rand(?!om)|casing_?value|tread_?value|total_?value|estimated_?value|proceeds|at_?risk)/i;
 const FLOAT = /\b(float(32|64)|NullFloat64|ParseFloat)\b/;
 
 function strip(source) {
@@ -54,6 +54,7 @@ if (args.includes('--self-test')) {
     '\tvaluation float64',
     '\tEstimatedValue *float64',
     '\trandPerMm float64',
+    '\tsubRandPerMm float64',
     '\tproceeds float64',
     '\tvalueAtRisk float64',
     '\tRetreadCost sql.NullFloat64',
