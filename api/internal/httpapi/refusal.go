@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -82,50 +84,52 @@ const (
 	msgPhotoTaken            = "this photograph's id is already stored with different bytes (FR-OFF-011)"
 )
 
-var submitStatus = map[string]int{
-	"TY003": http.StatusConflict,
-	"TY004": http.StatusUnprocessableEntity,
-	"TY005": http.StatusUnprocessableEntity,
-	"TY006": http.StatusUnprocessableEntity,
-	"TY007": http.StatusUnprocessableEntity,
-
-	"TY009": http.StatusUnprocessableEntity,
-	"TY011": http.StatusUnprocessableEntity,
-	"TY012": http.StatusUnprocessableEntity,
-	"TY013": http.StatusUnprocessableEntity,
-	"TY014": http.StatusUnprocessableEntity,
-	"TY015": http.StatusUnprocessableEntity,
-	"TY016": http.StatusUnprocessableEntity,
-	"TY017": http.StatusUnprocessableEntity,
-	"TY018": http.StatusUnprocessableEntity,
-	"TY019": http.StatusUnprocessableEntity,
-
-	"TY021": http.StatusUnprocessableEntity,
-
-	"TY022": http.StatusUnprocessableEntity,
-
-	"TY026": http.StatusUnprocessableEntity,
-
-	"TY028": http.StatusUnprocessableEntity,
-
-	"TY029": http.StatusUnprocessableEntity,
-
-	"TY030": http.StatusUnprocessableEntity,
-	"TY031": http.StatusUnprocessableEntity,
-
-	"TY032": http.StatusNotFound,
-	"TY033": http.StatusConflict,
-	"TY034": http.StatusUnprocessableEntity,
-	"TY037": http.StatusUnprocessableEntity,
-
+var sqlStateStatus = map[string]int{
 	"23502": http.StatusUnprocessableEntity,
 	"23503": http.StatusUnprocessableEntity,
 	"23514": http.StatusUnprocessableEntity,
 	"23505": http.StatusConflict,
-
 	"23P01": http.StatusConflict,
-
 	"40P01": http.StatusServiceUnavailable,
+}
+
+//go:embed refusal_codes.json
+var refusalCodes []byte
+
+var tyStatus = reachableTYStatuses(refusalCodes)
+
+func reachableTYStatuses(registry []byte) map[string]int {
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(registry, &entries); err != nil {
+		panic(fmt.Sprintf("refusal_codes.json: %v", err))
+	}
+	statuses := map[string]int{}
+	for code, raw := range entries {
+		if !strings.HasPrefix(code, "TY") {
+			continue
+		}
+		var entry struct {
+			HTTPStatus *int `json:"httpStatus"`
+		}
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			panic(fmt.Sprintf("refusal_codes.json: %s: %v", code, err))
+		}
+		if entry.HTTPStatus != nil {
+			statuses[code] = *entry.HTTPStatus
+		}
+	}
+	return statuses
+}
+
+func statusForSQLState(code string) (int, bool) {
+	if isDataException(code) {
+		return http.StatusUnprocessableEntity, true
+	}
+	if status, found := tyStatus[code]; found {
+		return status, true
+	}
+	status, found := sqlStateStatus[code]
+	return status, found
 }
 
 type refusal struct {
@@ -162,10 +166,7 @@ func refusalForPgError(err error) (refusal, bool) {
 	if !errors.As(err, &pgErr) {
 		return refusal{}, false
 	}
-	status, found := submitStatus[pgErr.Code]
-	if !found && isDataException(pgErr.Code) {
-		status, found = http.StatusUnprocessableEntity, true
-	}
+	status, found := statusForSQLState(pgErr.Code)
 	if !found {
 		return refusal{}, false
 	}

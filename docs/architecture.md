@@ -168,11 +168,13 @@ may be a server fault, and without Postgres's message, which can echo the
 caller's value (NFR-PRV-007). A blanket `23503` is safe across every write path because the
 message is canned: a foreign-key violation means the request named
 something that does not exist, and 422 with no schema object in it is the
-honest answer wherever it is raised. `TY001`/`TY002` (DR-020 odometer plausibility) never reach the
-map: both are trapped inside `app.submit_inspection`'s own exception block
-and turned into an `app.inspection_warning` row. `TY010` (no tenant/actor
-bound) is also absent, because that is a genuine invariant breach, not a
-client mistake.
+honest answer wherever it is raised. A TY code's
+status is its `httpStatus` in `api/internal/httpapi/refusal_codes.json`, which
+the API embeds. A null there, as for `TY010` (no tenant or actor bound), is a
+fault of ours that no request should reach, and answers 500, so the phone
+keeps the inspection. `TY001` and `TY002` (DR-020 odometer plausibility) are
+trapped inside `app.submit_inspection`'s own exception block and turned into
+an `app.inspection_warning` row.
 
 A deadlock (`40P01`) is canned as `concurrent_change`, 503: two writes met
 each other's row locks in opposite orders, and the same request lands on a
@@ -185,48 +187,6 @@ a `store.ActorSetupError` and answers 500 whatever SQLSTATE it carries.
 Those steps act on the verified identity, not on the request, and a 422
 there would fail a held capture for good (TYRE-383, ADR-0009). Errors from
 the handler's work and from the commit keep the mapping above.
-
-The TY code ledger, migration by migration. It is a summary and nothing
-checks it; each code's meaning of record is its entry in
-`api/internal/httpapi/refusal_codes.json`, whose keys the tests hold to the
-live schema (ADR-0012):
-
-| TY code | Migration | What it refuses |
-| --- | --- | --- |
-| TY003 | 000023 | a duplicate submit inside the tenant's configured window (FR-INS-038) |
-| TY004 | 000023 | a reading naming a position outside its vehicle's configuration |
-| TY005 | 000023 | a payload shape `app.submit_inspection` can name directly (missing/empty arrays, out-of-range values) |
-| TY006 | 000023 | a reading that submits `governing_tread_mm`, which is derived as the MIN and never accepted (CR-011) |
-| TY007 | 000023 | an unrecognised or cross-tenant `vehicle_id` |
-| TY008 | 000024 (widened 000028) | a configuration or unit-kind change on a unit with history; no route can reach it, so no `submitStatus` entry exists |
-| TY009 | 000025 | `fitment_odometer_matches_unit_kind`, on every fitment write |
-| TY011-013 | 000031, 000053, 000057, 000059, 000062 | the tyre lifecycle's refusals |
-| TY014 | 000032, 000062 | a fitment write refused, or a retread return's pattern |
-| TY015 | 000033 | the retread cap |
-| TY016 | 000035 | a unit status transition refused |
-| TY017 | 000037 | a rig write refused |
-| TY018 | 000038 | an inspection task refused |
-| TY019 | 000040 | an inspection write refused, including the void's own refusals |
-| TY020 | 000040 (widened 000066) | a reading, measurement, warning or absent spare offered to a sealed inspection; no route can reach it, so no entry exists |
-| TY021 | 000041 | the future-skew refusal |
-| TY022 | 000044 (widened 000076) | a composition observation or a tyre report refused |
-| TY023 | 000054 (widened 000069) | a threshold policy, configuration or target_pressure row edited, or dated before the transaction that writes it; no route can reach it, so no entry exists |
-| TY024 | 000058 | a tenant's catalogue file refused; no route can reach it, so no entry exists |
-| TY025 | 000058 | a platform catalogue seed refused; no route can reach it, so no entry exists |
-| TY026 | 000059 | a receipt refused: a move its state does not allow, or a tyre's receipt changed |
-| TY027 | 000059, 000062 | a consent record refused; no route can reach it, so no entry exists |
-| TY028 | 000060 | a trip write refused: a start or an end, including a due inspection not done on a unit the trip would cover |
-| TY029 | 000064 | a scoped submit that cites no inspection task, a task not in this fleet, or one on a unit it does not cover |
-| TY030 | 000068 | an exception move refused: a move its state does not allow, a closed record changed, a close by hand with no note or no one bound, a system close whose reason does not hold, or the pass with no fleet bound |
-| TY031 | 000068 | an exception assigned to someone who is not a controller, an org admin or a depot manager of the unit's depot, or not active |
-| TY032 | 000070 | a photograph with no reading to attach to: none of the bound user's inspections matches its inspection, unit and position |
-| TY033 | 000070 | a photograph's id already recorded on another reading, or already stored with bytes of another length |
-| TY034 | 000070 | a photograph past the fleet's `photo_max_per_position` in force now |
-| TY035 | 000070 | a photograph's record edited; no route can reach it, so no entry exists |
-| TY036 | 000071 | a retread job changed after its return, an open job's dispatch changed, or a return written without its return event, tyre move or casing valuation; no route can reach it, so no entry exists |
-| TY037 | 000079 | a manual odometer reading refused: no such unit, no odometer, a day before the horizon or after today, a day already holding a reading, or a clash with the reading before or after it |
-| TY038 | 000079 | a sheet import refused: no fleet bound, or a commit of a file with problems; no route can reach it, so no entry exists |
-| TY039 | 000079 | a fleet's history horizon changed once history is imported behind it, from any role; no route can reach it, so no entry exists |
 
 `httpapi.unitSource` is the one place a fleet handler chooses its relation for
 a unit, by `auth.Actor.Scope` and never by role name (ADR-0006). Every caller

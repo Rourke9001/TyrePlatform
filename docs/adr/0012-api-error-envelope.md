@@ -25,7 +25,8 @@ router's own 404 and 405.
    - A deadlock answers 503, `concurrent_change`.
    - Everything else is our fault, and answers 500.
 4. **`api/internal/httpapi/refusal_codes.json` is the one list** of codes, their statuses and
-   what they mean. Tests hold it to the Go code, the live schema and the web.
+   what they mean. The API reads a `TY` code's status from it, and tests hold it to the Go
+   code, the live schema and the web.
 
 ## Why
 

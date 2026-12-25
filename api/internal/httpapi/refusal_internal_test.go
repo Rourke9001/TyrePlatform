@@ -186,6 +186,28 @@ func TestRefusalForPgError(t *testing.T) {
 			isClient: false,
 		},
 		{
+			name:     "TY020 marks a reading added to a sealed inspection, which no route should be able to do",
+			sqlErr:   &pgconn.PgError{Code: "TY020", Message: "x"},
+			isClient: false,
+		},
+		{
+			name:     "a TY code the registry does not name is our fault",
+			sqlErr:   &pgconn.PgError{Code: "TY999", Message: "x"},
+			isClient: false,
+		},
+		{
+			name:     "TY032 forwards as 404, a photograph with no reading to attach to",
+			sqlErr:   &pgconn.PgError{Code: "TY032", Message: "x"},
+			want:     refusal{status: http.StatusNotFound, code: "TY032", message: "x"},
+			isClient: true,
+		},
+		{
+			name:     "TY033 forwards as 409, a photograph's id already recorded",
+			sqlErr:   &pgconn.PgError{Code: "TY033", Message: "x"},
+			want:     refusal{status: http.StatusConflict, code: "TY033", message: "x"},
+			isClient: true,
+		},
+		{
 			name:     "TY009 forwards, now reachable through app.fit_tyre",
 			sqlErr:   &pgconn.PgError{Code: "TY009", Message: "x"},
 			want:     refusal{status: http.StatusUnprocessableEntity, code: "TY009", message: "x"},
@@ -551,10 +573,8 @@ type registryEntry struct {
 
 func loadRefusalRegistry(t *testing.T) map[string]registryEntry {
 	t.Helper()
-	raw, err := os.ReadFile("refusal_codes.json")
-	req.NoError(t, err)
 	var entries map[string]json.RawMessage
-	req.NoError(t, json.Unmarshal(raw, &entries))
+	req.NoError(t, json.Unmarshal(refusalCodes, &entries))
 	delete(entries, "_comment")
 	registry := make(map[string]registryEntry, len(entries))
 	for code, body := range entries {
@@ -665,16 +685,9 @@ func TestRefusalCodesRegistryCoversGoWireVocabulary(t *testing.T) {
 			"Go declares code %q and writes it to the wire, but refusal_codes.json records it as unreachable (null httpStatus)", v)
 	}
 	registryNonTY := map[string]bool{}
-	registryTYReachable := map[string]bool{}
-	registryTYUnreachable := map[string]bool{}
-	for code, e := range registry {
-		switch {
-		case !tyCodeShape.MatchString(code):
+	for code := range registry {
+		if !tyCodeShape.MatchString(code) {
 			registryNonTY[code] = true
-		case e.HTTPStatus != nil:
-			registryTYReachable[code] = true
-		default:
-			registryTYUnreachable[code] = true
 		}
 	}
 
@@ -683,23 +696,6 @@ func TestRefusalCodesRegistryCoversGoWireVocabulary(t *testing.T) {
 	}
 	for code := range registryNonTY {
 		req.True(t, goNonTY[code], "refusal_codes.json names %q, which no codeXxx constant in this package declares any more", code)
-	}
-
-	for code := range submitStatus {
-		if !tyCodeShape.MatchString(code) {
-			continue
-		}
-		req.False(t, registryTYUnreachable[code],
-			"submitStatus maps %q, but refusal_codes.json records it as unreachable (null httpStatus)", code)
-		req.True(t, registryTYReachable[code],
-			"submitStatus maps %q, which refusal_codes.json does not carry a reachable (non-null httpStatus) entry for", code)
-		req.Equal(t, submitStatus[code], *registry[code].HTTPStatus,
-			"submitStatus and refusal_codes.json disagree on %q's HTTP status", code)
-	}
-	for code := range registryTYReachable {
-		_, inSubmitStatus := submitStatus[code]
-		req.True(t, inSubmitStatus,
-			"refusal_codes.json marks %q reachable (non-null httpStatus), but submitStatus has no entry for it", code)
 	}
 }
 
