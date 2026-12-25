@@ -813,8 +813,9 @@ and `VITEST_MAX_WORKERS=4 make check` passed (2026-10-01, TYRE-317).
   When web tests time out in files the branch did not touch, check that
   cap holds and re-run before reading the diff for a cause. Never raise a
   test timeout or add `maxWorkers` to `vite.config.ts` to get there: the
-  limit is the host's, not the repo's, and CI keeps vitest's default. Here the workers ran and were too slow, where on
-  2026-09-24 they exited (2026-10-01).
+  cap is the Makefile's default for a developer's host, never the test
+  config's, and CI keeps vitest's default. Here the workers ran and were
+  too slow, where on 2026-09-24 they exited (2026-10-01).
 
 ## 2026-10-01 - Down files restore state, not text, and one migration file is not the schema (2026-08-26, 2026-09-05, 2026-09-15; TYRE-4, TYRE-101, TYRE-252, TYRE-317)
 
