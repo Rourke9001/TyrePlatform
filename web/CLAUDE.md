@@ -1,192 +1,89 @@
 # web/
 
-React + Vite. **One application, one deployment** (IR-UI-001): a
-mobile-optimised capture interface and a desktop-optimised management
-interface, reached by role-appropriate routes within it. They share components
-but not priorities — see the capture target below.
+React, TypeScript and Vite. One app: drivers capture on a phone, managers work at a desk.
+`docs/adr/` has the reasons: 0009 for the network, 0015 and 0020 for the design system,
+0016 for sign-in.
 
-## The capture target
+## Where to look first
 
-> A trained driver completes a ten-position vehicle in a median of **3 minutes**
-> (NFR-USE-001), and a 26-position combination in **7 minutes** (NFR-USE-001a).
+- **The office design** is in `docs/superpowers/specs/2026-12-office-redesign/`. It is
+  approved. `08-tread-rules.md` there says how screens look and speak, and it wins where
+  another file in the folder differs. The server's own refusals stand.
+- **`/dev/design`** shows every shared part. Look at a change there and in the running app,
+  in both themes, before you call it done.
+- **`src/ui/`** has the shared parts. If one nearly fits, extend it. Do not write a second.
 
-These are UX targets the capture app is designed to, not acceptance criteria
-or KPIs (CLAUDE.md, The capture target).
+## Data
 
-Three tread readings per position means a superlink is **108 numeric entries**.
-Every interaction decision follows from that arithmetic:
+- Server data goes through TanStack Query. A form saves through `useFormMutation`, so that
+  failure and focus behave the same everywhere. Other state is `useState` or `useReducer`.
+  The office pages are moving to one `Load` for reading and one `Save` for writing
+  (`09-target-structure.md` in the design folder). Once those exist, use nothing else.
+- **A failed read must never look like an empty one.** Say that it failed. If data is already
+  on screen, keep it and say so beside it: only a 403 or 404 replaces the page.
+- After a save, every read it could change is read again. If you are not sure, refresh more,
+  not less: `Save` will refresh them all. An answer of 400 to 499 is never tried
+  again by itself.
+- The server sends the limits and dates that a rule needs. The web compares. It does no
+  calendar sums and picks no rows.
+- A success message says what was saved, taken from what was sent, not from what is in the
+  form now.
+- Follow a link inside the app with the router. A plain `<a href>` reloads the app and
+  loses what is on the page.
 
-- Thumb keypad, not the OS keyboard. Auto-advance between boxes.
-- No modals, no confirmation steps, no navigation between positions.
-- Large hit targets — this is used with **work gloves on**, in **direct
-  sunlight** (NFR-USE-003, NFR-USE-004). High contrast is a functional
-  requirement, not a style choice.
-- Never ask for the same value twice (NFR-USE-006).
-- Preserve input across backgrounding (NFR-USE-011) — a driver *will* get a
-  phone call mid-inspection.
-- Success must be shown explicitly (NFR-USE-010). Drivers cannot be expected to
-  infer success from the absence of an error.
+## Words and figures
 
-**Before adding anything to the capture flow, count the taps it costs.** A
-feature that improves the dashboard and adds three seconds per position adds
-over a minute to a superlink, and slow capture costs adoption.
+- A code from the server becomes words in `src/domain/vocabulary.ts`. Never show a code,
+  and never show the server's own message to a driver.
+- Money stays a string. Only `formatMoney` prints it. Money that is absent reads "Hidden" or
+  "Not valued", never 0.
+- Dates print through `src/time/tenantTime.ts`, numbers through `src/format/`, tread through
+  `formatMm`.
+- Sort fleet numbers naturally: `POS2` before `POS10`.
+- Sentence case. Never "roadworthy", except in the notice that the SRS asks for on the
+  managers' tread reports.
 
-The reference for the interaction model is the Confluence page *Driver
-Capture Prototype v1.0* (pageId 13238274, under *UI Prototypes v1.0* in the
-Specification tree). `docs/prototypes/driver_capture_prototype.html` is a
-gitignored working copy of it and may be stale.
+## Look
 
-## The network (ADR-0009)
+Colours, type and sizes come from `src/theme/tokens.ts`, through CSS variables. Plain CSS,
+Radix for the hard controls, SVG or HTML for charts, and fonts from our own origin. No other
+UI library, whatever a design skill suggests.
 
-Online-first with a durable submit outbox — not an offline sync engine.
+## Everyone can use it
 
-- Reads (vehicle lists, configuration) are fetched live; nothing replicates
-  the register to the phone.
-- The one in-progress inspection is held durably on-device until the server
-  acknowledges it, with a visible outbox indicator, an explicit "Sync now" and
-  a stale-queue warning after ~2 days. Never depend on background sync — iOS
-  Safari has no Background Sync API and evicts storage aggressively.
-- Each inspection carries a client-generated UUID; the server treats
-  submission as idempotent, so replaying the outbox is safe.
-- Photographs queue apart from readings and go after their inspection
-  (`src/capture/photoQueue.ts`, TYRE-152).
-- Each draft, outbox entry and photograph sends only under the session of the
-  driver who captured it (U104, ADR-0016).
-- An actor who is not tenant-wide opens a capture only from an open task of
-  theirs, and the server refuses a submit without one (TY029).
-- A render error leaves the shell and the outbox indicator mounted, and a list
-  already loaded stays through a failed refresh (U54, TYRE-334).
+- Colour is never the only sign.
+- After an action, focus goes somewhere useful: the first wrong field, the message, or the
+  heading of what replaced the page. It never drops to the top of the document.
+- A message that appears after an action is announced. The element with `role="status"` must
+  be on the page before its text changes, or nothing is read out.
 
-`.claude/rules/web-capture.md` has the detail of this section, of Sign-in and of
-the entry bundle. It loads with the capture, driver, shell and auth files, the
-API client's dev header files, the photo data file and the CSP config.
+## Capture
 
-## Sign-in (ADR-0016)
+Drivers wear gloves and stand in the sun. The aim is three minutes for a ten-position
+vehicle. A clean tyre costs its digits and nothing else. Anywhere else in capture, an added
+tap needs a reason in the spec.
 
-`src/auth/oidc.ts` is the only file that imports oidc-client-ts, and it ships in
-the entry (U175). `src/api/token.ts` is the token store. Dev and vitest use the
-dev headers; a production build has only the bearer path.
+- While a driver is entering tyres, nothing asks, covers the screen or waits. Capture asks
+  only before work is thrown away, and before sending with tyres unread.
+- Nothing the driver has entered is ever lost. Write it to the phone before you act on it,
+  and hold it until the server has it. If a write fails, say so and keep it on the screen.
+- Capture code ships in the first download. Keep manager-only code out of it: `npm run
+  bundle:check` fails when it grows past its budget. If it does, find the import. If it is
+  the driver's own feature, raise the budget in `bundle-budget.json`, say why there, and
+  name it under Decisions in the pull request.
 
-## Browser tests (e2e/)
+`.claude/rules/web-capture.md` has the rest.
 
-`e2e/` holds Playwright specs, which drive the real dev stack and never mock,
-with two exceptions: the `auth` project (`e2e/idp.ts`) and the production config
-(`e2e/productionApi.ts`). Run `make e2e`, which reseeds, with `make api-run` in
-another terminal; `make web-production` needs no stack. Assert on roles and
-visible text, not CSS. **A green `make e2e` says nothing about the capture
-target**, which is still unmeasured. `.claude/rules/web-e2e.md` has the rest, and
-loads with `e2e/`.
+## Headers
 
-## Conventions
+A new image source, camera or location use needs a change in `staticwebapp.config.json`.
+`vite dev` does not apply those headers, so run `make web-production` to see it work.
 
-- Function components and hooks, except `src/shell/RouteErrorBoundary.tsx`,
-  the one class (U54). `strict: true`. No `any`.
-- Tanstack Query for server state; `useState`/`useReducer` for local. No Redux.
-- Dexie over IndexedDB for the durable submit outbox and the photograph
-  table beside it (ADR-0009); only `outbox.ts`, `draft.ts`, `useOutbox.ts`
-  and `photoQueue.ts` touch Dexie.
-- A file under `web/public/` ships unhashed at the site root: the web-app
-  manifest and the four icons (TYRE-154). The owner's artwork replaces an
-  icon under the same name, and `lint/webManifest.test.ts` checks each
-  icon's pixel size.
-- Prettier owns layout — do not hand-format, and do not argue with it in
-  review. eslint runs the type-aware recommended and stylistic tiers with
-  `eslint-config-prettier` last, so exactly one tool has an opinion about any
-  given line.
-- Money arrives from the API as a **string**. Keep it a string. Format for
-  display, never `Number()` it — JavaScript has no decimal type and this is the
-  one place that matters.
-- Do not convey information by colour alone (NFR-USE-009). Sort identifiers in
-  natural order, not lexicographic (NFR-USE-012) — `POS2` before `POS10`.
-- Colours and type live in `src/theme/tokens.ts` only, consumed through CSS
-  custom properties (TYRE-27). A hex or font literal in a component is a bug.
-  The capture app's per-reading status colours are fixed and keyed to state
-  *names*; the dashboard's tread bands take a one-hue ramp keyed to band
-  *ordinal* (`--data-1` to `--data-5`, `treadBandStep`), since the band count is
-  tenant configuration; above five bands each fill blends the neighbouring
-  stops (`src/ui/bandFill.ts`, U56), in a lazy module so the capture route
-  does not carry it; the mm thresholds that assign either are tenant
-  configuration and never reach this codebase (rule 5). Fonts are
-  self-hosted woff2 files in `src/theme/fonts/` (Atkinson Hyperlegible Next
-  and Mono, `fonts.css`, TYRE-446), never a CDN. The capture app must render
-  on a flaky depot connection, and a font fetch is a third-party dependency
-  the driver's flow must never wait on (ADR-0009).
-- The web origin's CSP and `Permissions-Policy`
-  (`web/staticwebapp.config.json`) never apply under `vite dev`, so a new
-  image source, camera or location use needs a header change that only the
-  production browser check or staging shows (ADR-0019).
-- Tenant branding (display name, primary colour, nullable logo) is tenant
-  configuration in the database (`app.configuration` key `branding`), served
-  by `GET /api/org/branding` and applied by `src/theme/ThemeProvider.tsx`,
-  which derives hover/pressed shades and a contrast-safe on-brand from the
-  one colour a tenant picks (TYRE-26/27), and sets only the four brand
-  tokens on the root; every other token comes from the stylesheet
-  `src/theme/themeStyle.ts` installs before boot (TYRE-445).
+## Tests
 
-## The design system (ADR-0015, ADR-0020)
-
-**UI design skills advise; this file, ADR-0015 and ADR-0020 decide.**
-`web-design-guidelines` (`.claude/skills/`) is a `file:line` audit for
-accessibility, forms, focus and motion, for the owner to call by hand. It is
-not a step of a plan or a PR: it fetches its rules from a third-party URL
-each time it runs, and on TYRE-322 it passed a panel whose focus and
-live-region bugs reached review (TYRE-512, U303). Where a skill
-contradicts the repo, the repo wins:
-
-- ADR-0015 is the one styling substrate: `tokens.ts` and plain CSS, Radix for
-  the hard controls, inline SVG charts. ADR-0020's Tread design system is
-  built on it. No Tailwind, shadcn, GSAP or component library, whatever a
-  search result recommends. Fonts stay self-hosted
-  (`web/src/theme/fonts.ts`), never a CDN.
-- The token file is the design authority. No skill writes a second one.
-- ADR-0020's Tread design system replaces the TYRE-238 kit and its accepted
-  mockups on every route, capture included (epic TYRE-443).
-
-The same precedence holds for `frontend-design`, `dataviz` and `impeccable`.
-
-`/dev/design` is Tread's gallery, where a change is looked at before it is
-reviewed, and `src/ui/legacy/` is closed to new imports.
-`.claude/rules/web-manager-screens.md` has the detail for the gallery,
-`DataTable`, `BandChart` and the dashboard, and loads with those files. Rules
-that are not visible in the code:
-
-- Copy stays straight-quoted and sentence case (`/unslop`), not curly quotes
-  or Title Case.
-- Dates render through `src/time/tenantTime.ts` (rule 6), never through
-  `Intl` directly.
-- The capture route is designed to the three-minute target and held to its
-  bundle budget first. NFR-USE-004 floors its targets at 44px, and the
-  keypad and tiles sit at 56 to 64px for gloves. A design skill's 44px is
-  that floor, not a size to shrink to.
-- Every wire code becomes words in `src/domain/vocabulary.ts` and nowhere
-  else: severity, `judgedAt`, `unavailable`, tread source, band range. A
-  band is labelled from its bounds, never from `bandLabel` (U40).
-  The three exceptions are unit codes (`src/units/units.ts`), the currency
-  symbol (`src/api/money.ts`) and the role words the static frame shows
-  (`src/domain/roles.ts`): the capture entry imports all three, and
-  `vocabulary.ts` stays out of its budget.
-- The capture route must not pay for the manager app (TYRE-238). `npm run
-  bundle:check` (`scripts/check-capture-bundle.mjs`, in `make lint` and CI) fails
-  when the entry passes a ceiling in `bundle-budget.json`, when a capture or
-  driver module loads only through a dynamic import, or when oidc-client-ts is
-  not in the entry alone. The fix for an unplanned rise is the import, not the
-  ceiling (U84, U200).
-- The word "roadworthy" appears in no label, legend or aria text; the
-  platform reports the tenant's configured thresholds (CLAUDE.md).
-- A money figure is `Money` (`src/api/money.ts`) and rendered only by
-  `formatMoney`, in the tenant's currency (`useCurrency`). An absent one
-  (`null` on the wire) must read "Hidden" or "Not valued" with the
-  unvalued count beside it, never 0 (U36, NFR-PRO-002/003).
-- On the manager screens a tread reading shows one decimal with a point
-  (`formatMm`, "4.0 mm"). Capture writes its own compact "4mm" and "4.5mm"
-  (U164, ADR-0020). Millimetres never go through `Intl`'s en-ZA format,
-  whose decimal separator is a comma.
-- Every displayed number groups thousands with a comma, as money does:
-  "1,234 tyres", "416,180 km", "R1,234.00" (U55). The separator is written
-  once, in `groupThousands` (`src/format/groupThousands.ts`), which
-  `formatMoney`, `formatCount`, `formatPct` and the capture route's
-  kilometres all call. eslint refuses `Intl.NumberFormat`, whose en-ZA
-  grouping is a no-break space.
-- Inflation band identifiers become words in `vocabulary.ts`
-  (`inflationBandLabel`, TYRE-271), relative to the tenant's configured target
-  pressure.
+- Test what a person sees and does: roles and visible text, not CSS or internals.
+- See a new test fail before you trust it. Count a save's calls only after its success text
+  shows.
+- Break the network, press twice, and change a field while a save is running. Most of our
+  faults were in one of those three.
+- `make e2e` drives the real stack in a browser.
