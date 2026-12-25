@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDevTenantId } from "../api/devTenant";
 import { ActorContext } from "../auth/actorContext";
 import { dashboardBody, me, renderWithActor, requestedUrl, respond } from "../test/fixtures";
+import { expectNoLegalClaim } from "../test/spoken";
 import Dashboard from "./Dashboard";
 import { PERIOD_SETTLE_MS } from "./dashboardParams";
 
@@ -184,6 +185,7 @@ describe("Dashboard", () => {
       screen.getByText(/^As at 22 Sept? 2026 09:10, Africa\/Johannesburg$/),
     ).toBeInTheDocument();
     expect(calls("/api/dashboard")).toHaveLength(1);
+    expectNoLegalClaim(document.body);
   });
 
   it("refetches only when Refresh is pressed, the spares with it", async () => {

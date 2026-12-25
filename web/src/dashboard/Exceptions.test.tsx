@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExceptionRow } from "../api/dashboard";
 import { exceptionRow, renderWithActor, requestedUrl, respond } from "../test/fixtures";
 import { forceMatchMedia } from "../test/media";
+import { expectNoLegalClaim } from "../test/spoken";
 import Exceptions from "./Exceptions";
 
 const rows = [
@@ -111,6 +112,7 @@ describe("Exceptions", () => {
     expect(within(table).getAllByRole("cell", { name: "Nobody" })).toHaveLength(4);
     expect(screen.getByText("4 exceptions, as inspected")).toBeInTheDocument();
     expect(screen.getByText(/^Times are Africa\/Johannesburg\./)).toBeInTheDocument();
+    expectNoLegalClaim(document.body);
   });
 
   it("sends the URL's filters to the API", async () => {

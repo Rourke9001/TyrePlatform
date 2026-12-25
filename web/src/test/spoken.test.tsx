@@ -34,10 +34,13 @@ describe("expectNothingForbiddenSpoken", () => {
     );
   });
 
-  it("refuses a compliance word anywhere on a driver screen", () => {
-    const { container } = sheet("Position 3 · below the legal limit");
+  it.each([
+    ["legal", "below the legal limit"],
+    ["unsafe", "this tyre is Unsafe"],
+  ])("refuses a claim that a tyre is or is not %s", (word, said) => {
+    const { container } = sheet(`Position 3 · ${said}`);
     expect(() => expectNothingForbiddenSpoken(container, /tread reading 1 of 3/)).toThrow(
-      /not to contain 'legal'/,
+      new RegExp(`not to contain '${word}'`),
     );
   });
 });

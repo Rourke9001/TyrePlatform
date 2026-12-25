@@ -11,6 +11,7 @@ import {
   respond,
 } from "../test/fixtures";
 import { forceMatchMedia } from "../test/media";
+import { expectNoLegalClaim } from "../test/spoken";
 import AtRisk from "./AtRisk";
 
 function atRiskBody(overrides: Partial<AtRiskBody> = {}): AtRiskBody {
@@ -97,6 +98,7 @@ describe("AtRisk", () => {
     expect(screen.getByRole("article", { name: "Running" })).toHaveTextContent("R16,537.50");
     expect(screen.getByRole("article", { name: "Spares" })).toHaveTextContent("R1,837.50");
     expect(screen.getByText(/judged today/)).toBeInTheDocument();
+    expectNoLegalClaim(document.body);
   });
 
   it("qualifies each class as the hero does, one tyre in the singular", async () => {

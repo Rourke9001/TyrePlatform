@@ -13,6 +13,7 @@ import type { Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
 import { forceMatchMedia } from "../../test/media";
+import { expectNoLegalClaim } from "../../test/spoken";
 import {
   dashboardBody,
   exceptionRow,
@@ -336,6 +337,7 @@ describe("the unit screen", () => {
     renderScreen(["ViewFleet"]);
 
     expect(await screen.findByText("Pressure spread across the unit: Warning")).toBeTruthy();
+    expectNoLegalClaim(document.body);
   });
 
   it("draws no condition while the condition read is pending", async () => {
