@@ -1142,12 +1142,12 @@ checker; the ID was simply gone, and shorthand such as `FR-INS-030a/030b`
 had also stopped matching the second ID's token. The audits had been told
 to preserve IDs and believed they had.
 
-**The rule:** never accept a comment edit, hand-written or delegated, without
-a per-file diff of the ID set against `HEAD` (the regex is in
-`docs/comments.md`'s ID list plus `TY[0-9]{3}` and bare `D`/`U`/`Q`
-numbers). Run it after the edit and before the gate, per file, because a
-package-level union hides a loss that moved between files. A shorthand
-range is two IDs written out in full.
+**The rule:** since U353 a comment edit may drop its IDs, but never a
+reason the old comment gave (`docs/comments.md`, Old comments). Check a
+delegated comment edit file by file against `HEAD` for a reason that went,
+after the edit and before the gate, because a summary across a package
+hides a loss that moved between files. The drafts here read well and
+passed the checker, so the checker is no evidence.
 
 ## 2026-09-11 — PostgreSQL pulls up a no-FROM LATERAL and re-runs the resolver at every reference site (TYRE-41)
 

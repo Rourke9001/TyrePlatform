@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { basename, dirname, extname } from 'node:path';
+import { basename, dirname, extname, relative, resolve } from 'node:path';
 
 const SLASH = new Set(['.go', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.bicep', '.bicepparam']);
 const HASH = new Set(['.py', '.sh', '.bash', '.yml', '.yaml', '.toml', '.dockerfile']);
@@ -36,7 +36,8 @@ const RULES = [
   },
   {
     name: 'untracked-todo',
-    re: /\b(TODO|FIXME|HACK|XXX)\b(?!.*\bTYRE-\d+)/,
+    re: /\b(TODO|FIXME|HACK|XXX)\b/,
+    exempt: (text) => /\bTYRE-\d+/.test(text),
     advice: 'needs its ticket on the same line',
   },
   { name: 'em-dash', line: true, re: new RegExp(`(?<!["'\`])${EM_DASH}|${EM_DASH}(?!["'\`])`), advice: 'em dash; end the sentence or use a comma' },
@@ -50,13 +51,17 @@ const RULES = [
 ];
 
 // A quoted ID is program data, such as the exception code 'FR-EXC-020'.
-const ID = /\b(?:N?FR-[A-Z]{3}-\d+[a-z]?|[IB]R-[A-Z]+-\d+|DR-\d+[a-z]?|C(?:R|HG|FL)-\d+|OI-\d+|PD-[A-Z]?\d+|TYRE-\d+|[UDQ]\d{1,3}|[Ll]ead's call \d+|(?:[Rr]eview|[Rr]ound) \d+)\b/;
+// An owner ruling has two or three digits and a spec decision one or two, so
+// "round 2 decimals" or "Q4" in prose is not an ID.
+const ID = /\b(?:N?FR-[A-Z]{3}-\d+[a-z]?|[IB]R-[A-Z]+-\d+|DR-\d+[a-z]?|C(?:R|HG|FL)-\d+|OI-\d+|PD-[A-Z]?\d+|TYRE-\d+|U\d{2,3}|D\d{1,2}|[Ll]ead's call \d+)\b/;
 const unquoted = (s) => s.replace(/(["'`])[^"'`\n]{1,40}\1/g, ' ');
+// The ticket a to-do line names is the one ID a comment may carry.
+const withoutTodoTicket = (s) => s.replace(/\b(?:TODO|FIXME|HACK|XXX)\b[^.]*?\bTYRE-\d+|\bTYRE-\d+\b(?=[^.]*?\b(?:TODO|FIXME|HACK|XXX)\b)/g, ' ');
 
 const TOUCHED = [
   {
     name: 'id-in-comment',
-    find: (b) => (/\bTODO\b/.test(b.text) ? null : ID.exec(unquoted(b.text))?.[0]),
+    find: (b) => ID.exec(unquoted(withoutTodoTicket(b.text)))?.[0],
     advice: 'say the rule in plain words; the requirement ID goes in the name of the test that proves it',
   },
   {
@@ -75,7 +80,22 @@ function markersFor(path) {
   return null;
 }
 
-// A marker inside a string reads as a comment, except after a colon (a URL).
+// Where MARKER starts outside a string, or -1. A marker after a colon is a URL.
+// Only the languages with block comments track quotes: in shell and YAML an
+// apostrophe in plain text is no string.
+function find(code, marker, quotes) {
+  let quote = null;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+    } else if (quotes && (c === '"' || c === "'" || c === '`')) quote = c;
+    else if (code.startsWith(marker, i) && code[i - 1] !== ':') return i;
+  }
+  return -1;
+}
+
 function split(line, markers, state) {
   let text = '';
   let code = line;
@@ -86,15 +106,15 @@ function split(line, markers, state) {
     code = code.slice(end + 2);
     state.open = false;
   }
-  const start = markers.block ? code.indexOf('/*') : -1;
+  const start = markers.block ? find(code, '/*', true) : -1;
   if (start !== -1) {
     const end = code.indexOf('*/', start + 2);
     state.open = end === -1;
     text += ' ' + code.slice(start + 2, state.open ? undefined : end);
     code = code.slice(0, start) + (state.open ? '' : code.slice(end + 2));
   }
-  const at = markers.line ? code.indexOf(markers.line) : -1;
-  if (at !== -1 && code[at - 1] !== ':') {
+  const at = markers.line ? find(code, markers.line, markers.block) : -1;
+  if (at !== -1) {
     text += ' ' + code.slice(at + markers.line.length);
     code = code.slice(0, at);
   }
@@ -135,7 +155,13 @@ function read(path) {
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
 
 function addedLines(ref, files) {
-  const base = git('merge-base', ref, 'HEAD').trim();
+  let base;
+  try {
+    base = git('merge-base', ref, 'HEAD').trim();
+  } catch {
+    console.error(`cannot compare with ${ref}: fetch it (git fetch origin develop), and on a shallow clone add --unshallow`);
+    process.exit(1);
+  }
   const added = new Map();
   let path = null;
   for (const l of git('diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--dst-prefix=b/', base, '--', ...files).split('\n')) {
@@ -154,7 +180,15 @@ const list = args.includes('--list');
 const at = args.indexOf('--since');
 const ref = at === -1 ? null : args[at + 1];
 if (at !== -1 && !ref) throw new Error('--since needs a ref');
-const named = args.filter((a, i) => a !== '--list' && i !== at && (at === -1 || i !== at + 1));
+// Git names files from the repo's root, so the paths are read from there.
+let top = process.cwd();
+try {
+  top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+} catch {}
+const named = args
+  .filter((a, i) => a !== '--list' && i !== at && (at === -1 || i !== at + 1))
+  .map((a) => relative(top, resolve(a)).replace(/\\/g, '/'));
+process.chdir(top);
 
 const findings = [];
 const report = (path, line, rule, match) => findings.push(`${path}:${line}: [${rule.name}] "${match}": ${rule.advice}`);
@@ -164,7 +198,7 @@ if (!list) {
     read(path)?.lines.forEach(({ raw, text }, i) => {
       for (const rule of RULES) {
         const m = rule.re.exec(rule.line ? raw : text);
-        if (m) report(path, i + 1, rule, m[0]);
+        if (m && !rule.exempt?.(text)) report(path, i + 1, rule, m[0]);
       }
     });
   }
