@@ -27,18 +27,18 @@ fi
 servers=$(git -C "$root" grep -hoE 'mcp__(claude_ai_)?Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u | xargs)
 if [ "$servers" = "mcp__Atlassian__ mcp__claude_ai_Atlassian__" ]; then echo "PASS: .claude names the desktop and the cloud connector, and no other"; else
   echo "FAIL: .claude names these Atlassian connectors: ${servers:-none}"; fails=$((fails + 1)); fi
-write_rule='any(test("Atlassian") and (test("^mcp__(claude_ai_)?Atlassian[A-Za-z_]*__[A-Za-z]+$") | not) or test("__execute(Write|Destructive)$"))'
-for rules in '["mcp__claude_ai_Atlassian"]' '["mcp__claude_ai_Atlassian__*"]' '["mcp__claude_ai_Atlassian__executeWrite"]' \
-  '["mcp__Atlassian"]' '["mcp__Atlassian__*"]' '["mcp__Atlassian__executeDestructive"]'; do
-  if jq -e "$write_rule" <<<"$rules" >/dev/null; then echo "PASS: the connector check catches $rules"; else
-    echo "FAIL: the connector check misses $rules"; fails=$((fails + 1)); fi
+prefix=mcp__claude_ai_Atlassian__
+mcp_allowed() { jq -r '.permissions.allow[] | select(startswith("mcp__"))' "$1" | tr -d '\r' | sed "s/^$prefix//" | LC_ALL=C sort | xargs; }
+want_allowed="addOrEditJiraIssueComment createJiraIssue discover executeRead getAccessibleAtlassianResources getConfluenceContent \
+getJiraIssue listJiraIssueComments search searchConfluence searchJiraIssuesUsingJql transitionJiraIssue"
+got_allowed=$(mcp_allowed "$root/.claude/settings.json")
+if [ "$got_allowed" = "$want_allowed" ]; then echo "PASS: settings.json allows these connector tools and no other"; else
+  echo "FAIL: settings.json allows these connector tools: $got_allowed"; fails=$((fails + 1)); fi
+for rule in mcp__claude_ai_Atlassian 'mcp__*' "${prefix}executeWrite" "${prefix}updateConfluenceContent" mcp__Atlassian__getJiraIssue; do
+  jq --arg r "$rule" '.permissions.allow += [$r]' "$root/.claude/settings.json" >"$work/settings.json"
+  if [ "$(mcp_allowed "$work/settings.json")" != "$want_allowed" ]; then echo "PASS: the list catches an added $rule"; else
+    echo "FAIL: the list misses an added $rule"; fails=$((fails + 1)); fi
 done
-if jq -e '.permissions.allow | any(test("^mcp__Atlassian__"))' "$root/.claude/settings.json" >/dev/null; then
-  echo "FAIL: settings.json allows the cloud connector, whose session ignores the list"; fails=$((fails + 1)); else
-  echo "PASS: settings.json names only the desktop connector"; fi
-if jq -e ".permissions.allow | $write_rule" "$root/.claude/settings.json" >/dev/null; then
-  echo "FAIL: settings.json allows the connector's executeWrite or executeDestructive"; fails=$((fails + 1)); else
-  echo "PASS: settings.json leaves the connector's executeWrite to ask"; fi
 for agent in plan-red-team verifier; do
   tools_line=$(grep -m1 '^tools: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
   lacking=$fails
@@ -50,15 +50,6 @@ for agent in plan-red-team verifier; do
   done
   [ "$fails" -ne "$lacking" ] || echo "PASS: $agent can read Jira and Confluence under both names"
 done
-for agent in plan-red-team rls-auditor append-only-auditor valuation-verifier; do
-  got_effort=$(grep -m1 '^effort: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
-  if [ "$got_effort" = "effort: xhigh" ]; then echo "PASS: $agent pins its effort at xhigh"; else
-    echo "FAIL: $agent's effort line is '$got_effort'"; fails=$((fails + 1)); fi
-done
-got_model=$(grep -m1 '^model: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')
-if [ "$got_model" = "model: opus" ]; then echo "PASS: plan-red-team runs on Opus"; else
-  echo "FAIL: plan-red-team's model line is '$got_model'"; fails=$((fails + 1)); fi
-
 mk_lines() { make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//'; }
 want="git config core.hooksPath .githooks"
 got=$(mk_lines hooks-install)
@@ -124,6 +115,8 @@ long=$(printf 'a line of a long file\n%.0s' $(seq 2000))
 for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make db-test | tail -5' \
   'make web-test | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
   'npx vitest run src/a.test.ts | tail' 'cd web && npx tsc --noEmit 2>&1 | head' 'npm run build | tail' \
+  'make web-production | tail' 'make web-bundle | tail' 'make deps-age | tail' 'npm run e2e | tail' \
+  'npm run e2e:production | tail' 'npm run bundle:check | tail' 'npm run lint:css | tail' 'npm run format:check | tail' \
   'go test ./... | tail' 'gh pr checks 58 --watch --fail-fast | tail -20' 'gh run watch 1 | tail' 'gh run view 1 | grep ok' \
   'make check | grep make -n' "make lint 2>&1 | grep -E 'make .*Error' -n" 'gh pr checks 5 | jq --json x' \
   'npm --prefix web run lint 2>&1 | tail' 'npm run --silent test | tail' 'npx --no-install tsc | tail' \

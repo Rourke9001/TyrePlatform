@@ -10,8 +10,8 @@ end='([[:space:])][^|]*)?\|'
 shell="(^|[[:space:]/])((ba|da|z)?sh([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-z]*c|eval)[[:space:]]+[\"']"
 [[ "$cmd" =~ $shell ]] && end="[\"']?$end"
 opts='(-[^[:space:]|]+[[:space:]]+([^-[:space:]|][^[:space:]|]*[[:space:]]+)?)*'
-gates='make[[:space:]]+([^|]*[[:space:]])?(check|check-changed|lint|fmt|test|e2e|db-reset|guard-check|db-test-privileged|[a-z0-9-]+-(test|lint|check|log))'
-gates="$gates|npm[[:space:]]+$opts(run[[:space:]]+$opts)?(test|lint|typecheck|build)|npx[[:space:]]+$opts(vitest|tsc|eslint|playwright)"
+gates='make[[:space:]]+([^|]*[[:space:]])?(check|check-changed|lint|fmt|test|e2e|db-reset|guard-check|db-test-privileged|web-production|web-bundle|deps-age|[a-z0-9-]+-(test|lint|check|log))'
+gates="$gates|npm[[:space:]]+$opts(run[[:space:]]+$opts)?(test|lint(:css)?|typecheck|build|e2e(:production)?|bundle:check|format:check)|npx[[:space:]]+$opts(vitest|tsc|eslint|playwright)"
 gates="$gates|go[[:space:]]+$opts(test|vet|build)"
 dry='make[[:space:]]([^|]*[[:space:]])?(-[a-z]*n[a-z]*|--dry-run)([[:space:]]|$)'
 gh="gh[[:space:]]+$opts(pr[[:space:]]+${opts}checks|run[[:space:]]+$opts(watch|view))"
