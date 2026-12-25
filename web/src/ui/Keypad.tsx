@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 import { BackspaceIcon } from "./icons/Backspace";
 import "./Keypad.css";
 
-export type KeypadDigit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+type KeypadDigit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
 export type KeypadKey = KeypadDigit | "delete" | "half" | "go";
 
 export interface KeypadProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {

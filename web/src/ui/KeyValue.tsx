@@ -3,7 +3,7 @@ import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import { cx } from "./cx";
 import "./KeyValue.css";
 
-export interface KeyValueItem {
+interface KeyValueItem {
   label: string;
   value: ReactNode;
   mono?: boolean;

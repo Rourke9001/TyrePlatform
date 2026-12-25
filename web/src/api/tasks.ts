@@ -1,6 +1,6 @@
 import { apiGet, apiPost } from "./client";
 
-export type ResponsibleVia = "TRIP" | "NOMINATION" | "MOTIVE_NOMINATION";
+type ResponsibleVia = "TRIP" | "NOMINATION" | "MOTIVE_NOMINATION";
 
 export interface UnitTask {
   id: string;

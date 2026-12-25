@@ -7,7 +7,7 @@ import { ChevronLeftIcon } from "./icons/ChevronLeft";
 import { useScrollPadding } from "./useScrollPadding";
 import "./DriverShell.css";
 
-export interface DriverNavItem {
+interface DriverNavItem {
   readonly to: string;
   readonly label: string;
 }

@@ -1,6 +1,6 @@
 import { ApiError } from "./client";
 
-export const ALWAYS_SPEAKABLE = ["invalid_submission", "conflict"] as const;
+const ALWAYS_SPEAKABLE = ["invalid_submission", "conflict"] as const;
 
 export interface RefusalWording {
   speakable: readonly string[];

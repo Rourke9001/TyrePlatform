@@ -4,7 +4,7 @@ import { formatCount } from "../format/numbers";
 import { cx } from "./cx";
 import "./ProvenanceBar.css";
 
-export type ProvenanceKey = "actual" | "audit" | "estimated" | "unvalued";
+type ProvenanceKey = "actual" | "audit" | "estimated" | "unvalued";
 
 export interface ProvenanceSegment {
   key: ProvenanceKey;

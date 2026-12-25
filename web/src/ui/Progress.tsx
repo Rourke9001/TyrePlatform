@@ -4,7 +4,7 @@ import { formatCount } from "../format/numbers";
 import { cx } from "./cx";
 import "./Progress.css";
 
-export interface ProgressSegment {
+interface ProgressSegment {
   label: string;
   done: number;
   total: number;

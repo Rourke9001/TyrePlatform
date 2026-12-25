@@ -17,7 +17,7 @@ export interface OpenFitment {
   lastReading: LastReading | null;
 }
 
-export interface LastReading {
+interface LastReading {
   inspectionId: string;
   readingId: string;
   treadsMm: number[];
@@ -191,7 +191,7 @@ export interface Rotation {
   backdateReason?: string;
 }
 
-export interface RotationMoveResult {
+interface RotationMoveResult {
   tyreId: string;
   fitmentId: string;
 }

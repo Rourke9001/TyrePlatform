@@ -4,7 +4,7 @@ import { cx } from "./cx";
 import { Icon, type IconGlyph } from "./Icon";
 import "./SegmentedControl.css";
 
-export interface SegmentedOption {
+interface SegmentedOption {
   value: string;
   label: string;
   icon?: IconGlyph;

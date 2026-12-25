@@ -32,9 +32,9 @@ export interface MoneyFigure {
 
 export type MoneyLine = { text: string } | { before: string; money: MoneyFigure; after: string };
 
-export type Tone = "default" | "critical" | "warning";
+type Tone = "default" | "critical" | "warning";
 
-export interface TileLink {
+interface TileLink {
   to: string;
   label: string;
 }
@@ -102,13 +102,13 @@ export function heroView(
   };
 }
 
-export interface EstateTile {
+interface EstateTile {
   value: MoneyFigure;
   unvalued: string;
   segments: ProvenanceSegment[];
 }
 
-export interface EstateView {
+interface EstateView {
   judged: string;
   tread: EstateTile;
   casing: EstateTile;
@@ -159,7 +159,7 @@ function estateView(estate: EstateRow, moneyVisible: boolean): EstateView {
   };
 }
 
-export interface SeverityLine {
+interface SeverityLine {
   code: string;
   text: string;
   to: string;

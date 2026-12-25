@@ -35,7 +35,7 @@ export async function startHere(page: Page, rig: Rig = "solo") {
   await start.click();
 }
 
-export async function advanceTo(page: Page, next: Locator) {
+async function advanceTo(page: Page, next: Locator) {
   try {
     await expect(next).toHaveAttribute("aria-current", "true", { timeout: 500 });
   } catch {
@@ -44,14 +44,14 @@ export async function advanceTo(page: Page, next: Locator) {
   }
 }
 
-export async function enterField(page: Page, digits: string[], next: Locator) {
+async function enterField(page: Page, digits: string[], next: Locator) {
   for (const d of digits) {
     await page.getByRole("button", { name: d, exact: true }).click();
   }
   await advanceTo(page, next);
 }
 
-export const openSheet = (page: Page, named: string) => page.getByRole("region", { name: named });
+const openSheet = (page: Page, named: string) => page.getByRole("region", { name: named });
 
 export async function capturePosition(page: Page, treads: string[][] = TREADS) {
   const named = await page

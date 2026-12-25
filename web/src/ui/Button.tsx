@@ -17,14 +17,14 @@ interface ButtonLook {
 
 type LookKey = keyof ButtonLook;
 
-export type ButtonAsButton = ButtonLook &
+type ButtonAsButton = ButtonLook &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, LookKey> & {
     to?: undefined;
     loading?: boolean;
     ref?: Ref<HTMLButtonElement>;
   };
 
-export type ButtonAsLink = ButtonLook & Omit<LinkProps, LookKey>;
+type ButtonAsLink = ButtonLook & Omit<LinkProps, LookKey>;
 
 export type ButtonProps = ButtonAsButton | ButtonAsLink;
 

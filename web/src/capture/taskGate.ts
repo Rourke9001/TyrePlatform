@@ -15,7 +15,7 @@ export type Gate =
   | { kind: "resume" }
   | { kind: "choose"; task: MyTask };
 
-export function captureUnit(t: MyTask): string {
+function captureUnit(t: MyTask): string {
   return t.captureVehicleId ?? t.vehicleId;
 }
 

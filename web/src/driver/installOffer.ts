@@ -10,7 +10,7 @@ export interface InstallDevice {
   displayStandalone: boolean;
 }
 
-export interface InstallPromptEvent extends Event {
+interface InstallPromptEvent extends Event {
   prompt(): Promise<unknown>;
 }
 

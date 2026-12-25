@@ -13,7 +13,7 @@ import "./AppShell.css";
 
 const DRAWER_QUERY = "(max-width: 1023px)";
 
-export interface NavItem {
+interface NavItem {
   label: string;
   to: string;
   icon?: ReactNode;

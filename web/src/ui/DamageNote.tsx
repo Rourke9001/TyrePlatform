@@ -5,7 +5,7 @@ import { cx } from "./cx";
 import { TextArea } from "./TextArea";
 import "./DamageNote.css";
 
-export interface DamageType {
+interface DamageType {
   value: string;
   label: string;
 }

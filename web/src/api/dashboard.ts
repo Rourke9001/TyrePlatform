@@ -1,7 +1,7 @@
 import { apiGet } from "./client";
 import type { Money } from "./money";
 
-export interface Scope {
+interface Scope {
   level: string;
   depotCount: number;
   depot: string | null;
@@ -39,7 +39,7 @@ export interface EstateRow {
   totalValue: Money | null;
 }
 
-export interface RuleCount {
+interface RuleCount {
   ruleCode: string;
   ruleName: string;
   severity: string;
@@ -47,7 +47,7 @@ export interface RuleCount {
   total: number;
 }
 
-export interface ExceptionSummary {
+interface ExceptionSummary {
   judgedAt: string;
   open: number;
   urgent: number;
@@ -63,7 +63,7 @@ export interface BelowThreshold {
   spare: number;
 }
 
-export interface UnitStatusSummary {
+interface UnitStatusSummary {
   judgedAt: string;
   total: number;
   scheduled: number;
@@ -113,7 +113,7 @@ export interface ForecastSummary {
   dueCount: number | null;
 }
 
-export interface IrregularWearSummary {
+interface IrregularWearSummary {
   judgedAt: string;
   spreadWarnMm: number | null;
   running: number;

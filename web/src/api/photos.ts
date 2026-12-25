@@ -3,7 +3,7 @@ import type { Sender } from "./token";
 
 export const PHOTO_MAX_BYTES = 1024 * 1024;
 
-export const PHOTO_UPLOAD_TIMEOUT_MS = 120_000;
+const PHOTO_UPLOAD_TIMEOUT_MS = 120_000;
 
 export const PHOTO_REFUSAL_CODES = [
   "TY032",

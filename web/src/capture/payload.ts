@@ -2,13 +2,13 @@ import type { Draft, DraftPosition, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
 import { treadsRead } from "./warnings";
 
-export interface SubmitWarning {
+interface SubmitWarning {
   code: string;
   entered_value: string | null;
   response: string | null;
 }
 
-export interface SubmitReading {
+interface SubmitReading {
   vehicle_id: string;
   position_id: string;
   tyre_id: string | null;

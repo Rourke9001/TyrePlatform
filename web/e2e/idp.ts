@@ -10,7 +10,7 @@ export interface IdpSettings {
   webOrigin: string;
 }
 
-export const DEV_IDP: IdpSettings = {
+const DEV_IDP: IdpSettings = {
   authority: "https://idp.test/",
   clientId: "e2e-pwa",
   apiScope: "api://e2e-api/access_as_user",

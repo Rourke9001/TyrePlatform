@@ -51,14 +51,14 @@ export interface CaptureConfig {
   damageTypes?: string[];
 }
 
-export interface CaptureMember {
+interface CaptureMember {
   vehicleId: string;
   fleetNumber: string;
   sequence: number;
   descriptor: string | null;
 }
 
-export interface CaptureCombination {
+interface CaptureCombination {
   id: string;
   members: CaptureMember[];
 }

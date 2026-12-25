@@ -15,7 +15,7 @@ export function signInDidNotFinish(): boolean {
   return didNotFinish;
 }
 
-export function isRedirectCallback(url: URL): boolean {
+function isRedirectCallback(url: URL): boolean {
   const q = url.searchParams;
   return url.pathname === "/" && q.has("state") && (q.has("code") || q.has("error"));
 }

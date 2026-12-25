@@ -540,7 +540,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     );
   } else {
     body = (
-      <section className="cap-screen cap-capture" aria-labelledby="capture-heading">
+      <section className="cap-screen" aria-labelledby="capture-heading">
         <header className="cap-screen-head">
           <p className="cap-eyebrow">{motiveCtx?.fleetNumber}</p>
           {lifecycle.resumedStartedAt !== null && (

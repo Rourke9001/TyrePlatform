@@ -1,7 +1,7 @@
 import { apiGet, apiPost } from "./client";
 import type { UnitKind } from "./admin";
 
-export interface RigMember {
+interface RigMember {
   vehicleId: string;
   fleetNumber: string;
   sequence: number;

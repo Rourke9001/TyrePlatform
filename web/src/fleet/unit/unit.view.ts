@@ -20,7 +20,7 @@ import type { DiagramPosition, DiagramUnit } from "../../ui/AxleDiagram";
 import type { UnitLabels } from "../../units/units";
 import type { PositionState } from "./condition.view";
 
-export function occupantOf(position: UnitPosition): string {
+function occupantOf(position: UnitPosition): string {
   return position.fitment?.displayCode ?? "empty";
 }
 

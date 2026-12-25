@@ -17,7 +17,7 @@ const GLYPHS: Record<Tone, IconGlyph> = {
   neutral: ClockIcon,
 };
 
-export interface TimelineItem {
+interface TimelineItem {
   id: string;
   when: ReactNode;
   title: ReactNode;

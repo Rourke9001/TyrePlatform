@@ -6,7 +6,7 @@ const POSITION = ["inner", "outer", "centre"];
 
 const TREAD_LABELS = ".tr-tread, .cap-frame, .cap-glyph";
 
-export function spokenText(root: Element): string {
+function spokenText(root: Element): string {
   return [
     root.textContent ?? "",
     ...[root, ...Array.from(root.querySelectorAll("[aria-label]"))].map(

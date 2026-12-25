@@ -11,7 +11,7 @@ import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
 // A held photograph waits until the server has its inspection, and a failed one
 // was refused for good. A sent one is deleted.
-export type PhotoState = "held" | "queued" | "sending" | "failed";
+type PhotoState = "held" | "queued" | "sending" | "failed";
 
 export interface PhotoRow {
   clientUuid: string;
@@ -274,7 +274,7 @@ function quotaRefused(error: unknown): boolean {
   );
 }
 
-export function classifyPhoto(error: unknown): "failed" | "retry" {
+function classifyPhoto(error: unknown): "failed" | "retry" {
   if (!(error instanceof ApiError)) return "retry";
   const codes: readonly string[] = PHOTO_REFUSAL_CODES;
   if (error.code !== null && codes.includes(error.code)) return "failed";

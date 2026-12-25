@@ -2,7 +2,7 @@ import type { TyreCatalogue } from "./catalogue";
 import { apiGet } from "./client";
 import type { Money } from "./money";
 
-export interface FleetSettingsFleet {
+interface FleetSettingsFleet {
   timezone: string;
   currency: string;
   pressureUnit: string;
@@ -10,7 +10,7 @@ export interface FleetSettingsFleet {
   historyHorizon: string | null;
 }
 
-export interface ThresholdInForce {
+interface ThresholdInForce {
   operatingGroupName: string | null;
   axleClass: string | null;
   removalThresholdMm: number;
@@ -27,7 +27,7 @@ export interface ConsentCurrent {
   givenAt: string;
 }
 
-export interface PriceInForce {
+interface PriceInForce {
   sizeName: string;
   brandName: string | null;
   typicalPrice: Money | null;
@@ -44,7 +44,7 @@ export interface FleetSettingsBody {
   photos?: FleetSettingsPhotos;
 }
 
-export interface FleetSettingsPhotos {
+interface FleetSettingsPhotos {
   requirement: string;
   maxPerPosition: number;
 }

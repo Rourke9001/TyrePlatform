@@ -1,14 +1,14 @@
 import { apiGet } from "./client";
 
-export type PatternUse = "NEW" | "RETREAD" | "BOTH";
+type PatternUse = "NEW" | "RETREAD" | "BOTH";
 
-export interface TyreSize {
+interface TyreSize {
   id: string;
   name: string;
   platformCatalogueId: string | null;
 }
 
-export interface TyreBrand {
+interface TyreBrand {
   id: string;
   name: string;
   platformCatalogueId: string | null;

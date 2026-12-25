@@ -9,7 +9,7 @@ export function severityCondition(severity: string): Condition | null {
   return null;
 }
 
-export type PositionWhy = "absent" | "empty" | "never" | "not-read" | "other-tyre" | "read";
+type PositionWhy = "absent" | "empty" | "never" | "not-read" | "other-tyre" | "read";
 
 export interface PositionState {
   condition: Condition | null;

@@ -34,7 +34,7 @@ export function resolveTheme(appearance: Appearance | null, prefersDark: boolean
   return appearance ?? "light";
 }
 
-export function applyTheme(root: HTMLElement, theme: ThemeName): void {
+function applyTheme(root: HTMLElement, theme: ThemeName): void {
   root.setAttribute("data-theme", theme);
 }
 

@@ -78,7 +78,7 @@ export function UnitRoute() {
   return <UnitDetail unitId={unitId} />;
 }
 
-export function InspectionRoute() {
+function InspectionRoute() {
   const { unitId, inspectionId } = useParams();
   if (!unitId || !inspectionId) return <NotFound />;
   return (
@@ -86,13 +86,13 @@ export function InspectionRoute() {
   );
 }
 
-export function ExceptionRoute() {
+function ExceptionRoute() {
   const { exceptionId } = useParams();
   if (!exceptionId) return <NotFound />;
   return <ExceptionRecord key={exceptionId} exceptionId={exceptionId} />;
 }
 
-export function TyreHistoryRoute() {
+function TyreHistoryRoute() {
   const { tyreId } = useParams();
   if (!tyreId) return <NotFound />;
   return <TyreHistoryPage key={tyreId} tyreId={tyreId} />;
@@ -120,13 +120,7 @@ const galleries = import.meta.env.DEV
 
 export function AppRoutes() {
   return (
-    <Suspense
-      fallback={
-        <p className="route-loading" role="status">
-          Loading.
-        </p>
-      }
-    >
+    <Suspense fallback={<p role="status">Loading.</p>}>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route

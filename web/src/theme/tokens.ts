@@ -82,7 +82,7 @@ export const BRAND_SLOT: readonly ColorToken[] = [
   "on-brand",
 ];
 
-export const shadow: Record<ThemeName, { raised: string; overlay: string; sheet: string }> = {
+const shadow: Record<ThemeName, { raised: string; overlay: string; sheet: string }> = {
   light: {
     raised: "0 1px 2px rgba(17, 20, 23, 0.08), 0 0 0 1px rgba(17, 20, 23, 0.04)",
     overlay: "0 12px 32px rgba(17, 20, 23, 0.18)",
@@ -97,7 +97,7 @@ export const shadow: Record<ThemeName, { raised: string; overlay: string; sheet:
 
 const motion = { fast: "120ms", medium: "200ms", ease: "cubic-bezier(0.2, 0, 0, 1)" };
 
-export const tread = {
+const tread = {
   space: {
     1: "4px",
     2: "8px",
@@ -133,13 +133,11 @@ export type TypeStyle =
   | "eyebrow"
   | "body-lg"
   | "body"
-  | "body-strong"
   | "small"
   | "caption"
   | "readout"
   | "reading"
-  | "data"
-  | "code";
+  | "data";
 
 interface TypeSpec {
   size: string;
@@ -158,13 +156,11 @@ export const treadType: Record<TypeStyle, TypeSpec> = {
   eyebrow: { size: "12px", line: "16px", weight: 700, tracking: "0.08em", family: "sans" },
   "body-lg": { size: "18px", line: "26px", weight: 400, family: "sans" },
   body: { size: "16px", line: "24px", weight: 400, family: "sans" },
-  "body-strong": { size: "16px", line: "24px", weight: 700, family: "sans" },
   small: { size: "14px", line: "20px", weight: 400, family: "sans" },
   caption: { size: "13px", line: "18px", weight: 500, family: "sans" },
   readout: { size: "44px", line: "48px", weight: 700, family: "mono" },
   reading: { size: "22px", line: "26px", weight: 700, family: "mono" },
   data: { size: "15px", line: "22px", weight: 400, family: "mono" },
-  code: { size: "13px", line: "18px", weight: 400, family: "mono" },
 };
 
 function declarations(vars: [string, string][]): string {
