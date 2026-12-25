@@ -1,15 +1,7 @@
-// When the tyre sheet asks for a photograph, and how the ask is recorded
-// (spec D4; FR-INS-039 and FR-CFG-020 as revised by E-61; U287 item 3). The
-// one rule for it: judged from capture's own warnings, as every capture
-// warning is (CLAUDE.md, the three-tier pin).
-
 import type { RecordedWarning } from "./draft";
 import type { AddPhotoFailure, PhotoSettings } from "./photoQueue";
 import { PHOTO_ASKED, type Warning, type WarningCode } from "./warnings";
 
-// Under on_exception a tyre at or below the removal threshold, or uneven by
-// the configured spread (U287 item 3). Damage and pressure ask for none. A
-// position without its treads is not sent, so it is never asked.
 export function photoAsked(
   requirement: PhotoSettings["requirement"] | null,
   warnings: readonly { code: WarningCode }[],
@@ -23,8 +15,6 @@ export function photoAsked(
   return false;
 }
 
-// FR-INS-040 and DR-021: each warning shown and the driver's response, null
-// when the sheet closed unanswered, then the ask with the same response.
 export function recordWarnings(
   warnings: readonly Warning[],
   asked: boolean,
@@ -43,8 +33,6 @@ export function recordWarnings(
 
 export const PHOTO_REASON = "This fleet asks for a photo of this tyre.";
 
-// Shown under the Photo button, never as a dialog (U145). no_room has its
-// own notice (FR-OFF-008).
 export function photoRefusalWords(reason: Exclude<AddPhotoFailure, "no_room">): string {
   switch (reason) {
     case "limit":

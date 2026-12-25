@@ -186,7 +186,6 @@ describe("the inspection page", () => {
     serve(() => Promise.resolve(respond(200, voided)));
     renderPage();
 
-    // The page's own status line is a second status region, empty here.
     const text = await screen.findByText(
       "Voided by Nomsa on 21 Nov 2026 12:05. Reason: wrong rig.",
     );
@@ -271,7 +270,6 @@ describe("the inspection page", () => {
       restore();
     }
   });
-  // FR-INS-012: VoidInspection's, and only while the inspection stands.
   it("offers the void to a holder of VoidInspection on an inspection not voided", async () => {
     serve(() => Promise.resolve(respond(200, DETAIL)));
     const holder = renderPage(["ViewFleet", "VoidInspection"]);
@@ -283,8 +281,6 @@ describe("the inspection page", () => {
     expect(screen.queryByRole("button", { name: "Void inspection" })).toBeNull();
   });
 
-  // The status line is mounted empty so it speaks when the void lands, and
-  // takes no room on the page until then.
   it("keeps its empty status line out of the layout", async () => {
     serve(() => Promise.resolve(respond(200, DETAIL)));
     renderPage(["ViewFleet", "VoidInspection"]);
@@ -309,7 +305,6 @@ describe("the inspection page", () => {
     expect(screen.queryByRole("button", { name: "Void inspection" })).toBeNull();
   });
 
-  // NFR-USE-010: success is said, and the page reads the void back.
   it("closes the dialog after a void, says so, and shows the inspection voided", async () => {
     let voided = false;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -352,8 +347,6 @@ describe("the inspection page", () => {
     ).toBeInTheDocument();
   });
 
-  // The void is shown when it lands, not when the page reads it back: a
-  // second confirm would only meet TY019.
   it("shows the inspection voided as soon as the void lands, before the page reads it back", async () => {
     let voided = false;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -382,8 +375,6 @@ describe("the inspection page", () => {
     expect(screen.queryByText("Latest inspection")).toBeNull();
   });
 
-  // WCAG 2.4.3: the void removes the button the dialog would hand focus back
-  // to, so focus goes to the page's heading, not to the body.
   it("puts focus on the page heading after a void, and back on the button after Keep it", async () => {
     let voided = false;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -418,8 +409,6 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
-  // WCAG 2.4.3: with no dialog opened at all, a voided read-back (a second
-  // manager's void) removes the button while it holds focus.
   it("puts focus on the page heading when a voided read-back removes the button while it holds focus", async () => {
     let voided = false;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -454,8 +443,6 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
-  // A cancelled dialog leaves nothing armed: a later void, a second manager's,
-  // does not move focus the driver of this page put somewhere else.
   it("leaves focus alone when a later void is read back after the dialog was kept and focus moved off", async () => {
     let voided = false;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -520,8 +507,6 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
   });
 
-  // TY019 says the inspection stands voided, by a void of ours that timed out
-  // or by someone else's, so the page reads it back and stops offering one.
   it("reads the inspection back when the void is refused as already voided", async () => {
     let refused = false;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -571,8 +556,6 @@ describe("the inspection page", () => {
     expect(client.getQueryState(["unit-inspections", "u9"])?.isInvalidated).toBe(true);
   });
 
-  // WCAG 2.4.3: the read-back removes the button the dialog would hand focus
-  // back to, whether it lands before the dialog closes or after.
   it("puts focus on the page heading when a refused void's read-back removes the button", async () => {
     let refused = false;
     let release: () => void = () => undefined;
@@ -603,7 +586,6 @@ describe("the inspection page", () => {
     const user = userEvent.setup();
     renderPage(["ViewFleet", "VoidInspection"]);
 
-    // The read-back lands while the dialog is open.
     await user.click(await screen.findByRole("button", { name: "Void inspection" }));
     const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "wrong rig");
@@ -664,7 +646,6 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
-  // Every unit's copy of this inspection, and no other inspection's.
   it("marks the voided inspection on every unit's page it is cached for, and no other", async () => {
     vi.mocked(fetch).mockImplementation((input) => {
       const url = requestedUrl(input);
@@ -701,8 +682,6 @@ describe("the inspection page", () => {
     expect(untouched?.inspection.state).toBe("SYNCED");
   });
 
-  // A failed refresh keeps what was loaded, as the inspection list keeps its
-  // rows (web/CLAUDE.md, The network).
   it("keeps the inspection and the void's word through a refresh that fails, and retries", async () => {
     let failing = false;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -740,7 +719,6 @@ describe("the inspection page", () => {
     expect(screen.getByRole("region", { name: "Readings" })).toBeInTheDocument();
   });
 
-  // A 404 answers the same next time, so it stands over the copy in hand.
   it("says an inspection no longer on this unit is not, over the copy it had loaded", async () => {
     let gone = false;
     serve(() =>
@@ -763,13 +741,10 @@ describe("the inspection page", () => {
     await act(() => client.refetchQueries());
     expect(await screen.findByText("This inspection is not on this unit.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Readings" })).toBeNull();
-    // TYRE-457: the title stops naming an inspection the page says is gone.
     await waitFor(() => expect(document.title).toBe(`Inspection, ${TEST_TENANT}`));
   });
 });
 
-// TYRE-152 (spec D8): a reading says how many photographs it carries, and
-// the page fetches them only when the manager opens them.
 describe("the inspection page's photographs", () => {
   const PHOTOS = [
     { id: "ph1", capturedAt: "2026-11-20T08:01:00Z", sizeBytes: 400_000 },
@@ -848,8 +823,6 @@ describe("the inspection page's photographs", () => {
   });
 });
 
-// TYRE-448 (spec D6, U287 item 4(e)): an asked-for photograph that has not
-// arrived, and the words for the tyre report and the ask.
 describe("the inspection page's owed photographs", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());

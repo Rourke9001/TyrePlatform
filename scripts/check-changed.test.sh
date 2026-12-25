@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Cases for scripts/check-changed.sh (TYRE-513). git runs for real on a
-# repository built here; make is a stub that records its arguments, asserted
-# to be the one on PATH before any case runs.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/check-changed.sh"
@@ -9,7 +6,6 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/home"
 
-# No host config, hook or signing setting can change a result.
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=cc GIT_AUTHOR_EMAIL=cc@example.test
 export GIT_COMMITTER_NAME=cc GIT_COMMITTER_EMAIL=cc@example.test
@@ -33,8 +29,6 @@ if [ "$(command -v make)" != "$work/bin/make" ]; then
   exit 1
 fi
 
-# A repository whose origin/develop is its first commit, holding one file in
-# each folder the script maps.
 repo="$work/repo"
 git init -q -b develop "$repo"
 cd "$repo" || exit 1
@@ -46,8 +40,6 @@ git add -A && git commit -q -m base
 git update-ref refs/remotes/origin/develop HEAD
 base=$(git rev-parse HEAD)
 
-# check NAME WANT_EXIT WANT_CALLS: runs the script from a clean copy of base
-# after the caller's changes, and compares make's calls, one per line.
 check() {
   local name=$1 want=$2 want_calls=$3 got calls
   rm -f "$work/calls"

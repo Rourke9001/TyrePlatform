@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// TYRE-498. Sums the token usage Claude Code recorded for a pipeline run, one
-// row per agent and model, so a change to what a run spends is judged on a
-// measurement. It reads the session transcripts, whose shape Claude Code does
-// not document and may change between releases; the fields read here are the
-// ones 2.1.332 writes.
-//
-// usage: node scripts/pipeline-usage.mjs --since <UTC time> [--until <UTC time>]
-//          [--session <id prefix>]... [--dir <transcript folder>] [--json]
-// A time is what `date -u +%FT%TZ` prints, or a bare date. Give --since,
-// --session or both. Exits 0 with a table, 1 when no call matched, 2 when
-// refused.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -20,21 +9,13 @@ const USAGE =
   'usage: node scripts/pipeline-usage.mjs --since <UTC time> [--until <UTC time>]' +
   ' [--session <id prefix>]... [--dir <transcript folder>] [--json]';
 
-// API list prices in nano-USD per token, whole numbers so no sum is a float.
-// They are Anthropic's published prices as of 3 Nov 2026, and
-// https://platform.claude.com/docs/en/about-claude/pricing holds today's. A
-// 5 minute cache write is 1.25 times input and a 1 hour write twice. They
-// rank agents against each other; a plan's limits may weigh a model
-// differently, which the Claude Code docs do not say. A model with no row
-// here shows its tokens and no cost.
+// Nano-USD per token, list prices on 3 Nov 2026:
+// https://platform.claude.com/docs/en/about-claude/pricing
 const PRICES = {
   'claude-fable-5-2': { input: 8000, output: 40000, read: 200 },
   'claude-opus-5-5': { input: 4000, output: 20000, read: 200 },
   'claude-sonnet-5-5': { input: 2000, output: 10000, read: 100 },
 };
-// A reply whose usage.speed is "fast" is priced at fast mode's rates, with the
-// cache multipliers on top (the same page, Fast mode pricing). A model with no
-// row here shows a fast reply's tokens and no cost.
 const FAST_PRICES = {
   'claude-fable-5-2': { input: 16000, output: 80000, read: 400 },
   'claude-opus-5-5': { input: 8000, output: 40000, read: 400 },
@@ -45,9 +26,7 @@ const price = (model, speed) => {
   return p && { ...p, write5m: (p.input * 5) / 4, write1h: p.input * 2 };
 };
 
-// A subagent's and a teammate's cache lasts 5 minutes by default
-// (https://code.claude.com/docs/en/prompt-caching.md, Which TTL each request
-// gets), so a cold call after a longer wait is one that default expired.
+// Claude Code keeps a subagent's prompt cache for 5 minutes by default.
 const WAIT_MS = 5 * 60 * 1000;
 const LABEL_CHARS = 48;
 
@@ -76,22 +55,19 @@ function args(argv) {
     else if (flag === '--dir' && argv[i + 1]) opts.dir = argv[(i += 1)];
     else refuse(`unknown or incomplete argument '${flag}'`);
   }
-  // Without either, the sum would be every session this checkout ever ran.
   if (opts.since === -Infinity && opts.sessions.length === 0)
     refuse('give --since, --session or both');
   return opts;
 }
 
-// Claude Code names a checkout's transcript folder after its path, with each
-// character that is not a letter or a digit turned into a hyphen.
 function defaultDir() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   return join(config, 'projects', root.replace(/[^A-Za-z0-9]/g, '-'));
 }
 
-// Sessions sort ahead of the subagent files under them, so a reply a fork
-// copied from its parent is counted for the parent.
+// A forked subagent's transcript repeats its parent's replies, so parents are
+// read first and keep them.
 function transcripts(dir) {
   const found = [];
   const walk = (d, depth) => {
@@ -111,17 +87,12 @@ const promptText = (content) => {
   return content.find((b) => b?.type === 'text' && typeof b.text === 'string')?.text ?? '';
 };
 
-// A user entry is a prompt, text or not, unless it is only tool results,
-// which answer a reply (TYRE-498).
 const isPrompt = (content) =>
   typeof content === 'string' ||
   (Array.isArray(content) && content.some((b) => b?.type !== 'tool_result'));
 
-// A local command's caveat and its output, which no reply answers.
 const LOCAL_COMMAND_TEXT = /^\s*<local-command-(caveat|stdout|stderr)>/;
 
-// A label is one table cell, so each run of whitespace in it, a line break
-// included, is one space.
 const flat = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
 
 function label(path, firstPrompt) {
@@ -133,7 +104,6 @@ function label(path, firstPrompt) {
         if (flat(m.agentType))
           return [m.agentType, m.description].map(flat).filter(Boolean).join(': ');
       } catch {
-        // An unreadable meta file costs the row its name, not its numbers.
       }
     }
     return basename(path, '.jsonl');
@@ -152,11 +122,6 @@ const count = (u) => ({
   output: u.output_tokens ?? 0,
 });
 
-// One reply is one API request, or several when it called the advisor: each
-// request is an iteration of type `message`. The iterations are summed, not
-// the reply's top-level usage, whose 5 minute and 1 hour split drops a later
-// iteration's write. An advisor call is an iteration of its own that the
-// top-level usage leaves out, so it is read here or not at all.
 function requests(usage) {
   const its = Array.isArray(usage.iterations) ? usage.iterations : [];
   const own = its.filter((i) => i?.type === 'message').map(count);
@@ -171,10 +136,6 @@ function read(dir, opts) {
   const files = [];
   let skippedLines = 0;
   for (const path of transcripts(dir)) {
-    // A session is named by the first prompt a reply answered, so a meta
-    // entry (a caveat, a skill's expanded text), a compaction summary and a
-    // local command's output never name it, and a local command such as /clear
-    // gives way to the prompt after it, text or not.
     const file = { path, session: null, prompt: null, firstPrompt: null };
     files.push(file);
     for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -183,7 +144,6 @@ function read(dir, opts) {
       try {
         entry = JSON.parse(line);
       } catch {
-        // A session that died mid-write leaves a cut-off last line.
         skippedLines += 1;
         continue;
       }
@@ -199,9 +159,6 @@ function read(dir, opts) {
       if (typeof m.model !== 'string' || m.model.startsWith('<')) continue;
       file.firstPrompt ??= file.prompt;
       const at = Date.parse(entry.timestamp);
-      // A reply is written once per content block with the same usage, and a
-      // streamed partial can carry a smaller output count, so each id counts
-      // once, at its largest.
       const seen = replies.get(m.id);
       if (!seen) {
         replies.set(m.id, { file, at, model: m.model, effort: entry.effort, usage: m.usage });
@@ -248,8 +205,6 @@ function sum(replies) {
   const rows = new Map();
   const last = new Map();
   const unpriced = new Set();
-  // A row on a model with no price has no cost. An advisor on one leaves the
-  // row its own cost, and the model is named under the table either way.
   const charge = (row, model, c, own, speed) => {
     const v = cost(model, c, speed);
     if (v === null) {
@@ -276,9 +231,6 @@ function sum(replies) {
     own.forEach((c, i) => {
       const prompt = c.input + c.write5m + c.write1h + c.read;
       const before = last.get(r.file.path);
-      // Cold: the call read less than half of the prompt before it from the
-      // cache, so it paid to write again what a warm call reads. A
-      // compaction reads cold too, with no wait before it.
       if (before && c.read * 2 < before.prompt) {
         row.coldCalls += 1;
         row.coldTokens += c.write5m + c.write1h;

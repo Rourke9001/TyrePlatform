@@ -1,5 +1,3 @@
--- What 000067's up leaves of 000067_before.sql's two tenants, read as
--- postgres at 67 (TYRE-240, scripts/provision-tenant.test.sh step 17).
 DO $$
 DECLARE
   shipped constant jsonb := '{"worn_to_threshold": "Worn to threshold", "damage": "Damage", "irregular_wear": "Irregular wear", "casing_failure": "Casing failure", "vehicle_disposal": "Vehicle disposal", "rotation": "Rotation", "correction": "Correction", "puncture": "Puncture"}';

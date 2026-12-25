@@ -1,7 +1,3 @@
--- What 000070's up gives the planted tenants, read as postgres at 70
--- (TYRE-152, scripts/provision-tenant.test.sh step 17): a tenant's own key
--- kept, every missing key at -infinity at its default, and a tenant with no
--- configuration left alone.
 DO $$
 DECLARE
   defaults constant jsonb := '{"photo_requirement": "optional", "photo_max_per_position": 2, "photo_max_dimension_px": 1600, "photo_jpeg_quality_pct": 70}';

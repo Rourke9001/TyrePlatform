@@ -21,13 +21,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// No test here runs over every tenant in the database: other packages plant
-// ACTIVE tenants in the same database at the same time and count what the
-// generator returns (internal/httpapi/units_test.go), so each test hands the
-// run the tenants it planted.
-
-// jobFixtures opens the store as app_job through the production pool and an
-// admin connection that plants fixtures across tenants.
 func jobFixtures(t *testing.T, ctx context.Context) (*store.Store, *pgx.Conn) {
 	t.Helper()
 	jobURL := os.Getenv("TEST_JOB_DATABASE_URL")
@@ -44,7 +37,6 @@ func jobFixtures(t *testing.T, ctx context.Context) (*store.Store, *pgx.Conn) {
 	return s, admin
 }
 
-// plantTenant inserts an ACTIVE tenant in the zone given, deleted on cleanup.
 func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, tz string) uuid.UUID {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
@@ -59,8 +51,6 @@ func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, tz string) 
 	return id
 }
 
-// plantFleet plants a tenant with one ACTIVE unit on a weekly schedule, so
-// the generator owes it one task.
 func plantFleet(t *testing.T, ctx context.Context, admin *pgx.Conn, tz string) uuid.UUID {
 	t.Helper()
 	tenant := plantTenant(t, ctx, admin, tz)
@@ -84,7 +74,6 @@ func given(ids ...uuid.UUID) func(context.Context) ([]uuid.UUID, error) {
 
 func logInto(buf *bytes.Buffer) *slog.Logger { return slog.New(slog.NewJSONHandler(buf, nil)) }
 
-// lines parses every line the run wrote, and fails on one that is not JSON.
 func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 	t.Helper()
 	var out []map[string]any
@@ -129,7 +118,6 @@ func TestListActiveTenantsListsOnlyActiveTenants(t *testing.T) {
 	require.Contains(t, ids, active)
 	require.NotContains(t, ids, suspended)
 
-	// The control: the API's own role is refused the same call (ADR-0025).
 	appURL := os.Getenv("TEST_DATABASE_URL")
 	require.NotEmpty(t, appURL)
 	api, err := store.New(ctx, appURL)
@@ -144,8 +132,8 @@ func TestListActiveTenantsListsOnlyActiveTenants(t *testing.T) {
 func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	// At every instant Pago Pago (UTC-11) or Kiritimati (UTC+14) is on
-	// another date than UTC, so a step that read the day in UTC fails one.
+	// At any hour one of these zones (UTC-11, UTC+14) is on a different date
+	// from UTC, so both are needed.
 	west := plantFleet(t, ctx, admin, "Pacific/Pago_Pago")
 	east := plantFleet(t, ctx, admin, "Pacific/Kiritimati")
 	var buf bytes.Buffer
@@ -154,9 +142,6 @@ func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 
 	for _, id := range []uuid.UUID{west, east} {
 		require.Equal(t, 1, taskCount(t, ctx, admin, id))
-		// Reads the day the step passed back off the generator's due instant,
-		// UTC midnight plus the interval (000060:1366). TYRE-133 replaces that
-		// instant, and this assertion with it.
 		var fromTenantDay bool
 		require.NoError(t, admin.QueryRow(ctx,
 			`SELECT (k.due_at AT TIME ZONE 'UTC')::date - 7 = app.tenant_today(t.timezone, k.created_at)
@@ -169,8 +154,6 @@ func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 		require.Equal(t, "daily", l["job"])
 	}
 	require.Len(t, withEvent(got, EventStarted), 1)
-	// One done line per tenant per step: the tasks, then the exception pass,
-	// which raises nothing on a fleet with no readings (TYRE-243 D3).
 	done := withEvent(got, EventTenantDone)
 	require.Len(t, done, 4)
 	var steps []any
@@ -186,7 +169,6 @@ func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 	require.EqualValues(t, 2, ok[0]["tenants"])
 	require.EqualValues(t, 2, ok[0]["created"])
 
-	// A retry runs every tenant again and issues nothing (spec section 4).
 	buf.Reset()
 	require.NoError(t, d.Run(ctx))
 	require.Equal(t, 1, taskCount(t, ctx, admin, west))
@@ -203,17 +185,12 @@ func TestDailyCarriesOnPastAFailingTenant(t *testing.T) {
 	if b.String() < a.String() {
 		first, second = b, a
 	}
-	// The failing tenant is visited first, so the run must carry on past it.
 	name := "Nomvula Failstep " + uuid.NewString()[:8]
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.app_user (tenant_id, email, display_name, role) VALUES ($1, $2, $3, 'DRIVER')`,
 		first, "failstep-"+uuid.NewString()[:8]+"@example.invalid", name)
 	require.NoError(t, err)
-	// Postgres quotes the value a cast refuses, so this step's error message
-	// names a person (NFR-PRV-007).
 	probe := Step{Name: "probe", SQL: `SELECT count(*)::int FROM app.app_user WHERE display_name::int > 0`}
-	// The premise: the database's own message carries the name, so the
-	// NotContains below can fail.
 	premise := s.InTenantTx(ctx, first, func(tx pgx.Tx) error {
 		var n int
 		return tx.QueryRow(ctx, probe.SQL).Scan(&n)
@@ -227,8 +204,6 @@ func TestDailyCarriesOnPastAFailingTenant(t *testing.T) {
 		Steps: append(append([]Step{}, DailySteps...), probe), Log: logInto(&buf)}.Run(ctx)
 	require.Error(t, err)
 
-	// Each step runs in its own savepoint, so a failing step keeps the
-	// earlier steps' rows (TYRE-243 D3).
 	require.Equal(t, 1, taskCount(t, ctx, admin, first), "the failing tenant's earlier step kept its task")
 	require.Equal(t, 1, taskCount(t, ctx, admin, second))
 	require.NotContains(t, buf.String(), name)
@@ -258,10 +233,6 @@ func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 	s, admin := jobFixtures(t, ctx)
 	tenant := plantFleet(t, ctx, admin, "Africa/Johannesburg")
 
-	// Run A holds the tenant's lock with its task issued and not yet committed.
-	// The release is a cleanup too, registered after jobFixtures' so it runs
-	// first: a failed assertion must not leave A holding a connection while
-	// the store's Close waits for it.
 	locked, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	releaseA := func() { once.Do(func() { close(release) }) }
@@ -295,10 +266,6 @@ func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 	go func() {
 		bErr <- Daily{Store: s, Tenants: given(tenant), Steps: DailySteps, Log: logInto(&buf)}.Run(ctx)
 	}()
-	// B is seen waiting on the lock, unless it ran straight through, which is
-	// the failure this test exists for.
-	// The condition runs off the test goroutine, so a query error is a false,
-	// never a require.
 	require.Eventually(t, func() bool {
 		var waiting int
 		if err := admin.QueryRow(ctx,
@@ -332,9 +299,6 @@ func TestDailyWithNoTenantsSucceeds(t *testing.T) {
 	require.EqualValues(t, 0, ok[0]["created"])
 }
 
-// A tenant listed ACTIVE that leaves that state before its turn is skipped:
-// the run asks the listing again inside the tenant's transaction, after the
-// lock. The ACTIVE fleet in the same run is the control.
 func TestDailySkipsATenantThatLeftActiveBeforeItsTurn(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
@@ -375,8 +339,6 @@ func TestDailySkipsATenantThatLeftActiveBeforeItsTurn(t *testing.T) {
 	require.EqualValues(t, 1, ok[0]["created"])
 }
 
-// A tenant deleted between the listing and its visit is absent from the
-// listing asked again at its turn, so it is skipped, and the run succeeds.
 func TestDailyVisitsAVanishedTenantWithoutFailing(t *testing.T) {
 	ctx := context.Background()
 	s, _ := jobFixtures(t, ctx)
@@ -434,8 +396,6 @@ func TestDailyLogsNoSuccessWhenListingFails(t *testing.T) {
 	require.Empty(t, withEvent(got, EventSucceeded))
 }
 
-// A failed later step leaves an earlier step's rows in place: each
-// step runs in its own savepoint (TYRE-243 D3, pgx's nested Begin).
 func TestDailyKeepsAnEarlierStepWhenALaterOneFails(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
@@ -456,8 +416,6 @@ func TestDailyKeepsAnEarlierStepWhenALaterOneFails(t *testing.T) {
 	require.Empty(t, withEvent(got, EventSucceeded))
 }
 
-// The second daily step raises a planted fleet's record, and a second run
-// raises nothing: also the proof that app_job holds what the pass needs.
 func TestDailyRaisesExceptionRecords(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
@@ -493,8 +451,6 @@ func TestDailyRaisesExceptionRecords(t *testing.T) {
 		`INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer)
 		 VALUES ($1, $2, $3, $4, now() - interval '90 days', 0)`, tenant, tyreID, vehicleID, positionID)
 	require.NoError(t, err)
-	// One transaction: reading_sealed (TY020) refuses a reading whose
-	// inspection committed earlier, and 000046 judges a set per statement.
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	require.NoError(t, tx.QueryRow(ctx,

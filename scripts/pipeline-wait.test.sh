@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Cases for scripts/pipeline-wait.sh (TYRE-478). A stub sleep first on PATH
-# records what it was asked, so a refusal is shown never to wait and 600 is
-# shown accepted without waiting; one case runs the real sleep.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/pipeline-wait.sh"
@@ -19,7 +16,6 @@ stubbed="$work/bin:$PATH"
 [ "$(PATH="$stubbed" command -v sleep)" = "$work/bin/sleep" ] || { echo "FAIL: the stub sleep is not first on PATH"; exit 1; }
 fails=0
 
-# Each refusal is bounded, so one that reached the real sleep ends in 5 s.
 refused() {
   local label=$1 rc err; shift
   rm -f "$work/slept"
@@ -69,8 +65,6 @@ else
   echo "FAIL: a 1 s wait exited $? after $((SECONDS - start)) s"; fails=$((fails + 1))
 fi
 
-# Through make, as the lead types it. make exits 2 for any failed recipe, so
-# these cases read its output, not its status.
 start=$SECONDS
 if timeout 10 make -s -C "$here/.." pipeline-wait S=1 && [ $((SECONDS - start)) -ge 1 ]; then
   echo "PASS: make pipeline-wait S=1 exits 0 after at least a second"

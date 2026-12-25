@@ -33,8 +33,6 @@ function tyre(overrides: Partial<Tyre> = {}): Tyre {
   };
 }
 
-// A deferred whose executor assigns the resolver, released before the test
-// ends.
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -53,8 +51,6 @@ const DEPOTS = [
 
 const TRANSFER_URL = "/api/tyres/t1/transfer";
 
-// Every request is answered here: the depot list, and the transfer with
-// whatever the case hands in.
 function stub(depots: unknown = DEPOTS, transfer: () => Promise<Response> = noContent) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
     const url = requestedUrl(input);
@@ -98,7 +94,6 @@ describe("transferring a tyre in stock", () => {
     vi.unstubAllGlobals();
   });
 
-  // The register loads no depot list until a transfer is opened.
   it("reads no depots and shows no picker until Transfer is opened", async () => {
     stub();
     const user = userEvent.setup();
@@ -113,8 +108,6 @@ describe("transferring a tyre in stock", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 
-  // The choices are display: active depots and stores other than the tyre's
-  // own; app.transfer_tyre decides.
   it("offers the other depots and stores, never the tyre's own or a supplier", async () => {
     stub();
     const user = userEvent.setup();
@@ -154,8 +147,6 @@ describe("transferring a tyre in stock", () => {
     expect(sentBody(post ?? -1)).toStrictEqual({ toDepotId: "d2" });
   });
 
-  // The form closes under the focused submit button, so focus goes back to
-  // the toggle that opened it and a keyboard user keeps their row.
   it("returns focus to Transfer once the transfer is recorded", async () => {
     stub();
     const onSuccess = vi.fn();
@@ -172,8 +163,6 @@ describe("transferring a tyre in stock", () => {
     expect(screen.getByRole("button", { name: "Transfer" })).toHaveFocus();
   });
 
-  // Focus that has left the form by the time the transfer is recorded stays
-  // where the user put it.
   it("leaves focus where the user moved it while the transfer was in flight", async () => {
     const inFlight = deferred<Response>();
     stub(DEPOTS, () => inFlight.promise);
@@ -206,8 +195,6 @@ describe("transferring a tyre in stock", () => {
     expect(pickerB).toHaveFocus();
   });
 
-  // Closing Transfer abandons the attempt: reopened, the form starts empty
-  // and shows no refusal from before.
   it("opens empty after it is closed, with no earlier refusal", async () => {
     stub(DEPOTS, () =>
       Promise.resolve(respond(422, { code: "TY014", message: "this tyre is already at Durban" })),
@@ -233,8 +220,6 @@ describe("transferring a tyre in stock", () => {
     expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeDisabled();
   });
 
-  // Closing while a transfer is in flight keeps the guard: reopened, the
-  // form cannot send a second event before the first is answered (rule 3).
   it("sends once when closed and reopened while a transfer is in flight", async () => {
     const inFlight = deferred<Response>();
     stub(DEPOTS, () => inFlight.promise);
@@ -264,8 +249,6 @@ describe("transferring a tyre in stock", () => {
     expect(calls(TRANSFER_URL)).toHaveLength(1);
   });
 
-  // A refusal that answers an attempt closed while in flight belongs to that
-  // attempt, not to the form reopened since.
   it("shows no refusal for an attempt closed while it was in flight", async () => {
     const inFlight = deferred<Response>();
     stub(DEPOTS, () => inFlight.promise);
@@ -291,8 +274,6 @@ describe("transferring a tyre in stock", () => {
     expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeEnabled();
   });
 
-  // A refusal such as "already at X" says the row is stale, so the register
-  // is read again and its Location catches up with the refusal's words.
   it("reads the register again when the transfer is refused", async () => {
     stub(DEPOTS, () =>
       Promise.resolve(respond(422, { code: "TY014", message: "this tyre is already at Durban" })),
@@ -311,8 +292,6 @@ describe("transferring a tyre in stock", () => {
     expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(true);
   });
 
-  // A depot retired since the picker loaded is refused TY014; the depots are
-  // read again so the picker stops offering it.
   it("reads the depots again when the chosen one is refused", async () => {
     let retired = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -348,8 +327,6 @@ describe("transferring a tyre in stock", () => {
     expect(calls("/api/depots")).toHaveLength(2);
   });
 
-  // A refetch can leave no choice at all; the refusal that explains why
-  // stays beside the note that says so.
   it("keeps the refusal when a refetch leaves no destination to choose", async () => {
     let retired = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -375,9 +352,6 @@ describe("transferring a tyre in stock", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Durban is not an active depot or store");
   });
 
-  // Only a stale-row refusal reads the register again: an outage or a lost
-  // sign-in says nothing about the row, and a refetch that fails too would
-  // swap the table for its error banner.
   it.each([
     ["a server failure", 500, { code: "boom", message: "down" }],
     ["a lost sign-in", 401, { code: null, message: "" }],
@@ -434,8 +408,6 @@ describe("transferring a tyre in stock", () => {
     expect(screen.queryByRole("button", { name: "Transfer tyre" })).toBeNull();
   });
 
-  // A double click or a second submit while the first is in flight sends
-  // one request: a transfer is an event, written once (rule 3).
   it("sends once while a transfer is in flight", async () => {
     const inFlight = deferred<Response>();
     stub(DEPOTS, () => inFlight.promise);
@@ -459,8 +431,6 @@ describe("transferring a tyre in stock", () => {
     expect(calls(TRANSFER_URL)).toHaveLength(1);
   });
 
-  // A refetch can drop the chosen depot (retired, or the tyre moved there):
-  // the picker asks again rather than holding an id it does not offer.
   it("asks for a destination again when a refetch drops the chosen one", async () => {
     stub();
     const client = testQueryClient();
@@ -509,8 +479,6 @@ describe("transferring a tyre in stock", () => {
   });
 });
 
-// FR-FIT-016 as amended (U253): today stays one click; an earlier day says
-// why, and a reason of only spaces is no reason.
 describe("transferring a tyre for an earlier day", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());

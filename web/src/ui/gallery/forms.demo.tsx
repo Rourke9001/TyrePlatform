@@ -16,8 +16,6 @@ const causes = [
   { value: "other", label: "Something else" },
 ];
 
-// Both radio groups are controlled, so the sample holds their state and a
-// reviewer can click and arrow through them.
 export function ChoiceDemo() {
   const [period, setPeriod] = useState("month");
   const [cause, setCause] = useState<string | null>(null);

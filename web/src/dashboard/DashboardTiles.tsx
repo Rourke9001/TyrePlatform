@@ -17,7 +17,6 @@ export function DashboardTiles({ body, depot }: { body: DashboardBody; depot?: s
 
   return (
     <>
-      {/* FR-DSH-002: tread and casing, each with its own provenance split. */}
       <Card title="Estate value" description={estate.judged} className="overview-wide">
         <div className="tile-grid">
           <Metric
@@ -39,10 +38,6 @@ export function DashboardTiles({ body, depot }: { body: DashboardBody; depot?: s
         <p className="clock-note">{money.line(estate.total)}</p>
       </Card>
 
-      {/* U18: FR-DSH-003 counts records raised from v_exception and FR-DSH-004 is the
-          register's count, judged at different clocks; the note says so,
-          since on a fixture they agree and after a policy change they will
-          not. */}
       <Card title="Exceptions">
         <div className="tile-grid">
           <Metric
@@ -85,8 +80,6 @@ export function DashboardTiles({ body, depot }: { body: DashboardBody; depot?: s
         </p>
       </Card>
 
-      {/* FR-DSH-005, 006; FR-EXC-026, 027, 029: four tiles on the tenant's
-          calendar day. */}
       <Card title="Units" description={units.judged}>
         <div className="tile-grid">
           <Metric

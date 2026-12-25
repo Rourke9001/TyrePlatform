@@ -37,9 +37,6 @@ func request(token string) *http.Request {
 	return r
 }
 
-// syncBuffer holds a captured log. keyfunc's refresh error handler writes
-// through slog.Default from its own goroutine, which can outlive the test
-// that started it.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -81,8 +78,6 @@ func TestIdentifyAcceptsAValidToken(t *testing.T) {
 	require.Equal(t, httpapi.Identity{TenantID: tenant, Subject: subject, SessionID: "sid:" + claims["sid"].(string)}, id)
 }
 
-// Spec section 1, steps 1 to 9. Each case changes one thing about a claim set
-// the control shows is accepted.
 func TestIdentifyRefusesEachBadTokenWith401(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -107,8 +102,6 @@ func TestIdentifyRefusesEachBadTokenWith401(t *testing.T) {
 		{"not a JWT", "not.a.jwt"},
 		{"alg none", idp.MintWith(t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, kid, valid())},
 		{"HS256 keyed with the public key", idp.MintWith(t, jwt.SigningMethodHS256, idp.PublicKeyPEM(t), kid, valid())},
-		// keyfunc tries every key when the header names none, so without the
-		// resolver's own check this token would verify.
 		{"no kid", idp.MintWith(t, jwt.SigningMethodRS256, idp.Key(), nil, valid())},
 		{"signed by another key under the set's kid", idp.MintWith(t, jwt.SigningMethodRS256, idp.OtherKey(), kid, valid())},
 		{"wrong iss", idp.Mint(t, with("iss", "https://someone-else.example/v2.0"))},
@@ -120,8 +113,6 @@ func TestIdentifyRefusesEachBadTokenWith401(t *testing.T) {
 		{"a scope that only starts with access_as_user", idp.Mint(t, with("scp", "access_as_user_admin"))},
 		{"no access_as_user scope", idp.Mint(t, with("scp", "openid profile"))},
 		{"expired past the leeway", idp.Mint(t, with("exp", now.Add(-3*time.Minute).Unix()))},
-		// Ten seconds past two minutes, so a leeway wider than step 8's
-		// bound fails here and not only at three minutes.
 		{"expired just past two minutes", idp.Mint(t, with("exp", now.Add(-2*time.Minute-10*time.Second).Unix()))},
 		{"nbf just past two minutes ahead", idp.Mint(t, with("nbf", now.Add(2*time.Minute+10*time.Second).Unix()))},
 		{"no exp", idp.Mint(t, without("exp"))},
@@ -154,8 +145,6 @@ func TestIdentifyAllowsTwoMinutesOfClockSkew(t *testing.T) {
 	}
 }
 
-// RFC 7519 section 4.1.3 lets one audience travel as a string or a
-// one-element array, and both name tyre-api alone (spec section 1, step 5).
 func TestIdentifyAcceptsAOneElementAudienceArray(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -174,8 +163,6 @@ func TestIdentifyAcceptsAccessAsUserAmongOtherScopes(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// Without sid every hourly token is a new session (FR-AUD-002), so sid wins
-// when both are present and uti is the fallback.
 func TestTheSessionIDPrefersSidOverUti(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -193,8 +180,6 @@ func TestTheSessionIDPrefersSidOverUti(t *testing.T) {
 	require.Equal(t, "uti:"+utiOnly["uti"].(string), id.SessionID, "uti names the session when sid is absent")
 }
 
-// A valid person with no platform tenant is a 403 the outbox holds, not a
-// 401 that sends them round the sign-in again (spec section 1, step 10).
 func TestIdentifyRefusesAMissingOrMalformedTenantClaimWith403(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -210,7 +195,6 @@ func TestIdentifyRefusesAMissingOrMalformedTenantClaimWith403(t *testing.T) {
 	}
 }
 
-// RFC 7235 section 2.1 makes the auth scheme case-insensitive.
 func TestIdentifyAcceptsALowerCaseScheme(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -220,9 +204,6 @@ func TestIdentifyAcceptsALowerCaseScheme(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// The tenant claim is a UUID (spec section 1, step 10), so its upper-case
-// spelling binds the same tenant. A string comparison would split one tenant
-// in two.
 func TestAnUpperCaseTenantClaimYieldsTheCanonicalUUID(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -234,8 +215,6 @@ func TestAnUpperCaseTenantClaimYieldsTheCanonicalUUID(t *testing.T) {
 	require.Equal(t, tenant, id.TenantID)
 }
 
-// An unknown kid refetches the set once; a second within the limiter's five
-// minutes is refused at once, never waiting past a second and never a 503.
 func TestAnUnknownKidRefetchesOnceThenRefusesWithinASecond(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -258,8 +237,6 @@ func TestAnUnknownKidRefetchesOnceThenRefusesWithinASecond(t *testing.T) {
 	require.Equal(t, loads+1, idp.JWKSHits.Load(), "a spent limiter does not refetch")
 }
 
-// jwkset spends one deadline on the limiter and the refetch together, so a
-// stalled Entra refuses within the same second.
 func TestAStalledRefetchRefusesWithinASecond(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -291,8 +268,6 @@ func TestUnreachableDiscoveryAnswers503AndRecovers(t *testing.T) {
 	require.EqualValues(t, 2, idp.DiscoveryHits.Load())
 }
 
-// Steps 1 and 2 need no key set, so a token that fails them is a 401 while
-// Entra is down, not the 503 a key-set failure would give.
 func TestAMalformedTokenIs401EvenWhileEntraIsDown(t *testing.T) {
 	idp := bearertest.New(t)
 	idp.SetDiscoveryStatus(http.StatusServiceUnavailable)
@@ -328,8 +303,6 @@ func TestADiscoveryIssuerMismatchAnswers503NamingBothValues(t *testing.T) {
 	require.Contains(t, attrs, idp.Issuer())
 }
 
-// Waiters on a failed load all get its answer. Without sharing, each would
-// start its own and discovery would be hit ten times.
 func TestRequestsArrivingDuringALoadShareIt(t *testing.T) {
 	idp := bearertest.New(t)
 	idp.SetDiscoveryStatus(http.StatusServiceUnavailable)
@@ -345,7 +318,7 @@ func TestRequestsArrivingDuringALoadShareIt(t *testing.T) {
 		}()
 	}
 	require.Eventually(t, func() bool { return idp.DiscoveryHits.Load() == 1 }, time.Second, 5*time.Millisecond)
-	time.Sleep(50 * time.Millisecond) // let the other nine reach the wait
+	time.Sleep(50 * time.Millisecond)
 	release()
 	for i := 0; i < 10; i++ {
 		require.ErrorIs(t, <-errs, httpapi.ErrAuthUnavailable)
@@ -353,9 +326,6 @@ func TestRequestsArrivingDuringALoadShareIt(t *testing.T) {
 	require.EqualValues(t, 1, idp.DiscoveryHits.Load())
 }
 
-// Concurrent requests share one load (spec section 1, Loading the keys), so a
-// caller who hangs up gets its 503 at once and the load it started still
-// lands for everyone else.
 func TestARequestThatHangsUpDoesNotFailTheLoadForOthers(t *testing.T) {
 	idp := bearertest.New(t)
 	release := idp.HoldDiscovery()
@@ -382,8 +352,6 @@ func TestARequestThatHangsUpDoesNotFailTheLoadForOthers(t *testing.T) {
 	require.EqualValues(t, 1, idp.DiscoveryHits.Load(), "the detached load finished and was kept")
 }
 
-// The key set starts its refresh goroutine before the first fetch, so a failed
-// load must end it or it fetches forever (spec section 1, Loading the keys).
 func TestAFailedKeyLoadStopsItsRefreshGoroutine(t *testing.T) {
 	idp := bearertest.New(t)
 	idp.SetJWKSStatus(http.StatusInternalServerError)
@@ -392,13 +360,9 @@ func TestAFailedKeyLoadStopsItsRefreshGoroutine(t *testing.T) {
 	require.ErrorIs(t, err, httpapi.ErrAuthUnavailable)
 	hits := idp.JWKSHits.Load()
 	time.Sleep(200 * time.Millisecond)
-	// jwkset refreshes one at a time and Go's transport never dials for a
-	// cancelled context, so only a refresh already on the wire can land.
 	require.LessOrEqual(t, idp.JWKSHits.Load(), hits+1, "at most the one refresh on the wire when the load failed")
 }
 
-// jwkset replaces its keys only on a good fetch. The control shows the
-// refresh did run and fail at the same interval.
 func TestAFailedBackgroundRefreshKeepsTheCachedKeys(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp, bearer.WithRefreshInterval(20*time.Millisecond))
@@ -415,8 +379,6 @@ func TestAFailedBackgroundRefreshKeepsTheCachedKeys(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// Spec section 1, Logging a refusal: before the signature verifies only the
-// kid may be logged, after it the verified claims, and never the token.
 func TestARefusalSaysOnlyWhatMayBeLogged(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
@@ -433,7 +395,6 @@ func TestARefusalSaysOnlyWhatMayBeLogged(t *testing.T) {
 	require.NotContains(t, attrs, forgedTenant.String(), "nor is its tenant claim")
 	require.NotContains(t, attrs, forgedClaims["sid"], "nor its session id")
 	require.NotContains(t, attrs, forged)
-	// requireActor logs Error() as well on its 500 path.
 	require.NotContains(t, err.Error(), subject.String())
 	require.NotContains(t, err.Error(), forged)
 
@@ -446,11 +407,8 @@ func TestARefusalSaysOnlyWhatMayBeLogged(t *testing.T) {
 	require.NotContains(t, attrs, wrongClient)
 }
 
-// Spec section 7, Logging: the same two refusals read from the slog line
-// requireActor writes. Not parallel: slog's default is process-wide.
 func TestTheRefusalLogLineNamesOnlyVerifiedClaimsAndNeverTheToken(t *testing.T) {
 	idp := bearertest.New(t)
-	// A refused request never reaches a handler, so no store is needed.
 	h := httpapi.New(nil, newResolver(t, idp))
 	var buf syncBuffer
 	prev := slog.Default()
@@ -489,9 +447,6 @@ func TestTheRefusalLogLineNamesOnlyVerifiedClaimsAndNeverTheToken(t *testing.T) 
 	require.NotContains(t, line, `"oid"`)
 }
 
-// A discovery issuer mismatch answers 503 to every call until someone fixes
-// the deploy, so it is an Error; a token refused or an identity provider
-// that is merely unreachable stays a Warn (spec section 1, Logging a refusal).
 func TestAConfigurationFailureLogsAtErrorAndAnOutageAtWarn(t *testing.T) {
 	idp := bearertest.New(t)
 	h := httpapi.New(nil, newResolver(t, idp))
@@ -521,8 +476,6 @@ func TestAConfigurationFailureLogsAtErrorAndAnOutageAtWarn(t *testing.T) {
 	require.Contains(t, line, idp.Issuer())
 }
 
-// Spec section 1, Logging a refusal: before the signature verifies the kid is
-// whatever the caller sent, so the log caps it.
 func TestAnOversizedKidIsCappedInTheLog(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)

@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	// Aliased: package httpapi declares its own require.
 	req "github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/reqlog"
@@ -44,8 +43,6 @@ func serveThrough(resolver ActorResolver, authorization string) *httptest.Respon
 	return rec
 }
 
-// captureLog swaps slog's default for a buffer. Not parallel: the default is
-// process-wide.
 func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
@@ -55,9 +52,6 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// The refusal table in spec section 1, The seam. 401 sends the client to
-// sign in, so a missing resolver or an unreachable identity provider must
-// never be one.
 func TestRequireActorMapsEachRefusalToItsStatus(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -85,9 +79,6 @@ func TestRequireActorWithNoResolverIsUnavailable(t *testing.T) {
 	req.Contains(t, rec.Body.String(), `"code":"auth_unavailable"`)
 }
 
-// FR-AUD-004's record of a refused token is this log line: the resolver's
-// own attributes and the client address, never the token (spec section 1,
-// Logging a refusal).
 func TestRequireActorLogsTheRefusalButNeverTheToken(t *testing.T) {
 	buf := captureLog(t)
 	rec := serveThrough(stubResolver{err: loggedRefusal{kind: ErrUnauthenticated}}, "Bearer secret-token-text")
@@ -99,9 +90,6 @@ func TestRequireActorLogsTheRefusalButNeverTheToken(t *testing.T) {
 	req.NotContains(t, line, "secret-token-text")
 }
 
-// One person, one name: the Entra object id is "subject" in every log line,
-// and the identity field that is nil is left out rather than logged as the
-// nil UUID (spec section 1, Logging a refusal).
 func TestActorAttrsOmitTheIdentityFieldThatIsNil(t *testing.T) {
 	tenant, subject, user := uuid.New(), uuid.New(), uuid.New()
 	ctx := context.Background()
@@ -117,9 +105,6 @@ func TestActorAttrsOmitTheIdentityFieldThatIsNil(t *testing.T) {
 	req.NotContains(t, dev, uuid.Nil.String())
 }
 
-// A nil UUID parses but names no one. A nil user would reach InActorTx with
-// neither identity set, and a nil tenant could only end in a lookup that
-// finds nobody, so both are refused as a missing header is.
 func TestHeaderResolverRefusesANilUUID(t *testing.T) {
 	nilID := uuid.Nil.String()
 	good := uuid.NewString()
@@ -137,8 +122,6 @@ func TestHeaderResolverRefusesANilUUID(t *testing.T) {
 	}
 }
 
-// A 500 is a resolver bug: the log says what failed as well as the
-// resolver's own attributes.
 func TestRequireActorLogsWhatFailedOnA500(t *testing.T) {
 	buf := captureLog(t)
 	rec := serveThrough(stubResolver{err: loggedRefusal{kind: errors.New("resolver bug")}}, "")
@@ -147,17 +130,11 @@ func TestRequireActorLogsWhatFailedOnA500(t *testing.T) {
 	req.Contains(t, buf.String(), `"kid":"key-1"`)
 }
 
-// requireActor, not the resolver, says where a request came from: the
-// address NFR-SEC-007's rate limiter and the refusal log resolve, normalised
-// for the inet app.audit_log.source_ip stores (FR-AUD-002, TYRE-383). The
-// resolver presets a Source in every case, so each want proves requireActor
-// replaced it, the zero ones included, and an address the audit row cannot
-// use never refuses the request.
 func TestRequireActorSetsSourceFromTheClientAddress(t *testing.T) {
 	preset := netip.MustParseAddr("198.51.100.1")
 	cases := []struct {
 		name   string
-		xff    []string // one entry per header line, sent with Header.Add
+		xff    []string
 		hops   int
 		remote string
 		want   netip.Addr

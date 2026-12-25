@@ -4,9 +4,6 @@ import unittest
 from gen_seed_demo import demo_sql
 from gen_seed_fixture import FIXTURE, LATEST_SHEET_AT, T, fixture_body
 
-# Case-sensitive on purpose, because ids are lowercase hex and the fixture's
-# strings name BAC in capitals. The readings must never read as findings about
-# BAC's vehicles (U92).
 BAC = re.compile(r"BAC|Bac|\bbac\b")
 DATE = re.compile(r"'(\d{4}-\d{2}-\d{2}[^']*)'")
 SHIFTED = re.compile(r"::(date|timestamp|timestamptz) \+ :demo_shift_days\b")
@@ -85,7 +82,6 @@ class DemoTenant(unittest.TestCase):
             )
 
     def test_every_fixture_date_moves(self):
-        # The \gset line names the latest sheet to compute the shift.
         body = "\n".join(line for line in self.lines if not line.endswith("\\gset"))
         found = list(DATE.finditer(body))
         fixture = "\n".join(fixture_body(FIXTURE, others=False))
@@ -151,8 +147,6 @@ class DemoTenant(unittest.TestCase):
         for var in SIGN_IN_VARIABLES:
             self.assertIn(f"btrim(:'{var}') <> ''", given[0], var)
 
-    # An empty or blank value is given, not missing, so a check for a defined
-    # variable alone lets it through to a blank sign-in (TYRE-510, G11).
     def test_sign_in_guard_refuses_a_blank_value(self):
         begin = self.lines.index("BEGIN;")
         for var in SIGN_IN_VARIABLES:

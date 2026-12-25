@@ -22,9 +22,6 @@ function rowFor(code: string): HTMLElement {
 }
 
 describe("a unit's fitment history", () => {
-  // CR-012: a distance and where it came from are one fact. A bare number
-  // reads as measured, which for an inferred one is a claim the register
-  // never made.
   it("renders a distance beside the label that says where it came from", () => {
     renderHistory([
       fitmentRow({
@@ -77,9 +74,6 @@ describe("a unit's fitment history", () => {
     expect(within(rowFor("TY004")).getByText("Fitted")).toBeTruthy();
   });
 
-  // 22:00Z is already the next day in Africa/Johannesburg; a component
-  // formatting in UTC would pass this assertion without honouring rule 6
-  // at all.
   it("renders dates in the tenant's calendar, not in UTC", () => {
     const lateEvening = "2026-08-01T22:00:00Z";
     renderHistory([fitmentRow({ fitmentId: "f5", displayCode: "TY005", fittedAt: lateEvening })]);
@@ -95,7 +89,6 @@ describe("a unit's fitment history", () => {
   });
 });
 
-// FR-CFG-021: a distance is captioned with the tenant's unit.
 describe("a fitment history's distance unit", () => {
   it("labels a distance with the tenant's unit", () => {
     render(
@@ -117,7 +110,6 @@ describe("a fitment history's distance unit", () => {
   });
 });
 
-// FR-TYR-017: each tread figure names its age, in its own cell.
 describe("a fitment history's tread ages", () => {
   it("a tread with no known age still carries its unit", () => {
     renderHistory([fitmentRow({ fitmentId: "f1", displayCode: "TY001", removedAgeDays: null })]);
@@ -129,7 +121,6 @@ describe("a fitment history's tread ages", () => {
       fitmentRow({ fitmentId: "f1", displayCode: "TY001", fittedAgeDays: 30, removedAgeDays: 1 }),
     ]);
     const row = rowFor("TY001");
-    // U164: a tread reading on a manager screen goes through formatMm.
     expect(within(row).getByText("14.5 mm (30 days ago)")).toBeTruthy();
     expect(within(row).getByText("9.0 mm (1 day ago)")).toBeTruthy();
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
@@ -147,8 +138,6 @@ describe("a fitment history's tread ages", () => {
 });
 
 describe("a fitment history's removal reasons", () => {
-  // FR-FIT-008: a reason reads in the tenant's words, a code
-  // with none shows as itself, and an open fitment has none.
   it("shows each removal reason in the tenant's words", () => {
     renderHistory(
       [

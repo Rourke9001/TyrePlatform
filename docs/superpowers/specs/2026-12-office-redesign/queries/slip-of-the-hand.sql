@@ -1,11 +1,3 @@
--- What does it take today to put a slip of the hand right, and what is lost on the way?
--- 1. A worn tyre is recorded as changed on the wrong wheel, and that is put right with the saves there are.
--- 2. The same four saves, with one small rule more in the check that opens problems (slice 8 of the plan).
--- 3. The same slip, taken back in one save that does not exist (TYRE-214, closed until after the pilot).
--- 4. A trailer is taken off its truck because a driver's report was answered wrongly, and is coupled again.
--- Run on the review copy only. It is one transaction and it is rolled back, so it leaves nothing behind.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < slip-of-the-hand.sql
--- SBX-H16, wheel 10, SBVOL-TY852, read at 2.0 mm. SBX-H02 with SBX-T03 and SBX-T04.
 \pset footer off
 \set ON_ERROR_STOP on
 \set fleet '33333333-3333-3333-3333-333333333333'
@@ -25,7 +17,6 @@ CREATE TEMP VIEW the_money WITH (security_invoker = true) AS
          (SELECT casing_value_at_risk FROM app.v_casing_value_at_risk WHERE level = 'TENANT' AND position_class = 'RUNNING') AS at_risk;
 GRANT SELECT ON the_money TO app_rw;
 SET LOCAL ROLE app_rw;
--- Somebody has it, so that the trial shows whether that comes back too.
 SELECT app.assign_exception(id, 'c8b320df-8f90-ce76-e180-9d35ea293a9c') IS NOT NULL AS given_to_the_controller
   FROM app.exception WHERE tyre_id = :'worn' AND state <> 'CLOSED' AND position_code_2 IS NULL;
 
@@ -92,8 +83,6 @@ ROLLBACK TO slipped;
 
 \echo
 \echo ============ 3. Taken back in one save, which does not exist ============
--- The new function would belong to app_writer. Here the owner of the database stands in for it, with every trigger on but
--- one: the guard of the problems, which would learn this one step.
 SELECT e.id AS came_off FROM app.tyre_event e WHERE e.tyre_id = :'worn' AND e.type = 'REMOVED' ORDER BY e.recorded_at DESC LIMIT 1 \gset
 SELECT e.id AS went_on FROM app.tyre_event e WHERE e.tyre_id = :'newtyre' AND e.type IN ('FITTED', 'REFITTED') ORDER BY e.recorded_at DESC LIMIT 1 \gset
 RESET ROLE;

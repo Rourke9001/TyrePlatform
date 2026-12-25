@@ -56,14 +56,10 @@ func TestListExceptionsIsCapabilityGated(t *testing.T) {
 			require.Equal(t, tt.want, rec.Code, rec.Body.String())
 		})
 	}
-	// No identity at all is 401, not an empty list.
 	rec := get(t, h, "/api/exceptions", "", "")
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
-// The three-tier agreement (CLAUDE.md, Testing): the API relays exactly
-// what suite section 59b pins, 19 rows, 11 urgent, 9 on FR-EXC-020, and
-// the per-rule breakdown 020:9, 021:1, 022:1, 035:6, 036:1, 038:1.
 func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -86,7 +82,6 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 			urgent++
 		}
 		require.NotEmpty(t, e.Detail)
-		// Stored records (TYRE-243 D7): each row is one, raised and open.
 		require.NotNil(t, e.ID)
 		require.Equal(t, "RAISED", e.State)
 		require.True(t, e.Open)
@@ -96,7 +91,6 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 	require.Equal(t, 11, urgent)
 	require.Equal(t, map[string]int{"FR-EXC-020": 9, "FR-EXC-021": 1, "FR-EXC-022": 1, "FR-EXC-035": 6, "FR-EXC-036": 1, "FR-EXC-038": 1}, byRule)
 
-	// Every 020 row carries the threshold it was judged against (U18).
 	for _, e := range body.Exceptions {
 		if e.RuleCode == "FR-EXC-020" {
 			require.NotNil(t, e.ThresholdMm)
@@ -104,7 +98,6 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 		}
 	}
 
-	// Filters narrow, never widen.
 	rec = get(t, h, "/api/exceptions?rule=FR-EXC-020", bacTenant, nomsa)
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Len(t, body.Exceptions, 9)
@@ -118,7 +111,6 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 		require.Equal(t, "HORSE", e.FleetNumber)
 	}
 
-	// The status and assignee filters (TYRE-243 D7): open is the default.
 	for _, c := range []struct {
 		query string
 		want  int
@@ -221,7 +213,6 @@ func TestGetExceptionReadsOneRecord(t *testing.T) {
 	rec := get(t, h, "/api/exceptions/not-a-uuid", f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 
-	// Review Focus 5: a deactivated user is not offered.
 	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, spare)
 	require.NoError(t, err)
 	body = read(controller)
@@ -230,8 +221,6 @@ func TestGetExceptionReadsOneRecord(t *testing.T) {
 	}
 }
 
-// FR-TYR-017: each exception carries the age of the sheet it was observed
-// on, in the fleet's calendar.
 func TestListExceptionsCarriesObservedAge(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -268,8 +257,6 @@ func TestListExceptionsRefusesMalformedFilters(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, "invalid_submission", ref.Code)
 	require.Equal(t, "vehicle must be a uuid", ref.Message)
-	// A severity outside the enum is judged by the cast, canned 422
-	// (listDepots does the same with ?type=).
 	rec = get(t, h, "/api/exceptions?severity=LOUD", tenantID.String(), user.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 }
@@ -306,8 +293,6 @@ func TestListExceptionsIsTenantAndDepotScoped(t *testing.T) {
 
 	n, _ = count("/api/exceptions?depot="+f.DepotB.String(), f.Tenant.String(), controller.String())
 	require.Equal(t, 1, n)
-	// A depot outside the technician's own reads as nothing, not as 403
-	// (ADR-0011: not yours and does not exist are the same answer).
 	n, _ = count("/api/exceptions?depot="+f.DepotB.String(), f.Tenant.String(), technician.String())
 	require.Equal(t, 0, n)
 	n, _ = count("/api/exceptions", f.Tenant.String(), unassigned.String())
@@ -316,10 +301,6 @@ func TestListExceptionsIsTenantAndDepotScoped(t *testing.T) {
 	require.Equal(t, 0, n)
 }
 
-// Spec D2 and Lead's call 21: the record names a position whose reading in
-// the inspection it was last seen on asked for a photograph and has none.
-// A photograph on that reading settles it, and an ask on the raising
-// inspection alone is history.
 func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -332,7 +313,6 @@ func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
 		 VALUES ($1, 'FR-EXC-028', 'Damage reported', true, 'WARNING'::app.severity, 'NEVER')`, f.Tenant)
 	require.NoError(t, err)
 
-	// One damaged sheet of unit at tyre, the ask recorded as the phone does.
 	damaged := func(unit, tyre uuid.UUID, ago time.Duration, asked bool) uuid.UUID {
 		tx, err := admin.Begin(ctx)
 		require.NoError(t, err)

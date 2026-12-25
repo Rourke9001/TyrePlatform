@@ -1,15 +1,3 @@
--- The shape a database holds before 000060, planted as postgres at version
--- 59, for 000060_after.sql to read once the migration has run (TYRE-326,
--- scripts/provision-tenant.test.sh step 16). One tenant, mr; every row's id
--- is md5 of its label. The assignments cover each case the data step meets:
--- conflicts on a motive and for a driver, trailer rows, a future row, an
--- ended one, newer rows on a disposed and an inactive motive, and a row for a
--- deactivated driver. The tasks cover an assignee kept, one lost to a
--- conflict, ones that reach a trailer through the rig, escalated ones, closed
--- ones, one whose assignee is deactivated, one on a trailer its assignee's
--- migrated trip towed for five days and let go, one on a trailer two
--- migrated trips towed in turn with a gap between, and two created a day
--- ahead, as a raw UPDATE at 59 may leave one.
 DO $$
 DECLARE
   mr    constant uuid := md5('mr')::uuid;
@@ -67,15 +55,11 @@ BEGIN
   VALUES (rig, mr, m1, now() - interval '15 days');
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
   VALUES (mr, rig, m1, 1), (mr, rig, t1, 2);
-  -- MR-T3 rode in MR-M4's rig from 45 to 40 days back. A member joins an
-  -- open rig only (000037), so the rig ends after its members are in.
   INSERT INTO app.combination (id, tenant_id, motive_vehicle_id, effective_from)
   VALUES (rig4, mr, m4, now() - interval '45 days');
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
   VALUES (mr, rig4, m4, 1), (mr, rig4, t3, 2);
   UPDATE app.combination SET effective_to = now() - interval '40 days' WHERE id = rig4;
-  -- MR-T4 rode in MR-M5's rig from 45 to 43 days back, then in MR-M6's from
-  -- 41 to 39 days back.
   INSERT INTO app.combination (id, tenant_id, motive_vehicle_id, effective_from)
   VALUES (rig5, mr, m5, now() - interval '45 days');
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)

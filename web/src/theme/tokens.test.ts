@@ -18,9 +18,6 @@ const THEME_NAMES: ThemeName[] = ["light", "dark"];
 
 const DATA_RAMP: ColorToken[] = ["data-1", "data-2", "data-3", "data-4", "data-5"];
 
-// dataviz's ordinal rule: one hue, monotone lightness, the light end still
-// legible on the surface (2:1). The categorical validator fails a one-hue
-// ramp by design; these two are the checks that apply (U46).
 describe("the data ramp", () => {
   it("clears 2:1 at the light end and darkens at every step, in both themes", () => {
     for (const theme of THEME_NAMES) {
@@ -34,8 +31,6 @@ describe("the data ramp", () => {
     }
   });
 
-  // U56: every configured band gets its own shade, so two neighbouring
-  // steps a reader cannot tell apart are one band twice.
   it("each data step clears at least 1.2 times the previous step's contrast on surface, in both themes", () => {
     const close: string[] = [];
     for (const theme of THEME_NAMES) {
@@ -50,11 +45,6 @@ describe("the data ramp", () => {
     expect(close).toEqual([]);
   });
 
-  // tread_bands is tenant configuration (rule 5): the seeded five is one
-  // case, not the shape. The ends are pinned so the strongest step always
-  // means the deepest tread whatever the count. treadBandStep returns the
-  // 1-based ramp step, not a hex: components read colour only through the
-  // --data-N custom properties (TYRE-238 review).
   it("maps any band count onto the ramp with the ends pinned", () => {
     expect(treadBandStep(1, 5)).toBe(1);
     expect(treadBandStep(3, 5)).toBe(3);
@@ -68,9 +58,6 @@ describe("the data ramp", () => {
   });
 });
 
-// U53 (TYRE-276): links, quiet buttons and focus rings use one fixed colour,
-// so it is checked here once instead of per tenant. Text needs 4.5:1 and a
-// focus indicator 3:1, so text is the binding floor.
 describe("the interactive colour", () => {
   it("clears 4.5:1 on the surface and on surface-muted, in both themes", () => {
     for (const theme of THEME_NAMES) {
@@ -99,8 +86,6 @@ describe("the interactive colour", () => {
   });
 });
 
-// Written out, not read from themes, so a name dropped from tokens.ts fails
-// here instead of shrinking the list the test walks (TYRE-445).
 const COLOUR_NAMES = [
   "canvas",
   "surface",
@@ -145,7 +130,6 @@ const COLOUR_NAMES = [
 
 const BRAND_NAMES = ["brand", "brand-hover", "brand-pressed", "on-brand"];
 
-// Each theme's declaration blocks, keyed by selector list.
 function blocks(): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of themeCss().matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.set(m[1].trim(), m[2]);
@@ -159,10 +143,6 @@ function declares(block: string | undefined, name: string): boolean {
 const LIGHT = ':root,[data-theme="light"]';
 const DARK = ':root[data-theme="dark"],[data-theme="dark"]';
 
-// NFR-USE-007 (WCAG 2.1 AA): 4.5:1 for text, 3:1 for a control's border and
-// the focus colour, in Daylight and in Night shift. Ink holds 7:1 for direct
-// sun (NFR-USE-003 sets no ratio). Capture's floors are IR-UI-005's
-// (captureContrast.test.ts).
 describe("Tread's colours", () => {
   it("every text pair clears its ratio in both themes", () => {
     const pairs: [ColorToken, ColorToken, number][] = [
@@ -195,8 +175,6 @@ describe("Tread's colours", () => {
     expect(short).toEqual([]);
   });
 
-  // The two ends of the status scale must part by lightness as well as hue,
-  // for a reader who cannot tell red from green (NFR-USE-009).
   it("ok and critical fills differ by 3:1 in both themes", () => {
     for (const theme of THEME_NAMES) {
       expect(contrastRatio(themes[theme].ok, themes[theme].critical), theme).toBeGreaterThanOrEqual(
@@ -211,8 +189,6 @@ describe("Tread's colours", () => {
     }
   });
 
-  // The brand slot's defaults are the platform colour run through the same
-  // rule ThemeProvider applies to a tenant's (TYRE-27).
   it("holds the platform brand's derivation in the brand slot", () => {
     const t = deriveBrandTheme(PLATFORM_BRAND);
     for (const theme of THEME_NAMES) {
@@ -229,15 +205,11 @@ describe("themeCss", () => {
     expect([...blocks().keys()]).toContain(LIGHT);
   });
 
-  // Native controls (selects, inputs, scrollbars) draw in the theme only
-  // when the block names its color-scheme.
   it("names each theme block's color-scheme", () => {
     expect(blocks().get(LIGHT)).toMatch(/(?:^|;)\s*color-scheme\s*:\s*light\s*(?:;|$)/);
     expect(blocks().get(DARK)).toMatch(/(?:^|;)\s*color-scheme\s*:\s*dark\s*(?:;|$)/);
   });
 
-  // Neither theme block names the brand slot, so a light or a dark subtree
-  // inherits the tenant brand ThemeProvider sets on the root (U53).
   it("declares the 35 non-brand colours in each theme block and the brand slot on :root alone", () => {
     const light = blocks().get(LIGHT);
     const dark = blocks().get(DARK);
@@ -303,7 +275,6 @@ describe("themeCss", () => {
     }
   });
 
-  // NFR-USE-004's three targets and Tread's spacing scale.
   it("sets the targets and the spacing scale to Tread's values", () => {
     const light = blocks().get(LIGHT) ?? "";
     expect(light).toContain("--target-min:44px");
@@ -315,8 +286,6 @@ describe("themeCss", () => {
     expect(light).toContain("--type-hero-size:56px");
   });
 
-  // The artifact's motion values, so a component names a duration and an
-  // easing instead of repeating the literal.
   it("emits the motion tokens in the light block only", () => {
     const light = blocks().get(LIGHT) ?? "";
     expect(light).toContain("--motion-fast:120ms");
@@ -338,10 +307,6 @@ describe("brandVars", () => {
   });
 });
 
-// TYRE-446: every face the type scale asks for is a file beside fonts.ts,
-// so no font request leaves the app's origin (ADR-0009). A weight with no
-// face of its own renders silently in the nearest Atkinson weight, so this
-// test is where it is caught.
 describe("treadFont", () => {
   const shipped = new Set(Object.keys(import.meta.glob("./fonts/*.woff2")));
   const faces = [...fontsCss.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]);

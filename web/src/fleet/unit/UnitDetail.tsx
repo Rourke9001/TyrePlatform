@@ -29,10 +29,6 @@ import { UnitTaskList } from "./UnitTaskList";
 import { rigsKey, unitFitmentsKey, unitKey } from "./queryKeys";
 import "./unit.css";
 
-// D7's unit screen: ViewFleet reads it; every form inside is ManageAssets'
-// except the inspection schedule and the trip's start and end
-// (ManageAssignments, U2). A reader is shown the unit rather than controls
-// that would refuse them (D8, ADR-0011).
 export function UnitDetail({ unitId }: { unitId: string }) {
   const canManage = useCan("ManageAssets");
   const canAssign = useCan("ManageAssignments");
@@ -40,8 +36,6 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
 
   const unit = useQuery({ queryKey: unitKey(unitId), queryFn: () => fetchUnit(unitId) });
-  // Same read RotateForm makes under rigsKey, narrowed here for the reason
-  // given there.
   const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
   const fitments = useQuery({
     queryKey: unitFitmentsKey(unitId),
@@ -71,22 +65,16 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   }
 
   const selected = unit.data.positions.find((p) => p.id === selectedPositionId) ?? null;
-  // Judged by the records raised from app.v_exception alone (TYRE-325 spec
-  // section 3, TYRE-243); the plan carries no condition until the read lands.
   const states = condition.isSuccess ? positionStates(unit.data, condition.data) : undefined;
   const unitRules = condition.isSuccess ? unitLevelExceptions(condition.data) : [];
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.data.id),
   );
-  // U7 member order, as RotateForm.
   const siblings = openRig?.members.filter((m) => m.vehicleId !== unit.data.id) ?? [];
-  // From the read's two fields, never counted from the positions above (D8).
   const tyresFitted = unitTyresFitted(unit.data.tyresFitted, unit.data.positionsExpected);
 
   return (
     <section className="unit-detail tr-stack" aria-labelledby="unit-heading">
-      {/* The region keeps the unit's own name, so its label points inside the
-          header's h1 rather than at a second copy of the fleet number. */}
       <PageHeader
         title={<span id="unit-heading">{unit.data.fleetNumber}</span>}
         description={[
@@ -96,10 +84,6 @@ export function UnitDetail({ unitId }: { unitId: string }) {
         ].join(" · ")}
       />
       {tyresFitted !== null && <p className="unit-detail-fitted">{tyresFitted}</p>}
-      {/* What this unit is coupled to decides where a rotation may send a
-          casing (FR-FIT-010), so the unit screen names the rig rather than
-          leaving it to be found on another screen. Only an open one: an ended
-          rig is history, and naming it here would read as current. */}
       {siblings.length > 0 && (
         <p className="unit-detail-rig">
           In a rig with{" "}
@@ -145,9 +129,6 @@ export function UnitDetail({ unitId }: { unitId: string }) {
             </p>
           </Card>
         ) : (
-          // Keyed on the position so picking another one starts its panel
-          // clean: a warning or a confirmation belongs to the position it was
-          // raised for, and carrying it across would attach it to the wrong one.
           <PositionPanel
             key={selected.id}
             unit={unit.data}

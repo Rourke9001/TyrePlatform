@@ -6,7 +6,6 @@ import { themes } from "../../theme/tokens";
 import Gallery, { GalleryView } from "./Gallery";
 import type { GallerySection } from "./types";
 
-// Out of id order, so the sort is what puts them in order.
 const sections: GallerySection[] = [
   { id: "b-second", title: "Second", render: () => <p>second sample</p> },
   { id: "a-first", title: "First", render: () => <p>first sample</p> },
@@ -37,8 +36,6 @@ describe("Gallery", () => {
     }
   });
 
-  // The route's page reads the *.gallery.tsx files itself, so a section
-  // added there shows with no edit here (TYRE-447).
   it("shows each *.gallery.tsx section on the route's page", () => {
     const registered = import.meta.glob<{ section: GallerySection }>("./*.gallery.tsx", {
       eager: true,
@@ -54,8 +51,6 @@ describe("Gallery", () => {
     }
   });
 
-  // A [data-theme] subtree takes its own theme from the installed sheet,
-  // whatever the root's (themeCss, TYRE-445).
   it("gallery light column stays light under a dark root", () => {
     installThemeStyle();
     document.documentElement.setAttribute("data-theme", "dark");

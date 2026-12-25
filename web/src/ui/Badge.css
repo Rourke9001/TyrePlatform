@@ -1,7 +1,3 @@
-/* The badge frame Badge, StatusBadge and SeverityBadge share; each imports
-   this file. A badge carries a glyph and a word as well as its colour, so
-   it reads in greyscale (NFR-USE-009). */
-
 .tr-badge {
   display: inline-flex;
   align-items: center;

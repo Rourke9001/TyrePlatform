@@ -5,8 +5,6 @@ import { REQUEST_TIMEOUT_SECONDS } from "../api/deadline";
 import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 import { createAuth } from "./oidc";
 
-// No metadata, so the app fetches discovery, the request these bound
-// (TYRE-471 spec, Discovery).
 const IDP = "https://idp.test";
 const SETTINGS = {
   authority: `${IDP}/`,
@@ -36,14 +34,11 @@ const navigator = {
   callback: () => Promise.resolve(),
 } as unknown as INavigator;
 
-// Discovery's headers arrive and its body never does: the library's own
-// timeout ends at the headers.
 function discoveryBodyStalls() {
   vi.stubGlobal(
     "fetch",
     vi.fn(() =>
       Promise.resolve(
-        // A stream with no source never closes.
         new Response(new ReadableStream(), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -67,7 +62,6 @@ function discoveryAnswers() {
   );
 }
 
-// Discovery waits until the test answers it.
 function discoveryHeld(): () => void {
   let answer = () => undefined as void;
   vi.stubGlobal(
@@ -88,8 +82,6 @@ function discoveryHeld(): () => void {
   return () => answer();
 }
 
-// The library's stored user, as a sign-in leaves it: its ID token names the
-// driver, and its refresh token can renew the session.
 function storeUser(expiresInSeconds: number) {
   plantSession({
     accessToken: "at",
@@ -115,7 +107,6 @@ beforeEach(() => {
   navigated.length = 0;
   navigation = Promise.resolve();
   window.localStorage.clear();
-  // Only the timers the bounds use: nothing here touches IndexedDB.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 });
 
@@ -124,8 +115,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// TYRE-381 stage 5: a fresh page fetches discovery before the redirect, so a
-// stalled body held "Opening sign-in…" with every later tap ignored.
 it("signIn rejects once the bound passes on a discovery body that never arrives", async () => {
   discoveryBodyStalls();
 
@@ -135,9 +124,6 @@ it("signIn rejects once the bound passes on a discovery body that never arrives"
   expect(navigated).toEqual([]);
 });
 
-// The local clear comes first (spec section 4, Signing out), so a stalled
-// discovery must still end the wait, and leave no stored user behind: its
-// refresh token and the ID token naming the driver (spec section 6).
 it("signOut rejects once the bound passes, after clearing the local session", async () => {
   window.localStorage.setItem("tyre.auth.subject", "oid-a");
   storeUser(3600);
@@ -151,7 +137,6 @@ it("signOut rejects once the bound passes, after clearing the local session", as
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
 });
 
-// Offline on a fresh page, which has not fetched discovery yet.
 it("signOut removes the stored user when discovery cannot be fetched at all", async () => {
   window.localStorage.setItem("tyre.auth.subject", "oid-a");
   storeUser(3600);
@@ -166,9 +151,6 @@ it("signOut removes the stored user when discovery cannot be fetched at all", as
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
 });
 
-// A fresh page's first renewal fetches discovery before the refresh POST, so
-// a stalled one must reject at its own bound, before any token is sent
-// (TYRE-471 spec, Discovery).
 it("renew rejects once the bound passes on a stalled discovery, before any token is sent", async () => {
   storeUser(-60);
   discoveryBodyStalls();
@@ -178,14 +160,9 @@ it("renew rejects once the bound passes on a stalled discovery, before any token
   expect(result).toBeInstanceOf(Error);
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith(DISCOVERY_URL, expect.anything());
-  // Still there: a discovery that fails says nothing about the session.
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).not.toBeNull();
 });
 
-// Another tab's sign-out removes the shared stored user while this tab's
-// renewal waits on discovery. renew() reads it again after discovery, because
-// signinSilent reads it for itself and with no refresh token would try a
-// hidden iframe on "/" (TYRE-471 spec, Renewal).
 it("renew answers null, with no iframe, when the stored user goes during discovery", async () => {
   storeUser(-60);
   const answer = discoveryHeld();
@@ -201,15 +178,11 @@ it("renew answers null, with no iframe, when the stored user goes during discove
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-// The redirect resolves only when the page comes back (pageshow), so it is
-// never bounded: a slow but working redirect must not read as a failure, or a
-// second tap would start a second one.
 it("does not bound the redirect itself once discovery has answered", async () => {
   discoveryAnswers();
   navigation = new Promise(() => undefined);
 
   const signingIn = createAuth(SETTINGS, navigator).signIn("/");
-  // PKCE's digest settles on the real clock, after discovery.
   await vi.waitFor(() => expect(navigated).toHaveLength(1));
 
   expect(await afterTheBound(signingIn)).toBe(PENDING);

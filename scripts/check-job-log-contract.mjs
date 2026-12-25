@@ -1,14 +1,3 @@
-// The daily job's success line and the alert that waits for it name the same
-// two values (TYRE-371, spec section 5). api/internal/job/log.go declares the
-// `job` field's value as Name and the success event as EventSucceeded;
-// infra/platform.bicep's alert counts rows whose parsed job and event fields
-// equal them. A drift between the two leaves the alert firing every night, or
-// the job writing a line nothing reads.
-//
-// A lint and not a Go test, because make api-test mounts only api/ into its
-// container (Makefile, GO_RUN), so a Go test cannot read infra/.
-// It reads the Go source by line and not by parsing: each constant must sit on
-// its own line, alone or in a const block. Text it cannot place is refused.
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +6,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const goPath = 'api/internal/job/log.go';
 const bicepPath = 'infra/platform.bicep';
 
-// One value per name, from every match of re in text; a count other than one
-// is a problem, never a guess at which match was meant.
 function single(text, re, missing, many) {
   const found = [...text.matchAll(re)].map((m) => m[1]);
   if (found.length === 0) return { problem: missing };

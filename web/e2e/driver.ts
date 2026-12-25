@@ -3,23 +3,9 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { actAs } from "./admin";
 import { MELUSI_DRIVER, NOMSA_CONTROLLER, TENANT_BAC } from "./bac";
 
-// Shared by capture.spec.ts and reach.spec.ts, not copied into each: a second
-// copy would drift from the fixture's driver and its assignments.
-// Seed-derived ids and dev actor headers, per admin.ts; the headers exist
-// only under import.meta.env.DEV, hence vite dev, never a build.
-//
-// TYRE-80's rule is Sandbox-only; BAC is the one documented exception (TYRE-208
-// F5). capture.spec.ts submits into BAC because its driver, their assignment
-// and the superlink live there, not in Sandbox's fixture, and
-// bacTasks.setup.ts plants the standing task every BAC capture opens through.
-// Nothing else may write to BAC: its rows are the Appendix E/J acceptance
-// fixture.
 export const HEADERS = { "X-Tenant-ID": TENANT_BAC, "X-User-ID": MELUSI_DRIVER };
 export const CONTROLLER_HEADERS = { "X-Tenant-ID": TENANT_BAC, "X-User-ID": NOMSA_CONTROLLER };
 
-// A literal day no run reaches, so no tenant date comes from the browser or
-// CI clock (docs/lessons.md, 2026-09-03), no submit's close of the day's
-// tasks (U150) and no trip start's gate (U148) ever meets the task.
 export const STANDING_DUE_ON = "2099-12-31";
 
 export async function actAsDriver(page: Page): Promise<void> {
@@ -31,13 +17,6 @@ export interface AssignedVehicle {
   fleetNumber: string;
 }
 
-// FR-AUT-005 scopes this endpoint to the driver's own units. The way into a
-// capture is a task (TYRE-319): the standing task below, or one a spec
-// schedules.
-//
-// Selected by fleet number, never by index: the endpoint is ORDER BY
-// fleet_number, so one added unit would silently repoint every spec and with it
-// the FR-INS-038 window each one consumes.
 export async function assignedVehicle(
   request: APIRequestContext,
   fleetNumber: string,
@@ -63,8 +42,6 @@ interface TaskRow {
   dueAt: string;
 }
 
-// BAC's driver's open task on HORSE, planted by bacTasks.setup.ts. A capture
-// that never lands a submit opens through it, so it stays open for the run.
 export async function standingTask(request: APIRequestContext): Promise<{ id: string }> {
   const res = await request.get("/api/my/tasks", { headers: HEADERS });
   expect(res.ok()).toBeTruthy();
@@ -78,8 +55,6 @@ export async function standingTask(request: APIRequestContext): Promise<{ id: st
   return { id: found.id };
 }
 
-// A task due the tenant's today on a unit of the trip, which goes to the trip
-// driver. For a capture whose submit lands and closes it.
 export async function scheduleTask(
   request: APIRequestContext,
   unitId: string,

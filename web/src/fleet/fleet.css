@@ -1,15 +1,7 @@
-/* The tyre register (TYRE-91) and the fleet screens around it. Custom
-   properties only, per web/CLAUDE.md. Layout lives here; the look is
-   Tread's components' (TYRE-240). */
-
-/* The register, retreads, receipts, fitments, rigs and fleet settings share
-   one page width. One rule, not a clone, so the screens cannot drift apart
-   by accident. */
 .fleet-page {
   max-width: 68rem;
 }
 
-/* A lookup's fields and buttons share one baseline and wrap below it. */
 .fleet-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -17,16 +9,12 @@
   gap: var(--space-3);
 }
 
-/* NFR-USE-009: the ambiguity this names is never conveyed by colour alone,
-   so this pairs the caution tone with the sentence itself, not a swatch. */
 .tyres-lookup-note {
   color: var(--warn-text);
   font-weight: 600;
   margin: 0;
 }
 
-/* An empty list's sentence on a card's ground. It is an answer, not an
-   error, so it carries no tone. */
 .fleet-note {
   margin: 0;
   padding: var(--space-5) var(--space-6);
@@ -36,8 +24,6 @@
   color: var(--ink-secondary);
 }
 
-/* An empty table's sentence inside its card, which draws no padding of its
-   own around a table. */
 .fleet-card-empty {
   margin: 0;
   padding: var(--space-2) var(--space-6) var(--space-5);
@@ -51,7 +37,6 @@
   color: var(--ink-muted);
 }
 
-/* A money figure's basis, on its own line under the figure in a mono cell. */
 .fleet-basis {
   display: block;
   font-family: var(--font-sans);
@@ -60,15 +45,11 @@
   color: var(--ink-muted);
 }
 
-/* A failed read's heading sits inside Banner's title, which already sets
-   the weight; the heading adds no size or margin. */
 .fleet-banner-heading {
   margin: 0;
   font: inherit;
 }
 
-/* Today's native tables in Tread's table look. They keep their row
-   headers, which the screens' tests and the e2e cell arithmetic count on. */
 .fleet-table {
   width: 100%;
   border-collapse: separate;
@@ -126,13 +107,11 @@
   white-space: nowrap;
 }
 
-/* Codes, sizes and money line their digits up (TYRE-446). */
 .fleet-table [data-mono="true"] {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* A row's own write: its fields, choices and button on one wrapping line. */
 .fleet-row-form {
   display: flex;
   flex-wrap: wrap;
@@ -140,14 +119,10 @@
   gap: var(--space-2);
 }
 
-/* Two classes, so a field keeps this width whichever sheet loads first
-   (docs/lessons.md, 2026-10-26). */
 .fleet-row-form .tr-input {
   flex: 0 1 11rem;
 }
 
-/* A row's refusal reads under its controls, in the critical text colour
-   beside the words that say what went wrong (NFR-USE-009). */
 .fleet-row-form > p[role="alert"],
 .fleet-table td > p[role="alert"] {
   flex-basis: 100%;
@@ -156,7 +131,6 @@
   color: var(--critical-text);
 }
 
-/* The invoice form's labelled fields line up on their controls. */
 .fleet-invoice {
   align-items: flex-end;
   margin-top: var(--space-3);
@@ -186,8 +160,6 @@
   accent-color: var(--interactive);
 }
 
-/* Receive tyres on Tread (TYRE-240): cards of fields, two to a row where
-   the width allows, one on a phone. */
 .fleet-form-page {
   max-width: 48rem;
 }
@@ -209,7 +181,6 @@
   min-width: 0;
 }
 
-/* A blocking note that is not an error: the form cannot be used yet. */
 .fleet-callout {
   margin: 0;
   padding: var(--space-3) var(--space-4);
@@ -225,7 +196,6 @@
   gap: var(--space-2);
 }
 
-/* The codes a receive minted, to be marked on the sidewalls (AS-014). */
 .fleet-codes {
   margin: var(--space-1) 0 0;
   padding-left: 1.25rem;
@@ -234,8 +204,6 @@
   font-weight: 700;
 }
 
-/* The reorderable-row list: RigForm's towed units (TYRE-72), one row per
-   unit with its Move/Remove strip. */
 .unit-rotate-rows {
   list-style: none;
   margin: 0 0 var(--space-2);
@@ -254,8 +222,6 @@
   color: var(--ink);
 }
 
-/* A REMOVED row's Actions cell (TYRE-93) stacks more than one form;
-   .fleet-row-form lays out each one, this only stacks them. */
 .tyres-row-actions {
   display: flex;
   flex-direction: column;
@@ -269,16 +235,10 @@
   gap: var(--space-4);
 }
 
-/* ------------------------------------------------- the rigs screen (TYRE-72) */
-
-/* The train's towed units, quieter than the motive that leads it. The
-   sequence device belongs to this one cell, so the weight difference is the
-   only thing styling here does; the text itself is pinned (RigList.tsx). */
 .rigs-towed {
   color: var(--ink-muted);
 }
 
-/* A section's heading between a page's cards, at a card title's size. */
 .fleet-section-title {
   margin: var(--space-2) 0 0;
   font-size: var(--type-title-3-size);
@@ -294,7 +254,6 @@
   color: var(--ink-secondary);
 }
 
-/* A single field that would stretch across a wide card. */
 .fleet-field-narrow {
   width: min(100%, 20rem);
 }
@@ -311,8 +270,6 @@
   font-weight: 700;
 }
 
-/* Two classes, so the descriptor keeps this width whichever sheet loads
-   first (docs/lessons.md, 2026-10-26). */
 .fleet-towed .tr-input {
   flex: 0 1 12rem;
 }
@@ -334,7 +291,6 @@
   margin: 0;
 }
 
-/* TYRE-152: a shelf's refusal line, its Retry beside the words. */
 .fleet-photo-line {
   display: flex;
   flex-wrap: wrap;

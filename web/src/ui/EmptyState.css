@@ -1,6 +1,3 @@
-/* A centred glyph, title, line and action where a list or table has
-   nothing to show. */
-
 .tr-empty {
   display: grid;
   justify-items: center;

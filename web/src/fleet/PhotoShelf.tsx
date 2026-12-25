@@ -6,15 +6,10 @@ import "./fleet.css";
 
 export interface ShelfPhoto {
   id: string;
-  // What it shows, "Position 3"; names the thumbnail and the viewer.
   caption: string;
-  // When, already in the tenant's timezone (rule 6).
   meta?: string;
 }
 
-// The office's photographs on Tread's gallery (TYRE-152, spec D8). Mounted
-// only where they are to be seen, since mounting fetches every one; those
-// still loading or refused are counted in words beside the ones shown.
 export function PhotoShelf({ photos }: { photos: readonly ShelfPhoto[] }) {
   const { sources, loading, failed, retry } = usePhotoSources(
     photos.map((p) => p.id),
@@ -33,7 +28,6 @@ export function PhotoShelf({ photos }: { photos: readonly ShelfPhoto[] }) {
       )}
       {failed > 0 && (
         <div className="fleet-photo-line">
-          {/* The alert holds the words only, so Retry is not read into it. */}
           <p className="fleet-hint" role="alert">
             {`${plural(failed, "photo", "photos")} could not be loaded.`}
           </p>

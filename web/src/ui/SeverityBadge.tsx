@@ -20,15 +20,10 @@ const SEVERITY: Record<Severity, { icon: IconGlyph; tone: string }> = {
 export interface SeverityBadgeProps extends HTMLAttributes<HTMLSpanElement> {
   severity: Severity;
   size?: "sm" | "md";
-  // Appended to the word, as in "Critical 4".
   count?: number;
-  // The severity's words are the caller's, from severityLabel in
-  // src/domain/vocabulary.ts and nowhere else (TYRE-270).
   label: string;
 }
 
-// A glyph per severity as well as its colour, so the badge reads in
-// greyscale and to a colour-blind reader (NFR-USE-009).
 export function SeverityBadge({
   severity,
   size = "sm",

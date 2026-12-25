@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -6,8 +5,6 @@ import { describe, expect, it } from "vitest";
 
 import { themes } from "../src/theme/tokens";
 
-// TYRE-154: the manifest and icons are static files. The tests live here, not
-// in src/, because the app's tsconfig has no node types to read public/.
 const PUBLIC = resolve(import.meta.dirname, "../public");
 const INDEX = resolve(import.meta.dirname, "../index.html");
 const read = (path: string) => readFileSync(resolve(PUBLIC, path));
@@ -89,8 +86,6 @@ describe("the web-app manifest", () => {
     expect(doc.title).toBe("Tyre Track");
   });
 
-  // WCAG 1.4.4: the double-tap fix (TYRE-460) is touch-action, never a
-  // viewport that turns zoom off.
   it("keeps pinch zoom: the viewport sets no maximum-scale or user-scalable (TYRE-460, WCAG 1.4.4)", () => {
     const doc = new DOMParser().parseFromString(readFileSync(INDEX, "utf8"), "text/html");
     expect(doc.querySelector('meta[name="viewport"]')?.getAttribute("content")).toBe(
@@ -98,8 +93,6 @@ describe("the web-app manifest", () => {
     );
   });
 
-  // A browser asks for /favicon.ico only when no link names an icon
-  // (https://html.spec.whatwg.org/multipage/links.html#rel-icon).
   it("names the 192 pixel icon, so no page load asks for /favicon.ico", () => {
     const doc = new DOMParser().parseFromString(readFileSync(INDEX, "utf8"), "text/html");
     const icon = doc.querySelector('link[rel="icon"]');

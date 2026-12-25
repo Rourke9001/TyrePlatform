@@ -11,7 +11,6 @@ export interface SegmentedOption {
 }
 
 export interface SegmentedControlProps extends Omit<HTMLAttributes<HTMLDivElement>, "onChange"> {
-  // The group's accessible name.
   label: string;
   options: readonly SegmentedOption[];
   value: string;
@@ -26,9 +25,6 @@ function step(key: string): number {
   return 0;
 }
 
-// A radio group, so it is one tab stop and the arrows move the choice
-// (WAI-ARIA radio group). With no option matching the value, the first
-// option holds the tab stop, so the group is never skipped by Tab.
 export function SegmentedControl({
   label,
   options,
@@ -43,8 +39,6 @@ export function SegmentedControl({
   const selected = options.findIndex((o) => o.value === value);
   const stop = selected === -1 ? 0 : selected;
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    // Alt+Left is the browser's back, and Ctrl, Cmd and Shift arrows belong
-    // to the browser and the screen reader, so a modified arrow passes by.
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const d = step(event.key);
     if (d === 0) return;

@@ -13,12 +13,6 @@ import {
   type HeldState,
 } from "./installOffer";
 
-// Read when the hint would otherwise show, never earlier. A draft, an outbox
-// entry or a photograph held on this phone hides the hint, whoever captured
-// it: an installed iOS app has its own storage, so installing now would
-// strand it (TYRE-154, U243, TYRE-152). A failed read hides it too. The
-// effect keeps no "already read" guard: StrictMode runs it twice in dev, and
-// a guard would drop the first answer and block the second.
 function useHeldWork(enabled: boolean): HeldState {
   const [held, setHeld] = useState<HeldState>("unknown");
   useEffect(() => {
@@ -50,7 +44,6 @@ export function InstallHint({ focusAfter }: { focusAfter: RefObject<HTMLElement 
   const form = installForm(device, { prompt, dismissed, held });
   if (form === null) return null;
 
-  // Focus moves before the hint goes, so it never falls to the body.
   const done = (act: () => void) => () => {
     focusAfter.current?.focus();
     act();

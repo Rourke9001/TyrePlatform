@@ -15,9 +15,6 @@ import { InstallHint } from "./InstallHint";
 import { TaskLink, TaskLinks } from "./TaskLink";
 import "./driver.css";
 
-// The draft held on this phone, read once per visit as InstallHint reads
-// held work. A failed read is no draft: the task rows still resume a draft
-// for their own unit (TYRE-319 spec, section 5).
 function useHeldDraft(): HeldDraft | null | "reading" {
   const [held, setHeld] = useState<HeldDraft | null | "reading">("reading");
   useEffect(() => {
@@ -37,18 +34,12 @@ function useHeldDraft(): HeldDraft | null | "reading" {
   return held;
 }
 
-// Renders inside Chrome's frame (shell/Chrome.tsx), AppShell or DriverShell,
-// which owns the banner and main, so it has neither of its own.
 export function DriverHome() {
   const tasks = useMyTasks();
   const trip = useMyTrip();
   const held = useHeldDraft();
   const actor = useActor();
   const heading = useRef<HTMLHeadingElement>(null);
-  // Read on each visit, as the capture screens hold theirs, so the heading
-  // does not change under the driver while they read it, and again when they
-  // come back to the page, which a phone may have held open overnight
-  // (CR-10).
   const [mountedAt, setMountedAt] = useState(() => Date.now());
   useEffect(() => {
     const back = () => {
@@ -63,22 +54,14 @@ export function DriverHome() {
   }, []);
   const zone = actor?.timezone ?? "UTC";
   const view = homeView(tasks.data, trip.data);
-  // A failure is read only with no data, as CaptureFlow reads one: a list in
-  // hand outlives a failed refresh, with a notice (TYRE-334).
   const tasksFailed = tasks.isError && tasks.data === undefined;
   const tripFailed = trip.isError && trip.data === undefined;
-  // The task rows wait on the local draft read, so the held draft never
-  // moves a task once the list has painted (Lead's call 14).
   const reading = held === "reading";
-  // Another driver's draft gets no row: capture says who must finish it.
   const carry = !reading && held !== null && mayCarry(held, stampSubject()) ? held : null;
   const open = carry === null ? null : openOnPhone(carry);
 
   return (
     <section className="tr-stack driver-home" aria-labelledby="today-heading">
-      {/* The heading stays outside the loading and error branches: a view
-          that loses its title while fetching leaves a screen reader with
-          nothing to announce, and a test with nothing to find. */}
       <div>
         <p className="driver-home__eyebrow">{formatTenantDayLong(mountedAt, zone)}</p>
         <h1 id="today-heading" ref={heading} tabIndex={-1} className="driver-home__title">
@@ -131,8 +114,6 @@ export function DriverHome() {
         <Card title="Your trip" padding="none">
           <ul className="tr-list driver-home__list">
             {view.trip.map((u) => {
-              // A unit with nothing due is named, not linked, since a scoped
-              // capture starts only from a task (TYRE-319, U143).
               if (u.due.length === 0) {
                 return (
                   <li key={u.vehicleId}>
@@ -159,12 +140,8 @@ export function DriverHome() {
 
       {!reading && view.notOnTrip && <p className="driver-home__note">You are not on a trip.</p>}
 
-      {/* The last block, and only once the lists are in, so it never moves a
-          task or slides under a thumb (TYRE-154, U243). */}
       {!tasks.isPending && !trip.isPending && !reading && <InstallHint focusAfter={heading} />}
 
-      {/* U287 item 1: the way back to the held inspection, whether or not
-          its task is still listed, at the thumb. */}
       {carry && open && (
         <div className="driver-home__foot">
           <Button to={draftPath(carry)} variant="primary" size="glove" block>

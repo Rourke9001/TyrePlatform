@@ -10,8 +10,6 @@
   color: var(--ink);
 }
 
-/* Text a driver reads, so it holds IR-UI-005's 7:1, which --ink-muted
-   does not on the canvas (captureContrast.test.ts, TYRE-448). */
 .tr-damage__optional {
   font-weight: 400;
   color: var(--ink-secondary);

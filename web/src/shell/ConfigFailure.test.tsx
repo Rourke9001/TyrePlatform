@@ -27,9 +27,6 @@ describe("ConfigFailure", () => {
     expect(button).toHaveAttribute("aria-disabled", "true");
   });
 
-  // NFR-USE-004: Try again's floor reads --target-min, which reaches this
-  // screen from the stylesheet main.tsx installs before boot, never from a
-  // value ConfigFailure writes on the root.
   it("renders on the installed token stylesheet", () => {
     document.documentElement.style.removeProperty("--target-min");
     installThemeStyle();

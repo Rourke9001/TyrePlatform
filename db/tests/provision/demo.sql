@@ -1,10 +1,3 @@
--- The demonstration tenant as db/seeds/demo_tenant.sql loads it on
--- tyre_demo (OR-TRN-003, U92, U116; TYRE-374). Runs as postgres; the
--- figures are read under app_login so RLS binds them. Each block raises
--- FAIL D<n>. It takes the six sign-in variables the load was given
--- (demo_admin_subject, demo_admin_email and the same for driver and
--- controller), and copies them into settings, since psql does not
--- interpolate inside a dollar-quoted body.
 \set ON_ERROR_STOP on
 \o /dev/null
 SELECT set_config('demo.admin_subject', :'demo_admin_subject', false), set_config('demo.admin_email', :'demo_admin_email', false),
@@ -12,10 +5,6 @@ SELECT set_config('demo.admin_subject', :'demo_admin_subject', false), set_confi
        set_config('demo.controller_subject', :'demo_controller_subject', false), set_config('demo.controller_email', :'demo_controller_email', false);
 \o
 
--- 1. One tenant, under the fixture's id and the demonstration names, loaded
--- ACTIVE with its horizon at the load date where the fleet is. The load ran
--- in an earlier session, so its date is either this session's or, across the
--- fleet's midnight, the one before.
 DO $$
 DECLARE
   r record;
@@ -35,9 +24,6 @@ BEGIN
   END IF;
 END $$;
 
--- 2. Nothing names the client, and only the three demo sign-ins can sign in
--- (TYRE-510, Lead's call 6): no branding row, no consent record (U138), the
--- demonstration counter prefix, and only Demo Driver scoped to a depot.
 DO $$
 DECLARE
   got text;
@@ -72,8 +58,6 @@ BEGIN
   END IF;
 END $$;
 
--- 3 and 4. Every number kept: the same exceptions and value at risk the
--- suite pins on the local fixture (004_tests.sql 59b and 59d).
 BEGIN;
 SET LOCAL ROLE app_login;
 DO $$
@@ -101,8 +85,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- 5. The units grouped as the owner chose (TYRE-510, Product questions 3);
--- D3 and D4 left unchanged prove grouping moves no figure.
 DO $$
 DECLARE
   got text;
@@ -121,9 +103,6 @@ BEGIN
   END IF;
 END $$;
 
--- 6. Every date moves by one whole number of days, so the latest sheet is two
--- days before the load day where the fleet is and no unit reads stale
--- (TYRE-510, FR-VAL-021).
 DO $$
 DECLARE
   t app.tenant;
@@ -177,8 +156,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- 7. A store and a retreader beside the fixture's depot, so a transfer and a
--- dispatch have somewhere to go (TYRE-510, c14629).
 DO $$
 DECLARE
   got text;
@@ -189,9 +166,6 @@ BEGIN
   END IF;
 END $$;
 
--- 8. A 7-day schedule per unit and one open task citing it: the horse's due
--- today, LINK6's three days back and LINK12's in four, each due at the last
--- microsecond of its day where the fleet is (TYRE-510, FR-CFG-017; 000038).
 DO $$
 DECLARE
   h date;
@@ -241,14 +215,10 @@ DECLARE
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
   SELECT history_horizon, timezone INTO STRICT h, tz FROM app.tenant;
-  -- The nightly generator adds no task on top of the loaded ones (TYRE-510,
-  -- Lead's call 3).
   n := app.generate_inspection_tasks(app.tenant_today(tz));
   IF n <> 0 THEN
     RAISE EXCEPTION 'FAIL D8: the generator added % tasks', n;
   END IF;
-  -- The horse's task reads overdue only once the tenant's day has ended, so
-  -- a check run after midnight still holds.
   SELECT string_agg(v.fleet_number || ':' || k.overdue, ',' ORDER BY v.fleet_number)
     INTO got
     FROM app.v_inspection_task k JOIN app.vehicle v ON v.tenant_id = k.tenant_id AND v.id = k.vehicle_id;
@@ -262,8 +232,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- 9. The 19/11/9 set raised as records, as 003_seed_fixture.sql raises the
--- fixture tenants' (TYRE-510, TYRE-243).
 DO $$
 DECLARE
   total int;
@@ -280,9 +248,6 @@ BEGIN
   END IF;
 END $$;
 
--- 10. Melusi's trip on the horse ends at the load instant and Demo Driver's
--- opens then on the horse's rig, because U148 would refuse app.start_trip
--- after the load (TYRE-510, Lead's call 7).
 DO $$
 DECLARE
   driver uuid;
@@ -321,7 +286,6 @@ BEGIN
   END IF;
 END $$;
 
--- U148 then holds Demo Driver's next trip on the horse's due tasks.
 BEGIN;
 SET LOCAL ROLE app_login;
 DO $$

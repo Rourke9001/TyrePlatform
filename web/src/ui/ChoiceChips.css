@@ -1,7 +1,3 @@
-/* Chips wrap onto as many lines as they need; each is a 44px target, or
-   56px for gloves (NFR-USE-004). The chosen chip carries a check as well
-   as colour (NFR-USE-009). */
-
 .tr-chips {
   display: flex;
   flex-wrap: wrap;

@@ -7,16 +7,13 @@ import "./Tabs.css";
 export interface TabItem {
   value: string;
   label: string;
-  // The tab's own id, and the id of the TabPanel it shows.
   id: string;
   panelId: string;
   count?: number;
-  // Shows a count above zero as a critical pill; the label carries the word.
   critical?: boolean;
 }
 
 export interface TabsProps extends Omit<HTMLAttributes<HTMLDivElement>, "onChange"> {
-  // The accessible name of the tab list.
   label: string;
   items: TabItem[];
   value: string;
@@ -30,8 +27,6 @@ const MOVES: Partial<Record<string, (at: number, last: number) => number>> = {
   End: (_at, last) => last,
 };
 
-// WAI-ARIA's tabs pattern with automatic activation: one tab stop, the
-// arrows, Home and End move and select at once, and Tab goes on to the panel.
 export function Tabs({
   label,
   items,
@@ -42,7 +37,6 @@ export function Tabs({
   ...rest
 }: TabsProps) {
   const list = useRef<HTMLDivElement>(null);
-  // A value no tab holds still leaves one tab stop, the first.
   const stop = Math.max(
     items.findIndex((t) => t.value === value),
     0,
@@ -50,7 +44,6 @@ export function Tabs({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     callerKeyDown?.(event);
     if (event.defaultPrevented) return;
-    // A modified key is the browser's, as SegmentedControl's comment says.
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const move = MOVES[event.key];
     if (move === undefined || items.length === 0) return;

@@ -1,12 +1,6 @@
 import { apiGet } from "./client";
 import type { Money } from "./money";
 
-// Wire shapes of the B7.2 analytics routes, field for field from the Go
-// structs. Money is the brand so house/money-stays-string can see every
-// money field (U31, U37).
-
-// A code is a string, not a union: the server owns the vocabulary, so an
-// unknown code degrades rather than breaking on deploy order (me.ts).
 export interface Scope {
   level: string;
   depotCount: number;
@@ -16,8 +10,6 @@ export interface Scope {
 export interface AtRiskClass {
   tyreCount: number;
   actualCount: number;
-  // AUDIT nests inside this count (spec D4, U27); the hero says "of which
-  // N audit" from auditCount and never subtracts.
   estimatedOrAuditCount: number;
   auditCount: number;
   unvaluedCount: number;
@@ -30,8 +22,6 @@ export interface ValueAtRisk {
   spare: AtRiskClass;
 }
 
-// The estate's casing partitions are disjoint (U27): four counts that sum
-// to tyreCount, unlike AtRiskClass's nested pair.
 export interface EstateRow {
   level: string;
   keyName: string | null;
@@ -97,8 +87,6 @@ export interface InflationBand {
   unclassifiedCount: number;
 }
 
-// from and to are null only beside an unavailable reason (TENANT_ONLY,
-// NO_WINDOW); a configured window always carries both (analytics.go).
 export interface InflationCompliance {
   from: string | null;
   to: string | null;
@@ -107,8 +95,6 @@ export interface InflationCompliance {
   bands: InflationBand[];
 }
 
-// bandLabel is typed and never rendered: the view labels a band from its
-// bounds (U40, dashboard/dashboard.view.ts).
 export interface TreadBand {
   bandOrdinal: number;
   lowerMm: number;
@@ -144,9 +130,6 @@ export interface DashboardBody {
   belowThreshold: BelowThreshold;
   units: UnitStatusSummary;
   overdueTasks: number;
-  // FR-EXC-029: the pending rig reports and tyre reports together. The
-  // wire name serves a web and an API from different releases (spec, Lead's
-  // call 24).
   pendingCompositionReports: number;
   inflationCompliance: InflationCompliance;
   treadDistribution: TreadBand[];
@@ -160,8 +143,6 @@ export interface DashboardParams {
   to?: string;
 }
 
-// One stored exception record (TYRE-243 D7). Instants are UTC strings the
-// page shows in the tenant's zone (rule 6).
 export interface ExceptionRow {
   id: string;
   ruleCode: string;
@@ -184,8 +165,6 @@ export interface ExceptionRow {
   displayCode: string | null;
   inspectionId: string;
   observedAt: string;
-  // FR-TYR-017: days since observedAt in the tenant's calendar, counted by
-  // the server (app.tenant_days_since).
   observedAgeDays: number;
   measureMm: number | null;
   measurePct: number | null;
@@ -227,8 +206,6 @@ export interface TyreAtRisk {
   removalThresholdMm: number;
   treadSource: string;
   readAt: string | null;
-  // FR-TYR-017: days since readAt in the tenant's calendar; null when
-  // readAt is.
   treadAgeDays: number | null;
   casingValue: Money | null;
   casingBasis: string;
@@ -262,8 +239,6 @@ export interface SparesBody {
   spares: SpareRow[];
 }
 
-// Only set parameters are sent: the API 400s on from without to, and
-// refuses an empty uuid, so absence is how a request says "all" (U52).
 function query(params: Record<string, string | boolean | undefined>): string {
   const pairs = Object.entries(params)
     .filter(

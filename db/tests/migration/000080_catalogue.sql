@@ -1,7 +1,3 @@
--- What 000080 changes in the catalogue, one sorted line per fact, read as
--- postgres with -At (TYRE-322 R1, scripts/provision-tenant.test.sh step 17).
--- Read at 79 before the up and again after the down, the two must match. A
--- fact with no row prints absent, so a dropped object shows in the diff.
 SELECT line FROM (
   SELECT format('function app.queue_odometer_writers() %s', COALESCE((
            SELECT format('owner=%s definer=%s config=%s src=%s',

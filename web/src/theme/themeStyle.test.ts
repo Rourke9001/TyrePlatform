@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { installThemeStyle } from "./themeStyle";
 import { themeCss } from "./tokens";
 
-// A fresh document per case, so a style left by another test cannot make a
-// second install look idempotent.
 function blank(): Document {
   return document.implementation.createHTMLDocument("t");
 }

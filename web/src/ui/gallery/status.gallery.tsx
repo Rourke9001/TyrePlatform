@@ -10,7 +10,6 @@ import { StatusBadge } from "../StatusBadge";
 import { SyncStatus } from "../SyncStatus";
 import type { GallerySection } from "./types";
 
-// Rule 5: the condition words are the caller's; these are capture's.
 export const section: GallerySection = {
   id: "status",
   title: "Status: badges, banners, sync, empty and loading",

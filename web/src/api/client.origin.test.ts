@@ -7,7 +7,6 @@ vi.mock("../auth/oidc", () => ({
   signOut: vi.fn(),
 }));
 
-// A production build's API origin, as config.json names it (ADR-0019).
 vi.mock("./runtimeConfig", () => ({
   apiUrl: (path: string) => `https://api.example.test${path}`,
 }));

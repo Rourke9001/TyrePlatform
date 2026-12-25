@@ -1,7 +1,3 @@
--- What 000076's up gives the planted tenants, read as postgres at 76
--- (TYRE-448, scripts/provision-tenant.test.sh step 17): a tenant's own list
--- kept, a configured tenant without one given the default at -infinity, and
--- a tenant with no configuration left alone.
 DO $$
 DECLARE got text;
 BEGIN

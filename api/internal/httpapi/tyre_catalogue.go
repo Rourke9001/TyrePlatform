@@ -12,16 +12,12 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// platformCatalogueId names the platform entry a row was seeded from, and is
-// null for a row added for this fleet (FR-CFG-005).
 type catalogueEntryJSON struct {
 	ID                  uuid.UUID  `json:"id"`
 	Name                string     `json:"name"`
 	PlatformCatalogueID *uuid.UUID `json:"platformCatalogueId"`
 }
 
-// brandId is null for a pattern no brand owns; appliesTo is NEW, RETREAD or
-// BOTH (FR-CFG-004), and the receive form offers only the first and last.
 type cataloguePatternJSON struct {
 	ID                  uuid.UUID  `json:"id"`
 	Name                string     `json:"name"`
@@ -36,14 +32,11 @@ type tyreCatalogueJSON struct {
 	Patterns []cataloguePatternJSON `json:"patterns"`
 }
 
-// listTyreCatalogue serves the receive form's pickers from the tenant's own
-// register (FR-CFG-001..004).
 func listTyreCatalogue(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		var out tyreCatalogueJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			// Who may read the catalogue is the receive spec's Q2.
 			if err := require(a, auth.ViewFleet); err != nil {
 				return err
 			}
@@ -58,17 +51,10 @@ func listTyreCatalogue(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// loadTyreCatalogue reads the tenant's active sizes, brands and patterns,
-// for the receive form's pickers and the fleet settings page alike. Active
-// rows only, in every list (the receive spec's Q4, owner, 12 Oct 2026, over
-// FR-CFG-007's deactivation).
 func loadTyreCatalogue(ctx context.Context, tx pgx.Tx) (tyreCatalogueJSON, error) {
 	var out tyreCatalogueJSON
 	var err error
 	if out.Sizes, err = loadCatalogueEntries(ctx, tx, "sizes",
-		// Length then name, as loadExceptions orders position codes
-		// (NFR-USE-012), is natural only among codes of one shape, so every
-		// consumer re-sorts by name.
 		`SELECT id, name, platform_catalogue_id FROM app.tyre_size WHERE active ORDER BY length(name), name`); err != nil {
 		return out, err
 	}
@@ -102,7 +88,6 @@ func loadCataloguePatterns(ctx context.Context, tx pgx.Tx) ([]cataloguePatternJS
 		SELECT p.id, p.name, p.brand_id, p.applies_to, p.platform_catalogue_id
 		  FROM app.tyre_pattern p
 		 WHERE p.active
-		   -- app.receive_tyres refuses a pattern whose brand is deactivated.
 		   AND (p.brand_id IS NULL
 		        OR EXISTS (SELECT 1 FROM app.tyre_brand b WHERE b.id = p.brand_id AND b.active))
 		 ORDER BY length(p.name), p.name`)

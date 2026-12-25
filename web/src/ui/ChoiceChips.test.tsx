@@ -45,7 +45,6 @@ describe("ChoiceChips", () => {
     expect(tabStops()).toEqual(["Uneven wear"]);
   });
 
-  // The same browser and screen reader keys SegmentedControl lets through.
   it("leaves an arrow with a modifier to the browser", () => {
     const onChange = vi.fn();
     render(<ChoiceChips label="Damage" options={options} value="bulge" onChange={onChange} />);

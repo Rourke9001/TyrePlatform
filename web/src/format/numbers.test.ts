@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { formatCount, formatMm, formatPct, plural, pluralWord } from "./numbers";
 
-// U55: the count is grouped; the noun is singular at exactly one.
 describe("plural and pluralWord", () => {
   it("says one of a thing at 1 and many at any other count", () => {
     expect(plural(1, "tyre", "tyres")).toBe("1 tyre");
@@ -16,7 +15,6 @@ describe("plural and pluralWord", () => {
 
 describe("formatCount, formatMm and formatPct", () => {
   it("groups thousands, always shows one decimal of tread and none of a percentage", () => {
-    // U55: a comma, as money groups.
     expect(formatCount(1234)).toBe("1,234");
     expect(formatCount(1234567)).toBe("1,234,567");
     expect(formatCount(0)).toBe("0");

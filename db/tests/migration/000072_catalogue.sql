@@ -1,9 +1,3 @@
--- What 000072 changes in the catalogue, one sorted line per fact, read as
--- postgres with -At (TYRE-286, scripts/provision-tenant.test.sh step 17).
--- Read at 71 before the up and again after the down, the two must match. A
--- fact with no row prints absent, so a dropped object shows in the diff.
--- The column is read by name, never by attnum: the down restores it last in
--- the table (spec, lead's call 18).
 SELECT line FROM (
   SELECT format('view app.v_unit_tyres_fitted %s', COALESCE((
            SELECT format('options=%s def=%s acl=%s', c.reloptions, md5(pg_get_viewdef(c.oid)), c.relacl)

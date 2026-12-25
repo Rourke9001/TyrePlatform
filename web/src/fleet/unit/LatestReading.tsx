@@ -8,10 +8,6 @@ import { useUnitLabels } from "../../units/units";
 import type { PositionState } from "./condition.view";
 import { pressureText, readingCells } from "./inspection.view";
 
-// The selected position at the unit's latest inspection (TYRE-325 spec
-// section 3): its width-wise readings with the stored minimum marked
-// (CR-011, FR-RPT-015), its pressure against the day's target, its age and
-// its open exceptions, or why there is no reading to show.
 export function LatestReading({
   unitId,
   state,
@@ -47,9 +43,6 @@ export function LatestReading({
           {state.reading.treadsMm.length === 0 ? (
             <p className="unit-note">No tread entered.</p>
           ) : (
-            // No condition prop: a position's condition can come from a
-            // pressure or dual-mate rule, and tinting the tread mark with it
-            // would colour a good tread (NFR-USE-009).
             <TreadReadings {...readingCells(state.reading)} governingText="Lowest" />
           )}
           <p className="unit-latest-line">{pressureText(state.reading, units.pressure)}</p>

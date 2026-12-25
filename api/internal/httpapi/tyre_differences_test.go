@@ -14,8 +14,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// tyreDifferenceRow mirrors the handler's response shape, so a renamed JSON
-// tag fails here (observationRow's reasoning).
 type tyreDifferenceRow struct {
 	ID           string `json:"id"`
 	InspectionID string `json:"inspectionId"`
@@ -40,10 +38,6 @@ type tyreDifferenceRow struct {
 	Reports int `json:"reports"`
 }
 
-// plantTyreReport plants, in one transaction, a sheet of the depot
-// fixture's unit A naming its fitted tyre and the SERVER FR-INS-027 warning
-// the submit writes from tyre_differs (000076). The submit's own write is
-// suite section 92b's; planting lets a Go test choose the unit.
 func plantTyreReport(t *testing.T, ctx context.Context, admin *pgx.Conn, f depotFixture, driver uuid.UUID) uuid.UUID {
 	t.Helper()
 	tx, err := admin.Begin(ctx)
@@ -77,8 +71,6 @@ func listTyreDifferences(t *testing.T, h http.Handler, tenant, user uuid.UUID) [
 	return out
 }
 
-// Spec D2: a ViewFleet read of the pending reports, narrowed to the units the
-// actor can see by the reading's unit (FR-AUT-008).
 func TestTyreDifferencesList(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -123,8 +115,6 @@ func TestTyreDifferencesList(t *testing.T) {
 		get(t, h, "/api/tyre-differences", f.Tenant.String(), driver.String()).Code)
 }
 
-// Spec D2 and Lead's call 6: ManageAssets dismisses a report it can reach,
-// and the SQL function's refusals relay unchanged (Lead's call 16).
 func TestDismissTyreDifference(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

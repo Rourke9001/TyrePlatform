@@ -9,15 +9,9 @@ import { discardDraft } from "./photoQueue";
 import { mayCarry } from "./sendRules";
 import { inspectionEnded, writeFailed } from "./storageFaults";
 
-// TYRE-333: a draft that breaks the page locks the phone, since one draft
-// per phone means no other inspection can start (FR-OFF-014). It offers
-// only a draft this driver may carry (U104), and deletes the draft row only:
-// the outbox is never read or written.
 export function ErrorDiscard({ onDiscarded }: { onDiscarded: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [failed, setFailed] = useState(false);
-  // A navigation unmounts this while a read or a delete is in flight; the
-  // delete still lands, so only the screen's own follow-up is dropped.
   const dropped = useRef(false);
 
   useEffect(() => {
@@ -38,7 +32,6 @@ export function ErrorDiscard({ onDiscarded }: { onDiscarded: () => void }) {
 
   function discard(clientUuid: string) {
     void discardDraft(clientUuid)
-      // Ended in another window already, which is what the driver asked for.
       .catch((error: unknown) => {
         if (!(error instanceof InspectionEnded)) throw error;
       })

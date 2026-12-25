@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# What a cloud-mode gate checks before its first step (TYRE-497).
-# go: the Go that api/ selects is on api/go.mod's minor, since another minor
-# formats and vets differently (TYRE-379), and has the gofmt cloud mode runs
-# (Makefile, GOFMT).
-# env: the six database variables come from the environment, since cloud mode
-# defines no default for them (TYRE-497).
-# migrate: MIGRATE starts with its command word, which the provisioning test
-# takes alone (Makefile, PROVISION_MIGRATE; the spec's lead's call 13).
-# Builtins and go only: its tests run it on a PATH of stubs.
-# usage: bash scripts/cloud-preflight.sh <go|env|migrate>
 set -uo pipefail
 
 usage() {
@@ -52,26 +42,18 @@ check_go() {
     echo "cloud mode: go env GOROOT failed in api/; a failed toolchain download prints Go's own error above this line" >&2
     return 1
   fi
-  # lint's gofmt check would stop on the shell's own error; this names the path.
   if [ ! -x "$goroot/bin/gofmt" ]; then
     echo "cloud mode: no executable gofmt at $goroot/bin/gofmt, the toolchain Go selects in api/" >&2
     return 1
   fi
 }
 
-# check_env <name...>
 check_env() {
   local name value words i problems=0
   for name in "$@"; do
     value=${!name-}
-    # read takes the first line only, so a blank first line is caught below.
     read -ra words <<<"$value"
     i=0
-    # A command's first word follows its assignments. A TEST_* value is a URL
-    # the Go tests extend with a query string, so only postgres:// or
-    # postgresql:// serves, never a libpq keyword/value DSN (TYRE-487 B1), and
-    # the whole value is that one URL, since pgx reads anything around it as
-    # keyword/value too (TYRE-487 R6).
     case $name in
       TEST_*) ;;
       *)
@@ -107,10 +89,6 @@ check_migrate() {
     echo "cloud mode: MIGRATE starts with the assignment ${words[0]}, and the provisioning test runs its first word as the migrate binary. Start MIGRATE with the binary." >&2
     return 1
   fi
-  # The Makefile takes the first word alone and the test runs it unquoted:
-  # no tilde expansion, no quote removal, Make expands a $ in it as its own
-  # variable, and a wrapper would get -path=db/migrations as its own argument
-  # (TYRE-487 A1, R5).
   if [ "${#words[@]}" -gt 0 ] && { [[ "${words[0]}" == [~\'\"]* || "${words[0]}" == *'$'* ]] ||
     [[ "${words[0]##*/}" =~ ^(env|timeout|nice|nohup|command|sudo|exec)$ ]]; }; then
     echo "cloud mode: MIGRATE starts with ${words[0]}, and the provisioning test runs its first word as written, as the migrate binary. Start MIGRATE with the binary's path." >&2

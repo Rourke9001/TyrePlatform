@@ -5,12 +5,9 @@ import (
 
 	"github.com/google/uuid"
 
-	req "github.com/stretchr/testify/require" // aliased: see ratelimit_test.go
+	req "github.com/stretchr/testify/require"
 )
 
-// Every role that reaches the receipt routes (ManageAssets) also holds
-// ViewValuation, so the hidden branch runs only here, as
-// TestTyreJSONForProjectsMoneyByCapability's does (FR-AUT-005a).
 func TestEstimateJSONForHidesMoney(t *testing.T) {
 	row := &priceEstimateRow{typicalPrice: "4319.91", effectiveFrom: "2026-06-01", brandSpecific: true}
 

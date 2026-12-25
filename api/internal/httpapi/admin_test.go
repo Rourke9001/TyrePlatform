@@ -27,9 +27,6 @@ type axleConfigBody struct {
 	AxleCount int    `json:"axleCount"`
 }
 
-// The library a create form picks from. Gated on ManageAssets, the capability
-// that can act on the answer. So a driver is refused the list as well as the
-// write (FR-AUT-005 is about what may be asked for, not only what comes back).
 func TestAxleConfigurationsAreCapabilityGatedAndTenantScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -52,8 +49,6 @@ func TestAxleConfigurationsAreCapabilityGatedAndTenantScoped(t *testing.T) {
 	require.Equal(t, "HTTPTEST", configs[0].Code)
 	require.Equal(t, 2, configs[0].AxleCount)
 
-	// The other tenant's configuration is not reachable, and the refusal is
-	// emptiness rather than an error: RLS answers the question honestly.
 	otherAdmin := plantUser(t, ctx, admin, otherID, auth.RoleOrgAdmin)
 	rec = get(t, h, "/api/axle-configurations", otherID.String(), otherAdmin.String())
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -95,34 +90,25 @@ func TestCreateVehicle(t *testing.T) {
 			`"configurationId":"` + configID + `","unitKind":"HORSE"}`
 	}
 
-	// D8: the gate is ManageAssets, and a DRIVER does not hold it.
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	rec = post(t, h, "/api/vehicles", tenantID.String(), driver.String(), body("REFUSED-1"))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 
-	// The create itself, answering 201.
 	rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created createdVehicleBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 	require.Equal(t, "NEW-1", created.FleetNumber)
 	require.NotEmpty(t, created.ID)
-	// TYRE-180 F4b: the create answers GET /api/vehicles' row less its two
-	// tyres-fitted figures (fleetUnitJSON, ADR-0013 decision 9, TYRE-286), so
-	// a caller holding the response has the unit's own fields without a
-	// refetch.
 	require.NotNil(t, created.UnitKind)
 	require.Equal(t, "HORSE", *created.UnitKind)
 	require.Equal(t, "ACTIVE", created.Status)
 
-	// DR-013: created_by is stamped from the bound actor, without the handler
-	// naming it. app.current_actor_id() is the column's default.
 	var createdBy string
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT created_by FROM app.vehicle WHERE id = $1`, created.ID).Scan(&createdBy))
 	require.Equal(t, orgAdmin.String(), createdBy)
 
-	// FR-VEH-004 / DR-003, and the code a form branches on (ADR-0013).
 	rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
 	require.Equal(t, http.StatusConflict, rec.Code)
 	var refusal refusalBody
@@ -130,9 +116,6 @@ func TestCreateVehicle(t *testing.T) {
 	require.Equal(t, "fleet_number_taken", refusal.Code)
 	require.NotContains(t, rec.Body.String(), "vehicle_tenant_id_fleet_number_key")
 
-	// Shape refusals, each 422 and each naming its field. wantMessage is the
-	// bare field-plus-why text ADR-0013 puts on the wire, with no wrapping
-	// prefix.
 	for _, tt := range []struct{ name, payload, wantMessage string }{
 		{"no fleet number", `{"fleetNumber":"  ","configurationId":"` + configID + `","unitKind":"HORSE"}`, "fleetNumber is required"},
 		{"no unit kind", `{"fleetNumber":"X1","configurationId":"` + configID + `"}`, "unitKind is required"},
@@ -149,10 +132,6 @@ func TestCreateVehicle(t *testing.T) {
 		})
 	}
 
-	// A configuration that exists in another tenant is not a reference this
-	// tenant can make: the composite FK (tenant_id, configuration_id) checks
-	// below RLS, so the refusal is a foreign-key violation and not a leak of
-	// whether that id exists (000004, TYRE-29 class).
 	otherID, _ := plantTenantWithVehicle(t, ctx, admin, "createveh-other")
 	otherAdmin := plantUser(t, ctx, admin, otherID, auth.RoleOrgAdmin)
 	rec = get(t, h, "/api/axle-configurations", otherID.String(), otherAdmin.String())
@@ -162,21 +141,12 @@ func TestCreateVehicle(t *testing.T) {
 		`{"fleetNumber":"CROSS-1","configurationId":"`+otherConfigs[0].ID+`","unitKind":"HORSE"}`)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 
-	// The row carries the actor's tenant. This proves the handler binds it
-	// from the session. It does NOT prove the policy would refuse one that
-	// did not, because the handler never sends a tenant to be refused. That
-	// is TestWriteAimedAtAnotherTenantIsRefused's job, and this assertion
-	// must not be described as doing it.
 	var landedTenant string
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT tenant_id FROM app.vehicle WHERE id = $1`, created.ID).Scan(&landedTenant))
 	require.Equal(t, tenantID.String(), landedTenant)
 }
 
-// maxTextLen bounds runes, not bytes (TYRE-72 D7). Description is the
-// existing field that already runs through text(), and "ü" is two bytes in
-// UTF-8, so a byte-counting bound would refuse 200 of them well short of the
-// field's declared 200-character limit.
 func TestCreateVehicleDescriptionBoundedInRunes(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -224,33 +194,16 @@ func TestCreateVehicleDescriptionBoundedInRunes(t *testing.T) {
 	}
 }
 
-// The WITH CHECK half of tenant_isolation, which no test driven through a
-// handler can reach: every handler binds tenant_id from the session, so none
-// of them can produce the row this refuses. USING hides another tenant's
-// rows; WITH CHECK refuses a row aimed AT one, and only an insert that names
-// the other tenant exercises it.
 func TestWriteAimedAtAnotherTenantIsRefused(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantA, _ := plantTenantWithVehicle(t, ctx, admin, "withcheck-a")
 	tenantB, _ := plantTenantWithVehicle(t, ctx, admin, "withcheck-b")
 
-	// Tenant B's own configuration, so the row is valid in every way except
-	// the one under test. Borrowing tenant A's would fail the composite FK
-	// even with the policy gone, and a test that cannot distinguish the two
-	// refusals proves neither.
 	var configB uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT id FROM app.axle_configuration WHERE tenant_id = $1`, tenantB).Scan(&configB))
 
-	// created_by is stamped explicitly rather than left to its
-	// app.current_actor_id() default (000017, DR-013): the default would
-	// resolve to userA, and vehicle_created_by_fkey's own composite FK
-	// (tenant_id, created_by) would then refuse this row on a foreign-key
-	// violation whether or not tenant_isolation's WITH CHECK is even
-	// evaluated, which would prove nothing about the policy under test.
-	// userB is a real row in tenant B, so this is the one field that differs
-	// from a genuine tenant-B insert being the tenant_id smuggled in above.
 	userA := plantUser(t, ctx, admin, tenantA, auth.RoleOrgAdmin)
 	userB := plantUser(t, ctx, admin, tenantB, auth.RoleOrgAdmin)
 	err := s.InActorTx(ctx, store.ActorKey{TenantID: tenantA, UserID: userA}, func(tx pgx.Tx, _ auth.Actor) error {
@@ -264,11 +217,7 @@ func TestWriteAimedAtAnotherTenantIsRefused(t *testing.T) {
 
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
-	// 42501 is insufficient_privilege, which is how a row-level security
-	// policy refuses a write it will not admit.
 	require.Equal(t, "42501", pgErr.Code)
-	// By name: the table is audited, and audit_log's policy answers 42501
-	// too (docs/lessons.md 2026-09-08).
 	require.Contains(t, pgErr.Message, `row-level security policy for table "vehicle"`)
 
 	var landed int
@@ -297,8 +246,6 @@ func TestCreateUser(t *testing.T) {
 	body := `{"email":"` + email + `","displayName":"New Driver",` +
 		`"staffNumber":"SBX-9001","role":"DRIVER"}`
 
-	// D9: a TECHNICIAN may not create any user, but a CONTROLLER may create a
-	// DRIVER through InviteDriver. ManageUsers remains ORG_ADMIN's alone.
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	rec := post(t, h, "/api/users", tenantID.String(), technician.String(), body)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
@@ -311,8 +258,6 @@ func TestCreateUser(t *testing.T) {
 	require.Equal(t, "DRIVER", created.Role)
 	require.True(t, created.Active, "a created user is active; leaving is active=false and is not built here")
 
-	// D10: the rehire branch this handler builds needs to know which conflict
-	// it hit, which is why this is not a generic conflict.
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), body)
 	require.Equal(t, http.StatusConflict, rec.Code)
 	var ref refusalBody
@@ -320,9 +265,6 @@ func TestCreateUser(t *testing.T) {
 	require.Equal(t, "email_taken", ref.Code)
 	require.NotContains(t, rec.Body.String(), "app_user_tenant_email_key")
 
-	// ADR-0011: platform staff are never the subject of a tenant-scoped
-	// request any more than they are its actor. Refused as an invalid role,
-	// not left to platform_admin_has_no_tenant to catch.
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(),
 		`{"email":"pa-`+uuid.NewString()[:8]+`@example.invalid","displayName":"No","role":"PLATFORM_ADMIN"}`)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
@@ -344,27 +286,12 @@ func TestCreateUser(t *testing.T) {
 		})
 	}
 
-	// The row carries the actor's tenant, which proves the handler binds it
-	// from the session. The policy's refusal of a row aimed elsewhere is a
-	// different property, proven by
-	// TestWriteAimedAtAnotherTenantIsRefused_AppUser, which issues the insert
-	// a handler cannot.
 	var landedTenant string
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT tenant_id FROM app.app_user WHERE id = $1`, created.ID).Scan(&landedTenant))
 	require.Equal(t, tenantID.String(), landedTenant)
 }
 
-// The WITH CHECK half of tenant_isolation. See
-// TestWriteAimedAtAnotherTenantIsRefused for what this proves and why no
-// handler-driven test can reach it any other way.
-//
-// app.app_user.created_by is a self-referencing column with its own composite
-// FK (tenant_id, created_by) REFERENCES app.app_user (tenant_id, id). If
-// created_by is left at its default app.current_actor_id(), a row that
-// smuggles in another tenant's tenant_id will fail on that FK, not on the RLS
-// policy (000017, DR-013). To prove the policy fires, created_by must be
-// stamped explicitly with a real user from the TARGET tenant.
 func TestWriteAimedAtAnotherTenantIsRefused_AppUser(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -384,11 +311,7 @@ func TestWriteAimedAtAnotherTenantIsRefused_AppUser(t *testing.T) {
 
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
-	// 42501 is insufficient_privilege, which is how a row-level security
-	// policy refuses a write it will not admit.
 	require.Equal(t, "42501", pgErr.Code)
-	// By name: the table is audited, and audit_log's policy answers 42501
-	// too (docs/lessons.md 2026-09-08).
 	require.Contains(t, pgErr.Message, `row-level security policy for table "app_user"`)
 
 	var landed int
@@ -397,8 +320,6 @@ func TestWriteAimedAtAnotherTenantIsRefused_AppUser(t *testing.T) {
 	require.Zero(t, landed)
 }
 
-// A trip or a nomination is how a driver reaches a unit (FR-AUT-005 as
-// amended), so vehicle_driver has no route that writes or reads it.
 func TestAssignRoutesAreGone(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -417,10 +338,6 @@ func TestAssignRoutesAreGone(t *testing.T) {
 	require.Zero(t, n)
 }
 
-// D9: the invite is narrowed by capability and not by role name, so the test
-// asserts the pairing of actor and requested role rather than the actor alone.
-// A CONTROLLER creating an ORG_ADMIN is the privilege-escalation path the
-// decision exists to close, and it is the case worth failing loudly.
 func TestTieredInvite(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -455,10 +372,6 @@ func TestTieredInvite(t *testing.T) {
 			if tt.want != http.StatusCreated {
 				return
 			}
-			// A status alone cannot see a wrong parameter binding. Resolve
-			// the id the response names through the admin connection and hold
-			// the landed row to the requested role and the actor's tenant
-			// (D9; rule 1's write half).
 			var created userBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 			var landedRole, landedTenant string
@@ -471,12 +384,6 @@ func TestTieredInvite(t *testing.T) {
 	}
 }
 
-// D9's other edge, recorded as intentional on TYRE-83's PR: an actor holding
-// only InviteDriver may reactivate a former ORG_ADMIN, because mayCreateRole
-// bounds the REQUESTED role and the reactivate UPDATE's role = $4 makes the
-// row match it, a demotion to DRIVER, never an escalation. This is the test
-// that catches a later edit reordering mayCreateRole or dropping role = $4,
-// either of which would hand a controller a live ORG_ADMIN (TYRE-95).
 func TestInviteDriverReactivateDemotesAnOrgAdmin(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -490,8 +397,6 @@ func TestInviteDriverReactivateDemotesAnOrgAdmin(t *testing.T) {
 		 VALUES ($1, $2, 'Former Admin', 'ORG_ADMIN', false) RETURNING id`,
 		tenantID, email).Scan(&former))
 
-	// A CONTROLLER holds InviteDriver and not ManageUsers, so DRIVER is the
-	// only role this request could name and survive mayCreateRole.
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	rec := post(t, h, "/api/users", tenantID.String(), controller.String(),
 		fmt.Sprintf(`{"email":%q,"displayName":"Former Admin","role":"DRIVER","reactivate":true}`, email))
@@ -500,9 +405,6 @@ func TestInviteDriverReactivateDemotesAnOrgAdmin(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &again))
 	require.Equal(t, former.String(), again.ID, "a rehire is the same person, not a new row")
 
-	// Through the admin connection, not the response body: the row itself
-	// carries the demoted role, so a handler that echoed the request without
-	// binding role = $4 could not pass.
 	var landedRole string
 	var landedActive bool
 	require.NoError(t, admin.QueryRow(ctx,
@@ -512,10 +414,6 @@ func TestInviteDriverReactivateDemotesAnOrgAdmin(t *testing.T) {
 	require.True(t, landedActive)
 }
 
-// D10: leaving a company is active = false, never a delete, so a rehire meets
-// a unique constraint that spans inactive rows. The refusal has to say which
-// collision it is, or the screen can only offer "that email is taken" to an
-// admin whose next action is to reactivate the person.
 func TestReactivateAnInactiveUser(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -534,7 +432,6 @@ func TestReactivateAnInactiveUser(t *testing.T) {
 	require.NotNil(t, first.StaffNumber)
 	require.Equal(t, "BAC-4471", *first.StaffNumber)
 
-	// An active collision stays email_taken: there is nothing to reactivate.
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), create)
 	require.Equal(t, http.StatusConflict, rec.Code)
 	require.Equal(t, "email_taken", errorCode(t, rec))
@@ -542,18 +439,10 @@ func TestReactivateAnInactiveUser(t *testing.T) {
 	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, first.ID)
 	require.NoError(t, err)
 
-	// Now the same request is a rehire, and must say so rather than repeat
-	// the sentence that tells the admin to pick another address.
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), create)
 	require.Equal(t, http.StatusConflict, rec.Code)
 	require.Equal(t, "email_inactive", errorCode(t, rec))
 
-	// The same request carrying the admin's answer reactivates in place: the
-	// id is the original person's, so their inspection history stays theirs
-	// (FR-VEH-008). It omits staffNumber, the way the reactivate form does.
-	// Absence must not wipe FR-AUT-022's identifier. 200, not 201: nobody
-	// new exists, and an integration counting 201s must not count a person
-	// who has been on the fleet for years (TYRE-95).
 	reactivate := fmt.Sprintf(
 		`{"email":%q,"displayName":"Thandi Returned","role":"DRIVER","reactivate":true}`, email)
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), reactivate)
@@ -566,18 +455,11 @@ func TestReactivateAnInactiveUser(t *testing.T) {
 	require.NotNil(t, again.StaffNumber, "a rehire that omits staffNumber must not clear it")
 	require.Equal(t, "BAC-4471", *again.StaffNumber, "the returning employee's identifier survives")
 
-	// And reactivating what is already active is not a silent no-op.
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), reactivate)
 	require.Equal(t, http.StatusConflict, rec.Code)
 	require.Equal(t, "email_taken", errorCode(t, rec))
 }
 
-// FR-AUT-022, D2: 000019's partial index permits a second active user to
-// reuse a staff number once no active member holds it, so a rehire that
-// preserves the returning employee's number (admin.go's COALESCE) can
-// collide with a reuse that happened while they were away. The refusal must
-// name which collision this is, or the admin only sees a bare conflict with
-// no way to tell it apart from any other.
 func TestReactivateCollidesWithReusedStaffNumber(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -596,14 +478,11 @@ func TestReactivateCollidesWithReusedStaffNumber(t *testing.T) {
 	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, alice.ID)
 	require.NoError(t, err)
 
-	// Legitimate under D2: Alice is inactive, so Bob may hold her old number.
 	bobEmail := "bob-" + uuid.NewString()[:8] + "@example.invalid"
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(),
 		fmt.Sprintf(`{"email":%q,"displayName":"Bob","role":"DRIVER","staffNumber":"SBX-100"}`, bobEmail))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	// Alice returns. The reactivate omits staffNumber, so admin.go's COALESCE
-	// preserves SBX-100, which Bob now legitimately, and actively, holds.
 	reactivate := fmt.Sprintf(
 		`{"email":%q,"displayName":"Alice Returned","role":"DRIVER","reactivate":true}`, aliceEmail)
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), reactivate)
@@ -612,16 +491,6 @@ func TestReactivateCollidesWithReusedStaffNumber(t *testing.T) {
 	require.NotContains(t, rec.Body.String(), "one_active_staff_number_per_tenant")
 }
 
-// An email that exists only in another tenant is invisible under
-// tenant_isolation's USING half, so the classification SELECT finds nothing
-// and a reactivate is refused as having nothing to restore (TYRE-95),
-// identically to an address no tenant holds at all, which is the non-leak
-// property this test guards: the refusal must not tell my admin whether the
-// address lives elsewhere. The other tenant's row stays untouched and no row
-// is minted in mine, both proven through the admin connection. WITH CHECK is
-// not exercised here, because an UPDATE matching no rows never reaches it;
-// that half of the policy is already proven by
-// TestWriteAimedAtAnotherTenantIsRefused_AppUser's INSERT.
 func TestReactivateCannotReachAnotherTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -636,10 +505,6 @@ func TestReactivateCannotReachAnotherTenant(t *testing.T) {
 		 VALUES ($1, $2, 'Their Person', 'DRIVER', false) RETURNING id`,
 		theirs, email).Scan(&victim))
 
-	// My admin asks to reactivate an address only the other tenant holds. The
-	// row is invisible under RLS, so to this tenant there is no deactivated
-	// user to restore, and the request must refuse: never touch theirs, and
-	// never mint a new person the admin did not ask for.
 	mineAdmin := plantUser(t, ctx, admin, mine, auth.RoleOrgAdmin)
 	rec := post(t, h, "/api/users", mine.String(), mineAdmin.String(),
 		fmt.Sprintf(`{"email":%q,"displayName":"Mine","role":"DRIVER","reactivate":true}`, email))
@@ -661,11 +526,6 @@ func TestReactivateCannotReachAnotherTenant(t *testing.T) {
 		mine, email).Scan(&minted))
 	require.Zero(t, minted, "a refused reactivate must not create a user")
 
-	// The other direction of "identical whether the address lives elsewhere
-	// or nowhere": a plain create under the same cross-tenant shadow still
-	// falls through to the INSERT, and rule 1's write half says the row must
-	// land in MY tenant, proven by resolving the response id through the
-	// admin connection, so a handler that fabricated its body could not pass.
 	rec = post(t, h, "/api/users", mine.String(), mineAdmin.String(),
 		fmt.Sprintf(`{"email":%q,"displayName":"Mine","role":"DRIVER"}`, email))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -680,10 +540,6 @@ func TestReactivateCannotReachAnotherTenant(t *testing.T) {
 	require.True(t, landedActive)
 }
 
-// TYRE-95: a reactivate that reactivated nobody must refuse rather than fall
-// through to the insert. The admin clicked Reactivate against a row they were
-// shown; if it has since been renamed or removed, minting a fresh person and
-// announcing "was added" is the defect this arm exists to close.
 func TestReactivateWithNothingToRestoreRefuses(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -704,18 +560,11 @@ func TestReactivateWithNothingToRestoreRefuses(t *testing.T) {
 		tenantID, email).Scan(&minted))
 	require.Zero(t, minted, "a refused reactivate must not create a user")
 
-	// Without the reactivate flag the same request is a plain create and
-	// still proceeds. The refusal is scoped to the restore that had nothing
-	// to restore, not to the address.
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(),
 		fmt.Sprintf(`{"email":%q,"displayName":"Somebody New","role":"DRIVER"}`, email))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-// TYRE-95, FR-AUT-022's counterpart: absence keeps a rehire's staff number,
-// but an explicitly blank one is the admin clearing it, the same tri-state
-// display_name never needed because it is required. Proven through the admin
-// connection, not the response body.
 func TestReactivateClearsAnExplicitlyBlankStaffNumber(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -743,11 +592,6 @@ func TestReactivateClearsAnExplicitlyBlankStaffNumber(t *testing.T) {
 	require.Nil(t, cleared, "an explicitly blank staffNumber clears the column")
 }
 
-// TYRE-95: a rehire's email is retyped, not pasted, so it arrives in whatever
-// case the admin's thumbs produce. 000027 folds both uniqueness indexes and
-// the handler folds its lookup to match; this proves the whole path. A
-// mixed-case retype classifies as the same person, and the reactivate lands
-// on the original row rather than minting a second one (FR-VEH-008).
 func TestRehireEmailDiffersOnlyInCase(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -765,8 +609,6 @@ func TestRehireEmailDiffersOnlyInCase(t *testing.T) {
 		 VALUES ($1, $2, 'Thandi Left', 'DRIVER', false) RETURNING id`,
 		tenantID, stored).Scan(&original))
 
-	// The retype must classify as "that person is inactive", not fall through
-	// to the INSERT and split the human in two.
 	create := fmt.Sprintf(
 		`{"email":%q,"displayName":"Thandi Returned","role":"DRIVER"}`, retyped)
 	rec := post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), create)
@@ -776,16 +618,12 @@ func TestRehireEmailDiffersOnlyInCase(t *testing.T) {
 	reactivate := fmt.Sprintf(
 		`{"email":%q,"displayName":"Thandi Returned","role":"DRIVER","reactivate":true}`, retyped)
 	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), reactivate)
-	// 200: the case-variant rehire updated the original row in place (TYRE-95).
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var again userBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &again))
 	require.Equal(t, original.String(), again.ID, "a case-variant rehire is the same person")
 	require.True(t, again.Active)
 
-	// Through the admin connection, not the response body: the id is
-	// unchanged, exactly one row holds the folded address, and it kept the
-	// case it was stored with: comparison folds, storage does not.
 	var rows int
 	var keptEmail string
 	require.NoError(t, admin.QueryRow(ctx,
@@ -805,10 +643,6 @@ type userBody struct {
 	Active      bool    `json:"active"`
 }
 
-// errorCode reads the refusal envelope's machine-readable half (ADR-0012), so
-// an assertion names the contract rather than a sentence that may be reworded.
-// The envelope is flat: errorBody is {"code": …, "message": …}, with no
-// wrapper key.
 func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 	var body refusalBody
@@ -816,10 +650,6 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return body.Code
 }
 
-// TYRE-222 rule 1 (owner, 7 Sep 2026). The NULL-homed unit is the ticket's
-// own case: it is visible to a controller and to nobody else, because every
-// depot predicate joins a NULL home out, which is why a depot-scoped creator
-// may not make one.
 func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -839,10 +669,6 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 	joinDepot(t, ctx, admin, tenantID, manager, ownDepot)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 
-	// The pin: this is behaviour that already holds (app.v_depot_vehicle joins
-	// a NULL home out today), not a rule this branch adds. Its mutation is
-	// swapping unitSource(a) for "app.vehicle" in getUnit, which would turn
-	// the manager's 404 below into a 200.
 	var nullHomedID uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
@@ -858,8 +684,6 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 			`","unitKind":"HORSE"` + homeDepotJSON + `}`
 	}
 
-	// A depot-scoped creator with no home at all: refused as a field error,
-	// not silently landed NULL.
 	rec = post(t, h, "/api/vehicles", tenantID.String(), manager.String(), body("NOHOME-1", ""))
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	var ref refusalBody
@@ -867,9 +691,6 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 	require.Equal(t, "invalid_submission", ref.Code)
 	require.Contains(t, ref.Message, "is required when you manage a depot")
 
-	// A depot-scoped creator naming another depot's id: refused with the
-	// field named, not the by-id surface's 404, the value came from a list
-	// this actor can read (GET /api/depots).
 	rec = post(t, h, "/api/vehicles", tenantID.String(), manager.String(),
 		body("NOHOME-2", `,"homeDepotId":"`+otherDepot.String()+`"`))
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
@@ -877,8 +698,6 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 	require.Equal(t, "invalid_submission", ref.Code)
 	require.Contains(t, ref.Message, "must be one of your own depots")
 
-	// A depot-scoped creator naming their own depot: created, and the column
-	// lands as sent.
 	rec = post(t, h, "/api/vehicles", tenantID.String(), manager.String(),
 		body("HOME-1", `,"homeDepotId":"`+ownDepot.String()+`"`))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -889,8 +708,6 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 		`SELECT home_depot_id FROM app.vehicle WHERE id = $1`, created.ID).Scan(&landedHome))
 	require.Equal(t, ownDepot, landedHome)
 
-	// A tenant-scoped controller is unaffected by this rule: no home at all,
-	// and another actor's depot, are both still theirs to name.
 	rec = post(t, h, "/api/vehicles", tenantID.String(), controller.String(), body("CTL-1", ""))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	rec = post(t, h, "/api/vehicles", tenantID.String(), controller.String(),

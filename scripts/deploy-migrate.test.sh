@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Cases for scripts/deploy-migrate.sh (TYRE-434, ADR-0028; spec 5.5 of
-# docs/superpowers/specs/2026-12-08-migrate-first-deploy-design.md). A stub
-# az answers the job's start and its execution's status, and records every
-# other call, a log read or a write among them, so a case that made one
-# fails whatever its exit. The real az on the owner's machine is signed in,
-# so no case runs until the stub is the az on PATH (docs/lessons.md,
-# 2026-11-11).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/deploy-migrate.sh"
@@ -51,8 +44,6 @@ fails=0
 
 count() { grep -c "^$1\$" "$work/calls" 2>/dev/null || true; }
 
-# case_run NAME WANT_EXIT FRAGMENT...; CASE_SHOWS, when set, is the number of
-# status reads the case must make.
 case_run() {
   local name=$1 want=$2 got out errs starts shows bad=""
   shift 2
@@ -92,7 +83,7 @@ case_run() {
   echo "ok: $name"
 }
 
-usage_case() { # name args...
+usage_case() {
   local name=$1 got
   shift
   rm -f "$work/calls" "$work/bad-call"
@@ -153,8 +144,6 @@ usage_case "no target"
 usage_case "an unknown target" production
 usage_case "a bound that is not a whole number" staging 2s
 
-# The trap itself: a stub that let these through would make every case above
-# blind to a log read or a write.
 rm -f "$work/bad-call"
 az containerapp job logs show -g rg-tyre-staging -n caj-migrate-staging >/dev/null 2>&1
 az monitor log-analytics query -w x --analytics-query y >/dev/null 2>&1

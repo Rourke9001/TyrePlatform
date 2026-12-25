@@ -15,25 +15,14 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// The four moves on an exception record (TYRE-243 D8, FR-EXC-007 to 009).
-// Which move a state allows, the note a close needs and who a record can go
-// to are the database's rules (000068); a handler decodes, checks the
-// capability and the actor's depots, calls the function and answers the
-// record as GET reads it. A refused move arrives through refusalForPgError
-// with the function's message.
-
 type exceptionNoteRequest struct {
 	Note *string `json:"note"`
 }
 
-// userId is raw so an absent key, which is not a clear, can be told from
-// null, which is (red team round 2 M9); a *string cannot.
 type exceptionAssigneeRequest struct {
 	UserID json.RawMessage `json:"userId"`
 }
 
-// exceptionMove is one move's SQL and its arguments after the record id,
-// or false once the refusal has been written.
 type exceptionMove func(w http.ResponseWriter, r *http.Request) (string, []any, bool)
 
 func acknowledgeException(s *store.Store) http.HandlerFunc {
@@ -42,7 +31,6 @@ func acknowledgeException(s *store.Store) http.HandlerFunc {
 	})
 }
 
-// The note is optional, and one of white space is none (U264 item 2).
 func markExceptionActioned(s *store.Store) http.HandlerFunc {
 	return moveException(s, func(w http.ResponseWriter, r *http.Request) (string, []any, bool) {
 		var body exceptionNoteRequest
@@ -57,8 +45,6 @@ func markExceptionActioned(s *store.Store) http.HandlerFunc {
 	})
 }
 
-// FR-EXC-009: a close by hand needs a note. Its bound counts characters, as
-// text() does for the action note.
 func closeException(s *store.Store) http.HandlerFunc {
 	return moveException(s, func(w http.ResponseWriter, r *http.Request) (string, []any, bool) {
 		var body exceptionNoteRequest
@@ -81,8 +67,6 @@ func closeException(s *store.Store) http.HandlerFunc {
 	})
 }
 
-// D5: null clears the assignee; who may be given the record is the guard's
-// to judge (TY031).
 func assignException(s *store.Store) http.HandlerFunc {
 	return moveException(s, func(w http.ResponseWriter, r *http.Request) (string, []any, bool) {
 		var body exceptionAssigneeRequest
@@ -110,9 +94,6 @@ func assignException(s *store.Store) http.HandlerFunc {
 	})
 }
 
-// moveException judges the body before a transaction opens (ADR-0013),
-// then the capability, the record within the actor's depots, the move, and
-// the record as it now reads, all in one transaction.
 func moveException(s *store.Store, parse exceptionMove) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -146,9 +127,6 @@ func moveException(s *store.Store, parse exceptionMove) http.HandlerFunc {
 	}
 }
 
-// lockExceptionInScope holds the record for the move, and only if its unit
-// is one the actor may act on (FR-AUT-008, U264 item 5); any other answers
-// 404 as one that does not exist (ADR-0011).
 func lockExceptionInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID) error {
 	var locked uuid.UUID
 	err := tx.QueryRow(ctx, `

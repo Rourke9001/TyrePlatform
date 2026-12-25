@@ -1,6 +1,3 @@
--- 000061's own state, read as postgres at version 61 (TYRE-472,
--- scripts/provision-tenant.test.sh step 17), so what the leg proves does not
--- move when a later migration lands.
 DO $$
 DECLARE got text;
 BEGIN

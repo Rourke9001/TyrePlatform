@@ -1,25 +1,14 @@
--- Activation as docs/runbooks/provision-a-tenant.md step 5 runs it
--- (TYRE-387 option A), on tyre_provision (TYRE-374). Each block raises
--- FAIL A<n>.
---
--- Variables: tenant (the id to activate), role (who runs the runbook's
--- transaction), ahead (empty, or a tenant whose fleet is a day ahead and so
--- must hold the later horizon).
 \set ON_ERROR_STOP on
 SET ROLE :"role";
 
 BEGIN;
 SELECT set_config('app.tenant_id', :'tenant', true) AS tenant \g /dev/null
--- The statement provision-a-tenant.md step 5 prints, ended with \gset so a
--- run that touches no row, or more than one, stops here.
 UPDATE app.tenant
    SET state = 'ACTIVE',
        history_horizon = app.tenant_today(timezone)
  WHERE id = app.current_tenant_id() AND state = 'PROVISIONING'
 RETURNING id, name, state, history_horizon \gset activated_
 SELECT set_config('provision.returned', :'activated_id' || ' ' || :'activated_state' || ' ' || :'activated_history_horizon', true) \g /dev/null
--- 1. The returned row is the bound tenant, ACTIVE, with its horizon today
--- where the fleet is (rule 6, FR-TEN-021).
 DO $$
 DECLARE
   want text;
@@ -32,8 +21,6 @@ BEGIN
 END $$;
 COMMIT;
 
--- 2. Run again, the statement touches nothing, because it acts only on a
--- tenant in PROVISIONING.
 BEGIN;
 SELECT set_config('app.tenant_id', :'tenant', true) AS tenant \g /dev/null
 DO $$
@@ -54,8 +41,6 @@ END $$;
 ROLLBACK;
 RESET ROLE;
 
--- 3. Kiritimati is a day ahead of Pago Pago at every instant, so a horizon
--- taken in UTC or in one fixed zone cannot hold the later date for it.
 \o /dev/null
 SELECT set_config('provision.tenant', :'tenant', false), set_config('provision.ahead', :'ahead', false);
 \o

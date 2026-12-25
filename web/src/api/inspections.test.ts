@@ -33,8 +33,6 @@ function exceptions(...rows: ExceptionRow[]) {
   };
 }
 
-// Answers each request by its path, counting how often each was asked, so a
-// test can hand out a different answer to the second ask of the same path.
 function serve(answers: Record<string, unknown[]>) {
   const asked: Record<string, number> = {};
   vi.mocked(fetch).mockImplementation((input) => {
@@ -72,7 +70,6 @@ describe("the inspection API module", () => {
     expect(requestedUrl(vi.mocked(fetch).mock.calls[0][0])).toBe("/api/vehicles/u9/inspections/i1");
   });
 
-  // The latest comes from latestInspectionId, never the page.
   it("reads the latest the list names, whatever its first row is, beside the unit's exceptions", async () => {
     const voided = page("i2", "i5");
     voided.inspections[0] = unitInspection({ inspectionId: "i5", state: "VOIDED" });
@@ -106,8 +103,6 @@ describe("the inspection API module", () => {
     ]);
   });
 
-  // A row on an inspection neither read knows means a write landed between
-  // the two reads. Read both again once, and never drop a row.
   it("reads both again when an exception row names an unknown inspection, and keeps every row", async () => {
     const stale = exceptionRow({ subjectId: "t1", inspectionId: "i1" });
     const fresh = exceptionRow({ subjectId: "t2", inspectionId: "i2" });
@@ -124,10 +119,6 @@ describe("the inspection API module", () => {
     expect(condition.exceptions).toEqual([fresh]);
   });
 
-  // Ruling R1 (TYRE-243): stored records are facts, so the fetcher compares
-  // no instant and never throws. The wire formats are the real ones: a
-  // record's observedAt carries fractions (exceptions.go), the page's
-  // submittedAt whole seconds (inspection_reads.go).
   it("renders a record on the latest inspection with one read each, whatever the precision", async () => {
     const row = exceptionRow({
       subjectId: "t1",
@@ -155,8 +146,6 @@ describe("the inspection API module", () => {
     expect(asked["/api/exceptions?vehicle=u9"]).toBe(1);
   });
 
-  // Review Focus 2: a damage record after a clean sheet, a pressure record
-  // after one with no pressure, a position the latest sheet did not read.
   it("renders a record last seen on an older inspection on the page with one read", async () => {
     const row = exceptionRow({ subjectId: "t1", inspectionId: "i1" });
     const asked = serve({
@@ -171,8 +160,6 @@ describe("the inspection API module", () => {
     expect(asked["/api/exceptions?vehicle=u9"]).toBe(1);
   });
 
-  // An id neither read knows is the one sign the reads straddled a capture
-  // or a void, such as the voided sheet after a failed pass.
   it("reads once more for an inspection neither read knows, then shows what it reads", async () => {
     const unknown = exceptionRow({ subjectId: "t1", inspectionId: "i0" });
     const asked = serve({

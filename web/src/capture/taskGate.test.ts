@@ -16,10 +16,8 @@ function task(overrides: Partial<MyTask> & { id: string }): MyTask {
 
 const k1 = task({ id: "k1" });
 const k2 = task({ id: "k2" });
-// A towed unit's task, captured through the motive v1.
 const k3 = task({ id: "k3", vehicleId: "v2", fleetNumber: "BAC711TR", captureVehicleId: "v1" });
 
-// An unrelated unit's task.
 const k9 = task({ id: "k9", vehicleId: "v9" });
 
 const held: GateDraft = { vehicleId: "v1", taskId: "k1", observedMemberVehicleIds: ["v1", "v2"] };
@@ -90,7 +88,6 @@ describe("gateFor", () => {
 
   it("row 2b: several tasks for the unit are picked, earliest due first, ties in list order", () => {
     const late = task({ id: "late", dueAt: "2026-12-02T21:59:59Z" });
-    // k1 and k3 share a due time, k1 listed first.
     expect(
       gateFor({ unit: "v1", linkTaskId: null, draft: null, tasks: [late, k1, k9, k3] }),
     ).toEqual({ kind: "pick", tasks: [k1, k3, late] });
@@ -157,16 +154,13 @@ describe("gateFor", () => {
   });
 
   it("row 6: anything else resumes", () => {
-    // Not listed.
     expect(gateFor({ unit: "v1", linkTaskId: "k2", draft: held, tasks: [k1] })).toEqual({
       kind: "resume",
     });
-    // A towed unit the draft does not cover.
     const solo: GateDraft = { vehicleId: "v1", taskId: "k1", observedMemberVehicleIds: ["v1"] };
     expect(gateFor({ unit: "v1", linkTaskId: "k3", draft: solo, tasks: [k3] })).toEqual({
       kind: "resume",
     });
-    // A failed read.
     expect(gateFor({ unit: "v1", linkTaskId: "k2", draft: held, tasks: "failed" })).toEqual({
       kind: "resume",
     });

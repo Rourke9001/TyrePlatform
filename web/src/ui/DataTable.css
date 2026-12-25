@@ -1,8 +1,3 @@
-/* Tread's table and its phone cards (ADR-0020). Every colour is a token
-   from src/theme/tokens.ts. */
-
-/* A table wider than its box scrolls inside it rather than widening the
-   page. */
 .tr-table-wrap {
   min-width: 0;
   overflow-x: auto;
@@ -49,7 +44,6 @@
   vertical-align: middle;
 }
 
-/* A row header reads as a cell, not as a column head. */
 .tr-table tbody th {
   font-weight: inherit;
   text-align: left;
@@ -75,7 +69,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ADR-0010: the basis reads as the figure's footnote. */
 .tr-table td[data-basis="true"],
 .tr-table tbody th[data-basis="true"],
 .tr-tcards__item dd[data-basis="true"] {
@@ -159,9 +152,6 @@
   font-weight: 700;
 }
 
-/* The whole card is the row's control, as a desk row opens from any cell:
-   the button lies over it, chevron included, and a control in the card
-   sits above it and keeps its own tap. Text on a card cannot be selected. */
 .tr-tcards__hit {
   position: absolute;
   inset: 0;
@@ -171,8 +161,6 @@
   cursor: pointer;
 }
 
-/* The list scrolls inside its wrapper, which would clip a ring drawn
-   outside the card. */
 .tr-tcards__hit:focus-visible {
   outline-offset: -3px;
 }

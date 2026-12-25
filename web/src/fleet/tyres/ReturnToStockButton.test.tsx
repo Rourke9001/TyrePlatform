@@ -39,8 +39,6 @@ describe("returning a tyre to stock", () => {
     vi.unstubAllGlobals();
   });
 
-  // The decoder refuses no body at all, so the button must send {} rather
-  // than nothing. The confirmation itself is a TyreList-level concern.
   it("posts an empty body and calls onSuccess", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
     const onSuccess = vi.fn();
@@ -82,8 +80,6 @@ describe("returning a tyre to stock", () => {
   });
 });
 
-// FR-FIT-016 as amended (U253): today stays one click; an earlier day says
-// why.
 describe("returning a tyre to stock for an earlier day", () => {
   const WHY = "Why it is recorded late";
 

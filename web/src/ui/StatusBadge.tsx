@@ -21,12 +21,10 @@ const LOOK: Record<Condition, { icon: IconGlyph; tone: string }> = {
 
 export interface StatusBadgeProps extends HTMLAttributes<HTMLSpanElement> {
   status: Condition;
-  // The caller's word, so each screen keeps its own copy.
   label: string;
   size?: "sm" | "md";
 }
 
-// Names a condition it is given and never computes one (rule 5).
 export function StatusBadge({ status, label, size = "sm", className, ...rest }: StatusBadgeProps) {
   const look = LOOK[status];
   return (

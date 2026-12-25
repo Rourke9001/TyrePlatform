@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Regression cases for scripts/deploy-smoke.sh (TYRE-51), on
-# deploy-gate.test.sh's pattern: a stub curl on PATH answers from a table
-# keyed on method, URL and Origin, refuses a call without --max-time, and
-# records any call outside the table, so a smoke that asked the wrong
-# question fails here too.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 smoke="$here/deploy-smoke.sh"
@@ -27,8 +22,6 @@ cat >"$work/swa.json" <<EOF
 }
 EOF
 
-# The key is method, URL and Origin; cksum because it is POSIX and the
-# stub and the table must hash alike.
 cat >"$work/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 [[ " $* " == *" --max-time "* ]] || { echo "curl without --max-time" >>"$STUB_DIR/unexpected"; exit 3; }
@@ -71,7 +64,6 @@ export STUB_DIR="$work" PATH="$work/bin:$PATH" SMOKE_TRIES=2 SMOKE_POLL_SECONDS=
 
 key() { printf '%s %s %s' "$1" "$2" "$3" | cksum | cut -d' ' -f1; }
 
-# answer METHOD URL ORIGIN CODE HEADERS BODY [CURL_EXIT]
 answer() {
   local t; t="$work/t/$(key "$1" "$2" "$3")"
   printf '%s' "$4" >"$t.code"
@@ -80,15 +72,12 @@ answer() {
   printf '%s' "${7:-0}" >"$t.exit"
 }
 
-# first METHOD URL ORIGIN CODE CURL_EXIT: what the first call alone gets.
 first() {
   local t; t="$work/t/$(key "$1" "$2" "$3")"
   printf '%s' "$4" >"$t.first.code"
   printf '%s' "$5" >"$t.first.exit"
 }
 
-# first_body METHOD URL ORIGIN BODY: the body the first call alone gets,
-# with the table's code and headers.
 first_body() {
   local t; t="$work/t/$(key "$1" "$2" "$3")"
   printf '%s' "$4" >"$t.first.body"
@@ -132,9 +121,7 @@ vary: Origin" "$REFUSED"
 }
 
 fails=0
-# WANT_ERROR, when given, is all the smoke prints from its ::error:: line on,
-# so a message that runs onto a second line fails too.
-expect() { # name want-exit [want-error]
+expect() {
   bash "$smoke" "$WEB" "$API" "$work/swa.json" >"$work/out" 2>&1
   local got=$?
   if [ -s "$work/unexpected" ]; then
@@ -180,8 +167,6 @@ control; answer GET "$WEB/fleet/tyres?smoke=1" "" 200 "$HSTS
 permissions-policy: camera=(), geolocation=()" "$INDEX"
 expect "the deep link sends no CSP" 1
 
-# Run 40959334000: an upload still propagating changes / after the headers
-# check has read it, and the deep link compares against / as it is now.
 control; first_body GET "$WEB/" "" '<!doctype html><title>Tyre Platform, the build before</title>'
 expect "/ changes between the headers check and the deep link's" 0
 
@@ -217,8 +202,6 @@ expect "the manifest's content-type sent twice" 1 \
 control; answer GET "$WEB/manifest.webmanifest" "" 200 "cache-control: no-cache" '{"name":"Tyre Track"}'
 expect "the manifest has no content-type" 1 "the web-app manifest is served as JSON: no content-type"
 
-# An image from before this CORS: requireActor on the /api sub-router
-# answers before chi's method lookup (httpapi.go).
 control; answer OPTIONS "$API/api/org/branding" "$WEB" 401 "$API_SECURITY" "$REFUSED"
 expect "the preflight 401s" 1
 

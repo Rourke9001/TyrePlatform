@@ -5,9 +5,6 @@ import { groupThousands } from "../format/groupThousands";
 import { formatTreadAge } from "../format/treadAge";
 import type { UnitLabels } from "../units/units";
 
-// The same figure app.wear_rate_mm_per_month uses to convert days to
-// months: a unit conversion, not a threshold, but it must match the
-// database exactly.
 const DAYS_PER_MONTH = 30.44;
 
 const daysBetween = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 86_400_000;
@@ -25,15 +22,10 @@ export function historyWarnings(
   const out: Warning[] = [];
   const previous = position.previousGoverningMm;
 
-  // FR-INS-034 / BR-INS-001. The unless-clause is the rule: a fitment since
-  // the last reading is exactly what a deeper tyre means, and warning through
-  // it teaches drivers to confirm without reading.
   if (governing > previous && !position.fitmentSincePrevious) {
     out.push({
       code: "FR-INS-034",
       requiresConfirmation: true,
-      // FR-TYR-017: the previous figure's age. Loose equality, so an API
-      // that predates the field reads as absent, not undefined.
       message:
         position.previousReadingAgeDays == null
           ? `Deeper than last time (${previous}mm). Was this tyre changed?`
@@ -42,9 +34,6 @@ export function historyWarnings(
     });
   }
 
-  // FR-INS-035. BR-ANL-004 refuses a rate across a fitment and BR-ANL-009
-  // asserts none at all for a lifting axle. An absent cohort key is that
-  // answer, and defaulting it would manufacture the comparison the rule bans.
   const cohort = ctx.cohortWearRateMmPerMonth[`${position.axleClass}:${position.axleType}`];
   const months = daysBetween(new Date(position.previousReadingAt), now) / DAYS_PER_MONTH;
   if (cohort !== undefined && cohort > 0 && months > 0 && !position.fitmentSincePrevious) {
@@ -63,20 +52,10 @@ export function historyWarnings(
   return out;
 }
 
-// FR-INS-020's pre-fill, verbatim: a projection, never the raw last
-// reading, which cannot manufacture a zero-distance interval FR-INS-032/033
-// would misread. Confirming beats typing six digits (sponsor Q6). The server
-// projects (app.capture_odometer) and serves none at or below the last
-// reading, so it is never offered as itself; an API that sends none gets no
-// pre-fill (NFR-PRO-003 prefers absence to invention). The caller decides
-// what an unconfirmed projection means.
 export function projectedOdometerKm(ctx: CaptureContext): number | null {
   return ctx.odometerProjectedKm ?? null;
 }
 
-// FR-INS-032 is a rejection, not a warning: BR-INS-002 is unconditional and
-// the timeline raises TY001 for it on submit. Refusing at entry means the
-// driver finds out while standing at the cab, not after the walk-around.
 export function odometerRejection(
   odometerKm: number | null,
   ctx: CaptureContext,
@@ -87,9 +66,6 @@ export function odometerRejection(
   return `Lower than the last recorded ${groupThousands(String(ctx.lastOdometerKm))} ${units.distance}.`;
 }
 
-// FR-INS-033's confirmation governs capture only; DR-020 governs the
-// append-only timeline (DR-018), so a confirmed implausible value submits
-// but is preserved on the warning record, not written to the odometer.
 export function odometerWarnings(
   odometerKm: number | null,
   ctx: CaptureContext,
@@ -100,22 +76,13 @@ export function odometerWarnings(
   const max = ctx.odometerCeilingKm;
   if (odometerKm === null || base == null || days == null || max == null) return [];
 
-  // The served maximum is the one the trigger applies (app.odometer_bounds),
-  // so the driver is asked about exactly the reading the timeline would
-  // refuse as implausible (TY002), as the start screen's copy stood. They
-  // part only where the timeline or the day moves after the read: an
-  // earlier-dated reading landing later (an outbox, an import), or the write
-  // dated on UTC's day (TYRE-244).
   if (odometerKm <= max) return [];
-  // For the message only: the rate the driver is shown, from the served base.
   const perDay = (odometerKm - base) / days;
 
   return [
     {
       code: "FR-INS-033",
       requiresConfirmation: true,
-      // Names the reading it divides from: with one already taken today, the
-      // start screen shows only that one.
       message: `That is about ${groupThousands(String(Math.round(perDay)))} ${units.distance} a day since the ${groupThousands(String(base))} ${units.distance} reading ${formatTreadAge(days)}. Check the digits.`,
       enteredValue: String(odometerKm),
     },

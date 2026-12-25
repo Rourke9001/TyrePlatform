@@ -17,7 +17,6 @@ describe("EmptyState", () => {
     expect(container.querySelector(".tr-empty__icon")).toHaveAttribute("aria-hidden", "true");
   });
 
-  // The title nests under the heading the state sits beneath.
   it("takes the heading level and glyph it is given and passes unknown props on", () => {
     const { container } = render(
       <EmptyState title="No vehicles" headingLevel={2} icon={TruckIcon} data-testid="empty" />,
@@ -28,8 +27,6 @@ describe("EmptyState", () => {
     expect(container.querySelectorAll("svg circle")).toHaveLength(2);
   });
 
-  // A paragraph cannot hold a list or a second paragraph, so the body is a
-  // div that takes any block a caller passes.
   it("holds a block body in valid markup", () => {
     const { container } = render(
       <EmptyState title="Nothing to send">

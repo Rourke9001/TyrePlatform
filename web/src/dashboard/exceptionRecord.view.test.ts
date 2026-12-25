@@ -38,8 +38,6 @@ describe("the record's heading and lines", () => {
     expect(recordSubject(r)).toBe("HORSE, position 7, tyre 2102BAC7");
   });
 
-  // Red team round 2 M1: the list's column header and cell words, one
-  // wording.
   it("writes the measure in the list's words, with last seen and raised", () => {
     expect(recordMeasureLine(exceptionRecord(), instant)).toBe(
       "Measure against threshold: 1.0 mm of 4.0 mm. Last seen I(2026-07-23T05:46:30Z). Raised I(2026-07-23T05:47:00Z).",
@@ -153,8 +151,6 @@ describe("timelineRows", () => {
     expect(rows[5].at).toBe("I(2026-07-23T05:47:00Z)");
   });
 
-  // Red team round 2 M11: entries of one transaction share their at; the
-  // server's order is the write order and is never re-sorted here.
   it("keeps the server's order for entries that share one instant", () => {
     const rows = timelineRows(
       exceptionRecord({
@@ -201,8 +197,6 @@ describe("can", () => {
   });
 });
 
-// TYRE-448 (U287 item 4(f)): a damage record says what the driver saw in
-// place of a measure it never had.
 describe("the damage record's line", () => {
   it("names the type and the note, then last seen and raised", () => {
     const r = exceptionRecord({

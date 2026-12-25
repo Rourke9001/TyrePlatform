@@ -34,8 +34,6 @@ function costCalls() {
   return vi.mocked(fetch).mock.calls.filter(([input]) => requestedUrl(input).endsWith("/cost"));
 }
 
-// TYRE-419: pins that no cost source is sent until the user chooses one.
-// CostForm.tsx holds the rule (NFR-PRO-002).
 describe("setting a tyre's cost", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -58,9 +56,6 @@ describe("setting a tyre's cost", () => {
     expect(screen.getByRole("button", { name: "Set cost" })).toBeDisabled();
     expect(screen.getByText(/choose where this price came from/i)).toBeInTheDocument();
 
-    // fireEvent.submit reaches onSubmit past the disabled button and the
-    // required select, so this proves submit()'s own guard; the flush lets a
-    // request the guard failed to stop actually land.
     const form = container.querySelector("form");
     if (form === null) throw new Error("expected a form element");
     fireEvent.submit(form);
@@ -112,8 +107,6 @@ describe("setting a tyre's cost", () => {
     expect(sentBody(index)).toStrictEqual({ price: "1234.50", source: "PRICE_LIST_ESTIMATE" });
   });
 
-  // U228: a price that is not a readable number is named at the input and
-  // never sent; the typed text is tested, never converted (rule 2).
   it.each(["4,319.91", "4319.919"])("refuses a typed price of %s in place", async (typed) => {
     vi.mocked(fetch).mockResolvedValue(respond(201, {}));
     const { container } = renderForm();
@@ -165,8 +158,6 @@ describe("setting a tyre's cost", () => {
     );
   });
 
-  // app.set_tyre_cost answers TY012 for a tyre this fleet cannot see; the
-  // sentence is spoken as sent, not as the general one (TYRE-240).
   it("speaks a TY012 refusal in the server's words", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(422, { code: "TY012", message: "no such tyre in this fleet" }),

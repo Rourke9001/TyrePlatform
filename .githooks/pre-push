@@ -1,18 +1,9 @@
 #!/bin/sh
-# Refuses a push that would delete develop or main, the two deploy branches
-# (ADR-0004), or update either without TYRE_PROMOTE=1, which the owner sets
-# to promote main. The variable opens an update of develop too, where the
-# ruleset still refuses it. Git hands this hook each target after resolving
-# the command, so no spelling of the push escapes it, but --no-verify or a
-# core.hooksPath set for the one command (-c core.hooksPath=) skips the hook
-# (TYRE-473, docs/runbooks/github-access.md).
 while read -r local_ref _local_oid remote_ref _remote_oid; do
   case "$remote_ref" in
     refs/heads/develop | refs/heads/main) ;;
     *) continue ;;
   esac
-  # A promotion never deletes, and an empty variable in the promotion
-  # command turns its refspec into a delete (TYRE-473).
   if [ "$local_ref" = "(delete)" ]; then
     echo "pre-push: refused, this push would delete $remote_ref. TYRE_PROMOTE never allows a delete." >&2
     exit 1

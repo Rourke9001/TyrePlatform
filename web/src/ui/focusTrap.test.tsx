@@ -23,8 +23,6 @@ function Trap({
   );
 }
 
-// The inner trap renders beside the outer one, not inside it, so only the
-// stack of open traps tells them apart.
 function Nested() {
   const [outer, setOuter] = useState(true);
   const [inner, setInner] = useState(false);
@@ -86,8 +84,6 @@ describe("useFocusTrap", () => {
     expect(panel).toHaveFocus();
   });
 
-  // A control the trap lists can still refuse focus: one in a disabled
-  // fieldset, a closed details, or a display: none box. Tab moves past it.
   it("passes over a stop that refuses focus, both ways", async () => {
     const user = userEvent.setup();
     render(
@@ -108,7 +104,6 @@ describe("useFocusTrap", () => {
     expect(before).toHaveFocus();
   });
 
-  // TYRE-275 item 1: a diagram's position can be an SVG control.
   it("returns focus to an SVG opener", async () => {
     const user = userEvent.setup();
     function Diagram() {
@@ -145,8 +140,6 @@ describe("useFocusTrap", () => {
     expect(opener).toHaveFocus();
   });
 
-  // A caller may pass returnTo as an object built in render; the trap must
-  // not reopen on every render, or a typed field loses focus each key.
   it("keeps focus in a field when returnTo is a new object on every render", async () => {
     const user = userEvent.setup();
     function Typing() {

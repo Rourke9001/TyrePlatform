@@ -114,7 +114,6 @@ describe("TruckPage", () => {
     });
     open();
     await fillIn();
-    // The other person takes it off. This page has not been told.
     office.now(TRUCK, ok(empty));
     expect(screen.getByText("Tyre TY001")).toBeVisible();
     await press("Take this tyre off");

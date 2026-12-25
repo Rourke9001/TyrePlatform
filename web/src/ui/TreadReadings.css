@@ -14,15 +14,12 @@
   letter-spacing: 0.06em;
 }
 
-/* minmax(0, 1fr): a cell shrinks with the phone rather than pushing the row
-   past 360px (TYRE-220). */
 .tr-tread__cells {
   display: grid;
   grid-template-columns: repeat(var(--tr-cells, 3), minmax(0, 1fr));
   gap: var(--space-2);
 }
 
-/* NFR-USE-004: 80px tall, above the 56px glove floor. */
 .tr-tread__cell {
   position: relative;
   display: grid;
@@ -59,10 +56,8 @@ button.tr-tread__cell {
   box-shadow: 0 0 0 2px var(--interactive);
 }
 
-/* TYRE-491: a state style, so no colour sits inside a keyframe step
-   (captureContrast.test.ts). Two identical shakes: a CSS animation replays
-   only when its name changes. Under reduced motion base.css cuts the shake,
-   and the ring and the spoken words carry the cue alone. */
+/* A CSS animation replays only when its name changes, so two identical shakes
+   alternate. */
 .tr-tread__cell[data-needs] {
   border-color: var(--critical);
   box-shadow: 0 0 0 4px var(--critical);
@@ -111,8 +106,6 @@ button.tr-tread__cell {
   white-space: nowrap;
 }
 
-/* A cell holds four mono glyphs at full size (TYRE-220). A grouped pressure
-   ("1,200", U55) is five, so it is set at four glyphs' width. */
 .tr-tread__val[data-long="true"] {
   font-size: calc(var(--tr-val-size) * 4 / 5);
 }
@@ -137,8 +130,6 @@ button.tr-tread__cell {
   line-height: 38px;
 }
 
-/* CR-011: the governing reading's mark. Eyebrow is the smallest type the
-   system sets (TYRE-446). */
 .tr-tread__low {
   position: absolute;
   top: -10px;

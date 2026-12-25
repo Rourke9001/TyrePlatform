@@ -32,8 +32,6 @@ describe("Select", () => {
     expect(onValueChange).toHaveBeenCalledWith("d2");
   });
 
-  // Field wires its hint and error by id; a Radix trigger only hears them if
-  // Select forwards what Field clones onto it (ruling P5).
   it("takes its name from the field's label and its description from the hint and error", () => {
     render(
       <Field label="Depot" hint="Active depots only" error="Choose a depot">
@@ -45,7 +43,6 @@ describe("Select", () => {
     expect(trigger).toHaveAttribute("aria-invalid", "true");
   });
 
-  // The sentinel rationale lives once, in Select.tsx.
   describe('an option with value ""', () => {
     const optionsWithEmpty = [
       { value: "", label: "All depots" },

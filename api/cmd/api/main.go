@@ -1,6 +1,3 @@
-// The API is deliberately thin: auth, tenant context and transport. Business
-// rules about tyres live in SQL (see docs/architecture.md). Do not add them
-// here.
 package main
 
 import (
@@ -27,18 +24,12 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// buildSHA is set at link time by api/Dockerfile (-X main.buildSHA) and
-// reported by /readyz (TYRE-79).
+// The linker sets this and schemaHead by name through -X, and silently ignores a
+// name it cannot find.
 var buildSHA = "dev"
 
-// schemaHead is set at link time by api/Dockerfile (-X main.schemaHead), the
-// highest migration in the commit the image was built from, for /readyz and
-// the deploy's gate (TYRE-434). Empty, as in a local build, reports null.
 var schemaHead = ""
 
-// parseSchemaHead reads schemaHead. A malformed value stops startup, as a
-// malformed TRUSTED_PROXY_HOPS does: a gate that read a wrong head would
-// pass a database that is not at it.
 func parseSchemaHead(raw string) (int64, bool, error) {
 	if raw == "" {
 		return 0, false, nil
@@ -55,11 +46,6 @@ func parseSchemaHead(raw string) (int64, bool, error) {
 	return n, true, nil
 }
 
-// trustedProxyHops parses TRUSTED_PROXY_HOPS for NFR-SEC-007's per-source
-// rate limit (httpapi.WithTrustedProxyHops). Absent defaults to 1
-// (infra/app.bicep's documented default); present but not a positive
-// integer fails loudly rather than silently collapsing every client into
-// one bucket.
 func trustedProxyHops(getenv func(string) string) (int, error) {
 	raw := getenv("TRUSTED_PROXY_HOPS")
 	if raw == "" {
@@ -72,12 +58,6 @@ func trustedProxyHops(getenv func(string) string) (int, error) {
 	return n, nil
 }
 
-// allowedOrigins parses CORS_ALLOWED_ORIGINS, the comma-separated web
-// origins the API allows (ADR-0019). Unset means none. The middleware
-// compares a browser's Origin byte for byte, and a browser sends it as a
-// lower-case scheme://host[:port] with no default port, so any other form
-// could never match and stops startup, as a malformed TRUSTED_PROXY_HOPS
-// does.
 func allowedOrigins(getenv func(string) string) ([]string, error) {
 	raw := getenv("CORS_ALLOWED_ORIGINS")
 	if strings.TrimSpace(raw) == "" {
@@ -121,16 +101,11 @@ func checkOrigin(o string) error {
 	return nil
 }
 
-// authVars are ADR-0016's six settings for the bearer resolver.
 var authVars = []string{
 	"AUTH_DISCOVERY_URL", "AUTH_ISSUER", "AUTH_TENANT_ID",
 	"AUTH_AUDIENCE", "AUTH_CLIENT_ID", "AUTH_TENANT_CLAIM",
 }
 
-// authConfig reads ADR-0016's AUTH_* variables. All set wires the bearer
-// resolver and none set wires none; a partial set is a deploy mistake and
-// stops startup, as a malformed TRUSTED_PROXY_HOPS does. A variable counts as
-// set when it is non-empty.
 func authConfig(getenv func(string) string) (bearer.Config, bool, error) {
 	var unset []string
 	for _, name := range authVars {
@@ -166,9 +141,6 @@ func authConfig(getenv func(string) string) (bearer.Config, bool, error) {
 	if cfg.ClientID, err = authUUID(getenv, "AUTH_CLIENT_ID"); err != nil {
 		return bearer.Config{}, false, err
 	}
-	// Without ?appid= naming tyre-api, Entra's discovery document lists keys
-	// that never sign these tokens, so every token reads as an unknown kid and
-	// a configuration failure would answer 401 (spec section 1, Configuration).
 	if err := checkDiscoveryAppID(cfg.DiscoveryURL, cfg.Audience); err != nil {
 		return bearer.Config{}, false, err
 	}
@@ -191,14 +163,9 @@ func checkDiscoveryAppID(discoveryURL, audience string) error {
 	return nil
 }
 
-// authURL takes an absolute https URL, or http on a loopback host so a test
-// identity provider can serve one. The value is returned unchanged.
 func authURL(getenv func(string) string, name string) (string, error) {
 	raw := getenv(name)
 	u, err := url.Parse(raw)
-	// Compared with iss byte for byte (ADR-0016), so a non-exact value is
-	// refused, not normalised. url.Parse lower-cases the scheme, hence the
-	// check on raw. Userinfo is refused so a secret never reaches an error.
 	if err != nil || raw != strings.TrimSpace(raw) || !u.IsAbs() || u.Hostname() == "" ||
 		u.User != nil || u.Fragment != "" || strings.Contains(raw, "#") {
 		return "", fmt.Errorf("%s must be an absolute URL with a host, no userinfo, fragment or surrounding space", name)
@@ -217,8 +184,6 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// authUUID returns the canonical form, which is how Entra writes tid, aud
-// and azp.
 func authUUID(getenv func(string) string, name string) (string, error) {
 	id, err := uuid.Parse(getenv(name))
 	if err != nil {
@@ -229,9 +194,6 @@ func authUUID(getenv func(string) string, name string) (string, error) {
 
 const usage = "usage: api [job daily]"
 
-// main only dispatches (ADR-0025). An argument list other than none or
-// `job daily` exits 2 without serving, so a typing mistake in a job's
-// template never starts a server inside the job (spec section 2).
 func main() {
 	args := os.Args[1:]
 	switch {
@@ -249,7 +211,6 @@ func main() {
 }
 
 func serve() {
-	// Every line a request writes carries its id (NFR-OBS-001).
 	logger := reqlog.NewJSONLogger(os.Stdout)
 	slog.SetDefault(logger)
 
@@ -258,9 +219,6 @@ func serve() {
 		port = "8080"
 	}
 
-	// Locally DATABASE_URL is set directly; in Azure it is a Container Apps
-	// secret that references kv-tyre-api-<env> via the API's managed identity
-	// (infra/app.bicep), so the credential never lives in this repo or CI.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -304,8 +262,8 @@ func serve() {
 	}
 	defer s.Close()
 
-	// A typed nil must not reach the interface, or requireActor would call
-	// it instead of answering 503 (ADR-0016).
+	// A nil *bearer.Resolver stored in this interface would not equal nil, so it
+	// is assigned only when configured.
 	var bearerResolver httpapi.ActorResolver
 	if haveAuth {
 		br := bearer.New(authCfg)
@@ -332,7 +290,6 @@ func serve() {
 		httpapi.WithBuildSHA(buildSHA),
 		httpapi.WithAllowedOrigins(origins),
 		httpapi.WithPhotoStore(photos),
-		// Set by Container Apps in every container; empty locally.
 		httpapi.WithRevision(os.Getenv("CONTAINER_APP_REVISION")),
 	}
 	if present {
@@ -344,8 +301,6 @@ func serve() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	// Container Apps sends SIGTERM on scale-in; draining in-flight requests
-	// here is what makes scale-to-zero invisible to clients.
 	errCh := make(chan error, 1)
 	go func() {
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
@@ -353,7 +308,6 @@ func serve() {
 		}
 	}()
 	logger.Info("listening", "port", port)
-	// After listening, so a slow storage endpoint never delays readiness.
 	if azure != nil {
 		go probePhotoStore(ctx, azure, logger)
 	}

@@ -21,8 +21,6 @@ describe("RequireCapability", () => {
     expect(screen.getByText("asset tools")).toBeDefined();
   });
 
-  // The server refuses regardless (NFR-SEC-006); hiding is a courtesy, so it
-  // must be silent rather than an error the user has to read.
   it("renders nothing when the actor does not", () => {
     render(
       <ActorContext.Provider value={{ actor: actor(["CaptureInspection"]), settled: true }}>

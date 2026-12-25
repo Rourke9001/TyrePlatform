@@ -1,20 +1,11 @@
 import { type Page } from "@playwright/test";
 
-// The API a production bundle calls, fulfilled here, since a production
-// bundle has no dev header path and no real API runs beside vite preview
-// (section 4 of docs/superpowers/specs/2026-10-16-platform-readiness-design.md).
-// The second place an e2e file stubs, after idp.ts (web/CLAUDE.md).
-
 export const TEST_API_ORIGIN = "https://api.test";
 
 export interface ApiStub {
-  // "<METHOD> <pathname> bearer" or "<METHOD> <pathname> none", in order.
   calls: string[];
 }
 
-// Only the fields the screens read. Declared here, not imported from ../src:
-// that would pull token.ts's import.meta.env into this program, whose types
-// have no vite/client.
 interface Me {
   userId: string;
   displayName: string;
@@ -107,8 +98,6 @@ const TASKS: Task[] = [
   },
 ];
 
-// A trailer, so the start screen asks for no odometer: one axle, two
-// fitted positions and no spare.
 const position = (n: number, side: "LEFT" | "RIGHT") => ({
   id: `0c0ffee0-0000-4000-8000-0000000000e${n}`,
   vehicleId: TRAILER_ID,
@@ -160,8 +149,6 @@ const ROUTES: Record<string, unknown> = {
   "/api/exceptions": EXCEPTIONS,
   "/api/depots": DEPOTS,
   "/api/my/tasks": TASKS,
-  // The driver's home reads the trip beside the tasks. With no trip, the
-  // task is listed as a nominee's and links to its own unit.
   "/api/my/trip": { trip: null },
   [`/api/capture/vehicles/${TRAILER_ID}`]: CAPTURE_CONTEXT,
 };
@@ -182,7 +169,6 @@ export async function stubProductionApi(
       const { pathname } = new URL(request.url());
       const bearer = request.headers()["authorization"]?.startsWith("Bearer ") ? "bearer" : "none";
       stub.calls.push(`${request.method()} ${pathname} ${bearer}`);
-      // Answered whether or not Playwright passes a preflight through.
       if (request.method() === "OPTIONS") {
         return route.fulfill({
           status: 204,

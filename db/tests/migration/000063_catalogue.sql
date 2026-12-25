@@ -1,9 +1,3 @@
--- What 000063 changes in the catalogue, one sorted line per fact, read as
--- postgres with -At (TYRE-371, scripts/provision-tenant.test.sh step 17).
--- Read at 62 before the up and again after the down, the two must match. A
--- fact with no row prints absent, so a dropped object shows in the diff.
--- Memberships are read DISTINCT and without their grantor: the stand-in's
--- up grants app_rw to app_job again, and the down keeps that row.
 SELECT line FROM (
   SELECT format('function app.active_tenant_ids() %s', COALESCE((
            SELECT format('owner=%s definer=%s config=%s src=%s acl=%s', p.proowner::regrole, p.prosecdef,

@@ -1,11 +1,3 @@
-/* Driver capture screens (TYRE-69), one stylesheet so cascade order for
-   shared classes never depends on load order. Colour and font family come
-   from theme/tokens.ts custom properties only; a size takes the type scale
-   where it has a step. */
-
-/* --------------------------------------------------------- position sheet */
-
-/* Covers the rig, which stays mounted beneath it (CaptureFlow.tsx). */
 .cap-sheet-layer {
   position: fixed;
   inset: 0;
@@ -13,22 +5,15 @@
   background: var(--canvas);
 }
 
-/* TYRE-220: the sheet fills the layer and its body scrolls, so the keypad's
-   go key stays on screen at 360x780 whatever the body holds. Two classes,
-   so it outranks the sheet's own rules by specificity, never by load order
-   (docs/lessons.md, 2026-10-26). */
 .cap-sheet-layer > .cap-sheet {
   height: 100%;
   border-radius: 0;
 }
 
-/* Nothing drags this sheet: it fills the screen until Close. */
 .cap-sheet .tr-sheet__grab {
   display: none;
 }
 
-/* TYRE-155: the spare's "No spare" sits on its own row under the title and
-   Close, a whole glove-width target. */
 .cap-sheet .tr-sheet__head {
   flex-wrap: wrap;
 }
@@ -37,16 +22,10 @@
   flex-basis: 100%;
 }
 
-/* TYRE-220: four mono glyphs ("13.5", "1200") fill a quarter of a 360px
-   phone, so the cells give up their side padding rather than spill. A
-   grouped "1,200" is five, which TreadReadings.css sets smaller (U55). */
 .cap-sheet .tr-tread__cell {
   padding-inline: 2px;
 }
 
-/* TYRE-147: the plan-view glyph and hint, above the cells they explain. The
-   layer hides the diagram, so this is the only place the entry-order frame
-   (FR-INS-029a) reaches the driver. */
 .cap-frame {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -65,13 +44,10 @@
   gap: var(--space-2);
 }
 
-/* No warning and nothing complete yet: no gap held open for it. */
 .cap-alerts:empty {
   display: none;
 }
 
-/* TYRE-448: the tyre flag sits under the tyre's code as a whole glove-width
-   row, and Photo and Damage share one row below the readings (spec D3). */
 .cap-differs {
   justify-self: start;
 }
@@ -91,15 +67,10 @@
   display: none;
 }
 
-/* While the note has focus the phone's keyboard is up, so the thumb keypad
-   gives way rather than stacking two keyboards on a 780px screen. */
 .cap-sheet:has(.cap-damage textarea:focus) .tr-keypad {
   display: none;
 }
 
-/* A left accent bar carries severity, legible in sun and greyscale: colour
-   reinforces, never solely carries, the band (NFR-USE-009). The message
-   text always names the policy in words (warnings.ts). */
 .cap-alert {
   margin: 0;
   padding: var(--space-3) var(--space-4);
@@ -127,13 +98,6 @@
   color: var(--ink-secondary);
 }
 
-/* ------------------------------------------------- start / review / done */
-
-/* One column, thumb-width. The capture screens are the only part of this
-   application designed for a phone held one-handed, so the measure is capped
-   rather than filling a desktop window a driver will never use it in. The
-   shell around it owns the side gutter, so a dual tile keeps its 56px at
-   360px (NFR-USE-004). */
 .cap-screen {
   display: flex;
   flex-direction: column;
@@ -182,8 +146,6 @@
   color: var(--ink-secondary);
 }
 
-/* NFR-PRV-006's sentence. Set apart from the hints so it reads as a statement
-   about the device rather than as guidance about the field above it. */
 .cap-notice {
   margin: 0;
   padding: var(--space-3) var(--space-4);
@@ -204,9 +166,6 @@
   color: var(--ink-secondary);
 }
 
-/* A grouped block of one decision, on a card's ground. fieldset's own
-   border is reset: the grouping is carried by the surface, and the group
-   keeps its legend as its name. */
 .cap-card {
   display: flex;
   flex-direction: column;
@@ -220,9 +179,6 @@
   box-shadow: var(--shadow-raised);
 }
 
-/* The rendered legend sits in the fieldset's border area, outside the
-   flex gap, so its own padding spaces it from the edge and the first line. */
-/* Card's own title size (ui/Card.css); the type scale has no 20px step. */
 .cap-card-title {
   padding: var(--space-4) 0 var(--space-3);
   font-size: 20px;
@@ -230,11 +186,6 @@
   font-weight: 700;
 }
 
-/* The one loud element on the start screen, and the only place a wrong digit
-   silently corrupts a wear rate for months (FR-INS-032/033, BR-ANL-004). Set
-   as the instrument the driver has just read: mono, tabular, grouped in threes
-   so they can check their place mid-transcription without recounting. A
-   readout, not an input: the thumb keypad below types it (web/CLAUDE.md). */
 .cap-odo {
   display: flex;
   align-items: baseline;
@@ -254,15 +205,11 @@
   color: var(--ink);
 }
 
-/* The placeholder drum reads as "nothing entered", the same distinction an
-   empty tread cell makes with its dash. */
 .cap-odo.is-empty {
   color: var(--ink-secondary);
   font-weight: 400;
 }
 
-/* TextInput's affix size (ui/TextInput.css); the scale has no 15px sans
-   step. */
 .cap-odo-unit {
   font-family: var(--font-sans);
   font-size: 15px;
@@ -299,9 +246,6 @@
   margin-top: 2px;
 }
 
-/* A glove button's look (NFR-USE-004) for capture's two plain anchors.
-   Tread's Button links are router Links, so it cannot draw them
-   (CaptureDone.tsx, BackToWork). */
 .cap-primary,
 .cap-secondary {
   display: flex;
@@ -336,9 +280,6 @@
   background: var(--surface-muted);
 }
 
-/* Hoisted above the screen switch so it reaches all four screens, not just
-   the one nested in. Full width, top: nothing outranks it. Column layout
-   because the standing-refusal variant carries its own retry. */
 .cap-storage {
   display: flex;
   flex-direction: column;
@@ -352,8 +293,6 @@
   margin: 0;
 }
 
-/* The storage banner's layout under its own class, so a change to one cannot
-   move the other (TYRE-334). */
 .cap-refresh {
   display: flex;
   flex-direction: column;
@@ -367,8 +306,6 @@
   margin: 0;
 }
 
-/* The start refusal's sign-in prompt. It has the storage alert's layout
-   under its own class, so a change to one cannot move the other. */
 .cap-signin {
   display: flex;
   flex-direction: column;
@@ -382,27 +319,19 @@
   margin: 0;
 }
 
-/* The sign-in action's failure line takes the alert's width; the button
-   keeps its own. */
 .cap-signin .auth-action {
   align-self: stretch;
 }
 
-/* Full width, as the "Reload vehicle" button beside it is. */
 .cap-screen .auth-action {
   justify-items: stretch;
 }
 
-/* A refusal or a dead connection, in the same accent-bar grammar as the entry
-   sheet's warnings. Not a tread band: the below-removal colour is borrowed for
-   its stopping power, and the band modifiers stay keyed to band names. */
 .cap-alert--stop {
   border-left-color: var(--critical-text);
   background: var(--critical-soft);
 }
 
-/* FR-INS-065's per-unit tally. A row, not a sentence: on a superlink there are
-   four of these and a driver reads them as a column of numbers. */
 .cap-tally {
   display: grid;
   gap: var(--space-1);
@@ -445,8 +374,6 @@
   color: var(--ink-secondary);
 }
 
-/* What the app found, as rows on a card's ground. Warn, not a band colour:
-   each row was already answered at its position (FR-INS-040). */
 .cap-flags {
   border-left: 4px solid var(--warn-text);
   border-radius: var(--radius-lg);
@@ -483,8 +410,6 @@
   color: var(--ink);
 }
 
-/* NFR-USE-010: the outcome is the whole screen. A driver glancing at a phone
-   at arm's length in the sun reads the mark, then the sentence. */
 .cap-done {
   align-items: center;
   text-align: center;
@@ -525,14 +450,10 @@
   color: var(--ink-secondary);
 }
 
-/* The done screen's one way on fills the column like every other action. */
 .cap-done > .cap-secondary {
   align-self: stretch;
 }
 
-/* TYRE-146 / TYRE-167: the inline discard confirmation. Two taps on a
-   recovery path, no modal, and the destructive button is visually the
-   secondary one so a gloved thumb lands on "Keep it" by default. */
 .cap-discard {
   display: grid;
   gap: var(--space-3);
@@ -558,7 +479,6 @@
   gap: var(--space-2);
 }
 
-/* The photo refusal line takes no room until it has words. */
 .cap-tools-status:empty {
   position: absolute;
   width: 1px;

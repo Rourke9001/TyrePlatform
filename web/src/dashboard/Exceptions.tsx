@@ -1,4 +1,3 @@
-// The Radix pickers' look; the rest of the page is Tread's.
 import "../ui/legacy/ui.css";
 import { Link, useSearchParams } from "react-router";
 
@@ -33,8 +32,6 @@ const columns: Column<ExceptionRowView>[] = [
   {
     key: "rule",
     header: "Rule",
-    // The code sits on its own line: it is what ties a row back to the
-    // specification.
     render: (r) => (
       <Link className="cell-rule" to={`/exceptions/${r.id}`}>
         {r.ruleName} <span className="rule-code">{r.ruleCode}</span>
@@ -61,16 +58,12 @@ const columns: Column<ExceptionRowView>[] = [
   { key: "assignee", header: "Assigned to", render: (r) => r.assignee },
 ];
 
-// The empty list's words for each status (U48).
 const EMPTY = {
   open: ["noOpenExceptions", "noOpenExceptionsBody"],
   closed: ["noClosedExceptions", "noClosedExceptionsBody"],
   all: ["noExceptions", "noExceptionsBody"],
 } as const;
 
-// U18: the filtered table the dashboard's tiles link to. Its filters are
-// the Severity, Rule and Status pickers and "Assigned to me": no tabs,
-// search or side sheet (TYRE-443 spec, what does not port; TYRE-243 D9).
 export default function Exceptions() {
   const [search, setSearch] = useSearchParams();
   const params = readExceptionsParams(search);
@@ -148,8 +141,6 @@ export default function Exceptions() {
           />
         </Card>
       )}
-      {/* Rule 6: every time above is the tenant's, and the zone is named
-          once, here, rather than on each row. */}
       <p className="clock-note">
         Times are {actor?.timezone ?? "UTC"}. Each row is judged at the inspection it was last seen
         on, so a row can be older than today's value at risk.

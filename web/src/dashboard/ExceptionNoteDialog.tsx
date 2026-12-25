@@ -10,9 +10,6 @@ import { RefusalAlert } from "../fleet/RefusalAlert";
 import { TextArea } from "../ui/TextArea";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
 
-// The note a close needs (FR-EXC-009) and mark actioned offers (U264 item
-// 2). The form stops at 200 characters, the server's bound, which stays the
-// authority (exception_moves.go). A blank optional note is sent as null.
 export function ExceptionNoteDialog({
   open,
   title,
@@ -29,7 +26,6 @@ export function ExceptionNoteDialog({
   confirm: string;
   required: boolean;
   pending: boolean;
-  // The server's refusal of the last send, in the page's wording.
   error: unknown;
   wording: RefusalWording;
   onClose: () => void;
@@ -39,7 +35,6 @@ export function ExceptionNoteDialog({
   const [missing, setMissing] = useState(false);
   const focusInvalid = useFocusInvalid();
 
-  // Escape, Close and the backdrop leave it open while the write is pending.
   const close = () => {
     if (!pending) onClose();
   };

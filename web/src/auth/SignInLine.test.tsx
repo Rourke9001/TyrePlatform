@@ -12,7 +12,6 @@ import { ActorContext } from "./actorContext";
 import { SignInLine } from "./SignInLine";
 import authCss from "./auth.css?raw";
 
-// A renewal that finds no session, which lapses the token store.
 vi.mock("./oidc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./oidc")>()),
   renew: vi.fn(() => Promise.resolve(null)),
@@ -42,10 +41,6 @@ async function lapse() {
   });
 }
 
-// The region is in the accessibility tree before the lapse, so the lapse is an
-// update a screen reader announces. The button sits outside it, so its label
-// is not read as part of the status. Vitest loads no stylesheet, so auth.css
-// is put in the document.
 it("announces a lapse through a status region already in the tree, with the button outside it", async () => {
   const style = document.createElement("style");
   style.textContent = authCss;
@@ -70,7 +65,6 @@ it("announces a lapse through a status region already in the tree, with the butt
   }
 });
 
-// Backed off past the test, so the band's mount flush sends nothing.
 function held(clientUuid: string, driverSubject: string, lastStatus: number | null): OutboxEntry {
   return {
     clientUuid,
@@ -88,7 +82,6 @@ function held(clientUuid: string, driverSubject: string, lastStatus: number | nu
   };
 }
 
-// The shell's order (AppShell): the outbox band, then the line.
 function shell() {
   return render(
     <ActorContext value={{ actor: me(), settled: true }}>
@@ -98,8 +91,6 @@ function shell() {
   );
 }
 
-// U107: a lapsed session shows one "Sign in". While the band offers one, its
-// line names the work the sign-in unblocks.
 describe("beside the outbox band", () => {
   beforeEach(() => {
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");

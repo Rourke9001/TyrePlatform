@@ -1,8 +1,5 @@
 import { deadline } from "./deadline";
 
-// The sign-in library's timeout ends at the headers, so discovery is fetched
-// here under one deadline that bounds the body too. A bad status or a body
-// that is not JSON is a plain Error, read as no signal.
 export async function fetchDiscovery(url: string): Promise<unknown> {
   const bound = deadline("sign-in discovery");
   try {

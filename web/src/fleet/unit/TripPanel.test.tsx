@@ -54,8 +54,6 @@ const VEHICLES: FleetUnit[] = [
   { id: "u2", fleetNumber: "LINK-2", registration: null, unitKind: "TRAILER", status: "ACTIVE" },
 ];
 
-// HORSE-1 tows LINK-5; HORSE-8 tows LINK-2. LINK-6 and LINK-7 are free and
-// LINK-3 is retired.
 const RIGS: Rig[] = [
   {
     id: "r1",
@@ -219,9 +217,6 @@ describe("the trip panel", () => {
     const offered = within(add)
       .getAllByRole("option")
       .map((o) => [o.textContent, (o as HTMLOptionElement).disabled]);
-    // Free and active trailers are offered; one coupled elsewhere is shown
-    // but not selectable, naming its truck; the motive's own and a retired
-    // one are not offered (spec, decision 4).
     expect(offered).toEqual([
       ["Choose…", false],
       ["LINK-2, coupled to HORSE-8", true],
@@ -261,8 +256,6 @@ describe("the trip panel", () => {
     await waitFor(() => expectInvalidated(spy.mock.calls));
   });
 
-  // U148: the block is shown before Start, with the nominate action on the
-  // task, and read again as trailers are added.
   it("names each due inspection that holds the start, disables Start, and offers its nomination", async () => {
     const BLOCK: TripBlocker = {
       taskId: "k1",
@@ -312,9 +305,6 @@ describe("the trip panel", () => {
     );
   });
 
-  // Spec decision 4: without the rigs, a trailer coupled to another truck
-  // would read as free, so none is offered until they load. The vehicles read
-  // settles first, or an empty list proves nothing.
   async function vehiclesSettled() {
     await waitFor(() => expect(callTo("/api/vehicles", "GET")).toBeGreaterThanOrEqual(0));
     await vi.mocked(fetch).mock.results[callTo("/api/vehicles", "GET")].value;

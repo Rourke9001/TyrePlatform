@@ -24,19 +24,11 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// The after-event exception pass (TYRE-243 D3): submit, remove, rotate and
-// void each run it once their own transaction commits, and a pass that
-// fails or times out leaves the answer the handler owes.
-
-// submitOnUnitA submits one reading of TyreA at VehicleA's position 1, at
-// 3.0, 3.5 and 4.0 mm, as the user given.
 func submitOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Handler, f depotFixture, user uuid.UUID, damage bool) *httptest.ResponseRecorder {
 	t.Helper()
 	return post(t, h, "/api/inspections", f.Tenant.String(), user.String(), submitBodyOnUnitA(t, ctx, admin, f, damage))
 }
 
-// submitBodyOnUnitA is submitOnUnitA's body, for a test that sends it another
-// way.
 func submitBodyOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, f depotFixture, damage bool) string {
 	t.Helper()
 	var pos uuid.UUID
@@ -64,7 +56,6 @@ func submitBodyOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, f dep
 	return string(raw)
 }
 
-// recordOf reads one record of a rule on a tyre as the admin, the newest.
 type passRecord struct {
 	ID, RaisedInspection, Inspection    uuid.UUID
 	State                               string
@@ -87,7 +78,6 @@ func recordOf(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant, tyre u
 	return r
 }
 
-// captureLog sends slog's default logger into a JSON buffer for the test.
 func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
@@ -176,8 +166,6 @@ func TestRotateRunsThePass(t *testing.T) {
 	f := plantDepotFixture(t, ctx, admin, "pass-rotate")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	// A rotation is two or more moves (000067, TY014), so a second tyre on a
-	// second position swaps with TyreA.
 	var p1, p2, tyreC uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT p.id FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
@@ -259,10 +247,9 @@ func TestATimedOutPassLeavesTheSubmitStored(t *testing.T) {
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	buf := captureLog(t)
-	// The pass waits on its own per-tenant lock, held here, past its bound.
 	held, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer held.Rollback(ctx) //nolint:errcheck // released below; a failed assertion must not hold it
+	defer held.Rollback(ctx)
 	_, err = held.Exec(ctx, `SELECT pg_advisory_xact_lock(243, hashtext($1::text))`, f.Tenant.String())
 	require.NoError(t, err)
 
@@ -287,8 +274,6 @@ func TestATimedOutPassLeavesTheSubmitStored(t *testing.T) {
 	require.True(t, coded || typed, "the timeout is named by its SQLSTATE or its Go type: %v", errs[0])
 }
 
-// Review Focus 1: a manager closes the record while a pass waits to close
-// it. The pass re-checks the open state after the wait and skips it.
 func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -314,7 +299,7 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 
 	closing, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer closing.Rollback(ctx) //nolint:errcheck // committed below
+	defer closing.Rollback(ctx)
 	bind(closing)
 	_, err = closing.Exec(ctx, `SELECT app.close_exception($1, 'closed by hand first')`, record.ID)
 	require.NoError(t, err)
@@ -330,18 +315,11 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	require.Empty(t, errorLines(t, buf), buf.String())
 }
 
-// sheetWriter is a connection or a transaction.
 type sheetWriter interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// blocksAnother reports whether another session waits on the session q runs
-// in, so a wait on any other transaction in the cluster does not count.
-// pg_blocking_pids is PostgreSQL's own way to name the sessions blocking one
-// (https://www.postgresql.org/docs/16/functions-info.html). It reads
-// pg_locks, which is live: pg_stat_activity is one snapshot per transaction,
-// so a poll in the holding transaction would never see a later waiter.
 func blocksAnother(ctx context.Context, q sheetWriter) bool {
 	var blocks bool
 	if err := q.QueryRow(ctx,
@@ -351,10 +329,6 @@ func blocksAnother(ctx context.Context, q sheetWriter) bool {
 	return blocks
 }
 
-// goJoined starts run on a goroutine the test joins: the returned wait is
-// where the test reads its result, and a cleanup waits too, so a test that
-// stops early (FailNow runs its deferred calls first) does not leave run
-// going past the store's cleanups.
 func goJoined(t testing.TB, run func()) (wait func()) {
 	t.Helper()
 	var wg sync.WaitGroup
@@ -363,9 +337,6 @@ func goJoined(t testing.TB, run func()) (wait func()) {
 	return wg.Wait
 }
 
-// plantSheet writes one inspection of VehicleA submitted ago before now,
-// reading TyreA at position 1 at mm, on w. The readings go in w's
-// transaction, since reading_sealed (TY020) refuses them after its commit.
 func plantSheet(t *testing.T, ctx context.Context, w sheetWriter, f depotFixture, driver uuid.UUID, ago time.Duration, mm float64) uuid.UUID {
 	t.Helper()
 	var insp, reading uuid.UUID
@@ -388,16 +359,11 @@ func plantSheet(t *testing.T, ctx context.Context, w sheetWriter, f depotFixture
 	return insp
 }
 
-// passBesideARacingWrite runs the after-event pass while a second
-// transaction holds the record's row and does race, and commits that
-// transaction only once the pass waits on it. So race's writes commit after
-// the pass's statement took its snapshot and before the guard judges the
-// pass's write to the record (review 2 CR2-1).
 func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, admin *pgx.Conn, f depotFixture, record uuid.UUID, race func(tx pgx.Tx)) {
 	t.Helper()
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer tx.Rollback(ctx) //nolint:errcheck // committed below
+	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `SELECT 1 FROM app.exception WHERE id = $1 FOR UPDATE`, record)
 	require.NoError(t, err)
 	race(tx)
@@ -408,9 +374,6 @@ func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, a
 	wait()
 }
 
-// CR2-1: a clean sheet committed while the pass runs does not make the
-// guard refuse the pass's close, which cites the latest sheet its own
-// statement saw.
 func TestPassClosesBesideASheetCommittedWhileItRan(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -435,16 +398,12 @@ func TestPassClosesBesideASheetCommittedWhileItRan(t *testing.T) {
 	require.Equal(t, "CLEARED", *r.ClosedBecause)
 	require.Equal(t, &clean, r.ResolvingInspection, "the close cites the latest sheet the pass's statement saw")
 
-	// The racing submit's own pass then finds nothing to do on a clean sheet.
 	evaluateFor(t, ctx, admin, f.Tenant)
 	r = recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.NotEqual(t, racing, r.Inspection)
 }
 
-// CR2-1: a breaching sheet committed while the pass runs does not make the
-// guard refuse the pass's repoint to the latest sheet its statement saw;
-// the racing submit's own pass then moves the record on.
 func TestPassRefreshesBesideASheetCommittedWhileItRan(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -474,10 +433,6 @@ func TestPassRefreshesBesideASheetCommittedWhileItRan(t *testing.T) {
 	require.Equal(t, racing, r.Inspection, "the next pass moves the record to the racing sheet")
 }
 
-// CR2-1: a void of the sheet the pass's close cites, committed while the
-// pass runs, ends as if the void came after the pass: the close stands,
-// and the void's own pass raises the condition again from the sheet that
-// is now the latest standing one.
 func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -505,7 +460,6 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	require.Equal(t, "CLEARED", because)
 	require.Equal(t, clean, resolving)
 
-	// The pass's own Raise, a later statement, may already see the void.
 	evaluateFor(t, ctx, admin, f.Tenant)
 	again := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.NotEqual(t, record.ID, again.ID)
@@ -513,8 +467,6 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	require.Equal(t, record.RaisedInspection, again.Inspection)
 }
 
-// TYRE-487 CR-1: the race helpers' wait probe counts a session that waits on the
-// holding transaction, not any ungranted lock in the cluster.
 func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
 	ctx := context.Background()
 	_, admin := testStore(t, ctx)
@@ -530,23 +482,21 @@ func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
 
 	a, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer a.Rollback(ctx) //nolint:errcheck // rolled back to release B
+	defer a.Rollback(ctx)
 	_, err = a.Exec(ctx, lockRow, tenant)
 	require.NoError(t, err)
 	c, err := connect().Begin(ctx)
 	require.NoError(t, err)
-	defer c.Rollback(ctx) //nolint:errcheck // holds nothing
+	defer c.Rollback(ctx)
 	require.False(t, blocksAnother(ctx, a), "nothing waits yet")
 
 	bConn := connect()
-	// Joined after bConn's close is registered, so B ends before it closes
-	// on a run that stops early (TYRE-487 R4).
 	released := goJoined(t, func() {
 		b, err := bConn.Begin(ctx)
 		if err != nil {
 			return
 		}
-		defer b.Rollback(ctx) //nolint:errcheck // read only
+		defer b.Rollback(ctx)
 		_, _ = b.Exec(ctx, lockRow, tenant)
 	})
 	require.Eventually(t, func() bool { return blocksAnother(ctx, a) }, 5*time.Second, 20*time.Millisecond,
@@ -557,8 +507,6 @@ func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
 	released()
 }
 
-// cleanupRecorder records the cleanups goJoined registers, so a test can
-// run them itself.
 type cleanupRecorder struct {
 	testing.TB
 	cleanups []func()
@@ -566,7 +514,6 @@ type cleanupRecorder struct {
 
 func (c *cleanupRecorder) Cleanup(f func()) { c.cleanups = append(c.cleanups, f) }
 
-// TYRE-487 CR-2: the pass's goroutine is joined before the test's cleanups finish.
 func TestGoJoinedWaitsBeforeCleanups(t *testing.T) {
 	rec := &cleanupRecorder{TB: t}
 	release := make(chan struct{})
@@ -594,5 +541,5 @@ func TestGoJoinedWaitsBeforeCleanups(t *testing.T) {
 		t.Fatal("the cleanup never returned once the run finished")
 	}
 	<-finished
-	wait() // a wait after the join returns at once
+	wait()
 }

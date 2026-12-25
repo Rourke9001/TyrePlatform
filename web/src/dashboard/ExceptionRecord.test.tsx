@@ -23,8 +23,6 @@ const OPEN = exceptionRecord({
   ],
 });
 
-// Answers the record's read with each body in turn, and each move with the
-// status and body given.
 function stub(
   reads: { status: number; body: unknown }[],
   move?: { status: number; body: unknown },
@@ -52,7 +50,6 @@ function reads(): string[] {
     .map((c) => requestedUrl(c[0]));
 }
 
-// The moves the page sent, as [path, body], in order.
 function posts(): [string, unknown][] {
   return vi
     .mocked(fetch)
@@ -96,7 +93,6 @@ describe("ExceptionRecord", () => {
     expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
   });
 
-  // FR-EXC-009: a close needs a note, refused in the field before any write.
   it("refuses an empty close note in the field and sends the trimmed note", async () => {
     const user = userEvent.setup();
     const closed = exceptionRecord({
@@ -111,7 +107,6 @@ describe("ExceptionRecord", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
     expect(within(dialog).getByText("Say what was done.")).toBeInTheDocument();
-    // TYRE-461: the error is read with the field it names.
     expect(within(dialog).getByRole("textbox", { name: "What was done" })).toHaveFocus();
     expect(posts()).toEqual([]);
     await user.type(within(dialog).getByRole("textbox", { name: "What was done" }), "  replaced  ");
@@ -121,7 +116,6 @@ describe("ExceptionRecord", () => {
     });
   });
 
-  // U264 item 2: the action note is optional, and an empty one is none.
   it("sends null for an empty action note", async () => {
     const user = userEvent.setup();
     stub([{ status: 200, body: OPEN }], { status: 200, body: OPEN });
@@ -134,8 +128,6 @@ describe("ExceptionRecord", () => {
     });
   });
 
-  // Review Focus 4: a second tap, or a move from a stale page, shows the
-  // server's words and reads the record again (red team M4).
   it("shows a TY030 refusal and reads the record again", async () => {
     const user = userEvent.setup();
     stub([{ status: 200, body: OPEN }], {
@@ -170,8 +162,6 @@ describe("ExceptionRecord", () => {
     });
   });
 
-  // NFR-USE-010 and WCAG 2.4.3: a move that lands is said in a status line,
-  // and focus left on the button the move removed goes to the heading.
   it("says an accepted move and keeps focus off the body when its button goes", async () => {
     const user = userEvent.setup();
     const acked = exceptionRecord({
@@ -197,8 +187,6 @@ describe("ExceptionRecord", () => {
     });
   });
 
-  // WCAG 2.4.3 through the note dialog (review 0 CR-2): the dialog hands
-  // focus back to its opener, which the reloaded record then removes.
   it.each([
     {
       button: "Mark actioned",
@@ -244,8 +232,6 @@ describe("ExceptionRecord", () => {
     },
   );
 
-  // Review Focus 5: an assignee the server does not offer (deactivated)
-  // still shows as chosen, so choosing Nobody is a change that clears them.
   it("clears an assignee the picker does not offer", async () => {
     const user = userEvent.setup();
     const held = exceptionRecord({
@@ -296,8 +282,6 @@ describe("ExceptionRecord", () => {
   });
 });
 
-// TYRE-152 (spec D8, Lead's call 3): the photographs at the record's
-// position, each named by its position and its inspection's time.
 describe("ExceptionRecord's photographs", () => {
   function servePhotos(body: unknown) {
     stubObjectUrls();
@@ -358,7 +342,6 @@ describe("ExceptionRecord's photographs", () => {
   });
 });
 
-// TYRE-448 (spec D2, D6): an asked-for photograph that has not arrived.
 describe("ExceptionRecord's owed photograph", () => {
   function serve(body: unknown) {
     vi.stubGlobal(

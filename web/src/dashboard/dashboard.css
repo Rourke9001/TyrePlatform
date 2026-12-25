@@ -1,22 +1,14 @@
-/* The unit list (TYRE-28): layout only. The header, search, rows and
-   states are Tread components with their own sheets in src/ui/. Custom
-   properties only. */
-
 .unit-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
-/* A definite width: the header's actions box is sized by its content, so a
-   percentage leaves the field at the input's default size, under its
-   placeholder. */
 .unit-search {
   width: 24rem;
   max-width: 100%;
 }
 
-/* The heading inside a failed load's banner keeps the banner's type. */
 .unit-list__failure {
   margin: 0;
   font: inherit;
@@ -33,8 +25,6 @@
   color: var(--ink-muted);
 }
 
-/* WCAG 2.4.7: nothing clips the list, since base.css draws each link's
-   focus ring outside it, so the end rows take the card's corners instead. */
 .vehicle-rows > li:first-child > .tr-row {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
@@ -43,13 +33,10 @@
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
-/* One row is both ends. */
 .vehicle-rows > li:only-child > .tr-row {
   border-radius: var(--radius-lg);
 }
 
-/* The loading rows stand where the links will, at the row's height, so
-   the list does not jump when they arrive. */
 .unit-row-skeleton {
   display: flex;
   align-items: center;

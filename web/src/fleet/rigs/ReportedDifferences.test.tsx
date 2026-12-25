@@ -41,8 +41,6 @@ function tyreReport(overrides: Partial<TyreDifference> = {}): TyreDifference {
   };
 }
 
-// Each list answered by its path, so the two reads can settle in any order;
-// a POST takes the next queued answer, and the lists then read again.
 const served: {
   rig: ReportedDifference[];
   tyres: TyreDifference[] | number;
@@ -80,8 +78,6 @@ function posted(): [string, unknown][] {
     );
 }
 
-// The client comes back too: the empty-list test needs the query cache's own
-// settle signal (see below).
 function renderSection(
   capabilities: string[] = ["ViewFleet", "ManageAssignments", "ManageAssets"],
 ) {
@@ -110,9 +106,6 @@ describe("reported differences", () => {
     serve([]);
     const { client } = renderSection();
 
-    // The settle signal is the query cache's own status, not "fetch was
-    // called": that fires before the mock's Promise resolves, so it would
-    // pass whether or not the empty-list branch ran.
     await waitFor(() =>
       expect(client.getQueryState(observationsKey("default"))?.status).toBe("success"),
     );
@@ -146,8 +139,6 @@ describe("reported differences", () => {
       "/api/combinations/observations/o1/apply",
       { note: "seen in the yard" },
     ]);
-    // NFR-USE-010: the confirmation outlives the card, which the refetch
-    // has emptied away.
     expect(await screen.findByRole("status")).toHaveTextContent(
       "The report on HORSE-1's rig was applied.",
     );
@@ -204,8 +195,6 @@ describe("reported differences", () => {
     expect(screen.queryByLabelText("Note")).not.toBeInTheDocument();
   });
 
-  // TYRE-448 (spec D6, U287 item 2): a driver's tyre report, listed under the
-  // rig reports, with Dismiss and no Apply.
   it("lists a tyre report in the yard's words, with the way to the unit and the inspection", async () => {
     serve([], [tyreReport({ reports: 3 })]);
     renderSection();
@@ -291,8 +280,6 @@ describe("reported differences", () => {
     expect(rig.compareDocumentPosition(tyre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  // Lead's call 24 (M15): an API older than the web, or a failed read, shows
-  // the rig reports alone and no error.
   it.each([404, 500])("shows the rig reports when the tyre list answers %i", async (status) => {
     serve([report({ id: "o1" })], status);
     renderSection();

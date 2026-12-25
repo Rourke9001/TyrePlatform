@@ -9,9 +9,6 @@ import { ApiError } from "../api/client";
 import { refusalMessage } from "../api/refusal";
 import { testQueryClient } from "../test/fixtures";
 
-// A deferred whose executor assigns the resolver, released before the test
-// ends. Holds the mutation in flight long
-// enough to assert the pending-disabled button, without a fake timer.
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -52,9 +49,6 @@ function ProbeForm({ mutate }: { mutate: (vars: { value: string }) => Promise<{ 
   );
 }
 
-// Reads the query client's own record of an invalidated key rather than
-// spying on invalidateQueries, since the observable effect a form depends
-// on is the cache entry being marked stale.
 function InvalidationProbe({ testId, queryKey }: { testId: string; queryKey: string }) {
   const queryClient = useQueryClient();
   const [, forceRender] = useState(0);
@@ -79,9 +73,6 @@ function renderProbe(mutate: (vars: { value: string }) => Promise<{ id: string }
   );
 }
 
-// TVars/TResult = void: the shape of every 204 write (removeFitment,
-// setUnitStatus, logRetreadReturn, returnTyreToStock), where result stays
-// permanently null.
 function VoidProbeForm({ mutate }: { mutate: (vars: { value: string }) => Promise<void> }) {
   const m = useFormMutation<{ value: string }, void>({
     mutate,
@@ -157,12 +148,6 @@ describe("useFormMutation", () => {
     expect(alert).toHaveTextContent(/could not be saved/i);
   });
 
-  // TanStack does not dedupe; without the hook's guard a second submit in
-  // flight would fire a second write. fireEvent.submit bypasses the
-  // button's disabled state to prove the hook's guard, not the DOM, holds
-  // a write to one event (rule 3). The assertion sits after the awaited
-  // findByText because execute() yields at its onMutate await before
-  // reaching mutationFn.
   it("fires one request for two submits inside one pending window", async () => {
     const { promise, resolve } = deferred<{ id: string }>();
     const mutate = vi.fn(() => promise);
@@ -181,9 +166,6 @@ describe("useFormMutation", () => {
     expect(mutate).toHaveBeenCalledTimes(1);
   });
 
-  // result stays permanently null for a Promise<void> mutation (nothing to
-  // show back from a 204), so isSuccess is what NFR-USE-010's explicit
-  // success renders from for those forms.
   it("marks isSuccess true and keeps result null for a void mutation", async () => {
     renderVoidProbe(() => Promise.resolve());
 
@@ -193,9 +175,6 @@ describe("useFormMutation", () => {
     expect(screen.getByTestId("result")).toHaveTextContent("null");
   });
 
-  // A fresh submit is a new mutation, not a continuation of the failed one.
-  // isSuccess must read false for the whole pending window, never briefly
-  // true off the previous attempt's state before the new result lands.
   it("keeps isSuccess false while a fresh submit is pending after an earlier error", async () => {
     const { promise, resolve } = deferred<void>();
     const mutate = vi

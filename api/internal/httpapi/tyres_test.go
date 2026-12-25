@@ -36,10 +36,9 @@ type tyreBody struct {
 	RandPerMm     *string `json:"randPerMm"`
 	CasingValue   *string `json:"casingValue"`
 	ReceiptID     *string `json:"receiptId"`
-	// A pointer, so a response that carries no flag reads nil, not false.
-	CodePending *bool   `json:"codePending"`
-	DepotID     *string `json:"depotId"`
-	DepotName   *string `json:"depotName"`
+	CodePending   *bool   `json:"codePending"`
+	DepotID       *string `json:"depotId"`
+	DepotName     *string `json:"depotName"`
 }
 
 type tyresListBody struct {
@@ -47,11 +46,6 @@ type tyresListBody struct {
 	CodesToMark *int       `json:"codesToMark"`
 }
 
-// plantTyre inserts a tyre directly through the admin connection, the way
-// every other fixture in this package plants data (httpapi_test.go's
-// plantCaptureFixture): app.receive_tyres needs a tenant bound in session
-// state that the admin connection does not carry, so a fixture cannot drive
-// it directly regardless of which handlers exist.
 func plantTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code string, purchasePrice *string) uuid.UUID {
 	t.Helper()
 	var tyreID uuid.UUID
@@ -63,10 +57,6 @@ func plantTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid
 	return tyreID
 }
 
-// plantScrappedTyre plants a tyre with no purchase price that has already
-// left the estate, the case that distinguishes app.v_tyre_awaiting_cost's
-// actual predicate (migration 000012: purchase_price IS NULL AND state NOT
-// IN ('SCRAPPED','LOST','SOLD')) from a bare "purchase_price IS NULL" check.
 func plantScrappedTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code string) uuid.UUID {
 	t.Helper()
 	var tyreID uuid.UUID
@@ -78,9 +68,6 @@ func plantScrappedTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenan
 	return tyreID
 }
 
-// plantBrandedEvent records the dated event app.tyre_for_code resolves
-// through (FR-TYR-042), in the same shape app.receive_tyres writes it
-// (migration 000031).
 func plantBrandedEvent(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, tyreID uuid.UUID, code string, occurredAt time.Time) {
 	t.Helper()
 	_, err := admin.Exec(ctx,
@@ -90,10 +77,6 @@ func plantBrandedEvent(t *testing.T, ctx context.Context, admin *pgx.Conn, tenan
 	require.NoError(t, err)
 }
 
-// receiveCatalogue is what app.receive_tyres requires a receive to name
-// (FR-TYR-031). plantTenant's tenants start with an empty catalogue and no
-// threshold policy, so one size and one NEW pattern serve any tread above
-// zero.
 type receiveCatalogue struct {
 	sizeID, patternID uuid.UUID
 }
@@ -110,9 +93,6 @@ func plantReceiveCatalogue(t *testing.T, ctx context.Context, admin *pgx.Conn, t
 	return c
 }
 
-// body is a receive naming c's entries and a 14.0 mm new tread, with fields
-// laid over it. A nil value sends JSON null, which the handler reads as an
-// absent field.
 func (c receiveCatalogue) body(t *testing.T, fields map[string]any) string {
 	t.Helper()
 	b := map[string]any{
@@ -126,9 +106,6 @@ func (c receiveCatalogue) body(t *testing.T, fields map[string]any) string {
 	return string(raw)
 }
 
-// The register is gated on ManageAssets, not ViewFleet: a TECHNICIAN reads
-// the fleet but does not act on assets, so it is refused here exactly like a
-// DRIVER (FR-AUT-005's "what may be asked for", not only what comes back).
 func TestListTyresIsCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -154,8 +131,6 @@ func TestListTyresIsCapabilityGated(t *testing.T) {
 	}
 }
 
-// Tenant isolation lives in the database (CLAUDE.md rule 1); this is the
-// handler-level proof that the register never crosses it.
 func TestListTyresScopedToTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -182,8 +157,6 @@ func TestListTyresScopedToTenant(t *testing.T) {
 	require.NotContains(t, codes, codeB, "tenant A's response must never contain tenant B's tyre")
 }
 
-// FR-TYR-042: a display code is reissued once a tyre leaves the estate, so
-// resolving one to a tyre only makes sense for a specific date.
 func TestListTyresCodeAndDateLookup(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -197,7 +170,6 @@ func TestListTyresCodeAndDateLookup(t *testing.T) {
 	brandedAt := time.Now().AddDate(0, 0, -30)
 	plantBrandedEvent(t, ctx, admin, tenantID, tyreID, code, brandedAt)
 
-	// On or after the branding event, the code resolves to this tyre alone.
 	on := brandedAt.AddDate(0, 0, 1).Format("2006-01-02")
 	rec := get(t, h, "/api/tyres?code="+code+"&on="+on, tenantID.String(), controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -206,21 +178,17 @@ func TestListTyresCodeAndDateLookup(t *testing.T) {
 	require.Len(t, body.Tyres, 1)
 	require.Equal(t, tyreID.String(), body.Tyres[0].ID)
 
-	// Before the branding event, the code names nobody yet.
 	before := brandedAt.AddDate(0, 0, -1).Format("2006-01-02")
 	rec = get(t, h, "/api/tyres?code="+code+"&on="+before, tenantID.String(), controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Empty(t, body.Tyres)
 
-	// code and on are named together or not at all.
 	rec = get(t, h, "/api/tyres?code="+code, tenantID.String(), controller.String())
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	rec = get(t, h, "/api/tyres?on="+on, tenantID.String(), controller.String())
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 
-	// A malformed on is a client mistake refused before any query runs, not
-	// a 500 from Postgres failing to cast it to ::date (ADR-0013 decision 5).
 	rec = get(t, h, "/api/tyres?code="+code+"&on=not-a-date", tenantID.String(), controller.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	var ref refusalBody
@@ -228,16 +196,12 @@ func TestListTyresCodeAndDateLookup(t *testing.T) {
 	require.Equal(t, "invalid_submission", ref.Code)
 	require.Equal(t, "on must be a date as YYYY-MM-DD", ref.Message)
 
-	// Year 0000 parses in Go and fails ::date with 22008 (TYRE-379).
 	rec = get(t, h, "/api/tyres?code="+code+"&on=0000-01-01", tenantID.String(), controller.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, refusalBody{Code: "invalid_submission", Message: "on must be a date as YYYY-MM-DD"}, ref)
 }
 
-// CFL-002: listTyres's doc comment (tyres.go, the awaitingCost filter and
-// the per-row flag must agree) is what this pins, for both a costed and a
-// disposed tyre.
 func TestListTyresAwaitingCostFilter(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -266,8 +230,6 @@ func TestListTyresAwaitingCostFilter(t *testing.T) {
 	require.NotContains(t, codes, costed, "a tyre with a recorded purchase price is not awaiting cost")
 	require.NotContains(t, codes, scrapped, "a disposed tyre is not awaiting cost even with no purchase price recorded")
 
-	// Unfiltered, all three tyres are visible, and each one's own flag must
-	// match the set the filter above just proved.
 	rec = get(t, h, "/api/tyres", tenantID.String(), controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -284,9 +246,6 @@ func TestListTyresAwaitingCostFilter(t *testing.T) {
 		"a disposed tyre's own flag must not claim it is awaiting cost, even though purchase_price IS NULL alone would say so")
 }
 
-// The handler-level half of tyreJSONFor's projection (tyres.go's doc
-// comment): money is genuinely sent, not merely absent because the fixture
-// forgot to check. tyres_internal_test.go proves the hidden half.
 func TestListTyresIncludesMoneyForAViewValuationHolder(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -315,9 +274,6 @@ func TestListTyresIncludesMoneyForAViewValuationHolder(t *testing.T) {
 	require.Equal(t, "2000.00", *found.PurchasePrice)
 }
 
-// NFR-PRO-001, BR-VAL-004, U253: each money figure carries its basis, and
-// the casing value is the one valuation's, so a retreaded casing reads the
-// retreader's figure and not the column it was received on.
 func TestListTyresCarriesTheBasisAndTheValuationsCasing(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -370,10 +326,6 @@ func TestListTyresCarriesTheBasisAndTheValuationsCasing(t *testing.T) {
 	}, got)
 }
 
-// BR-VAL-006 (TYRE-240 F3): an accepted retread return re-rates the casing
-// from the retread cost and leaves the cost source as the purchase price's,
-// so the rate's basis is the retread cost from then on. A casing received as
-// a retread, or one the retreader rejected, still rests on its cost source.
 func TestListTyresRatesARetreadedCasingOnItsRetreadCost(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -438,18 +390,6 @@ type receivedTyresBody struct {
 	} `json:"tyres"`
 }
 
-// plantGeneratedPolicyTenant is a tenant under D12's GENERATED display-code
-// scheme (BAC's own policy), the counter row app.receive_tyres's issuing
-// branch reads is seeded here rather than relying on a seed fixture, per
-// plantTenant's own rationale: the Go suite runs against a migrated but
-// unseeded database.
-//
-// display_code_counter.tenant_id (000030) is the one tenant-scoped FK in the
-// whole schema with no ON DELETE CASCADE. Every other one has it. Without
-// this explicit cleanup, plantTenant's own t.Cleanup (already registered)
-// tries to delete the tenant first and dies on
-// display_code_counter_tenant_id_fkey; t.Cleanup runs LIFO, so registering
-// this one after plantTenant's runs it first.
 func plantGeneratedPolicyTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, label, prefix string) uuid.UUID {
 	t.Helper()
 	tenantID, _ := plantTenant(t, ctx, admin, label)
@@ -467,9 +407,6 @@ func plantGeneratedPolicyTenant(t *testing.T, ctx context.Context, admin *pgx.Co
 	return tenantID
 }
 
-// FR-TYR-040: receiving a tyre is the point it becomes trackable. A FREE
-// tenant (plantTenant's default policy, migration 000030) brands its own,
-// so a hand-typed code is required and forwarded straight through.
 func TestReceiveTyresHappyPath(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -500,13 +437,6 @@ func TestReceiveTyresHappyPath(t *testing.T) {
 	require.Equal(t, cat.patternID, patternID)
 }
 
-// TYRE-174 / ADR-0013 decision 5: a value that cannot be read as its type is
-// refused in Go before the transaction opens, naming the field, the same
-// dateField every sibling date already goes through, for the reason
-// instantField's note gives (request.go). "yesterday" is deliberately NOT
-// a probe value: Postgres accepts it as a date literal (lane 5's note).
-// Year 0000 is one: Go reads it and ::date does not (TYRE-379), so those
-// rows carry a whole receive that would otherwise reach the cast.
 func TestReceiveTyresRefusesAMalformedDateAs422(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -538,7 +468,6 @@ func TestReceiveTyresRefusesAMalformedDateAs422(t *testing.T) {
 		})
 	}
 
-	// control: the same shape with a well-formed date is minted
 	code := "D-" + uuid.NewString()[:8]
 	rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
 		cat.body(t, map[string]any{"displayCode": code, "purchaseDate": " 2026-09-01 ", "receivedDate": "2026-09-02"}))
@@ -551,11 +480,6 @@ func TestReceiveTyresRefusesAMalformedDateAs422(t *testing.T) {
 	require.Equal(t, "2026-09-02", received)
 }
 
-// ADR-0013 decision 5: an id that does not parse is refused here, naming the
-// field, where app.receive_tyres' ::uuid cast would raise a 22P02 canned as
-// a 422 that names none (TYRE-379). An absent size or pattern id stays absent
-// for the function's own TY011 (TestReceiveTyresRefusesAnIncompleteReceiveAsTY011),
-// and an absent brand or depot stays absent too.
 func TestReceiveTyresRefusesAnIDThatDoesNotParseAs422(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -583,9 +507,6 @@ func TestReceiveTyresRefusesAnIDThatDoesNotParseAs422(t *testing.T) {
 	}
 }
 
-// A urn is a form uuid.Parse reads and the ::uuid cast does not, so each id
-// given as one is stored as the id it names only because the handler sends
-// the parsed id's canonical text on (TYRE-379).
 func TestReceiveTyresStoresAnIDGivenAsAURN(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -615,10 +536,6 @@ func TestReceiveTyresStoresAnIDGivenAsAURN(t *testing.T) {
 	require.Equal(t, []uuid.UUID{cat.sizeID, cat.patternID, brandID, depotID}, []uuid.UUID{size, pattern, brand, depot})
 }
 
-// FR-TYR-040 as amended (TYRE-418): a received date after the tenant's today
-// is app.receive_tyres' own TY011, forwarded verbatim (ADR-0012, TYRE-175).
-// Two days ahead stays in the future across a tenant midnight between the
-// read and the request; suite section 73b pins the edge at tomorrow.
 func TestReceiveTyresRefusesAFutureReceivedDateAsTY011(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -640,14 +557,11 @@ func TestReceiveTyresRefusesAFutureReceivedDateAsTY011(t *testing.T) {
 	require.Equal(t, "TY011", ref.Code)
 	require.Equal(t, "a tyre is received on or before today, never on a future date", ref.Message)
 
-	// control: the same receive dated the tenant's today is minted
 	rec = post(t, h, "/api/tyres", tenantID.String(), controller.String(),
 		cat.body(t, map[string]any{"displayCode": "FUT-" + uuid.NewString()[:8], "receivedDate": today}))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-// A received tyre names its receipt (FR-CFG-041), and one with none, such
-// as a tyre received before receipts existed, reads null.
 func TestListTyresCarriesTheReceipt(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -682,8 +596,6 @@ func TestListTyresCarriesTheReceipt(t *testing.T) {
 	require.Nil(t, seen[loose.String()], "a tyre with no receipt reads null")
 }
 
-// TYRE-418: an invoice price carries its invoice number to the receipt,
-// trimmed as every text field is.
 func TestReceiveTyresCarriesAnInvoiceNumber(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -711,8 +623,6 @@ func TestReceiveTyresCarriesAnInvoiceNumber(t *testing.T) {
 	require.Equal(t, "INVOICED", state)
 }
 
-// An invoice number names the invoice a price came from, so with no invoice
-// price it is app.receive_tyres' own TY011, forwarded verbatim (ADR-0012).
 func TestReceiveTyresRefusesAnInvoiceNumberWithoutAnInvoice(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -732,8 +642,6 @@ func TestReceiveTyresRefusesAnInvoiceNumberWithoutAnInvoice(t *testing.T) {
 		ref.Message)
 }
 
-// Gated on ManageAssets like the other write paths, a TECHNICIAN holds
-// ViewFleet and no more.
 func TestReceiveTyresIsCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -746,16 +654,11 @@ func TestReceiveTyresIsCapabilityGated(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 
-// D12: the display-code policy is enforced by app.receive_tyres itself
-// (TY011), and its own message is forwarded verbatim (ADR-0012's TY class),
-// this pins both directions of the policy through the handler.
 func TestReceiveTyresDisplayCodePolicyRefusals(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	// GENERATED (BAC's own policy): a hand-typed code is refused outright,
-	// never merely warned about (D12).
 	genTenant := plantGeneratedPolicyTenant(t, ctx, admin, "receive-gen", "GEN")
 	genController := plantUser(t, ctx, admin, genTenant, auth.RoleController)
 	rec := post(t, h, "/api/tyres", genTenant.String(), genController.String(),
@@ -768,8 +671,6 @@ func TestReceiveTyresDisplayCodePolicyRefusals(t *testing.T) {
 		"this fleet's display codes are issued by the platform; leave the code blank and the next one is assigned",
 		ref.Message)
 
-	// FREE (the default): the tenant brands its own, so omitting the code
-	// is refused rather than silently generating one.
 	freeTenant, _ := plantTenant(t, ctx, admin, "receive-free")
 	freeController := plantUser(t, ctx, admin, freeTenant, auth.RoleController)
 	rec = post(t, h, "/api/tyres", freeTenant.String(), freeController.String(), `{}`)
@@ -779,10 +680,6 @@ func TestReceiveTyresDisplayCodePolicyRefusals(t *testing.T) {
 	require.Equal(t, "this fleet brands its own tyres; enter the code branded on the sidewall", ref.Message)
 }
 
-// one_active_display_code_per_tenant (000011) scopes uniqueness to ACTIVE
-// tyres, but a second receive of the same code while the first is still
-// active collides, and ADR-0013 decision 3 names it its own wire code rather
-// than a bare conflict.
 func TestReceiveTyresDuplicateDisplayCodeIsConflict(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -805,15 +702,6 @@ func TestReceiveTyresDuplicateDisplayCodeIsConflict(t *testing.T) {
 		"the constraint name is translated, never forwarded (ADR-0012)")
 }
 
-// An out-of-range quantity must reach app.receive_tyres and be refused as its
-// own TY011, not be silently coerced to the COALESCE default of 1 by
-// payload()'s omission logic, the bound is the function's rule, and a client
-// that sends garbage is told so rather than having a tyre minted from it
-// (ADR-0013 decision 5: the bound is not re-checked in Go, but it must not be
-// swallowed either). Zero is the case that made Quantity a pointer: it is
-// both out of range and Go's zero value, so an int field could not tell it
-// apart from an absent key and answered 201 with a tyre minted and a display
-// code burned.
 func TestReceiveTyresOutOfRangeQuantityIsRefusedNotCoerced(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -847,9 +735,6 @@ func TestReceiveTyresOutOfRangeQuantityIsRefusedNotCoerced(t *testing.T) {
 	}
 }
 
-// The quantity is an int4 in app.receive_tyres, so its Go field is as wide:
-// the largest value an int4 holds reaches the function's TY011, and one past
-// it is the decoder's refusal (U185), never the cast's canned 422 (TYRE-379).
 func TestReceiveTyresQuantityIsReadAsAnInt4(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -877,11 +762,6 @@ func TestReceiveTyresQuantityIsReadAsAnInt4(t *testing.T) {
 	}
 }
 
-// Postgres stores no NUL in text, and the error it raises is a data
-// exception: 22P05 inside a jsonb payload, 22021 in a text parameter. Both
-// are a client mistake, so each answers the canned 422 by the class rule,
-// never a 500 the capture outbox retries forever, and leaves a warn line
-// carrying its SQLSTATE (TYRE-379, U189).
 func TestANULInTextIsRefusedAs422(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -900,7 +780,6 @@ func TestANULInTextIsRefusedAs422(t *testing.T) {
 	}{
 		{"a display code", http.MethodPost, "/api/tyres",
 			cat.body(t, map[string]any{"displayCode": "A\x00B"}), "22P05"},
-		// A second key into the same $1::jsonb cast as the display code.
 		{"an invoice number", http.MethodPost, "/api/tyres",
 			cat.body(t, map[string]any{"displayCode": "NUL-" + uuid.NewString()[:8], "invoiceNumber": "I\x00N"}), "22P05"},
 		{"a code lookup", http.MethodGet, "/api/tyres?code=A%00B&on=2026-01-01", "", "22021"},
@@ -934,9 +813,6 @@ func TestANULInTextIsRefusedAs422(t *testing.T) {
 	}
 }
 
-// TYRE-180 F3: displayCode is copied into a row every register, fit picker
-// and dispatch screen renders, so it is bounded by maxTextLen like every
-// free-text field on a write.
 func TestReceiveTyresDisplayCodeTooLongIsRefused(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -958,7 +834,6 @@ func TestReceiveTyresDisplayCodeTooLongIsRefused(t *testing.T) {
 		`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
 	require.Zero(t, landed, "a refused receive must not have minted a tyre")
 
-	// control: exactly at the bound is accepted.
 	cat := plantReceiveCatalogue(t, ctx, admin, tenantID)
 	atBound := strings.Repeat("B", 200)
 	rec = post(t, h, "/api/tyres", tenantID.String(), controller.String(),
@@ -966,11 +841,6 @@ func TestReceiveTyresDisplayCodeTooLongIsRefused(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-// 000053 (FR-TYR-031, FR-CFG-007): what a receive must name is
-// app.receive_tyres's rule, refused as TY011 and forwarded verbatim
-// (ADR-0012). Another tenant's pattern reads exactly as a missing one: a
-// leak would pass every check and fail on the composite foreign key as a
-// canned invalid_submission instead.
 func TestReceiveTyresRefusesAnIncompleteReceiveAsTY011(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -993,8 +863,6 @@ func TestReceiveTyresRefusesAnIncompleteReceiveAsTY011(t *testing.T) {
 			map[string]any{"sizeId": nil}},
 		{"no new tread", "a received tyre needs its new tread depth in millimetres",
 			map[string]any{"newTreadMm": nil}},
-		// A dropped decimal, "250" for "25.0" (TYRE-128 decision 8). The
-		// ceiling is read from app.max_tread_mm, the one place it lives.
 		{"a new tread above the ceiling",
 			"a new tread is in millimetres, above 0 and at most " + ceiling + "; check the depth entered",
 			map[string]any{"newTreadMm": "250"}},
@@ -1029,9 +897,6 @@ func TestReceiveTyresRefusesAnIncompleteReceiveAsTY011(t *testing.T) {
 	require.Zero(t, landed, "a refused receive must not mint a tyre")
 }
 
-// U129 (TYRE-421, 000053): with no removal threshold in force a priced
-// receive is refused and an unpriced one still lands, unrated. plantTenant
-// seeds no policy.
 func TestReceiveTyresWithNoThresholdInForceRefusesAPricedReceive(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1076,15 +941,12 @@ func TestReceiveTyresWithNoThresholdInForceRefusesAPricedReceive(t *testing.T) {
 	require.Equal(t, "1.0", tread, "no threshold, no tread check")
 }
 
-// FR-TYR-041: costing discharges the awaiting-cost backlog CFL-002 names.
 func TestSetTyreCostHappyPath(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "cost-happy")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	// plantTenant seeds no policy, and a cost the threshold in force cannot
-	// rate is refused (U129), so the tenant needs one.
 	plantFleetRetreadPolicy(t, ctx, admin, tenantID, 2, "6.0")
 
 	tyreID := plantTyre(t, ctx, admin, tenantID, "COST-"+uuid.NewString()[:8], nil)
@@ -1096,8 +958,6 @@ func TestSetTyreCostHappyPath(t *testing.T) {
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT purchase_price::text, rand_per_mm::text FROM app.tyre WHERE id = $1`, tyreID).Scan(&price, &rate))
 	require.Equal(t, "1500.00", price)
-	// 1500.00 over plantTyre's 14.0 mm less the 6.0 threshold, replacing
-	// the 250.0000 plantTyre stores.
 	require.Equal(t, "187.5000", rate)
 }
 
@@ -1114,9 +974,6 @@ func TestSetTyreCostIsCapabilityGated(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 
-// app.set_tyre_cost's own TY013: a second costing is refused rather than
-// silently overwriting provenance already recorded (000031's own comment,
-// a correction is a decision this surface does not take).
 func TestSetTyreCostTwiceIsRefused(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1135,8 +992,6 @@ func TestSetTyreCostTwiceIsRefused(t *testing.T) {
 	require.Equal(t, "this tyre's cost is already recorded", ref.Message)
 }
 
-// Appendix C's disposal vocabulary: a scrap moves a tyre out of the estate
-// and records why.
 func TestDisposeTyreHappyPath(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1168,9 +1023,6 @@ func TestDisposeTyreIsCapabilityGated(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 
-// Appendix C: a sale is REMOVED -> SOLD only. A freshly received tyre sits
-// IN_STOCK, so a sale attempt is refused by app.dispose_tyre's own
-// transition check.
 func TestDisposeTyreSaleFromInStockIsRefused(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1188,10 +1040,6 @@ func TestDisposeTyreSaleFromInStockIsRefused(t *testing.T) {
 	require.Equal(t, "a tyre is sold from REMOVED only; this one is IN_STOCK (Appendix C)", ref.Message)
 }
 
-// A disposal's reason lands in append-only tyre_event.reason, so it carries
-// the maxTextLen cap, counted in runes (TYRE-307). The TECHNICIAN holds no
-// ManageAssets, so its 422 rather than 403 is what proves the cap runs
-// before withActor opens a transaction (ADR-0013).
 func TestDisposeTyreReasonIsLengthCapped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1244,9 +1092,6 @@ func TestDisposeTyreReasonIsLengthCapped(t *testing.T) {
 	}
 }
 
-// U7: a path id that does not even parse as a uuid is a malformed request,
-// not an invalid submission, so it never reaches app.set_tyre_cost or
-// app.dispose_tyre (pathID, TYRE-92).
 func TestTyreWriteMalformedIDIsBadRequest(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1268,21 +1113,6 @@ func TestTyreWriteMalformedIDIsBadRequest(t *testing.T) {
 	}
 }
 
-// The cross-tenant probe (B4's TestWriteAimedAtAnotherTenantIsRefused shape,
-// adapted): every function-backed write here takes the tyre id from the URL
-// and the tenant only from the session, so RLS's USING half, not WITH CHECK,
-// is what has to refuse a tenant-2 actor naming a tenant-1 id. Every
-// function answers 422 TY012 "no such tyre in this fleet" for both a
-// genuinely missing id and one RLS has hidden (db/tests/004_tests.sql
-// section 39l/39m), so each fixture below is planted so that a leak, RLS
-// letting the row through, would make the call SUCCEED instead of merely
-// changing the error text: tenant A's tyre is deliberately uncosted for the
-// costing probe, deliberately REMOVED (a legal SOLD source) for the disposal
-// probe and (with tenant B's own cap and retreader) for the dispatch probe,
-// deliberately AT_BREAKDOWN_SUPPLIER for the return probe, and in stock for
-// the transfer probe. Any endpoint answering anything but 422 TY012 here
-// means the row leaked; the last probe names another fleet's depot instead,
-// and answers TY014 (TYRE-100).
 func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1328,14 +1158,6 @@ func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 		require.Equal(t, "REMOVED", state, "tenant A's tyre must not have been disposed by tenant B's request")
 	})
 
-	// A leak would let this one get all the way to its INSERT: tenant A's
-	// casing is REMOVED and has never been retreaded, and the depot named is
-	// tenant B's own active RETREADER under tenant B's own cap of 2, so every
-	// branch app.dispatch_tyre checks after the tyre lookup passes. The
-	// message is pinned as well as the code because a leak answers a
-	// DIFFERENT refusal rather than this one reworded. Past the lookup it
-	// would reach retread_job's composite (tenant_id, tyre_id) FK, whose pair
-	// is unsatisfiable across tenants, and answer 23503.
 	t.Run("dispatch", func(t *testing.T) {
 		removedA := plantRemovedTyre(t, ctx, admin, tenantA, "XTEN-DISPATCH-"+uuid.NewString()[:8])
 		plantFleetRetreadPolicy(t, ctx, admin, tenantB, 2, "4.0")
@@ -1360,10 +1182,6 @@ func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 		require.Zero(t, jobs, "no job was opened against another fleet's casing")
 	})
 
-	// A leak would let this one SUCCEED outright: tenant A's casing is at a
-	// breakdown supplier, which is one of the two states that restock, and
-	// the depot named is tenant B's own active STORE, so the tyre lookup is
-	// the only thing left that can refuse it.
 	t.Run("return", func(t *testing.T) {
 		awayA := plantTyre(t, ctx, admin, tenantA, "XTEN-RETURN-"+uuid.NewString()[:8], nil)
 		_, err := admin.Exec(ctx,
@@ -1386,9 +1204,6 @@ func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 		require.Equal(t, "AT_BREAKDOWN_SUPPLIER", state, "tenant A's casing is still away")
 	})
 
-	// A leak would pass every later branch: tenant A's tyre is in stock and
-	// the depot named is tenant B's own active STORE, so past the lookup the
-	// update would meet the composite depot FK and answer 23503, not this.
 	t.Run("transfer", func(t *testing.T) {
 		depotA, _ := plantDepotOfType(t, ctx, admin, tenantA, "DEPOT")
 		stockA := plantTyreAt(t, ctx, admin, tenantA, "XTEN-XFER-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
@@ -1408,9 +1223,6 @@ func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 		require.Zero(t, transfers)
 	})
 
-	// The tyre's own fleet naming another fleet's depot: a leak would find an
-	// active STORE that is not the tyre's and meet the tyre's composite depot
-	// FK as 23503, so only "no such depot" proves RLS hid it.
 	t.Run("transfer to another fleet's depot", func(t *testing.T) {
 		controllerA := plantUser(t, ctx, admin, tenantA, auth.RoleController)
 		depotA, _ := plantDepotOfType(t, ctx, admin, tenantA, "DEPOT")
@@ -1432,16 +1244,10 @@ func TestTyreWriteCrossTenantIsInvisible(t *testing.T) {
 	})
 }
 
-// dispatchedBody is POST /api/tyres/{id}/dispatch's answer. The pointer is
-// the point: a dispatch to the breakdown supplier opens no retread job, and
-// the key is absent rather than null for it.
 type dispatchedBody struct {
 	RetreadJobID *string `json:"retreadJobId"`
 }
 
-// plantRemovedTyre is plantTyre for a casing already off a unit, the one
-// state app.dispatch_tyre accepts (Appendix C lists no dispatch out of
-// stock, 000033).
 func plantRemovedTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code string) uuid.UUID {
 	t.Helper()
 	tyreID := plantTyre(t, ctx, admin, tenantID, code, nil)
@@ -1450,17 +1256,6 @@ func plantRemovedTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant
 	return tyreID
 }
 
-// plantFleetRetreadPolicy plants the tenant-wide policy row app.dispatch_tyre
-// and app.log_retread_return both resolve (U5: a REMOVED casing has no axle
-// class, so the per-class rows cannot govern it). A Go-planted tenant has no
-// threshold_policy row, and an absent cap is TY015 rather than unlimited, so
-// every dispatch and Log Retread fixture needs this one. The threshold is
-// always named so a test can tell the policy's value from any other source
-// (rule 5, TYRE-308).
-//
-// effective_from is -infinity, the tenant's baseline (SRS §5.1, errata E1):
-// it is in force at every instant a dispatch or a dated return resolves at,
-// and it is the one instant before now() a first row may carry (U70).
 func plantFleetRetreadPolicy(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, maxRetreads int, retreadThresholdMm string) {
 	t.Helper()
 	_, err := admin.Exec(ctx,
@@ -1471,9 +1266,6 @@ func plantFleetRetreadPolicy(t *testing.T, ctx context.Context, admin *pgx.Conn,
 	require.NoError(t, err)
 }
 
-// plantDepotOfType plants one depot of a named type. A dispatch is refused
-// unless the depot's type matches the destination (FR-FIT-012/013), so the
-// type is this fixture's whole point and never left to the column default.
 func plantDepotOfType(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, depotType string) (uuid.UUID, string) {
 	t.Helper()
 	name := strings.ToLower(depotType) + "-" + uuid.NewString()[:8]
@@ -1485,10 +1277,6 @@ func plantDepotOfType(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant
 	return depotID, name
 }
 
-// tenantToday is the tenant's own civil date (rule 6), which is what
-// app.dispatch_tyre and app.log_retread_return compare a sentOn/returnedOn
-// against. A test sending the runner's own now()::date instead would pass
-// for most of the day and fail either side of a tenant's midnight.
 func tenantToday(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) string {
 	t.Helper()
 	var today string
@@ -1498,10 +1286,6 @@ func tenantToday(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uu
 	return today
 }
 
-// FR-FIT-011: sending a casing to the retreader is what opens the job the
-// retread queue reads, so the two are asserted together, the id the
-// dispatch answers is the id the queue lists, and it reads zero days out
-// because it left today.
 func TestDispatchToRetreaderOpensAJob(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1535,11 +1319,6 @@ func TestDispatchToRetreaderOpensAJob(t *testing.T) {
 	require.Equal(t, "AT_RETREADER", state)
 }
 
-// FR-FIT-013's receipt back, over the round trip a breakdown supplier makes.
-// The dispatch is driven through the API too, so the absent retreadJobId is
-// asserted on the answer that actually produces one, a breakdown dispatch
-// opens no retread job (000033), and the return then puts the casing back
-// in stock at the store it names.
 func TestReturnToStockFromBreakdownSupplier(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1556,9 +1335,6 @@ func TestReturnToStockFromBreakdownSupplier(t *testing.T) {
 	var dispatched dispatchedBody
 	require.NoError(t, json.Unmarshal(out.Body.Bytes(), &dispatched))
 	require.Nil(t, dispatched.RetreadJobID, "a breakdown supplier is not a retreader; no job is opened")
-	// omitempty, pinned on the wire: the key must be absent rather than a
-	// null a client has to special-case, and the struct's nil pointer alone
-	// cannot tell the two apart.
 	require.NotContains(t, out.Body.String(), "retreadJobId")
 
 	back := post(t, h, "/api/tyres/"+tyreID.String()+"/return", tenantID.String(), controller.String(),
@@ -1578,18 +1354,10 @@ func TestReturnToStockFromBreakdownSupplier(t *testing.T) {
 	require.Zero(t, jobs)
 }
 
-// TYRE-208 F6: the app.return_tyre_to_stock refusals pinned here (000033),
-// not every one it raises: a state that is neither REMOVED nor
-// AT_BREAKDOWN_SUPPLIER, and a depot naming something that is not an active
-// DEPOT or STORE.
 func TestReturnTyreToStockRefusals(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		// plantTyre plants the tyre in the state this case needs and returns
-		// its id.
-		plantTyre func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) uuid.UUID
-		// depot plants the depot to name and returns its id and its name,
-		// the second needed to pin TY014's message (000033:744-745).
+		name        string
+		plantTyre   func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) uuid.UUID
 		depot       func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (id, name string)
 		wantCode    string
 		wantMessage string
@@ -1649,8 +1417,6 @@ func TestReturnTyreToStockRefusals(t *testing.T) {
 	}
 }
 
-// FR-FIT-016 as amended (U253): a return takes the day it happened and its
-// reason, as the unit movements do, and the RETURNED event keeps the reason.
 func TestReturnTyreToStockTakesTheDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1688,7 +1454,6 @@ func TestReturnTyreToStockTakesTheDay(t *testing.T) {
 	require.Equal(t, refusalBody{Code: "TY014", Message: "a movement recorded for an earlier day records why"}, ref)
 }
 
-// plantTyreAt is plantTyre in a named state at a named depot, or at none.
 func plantTyreAt(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code, state string, depot *uuid.UUID) uuid.UUID {
 	t.Helper()
 	tyreID := plantTyre(t, ctx, admin, tenantID, code, nil)
@@ -1703,8 +1468,6 @@ func transferPath(tyreID uuid.UUID) string {
 	return "/api/tyres/" + tyreID.String() + "/transfer"
 }
 
-// tyreWhere reads a tyre's state and depot, and how many TRANSFERRED events
-// it holds, on the admin connection.
 func tyreWhere(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID) (state string, depot *uuid.UUID, transfers int) {
 	t.Helper()
 	require.NoError(t, admin.QueryRow(ctx,
@@ -1714,9 +1477,6 @@ func tyreWhere(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.U
 	return state, depot, transfers
 }
 
-// FR-TYR-012: the register names where a tyre is held, and nothing where it
-// is not: a fitted tyre is on a unit, and a disposed one keeps the depot it
-// left, which would be a false location (spec, Lead's call 13).
 func TestListTyresCarriesTheLocation(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1729,7 +1489,6 @@ func TestListTyresCarriesTheLocation(t *testing.T) {
 	plantTyreAt(t, ctx, admin, tenantID, "LOC-SOLD-"+suffix, "SOLD", &storeDepot)
 	plantTyreAt(t, ctx, admin, tenantID, "LOC-SCRAP-"+suffix, "SCRAPPED", &storeDepot)
 	plantTyreAt(t, ctx, admin, tenantID, "LOC-LOST-"+suffix, "LOST", &storeDepot)
-	// A raw write's leftover: every write that fits a tyre clears its depot.
 	plantTyreAt(t, ctx, admin, tenantID, "LOC-FIT-"+suffix, "FITTED", &storeDepot)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
@@ -1755,7 +1514,6 @@ func TestListTyresCarriesTheLocation(t *testing.T) {
 	}
 }
 
-// listedDepot is one tyre's Location on GET /api/tyres, as id and name.
 func listedDepot(t *testing.T, h http.Handler, tenantID, actor, tyreID uuid.UUID) (*string, *string) {
 	t.Helper()
 	rec := get(t, h, "/api/tyres", tenantID.String(), actor.String())
@@ -1771,10 +1529,6 @@ func listedDepot(t *testing.T, h http.Handler, tenantID, actor, tyreID uuid.UUID
 	return nil, nil
 }
 
-// A casing taken back from the breakdown supplier keeps the supplier as its
-// depot (000067:1157-1159), and a supplier is not where stock is held, so
-// the register names no depot and a transfer records no origin (spec, Lead's
-// call 13; CR-1).
 func TestTransferAfterTheBreakdownSupplierHasNoOrigin(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1788,7 +1542,6 @@ func TestTransferAfterTheBreakdownSupplierHasNoOrigin(t *testing.T) {
 	out := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
 		fmt.Sprintf(`{"destination":"AT_BREAKDOWN_SUPPLIER","depotId":%q}`, supplier))
 	require.Equal(t, http.StatusCreated, out.Code, out.Body.String())
-	// Away at the supplier, the supplier is where the casing is.
 	_, name := listedDepot(t, h, tenantID, controller, tyreID)
 	require.NotNil(t, name)
 	require.Equal(t, supplierName, *name)
@@ -1816,8 +1569,6 @@ func TestTransferAfterTheBreakdownSupplierHasNoOrigin(t *testing.T) {
 	require.Equal(t, storeName, *name)
 }
 
-// FR-FIT-011: a transfer moves the tyre's depot and records one append-only
-// event naming both depots and the actor (pilot audit B12).
 func TestTransferTyreMovesItAndRecordsTheEvent(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1860,9 +1611,6 @@ func TestTransferTyreMovesItAndRecordsTheEvent(t *testing.T) {
 	require.Equal(t, controller, createdBy)
 }
 
-// FR-FIT-016 as amended (U253): a transfer takes the day and its reason as
-// Return to stock does, and the request's shape is refused before SQL
-// (ADR-0013 decision 5).
 func TestTransferTyreTakesTheDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1918,19 +1666,14 @@ func TestTransferTyreTakesTheDay(t *testing.T) {
 	require.Zero(t, events, "a refused transfer wrote no history")
 }
 
-// app.transfer_tyre's refusals (000075), each relayed as 422 with its own
-// message, since two branches share each code.
 func TestTransferTyreRefusals(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		state string
-		// atDestination puts the tyre at the depot it is sent to.
+		name          string
+		state         string
 		atDestination bool
-		// destination plants the depot named and returns its id and name.
-		destination func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string)
-		wantCode    string
-		// wantMessage is formatted with the destination's name.
-		wantMessage string
+		destination   func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string)
+		wantCode      string
+		wantMessage   string
 	}{
 		{name: "a fitted tyre", state: "FITTED", destination: storeOf,
 			wantCode: "TY012", wantMessage: "this tyre is FITTED; only a tyre in stock is transferred"},
@@ -1999,8 +1742,6 @@ func storeOf(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.U
 	return plantDepotOfType(t, ctx, admin, tenantID, "STORE")
 }
 
-// U90, D8: a depot manager moves any tyre in the fleet, not only one at
-// their own depots, as every asset write does (spec, The owner's answers).
 func TestTransferTyreIsTenantWideForADepotManager(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -2045,35 +1786,16 @@ func TestTransferTyreIsCapabilityGated(t *testing.T) {
 	require.Zero(t, transfers)
 }
 
-// TYRE-208 F6: the dispatch refusals pinned here, not every refusal
-// app.dispatch_tyre raises (its in-force body is 000067's). Two rows never
-// reach the function: sentOn is refused in Go and an unknown destination at
-// the enum cast. Each case needs its own fixture (a shared one would not
-// distinguish an IN_STOCK casing from one AT_RETREADER already), so the
-// table carries a setup closure per case and a checkAfter closure for the
-// tyre's own post-condition (a job count, or its state).
 func TestDispatchTyreRefusals(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		// setup plants whatever this case needs and returns the tyre under
-		// test and the request body to send.
-		setup    func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (tyreID uuid.UUID, body string)
-		wantCode string
-		// wantMessage empty means no message assertion: 22P02's own text is
-		// Postgres's canned wording, not a pinned sentence (ADR-0012). exact
-		// false means Contains rather than Equal, for the one case whose
-		// message is Go's own field-naming prefix.
+		name        string
+		setup       func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (tyreID uuid.UUID, body string)
+		wantCode    string
 		wantMessage string
 		exact       bool
 		checkAfter  func(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID)
 	}{
 		{
-			// U2: Appendix C lists no dispatch out of stock, so a casing
-			// still in the store is refused by the transition table rather
-			// than by anything here. The cap is planted so that state
-			// refusal is the only one this request can meet, without it an
-			// unconfigured policy would answer TY015 and the test would pass
-			// for the wrong reason.
 			name: "from in stock is TY012",
 			setup: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
 				plantFleetRetreadPolicy(t, ctx, admin, tenantID, 2, "4.0")
@@ -2092,12 +1814,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			},
 		},
 		{
-			// BR-FIT-009 on the way out, and the fail-without-it test for
-			// TY015's entry in submitStatus: remove that entry and this
-			// answers 500. The message is pinned as well as the code because
-			// "no retread policy is configured for this fleet" is also
-			// TY015, a code-only assertion would pass against a tenant that
-			// merely has no policy row, which is the opposite claim.
 			name: "at the retread cap is TY015",
 			setup: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
 				plantFleetRetreadPolicy(t, ctx, admin, tenantID, 0, "4.0")
@@ -2117,9 +1833,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			},
 		},
 		{
-			// sentOn is parsed in Go before the transaction opens, the way
-			// listTyres parses its on, for the reason instantField's note
-			// gives (fitments.go).
 			name: "malformed sentOn",
 			setup: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
 				plantFleetRetreadPolicy(t, ctx, admin, tenantID, 2, "4.0")
@@ -2137,11 +1850,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			},
 		},
 		{
-			// Which states are a dispatch destination is app.dispatch_tyre's
-			// list and app.tyre_state's, never a second one kept in step in
-			// Go (ADR-0013 d.5): a real tyre state that is not a destination
-			// reaches the function and comes back as its own TY012 naming
-			// both destinations.
 			name: "a destination that is a real state but not one",
 			setup: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
 				plantFleetRetreadPolicy(t, ctx, admin, tenantID, 2, "4.0")
@@ -2160,10 +1868,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			},
 		},
 		{
-			// The other half of the pair above: a value outside the enum
-			// never survives the cast and arrives as 22P02, canned as
-			// invalid_submission because the message Postgres wrote is not
-			// ours to forward (ADR-0012).
 			name: "a destination outside the enum entirely",
 			setup: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
 				plantFleetRetreadPolicy(t, ctx, admin, tenantID, 2, "4.0")
@@ -2205,10 +1909,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 	}
 }
 
-// A value too large for its numeric column is Postgres's 22003: a client
-// mistake canned as invalid_submission like 22P02, never a 500 the client
-// retries (ADR-0012). newTreadMm overflows app.receive_tyres's numeric(4,1)
-// local before any rule runs; a price overflows its numeric(12,2) one.
 func TestReceiveTyresRefusesAnOverflowingNumberAs422(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -2244,8 +1944,6 @@ func TestReceiveTyresRefusesAnOverflowingNumberAs422(t *testing.T) {
 	require.Zero(t, landed, "a refused receive must not mint a tyre")
 }
 
-// TYRE-421: withActor's warn line for a 22003 (refusal.go). The client's own
-// price overflow is the case a test can reach.
 func TestWithActorLogsANumericOverflowAtWarn(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

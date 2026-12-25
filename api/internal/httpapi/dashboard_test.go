@@ -91,8 +91,6 @@ func TestDashboardIsGatedOnViewFleet(t *testing.T) {
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	d := readDashboard(t, h, "/api/dashboard", tenantID.String(), technician.String())
 	require.False(t, d.MoneyVisible)
-	// An empty tenant answers with figures, not errors: zero counts, null
-	// money, and every "not configured" named (NFR-PRO-002).
 	require.Equal(t, int64(0), d.Exceptions.Open)
 	require.Nil(t, d.ValueAtRisk.Running.CasingValueAtRisk)
 	require.Equal(t, "NO_HORIZON", *d.RemovalForecast.Unavailable)
@@ -101,11 +99,6 @@ func TestDashboardIsGatedOnViewFleet(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// Every tile against the figure the suite pins for the same relation
-// (sections 8, 17, 59b, 59d, 59e), read in one transaction by the actor
-// B7.3's dashboard will use. This is the three-tier agreement's middle
-// tier: the numbers are relayed, so a change in the view moves this test
-// and the suite together, and a Go-side sum could never have matched.
 func TestDashboardRelaysEveryPinnedFigure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -172,15 +165,12 @@ func TestDashboardRelaysEveryPinnedFigure(t *testing.T) {
 	require.Equal(t, irrRunning, d.IrregularWear.Running)
 	require.Equal(t, irrSpare, d.IrregularWear.Spare)
 
-	// The period parameters reach the inflation tile and nothing else.
 	d = readDashboard(t, h, "/api/dashboard?from=2026-07-01&to=2026-08-01", bacTenant, seedID("controller1").String())
 	require.Nil(t, d.InflationCompliance.WindowDays)
 	require.Len(t, d.InflationCompliance.Bands, 5)
 	require.Equal(t, int64(19), d.Exceptions.Open)
 }
 
-// The TECHNICIAN control the spec asks for: a depot actor never sees the
-// tenant-wide hero, and a holder of ViewFleet alone never sees a rand.
 func TestDashboardDepotActorsSeeTheirDepotsAndNoMoneyWithoutViewValuation(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -218,21 +208,14 @@ func TestDashboardDepotActorsSeeTheirDepotsAndNoMoneyWithoutViewValuation(t *tes
 	require.Equal(t, ptr("100.00"), mgr.ValueAtRisk.Running.CasingValueAtRisk)
 	require.Equal(t, ptr("100.00"), mgr.Estate.CasingValue)
 
-	// The tenant-wide actor narrowing to one depot reads that depot alone.
 	one := readDashboard(t, h, "/api/dashboard?depot="+f.DepotB.String(), f.Tenant.String(), controller.String())
 	require.Equal(t, "DEPOT", one.Scope["level"])
 	require.Equal(t, ptr("200.00"), one.ValueAtRisk.Running.CasingValueAtRisk)
 	require.Equal(t, int64(1), one.Exceptions.Open)
-	// The inflation function has no depot dimension, so a body whose scope
-	// says DEPOT must not carry the tenant's figure beside depot figures
-	// (U32, NFR-PRO-002).
 	require.Equal(t, "TENANT_ONLY", *one.InflationCompliance.Unavailable)
 	require.Empty(t, one.InflationCompliance.Bands)
 }
 
-// TYRE-365: a technician naming another depot reads nothing of it (scope.go,
-// ADR-0011's empty answer). The controls come first and last, so a widened
-// scope fails at the technician's own figures and not at a control.
 func TestDashboardTechnicianNamingAnotherDepotReadsNothing(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -264,9 +247,6 @@ func TestDashboardTechnicianNamingAnotherDepotReadsNothing(t *testing.T) {
 	require.Equal(t, int64(1), own.Units.Total, "the control: the technician reads their own depot")
 }
 
-// Spec D2 and the lead's ruling on M15: the FR-EXC-029 figure keeps its wire
-// name and counts the pending rig reports and the pending tyre reports, each
-// from its one definition and each narrowed by depot.
 func TestDashboardCountsReportedDifferences(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -275,8 +255,6 @@ func TestDashboardCountsReportedDifferences(t *testing.T) {
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 
-	// The rig is homed on its motive, which has no depot, so ?depot= of
-	// unit A's depot counts the tyre report alone.
 	motive, _, configID := plantMotive(t, ctx, admin, f.Tenant)
 	trailer, _ := plantTrailer(t, ctx, admin, f.Tenant, configID)
 	plantReport(t, ctx, admin, f.Tenant, motive, driver, []uuid.UUID{motive}, trailer)

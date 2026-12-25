@@ -1,9 +1,3 @@
--- What 000078's up gives the planted tenants, read as postgres at 78
--- (TYRE-190 F10, scripts/provision-tenant.test.sh step 17): a tenant's own
--- band kept, a configured tenant without one given the default at
--- -infinity, and a tenant with no configuration left alone. Then m78c, given
--- the default too, writes a later band of its own, dated tomorrow, for
--- 000078_down.sql to find.
 DO $$
 DECLARE got text;
 BEGIN

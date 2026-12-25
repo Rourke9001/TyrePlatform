@@ -14,21 +14,12 @@ import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
 import { tripBlockersPrefix, unitTasksKey, unitTripKey } from "./queryKeys";
 
-// app.create_inspection_task's and app.nominate_for_task's own refusal
-// (TY018, spec U11) plus the not-visible read (TY012). The only two codes
-// this screen's one write can reach.
 const SCHEDULE_WORDING = {
   speakable: ["TY018", "TY012"],
   forbidden: "You do not have permission to schedule an inspection.",
   fallback: "The inspection could not be scheduled. Retry.",
 };
 
-// spec U2: reads on this screen are ViewFleet's, but this write is
-// ManageAssignments', a narrower capability than the ManageAssets forms
-// beside it, so the two must not be conflated at the call site. On a unit
-// a trip covers the inspection goes to the trip's driver, so the form says
-// so and offers no picker; elsewhere a driver may be nominated, or nobody,
-// and then the task reads escalated (FR-INS-051 as amended).
 export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
   const trip = useQuery({
     queryKey: unitTripKey(unit.id),
@@ -42,7 +33,6 @@ export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
 
   const schedule = useFormMutation({
     mutate: (body: NewTask) => scheduleTask(unit.id, body),
-    // A new task can hold a trip start (U148).
     invalidate: [unitTasksKey(unit.id), tripBlockersPrefix()],
     onSuccess: () => {
       setNomineeId("");
@@ -56,8 +46,6 @@ export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
     if (covered === null && nomineeId !== "") {
       body.nomineeUserId = nomineeId;
     }
-    // Same reasoning as RigForm's effectiveOn: an empty date omits dueOn so
-    // the server resolves the tenant's today (rule 6).
     if (dueOn.trim() !== "") {
       body.dueOn = dueOn;
     }

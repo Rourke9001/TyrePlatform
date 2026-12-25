@@ -15,49 +15,29 @@ import "./DataTable.css";
 export interface Column<T> {
   key: string;
   header: string;
-  // Numbers align right, always.
   align?: "left" | "right";
-  // Figures, codes and sizes in the mono face.
   mono?: boolean;
-  // A money figure never stands without its basis (TYRE-176, ADR-0010);
-  // the column that carries it is set as the figure's footnote.
   basis?: boolean;
-  // Short values (codes, times, fleet numbers) stay on one line.
   nowrap?: boolean;
-  // Names the row for a screen reader: its desktop cells are th scope="row".
-  // One per table; the first wins. Cards are unchanged.
   rowHeader?: boolean;
   width?: string;
   render: (row: T) => ReactNode;
 }
 
 export interface DataTableProps<T> extends HTMLAttributes<HTMLDivElement> {
-  // Names the table, and the card list on a phone.
   caption: string;
-  // Pages title a table with their own heading, so by default the caption is
-  // read, not drawn.
   captionVisible?: boolean;
   columns: Column<T>[];
   rows: readonly T[];
   rowKey: (row: T) => string;
-  // Opens a row's detail; the row becomes a target with a chevron.
   onRowClick?: (row: T) => void;
   selectedKey?: string;
-  // Marks a row with the critical edge, beside the words that say why.
   rowTone?: (row: T) => "critical" | undefined;
-  // Replaces an empty table, which reads as a broken one.
   empty?: ReactNode;
-  // Passing it, true or false, mounts the status line that announces a load.
-  // A screen with its own status region leaves it out and keeps a single
-  // role="status".
   loading?: boolean;
-  // The phone form heads each card under the heading the table sits beneath.
   cardHeadingLevel?: 2 | 3 | 4;
 }
 
-// WCAG 2.1.1: a table wider than its box scrolls inside it, and a box with
-// nothing focusable in it is out of a keyboard's reach, so it is a named
-// region in the tab order.
 const scrollRegion = (label: string) => ({ role: "region", "aria-label": label, tabIndex: 0 });
 
 export function TableScroll({
@@ -72,8 +52,6 @@ const SKELETON_ROWS = [0, 1, 2, 3];
 
 const CONTROL = "a, button, input, select, textarea, label, summary, [role='button'], [tabindex]";
 
-// The row opens only from its own cells, so a link, button or field inside
-// a clickable row keeps its own action.
 function fromControl(event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): boolean {
   if (!(event.target instanceof Element)) return false;
   const control = event.target.closest(CONTROL);
@@ -91,9 +69,6 @@ function cellData<T>(column: Column<T>) {
   };
 }
 
-// Below breakpoint.phone the rows become cards by usePhone(), not by CSS: a
-// table set to display: block loses its semantics for a screen reader
-// (TYRE-238 comment 12938).
 export function DataTable<T>({
   caption,
   captionVisible = false,
@@ -111,18 +86,12 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const phone = usePhone();
   const captionId = useId();
-  // NVDA and JAWS do not announce aria-busy, so a status line says the load
-  // (WCAG 4.1.3). It heads every form, so one live region outlasts the
-  // switch from loading to rows or to empty.
   const status =
     loading === undefined ? null : (
       <p role="status" className="tr-vh">
         {loading ? `Loading ${caption}` : ""}
       </p>
     );
-  // One host element on every path, so the status line keeps its node
-  // across empty, loading, rows and the phone's cards. Only a table that can
-  // scroll takes the region and its tab stop.
   const frame = (body: ReactNode, scrolls = false) => (
     <div
       {...(scrolls ? scrollRegion(caption) : {})}
@@ -147,8 +116,8 @@ export function DataTable<T>({
             {caption}
           </p>
         ) : null}
-        {/* role="list" because WebKit drops list semantics from a ul styled
-            list-style: none, and VoiceOver then reads no count. */}
+        {/* WebKit drops list semantics under list-style: none, so the role is
+            restated. */}
         <ul
           className="tr-tcards"
           role="list"
@@ -159,8 +128,6 @@ export function DataTable<T>({
           {loading
             ? SKELETON_ROWS.map((i) => (
                 <li key={i} className="tr-tcards__card">
-                  {/* A div, not a heading: an empty heading is announced
-                      with nothing after it. */}
                   <div className="tr-tcards__title">
                     <span className="tr-table__skeleton" />
                   </div>
@@ -177,9 +144,6 @@ export function DataTable<T>({
                     data-tone={rowTone?.(row)}
                     aria-current={selectedKey === key ? "true" : undefined}
                   >
-                    {/* The button is named by the title, not wrapped round
-                        it: a control in the first column stays its own,
-                        outside the button. */}
                     {first ? (
                       <>
                         <Heading className="tr-tcards__title" id={titleId}>
@@ -214,7 +178,6 @@ export function DataTable<T>({
     );
   }
 
-  // A second flagged column is ignored: two row headers name the row twice.
   const headerKey = columns.find((c) => c.rowHeader)?.key;
   const openOnKey = (row: T) => (event: KeyboardEvent<HTMLTableRowElement>) => {
     if ((event.key !== "Enter" && event.key !== " ") || fromControl(event)) return;
@@ -224,7 +187,6 @@ export function DataTable<T>({
   const openOnClick = (row: T) => (event: MouseEvent<HTMLTableRowElement>) => {
     if (!fromControl(event)) onRowClick?.(row);
   };
-  // A clickable row takes focus itself, so its box needs no tab stop.
   return frame(
     <table className="tr-table" aria-busy={loading === true ? true : undefined}>
       <caption className={captionVisible ? undefined : "tr-vh"}>{caption}</caption>

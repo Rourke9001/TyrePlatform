@@ -37,21 +37,14 @@ import {
 } from "./queryKeys";
 import { tripSummary } from "./unit.view";
 
-// Every rule a start or an end meets is app.start_trip's or app.end_trip's
-// (000060), so their refusals are shown in the server's words; TY017 is the
-// rig write's, reached through an added trailer.
 const TRIP_WORDING = {
   speakable: ["TY028", "TY017", "TY012", "trip_overlaps"],
   forbidden: "You do not have permission to start or end a trip.",
   fallback: "The trip could not be changed. Retry.",
 };
 
-// As RigForm's: a retired unit is not coupled (U9).
 const RETIRED = new Set(["DISPOSED", "INACTIVE"]);
 
-// A start or an end changes who holds the motive and every unit it tows,
-// what the rig register shows, whom the picker names as on a trip, and what
-// holds a start.
 function tripWriteKeys(tenantKey: string): QueryKey[] {
   return [
     unitTripsPrefix(),
@@ -62,10 +55,6 @@ function tripWriteKeys(tenantKey: string): QueryKey[] {
   ];
 }
 
-// The unit screen's trip panel (spec, Trip screens): every ViewFleet reader
-// sees it, and the start and end are ManageAssignments' (U2, D8). A trailer
-// and a motive between trips both read as no trip and no motive, so which
-// one this is comes from the unit's own kind.
 export function TripPanel({ unit }: { unit: Unit }) {
   const trip = useQuery({ queryKey: unitTripKey(unit.id), queryFn: () => fetchUnitTrip(unit.id) });
 
@@ -78,9 +67,8 @@ export function TripPanel({ unit }: { unit: Unit }) {
           <Button onClick={() => void trip.refetch()}>Retry</Button>
         </>
       )}
-      {/* One line that stays mounted, polite, so a start or an end is
-          announced as the confirmation it is (NFR-USE-010); the controls
-          below it stay out of the live region. */}
+      {/* Always mounted: screen readers announce a live region when its content
+          changes, not when it arrives already filled. */}
       <p aria-live="polite">{trip.isSuccess ? tripSummary(unit, trip.data) : ""}</p>
       {trip.isSuccess &&
         unit.unitKind !== "TRAILER" &&
@@ -131,14 +119,10 @@ function StartTripFormFor({ unit }: { unit: Unit }) {
 function StartTripForm({ unit }: { unit: Unit }) {
   const tenantKey = getDevTenantId() ?? "default";
   const asDate = useTenantDate();
-  // fetchVehicles' read, made here through apiGet, which the entry already
-  // carries: importing api/vehicles would add a preload of its chunk to this
-  // lazy route's map in the capture entry (.claude/rules/web-capture.md).
   const vehicles = useQuery({
     queryKey: vehiclesKey(tenantKey),
     queryFn: () => apiGet<Vehicle[]>("/api/vehicles"),
   });
-  // Same read and key UnitDetail makes, so the screen asks once.
   const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
   const [driverId, setDriverId] = useState("");
   const [pick, setPick] = useState("");
@@ -160,8 +144,6 @@ function StartTripForm({ unit }: { unit: Unit }) {
   const openRigs = (rigs.data ?? []).filter((r) => r.effectiveTo === null);
   const ownRig = openRigs.find((r) => r.motiveVehicleId === unit.id);
   const coupled = ownRig?.members.filter((m) => m.vehicleId !== unit.id) ?? [];
-  // Which open rig, headed elsewhere, holds each towed unit: such a trailer
-  // is shown but not selectable, naming its truck (spec, decision 4).
   const heldBy = new Map<string, string>();
   for (const r of openRigs) {
     if (r.motiveVehicleId === unit.id) continue;
@@ -171,8 +153,6 @@ function StartTripForm({ unit }: { unit: Unit }) {
   }
   const coupledIds = new Set(coupled.map((m) => m.vehicleId));
   const fleetOf = new Map((vehicles.data ?? []).map((v) => [v.id, v.fleetNumber]));
-  // Spec decision 4: without the rigs every trailer reads as free, so none is
-  // offered until they load.
   const offered = (rigs.data ? (vehicles.data ?? []) : [])
     .filter(
       (v) =>
@@ -196,9 +176,8 @@ function StartTripForm({ unit }: { unit: Unit }) {
     start.submit({ motiveVehicleId: unit.id, driverUserId: driverId, addTrailers: added });
   }
 
-  // The due inspections sit between the form and its Start button, and each
-  // carries a nominate form of its own, which may not nest inside this one;
-  // Start joins the form by its id.
+  // HTML forbids nested forms and NominateControl renders one, so Start sits
+  // outside the form and joins it by id.
   return (
     <>
       <form id="trip-start" className="unit-form" onSubmit={submit}>
@@ -269,9 +248,6 @@ function StartTripForm({ unit }: { unit: Unit }) {
         )}
       </form>
 
-      {/* U148: what holds the start is shown before Start, with the
-          nominate action on each task, so the block is never a surprise;
-          Start waits for this read for the same reason. */}
       {blocking.length > 0 && (
         <>
           <p>These inspections are due and must be done before the trip starts:</p>

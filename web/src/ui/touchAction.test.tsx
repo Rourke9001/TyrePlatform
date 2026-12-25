@@ -33,7 +33,6 @@ function touchActions(): Found[] {
   return out;
 }
 
-// TYRE-460: why one rule on every element is base.css's comment.
 describe("touch-action", () => {
   it("sets touch-action once, in base.css, on every element", () => {
     expect(touchActions()).toEqual([

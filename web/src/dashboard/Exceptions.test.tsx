@@ -7,9 +7,6 @@ import { exceptionRow, renderWithActor, requestedUrl, respond } from "../test/fi
 import { forceMatchMedia } from "../test/media";
 import Exceptions from "./Exceptions";
 
-// The BAC capture's own rules: a tread below threshold, irregular wear, a
-// dual-mate pair in mm and a pressure rule in %, and one closed record,
-// which exceptions.go sends only for state closed or all (TYRE-243 D7).
 const rows = [
   exceptionRow({ subjectId: "a" }),
   exceptionRow({
@@ -97,8 +94,6 @@ describe("Exceptions", () => {
   it("lists every row with the rule, the severity as a word, the measure against its threshold and the clock", async () => {
     renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
     const table = await screen.findByRole("table", { name: "Exceptions" });
-    // DataTable keeps its frame while loading, with four skeleton rows under
-    // aria-busy, so the assertions wait for the data, not the frame.
     await waitFor(() => expect(table).not.toHaveAttribute("aria-busy"));
     expect(within(table).getAllByRole("row")).toHaveLength(5);
     expect(
@@ -112,11 +107,9 @@ describe("Exceptions", () => {
     expect(
       within(table).getAllByRole("cell", { name: "23 Jul 2026 07:46, 90 days ago" }),
     ).toHaveLength(4);
-    // NFR-USE-009: the state is a word in its own column.
     expect(within(table).getAllByRole("cell", { name: "Raised" })).toHaveLength(4);
     expect(within(table).getAllByRole("cell", { name: "Nobody" })).toHaveLength(4);
     expect(screen.getByText("4 exceptions, as inspected")).toBeInTheDocument();
-    // Rule 6: the zone is named once, under the table.
     expect(screen.getByText(/^Times are Africa\/Johannesburg\./)).toBeInTheDocument();
   });
 
@@ -134,8 +127,6 @@ describe("Exceptions", () => {
     expect(screen.getByRole("checkbox", { name: "Assigned to me" })).toBeChecked();
   });
 
-  // TYRE-243 D9: the Status picker and Assigned to me write the URL, and
-  // the request follows it.
   it("filters by status and by who it is assigned to", async () => {
     const user = userEvent.setup();
     renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
@@ -159,7 +150,6 @@ describe("Exceptions", () => {
     });
   });
 
-  // Each row opens its record.
   it("links each rule to its record", async () => {
     renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
     const table = await screen.findByRole("table", { name: "Exceptions" });
@@ -169,8 +159,6 @@ describe("Exceptions", () => {
     ).toHaveAttribute("href", "/exceptions/x-b");
   });
 
-  // NFR-USE-009: a critical row carries the critical edge beside its
-  // badge's word, and no other row does.
   it("marks only a critical row with the critical edge", async () => {
     renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
     const table = await screen.findByRole("table", { name: "Exceptions" });
@@ -181,8 +169,6 @@ describe("Exceptions", () => {
     expect(rowOf("Dual-mate mismatch FR-EXC-036")).not.toHaveAttribute("data-tone");
   });
 
-  // U264 item 6: a closed record leaves the default list and shows under
-  // All, saying it is closed.
   it("shows a closed record only under All or Closed", async () => {
     renderWithActor(<Exceptions />, {
       capabilities: ["ViewFleet"],
@@ -208,7 +194,6 @@ describe("Exceptions", () => {
     ).toBeInTheDocument();
   });
 
-  // U17: a filter changed on a depot view keeps the depot.
   it("keeps the depot when the severity changes", async () => {
     const user = userEvent.setup();
     renderWithActor(<Exceptions />, {
@@ -236,7 +221,6 @@ describe("Exceptions", () => {
     expect(screen.queryByText("No open exceptions")).toBeNull();
   });
 
-  // U17: a depot view arrives from a dashboard link and says so.
   it("names the depot a link from the dashboard narrowed it to", async () => {
     renderWithActor(<Exceptions />, {
       capabilities: ["ViewFleet"],
@@ -250,14 +234,12 @@ describe("Exceptions", () => {
     expect(calls).toContain("/api/exceptions?depot=d1");
   });
 
-  // U55: one exception is singular.
   it("counts one exception in the singular", async () => {
     stubExceptions([rows[0]]);
     renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
     expect(await screen.findByText("1 exception, as inspected")).toBeInTheDocument();
   });
 
-  // U48: an empty list says what is absent, in the accepted mockup's words.
   it("names an empty list", async () => {
     stubExceptions([]);
     renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
@@ -282,8 +264,6 @@ describe("Exceptions", () => {
       restore();
     });
 
-    // The page's own list sits directly under its h1, so each card is
-    // headed at level 2 (TYRE-239 comment 12978).
     it("heads each card at level 2", async () => {
       renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
       const list = await screen.findByRole("list", { name: "Exceptions" });
@@ -293,8 +273,6 @@ describe("Exceptions", () => {
   });
 });
 
-// FR-TYR-017: the sheet's age sits in the Last seen cell, never a new
-// column (TYRE-238's layout is fixed).
 describe("Exceptions observed age", () => {
   it("each row's last seen shows its age", async () => {
     stubExceptions([exceptionRow({ subjectId: "a", observedAgeDays: 12 })]);

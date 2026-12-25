@@ -11,28 +11,18 @@ import { RefusalAlert } from "../RefusalAlert";
 import { depotsKey, retreadJobsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-// app.dispatch_tyre reaches TY012, TY014 (depot/date branches) and TY015
-// (BR-FIT-009's retread cap), rendered verbatim since TY015's own sentence
-// is the whole content of the refusal (NFR-USE-005).
 const DISPATCH_WORDING = {
   speakable: ["TY012", "TY014", "TY015"],
   forbidden: "You do not have permission to dispatch a tyre.",
   fallback: "The tyre could not be dispatched. Try again, or call support if it keeps happening.",
 };
 
-// app.dispatch_tyre's own destination-to-depot-type mapping (000033): only
-// offer depots the write will accept. Accepts "" so the query below needs
-// no cast; it never runs against that branch.
 function depotTypeFor(destination: Destination | ""): string {
   if (destination === "AT_RETREADER") return "RETREADER";
   if (destination === "AT_BREAKDOWN_SUPPLIER") return "BREAKDOWN_SUPPLIER";
   return "";
 }
 
-// FR-FIT-011/012: a REMOVED casing leaves for the retreader or breakdown
-// supplier; which destinations/states are valid is app.dispatch_tyre's
-// alone (ADR-0013 decision 5). The confirmation lives at the register
-// (ActedOn, TyreList.tsx, NFR-USE-010).
 export function DispatchForm({
   tyre,
   tenantKey,
@@ -70,9 +60,6 @@ export function DispatchForm({
     dispatch.submit({
       destination,
       depotId,
-      // Empty stays unsent rather than "": an absent sentOn reaches
-      // app.dispatch_tyre's own tenant_today default (dispatchTyreRequest's
-      // own comment, tyres.go), which an empty string is not a stand-in for.
       sentOn: sentOn === "" ? undefined : sentOn,
     });
   }
@@ -89,9 +76,6 @@ export function DispatchForm({
               checked={destination === d.value}
               onChange={() => {
                 setDestination(d.value);
-                // Cleared, not carried over: a depot valid for the previous
-                // destination's type is not necessarily valid for this one
-                // (app.dispatch_tyre's type check would refuse it as TY014).
                 setDepotId("");
               }}
             />
@@ -111,8 +95,6 @@ export function DispatchForm({
       )}
 
       {destination !== "" && !depots.isError && (
-        // The first option is disabled only while the depots load, so it is
-        // an option, not Select's placeholder, which is always disabled.
         <Select
           aria-label={`Depot for ${tyre.displayCode}`}
           value={depotId}

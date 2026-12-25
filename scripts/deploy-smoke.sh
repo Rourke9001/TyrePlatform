@@ -1,26 +1,10 @@
 #!/usr/bin/env bash
-# The post-deploy smoke of both origins of the environment just deployed
-# (TYRE-51; section 5 of
-# docs/superpowers/specs/2026-10-16-platform-readiness-design.md), and
-# TYRE-398's first post-deploy smoke tests. It proves routing, CORS and the
-# refusal shape. It does not prove that Authorization reaches Go unchanged:
-# with no proxy in the path, TYRE-317's first signed-in request settles that.
-#
-#   bash scripts/deploy-smoke.sh WEB_ORIGIN API_ORIGIN SWA_CONFIG
-#
-# SWA_CONFIG is the staticwebapp.config.json the deploy uploaded; its
-# globalHeaders are what the web origin must send. Each check retries,
-# SMOKE_TRIES times SMOKE_POLL_SECONDS apart, for a cold-starting replica or
-# a propagating upload. Exit 0 all pass, 1 a check failed, 2 usage.
 set -euo pipefail
 [ "$#" -eq 3 ] || { echo "usage: $0 WEB_ORIGIN API_ORIGIN SWA_CONFIG" >&2; exit 2; }
 web=$1 api=$2 swa_config=$3
 tries=${SMOKE_TRIES:-12}
 poll=${SMOKE_POLL_SECONDS:-10}
 
-# JSON is read with node, not python3: the deploy's web job sets Node up,
-# ubuntu-latest carries it for CI's stub test, and on the Windows host
-# python3 is the Store stub (the Makefile's PYTHON).
 expected=$(node -e '
   const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const h = Object.entries(c.globalHeaders ?? {});
@@ -32,10 +16,6 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 code="" why="" value=""
 
-# fetch NAME METHOD URL [HEADER...]: the status in $code, the headers in
-# $work/NAME.h and the body in $work/NAME.b. No -L: a redirect is an answer
-# to check, not one to follow. A failed transfer is no answer, and a file
-# from an earlier try must not be read as this one's.
 fetch() {
   local name=$1 method=$2 url=$3
   shift 3
@@ -47,8 +27,6 @@ fetch() {
     -D "$work/$name.h" -o "$work/$name.b" -w '%{http_code}' "$url") || code=000
 }
 
-# values NAME HEADER: each value of HEADER in NAME's response, one per line.
-# Names compare case-insensitively, and HTTP's \r is stripped.
 values() {
   tr -d '\r' <"$work/$1.h" | awk -v want="$2" '
     BEGIN { want = tolower(want) }
@@ -60,7 +38,7 @@ values() {
     }'
 }
 
-json_field() { # FILE FIELD: the string at FIELD, or nothing
+json_field() {
   node -e '
     try {
       const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2]];
@@ -69,8 +47,6 @@ json_field() { # FILE FIELD: the string at FIELD, or nothing
   ' "$1" "$2"
 }
 
-# single NAME HEADER: the one value in $value. A header sent twice fails
-# with every value seen, rather than passing on whichever line was read.
 single() {
   local got=()
   mapfile -t got < <(values "$1" "$2")
@@ -79,7 +55,7 @@ single() {
   value=${got[0]}
 }
 
-one() { # NAME HEADER WANT
+one() {
   single "$1" "$2" || return 1
   if [ "$value" != "$3" ]; then why="$2 is '$value', want '$3'"; return 1; fi
 }
@@ -95,20 +71,15 @@ web_origin() {
 }
 
 deep_link() {
-  # / is read again on every try: an upload still propagating can change it
-  # after web_origin read it, and a stale copy would fail every retry.
   fetch now GET "$web/"
   [ "$code" = 200 ] || { why="GET $web/ answered $code"; return 1; }
   fetch deep GET "$web/fleet/tyres?smoke=1"
   [ "$code" = 200 ] || { why="a deep link answered $code"; return 1; }
   cmp -s "$work/now.b" "$work/deep.b" || { why="a deep link answered a body other than /"; return 1; }
-  # A reload of any route is this fallback answer, so it carries the same
-  # headers as / (NFR-SEC-010).
   local name want
   while IFS=$'\t' read -r name want; do
     one deep "$name" "$want" || { why="the deep link: $why"; return 1; }
   done <<<"$expected"
-  # chunkReload.ts reloads on HTML where a script was asked for.
   fetch missing GET "$web/assets/deploy-smoke-missing.js"
   [ "$code" = 404 ] || { why="a missing asset answered $code, not 404"; return 1; }
 }
@@ -119,13 +90,9 @@ configuration() {
   local got
   got=$(json_field "$work/config.b" apiOrigin)
   [ "$got" = "$api" ] || { why="config.json names '${got:-nothing}', want $api"; return 1; }
-  # The app fetches it in the default cache mode, so freshness is this.
   one config cache-control no-cache
 }
 
-# Static Web Apps documents no default type for .webmanifest, so the config
-# sets one, and the HTML standard drops a manifest whose type is not a JSON
-# MIME type (TYRE-154). A parameter such as charset is not part of the type.
 web_manifest() {
   fetch manifest GET "$web/manifest.webmanifest"
   [ "$code" = 200 ] || { why="GET $web/manifest.webmanifest answered $code"; return 1; }
@@ -172,8 +139,6 @@ other_origin() {
   [ -z "$acao" ] || { why="another origin was allowed: $acao"; return 1; }
 }
 
-# check NAME FUNCTION: retries FUNCTION; a return of 2 is a failure that
-# waiting cannot fix, so it stops at once.
 check() {
   local name=$1 fn=$2 i rc
   for ((i = 1; i <= tries; i++)); do

@@ -24,8 +24,6 @@ import { retreadJobsKey, tyreCatalogueKey, tyresKey } from "./unit/queryKeys";
 import { useFormMutation } from "./useFormMutation";
 import "./fleet.css";
 
-// app.log_retread_return reaches TY012 (no such job), TY014 (a rejected
-// input) and TY015 (BR-FIT-009's cap), rendered verbatim (NFR-USE-005).
 const RETURN_WORDING = {
   speakable: ["TY012", "TY014", "TY015"],
   forbidden: "You do not have permission to log a retread return.",
@@ -37,10 +35,6 @@ const INCOMPLETE_RETURN =
 
 const PATTERN_NEEDED = "Choose the retread pattern the casing came back on.";
 
-// An absent optional is an omitted key, never "": the numeric cast rejects
-// an empty/all-space string as 22P02, a code this screen cannot speak.
-// required stops a genuinely empty submit; whitespace still satisfies it,
-// which this closes.
 function omitIfBlank(value: string): string | undefined {
   const trimmed = value.trim();
   return trimmed === "" ? undefined : trimmed;
@@ -48,12 +42,6 @@ function omitIfBlank(value: string): string | undefined {
 
 type Outcome = "accepted" | "rejected";
 
-// A per-job return form, kept out of the map: each row owns its own field
-// state, and a cleared-on-success form must not disturb the row beside it.
-// B23, U225 (TYRE-102): an accepted casing comes back on an active retread
-// pattern, the one it went out on pre-selected while it is still one, and
-// app.log_retread_return refuses any other (000062). patterns is null until
-// the catalogue has loaded.
 function RetreadReturnRow({
   job,
   tenantKey,
@@ -70,8 +58,6 @@ function RetreadReturnRow({
   onStart?: () => void;
 }) {
   const [outcome, setOutcome] = useState<Outcome | "">("");
-  // null until the user picks, so the pre-selection stays derived and holds
-  // when the catalogue answers after the jobs.
   const [patternChoice, setPatternChoice] = useState<string | null>(null);
   const hintId = useId();
   const [returnedOn, setReturnedOn] = useState("");
@@ -79,9 +65,6 @@ function RetreadReturnRow({
   const [retreadCost, setRetreadCost] = useState("");
   const [postTreadMm, setPostTreadMm] = useState("");
   const [casingValue, setCasingValue] = useState("");
-  // A refusal this row raised itself, distinct from the server's own
-  // (rendered below from logReturn.error). This is the pattern
-  // PositionPanel.tsx uses for its own client-side guard.
   const [refused, setRefused] = useState("");
 
   const logReturn = useFormMutation<RetreadReturn, void>({
@@ -119,9 +102,6 @@ function RetreadReturnRow({
     }
     setRefused("");
 
-    // D3: money stays a string all the way to the wire (rule 2), never
-    // Number()'d. The database rounds, this does not. Trimmed like every
-    // other free-text field on this row; still a string either way.
     if (outcome === "accepted") {
       logReturn.submit({
         returnedOn,
@@ -130,7 +110,6 @@ function RetreadReturnRow({
         retreadCost: omitIfBlank(retreadCost),
         postTreadMm: omitIfBlank(postTreadMm),
         casingValue: omitIfBlank(casingValue),
-        // Sent only when it differs: none sent keeps the casing's own.
         ...(patternId === job.patternId ? {} : { newPatternId: patternId }),
       });
     } else {
@@ -183,8 +162,6 @@ function RetreadReturnRow({
             </label>
           </div>
 
-          {/* NFR-USE-007: each control sits in a Field, so the name a
-              screen reader speaks is the label on screen. */}
           <Field label={`Report reference for ${job.displayCode}`}>
             <TextInput
               id={`retread-report-${job.id}`}
@@ -279,20 +256,12 @@ function RetreadReturnRow({
   );
 }
 
-// D7: the open retread jobs, and the one write this screen owns: logging
-// the return app.dispatch_tyre started (retreads.go's own comment: dispatch
-// opens the job, this closes it).
 export function RetreadQueue() {
   const tenantKey = getDevTenantId() ?? "default";
   const asDate = useTenantDate();
-  // The last job this screen closed, held at screen level: RetreadReturnRow
-  // unmounts on its own success, so a confirmation left in the row would
-  // vanish on the very refetch that should show it (NFR-USE-010).
   const [closedCode, setClosedCode] = useState<string | null>(null);
 
   const jobs = useQuery({ queryKey: retreadJobsKey(tenantKey), queryFn: fetchRetreadJobs });
-  // The read Receive uses. FR-CFG-004: a retread comes back on a pattern
-  // that applies to retreads, so a new-tyre one is never offered.
   const catalogue = useQuery({
     queryKey: tyreCatalogueKey(tenantKey),
     queryFn: fetchTyreCatalogue,
@@ -305,7 +274,6 @@ export function RetreadQueue() {
 
   return (
     <section aria-labelledby="retreads-heading" className="fleet-page tr-stack">
-      {/* Heading id: see PageHeader's title prop. */}
       <PageHeader
         title={<span id="retreads-heading">Retreads</span>}
         back={{ label: "Back to register", to: "/fleet/tyres" }}

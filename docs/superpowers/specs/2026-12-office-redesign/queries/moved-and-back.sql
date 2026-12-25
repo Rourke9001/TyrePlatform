@@ -1,9 +1,3 @@
--- Slice 8 adds two rules to the check that opens and closes problems. N4: a problem goes along when its tyre is moved
--- (moved-tyre-fixed.sql). N8: a tyre that is back on the wheel it was read on counts as read there (slip-of-the-hand.sql).
--- This runs both together. They must raise nothing while nothing moves, and a tyre that is moved there and back must keep one
--- problem, with its first day and its person.
--- Run on the review copy only. It is one transaction and it is rolled back, so it leaves nothing behind.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < moved-and-back.sql
 \pset footer off
 \set ON_ERROR_STOP on
 \set fleet '33333333-3333-3333-3333-333333333333'

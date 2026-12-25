@@ -7,10 +7,6 @@ import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { driversKey } from "./queryKeys";
 
-// The one driver picker, for a trip start and a nomination alike: active
-// users who can capture, each named with the truck of their open trip, so a
-// controller sees what a start would end (spec, Trip screens). The list is
-// the tenant's, not the depot's (spec, Depot scope).
 export function DriverPicker({
   id,
   label,
@@ -29,8 +25,6 @@ export function DriverPicker({
 
   return (
     <>
-      {/* An ordinary first option, not Select's disabled placeholder: a
-          picked driver can be taken back to none. */}
       <Field label={label}>
         <Select
           id={id}
@@ -48,8 +42,6 @@ export function DriverPicker({
       {drivers.isError && (
         <>
           <p role="alert">The driver list could not be loaded.</p>
-          {/* A sibling of the alert, not inside it, so assistive tech that
-              reads the region and stops still reaches it (AddDriver.tsx). */}
           <Button onClick={() => void drivers.refetch()}>Retry</Button>
         </>
       )}

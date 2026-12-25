@@ -5,8 +5,6 @@ import { describe, expect, it } from "vitest";
 import { Checkbox } from "./Checkbox";
 import checkboxCss from "./Checkbox.css?raw";
 
-// jsdom lays nothing out, so the target size is read from the rule the
-// class carries.
 function ruleBody(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -14,7 +12,6 @@ function ruleBody(css: string, selector: string): string {
 }
 
 describe("Checkbox", () => {
-  // NFR-USE-004: a list a driver ticks is a 56px target.
   it("Checkbox card variant is a glove target", () => {
     render(<Checkbox label="Spare checked" variant="card" />);
     const root = screen.getByRole("checkbox", { name: "Spare checked" }).closest("label");
@@ -23,8 +20,6 @@ describe("Checkbox", () => {
     expect(ruleBody(checkboxCss, ".tr-check")).toMatch(/min-height:\s*var\(--target-min\)/);
   });
 
-  // A screen asserts a checkbox by its exact name, so the line under the
-  // label describes the box and never joins its name.
   it("is named by its label alone, described by its line, and toggles", async () => {
     render(<Checkbox label="Valve caps fitted" description="All positions" />);
     const box = screen.getByRole("checkbox", { name: "Valve caps fitted" });

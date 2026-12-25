@@ -12,9 +12,6 @@ import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY, queueDraft } from "./outbox";
 import { OutboxIndicator } from "./OutboxIndicator";
 import type { SubmitPayload } from "./payload";
 
-// nextAttemptAt is always in the future on a queued fixture: this component
-// flushes on mount (FR-OFF-009), and a due entry would be sent and never
-// counted.
 function entry(
   clientUuid: string,
   state: OutboxState,
@@ -39,7 +36,6 @@ function entry(
 const outbox = () => db.table<OutboxEntry, string>("outbox");
 const photos = () => db.table("photos");
 
-// A start that fails, as it does with no signal, so the failure line shows.
 vi.mock("../auth/oidc", () => ({
   signIn: vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
 }));
@@ -49,10 +45,7 @@ beforeEach(async () => {
   await outbox().clear();
   await photos().clear();
   await clearDraft();
-  // The fixtures are stamped for this driver, and the band words another
-  // driver's entry apart (U104).
   window.localStorage.setItem("tyre.dev.user-id", "oid-driver-1");
-  // The heartbeat and the mount flush both reach the network otherwise.
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
@@ -70,16 +63,10 @@ afterEach(async () => {
 describe("OutboxIndicator", () => {
   it("renders nothing while the queue is empty", async () => {
     const { container } = render(<OutboxIndicator />);
-    // Awaited rather than asserted synchronously: the subscription's first
-    // emission is async, so a bare assertion would pass before it arrived and
-    // could not tell "empty" from "not subscribed yet".
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container).toBeEmptyDOMElement();
   });
 
-  // The one assertion the hand-rolled useSyncExternalStore exists for: the
-  // entry is written after mount, and a mount-time-only read would show an
-  // empty queue for the rest of the session.
   it("counts an inspection queued after it mounted", async () => {
     render(<OutboxIndicator />);
     expect(screen.queryByRole("status")).toBeNull();
@@ -99,8 +86,6 @@ describe("OutboxIndicator", () => {
     await vi.waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
-  // NFR-USE-009: the count is in words, so the grammar has to be right;
-  // driver-facing copy is part of the product, not decoration.
   it("agrees with itself about number in both directions", async () => {
     await outbox().put(entry("u1", "failed"));
     render(<OutboxIndicator />);
@@ -110,9 +95,6 @@ describe("OutboxIndicator", () => {
     expect(await screen.findByText(/^2 inspections need the office$/)).toBeInTheDocument();
   });
 
-  // FR-OFF-013: a permanent refusal is not "waiting to send". Nothing will
-  // happen to it without a person, and counting it among the waiting leaves a
-  // driver watching a queue that can never drain.
   it("separates what is waiting from what needs a person", async () => {
     await outbox().put(entry("u1", "queued"));
     await outbox().put(entry("u2", "failed"));
@@ -122,8 +104,6 @@ describe("OutboxIndicator", () => {
     expect(screen.getByText(/1 inspection needs the office/i)).toBeInTheDocument();
   });
 
-  // FR-OFF-020: approximately two days is when iOS eviction becomes a real
-  // risk, and at that point the driver has to be told to go and find signal.
   it("says so when an inspection has been waiting over two days", async () => {
     await outbox().put({ ...entry("u1", "queued"), queuedAt: Date.now() - 49 * 3_600_000 });
     render(<OutboxIndicator />);
@@ -131,8 +111,6 @@ describe("OutboxIndicator", () => {
     expect(await screen.findByText(/waiting over two days/i)).toBeInTheDocument();
   });
 
-  // The account, the token store or the server holds these, so after two
-  // days the line warns, naming that cause, not signal.
   it.each([
     [403, "tenant_inactive", "This company's account is not active. Contact your fleet office."],
     [403, "not_provisioned", "Ask your fleet office to set up your account."],
@@ -151,8 +129,6 @@ describe("OutboxIndicator", () => {
     expect(screen.queryByText(/find signal/i)).toBeNull();
   });
 
-  // The clock has a line of its own, so this driver's stale TY021 entry
-  // prefixes that line rather than repeating it.
   it("prefixes the clock line for a stale TY021 entry, once", async () => {
     await outbox().put({
       ...entry("u1", "queued"),
@@ -168,18 +144,12 @@ describe("OutboxIndicator", () => {
     expect(screen.getAllByText(/clock is ahead/)).toHaveLength(1);
   });
 
-  // TYRE-167: the "needs the office" line stops being permanent. Two taps,
-  // on the shell banner, only for a refused entry. A queued one shows no
-  // such control.
   it("lets the driver hand a refused inspection to the office and drop it", async () => {
     const user = userEvent.setup();
     await outbox().put(entry("u-failed", "failed"));
     const { container } = render(<OutboxIndicator />);
 
     await screen.findByText(/needs the office/);
-    // The sweep runs while the new strings are on screen: once the drop
-    // completes the indicator unmounts entirely, so nothing is left in
-    // container for a post-drop sweep.
     expectNothingForbiddenSpoken(container, /office/i);
     await user.click(screen.getByRole("button", { name: /the office has this one/i }));
     expect(screen.getByRole("group", { name: /remove this inspection/i })).toHaveTextContent(
@@ -198,8 +168,6 @@ describe("OutboxIndicator", () => {
     expect(screen.queryByRole("button", { name: /the office has this one/i })).toBeNull();
   });
 
-  // TYRE-215: a skew refusal is named for what it is, with the fix, instead
-  // of "needs the office".
   it("tells the driver the phone clock is ahead when that is why it has not sent", async () => {
     await outbox().put({ ...entry("u-skew", "queued"), lastCode: "TY021", attempts: 1 });
     const { container } = render(<OutboxIndicator />);
@@ -208,9 +176,6 @@ describe("OutboxIndicator", () => {
     expectNothingForbiddenSpoken(container, /clock is ahead/i);
   });
 
-  // TYRE-167: a duplicate accessible name across two failed entries is a
-  // mis-click away from deleting the wrong never-synced inspection, so the
-  // release control must name the vehicle it releases.
   it("names the vehicle so two failed entries can be told apart", async () => {
     const user = userEvent.setup();
     await outbox().put(entry("u-101", "failed", "BAC 101"));
@@ -231,7 +196,6 @@ describe("OutboxIndicator", () => {
     expect(screen.queryByText("Could not remove it. Try again.")).toBeNull();
   });
 
-  // TYRE-319: an entry refused for citing no task says so beside its vehicle.
   it("the band words a refused TY029 entry, and not a TY003 one", async () => {
     await outbox().put({
       ...entry("u-029", "failed", "BAC 029"),
@@ -254,9 +218,6 @@ describe("OutboxIndicator", () => {
     ).not.toHaveTextContent(NOT_ON_TASK_COPY);
   });
 
-  // TYRE-218: IndexedDB can refuse the delete. The entry stays, so the
-  // driver is told on that entry's line why the tap did nothing, and the
-  // next tap tries again.
   it("says so on the entry's line when the phone refuses to remove it", async () => {
     const user = userEvent.setup();
     await outbox().put(entry("u-101", "failed", "BAC 101"));
@@ -282,11 +243,6 @@ describe("OutboxIndicator", () => {
     }
   });
 
-  // NFR-USE-010, ADR-0009: what is stuck, and the way to unstick it, show
-  // with nothing to open first. A disclosure or a chip that folded them away
-  // would leave a driver in the sun reading "all fine". jsdom applies no
-  // stylesheet, so this pins the markup: no hidden attribute, no closed
-  // details around any of them.
   it("stale and failed lines and Sync now are visible", async () => {
     window.localStorage.setItem("tyre.dev.auth", "bearer");
     window.localStorage.setItem("tyre.auth.subject", "oid-driver-1");
@@ -314,8 +270,6 @@ describe("OutboxIndicator", () => {
     }
   });
 
-  // FR-OFF-010: the tap sends what is still waiting out its retry delay,
-  // which the mount flush leaves for later.
   it("sends an inspection that is still backing off when Sync now is tapped", async () => {
     window.localStorage.setItem("tyre.dev.user-id", "oid-driver-1");
     try {
@@ -346,7 +300,6 @@ describe("the sign-in line", () => {
     window.localStorage.clear();
   });
 
-  // A stale entry this driver can sign in for prefixes the sign-in line.
   it("prefixes the sign-in line for this driver's stale entry, once", async () => {
     await outbox().put({
       ...entry("u1", "queued"),
@@ -361,8 +314,6 @@ describe("the sign-in line", () => {
     expect(screen.queryByText(/Sign in to send it/)).toBeNull();
   });
 
-  // Another driver's held entry waits for them (U104), so this driver is not
-  // told to sign in for it.
   it("asks for the capturing driver's sign-in on another driver's stale entry", async () => {
     window.localStorage.setItem("tyre.auth.subject", "oid-driver-2");
     await outbox().put({
@@ -380,8 +331,6 @@ describe("the sign-in line", () => {
     expect(screen.queryByText(/Sign in to send/)).toBeNull();
   });
 
-  // U104: sendEntry sends nothing mayCarry refuses, so another driver's entry
-  // waits on their sign-in whatever hold it last met.
   it.each([
     [null, null],
     [503, null],
@@ -407,8 +356,6 @@ describe("the sign-in line", () => {
     },
   );
 
-  // The U104 undo leaves nobody signed in, and the next to open the app is
-  // usually the phone's owner (U115), so the line names no other driver.
   it.each([[401], [null]])(
     "names no other driver for a stale %s entry while nobody is signed in",
     async (status) => {
@@ -432,8 +379,6 @@ describe("the sign-in line", () => {
     },
   );
 
-  // The clock line says the entry will send later, which another driver's
-  // will not without their sign-in.
   it("leaves another driver's TY021 entry off the clock line", async () => {
     window.localStorage.setItem("tyre.auth.subject", "oid-driver-2");
     await outbox().put({ ...entry("u1", "queued"), lastStatus: 422, lastCode: "TY021" });
@@ -443,7 +388,6 @@ describe("the sign-in line", () => {
     expect(screen.queryByText(/clock is ahead/)).toBeNull();
   });
 
-  // FR-OFF-020: a stale entry's warning is an alert on every line it prefixes.
   it("warns with an alert when this driver's stale entry waits on a sign-in", async () => {
     await outbox().put({
       ...entry("u1", "queued"),
@@ -464,8 +408,6 @@ describe("the sign-in line", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
-  // The band's lines are read on every change. Inside them, the action's
-  // label would be read with each one and its alert nested in the status.
   it("keeps the sign-in action and its failure line outside the band's live region", async () => {
     await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
     render(<OutboxIndicator />);
@@ -480,7 +422,6 @@ describe("the sign-in line", () => {
     expect(status).not.toContainElement(failure);
   });
 
-  // U107: a photograph a 401 holds names the sign-in as an inspection does.
   it("asks this driver to sign in to send a photograph a 401 is holding", async () => {
     await photos().put(heldPhoto({ state: "queued", lastStatus: 401 }));
     render(<OutboxIndicator />);
@@ -502,9 +443,6 @@ describe("the sign-in line", () => {
     expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
   });
 
-  // U104: another driver's photograph waits for their sign-in; a legacy one
-  // sends under whoever signs in. One held on anything but a 401 waits on
-  // signal, not a sign-in.
   it("counts only the photographs this driver may send that a 401 holds", async () => {
     await photos().bulkPut([
       heldPhoto({ state: "queued", lastStatus: 401, driverSubject: "oid-other" }),
@@ -517,8 +455,6 @@ describe("the sign-in line", () => {
     expect(screen.getByText("Sign in to send 1 photo")).toBeInTheDocument();
   });
 
-  // One 401-held entry each for this driver and another. The line counts only
-  // this driver's (U104).
   it("counts only this driver's held work", async () => {
     await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
     await outbox().put({ ...entry("u2", "queued"), lastStatus: 401, driverSubject: "oid-other" });
@@ -527,8 +463,6 @@ describe("the sign-in line", () => {
     expect(screen.getByText("Sign in to send 1 inspection")).toBeInTheDocument();
   });
 
-  // The shell mounts the indicator above AuthGate, so the sign-in screen
-  // already carries the count and the button (spec section 4).
   it.each(["signed-out", "not-set-up", "tenant-inactive", "unavailable"] as const)(
     "stays quiet while the %s gate screen is showing",
     async (failure) => {
@@ -555,8 +489,6 @@ describe("the sign-in line", () => {
   });
 });
 
-// TYRE-152 (spec D7): the photograph lines. The copy is the spec's proposal;
-// the capture slice owns the final words.
 describe("photographs in the band", () => {
   it("counts a photograph waiting with no inspection beside it, and Sync now sends it", async () => {
     await photos().put(heldPhoto({ state: "queued" }));

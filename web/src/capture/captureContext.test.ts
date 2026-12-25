@@ -77,8 +77,6 @@ describe("fetchCaptureContext", () => {
     expect(ctx.cohortWearRateMmPerMonth["STEER:FIXED"]).toBe(0.82);
   });
 
-  // U148: a resumed draft reads through its own window, and only it does,
-  // so the at-now read stays the default (FR-AUT-005).
   it("carries startedAt only when it is given", async () => {
     const fetchMock = vi
       .fn()
@@ -96,9 +94,6 @@ describe("fetchCaptureContext", () => {
     );
   });
 
-  // FR-OFF-002 as amended by E2 and NFR-PRV-006. The device holds the
-  // in-progress inspection and nothing else; a cached register on a driver's
-  // personal phone is a different product with a different privacy notice.
   it("writes no part of the reference data to device storage", async () => {
     vi.stubGlobal(
       "fetch",
@@ -111,9 +106,6 @@ describe("fetchCaptureContext", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
-  // A driver refused a vehicle and a vehicle that does not exist must look
-  // identical (ADR-0011), so the client cannot helpfully distinguish them
-  // either. It reports one thing.
   it("surfaces a refusal without guessing why", async () => {
     vi.stubGlobal(
       "fetch",
@@ -130,8 +122,6 @@ describe("fetchCaptureContext", () => {
 });
 
 describe("captureContextQuery key", () => {
-  // A read through a draft's window answers for that window, so it never
-  // shares a cache entry with the at-now read of the same unit.
   it("differs with and without a startedAt, and only then", () => {
     const atNow = captureContextQuery("v1").queryKey;
     expect(captureContextQuery("v1", undefined).queryKey).toEqual(atNow);
@@ -140,9 +130,6 @@ describe("captureContextQuery key", () => {
 });
 
 describe("captureContextQuery retry", () => {
-  // A 401 or 403 answers the same on the next attempt (retryQuery, shared
-  // with ActorProvider), so a signed-out driver is not made to wait through
-  // three renewals.
   it("does not retry a 401 or a 403 but retries a network failure", () => {
     const { retry } = captureContextQuery("v1");
     expect(retry(0, new ApiError(401, "x"))).toBe(false);
@@ -151,8 +138,6 @@ describe("captureContextQuery retry", () => {
     expect(retry(3, new TypeError("Failed to fetch"))).toBe(false);
   });
 
-  // The token store's latch answers every call at once until a reload, so
-  // retrying it only shows "Loading" for the length of the retries.
   it("does not retry the latched store's 503 but retries any other 503", () => {
     const { retry } = captureContextQuery("v1");
     expect(retry(0, new ApiError(503, "x", "auth_unavailable"))).toBe(false);
@@ -160,12 +145,6 @@ describe("captureContextQuery retry", () => {
   });
 });
 
-// FR-OFF-002 (TYRE-129, U179): the context is held for the tab's life, fresh
-// for the tenant's day it was fetched on, and a draft's windowed read never
-// goes stale. A gcTime regression is silent, since the cache drops the
-// thresholds mid-inspection and offline nothing refetches them (FR-OFF-001).
-// Read from the hook's result, so a caller that overrides an option is
-// caught as well. No actor here, so the tenant's day is UTC's.
 describe("useCaptureContext's cache", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -215,9 +194,6 @@ describe("useCaptureContext's cache", () => {
   });
 });
 
-// NFR-PRV-006 and ADR-0009 (erratum CS-2) tell a driver that nothing about
-// the fleet is stored on their phone. A TanStack persister would write the
-// query cache to device storage, so none may be installed or wired.
 const manifest = import.meta.glob<string>("/package.json", {
   query: "?raw",
   import: "default",

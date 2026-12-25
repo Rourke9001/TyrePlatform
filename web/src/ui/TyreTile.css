@@ -1,4 +1,3 @@
-/* NFR-USE-004: a tile is at least the 56px glove target both ways. */
 .tr-tile {
   position: relative;
   display: grid;
@@ -38,8 +37,6 @@
   font-weight: 700;
 }
 
-/* The data style, not reading, because the caller's string carries its
-   unit. It is never clipped, so a half millimetre always shows (TYRE-447). */
 .tr-tile__val {
   align-self: end;
   min-width: 0;
@@ -51,8 +48,6 @@
   white-space: nowrap;
 }
 
-/* A running tile on a phone is too narrow for "13.5mm" at data size, so
-   the value steps down to caption size there. */
 @media (max-width: 480px) {
   .tr-tile__val {
     font-size: var(--type-caption-size);
@@ -99,9 +94,6 @@
   cursor: default;
 }
 
-/* Selection draws its ring with box-shadow, never the outline focus owns
-   (base.css), so focus on a selected tile still shows: it steps out past
-   the ring's 5px. */
 .tr-tile[aria-pressed="true"] {
   box-shadow:
     0 0 0 2px var(--surface),
@@ -112,13 +104,10 @@
   outline-offset: 7px;
 }
 
-/* That ring reaches past the axle's 6px gap (AxleDiagram.css), where a
-   dual partner later in the row would paint over it. */
 .tr-tile:focus-visible {
   z-index: 1;
 }
 
-/* The open position: a ring, never the border, which the condition owns. */
 .tr-tile[data-active="true"] {
   box-shadow: 0 0 0 3px var(--interactive);
 }

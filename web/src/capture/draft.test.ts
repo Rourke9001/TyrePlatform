@@ -42,13 +42,10 @@ describe("the draft buffer", () => {
       startedAt: "2026-08-25T06:00:00Z",
     });
     expect(draft.clientUuid).toMatch(/^[0-9a-f-]{36}$/);
-    // FR-OFF-011 keys idempotency on this. Generated at send time it would
-    // change on every retry and each retry would create a new inspection.
     const reloaded = await loadDraft();
     expect(reloaded?.clientUuid).toBe(draft.clientUuid);
   });
 
-  // FR-OFF-005: incrementally, per entry, not on a debounce, not at the end.
   it("persists a position the moment it is entered", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -72,14 +69,10 @@ describe("the draft buffer", () => {
     });
 
     const reloaded = await loadDraft();
-    // Keyed by cell, because a position id names one wheel per member unit and
-    // two units of the same configuration share the id (draft.cellKey).
     expect(reloaded?.positions[cellKey("v1", "p1")].treads).toEqual([13, 13, 14]);
     expect(reloaded?.positions[cellKey("v1", "p1")].seconds).toBe(6);
   });
 
-  // FR-OFF-006 / NFR-USE-011. The store is the source of truth, not a mirror
-  // of React state, so a reload finds the work rather than an empty form.
   it("survives a reload with every entry intact", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -127,10 +120,6 @@ describe("the draft buffer", () => {
     expect(reloaded?.comment).toBe("7/8 need replacing");
   });
 
-  // The buffer holds ONE inspection (FR-OFF-007 withdrawn v1.4). Starting a
-  // second must not silently bury the first. FR-OFF-014 forbids discarding a
-  // buffered inspection under any circumstance, so the caller has to deal with
-  // it rather than the store deciding.
   it("refuses to start a second inspection over an unfinished one", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -148,18 +137,10 @@ describe("the draft buffer", () => {
     ).rejects.toThrow(/in progress/i);
   });
 
-  // The one place the key FORMAT is stated rather than computed. Every other
-  // fixture calls cellKey on both sides of its assertion, which holds for
-  // whatever cellKey returns, a mutation back to the bare position id
-  // included. This line is what makes those assertions mean something.
   it("keys a position by its unit AND its position", () => {
     expect(cellKey("v1", "p1")).toBe("v1:p1");
   });
 
-  // The persisted draft is one JSON blob with nothing versioning its shape, so
-  // a row written under a superseded key layout has to survive being read. A
-  // reader that trusted the stored keys would show an untouched vehicle under a
-  // header counting it done, and would send a re-entered wheel twice.
   it("reads a draft filed under superseded keys back by unit and position", async () => {
     const draft = await startDraft({
       driverSubject: DRIVER,
@@ -182,10 +163,6 @@ describe("the draft buffer", () => {
       warnings: [],
     });
 
-    // Written straight to the row, which is the only way to produce the layout:
-    // savePosition cannot file under a bare id. Insertion order is the order a
-    // driver would produce it: the unreachable entry first, the one entered
-    // afterwards second.
     await db.drafts.put({
       key: "current",
       draft: {
@@ -193,8 +170,6 @@ describe("the draft buffer", () => {
         positions: {
           p1: entry("v1", "p1", [9, 9, 9]),
           [cellKey("v1", "p1")]: entry("v1", "p1", [13, 13, 14]),
-          // Two units of the same axle configuration share every position id, so
-          // one bare "p1" names two different wheels. Both have to come back.
           [cellKey("v2", "p1")]: entry("v2", "p1", [11, 11, 12]),
         },
       },
@@ -205,22 +180,12 @@ describe("the draft buffer", () => {
       cellKey("v1", "p1"),
       cellKey("v2", "p1"),
     ]);
-    // Last one wins, so the entry made after the unreachable one is the one
-    // that survives. Never the other way round.
     expect(reloaded?.positions[cellKey("v1", "p1")].treads).toEqual([13, 13, 14]);
     expect(reloaded?.positions[cellKey("v2", "p1")].treads).toEqual([11, 11, 12]);
   });
 
-  // TYRE-146 / ADR-0009: a draft written before fleetNumber and absentSpares
-  // existed reaches mutate's callbacks raw unless mutate normalises it the
-  // same way loadDraft does. Without that, savePosition's
-  // draft.absentSpares.filter(...) throws a TypeError on the very next write.
-  // On the device that ADR-0009 promises will hold the in-progress
-  // inspection durably, that is a driver locked out of saving.
   it("saves onto a draft persisted before fleetNumber and absentSpares existed", async () => {
     const startedAt = "2026-09-06T08:00:00Z";
-    // Cast, not the literal Draft type: the point of the fixture is a row
-    // missing fleetNumber and absentSpares, which the current type requires.
     await db.drafts.put({
       key: "current",
       draft: {
@@ -262,8 +227,6 @@ describe("the draft buffer", () => {
     expect(reloaded?.positions[cellKey("v1", "p1")].treads).toEqual([9, 9, 10]);
   });
 
-  // Review Focus 2: a draft written before TYRE-448 reopens with no damage,
-  // the toggle off and no unit summary (Lead's call 13).
   it("reads a draft written before damage, the tyre flag and the unit summary existed", async () => {
     await db.drafts.put({
       key: "current",
@@ -349,12 +312,6 @@ describe("the draft buffer", () => {
     expect(await loadDraft()).toBeUndefined();
   });
 
-  // FR-OFF-002 / NFR-PRV-006: reference data (vehicle lists, tenant config,
-  // thresholds) must never land on the device. This is the only IndexedDB
-  // writer in the product, so it is the only place that rule can be broken,
-  // and NFR-PRV-006 requires being able to tell a driver truthfully what is
-  // stored. Asserting the exact key set, not a subset, is what catches a
-  // field added to the persisted shape later without anyone deciding to.
   it("persists exactly the in-progress inspection and nothing else", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -394,7 +351,6 @@ describe("the draft buffer", () => {
         "positions",
         "warnings",
         "absentSpares",
-        // The times the driver changed each cell of this inspection.
         "changedAt",
         "driverSubject",
         "legacy",
@@ -403,10 +359,6 @@ describe("the draft buffer", () => {
     );
   });
 
-  // FR-OFF-014's ban on ever burying an unfinished inspection only works if
-  // the slot is actually freed once one is legitimately done with. Otherwise
-  // a driver's second inspection of the day is permanently blocked by the
-  // "already in progress" guard above.
   it("frees the slot for a new inspection once cleared", async () => {
     const first = await startDraft({
       driverSubject: DRIVER,
@@ -424,9 +376,6 @@ describe("the draft buffer", () => {
     expect(second.clientUuid).not.toBe(first.clientUuid);
   });
 
-  // TYRE-146 / FR-OFF-014: never SILENTLY discarded. A discard the driver asks
-  // for and confirms is the exit the other-vehicle screen never had. Without
-  // it a wrong-vehicle Start locks the phone out of capture for good.
   it("starts a second inspection once the first is discarded", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -456,9 +405,6 @@ describe("the draft buffer", () => {
     expect((await loadDraft())?.vehicleId).toBe("v-right");
   });
 
-  // The held-vehicle screen has to NAME the other vehicle: the draft only
-  // knows its id, and the screen is shown precisely when that vehicle's
-  // context has not been fetched.
   it("keeps the fleet number so a held inspection can be named", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -470,8 +416,6 @@ describe("the draft buffer", () => {
     expect((await loadDraft())?.fleetNumber).toBe("BAC039SP");
   });
 
-  // TYRE-155 / FR-INS-066: the observation the driver records instead of a
-  // reading when a unit does not carry the spare it is configured for.
   it("records and forgets an absent spare by unit and position", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -487,11 +431,6 @@ describe("the draft buffer", () => {
     expect((await loadDraft())?.absentSpares).toEqual([]);
   });
 
-  // TYRE-155: a reading AND an absent_spares entry for the same cell is a
-  // shape app.submit_inspection refuses outright (TY005, 000041), and the
-  // outbox reads that 422 as permanent, so a stale draft position left
-  // behind by the mark would lose the whole capture, not just one cell. The
-  // tap IS the driver saying there is nothing to read.
   it("discards a spare's draft position when it is marked absent", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -522,10 +461,6 @@ describe("the draft buffer", () => {
     expect(reloaded?.absentSpares).toEqual([{ vehicleId: "v1", positionId: "s1" }]);
   });
 
-  // TYRE-155: the reverse of the case above: a cell reopened after "No spare
-  // on this unit" and given a reading must clear the absent mark, or the
-  // draft holds both and app.submit_inspection refuses the whole capture
-  // (TY005, 000041) with a permanent outbox failure.
   it("clears the absent mark when a reading is entered for that cell", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -556,8 +491,6 @@ describe("the draft buffer", () => {
     expect(reloaded?.absentSpares).toEqual([]);
   });
 
-  // CR-4: a save that holds no reading (a damage type, the tyre toggle, a
-  // tap on a box) is not the spare being there.
   it("keeps the absent mark when a save for that cell holds no reading", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -685,8 +618,6 @@ describe("the draft buffer", () => {
       expect((await loadDraft())?.positions["v1:s1"].treads).toEqual([9, 9, 9]);
     });
 
-    // CR-4: this screen never showed the mark, so it cannot be what the
-    // driver took back.
     it("is not what a damage note says on a screen that has not seen the mark", async () => {
       let screen = await onScreen();
       await markSpareAbsent("v1", "s1");
@@ -775,7 +706,6 @@ describe("the version 3 upgrade (TYRE-152)", () => {
     await db.open();
 
     expect(db.verno).toBe(3);
-    // The draft as written, read with no unit summary (TYRE-448).
     expect(await loadDraft()).toEqual({ ...draft, units: null });
     expect(await db.table("outbox").toArray()).toEqual([entry]);
     expect(await db.table("photos").count()).toBe(0);
@@ -839,13 +769,11 @@ describe("the version 2 upgrade (U104)", () => {
     expect(fresh.legacy).toBe(false);
     expect(fresh.driverSubject).toBe(DRIVER);
 
-    // Reopening is not an upgrade, so the new row stays unmarked.
     db.close();
     await db.open();
     expect((await loadDraft())?.legacy).toBe(false);
   });
 
-  // "No subject, no draft" at the storage layer too.
   it("refuses to start a draft with an empty subject", async () => {
     await expect(
       startDraft({

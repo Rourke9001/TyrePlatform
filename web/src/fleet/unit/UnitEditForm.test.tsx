@@ -15,8 +15,6 @@ const DEPOTS = [
   { id: "d2", name: "Isando", type: "WORKSHOP" },
 ];
 
-// The groups read is one more GET on mount, so every count below includes
-// it, and each PATCH's index is one past the two reads.
 function stubFetch(groups: OperatingGroup[] = []) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
     const url = requestedUrl(input);
@@ -53,8 +51,6 @@ describe("editing a unit's description", () => {
     vi.unstubAllGlobals();
   });
 
-  // TYRE-94: the axle layout has no PATCH path at all. It is shown so a
-  // reader knows what the unit is, never as a control.
   it("shows the axle layout as text and never as a field", async () => {
     renderForm({ configurationName: "6x4 horse" });
     await screen.findByRole("textbox", { name: "Fleet number" });
@@ -92,8 +88,6 @@ describe("editing a unit's description", () => {
     expect(await screen.findByText("The unit was saved.")).toBeTruthy();
   });
 
-  // The ruling's case: a blank is not a change, but it does not swallow the
-  // change made beside it.
   it("sends the field that changed and omits the one that was blanked", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -110,8 +104,6 @@ describe("editing a unit's description", () => {
     expect(sentBody(2)).toEqual({ registration: "SBX999GP" });
   });
 
-  // useFormMutation keeps isSuccess, so a later click that sends nothing must
-  // not leave "The unit was saved" standing beside "Nothing has changed".
   it("drops the standing confirmation when the next save sends nothing", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -122,17 +114,12 @@ describe("editing a unit's description", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("The unit was saved.");
 
-    // Nothing touched since, so the second click has nothing to send: what
-    // the fields hold is what the save just put on the server.
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(screen.getByRole("alert").textContent).toContain("Nothing has changed");
     expect(screen.queryByText("The unit was saved.")).toBeNull();
   });
 
-  // The saved value is what the next edit is measured against: diffed
-  // against the mount value forever, typing back what was there a minute
-  // ago would read as no change while the server holds something else.
   it("sends a field edited back to what it held before the last save", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -153,9 +140,6 @@ describe("editing a unit's description", () => {
     expect(sentBody(3)).toEqual({ description: "Long haul" });
   });
 
-  // A blank on a text column is read as absence, not as a clear (see
-  // patchUnit's comment in api/units.ts), so a blanked field cannot be sent.
-  // The save would claim an edit the server declined to make.
   it("omits a text field the user blanked rather than sending an empty string", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -163,8 +147,6 @@ describe("editing a unit's description", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(vi.mocked(fetch).mock.calls.length).toBe(2);
-    // Advisory, not a refusal: it explains a save that may well have happened
-    // (here it did not, and the alert beside it says so).
     expect(screen.getByRole("status").textContent).toContain("left unchanged");
     expect(screen.getByRole("alert").textContent).toContain("Nothing has changed");
   });
@@ -196,9 +178,6 @@ describe("editing a unit's description", () => {
     expect(sentBody(2)).toEqual({ tags: ["Reefer", "Long haul"] });
   });
 
-  // The unit read refetches on focus or any write's invalidation while the
-  // fields keep what they were seeded with; a diff against the newer prop
-  // would silently revert whoever made the change.
   it("never sends a field it was not edited in, even after the read moved on", async () => {
     const user = userEvent.setup();
     const client = testQueryClient();
@@ -232,8 +211,6 @@ describe("editing a unit's description", () => {
     vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
     const { unmount } = renderForm();
     const picker = await screen.findByRole("combobox", { name: "Home depot" });
-    // None stays selectable while the list loads: "" is how the API clears
-    // the id, not a placeholder.
     expect(within(picker).getByRole("option", { name: "None" }).hasAttribute("disabled")).toBe(
       false,
     );
@@ -272,8 +249,6 @@ describe("the operating group", () => {
     vi.unstubAllGlobals();
   });
 
-  // FR-VEH-040, B24: absence is only worth asserting once the read has
-  // answered; case b is the control.
   it("shows no group field when the tenant has no group and the unit holds none", async () => {
     stubFetch([]);
     const client = testQueryClient();
@@ -283,7 +258,6 @@ describe("the operating group", () => {
         "success",
       );
     });
-    // One more turn, so a render the settled read schedules has landed.
     await act(async () => {
       await Promise.resolve();
     });
@@ -332,7 +306,6 @@ describe("the operating group", () => {
     expect(sentBody(2)).toEqual({ operatingGroupId: "" });
   });
 
-  // D3: saving another field must not drop a retired group.
   it("keeps a retired group selected and sends nothing for it when another field changes", async () => {
     const user = userEvent.setup();
     stubFetch([GROUPS[0]]);
@@ -363,7 +336,6 @@ describe("the operating group", () => {
     ).toEqual(["None", "Old routes (inactive)"]);
   });
 
-  // The snapshot takes the saved group, so the next save diffs against it.
   it("sends only the next change after a group was saved", async () => {
     const user = userEvent.setup();
     stubFetch(GROUPS);
@@ -386,7 +358,6 @@ describe("the operating group", () => {
     expect(sentBody(3)).toEqual({ registration: "SBX999GP" });
   });
 
-  // Whether to show the field is not known until the read answers.
   it("shows no group field while the groups load", async () => {
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
       const url = requestedUrl(input);

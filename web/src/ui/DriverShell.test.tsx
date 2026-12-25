@@ -7,7 +7,6 @@ import { stubResize } from "../test/resize";
 import { DriverShell } from "./DriverShell";
 import driverCss from "./DriverShell.css?raw";
 
-// Every stop Tab reaches, in order, from the top of the page until it cycles.
 async function tabStops(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
   const stops: string[] = [];
   for (let i = 0; i < 20; i++) {
@@ -64,8 +63,6 @@ describe("DriverShell", () => {
     ]);
   });
 
-  // U159: the driver's links sit under the bar, after sign-out and ahead of
-  // the outbox, each a glove target.
   it("puts the nav under the bar, ahead of the outbox", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
@@ -119,15 +116,12 @@ describe("DriverShell", () => {
     await user.click(within(banner).getByRole("button", { name: "Back to the rig" }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
-  // The AppShell.css halo, because the bar carries the brand.
   it("haloes the focus ring on the bar, which carries the brand", () => {
     expect(driverCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
       /\.tr-driver__bar :focus-visible \{[^}]*box-shadow: 0 0 0 2px var\(--surface\);/,
     );
   });
 
-  // WCAG 2.4.11: the footer sticks to the bottom at the caller's height, so
-  // the page's scroll padding follows it.
   it("pads the page's scroll by the footer's height while it is shown", () => {
     const layout = stubResize(96);
     const html = document.documentElement;
@@ -146,8 +140,6 @@ describe("DriverShell", () => {
     }
   });
 
-  // The back button and its padding make the bar taller than the --appbar
-  // figure base.css pads by.
   it("pads the page's scroll by the bar's height", () => {
     const layout = stubResize(64);
     const html = document.documentElement;

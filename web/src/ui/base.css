@@ -1,20 +1,9 @@
-/* The page's ground, type and focus ring, and the layout helpers Tread's
-   components share. Every colour and font is a token from
-   src/theme/tokens.ts, which main.tsx installs before the first paint. The
-   selectors are global, not scoped to a shell, because ConfigFailure
-   renders outside every shell and the legacy Select's menu portals to the
-   body. */
-
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
-/* TYRE-460, NFR-USE-004: a second quick tap is two taps, never a zoom. On
-   every element, not on a root: a scroll container such as the sheet body
-   ends the touch-action walk, so a root rule never reaches a tread cell.
-   manipulation keeps pan and pinch zoom (WCAG 1.4.4). */
 * {
   touch-action: manipulation;
 }
@@ -39,28 +28,19 @@ body {
   }
 }
 
-/* U53: every focus ring is the fixed platform colour, whatever the
-   tenant's brand; it clears 4.5:1 on surface and surface-muted in either
-   theme (tokens.test.ts). */
 :focus-visible {
   outline: 3px solid var(--interactive);
   outline-offset: 2px;
 }
 
-/* WCAG 2.4.11: both shells' bars stick to the top. This is the bar's
-   height before it is measured; each shell then pads by the height its bar
-   wraps to (useScrollPadding.ts). */
 html {
   scroll-padding-top: calc(var(--appbar) + var(--space-2));
 }
 
-/* U53: a link reads in the fixed platform colour, never the browser's blue
-   or the tenant's brand. A classed anchor sets its own colour and wins. */
 a {
   color: var(--interactive);
 }
 
-/* Read by a screen reader, never shown. */
 .tr-vh {
   position: absolute;
   width: 1px;
@@ -70,13 +50,13 @@ a {
   white-space: nowrap;
 }
 
-/* Readings, registrations and codes line their digits up (TYRE-446). */
 .tr-mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* minmax(0, 1fr), not the implicit auto track, or a wide child widens the page. */
+/* An implicit grid track grows to its widest content, so without minmax(0, 1fr)
+   a wide child widens the page. */
 .tr-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

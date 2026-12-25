@@ -22,8 +22,6 @@ function atRiskBody(overrides: Partial<AtRiskBody> = {}): AtRiskBody {
     spare,
     tyres: [
       atRiskTyre({ tyreId: "t1" }),
-      // Only an AUDIT tread can be undated: a READING's readAt is the
-      // inspection's submitted_at, which is never null (000050).
       atRiskTyre({
         tyreId: "t2",
         isSpare: true,
@@ -80,7 +78,6 @@ describe("AtRisk", () => {
     const table = await screen.findByRole("table", {
       name: "Tyres at or below the removal threshold",
     });
-    // Four skeleton rows sit under aria-busy while loading; wait for the data.
     await waitFor(() => expect(table).not.toHaveAttribute("aria-busy"));
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getByRole("cell", { name: "1.0 mm of 4.0 mm" })).toBeInTheDocument();
@@ -91,11 +88,9 @@ describe("AtRisk", () => {
     ).toHaveLength(1);
     expect(within(table).getByRole("cell", { name: "R1,837.50" })).toBeInTheDocument();
     expect(within(table).getByRole("cell", { name: "audit valuation" })).toBeInTheDocument();
-    // U36: one tyre's unvalued casing, in the Money rule's words in both columns.
     expect(within(table).getByRole("cell", { name: "Not valued" })).toBeInTheDocument();
     expect(within(table).getByRole("cell", { name: "not valued" })).toBeInTheDocument();
     expect(within(table).getByRole("cell", { name: "not dated" })).toBeInTheDocument();
-    // Rule 6: 05:46Z is 07:46 in the tenant's zone.
     expect(
       within(table).getByRole("cell", { name: "23 Jul 2026 07:46, 90 days ago" }),
     ).toBeInTheDocument();
@@ -104,8 +99,6 @@ describe("AtRisk", () => {
     expect(screen.getByText(/judged today/)).toBeInTheDocument();
   });
 
-  // U47: the tiles speak as the hero does, and one of a thing is singular
-  // (U55).
   it("qualifies each class as the hero does, one tyre in the singular", async () => {
     renderWithActor(<AtRisk />, { capabilities: ["ViewFleet", "ViewValuation"], withRouter: true });
     const running = await screen.findByRole("article", { name: "Running" });
@@ -122,7 +115,6 @@ describe("AtRisk", () => {
     ).toBeInTheDocument();
   });
 
-  // U47, U27: fields that share no value, so each figure reads its own.
   it("reads each count of the running class from its own field", async () => {
     const { running } = dashboardBody().valueAtRisk;
     stubAtRisk(
@@ -146,7 +138,6 @@ describe("AtRisk", () => {
     ).toBeInTheDocument();
   });
 
-  // U17: a depot view reads that depot's tyres and says which depot.
   it("sends the depot from the URL and names it", async () => {
     renderWithActor(<AtRisk />, {
       capabilities: ["ViewFleet", "ViewValuation"],
@@ -161,8 +152,6 @@ describe("AtRisk", () => {
     expect(atRiskCalls()).toEqual(["/api/valuation/at-risk?depot=d1"]);
   });
 
-  // An empty ?depot= names no depot, as the dashboard and /exceptions read
-  // it, so the tenant-wide figures are never labelled as one depot's.
   it("reads an empty depot in the URL as no depot", async () => {
     renderWithActor(<AtRisk />, {
       capabilities: ["ViewFleet", "ViewValuation"],
@@ -185,8 +174,6 @@ describe("AtRisk", () => {
     expect(screen.queryByText("Nothing at or below the removal threshold")).toBeNull();
   });
 
-  // U36, U44: a class with no tyre also sends null. That is the empty set,
-  // never "Not valued", and the list says what is absent.
   it("says none at risk for an empty class and names the empty list", async () => {
     const empty = {
       tyreCount: 0,
@@ -216,7 +203,6 @@ describe("AtRisk", () => {
     ).toBeInTheDocument();
   });
 
-  // FR-DSH-013: the list is refetched by its own button, as /exceptions is.
   it("refetches the list when Refresh is pressed", async () => {
     renderWithActor(<AtRisk />, { capabilities: ["ViewFleet", "ViewValuation"], withRouter: true });
     await screen.findByRole("article", { name: "Running" });
@@ -228,15 +214,12 @@ describe("AtRisk", () => {
     await waitFor(() => expect(atRiskCalls()).toHaveLength(2));
   });
 
-  // Rule 6: every time on the page is the tenant's, named once.
   it("names the tenant's zone under the list", async () => {
     renderWithActor(<AtRisk />, { capabilities: ["ViewFleet", "ViewValuation"], withRouter: true });
     await screen.findByRole("article", { name: "Running" });
     expect(screen.getByText(/^Times are Africa\/Johannesburg\.$/)).toBeInTheDocument();
   });
 
-  // The page's tiles and list sit directly under its h1 (TYRE-239 comment
-  // 12978).
   it("heads its two tiles at level 2", async () => {
     renderWithActor(<AtRisk />, { capabilities: ["ViewFleet", "ViewValuation"], withRouter: true });
     expect(await screen.findByRole("heading", { level: 2, name: "Running" })).toBeInTheDocument();
@@ -268,9 +251,6 @@ describe("AtRisk", () => {
   });
 });
 
-// FR-TYR-017: a read's age sits in its date's cell, never a new column
-// (TYRE-238's layout is fixed). A dated read the server sends no age for
-// shows its date alone; an undated one keeps its absence.
 describe("AtRisk tread age", () => {
   const headers = (t: HTMLElement) =>
     within(t)

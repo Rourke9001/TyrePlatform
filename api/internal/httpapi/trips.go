@@ -1,10 +1,3 @@
-// The trip (TYRE-326): a controller puts a driver on a motive unit at now,
-// adding free trailers, and ends the trip; a driver reads their own. What
-// may go on a trip, which trailers may be added, what a start closes and
-// when a due inspection holds the start are app.start_trip's,
-// app.end_trip's and app.trip_start_blockers' alone (000060). This file
-// validates shape, gates the capability, applies depot scope and projects
-// rows (ADR-0013 decision 5). It decides nothing about trips.
 package httpapi
 
 import (
@@ -32,9 +25,6 @@ type tripPersonJSON struct {
 	DisplayName string `json:"displayName"`
 }
 
-// tripJSON's trailers are the motive's open rig now, after the motive, in
-// sequence: a rig ended and reopened mid-trip is read as it stands, never
-// through trip.combination_id (spec, The trip).
 type tripJSON struct {
 	ID        string          `json:"id"`
 	Motive    tripUnitJSON    `json:"motive"`
@@ -45,8 +35,6 @@ type tripJSON struct {
 	Trailers  []tripUnitJSON  `json:"trailers"`
 }
 
-// unitTripJSON is one unit's panel: a motive's open trip; a towed trailer's
-// motive and that motive's open trip; nothing for a free trailer.
 type unitTripJSON struct {
 	Trip     *tripJSON     `json:"trip"`
 	PulledBy *tripUnitJSON `json:"pulledBy"`
@@ -60,14 +48,11 @@ type driverJSON struct {
 }
 
 type startTripRequest struct {
-	MotiveVehicleID string `json:"motiveVehicleId"`
-	DriverUserID    string `json:"driverUserId"`
-	// Absent is none.
-	AddTrailers []string `json:"addTrailers"`
+	MotiveVehicleID string   `json:"motiveVehicleId"`
+	DriverUserID    string   `json:"driverUserId"`
+	AddTrailers     []string `json:"addTrailers"`
 }
 
-// tripBlockerJSON is one task that holds a start (U148). dueAt is the
-// instant, which the web renders as a day in the tenant's zone (rule 6).
 type tripBlockerJSON struct {
 	TaskID      string `json:"taskId"`
 	VehicleID   string `json:"vehicleId"`
@@ -75,11 +60,6 @@ type tripBlockerJSON struct {
 	DueAt       string `json:"dueAt"`
 }
 
-// loadTrips answers the trips the session's tenant can see, newest first.
-// Every filter is a bound parameter, so a nil one is every trip and there is
-// one statement to read. Two round trips, never one per trip, as
-// loadCombinations does: the trailers of every motive just read come back in
-// a second query and are folded in by motive.
 func loadTrips(ctx context.Context, tx pgx.Tx, tripID, motiveID, userID *uuid.UUID, openOnly bool) ([]tripJSON, error) {
 	trips := []tripJSON{}
 	motives := []uuid.UUID{}
@@ -177,10 +157,6 @@ func tripByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (tripJSON, error) {
 	return trips[0], nil
 }
 
-// getUnitTrip is the unit screen's trip panel, read by every ViewFleet role
-// (spec, Trip screens). A unit outside the actor's depots is 404, as every
-// by-id unit route answers it (ADR-0006). The motive pulling a trailer is
-// read whatever its depot, since the trailer's panel names it (U149).
 func getUnitTrip(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -231,10 +207,6 @@ func getUnitTrip(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listDrivers is the driver picker: every active user whose role holds
-// CaptureInspection, each with the truck of their open trip, so the
-// controller sees what a start will close. It is not narrowed by depot
-// (spec, Depot scope), and the capability map lives in Go (auth.go).
 func listDrivers(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -283,7 +255,6 @@ func listDrivers(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// getMyTrip is the driver's own open trip, or null (FR-DSH-012 as amended).
 func getMyTrip(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -310,14 +281,6 @@ func getMyTrip(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// startTrip is FR-VEH-007's start. Depot scope is the motive's, and the
-// added trailers are judged through it (spec, Depot scope). app.start_trip
-// locks every unit it touches in id order before the rig, the rig lock
-// order (units.go), so no unit lock is taken ahead of it. The scope is
-// checked before the write, so an out-of-depot motive answers 404 before
-// any rule speaks, and again after it under the locks the write took, so the
-// scope authorised is the scope the write landed in. A start ends the
-// driver's open trip elsewhere, so that trip's truck must be in scope too.
 func startTrip(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -386,8 +349,6 @@ func startTrip(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// refuseDriverTripOutOfScope refuses a depot-scoped start whose driver's open
-// trip is on a truck outside the actor's depots: the start would end it.
 func refuseDriverTripOutOfScope(ctx context.Context, tx pgx.Tx, a auth.Actor, driver uuid.UUID) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil
@@ -406,8 +367,6 @@ func refuseDriverTripOutOfScope(ctx context.Context, tx pgx.Tx, a auth.Actor, dr
 	return refuseOutOfScopeTrip(ctx, tx, a, motive, fleet)
 }
 
-// refuseEndedTripsOutOfScope re-checks, under the start's locks, every trip
-// this start ended.
 func refuseEndedTripsOutOfScope(ctx context.Context, tx pgx.Tx, a auth.Actor) error {
 	rows, err := tx.Query(ctx, `
 		SELECT t.vehicle_id, v.fleet_number FROM app.trip t JOIN app.vehicle v ON v.id = t.vehicle_id
@@ -455,9 +414,6 @@ func refuseOutOfScopeTrip(ctx context.Context, tx pgx.Tx, a auth.Actor, motive u
 	}}
 }
 
-// endTrip is FR-VEH-007's end. It answers 200 with the trip, since the end
-// instant is the server's and the panel has nowhere else to read it. Depot
-// scope is the trip's motive's, held FOR SHARE (lockUnitInScope).
 func endTrip(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -501,9 +457,6 @@ func endTrip(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listTripBlockers relays app.trip_start_blockers, so the start form names
-// each task that holds a start before the controller taps Start (U148). It
-// has no rule of its own.
 func listTripBlockers(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

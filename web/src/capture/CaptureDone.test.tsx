@@ -12,8 +12,6 @@ describe("CaptureDone", () => {
     expect(screen.getByText("Sign in to send it.")).toBeInTheDocument();
   });
 
-  // Signal does not clear these holds, so the screen says what the gate screen
-  // for each one says (spec section 4, The indicator).
   it.each([
     [503, "auth_unavailable", "Sign-in is unavailable right now. Try again shortly."],
     [403, "tenant_inactive", "This company's account is not active. Contact your fleet office."],
@@ -25,8 +23,6 @@ describe("CaptureDone", () => {
     expect(screen.queryByText(/open with signal/)).not.toBeInTheDocument();
   });
 
-  // TYRE-215: the phone's clock holds a TY021 entry, not signal, so the
-  // screen says what the outbox band says.
   it("says the phone clock is ahead when that is what holds it", () => {
     render(<CaptureDone state="queued" lastCode="TY021" lastStatus={422} />);
     expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
@@ -38,7 +34,6 @@ describe("CaptureDone", () => {
     expect(screen.queryByText(/open with signal/)).not.toBeInTheDocument();
   });
 
-  // The server answered, so signal is not what holds it.
   it.each([
     [500, null],
     [429, null],
@@ -62,8 +57,6 @@ describe("CaptureDone", () => {
     ).toBeInTheDocument();
   });
 
-  // FR-OFF-009: nothing sends while the app is closed, so a line that lets the
-  // driver close it says the send waits for the app to be open.
   it.each([
     [null, null],
     [500, null],
@@ -72,7 +65,6 @@ describe("CaptureDone", () => {
     expect(screen.getByText(/You can close the app\.$/)).toHaveTextContent(/while the app is open/);
   });
 
-  // U104: a refused stamp leaves no status, so the caller says it is the hold.
   it("names the capturing driver's sign-in when the stamp holds it", () => {
     render(<CaptureDone state="queued" lastCode={null} lastStatus={null} stampHeld />);
     expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
@@ -82,15 +74,12 @@ describe("CaptureDone", () => {
     expect(screen.queryByText(/open with signal/)).not.toBeInTheDocument();
   });
 
-  // U104: the stamp is decided before the recorded status, so an entry the
-  // phone's subject may not carry gets the stamp line over a recorded 401.
   it("names the capturing driver's sign-in over a recorded 401 when the stamp holds it", () => {
     render(<CaptureDone state="queued" lastCode="signed_out" lastStatus={401} stampHeld />);
     expect(screen.getByText(STAMP_HOLD_COPY)).toBeInTheDocument();
     expect(screen.queryByText("Sign in to send it.")).not.toBeInTheDocument();
   });
 
-  // CR-010/OR-LEG-001 (TYRE-207): every outcome a driver can be shown.
   it.each([
     ["sent", null, null, /inspection sent/],
     ["queued", null, null, /open with signal/],
@@ -108,8 +97,6 @@ describe("CaptureDone", () => {
   );
 });
 
-// TYRE-319: work queued before the task check, or by an old copy of the app,
-// is refused TY029, and the driver is told why in words.
 describe("CaptureDone for a TY029 refusal", () => {
   it("a TY029 refusal says the inspection is not filed against a task", () => {
     render(<CaptureDone state="failed" lastCode="TY029" lastStatus={422} />);

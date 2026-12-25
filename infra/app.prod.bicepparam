@@ -1,8 +1,3 @@
-// Production's values for infra/app.bicep. They differ from
-// app.staging.bicepparam in env and minReplicas only, because one CIAM tenant
-// serves both environments (ADR-0017). Every literal here is a public
-// identifier (Confluence 10682399, Identity). The image and suffix come from
-// the deploy job's environment, so a hand run without them fails.
 using './app.bicep'
 
 param env = 'prod'

@@ -34,7 +34,6 @@ describe("IconButton", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  // The button has no visible word, so its name always comes from label.
   it("keeps its label as its name when a caller passes aria-label", () => {
     render(
       <>
@@ -46,15 +45,12 @@ describe("IconButton", () => {
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
   });
 
-  // jsdom applies no CSS, so the disabled look is read from the sheet.
   it("looks disabled when disabled, with no hover tint", () => {
     const bare = iconCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(bare).toMatch(/\.tr-iconbtn:disabled \{[^}]*cursor: not-allowed;/);
     expect(bare).not.toMatch(/:hover \{/);
   });
 
-  // IconButton.css says why a disabled on-brand glyph keeps --on-brand. The
-  // rule ties .tr-iconbtn:disabled on specificity, so it must come later.
   it("keeps a disabled on-brand glyph in the on-brand colour", () => {
     const bare = iconCss.replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = /\.tr-iconbtn--on-brand:disabled \{([^}]*)\}/.exec(bare);

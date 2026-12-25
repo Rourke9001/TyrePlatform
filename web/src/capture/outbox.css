@@ -1,8 +1,3 @@
-/* The outbox band (ADR-0009, NFR-USE-010), mounted in the shell under the
-   bar on every route. OutboxIndicator imports it. */
-
-/* A single band: it is a status line, not a panel, and it must never push
-   the driver's work below the fold. */
 .cap-outbox {
   display: flex;
   align-items: center;
@@ -20,9 +15,6 @@
   gap: var(--space-1);
 }
 
-/* NFR-USE-009: the count is the message, no colour badge to read in sun.
-   TYRE-167: grid, not inline, since ConfirmDiscard swaps to a block-level
-   section on press, which inline flow cannot lay out below the line. */
 .cap-outbox-line {
   display: grid;
   gap: var(--space-2);
@@ -41,10 +33,6 @@
   flex: none;
 }
 
-/* Sync now and Sign in keep the glove height (NFR-USE-004) on a tighter
-   inset, and their words may wrap, so the lines keep their width beside
-   them on a 360px phone. Two classes, so this beats Button.css's glove
-   padding by specificity. */
 .cap-outbox .tr-btn {
   padding-inline: var(--space-3);
   white-space: normal;

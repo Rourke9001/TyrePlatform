@@ -5,16 +5,11 @@ import "./Skeleton.css";
 
 export interface SkeletonProps extends HTMLAttributes<HTMLDivElement> {
   lines?: number;
-  // The last line's width, so the block reads as a paragraph.
   lastWidth?: string;
-  // Each line's height in px.
   height?: number;
-  // What a screen reader hears while the lines stand in.
   label?: string;
 }
 
-// The lines are decoration; a status with hidden words says what is
-// loading, since a name on a plain div is not announced.
 export function Skeleton({
   lines = 3,
   lastWidth = "60%",

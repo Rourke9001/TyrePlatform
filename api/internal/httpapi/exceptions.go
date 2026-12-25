@@ -15,56 +15,42 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// GET /api/exceptions: the stored exception records the pass raises from
-// app.v_exception, read through app.v_exception_record (TYRE-243 D7). Every
-// row is judged at the sheet it was last seen on, not at now (U18), which is
-// why the body says judgedAt SUBMITTED_AT and each row carries the threshold
-// it was judged against. Open is the default: a record leaves it once it
-// closes (U264 item 6).
 type exceptionJSON struct {
-	ID            uuid.UUID  `json:"id"`
-	RuleCode      string     `json:"ruleCode"`
-	RuleName      string     `json:"ruleName"`
-	Severity      string     `json:"severity"`
-	Urgent        bool       `json:"urgent"`
-	State         string     `json:"state"`
-	Open          bool       `json:"open"`
-	SubjectType   string     `json:"subjectType"`
-	SubjectID     uuid.UUID  `json:"subjectId"`
-	VehicleID     uuid.UUID  `json:"vehicleId"`
-	FleetNumber   string     `json:"fleetNumber"`
-	UnitLabel     *string    `json:"unitLabel"`
-	DepotID       *uuid.UUID `json:"depotId"`
-	AxleClass     *string    `json:"axleClass"`
-	PositionCode  *string    `json:"positionCode"`
-	PositionCode2 *string    `json:"positionCode2"`
-	IsSpare       bool       `json:"isSpare"`
-	TyreID        *uuid.UUID `json:"tyreId"`
-	DisplayCode   *string    `json:"displayCode"`
-	InspectionID  uuid.UUID  `json:"inspectionId"`
-	ObservedAt    time.Time  `json:"observedAt"`
-	// FR-TYR-017: days since ObservedAt in the tenant's calendar
-	// (app.tenant_days_since, rule 6).
-	ObservedAgeDays int `json:"observedAgeDays"`
-	// Millimetres and percentages, not money: float64 is the house type for
-	// a measurement (capture.go). Null where the rule has no such measure.
-	MeasureMm    *float64 `json:"measureMm"`
-	MeasurePct   *float64 `json:"measurePct"`
-	ThresholdMm  *float64 `json:"thresholdMm"`
-	ThresholdPct *float64 `json:"thresholdPct"`
-	// Rule-specific (000045 lists the keys per rule); relayed as-is rather
-	// than typed, since one struct would have to lie about every other rule.
-	Detail         json.RawMessage `json:"detail"`
-	RaisedAt       string          `json:"raisedAt"`
-	AssigneeID     *uuid.UUID      `json:"assigneeId"`
-	AssigneeName   *string         `json:"assigneeName"`
-	AcknowledgedAt *string         `json:"acknowledgedAt"`
-	ActionedAt     *string         `json:"actionedAt"`
-	ClosedAt       *string         `json:"closedAt"`
+	ID              uuid.UUID       `json:"id"`
+	RuleCode        string          `json:"ruleCode"`
+	RuleName        string          `json:"ruleName"`
+	Severity        string          `json:"severity"`
+	Urgent          bool            `json:"urgent"`
+	State           string          `json:"state"`
+	Open            bool            `json:"open"`
+	SubjectType     string          `json:"subjectType"`
+	SubjectID       uuid.UUID       `json:"subjectId"`
+	VehicleID       uuid.UUID       `json:"vehicleId"`
+	FleetNumber     string          `json:"fleetNumber"`
+	UnitLabel       *string         `json:"unitLabel"`
+	DepotID         *uuid.UUID      `json:"depotId"`
+	AxleClass       *string         `json:"axleClass"`
+	PositionCode    *string         `json:"positionCode"`
+	PositionCode2   *string         `json:"positionCode2"`
+	IsSpare         bool            `json:"isSpare"`
+	TyreID          *uuid.UUID      `json:"tyreId"`
+	DisplayCode     *string         `json:"displayCode"`
+	InspectionID    uuid.UUID       `json:"inspectionId"`
+	ObservedAt      time.Time       `json:"observedAt"`
+	ObservedAgeDays int             `json:"observedAgeDays"`
+	MeasureMm       *float64        `json:"measureMm"`
+	MeasurePct      *float64        `json:"measurePct"`
+	ThresholdMm     *float64        `json:"thresholdMm"`
+	ThresholdPct    *float64        `json:"thresholdPct"`
+	Detail          json.RawMessage `json:"detail"`
+	RaisedAt        string          `json:"raisedAt"`
+	AssigneeID      *uuid.UUID      `json:"assigneeId"`
+	AssigneeName    *string         `json:"assigneeName"`
+	AcknowledgedAt  *string         `json:"acknowledgedAt"`
+	ActionedAt      *string         `json:"actionedAt"`
+	ClosedAt        *string         `json:"closedAt"`
 }
 
-// exceptionColumns is what every read of one record selects, in
-// scanException's order.
 const exceptionColumns = `
 	e.id, e.rule_code, e.rule_name, e.severity::text, e.urgent, e.state::text, e.open,
 	e.subject_type, e.subject_id, e.vehicle_id, e.fleet_number, e.unit_label,
@@ -90,8 +76,6 @@ func scanException(row pgx.Row, e *exceptionJSON, extra ...any) error {
 	return nil
 }
 
-// instant writes a stored stamp as UTC RFC 3339; the web shows it in the
-// tenant's zone (rule 6).
 func instant(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 func instantOrNil(t *time.Time) *string {
@@ -163,11 +147,6 @@ func listExceptions(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// loadExceptions composes the scope predicate and the filters onto the
-// record view. The severity is bound as $2::app.severity so an unknown value
-// is judged by the cast (22P02, the canned 422). Position code orders by
-// length then text so '10' follows '9' (NFR-USE-012); a closed record and
-// its successor order newest first.
 func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFilter) ([]exceptionJSON, error) {
 	var assignee *uuid.UUID
 	if f.mine {
@@ -187,7 +166,6 @@ func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFil
 		return nil, fmt.Errorf("listing exceptions: %w", err)
 	}
 	defer rows.Close()
-	// Initialised, not nil: an empty result is [], never null.
 	out := []exceptionJSON{}
 	for rows.Next() {
 		var e exceptionJSON
@@ -199,9 +177,6 @@ func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFil
 	return out, rows.Err()
 }
 
-// GET /api/exceptions/{exceptionID}: one record, how it closed, its timeline
-// and, for a holder of ManageExceptions, the moves its state allows and who
-// it can go to (TYRE-243 D7, D8).
 type exceptionRecordJSON struct {
 	Exception             exceptionJSON           `json:"exception"`
 	RaisedInspectionID    uuid.UUID               `json:"raisedInspectionId"`
@@ -219,13 +194,8 @@ type exceptionRecordJSON struct {
 	Moves                 []string                `json:"moves"`
 	Assignees             []exceptionAssigneeJSON `json:"assignees"`
 	Timeline              []timelineEntryJSON     `json:"timeline"`
-	// The tyre's photographs from the raising inspection and the latest
-	// that saw the condition (spec D5, Lead's call 3).
-	Photos []exceptionPhotoJSON `json:"photos"`
-	// The record's position codes whose reading in the inspection it was
-	// last seen on asked for a photograph and has none (spec D2, Lead's
-	// call 21). Never null.
-	PhotoOwed []string `json:"photoOwed"`
+	Photos                []exceptionPhotoJSON    `json:"photos"`
+	PhotoOwed             []string                `json:"photoOwed"`
 }
 
 type exceptionPhotoJSON struct {
@@ -282,14 +252,9 @@ func getException(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// moveNames pairs each move's wire name with the state it reaches. Which
-// moves a state allows is app.exception_move_allowed's answer, never Go's.
 const moveNames = `(VALUES (1, 'acknowledge', 'ACKNOWLEDGED'::app.exception_state),
 	(2, 'action', 'ACTIONED'::app.exception_state), (3, 'close', 'CLOSED'::app.exception_state)) m(o, name, target)`
 
-// loadExceptionRecord reads one record within the actor's units; one
-// outside them, or in no fleet the actor can see, answers 404 as one that
-// does not exist (ADR-0011).
 func loadExceptionRecord(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID) (exceptionRecordJSON, error) {
 	var out exceptionRecordJSON
 	var raisedAt time.Time
@@ -341,9 +306,6 @@ func loadExceptionRecord(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.U
 		}
 	}
 
-	// Newest first. A transaction's entries share one at (now()), and
-	// entry_id is the audit row's bigserial, so it breaks the tie in write
-	// order (red team round 2 M11).
 	rows, err := tx.Query(ctx, `
 		SELECT t.at, t.actor_id, t.actor_name, t.state_before::text, t.state_after::text,
 		       t.assignee_before_name, t.assignee_after, t.assignee_after_name, t.note,
@@ -379,9 +341,6 @@ func loadExceptionRecord(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.U
 	return out, err
 }
 
-// loadExceptionPhotoOwed judges only the inspection the record was last
-// seen on: the raising one is history, and a photograph is held to its own
-// reading (spec, Lead's call 21). A NULL code matches nothing.
 func loadExceptionPhotoOwed(ctx context.Context, tx pgx.Tx, e exceptionJSON) ([]string, error) {
 	out := []string{}
 	rows, err := tx.Query(ctx, `
@@ -408,10 +367,6 @@ func loadExceptionPhotoOwed(ctx context.Context, tx pgx.Tx, e exceptionJSON) ([]
 	return out, rows.Err()
 }
 
-// loadExceptionPhotos lists the photographs at the record's unit and
-// position code or codes, from the inspection that raised it and the latest
-// that saw it, nothing between (Lead's call 3). A NULL code matches nothing,
-// so a record with no position lists none.
 func loadExceptionPhotos(ctx context.Context, tx pgx.Tx, e exceptionJSON, raised uuid.UUID) ([]exceptionPhotoJSON, error) {
 	out := []exceptionPhotoJSON{}
 	rows, err := tx.Query(ctx, `

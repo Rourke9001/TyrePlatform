@@ -1,7 +1,3 @@
--- 000079's horizon lock binds the role that owns the tables and bypasses
--- RLS, as the migration job's does (TYRE-322 spec D4,
--- scripts/provision-tenant.test.sh step 17). Run as the stand-in at 79 and
--- rolled back.
 BEGIN;
 DO $$
 DECLARE

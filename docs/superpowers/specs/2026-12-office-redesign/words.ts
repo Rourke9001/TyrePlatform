@@ -1,5 +1,3 @@
-// Every word both sets put on the screen for a tyre, a problem, a place or a day. One list, so the two sets can be
-// compared on their shape and not on their wording, and so the driver's phone can use the same words later (decision 7).
 import { formatMoney, type Money } from "@web/api/money";
 import { formatCount, plural } from "@web/format/numbers";
 import type { Condition } from "@web/ui/condition";
@@ -52,7 +50,6 @@ const MONTH = [
 export const weekday = (d: Day, long = false) =>
   (long ? WEEK_LONG : WEEK)[new Date(parse(d)).getUTCDay()];
 
-// "Fri 18 Dec", with the year only when it is not this year.
 export function day(d: string): string {
   const at = new Date(parse(d));
   const year =
@@ -61,7 +58,6 @@ export function day(d: string): string {
       : ` ${at.getUTCFullYear()}`;
   return `${WEEK[at.getUTCDay()]} ${at.getUTCDate()} ${MONTH[at.getUTCMonth()]}${year}`;
 }
-// "15:18", in the fleet's own time zone (UTC+2 all year).
 export const clock = (iso: string) =>
   new Date(Date.parse(iso) + 2 * 3600000).toISOString().slice(11, 16);
 
@@ -69,20 +65,16 @@ export function ago(d: string): string {
   const n = daysBetween(d, TODAY);
   return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
 }
-// "9 days late", "Due today", "Due tomorrow", "Due Fri 25 Dec"
 export function due(d: Day): string {
   const n = daysBetween(TODAY, d);
   if (n < 0) return `${plural(-n, "day", "days")} late`;
   return n === 0 ? "Due today" : n === 1 ? "Due tomorrow" : `Due ${day(d)}`;
 }
 export const isLate = (d: Day) => d < TODAY;
-// "tomorrow", "Thu 24 Dec"
 export const forDay = (d: Day): string => {
   const n = daysBetween(TODAY, d);
   return n === 0 ? "today" : n === 1 ? "tomorrow" : day(d);
 };
-// A driver was asked to inspect a truck. Before that day there is nothing to do but wait, and after it a call helps. One line
-// for it, the same on every page: "Asked for Sat 19 Dec, not done" beside the name, or the whole sentence.
 export const askedShort = (d: Day) =>
   isLate(d) ? `Asked for ${day(d)}, not done` : `Asked for ${forDay(d)}`;
 export const askedWords = (who: string, d: Day) =>
@@ -95,12 +87,9 @@ export const kpa = (x: number) => `${formatCount(x)} kPa`;
 export const km = (x: number) => `${formatCount(x)} km`;
 export const rand = (x: string | null) =>
   x === null ? "Not valued" : formatMoney(x as Money, "ZAR");
-// Which price a casing counts at. True for every worn one of this fleet, so one sentence says it for all (PR13). The server
-// has to send it: the day a retreader's figure is among them, the split stands beside the sum.
 export const CASING_PRICE =
   "Each casing counts at the price it was given when your tyres were first put into this app.";
 
-// The five words for how a tyre is doing. The driver's phone and the office use the same five, given by the same tests.
 export const CONDITION: Record<Condition, string> = {
   limit: "Urgent",
   near: "Watch",
@@ -113,7 +102,6 @@ export const levelCondition = (level: Problem["level"]): Condition =>
 export const levelWord = (level: Problem["level"]) =>
   CONDITION[levelCondition(level)];
 
-// What is wrong, as a person would say it.
 const TITLE: Record<ProblemKind, string> = {
   worn: "Tread too low",
   spareworn: "Spare's tread too low",
@@ -129,10 +117,8 @@ export const kindTitle = (k: ProblemKind) => TITLE[k];
 export const problemTitle = (p: Problem) => TITLE[p.kind];
 export const foundWords = (p: Pick<Problem, "since">) =>
   `found ${ago(p.since)}`;
-// How far the treads of the two tyres of a pair are from each other: "19 mm".
 export const gapOf = (p: Problem) =>
   `${Number(Math.abs(p.pair![0] - p.pair![1]).toFixed(1))} mm`;
-// The same in two words, for a tyre on the drawing: a figure that looks fine still needs its reason (F35).
 const ON_TYRE: Record<ProblemKind, string> = {
   worn: "Too low",
   spareworn: "Too low",
@@ -149,7 +135,6 @@ const list = (xs: number[]) =>
   xs.length < 2
     ? xs.join("")
     : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
-// The figures behind it, each with what it is and what it should be.
 export function problemFact(p: Problem): string {
   switch (p.kind) {
     case "worn":
@@ -167,7 +152,6 @@ export function problemFact(p: Problem): string {
       return `${p.damage}, reported by the driver`;
   }
 }
-// What to do about it. Said as a job, never as a judgement on whether the truck may drive.
 const NEED: Record<ProblemKind, string> = {
   worn: "Change this tyre",
   spareworn: "Change the spare",
@@ -180,21 +164,18 @@ const NEED: Record<ProblemKind, string> = {
 };
 export const problemNeed = (p: Problem) => NEED[p.kind];
 
-// The driver's phone says the same: "axle 2, left outer" (web/src/capture/place.ts).
 export function placeWords(p: Position): string {
   if (p.spare || p.axle === null) return "Spare";
   return `Axle ${p.axle}, ${p.side}${p.slot === "single" || p.slot === null ? "" : ` ${p.slot}`}`;
 }
-// The names of a tyre's three readings, in the order they are kept. Outer and inner are counted from the middle of the
-// vehicle, so a spare has neither, and nor has an old reading whose side nobody wrote down. Those are only numbered, as
-// the product does (CHG-010, web/src/fleet/unit/inspection.view.ts readingCells).
+// Outer and inner are counted from the middle of the vehicle, so a spare has
+// neither and its readings are only numbered.
 export const ACROSS = ["Outer", "Centre", "Inner"];
 export const acrossNames = (p: Position): string[] =>
   p.spare || p.read?.sideUnknown ? ["1", "2", "3"] : ACROSS;
 
 export const positionOf = (u: Unit, n: string) =>
   u.positions.find((p) => p.n === n)!;
-// "Position 3", and the number the driver sees when it is another one.
 export function positionWords(p: Position): string {
   if (p.spare) return "Spare";
   return p.no === null || String(p.no) === p.n
@@ -202,8 +183,6 @@ export function positionWords(p: Position): string {
     : `Position ${p.n} (${p.no} on the driver's phone)`;
 }
 
-// The numbers the driver's phone gives the wheels of a trailer, where they are not the ones on the drawing: a phone counts
-// on from the truck.
 export function driversNumbers(u: Unit): string | null {
   const other = u.positions.filter(
     (p) => p.no !== null && String(p.no) !== p.n,
@@ -213,8 +192,6 @@ export function driversNumbers(u: Unit): string | null {
   return `On the driver's phone these are ${nos[0]} to ${nos.at(-1)}`;
 }
 
-// A tread that asks for a second look before it goes on record, because nobody can change it afterwards (TYRE-441). Tread
-// only gets less, and a tyre in stock does not wear at all. "knew" is the figure on record.
 export function treadDoubt(
   typed: number,
   knew: number | null,
@@ -229,15 +206,11 @@ export function treadDoubt(
     : null;
 }
 
-// What a person should know before a truck leaves. The server refuses a trip for none of this (only for an inspection that
-// is due, U148), so the form says it before the press and leaves the decision to them. "short" is for the list of trucks to
-// choose from. The set knows whether the truck is in the workshop.
 export interface TripWarning {
   short: string;
   text: string;
-  tyres?: { id: string; where: string; what: string }[]; // one line for each wheel, the longest wait first
+  tyres?: { id: string; where: string; what: string }[];
 }
-// "Trailer SBX-T35, axle 2, left outer", and all that is urgent about that wheel: "3.0 mm left, take off at 4.0 mm".
 const urgentWheels = (t: TruckView) => {
   const by = new Map<string, { id: string; where: string; what: string }>();
   for (const p of t.urgent) {
@@ -296,7 +269,6 @@ export function tripWarnings(t: TruckView, inWorkshop = false): TripWarning[] {
 
 export function stateWords(p: Problem): string {
   if (p.state === "closed") return "Closed";
-  // An inspection ends every problem but damage. That one ends when the tyre comes off, or when a person closes it (U264).
   if (p.state === "done")
     return p.kind === "damage"
       ? "Fixed, not closed yet"
@@ -331,25 +303,17 @@ export const WHY_OFF: Record<string, string> = {
 export const whyOff = (w: string | null) =>
   w ? (WHY_OFF[w] ?? w) : "Not known";
 
-// Which way round a tyre is on its wheel, asked by what a person can see. The server takes "not known" (FR-FIT-011).
 export const MARK_ASK = "Which side is the maker's mark on?";
 export const MARK_SIDES: { value: string; label: string }[] = [
   { value: "UNKNOWN", label: "Not known" },
   { value: "MARK_OUTBOARD", label: "On the outside" },
   { value: "MARK_INBOARD", label: "On the inside" },
 ];
-// A tyre that came off is at a depot in the app. Where else it can be is a save of its own (app.dispatch_tyre).
 export const NOT_AT_A_DEPOT =
   "If it is at a breakdown supplier, or thrown away, choose a depot now. After you save, its own page asks where it went.";
 
-// The most a truck drives in a day, a setting of the fleet (odometer_max_daily_km). The server refuses an odometer reading
-// that climbs faster. A tyre form asks about one (slice 10).
 export const KM_A_DAY = 1600;
 
-// What a person needs to pick a tyre from stock: how much tread, whether it is new, and where it is (F36). Read from the
-// database on 22 December: all 35 tyres in stock in this fleet are new, 20.0 mm and 315/80R22.5, the size on every truck.
-// One that was put back in stock carries the tread it came off with, or the one the retreader gave it.
-// Today's list of tyres does not send the tread, so slice 10 of the plan asks the server for it.
 export const STOCK_SIZE = "315/80R22.5";
 export const stockChoice = (row: TyreRow, depot: string) =>
   row[4] === null

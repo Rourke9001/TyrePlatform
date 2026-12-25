@@ -15,9 +15,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// The four moves over HTTP (TYRE-243 D8): acknowledge, mark actioned, close
-// and assign, gated on ManageExceptions and the actor's depots.
-
 type moveBody struct {
 	Exception struct {
 		State          string     `json:"state"`
@@ -41,7 +38,6 @@ func recordOn(t *testing.T, ctx context.Context, admin *pgx.Conn, f depotFixture
 	return id
 }
 
-// The routes and a body each accepts on an open record.
 var moveRoutes = []struct{ path, body string }{
 	{"acknowledge", ``},
 	{"action", `{"note": null}`},
@@ -135,8 +131,6 @@ func TestExceptionMovesWorkARecord(t *testing.T) {
 	require.Len(t, out.Timeline, 5)
 }
 
-// Review Focus 3 and 4: notes of white space or over the bound, a second
-// tap, an assignee who cannot take it, and a closed record.
 func TestExceptionMovesRefuse(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -179,7 +173,6 @@ func TestExceptionMovesRefuse(t *testing.T) {
 	for _, body := range []string{`{}`, `{"note": "   "}`, `{"note": "\t"}`} {
 		refused(a, "close", body, "invalid_submission", "note is required")
 	}
-	// The bound counts characters, not bytes: 201 é is 402 bytes, 200 is 400.
 	long, bound := strings.Repeat("é", 201), strings.Repeat("é", 200)
 	refused(a, "close", `{"note": "`+long+`"}`, "invalid_submission", "note is too long")
 	refused(a, "action", `{"note": "`+long+`"}`, "invalid_submission", "note is too long")
@@ -187,7 +180,6 @@ func TestExceptionMovesRefuse(t *testing.T) {
 	refused(a, "assignee", `{"userId": "`+technician.String()+`"}`, "TY031", "")
 	code, _, _ = send(a, "assignee", `{"userId": "`+controller.String()+`"}`)
 	require.Equal(t, http.StatusOK, code)
-	// An absent key is not a clear (red team round 2 M9).
 	refused(a, "assignee", `{}`, "invalid_submission", "userId is required")
 	require.Equal(t, &controller, assigneeOf(a))
 	refused(a, "assignee", `{"userId": "x"}`, "invalid_submission", "userId must be a uuid")

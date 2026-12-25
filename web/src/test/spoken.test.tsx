@@ -5,8 +5,6 @@ import { TreadGlyph } from "../capture/TreadGlyph";
 import { TreadReadings } from "../ui/TreadReadings";
 import { expectNothingForbiddenSpoken } from "./spoken";
 
-// The guard's two scopes (U147, TYRE-207 B10), swept over the real tread
-// components, so the position check cannot lose its target unnoticed.
 function sheet(header: string, naming: "numbered" | "named" = "numbered") {
   return render(
     <section>

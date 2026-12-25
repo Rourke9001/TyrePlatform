@@ -1,19 +1,3 @@
-# Seed: a volume tenant for the dashboard read-path measurement (TYRE-247,
-# B7 spec section B7.1.5). Sandbox Fleet only: BAC's rows are the acceptance
-# fixture and Second Fleet is the isolation control, and neither may move.
-# Test data, not a condition assessment of any vehicle. Loaded by
-# `make db-volume` alone; `make db-reset` never reads this file, so the
-# verification suite stays defined on the pinned fixture.
-#
-# Deterministic on purpose: the anchor date is fixed, every id is the md5 of
-# a stable key, and every drawn number comes from random.Random(247), so the
-# file is the same bytes on every run and CI hashes it beside the other two.
-#
-# The estate is simulated first and emitted second. A replaced tyre's fitment
-# is inserted already closed, so the load never takes the UPDATE path that
-# fitment_written_once (000032) bounds, and every inspection is written in
-# the same transaction as its readings, which is what reading_sealed (000040,
-# TY020) requires.
 import datetime as dt
 import random
 from seed_policy import RETREAD_THRESHOLD_MM, TARGET_KPA
@@ -27,33 +11,17 @@ END = dt.date(2026, 9, 1)
 NEW_TREAD_MM = 25.0
 KM_PER_FORTNIGHT = 2500
 POSITIONS = ["OUTER", "CENTRE", "INNER"]
-# CHG-010, 22 Aug 2026, is the date outer/centre/inner became the stated
-# convention. This estate's history runs back 24 months, so a capture is
-# orientation_known only from that date (CHG-011): the anatomy is written to
-# position either way, and an earlier row counts toward min and average tread
-# while staying out of directional wear diagnosis. The final fortnight is the
-# only one after it, and it is the capture every latest-per-unit read
-# resolves to, so the directional path has rows where the dashboard looks.
 CONVENTION_FROM = dt.date(2026, 8, 22)
-# Own position codes per unit type, with the axle class the library gives
-# them (tenant_library.build): HORSE_6X4 is steer 1 and 2, drive 3
-# to 10; TRAILER_2AXLE is trailer 1 to 8; 'S' is the default spare (CHG-031).
 HORSE = [(str(i), "STEER" if i <= 2 else "DRIVE") for i in range(1, 11)] + [
     ("S", "SPARE")
 ]
 TRAILER = [(str(i), "TRAILER") for i in range(1, 9)] + [("S", "SPARE")]
-# mm per fortnight, drawn per position inside these bands. Rates are test
-# data; the depth that ends a fitment is the seeded policy value imported
-# above, so a tenant whose policy moves gets an estate that moves with it.
 WEAR = {
     "STEER": (0.15, 0.30),
     "DRIVE": (0.25, 0.50),
     "TRAILER": (0.20, 0.40),
     "SPARE": (0.0, 0.02),
 }
-# Groove offsets above the governing depth (outer, centre, inner). The 4mm
-# entry crosses width_spread_warn_mm so FR-EXC-035 has rows to find. Every
-# tuple holds a zero, so the governing depth stays the MIN (CR-011).
 OFFSETS = [(0, 0, 0), (1, 0, 0), (0, 0, 1), (1, 1, 0), (2, 0, 0), (0, 0, 2), (4, 0, 0)]
 OFFSET_WEIGHTS = [40, 15, 15, 10, 8, 8, 4]
 UNDER_INFLATED_SHARE = 0.04
@@ -73,7 +41,7 @@ def sqlnull(x):
     return "NULL" if x is None else str(x)
 
 
-units = []  # (key, rig, sequence, fleet_number, registration, configuration code, unit_kind, positions)
+units = []
 for r in range(1, RIGS + 1):
     units.append(
         (
@@ -123,10 +91,6 @@ state = {}
 serial = 0
 
 
-# The start fitments sit at 06:00 the day before the first inspection. A
-# replacement closes at 06:00 on the inspection day, after the 05:45 reading
-# that found the depth, and the fresh tyre is fitted at 07:00, so no as-at
-# join ever sees two tyres on one position (BR-VEH-003, FR-FIT-016).
 def new_tyre(unit, code, fitted_on, fitted_hh, fitted_odo, fitted_mm):
     global serial
     serial += 1
@@ -183,11 +147,6 @@ for k, d in enumerate(dates):
                 if k > 0:
                     s["mm"] = max(0.0, s["mm"] - s["rate"])
                 gov = round(s["mm"])
-                # The offset opens only as the tyre wears: a groove is never
-                # deeper than the tyre was new, so on a freshly fitted tyre it
-                # clips to nothing and reaches its full width once the tyre has
-                # worn that far. Nothing in the schema catches the alternative,
-                # since tread_mm's CHECK is 0 to 35 (000001, DR-007).
                 mm = [min(gov + o, NEW_TREAD_MM) for o in s["offs"]]
                 target = TARGET_KPA.get(cls, TARGET_KPA["TRAILER"])
                 if rng.random() < UNDER_INFLATED_SHARE:
@@ -215,8 +174,6 @@ L = [
     "BEGIN;",
     "",
 ]
-# tyre_size, tyre_brand and tyre_pattern are tenant-scoped (000001), so the
-# volume tenant carries its own rows rather than borrowing BAC's.
 L.append(
     f"INSERT INTO app.tyre_size (id,tenant_id,name,construction) VALUES (md5('sbvol-sz1')::uuid,'{T3}','315/80R22.5','RADIAL');"
 )

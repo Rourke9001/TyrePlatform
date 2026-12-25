@@ -4,13 +4,6 @@ import { cssRules, declarations } from "../test/cssRules";
 import { contrastRatio } from "./derive";
 import { themes, type ColorToken, type ThemeName } from "./tokens";
 
-// IR-UI-005 (SRS §3.1): the capture interface holds 7:1 for text and 4.5:1
-// for a mark that carries a state, in Daylight and in Night shift. U157's
-// erratum holds text on the tenant's brand fill at 4.5:1, the floor
-// deriveBrandTheme guarantees for any tenant colour (derive.test.ts). U158:
-// the floors cover everything a driver sees, so every sheet the driver's
-// modules import is read whole, a shared component's manager variants
-// included; "reads every sheet" below holds the list to the imports.
 const sheets = import.meta.glob<string>(
   [
     "/src/capture/**/*.css",
@@ -40,7 +33,6 @@ const sheets = import.meta.glob<string>(
   { query: "?raw", import: "default", eager: true },
 );
 
-// The sheets a driver's modules import that hold no driver colour.
 const NOT_READ: Record<string, string> = {
   "/src/ui/AppShell.css": "a manager's shell; Chrome.tsx gives a driver DriverShell",
   "/src/theme/fonts.css": "font faces, no colour",
@@ -52,7 +44,6 @@ const sources = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!**/*.test.*", 
   eager: true,
 });
 
-// A relative specifier against the importing file, as the glob keys it.
 function resolveSpecifier(from: string, spec: string): string | undefined {
   const parts = from.split("/").slice(0, -1);
   for (const part of spec.replace(/\?.*$/, "").split("/")) {
@@ -66,8 +57,6 @@ function resolveSpecifier(from: string, spec: string): string | undefined {
     .find((p) => p in sources);
 }
 
-// Every sheet reached by static import from the driver's folders and the
-// entry files; a route behind React.lazy is an import() and is not followed.
 function driverSheets(): string[] {
   const queue = Object.keys(sources).filter((f) =>
     /^\/src\/(?:(?:capture|driver|shell|auth)\/|(?:main|App|routes)\.tsx$)/.test(f),
@@ -90,7 +79,6 @@ function driverSheets(): string[] {
   return [...found].sort();
 }
 
-// DevBar and the tenant switcher render in development only.
 const DEV_ONLY = [".dev-bar", ".shell-tenant"];
 
 const devOnly = (selectors: string[]) =>
@@ -98,8 +86,6 @@ const devOnly = (selectors: string[]) =>
 
 const THEME_NAMES: ThemeName[] = ["light", "dark"];
 
-// Every ground a driver's screen sets text or a mark on; --interactive-soft
-// is a pressed key, a selected card or the cell being typed into.
 const GROUNDS: ColorToken[] = [
   "canvas",
   "surface",
@@ -110,7 +96,6 @@ const GROUNDS: ColorToken[] = [
   "info-soft",
 ];
 
-// Text that may sit on any ground above; a link is --interactive.
 const TEXT: ColorToken[] = [
   "ink",
   "ink-secondary",
@@ -119,17 +104,13 @@ const TEXT: ColorToken[] = [
   "interactive-hover",
 ];
 
-// Text on a fill, with the fill and its floor. A hovered or pressed brand
-// fill keeps the brand's floor.
 const ON_FILL: [ColorToken, ColorToken, number][] = [
-  // Banner's glyph tiles: the info tile and the success tile (TYRE-154).
   ["surface", "ink-secondary", 7],
   ["ok", "on-ok", 7],
   ["on-ok", "ok", 7],
   ["on-warn", "warn", 7],
   ["on-critical", "critical", 7],
   ["on-interactive", "interactive", 7],
-  // PhotoCapture's Take photo, hovered (TYRE-448).
   ["on-interactive", "interactive-hover", 7],
   ["on-inverse", "surface-inverse", 7],
   ["on-brand", "brand", 4.5],
@@ -137,7 +118,6 @@ const ON_FILL: [ColorToken, ColorToken, number][] = [
   ["on-brand", "brand-pressed", 4.5],
 ];
 
-// A tile's border, an alert's bar, the active ring and field, a ticked box.
 const MARKS: ColorToken[] = [
   "ok-text",
   "warn-text",
@@ -149,11 +129,8 @@ const MARKS: ColorToken[] = [
   "ink",
 ];
 
-// Dividers and resting edges, which carry no state. --line-strong outlines
-// a control at rest, so it holds NFR-USE-007's 3:1 for a control's border.
 const EDGES: ColorToken[] = ["line", "line-strong"];
 
-// The page behind a modal sheet, which nothing is read on.
 const SCRIM: ColorToken = "scrim";
 
 const FILLS = ON_FILL.map(([, fill]) => fill);
@@ -163,15 +140,14 @@ const isBackground = (property: string) =>
 
 const isMark = (property: string) => /^(?:border|outline|box-shadow)/.test(property);
 
-// The colour tokens a value reads; space, type and radius tokens are not
-// colours.
 function tokensIn(value: string): ColorToken[] {
   return [...value.matchAll(/var\(\s*--([a-z0-9-]+)/g)]
     .map((m) => m[1])
     .filter((name): name is ColorToken => name in themes.light);
 }
 
-// color-mix(in srgb, ...) mixes the encoded channels, as a browser does.
+// Browsers mix color-mix(in srgb) on the gamma-encoded channels, so no linear
+// conversion belongs here.
 const MIX =
   /^color-mix\(\s*in srgb\s*,\s*var\(--([a-z0-9-]+)\)\s+(\d+(?:\.\d+)?)%\s*,\s*var\(--([a-z0-9-]+)\)\s*\)$/;
 
@@ -184,12 +160,9 @@ function mixHex(a: string, b: string, share: number): string {
     .join("")}`;
 }
 
-// The rule a hovered, pressed or focused state restyles, whose text it keeps.
 const restyled = (selector: string) =>
   selector.replace(/:(?:hover|active|focus-visible|focus)|:not\([^)]*\)/g, "");
 
-// A fill's text is that fill's own token, set by the rule or by the rule it
-// restyles. A mixed fill is worked out and held to its text's floor.
 function fillPairs(files: Record<string, string> = sheets): string[] {
   const all = Object.entries(files).flatMap(([file, css]) =>
     cssRules(css)
@@ -237,8 +210,6 @@ function fillPairs(files: Record<string, string> = sheets): string[] {
   return out;
 }
 
-// Each colour a driver's stylesheet reads, with the role this file checks it
-// in, or "unchecked" when no table above holds that use.
 function unchecked(files: Record<string, string> = sheets): string[] {
   const out: string[] = [];
   for (const [file, css] of Object.entries(files)) {
@@ -252,7 +223,6 @@ function unchecked(files: Record<string, string> = sheets): string[] {
     for (const rule of rules) {
       if (devOnly(rule.selectors)) continue;
       const decls = declarations(rule.body);
-      // A modifier draws on its block's fill (.tr-brandmark__tile--on-brand).
       const own = [
         ...decls.filter((d) => isBackground(d.property)).flatMap((d) => tokensIn(d.value)),
         ...rule.selectors.flatMap((s) => {
@@ -267,32 +237,19 @@ function unchecked(files: Record<string, string> = sheets): string[] {
             (isMark(d.property) || isBackground(d.property)) && !d.value.includes("color-mix("),
         )
         .flatMap((d) => tokensIn(d.value));
-      // A halo in a ground colour sets a ring off what it rings: the focus
-      // ring base.css draws, or a state mark the rule draws solid, which
-      // takes the mark check itself.
       const halo =
         rule.selectors.every((s) => s.includes(":focus-visible")) ||
         solid.some((t) => MARKS.includes(t));
-      // An entrance animation's first step starts see-through; the rule it
-      // animates holds the floor at rest.
       const step = rule.selectors.every((s) => /^(?:from|to|\d+(?:\.\d+)?%)$/.test(s));
       for (const { property, value } of decls) {
         if (/-(?:radius|width|style)$/.test(property)) continue;
-        // Dimming takes text and marks under their floors by an amount no
-        // token states (TYRE-155's absent spare).
         const alpha = value.endsWith("%") ? parseFloat(value) / 100 : parseFloat(value);
-        // Opacity 0 hides rather than dims. The transparent native input
-        // over the drawn box stays the click target (Checkbox.css).
         if (property === "opacity" && (step || alpha === 0)) continue;
         if ((property === "opacity" && alpha < 1) || property === "filter") {
           out.push(`${file}: ${rule.selectors.join(", ")} { ${property}: ${value} }`);
           continue;
         }
-        // fillPairs works a mixed fill out against its text.
         if (isBackground(property) && MIX.test(value)) continue;
-        // A see-through colour composites under its floor, so only a ring
-        // may use one, echoing a token the rule draws solid as a mark or a
-        // fill. That solid use takes the role check below.
         if (/color-mix\(.*\btransparent\b/.test(value)) {
           const ring = /^(?:box-shadow|outline)/.test(property);
           for (const token of tokensIn(value).filter((t) => !ring || !solid.includes(t))) {
@@ -313,12 +270,10 @@ function unchecked(files: Record<string, string> = sheets): string[] {
                       ...MARKS,
                       ...EDGES,
                       ...own,
-                      // A fill's own text, ringing that fill, holds its floor.
                       ...ownText,
                       ...(halo && property === "box-shadow" ? GROUNDS : []),
                     ]
-                  : // A ticked box's fill is the state, so it is a mark.
-                    property === "accent-color"
+                  : property === "accent-color"
                     ? MARKS
                     : [];
           if (!allowed.includes(token)) {
@@ -332,7 +287,6 @@ function unchecked(files: Record<string, string> = sheets): string[] {
 }
 
 describe("capture contrast (IR-UI-005)", () => {
-  // Without this, a glob or parser that found nothing would pass.
   it("sees the driver's stylesheets and a mark in them", () => {
     expect(Object.keys(sheets)).toEqual(
       expect.arrayContaining([

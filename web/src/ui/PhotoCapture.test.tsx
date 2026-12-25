@@ -22,7 +22,6 @@ const picker = (container: HTMLElement) => {
 };
 
 describe("PhotoCapture", () => {
-  // FR-INS-039: the tenant requires a photo, so the ask comes first.
   it("asks for a photo when one is required and none is taken", async () => {
     const user = userEvent.setup();
     const { container } = render(
@@ -44,8 +43,8 @@ describe("PhotoCapture", () => {
     expect(click).toHaveBeenCalledOnce();
   });
 
-  // fireEvent, not user.upload, because user-event keeps one file on an
-  // input without `multiple` and so never offers more than there is room for.
+  // user-event's upload keeps one file on an input without multiple, so only
+  // fireEvent can offer more files than there is room for.
   it("hands onAdd only the files there is room for, and nothing once max is reached", () => {
     const onAdd = vi.fn<(files: File[]) => void>();
     const { container, rerender } = render(
@@ -72,7 +71,6 @@ describe("PhotoCapture", () => {
     fireEvent.change(picker(container), { target: { files: [file("c.jpg")] } });
     expect(onAdd).not.toHaveBeenCalled();
 
-    // Required with a cap of 0 still renders the take button and the picker.
     rerender(
       <PhotoCapture photos={[]} onAdd={onAdd} required subject="LINK-A position 3" max={0} />,
     );
@@ -81,7 +79,6 @@ describe("PhotoCapture", () => {
     expect(onAdd).not.toHaveBeenCalled();
   });
 
-  // NFR-USE-009 and FR-OFF-018: each photo's place in the queue, in words.
   it("shows each photo's queue state in words and names it for its subject", () => {
     render(<PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" />);
     for (const word of ["On phone", "Needs Wi-Fi", "Sending", "Sent", "Not sent yet"]) {
@@ -106,7 +103,6 @@ describe("PhotoCapture", () => {
     expect(onRemove).toHaveBeenCalledExactlyOnceWith("p2");
   });
 
-  // Rule 5: a cap on photos is the caller's, so without max the add tile stays.
   it("offers another photo until the caller's max is reached", () => {
     const { rerender } = render(
       <PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" />,
@@ -120,9 +116,6 @@ describe("PhotoCapture", () => {
     expect(screen.queryByRole("button", { name: "Another" })).toBeNull();
   });
 
-  // FR-OFF-008: short of space, capture defers instead of blocking. The
-  // notice mounts with its words, so it is no live region; the caller's
-  // status line speaks it (TYRE-448).
   it("defers the photo when the phone is short of space", () => {
     const { container } = render(
       <PhotoCapture photos={[]} onAdd={vi.fn()} required subject="LINK-A position 3" storageLow />,
@@ -133,8 +126,6 @@ describe("PhotoCapture", () => {
     expect(container.querySelector('input[type="file"]')).toBeNull();
   });
 
-  // CR-6: short of space for another, the photographs already held still
-  // show, each with its Remove.
   it("keeps the held photos and their Remove beside the short-of-space notice", () => {
     render(
       <PhotoCapture
@@ -151,8 +142,6 @@ describe("PhotoCapture", () => {
     expect(screen.queryByRole("button", { name: "Another" })).toBeNull();
   });
 
-  // TYRE-448: a live region added with its words is often not read out, so
-  // the one that says the phone is short of space is there, empty, first.
   it("says short of space in a status line that was already there", () => {
     const { container, rerender } = render(
       <PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" />,
@@ -174,9 +163,6 @@ describe("PhotoCapture", () => {
     expect(container.firstElementChild).toHaveAttribute("data-testid", "photos");
   });
 
-  // TYRE-152, TYRE-448: a driver control by design, so every target is the
-  // glove size, the remove button included. jsdom applies no CSS, so this
-  // reads the stylesheet.
   it("sizes every control for gloves", () => {
     const sheet = css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(sheet).not.toContain("--target-min");
@@ -191,9 +177,6 @@ describe("PhotoCapture", () => {
   });
 });
 
-// TYRE-448: the tyre sheet's Photo button opens the camera through the same
-// input in one tap (spec D4). fireEvent, as above: the camera input never
-// takes `multiple`, and a cancelled camera sends a change with no file.
 describe("PhotoInput", () => {
   it("opens the rear camera for one file and hands on what there is room for", () => {
     const onAdd = vi.fn<(files: File[]) => void>();

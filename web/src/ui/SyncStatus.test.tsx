@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import { SyncStatus, type SyncState } from "./SyncStatus";
 import syncCss from "./SyncStatus.css?raw";
 
-// jsdom lays nothing out, so a target's size is read from its rule.
 function ruleBody(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -40,7 +39,6 @@ describe("SyncStatus", () => {
     expect(button.parentElement).toHaveAttribute("role", "status");
     await userEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
-    // NFR-USE-004: as a button the chip is a target and takes the floor.
     expect(button.tagName).toBe("BUTTON");
     expect(ruleBody(syncCss, "button.tr-sync")).toMatch(/min-height:\s*var\(--target-min\)/);
   });
@@ -53,8 +51,6 @@ describe("SyncStatus", () => {
     expect(container.querySelector(".tr-sync__dot")).toHaveAttribute("aria-hidden", "true");
   });
 
-  // NFR-USE-010: a live region announces a change only once it is in the
-  // page, so one that a new onClick swaps out announces nothing.
   it("keeps one live region when it becomes a button", () => {
     const { rerender } = render(<SyncStatus state="sent" />);
     const live = screen.getByRole("status");

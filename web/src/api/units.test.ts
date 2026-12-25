@@ -185,7 +185,6 @@ describe("the unit and fitment API module", () => {
       expect(result).toEqual({ moves: [{ tyreId: "t1", fitmentId: "f2" }] });
     });
 
-    // fitments.go's rotateRequest.payload comment says why (U15, U17).
     it("sends no toVehicleId key at all for a move that stays on this unit", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(201, { moves: [] }));
 
@@ -193,16 +192,11 @@ describe("the unit and fitment API module", () => {
         moves: [{ tyreId: "t1", toPositionId: "p2", treadMm: "9.00" }],
       });
 
-      // sentBody throws unless a string body was actually sent, so the
-      // absence below is read off what went on the wire rather than off a
-      // default no request would have produced.
       const body = sentBody(0);
       expect(body).toEqual({ moves: [{ tyreId: "t1", toPositionId: "p2", treadMm: "9.00" }] });
       expect(JSON.stringify(body)).not.toContain("toVehicleId");
     });
 
-    // Keys exactly as the API returned them. fitments.go's odometerPayload
-    // says why.
     it("carries a per-move destination unit and per-unit odometers verbatim", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(201, { moves: [] }));
 

@@ -1,6 +1,3 @@
-/* The two condition tones only StatusBadge draws. Not read is hatched and
-   outlined rather than filled, so it never reads as a pass. */
-
 .tr-badge--ok {
   background: var(--ok);
   color: var(--on-ok);

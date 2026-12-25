@@ -9,7 +9,6 @@ import {
 } from "./appearance";
 import { TestMediaQueryList } from "../test/media";
 
-// The OS's colour-scheme answer, kept so a test can change it live.
 function osPrefers(dark: boolean): TestMediaQueryList {
   const list = new TestMediaQueryList("(prefers-color-scheme: dark)", dark);
   vi.spyOn(window, "matchMedia").mockReturnValue(list);
@@ -81,8 +80,6 @@ describe("the appearance preference", () => {
     expect(resolveTheme("light", true)).toBe("light");
   });
 
-  // Daylight wherever storage throws (a private window, blocked site data),
-  // and the app still starts.
   it("falls back to light when localStorage throws, even under a dark OS", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new DOMException("denied", "SecurityError");

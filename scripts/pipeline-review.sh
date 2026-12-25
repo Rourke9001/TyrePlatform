@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Runs a job's code review in its own Opus process, and passes it only when
-# every check below holds.
 
-# usage: bash scripts/pipeline-review.sh <state dir> <review id> <from commit>
-# Prints one REVIEW: line. Exit 0 passed, 1 a check failed, 2 refused before
-# claude ran.
 set -euo pipefail
 
 refuse() {
@@ -18,18 +13,13 @@ fail() {
 
 [ "$#" -eq 3 ] || refuse usage "bash scripts/pipeline-review.sh <state dir> <review id> <from>"
 k=$2
-# The id names files, so nothing else may pass.
 [[ "$k" =~ ^([0-3]|gate|ci|minor|owner-[1-9][0-9]*)$ ]] || refuse usage "review id '$k' is not 0 to 3, gate, ci, minor or owner-<n>"
 [ -d "$1" ] || refuse usage "state directory '$1' does not exist"
 state=$(cd "$1" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
-# Hex alone, so the argument can never be read as a git option.
 [[ "$3" =~ ^[0-9a-f]{7,40}$ ]] || refuse usage "from '$3' is not a commit sha"
 from=$(git -C "$here/.." rev-parse --verify --quiet "$3^{commit}") || refuse usage "from '$3' names no commit"
 head=$(git -C "$here/.." rev-parse --verify --quiet HEAD) || refuse setup "HEAD names no commit"
-# The bound leaves a large branch room to finish and still ends a hang inside
-# the hour (docs/superpowers/specs/2026-11-10-pipeline-model-per-step-design.md,
-# Left to the builder). The variable exists for the tests.
 bound=${PIPELINE_REVIEW_TIMEOUT:-2700}
 [[ "$bound" =~ ^[1-9][0-9]*$ ]] || refuse usage "PIPELINE_REVIEW_TIMEOUT '$bound' is not a number of seconds"
 command -v jq >/dev/null 2>&1 || refuse setup "jq is not on PATH"
@@ -39,21 +29,11 @@ trap 'echo "REVIEW: failed, internal: line $LINENO"; exit 1' ERR
 out=$state/code-review-$k.json
 err=$state/code-review-$k.err
 md=$state/code-review-$k.md
-# A review id runs again after a failure, and an earlier result must never
-# stand for this one (TYRE-476).
 rm -f "$md"
 cd "$here/.."
 
-# The backstop the launcher sets (scripts/pipeline.sh), set here too so it
-# holds whoever calls this script (TYRE-476).
 export CLAUDE_CODE_SUBAGENT_MODEL=opus
-# The review runs on Opus alone (U205), and a user's own settings can name an
-# advisor that the review's subagent inherits. This variable makes the child
-# ignore any advisorModel (TYRE-476).
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
-# A cloud session does not trust its checkout, so the child ignores the
-# project's allow list, and any other tool call is a denial that fails the
-# review. The flag takes every word up to the next flag.
 allowed=(--allowedTools Read Grep Glob Agent Skill
   'Bash(git diff:*)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git blame:*)'
   'Bash(git grep:*)' 'Bash(git ls-files:*)' 'Bash(git rev-parse:*)'
@@ -63,25 +43,12 @@ allowed=(--allowedTools Read Grep Glob Agent Skill
   'Bash(ls:*)')
 rc=0
 start=$SECONDS
-# Both ends of the range in full: with no target the review can read a wider
-# diff than the round.
 
-# --max-findings default: the skill keeps the last cap typed, even one set in
-# another session.
-
-# --include-pre-existing: without it the review leaves out older bugs, and one
-# on the branch's path is fixed on the branch.
-
-# </dev/null: print mode reads a piped stdin, so the review never depends on
-# the caller's. MSYS2_ARG_CONV_EXCL stops Git Bash rewriting the leading / of
-# /code-review into a Windows path.
 MSYS2_ARG_CONV_EXCL='/code-review' timeout -k 60 "$bound" \
   claude -p "${allowed[@]}" --model opus --output-format json \
   "/code-review high --max-findings default --include-pre-existing $from...$head" \
   >"$out" 2>"$err" </dev/null || rc=$?
 
-# jq on Windows ends each line with a CR (docs/lessons.md, 2026-11-03), so every
-# value read through it is stripped before use.
 one_object() { jq -se 'length == 1 and (.[0] | type) == "object"' "$out" >/dev/null 2>&1; }
 status_detail() {
   local v
@@ -91,9 +58,6 @@ status_detail() {
   echo "${v//$'\r'/}"
 }
 
-# timeout exits 124, or 137 once its kill follows, and a child that ends by
-# itself or is killed from outside can give either, so only a run that lasted
-# the bound is a timeout (TYRE-476).
 if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - start)) -ge "$bound" ]; then
   fail timeout "no result within $bound s"
 fi
@@ -123,23 +87,13 @@ if ! jq -e '(.modelUsage | type) == "object"
   fail model "modelUsage keys ${keys:-none}"
 fi
 
-# Claude Code does not document this shape, and a reply with no findings array
-# must fail, never read as a clean review (TYRE-476).
 text=$(jq -r 'if (.result | type) == "string" then .result else "" end' "$out" 2>/dev/null) || text=""
 text=${text//$'\r'/}
-# The findings block is the result's only fenced block, a ```json line at the
-# margin to the next ``` line at the margin, so the script never decides which
-# block holds the findings. Any other line that starts with a code fence marker
-# after any indent, quote or list markers fails the review by its number
-# (docs/superpowers/specs/2026-11-10-pipeline-model-per-step-design.md, What it
-# checks).
-# A space or a tab, written out, since a locale's blank class can hold a
-# no-break space that the rule does not name.
 open=$'^```json[ \t]*$'
 shut=$'^```[ \t]*$'
 mark=$'^([ \t>]|[-+*][ \t]|[0-9]{1,9}[.)][ \t])*(`{3,}|~{3,})'
 marker="starts with a code fence marker after any indent, quote or list markers"
-st=0 # 0 before the block, 1 inside it, 2 after it
+st=0
 ln=0
 at=0
 to=0

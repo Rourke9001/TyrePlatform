@@ -1,7 +1,3 @@
-// One tyre's history (TYRE-287, spec section 2): app.v_tyre_history relayed
-// newest first in the view's own order, beside the tyre's identity. The read
-// computes nothing (api/CLAUDE.md, Analytics reads). Its gate and its
-// tenant-wide scope are the register's (listTyres, tyres.go).
 package httpapi
 
 import (
@@ -18,8 +14,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// tyreHistoryJSON is the wire shape; web/src/api/tyres.ts's
-// TyreHistoryRecord mirrors it.
 type tyreHistoryJSON struct {
 	Tyre                tyreHistoryTyreJSON    `json:"tyre"`
 	MoneyVisible        bool                   `json:"moneyVisible"`
@@ -38,8 +32,6 @@ type tyreHistoryTyreJSON struct {
 	RetreadCount int     `json:"retreadCount"`
 }
 
-// tyreHistoryEntryJSON is one flat entry: a fact the kind does not carry is
-// null, a list is [] and a flag false. Money is a string (api/CLAUDE.md).
 type tyreHistoryEntryJSON struct {
 	EntryID             string    `json:"entryId"`
 	Kind                string    `json:"kind"`
@@ -92,10 +84,6 @@ type tyreHistoryEntryJSON struct {
 var errNoSuchTyre = refusalError{refusal{status: http.StatusNotFound, code: codeNotFound,
 	message: "no such tyre in this fleet"}}
 
-// tyreHistoryResponseFor builds the whole response. Money leaves the server
-// only for a holder of ViewValuation (FR-AUT-005a, NFR-SEC-006): without it
-// each entry's three money fields go as null, and moneyVisible tells hidden
-// from not recorded.
 func tyreHistoryResponseFor(tyre tyreHistoryTyreJSON, labels map[string]string,
 	entries []tyreHistoryEntryJSON, canSeeMoney bool) tyreHistoryJSON {
 	out := tyreHistoryJSON{Tyre: tyre, MoneyVisible: canSeeMoney, RemovalReasonLabels: labels,
@@ -112,9 +100,6 @@ func tyreHistoryResponseFor(tyre tyreHistoryTyreJSON, labels map[string]string,
 	return out
 }
 
-// tyreHistory answers 404 for a tyre the fleet does not hold before it reads
-// the view, so an unknown tyre and one with nothing recorded differ
-// (ADR-0011).
 func tyreHistory(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

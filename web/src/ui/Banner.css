@@ -1,7 +1,3 @@
-/* A glyph tile, the words, then one action, on a soft ground per tone.
-   The empty third cell keeps the words' column the same width with or
-   without an action. */
-
 .tr-banner {
   display: grid;
   grid-template-columns: auto 1fr auto;

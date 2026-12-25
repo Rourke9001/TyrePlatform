@@ -20,7 +20,6 @@ const SIGNED_IN = {
   returnTo: "/capture/v1",
 };
 
-// The library stores the user before the exchange returns.
 function signsIn(oidc: typeof import("./oidc")) {
   vi.mocked(oidc.completeSignIn).mockImplementation(() => {
     plantSession({ accessToken: "at-a", subject: "oid-a" });
@@ -96,8 +95,6 @@ async function holdEntryStampedFor(
 }
 
 describe("completeRedirect", () => {
-  // One company's brand must not paint for the next driver (TYRE-471 spec,
-  // The redirect callback).
   it("removes the branding tenant key at sign-in", async () => {
     const { callback, oidc, token } = await fresh();
     window.localStorage.setItem(token.TENANT_KEY, "t-old");
@@ -132,8 +129,6 @@ describe("completeRedirect", () => {
     expect(stamps).not.toHaveBeenCalled();
   });
 
-  // Blocked storage makes the library throw before it returns a promise. That
-  // is a sign-in that did not finish, and the spent code still leaves the URL.
   it("reports a sign-in whose exchange throws at once as not finished, and clears the URL", async () => {
     const { callback, oidc } = await fresh();
     vi.mocked(oidc.completeSignIn).mockImplementation(() => {
@@ -154,15 +149,9 @@ describe("completeRedirect", () => {
     expect(stamps).not.toHaveBeenCalled();
   });
 
-  // A renewal in another tab that settles between the library storing the
-  // user and the subject write finds an oid that is not the subject, and
-  // removes the user. So the stamps are read before the exchange, and
-  // nothing after it is awaited (TYRE-471 spec, The redirect callback).
   it("reads the held stamps before the exchange, and awaits nothing from the library's store to the subject write", async () => {
     const { callback, oidc, token, outbox } = await fresh();
     const order: string[] = [];
-    // Resolved on a macrotask, so a read placed after the exchange lets the
-    // probe below fire before the subject is written.
     vi.spyOn(outbox, "heldStamps").mockImplementation(() => {
       order.push("stamps");
       return new Promise((resolve) => setTimeout(() => resolve([]), 0));
@@ -171,7 +160,6 @@ describe("completeRedirect", () => {
     vi.mocked(oidc.completeSignIn).mockImplementation(() => {
       order.push("exchange");
       plantSession({ accessToken: "at-a", subject: "oid-a" });
-      // The earliest another tab's renewal could settle: the next macrotask.
       setTimeout(() => {
         seen = token.lastKnownSubject();
       }, 0);
@@ -201,8 +189,6 @@ describe("completeRedirect", () => {
     expect(token.refused("at-a")).toBe(true);
   });
 
-  // U104: the compare comes first, and nothing calls the API as the new
-  // subject before it.
   it("undoes a sign-in by anyone else while another driver's work is held, before any API call", async () => {
     const { callback, oidc, token, outbox, draft } = await fresh();
     await holdEntryStampedFor(outbox, draft, "oid-b");
@@ -214,15 +200,11 @@ describe("completeRedirect", () => {
 
     expect(oidc.signOut).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-    // The real signOut clears the key; the mock does not, so this reads
-    // "not oid-a" rather than a value.
     expect(token.lastKnownSubject()).not.toBe("oid-a");
     expect(window.sessionStorage.getItem("tyre.auth.other-driver")).toBe("1");
     expect(await outbox.listOutbox()).toHaveLength(1);
   });
 
-  // TYRE-152: a photograph held for another driver holds the phone for them
-  // as an inspection does.
   it("undoes a sign-in by anyone else while another driver's photograph is held", async () => {
     const { callback, oidc, token, draft } = await fresh();
     await draft.db.table("photos").clear();
@@ -262,8 +244,6 @@ describe("completeRedirect", () => {
     await expect(callback.completeRedirect()).resolves.toBe("signed-in");
     expect(oidc.signOut).not.toHaveBeenCalled();
     expect(token.lastKnownSubject()).toBe("oid-a");
-    // The flush runs under oid-a; the entry is oid-b's, so nothing is sent.
-    // Awaited to its end, so the absence below is not a race.
     expect(flush).toHaveBeenCalledTimes(1);
     await flush.mock.results[0]?.value;
     expect(held).toHaveBeenCalledTimes(2);
@@ -281,8 +261,6 @@ describe("completeRedirect", () => {
     expect(window.location.search).toBe("");
   });
 
-  // The stamps are read before the exchange, and a failed exchange has no
-  // newcomer to compare them with.
   it("reports a failed exchange as not finished, and signs no one out, while another driver's work is held", async () => {
     const { callback, oidc, token, outbox, draft } = await fresh();
     await holdEntryStampedFor(outbox, draft, "oid-b");
@@ -304,9 +282,6 @@ describe("completeRedirect", () => {
     expect(oidc.completeSignIn).toHaveBeenCalledTimes(1);
   });
 
-  // The library stored its user before the write failed; left there, the
-  // next load would renew it and never show the sign-in screen (spec
-  // section 6).
   it("reports a sign-in whose writes storage refuses as not finished, and removes the library's user", async () => {
     const { callback, oidc } = await fresh();
     vi.mocked(oidc.completeSignIn).mockResolvedValue(SIGNED_IN);
@@ -357,7 +332,6 @@ describe("safeReturnPath", () => {
     expect(callback.safeReturnPath("/capture/v1?taskId=t1")).toBe("/capture/v1?taskId=t1");
     expect(callback.safeReturnPath("https://evil.test/x")).toBe("/");
     expect(callback.safeReturnPath("//evil.test/x")).toBe("/");
-    // new URL() collapses these to a path that starts with two slashes.
     expect(callback.safeReturnPath("/..//evil.test")).toBe("/");
     expect(callback.safeReturnPath("/.//evil.test")).toBe("/");
     expect(callback.safeReturnPath("/%2e%2e//evil.test")).toBe("/");

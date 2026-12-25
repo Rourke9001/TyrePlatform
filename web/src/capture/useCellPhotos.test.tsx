@@ -32,8 +32,6 @@ const ended = vi.fn();
 const useP1Photos = (s: queue.PhotoSettings | null = settings) =>
   useCellPhotos("insp-1", "v1", "p1", s, ended);
 
-// Spec D4: a cell's held photographs as the sheet shows them, and what
-// adding and removing one answers.
 describe("useCellPhotos", () => {
   it("shows each held photograph as one on the phone", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue(held(2));
@@ -56,8 +54,6 @@ describe("useCellPhotos", () => {
     expect(result.current.refusal).toBeNull();
   });
 
-  // TYRE-543: "no_draft" is the inspection on screen ended in another window,
-  // which taking the photograph again cannot put right.
   it("leaves an inspection that has ended, with no refusal to retry", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_draft" });
@@ -67,8 +63,6 @@ describe("useCellPhotos", () => {
     expect(result.current.refusal).toBeNull();
   });
 
-  // CR-6: the notice is about the last try, so a photograph kept later, or
-  // one removed, takes it away.
   it("takes the short-of-space notice away once a photograph is kept or removed", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();
@@ -87,8 +81,6 @@ describe("useCellPhotos", () => {
     await waitFor(() => expect(result.current.storageLow).toBe(false));
   });
 
-  // TYRE-448: the notice answers the last try, so a refusal after a short of
-  // space takes the short-of-space notice away, and the other way round.
   it("answers only the last try when a refusal and short of space follow each other", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
@@ -116,8 +108,6 @@ describe("useCellPhotos", () => {
     }
   });
 
-  // TYRE-448: two photographs kept at once can settle out of order, and the
-  // notice answers the one taken last.
   it("answers the last try when an earlier one settles after it", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     const settles: ((r: queue.AddPhotoResult) => void)[] = [];
@@ -164,8 +154,6 @@ describe("useCellPhotos", () => {
     expect(result.current.storageLow).toBe(false);
   });
 
-  // CR-7: a read inside addPhoto that rejects kept nothing, and says so as a
-  // failed write does.
   it("says the photo was not kept when keeping it rejects", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     vi.spyOn(queue, "addPhoto").mockRejectedValue(new Error("estimate refused"));
@@ -182,8 +170,6 @@ describe("useCellPhotos", () => {
     }
   });
 
-  // TYRE-448: a photograph the store failed to write is a failed write, as
-  // a reading's is.
   it("reports a failed photo write as the store not saving", async () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "write_failed" });
@@ -211,8 +197,6 @@ describe("useCellPhotos", () => {
     expect(add).toHaveBeenCalledWith("insp-1", file, "v1", "p1", settings);
   });
 
-  // TYRE-448: a Remove frees a slot, so the notice about the try before it,
-  // such as a full tyre, is taken away.
   it("takes a refusal away once a photograph is removed", async () => {
     const reads = vi.spyOn(queue, "heldPhotosAt").mockResolvedValue(held(2));
     vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();

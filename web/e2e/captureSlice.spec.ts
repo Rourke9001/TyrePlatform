@@ -17,11 +17,6 @@ import {
   type AxleConfiguration,
 } from "./sandbox";
 
-// TYRE-448: a driver flags the tyre, notes damage and takes a photograph on
-// the tyre sheet; the office sees the report, the damage type and the
-// photograph. Sandbox Fleet, never BAC (TYRE-80), on a unit this run
-// creates; serial, and on the android project alone, since capture is
-// judged at phone size and a second project would repeat the writes.
 test.describe.configure({ mode: "serial" });
 
 test.skip(
@@ -29,7 +24,6 @@ test.skip(
   "a writing spec runs on one project; capture is judged on the Pixel 7",
 );
 
-// Unique per run: DR-003 refuses a reused fleet number.
 const RUN = Date.now().toString().slice(-6);
 const FLEET = `T448-${RUN}`;
 
@@ -37,8 +31,6 @@ interface Context {
   positions: { id: string; code: string; isSpare: boolean }[];
 }
 
-// A photograph as a phone's camera would hand one over, made by the page's
-// own canvas (photos.spec.ts makes its own the same way).
 async function jpegFromPage(page: Page): Promise<Buffer> {
   const bytes = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -104,8 +96,6 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
   await (await chooser).setFiles({ name: "tyre.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await expect(sheet.getByText("On phone")).toHaveCount(1);
 
-  // Only now the readings: a clean tyre closes itself after the pressure,
-  // and the open damage panel is what holds this sheet open (red team I4).
   const field = (n: number) => page.getByLabel(`Tread reading ${n} of ${TREADS.length}`);
   for (const [i, digits] of TREADS.entries()) {
     for (const d of digits) await page.getByRole("button", { name: d, exact: true }).click();
@@ -113,13 +103,11 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
     await expect(next).toHaveAttribute("aria-current", "true");
   }
   for (const d of PRESSURE) await page.getByRole("button", { name: d, exact: true }).click();
-  // A warning holds the sheet for its answer first.
   const close = sheet.getByRole("button", { name: /^(Seen it|Done) ›$/ });
   while ((await sheet.count()) > 0 && (await close.count()) > 0) {
     await close.first().click();
   }
   await expect(sheet).toBeHidden();
-  // The walk opens the next tyre itself; this run reads one.
   await anySheet.getByRole("button", { name: "Close", exact: true }).click();
   await expect(anySheet).toHaveCount(0);
 
@@ -143,8 +131,6 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
   };
   const inspectionId = listed.latestInspectionId;
   if (inspectionId === null) throw new Error(`no inspection on ${FLEET}`);
-  // The photograph sends after the inspection is acknowledged, from the
-  // phone's queue; the office lists it once it has arrived.
   await expect
     .poll(async () => {
       const detail = (await apiGet(

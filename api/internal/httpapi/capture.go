@@ -16,47 +16,26 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// The capture context is everything FR-OFF-002 requires on the device before
-// FR-OFF-001 takes connectivity away. It is one round trip on purpose: a
-// driver on a depot forecourt gets one good moment of signal.
 type capturePosition struct {
-	ID        uuid.UUID `json:"id"`
-	VehicleID uuid.UUID `json:"vehicleId"`
-	Code      string    `json:"code"`
-	Sequence  int       `json:"sequence"`
-	AxleClass string    `json:"axleClass"`
-	AxleType  string    `json:"axleType"`
-	// FR-INS-029a / FR-CFG-024: the server maps entry order to OUTER/CENTRE/
-	// INNER by this side on save, so the sheet has to show the driver the
-	// same frame (TYRE-147). Null on a spare, which has no side.
-	Side *string `json:"side"`
-	// TYRE-458: a dual's two positions on one side share an axle and a side,
-	// so the sheet names which is OUTER or INNER from this. SINGLE on a
-	// single tyre, null on a spare, as Side is.
-	Slot *string `json:"slot"`
-	// The diagram groups running positions by (vehicle, axle) to draw one row
-	// per axle. Position codes are flat in the fixture, so there is nothing to
-	// parse out of them. Null on a spare, which has no axle geometry.
+	ID         uuid.UUID  `json:"id"`
+	VehicleID  uuid.UUID  `json:"vehicleId"`
+	Code       string     `json:"code"`
+	Sequence   int        `json:"sequence"`
+	AxleClass  string     `json:"axleClass"`
+	AxleType   string     `json:"axleType"`
+	Side       *string    `json:"side"`
+	Slot       *string    `json:"slot"`
 	AxleNumber *int       `json:"axleNumber"`
 	IsSpare    bool       `json:"isSpare"`
 	UnitLabel  *string    `json:"unitLabel"`
 	TyreID     *uuid.UUID `json:"tyreId"`
 	TyreCode   *string    `json:"tyreCode"`
 
-	// FR-INS-034 evaluates offline against this position's own history, so
-	// both halves of the rule travel: the previous governing value and
-	// whether a fitment since then explains an increase (BR-INS-001).
 	PreviousMm           *float64   `json:"previousGoverningMm"`
 	PreviousAt           *time.Time `json:"previousReadingAt"`
 	FitmentSincePrevious bool       `json:"fitmentSincePrevious"`
-	// FR-TYR-017: tenant calendar days from PreviousAt to the read's day
-	// (captureAsAt, rule 6); nil when PreviousAt is.
-	PreviousAgeDays *int `json:"previousReadingAgeDays"`
+	PreviousAgeDays      *int       `json:"previousReadingAgeDays"`
 
-	// FR-INS-037 and FR-INS-031a both need the position's own resolved
-	// target, not a tenant scalar. Null for a spare: FR-CFG-013 as amended
-	// gives SPARE no target, and a recorded-but-unclassified spare pressure
-	// is deliberate (BR-RPT-001, NFR-PRO-003), never a zero.
 	TargetKpa        *int     `json:"targetKpa"`
 	WarnUnderPct     *float64 `json:"warnUnderPct"`
 	CriticalUnderPct *float64 `json:"criticalUnderPct"`
@@ -64,10 +43,6 @@ type capturePosition struct {
 	CriticalOverPct  *float64 `json:"criticalOverPct"`
 }
 
-// FR-INS-062: the composition a CONTROLLER set, for the driver to confirm.
-// Managing it is a controller surface and not part of this phase. The
-// driver confirms or reports a difference, never edits the fleet's record
-// of what is coupled to what.
 type captureMember struct {
 	VehicleID   uuid.UUID `json:"vehicleId"`
 	FleetNumber string    `json:"fleetNumber"`
@@ -81,52 +56,22 @@ type captureCombination struct {
 }
 
 type captureContextBody struct {
-	VehicleID    uuid.UUID `json:"vehicleId"`
-	FleetNumber  string    `json:"fleetNumber"`
-	Registration *string   `json:"registration"`
-	// FR-INS-020: a trailer-only inspection has no odometer field at all, and
-	// the client cannot infer that from an absent reading, because no unit
-	// has one until the first inspection writes it.
-	UnitKind string `json:"unitKind"`
-	// The odometer fields below are app.capture_odometer's for the read's
-	// day (captureAsAt; rule 6, TYRE-342), from the rule DR-020's trigger,
-	// the import and manual entry ask (app.odometer_bounds). The last reading
-	// is FR-INS-032's floor, and its age is counted in the tenant's calendar.
-	LastOdometerKm      *int64     `json:"lastOdometerKm"`
-	LastOdometerAt      *time.Time `json:"lastOdometerAt"`
-	LastOdometerAgeDays *int       `json:"lastOdometerAgeDays"`
-	// FR-INS-033's base, the highest reading on the latest day before the
-	// read's day (U311), and its age. The phone words its warning from it.
-	OdometerBaseKm      *int64 `json:"odometerBaseKm"`
-	OdometerBaseAgeDays *int   `json:"odometerBaseAgeDays"`
-	// FR-INS-033's plausible maximum, the highest reading the trigger accepts
-	// on the read's day. Nil when there is no base, no ceiling, or none
-	// within int64.
-	OdometerCeilingKm *int64 `json:"odometerCeilingKm"`
-	// FR-INS-020's pre-fill is a PROJECTION: the last known reading carried
-	// forward by this unit's average daily distance over LastOdometerAgeDays.
-	// It is not the last reading itself, which is what stops one tap
-	// recording last inspection's number as this one's.
-	OdometerProjectedKm *int64 `json:"odometerProjectedKm"`
-	// The rate the projection uses. A bundle that projects on the phone
-	// guards it with a strict === null, so it stays served for a tab open
-	// across a deploy (TYRE-509 spec D5).
-	AverageDailyKm *float64          `json:"averageDailyKm"`
-	Positions      []capturePosition `json:"positions"`
-	// Null unless this vehicle heads the rig loadCaptureContext serves, the
-	// one with no end or, on a read with startedAt, the one open at
-	// captureAsAt's instant. A trailer asked for its own context gets null
-	// and is captured as a solo unit, which is correct: the rig is entered
-	// through its motive unit.
-	Combination *captureCombination `json:"combination"`
-	Config      map[string]any      `json:"config"`
+	VehicleID           uuid.UUID           `json:"vehicleId"`
+	FleetNumber         string              `json:"fleetNumber"`
+	Registration        *string             `json:"registration"`
+	UnitKind            string              `json:"unitKind"`
+	LastOdometerKm      *int64              `json:"lastOdometerKm"`
+	LastOdometerAt      *time.Time          `json:"lastOdometerAt"`
+	LastOdometerAgeDays *int                `json:"lastOdometerAgeDays"`
+	OdometerBaseKm      *int64              `json:"odometerBaseKm"`
+	OdometerBaseAgeDays *int                `json:"odometerBaseAgeDays"`
+	OdometerCeilingKm   *int64              `json:"odometerCeilingKm"`
+	OdometerProjectedKm *int64              `json:"odometerProjectedKm"`
+	AverageDailyKm      *float64            `json:"averageDailyKm"`
+	Positions           []capturePosition   `json:"positions"`
+	Combination         *captureCombination `json:"combination"`
+	Config              map[string]any      `json:"config"`
 
-	// FR-INS-035's denominator, cohorted per BR-ANL-006 (position class) and
-	// BR-ANL-009 (never blend axle types). Keyed "AXLE_CLASS:AXLE_TYPE" so
-	// the client looks up by the two fields each position already carries.
-	// A map rather than a field per position: at most a dozen entries for a
-	// whole tenant, against 26 repetitions of the same number on a rig
-	// (NFR-CST-010, the driver's own airtime).
 	CohortWearRateMmPerMonth map[string]float64 `json:"cohortWearRateMmPerMonth"`
 }
 
@@ -158,54 +103,21 @@ func captureContext(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// captureAsAt joins d, the instant a capture read counts its day figures to
-// and that instant's tenant day, the read's day (rule 6). It reads tn, and
-// $2 for startedAt.
-//
-// U187: a resumed draft's startedAt sets the instant, so a cold reload counts
-// to the tenant day of the draft's startedAt, or of now if startedAt is later
-// (U183). A read with no startedAt counts to now.
-//
-// The instant is never later than now, since a phone clock set ahead can
-// send a startedAt after it.
 const captureAsAt = `CROSS JOIN LATERAL (
 		       SELECT x.at, app.tenant_today(tn.timezone, x.at) AS day
 		         FROM (SELECT least(COALESCE($2::timestamptz, now()), now()) AS at) x) d`
 
-// loadCaptureContext runs five queries on the transaction: the vehicle
-// header, the positions, the cohort wear rates, the rig, and the tenant
-// configuration. It composes the matching scope view so a driver reads only
-// the units they hold, exactly as listVehicles and listMyVehicles already do
-// (ADR-0006).
 func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, startedAt *time.Time, out *captureContextBody) error {
-	// ADR-0006: the scope predicate lives in SQL and the handler composes the
-	// matching view. A DRIVER reaches only the units their trip or
-	// nomination covers now (FR-AUT-005 as amended); a tenant-scoped role
-	// reads the register. Refusing through
-	// an empty result is what keeps "you may not see this" and "this does not
-	// exist" indistinguishable (ADR-0011).
 	from, where, args := `app.vehicle v`, "", []any{vehicleID, startedAt}
 	if a.Scope() != auth.ScopeTenant {
-		// v_capture_vehicle, the capture set at now (000060): the trip's units
-		// and a nominee's, the trailers of a rig among them, or a superlink
-		// could not be inspected at all. It carries no fleet columns, which
-		// this read joins for itself.
 		from = `app.v_capture_vehicle cv JOIN app.vehicle v ON v.id = cv.vehicle_id`
 		if startedAt != nil {
-			// A resumed draft reads through the window its submit will be
-			// judged over (U148; spec, Capture), so a trip that ended while
-			// the draft sat in the phone does not strand it: judged at now,
-			// the draft could be submitted but never reopened (rule 7).
 			from = `app.vehicle v`
 			where = ` AND app.user_could_capture(app.current_actor_id(), v.id,
 			              lower(app.capture_window_between($2::timestamptz, now())),
 			              upper(app.capture_window_between($2::timestamptz, now())))`
 		}
 	}
-	// The odometer figures are app.capture_odometer's for the read's day,
-	// so the phone compares with the numbers the trigger will apply (TYRE-509
-	// spec D5). A read with no startedAt passes p_keep_later, whose reason
-	// the function states.
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.unit_kind::text,
 		       co.last_km, co.last_day, co.last_age_days,
@@ -227,17 +139,8 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		return fmt.Errorf("loading capture vehicle: %w", err)
 	}
 
-	// One row per position, carrying everything the phone needs to identify
-	// the tyre (FR-INS-026) and to evaluate FR-INS-034, FR-INS-037 and
-	// FR-INS-031a with no signal. The target is app.target_pressure_for's
-	// answer (000045, spec U10), the one resolution app.inflation_compliance
-	// and v_exception also read, so the phone and the dashboard cannot
-	// disagree about a target. OFFSET 0 fences the LATERAL: five fields come
-	// from one resolved row, and without it the planner re-evaluates the
-	// resolver per reference (000045 header).
-	//
-	// The previous reading's age is app.tenant_days_since's count (000059),
-	// taken to the read's day (captureAsAt), which that function cannot do.
+	// OFFSET 0 stops Postgres flattening the target subquery, which would call
+	// app.target_pressure_for once for every column read.
 	rows, err := tx.Query(ctx, `
 		SELECT p.id, v.id, p.code, p.sequence, p.axle_class::text, p.axle_type::text,
 		       p.side::text, p.slot::text, p.axle_number, p.is_spare, p.unit_label, f.tyre_id, t.display_code,
@@ -262,8 +165,6 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		         FROM app.reading r
 		         JOIN app.inspection i ON i.id = r.inspection_id
 		        WHERE r.position_id = p.id AND r.vehicle_id = v.id AND i.state <> 'VOIDED'
-		          -- A read with no startedAt keeps the latest sheet, one
-		          -- submitted_at inside TYRE-166's skew after now included.
 		          AND ($2::timestamptz IS NULL OR i.submitted_at <= d.at)
 		        ORDER BY i.submitted_at DESC LIMIT 1) prev ON true
 		  LEFT JOIN LATERAL (
@@ -292,8 +193,6 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		return fmt.Errorf("reading capture positions: %w", err)
 	}
 
-	// FR-INS-035's fleet average is app.v_cohort_wear_rate's, whose header
-	// says what it leaves out and why.
 	out.CohortWearRateMmPerMonth = map[string]float64{}
 	crows, err := tx.Query(ctx, `
 		SELECT c.axle_class::text || ':' || c.axle_type::text, c.rate_mm_per_month
@@ -314,14 +213,6 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		return fmt.Errorf("reading cohort wear rates: %w", err)
 	}
 
-	// FR-INS-062's composition, for the driver to confirm before starting.
-	// Ordered by member sequence, which with each unit's own position
-	// sequence is all FR-VEH-034 needs to compute the rig's 1..n at render
-	// time. Nothing about that numbering is stored here or anywhere.
-	//
-	// A read with startedAt serves the rig open at captureAsAt's instant, so a
-	// cold reload is still served a rig whose recorded end falls after that
-	// instant (U186). A read with no startedAt serves the rig that has no end.
 	var combo captureCombination
 	mrows, err := tx.Query(ctx, `
 		SELECT c.id, cm.vehicle_id, mv.fleet_number, cm.sequence, cm.descriptor
@@ -352,11 +243,6 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		out.Combination = &combo
 	}
 
-	// Every threshold the client evaluates against, read through the same
-	// tenant-configuration accessor the database uses. Rule 5: none of these
-	// may become a literal on the device. captureSpares (TYRE-155) is
-	// COALESCEd so a tenant seeded before the key existed still gets the
-	// owner's default of true rather than a null the client cannot use.
 	return tx.QueryRow(ctx, `
 		SELECT jsonb_build_object(
 		         'treadReadingCount',     app.config_for($1, 'tread_reading_count',      now()),
@@ -366,25 +252,16 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		         'wearRateAlertMultiple', app.config_for($1, 'wear_rate_alert_multiple', now()),
 		         'removalThresholdMm',    app.removal_threshold_mm_for($1, now()),
 		         'captureSpares',         COALESCE(app.config_for($1, 'capture_spares', now()), 'true'::jsonb),
-		         -- FR-CFG-020, NFR-CST-006, FR-OFF-017: the one reader, with
-		         -- its defaults for a tenant that lacks a key (TYRE-152).
 		         'photoRequirement',      ps -> 'requirement',
 		         'photoMaxPerPosition',   ps -> 'maxPerPosition',
 		         'photoMaxDimensionPx',   ps -> 'maxDimensionPx',
 		         'photoJpegQualityPct',   ps -> 'jpegQualityPct',
-		         -- FR-INS-024 as revised by E-57: the words the driver picks
-		         -- from (rule 5). A tenant with no row gets an empty list,
-		         -- which the sheet reads as no Damage button.
 		         'damageTypes',           COALESCE(app.config_for($1, 'damage_types', now()), '[]'::jsonb))
 		  FROM app.photo_settings($1, now()) ps`,
 		a.TenantID).Scan(&out.Config)
 }
 
-// The submit body is passed through to app.submit_inspection as jsonb rather
-// than modelled field by field in Go: the payload's shape is a database
-// contract (DR-015..021), and a second Go-side model of it would be a second
-// place for it to drift.
-const maxSubmitBytes = 1 << 20 // 1 MiB: a 26-position rig with 78 measurements is ~30 KB
+const maxSubmitBytes = 1 << 20
 
 func submitInspection(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -398,11 +275,6 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 			return
 		}
 
-		// Decoded so a top-level vehicle_id that is not null, and not a uuid
-		// string both uuid.Parse and the ::uuid cast read, is a 400 before any
-		// transaction opens (ADR-0013 decision 5). The scope check below and
-		// app.submit_inspection still read the raw payload (maxSubmitBytes
-		// above).
 		var body struct {
 			VehicleID castableUUID `json:"vehicle_id"`
 		}
@@ -422,21 +294,6 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 				return err
 			}
 			tenant = a.TenantID
-			// FR-AUT-005 on the write path, judged over the capture
-			// (FR-OFF-015 as amended; the owner's 20 Oct answer): a driver may
-			// submit a unit they held at some instant of the capture window,
-			// app.capture_window's span ending at submitted_at, not one they
-			// hold when the outbox delivers it. Every unit the payload
-			// attributes is checked: its own vehicle_id, every
-			// readings[].vehicle_id and every absent_spares[].vehicle_id,
-			// because app.submit_inspection's own TY004 confirms a position
-			// belongs to its vehicle's configuration but never that the actor
-			// may write to that vehicle; and a combination_id must name a rig
-			// of the payload's unit. The rule is app.actor_could_capture's;
-			// only the ScopeTenant exemption is Go's, since the Scope table
-			// lives in auth. Answered 422 (errVehicleNotVisible), not 403;
-			// refusal.go's sentinel says why. See docs/architecture.md's
-			// capture-write section for the superlink example.
 			if a.Scope() != auth.ScopeTenant {
 				var authorized bool
 				if err := tx.QueryRow(r.Context(),
@@ -446,10 +303,6 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 				if !authorized {
 					return errVehicleNotVisible
 				}
-				// TYRE-319 (FR-AUT-005 as amended): the submit must also cite a
-				// task it covers, asked after the own-units check so a unit
-				// never held answers TY007 first. The rule is
-				// app.submit_cites_task's (000064).
 				if _, err := tx.Exec(r.Context(),
 					`SELECT app.submit_cites_task($1::jsonb)`, string(raw)); err != nil {
 					return fmt.Errorf("checking the cited task: %w", err)
@@ -464,7 +317,6 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		if created {
-			// A replay created nothing, so there is nothing new to evaluate.
 			evaluateAfter(r.Context(), s, tenant)
 			status = http.StatusCreated
 		}

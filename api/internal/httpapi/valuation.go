@@ -13,12 +13,7 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// atRiskClassJSON carries app.v_casing_value_at_risk's own names (U27):
-// estimatedOrAuditCount nests the audit share, auditCount discloses it, so
-// the page renders "of which N audit" rather than subtracting (D4).
-// casingValueAtRisk is null when every member casing is unvalued (59d pins
-// the NULL; never COALESCE it) and null when the actor lacks ViewValuation;
-// moneyVisible says which (U36) and unvaluedCount says how many.
+// EstimatedOrAuditCount already includes AuditCount.
 type atRiskClassJSON struct {
 	TyreCount             int64   `json:"tyreCount"`
 	ActualCount           int64   `json:"actualCount"`
@@ -28,20 +23,12 @@ type atRiskClassJSON struct {
 	CasingValueAtRisk     *string `json:"casingValueAtRisk"`
 }
 
-// valueAtRiskJSON is FR-VAL-031 as the register sees it today (U18): a tyre
-// is at risk when its current tread is at or below the threshold in force
-// now, a different population from the exception rows judged at their
-// sheet. The dashboard names both.
 type valueAtRiskJSON struct {
 	JudgedAt string          `json:"judgedAt"`
 	Running  atRiskClassJSON `json:"running"`
 	Spare    atRiskClassJSON `json:"spare"`
 }
 
-// loadValueAtRisk sums the aggregate view's rows the actor may read
-// (aggregateScope, which states why summing them composes): one TENANT row,
-// one DEPOT row, or a ScopeDepot actor's set of DEPOT rows, each per
-// position class.
 func loadValueAtRisk(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, moneyVisible bool) (valueAtRiskJSON, error) {
 	out := valueAtRiskJSON{JudgedAt: "TODAY"}
 	rows, err := tx.Query(ctx, `
@@ -79,9 +66,6 @@ func loadValueAtRisk(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.U
 	return out, rows.Err()
 }
 
-// tyreAtRiskJSON is one app.v_tyre_at_risk row: the register's own tread,
-// its source (READING, or AUDIT for a depth measured outside an inspection,
-// U29), and the casing figure with its basis.
 type tyreAtRiskJSON struct {
 	TyreID             uuid.UUID  `json:"tyreId"`
 	DisplayCode        string     `json:"displayCode"`
@@ -94,11 +78,9 @@ type tyreAtRiskJSON struct {
 	RemovalThresholdMm float64    `json:"removalThresholdMm"`
 	TreadSource        string     `json:"treadSource"`
 	ReadAt             *time.Time `json:"readAt"`
-	// FR-TYR-017: days since ReadAt in the tenant's calendar
-	// (app.tenant_days_since, rule 6); nil when ReadAt is.
-	TreadAgeDays *int    `json:"treadAgeDays"`
-	CasingValue  *string `json:"casingValue"`
-	CasingBasis  string  `json:"casingBasis"`
+	TreadAgeDays       *int       `json:"treadAgeDays"`
+	CasingValue        *string    `json:"casingValue"`
+	CasingBasis        string     `json:"casingBasis"`
 }
 
 func loadTyresAtRisk(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID) ([]tyreAtRiskJSON, error) {
@@ -126,10 +108,6 @@ func loadTyresAtRisk(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.U
 	return out, rows.Err()
 }
 
-// GET /api/valuation/at-risk: the value-at-risk figure and the tyres behind
-// it (FR-RPT-040). ViewValuation for the whole route: the list is money
-// through and through, and a holder of ViewFleet alone reads the count on
-// the dashboard instead.
 func valueAtRisk(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -164,12 +142,6 @@ func valueAtRisk(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// estateRowJSON is one row of the estate aggregation in
-// app.v_estate_valuation's own names (U27): estimatedCount is the tread
-// basis, and the three casing partitions are disjoint, unlike the at-risk
-// view's nested count. A side's money is null when no member has that side
-// valued, the total only when neither side has one (000049), and all of it
-// when hidden; moneyVisible on the body says which (U36).
 type estateRowJSON struct {
 	Level                string  `json:"level"`
 	KeyName              *string `json:"keyName"`
@@ -187,25 +159,13 @@ type estateRowJSON struct {
 	TotalValue           *string `json:"totalValue"`
 }
 
-// estateLevels are the six levels of app.v_estate_valuation the endpoint
-// serves, in the view's order. Its seventh, OPERATING_GROUP (000073), waits
-// for the first screen that reads it (U280).
 var estateLevels = []string{"TENANT", "VEHICLE", "DEPOT", "SIZE", "BRAND", "PATTERN"}
 
-// estateKey is the register column each level groups by; TENANT groups by
-// nothing. The names are app.tyre_valuation_asof's output columns.
 var estateKey = map[string]string{
 	"VEHICLE": "fleet_number", "DEPOT": "depot_name", "SIZE": "size_name",
 	"BRAND": "brand_name", "PATTERN": "pattern_name",
 }
 
-// loadEstate aggregates app.tyre_valuation_asof at one date with the same
-// SELECT list and ROLLUP app.v_estate_valuation uses (000073), scoped by
-// depot_id before grouping. This is the one aggregation written in a
-// handler (U30, U35): the view keys its DEPOT rows by name and aggregates
-// SIZE, BRAND and PATTERN across the tenant, so a depot actor's estate
-// cannot be read through it, and an as-at date cannot be passed to it.
-// TestEstateAtTodayMatchesTheViewAtEveryServedLevel pins this copy to the view.
 func loadEstate(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, level string, asAt *string, moneyVisible bool) ([]estateRowJSON, error) {
 	key, groupBy := "NULL::text", "ROLLUP(state)"
 	if col, keyed := estateKey[level]; keyed {
@@ -259,9 +219,6 @@ func loadEstate(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, 
 	return out, rows.Err()
 }
 
-// GET /api/valuation/estate?level=&asAt=&depot=: the estate at one date, at
-// one level. asAt is echoed as the date the SQL resolved, so the client
-// never guesses which day "today" was.
 func estateValuation(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

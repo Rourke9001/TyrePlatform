@@ -37,9 +37,6 @@ type rotationCreatedBody struct {
 	} `json:"moves"`
 }
 
-// plantRetreadTyre is plantTyre for a casing that has been round once. The
-// pair (status, retread_count) is what retread_count_matches_status (000001)
-// admits, and app.fit_tyre's FR-FIT-006 branch reads the status alone.
 func plantRetreadTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code string) uuid.UUID {
 	t.Helper()
 	var tyreID uuid.UUID
@@ -51,11 +48,6 @@ func plantRetreadTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant
 	return tyreID
 }
 
-// plantRetreadPolicy plants FR-CFG-044's per-class rule as the class's
-// -infinity baseline (SRS §5.1, errata E1): in force at every instant
-// app.fit_tyre reads at, and the one instant before now() a first row may
-// carry (U70). The threshold and cap have no default (rule 5); a fit reads
-// neither off a class row (U5).
 func plantRetreadPolicy(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, axleClass string, permitted bool) {
 	t.Helper()
 	_, err := admin.Exec(ctx,
@@ -66,8 +58,6 @@ func plantRetreadPolicy(t *testing.T, ctx context.Context, admin *pgx.Conn, tena
 	require.NoError(t, err)
 }
 
-// fitBody is the request every fit test sends, so a field name changing on
-// the wire breaks in one place rather than in every test that fits.
 func fitBody(tyreID, positionID uuid.UUID, treadMm string, odometer *int64) string {
 	odo := "null"
 	if odometer != nil {
@@ -78,11 +68,6 @@ func fitBody(tyreID, positionID uuid.UUID, treadMm string, odometer *int64) stri
 		tyreID, positionID, treadMm, odo)
 }
 
-// fitmentAt answers the fitment the unit read shows at one position code, or
-// nil for an empty position, the client-visible proof that a write landed
-// on the unit it named. Position ids repeat across units of one axle
-// configuration (lesson 2026-08-26), so "the fit landed" is only ever an
-// assertion about a named unit's own read.
 func fitmentAt(t *testing.T, h http.Handler, vehicleID, tenantID, userID, positionCode string) *unitPositionBody {
 	t.Helper()
 	rec := get(t, h, "/api/vehicles/"+vehicleID, tenantID, userID)
@@ -98,12 +83,6 @@ func fitmentAt(t *testing.T, h http.Handler, vehicleID, tenantID, userID, positi
 	return nil
 }
 
-// The fit answers 201 with the id it minted and an empty warning list, and
-// the unit read then shows the casing where it was put. "other" is a TRAILER
-// so no odometer is the realistic shape (000025 exempts one) rather than a
-// value this test has to invent; "mine" shares the configuration and so the
-// identical position id, and its 1L must stay empty. A query keyed on the
-// position alone would show the fit on both units.
 func TestFitTyreHappyPath(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -111,11 +90,6 @@ func TestFitTyreHappyPath(t *testing.T) {
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	tyreID := plantTyre(t, ctx, admin, tenantID, "FIT-HAPPY-"+uuid.NewString()[:8], nil)
 
-	// occurredAt is sent explicitly here, the one place it is: it is the
-	// field a workshop uses to record this morning's fit at lunchtime, it
-	// reaches app.fit_tyre as a timestamptz through COALESCE, and no other
-	// test would notice it never arriving. An hour back is inside
-	// FR-FIT-016's 24-hour window, so no justification is required with it.
 	occurredAt := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	rec := post(t, h, "/api/vehicles/"+other.String()+"/fitments", tenantID.String(), controller.String(),
@@ -145,10 +119,6 @@ func TestFitTyreHappyPath(t *testing.T) {
 	require.Nil(t, elsewhere.Fitment, "the same position id on the other unit stays empty")
 }
 
-// plantDepotPosition gives a plantDepotWithVehicle unit, which plants no
-// positions of its own, one steer-left position on the configuration that
-// unit actually reads back, since each call to plantDepotWithVehicle mints a
-// fresh axle configuration and no INSERT can serve two units at once.
 func plantDepotPosition(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID uuid.UUID) uuid.UUID {
 	t.Helper()
 	var configID uuid.UUID
@@ -166,10 +136,6 @@ func plantDepotPosition(t *testing.T, ctx context.Context, admin *pgx.Conn, tena
 	return posID
 }
 
-// FR-AUT-008 (errata D1) scopes a depot manager's writes to their own depots,
-// and these four predate that decision (ADR-0013's accepted gap, TYRE-226).
-// The controller making the same call is the control: without it, a handler
-// that refused everyone would pass.
 func TestFitTyreIsDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -203,15 +169,12 @@ func TestFitTyreIsDepotScoped(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, "not_found", ref.Code)
 
-	// the refused write must not have written
 	var open int
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT count(*) FROM app.fitment WHERE vehicle_id = $1 AND removed_at IS NULL`,
 		elsewhere).Scan(&open))
 	require.Zero(t, open)
 
-	// control: the same call on the manager's own unit, and the controller's
-	// on the out-of-depot one, both land
 	require.Equal(t, http.StatusCreated,
 		post(t, h, "/api/vehicles/"+mine.String()+"/fitments",
 			tenantID.String(), manager.String(), fitBody(mineTyre, minePos, "9.0", int64Ptr(1000))).Code)
@@ -220,10 +183,6 @@ func TestFitTyreIsDepotScoped(t *testing.T) {
 			tenantID.String(), controller.String(), fitBody(elsewhereTyre, elsewherePos, "9.0", int64Ptr(1000))).Code)
 }
 
-// ADR-0012's TY009 deferral discharged: the trigger in 000025 fires through
-// app.fit_tyre on a unit that has an odometer, and submitStatus is what turns
-// it into a 422 the client can act on rather than a 500 the outbox retries
-// for ever. Removing the TY009 entry from submitStatus must fail this test.
 func TestFitOnHorseWithoutOdometerIsTY009(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -247,11 +206,6 @@ func TestFitOnHorseWithoutOdometerIsTY009(t *testing.T) {
 	require.Zero(t, landed, "a refused fit leaves no fitment behind")
 }
 
-// Occupancy is one_open_fitment_per_position's alone (000001). app.fit_tyre
-// deliberately carries no pre-check, so the raw 23505 reaches Go and
-// conflictCodes is what names it for a caller. Both tyres are IN_STOCK, so
-// the second fit passes every check the function does make and can only be
-// refused by the index.
 func TestFitOnOccupiedPositionIs409PositionOccupied(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -279,10 +233,6 @@ func TestFitOnOccupiedPositionIs409PositionOccupied(t *testing.T) {
 	require.Zero(t, landed, "the refused fit opened no second row on the position")
 }
 
-// FR-FIT-006/U11: the platform reports the tenant's configured policy, it
-// does not decide what may be fitted. The warning reaches the wire AND the
-// fitment lands. A handler that turned a warning into a refusal would pass
-// the first assertion and fail the last.
 func TestFitReturnsWarningsWithoutBlocking(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -307,9 +257,6 @@ func TestFitReturnsWarningsWithoutBlocking(t *testing.T) {
 	require.Equal(t, tyreID.String(), fitted.Fitment.TyreID)
 }
 
-// FR-FIT-009/CR-012: a removal that carries both odometers records the
-// distance AND the provenance it was derived under, read back through the
-// history the manager actually sees.
 func TestRemoveFitmentWritesProvenance(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -346,10 +293,6 @@ func TestRemoveFitmentWritesProvenance(t *testing.T) {
 		"the position is empty once the fitment is closed")
 }
 
-// plantDepotPositions gives a plantDepotWithVehicle unit the two running
-// positions TestRotateTyresIsDepotScoped needs to have something to rotate,
-// on the configuration that unit actually reads back, plantUnitFixture's
-// column list and enum labels, copied exactly.
 func plantDepotPositions(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID uuid.UUID) (left, right uuid.UUID) {
 	t.Helper()
 	var configID uuid.UUID
@@ -373,8 +316,6 @@ func plantDepotPositions(t *testing.T, ctx context.Context, admin *pgx.Conn, ten
 	return left, right
 }
 
-// FR-AUT-008's depot narrowing for a write that predates it; TestFitTyreIsDepotScoped
-// carries why, and why the controller is the control (TYRE-226).
 func TestRotateTyresIsDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -403,8 +344,6 @@ func TestRotateTyresIsDepotScoped(t *testing.T) {
 	elsewhereLeftTyre := plantTyre(t, ctx, admin, tenantID, "ROT-DEP-ELSE-L-"+suffix, nil)
 	elsewhereRightTyre := plantTyre(t, ctx, admin, tenantID, "ROT-DEP-ELSE-R-"+suffix, nil)
 
-	// fit as the controller, whose reach is tenant-wide, so both units carry
-	// something to rotate regardless of which depot this test is proving
 	require.Equal(t, http.StatusCreated,
 		post(t, h, "/api/vehicles/"+mine.String()+"/fitments", tenantID.String(), controller.String(),
 			fitBody(mineLeftTyre, mineLeft, "9.0", int64Ptr(1000))).Code)
@@ -428,7 +367,6 @@ func TestRotateTyresIsDepotScoped(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, "not_found", ref.Code)
 
-	// the refused rotation must not have moved anything
 	left := fitmentAt(t, h, elsewhere.String(), tenantID.String(), controller.String(), "1L")
 	right := fitmentAt(t, h, elsewhere.String(), tenantID.String(), controller.String(), "1R")
 	require.NotNil(t, left.Fitment)
@@ -436,8 +374,6 @@ func TestRotateTyresIsDepotScoped(t *testing.T) {
 	require.Equal(t, elsewhereLeftTyre.String(), left.Fitment.TyreID, "the refused rotation moved nothing")
 	require.Equal(t, elsewhereRightTyre.String(), right.Fitment.TyreID, "the refused rotation moved nothing")
 
-	// control: the manager's own unit, and the controller's on the
-	// out-of-depot one, both land
 	mineSwap := fmt.Sprintf(`{"moves":[{"tyreId":%q,"toPositionId":%q,"treadMm":"8.5"},
 	                              {"tyreId":%q,"toPositionId":%q,"treadMm":"7.5"}],"odometer":1500}`,
 		mineLeftTyre, mineRight, mineRightTyre, mineLeft)
@@ -447,11 +383,6 @@ func TestRotateTyresIsDepotScoped(t *testing.T) {
 		post(t, h, "/api/vehicles/"+elsewhere.String()+"/rotations", tenantID.String(), controller.String(), swap).Code)
 }
 
-// FR-FIT-010/FR-FIT-014: a rotation is one set of moves or none of them.
-// The valid swap runs first, so the 201 shape the unit screen's rotation form
-// consumes is exercised and the "unchanged" assertion afterwards has a
-// non-trivial state to be unchanged from. A rotation asserted only against a
-// fresh unit would pass an implementation that silently wrote nothing at all.
 func TestRotateIsAtomic(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -487,9 +418,6 @@ func TestRotateIsAtomic(t *testing.T) {
 	require.Contains(t, byTyre, leftTyre.String())
 	require.Contains(t, byTyre, rightTyre.String())
 
-	// The second move's tread is outside the range every move records in, so
-	// the set is refused: TY014, and the wire code has to be mapped for it
-	// to arrive as anything but a 500.
 	bad := fmt.Sprintf(`{"moves":[{"tyreId":%q,"toPositionId":%q,"treadMm":"8.0"},
 	                             {"tyreId":%q,"toPositionId":%q,"treadMm":"0"}]}`,
 		leftTyre, leftPos, rightTyre, rightPos)
@@ -499,8 +427,6 @@ func TestRotateIsAtomic(t *testing.T) {
 	require.NoError(t, json.Unmarshal(badRec.Body.Bytes(), &ref))
 	require.Equal(t, "TY014", ref.Code)
 
-	// An empty set is refused by the function, not by Go: the length rule is
-	// TY014's and this pins that no second copy of it grew here (ADR-0013 d.5).
 	emptyRec := post(t, h, rotatePath, tenantID.String(), controller.String(), `{"moves":[]}`)
 	require.Equal(t, http.StatusUnprocessableEntity, emptyRec.Code, emptyRec.Body.String())
 	var emptyRef refusalBody
@@ -508,10 +434,6 @@ func TestRotateIsAtomic(t *testing.T) {
 	require.Equal(t, "TY014", emptyRef.Code)
 	require.Equal(t, "a rotation is two or more moves", emptyRef.Message)
 
-	// Not merely "unchanged from the start": the unit still shows the state
-	// the valid swap left it in, down to the fitment ids. A refused set that
-	// had closed and reopened one row would carry the right tyres on new
-	// fitments and pass a tyre-id-only assertion.
 	left := fitmentAt(t, h, other.String(), tenantID.String(), controller.String(), "1L")
 	right := fitmentAt(t, h, other.String(), tenantID.String(), controller.String(), "1R")
 	require.NotNil(t, left.Fitment)
@@ -522,10 +444,6 @@ func TestRotateIsAtomic(t *testing.T) {
 	require.Equal(t, byTyre[leftTyre.String()], right.Fitment.FitmentID, "no fitment was closed and reopened")
 }
 
-// D6: every fitment write is ManageAssets, which a TECHNICIAN does not hold
-// (it holds ViewFleet alone). Each body is well-formed so the refusal is
-// provably the capability gate and not Go's shape validation, which runs
-// before the transaction opens.
 func TestFitmentWritesAreCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -547,9 +465,6 @@ func TestFitmentWritesAreCapabilityGated(t *testing.T) {
 	for _, tt := range []struct{ name, path, body string }{
 		{"fit", "/api/vehicles/" + other.String() + "/fitments", fitBody(spare, rightPos, "9.0", nil)},
 		{"remove", "/api/fitments/" + created.FitmentID + "/remove", `{"reason":"WORN","treadMm":"4.0"}`},
-		// The destination and the per-unit reading are carried here too: the
-		// capability is asked before any of them reaches SQL, so a field added
-		// to this body must not open a path around the gate.
 		{"rotate", "/api/vehicles/" + other.String() + "/rotations", fmt.Sprintf(
 			`{"moves":[{"tyreId":%q,"toVehicleId":%q,"toPositionId":%q,"treadMm":"8.0"},
 			           {"tyreId":%q,"toPositionId":%q,"treadMm":"8.0"}],
@@ -563,15 +478,6 @@ func TestFitmentWritesAreCapabilityGated(t *testing.T) {
 	}
 }
 
-// The handler-level invisibility probe, on every function-backed write
-// (D6), not only the one that names a fitment id. Tenant A carries two open
-// fitments on a TRAILER, so no removal-odometer rule applies (000025) and a
-// rotation of the pair is a legal set; tenant B carries the removal_reasons
-// vocabulary its request names and an IN_STOCK casing of its own. Each
-// subtest is therefore refused by exactly one thing, RLS hiding tenant A's
-// row, and each pins the message of the lookup that did the hiding, because
-// a leak answers a DIFFERENT refusal rather than the same one differently
-// worded (see each subtest).
 func TestFitmentWriteCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -608,35 +514,17 @@ func TestFitmentWriteCrossTenantIsInvisible(t *testing.T) {
 		require.Equal(t, message, ref.Message)
 	}
 
-	// A leak would let this SUCCEED outright: the fitment is open, its unit
-	// is a TRAILER so no removal odometer is required, and "WORN" is in
-	// tenant B's own vocabulary.
 	t.Run("remove", func(t *testing.T) {
 		refuses(t, post(t, h, "/api/fitments/"+leftFit+"/remove", tenantB.String(), controllerB.String(),
 			`{"reason":"WORN","treadMm":"4.0"}`), "no such fitment in this fleet")
 	})
 
-	// The casing named is tenant B's own and IN_STOCK, so app.fit_tyre's
-	// three TY012 tyre-state guards all pass before the unit is ever looked
-	// up: no such tyre, already FITTED, and any state other than IN_STOCK.
-	// The refusal below can only be the unit lookup, and only RLS can make
-	// that one fail. A leak could not answer this same refusal differently
-	// worded: it would get past the lookup to fitment_vehicle_id_fkey, whose
-	// composite (tenant_id, vehicle_id) pair is unsatisfiable across tenants,
-	// and answer 23503 as invalid_submission, so the code is pinned as well
-	// as the message.
 	t.Run("fit", func(t *testing.T) {
 		refuses(t, post(t, h, "/api/vehicles/"+otherA.String()+"/fitments", tenantB.String(), controllerB.String(),
 			fitBody(tyreB, sparePosA, "9.0", nil)), "no such unit in this fleet")
 	})
 
-	// A leak would let this SUCCEED outright too: both fitments are open on
-	// one TRAILER and the two moves are a legal swap, which is why the unit
-	// lookup app.rotate_tyres opens with is the only thing that can refuse it.
 	t.Run("rotate", func(t *testing.T) {
-		// Both fields name tenant A's own unit, so the anchor lookup is
-		// still the only thing that can refuse this. A destination and a
-		// per-unit reading are read long after it.
 		swap := fmt.Sprintf(`{"moves":[{"tyreId":%q,"toVehicleId":%q,"toPositionId":%q,"treadMm":"8.5"},
 		                              {"tyreId":%q,"toPositionId":%q,"treadMm":"7.5"}],
 		                      "odometers":{%q:1200}}`,
@@ -645,8 +533,6 @@ func TestFitmentWriteCrossTenantIsInvisible(t *testing.T) {
 			swap), "no such unit in this fleet")
 	})
 
-	// Tenant A's two fitments are still the same open rows on the same
-	// positions, and tenant B's casing is on nothing.
 	for _, want := range []struct {
 		fitmentID string
 		position  uuid.UUID
@@ -665,11 +551,6 @@ func TestFitmentWriteCrossTenantIsInvisible(t *testing.T) {
 	require.Zero(t, strayed, "tenant B's casing was not fitted to another fleet's unit")
 }
 
-// Shape refusals the handler owns, answered before any transaction opens
-// (ADR-0013 d.5), and the one it deliberately does not own. An instant that
-// will not parse and an orientation outside app.mount_orientation would both
-// otherwise reach a cast unnamed. instantField's note (fitments.go) says
-// why the handler names them first.
 func TestFitmentWriteRefusesMalformedFields(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -680,8 +561,6 @@ func TestFitmentWriteRefusesMalformedFields(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	path := "/api/vehicles/" + other.String() + "/fitments"
 
-	// Parsed in Go, so the field is named back to the caller; a raw
-	// "yesterday" reaching $7::timestamptz is a 500.
 	badInstant := post(t, h, path, tenantID.String(), controller.String(), fmt.Sprintf(
 		`{"tyreId":%q,"positionId":%q,"treadMm":"9.0","mountOrientation":"MARK_OUTBOARD","occurredAt":"yesterday"}`,
 		tyreID, leftPos))
@@ -691,8 +570,6 @@ func TestFitmentWriteRefusesMalformedFields(t *testing.T) {
 	require.Equal(t, "invalid_submission", instantRef.Code)
 	require.Contains(t, instantRef.Message, "occurredAt")
 
-	// The enum cast is the authority on which orientations exist (D13), so
-	// this arrives as 22P02 and is mapped, not as a list duplicated in Go.
 	badOrientation := post(t, h, path, tenantID.String(), controller.String(), fmt.Sprintf(
 		`{"tyreId":%q,"positionId":%q,"treadMm":"9.0","mountOrientation":"SIDEWAYS"}`,
 		tyreID, leftPos))
@@ -704,12 +581,6 @@ func TestFitmentWriteRefusesMalformedFields(t *testing.T) {
 	require.Zero(t, landed, "neither refusal wrote a fitment")
 }
 
-// The WITH CHECK half, which no handler can reach: every handler binds
-// tenant_id from the session, so only a raw insert naming another tenant
-// exercises it (admin_test.go's TestWriteAimedAtAnotherTenantIsRefused).
-// Every id is tenant B's own and created_by is a real tenant-B user, so the
-// composite FKs (000017) cannot be what refuses this row. The one thing
-// wrong with it is that tenant A is writing it (lesson 2026-08-28).
 func TestWriteAimedAtAnotherTenantIsRefused_Fitment(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -731,11 +602,7 @@ func TestWriteAimedAtAnotherTenantIsRefused_Fitment(t *testing.T) {
 
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
-	// 42501 is insufficient_privilege, which is how row-level security
-	// refuses a write it will not admit.
 	require.Equal(t, "42501", pgErr.Code)
-	// By name: the table is audited, and audit_log's policy answers 42501
-	// too (docs/lessons.md 2026-09-08).
 	require.Contains(t, pgErr.Message, `row-level security policy for table "fitment"`)
 
 	var landed int
@@ -744,14 +611,6 @@ func TestWriteAimedAtAnotherTenantIsRefused_Fitment(t *testing.T) {
 	require.Zero(t, landed)
 }
 
-// maxTextLen on the four free-text fields the fitment surface added. The
-// actor is a DRIVER, which holds none of the capabilities these three
-// handlers require, so a 422 is only possible if the length check runs
-// before withActor opens a transaction, and the control at the end (the same
-// actor, the same route, a short value) is what shows the 403 is otherwise
-// what this actor gets. Nothing is planted beyond the tenant and the user:
-// every id below is a random uuid, and a handler that reached the database
-// with one would answer 404 or a refusal rather than 422.
 func TestFitmentTextFieldsAreLengthCapped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -789,12 +648,6 @@ func TestFitmentTextFieldsAreLengthCapped(t *testing.T) {
 		})
 	}
 
-	// The control: the same routes and the same actor, with the capped field at
-	// maxTextLen rather than one over. Each answers 403, so the 422s above are
-	// the cap, not the route, the actor or anything else in the request. The
-	// remove route has one control for its two capped fields: it holds
-	// backdateReason at the cap beside a short reason, so it is a one-field
-	// delta from the backdate-reason row and not from the removal-reason one.
 	for _, tc := range []struct{ name, path, body string }{
 		{"fit", fitPath, fitWithReason(strings.Repeat("x", 200))},
 		{"remove", removePath, fmt.Sprintf(`{"reason":"WORN","treadMm":"4.0","backdateReason":%q}`,
@@ -810,17 +663,6 @@ func TestFitmentTextFieldsAreLengthCapped(t *testing.T) {
 	}
 }
 
-// The five surfaces B5 added whose capability gate nothing asserted. Each
-// row's 403 can only come from the require() call named beside it: withActor
-// answers 403 in exactly two places (httpapi.go's errForbidden branch and its
-// store.ErrNoSuchActor branch), and every actor below is a live user of the
-// tenant it calls with, so the second branch cannot fire.
-//
-// The TECHNICIAN rows are what make the ManageAssets ones discriminate. That
-// role holds ViewFleet and nothing else (auth.go's capabilities map), so the
-// same actor is admitted to the three ViewFleet reads and refused the two
-// ManageAssets surfaces, the gate under test is the capability itself, not
-// tenant membership and not the route.
 func TestFitmentSurfaceEndpointsAreCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -831,10 +673,6 @@ func TestFitmentSurfaceEndpointsAreCapabilityGated(t *testing.T) {
 	retreader, _ := plantDepotOfType(t, ctx, admin, tenantID, "RETREADER")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	// A dispatch body that would otherwise be accepted: destination, depotId
-	// and the date are all validated ahead of withActor (tyres.go's
-	// dispatchTyre), so a malformed one would answer 422 and prove nothing
-	// about the gate behind it.
 	dispatchBody := fmt.Sprintf(`{"destination":"AT_RETREADER","depotId":%q}`, retreader)
 
 	for _, tc := range []struct {
@@ -845,36 +683,22 @@ func TestFitmentSurfaceEndpointsAreCapabilityGated(t *testing.T) {
 		actor  uuid.UUID
 		want   int
 	}{
-		// units.go listDepots: require(a, auth.ViewFleet), since the
-		// dashboard's depot filter is a read a TECHNICIAN must reach
-		// (FR-DSH-011, U42). The TECHNICIAN row proves the gate is ViewFleet
-		// and not ManageAssets; holding no depot, the technician reads only
-		// their own depots, none (FR-AUT-023).
 		{"depots admit a technician", http.MethodGet, "/api/depots", "", technician, http.StatusOK},
 		{"depots refuse a driver", http.MethodGet, "/api/depots", "", driver, http.StatusForbidden},
 
-		// units.go listOpenFitments: require(a, auth.ViewFleet). open=true is
-		// on the path because the unsupported-filter 400 is written before
-		// withActor is entered, so a bare /api/fitments would answer 400 and
-		// never reach the gate.
 		{"open fitments refuse a driver", http.MethodGet, "/api/fitments?open=true", "", driver, http.StatusForbidden},
 		{"open fitments admit a technician", http.MethodGet, "/api/fitments?open=true", "", technician, http.StatusOK},
 
-		// units.go listUnitFitments: require(a, auth.ViewFleet).
 		{"unit fitments refuse a driver", http.MethodGet, "/api/vehicles/" + mine.String() + "/fitments", "",
 			driver, http.StatusForbidden},
 		{"unit fitments admit a technician", http.MethodGet, "/api/vehicles/" + mine.String() + "/fitments", "",
 			technician, http.StatusOK},
 
-		// tyres.go dispatchTyre: require(a, auth.ManageAssets).
 		{"dispatch refuses a driver", http.MethodPost, "/api/tyres/" + tyreID.String() + "/dispatch", dispatchBody,
 			driver, http.StatusForbidden},
 		{"dispatch refuses a technician", http.MethodPost, "/api/tyres/" + tyreID.String() + "/dispatch", dispatchBody,
 			technician, http.StatusForbidden},
 
-		// tyres.go returnTyreToStock: require(a, auth.ManageAssets). An empty
-		// body is a valid request here, depotId is optional, so the refusal
-		// cannot be a validation one.
 		{"return refuses a driver", http.MethodPost, "/api/tyres/" + tyreID.String() + "/return", `{}`,
 			driver, http.StatusForbidden},
 		{"return refuses a technician", http.MethodPost, "/api/tyres/" + tyreID.String() + "/return", `{}`,
@@ -898,8 +722,6 @@ func TestFitmentSurfaceEndpointsAreCapabilityGated(t *testing.T) {
 		})
 	}
 
-	// Nothing the refused writes named moved: a 403 is refused before
-	// app.dispatch_tyre and app.return_tyre_to_stock are ever called.
 	var state string
 	var jobs int
 	require.NoError(t, admin.QueryRow(ctx, `SELECT state::text FROM app.tyre WHERE id = $1`, tyreID).Scan(&state))
@@ -909,12 +731,6 @@ func TestFitmentSurfaceEndpointsAreCapabilityGated(t *testing.T) {
 	require.Zero(t, jobs)
 }
 
-// plantRotationRig couples plantUnitFixture's two units into one open rig, so
-// a rotation anchored on either has the other in scope (U16, FR-VEH-031). The
-// motive unit goes in as member 1, the order every rig is written in (000037's
-// U7); the start is backdated because the scope is resolved at the rotation's
-// own instant, against a `effective_from <=` that a row stamped in the same
-// statement does not reliably satisfy.
 func plantRotationRig(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, motive, trailer uuid.UUID) {
 	t.Helper()
 	var combinationID uuid.UUID
@@ -930,11 +746,6 @@ func plantRotationRig(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant
 	require.NoError(t, err)
 }
 
-// A rotation crosses the units of one rig, and each unit's reading is its own
-// (U15, U20, FR-FIT-002). The horse is the only unit here that has an
-// odometer, which is what makes the control real: the same set with no
-// odometers key is refused TY009 by the closure of the horse's fitment, so a
-// reading reaching the function is the only way the set below can land.
 func TestRotateCrossesUnitsAndReadsAnOdometerPerUnit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -951,9 +762,6 @@ func TestRotateCrossesUnitsAndReadsAnOdometerPerUnit(t *testing.T) {
 	require.Equal(t, http.StatusCreated, post(t, h, "/api/vehicles/"+horse.String()+"/fitments",
 		tenantID.String(), controller.String(), fitBody(horseTyre, rightPos, "8.0", int64Ptr(1000))).Code)
 
-	// Anchored on the trailer: the trailer's casing names the horse as its
-	// destination and the horse's casing names none, so the second move is the
-	// one that has to land on the unit the request was addressed to (U17).
 	rotatePath := "/api/vehicles/" + trailer.String() + "/rotations"
 	moves := fmt.Sprintf(
 		`{"tyreId":%q,"toVehicleId":%q,"toPositionId":%q,"treadMm":"8.5"},
@@ -990,8 +798,6 @@ func TestRotateCrossesUnitsAndReadsAnOdometerPerUnit(t *testing.T) {
 	require.Equal(t, int64(1200), *crossed.Fitment.FittedOdometer)
 	require.Nil(t, stayed.Fitment.FittedOdometer, "a trailer has no reading to record")
 
-	// Keys exactly as the API returned them. fitments.go's odometerPayload
-	// says why.
 	back := fmt.Sprintf(
 		`{"moves":[{"tyreId":%q,"toVehicleId":%q,"toPositionId":%q,"treadMm":"8.0"},
 		           {"tyreId":%q,"toVehicleId":%q,"toPositionId":%q,"treadMm":"7.0"}],
@@ -1007,9 +813,6 @@ func TestRotateCrossesUnitsAndReadsAnOdometerPerUnit(t *testing.T) {
 	require.Equal(t, int64(1400), *returned.Fitment.FittedOdometer)
 }
 
-// One odometer means the unit the request is addressed to. FR-FIT-002 records
-// a reading per unit, so the single value is normalised into that shape here;
-// reaching the function as a bare number is a payload of the wrong type.
 func TestRotateNormalisesTheLoneOdometer(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1041,8 +844,6 @@ func TestRotateNormalisesTheLoneOdometer(t *testing.T) {
 	}
 }
 
-// The shapes this handler refuses before a transaction opens, and the one
-// contradiction it will not resolve. fitments.go's odometerPayload says why.
 func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1059,8 +860,6 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 	require.Equal(t, http.StatusCreated, post(t, h, fitPath, tenantID.String(), controller.String(),
 		fitBody(rightTyre, rightPos, "8.0", int64Ptr(1000))).Code)
 
-	// The one body every case below varies, so each is refused by the field it
-	// names and not by a second thing wrong with it.
 	swap := func(extra string) string {
 		return fmt.Sprintf(`{"moves":[{"tyreId":%q,"toPositionId":%q,"treadMm":"8.5"},
 		                              {"tyreId":%q,"toPositionId":%q,"treadMm":"7.5"}]%s}`,
@@ -1068,12 +867,6 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 	}
 	rotatePath := "/api/vehicles/" + horse.String() + "/rotations"
 
-	// exact, not contains, wherever one case's expected text is a prefix of
-	// another's: "odometer" is a substring of "odometers", so a decoder that
-	// answered "odometers" for both would satisfy a contains-check on each.
-	// The odometers case also catches a caller's map key leaking into the
-	// refusal through a handler (ADR-0012); request_internal_test.go holds
-	// typeErrorField's other paths.
 	for _, tt := range []struct {
 		name     string
 		body     string
@@ -1104,9 +897,6 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 			exact:  "odometers holds a value of the wrong type",
 		},
 		{
-			// In SQL the destination is cast before any refusal can name it,
-			// so a malformed one arrives there as a bare 22P02; this side is
-			// the only guard that can point a form at the move it came from.
 			name: "a destination that is not a uuid",
 			body: fmt.Sprintf(`{"moves":[{"tyreId":%q,"toVehicleId":"not-a-unit","toPositionId":%q,"treadMm":"8.5"},
 			                             {"tyreId":%q,"toPositionId":%q,"treadMm":"7.5"}],
@@ -1117,9 +907,6 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 			contains: []string{"moves[0].toVehicleId"},
 		},
 		{
-			// Beside a key that IS a unit of this rotation, so the alternative
-			// to this side naming the field is app.rotate_tyres' own TY014
-			// about a key it does not recognise, not a set that lands.
 			name:     "an odometers key that is not a uuid",
 			body:     swap(fmt.Sprintf(`,"odometers":{"not-a-unit":1500,%q:1500}`, horse)),
 			status:   http.StatusUnprocessableEntity,
@@ -1142,14 +929,10 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 		})
 	}
 
-	// The control: the same set, the same actor, one well-formed reading.
-	// Without it every case above would also pass against a route that refused
-	// everything.
 	ok := post(t, h, rotatePath, tenantID.String(), controller.String(),
 		swap(fmt.Sprintf(`,"odometers":{%q:1500}`, horse)))
 	require.Equal(t, http.StatusCreated, ok.Code, ok.Body.String())
 
-	// Two closures, one per casing: none of the refusals above closed a row.
 	var closed int
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT count(*) FROM app.fitment WHERE tyre_id = ANY($1) AND removed_at IS NOT NULL`,
@@ -1157,10 +940,6 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 	require.Equal(t, 2, closed, "only the control's rotation closed a fitment")
 }
 
-// movementUnderTest is one of the three unit movements, set up on a tenant
-// of its own: where it posts, its body before a day or a reason is added,
-// the wire name of its back-date reason, and a read of the instant it wrote
-// and the reason it stored (TYRE-240).
 type movementUnderTest struct {
 	tenantID   uuid.UUID
 	controller uuid.UUID
@@ -1184,10 +963,6 @@ func (m movementUnderTest) send(t *testing.T, h http.Handler, extra map[string]a
 	return post(t, h, m.path, m.tenantID.String(), m.controller.String(), string(raw))
 }
 
-// setUpMovement plants a fit, a removal or a rotation on the fixture's
-// trailer, whose casings need no odometer (000025). A removal's and a
-// rotation's casings are fitted five days back, so nothing of theirs is
-// recorded on the day each case names.
 func setUpMovement(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Handler, kind string) movementUnderTest {
 	t.Helper()
 	tenantID, _, other, leftPos, rightPos, _ := plantUnitFixture(t, ctx, admin, "day-"+kind)
@@ -1247,8 +1022,6 @@ func setUpMovement(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Ha
 	return m
 }
 
-// tenantMidnight is the tenant's start of a day, read on the admin
-// connection from the tenant's own zone, never Go's (rule 6).
 func tenantMidnight(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, day string) time.Time {
 	t.Helper()
 	var at time.Time
@@ -1260,9 +1033,6 @@ func tenantMidnight(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID
 
 var dayMovements = []string{"fit", "remove", "rotate"}
 
-// FR-FIT-016 as amended (U253): the day reaches SQL as text, and the row
-// lands at the tenant's start of that day carrying the reason, where the
-// movement's own event keeps it.
 func TestMovementsTakeTheDayTheyHappened(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1337,8 +1107,6 @@ func TestMovementsRefuseAnEarlierDayWithNoReason(t *testing.T) {
 	}
 }
 
-// waitUntilBlocked polls until the backend is waiting on a lock, so the test
-// releases the other session only once this one has read and is waiting.
 func waitUntilBlocked(t *testing.T, ctx context.Context, admin *pgx.Conn, pid uint32) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -1354,12 +1122,6 @@ func waitUntilBlocked(t *testing.T, ctx context.Context, admin *pgx.Conn, pid ui
 	t.Fatalf("backend %d never waited on a lock", pid)
 }
 
-// BR-FIT-002 between two sessions (TYRE-240 F1). Session B fits a casing
-// into a position for four days back, takes it off for three days back, and
-// holds its transaction open. Session A then fits, or rotates, another
-// casing into the same position for five days back. Its reads see committed
-// rows only, so unless the pair's writers queue, A finds the position empty
-// and its row goes in once B commits, open across B's closed span.
 func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -1382,8 +1144,6 @@ func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 				return fit, err
 			}
 
-			// A's own move. A rotation's casings sit on the other two
-			// positions from ten days back, committed before the race starts.
 			var aMove func(tx pgx.Tx) error
 			switch kind {
 			case "fit":
@@ -1415,8 +1175,6 @@ func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 				}
 			}
 
-			// Registered after the tenant's cleanup, so it runs first: B's
-			// open transaction would otherwise hold the tenant's delete.
 			release := make(chan struct{})
 			released := false
 			free := func() {

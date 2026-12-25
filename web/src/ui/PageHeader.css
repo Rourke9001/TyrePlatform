@@ -1,6 +1,3 @@
-/* Tread's page header (ADR-0020). Every colour is a token from
-   src/theme/tokens.ts. */
-
 .tr-pagehead {
   display: flex;
   flex-wrap: wrap;
@@ -56,8 +53,6 @@
   color: var(--ink-secondary);
 }
 
-/* min-width: 0 lets a field sized in rem shrink to a phone's width
-   instead of widening the page. */
 .tr-pagehead__actions {
   display: flex;
   flex-wrap: wrap;

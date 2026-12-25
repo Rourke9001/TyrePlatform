@@ -13,7 +13,6 @@ describe("SearchInput", () => {
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
-  // A field used as a filter adds no landmark unless the caller asks for one.
   it("adds no landmark by default", () => {
     render(<SearchInput label="Find a tyre" />);
     expect(screen.queryByRole("search")).toBeNull();

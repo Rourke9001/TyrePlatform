@@ -44,7 +44,6 @@ const held: Draft = {
 };
 
 beforeEach(() => {
-  // The list is served from the cache; its refetch never lands.
   vi.stubGlobal(
     "fetch",
     vi.fn(() => new Promise<never>(() => undefined)),

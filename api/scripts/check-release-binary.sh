@@ -1,9 +1,4 @@
 #!/bin/sh
-# U103 (ADR-0016): the release binary must not contain the dev header
-# resolver, nor the dev photograph directory (TYRE-152, spec D3).
-# api/Dockerfile's build stage runs this on the binary the image ships,
-# beside a devheader control built the same way, so a grep that could never
-# match cannot pass.
 set -eu
 [ "$#" -eq 2 ] || { echo "usage: $0 RELEASE CONTROL" >&2; exit 2; }
 release=$1
@@ -12,7 +7,6 @@ for bin in "$release" "$control"; do
   [ -s "$bin" ] || { echo "$bin is missing or empty" >&2; exit 1; }
 done
 
-# grep exits 2 on a file it cannot read, which an if would take as no match.
 found() {
   st=0
   grep -qiF "$1" "$2" || st=$?

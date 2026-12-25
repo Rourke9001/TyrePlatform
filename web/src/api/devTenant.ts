@@ -1,8 +1,3 @@
-// DEV ONLY: mirrors the API's dev actor resolver; a signed-in session takes
-// its tenant from the token (ADR-0016). Guarded by import.meta.env.DEV. localStorage wins
-// over the env default so the switcher (TYRE-28) can flip tenants without a
-// rebuild.
-
 const STORAGE_KEY = "tyre.dev.tenant-id";
 
 export function getDevTenantId(): string | null {
@@ -11,7 +6,7 @@ export function getDevTenantId(): string | null {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     if (stored) return stored;
   } catch {
-    // Storage can be unavailable (private mode); the env default still applies.
+    // Storage is blocked: use the default.
   }
   return import.meta.env.VITE_DEV_TENANT_ID ?? null;
 }
@@ -24,9 +19,6 @@ export function clearDevTenantId(): void {
   window.localStorage.removeItem(STORAGE_KEY);
 }
 
-// The two seeded tenants (db/seeds/gen_seed_configurations.py). A tenant
-// list endpoint would be a cross-tenant read and deliberately does not
-// exist, so the dev switcher carries the seed constants itself.
 export const DEV_TENANTS = [
   { id: "11111111-1111-1111-1111-111111111111", name: "BAC Transport" },
   { id: "22222222-2222-2222-2222-222222222222", name: "Second Fleet" },
@@ -41,7 +33,7 @@ export function getDevActorId(): string | null {
     const stored = window.localStorage.getItem(ACTOR_STORAGE_KEY);
     if (stored) return stored;
   } catch {
-    // Storage can be unavailable (private mode); the env default still applies.
+    // Storage is blocked: use the default.
   }
   return import.meta.env.VITE_DEV_USER_ID ?? null;
 }
@@ -54,9 +46,6 @@ export function clearDevActorId(): void {
   window.localStorage.removeItem(ACTOR_STORAGE_KEY);
 }
 
-// The seeded users (db/seeds/gen_seed_fixture.py). Ids are md5-derived so the
-// fixture is reproducible; a user list endpoint would be gated on ManageUsers
-// and is not what the dev switcher wants anyway.
 export const DEV_ACTORS = [
   {
     id: "b85aef08-6081-80db-9d4d-dad38ae40545",
@@ -83,9 +72,6 @@ export const DEV_ACTORS = [
     name: "Thabo (driver, Second Fleet)",
     tenant: "22222222-2222-2222-2222-222222222222",
   },
-  // The tenant to type into when exploring. db/seeds/gen_seed_configurations.py
-  // holds why it exists. Anything entered here is discarded by the next
-  // db-reset, which is the property the other two tenants do not have.
   {
     id: "40f019ce-192e-92d1-5b15-2eb7b65369df",
     name: "Sandbox Driver",

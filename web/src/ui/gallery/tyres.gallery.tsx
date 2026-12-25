@@ -5,8 +5,7 @@ import type { Condition } from "../condition";
 import { TyreTile } from "../TyreTile";
 import type { GallerySection } from "./types";
 
-// Sample strings only, shaped as capture passes them, and invented fleets:
-// gallery screenshots are public, so no tenant's fleet number appears here.
+// Gallery screenshots are public: never use a real customer's fleet number here.
 const PRESSURE = "kPa";
 const MM = "mm";
 const ignore = () => undefined;
@@ -87,7 +86,6 @@ const RIG: DiagramUnit[] = [
   },
 ];
 
-// Static on purpose; see GallerySection.
 export const section: GallerySection = {
   id: "tyres",
   title: "Keypad, tread cells, tyre tiles and the rig",

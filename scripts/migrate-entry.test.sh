@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Cases for db/migrate-entry.sh, the migrate image's entry (TYRE-434,
-# ADR-0028; spec 5.2, What the job logs). A stub migrate answers up with a
-# failure that quotes a row, as the pinned image's does, so quiet mode is
-# proven to keep that row out of the job's log (NFR-PRV-007).
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 entry="$here/../db/migrate-entry.sh"
@@ -27,8 +23,6 @@ esac
 EOF
 chmod +x "$work/bin/migrate"
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
-# A stub on a folder Git Bash cannot search is skipped (docs/lessons.md,
-# 2026-11-11), and no real migrate may run here.
 [ "$(command -v migrate)" = "$work/bin/migrate" ] \
   || { echo "FAIL: migrate on PATH is '$(command -v migrate)', not the stub, so no case can run"; exit 1; }
 
@@ -36,12 +30,12 @@ url='postgres://tyreadmin@db.example.test:5432/tyre?sslmode=require'
 fails=0
 out="" got=0
 
-run() { # MODE [URL]
+run() {
   rm -f "$work/calls" "$work/pgpassword" "$work/bad-call"
   out=$(PGPASSWORD=pw-probe-5150 sh "$entry" "$@" 2>&1); got=$?
 }
 fail() { echo "FAIL: $1 ($2): $out"; fails=$((fails + 1)); }
-check() { # NAME WANT_EXIT [WANT_OUTPUT]; with a third argument the output must be exactly it
+check() {
   if [ -s "$work/bad-call" ]; then fail "$1" "a call the entry must never make"; return 1; fi
   if [ "$got" -ne "$2" ]; then fail "$1" "exit $got, wanted $2"; return 1; fi
   if [ "$#" -ge 3 ] && [ "$out" != "$3" ]; then fail "$1" "output differs"; return 1; fi

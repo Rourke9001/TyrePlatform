@@ -1,8 +1,3 @@
-// TYRE-317: a production web build carries no trace of the dev identity
-// path. The dev header names and the dev localStorage keys exist only under
-// import.meta.env.DEV (web/src/api/client.ts, devTenant.ts, token.ts). This
-// reads the built artefact, not the source, because a guard that does not
-// fold away at build time still ships the string.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -22,7 +17,6 @@ function findings(dir) {
   return out;
 }
 
-// A gate that finds nothing has to be shown able to find something (TYRE-49).
 if (process.argv.includes("--self-test")) {
   const dir = mkdtempSync(join(tmpdir(), "dist-dev-strings-"));
   try {

@@ -1,148 +1,3 @@
--- ============================================================================
--- Privileged negative controls, run as postgres via make db-test-privileged.
--- What runs as postgres proves nothing about RLS (B7 spec U12), and a probe
--- after SET LOCAL ROLE to app_login, app_writer or app_job does; see
--- db/CLAUDE.md.
--- Every block ends in ROLLBACK (TYRE-38). db/tests/helpers.sql loads first,
--- the pg_temp prelude of the helpers this file shares with 004.
---
--- P3 to P5 probe a tenant with no threshold policy in force. Policy rows are
--- written once (U69), so a configured tenant cannot reach that state as
--- app_login: postgres deletes BAC's tenant-wide row inside the transaction,
--- then SET LOCAL ROLE app_login runs the probe under RLS (TYRE-299).
---
--- P8 needs a policy row dated days before the transaction that writes it,
--- to stand in for one written between a capture and its late sync.
--- threshold_policy_not_backdated refuses a date before the writer's BEGIN to
--- every role (U70, U131). postgres disables that trigger for the one INSERT
--- and enables it again before the probe runs, inside the rolled-back
--- transaction.
---
--- P9 and P10 delete what app_login cannot: a tenant, for the audit
--- trigger's closure skip (DR-014), and a NULL-tenant app_user row, under a
--- DELETE trigger staged for the probe (TYRE-98).
---
--- P11 runs the catalogue seed and load as postgres, which bypasses RLS as
--- the Azure admin role may, so only the functions' own tenant predicates
--- keep them in the bound tenant. P12 writes a platform catalogue entry,
--- which only a migration's role can, to stand in for a later platform
--- migration (TYRE-369).
---
--- P13 sets a fleet's units to psi, bar and miles, and P14 edits a consent
--- row and inserts one dated in the future, as postgres, which no grant
--- binds, to watch tenant_metric_units, tenant_consent_written_once and
--- tenant_consent_not_future_dated refuse it (000062). P15 plants Second
--- Fleet's receipts directly and calls the receipt moves, set_tyre_cost,
--- receive_tyres, its depot included (000062), and record_consent as
--- postgres bound to another fleet, so only the functions' own tenant
--- predicates keep them in the bound one, then edits a receipt and a tyre's
--- receipt link to watch both receipt triggers refuse a superuser
--- (TYRE-283).
---
--- P16 deletes a schedule, which app_login cannot, so the task's ON DELETE
--- SET NULL (schedule_id) reaches closed tasks: inspection_task_closes_once
--- freezes a closed task's state, citation and reason by name, never the
--- whole row (TYRE-326).
---
--- P17 and P18 need a nomination and a trip dated after the caller's now,
--- as one written by a later transaction is while the caller waits on its
--- row locks. No function writes a future instant, and one session cannot
--- hold two transactions open, so postgres writes the row before the probe
--- runs as app_login (TYRE-326, TYRE-472).
---
--- P19 needs open tasks carrying a cancellation reason and a citation, as
--- history from before 000060 may hold them. inspection_task_closes_once
--- refuses either plant to every role, so postgres disables it for the plants
--- and enables it again before a capture as app_login closes both (TYRE-326).
---
--- P20 to P25 are suite cases that write a trip or a nomination at an instant
--- or in a shape no function writes (TYRE-472). postgres stages them, and the
--- probe runs as app_login. P20 to P22 probe as app_writer, the one role
--- besides the owner that may write either table (000061).
---
--- P26 stages each fault suite check 8e looks for, a table app_writer owns,
--- BYPASSRLS, a grant off its list or missing from it, the app login as a
--- member, and shows the shared check names it. P27 is where the WITH CHECK
--- on trip and inspection_task_nomination lives, with a control that shows
--- it would catch an owner that bypasses RLS (ADR-0024, Option C).
---
--- P28 shows the marking function stays in the bound fleet as app_login,
--- and that row security binds app_writer on the three tables it reads and
--- writes, with P27's BYPASSRLS control (ADR-0024, 000062). P29 shows the
--- return's pattern check names the bound fleet under a role that bypasses
--- RLS (000062).
---
--- P30 plants a tenant in each state, which app_login cannot, and probes
--- app_job after SET LOCAL ROLE: the tenant listing only it may call, and
--- that row security binds app_job as it binds app_login (TYRE-371). P31
--- plants grants, role settings and a parameter privilege on app_job and shows
--- section 80's check names each. Check 4 sweeps the app login's UPDATE, DELETE
--- and TRUNCATE rights but reads INSERT on eight named tables only, and no
--- suite file logs in as app_job.
---
--- P32 plants a tenant in a zone whose offset once held seconds, which
--- app_login cannot, and reads an instant in it as app_login (TYRE-240).
---
--- P34 edits a configuration and a target_pressure row, and inserts one dated
--- in the past, as postgres, which no grant binds, to watch the written-once
--- and not-backdated triggers refuse it (000069). P35 removes BAC's minimum
--- distance key, which no role but a superuser can once rows are written
--- once, then probes as app_login. P36 plants a fleet with no pressure
--- targets, which app_login cannot, and probes U268's first-row rule as
--- app_login, then deletes the fleet. P37 proves each first-row check names
--- its tenant as postgres, since under app_login row security hides the
--- other fleet's rows and the probe could not fail. P38 to P43 are suite
--- cases whose reader resolves at the caller's now() or a past as-at day,
--- which since 000069 no row may be dated before; postgres disables
--- configuration_not_backdated for the one INSERT, as P8 does, and the probe
--- runs as app_login (TYRE-432).
---
--- P44 writes a photograph as postgres and probes an UPDATE of it after SET
--- LOCAL ROLE to app_job and to app_writer, then as postgres, which no grant
--- binds, to watch photo_written_once refuse it (000070, U271). P45 stages a
--- per-position limit of 1 dated a second back, as P38 stages its key, and
--- probes the limit as app_login (TYRE-152, NFR-CST-006). P46 removes BAC's
--- forecast_band_slack, as P35 removes its minimum distance key, then probes
--- as app_login (TYRE-190).
---
--- P47 sets BAC's and Second Fleet's history horizons and two backdated
--- odometer ceilings, which app_login cannot, and probes the odometer import
--- as app_login (TYRE-322).
---
--- P48 changes a fleet's horizon as postgres before and after an imported row
--- exists, which no grant lets app_login do, and shows the grant refuses the
--- other roles (TYRE-322).
---
--- P49 sets BAC's horizon, which app_login cannot, and probes manual entry
--- against it as app_login, then as postgres bound to BAC (TYRE-322).
---
--- P50 stages a rate window dated a microsecond into UTC's today, which no
--- row may be dated before its writer's BEGIN, with configuration_not_backdated
--- disabled for the one INSERT, and reads the bounds as app_login on either
--- side of it (TYRE-509, FR-CFG-051).
---
--- P51 stages a falling history with odometer_plausibility disabled for its
--- one INSERT, as P8 disables its trigger, and probes the floor and the
--- trigger as app_login (TYRE-509, U310).
---
--- P52 stages a raised ceiling a second back, as P42 stages its key, since a
--- row dated now() is in force only from the next transaction and a
--- configuration change commits on its own (U131), and writes a climb over
--- the seeded ceiling as app_login (TYRE-509, suite 29).
---
--- P53 sets BAC's horizon and two backdated ceilings, as P47 does, plants a
--- reading as postgres, and probes the import as app_login against a ceiling
--- lowered between a file's rows (TYRE-509).
---
--- P54 stages a malformed window and a malformed ceiling a second back, which
--- only a raw app_rw configuration insert can write (U282), as P42 stages its
--- key, and probes the bounds and the trigger as app_login (TYRE-509).
---
--- P55 stages a ceiling of 0, then one of -100, each a second back and in
--- its own transaction, which only a raw app_rw configuration insert can
--- write (U282), as P54 does, and probes the capture read as app_login
--- (TYRE-509, review 1's C2).
--- ============================================================================
 \set ON_ERROR_STOP on
 SET search_path = app, public;
 
@@ -165,9 +20,6 @@ DECLARE t1 constant uuid := '11111111-1111-1111-1111-111111111111';
         rd constant uuid := md5('p1rd')::uuid;
         msg text; fired boolean := false;
 BEGIN
-  -- Staging for TYRE-38: the inspection is created in this transaction so
-  -- 000040's seal does not refuse it; the tyre is planted since
-  -- reading_tyre_id_fkey is composite on (tenant_id, tyre_id).
   INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
   VALUES (insp, t1, md5('veh1')::uuid, md5('driver1')::uuid, md5('p1cli')::uuid,
           now() - interval '10 minutes', now() - interval '5 minutes', 412600);
@@ -180,23 +32,13 @@ BEGIN
     FROM app.position pos
    WHERE pos.configuration_id = md5('22222222-2222-2222-2222-222222222222HORSE_6X4')::uuid AND pos.code = '1';
 
-  -- The measurement is what fires the chain: refresh_governing_tread writes
-  -- governing_tread_mm, and the AFTER UPDATE trigger runs
-  -- snapshot_on_governing_change, whose first act is the tenant check.
   BEGIN
-    -- Three readings, contiguous from 1 (CR-011): shaped like a real capture
-    -- so 000001's contiguity trigger does not refuse it before the backstop
-    -- under test is reached.
     INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known, granularity_mm)
     VALUES (t2, rd, 1, 'OUTER', 3.0, true, 1.0),
            (t2, rd, 2, 'CENTRE', 3.0, true, 1.0),
            (t2, rd, 3, 'INNER', 3.0, true, 1.0);
   EXCEPTION WHEN insufficient_privilege THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    -- The message, not the bare SQLSTATE: three other raises in this chain
-    -- carry 42501 (000004 once, 000029 twice) and app.inspection's audit
-    -- trigger can answer with a fourth from app.audit_log, so a bare code
-    -- would pass on any of them (docs/lessons.md 2026-09-08).
     IF msg NOT LIKE 'reading % names an inspection outside its tenant' THEN
       RAISE EXCEPTION 'FAIL P1: refused with another 42501: %', msg;
     END IF;
@@ -219,9 +61,6 @@ DECLARE t1 constant uuid := '11111111-1111-1111-1111-111111111111';
         rd constant uuid := md5('p2rd')::uuid;
         msg text; fired boolean := false;
 BEGIN
-  -- Mirror of P1, TYRE-38's second backstop: a BAC reading naming a Second
-  -- Fleet tyre reaches 000029's tyre check, the branch check 20 cannot
-  -- exercise with RLS bound.
   INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
   VALUES (insp, t1, md5('veh1')::uuid, md5('driver1')::uuid, md5('p2cli')::uuid,
           now() - interval '10 minutes', now() - interval '5 minutes', 412600);
@@ -254,11 +93,6 @@ END $$;
 ROLLBACK;
 
 \echo '== P3. TYRE-299: with no threshold policy in force BAC''s register is unvalued and labelled, never a silent R0.00 (CHG-115, FR-VAL-013)'
--- A tenant with no effective threshold row (fresh provisioning, or a first
--- row dated forward) must surface every tyre unvalued. GREATEST(0, NULL) is
--- 0, so an unguarded call would price the whole estate at R0.00 tread,
--- indistinguishable from a bald fleet. Deleting the tenant-wide row is
--- enough: the class-blind readers never resolve the STEER row (U5).
 BEGIN;
 DELETE FROM app.threshold_policy
  WHERE tenant_id = '11111111-1111-1111-1111-111111111111'
@@ -316,7 +150,6 @@ BEGIN
       coalesce('TY011 "' || got || '"', 'by an accepted receive');
   END IF;
 
-  -- An unpriced tyre lands in the awaiting-cost backlog (FR-TYR-041).
   SELECT * INTO r FROM app.receive_tyres(pg_temp.at_depot(jsonb_build_object(
     'size_id', sz1, 'pattern_id', pt1, 'new_tread_mm', '25.0')));
   SELECT * INTO t FROM app.tyre WHERE id = r.tyre_id;
@@ -332,8 +165,6 @@ END $$;
 ROLLBACK;
 
 \echo '== P5. TYRE-299: with no removal threshold in force set_tyre_cost refuses a new tyre''s cost as TY013, and a retreaded tyre is still costed (U129, FR-VAL-006, FR-TYR-019)'
--- The retreaded casing is returned while BAC's baseline is in force, then
--- the baseline goes; its job id is how the second block finds it.
 BEGIN;
 SET LOCAL ROLE app_login;
 DO $$
@@ -349,9 +180,6 @@ BEGIN
   END IF;
   PERFORM set_config('app.tenant_id', bac::text, true);
   SELECT x.timezone INTO tz FROM app.tenant x WHERE x.id = bac;
-  -- Planted with no receipt, since a received tyre is priced on its
-  -- receipt (000059), and dated ten days back so the dated send and return
-  -- follow it.
   INSERT INTO app.tyre (tenant_id, display_code, size_id, brand_id, pattern_id, status, retread_count,
                         new_tread_mm, state, received_date)
   VALUES (app.current_tenant_id(), 'P5-RETREAD', sz1, md5('br1')::uuid, pt1, 'NEW', 0, 25.0, 'IN_STOCK',
@@ -407,8 +235,6 @@ BEGIN
       t.purchase_price, t.rand_per_mm;
   END IF;
 
-  -- The guard-agreement control: the retreaded tyre's rate does not come
-  -- from its price, so it is costed with no threshold in force.
   PERFORM app.set_tyre_cost(rt, 4319.91, 'INVOICE');
   SELECT * INTO t FROM app.tyre WHERE id = rt;
   IF t.purchase_price IS DISTINCT FROM 4319.91 OR t.rand_per_mm IS DISTINCT FROM rt_rate THEN
@@ -444,11 +270,9 @@ DECLARE t1   constant uuid := '11111111-1111-1111-1111-111111111111';
         base constant uuid := md5('11111111-1111-1111-1111-111111111111thrpol-default')::uuid;
         msg text;
 BEGIN
-  -- The row exists, so a refused UPDATE is the trigger on a row it visited.
   IF NOT EXISTS (SELECT 1 FROM app.threshold_policy WHERE id = base) THEN
     RAISE EXCEPTION 'FAIL P7: BAC''s baseline row is missing, so the UPDATE below would visit nothing';
   END IF;
-  -- A no-op UPDATE is still an edit: a migration touching a row rewrites it.
   msg := NULL;
   BEGIN
     UPDATE app.threshold_policy SET max_retreads = max_retreads WHERE id = base;
@@ -473,13 +297,8 @@ END $$;
 ROLLBACK;
 
 \echo '== P8. TYRE-299: a late-synced inspection is priced under the policy of its own date, not the policy in force when it syncs (FR-CFG-010, FR-VAL-022)'
--- The probe row is dated 2026-08-05, between the 2026-08-01 inspection and
--- its sync. Dated now() instead, a pricing at the sync instant through the
--- exclusive as-at resolver would still see 4.0, and pass.
 BEGIN;
 SET LOCAL ROLE app_login;
--- Second Fleet's probe tyre and a 2026-08-10 capture, priced at the 4.0
--- baseline before the probe row exists: section 18's staging.
 DO $$
 DECLARE t2 constant uuid := '22222222-2222-2222-2222-222222222222';
         posid uuid; v numeric;
@@ -527,9 +346,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P8: threshold_policy_not_backdated did not come back enabled';
   END IF;
   PERFORM set_config('app.tenant_id', t2::text, true);
-  -- The control: the probe row is Second Fleet's and in force where a
-  -- pricing at the sync instant would read it, so the 1100.00 below can only
-  -- come from the policy of the snapshot's own date.
   IF app.removal_threshold_mm_for(t2, now()) IS DISTINCT FROM 6.0 THEN
     RAISE EXCEPTION 'FAIL P8: the probe row is not in force for Second Fleet at now() (%)',
       app.removal_threshold_mm_for(t2, now());
@@ -556,11 +372,6 @@ END $$;
 ROLLBACK;
 
 \echo '== P9. TYRE-98: a tenant whose unit carries a tag closes, because the audit trigger files nothing for a row its own tenant''s deletion removes (DR-014, ADR-0014)'
--- The control, on a second tenant, shows that an entry written during a
--- closure fails audit_log_tenant_id_fkey, so the closure that succeeds after
--- it succeeds because the trigger stood aside. Nothing here calls
--- app.receive_tyres, because display_code_counter has no tenant cascade and
--- its row would refuse the closure for a reason unrelated to the trigger.
 BEGIN;
 DO $$
 DECLARE t uuid; n int;
@@ -582,9 +393,6 @@ BEGIN
       RAISE EXCEPTION 'FAIL P9: tagging tenant %''s unit filed % entries, not one, so the closure below never meets the trigger', t, n;
     END IF;
   END LOOP;
-  -- The task's ON DELETE SET NULL (schedule_id) is an UPDATE the closure
-  -- would meet if it ran before the tenant's own cascades, which 000056's
-  -- UPDATE arm would refuse (TYRE-98).
   INSERT INTO app.inspection_schedule (id, tenant_id, vehicle_id)
   VALUES (md5('p9sched')::uuid, md5('p9-closed')::uuid, md5('p9veh' || md5('p9-closed')::uuid)::uuid);
   INSERT INTO app.inspection_task (tenant_id, schedule_id, vehicle_id, due_at)
@@ -663,8 +471,6 @@ BEGIN
       a.tenant_id, a.actor_id, a.before->>'display_name', a.after->>'display_name';
   END IF;
 
-  -- The runbook's rehire relink, bound to its tenant with no actor
-  -- (docs/runbooks/provision-a-user.md).
   PERFORM set_config('app.tenant_id', bac::text, true);
   UPDATE app.app_user SET subject = md5('p10-new-oid')::uuid
    WHERE lower(email) = lower('melusi@example.invalid') AND subject = md5('subject-driver1')::uuid
@@ -690,8 +496,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P10: the read runs as %, so RLS is not on trial', current_user;
   END IF;
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  -- The control: BAC reads its own relink entry, so the zero below is the
-  -- NULL tenant hiding the platform admin's, not a read that sees nothing.
   SELECT count(*) INTO n FROM app.audit_log
    WHERE entity_type = 'app_user' AND entity_id = md5('driver1')::uuid
      AND after->>'subject' = md5('p10-new-oid')::uuid::text;
@@ -729,9 +533,6 @@ DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
         sbx constant uuid := '33333333-3333-3333-3333-333333333333';
         others_before text; others_after text; got text; st text; msg text; n int;
 BEGIN
-  -- postgres bypasses RLS, as the Azure admin role the runbook connects as
-  -- may. BAC holds Dunlop, SP431 and 315/80R22.5 as its own rows, and
-  -- Sandbox holds 385/65R22.5: what a missing tenant predicate would find.
   SELECT count(*) INTO n FROM (
     SELECT 1 FROM app.tyre_brand   WHERE tenant_id = bac AND name = 'Dunlop'      AND platform_catalogue_id IS NULL
     UNION ALL SELECT 1 FROM app.tyre_pattern WHERE tenant_id = bac AND name = 'SP431' AND platform_catalogue_id IS NULL
@@ -740,9 +541,6 @@ BEGIN
   IF n <> 4 THEN
     RAISE EXCEPTION 'FAIL P11: % of the four fixture rows this control rests on are visible', n;
   END IF;
-  -- Sandbox is seeded first, so Second Fleet's seed meets another tenant's
-  -- copy of every platform entry, and only the tenant predicates on its
-  -- lineage lookups keep it from skipping them all.
   PERFORM set_config('app.tenant_id', sbx::text, true);
   n := app.seed_tenant_catalogue();
   IF n <> 10 THEN
@@ -755,9 +553,6 @@ BEGIN
     UNION ALL SELECT 'estimate', count(*) FROM app.casing_estimate_by_size WHERE tenant_id <> t2
     UNION ALL SELECT 'price', count(*) FROM app.tyre_price_list WHERE tenant_id <> t2) x;
 
-  -- A row of Second Fleet's own under a platform name is a clash, whoever
-  -- else holds a copy of that entry. The handler takes the planted row back
-  -- with the refused seed.
   PERFORM set_config('app.tenant_id', t2::text, true);
   BEGIN
     INSERT INTO app.tyre_brand (tenant_id, name) VALUES (t2, 'Evergreen');
@@ -775,8 +570,6 @@ BEGIN
   IF n <> 10 THEN
     RAISE EXCEPTION 'FAIL P11: the seed bound to Second Fleet inserted %, not 10, beside Sandbox''s copies', n;
   END IF;
-  -- The file names 315/80R22.5 and Dunlop, which BAC and Sandbox hold too,
-  -- and adds 295/80R22.5, which Sandbox holds.
   SELECT string_agg(s.section || '=' || s.inserted, ' ' ORDER BY s.n) INTO got
     FROM app.provision_catalogue(
       '{"sizes": [{"name": "295/80R22.5", "construction": "RADIAL"}],
@@ -806,7 +599,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P11: a load naming Sandbox''s size was answered %', COALESCE(st || ' ' || msg, 'by a stored row');
   END IF;
 
-  -- Unbound, the explicit check is the only guard this role has.
   PERFORM set_config('app.tenant_id', '', true);
   st := NULL;
   BEGIN
@@ -851,16 +643,12 @@ BEGIN
   END IF;
 END $$;
 RESET ROLE;
--- What a later migration does, written as the owning role, which the app
--- role cannot: a size, a brand, and a pattern of that brand.
 INSERT INTO app.platform_tyre_size (id, name, construction)
 VALUES (md5('platform_tyre_size:P12 SIZE')::uuid, 'P12 SIZE', 'RADIAL');
 INSERT INTO app.platform_tyre_brand (id, name)
 VALUES (md5('platform_tyre_brand:P12 BRAND')::uuid, 'P12 BRAND');
 INSERT INTO app.platform_tyre_pattern (id, name, brand_id, applies_to)
 VALUES (md5('platform_tyre_pattern:P12 PATTERN')::uuid, 'P12 PATTERN', md5('platform_tyre_brand:P12 BRAND')::uuid, 'NEW');
--- As postgres, which bypasses RLS: Sandbox is seeded first, so its copy of
--- the new brand is visible when Second Fleet's pattern looks for its own.
 DO $$
 DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
         sbx constant uuid := '33333333-3333-3333-3333-333333333333';
@@ -978,9 +766,6 @@ DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
         before_j jsonb; after_j jsonb; e record; msg text; st text; n int;
 BEGIN
   PERFORM set_config('app.actor_id', '', true);
-  -- Second Fleet's rows, planted as postgres, each one a move would take if
-  -- it saw it: a size with a price row, an unpriced, an estimated and an
-  -- invoiced receipt, and a tyre with no receipt.
   INSERT INTO app.tyre_size (id, tenant_id, name) VALUES (sz2, t2, 'P15 SIZE');
   INSERT INTO app.tyre_pattern (id, tenant_id, name, applies_to) VALUES (pt2, t2, 'P15 NEW', 'NEW');
   INSERT INTO app.tyre_price_list (tenant_id, size_id, brand_id, typical_price, effective_from)
@@ -1021,8 +806,6 @@ BEGIN
         e.what, COALESCE(st || ' "' || msg || '"', 'by a write');
     END IF;
   END LOOP;
-  -- receive_tyres answers another fleet's catalogue row as no row, not
-  -- from that row's own state.
   INSERT INTO app.tyre_brand (id, tenant_id, name) VALUES (br2, t2, 'P15 BRAND');
   FOR e IN SELECT * FROM (VALUES
     ('a size',    jsonb_build_object('size_id', sz2, 'pattern_id', md5('pt1')::uuid),
@@ -1055,8 +838,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P15: Second Fleet''s receipts or tyres changed under BAC''s calls';
   END IF;
 
-  -- U144's read names its fleet: BAC's later record does not hold Second
-  -- Fleet's earlier one back.
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM app.record_consent('SERVICE_DELIVERY', true, 'P15 BAC later', '2026-10-02T08:00:00Z');
   PERFORM set_config('app.tenant_id', t2::text, true);
@@ -1168,8 +949,6 @@ BEGIN
   END IF;
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('controller1')::uuid::text, true);
-  -- Two starts for one motive serialise on its row; the loser meets an open
-  -- trip that started after its own now (spec, Starting and ending a trip).
   got := NULL;
   BEGIN
     PERFORM app.start_trip(md5('p18-horse')::uuid, md5('driver3')::uuid);
@@ -1229,15 +1008,11 @@ BEGIN
   END IF;
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('p19-driver')::uuid::text, true);
-  -- The citation rule judges an open row only as its state or citation
-  -- changes, so an edit of neither, as the down's back-fill is, passes.
   BEGIN
     UPDATE app.inspection_task SET cancelled_reason = NULL WHERE id = md5('p19-swept')::uuid;
   EXCEPTION WHEN OTHERS THEN
     RAISE EXCEPTION 'FAIL P19: an edit of neither state nor citation re-judged a stale citation: % %', SQLSTATE, SQLERRM;
   END;
-  -- A cancel is a change of state, so it is judged, and refused while the
-  -- citation stands (the cost the second re-review's fix records).
   got := NULL;
   BEGIN
     UPDATE app.inspection_task SET state = 'CANCELLED', cancelled_reason = 'P19' WHERE id = md5('p19-swept')::uuid;
@@ -1247,8 +1022,6 @@ BEGIN
   IF got IS DISTINCT FROM 'TY018 this inspection task is cancelled; only a completed task cites a completing inspection' THEN
     RAISE EXCEPTION 'FAIL P19: cancelling an open task that carries a stale citation answered %', COALESCE(got, 'with a cancel');
   END IF;
-  -- The reason rule judges a change to the reason alone, never a close, so
-  -- the driver's capture lands.
   SELECT * INTO res FROM app.submit_inspection(jsonb_build_object(
     'client_uuid', gen_random_uuid(), 'vehicle_id', horse,
     'started_at', now() - interval '10 minutes', 'submitted_at', now(),
@@ -1290,9 +1063,6 @@ BEGIN
   SET LOCAL ROLE app_writer;
   IF current_user <> 'app_writer' THEN RAISE EXCEPTION 'FAIL P20 (34): the probe runs as %, not app_writer', current_user; END IF;
 
-  -- (b) A second open trip on a unit or for a driver multiplies the unit
-  -- through every coverage read. Melusi's fixture trip on HORSE is open, so
-  -- either EXCLUDE may answer first.
   got := NULL;
   BEGIN
     INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
@@ -1305,9 +1075,6 @@ BEGIN
       COALESCE(got, 'an accepted row');
   END IF;
 
-  -- (c) One driver per motive at an instant (U143 closed OI-32), and one
-  -- motive per driver. Sipho's fixture trip on HORSE ended in 2025, so only
-  -- the unit's key can refuse him.
   got := NULL;
   BEGIN
     INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
@@ -1339,20 +1106,11 @@ BEGIN
       COALESCE(got, 'an accepted row');
   END IF;
 
-  -- (d) Back to back is not an overlap: '[)' lets one trip end at the instant
-  -- the next starts.
   INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at, ended_at)
        VALUES (t_id, h, md5('driver3')::uuid, now() - interval '2 hours', now() - interval '1 hour');
   INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
        VALUES (t_id, h, md5('driver3')::uuid, now() - interval '1 hour');
 
-  -- (e) A probe of another tenant's trip answers the same inside it and
-  -- outside it. The composite FK refuses both probes with 23503, and the
-  -- EXCLUDE keys lead with tenant_id, so neither answers first (suite
-  -- section 37). The uuids are hard-coded since the probe cannot see what it
-  -- probes for, so the precondition is checked rather than trusted: a quiet
-  -- seed change would otherwise leave case (e) discriminating on nothing
-  -- while still printing PASS.
   PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
   SELECT count(*) INTO n2 FROM app.trip tr JOIN app.tenant tn ON tn.id = tr.tenant_id
    WHERE tr.id = md5('t2trip1')::uuid
@@ -1419,7 +1177,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P21 (76c): the end read back ended_at %, ended_by %, updated_by %',
       row_.ended_at, row_.ended_by, row_.updated_by;
   END IF;
-  -- app_writer files audit entries and reads none.
   RESET ROLE;
   SET LOCAL ROLE app_login;
   IF current_user <> 'app_login' THEN RAISE EXCEPTION 'FAIL P21 (76c): the probe runs as %, so RLS is not on trial', current_user; END IF;
@@ -1469,7 +1226,6 @@ BEGIN
   IF row_.ended_at IS NOT NULL OR row_.ended_by IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL P21 (76c): a refused edit left the open trip ended at % by %', row_.ended_at, row_.ended_by;
   END IF;
-  -- The ender is the bound actor, whoever the caller names.
   UPDATE app.trip SET ended_at = now(), ended_by = md5('t76d1')::uuid WHERE id = tr2;
   SELECT * INTO row_ FROM app.trip WHERE id = tr2;
   IF row_.ended_at IS DISTINCT FROM now() OR row_.ended_by IS DISTINCT FROM ctl THEN
@@ -1503,11 +1259,9 @@ BEGIN
       (format('INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at, ended_at) VALUES (%L, %L, %L, now(), now() - interval ''1 minute'')',
               bac, md5('t76h3')::uuid, md5('t76d3')::uuid),
        '23514 trip_ends_after_start'),
-      -- Another fleet's driver answers with the FK's name.
       (format('INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at) VALUES (%L, %L, %L, now())',
               bac, md5('t76h3')::uuid, md5('driver2')::uuid),
        '23503 trip_tenant_id_user_id_fkey'),
-      -- No FK refuses a NULL key; NOT NULL does.
       (format('INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at) VALUES (%L, %L, NULL, now())',
               bac, md5('t76h3')::uuid),
        '23502 null value in column "user_id" of relation "trip" violates not-null constraint'),
@@ -1535,9 +1289,6 @@ BEGIN
 
   FOR st, msg IN
     SELECT * FROM (VALUES
-      -- Another fleet's nominee answers with the FK's name, and no FK
-      -- refuses a NULL key; NOT NULL does. kn holds no nomination at now, so
-      -- the one-per-instant key cannot answer first.
       (format('INSERT INTO app.inspection_task_nomination (tenant_id, task_id, user_id) VALUES (%L, %L, %L)',
               bac, kn, md5('driver2')::uuid),
        '23503 inspection_task_nomination_tenant_id_user_id_fkey'),
@@ -1594,8 +1345,6 @@ BEGIN
   PERFORM set_config('app.actor_id', '', true);
   PERFORM pg_temp.t76_units();
 
-  -- Rule 1: H1 tows T1 from ten hours ago, and D1's trip on H1 opened five
-  -- hours ago.
   INSERT INTO app.combination (tenant_id, motive_vehicle_id, effective_from)
   VALUES (bac, h1, now() - interval '10 hours') RETURNING id INTO rig;
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
@@ -1614,7 +1363,6 @@ BEGIN
   PERFORM pg_temp.t76_expect('P23 (76e) rule 1', k_h1, now() - interval '6 hours', 'nobody/-');
   PERFORM pg_temp.t76_expect('P23 (76e) rule 1', k_t1, now() - interval '6 hours', 'nobody/-');
 
-  -- Rule 2, and a re-nomination: the newest nomination made by then.
   INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
   VALUES (bac, h2, now() + interval '1 day', now() - interval '12 hours') RETURNING id INTO k_h2;
   RESET ROLE;
@@ -1626,8 +1374,6 @@ BEGIN
   PERFORM pg_temp.t76_expect('P23 (76e) rule 2', k_h2, now() - interval '90 minutes', two || '/NOMINATION');
   PERFORM pg_temp.t76_expect('P23 (76e) rule 2', k_h2, now(), three || '/NOMINATION');
 
-  -- A trip that starts after a nomination takes it over, and the nomination
-  -- does not come back when the trip ends (spec, decision 6).
   INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
   VALUES (bac, h3, now() + interval '1 day', now() - interval '12 hours') RETURNING id INTO k_h3;
   RESET ROLE;
@@ -1641,10 +1387,6 @@ BEGIN
   PERFORM pg_temp.t76_expect('P23 (76e) lapse by a trip', k_h3, now() - interval '150 minutes', three || '/TRIP');
   PERFORM pg_temp.t76_expect('P23 (76e) lapse by a trip', k_h3, now(), 'nobody/-');
 
-  -- Coupling to a motive on a trip is the same takeover seen from the
-  -- trailer: T2 joins H1's rig for an hour and leaves it again. Each rig is
-  -- planted open, given its members, then ended, since an ended rig takes
-  -- none (000037).
   INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
   VALUES (bac, t2, now() + interval '1 day', now() - interval '12 hours') RETURNING id INTO k_t2;
   RESET ROLE;
@@ -1667,8 +1409,6 @@ BEGIN
   PERFORM pg_temp.t76_expect('P23 (76e) lapse by a coupling', k_t2, now(), 'nobody/-');
   PERFORM pg_temp.t76_expect('P23 (76e) lapse by a coupling', k_t1, now(), one || '/TRIP');
 
-  -- Rule 3: T3 is coupled to H4, which is on no trip, so T3's task goes to
-  -- the newest live nomination across H4's outstanding tasks.
   INSERT INTO app.combination (tenant_id, motive_vehicle_id, effective_from)
   VALUES (bac, h4, now() - interval '10 hours') RETURNING id INTO rig;
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
@@ -1683,8 +1423,6 @@ BEGIN
   SET LOCAL ROLE app_login;
   IF current_user <> 'app_login' THEN RAISE EXCEPTION 'FAIL P23 (76e): the probe runs as %, so RLS is not on trial', current_user; END IF;
   PERFORM pg_temp.t76_expect('P23 (76e) rule 3', k_t3, now(), two || '/MOTIVE_NOMINATION');
-  -- The active flag keeps no history, so reading it would rewrite past
-  -- attribution (spec, Nominations).
   UPDATE app.app_user SET active = false WHERE id = d2;
   PERFORM pg_temp.t76_expect('P23 (76e) rule 3 ignores the active flag', k_t3, now(), two || '/MOTIVE_NOMINATION');
   UPDATE app.app_user SET active = true WHERE id = d2;
@@ -1697,7 +1435,6 @@ BEGIN
   IF current_user <> 'app_login' THEN RAISE EXCEPTION 'FAIL P23 (76e): the probe runs as %, so RLS is not on trial', current_user; END IF;
   PERFORM pg_temp.t76_expect('P23 (76e) rule 3 takes the newest across the motive''s tasks', k_t3, now(), three || '/MOTIVE_NOMINATION');
 
-  -- Rule 2 before rule 3: the trailer's own nominee wins.
   RESET ROLE;
   INSERT INTO app.inspection_task_nomination (tenant_id, task_id, user_id, nominated_at)
   VALUES (bac, k_t3, d1, now() - interval '20 minutes');
@@ -1705,7 +1442,6 @@ BEGIN
   IF current_user <> 'app_login' THEN RAISE EXCEPTION 'FAIL P23 (76e): the probe runs as %, so RLS is not on trial', current_user; END IF;
   PERFORM pg_temp.t76_expect('P23 (76e) rule 2 before rule 3', k_t3, now(), one || '/NOMINATION');
 
-  -- At the due instant, which the amended criterion 4 reads.
   due := now() - interval '1 hour';
   INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
   VALUES (bac, h5, due, now() - interval '12 hours') RETURNING id INTO k_h5;
@@ -1719,13 +1455,10 @@ BEGIN
   PERFORM pg_temp.t76_expect('P23 (76e) at the due instant', k_h5, due, two || '/NOMINATION');
   PERFORM pg_temp.t76_expect('P23 (76e) at the due instant', k_h1d, due, one || '/TRIP');
 
-  -- Nobody.
   INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
   VALUES (bac, h6, now() + interval '1 day', now() - interval '12 hours') RETURNING id INTO k_h6;
   PERFORM pg_temp.t76_expect('P23 (76e) nobody', k_h6, now(), 'nobody/-');
 
-  -- Not outstanding: each would answer a driver but for the bound, as the
-  -- control instants show.
   INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
   VALUES (bac, h2, now() + interval '3 days', now() - interval '12 hours') RETURNING id INTO k_h2c;
   RESET ROLE;
@@ -1798,7 +1531,6 @@ BEGIN
   IF app.user_could_capture(d2, h2, now(), now()) THEN
     RAISE EXCEPTION 'FAIL P24 (76h): the nominee of a cancelled task can capture after the cancel';
   END IF;
-  -- Never held: D3 had no trip and no nomination on H2.
   IF app.user_could_capture(d3, h2, now() - interval '1 hour', now()) OR pg_temp.t76_could(p, d3) THEN
     RAISE EXCEPTION 'FAIL P24 (76h): a driver who never held the unit passes';
   END IF;
@@ -1842,7 +1574,6 @@ BEGIN
      OR app.user_could_capture(d2, h1, now(), now()) THEN
     RAISE EXCEPTION 'FAIL P24 (76h): a motive''s nominee does not reach exactly the motive and its coupled trailer';
   END IF;
-  -- A trip then takes the nomination over (spec, decision 6).
   RESET ROLE;
   INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
   VALUES (bac, h4, d3, now() - interval '30 minutes');
@@ -1879,8 +1610,6 @@ BEGIN
   VALUES (bac, h1, d1, now() - interval '5 hours');
   SET LOCAL ROLE app_login;
   IF current_user <> 'app_login' THEN RAISE EXCEPTION 'FAIL P24 (76h): the probe runs as %, so RLS is not on trial', current_user; END IF;
-  -- A partial window across an uncouple: T2 was towed from three hours ago
-  -- to two hours ago.
   INSERT INTO app.combination (tenant_id, motive_vehicle_id, effective_from)
   VALUES (bac, h1, now() - interval '3 hours') RETURNING id INTO old_rig;
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
@@ -1893,7 +1622,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P24 (76h): a window wholly after the uncouple passed the trailer';
   END IF;
 
-  -- Every unit the payload attributes is checked (spec, Capture).
   INSERT INTO app.combination (tenant_id, motive_vehicle_id, effective_from)
   VALUES (bac, h1, now() - interval '90 minutes') RETURNING id INTO rig;
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
@@ -1910,8 +1638,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P24 (76h): an absent spare on a unit the driver never held passed';
   END IF;
 
-  -- combination_id names a rig of the payload's unit, at any time: a tab's
-  -- cached context can name a rig a trip start has since re-formed.
   INSERT INTO app.combination (tenant_id, motive_vehicle_id, effective_from)
   VALUES (bac, h4, now() - interval '10 hours') RETURNING id INTO h4_rig;
   INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
@@ -1947,7 +1673,6 @@ BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', '', true);
   PERFORM pg_temp.t76_units();
-  -- The trip covers the capture's last five hours only.
   RESET ROLE;
   INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
   VALUES (bac, h1, d1, now() - interval '5 hours');
@@ -2128,8 +1853,6 @@ DECLARE
   t2  constant uuid := '22222222-2222-2222-2222-222222222222';
   rig uuid;
 BEGIN
-  -- Each fleet holds a row of every table the read covers. The fixture has
-  -- no nomination and Second Fleet no rig, so those are staged.
   PERFORM set_config('app.actor_id', '', true);
   IF NOT EXISTS (SELECT 1 FROM app.inspection_task_nomination WHERE tenant_id = bac) THEN
     INSERT INTO app.inspection_task (id, tenant_id, vehicle_id, due_at)
@@ -2149,8 +1872,6 @@ BEGIN
     INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence)
     VALUES (t2, rig, md5('t2veh1')::uuid, 1);
   END IF;
-  -- The probe rows: a free horse, a driver on no trip, and a task on that
-  -- horse with no nomination, so only row security can refuse the writes.
   INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
   SELECT md5('p27-horse')::uuid, t2, 'P27-H', 'P27H GP', v.configuration_id, 'HORSE', 'ACTIVE'
     FROM app.vehicle v WHERE v.id = md5('t2veh1')::uuid;
@@ -2182,8 +1903,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P27: bound to BAC, app_writer read%', bad;
   END IF;
 
-  -- WITH CHECK on both tables, by the table's own policy: audit_log's
-  -- would answer a row that got past it with the same 42501.
   got := NULL;
   BEGIN
     INSERT INTO app.trip (tenant_id, vehicle_id, user_id) VALUES (t2, md5('p27-horse')::uuid, md5('p27-driver')::uuid);
@@ -2205,8 +1924,6 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  P27 bound to BAC, app_writer reads none of Second Fleet''s rows in the five tables and its trip and nomination for Second Fleet are refused by each table''s policy';
 
-  -- The control: an owner that bypasses RLS, which ADR-0024 rejects, reads
-  -- and writes Second Fleet's rows through the same probes.
   RESET ROLE;
   ALTER ROLE app_writer BYPASSRLS;
   SET LOCAL ROLE app_writer;
@@ -2235,8 +1952,6 @@ DECLARE
   bac constant uuid := '11111111-1111-1111-1111-111111111111';
   t2  constant uuid := '22222222-2222-2222-2222-222222222222';
 BEGIN
-  -- Second Fleet is FREE, so no receive of its own is pending: its pending
-  -- tyre on a receipt is staged raw. BAC's comes through the function.
   PERFORM set_config('app.actor_id', '', true);
   INSERT INTO app.tyre_size (id, tenant_id, name) VALUES (md5('p28-sz')::uuid, t2, 'P28 SIZE');
   INSERT INTO app.tyre_pattern (id, tenant_id, name, applies_to) VALUES (md5('p28-pt')::uuid, t2, 'P28 NEW', 'NEW');
@@ -2313,8 +2028,6 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  P28 bound to BAC, app_writer reads none of Second Fleet''s tyres, events or receipts, clears none of its flags and writes no event for it';
 
-  -- The control, as P27's: an owner that bypasses RLS reaches Second
-  -- Fleet's rows through the same probes.
   RESET ROLE;
   ALTER ROLE app_writer BYPASSRLS;
   SET LOCAL ROLE app_writer;
@@ -2342,7 +2055,6 @@ DECLARE
 BEGIN
   PERFORM set_config('app.actor_id', '', true);
   INSERT INTO app.tyre_pattern (id, tenant_id, name, applies_to) VALUES (md5('p29-t2-rt')::uuid, t2, 'P29 RETREAD', 'RETREAD');
-  -- An open job on a BAC casing, planted raw as plantOpenRetreadJob plants one.
   SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = bac;
   INSERT INTO app.depot (id, tenant_id, name, type) VALUES (d_rt, bac, 'P29 Retreaders', 'RETREADER');
   INSERT INTO app.tyre (tenant_id, display_code, size_id, pattern_id, status, retread_count, new_tread_mm,
@@ -2353,8 +2065,6 @@ BEGIN
   INSERT INTO app.retread_job (id, tenant_id, tyre_id, retreader_depot_id, sent_at)
   VALUES (j, bac, ty, d_rt, app.tenant_today(tz) - 5);
 
-  -- postgres bypasses RLS, so only the function's own predicate keeps the
-  -- pattern in the bound fleet.
   PERFORM set_config('app.tenant_id', bac::text, true);
   BEGIN
     PERFORM app.log_retread_return(j, app.tenant_today(tz) - 1, true, 'P29-RPT', 2500.00, 16.0, 800.00,
@@ -2388,7 +2098,6 @@ DECLARE
   bac  constant uuid := '11111111-1111-1111-1111-111111111111';
   t2   constant uuid := '22222222-2222-2222-2222-222222222222';
   others constant uuid[] := ARRAY[md5('p30-provisioning')::uuid, md5('p30-suspended')::uuid, md5('p30-closed')::uuid];
-  -- Read as postgres before the role changes, so it is every ACTIVE tenant.
   want constant uuid[] := ARRAY(SELECT t.id FROM app.tenant t WHERE t.state = 'ACTIVE' ORDER BY 1);
   got uuid[]; n int; m int; err text;
 BEGIN
@@ -2410,7 +2119,6 @@ BEGIN
   IF n <> 1 THEN
     RAISE EXCEPTION 'FAIL P30: bound to BAC app_job read % tenants, not its own 1', n;
   END IF;
-  -- The control for the unbound zero: bound, the same read finds BAC's units.
   SELECT count(*) INTO n FROM app.vehicle WHERE tenant_id = bac;
   SELECT count(*) INTO m FROM app.vehicle WHERE tenant_id = t2;
   IF n = 0 OR m <> 0 THEN
@@ -2425,8 +2133,6 @@ BEGIN
   IF err IS NULL OR err NOT LIKE '%row-level security policy for table "vehicle"%' THEN
     RAISE EXCEPTION 'FAIL P30: bound to BAC, app_job''s unit for Second Fleet was answered %', COALESCE(err, 'by an accepted row');
   END IF;
-  -- The control: the same insert for BAC lands (configuration read through
-  -- BAC's own veh1), so the refusal above is the policy and not the grant.
   INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
   SELECT md5('p30-bac-horse')::uuid, bac, 'P30-H', 'P30H GP', v.configuration_id, 'HORSE', 'ACTIVE'
     FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
@@ -2513,8 +2219,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- With the option app_job could grant the listing to app_rw, and so to the
--- API's login, which the spec's Goals rule out (U239).
 BEGIN;
 GRANT EXECUTE ON FUNCTION app.active_tenant_ids() TO app_job WITH GRANT OPTION;
 SET LOCAL ROLE app_login;
@@ -2531,9 +2235,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- Replica mode switches off every trigger left at its default, the ones
--- that hold a voided inspection and a fitment's dates among them, and either
--- staging below lets app_job's sessions run in it (U237).
 BEGIN;
 ALTER ROLE app_job SET session_replication_role = replica;
 ALTER ROLE app_job IN DATABASE postgres SET session_replication_role = replica;
@@ -2576,12 +2277,10 @@ DECLARE got text;
 BEGIN
   IF current_user <> 'app_login' THEN RAISE EXCEPTION 'FAIL P32: the probe runs as %', current_user; END IF;
   PERFORM set_config('app.tenant_id', md5('p32-monrovia')::uuid::text, true);
-  -- Monrovia ran 44 minutes 30 seconds behind UTC until 1972.
   got := app.tenant_ts_text('1960-06-01 12:00:00.25+00', true);
   IF got IS DISTINCT FROM '1960-06-01 11:15:30.25-00:44:30' THEN
     RAISE EXCEPTION 'FAIL P32: an instant of 1960 in Monrovia reads %, not 1960-06-01 11:15:30.25-00:44:30', got;
   END IF;
-  -- The control: since 1972 the zone is UTC, an offset of whole minutes.
   got := app.tenant_ts_text('1980-06-01 12:00:00+00', true);
   IF got IS DISTINCT FROM '1980-06-01 12:00:00+00:00' THEN
     RAISE EXCEPTION 'FAIL P32: an instant of 1980 in Monrovia reads %, not 1980-06-01 12:00:00+00:00', got;
@@ -2597,8 +2296,6 @@ DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
         bac constant uuid := '11111111-1111-1111-1111-111111111111';
         n0 int; n1 int; got text;
 BEGIN
-  -- postgres bypasses RLS, as the Azure admin role may, so the tenant the
-  -- pass names in its own text is all that bounds it.
   IF NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'FAIL P33: % neither is a superuser nor bypasses RLS, so this proves nothing', current_user;
   END IF;
@@ -2612,7 +2309,6 @@ BEGIN
   IF got IS DISTINCT FROM 'RAISED' OR n1 <> n0 THEN
     RAISE EXCEPTION 'FAIL P33: a pass bound to Second Fleet left BAC''s FR-EXC-021 record % and wrote % BAC audit rows', got, n1 - n0;
   END IF;
-  -- The control: bound to BAC, the same pass closes it.
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM app.evaluate_exceptions();
   SELECT e.state || ':' || e.closed_because INTO got FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
@@ -2638,7 +2334,6 @@ BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'FAIL P34: % is not a superuser, so this proves nothing about the triggers', current_user;
   END IF;
-  -- Both rows exist, so a refusal is the trigger on a row the UPDATE visited.
   IF NOT EXISTS (SELECT 1 FROM app.configuration WHERE tenant_id = bac AND key = 'tread_bands')
      OR NOT EXISTS (SELECT 1 FROM app.target_pressure WHERE id = tp) THEN
     RAISE EXCEPTION 'FAIL P34: BAC''s tread_bands row or STEER target is missing, so the refusals below prove nothing';
@@ -2662,7 +2357,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P34: a superuser target_pressure UPDATE read %, not TY023 %', COALESCE(got, 'accepted'), p_edit;
   END IF;
 
-  -- The upsert onto a row at the same instant: its UPDATE arm fires the trigger.
   INSERT INTO app.configuration (tenant_id, key, value, effective_from)
   VALUES (bac, 'p34_probe', '"one"', now() + interval '1 day');
   got := NULL;
@@ -2676,7 +2370,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P34: a superuser upsert read %, not TY023 %', COALESCE(got, 'accepted'), c_edit;
   END IF;
 
-  -- The not-backdated triggers bind a superuser too.
   got := NULL;
   BEGIN
     INSERT INTO app.configuration (tenant_id, key, value, effective_from)
@@ -2741,8 +2434,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P36: the probe runs as %, so RLS is not on trial', current_user;
   END IF;
   PERFORM set_config('app.tenant_id', p36::text, true);
-  -- A row-level BEFORE trigger sees its statement's earlier rows, so the
-  -- class-wide second row is refused and nothing lands.
   got := pg_temp.t76_try(format(
     'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from)
      VALUES (%L, %L, %L, 800, %L), (%L, NULL, %L, 800, %L)',
@@ -2751,22 +2442,18 @@ BEGIN
   IF got IS DISTINCT FROM p_base OR n <> 0 THEN
     RAISE EXCEPTION 'FAIL P36: two overlapping -infinity rows in one statement read % and left % rows, not % and none', got, n, p_base;
   END IF;
-  -- From no rows: three that overlap nothing before them.
   FOR r IN SELECT * FROM (VALUES (a, 'STEER'::app.axle_class), (b, 'STEER'), (a, 'DRIVE')) v(s, k) LOOP
     got := pg_temp.t76_try(format(ins, p36, r.s, r.k, '-infinity'));
     IF got IS DISTINCT FROM 'ok' THEN
       RAISE EXCEPTION 'FAIL P36: (%, %) at -infinity read %, not ok', r.s, r.k, got;
     END IF;
   END LOOP;
-  -- Each of these overlaps a row above.
   FOR r IN SELECT * FROM (VALUES (NULL::uuid, 'STEER'::app.axle_class), (a, NULL), (NULL, NULL)) v(s, k) LOOP
     got := pg_temp.t76_try(format(ins, p36, r.s, r.k, '-infinity'));
     IF got IS DISTINCT FROM p_base THEN
       RAISE EXCEPTION 'FAIL P36: (%, %) at -infinity read %, not %', COALESCE(r.s::text, 'no size'), COALESCE(r.k::text, 'no class'), got, p_base;
     END IF;
   END LOOP;
-  -- An existing row with no class: (C, any class) overlaps it, though no
-  -- row above names size C.
   got := pg_temp.t76_try(format(ins, p36, c, NULL, '-infinity'));
   IF got IS DISTINCT FROM 'ok' THEN
     RAISE EXCEPTION 'FAIL P36: (C, no class) at -infinity read %, not ok', got;
@@ -2787,7 +2474,6 @@ RESET ROLE;
 DO $$
 DECLARE p36 constant uuid := md5('p36')::uuid;
 BEGIN
-  -- No guard refuses the cascade of a fleet's deletion (DR-014).
   DELETE FROM app.tenant WHERE id = p36;
   IF EXISTS (SELECT 1 FROM app.configuration WHERE tenant_id = p36)
      OR EXISTS (SELECT 1 FROM app.target_pressure WHERE tenant_id = p36) THEN
@@ -2808,19 +2494,14 @@ DECLARE x      constant uuid := md5('p37x')::uuid;
         tgt    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, NULL, %L, 800, %L)';
         got text;
 BEGIN
-  -- Under app_login row security hides the other fleet's rows and this
-  -- probe could not fail; postgres sees every fleet's.
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'FAIL P37: % is not a superuser, so another fleet''s rows are hidden and this proves nothing', current_user;
   END IF;
   INSERT INTO app.tenant (id, name, subdomain, state) VALUES
     (x, 'P37 X', 'p37-x', 'ACTIVE'),
     (y, 'P37 Y', 'p37-y', 'ACTIVE');
-  -- Dated now(), so the plants pass whatever the first-row checks name and
-  -- only the probes below can fail.
   INSERT INTO app.configuration (tenant_id, key, value) VALUES (y, 'p37_probe', '1');
   INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa) VALUES (y, 'STEER', 800);
-  -- The controls: the checks see y's rows as postgres.
   got := pg_temp.t76_try(format(cfg, y, 'p37_probe', '1', '-infinity'));
   IF got IS DISTINCT FROM c_base THEN
     RAISE EXCEPTION 'FAIL P37: y''s second p37_probe baseline read %, not %', got, c_base;
@@ -2829,7 +2510,6 @@ BEGIN
   IF got IS DISTINCT FROM p_base THEN
     RAISE EXCEPTION 'FAIL P37: y''s second STEER baseline read %, not %', got, p_base;
   END IF;
-  -- The probe: y's rows do not refuse x's.
   got := pg_temp.t76_try(format(cfg, x, 'p37_probe', '1', '-infinity'));
   IF got IS DISTINCT FROM 'ok' THEN
     RAISE EXCEPTION 'FAIL P37: x''s p37_probe baseline read %, not ok', got;
@@ -2868,8 +2548,6 @@ BEGIN
   SELECT p.id INTO pos FROM app.position p
    WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
      AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
-  -- 4 overflows the width array into a NOT NULL violation (CR-011 maps 1
-  -- or 3 positions only).
   BEGIN
     PERFORM app.submit_inspection(jsonb_build_object(
       'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
@@ -2906,8 +2584,6 @@ BEGIN
   SELECT p.id INTO pos FROM app.position p
    WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
      AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
-  -- 2 would silently mislabel the far edge as CENTRE, compensable but never
-  -- correctable (DR-014a).
   BEGIN
     PERFORM app.submit_inspection(jsonb_build_object(
       'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
@@ -2944,7 +2620,6 @@ BEGIN
   SELECT p.id INTO pos FROM app.position p
    WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
      AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
-  -- Unconfigured hits NULL NOT IN (1,3), which is NULL.
   BEGIN
     PERFORM app.submit_inspection(jsonb_build_object(
       'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
@@ -2995,9 +2670,6 @@ BEGIN
   SELECT p.id INTO pos FROM app.position p
    WHERE p.configuration_id = md5('11111111-1111-1111-1111-111111111111TRAILER_2AXLE')::uuid
      AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
-  -- granularity_mm claims which gauge took the reading, on an append-only
-  -- table, so an omitted field inherits the tenant's setting rather than a
-  -- literal that would stamp 1.0mm precision on a 0.1mm tenant.
   SELECT * INTO res FROM app.submit_inspection(jsonb_build_object(
     'client_uuid', gen_random_uuid(), 'vehicle_id', veh,
     'started_at', now(), 'submitted_at', now(),
@@ -3068,8 +2740,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P41: configuration_not_backdated did not come back enabled';
   END IF;
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  -- The function resolves the key at p_as_at + 1, so the row must predate
-  -- 2026-08-02; the seeded 28 leaves nothing stale that day (suite 59e).
   SELECT count(*) FILTER (WHERE stale) INTO st FROM app.unit_inspection_status('2026-08-01');
   IF st IS DISTINCT FROM 3 THEN
     RAISE EXCEPTION 'FAIL P41: on a seven day staleness threshold % of three units read stale at 2026-08-01, expected 3', st;
@@ -3154,8 +2824,6 @@ BEGIN
   SELECT * INTO r FROM app.record_photo(md5('cli1')::uuid, r.vehicle_id, r.position_id, md5('p44-photo')::uuid, now(), 1000);
   IF NOT r.created THEN RAISE EXCEPTION 'FAIL P44: the photograph to probe was not created'; END IF;
 END $$;
--- app_job is a member of app_rw, so this probe is the one that shows
--- app_rw holds no UPDATE on app.photo.
 SET LOCAL ROLE app_job;
 DO $$
 DECLARE got text;
@@ -3170,8 +2838,6 @@ BEGIN
   RAISE NOTICE 'PASS  P44 app_job may not edit a photograph';
 END $$;
 RESET ROLE;
--- app_writer holds no privilege on app.photo (000061), so this probe guards
--- against a later grant to it and proves nothing about 000070.
 SET LOCAL ROLE app_writer;
 DO $$
 DECLARE got text;
@@ -3262,7 +2928,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- The import's problems as (line, column) pairs, in the order it lists them.
 CREATE FUNCTION pg_temp.p47_pairs(p_text text) RETURNS text
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
@@ -3271,7 +2936,6 @@ SET search_path = app, pg_temp AS $fn$
     FROM app.odometer_import_problems(p_text) p;
 $fn$;
 
--- A file of the three columns this import reads, one row after the header.
 CREATE FUNCTION pg_temp.p47_one(p_row text) RETURNS text
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
@@ -3299,9 +2963,6 @@ ALTER TABLE app.configuration ENABLE TRIGGER configuration_not_backdated;
 SET LOCAL ROLE app_login;
 SAVEPOINT p47;
 
--- P47a. A clean file saved from Excel: a byte-order mark, CRLF, a comma
--- inside a quoted later column, a trailing empty row, a horse's odometer
--- copied onto its trailers' rows and left blank on some of its own.
 DO $$
 DECLARE
   veh constant uuid := md5('veh1')::uuid;
@@ -3361,7 +3022,6 @@ BEGIN
 END $$;
 ROLLBACK TO SAVEPOINT p47;
 
--- P47b. Every problem at once, each on its line and column.
 DO $$
 DECLARE
   f constant text := array_to_string(ARRAY['fleet_number,inspection_date,odometer_km,position',
@@ -3396,11 +3056,6 @@ BEGIN
 END $$;
 ROLLBACK TO SAVEPOINT p47;
 
--- P47c. Beside a day holding two sources' readings: below against its
--- higher, the climb from its higher too (U311), above against the later
--- day's lower, the climb up to the later day's higher at that day's ceiling
--- (U311 as amended), and what passes the trigger accepts. 06-28's 60,000 km to 01 Aug is over
--- 1,600 a day but not over the 2,000 in force there.
 DO $$
 DECLARE c record; got text; n int;
 BEGIN
@@ -3432,7 +3087,6 @@ BEGIN
 END $$;
 ROLLBACK TO SAVEPOINT p47;
 
--- P47d. The ceiling in force at the reading's date, per tenant.
 DO $$
 DECLARE c record; got text; n int;
 BEGIN
@@ -3463,8 +3117,6 @@ BEGIN
 END $$;
 ROLLBACK TO SAVEPOINT p47;
 
--- P47e. A header missing a column or naming one twice, and an empty file,
--- are one problem each.
 DO $$
 DECLARE got text;
 BEGIN
@@ -3489,8 +3141,6 @@ BEGIN
 END $$;
 ROLLBACK TO SAVEPOINT p47;
 
--- P47f. Another fleet's fleet number is unknown here, and nothing reaches
--- that fleet.
 DO $$
 DECLARE
   f constant text := E'fleet_number,inspection_date,odometer_km\nT2ONLY,2026-04-01,125000\nHORSE,2026-04-01,125000';
@@ -3678,7 +3328,6 @@ BEGIN
   IF got IS DISTINCT FROM 800.00 THEN
     RAISE EXCEPTION 'FAIL P50: today''s rate over the 25 day window reads %, not 800.00', got;
   END IF;
-  -- Yesterday's instant ends before the row, so 90 holds (FR-CFG-051).
   SELECT b.rate_km_per_day INTO got FROM app.odometer_bounds(bac, veh, u - 1) b;
   IF got IS DISTINCT FROM 900.00 THEN
     RAISE EXCEPTION 'FAIL P50: yesterday''s rate reads %, not 900.00 over the 90 day window', got;
@@ -3786,9 +3435,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL P53: the probe runs as %, so RLS is not on trial', current_user;
   END IF;
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  -- 06-09 climbs 2,000 km from 06-08 at 2,000 a day, and leaves 1,000 to
-  -- 06-10 at 1,000. 06-08 alone leaves 3,000 in 2 days to 06-10, which the
-  -- commit's trigger judges before 06-09 is written.
   SELECT count(*), string_agg(p.line_no || ': ' || p.problem, ' / ') INTO n, got
     FROM app.odometer_import_problems(file) p;
   IF n <> 1 OR position('2: 100,000 km on 08 Jun 2026 leaves 3,000 km in 2 days to the reading after it, 103,000 km on 10 Jun 2026, from a logbook; this fleet''s ceiling is 1,000 km a day' IN got) = 0 THEN
@@ -3846,9 +3492,6 @@ BEGIN
   IF got IS DISTINCT FROM 'null' THEN
     RAISE EXCEPTION 'FAIL P54: under a ceiling of 1600.5 the ceiling reads %', got;
   END IF;
-  -- 40,000 km in a day, judged today, when the malformed ceiling is in
-  -- force: written, since it stands the climb checks down as an absent one
-  -- does.
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (t2, md5('t2veh1')::uuid, u - 1, 100000, 'LOGBOOK');
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)

@@ -14,7 +14,6 @@ describe("SeverityBadge", () => {
     );
     expect(screen.getByTestId("critical")).toHaveTextContent(/^Critical 4$/);
     expect(screen.getByTestId("critical")).toHaveClass("tr-badge--critical");
-    // U55: a displayed number groups its thousands with a comma.
     expect(screen.getByTestId("warning")).toHaveTextContent(/^Warning 1,200$/);
     expect(screen.getByTestId("warning")).toHaveClass("tr-badge--warn");
     expect(screen.getByTestId("info")).toHaveTextContent(/^Info 0$/);
@@ -35,7 +34,6 @@ describe("SeverityBadge", () => {
     for (const svg of glyphs) expect(svg).toHaveAttribute("aria-hidden", "true");
   });
 
-  // TYRE-270: the words are vocabulary.ts's, so the badge brings none.
   it("says the caller's word and no word of its own", () => {
     render(<SeverityBadge severity="critical" label="Urgent" count={2} size="md" />);
     expect(screen.getByText("Urgent")).toHaveClass("tr-badge--md");

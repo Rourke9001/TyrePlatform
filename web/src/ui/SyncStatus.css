@@ -1,7 +1,3 @@
-/* The outbox chip, a glyph dot per state and the words beside it. Waiting
-   and failed fill the dot in warn and critical, so a held inspection is
-   seen at a glance (ADR-0009). */
-
 .tr-sync {
   display: inline-flex;
   align-items: center;
@@ -19,7 +15,6 @@
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-/* NFR-USE-004: as a button the chip is a target, so it takes the floor. */
 button.tr-sync {
   min-height: var(--target-min);
   cursor: pointer;

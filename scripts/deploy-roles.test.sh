@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Cases for scripts/deploy-roles.sh (TYRE-438; section 4.1 of
-# docs/superpowers/specs/2026-11-19-deploy-role-check-and-identity-hardening-design.md).
-# A stub az on PATH answers each role assignment listing from a table the way
-# ARM's documented filters do, so the negative control grants nothing. It
-# records any call the check must never make (--assignee, a secret, a write),
-# and a case with a recorded call fails whatever its exit.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/deploy-roles.sh"
@@ -140,8 +134,6 @@ chmod +x "$work/bin/az"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
 
-# A stub on a folder Git Bash cannot search is skipped and the real az runs
-# (docs/lessons.md, 2026-11-11).
 [ "$(command -v az)" = "$work/bin/az" ] \
   || { echo "FAIL: az on PATH is '$(command -v az)', not the stub, so no case can run"; exit 1; }
 command -v jq >/dev/null || { echo "FAIL: jq is not on PATH, and deploy-roles.sh parses every listing with it"; exit 1; }
@@ -162,7 +154,7 @@ MG=/providers/Microsoft.Management/managementGroups/mg-tyre
 ACR="/subscriptions/$SUB/resourceGroups/rg-tyre-staging/providers/Microsoft.ContainerRegistry/registries/crtyrestaging"
 export STUB_SUB=$SUB STUB_API_PID=$API STUB_DEPLOY_PID=$DEPLOY STUB_RBAC=true
 
-base() { # ENV: the clean table for one environment
+base() {
   local e=$1
   RG="/subscriptions/$SUB/resourceGroups/rg-tyre-$e"
   KV="$RG/providers/Microsoft.KeyVault/vaults/kv-tyre-$e"
@@ -189,7 +181,7 @@ drop() {
 member() { printf '%s|%s\n' "$1" "$2" >>"$work/groups"; }
 
 fails=0
-case_run() { # LABEL WANT TARGET [TEXT]; WANT is pass, notice, rule1 to rule5 or usage
+case_run() {
   local label=$1 want=$2 target=$3 text=${4:-} out got wexit why="" line n=""
   local has_rule=0 other_err=0 any_err=0 any_notice=0 text_notice=0
   : >"$work/trap"
@@ -262,8 +254,6 @@ base staging; STUB_NULLNEXT=1 case_run "nextLink null passes" pass staging
 base staging; STUB_PAGED=offarm case_run "a nextLink off ARM" rule5 staging
 base staging; STUB_BODY=novalue case_run "a listing with no value array" rule5 staging
 base staging; STUB_BODY=notjson case_run "a listing that is not JSON" rule5 staging
-# az rest exits 0 on a 200 with no body, and jq reads zero documents as zero
-# rows, so a page that is not exactly one document fails on rule 5.
 base staging; member "$GROUP" "$API"; add x "$KVSU" "$KV" "$GROUP" Group
 STUB_BODY=empty STUB_BODY_KIND=reach case_run "an empty Reach body over a group's role on the vault" rule5 staging
 base staging; member "$GROUP" "$API"; add x "$BLOB" "$ST" "$GROUP" Group
@@ -278,8 +268,6 @@ base staging; add x "$KVSU" "$KV" "$API" ServicePrincipal; STUB_LOWER=1 case_run
 base staging; case_run "no target" usage ""
 base staging; case_run "an unknown target" usage production
 
-# The trap itself: a stub that let these through would make every case above
-# blind to the calls they stand for.
 : >"$work/trap"
 az role assignment list --assignee x >/dev/null 2>&1
 az keyvault secret show --vault-name kv-tyre-staging -n psql-admin-password >/dev/null 2>&1
@@ -291,11 +279,7 @@ else
   echo "FAIL: the stub recorded ${#trapped[@]} of the 3 calls it must refuse"; fails=$((fails + 1))
 fi
 
-
-# The deploy role's four lists, pinned (TYRE-434, ADR-0028, spec 5.3). A
-# start can reach the job's secrets, so any gain beyond jobs/start, a data
-# action above all, must fail here.
-role_lists() { # BICEP: one "<list> <entry>" per line, sorted
+role_lists() {
   awk '
     /^resource deployRole / { inrole = 1 }
     inrole && /^}/ { inrole = 0 }
@@ -347,9 +331,6 @@ for planted in plus minus data; do
   fi
 done
 
-# The API's app carrying the migrate identity would hand it the admin
-# password (rule 1, TYRE-434), and deploy-roles.sh judges only the API
-# identity's roles, so each template names only its own identity and vault.
 names_no_migrate() { [ -f "$1" ] && [ "$(grep -c 'id-tyre-migrate' "$1")" -eq 0 ]; }
 if names_no_migrate "$here_root/infra/app.bicep"; then
   echo "ok: the API's template names no migrate identity"

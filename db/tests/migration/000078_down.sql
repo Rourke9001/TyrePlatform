@@ -1,9 +1,3 @@
--- The data half of 000078's down, read as postgres at 77 after it
--- (TYRE-190 F10, scripts/provision-tenant.test.sh step 17): the backfilled
--- default is gone, and a tenant's own row stays. A tenant that wrote its own
--- row after the default keeps both, since the up skips a tenant that holds
--- the key and 000069 admits a -infinity row only as a key's first, so a
--- deleted baseline would never come back.
 DO $$
 DECLARE got text;
 BEGIN

@@ -41,14 +41,12 @@ describe("severityLabel", () => {
     expect(severityLabel("SEVERE")).toBe("SEVERE");
   });
 
-  // The tiles and the exceptions filter list the severities in one order.
   it("lists the severities most urgent first, each in words", () => {
     expect(SEVERITY_CODES).toEqual(["CRITICAL", "WARNING", "INFO"]);
     expect(SEVERITY_CODES.map(severityLabel)).toEqual(["Critical", "Warning", "Info"]);
   });
 });
 
-// U18, U48: the page names the clock each figure is judged at, once.
 describe("judgedAtLabel", () => {
   it("names the six clocks and passes an unknown code through", () => {
     expect(judgedAtLabel("SUBMITTED_AT")).toBe("as inspected");
@@ -61,7 +59,6 @@ describe("judgedAtLabel", () => {
   });
 });
 
-// U32, U44: absence is a wire code with one wording, never inferred.
 describe("unavailableLabel", () => {
   it("tells a depot-filtered reader to clear the filter and a depot actor that it is not there yet", () => {
     expect(unavailableLabel("TENANT_ONLY", true)).toBe(
@@ -78,7 +75,6 @@ describe("unavailableLabel", () => {
   });
 });
 
-// U29: AUDIT is the umbrella for "measured outside an inspection".
 describe("treadSourceLabel and basisLabel", () => {
   it("say what each source is in words and pass an unknown code through", () => {
     expect(treadSourceLabel("READING")).toBe("inspection reading");
@@ -91,8 +87,6 @@ describe("treadSourceLabel and basisLabel", () => {
   });
 });
 
-// CR-012: a distance never stands without its source, so an unknown one is
-// passed through rather than dropped.
 describe("distanceSourceLabel", () => {
   it("says where each distance came from and passes an unknown source through", () => {
     expect(distanceSourceLabel("MEASURED")).toBe("Measured");
@@ -102,8 +96,6 @@ describe("distanceSourceLabel", () => {
   });
 });
 
-// FR-IMP-015: where an odometer reading came from, in the words SQL's
-// app.odometer_reading_words writes in TY037's refusals.
 describe("odometerSourceLabel", () => {
   it("says where each reading came from and passes an unknown source through", () => {
     expect(odometerSourceLabel("INSPECTION")).toBe("from an inspection");
@@ -118,7 +110,6 @@ describe("odometerSourceLabel", () => {
   });
 });
 
-// U40: the band's words come from its bounds, never from bandLabel.
 describe("bandRangeLabel", () => {
   it("reads a half-open band from its bounds and the last band as open", () => {
     expect(bandRangeLabel(0, 5)).toBe("0 to under 5 mm");
@@ -128,8 +119,6 @@ describe("bandRangeLabel", () => {
   });
 });
 
-// TYRE-271: every identifier the API can send has words, and none of them
-// is the identifier itself.
 describe("inflationBandLabel", () => {
   it("names every band the database defines, in words", () => {
     expect(INFLATION_BAND_KEYS.map(inflationBandLabel)).toEqual([
@@ -149,9 +138,6 @@ describe("inflationBandLabel", () => {
   });
 });
 
-// U48, NFR-PRO-002: an absence the wire sends as null has one rendering,
-// and none of them reads as a zero.
-// TYRE-243 D9: a record's state is a word, never colour alone (NFR-USE-009).
 describe("exceptionStateLabel", () => {
   it("words each state and passes an unknown code through", () => {
     expect(
@@ -214,14 +200,11 @@ describe("absenceLabel", () => {
 });
 
 describe("basisLabel", () => {
-  // U36: an unvalued casing reads in the Money rule's own words.
   it("names the register's UNVALUED basis the way the money column does", () => {
     expect(basisLabel("UNVALUED")).toBe("not valued");
   });
 });
 
-// U48: where an exception sits on its unit, from the wire's subject type
-// and position codes.
 describe("subjectPositionLabel", () => {
   it("names a whole unit, a pair, a position, a spare and an unknown place", () => {
     expect(subjectPositionLabel("VEHICLE", null, null, false)).toBe("whole unit");
@@ -232,8 +215,6 @@ describe("subjectPositionLabel", () => {
   });
 });
 
-// TYRE-325: a manager reads each warning the driver saw, in words, and none
-// calls a tyre legal or roadworthy (CR-010).
 describe("inspectionWarningLabel", () => {
   const written = [
     "FR-INS-031a",
@@ -393,8 +374,6 @@ describe("tyreStatusLabel", () => {
   });
 });
 
-// TYRE-448 (spec D6): the tyre report, the ask, an owed photograph and the
-// damage type in a manager's words.
 describe("the capture slice's office words", () => {
   it("names the tyre report and the photograph ask", () => {
     expect(inspectionWarningLabel("FR-INS-027")).toBe("Not the tyre the driver expected");

@@ -1,9 +1,3 @@
--- What 000073 changes in the catalogue, one sorted line per fact, read as
--- postgres with -At (TYRE-292, scripts/provision-tenant.test.sh step 17).
--- Read at 72 before the up and again after the down, the two must match. A
--- fact with no row prints absent, so a dropped object shows in the diff.
--- The stand-in holds no tyres, so the view is read by its definition and the
--- function by a call on the seeded bands (spec D6).
 SELECT line FROM (
   SELECT format('view app.v_estate_valuation %s', COALESCE((
            SELECT format('options=%s def=%s acl=%s group_level=%s', c.reloptions, md5(pg_get_viewdef(c.oid)),

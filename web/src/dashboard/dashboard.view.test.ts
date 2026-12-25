@@ -4,8 +4,6 @@ import type { Money } from "../api/money";
 import { dashboardBody, spareRow, withSentinelBandLabels } from "../test/fixtures";
 import { dashboardLede, heroView, panelsView, spareRows, tilesView } from "./dashboard.view";
 
-// The view takes the tenant's formatters as arguments (rule 6); these mark
-// what reached them, so a test reads which instant or date was formatted.
 const instant = (at: string) => `I(${at})`;
 const date = (at: string) => `D(${at})`;
 
@@ -19,7 +17,6 @@ const emptyClass = {
 };
 
 describe("dashboardLede", () => {
-  // U17, rule 6: one as-at instant with the tenant's zone named once.
   it("names the as-at instant and the zone", () => {
     expect(dashboardLede(dashboardBody(), "Africa/Johannesburg", instant)).toBe(
       "As at I(2026-09-22T07:10:45.563568Z), Africa/Johannesburg",
@@ -32,7 +29,6 @@ describe("dashboardLede", () => {
     );
   });
 
-  // U42, U55: a depot-scoped reader is told how many depots, singular for one.
   it("counts a depot-scoped reader's depots", () => {
     const one = dashboardBody({ scope: { level: "DEPOTS", depotCount: 1, depot: null } });
     const three = dashboardBody({ scope: { level: "DEPOTS", depotCount: 3, depot: null } });
@@ -42,8 +38,6 @@ describe("dashboardLede", () => {
 });
 
 describe("heroView", () => {
-  // Rule 2: the figure is the wire string, handed on untouched for the
-  // screen to format; U36 and U44 decide its absence from what travels with it.
   it("hands the running figure on as the wire string, with the set it sums", () => {
     const hero = heroView(dashboardBody());
     expect(hero.figure.value).toBe("16537.50");
@@ -60,7 +54,6 @@ describe("heroView", () => {
     ]);
   });
 
-  // U18: the count behind the figure is the register's, not the class's.
   it("counts the running tyres from below-threshold", () => {
     const hero = heroView(
       dashboardBody({ belowThreshold: { judgedAt: "TODAY", running: 1, spare: 0 } }),
@@ -87,7 +80,6 @@ describe("heroView", () => {
     });
   });
 
-  // U36, U44: an empty spare class is its absence, unless money is hidden.
   it("names an empty spare class, and Hidden still wins over it", () => {
     const valueAtRisk = { judgedAt: "TODAY", running: emptyClass, spare: emptyClass };
     expect(heroView(dashboardBody({ valueAtRisk })).spare).toEqual({
@@ -100,8 +92,6 @@ describe("heroView", () => {
     });
   });
 
-  // D7: /at-risk is gated on ViewValuation, so a reader without money is
-  // offered no link to a refusal; a depot view's link keeps the depot (U17).
   it("links to the at-risk list only when money is visible", () => {
     expect(heroView(dashboardBody(), "d1").link).toEqual({
       to: "/at-risk?depot=d1",
@@ -110,8 +100,6 @@ describe("heroView", () => {
     expect(heroView(dashboardBody({ moneyVisible: false })).link).toBeUndefined();
   });
 
-  // The figure is coloured only when it is a sum at risk: Hidden and None
-  // at risk are words, not a problem.
   it("marks the figure critical only for a valued sum at risk", () => {
     expect(heroView(dashboardBody()).tone).toBe("critical");
     expect(heroView(dashboardBody({ moneyVisible: false })).tone).toBe("default");
@@ -123,7 +111,6 @@ describe("heroView", () => {
 });
 
 describe("tilesView", () => {
-  // FR-DSH-002, U27: tread and casing each carry their own split and count.
   it("gives tread and casing their own figure, unvalued count and split", () => {
     const { estate } = tilesView(dashboardBody());
     expect(estate.judged).toBe("today");
@@ -152,7 +139,6 @@ describe("tilesView", () => {
     });
   });
 
-  // U44, 000049: a partial total discloses both sides' unvalued counts.
   it("discloses a partial total's unvalued counts", () => {
     const base = dashboardBody().estate;
     const { estate } = tilesView(
@@ -163,7 +149,6 @@ describe("tilesView", () => {
     });
   });
 
-  // U44: an empty estate's line is its absence alone; Hidden wins over it.
   it("names an empty estate, unless money is hidden", () => {
     const base = dashboardBody().estate;
     const empty = { ...base, tyreCount: 0, totalValue: null };
@@ -188,8 +173,6 @@ describe("tilesView", () => {
     ]);
   });
 
-  // A code the vocabulary does not know is still listed, after the known
-  // ones, in its own spelling.
   it("lists an unknown severity after the known ones", () => {
     const base = dashboardBody().exceptions;
     const { exceptions } = tilesView(
@@ -198,7 +181,6 @@ describe("tilesView", () => {
     expect(exceptions.severities.map((s) => s.text)).toEqual(["Critical 3", "Info 1", "NOTICE 2"]);
   });
 
-  // U17: every list link off a depot view carries the depot.
   it("carries the depot onto every list link", () => {
     const { exceptions, below } = tilesView(dashboardBody(), "d1");
     expect(exceptions.link.to).toBe("/exceptions?depot=d1");
@@ -220,7 +202,6 @@ describe("tilesView", () => {
     expect(quiet.below.tone).toBe("default");
   });
 
-  // FR-DSH-005, 006; FR-EXC-027, 029: each tile reads its own field.
   it("gives each unit tile its own field and the panel its clock", () => {
     const { units } = tilesView(
       dashboardBody({
@@ -252,7 +233,6 @@ describe("tilesView", () => {
     });
   });
 
-  // U17: /fleet/rigs cannot narrow to a depot, so a depot view has no link.
   it("offers the rigs link only when no depot is chosen", () => {
     expect(tilesView(dashboardBody(), "d1").units.rigs.link).toBeUndefined();
     const quiet = tilesView(dashboardBody()).units;
@@ -262,7 +242,6 @@ describe("tilesView", () => {
 });
 
 describe("panelsView", () => {
-  // U52, rule 6: the server's two dates, through the tenant's calendar.
   it("names the configured window, or a chosen period by its dates", () => {
     expect(panelsView(dashboardBody(), undefined, false, date).inflation).toMatchObject({
       judged: "for the period",
@@ -278,7 +257,6 @@ describe("panelsView", () => {
     );
   });
 
-  // U32, U44: TENANT_ONLY has two wordings, by who asked.
   it("words an unavailable panel by whether the reader filtered", () => {
     const body = dashboardBody({
       inflationCompliance: {
@@ -298,8 +276,6 @@ describe("panelsView", () => {
     );
   });
 
-  // U86, TYRE-271: each band named in words, each column its own field,
-  // and a null share named rather than 0%.
   it("words each inflation band and names a null share", () => {
     const base = dashboardBody().inflationCompliance;
     const { rows } = panelsView(
@@ -348,8 +324,6 @@ describe("panelsView", () => {
     ]);
   });
 
-  // FR-DSH-008, U40: the bands are labelled from their bounds, never from
-  // bandLabel, and the wire's share passes through for the chart to round.
   it("labels the tread bands from their bounds", () => {
     const { tread } = panelsView(withSentinelBandLabels(dashboardBody()), undefined, false, date);
     expect(tread.judged).toBe("today");
@@ -364,7 +338,6 @@ describe("panelsView", () => {
     expect(bands[0]).toEqual({ label: "0 to under 5 mm", count: 10, pctOfGroup: 37.04 });
   });
 
-  // FR-DSH-009; rule 5: a null horizon is a configuration absence.
   it("reads the forecast from its own fields, absences in words", () => {
     expect(panelsView(dashboardBody(), undefined, false, date).forecast).toEqual({
       value: "10",
@@ -387,15 +360,12 @@ describe("panelsView", () => {
     });
   });
 
-  // dashboard.go sends a null count only with its reason; one without is a
-  // server defect, named unknown.
   it("names a null forecast with no reason as unknown", () => {
     const base = dashboardBody().removalForecast;
     const body = dashboardBody({ removalForecast: { ...base, dueCount: null } });
     expect(panelsView(body, undefined, false, date).forecast.value).toBe("unknown");
   });
 
-  // FR-DSH-016: the tile names FR-EXC-035, the rule its count answers to.
   it("reads irregular wear against the configured spread, linked to its rule", () => {
     expect(panelsView(dashboardBody(), "d1", false, date).wear).toEqual({
       value: "5",
@@ -414,8 +384,6 @@ describe("panelsView", () => {
 });
 
 describe("spareRows", () => {
-  // FR-RPT-041, FR-TYR-017: the day a spare was measured with its age, on
-  // the tenant's calendar; every null named, never 0.
   it("writes each spare's cells, absences named", () => {
     const rows = spareRows(
       [
@@ -453,7 +421,6 @@ describe("spareRows", () => {
   });
 });
 
-// Rule 2 at the seam: no figure the view hands on is a reformatted string.
 describe("money through the view", () => {
   it("never rewrites a wire money string", () => {
     const odd = "1234567.5" as Money;

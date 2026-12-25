@@ -5,18 +5,13 @@ import { Icon, type IconGlyph } from "./Icon";
 import { AlertIcon } from "./icons/Alert";
 import { CheckIcon } from "./icons/Check";
 
-// Icon.tsx as text, to read what it imports.
 const iconSource = Object.values(
   import.meta.glob<string>("./Icon.tsx", { query: "?raw", import: "default", eager: true }),
 )[0];
 
-// Every glyph module, so a module that renders nothing or more than one
-// component is caught here rather than on a screen.
 const glyphs = import.meta.glob<Record<string, IconGlyph>>("./icons/*.tsx", { eager: true });
 
 describe("Icon", () => {
-  // TYRE-447: Icon takes a glyph component, never a name, so a route's
-  // bundle carries only the glyphs it imports.
   it("Icon renders only the icon imported", () => {
     const { container } = render(<Icon icon={CheckIcon} />);
     const svg = container.querySelector("svg");
@@ -50,8 +45,6 @@ describe("Icon", () => {
     expect(svg).toHaveClass("tr-icon");
   });
 
-  // The Icon suffix keeps a glyph clear of a screen's own names, such as
-  // react-router's Link (TYRE-447).
   it("has 42 glyph modules, each exporting one component named for its file plus Icon", () => {
     const entries = Object.entries(glyphs);
     expect(entries).toHaveLength(42);

@@ -37,7 +37,6 @@ func TestALineWrittenInARequestCarriesItsID(t *testing.T) {
 	require.Equal(t, "c", got[1]["component"])
 }
 
-// Check 7: startup and the daily job have no request.
 func TestALineWithNoRequestCarriesNoID(t *testing.T) {
 	var buf bytes.Buffer
 	logger := reqlog.NewJSONLogger(&buf)
@@ -58,8 +57,6 @@ func TestIDReadsBackWhatWithIDSet(t *testing.T) {
 	require.False(t, ok)
 }
 
-// The alert counts this value (infra/platform.bicep); the lint holds the
-// query to the constant and this holds the constant to slog.
 func TestAnErrorLineCarriesTheLevelTheAlertCounts(t *testing.T) {
 	var buf bytes.Buffer
 	logger := reqlog.NewJSONLogger(&buf)

@@ -27,22 +27,13 @@ const GLYPH: Record<Condition, IconGlyph> = {
 };
 
 export interface TyreTileProps extends Omit<HTMLAttributes<HTMLElement>, "children" | "onClick"> {
-  // The position's number as the caller shows it: capture's rig-wide number
-  // or "S", the vehicle screen's per-unit code (BR-VEH-001, FR-VEH-034).
   numberText: string;
-  // Caller-formatted: the governing tread with its unit, or a dash. The
-  // tile formats nothing (FR-CFG-021).
   valueText?: string;
-  // NFR-USE-009: the state in words, so colour never carries it alone.
   badgeText?: string;
-  // Absent is neutral: the vehicle screen's wire carries no condition.
   condition?: Condition;
-  // The tile's whole name. Without it the tile's words are its name.
   ariaLabel?: string;
   selected?: boolean;
-  // The position open in the sheet, ringed without making the tile a toggle.
   active?: boolean;
-  // No tyre is fitted here: drawn, never tapped.
   empty?: boolean;
   onClick?: () => void;
 }
@@ -61,8 +52,6 @@ export function TyreTile({
   ...rest
 }: TyreTileProps) {
   const tone = empty ? "empty" : condition ? TONE[condition] : "neutral";
-  // Each attribute written after the spread falls back to the caller's own,
-  // so an absent prop never erases a passed-through aria-label or role.
   const name = ariaLabel ?? rest["aria-label"];
   const hidden = name ? true : undefined;
   const content = (

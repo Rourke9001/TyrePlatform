@@ -8,23 +8,14 @@ import "./Metric.css";
 
 export interface MetricProps extends Omit<HTMLAttributes<HTMLElement>, "children"> {
   label: ReactNode;
-  // The figure, already formatted: money through formatMoney, counts
-  // through formatCount (rule 2, U55).
   value: ReactNode;
   unit?: ReactNode;
   icon?: ReactNode;
-  // Colours the figure, only when the figure itself is the problem; the
-  // label and detail carry it in words (NFR-USE-009).
   tone?: "default" | "critical" | "warning" | "ok";
-  // What the figure counts or is made of. A div, so it may hold a list.
   detail?: ReactNode;
   size?: "md" | "hero";
-  // The label nests under the heading the tile sits beneath.
   headingLevel?: 2 | 3;
-  // Its own link, in the caller's words, so the tile never becomes one
-  // anchor with every figure in its name.
   link?: { to: string; label: string };
-  // A chart, a split or the clock it is judged at, under the detail.
   children?: ReactNode;
 }
 

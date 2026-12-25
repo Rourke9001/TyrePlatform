@@ -17,16 +17,10 @@ import {
 import { ApiError } from "./client";
 import { respond, tyreHistoryRecord } from "../test/fixtures";
 
-// setTyreCost and disposeTyre answer 204 (tyres.go): a body would violate the
-// Response spec for that status, so the no-content success case gets its own
-// constructor rather than reusing respond().
 function respondNoContent(): Response {
   return new Response(null, { status: 204 });
 }
 
-// A POST body is a string per RequestInit#body; a guard that throws (rather
-// than a cast) keeps this from vacuously passing
-// against a Blob/FormData/URLSearchParams body.
 function jsonBody(init: RequestInit | undefined): unknown {
   if (typeof init?.body !== "string") throw new Error("expected a JSON string body");
   return JSON.parse(init.body);
@@ -117,8 +111,6 @@ describe("the tyre register API module", () => {
     });
   });
 
-  // TYRE-99: one tyre or every pending tyre on a receipt, each answering the
-  // tyres the function marked.
   describe("markTyreCode and markReceiptCodes", () => {
     it("posts one tyre's marking with its day and unwraps the marked tyres", async () => {
       vi.mocked(fetch).mockResolvedValue(
@@ -265,10 +257,6 @@ describe("the tyre register API module", () => {
       expect(result).toEqual({ retreadJobId: "rj1" });
     });
 
-    // A body with no retreadJobId key at all (the shape dispatchTyreResponse's
-    // omitempty produces for the breakdown-supplier branch) round-trips as
-    // undefined here, not null. This is a client-side parsing check, not a
-    // pin on the server's own wire format.
     it("omits retreadJobId when the destination opens no job", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(201, {}));
 
@@ -345,10 +333,6 @@ describe("the tyre register API module", () => {
     });
   });
 
-  // app.dispose_tyre (000031) is the authority; this asserts the client's
-  // menu matches it state by state, so a screen never offers a disposal the
-  // write refuses every time. AT_BREAKDOWN_SUPPLIER stands for every other
-  // member of app.tyre_state: none of them disposes directly.
   describe("disposalsFor", () => {
     const labels = (state: string) => disposalsFor(state).map((d) => d.value);
 

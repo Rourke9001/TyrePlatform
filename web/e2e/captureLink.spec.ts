@@ -14,17 +14,12 @@ import {
   type AxleConfiguration,
 } from "./sandbox";
 
-// A capture link with no usable task (TYRE-491, U245), judged at phone size:
-// the ticket asks for the choice screen on both phones. Sandbox Fleet only
-// (TYRE-80). Serial for load, as auth.spec.ts says.
 test.describe.configure({ mode: "serial" });
 
 const RUN = Date.now().toString().slice(-6);
 const NOTHING_DUE =
   "Nothing is due on this vehicle for you. An inspection starts from a task on My inspections.";
 const PICK = "More than one inspection is due on this vehicle. Choose the one to start.";
-// A literal day no run reaches, so no tenant date comes from the browser
-// clock (docs/lessons.md, 2026-09-03).
 const LATER = "2099-12-30";
 
 interface Unit {
@@ -33,8 +28,6 @@ interface Unit {
   taskIds: string[];
 }
 
-// One unit per test, named for the project too, so the two phones never share
-// a fleet number (DR-003). Setup goes through page.request as the controller.
 async function unitWithTasks(
   page: Page,
   label: string,
@@ -115,7 +108,6 @@ test.describe("a capture link with no task (U245)", () => {
       driverUserId: driver.id,
       addTrailers: [],
     });
-    // The premise: the driver holds the unit through the trip and has no task.
     const headers = { "X-Tenant-ID": TENANT, "X-User-ID": driver.id };
     const vehicles = (await apiGet(page, "/api/my/vehicles", headers)) as { id: string }[];
     expect(vehicles.map((v) => v.id)).toContain(unit.id);

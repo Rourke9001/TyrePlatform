@@ -16,11 +16,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// plantRigUnit adds one free unit of the given kind, on an axle configuration
-// of its own. Members of a rig need not share one. 000011 dropped
-// app.combination.configuration_id because a rig's shape is derived from its
-// members, so giving each unit its own keeps the helper independent of the
-// order its callers plant in.
 func plantRigUnit(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, kind string) uuid.UUID {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
@@ -41,14 +36,6 @@ func plantRigUnit(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID u
 	return vehicleID
 }
 
-// plantRigUnits is plantCaptureFixture's first half and deliberately no more:
-// a tenant and one FREE horse/trailer pair, with no combination. The capture
-// fixture plants an open rig of its own, and INV-4 (000037's
-// combination_member_in_order) would then refuse every rig these tests set.
-// Nothing the capture context reads beyond the unit row is planted either:
-// app.config_for and app.removal_threshold_mm_for answer NULL for a tenant
-// that has configured nothing, which is a 200 carrying nulls rather than a
-// failure, and no test here reads a position.
 func plantRigUnits(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) (uuid.UUID, uuid.UUID, uuid.UUID) {
 	t.Helper()
 	tenantID, _ := plantTenant(t, ctx, admin, label)
@@ -73,7 +60,6 @@ func countCombinations(t *testing.T, ctx context.Context, admin *pgx.Conn, tenan
 	return n
 }
 
-// rigBody is the wire shape D3 pins, as a test reads it.
 type rigBody struct {
 	ID                string  `json:"id"`
 	MotiveVehicleID   string  `json:"motiveVehicleId"`
@@ -89,10 +75,6 @@ type rigBody struct {
 	} `json:"members"`
 }
 
-// TYRE-72's DoD, end to end at the API: the controller sets the rig, and the
-// driver on the horse's trip is offered it in the capture context. The
-// capture read is the proof that matters. A rig the driver's screen cannot
-// see is a rig that was never set, whatever the POST answered.
 func TestCreateCombinationIsOfferedToTheDriver(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -111,8 +93,6 @@ func TestCreateCombinationIsOfferedToTheDriver(t *testing.T) {
 	require.Equal(t, horseID.String(), rig.MotiveVehicleID)
 	require.Equal(t, fleetNumberOf(t, ctx, admin, horseID), rig.MotiveFleetNumber)
 	require.Len(t, rig.Members, 2)
-	// U7: the motive unit is member 1, and the towed units follow in the
-	// order they were given.
 	require.Equal(t, horseID.String(), rig.Members[0].VehicleID)
 	require.Equal(t, 1, rig.Members[0].Sequence)
 	require.Nil(t, rig.Members[0].Descriptor)
@@ -150,8 +130,6 @@ func TestCreateCombinationIsOfferedToTheDriver(t *testing.T) {
 	require.Nil(t, captured.Combination, "an ended rig is still offered to the driver")
 }
 
-// U2: rig reads gate on ViewFleet and rig writes on ManageAssignments, so a
-// TECHNICIAN reads and does not write, and a DRIVER does neither.
 func TestCombinationCapabilities(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -173,11 +151,6 @@ func TestCombinationCapabilities(t *testing.T) {
 	rec = get(t, h, "/api/combinations", tenantID.String(), driver.String())
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 
-	// TYRE-180 F5: the second rig write carries the same require(a,
-	// auth.ManageAssignments) gate as the create above. The gate runs before
-	// app.end_combination resolves the rig id, so a well-formed but
-	// nonexistent id meets it rather than the 422 TY012 "no such rig in this
-	// fleet" TestEndCombinationRefusals pins for a caller who holds the gate.
 	endPath := "/api/combinations/" + uuid.NewString() + "/end"
 	rec = post(t, h, endPath, tenantID.String(), technician.String(), `{}`)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
@@ -192,9 +165,6 @@ func TestCombinationCapabilities(t *testing.T) {
 	require.Equal(t, "forbidden", driverRefusal.Code)
 }
 
-// A TY017 raised by app.create_combination reaches the wire verbatim
-// (ADR-0012's TY-class rule): the message names the fleet number the
-// controller typed, which no Go constant could state.
 func TestCombinationRefusalIsForwarded(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -216,8 +186,6 @@ func TestCombinationRefusalIsForwarded(t *testing.T) {
 	require.Equal(t, 0, countCombinations(t, ctx, admin, tenantID))
 }
 
-// Shape is refused in Go before a transaction opens (ADR-0013 decision 5),
-// and the message names the request field so a form can point at it.
 func TestCombinationShapeRefusals(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -260,8 +228,6 @@ func TestCombinationShapeRefusals(t *testing.T) {
 		})
 	}
 
-	// A path id that does not even parse is a malformed request, not an
-	// invalid submission, pathID's 400, as every id-carrying route answers.
 	rec := post(t, h, "/api/combinations/not-a-uuid/end", tenantID.String(), controller.String(), `{}`)
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	var ref refusalBody
@@ -271,10 +237,6 @@ func TestCombinationShapeRefusals(t *testing.T) {
 	require.Equal(t, 0, countCombinations(t, ctx, admin, tenantID))
 }
 
-// U10: an empty towed array is valid shape (ADR-0013 decision 5). FR-VEH-030
-// permits a rig with nothing towed, but app.create_combination declines it,
-// and this pins that the refusal genuinely reaches SQL rather than being
-// caught, uncredited, by some earlier Go check.
 func TestCombinationEmptyTowedIsRefusedBySQL(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -292,18 +254,9 @@ func TestCombinationEmptyTowedIsRefusedBySQL(t *testing.T) {
 	require.Equal(t, 0, countCombinations(t, ctx, admin, tenantID))
 }
 
-// TYRE-208 F6: app.end_combination_at's four refusals (000044), one row
-// each. The malformed-path-id case in TestCombinationShapeRefusals above
-// stays there: pathID's 400 is a different rule from these, which are all
-// SQL-level. The message assertions use Contains, not Equal: TY017's two
-// date-naming messages interpolate a timestamptz whose text form this test
-// does not reproduce.
 func TestEndCombinationRefusals(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		// rig plants whatever fixture this case needs, through the API where
-		// a case needs a genuine prior state (already ended), and returns
-		// the rig id to end and the endedOn to send.
+		name        string
 		rig         func(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Handler, tenantID uuid.UUID, controller uuid.UUID) (rigID, endedOn string)
 		wantCode    string
 		wantMessage string
@@ -362,9 +315,6 @@ func TestEndCombinationRefusals(t *testing.T) {
 				require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 				var rig rigBody
 				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &rig))
-				// Fixed far-future literal, never arithmetic on a clock
-				// (lessons 2026-09-03): the point is a date after today,
-				// whenever today happens to be.
 				return rig.ID, "2099-01-01"
 			},
 			wantCode:    "TY017",
@@ -393,17 +343,6 @@ func TestEndCombinationRefusals(t *testing.T) {
 	}
 }
 
-// Both rig writes take their ids from the request and their tenant only from
-// the session, so RLS's USING half is the whole refusal, but the two probes
-// prove it differently. combination_motive_vehicle_id_fkey and
-// combination_member_vehicle_id_fkey are tenant-composite (000004:61-71), so
-// a leak on the CREATE path would still die: on 23503 from that FK (or from
-// created_by's own composite FK, 000017), not TY012, which is why the
-// discriminating assert below is the TY012 code, not merely the 422 status.
-// The END path has no such FK to catch a leak, so it would SUCCEED outright:
-// the control one line later, tenant A performing the identical call,
-// proves each refusal above was tenant-caused and not INV-4 or a kind check
-// answering first.
 func TestCombinationCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -415,8 +354,6 @@ func TestCombinationCrossTenantIsInvisible(t *testing.T) {
 	controllerB := plantUser(t, ctx, admin, tenantB, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	// Tenant A's own rig, set through the API, so what tenant B tries to end
-	// below is a rig that genuinely exists and is genuinely open.
 	rec := post(t, h, "/api/combinations", tenantA.String(), controllerA.String(),
 		fmt.Sprintf(`{"motiveVehicleId":%q,"towed":[{"vehicleId":%q}]}`, coupledHorse, coupledTrailer))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -433,8 +370,6 @@ func TestCombinationCrossTenantIsInvisible(t *testing.T) {
 	require.Equal(t, "no such unit in this fleet", ref.Message)
 	require.Equal(t, 0, countCombinations(t, ctx, admin, tenantB))
 
-	// The control: the identical body succeeds for the units' own tenant, so
-	// the refusal above cannot have come from anything but the tenant.
 	rec = post(t, h, "/api/combinations", tenantA.String(), controllerA.String(), freePair)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
@@ -450,7 +385,6 @@ func TestCombinationCrossTenantIsInvisible(t *testing.T) {
 		`SELECT effective_to IS NULL FROM app.combination WHERE id = $1`, rigA.ID).Scan(&stillOpen))
 	require.True(t, stillOpen, "tenant A's rig was ended by tenant B's request")
 
-	// The same control for the end path.
 	rec = post(t, h, "/api/combinations/"+rigA.ID+"/end", tenantA.String(), controllerA.String(), `{}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
@@ -459,11 +393,6 @@ func TestCombinationCrossTenantIsInvisible(t *testing.T) {
 	require.JSONEq(t, `[]`, rec.Body.String(), "tenant B's rig list carried tenant A's rigs")
 }
 
-// D3: open rigs first, then by start descending, and ?open=true narrows to
-// the open ones. Every date is a fixed literal (lessons 2026-09-03: no clock
-// arithmetic drives a date a tenant-day comparison reads) and the open rig is
-// given the OLDEST effective_from of the three, so a handler that merely
-// sorted by date, rather than open-first, then date, would fail this.
 func TestListCombinationsOrdersOpenFirst(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -526,8 +455,6 @@ func TestListCombinationsOrdersOpenFirst(t *testing.T) {
 	require.Equal(t, olderTrailer.String(), all[2].Members[1].VehicleID)
 }
 
-// plantOpenRig couples towed to motive from an hour ago, raw, for a read or
-// an end under test.
 func plantOpenRig(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, motive uuid.UUID, towed ...uuid.UUID) uuid.UUID {
 	t.Helper()
 	var rig uuid.UUID
@@ -543,8 +470,6 @@ func plantOpenRig(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, 
 	return rig
 }
 
-// U149: a depot manager sees a rig when its motive or any member is in their
-// depots, and then sees it whole, its out-of-depot horse included.
 func TestListCombinationsIsDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -587,9 +512,6 @@ func TestListCombinationsIsDepotScoped(t *testing.T) {
 	require.Contains(t, all, shared.String())
 }
 
-// U146: the rig writes judge depot scope by the rig's motive (FR-AUT-008).
-// Ending a listed rig headed elsewhere is 403, since the register has just
-// shown it; a rig with no member in the manager's depots is 404 (ADR-0011).
 func TestCombinationWritesAreDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -635,7 +557,6 @@ func TestCombinationWritesAreDepotScoped(t *testing.T) {
 	require.Equal(t, "forbidden", decodeRefusal(t, rec.Body.Bytes()).Code)
 	require.True(t, rigIsOpen(t, ctx, admin, shared))
 
-	// The manager's own depot.
 	rec = create(manager, myHorse, myFreeTrailer)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var mine rigBody
@@ -643,7 +564,6 @@ func TestCombinationWritesAreDepotScoped(t *testing.T) {
 	rec = end(manager, uuid.MustParse(mine.ID))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	// The controller's anywhere.
 	require.Equal(t, http.StatusOK, end(controller, shared).Code)
 	rec = create(controller, awayHorse, awayFreeTrailer)
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code,

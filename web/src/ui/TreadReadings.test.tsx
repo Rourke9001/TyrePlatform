@@ -65,9 +65,6 @@ describe("TreadReadings", () => {
     expect(cell(2, 2).textContent).toBe("2–");
   });
 
-  // CR-011: the governing reading is the one the caller names. The fixture's
-  // minimum is in the middle, and a second render names a cell that is not
-  // the minimum, so a component computing its own MIN() fails either way.
   it("TreadReadings marks the governingIndex it is given", () => {
     const readings = ["12", "9", "14"];
     const { rerender } = render(
@@ -116,7 +113,6 @@ describe("TreadReadings", () => {
     expect(pressure).toHaveTextContent("kPa");
     expect(pressure).toHaveTextContent("–");
     expect(pressure).not.toHaveAttribute("data-governing");
-    // IR-UI-013: one row, the pressure after the treads.
     expect(pressure.parentElement).toBe(cell(1).parentElement);
     expect(pressure.parentElement?.lastElementChild).toBe(pressure);
     await user.click(pressure);
@@ -127,7 +123,6 @@ describe("TreadReadings", () => {
     expect(screen.queryByRole("button", { name: "Pressure" })).toBeNull();
   });
 
-  // FR-INS-029a, D-A: a driver sees numbers, never inner or outer.
   it("numbers its cells by default and speaks no side word", () => {
     const { container } = render(
       <TreadReadings
@@ -168,9 +163,6 @@ describe("TreadReadings", () => {
     expect(container).toHaveTextContent("13");
   });
 
-  // U55 groups a 1200 pressure to five glyphs, and the CSS sets a value
-  // marked long at four glyphs' width (TYRE-220). jsdom applies no CSS, so
-  // sheetFit.spec.ts measures the fit.
   it("marks a value of five glyphs long, and none shorter", () => {
     const { container } = render(
       <TreadReadings
@@ -187,7 +179,6 @@ describe("TreadReadings", () => {
     ]);
   });
 
-  // TYRE-491, the owner's answer 2: the box a Next could not leave.
   describe("needsReading", () => {
     it("marks the cell a Next stayed on and says it is empty, in the cell's own name", () => {
       render(

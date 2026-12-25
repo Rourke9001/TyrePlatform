@@ -1,12 +1,3 @@
-/* What the shell adds around Tread's two shells, the route error and the
-   dev bar (TYRE-28, TYRE-242, TYRE-280). Chrome, ConfigFailure and
-   RouteErrorBoundary import it, so each paints on the capture entry's
-   stylesheets alone. Custom properties only. */
-
-/* A sign-out refusal takes a row of its own under the bar, so it neither
-   moves the button nor squeezes the actor line beside it. The live region
-   stays in the tree while empty (auth.css), so only a message takes the
-   row. */
 .tr-driver > .tr-driver__bar {
   flex-wrap: wrap;
 }
@@ -26,8 +17,6 @@
   text-align: end;
 }
 
-/* TYRE-280: what a render error leaves in place of a page, inside the
-   shell. */
 .route-error {
   display: grid;
   gap: var(--space-3);
@@ -35,8 +24,6 @@
   padding: var(--space-6) 0;
 }
 
-/* ConfigFailure renders with no shell around it, so it brings its own
-   gutter. */
 .route-error--page {
   max-width: 28rem;
   padding: var(--space-8) var(--space-4);
@@ -54,14 +41,10 @@
   color: var(--ink);
 }
 
-/* main takes focus only by script, so the ring belongs to the controls in
-   it, not round the whole page. */
 main[tabindex="-1"]:focus {
   outline: none;
 }
 
-/* aria-disabled keeps the busy retry focusable; it looks disabled. Two
-   classes on the button, so it beats Button.css's hover fill. */
 .route-error .tr-btn.tr-btn--secondary[aria-disabled="true"],
 .route-error .tr-btn.tr-btn--primary[aria-disabled="true"] {
   background: var(--surface-muted);
@@ -70,7 +53,6 @@ main[tabindex="-1"]:focus {
   cursor: not-allowed;
 }
 
-/* The dev switchers' home (TYRE-242): after the content, collapsed. */
 .dev-bar {
   margin-top: var(--space-6);
   padding: 0 var(--space-4) var(--space-4);

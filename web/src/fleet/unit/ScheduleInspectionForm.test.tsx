@@ -32,8 +32,6 @@ function task(overrides: Partial<UnitTask> & { id: string }): UnitTask {
   };
 }
 
-// Every read and the write by URL, so the order the panel's reads go out in
-// cannot decide a test.
 function stub(opts: { trip?: UnitTrip; drivers?: () => Response; post?: () => Response } = {}) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestedUrl(input);
@@ -136,9 +134,6 @@ describe("scheduling an inspection", () => {
     );
   });
 
-  // The date renders through the tenant zone (me()'s Africa/Johannesburg),
-  // not the browser's, and the instant straddles the two: 22:30 UTC is the
-  // 4th in UTC and the 5th in the tenant's zone, so a UTC render fails here.
   it("posts the nominee and dueOn when chosen, confirms through the tenant zone, and resets", async () => {
     stub({ post: () => respond(201, task({ id: "t1", dueAt: "2026-09-04T22:30:00Z" })) });
     renderForm();
@@ -149,7 +144,6 @@ describe("scheduling an inspection", () => {
 
     const status = await screen.findByRole("status");
     expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1", dueOn: "2026-09-10" });
-    // en-ZA's short month for September is "Sept", not "Sep" (RigList.test.tsx).
     expect(status).toHaveTextContent("Inspection scheduled for Sandbox Driver, due 05 Sept 2026.");
     expect(screen.getByLabelText(/^driver$/i)).toHaveValue("");
     expect(screen.getByLabelText(/^due$/i)).toHaveValue("");
@@ -161,9 +155,6 @@ describe("scheduling an inspection", () => {
     expect(await screen.findByLabelText(/^due$/i)).toHaveValue("");
   });
 
-  // rule 6: the browser never supplies "today"; an omitted dueOn is what
-  // makes the server resolve the tenant's own day. Only Date is faked,
-  // since faking timers would hang userEvent/TanStack.
   it("takes its today from nowhere, not from the browser clock", async () => {
     vi.useFakeTimers({ now: new Date("2027-03-14"), toFake: ["Date"] });
     try {
@@ -175,8 +166,6 @@ describe("scheduling an inspection", () => {
 
       await screen.findByRole("status");
       expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1" });
-      // The date input separately: its value is a property, not text, so
-      // textContent cannot see a prefilled day.
       expect(screen.getByLabelText(/^due$/i)).toHaveValue("");
       expect(document.body.textContent).not.toContain("2027-03-14");
     } finally {
@@ -185,9 +174,6 @@ describe("scheduling an inspection", () => {
   });
 
   it("speaks a TY018 refusal in role=alert", async () => {
-    // app.create_inspection_task's own wording, verbatim (000038): a TY
-    // message reaches the wire unchanged (ADR-0012), so a paraphrase here
-    // would let the screen pass while showing something nobody ever says.
     stub({
       post: () =>
         respond(422, { code: "TY018", message: "a task is due today or later, never in the past" }),

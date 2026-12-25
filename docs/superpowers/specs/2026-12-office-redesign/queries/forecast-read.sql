@@ -1,7 +1,3 @@
--- How long does "about when will this tyre have to come off" take? (slice 7, one line on the first page. Slice 10, a tyre's panel)
--- The same copy and the same rules as truck-now-read.sql: the app's own role, one fleet, nothing is kept.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < forecast-read.sql
--- 24 December 2026: 1.2 s for the whole fleet, 1.0 s for one truck with two trailers, 10 ms for one tyre.
 \pset footer off
 \set ON_ERROR_STOP on
 BEGIN;

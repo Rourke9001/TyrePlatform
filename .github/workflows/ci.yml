@@ -5,30 +5,18 @@ on:
     branches: [main, develop]
   pull_request:
 
-# A pull_request run executes repo scripts (seed generators, the comment
-# checker, npm lifecycle) against the token it is handed. Read-only is all any
-# job here needs, except the deploy jobs, which grant their own id-token: write
-# for OIDC (TYRE-79). Without this block the run inherits whatever the
-# repository default grants, which is a write token on many settings (TYRE-50).
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A develop run may be deploying staging and a main run production;
-  # cancelling either mid-rollout would strand a half-applied release
-  # (TYRE-79, TYRE-397). Every other ref still cancels.
   cancel-in-progress: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Whether this run may skip the slow jobs: only a pull request into develop
-  # or main whose every file is a document may (TYRE-513, U351). A push to
-  # develop or main runs them all, because staging's deploy tags the commit a
-  # promotion needs.
   changes:
     name: Files this run changes
     runs-on: ubuntu-latest
-    timeout-minutes: 5 # TYRE-513; U351
+    timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
@@ -57,10 +45,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    # A hang inside the tests is a plan chosen on half-refreshed statistics
-    # until shown otherwise. Never re-run it or raise the limit: reproduce it
-    # on copies of the database, with fast autovacuum, and no ANALYZE between.
-    timeout-minutes: 5 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
+    timeout-minutes: 5
     services:
       postgres:
         image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
@@ -73,16 +58,10 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s --health-timeout 3s --health-retries 20
     steps:
-      # Actions are pinned to commit SHAs, not tags (TYRE-50): a tag is a
-      # movable pointer another party can repoint at new code. Renovate bumps
-      # these SHAs; the trailing comment is the human-readable version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: '3.15' }
 
-      # The generators are the single source of truth for the axle
-      # configuration library (.claude/rules/db-seeds.md). The ruff pin here must equal
-      # required-version in db/seeds/ruff.toml (TYRE-163, TYRE-311).
       - name: Python format and lint (db/seeds)
         run: |
           pip install --quiet ruff==0.16.8
@@ -92,9 +71,6 @@ jobs:
       - name: Regenerate seeds
         run: cd db/seeds && python3 gen_seed_configurations.py && python3 gen_seed_fixture.py && python3 gen_seed_volume.py && python3 gen_seed_demo.py
 
-      # The generators are the single source of truth for the axle
-      # configuration library; a byte-stream difference on regeneration is
-      # the drift Appendix I exists to prevent.
       - name: Seeds are deterministic
         run: |
           sha_a=$(sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql)
@@ -102,9 +78,6 @@ jobs:
           sha_b=$(sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql)
           [ "$sha_a" = "$sha_b" ] || { echo "::error::seed generation is not deterministic"; exit 1; }
 
-      # Through the image the deploy's migration job runs, built the way the
-      # deploy builds it, so every PR proves its entry script and copied
-      # migrations before staging pulls one (TYRE-434, ADR-0028).
       - name: Run migrations
         run: |
           docker build -q -f db/migrate.Dockerfile -t tyre-migrate:ci db
@@ -118,8 +91,6 @@ jobs:
           psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/002_seed_configurations.sql
           psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/003_seed_fixture.sql
 
-      # NFR-SEC-005: runs as app_login, not postgres, which would bypass RLS
-      # (db/CLAUDE.md). Check 0 in the suite asserts this.
       - name: Verification suite (as non-superuser)
         env:
           PGURL: postgres://app_login@localhost:5433/tyre
@@ -128,15 +99,10 @@ jobs:
             -c "ALTER ROLE app_login PASSWORD 'ci'"
           PGPASSWORD=ci psql "$PGURL" -v ON_ERROR_STOP=1 -f db/tests/helpers.sql -f db/tests/004_tests.sql
 
-      # A step of its own, after the suite, because it stages as postgres,
-      # which proves nothing about RLS; its probes after SET LOCAL ROLE to
-      # app_login, app_writer or app_job do (db/CLAUDE.md). What it stages and why is
-      # the header of db/tests/005_privileged.sql (TYRE-38, B7 spec U12).
       - name: Privileged negative controls (as postgres)
         run: |
           psql "postgres://postgres:postgres@localhost:5433/tyre" -v ON_ERROR_STOP=1 -f db/tests/helpers.sql -f db/tests/005_privileged.sql
 
-      # make db-provision-test's proof (Makefile), on databases of its own.
       - name: Tenant provisioning and the demonstration load (TYRE-374)
         env:
           PGPASSWORD: postgres
@@ -149,18 +115,14 @@ jobs:
   comments:
     name: Comment style
     runs-on: ubuntu-latest
-    timeout-minutes: 5 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
+    timeout-minutes: 5
     steps:
-      # Two commits: on a pull request HEAD is the merge, and its first
-      # parent is the base the touched comments are judged against.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
       - name: Comment standard regression cases
         run: node scripts/check-comment-style.test.mjs
-      # The same script the edit hook and `make lint` run, so a comment that
-      # slips past both still cannot merge (docs/comments.md).
       - name: Comment standard
         env:
           EVENT: ${{ github.event_name }}
@@ -174,15 +136,11 @@ jobs:
   infra:
     name: Infrastructure and workflows
     runs-on: ubuntu-latest
-    timeout-minutes: 5 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Same targets make lint and make tools-test run, so a template or workflow
-      # that would fail at deploy time fails here first (TYRE-79).
       - name: Bicep and workflow lint
         run: make infra-lint
-      # The Makefile's own list, so a script test added there runs here too
-      # (TYRE-513). -k runs every target and reports each failure.
       - name: Script, hook and workflow cases
         run: make -k tools-test
 
@@ -191,13 +149,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
-    # The store and httpapi tests are integration tests against RLS itself.
-    # A mocked database cannot fail a policy, so this job carries the same
-    # migrated Postgres the database job uses. Seeded, since B7.2 (TYRE-36):
-    # the analytics tests pin the API against the same Appendix E and J
-    # figures the suite pins, which live in the BAC fixture. Everything else
-    # the tests need they still plant in throwaway tenants.
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
@@ -248,8 +200,6 @@ jobs:
           go tool staticcheck -tags devheader ./...
           go build -tags devheader ./...
           go test -tags devheader -race ./...
-      # U103: api/Dockerfile's build stage checks the binary the image ships.
-      # deploy.yml's image build runs the same stage.
       - name: Release binary names no dev header
         run: docker build --target build api
 
@@ -258,22 +208,15 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: web/.nvmrc, cache: npm, cache-dependency-path: web/package-lock.json }
 
-      # TYRE-21: node 22 bundles npm 10.9.9, which predates min-release-age
-      # (11.10.0) and would silently enforce nothing. Pinned, not @latest,
-      # since this is itself a supply-chain concern.
       - name: Pin npm
         run: npm i -g npm@12.0.2
 
-      # Both checks are needed: `npm config get` echoes any key present in
-      # .npmrc whether or not npm understands it, so the value alone proves
-      # only that the file was read; the version comparison proves the gate
-      # is enforced (TYRE-21).
       - name: Release-age gate is active
         run: |
           cd web
@@ -284,21 +227,12 @@ jobs:
             || { echo "::error::npm $have ignores min-release-age; need >= $need"; exit 1; }
           echo "min-release-age=$age enforced by npm $have"
 
-      # TYRE-21: the gate above proves npm would enforce the window; this
-      # proves the lockfile in the tree does, a different claim (full
-      # rationale in scripts/check-release-age.mjs). Runs before install.
       - name: Locked packages are old enough
         run: node scripts/check-release-age.mjs
 
-      # The same commands `make lint` and `make test` run locally, spelled
-      # out rather than delegated to make: the runner has no docker-based Go
-      # toolchain to hand and this job is web-only. No `--if-present` on any of
-      # them. A missing script must fail the build, not pass silently
-      # (TYRE-49).
       - name: Format, lint, typecheck, test, bundle
         run: |
           cd web
-          # As deploy.yml's web-build installs, so this PR proves the build under it (TYRE-438).
           npm ci --ignore-scripts
           npm run format:check
           npm run lint
@@ -314,15 +248,12 @@ jobs:
           node ../scripts/check-dist-sign-in.mjs
           node ../scripts/write-web-config.mjs --self-test
 
-  # Puts each PR's change in the three entry figures in front of the reviewer
-  # (U84, U200). Its own job, so the Frontend job's web/dist is never rebuilt
-  # from another commit (TYRE-474).
   bundle-size:
     name: Capture bundle size
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # TYRE-474; docs/superpowers/specs/2026-11-12-capture-bundle-ceilings-design.md, CI
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -337,10 +268,6 @@ jobs:
           npm ci
           npm run build
           node ../scripts/check-capture-bundle.mjs --figures dist > "$RUNNER_TEMP/pr.json"
-      # A pull_request run checks out the merge commit, whose first parent is
-      # the base branch's tip; the guard refuses any other checkout (TYRE-474
-      # spec, CI). The PR's script measures the base, so the last line runs
-      # $GITHUB_WORKSPACE's copy.
       - name: The base's figures
         run: |
           git rev-parse --verify --quiet HEAD^2 > /dev/null \
@@ -354,13 +281,11 @@ jobs:
       - name: Size report
         run: node scripts/check-capture-bundle.mjs --report "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/pr.json"
 
-  # Lists what the check below needs, so the check shows as skipped on a pull
-  # request that adds no migration (TYRE-508, spec D1).
   migration-changes:
     name: Migrations this PR adds
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5 # TYRE-508; docs/superpowers/specs/2026-12-13-migration-old-image-check-design.md, D1
+    timeout-minutes: 5
     outputs:
       added: ${{ steps.added.outputs.added }}
     steps:
@@ -378,18 +303,12 @@ jobs:
           echo "added migrations: ${added:-none}"
           echo "added=$added" >> "$GITHUB_OUTPUT"
 
-  # The image that serves when this PR's migrations land, run on a database
-  # migrated to this PR as an environment is (TYRE-508, ADR-0028). Read
-  # scopes only: no Azure login, no registry and no deployed database
-  # (TYRE-438).
   migration-compat:
     name: Migration against the serving image
     needs: migration-changes
     if: needs.migration-changes.outputs.added != ''
     runs-on: ubuntu-latest
-    # Twice the worst case: two builds, and three passes (the base image's one
-    # and production's two). Sized from the probe's timing lines (D7, D8).
-    timeout-minutes: 40 # TYRE-508; docs/superpowers/specs/2026-12-13-migration-old-image-check-design.md, D7
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read
@@ -425,10 +344,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # TYRE-478; docs/superpowers/specs/2026-11-11-bounded-lead-waits-design.md, CI
-    # The one job that runs the real stack end to end (seeded Postgres, the
-    # API, vite dev server, headless Chromium and WebKit): jsdom cannot
-    # exercise real rendering, and deploy-staging below needs it (TYRE-65).
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
@@ -451,8 +367,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: web/.nvmrc, cache: npm, cache-dependency-path: web/package-lock.json }
 
-      # Same migrated-and-seeded database the schema job builds: the smoke
-      # spec asserts against seeded fixture rows (HORSE, the dev actors).
       - name: Migrate and seed
         run: |
           cd db/seeds && python3 gen_seed_configurations.py && python3 gen_seed_fixture.py && cd ../..
@@ -466,10 +380,6 @@ jobs:
           psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/003_seed_fixture.sql
           psql "$PGURL" -q -c "ALTER ROLE app_login PASSWORD 'ci'"
 
-      # APP_DEV_TENANT_HEADER is safe here for the same reason it is safe on a
-      # laptop: this API exists for minutes, listens on the runner's loopback,
-      # and CONTAINER_APP_NAME vetoes the flag in any deployed revision.
-      # -tags devheader: the release binary has no header resolver (U103).
       - name: Start the API
         env:
           DATABASE_URL: postgres://app_login:ci@localhost:5433/tyre?sslmode=disable
@@ -491,9 +401,6 @@ jobs:
           echo "playwright=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
           echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
 
-      # The browsers' system packages come from whichever Ubuntu mirror the
-      # runner is given, and a slow one outlasts the job's timeout. A run that
-      # restores apt's archives downloads only what changed since (TYRE-492).
       - name: Restore the browsers' system packages
         id: apt-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -508,7 +415,7 @@ jobs:
           echo "Dir::Cache::Archives \"$HOME/apt-archives/\";" | sudo tee /etc/apt/apt.conf.d/99-ci-archives
           cd web
           npx playwright install --with-deps chromium webkit
-          # apt's lock and partial directory are root-only, and the save
+          # apt leaves its lock and partial directory root-only, and the cache
           # step's tar runs as the runner user.
           sudo rm -rf "$HOME/apt-archives/partial" "$HOME/apt-archives/lock"
           sudo chown -R "$(id -u):$(id -g)" "$HOME/apt-archives"
@@ -525,9 +432,6 @@ jobs:
           cd web
           npm run e2e
 
-      # The production bundle under the deploy's own headers and config.json,
-      # with every identity provider and API call stubbed (TYRE-51). A step
-      # above installed the browsers.
       - name: Production bundle under its CSP
         run: |
           cd web
@@ -541,15 +445,14 @@ jobs:
           path: web/test-results/
           retention-days: 7
 
-  # The one check develop's ruleset requires (U351). GitHub counts a skipped
-  # job as passed, so this job judges each skip itself (TYRE-513). A job
-  # added to this file goes in its needs; ci-changes.test.sh fails until it does.
+  # GitHub counts a skipped job as passed. Without always(), a failed job would
+  # skip this one and the required check would pass.
   result:
     name: CI result
     if: always()
     needs: [changes, database, comments, infra, api, web, bundle-size, migration-changes, migration-compat, e2e]
     runs-on: ubuntu-latest
-    timeout-minutes: 5 # TYRE-513; U351
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -561,9 +464,6 @@ jobs:
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
           bash scripts/ci-changes.sh result "$RUNNER_TEMP/needs.json"
 
-  # Deploys staging from inside CI's own run, so github.ref is develop and the
-  # staging environment's branch rule admits it; a workflow_run trigger would
-  # run as main (TYRE-79, ADR-0017). Every gate job must pass first.
   deploy-staging:
     name: Deploy staging
     needs: [database, comments, infra, api, web, e2e]
@@ -571,9 +471,6 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    # This group keeps CI deploys single. A dispatch is kept apart by
-    # deploy.yml's job-level groups, which GitHub's docs do not say are
-    # honoured inside a called workflow; the first runs confirm it (TYRE-79).
     concurrency:
       group: deploy-staging
       cancel-in-progress: false
@@ -581,8 +478,6 @@ jobs:
     with:
       target: staging
 
-  # Production deploys only from main (ADR-0017); scripts/deploy-guard.sh
-  # holds the refusals that make that safe.
   deploy-prod:
     name: Deploy production
     needs: [database, comments, infra, api, web, e2e]

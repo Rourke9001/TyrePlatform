@@ -45,8 +45,6 @@ const UNIT = unit({
   ],
 });
 
-// The rig this unit sits in, in the server's own member order: the motive is
-// always sequence 1 with a null descriptor (U7).
 function rig(overrides: Partial<Rig> = {}): Rig {
   return {
     id: "r1",
@@ -68,9 +66,6 @@ function rig(overrides: Partial<Rig> = {}): Rig {
   };
 }
 
-// The unit's inspection reads (TYRE-325). The default is settled and
-// empty, so a tile's name settles to its unread form rather than racing
-// the first render.
 interface InspectionReads {
   page?: () => Promise<Response>;
   older?: () => Promise<Response>;
@@ -88,8 +83,6 @@ function exceptionsBody(rows: ExceptionRow[]) {
   return { scope: dashboardBody().scope, judgedAt: "SUBMITTED_AT", exceptions: rows };
 }
 
-// A latest inspection i1 that read TY100's tyre at POS2, with the rows
-// given, all judged on i1.
 function readAtPos2(rows: ExceptionRow[]): InspectionReads {
   const detail: InspectionDetail = inspectionDetail({
     inspection: unitInspection({ inspectionId: "i1" }),
@@ -150,8 +143,6 @@ function renderScreen(
     ...render(
       <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
         <QueryClientProvider client={client}>
-          {/* UnitDetail links to the Rigs screen, and react-router refuses a
-              Link outside a router. */}
           <MemoryRouter>
             <UnitDetail unitId="u9" />
           </MemoryRouter>
@@ -161,9 +152,6 @@ function renderScreen(
   };
 }
 
-// "No rig line" is trivially true while the rig read is still in flight, so
-// the absence half below waits for the answer to have landed first
-// (RotateForm.test.tsx's own guard against the same vacuous assertion).
 async function rigsSettled(client: QueryClient) {
   await waitFor(() => {
     expect(client.getQueryState(rigsKey(TENANT))?.status).toBe("success");
@@ -187,7 +175,6 @@ describe("the unit screen", () => {
     ).toBeTruthy();
   });
 
-  // D3: the group's name follows the configuration, for every viewer.
   it("names the unit's operating group in the header, and nothing when it has none", async () => {
     stubFetch([], {}, { ...UNIT, operatingGroupName: "Northern" });
     const { unmount } = renderScreen(["ViewFleet"]);
@@ -203,8 +190,6 @@ describe("the unit screen", () => {
     ).toBeTruthy();
   });
 
-  // D8: the figure is the unit read's two fields, not counted from the
-  // positions the page holds, which here hold one fitment of two.
   it("says how many tyres the unit has fitted, and nothing when it is not counted", async () => {
     stubFetch([], {}, { ...UNIT, tyresFitted: 3, positionsExpected: 4 });
     const { unmount } = renderScreen(["ViewFleet"]);
@@ -225,10 +210,6 @@ describe("the unit screen", () => {
     expect(await screen.findByRole("combobox", { name: "Reason" })).toBeTruthy();
   });
 
-  // ViewFleet is the read (D7). Every write on this screen needs a further
-  // capability: ManageAssets for rotate/edit/status, ManageAssignments for
-  // the schedule form (spec U2), so a reader is shown the unit rather than
-  // a row of controls that would refuse them.
   it("shows a reader the plan and the history and none of the writes", async () => {
     renderScreen(["ViewFleet"]);
     await screen.findByRole("heading", { name: "HORSE-1" });
@@ -239,8 +220,6 @@ describe("the unit screen", () => {
     expect(screen.queryByRole("button", { name: "Set status" })).toBeNull();
   });
 
-  // Every ViewFleet reader sees the trip panel; its controls are
-  // ManageAssignments' (spec, Trip screens).
   it("shows a reader the trip panel with no trip controls", async () => {
     renderScreen(["ViewFleet"]);
 
@@ -250,8 +229,6 @@ describe("the unit screen", () => {
     expect(screen.queryByRole("button", { name: "End trip" })).toBeNull();
   });
 
-  // A TECHNICIAN reads this screen, so the prompt offers only what the
-  // reader can do. The position panel shows them the tyre and no form.
   it("prompts a reader to look and a manager to fit or remove", async () => {
     const reader = renderScreen(["ViewFleet"]);
     await screen.findByRole("heading", { name: "HORSE-1" });
@@ -279,8 +256,6 @@ describe("the unit screen", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Unit didn't load");
   });
 
-  // The list is every ViewFleet reader's (spec U2), so it renders whether or
-  // not the schedule form does.
   it("shows a reader Open inspections but not the schedule form", async () => {
     renderScreen(["ViewFleet"]);
     await screen.findByRole("heading", { name: "HORSE-1" });
@@ -289,8 +264,6 @@ describe("the unit screen", () => {
     expect(screen.queryByRole("heading", { name: "Schedule an inspection" })).toBeNull();
   });
 
-  // The capability split is real (spec U2): ManageAssets, which gates the
-  // other forms on this screen, does not also gate the schedule form.
   it("keeps the schedule form hidden for ManageAssets alone", async () => {
     renderScreen(["ViewFleet", "ManageAssets"]);
     await screen.findByRole("heading", { name: "HORSE-1" });
@@ -305,8 +278,6 @@ describe("the unit screen", () => {
     expect(screen.getByRole("heading", { name: "Schedule an inspection" })).toBeTruthy();
   });
 
-  // UnitDetail's own reason for the line; both halves asserted so an ended
-  // rig cannot read as a live coupling.
   it("names the open rig's other units and says nothing about one already ended", async () => {
     stubFetch([rig()]);
     const { unmount } = renderScreen(["ViewFleet"]);
@@ -323,8 +294,6 @@ describe("the unit screen", () => {
 
     expect(screen.queryByText(/^In a rig with/)).toBeNull();
   });
-  // TYRE-325 spec section 3: condition from the latest inspection and the
-  // records raised from app.v_exception, through GET /api/exceptions?vehicle=.
   it("marks a position Critical when the latest inspection read its tyre and a CRITICAL row names it", async () => {
     stubFetch(
       [],
@@ -395,8 +364,6 @@ describe("the unit screen", () => {
     ).toBeTruthy();
   });
 
-  // U41 (spec section 3): the exceptions read builds the whole
-  // tenant's latest readings, so a focus event does not refetch it.
   it("does not read the condition again on window focus", async () => {
     const calls = (path: string) =>
       vi.mocked(fetch).mock.calls.filter(([input]) => requestedUrl(input) === path).length;
@@ -464,7 +431,6 @@ describe("the unit screen", () => {
       const card = await region();
       const rows = await within(card).findAllByRole("row");
       expect(rows).toHaveLength(3);
-      // One region carries the card's name: the table's own is its caption.
       expect(screen.getAllByRole("region", { name: "Inspections" })).toHaveLength(1);
       const [newest, voided] = rows.slice(1);
       expect(newest).toHaveTextContent("Melusi");
@@ -482,8 +448,6 @@ describe("the unit screen", () => {
         name: "20 Nov 2026 10:03",
       });
       expect(link.getAttribute("href")).toBe("/fleet/units/u9/inspections/i2");
-      // The link is the row's one way in: a clickable row would be a second
-      // tab stop beside it, and a second control of the same name on a phone.
       expect(newest.getAttribute("tabindex")).toBeNull();
     });
 
@@ -535,8 +499,6 @@ describe("the unit screen", () => {
       }
     });
 
-    // A failed older page is an error of that page alone: the rows already
-    // shown stay, and the failure is said beside the button.
     it("keeps the loaded rows when an older page fails, and says so", async () => {
       stubFetch([], {
         ...listOf({ ...LIST, nextAfter: "i1" }),

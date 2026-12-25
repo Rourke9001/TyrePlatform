@@ -4,10 +4,6 @@ import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
-// TYRE-443: of the old kit only the Radix Select and its sheet are left,
-// and nothing outside the DEV-only gallery imports anything else from
-// src/ui/legacy/ (web/CLAUDE.md). Each probe stands in for an existing
-// file's text, since the type-aware parser needs a file it can find.
 const eslint = new ESLint({ cwd: fileURLToPath(new URL("..", import.meta.url)) });
 
 async function restricted(filePath: string, code: string): Promise<number> {

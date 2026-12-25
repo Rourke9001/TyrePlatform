@@ -5,15 +5,10 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
-    # CodeRabbit auto-reviews only pull requests into the default branch
-    # unless the base is listed here. main advances by fast-forward alone
-    # (ADR-0004), so every pull request in this repository targets develop.
+    # CodeRabbit reviews only pull requests into the default branch unless the
+    # base is listed.
     base_branches:
       - develop
-  # The judgment half of the comment standard. scripts/check-comment-style.mjs
-  # rejects what a regex can see; the reviewer reads the rest of
-  # docs/comments.md against every comment the pull request adds or changes
-  # (TYRE-237).
   path_instructions:
     - path: "{api,db,web,infra,scripts,.github}/**"
       instructions: |

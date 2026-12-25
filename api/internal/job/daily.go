@@ -13,17 +13,11 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// Step is one statement run inside a tenant's transaction, in a savepoint of
-// its own, returning one row of one int: the rows it created.
 type Step struct {
-	Name string // logged as `step`
+	Name string
 	SQL  string
 }
 
-// DailySteps is what the daily run does for each tenant. The tenant's day
-// comes from SQL in the tenant's own zone, never from Go (rule 6). The
-// exception pass is the net for an after-event pass that failed, timed out
-// or was never called (TYRE-243 D3, FR-EXC-002).
 var DailySteps = []Step{{
 	Name: "generate_inspection_tasks",
 	SQL:  `SELECT app.generate_inspection_tasks(app.tenant_today((SELECT timezone FROM app.tenant)))`,
@@ -32,18 +26,13 @@ var DailySteps = []Step{{
 	SQL:  `SELECT app.evaluate_exceptions()`,
 }}
 
-// Daily is one run over the tenants Tenants lists. Tenants is a function so
-// a test can narrow the run to the tenants it planted (daily_test.go).
 type Daily struct {
 	Store   *store.Store
 	Tenants func(context.Context) ([]uuid.UUID, error)
 	Steps   []Step
-	Log     *slog.Logger // Run adds the job field
+	Log     *slog.Logger
 }
 
-// lockClass keys the per-tenant lock. Azure has no setting that stops two
-// executions of a job overlapping, so two runs take turns per tenant
-// (ADR-0025).
 const lockClass int32 = 371
 
 func lockTenant(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) error {
@@ -54,8 +43,6 @@ func lockTenant(ctx context.Context, tx pgx.Tx, tenant uuid.UUID) error {
 	return nil
 }
 
-// Run visits every tenant even after one fails, and fails the run if any did.
-// Zero tenants is a success: production starts with none.
 func (d Daily) Run(ctx context.Context) error {
 	log := d.Log.With("job", Name)
 	log.Info(EventStarted, "event", EventStarted)
@@ -103,30 +90,14 @@ func (d Daily) Run(ctx context.Context) error {
 	return nil
 }
 
-// stillActive asks the listing again under the tenant's lock, so a tenant
-// suspended, closed or deleted after Tenants listed it, and before this
-// re-check, gets no task. A change to the tenant's state committed after the
-// re-check counts as after the run, but a step that reads the tenant's
-// timezone reads it in its own statement, so a timezone change committed
-// before that statement takes effect inside the run (spec section 4,
-// FR-TEN-009, ADR-0025).
 const stillActive = `SELECT EXISTS (SELECT 1 FROM app.active_tenant_ids() AS id WHERE id = app.current_tenant_id())`
 
-// visited is one tenant's visit: whether it was still ACTIVE, and what each
-// step created or the error that stopped it.
 type visited struct {
 	active bool
 	counts []int
 	errs   []error
 }
 
-// visit runs every step for one tenant in one transaction, each in its own
-// savepoint, so a failed step rolls back only itself and the later steps
-// still run (TYRE-243 D3). pgx's Begin on a Tx is a savepoint. It returns
-// the tenant's visit, or the stage whose failure took the whole transaction:
-// a step's name when its savepoint could not be rolled back or released,
-// `lock`, `state`, or `transaction` for the begin, the tenant binding or the
-// commit.
 func (d Daily) visit(ctx context.Context, tenant uuid.UUID) (visited, string, error) {
 	stage := "transaction"
 	v := visited{counts: make([]int, len(d.Steps)), errs: make([]error, len(d.Steps))}
@@ -155,9 +126,6 @@ func (d Daily) visit(ctx context.Context, tenant uuid.UUID) (visited, string, er
 	return v, stage, err
 }
 
-// runStep runs one step in a savepoint. The step's own failure lands in
-// stepErr and rolls back only the savepoint; a savepoint that cannot be
-// opened, rolled back or released is the transaction's failure, returned.
 func runStep(ctx context.Context, tx pgx.Tx, s Step, count *int, stepErr *error) error {
 	sp, err := tx.Begin(ctx)
 	if err != nil {
@@ -177,8 +145,6 @@ func runStep(ctx context.Context, tx pgx.Tx, s Step, count *int, stepErr *error)
 	return nil
 }
 
-// ListActiveTenants is the one statement the job runs with no tenant bound
-// (spec, Anti-goals). Only app_job may call the function (ADR-0025).
 func ListActiveTenants(s *store.Store) func(context.Context) ([]uuid.UUID, error) {
 	return func(ctx context.Context) ([]uuid.UUID, error) {
 		rows, err := s.Pool().Query(ctx, `SELECT id FROM app.active_tenant_ids() AS id`)

@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Cases for .claude/hooks and .githooks (TYRE-473, TYRE-481). Every hook
-# settings.json names, and .githooks/pre-push, must be executable in git, or
-# Linux, where the cloud routines run, cannot run it. The push cases run real
-# git push against a bare remote, through the hook installed as make
-# hooks-install installs it.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -17,8 +12,6 @@ while IFS= read -r path; do
     echo "FAIL: $path is mode ${mode:-untracked} in git, not 100755"; fails=$((fails + 1)); fi
 done < <(jq -r ".hooks[][].hooks[].command" "$root/.claude/settings.json" | tr -d "\r" | sed -E "s#^\"[$]CLAUDE_PROJECT_DIR\"/##"; echo .githooks/pre-push)
 
-# The gh hook must be registered for Bash with "if" keeping it to gh calls and
-# "onFailure" making a hook that cannot start count as a refusal (TYRE-473).
 reg=$(jq -c '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]
   | select(.command | endswith("/.claude/hooks/gh-token-required.sh"))]' "$root/.claude/settings.json" | tr -d '\r')
 reg_n=$(printf '%s' "$reg" | jq 'length' | tr -d '\r')
@@ -31,15 +24,9 @@ else
   echo "FAIL: gh-token-required.sh registration is '$reg'"; fails=$((fails + 1))
 fi
 
-# The connector's name is set in the owner's account, and a tools line with an
-# old name loses Jira without a word. A cloud session names it mcp__Atlassian__,
-# the desktop mcp__claude_ai_Atlassian__. This proves only that .claude agrees
-# with itself.
 servers=$(git -C "$root" grep -hoE 'mcp__(claude_ai_)?Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u | xargs)
 if [ "$servers" = "mcp__Atlassian__ mcp__claude_ai_Atlassian__" ]; then echo "PASS: .claude names the desktop and the cloud connector, and no other"; else
   echo "FAIL: .claude names these Atlassian connectors: ${servers:-none}"; fails=$((fails + 1)); fi
-# executeWrite runs any write the connector has, so it is left to ask. A rule
-# for the whole connector would allow it too (TYRE-481).
 write_rule='any(test("Atlassian") and (test("^mcp__(claude_ai_)?Atlassian[A-Za-z_]*__[A-Za-z]+$") | not) or test("__execute(Write|Destructive)$"))'
 for rules in '["mcp__claude_ai_Atlassian"]' '["mcp__claude_ai_Atlassian__*"]' '["mcp__claude_ai_Atlassian__executeWrite"]' \
   '["mcp__Atlassian"]' '["mcp__Atlassian__*"]' '["mcp__Atlassian__executeDestructive"]'; do
@@ -52,7 +39,6 @@ if jq -e '.permissions.allow | any(test("^mcp__Atlassian__"))' "$root/.claude/se
 if jq -e ".permissions.allow | $write_rule" "$root/.claude/settings.json" >/dev/null; then
   echo "FAIL: settings.json allows the connector's executeWrite or executeDestructive"; fails=$((fails + 1)); else
   echo "PASS: settings.json leaves the connector's executeWrite to ask"; fi
-# An agent that reads Jira must reach it in both kinds of session.
 for agent in plan-red-team verifier; do
   tools_line=$(grep -m1 '^tools: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
   lacking=$fails
@@ -64,23 +50,15 @@ for agent in plan-red-team verifier; do
   done
   [ "$fails" -ne "$lacking" ] || echo "PASS: $agent can read Jira and Confluence under both names"
 done
-# Effort sets how much the agent thinks and how many tool calls it makes. The
-# line outranks the level of the session that starts the agent, so the level
-# does not depend on the caller (TYRE-484). The red team and the three
-# auditors run at xhigh; ADR-0023 holds why (TYRE-498, U258).
 for agent in plan-red-team rls-auditor append-only-auditor valuation-verifier; do
   got_effort=$(grep -m1 '^effort: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
   if [ "$got_effort" = "effort: xhigh" ]; then echo "PASS: $agent pins its effort at xhigh"; else
     echo "FAIL: $agent's effort line is '$got_effort'"; fails=$((fails + 1)); fi
 done
-# The owner put the red team on Opus for its cost, and the playbook's second
-# dispatch counts on the same model (TYRE-485, U219; ADR-0023).
 got_model=$(grep -m1 '^model: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')
 if [ "$got_model" = "model: opus" ]; then echo "PASS: plan-red-team runs on Opus"; else
   echo "FAIL: plan-red-team's model line is '$got_model'"; fails=$((fails + 1)); fi
 
-# make hooks-install points git at .githooks, and pipeline runs it first
-# (TYRE-473). Make prints CRs on Windows, so strip them.
 mk_lines() { make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//'; }
 want="git config core.hooksPath .githooks"
 got=$(mk_lines hooks-install)
@@ -90,8 +68,6 @@ got=$(mk_lines pipeline T=TYRE-1 | head -n 1)
 if [ "$got" = "$want" ]; then echo "PASS: make pipeline installs the hook first"; else
   echo "FAIL: make pipeline printed '$got' first"; fails=$((fails + 1)); fi
 
-# The gh hook: a gh call without the restricted token is refused with the
-# runbook named, and the token's value is never echoed (TYRE-473).
 gh_cmd='gh pr view 1'
 token_case() {
   local label=$1 want=$2 rc json
@@ -126,7 +102,6 @@ token_case "T6 gh hook passes a cloud session whatever the token" 0 CLAUDE_CODE_
 token_case "T7 gh hook refuses an empty CLAUDE_CODE_REMOTE" 2 CLAUDE_CODE_REMOTE=
 token_case "T8 gh hook refuses CLAUDE_CODE_REMOTE=false" 2 CLAUDE_CODE_REMOTE=false
 token_case "T9 gh hook refuses CLAUDE_CODE_REMOTE=1" 2 CLAUDE_CODE_REMOTE=1
-# Claude Code runs the hook for any command it cannot parse, whatever "if" says.
 gh_cmd=$'for f in a b; do\n  echo "$f"\ndone'
 token_case "T10 gh hook passes a loop that never calls gh" 0
 gh_cmd=$'for n in 1 2; do\n  gh pr view "$n"\ndone'
@@ -134,10 +109,6 @@ token_case "T11 gh hook refuses a loop that calls gh" 2
 if env -u GH_TOKEN -u CLAUDE_CODE_REMOTE bash "$root/.claude/hooks/gh-token-required.sh" <<<'not json' >/dev/null 2>&1; then
   echo "FAIL: T12 gh hook passes a call it cannot read"; fails=$((fails + 1)); else echo "PASS: T12 gh hook refuses a call it cannot read"; fi
 
-# The pipe hook: a gate piped into another command is refused, including the
-# pipeline's gate-log targets, whose own status is the one the lead reads
-# (TYRE-498), and gh's own verdicts (TYRE-255). The last three refusals are text
-# and not a pipe: the hook judges what it reads and does not parse quotes.
 pipe_case() {
   local label=$1 want=$2 cmd=$3 rc json
   json=$(jq -Rs '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:.}}' <<<"$cmd")
@@ -174,9 +145,6 @@ for cmd in 'make db-test' "set -o pipefail; go test -run 'A|B' ./..." 'make -n l
   pipe_case "pipe hook allows: $cmd" 0 "$cmd"
 done
 
-# Real pushes to a bare remote through .githooks/pre-push, installed the way
-# make hooks-install installs it (TYRE-473). The hook judges the remote ref git
-# resolves, so no spelling of the command matters.
 unset TYRE_PROMOTE
 mkdir -p "$work/home"
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home" GIT_CONFIG_NOSYSTEM=1
@@ -209,7 +177,6 @@ push_out=""
 push_rc=0
 run_push() { push_out=$("$@" 2>&1); push_rc=$?; }
 
-# refused <label> <dest branch> <local rev | delete> <cmd...>
 refused() {
   local label=$1 dest=$2 rev=$3 before after
   shift 3
@@ -227,14 +194,12 @@ refused() {
   if [ "$before" != "$after" ]; then push_fail "$label" "the remote moved"; return; fi
   echo "PASS: refused $label"
 }
-# refused_delete <label> <dest branch> <cmd...>
 refused_delete() {
   local label=$1 dest=$2
   shift 2
   refused "$label" "$dest" delete "$@"
   case "$push_out" in *"delete refs/heads/$dest"*) ;; *) push_fail "$label" "refusal lacks 'delete refs/heads/$dest'" ;; esac
 }
-# pushed <label> <full remote ref> <want object | absent> <cmd...>
 pushed() {
   local label=$1 ref=$2 want=$3 dm dn
   shift 3
@@ -251,7 +216,6 @@ pushed() {
   if [ "$ref" != refs/heads/main ] && [ "$(remote_ref refs/heads/main)" != "$dn" ]; then push_fail "$label" "main moved"; return; fi
   echo "PASS: pushed $label"
 }
-# noop <label> <cmd...>
 noop() {
   local label=$1 before after
   shift
@@ -319,8 +283,6 @@ pushed P17 refs/tags/main "$F" git push -q origin TYRE-1-feature:refs/tags/main
 noop N33 git push -q origin "$(remote_ref refs/heads/main):refs/heads/main"
 if [ "$push_cases" -ne 35 ]; then push_fail "push cases" "ran $push_cases push cases, not 35"; fi
 
-# The comment hook judges a comment the branch touched for IDs and length,
-# and the rest of the file by the tree-wide rules alone (docs/comments.md).
 cs="$work/comment-style"
 mkdir -p "$cs/scripts" "$cs/api"
 cp "$root/scripts/check-comment-style.mjs" "$cs/scripts/"
@@ -330,8 +292,6 @@ printf '// An older rule (%s)\nfunc f() {}\n' "$id" >"$cs/api/old.go"
 git -C "$cs" add -A
 git -C "$cs" -c user.name=t -c user.email=t@example.test commit -q -m base
 git -C "$cs" update-ref refs/remotes/origin/develop HEAD
-# Git Bash hands native jq and node a /tmp path as C:/..., so the paths given
-# to the hook take that form wherever pwd -W gives one.
 cs=$(cd "$cs" && { pwd -W 2>/dev/null || pwd; })
 cs_case() {
   local label=$1 want=$2 file=$3 rc

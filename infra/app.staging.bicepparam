@@ -1,6 +1,3 @@
-// Staging's values for infra/app.bicep. Every literal here is a public
-// identifier (Confluence 10682399, Identity). The image and suffix come from
-// the deploy job's environment, so a hand run without them fails.
 using './app.bicep'
 
 param env = 'staging'

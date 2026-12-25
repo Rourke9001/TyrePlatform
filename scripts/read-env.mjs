@@ -1,8 +1,5 @@
 import { readFileSync } from "node:fs";
 
-// The one reader of web/.env.production for the scripts that check it.
-// KEY=VALUE lines only: a form vite reads and this does not, such as an
-// inline comment, fails the check rather than passing it.
 export function readEnv(file) {
   const env = {};
   for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {

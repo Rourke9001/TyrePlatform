@@ -13,25 +13,16 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// GET /api/dashboard: the landing page's figures in one transaction, so
-// every tile shares an as-at instant (B7 spec U17). Each figure is a SQL
-// column relayed as it came; the 19/11/9 agreement rests on this handler
-// adding nothing up (CLAUDE.md, Testing). Three clocks meet here and every
-// section names its own (U18). Money is null when hidden or unvalued, and
-// moneyVisible says which (U36).
 type dashboardBody struct {
-	AsAt           time.Time             `json:"asAt"`
-	MoneyVisible   bool                  `json:"moneyVisible"`
-	Scope          scopeJSON             `json:"scope"`
-	ValueAtRisk    valueAtRiskJSON       `json:"valueAtRisk"`
-	Estate         estateRowJSON         `json:"estate"`
-	Exceptions     exceptionSummaryJSON  `json:"exceptions"`
-	BelowThreshold belowThresholdJSON    `json:"belowThreshold"`
-	Units          unitStatusSummaryJSON `json:"units"`
-	OverdueTasks   int64                 `json:"overdueTasks"`
-	// FR-EXC-029: the pending rig reports and tyre reports together. The
-	// wire name stays pendingCompositionReports, so a web and an API from
-	// different releases read the same field (spec, Lead's call 24).
+	AsAt                      time.Time                `json:"asAt"`
+	MoneyVisible              bool                     `json:"moneyVisible"`
+	Scope                     scopeJSON                `json:"scope"`
+	ValueAtRisk               valueAtRiskJSON          `json:"valueAtRisk"`
+	Estate                    estateRowJSON            `json:"estate"`
+	Exceptions                exceptionSummaryJSON     `json:"exceptions"`
+	BelowThreshold            belowThresholdJSON       `json:"belowThreshold"`
+	Units                     unitStatusSummaryJSON    `json:"units"`
+	OverdueTasks              int64                    `json:"overdueTasks"`
 	PendingCompositionReports int64                    `json:"pendingCompositionReports"`
 	InflationCompliance       inflationComplianceJSON  `json:"inflationCompliance"`
 	TreadDistribution         []treadBandJSON          `json:"treadDistribution"`
@@ -39,11 +30,6 @@ type dashboardBody struct {
 	IrregularWear             irregularWearSummaryJSON `json:"irregularWear"`
 }
 
-// exceptionSummaryJSON counts the stored exception records the pass raises
-// from app.v_exception (FR-DSH-003, TYRE-243 D7): open is not closed, total
-// counts every record, open or closed.
-// rulesConfigured is the enabled catalogue, so a page can say "0 of 9 rules
-// fired" rather than a bare zero.
 type exceptionSummaryJSON struct {
 	JudgedAt        string           `json:"judgedAt"`
 	Open            int64            `json:"open"`
@@ -62,20 +48,12 @@ type ruleCountJSON struct {
 	Total    int64  `json:"total"`
 }
 
-// belowThresholdJSON is the register's count (FR-DSH-004, U18): tyres at or
-// below the threshold in force today, a different population from the
-// exception rows judged at their sheet. The page says "today" beside it.
 type belowThresholdJSON struct {
 	JudgedAt string `json:"judgedAt"`
 	Running  int64  `json:"running"`
 	Spare    int64  `json:"spare"`
 }
 
-// unitStatusSummaryJSON counts app.v_unit_inspection_status (FR-DSH-005,
-// FR-DSH-006, FR-EXC-027). covered and stale are nullable in the view:
-// unscheduled units have no coverage to report and a tenant without
-// reading_staleness_days has no staleness, so both absences are counted
-// rather than folded into false (NFR-PRO-003).
 type unitStatusSummaryJSON struct {
 	JudgedAt     string `json:"judgedAt"`
 	Total        int64  `json:"total"`
@@ -86,19 +64,12 @@ type unitStatusSummaryJSON struct {
 	StaleUnknown int64  `json:"staleUnknown"`
 }
 
-// forecastSummaryJSON is FR-DSH-009's tile: how many running tyres reach
-// the threshold within the configured horizon of the from date (U34),
-// counted with the predicate suite section 59e pins. dueCount is null, not
-// 0, when no horizon is configured.
 type forecastSummaryJSON struct {
 	forecastWindowJSON
 	JudgedAt string `json:"judgedAt"`
 	DueCount *int64 `json:"dueCount"`
 }
 
-// irregularWearSummaryJSON is FR-DSH-016's count: tyres whose latest
-// reading's width spread is at or over width_spread_warn_mm, running, with
-// the spare disclosed beside it rather than mixed in.
 type irregularWearSummaryJSON struct {
 	JudgedAt     string   `json:"judgedAt"`
 	SpreadWarnMm *float64 `json:"spreadWarnMm"`
@@ -141,9 +112,6 @@ func dashboard(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// loadDashboard runs the tiles' queries on one transaction. Each block
-// composes the same scope clause its list route composes, so a tile and the
-// list it links to can never disagree about what is in scope.
 func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, from, to *string, out *dashboardBody) error {
 	out.MoneyVisible = a.Can(auth.ViewValuation)
 	out.Scope = scopeFor(a, depot)
@@ -160,8 +128,6 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 	if err != nil {
 		return err
 	}
-	// The ALL row is the ROLLUP's grand total, present even over an empty
-	// estate; the zero-valued struct stands if a future shape drops it.
 	out.Estate = estateRowJSON{Level: "TENANT", LocationClass: "ALL"}
 	for _, row := range estate {
 		if row.LocationClass == "ALL" {
@@ -196,16 +162,12 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 		return fmt.Errorf("counting unit inspection status: %w", err)
 	}
 
-	// overdue is the view's expression, never restated here (000038).
 	if err := tx.QueryRow(ctx, `
 		SELECT count(*)::bigint FROM app.v_inspection_task t
 		 WHERE t.overdue`+unitScope(a, "t.vehicle_id"), depot).Scan(&out.OverdueTasks); err != nil {
 		return fmt.Errorf("counting overdue tasks: %w", err)
 	}
 
-	// Each kind from its one definition: the rig reports' predicate and the
-	// tyre reports' view (000076). A rig is homed on its motive, a tyre report
-	// on the reading's unit.
 	if err := tx.QueryRow(ctx, `
 		SELECT (SELECT count(*)
 		          FROM app.inspection_warning w
@@ -257,10 +219,6 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 	return nil
 }
 
-// loadExceptionSummary takes the per-rule, per-severity and grand totals
-// from one GROUPING SETS statement, so the three agree by construction and
-// nothing is added up in Go. GROUPING() says which row is which: 0 a rule
-// row, 2 a severity subtotal, 3 the grand total.
 func loadExceptionSummary(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, out *exceptionSummaryJSON) error {
 	out.JudgedAt = "SUBMITTED_AT"
 	out.BySeverity = map[string]int64{}

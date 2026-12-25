@@ -43,14 +43,9 @@ interface Outcome {
   lastCode: string | null;
   lastStatus: number | null;
   stampHeld: boolean;
-  // The send or the queue read failed after the queue write resolved, so the
-  // entry is held and nothing is known of its state (TYRE-487 F4).
   afterFault?: boolean;
 }
 
-// The queue, not the response, decides what the driver is told: a dead
-// network and a refusal reach here the same way and mean opposite things
-// (FR-OFF-012 vs FR-OFF-013).
 async function queueOutcome(clientUuid: string): Promise<Outcome> {
   const still = (await listOutbox()).find((e) => e.clientUuid === clientUuid);
   return still === undefined
@@ -63,10 +58,6 @@ async function queueOutcome(clientUuid: string): Promise<Outcome> {
       };
 }
 
-// A fault after the queue write. A send that has landed, been refused or is
-// held for a reason signal cannot clear is said as such once the queue reads;
-// only an entry that is waiting, or a second read that fails, gets the
-// owner's "will send" words (U285, U312, TYRE-487 R2).
 async function outcomeAfterFault(clientUuid: string): Promise<Outcome> {
   const waiting: Outcome = {
     state: "queued",
@@ -84,10 +75,6 @@ async function outcomeAfterFault(clientUuid: string): Promise<Outcome> {
   }
 }
 
-// NFR-USE-005: a 403 answers the same on every reload, so it says who can
-// change it (TYRE-329). On this read a 403 "forbidden" is a vehicle outside
-// the driver's capture set (ADR-0006), not the unset account failureOf
-// takes it for on GET /api/me.
 function refusalWords(error: unknown, what: string): string | null {
   if (!(error instanceof ApiError) || error.status !== 403) return null;
   if (error.code === "tenant_inactive") return ACCESS_COPY["tenant-inactive"].body;
@@ -97,12 +84,6 @@ function refusalWords(error: unknown, what: string): string | null {
 
 type Answer = { kind: "refused" | "unavailable"; said: string } | { kind: "signed-out" | "signal" };
 
-// The four answers a capture read can get, for the motive and for the rig's
-// members alike: a refusal says who can change it; a signed-out driver signs
-// in; the token store's latch clears only on a page reload (apiError.ts); the
-// rest is signal. LoadFailure and RefreshNotice both read it, so the two
-// presentations cannot drift (TYRE-334). TYRE-465 makes this one table for
-// every capture screen.
 function answerOf(error: unknown, refused: string): Answer {
   const refusal = refusalWords(error, refused);
   if (refusal !== null) return { kind: "refused", said: refusal };
@@ -113,9 +94,6 @@ function answerOf(error: unknown, refused: string): Answer {
   return { kind: failure === "signed-out" ? "signed-out" : "signal" };
 }
 
-// The notice takes the member answer "Reload rig" cannot clear, wherever it
-// sits in the walk: a refusal (spec section 1, case 3), then the token store's
-// latch, which only a page reload clears (apiError.ts).
 function memberNoticeError(stale: readonly { error: unknown }[]): unknown {
   const first = (kind: Answer["kind"]) =>
     stale.find((m) => answerOf(m.error, "a unit on this rig").kind === kind);
@@ -163,8 +141,6 @@ function AnswerControls({
   );
 }
 
-// U179, TYRE-334: a refresh failed and the copy stands. A status, not an
-// alert, and it moves no focus: the driver can still start.
 function RefreshNotice({
   error,
   refused,
@@ -219,7 +195,6 @@ function LoadFailure({
   saved: boolean;
   reloadLabel: string;
   onReload: () => void;
-  // Adds "My inspections" where the controls do not carry it already.
   wayBack?: boolean;
 }) {
   const answer = answerOf(error, refused);
@@ -247,27 +222,15 @@ function LoadFailure({
 }
 
 export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: string | null }) {
-  // A cell, not a position id: two member units of the same axle
-  // configuration share every position id, so an id alone opens the wrong
-  // unit's sheet on a rig (draft.cellKey). Owned here, not by any one
-  // hook below, since the draft's resume and the entry handlers both
-  // write it.
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  // FR-INS-062: which member units are confirmed attached. Owned here, not
-  // by useRigComposition, since the draft's resume and discard also write
-  // it.
   const [attachedIds, setAttachedIds] = useState<string[] | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  // Frozen at mount: severityOf runs once per cell per render, and a
-  // wear-rate comparison must not move with a re-render.
   const [openedAt] = useState(() => Date.now());
 
   const lifecycle = useDraftLifecycle(vehicleId, setActiveKey, setAttachedIds);
   const tenantInstant = useTenantInstant();
   const { draft, setDraft, resumed, held, screen, setScreen } = lifecycle;
-  // "A driver" in the ticket is an actor whose scope is not tenant-wide
-  // (ADR-0011, U87). No actor yet counts as scoped, so the gate fails closed.
   const scoped = useActor()?.scope !== "TENANT";
   const resumedDraft = lifecycle.resumedStartedAt !== null ? draft : null;
   const { gate, tasks, linkTask, tasksError, reload, settle } = useTaskGate({
@@ -277,13 +240,9 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     resumedDraft,
   });
   const faults = useStorageFaults();
-  // Read once the draft has loaded, so a resumed draft's units are keyed on
-  // its own window and never asked of the server first at now (U148); the
-  // seed in captureContext.ts says what that key serves.
   const startedAt = lifecycle.resumedStartedAt ?? undefined;
   const motive = useCaptureContext(vehicleId, startedAt, resumed);
 
-  // U186: past the start screen, the walk-around and the review read held contexts.
   const rigComp = useRigComposition(
     motive.data,
     vehicleId,
@@ -307,25 +266,18 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     toggleAttached,
   } = rigComp;
   const shownMotive = heldMotive ?? motive.data;
-  // Only the draft being worked on this vehicle takes the summary: never one
-  // held for another vehicle or driver, nor one whose task choice is still
-  // open, since that screen writes nothing (TYRE-323 B7).
   const working =
     (screen === "capture" || screen === "review") &&
     !held &&
     !lifecycle.otherDriverHeld &&
     (resumedDraft === null || gate.kind === "resume");
   useUnitSummary(working ? (contexts ?? null) : null, draft, setDraft);
-  // A failure is read only with no data, so a copy outlives a failed refresh
-  // (U179); the start screen says so in a notice (TYRE-334).
   const vehicleStale = motive.isError && motive.data !== undefined;
 
-  // The tenant's unit words, read once for every position's warnings.
   const labels = useUnitLabels();
   const progress = deriveProgress(contexts, draft, openedAt, labels);
   const { doneCells, absent, units, doneCount, totalPositions, severityOf, governingOf } = progress;
   const motiveCtx = contexts?.find((c) => c.vehicleId === vehicleId);
-  // TYRE-457: the title says the vehicle in the discard question's words.
   useRecordTitle(motiveCtx ? `Inspection of ${motiveCtx.fleetNumber}` : null);
   const active = activeKey === null ? undefined : progress.byCell.get(activeKey);
 
@@ -353,8 +305,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   }) {
     const ctx = motive.data;
     if (!ctx) return;
-    // The task goes into the draft at Start, from the units ticked then (the
-    // owner's answer 3). A tenant-wide actor's draft carries the link's task.
     let startTaskId = taskId;
     if (scoped) {
       if (cited === undefined) return;
@@ -365,10 +315,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     void lifecycle.startDraftAndAdvance(ctx, { ...init, taskId: startTaskId });
   }
 
-  // The review's two boxes live in the draft as they are typed, so opening a
-  // tyre or going back to the vehicle unmounts the review and loses neither
-  // (FR-OFF-005). Once Submit is tapped the queue write takes the draft, so a
-  // later word has no draft to reach (TYRE-448).
   function handleText(patch: { comment: string | null } | { defectReport: string | null }) {
     if (submitting || !draft) return;
     setDraft((d) => (d ? { ...d, ...patch } : d));
@@ -388,31 +334,21 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
           { ...patch, clientUuid: draft.clientUuid, unsaved: unsavedOf(draft.clientUuid) },
           {
             submittedAt: new Date().toISOString(),
-            // The configured granularity, stamped on every reading (FR-INS-021).
-            // The payload carries one value for the whole inspection (payload.ts).
             granularityMm: motiveCtx.config.treadGranularityMm,
             deviceId: deviceId(),
             appVersion,
             totalPositions,
           },
         );
-        // Queued: the inspection is off the draft, so a warning about its
-        // writes has nothing left to warn of (TYRE-339).
         inspectionEnded();
         queued = entry.clientUuid;
         await attemptSend(entry.clientUuid);
-        // attemptSend is not flushOutbox, so the photographs it released
-        // are sent from here, unawaited: Done never waits on an upload
-        // (TYRE-152, FR-OFF-018).
         void flushPhotos();
         setOutcome(await queueOutcome(entry.clientUuid));
         setDraft(null);
         setScreen("done");
       } catch (error) {
         if (queued !== null) {
-          // The entry is held, so Review has nothing to retry and no write
-          // failed: degraded stays unset (capture-error-recovery spec
-          // section 3, TYRE-487 F4).
           setOutcome(await outcomeAfterFault(queued));
           setDraft(null);
           setScreen("done");
@@ -420,8 +356,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         }
         setSubmitting(false);
         if (error instanceof InspectionEnded) lifecycle.leaveEnded();
-        // An inspection is in hand and still on screen, so this is recoverable
-        // in a way the pre-start case is not.
         else writeFailed();
       }
     })();
@@ -440,9 +374,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     );
   } else if (
     !resumed ||
-    // A held motive does not wait on its query (U186).
     (heldMotive === undefined && motive.isPending) ||
-    // Only the start screen waits on a stale copy that is fetching (U179, U186).
     (screen === "start" &&
       ((motive.data !== undefined && motive.isStale && motive.isFetching) || membersRefreshing))
   ) {
@@ -464,7 +396,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         <p role="alert" className="cap-alert cap-alert--stop">
           An inspection for another vehicle is still open on this phone. Finish that one first.
         </p>
-        {/* A plain anchor for BackToWork's reason (CaptureDone.tsx). */}
         <a className="cap-primary" href={draftPath(held)}>
           Go to it
         </a>
@@ -480,7 +411,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   } else if (resumedDraft !== null && gate.kind === "loading") {
     body = <p className="cap-wait">Loading…</p>;
   } else if (resumedDraft !== null && gate.kind === "choose") {
-    // A failed write leaves the choice up under the storage banner.
     const task = gate.task;
     body = (
       <TaskChoice
@@ -496,7 +426,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   } else if (screen === "start" && draft === null && gate.kind === "loading") {
     body = <p className="cap-wait">Loading…</p>;
   } else if (screen === "start" && draft === null && gate.kind === "nothing-due") {
-    // U143: a driver inspects only when a task asks for it.
     body = (
       <section className="cap-screen">
         <p role="status" className="cap-alert cap-alert--caution">
@@ -507,9 +436,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
       </section>
     );
   } else if (screen === "start" && draft === null && gate.kind === "forward") {
-    // A coupled trailer is captured through its motive, so its address sends
-    // the driver there. Replace, so Back does not return to an address that
-    // only sends them on (TYRE-491).
     body = <Navigate to={taskPath(gate.task)} replace />;
   } else if (screen === "start" && draft === null && gate.kind === "pick") {
     body = <TaskPick tasks={gate.tasks} />;
@@ -526,10 +452,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
       />
     );
   } else if (!shownMotive) {
-    // NFR-AVL-002: starting requires the server; every threshold and
-    // warning depends on data that must have arrived. The storage-unavailable
-    // alert is hoisted so its retry can sit beside this screen's own, each
-    // naming its own action.
     body = (
       <LoadFailure
         error={motive.error}
@@ -545,9 +467,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     vehicleStale &&
     answerOf(motive.error, "this vehicle").kind === "refused"
   ) {
-    // The owner's answer of 19 Nov 2026: a refused vehicle stops the start
-    // screen as a first load does. The copy stays cached, and a later success
-    // restores Start.
     body = (
       <LoadFailure
         error={motive.error}
@@ -624,15 +543,9 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
       <section className="cap-screen cap-capture" aria-labelledby="capture-heading">
         <header className="cap-screen-head">
           <p className="cap-eyebrow">{motiveCtx?.fleetNumber}</p>
-          {/* The owner's answer 2 (TYRE-323): a resumed inspection says when
-            it began, in the fleet's time (rule 6). One a Start began in this
-            visit does not. */}
           {lifecycle.resumedStartedAt !== null && (
             <p className="cap-screen-sub">Started {tenantInstant(lifecycle.resumedStartedAt)}</p>
           )}
-          {/* FR-INS-065: progress belongs above the diagram, not only at review.
-            A driver mid-walk-around needs to know which unit is short while
-            they are still standing next to it. */}
           <h1 id="capture-heading" className="cap-screen-title">
             {doneCount} of {totalPositions} done
           </h1>
@@ -666,8 +579,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
           Review and submit ›
         </Button>
 
-        {/* Below the primary action and secondary in weight: a recovery path,
-            never on the clean one (0 taps; 2 to discard). */}
         <ConfirmDiscard
           trigger="Discard this inspection"
           question={`Discard the inspection of ${motiveCtx?.fleetNumber ?? draft.fleetNumber ?? "this vehicle"}?`}
@@ -676,13 +587,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
           onConfirm={() => lifecycle.discardCurrent(draft.clientUuid)}
         />
 
-        {/* Laid over the diagram rather than replacing it: the active cell is
-          the driver's place-keeper across 27 positions, and remounting the
-          picture on every position is both slower and a new screen to
-          re-read. Keyed on the position so reopening one gets a fresh sheet
-          seeded from the draft rather than the previous position's state.
-          The layer hides the rig and the shell, so they take no focus while
-          it is open (WCAG 2.4.11, ui/inertOutside.ts). */}
         {active && (
           <div className="cap-sheet-layer" ref={inertOutside}>
             <PositionSheet
@@ -704,10 +608,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     );
   }
 
-  // Above every branch, not inside one: the driver can be on any screen when
-  // a fault fires. One banner shows at a time and "unavailable" takes it
-  // (TYRE-339); "degraded" stays non-blocking, since the readings are still
-  // on screen and submittable.
   return (
     <>
       {(faults.unavailable || faults.degraded) && (
@@ -718,8 +618,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
               : "This phone is not saving reliably. Keep the app open until this inspection has been sent."}
           </p>
           {faults.unavailable && (
-            // Named for what it retries. See the load-failure branch above
-            // for why both retries need distinct labels.
             <Button variant="secondary" size="glove" onClick={lifecycle.retryStorage}>
               Recheck storage
             </Button>

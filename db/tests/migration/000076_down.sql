@@ -1,6 +1,3 @@
--- The data half of 000076's down, read as postgres at 75 after it
--- (TYRE-448, scripts/provision-tenant.test.sh step 17): the backfilled
--- default is gone, and a tenant's own row stays.
 DO $$
 DECLARE got text;
 BEGIN

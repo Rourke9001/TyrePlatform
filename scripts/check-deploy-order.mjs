@@ -1,14 +1,3 @@
-// deploy.yml's api job migrates before the app template applies, on every
-// deploy but a rollback (TYRE-434, ADR-0028, U280; spec 5.5 of
-// docs/superpowers/specs/2026-12-08-migrate-first-deploy-design.md).
-//
-// Why: a red migrate must end the job before any revision changes or the web
-// job runs. Each refusal is one way, in any form, that an edit could apply the
-// app template after a failed or skipped migrate.
-//
-// There is no YAML library at the repo root, so this reads lines and relies
-// on the two-space job indent every workflow here uses, as
-// scripts/check-workflow-timeouts.mjs does. Text it cannot place is refused.
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +21,6 @@ const unquote = (v) => {
 const blank = (line) => /^\s*(#.*)?$/.test(line);
 const indentOf = (line) => /^ */.exec(line)[0].length;
 
-// The api job's lines, its job-level keys and its steps, or a problem.
 function readApiJob(lines, file, problems) {
   let inJobs = false;
   let start = -1;

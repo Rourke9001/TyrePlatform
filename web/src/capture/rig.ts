@@ -9,16 +9,8 @@ import type { UnitLabels } from "../units/units";
 
 export interface RigPosition {
   position: CapturePosition;
-  // Identity of this cell across the rig: two member units of one
-  // configuration share every position id, so nothing may key on the id
-  // alone (BR-VEH-003, draft.cellKey).
   key: string;
-  // The unit that owns it, kept alongside so the sheet can show the fleet
-  // number and read that unit's own configuration.
   context: CaptureContext;
-  // FR-VEH-034: computed, rendered, discarded, never stored or transmitted
-  // (BR-VEH-003 as amended by E2). Null for a spare, which is not in the
-  // walk-around sequence.
   displayNumber: number | null;
 }
 
@@ -26,14 +18,7 @@ export function rigPositions(contexts: CaptureContext[]): RigPosition[] {
   let running = 0;
   return contexts.flatMap((context) =>
     [...context.positions]
-      // TYRE-155/rule 5: a tenant with spare capture off gets no spare cell
-      // at all, filtered before the sort. Compared against !== false, not
-      // truthiness, so an absent key (old cached response) fails toward
-      // capturing, not toward silently dropping (ADR-0010).
       .filter((p) => (p.isSpare ? context.config.captureSpares !== false : true))
-      // BR-VEH-001 numbers positions within a unit from position.sequence,
-      // so sorting by it means the projection depends on the
-      // configuration, not on API order.
       .sort((a, b) => a.sequence - b.sequence)
       .map((position) => ({
         position,
@@ -44,9 +29,6 @@ export function rigPositions(contexts: CaptureContext[]): RigPosition[] {
   );
 }
 
-// The two rows the diagram draws, in that order: running positions then
-// spares, split here because the flow's next-position jump must follow
-// the picture the driver reads.
 export function splitSpares(positions: RigPosition[]): {
   running: RigPosition[];
   spares: RigPosition[];
@@ -57,9 +39,6 @@ export function splitSpares(positions: RigPosition[]): {
   };
 }
 
-// The next position after this one, wrapping to the first outstanding,
-// forward-first (a skipped wheel is returned to, not dragged backwards
-// after every position). Asked by CELL (BR-VEH-003, draft.cellKey).
 export function nextOutstanding(
   positions: RigPosition[],
   doneCells: ReadonlySet<string>,
@@ -68,8 +47,6 @@ export function nextOutstanding(
   const { running, spares } = splitSpares(positions);
   const order = [...running, ...spares];
   const outstanding = (r: RigPosition) => !doneCells.has(r.key);
-  // -1 when the cell is not on this rig, which makes the forward search the
-  // whole list. The same answer as the wrap, and the only sensible one.
   const from = order.findIndex((r) => r.key === afterCell);
   return order.slice(from + 1).find(outstanding) ?? order.find(outstanding) ?? null;
 }
@@ -81,19 +58,13 @@ export interface UnitCompleteness {
   total: number;
 }
 
-// FR-INS-065: completeness per member unit as well as for the rig. The rig
-// total is the sum, so it is not computed separately and cannot disagree.
 export function completenessByUnit(
   contexts: CaptureContext[],
   doneCells: ReadonlySet<string>,
-  // TYRE-155: an absent spare is neither done nor outstanding. It leaves the
-  // denominator, so a unit with no spare can read "all done" (FR-INS-066).
   absentCells: ReadonlySet<string>,
 ): UnitCompleteness[] {
   return contexts.map((context) => {
     const cells = context.positions
-      // Same rule as rigPositions above: fail toward the Must (FR-INS-066)
-      // on an absent key rather than toward dropping the spare (ADR-0010).
       .filter((p) => (p.isSpare ? context.config.captureSpares !== false : true))
       .map((p) => cellKey(p.vehicleId, p.id))
       .filter((c) => !absentCells.has(c));
@@ -118,10 +89,6 @@ export interface Progress {
   governingOf: (cell: string) => number | null;
 }
 
-// FR-INS-065: the one denominator, both the on-screen total and
-// completeness_pct's divisor (payload.ts). The two numerators (doneCount,
-// payload's) are computed apart but agree only because both answer to
-// warnings.treadsRead.
 export function deriveProgress(
   contexts: CaptureContext[] | null,
   draft: Draft | null,
@@ -131,19 +98,11 @@ export function deriveProgress(
   const rig = contexts ? rigPositions(contexts) : [];
   const byCell = new Map(rig.map((r) => [r.key, r]));
   const doneCells = draft ? capturedCells(draft) : new Set<string>();
-  // TYRE-155: an absent spare is settled without being a reading. Off the
-  // denominator (completenessByUnit) and off the outstanding walk
-  // (nextOutstanding), the same way a captured cell is off both.
   const absent = draft ? absentCells(draft) : new Set<string>();
   const units = contexts ? completenessByUnit(contexts, doneCells, absent) : [];
   const doneCount = units.reduce((n, u) => n + u.done, 0);
   const totalPositions = units.reduce((n, u) => n + u.total, 0);
 
-  // Recomputed from the readings, not read off draft.positions[].warnings:
-  // those are the record's responses (FR-INS-040), judged on the clock of
-  // the sheet that saved them, and the diagram bands every cell on one
-  // clock. Banded on treadsRead: requiring pressure too would hide
-  // FR-INS-036 on a tread-complete cell.
   function severityOf(cell: string): Severity {
     const saved = draft?.positions[cell];
     const r = byCell.get(cell);

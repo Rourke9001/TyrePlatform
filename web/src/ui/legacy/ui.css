@@ -1,10 +1,3 @@
-/* The Radix Select's rules (ADR-0015), on manager routes only: Dashboard
-   and Exceptions keep this Select for their filters, and each imports this
-   sheet, so the capture entry carries none of it (TYRE-281). Its order
-   against a page's own sheet is not fixed (docs/lessons.md, 2026-10-26),
-   so a page rule that must beat a rule here is more specific than it.
-   Custom properties only; the values live in src/theme/tokens.ts. */
-
 .select-trigger {
   min-height: var(--target-min);
   display: inline-flex;
@@ -53,9 +46,8 @@
   outline: none;
 }
 
-/* Radix moves focus onto the option and the rule above drops the global
-   ring; the tint alone is 1.09:1 on the surface in either theme, so an
-   inset ring marks the option a keyboard is on (WCAG 1.4.11, 3:1). */
+/* Radix focuses the highlighted option. The tint alone is too faint to see, so
+   this ring is the focus indicator. */
 .select-item[data-highlighted] {
   background: var(--surface-muted);
   outline: 2px solid var(--interactive);

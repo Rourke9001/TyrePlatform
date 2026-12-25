@@ -24,18 +24,10 @@ const REMOVE_WORDING = {
   fallback: "The tyre could not be removed. Try again, or call support if it keeps happening.",
 };
 
-// CR-012 subtracts the fitted reading from this one to get the distance the
-// tyre ran, and app.fitment's odometer_does_not_decrease (000001) refuses a
-// smaller one as a 23514 the API can only report as a generic
-// invalid_submission. Refusing here instead names the reading to beat.
 function belowFittedOdometer(fitted: number): string {
   return `The odometer cannot be below ${formatCount(fitted)}, the reading this tyre was fitted at.`;
 }
 
-// The occupied-position form. Rendered only while position.fitment is not
-// null (D7); PositionPanel keys this component on the fitment id so a
-// background refetch swapping the occupant remounts it fresh, since
-// readings typed for the old fitment must never close a different one.
 export function RemoveForm({
   unit,
   position,
@@ -56,10 +48,6 @@ export function RemoveForm({
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
   const today = useTenantToday();
-  // What the write named, read again in onSuccess rather than off the
-  // fitment prop: a background refetch could have moved that prop on
-  // before the response lands, and the sentence must name what this write
-  // actually acted on.
   const submitted = useRef<{ code: string; fitmentId: string } | null>(null);
 
   const invalidate = [
@@ -128,8 +116,6 @@ export function RemoveForm({
 
   return (
     <form className="unit-form" onSubmit={submitRemove}>
-      {/* FR-FIT-008: which reasons exist, and their words, are tenant
-          configuration, read off the unit rather than listed here (rule 5). */}
       <Field label="Reason">
         <Select
           id={`remove-reason-${position.id}`}

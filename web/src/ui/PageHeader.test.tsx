@@ -16,7 +16,6 @@ describe("PageHeader", () => {
       />,
     );
     const heading = screen.getByRole("heading", { level: 1, name: "Exceptions" });
-    // Inside a shell, a header element would read as a second banner.
     expect(screen.queryByRole("banner")).toBeNull();
     const header = heading.closest(".tr-pagehead");
     expect(header).toHaveAttribute("data-requirement", "FR-EXC-001");

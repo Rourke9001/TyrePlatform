@@ -25,13 +25,8 @@ import "../fleet.css";
 
 const BACK = { label: "Tyres", to: "/fleet/tyres" };
 
-// One tyre's history (TYRE-287, spec section 3): everything recorded about
-// it, newest first, in the server's order. Opened from its code in the
-// register; TYRE-320's report links here too.
 export function TyreHistoryPage({ tyreId }: { tyreId: string }) {
   const read = useTyreHistory(tyreId);
-  // A 404 answers the same next time, and so does a 400: no tyre has an id
-  // that is not one.
   const gone =
     read.error instanceof ApiError && (read.error.status === 404 || read.error.status === 400);
   useRecordTitle(!gone && read.data !== undefined ? `Tyre ${read.data.tyre.displayCode}` : null);
@@ -89,7 +84,6 @@ function HistoryView({ record }: { record: TyreHistoryRecord }) {
   const items = historyItems(record, f);
   return (
     <section aria-labelledby="tyre-history-heading" className="fleet-page tr-stack">
-      {/* Heading id: see PageHeader's title prop. */}
       <PageHeader
         title={
           <span id="tyre-history-heading" data-mono="true">

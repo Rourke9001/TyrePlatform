@@ -16,8 +16,6 @@ import { orientationLabel } from "../unit/vocabulary";
 export interface HistoryFormat {
   day: (iso: string) => string;
   instant: (iso: string) => string;
-  // The screen's moneyText in the tenant's currency: a transform hands money
-  // on and never formats it itself (rule 2, ADR-0022).
   money: (value: Money | null, visible: boolean) => string;
   units: UnitLabels;
 }
@@ -48,8 +46,6 @@ function odometer(km: number | null, f: HistoryFormat): Fact {
   return km === null ? null : `Odometer ${formatCount(km)} ${f.units.distance}`;
 }
 
-// FR-FIT-009, CR-012: a distance always says where it came from, and one
-// that was not recorded says so rather than vanishing.
 function distance(e: TyreHistoryEntry, f: HistoryFormat): Fact {
   if (e.distanceSource === null) return null;
   const source = distanceSourceLabel(e.distanceSource);
@@ -58,8 +54,6 @@ function distance(e: TyreHistoryEntry, f: HistoryFormat): Fact {
     : `${formatCount(e.distanceKm)} ${f.units.distance} (${source})`;
 }
 
-// An unrecorded figure is no fact while money shows; hidden money says so
-// (spec section 3, FR-AUT-005a).
 function money(label: string, value: Money | null, h: TyreHistoryRecord, f: HistoryFormat): Fact {
   if (h.moneyVisible && value === null) return null;
   return `${label}: ${f.money(value, h.moneyVisible)}`;
@@ -69,8 +63,6 @@ function labelled(label: string, value: string | null): Fact {
   return value === null ? null : `${label}: ${value}`;
 }
 
-// The governing depth beside the measurements it came from (FR-RPT-015,
-// CR-011). The anatomy is named only where the convention applied (CHG-011).
 function readingTread(e: TyreHistoryEntry): string {
   if (e.treadMm === null) return "No tread entered";
   if (e.treadsMm.length === 0) return formatMm(e.treadMm);
@@ -122,8 +114,6 @@ function factsOf(e: TyreHistoryEntry, h: TyreHistoryRecord, f: HistoryFormat): F
     case "SENT_FOR_RETREAD":
     case "SENT_TO_BREAKDOWN_SUPPLIER":
       return [e.depotName && `To ${e.depotName}`];
-    // U286 answer 5: from the origin to the destination, or only where it
-    // went when the tyre had no depot on record.
     case "TRANSFERRED":
       if (e.depotName === null) return [];
       return [
@@ -145,8 +135,6 @@ function factsOf(e: TyreHistoryEntry, h: TyreHistoryRecord, f: HistoryFormat): F
         e.retreadCount === null ? null : `Retread number ${formatCount(e.retreadCount)}`,
       ];
     case "SCRAPPED":
-      // BR-VAL-004: a rejected casing is the one recorded zero, shown as
-      // the rejection it is.
       return e.casingRejected
         ? [
             `Casing rejected by ${e.depotName ?? "the retreader"}`,
@@ -178,8 +166,6 @@ function voidedText(e: TyreHistoryEntry, f: HistoryFormat): string | null {
   return `Voided${by}${on}.${why}`;
 }
 
-// Spec section 3: one item per entry in the server's order, which is the
-// view's; nothing here sorts or derives an entry (spec, Anti-goals).
 export function historyItems(h: TyreHistoryRecord, f: HistoryFormat): HistoryItem[] {
   return h.entries.map((e) => {
     const voided = voidedText(e, f);
@@ -200,7 +186,6 @@ export function historyItems(h: TyreHistoryRecord, f: HistoryFormat): HistoryIte
   });
 }
 
-// The heading's line under the code: size, brand and pattern, state, status.
 export function tyreSummary(t: TyreHistoryTyre): string {
   const name = [t.brandName, t.patternName].filter((x): x is string => x !== null).join(" ");
   return [

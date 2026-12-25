@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Cases for scripts/guard-check.sh (TYRE-473). gh is a stub that answers the
-# check's three reads and nothing else, so a wrong call fails the case; git is
-# a pass-through that records the dry run's argv and environment, so the real
-# git decides whether the push would sign in. A case passes on its exit code
-# and on exactly the rows it expects not to be OK, in order, each FAIL or
-# UNCHECKED.
 set -uo pipefail
-# No stub or case ever sees the session's own token.
 export GH_TOKEN=github_pat_TYRE473SENTINEL
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -24,9 +17,6 @@ unset TYRE_PROMOTE
 
 if ! command -v jq >/dev/null 2>&1; then echo "FAIL: jq is needed to run the stub gh's --jq filter"; exit 1; fi
 
-# gh answers only the three argv shapes the check uses. Any other call leaves
-# a marker that fails the case. When the token holds the sentinel it is
-# written to stderr, so a script that relayed gh's output would leak it.
 cat >"$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 d=$STUB_DIR
@@ -67,7 +57,6 @@ fi
 bad "$*"
 EOF
 
-# git records the dry run, then always runs the real git.
 cat >"$work/bin/git" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-} ${2:-}" = "push --dry-run" ]; then
@@ -84,8 +73,6 @@ for tool in gh git; do
   fi
 done
 
-# The owner's real layout: a global gh helper, which a repository's own
-# reset and manager come after.
 cat >"$HOME/.gitconfig" <<'EOF'
 [credential "https://github.com"]
 	helper =
@@ -134,11 +121,6 @@ good() {
 out=""
 fail_case() { echo "FAIL: $1 ($2)"; if [ -n "$out" ]; then printf '%s\n' "$out" | sed 's/^/    /'; fi; fails=$((fails + 1)); }
 
-# check_case <label> <want exit> <want rows | -> [args...]
-# The rows are every line that is not OK, in order: F<n> for FAIL, U<n> for
-# UNCHECKED. A FAIL line names its fix. An UNCHECKED line names none and ends
-# with the re-run, then the row's own step (U210). On exit 0 or 1 every line
-# is a row, so nothing git or gh writes reaches the output (TYRE-473).
 check_case() {
   local label=$1 want=$2 rows=$3 rc problems="" got n i line r step
   shift 3
@@ -241,7 +223,6 @@ good; printf 'HTTP/1.1 403 Forbidden%s\n\n{"message":"Resource not accessible by
 check_case "W5 a status line ending in a CR" 0 -
 
 names_step() { line_has "^FAIL row $2:.*step $3\$" || extra "$1" "row $2 does not name step $3"; }
-# The endpoint's own answers come only past the token's permission check.
 good; set_patch 'HTTP/2.0 422 Unprocessable Entity' 'Validation Failed (HTTP 422)' 1
 check_case "W1 a 422" 1 F5 && names_step "W1" 5 3
 good; set_patch 'HTTP/2.0 200 OK' '' 0
@@ -253,7 +234,6 @@ check_case "W2 a 401" 1 F5 && names_step W2 5 6
 good; touch "$work/rules.401"; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
 check_case "R8 an expired token fails the rules read and the probe write" 1 "U3 F5" && names_step R8 5 6
 
-# Every other answer says nothing about the control.
 good; no_answer
 check_case "W4 no status line" 1 U5
 good; set_patch '' '' 0
@@ -262,9 +242,6 @@ good
 printf 'HTTP/2.0 403 Forbidden\n\n{"message":"Blocked by egress policy"}\n' >"$work/patch.out"
 echo 'Blocked by egress policy (HTTP 403)' >"$work/patch.err"
 check_case "W6 a 403 with another message" 1 U5
-# The proxy's 403 for a repository not attached to the session: its message
-# starts with "GitHub access to" and contains "is not enabled for this
-# session" (code.claude.com/docs/en/cloud-environments).
 good
 printf 'HTTP/2.0 403 Forbidden\n\n{"message":"GitHub access to Rourke9001/TyrePlatform is not enabled for this session"}\n' >"$work/patch.out"
 echo 'GitHub access to Rourke9001/TyrePlatform is not enabled for this session (HTTP 403)' >"$work/patch.err"
@@ -301,8 +278,6 @@ check_case "C6 an expired token and a dry run that cannot push" 1 "U3 F5 U6" && 
 good; git -C "$repo" config --unset-all credential.https://github.com.helper; touch "$work/rules.fail"; no_answer
 check_case "C7 the gh helper is git's last and GitHub gave no answer" 1 "U3 U5 F6" && names_step C7 6 2
 
-# Cloud mode reads rows 1 to 3: GitHub sees the cloud's own login there, not
-# GH_TOKEN, so rows 4 and 5 would read a token nothing uses (TYRE-481).
 for answer in 200 422 401 none; do
   good; unset GH_TOKEN
   case $answer in none) no_answer ;; *) set_patch "HTTP/2.0 $answer Status" "Status (HTTP $answer)" 1 ;; esac
@@ -325,8 +300,6 @@ check_case "Q7 no hooksPath fails row 1 in cloud mode" 1 F1 --cloud
 good
 check_case "U1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra U1 "no usage line"; }
 
-# The make contract: CLOUD=1, not --cloud. A caller's CLOUD=1, as a
-# cloud-mode make tools-test hands it down, is cleared or it reaches M2 (TYRE-497).
 mk_last() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
 out=""
 got=$(mk_last guard-check CLOUD=1)

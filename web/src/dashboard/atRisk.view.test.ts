@@ -6,8 +6,6 @@ import { atRiskClassView, atRiskLede, atRiskRows } from "./atRisk.view";
 const instant = (at: string) => `I(${at})`;
 
 describe("atRiskClassView", () => {
-  // U47: the hero's words for the same breakdown; rule 2: the figure is the
-  // wire string, handed on untouched with the set it sums (U36).
   it("hands the class's figure on as the wire string, worded as the hero words it", () => {
     const { running } = dashboardBody().valueAtRisk;
     expect(atRiskClassView(running)).toEqual({
@@ -20,7 +18,6 @@ describe("atRiskClassView", () => {
     });
   });
 
-  // U55: one tyre is singular; U27: each count is its own field.
   it("reads each count from its own field, one tyre in the singular", () => {
     const view = atRiskClassView({
       tyreCount: 1,
@@ -52,8 +49,6 @@ describe("atRiskLede", () => {
 });
 
 describe("atRiskRows", () => {
-  // U18: tread against the threshold it was judged at; ADR-0010: the
-  // casing value never stands without its basis.
   it("writes each tyre's tread, source, read time, value and basis", () => {
     const [row] = atRiskRows([atRiskTyre({ tyreId: "t1" })], instant);
     expect(row).toEqual({
@@ -70,8 +65,6 @@ describe("atRiskRows", () => {
     });
   });
 
-  // FR-TYR-017: a dated read with no age shows its time alone; an undated
-  // one keeps its absence.
   it("shows a read's age only where the server sends one", () => {
     const [noAge, undated] = atRiskRows(
       [
@@ -85,7 +78,6 @@ describe("atRiskRows", () => {
     expect(undated.source).toBe("measured outside an inspection");
   });
 
-  // U36: an unvalued casing is a null figure and its basis says so.
   it("hands an unvalued casing on as null with its basis in words", () => {
     const [row] = atRiskRows(
       [atRiskTyre({ tyreId: "t4", casingValue: null, casingBasis: "UNVALUED" })],

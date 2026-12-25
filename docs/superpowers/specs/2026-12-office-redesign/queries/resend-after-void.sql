@@ -1,16 +1,9 @@
--- Two questions about an inspection that the office takes out.
---   1. The phone holds a second one that was refused inside four hours. Is it accepted afterwards? (slice 11b)
---   2. Does the late truck come back into the list of late trucks? (slice 6, ruling U155)
--- Run on the review copy only. It is one transaction and it is rolled back, so it leaves nothing behind.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < resend-after-void.sql
--- SBX-H15 is on a trip with Test Driver Four, and its request was due on 19 December.
 \pset footer off
 BEGIN;
 SET LOCAL ROLE app_rw;
 SELECT set_config('app.tenant_id', '33333333-3333-3333-3333-333333333333', true) IS NOT NULL AS fleet_bound,
        set_config('app.actor_id', 'b1eaa221-6600-eae3-31ae-2e2d312f46f7', true) IS NOT NULL AS driver_bound;
 
--- Two inspections of the same truck, one minute apart, both sent for the same request.
 SELECT set_config('review.' || n.name, jsonb_build_object(
          'client_uuid', gen_random_uuid(), 'vehicle_id', '99a55d3c-2cab-58db-b720-05518da3f21e', 'combination_id', NULL,
          'observed_member_vehicle_ids', '[]'::jsonb, 'task_id', 'eecfca23-06db-4e0c-9051-bc58b56fdf91',

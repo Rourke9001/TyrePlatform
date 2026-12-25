@@ -9,9 +9,6 @@ import {
   type DiagramUnit,
 } from "./AxleDiagram";
 
-// A cell key, not a position id, is what tells two same-configuration units'
-// wheels apart (BR-VEH-003), so the fixture's ids and data-position-ids
-// differ on purpose.
 const pos = (unit: string, n: number): DiagramPosition => ({
   id: `${unit}:${n}`,
   label: String(n),
@@ -27,9 +24,7 @@ const axle = (unit: string, id: string, numbers: number[]): DiagramAxle => ({
   positions: numbers.map((n) => pos(unit, n)),
 });
 
-// A superlink: 26 running positions and a spare, 27 cells, 108 entries at
-// three treads and a pressure each. LINK6's walk is listed high to low, so a
-// component that sorts by label or id puts it back and fails.
+// LINK6 is listed high to low so that a component sorting by label or id fails.
 const rig: DiagramUnit[] = [
   {
     id: "horse",
@@ -92,8 +87,6 @@ describe("AxleDiagram", () => {
     expect(unit.id).toBe("link6");
   });
 
-  // FR-INS-060: the coupling is drawn once per coupled unit, never before a
-  // group that only carries spares.
   it("draws the coupling only above a unit marked coupled", () => {
     const spareRow: DiagramUnit = {
       id: "link6-spare",
@@ -185,7 +178,6 @@ describe("AxleDiagram", () => {
     expect(screen.queryAllByRole("group")).toHaveLength(0);
   });
 
-  // TYRE-447: an uneven axle draws each tyre on the side its position names.
   it("splits an axle by each position's side when all carry one", () => {
     const sided = (n: number, side: "left" | "right"): DiagramPosition => ({
       ...pos("U", n),

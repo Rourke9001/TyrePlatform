@@ -1,5 +1,3 @@
-// The capture route must not pay for the manager app (TYRE-238, ADR-0015).
-// .claude/rules/web-capture.md, The entry bundle, lists what this checks.
 import { appendFileSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { resolve, dirname } from "node:path";
@@ -9,15 +7,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, "web/dist");
 const budgetPath = resolve(root, "web/bundle-budget.json");
 
-// U175, ADR-0016's amendment: the driver's renewal, sign-in and sign-out wait
-// on the sign-in library, so it ships in the entry, never in a chunk fetched
-// later that can fail and stay failed. _signoutStart is one of its method
-// names, a property that minification keeps.
 const LIBRARY_MARKER = "_signoutStart";
 const AUTH_CHUNK = "src/auth/oidc.ts";
 
-// Depth-first over static imports (a chunk reached twice counts once), and
-// separately over static and dynamic imports together.
 function closures(manifest, entryKey) {
   const seen = new Set();
   const order = [];
@@ -44,8 +36,6 @@ function closures(manifest, entryKey) {
 function authLibraryFindings(manifest, entryKey, readChunk) {
   const { seen, order } = closures(manifest, entryKey);
   const out = [];
-  // Without the marker anywhere in the closure, a renamed marker fails here
-  // rather than passing vacuously.
   if (
     !order.some((key) => readChunk(manifest[key].file).includes(LIBRARY_MARKER))
   )
@@ -59,14 +49,11 @@ function authLibraryFindings(manifest, entryKey, readChunk) {
         `${chunk.file} carries oidc-client-ts ("${LIBRARY_MARKER}") outside the entry's static closure`,
       );
   }
-  // Vite inlines a static import, so this key exists only if a regression
-  // splits the module out again.
   if (manifest[AUTH_CHUNK] && !seen.has(AUTH_CHUNK))
     out.push(`${AUTH_CHUNK} is reachable only through a dynamic import`);
   return out;
 }
 
-// A file listed by two chunks is one download, so it counts once.
 const FONT_FILE = /\.woff2?$/;
 function closureAssets(manifest, order, readBytes) {
   const css = new Map();
@@ -87,7 +74,6 @@ function closureAssets(manifest, order, readBytes) {
   };
 }
 
-// The three figures, in the order they print.
 const FIGURES = [
   {
     key: "entryClosureGzipBytes",
@@ -109,8 +95,6 @@ const FIGURES = [
   },
 ];
 
-// An unknown argument is refused, so a flag typed from habit is not taken
-// for a passing check (TYRE-474).
 function parseArgs(args) {
   if (args.length === 0) return { mode: "check" };
   if (args.length === 1 && args[0] === "--self-test")
@@ -130,9 +114,6 @@ function parseArgs(args) {
     ["--figures", "one build directory (--figures <dist>)"],
     ["--report", "two figures files (--report <base.json> <pr.json>)"],
   ]);
-  // A -- argument the script does not know is named before any operand count,
-  // so a flag typed from habit after a known flag still gets the U200
-  // sentence (TYRE-474).
   const unknownFlag = args.some((a) => a.startsWith("--") && !takes.has(a));
   if (!unknownFlag && takes.has(args[0]))
     return {
@@ -162,8 +143,6 @@ function readDist(distDir) {
   return { manifest, entryKey, problem: null };
 }
 
-// The one implementation of the entry's closure: its chunks in gzip bytes, and
-// the CSS and fonts they pull in.
 function entryFigures(manifest, entryKey, readBytes) {
   const { order } = closures(manifest, entryKey);
   const chunks = order.map((key) => {
@@ -183,10 +162,6 @@ function entryFigures(manifest, entryKey, readBytes) {
   };
 }
 
-// A ceiling alone would let a lazy driver module pass by shrinking the entry;
-// a chunk fetched in front of capture is the round trip ADR-0009 (rule 7)
-// rules out. The manifest keys a dynamic entry by its source path, which is
-// what this reads.
 function lazyDriverFindings(manifest, entryKey) {
   const { seen, reachable } = closures(manifest, entryKey);
   return [...reachable]
@@ -198,7 +173,6 @@ function lazyDriverFindings(manifest, entryKey) {
     );
 }
 
-// Infinity (from 1e999), a fraction and a negative are not byte counts.
 function isByteCount(v) {
   return Number.isSafeInteger(v) && v >= 0;
 }
@@ -272,8 +246,6 @@ function budgetFindings(figures, budget) {
   return out;
 }
 
-// A figure past its ceiling, or a budget that cannot be read, cannot hide
-// another finding: all of them print before the exit (U200).
 function verdict(findings, loaded, figures) {
   if (loaded.problem !== null) {
     return { errors: [...findings, loaded.problem], code: 2 };
@@ -285,8 +257,6 @@ function verdict(findings, loaded, figures) {
   return { errors, code: errors.length > 0 ? 1 : 0 };
 }
 
-// The figures file a job wrote from a build. A failed run leaves it empty or
-// partial, and the report refuses that rather than print a row of undefined.
 function readFigures(text) {
   let figures;
   try {
@@ -319,7 +289,6 @@ function formatChange(base, pr) {
   if (pr === base) return "no change";
   const sign = pr > base ? "+" : "-";
   const abs = Math.abs(pr - base);
-  // A base of 0 has no percentage to give.
   if (base === 0) return `${sign}${abs}`;
   return `${sign}${abs} (${sign}${((abs / base) * 100).toFixed(2)}%)`;
 }
@@ -353,7 +322,6 @@ if (parsed.mode === "refused") {
   process.exit(2);
 }
 
-// A guard that finds nothing has to be shown able to find something (TYRE-49).
 if (parsed.mode === "self-test") {
   const fail = (message) => {
     console.error(`self-test: ${message}`);
@@ -374,8 +342,6 @@ if (parsed.mode === "self-test") {
   };
   const noFlag = /(^|\s)--[a-z]/;
 
-  // U175: the library ships in the entry. Each fixture below fires the rules
-  // named in its expected texts, and no others.
   const inClosure = `the entry's static closure does not carry oidc-client-ts ("${LIBRARY_MARKER}"), so a renewal, sign-in or sign-out would wait on a chunk fetch (U175)`;
   const outside = (file) =>
     `${file} carries oidc-client-ts ("${LIBRARY_MARKER}") outside the entry's static closure`;
@@ -392,7 +358,6 @@ if (parsed.mode === "self-test") {
     "index.html": { file: "entry.js", isEntry: true, imports: [AUTH_CHUNK] },
     [AUTH_CHUNK]: { file: "oidc.js" },
   };
-  // What Vite emits for a static import it inlines: no key of its own.
   const inlined = { "index.html": { file: "entry.js", isEntry: true } };
   const withLazyCopy = {
     "index.html": {
@@ -449,7 +414,6 @@ if (parsed.mode === "self-test") {
       ),
       [dynamicOnly],
     ],
-    // A library bump that renamed the marker fails here rather than passing.
     [
       "the marker nowhere",
       authLibraryFindings(inlined, "index.html", text({})),
@@ -497,9 +461,6 @@ if (parsed.mode === "self-test") {
     process.exit(1);
   }
 
-  // One implementation of the entry's closure, shared by the check and the
-  // figures mode: b.js is imported twice and counts once, and lazy.js and its
-  // CSS stay out.
   const closureManifest = {
     "index.html": {
       file: "entry.js",
@@ -537,7 +498,6 @@ if (parsed.mode === "self-test") {
     entryFontBytes: 0,
   });
 
-  // The lazy-driver check (ADR-0009, rule 7) has to be shown able to fire.
   const lazyCapture = {
     "index.html": {
       file: "entry.js",
@@ -568,8 +528,6 @@ if (parsed.mode === "self-test") {
     [],
   );
 
-  // The ceilings (U200). A figure passes at its ceiling and fails one byte
-  // past it.
   const [JS, CSS, FONT] = FIGURES.map((f) => f.key);
   const figs = (js, css, fonts) => ({
     [JS]: js,
@@ -692,8 +650,6 @@ if (parsed.mode === "self-test") {
     if (noFlag.test(loaded.problem)) fail(`${name}: the refusal names a flag`);
   }
 
-  // Every finding prints before the verdict, so neither a figure past its
-  // ceiling nor an unreadable budget hides an earlier finding.
   const refused = verdict(["FAIL: earlier"], load("{"), figs(5, 6, 7));
   same("a refused budget keeps earlier findings: code", refused.code, 2);
   same("a refused budget keeps earlier findings", refused.errors, [
@@ -751,8 +707,6 @@ if (parsed.mode === "self-test") {
     base: "a.json",
     pr: "b.json",
   });
-  // When every flag is known and the first argument is one, that flag is told
-  // what it takes, never that it is unknown (TYRE-474).
   const usage = {
     "--self-test": "--self-test",
     "--figures": "--figures <dist>",
@@ -791,8 +745,6 @@ if (parsed.mode === "self-test") {
       );
   }
 
-  // A figures file the job wrote from a failed run is empty or partial; the
-  // report refuses it rather than print a row of undefined (TYRE-474).
   same("figures read", readFigures(JSON.stringify(figs(1, 2, 3))), {
     figures: figs(1, 2, 3),
     problem: null,
@@ -877,9 +829,6 @@ if (parsed.mode === "self-test") {
   process.exit(0);
 }
 
-// The figures mode reads no budget and runs no check, so it can measure a base
-// whose imports or budget differ (TYRE-474 spec, The size report). Stdout holds
-// the JSON and nothing else, since the job redirects it to a file.
 if (parsed.mode === "figures") {
   const distDir = resolve(process.cwd(), parsed.dist);
   console.error(`figures from ${distDir}`);
@@ -924,7 +873,6 @@ if (parsed.mode === "report") {
   console.log(table);
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) {
-    // A report that fails must be seen, so a failed write is red.
     try {
       appendFileSync(summary, `${table}\n`);
     } catch (err) {

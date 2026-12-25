@@ -4,12 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	req "github.com/stretchr/testify/require" // aliased: see ratelimit_test.go
+	req "github.com/stretchr/testify/require"
 )
 
-// Every role holding ManageAssets holds ViewValuation today and the
-// capability table has no test seam, so this is the only place the hidden
-// branch runs (FR-AUT-005a).
 func TestTyreHistoryResponseForProjectsMoneyByCapability(t *testing.T) {
 	cost, casing, proceeds := "2450.00", "1200.00", "950.00"
 	ref, reason := "R-1", "sold"
@@ -39,7 +36,6 @@ func TestTyreHistoryResponseForProjectsMoneyByCapability(t *testing.T) {
 	req.Equal(t, "R-1", got.Entries[0]["reportReference"])
 	req.Equal(t, "sold", got.Entries[1]["reason"])
 	req.Equal(t, false, got.Entries[1]["casingRejected"])
-	// The projection copies; the caller's entries keep their money.
 	req.Equal(t, "2450.00", *entries[0].RetreadCost)
 
 	shown, err := json.Marshal(tyreHistoryResponseFor(tyre, map[string]string{}, entries, true))

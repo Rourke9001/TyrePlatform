@@ -34,8 +34,6 @@ describe("Keypad", () => {
     expect(onKey).toHaveBeenCalledExactlyOnceWith("delete");
   });
 
-  // U145: whole millimetres and the half key, never a decimal point under a
-  // glove. hidden: true, so a key made aria-hidden cannot slip past.
   it("Keypad has no decimal key", () => {
     render(<Keypad onKey={vi.fn()} goLabel="Next ›" altKey="half" />);
     const names = screen
@@ -63,16 +61,12 @@ describe("Keypad", () => {
     const user = userEvent.setup();
     const onKey = vi.fn<(key: KeypadKey) => void>();
     render(<Keypad onKey={onKey} goLabel="Next ›" />);
-    // A string name matches the whole name, as e2e's exact: true does.
     for (const d of DIGITS) {
       await user.click(screen.getByRole("button", { name: d }));
     }
     expect(onKey.mock.calls.map(([key]) => key)).toEqual(DIGITS);
   });
 
-  // DOM order only, every key counted even if aria-hidden: the alt key
-  // before 0 and go after it. The four rows that keep go on a 780px screen
-  // are Keypad.css's grid (TYRE-220), which jsdom does not apply.
   it("lays the keys out as 1 to 9, then the alt key, 0 and go", () => {
     render(<Keypad onKey={vi.fn()} goLabel="Done ›" />);
     const order = screen

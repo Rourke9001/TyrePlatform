@@ -51,8 +51,6 @@ type fleetSettingsBody struct {
 	MoneyVisible bool `json:"moneyVisible"`
 }
 
-// The settings page is a manager's (ManageConfig): a TECHNICIAN and a
-// DRIVER are refused, a CONTROLLER reads it.
 func TestFleetSettingsIsCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -74,17 +72,12 @@ func TestFleetSettingsIsCapabilityGated(t *testing.T) {
 	}
 }
 
-// Each section relays the database's own reading of what is in force
-// (FR-TEN-021, FR-CFG-005, FR-CFG-012, FR-CFG-021, FR-CFG-022, FR-TEN-022,
-// FR-CFG-042).
 func TestFleetSettingsRelaysEachSection(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "settings-sections")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	// The seed runs in one admin transaction that binds the tenant, so no
-	// later query on the connection inherits it.
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID.String())
@@ -96,8 +89,6 @@ func TestFleetSettingsRelaysEachSection(t *testing.T) {
 
 	_, err = admin.Exec(ctx, `UPDATE app.tenant SET history_horizon = '2026-10-01' WHERE id = $1`, tenantID)
 	require.NoError(t, err)
-	// The baseline reaches back over all history, so it carries no date; a
-	// STEER row starts now.
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.threshold_policy
 		   (tenant_id, axle_class, retread_threshold_mm, warning_threshold_mm, max_retreads,
@@ -172,8 +163,6 @@ func TestFleetSettingsRelaysEachSection(t *testing.T) {
 	require.True(t, body.MoneyVisible)
 }
 
-// A tenant with nothing configured answers every section empty, never
-// null, and no horizon.
 func TestFleetSettingsAnswersEmptySectionsForABareTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

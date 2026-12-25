@@ -1,17 +1,3 @@
-// Every job with runs-on in .github/workflows carries a job-level
-// timeout-minutes (TYRE-478).
-//
-// Why: a job with no timeout-minutes runs to GitHub's six-hour default when a
-// step hangs, and the pipeline lead waits on CI.
-// Each value's reason is beside it. A trailing comment cites the design that
-// set the value, at least twice the job's slowest passing run or its estimate,
-// rounded up to 5 minutes. A value no design set, as deploy.yml's, has its
-// budget in the comment above the key.
-// A job that calls a reusable workflow cannot carry the key, so it passes.
-//
-// There is no YAML library at the repo root, so this reads lines and relies on
-// the two-space job indent every workflow here uses. Text it cannot place is
-// refused, never skipped (TYRE-49).
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +13,6 @@ export function check(files) {
     let sawJobs = false;
     let inJobs = false;
     let job = null;
-    // Line numbers of runs-on keys this pass read as a job's own key.
     const placed = new Set();
 
     const close = () => {
@@ -84,7 +69,6 @@ export function check(files) {
       }
     });
   }
-  // A gate that reads nothing would report agreement it did not check.
   if (jobs.length === 0) problems.push(`no job found in ${workflowDir}`);
   return { jobs, problems };
 }

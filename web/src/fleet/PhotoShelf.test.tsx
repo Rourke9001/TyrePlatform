@@ -25,7 +25,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Serves each photograph's bytes, and a 500 for an id in failing.
 function servePhotos(failing: Set<string>) {
   vi.mocked(fetch).mockImplementation((input) => {
     const id = requestedUrl(input).split("/api/photos/")[1];

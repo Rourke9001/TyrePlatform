@@ -85,7 +85,6 @@ describe("PhotoGallery", () => {
     expect(previous).toHaveFocus();
   });
 
-  // The modified-arrow rule SegmentedControl.tsx states.
   it("leaves an arrow with a modifier to the browser", async () => {
     const user = userEvent.setup();
     render(<PhotoGallery photos={photos} />);
@@ -111,8 +110,6 @@ describe("PhotoGallery", () => {
     expect(screen.queryByRole("button", { name: "Next photo" })).toBeNull();
   });
 
-  // TYRE-152 wires a live photo list: a refetch or a removal under an open
-  // viewer must not leave its trap holding Tab on the page (WCAG 2.1.2).
   it("closes the viewer when its photo leaves the list, and Tab moves on", async () => {
     const user = userEvent.setup();
     const two = photos.slice(0, 2);
@@ -135,7 +132,6 @@ describe("PhotoGallery", () => {
     await user.tab();
     expect(screen.getByRole("button", { name: "After the gallery" })).toHaveFocus();
 
-    // A photo that arrives later does not open a viewer by itself.
     rerender(
       <>
         <PhotoGallery photos={[two[0], photos[2]]} />
@@ -145,8 +141,6 @@ describe("PhotoGallery", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  // The thumbnail that opened the viewer leaves with its photo, so focus
-  // goes to the one now in its place, or the new last, not the page.
   it("puts focus on the thumbnail in the place of a photo that left", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<PhotoGallery photos={photos} />);
@@ -175,7 +169,6 @@ describe("PhotoGallery", () => {
     render(<PhotoGallery photos={photos} data-testid="gallery" />);
     expect(screen.getByRole("list")).toHaveAttribute("data-testid", "gallery");
   });
-  // The AppShell.css halo, because the viewer is near black in both themes.
   it("haloes the focus ring in the viewer", () => {
     expect(galleryCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
       /\.tr-viewer :focus-visible \{[^}]*box-shadow: 0 0 0 2px var\(--surface\);/,

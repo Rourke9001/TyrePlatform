@@ -16,7 +16,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// unitTaskRow is the controller's row as a test reads it.
 type unitTaskRow struct {
 	ID                     string  `json:"id"`
 	VehicleID              string  `json:"vehicleId"`
@@ -49,10 +48,6 @@ func plantOpenTask(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID,
 	return id
 }
 
-// The unit's task list names who holds each task from app.task_driver_at,
-// and says escalated for one nobody holds (FR-INS-053 as amended). Fixed
-// literals for the dates (lessons 2026-09-03); rows are planted directly,
-// since the read is what is under test; the overdue row is due last year.
 func TestUnitTasksNameTheResponsibleDriver(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -90,7 +85,6 @@ func TestUnitTasksNameTheResponsibleDriver(t *testing.T) {
 	require.Equal(t, "NOMINATION", *rows[0].ResponsibleVia)
 	require.False(t, rows[0].Escalated)
 
-	// By due, and the cancelled task is not listed.
 	rows = unitTasks(t, h, tenantID, controller, idle)
 	require.Len(t, rows, 2)
 	require.Equal(t, overdue.String(), rows[0].ID)
@@ -108,8 +102,6 @@ func TestUnitTasksNameTheResponsibleDriver(t *testing.T) {
 	}
 }
 
-// The read is ViewFleet's (spec U2): a TECHNICIAN reads it, a DRIVER does
-// not, the driver's own list is /api/my/tasks.
 func TestUnitTaskReadsAreCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -124,9 +116,6 @@ func TestUnitTaskReadsAreCapabilityGated(t *testing.T) {
 		get(t, h, "/api/vehicles/not-a-uuid/inspection-tasks", tenantID.String(), technician.String()).Code)
 }
 
-// A unit another tenant owns answers an empty list, never its rows: the read
-// narrows through RLS on the view it selects from, as listUnitFitments does.
-// Tenant A's rows are planted first so a leak would return them.
 func TestUnitTaskReadsCrossTenantAreEmpty(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -148,11 +137,6 @@ func TestUnitTaskReadsCrossTenantAreEmpty(t *testing.T) {
 	require.NotEmpty(t, own, "the control: tenant A reads its own tasks")
 }
 
-// TYRE-90's DoD at the API: the controller schedules the task, the trip
-// driver reads it on their own list, the capture they submit with its id
-// closes it, and both lists are empty afterwards. The trailer's task goes to
-// the horse's driver (U4, FR-INS-053) on the rig plantCaptureFixture opens,
-// and stays open: the capture read the horse alone (U150).
 func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -172,21 +156,14 @@ func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	require.NotNil(t, task.ResponsibleUserID)
 	require.Equal(t, driver.String(), *task.ResponsibleUserID)
 	require.Equal(t, "TRIP", *task.ResponsibleVia)
-	// The form renders this name back at the controller, so a POST answer
-	// that omitted it would leave "Inspection scheduled for , due ...".
 	require.NotNil(t, task.ResponsibleDisplayName)
 	require.NotEmpty(t, *task.ResponsibleDisplayName)
-	// Due at the tenant-local end of today: the same instant SQL computes,
-	// read back here as a check rather than re-derived from a Go clock.
 	var wantDue time.Time
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT ((app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'
 		   FROM app.tenant t WHERE t.id = $1`, tenantID).Scan(&wantDue))
 	gotDue, err := time.Parse(time.RFC3339, task.DueAt)
 	require.NoError(t, err)
-	// RFC3339 drops the fractional second, so the wire instant sits 0.999999 s
-	// before the stored one; two seconds is the tolerance that pins the day
-	// boundary without failing on the format.
 	require.WithinDuration(t, wantDue, gotDue, 2*time.Second)
 
 	rec = post(t, h, "/api/vehicles/"+trailerID.String()+"/inspection-tasks", tenantID.String(), controller.String(), `{}`)
@@ -219,8 +196,6 @@ func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	require.JSONEq(t, `[]`, rec.Body.String())
 }
 
-// A rig captured through the motive's task completes the trailer's due task
-// too, since an inspection covers the configuration as a whole (U150).
 func TestSubmitCompletesTheRigsDueTasks(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -238,8 +213,6 @@ func TestSubmitCompletesTheRigsDueTasks(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &trailerTask))
 
-	// submitted_at a second ahead: RFC3339 drops the fraction, and a capture
-	// stamped before the tasks were created would answer neither (U150).
 	now := time.Now()
 	payload := captureBetween(t, ctx, admin, tenantID, horseID, now.Add(-2*time.Minute), now.Add(time.Second))
 	positionID, tyreID := capturePositionAndTyre(t, ctx, admin, trailerID)
@@ -280,8 +253,6 @@ func TestScheduleTaskWithoutADriverIsEscalated(t *testing.T) {
 	require.Zero(t, n)
 }
 
-// A nominee reads the task on their own list and closes it with the capture
-// that names it (FR-INS-051 as amended, FR-AUT-005).
 func TestScheduleTaskNominatesADriver(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -309,8 +280,6 @@ func TestScheduleTaskNominatesADriver(t *testing.T) {
 	require.Len(t, mine, 1)
 	require.Equal(t, task.ID, mine[0].ID)
 
-	// submitted_at a second ahead: RFC3339 drops the fraction, and a capture
-	// ending before the nomination was made is one the nominee did not hold.
 	now := time.Now()
 	payload := captureBetween(t, ctx, admin, tenantID, idle, now.Add(-2*time.Minute), now.Add(time.Second))
 	payload["task_id"] = task.ID
@@ -322,8 +291,6 @@ func TestScheduleTaskNominatesADriver(t *testing.T) {
 	require.JSONEq(t, `[]`, rec.Body.String())
 }
 
-// TY018 forwarded verbatim (ADR-0012): the task already goes to the trip
-// driver, and nothing is written.
 func TestScheduleTaskRefusesANomineeOnACoveredUnit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -344,8 +311,6 @@ func TestScheduleTaskRefusesANomineeOnACoveredUnit(t *testing.T) {
 	require.Equal(t, 0, countTasks(t, ctx, admin, tenantID))
 }
 
-// A TECHNICIAN holds no CaptureInspection, so a nomination would give them a
-// unit they are refused on opening (ADR-0013, Accepted gaps).
 func TestScheduleTaskRefusesANomineeWhoCannotCapture(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -438,8 +403,6 @@ func TestNominateForTask(t *testing.T) {
 	require.Equal(t, "this inspection is completed; only an open one takes a driver", ref.Message)
 }
 
-// FR-AUT-008's depot narrowing for a write that predates it; TestFitTyreIsDepotScoped
-// carries why, and why the controller is the control (TYRE-226).
 func TestScheduleInspectionTaskIsDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -466,21 +429,17 @@ func TestScheduleInspectionTaskIsDepotScoped(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, "not_found", ref.Code)
 
-	// the refused write must not have written
 	var open int
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT count(*) FROM app.inspection_task WHERE vehicle_id = $1`, elsewhere).Scan(&open))
 	require.Zero(t, open)
 
-	// control: the same call on the manager's own unit, and the controller's
-	// on the out-of-depot one, both land
 	require.Equal(t, http.StatusCreated,
 		post(t, h, "/api/vehicles/"+mine.String()+"/inspection-tasks", tenantID.String(), manager.String(), `{}`).Code)
 	require.Equal(t, http.StatusCreated,
 		post(t, h, "/api/vehicles/"+elsewhere.String()+"/inspection-tasks", tenantID.String(), controller.String(), `{}`).Code)
 }
 
-// Shape is Go's (ADR-0013 decision 5); the due-day rule is SQL's.
 func TestScheduleTaskShapeAndDate(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -508,11 +467,9 @@ func TestScheduleTaskShapeAndDate(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest,
 		post(t, h, "/api/vehicles/not-a-uuid/inspection-tasks", tenantID.String(), controller.String(), `{}`).Code)
 
-	// An explicit null is no nominee.
 	rec := post(t, h, path, tenantID.String(), controller.String(), `{"nomineeUserId":null}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	// A fixed far-future literal, never clock arithmetic (lessons 2026-09-03).
 	rec = post(t, h, path, tenantID.String(), controller.String(), `{"dueOn":"2099-01-01"}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	rec = post(t, h, path, tenantID.String(), controller.String(), `{"dueOn":"2000-01-01"}`)
@@ -523,11 +480,6 @@ func TestScheduleTaskShapeAndDate(t *testing.T) {
 	require.Equal(t, "a task is due today or later, never in the past", ref.Message)
 }
 
-// ManageAssignments gates the write (spec U2): a TECHNICIAN holds ViewFleet
-// alone and is refused; a DRIVER is refused. The positive control is
-// TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit above, where a
-// CONTROLLER posts the same body and is answered 201, so a 403 here is the
-// capability and not the route refusing everyone.
 func TestScheduleTaskIsCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -541,11 +493,6 @@ func TestScheduleTaskIsCapabilityGated(t *testing.T) {
 	}
 }
 
-// Tenant B's controller names tenant A's unit, then nominates tenant A's
-// driver on a unit of its own. Neither probe can succeed under a leak, and
-// neither can answer TY012, which is what makes the code and the message the
-// discriminating assert. Each tenant's own identical call is the control
-// that the refusal was tenant-caused, not a fixture that could refuse anyone.
 func TestScheduleTaskCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -575,9 +522,6 @@ func TestScheduleTaskCrossTenantIsInvisible(t *testing.T) {
 	rec = post(t, h, "/api/vehicles/"+horseA.String()+"/inspection-tasks", tenantA.String(), controllerA.String(), body)
 	require.Equal(t, http.StatusCreated, rec.Code, "the control: the unit's own tenant schedules it: %s", rec.Body.String())
 
-	// Tenant B's own control for its own probe: the same controller, on the
-	// same unit, with a nominee of its own succeeds, so the second refusal
-	// was the nominee's tenant and not something standing about horseB.
 	driverB := plantUser(t, ctx, admin, tenantB, auth.RoleDriver)
 	rec = post(t, h, "/api/vehicles/"+horseB.String()+"/inspection-tasks", tenantB.String(), controllerB.String(),
 		fmt.Sprintf(`{"nomineeUserId":%q}`, driverB))

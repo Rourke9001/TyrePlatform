@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	req "github.com/stretchr/testify/require" // aliased: see ratelimit_test.go
+	req "github.com/stretchr/testify/require"
 )
 
 type probeMove struct {
@@ -41,10 +41,6 @@ type probeBody struct {
 	Untagged  int
 }
 
-// ADR-0012: a wrong-type refusal names the field from this package's json
-// tags and never echoes caller text. Go 1.27's UnmarshalTypeError.Field
-// carries the caller's map keys and slice indexes (TYRE-379), so the name is
-// rebuilt from the destination type.
 func TestTypeErrorFieldNamesOnlyTags(t *testing.T) {
 	longKey := strings.Repeat("k", 5000)
 	for _, tt := range []struct {
@@ -74,8 +70,6 @@ func TestTypeErrorFieldNamesOnlyTags(t *testing.T) {
 	}
 }
 
-// typeErrorOf unwraps err the way typeErrorMessage does before it calls
-// typeErrorField.
 func typeErrorOf(t *testing.T, err error) *json.UnmarshalTypeError {
 	t.Helper()
 	var typeErr *json.UnmarshalTypeError
@@ -91,21 +85,17 @@ func TestTypeErrorMessageLeavesOtherErrorsUnnamed(t *testing.T) {
 	req.False(t, named)
 }
 
-// A path the walk cannot resolve answers no name, so the caller gets the
-// generic refusal rather than a guess.
 func TestTypeErrorFieldLeavesAnUnresolvablePathUnnamed(t *testing.T) {
 	err := &json.UnmarshalTypeError{Field: "nosuch.x", Type: reflect.TypeOf(0)}
 	_, named := typeErrorField(err, &probeBody{})
 	req.False(t, named)
 }
 
-// Two names that differ only by case: the decoder writes B.
 type probeCollide struct {
 	A int    `json:"Name"`
 	B string `json:"name"`
 }
 
-// The decoder writes the shallower X; the embedded one comes first.
 type probeShadowInner struct {
 	X int `json:"x"`
 }
@@ -115,8 +105,6 @@ type probeShadow struct {
 	X string `json:"x"`
 }
 
-// The decoder's exact-name pass reaches into the embedded struct before any
-// case-insensitive match outside it.
 type probeDeepInner struct {
 	N string `json:"name"`
 }
@@ -131,13 +119,11 @@ type probeDeepLast struct {
 	probeDeepInner
 }
 
-// A type that embeds itself would walk without end.
 type probeSelf struct {
 	*probeSelf
 	X int `json:"x"`
 }
 
-// Fold-equal names of one type, which the type check cannot tell apart.
 type probeSameType struct {
 	A int `json:"Name"`
 	B int `json:"name"`
@@ -152,14 +138,11 @@ type probeSameShadow struct {
 	Y int `json:"Y"`
 }
 
-// A map ends the walk, so no type is left to check.
 type probeMapPair struct {
 	A map[string]int    `json:"Name"`
 	B map[string]string `json:"name"`
 }
 
-// encoding/json reads a tagged embedded struct as a named field, whether or
-// not its type is exported.
 type probeUnexpInner struct {
 	Kpa int `json:"kpa"`
 }
@@ -168,8 +151,6 @@ type probeUnexpAlone struct {
 	probeUnexpInner `json:"inner"`
 }
 
-// The decoder cannot set an embedded pointer to an unexported struct, and
-// reports the outer struct as the type it failed on.
 type probeUnexpPtr struct {
 	*probeUnexpInner
 }
@@ -179,20 +160,16 @@ type probeUnexpPair struct {
 	Other           probeUnexpInner `json:"INNER"`
 }
 
-// encoding/json skips a field only when its whole tag is "-"; "-," names it
-// "-".
 type probeDashComma struct {
 	//lint:ignore SA5008 the tag is the shape under test
 	D int `json:"-,"`
 }
 
-// One name and one type at two depths: the decoder takes the outer field.
 type probeSameNameShadow struct {
 	probeSameShadowInner
 	Y int `json:"y"`
 }
 
-// Each of these shapes names the field the decoder failed on, or nothing.
 func TestTypeErrorFieldNamesNoOtherFieldInTheseShapes(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
@@ -225,8 +202,6 @@ func TestTypeErrorFieldNamesNoOtherFieldInTheseShapes(t *testing.T) {
 	}
 }
 
-// Go 1.27 writes every element's index into the path, so a slice segment
-// that is not one resolves nothing, and a slice of itself cannot loop.
 type probeLoop []probeLoop
 
 func TestTypeErrorFieldStopsOnANonIndexSliceSegment(t *testing.T) {
@@ -235,8 +210,6 @@ func TestTypeErrorFieldStopsOnANonIndexSliceSegment(t *testing.T) {
 	req.False(t, named)
 }
 
-// decodeJSONRefusal sends body through decodeJSON, requires a 400
-// malformed_json refusal, and answers its message.
 func decodeJSONRefusal(t *testing.T, body string, into any) string {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -249,10 +222,6 @@ func decodeJSONRefusal(t *testing.T, body string, into any) string {
 	return refusal.Message
 }
 
-// A number the field's type refuses, past its range or in a form the type does
-// not take, is still a number, so the refusal does not call it a value of the
-// wrong type (TYRE-379). Both wordings say what the field holds, which reads
-// true of a map or a slice as well as a scalar.
 func TestDecodeJSONWordsAValueItCannotStore(t *testing.T) {
 	for _, tt := range []struct {
 		body string
@@ -276,11 +245,6 @@ func TestDecodeJSONWordsAValueItCannotStore(t *testing.T) {
 	}
 }
 
-// Three shapes take text and still get one of typeErrorMessage's two
-// messages for text they cannot read: a field tagged ,string, a []byte given
-// text that is not base64, and a map keyed by a number. In three of the rows
-// below the message misreads the text, calling "abc" a number twice and "!!"
-// a value of the wrong type.
 type probeTextShapes struct {
 	Count  int           `json:"count,string"`
 	Ratio  float32       `json:"ratio,string"`
@@ -306,11 +270,6 @@ func TestDecodeJSONWordsTextTheseShapesCannotRead(t *testing.T) {
 	}
 }
 
-// postgresReadsUUID stands in for Postgres's uuid input on a text uuid.Parse
-// accepts, so it is held to the cast itself (TYRE-379). The 38-byte rows try
-// each ASCII first and last byte but NUL, which Postgres text cannot carry,
-// the 32 and 36 rows try each hex digit in either case at each position, and
-// the urn rows try each letter case of the prefix.
 func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 	appURL := os.Getenv("TEST_DATABASE_URL")
 	if appURL == "" {
@@ -379,11 +338,6 @@ func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 	req.Less(t, read, checked, "a control: the cast refuses some of these texts")
 }
 
-// dateField and dateParam stand in front of a ::date cast, so what each
-// passes on is held to the cast itself (TYRE-379). The grid tries every
-// month 00 to 13 and day 00 to 32 in year 0000, the years just after it, and
-// years each century leap rule decides. On it the checks and the cast must
-// agree both ways.
 func TestDateChecksAgreeWithTheCast(t *testing.T) {
 	appURL := os.Getenv("TEST_DATABASE_URL")
 	if appURL == "" {
@@ -427,8 +381,6 @@ func TestDateChecksAgreeWithTheCast(t *testing.T) {
 	req.Less(t, read, checked, "a control: the cast refuses some of these texts")
 }
 
-// The unit PATCH's decoder answers a value it cannot store with the generic
-// refusal and names no field, which malformed_json's registry meaning says.
 func TestDecodeJSONStrictNamesNoFieldForAValueItCannotStore(t *testing.T) {
 	for _, body := range []string{`{"odometer":"1500"}`, `{"odometer":1.5}`} {
 		t.Run(body, func(t *testing.T) {

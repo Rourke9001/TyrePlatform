@@ -1,29 +1,13 @@
-// The design system's single source of colour, type and size (TYRE-27,
-// TYRE-445), consumed only through the CSS custom properties themeCss
-// writes. Tread's values (ADR-0020): sunlight-first (NFR-USE-003), brand
-// confined to chrome (U53).
-
 import type { BrandTheme } from "./derive";
 
-// The chart ramp's step count, --data-1 to --data-5. A tread band is a
-// bucket, so its colour is ordinal and keyed by band ordinal, never by band
-// name (U46). The tenant configures the band count (rule 5): up to five
-// bands get a distinct step; above five, BandChart blends between
-// neighbouring steps (web/src/ui/bandFill.ts, U56).
 export const DATA_STEPS = 5;
 
-// Returns the 1-based ramp step (1 to 5), not a hex: colour reaches a
-// component only through the --data-N custom properties themeCss writes,
-// never a literal (TYRE-238 review).
 export function treadBandStep(ordinal: number, bandCount: number): number {
   const last = DATA_STEPS - 1;
   const index = Math.round(((ordinal - 1) * last) / Math.max(bandCount - 1, 1));
   return Math.min(Math.max(index, 0), last) + 1;
 }
 
-// The phone width. Below it a table stacks into cards and the band chart
-// turns into rows (TYRE-238). @media cannot read a custom property, so a CSS
-// rule at this width writes 640px and cites this constant.
 export const breakpoint = { phone: 640 } as const;
 
 export function applyCssVars(el: HTMLElement, vars: Record<string, string>): void {
@@ -34,14 +18,8 @@ export function applyCssVars(el: HTMLElement, vars: Record<string, string>): voi
 
 export type ThemeName = "light" | "dark";
 
-// The platform's own brand, used until a tenant configures one; the API
-// serves the same default (TYRE-26).
 export const PLATFORM_BRAND = "#14586e";
 
-// Tread's colours, Daylight then Night shift (ADR-0020). U53: interactive
-// is fixed and never a tenant's, so a red brand cannot read as a link or an
-// alarm. The brand slot holds PLATFORM_BRAND's derivation (derive.ts);
-// ThemeProvider overwrites it on the root with the tenant's.
 const colour = {
   canvas: ["#eceeec", "#0c0e10"],
   surface: ["#ffffff", "#171a1d"],
@@ -53,12 +31,8 @@ const colour = {
   "on-inverse": ["#ffffff", "#111417"],
   line: ["#dadedb", "#2b3035"],
   "line-strong": ["#7f878e", "#737b83"],
-  // IR-UI-005 (U158): a driver's links clear 7:1 on every capture ground
-  // (captureContrast.test.ts); the hover stays a step darker in Daylight.
   interactive: ["#084c93", "#8abfff"],
   "interactive-hover": ["#063a70", "#9cc8ff"],
-  // IR-UI-005: a pressed key or selected cell is a capture ground too, so
-  // Night shift's is a step darker than the artifact's for 7:1 text on it.
   "interactive-soft": ["#e4eefa", "#142e4c"],
   "on-interactive": ["#ffffff", "#08182c"],
   brand: [PLATFORM_BRAND, PLATFORM_BRAND],
@@ -71,26 +45,17 @@ const colour = {
   warn: ["#f2ab00", "#f0b429"],
   "on-warn": ["#1d1400", "#1d1400"],
   "warn-text": ["#8a5300", "#ffc95c"],
-  // IR-UI-005 (U157), as critical-text below: Daylight's fill is off the
-  // artifact's value, in its hue, so its own text clears 7:1 for a driver.
   critical: ["#a92217", "#ff6f61"],
   "on-critical": ["#ffffff", "#1f0604"],
-  // IR-UI-005 (U157): off the artifact's values, in their hue, so capture's
-  // text clears 7:1 and its unmeasured mark 4.5:1 on every capture ground
-  // (captureContrast.test.ts).
   "critical-text": ["#941e16", "#ffa39a"],
   "critical-soft": ["#fbe5e2", "#3a1513"],
   "warn-soft": ["#fdf0d2", "#3a2c0c"],
   "info-soft": ["#e6ecf2", "#1c2834"],
-  // IR-UI-005 (U157), as critical-text above.
   unmeasured: ["#64696f", "#91979d"],
   scrim: ["rgba(17, 20, 23, 0.45)", "rgba(0, 0, 0, 0.6)"],
   viewer: ["#0c0e10", "#0c0e10"],
   "on-viewer": ["#ffffff", "#ffffff"],
-  // U46: off the artifact's value, in its hue, so the light end clears 2:1.
   "data-1": ["#9abbd3", "#314e64"],
-  // U56: Daylight's step 2 is off the artifact's value, in its hue, so it
-  // reads apart from step 1 (tokens.test.ts holds each step 1.2 apart).
   "data-2": ["#78a5c4", "#3b6481"],
   "data-3": ["#5d90b3", "#5a8db1"],
   "data-4": ["#356f96", "#85b3d4"],
@@ -110,8 +75,6 @@ export const themes: Record<ThemeName, Record<ColorToken, string>> = {
   dark: themeOf(1),
 };
 
-// ThemeProvider sets these four on the root from the tenant's colour; every
-// other token comes from the stylesheet themeCss writes (U53).
 export const BRAND_SLOT: readonly ColorToken[] = [
   "brand",
   "brand-hover",
@@ -119,8 +82,6 @@ export const BRAND_SLOT: readonly ColorToken[] = [
   "on-brand",
 ];
 
-// A neutral at low alpha (Daylight's ink, black in Night shift), so a
-// tenant's brand never tints a shadow.
 export const shadow: Record<ThemeName, { raised: string; overlay: string; sheet: string }> = {
   light: {
     raised: "0 1px 2px rgba(17, 20, 23, 0.08), 0 0 0 1px rgba(17, 20, 23, 0.04)",
@@ -134,11 +95,8 @@ export const shadow: Record<ThemeName, { raised: string; overlay: string; sheet:
   },
 };
 
-// The artifact's motion values; components name these, never the literals.
 const motion = { fast: "120ms", medium: "200ms", ease: "cubic-bezier(0.2, 0, 0, 1)" };
 
-// NFR-USE-004: 44px floors every control, 56px is every driver-route
-// control for gloves, 64px the keypad.
 export const tread = {
   space: {
     1: "4px",
@@ -191,8 +149,6 @@ interface TypeSpec {
   family: keyof typeof treadFont;
 }
 
-// Tread's scale (TYRE-446, docs/superpowers/specs/2026-10-26-tread-frontend-design.md,
-// Type). Readings, registrations and codes are mono.
 export const treadType: Record<TypeStyle, TypeSpec> = {
   hero: { size: "56px", line: "60px", weight: 800, tracking: "-0.02em", family: "sans" },
   display: { size: "36px", line: "40px", weight: 800, tracking: "-0.015em", family: "sans" },
@@ -248,12 +204,6 @@ function scaleVars(): [string, string][] {
   return out;
 }
 
-// The one stylesheet the theme lives in, installed before boot
-// (themeStyle.ts). Daylight is the root's default; a [data-theme] subtree
-// takes its own theme. The brand slot's platform default sits on :root
-// alone, so a themed subtree inherits the tenant brand ThemeProvider
-// writes on the root (U53). Each theme block names its color-scheme, so
-// native controls and scrollbars draw in that theme.
 export function themeCss(): string {
   const brand = BRAND_SLOT.map((name): [string, string] => [name, themes.light[name]]);
   const light = [...colourVars("light", BRAND_SLOT), ...shadowVars("light"), ...scaleVars()];

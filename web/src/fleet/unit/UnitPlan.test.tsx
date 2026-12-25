@@ -6,8 +6,6 @@ import unitCss from "./unit.css?raw";
 import { UnitPlan } from "./UnitPlan";
 import { openFitment, unit, unitPosition } from "../../test/fixtures";
 
-// jsdom lays nothing out, so whether a tile holds its tyre code is read from
-// the rules that size it.
 describe("the unit plan's sheet", () => {
   const code = unitCss.replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -25,9 +23,6 @@ describe("the unit plan's sheet", () => {
   });
 });
 
-// A four-axle interlink with a spare: enough axles that a layout carrying a
-// hard-coded count would drop one, and enough sides and slots that the
-// geometry has to come off the read.
 const POSITIONS = [
   unitPosition({ id: "p1", code: "POS1", axleNumber: 1, side: "LEFT", slot: "SINGLE" }),
   unitPosition({ id: "p2", code: "POS2", axleNumber: 1, side: "RIGHT", slot: "SINGLE" }),
@@ -69,8 +64,6 @@ describe("the unit plan", () => {
     expect(screen.getByRole("button", { name: "Position POS4: empty" })).toBeTruthy();
   });
 
-  // A toggle states its state either way, so a plan with nothing picked
-  // says every position is unpressed rather than saying nothing.
   it("states every position unpressed until one is picked", () => {
     render(<UnitPlan unit={UNIT} selectedId={null} onSelect={vi.fn()} />);
 
@@ -89,7 +82,6 @@ describe("the unit plan", () => {
     expect(pressed[0].getAttribute("data-position-id")).toBe("p3");
   });
 
-  // Both keys a button answers to select, each exactly once.
   it("selects on click, on Enter and on Space, so the plan needs no mouse", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
@@ -112,8 +104,6 @@ describe("the unit plan", () => {
     expect(onSelect).toHaveBeenCalledWith("p6");
   });
 
-  // Spare count is tenant data (FR-VEH-002), so a plan that drew a fixed
-  // number of spare slots would drop the fourth.
   it("draws every spare as a button in the spares group, however many there are", () => {
     const spares = [1, 2, 3, 4].map((n) =>
       unitPosition({

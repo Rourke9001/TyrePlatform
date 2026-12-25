@@ -26,7 +26,6 @@ import (
 	"tyreplatform/api/internal/reqlog"
 )
 
-// logCapture is a log sink a handler's other goroutines may write to.
 type logCapture struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -44,9 +43,6 @@ func (c *logCapture) String() string {
 	return c.buf.String()
 }
 
-// captureRequestLog installs the production handler (reqlog.NewJSONLogger,
-// as serve() does) as slog's default, so a test sees the request_id the
-// deployed handler adds. Not parallel: the default is process-wide.
 func captureRequestLog(t *testing.T) *logCapture {
 	t.Helper()
 	c := &logCapture{}
@@ -99,7 +95,6 @@ func identity(tenant, user uuid.UUID) map[string]string {
 	return map[string]string{"X-Tenant-ID": tenant.String(), "X-User-ID": user.String()}
 }
 
-// Check 1.
 func TestEachRequestLeavesOneLineWithItsRoutePattern(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -141,7 +136,6 @@ func TestEachRequestLeavesOneLineWithItsRoutePattern(t *testing.T) {
 	require.Equal(t, rec2.Header().Get("X-Request-Id"), theRequestLine(t, c2)["request_id"])
 }
 
-// Check 2.
 func TestAnUnmatchedRequestIsLoggedWithNoRoute(t *testing.T) {
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
 	ids := identity(uuid.New(), uuid.New())
@@ -159,9 +153,6 @@ func TestAnUnmatchedRequestIsLoggedWithNoRoute(t *testing.T) {
 		{"a method chi does not know", "PROPFIND", "/api/me", nil, 405, "", false},
 		{"no route under /api", "GET", "/api/nothing-here", ids, 404, "", true},
 		{"a wrong method under /api", "DELETE", "/api/me", ids, 405, "", true},
-		// The control: a matched route's own refusal keeps its pattern, so
-		// the empty route above is the not-found path's doing and not a
-		// blanket rule. pathID answers it before withActor reaches the store.
 		{"control: a matched route's own refusal", "GET", "/api/vehicles/not-a-uuid", ids, 400, "/api/vehicles/{vehicleID}", true},
 	}
 	for _, tc := range cases {
@@ -181,7 +172,6 @@ func TestAnUnmatchedRequestIsLoggedWithNoRoute(t *testing.T) {
 	}
 }
 
-// Check 3.
 func TestTheRequestLineNamesTheTenantRequireActorAccepted(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -194,17 +184,12 @@ func TestTheRequestLineNamesTheTenantRequireActorAccepted(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, tenantID.String(), theRequestLine(t, c)["tenant"])
 
-	// withActor refuses an identity requireActor accepted: the line still
-	// names the tenant the request claimed.
 	c = captureRequestLog(t)
 	rec = serve(h, http.MethodGet, "/api/me", identity(tenantID, uuid.New()))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.Equal(t, tenantID.String(), theRequestLine(t, c)["tenant"])
 }
 
-// A phone that gave up before the answer cancels the request's context, and
-// the actor transaction then fails on it. That is not a fault of this
-// service, so no line it leaves may reach the alert (NFR-OBS-003).
 func TestAClientThatLeftLeavesNoErrorLine(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -231,9 +216,6 @@ func TestAClientThatLeftLeavesNoErrorLine(t *testing.T) {
 	require.Equal(t, "/api/me", line["route"])
 }
 
-// A database that stalls is ended by the server's own bound, before the
-// phone gives up, so it is a 500 the alert counts and not a client that left
-// (TYRE-507 review 1 CR-1). The stall is a row lock another transaction holds.
 func TestARequestTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -245,13 +227,11 @@ func TestARequestTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer hold.Rollback(ctx) //nolint:errcheck // released below; a no-op then
+	defer hold.Rollback(ctx)
 	_, err = hold.Exec(ctx, `SELECT 1 FROM app.vehicle WHERE id = $1 FOR UPDATE`, unit)
 	require.NoError(t, err)
 
 	c := captureRequestLog(t)
-	// The phone gives up well past the server's bound, and net/http tells
-	// the handler by a cancel, not a deadline.
 	phone, cancel := context.WithCancel(ctx)
 	defer time.AfterFunc(5*time.Second, cancel).Stop()
 	r := httptest.NewRequest(http.MethodPatch, "/api/vehicles/"+unit.String(),
@@ -275,9 +255,6 @@ func TestARequestTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	require.Equal(t, "ERROR", line["level"])
 }
 
-// The other side of the stall: a phone that gives up while the database
-// waits is still a client that left, by the error pgx returns on a cancel
-// mid-query (TYRE-507 review 1 CR-3).
 func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -288,7 +265,7 @@ func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer hold.Rollback(ctx) //nolint:errcheck // released below; a no-op then
+	defer hold.Rollback(ctx)
 	_, err = hold.Exec(ctx, `SELECT 1 FROM app.vehicle WHERE id = $1 FOR UPDATE`, unit)
 	require.NoError(t, err)
 
@@ -314,11 +291,6 @@ func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
 	require.Equal(t, true, failed[0]["client_left"])
 }
 
-// A COMMIT in flight as the bound fires runs to its end, within its own
-// commitBound, so the answer says what the database did: a write that
-// committed is not answered 500 for an office user to repeat (TYRE-507
-// review 2 CR-3). A deferred trigger makes this vehicle's COMMIT outlast
-// the bound.
 func TestAWriteCommittedAsTheBoundFiresIsAnsweredAsCommitted(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -359,8 +331,6 @@ func TestAWriteCommittedAsTheBoundFiresIsAnsweredAsCommitted(t *testing.T) {
 	}
 }
 
-// slowBody hands over its parts one Read at a time and waits before each
-// after the first, as a weak uplink delivers a body.
 type slowBody struct {
 	parts [][]byte
 	pause time.Duration
@@ -383,10 +353,6 @@ func (b *slowBody) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// The server's bound measures its own work, so a body that takes longer
-// than the bound to arrive, on a database that answers at once, is not a
-// failure of ours (TYRE-507 review 2 CR-1). Over a real connection, since a
-// recorder hands the handler its body at once.
 func TestABodyThatArrivesSlowlyIsNotAServerFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -432,7 +398,6 @@ func TestABodyThatArrivesSlowlyIsNotAServerFailure(t *testing.T) {
 	}
 }
 
-// countingBody counts the bytes the server draws from a body.
 type countingBody struct {
 	r    io.Reader
 	read int
@@ -457,8 +422,6 @@ func sendCounted(h http.Handler, path string, headers map[string]string, body []
 	return rec, counted
 }
 
-// The bound reads a body under the route's own cap, so a write route holds
-// no more of one than its handler would (TYRE-507 review 3 CR3-2).
 func TestABodyIsReadUnderItsRoutesOwnCap(t *testing.T) {
 	captureRequestLog(t)
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
@@ -468,8 +431,6 @@ func TestABodyIsReadUnderItsRoutesOwnCap(t *testing.T) {
 	requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
 	require.LessOrEqual(t, counted.read, httpapi.MaxWriteBytes+1)
 
-	// The submit keeps its own, larger cap: a body past a write route's is
-	// read whole and refused by what it says, not by its size.
 	rec, counted = sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), 2*httpapi.MaxWriteBytes))
 	requireRefusal(t, rec, http.StatusBadRequest, "malformed_json")
 	require.Equal(t, 2*httpapi.MaxWriteBytes, counted.read)
@@ -478,8 +439,6 @@ func TestABodyIsReadUnderItsRoutesOwnCap(t *testing.T) {
 	requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
 }
 
-// A submit the limiter refuses costs no body read (NFR-SEC-007, TYRE-507
-// review 3 CR3-2).
 func TestASubmitOverItsLimitIsRefusedBeforeItsBodyIsRead(t *testing.T) {
 	captureRequestLog(t)
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
@@ -501,12 +460,9 @@ func TestARefusedIdentityIsLoggedWithoutATenant(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
 	line := theRequestLine(t, c)
 	require.NotContains(t, line, "tenant")
-	// requireActor answers inside the /api mount, before that subrouter
-	// routes, so only the mount's pattern exists yet.
 	require.Equal(t, "/api/*", line["route"])
 }
 
-// Check 8.
 func TestProbesAreLoggedOnlyWhenTheyFail(t *testing.T) {
 	ctx := context.Background()
 
@@ -532,15 +488,12 @@ func TestProbesAreLoggedOnlyWhenTheyFail(t *testing.T) {
 	require.Equal(t, float64(http.StatusServiceUnavailable), line["status"])
 }
 
-// panicResolver panics from Identify, the first thing requireActor calls, so
-// a test can put any value in front of the recovery.
 type panicResolver struct{ value func(*http.Request) any }
 
 func (p panicResolver) Identify(_ context.Context, r *http.Request) (httpapi.Identity, error) {
 	panic(p.value(r))
 }
 
-// Check 4.
 func TestAPanicAnswersTheEnvelopesInternalError(t *testing.T) {
 	t.Run("a string value", func(t *testing.T) {
 		h := httpapi.New(nil, panicResolver{value: func(*http.Request) any { return "boom-507" }})
@@ -549,7 +502,6 @@ func TestAPanicAnswersTheEnvelopesInternalError(t *testing.T) {
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 		require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 		require.JSONEq(t, `{"code":"internal","message":"internal error"}`, rec.Body.String())
-		// securityHeaders sits inside the recovery.
 		require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 		rid := rec.Header().Get("X-Request-Id")
 		require.NotEmpty(t, rid)
@@ -583,7 +535,6 @@ func TestAPanicAnswersTheEnvelopesInternalError(t *testing.T) {
 		require.Contains(t, panics[0]["panic"], "index out of range")
 	})
 
-	// net/http's own abort is not a fault and writes nothing.
 	t.Run("http.ErrAbortHandler", func(t *testing.T) {
 		h := httpapi.New(nil, panicResolver{value: func(*http.Request) any { return http.ErrAbortHandler }})
 		c := captureRequestLog(t)
@@ -594,7 +545,6 @@ func TestAPanicAnswersTheEnvelopesInternalError(t *testing.T) {
 	})
 }
 
-// Check 6.
 func TestNoLineCarriesTheTokenCookieQueryOrBody(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -649,8 +599,6 @@ func TestNoLineCarriesTheTokenCookieQueryOrBody(t *testing.T) {
 		requireClean(t, c, http.StatusUnauthorized)
 		refusals := linesNamed(logLines(t, c), "refusing an unidentified request")
 		require.Len(t, refusals, 1, c.String())
-		// The key id is logged by design (spec check 6), and the refusal
-		// line is joined to its request line by the id (D2).
 		require.Equal(t, bearertest.Kid, refusals[0]["kid"])
 		require.Equal(t, rec.Header().Get("X-Request-Id"), refusals[0]["request_id"])
 	})

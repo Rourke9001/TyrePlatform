@@ -14,18 +14,12 @@ import { byNaturalCode } from "./unit/naturalOrder";
 import { openFitmentsKey } from "./unit/queryKeys";
 import "./fleet.css";
 
-// NFR-USE-012: units in natural fleet-number order through the one
-// comparator (TYRE-327), and a unit's rows in its configuration's order,
-// the sequence the server sends.
 function inFleetOrder(rows: FleetFitment[]): FleetFitment[] {
   return [...rows].sort(
     (a, b) => byNaturalCode(a.fleetNumber, b.fleetNumber) || a.sequence - b.sequence,
   );
 }
 
-// D7/ViewFleet: every position the fleet currently has occupied, in one
-// list. daysFitted comes from the server's own tenant-time arithmetic (rule
-// 6). This renders the number, never derives one from a browser clock.
 export function FitmentList() {
   const asDate = useTenantDate();
   const tenantKey = getDevTenantId() ?? "default";
@@ -34,7 +28,6 @@ export function FitmentList() {
 
   return (
     <section aria-labelledby="fitments-heading" className="fleet-page tr-stack">
-      {/* Heading id: see PageHeader's title prop. */}
       <PageHeader title={<span id="fitments-heading">Fitments</span>} />
 
       {fitments.isPending && <p>Loading…</p>}

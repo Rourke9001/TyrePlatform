@@ -109,8 +109,6 @@ describe("the server's no", () => {
     return typeof words === "function" ? words(body!, said) : words;
   };
 
-  // One code, two meanings. Read by code alone, the second would tell a person
-  // that a tyre still on the truck is off it.
   it("TY012 is already off, or a day before the tyre was fitted", () => {
     expect(refusal("TY012", "this fitment is already closed")).toEqual({
       fault: "TY001 is already off this truck.",

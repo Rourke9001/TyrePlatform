@@ -26,8 +26,6 @@ function task(overrides: Partial<UnitTask> & { id: string }): UnitTask {
 
 const DRIVERS: Driver[] = [{ userId: "d2", displayName: "Sipho", staffNumber: null, onTrip: null }];
 
-// Every read and write by URL, so the order the list and the pickers ask in
-// cannot decide a test.
 function stub(tasks: () => unknown, nominate?: () => Response) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = requestedUrl(input);
@@ -64,16 +62,12 @@ describe("the unit's open inspections", () => {
     vi.unstubAllGlobals();
   });
 
-  // rule 6: the fixture straddles a day boundary between UTC and
-  // Africa/Johannesburg; the fractional second is the wire's own shape
-  // (000038) and must not move the day.
   it("lists a task's driver, tenant-zone due date and status", async () => {
     stub(() => [task({ id: "t1", dueAt: "2026-09-04T22:30:00.999999Z" })]);
     renderList();
 
     expect(await screen.findByRole("heading", { name: "Open inspections" })).toBeInTheDocument();
     const row = await rowOf("Sandbox Driver");
-    // en-ZA's short month for September is "Sept", not "Sep" (RigList.test.tsx).
     expect(within(row).getByText("05 Sept 2026")).toBeInTheDocument();
     expect(within(row).getByText("Open")).toBeInTheDocument();
   });
@@ -89,7 +83,6 @@ describe("the unit's open inspections", () => {
     expect(screen.getByText("Thandi (nominated)")).toBeInTheDocument();
   });
 
-  // NFR-USE-009: escalated and overdue are words, never colour alone.
   it("reads No driver, and each status in words", async () => {
     stub(() => [
       task({

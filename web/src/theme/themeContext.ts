@@ -1,7 +1,3 @@
-// Context and hook live apart from the provider: a module exporting both a
-// component and a non-component loses Vite fast refresh for the whole file
-// (TYRE-49, react-refresh/only-export-components).
-
 import { createContext, useContext } from "react";
 import type { Branding } from "../api/branding";
 import type { BrandTheme } from "./derive";

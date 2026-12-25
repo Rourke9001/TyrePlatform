@@ -1,8 +1,6 @@
 import { moneyOrEmpty, moneyText, useCurrency } from "../api/money";
 import type { MoneyFigure, MoneyLine } from "./dashboard.view";
 
-// Rule 2: a view hands money on as the wire string, and this is where it
-// meets the tenant's currency, through formatMoney and nowhere else.
 export function useMoneyText() {
   const currency = useCurrency();
   function figure(f: MoneyFigure): string {

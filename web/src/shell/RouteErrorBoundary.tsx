@@ -14,11 +14,8 @@ import "./shell.css";
 
 interface BoundaryProps {
   resetKey: string;
-  // The driver's two static routes, which remount in place; null is every
-  // other route, whose retry is a reload.
   route: "capture" | "home" | null;
   storage: StorageFaults;
-  // The route's server data fetched again, for the escalated retry (TYRE-340).
   refresh: () => Promise<void>;
   reload: () => void;
   children: ReactNode;
@@ -27,16 +24,10 @@ interface BoundaryProps {
 interface BoundaryState {
   failed: boolean;
   resetKey: string;
-  // In-place retries made at this location. The second failure is the first
-  // one caught after a retry, so retries > 0 means escalated.
   retries: number;
   busy: boolean;
 }
 
-// TYRE-339: what the driver is told about the readings already entered.
-// Degraded wins over unavailable, since a phone that refused to save and also
-// failed a write may be missing readings; unavailable alone never held an
-// inspection, so there is nothing to say.
 function readingsLine(storage: StorageFaults): string | null {
   if (storage.degraded) {
     return "This phone was not saving reliably, so the last readings you entered may be missing. Check each position after you try again.";
@@ -44,10 +35,6 @@ function readingsLine(storage: StorageFaults): string | null {
   return storage.unavailable ? null : "Readings already entered are kept on this phone.";
 }
 
-// U54: the one class component in web/src, a named exception to CLAUDE.md's
-// rule, because React catches a render error only in a class. It sits
-// inside <main>, so the shell around it stays mounted: the bar, any nav
-// and the outbox indicator.
 class Boundary extends Component<BoundaryProps, BoundaryState> {
   state: BoundaryState = {
     failed: false,
@@ -60,11 +47,6 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
     return { failed: true };
   }
 
-  // A navigation clears the error and the count, as react-router's own
-  // boundary clears the error: picking another page from the nav is how a
-  // user leaves a broken one. A driver's nav links to /my from every other
-  // page (U159). A commit does not reset the count, since a page that throws
-  // on its draft commits "Loading…" first (useDraftLifecycle.ts, TYRE-340).
   static getDerivedStateFromProps(
     props: BoundaryProps,
     state: BoundaryState,
@@ -74,19 +56,12 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
       : { failed: false, resetKey: props.resetKey, retries: 0, busy: false };
   }
 
-  // Bumped by every escalated retry and every recovery, so only the latest
-  // attempt's result may remount: a navigation or a later attempt during the
-  // wait wins (TYRE-340).
   private attempt = 0;
 
   private readonly frame = createRef<HTMLDivElement>();
 
-  // The main landmark the error screen sits in, set when a recovery starts.
   private refocus: HTMLElement | null = null;
 
-  // The pressed button goes with the error screen, which drops focus to the
-  // body. Focus moves on to the main landmark, unless the recovered page took
-  // it in its own commit.
   componentDidUpdate(): void {
     const main = this.refocus;
     this.refocus = null;
@@ -102,15 +77,8 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
     this.setState({ failed: false, busy: false, retries });
   }
 
-  // A discard that succeeded is a fresh start: the page remounts on the start
-  // screen, and the count begins again (TYRE-333).
   private readonly discarded = (): void => this.recover(0);
 
-  // The driver's routes are static in the entry chunk, so clearing the error
-  // remounts them in place: a reload would strand a driver without signal on
-  // the browser's offline page, since there is no service worker (ADR-0009).
-  // Every other route is lazy, and React caches a rejected import, so only a
-  // reload helps there (TYRE-280).
   private readonly retry = (): void => {
     if (this.props.route === null) {
       this.props.reload();
@@ -146,8 +114,6 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
         </p>
         {escalated && <p>Try again fetches a fresh copy first. Find signal if you can.</p>}
         {readings !== null && <p>{readings}</p>}
-        {/* NFR-USE-004: the driver's routes take the glove size. aria-disabled,
-            not disabled, so focus stays on the button while it waits. */}
         <Button
           variant={escalated ? "primary" : "secondary"}
           size={route !== null ? "glove" : "md"}
@@ -157,9 +123,6 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
         >
           {this.state.busy ? "Trying again…" : "Try again"}
         </Button>
-        {/* Discard can show when the cause is server data, which is accepted:
-            the confirmation names what is lost, and Try again comes first
-            (TYRE-333). */}
         {escalated && route === "capture" && <ErrorDiscard onDiscarded={this.discarded} />}
       </div>
     );
@@ -174,8 +137,6 @@ export function RouteErrorBoundary({
   reload?: () => void;
 }) {
   const { key } = useLocation();
-  // routes.tsx's patterns for CaptureFlow and DriverHome, matched the way the
-  // router matches them: case, a trailing slash and percent-encoding included.
   const onCapture = useMatch("/capture/:vehicleId") !== null;
   const onDriverHome = useMatch("/my") !== null;
   const route = onCapture ? "capture" : onDriverHome ? "home" : null;

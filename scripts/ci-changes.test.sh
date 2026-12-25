@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Cases for scripts/ci-changes.sh and its wiring in ci.yml (TYRE-513, U351).
-# git runs for real on a repository built here.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/ci-changes.sh"
@@ -9,16 +7,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home"
 
-# No host config, hook or signing setting can change a result.
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@example.test
 export GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@example.test
 
 fails=0
 
-# run_case NAME WANT_EXIT WANT_STDOUT FRAGMENT COMMAND...
-# WANT_STDOUT of * skips the stdout compare; a non-empty FRAGMENT must appear
-# in stdout or stderr.
 run_case() {
   local name=$1 want=$2 want_out=$3 frag=$4 out err got why=""
   shift 4
@@ -43,8 +37,6 @@ $err" != *"$frag"* ]]; then
   fi
 }
 
-# --- docs-only ------------------------------------------------------------
-
 repo="$work/repo"
 git init -q -b main "$repo"
 cd "$repo" || exit 1
@@ -56,8 +48,6 @@ done
 git add -A && git commit -q -m base
 base=$(git rev-parse HEAD)
 
-# change FILE...: a commit on a branch from base that changes each FILE, and
-# prints its sha.
 change() {
   git checkout -q --detach "$base"
   local f
@@ -93,9 +83,6 @@ run_case "a diff git cannot read runs everything" 0 false "every job runs" \
 run_case "docs-only takes a base branch and two shas" 2 "" usage bash "$script" docs-only "$base" "$head"
 cd "$work" || exit 1
 
-# --- result ---------------------------------------------------------------
-
-# needs DOCS_ONLY JOB=RESULT...: a needs object as ci.yml's result job sees it.
 needs() {
   local docs=$1 pair job res out
   shift
@@ -131,10 +118,6 @@ run_case "a failed changes job fails, and its skipped jobs with it" 1 "" "change
 printf 'not json' >"$work/needs.json"
 run_case "needs that are not JSON fail" 1 "" "result is unknown" bash "$script" result "$work/needs.json"
 
-# --- ci.yml ---------------------------------------------------------------
-
-# Every job but the deploys and the result itself is one the required check
-# waits on, so a job added later cannot go unjudged.
 jobs=$(tr -d '\r' <"$ci" | awk '/^jobs:/{on=1; next} on && /^[^ #]/{on=0} on && /^  [a-z0-9_-]+:$/{sub(/:$/, ""); print $1}' \
   | grep -vxE 'deploy-staging|deploy-prod|result' | LC_ALL=C sort)
 listed=$(tr -d '\r' <"$ci" | awk '/^  result:$/{on=1; next} on && /^  [a-z0-9_-]+:$/{on=0} on && /^    needs: \[/{print}' \
@@ -142,7 +125,6 @@ listed=$(tr -d '\r' <"$ci" | awk '/^  result:$/{on=1; next} on && /^  [a-z0-9_-]
 run_case "the result job waits on every job" 0 "$jobs" "" printf '%s' "$listed"
 [ "$(printf '%s\n' "$jobs" | wc -l)" -ge 10 ] || { echo "FAIL: read fewer than 10 jobs from ci.yml"; fails=$((fails + 1)); }
 
-# Each slow job the script lets skip carries the documents-only condition.
 slow=$(sed -n 's/^SLOW="\(.*\)"$/\1/p' "$script")
 [ -n "$slow" ] || { echo "FAIL: no SLOW list in ci-changes.sh"; fails=$((fails + 1)); }
 for job in $slow bundle-size; do

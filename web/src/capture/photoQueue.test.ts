@@ -91,8 +91,6 @@ function photo(
   };
 }
 
-// A Dexie hook that throws aborts the transaction its write is in, so the
-// other half of a move is seen to roll back with it.
 function failing(kind: "deleting" | "updating"): () => void {
   const fn = () => {
     throw new Error(`the photograph table refused a ${kind}`);
@@ -312,7 +310,6 @@ describe("photoSettings", () => {
   });
 });
 
-// jsdom's navigator has no storage manager, so each case plants its own.
 function stubStorage(storage: Partial<StorageManager> | undefined): void {
   Object.defineProperty(navigator, "storage", { value: storage, configurable: true });
 }
@@ -327,8 +324,6 @@ describe("photoRoom", () => {
     expect(await photoRoom(500_000)).toBe("enough");
   });
 
-  // TYRE-448: an estimate that fails says nothing about the store, so it
-  // reads as no estimate, and the write that follows reports itself.
   it("says enough where the estimate rejects", async () => {
     stubStorage({ estimate: () => Promise.reject(new Error("estimate refused")) });
     expect(await photoRoom(500_000)).toBe("enough");
@@ -414,8 +409,6 @@ describe("addPhoto", () => {
     });
   });
 
-  // TYRE-543: a second window can end the inspection on screen and start
-  // another, before the photograph or while it is being compressed.
   it("files nothing under an inspection that is not the one on screen", async () => {
     await draft();
     const refused = { ok: false, reason: "no_draft" };
@@ -466,11 +459,8 @@ describe("addPhoto", () => {
     }
   });
 
-  // FR-OFF-008: a write the browser refuses for its quota is the phone short
-  // of space, as an estimate that says so is (TYRE-448).
   it.each([
     ["named", () => new DOMException("full", "QuotaExceededError")],
-    // Dexie's abort of a transaction carries the transaction's own error.
     [
       "inside an abort",
       () => new Dexie.AbortError("aborted", new DOMException("full", "QuotaExceededError")),
@@ -667,7 +657,6 @@ describe("sending photographs", () => {
     expect((await photoTable().get(row.clientUuid))?.state).toBe("failed");
   });
 
-  // Review focus 2.
   it("sends a row left in sending by a reload", async () => {
     stubPuts();
     const row = await queuedPhoto({ state: "sending" });
@@ -676,7 +665,6 @@ describe("sending photographs", () => {
     expect(await photoTable().get(row.clientUuid)).toBeUndefined();
   });
 
-  // Review focus 3.
   it("keeps a photograph through a 401, and the sign-in flush sends it", async () => {
     stubPuts(reply(401, ""));
     const row = await queuedPhoto();
@@ -698,7 +686,6 @@ describe("sending photographs", () => {
     const first = flushPhotos();
     await vi.waitFor(() => expect(puts).toHaveLength(1));
     const joined = flushPhotos();
-    // A second row, due only by force once the first run has passed it.
     await queuedPhoto({ clientUuid: "late", addedAt: 99, nextAttemptAt: Number.MAX_SAFE_INTEGER });
     const forced = flushPhotos({ force: true });
     release(reply(201));
@@ -707,8 +694,6 @@ describe("sending photographs", () => {
     expect(await photoTable().count()).toBe(0);
   });
 
-  // Every trigger calls the flush with void, so a fault in IndexedDB must
-  // settle it rather than reject unhandled.
   it("logs an IndexedDB fault in the drain and resolves, and the next flush sends", async () => {
     stubPuts();
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -753,8 +738,6 @@ describe("sending photographs", () => {
   });
 });
 
-// Spec D4: what the tyre sheet needs of the store, a cell's held
-// photographs, removing one, and the review's counts (TYRE-448).
 describe("the sheet's reads of the photograph store", () => {
   it("lists the open draft's cell's photographs, oldest first, and nothing of another cell", async () => {
     const insp = await draftWithACompletedCell();

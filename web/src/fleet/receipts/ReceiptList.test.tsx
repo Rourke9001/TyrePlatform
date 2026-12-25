@@ -39,9 +39,6 @@ type Reply = () => Response | Promise<Response>;
 const PRICE_SHAPE_COPY =
   "Enter the price as digits with a point before the cents, for example 4319.91. Leave out spaces, commas and the currency sign.";
 
-// GET /api/tyre-receipts/open answers `open` every time; each POST takes
-// the next of `moves`. Anything else is a request this screen should not
-// make.
 function mockApi({ open = OPEN, moves = [] }: { open?: OpenReceipt[]; moves?: Reply[] } = {}) {
   const queue = [...moves];
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -115,8 +112,6 @@ describe("open receipts", () => {
     ).toBeInTheDocument();
   });
 
-  // R1: a screen reader announces each cell with the row header, which only
-  // reaches the cells after it when it leads the row.
   it("the row header is the row's first cell", async () => {
     mockApi();
     renderScreen();
@@ -139,7 +134,6 @@ describe("open receipts", () => {
     expect(await screen.findByText("No receipts are waiting for their price.")).toBeInTheDocument();
   });
 
-  // D3: one invoice prices the whole set, so the confirmation speaks for it.
   it("record invoice sends the price, number and date and confirms the set", async () => {
     mockApi({ moves: [() => respond(200, { priced: 2, leftFleet: 0 })] });
     renderScreen();
@@ -163,8 +157,6 @@ describe("open receipts", () => {
     await waitFor(() => expect(openReads()).toBeGreaterThan(1));
   });
 
-  // U228: a price that is not a readable number is named at the field and
-  // never sent; the typed text is tested, never converted (rule 2).
   it.each(["4,319.91", "4319.919"])(
     "the invoice refuses a unit price of %s in place",
     async (typed) => {
@@ -181,7 +173,6 @@ describe("open receipts", () => {
       expect(posts()).toEqual([]);
       expect(price).toHaveAttribute("aria-invalid", "true");
       expect(price).toHaveAccessibleDescription(expect.stringContaining(PRICE_SHAPE_COPY));
-      // TYRE-461: the press moves focus to the field the error names.
       expect(price).toHaveFocus();
     },
   );
@@ -217,7 +208,6 @@ describe("open receipts", () => {
     expect(posts()).toEqual([{ url: "/api/tyre-receipts/r1/list-price", body: {} }]);
   });
 
-  // Keeping the estimate is final: no invoice can follow, so it asks.
   it("keeping the estimate asks first", async () => {
     mockApi({ moves: [() => new Response(null, { status: 204 })] });
     renderScreen();
@@ -242,8 +232,6 @@ describe("open receipts", () => {
     expect(posts()).toEqual([{ url: "/api/tyre-receipts/r2/keep-estimate", body: {} }]);
   });
 
-  // The dialog answers a dismissal three ways, and all of them return focus
-  // to the button that opened it.
   describe("the keep dialog", () => {
     async function openKeep() {
       const estimated = await rowFor("BAC-00012");
@@ -302,7 +290,6 @@ describe("open receipts", () => {
     });
   });
 
-  // Review focus 5: a set wholly gone still moves, and says it priced none.
   it("a move that priced no tyre says so", async () => {
     mockApi({ moves: [() => respond(200, { priced: 0, leftFleet: 1 })] });
     renderScreen();

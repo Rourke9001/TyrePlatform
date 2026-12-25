@@ -48,7 +48,6 @@ describe("Tabs", () => {
     expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
     expect(screen.getByText("Inspections content")).not.toBeVisible();
 
-    // One tab stop: the selected tab, then the panel.
     await user.tab();
     expect(tyres).toHaveFocus();
     expect(screen.getByRole("tab", { name: "Inspections" })).toHaveAttribute("tabindex", "-1");
@@ -73,7 +72,6 @@ describe("Tabs", () => {
     expect(screen.getByRole("tabpanel", { name: "Events 3" })).toHaveFocus();
   });
 
-  // The modified-key rule SegmentedControl.tsx states.
   it("leaves an arrow, Home or End with a modifier to the browser", () => {
     const onChange = vi.fn();
     render(<Tabs label="Vehicle" items={items} value="inspections" onChange={onChange} />);
@@ -120,8 +118,6 @@ describe("Tabs", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  // A value no tab holds (a filtered-out tab, a stale URL) still leaves one
-  // tab stop, the first, as ChoiceChips does.
   it("keeps the first tab as the tab stop when the value matches none", async () => {
     const user = userEvent.setup();
     render(<Tabs label="Vehicle" items={items} value="gone" onChange={vi.fn()} />);
@@ -129,9 +125,6 @@ describe("Tabs", () => {
     expect(screen.getByRole("tab", { name: "Tyres 12" })).toHaveFocus();
   });
 
-  // jsdom applies no CSS. A class that sets display, such as tr-stack,
-  // outranks the browser's [hidden] rule, so the panel restates it; and the
-  // list scrolls, which clips an outline drawn outside a tab.
   it("keeps an inactive panel hidden and a focused tab's ring inside the list", () => {
     const bare = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(bare(panelCss)).toMatch(/\.tr-tabpanel\[hidden\] \{[^}]*display: none;/);

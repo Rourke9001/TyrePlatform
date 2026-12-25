@@ -1,6 +1,3 @@
-// Package bearertest stands in for Entra External ID in tests. It serves a
-// discovery document and a key set for one RSA key and mints tokens for it
-// (ADR-0016, spec section 7). Only _test.go files import it.
 package bearertest
 
 import (
@@ -24,8 +21,6 @@ import (
 	"tyreplatform/api/internal/bearer"
 )
 
-// Fixed identifiers the minted tokens carry. Test values, not the CIAM
-// tenant's.
 const (
 	TenantID    = "0c0ffee0-0000-4000-8000-000000000001"
 	Audience    = "0c0ffee0-0000-4000-8000-000000000002"
@@ -68,9 +63,6 @@ var (
 	keysErr           error
 )
 
-// testKeys generates the two RSA keys once per test binary, because a
-// 2048-bit key takes long enough that one pair per test would slow the
-// package down.
 func testKeys(t testing.TB) (served, other *rsa.PrivateKey) {
 	t.Helper()
 	keysOnce.Do(func() {
@@ -98,8 +90,6 @@ func (p *IdP) Config() bearer.Config {
 	}
 }
 
-// Claims is a claim set the resolver accepts for this person and platform
-// tenant.
 func (p *IdP) Claims(subject, tenant uuid.UUID) jwt.MapClaims {
 	now := time.Now()
 	return jwt.MapClaims{
@@ -111,12 +101,10 @@ func (p *IdP) Claims(subject, tenant uuid.UUID) jwt.MapClaims {
 	}
 }
 
-// Mint signs claims with the served key under Kid.
 func (p *IdP) Mint(t testing.TB, claims jwt.MapClaims) string {
 	return p.MintWith(t, jwt.SigningMethodRS256, p.key, map[string]any{"kid": Kid}, claims)
 }
 
-// MintWith signs with any method, key and header, for the refusal cases.
 func (p *IdP) MintWith(t testing.TB, method jwt.SigningMethod, key any, header map[string]any, claims jwt.MapClaims) string {
 	t.Helper()
 	tok := jwt.NewWithClaims(method, claims)
@@ -133,8 +121,6 @@ func (p *IdP) MintWith(t testing.TB, method jwt.SigningMethod, key any, header m
 func (p *IdP) Key() *rsa.PrivateKey      { return p.key }
 func (p *IdP) OtherKey() *rsa.PrivateKey { return p.other }
 
-// PublicKeyPEM is the served key's public half, which the HS256
-// algorithm-confusion case uses as its secret.
 func (p *IdP) PublicKeyPEM(t testing.TB) []byte {
 	t.Helper()
 	der, err := x509.MarshalPKIXPublicKey(&p.key.PublicKey)
@@ -149,7 +135,6 @@ func (p *IdP) SetDiscoveryIssuer(iss string) { p.mu.Lock(); p.discoveryIssuer = 
 func (p *IdP) SetJWKSStatus(code int)        { p.mu.Lock(); p.jwksStatus = code; p.mu.Unlock() }
 func (p *IdP) StallJWKS(d time.Duration)     { p.mu.Lock(); p.jwksStall = d; p.mu.Unlock() }
 
-// HoldDiscovery makes discovery wait until release is called.
 func (p *IdP) HoldDiscovery() (release func()) {
 	hold := make(chan struct{})
 	p.mu.Lock()

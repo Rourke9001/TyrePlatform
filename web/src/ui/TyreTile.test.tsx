@@ -25,14 +25,11 @@ describe("TyreTile", () => {
       />,
     );
     const tile = screen.getByRole("button", { name: "Position 1, BAC039SP, OK" });
-    // The button itself, not a wrapper: e2e taps and measures [data-position-id].
     expect(tile).toHaveAttribute("data-position-id", "p1");
     await user.click(tile);
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  // FR-CFG-021 and rule 5: every word is the caller's, so the component adds
-  // no unit and no state word of its own, whatever the condition.
   it("TyreTile renders only the caller's numberText, valueText and badgeText", () => {
     for (const condition of CONDITIONS) {
       const { unmount } = render(
@@ -113,7 +110,6 @@ describe("TyreTile", () => {
     expect(tile()).toHaveAttribute("data-active", "true");
   });
 
-  // An undefined ariaLabel must not erase the caller's own aria-label or role.
   it("keeps a caller's aria-label and role when no ariaLabel is given", () => {
     const { rerender } = render(
       <TyreTile numberText="1" aria-label="Position 1, from the caller" onClick={vi.fn()} />,
@@ -138,9 +134,6 @@ describe("TyreTile", () => {
     expectNothingForbiddenSpoken(container, /9mm/);
   });
 
-  // base.css draws focus as a 3px outline 2px out. Selection draws the same
-  // ring with box-shadow, so it never shares focus's property, and focus on
-  // a selected tile steps outside it. jsdom applies no CSS.
   it("keeps keyboard focus visible on a selected tile", () => {
     const css = tileCss.replace(/\/\*[\s\S]*?\*\//g, "");
     const selected = /\.tr-tile\[aria-pressed="true"\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
@@ -151,8 +144,6 @@ describe("TyreTile", () => {
     );
   });
 
-  // That ring reaches 10px out, past the axle's 6px gap, where a dual
-  // partner later in the row would paint over it.
   it("raises a focused tile over its neighbours", () => {
     const css = tileCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).toMatch(/\.tr-tile:focus-visible \{[^}]*z-index: 1;/);
@@ -165,7 +156,6 @@ describe("TyreTile", () => {
     expect(rule).not.toBe("");
     expect(rule).not.toMatch(/text-overflow: ellipsis/);
     expect(rule).not.toMatch(/overflow: hidden/);
-    // The 360px fit rests on this step (e2e/rigFit.spec.ts).
     expect(tileCss).toMatch(
       /@media \(max-width: 480px\) \{\s*\.tr-tile__val \{\s*font-size: var\(--type-caption-size\);/,
     );

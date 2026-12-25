@@ -1,8 +1,5 @@
 import { vi } from "vitest";
 
-// jsdom has no ResizeObserver and lays nothing out. Every element measures
-// `height` tall, and resize() calls every observer made so far, as a layout
-// pass would. restore() puts both back.
 export function stubResize(height: number): { resize: () => void; restore: () => void } {
   const observers: (() => void)[] = [];
   vi.stubGlobal(

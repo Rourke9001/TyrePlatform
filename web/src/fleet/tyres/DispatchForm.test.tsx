@@ -25,9 +25,6 @@ function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
   };
 }
 
-// A deferred whose executor assigns the resolver, released before the test
-// ends, holds the depot read in flight to
-// assert the pending option without a fake timer.
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -73,8 +70,6 @@ describe("dispatching a tyre", () => {
     expect(screen.queryByRole("combobox", { name: /depot for pos1/i })).not.toBeInTheDocument();
   });
 
-  // app.dispatch_tyre's own destination-to-type mapping (000033): the depot
-  // picker must not offer a breakdown supplier when Retreader is chosen.
   it("offers the retreader depots once Retreader is picked", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -98,9 +93,6 @@ describe("dispatching a tyre", () => {
     ).toBeTruthy();
   });
 
-  // A depot chosen for Retreader is not necessarily valid for Breakdown
-  // supplier, so switching destination must clear the selection, not carry
-  // a stale depot forward (app.dispatch_tyre's TY014).
   it("clears the picked depot when the destination is switched", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -115,9 +107,6 @@ describe("dispatching a tyre", () => {
     await within(depotSelect).findByRole("option", { name: "Roadside Rescue" });
     expect(within(depotSelect).queryByRole("option", { name: "Retread Co" })).toBeNull();
     expect(depotSelect).toHaveValue("");
-    // A controlled select with a value matching no option renders the first
-    // non-disabled one, so "" reads the same whether depotId cleared or is
-    // stale; the submit button's own disabled check has no such ambiguity.
     expect(screen.getByRole("button", { name: /^dispatch$/i })).toBeDisabled();
   });
 
@@ -155,9 +144,6 @@ describe("dispatching a tyre", () => {
     });
   });
 
-  // The confirmation itself is a TyreList-level concern (see
-  // TyreList.test.tsx); this only proves the form hands the chosen
-  // destination up rather than swallowing it.
   it("calls onSuccess with the chosen destination once the dispatch is recorded", async () => {
     const onSuccess = vi.fn();
     const user = userEvent.setup();
@@ -207,8 +193,6 @@ describe("dispatching a tyre", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  // TY015's own sentence is the whole content of the refusal (NFR-USE-005),
-  // rendered verbatim, not replaced by a general one.
   it("renders TY015's message verbatim when the casing is at its retread cap", async () => {
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
       const url = requestedUrl(input);

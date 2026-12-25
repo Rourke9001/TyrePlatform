@@ -20,8 +20,6 @@ import { odometerRefusal, readOdometer } from "./odometer";
 import { unitKey } from "./queryKeys";
 import { odometerReadingText } from "./unit.view";
 
-// TY037's sentence names the reading it clashes with, which is the whole
-// value of the refusal (NFR-USE-005, ADR-0012).
 const ODOMETER_WORDING = {
   speakable: ["TY037"],
   forbidden: "You do not have permission to record an odometer reading.",
@@ -34,9 +32,6 @@ interface Reading {
   odometerKm: number;
 }
 
-// FR-IMP-015: the unit's latest odometer reading, and a fleet manager's own,
-// written only after a confirm step shows the reading before the typed day
-// and the km a day it implies (spec D5).
 export function OdometerPanel({ unit }: { unit: Unit }) {
   const canManage = useCan("ManageAssets");
   const formatDate = useTenantDate();
@@ -56,10 +51,6 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
       setChecked(result);
     },
   });
-  // The write clears only the reading it recorded, its day and its km
-  // together: what was typed while it was in flight is the manager's next
-  // reading. TanStack hands a pending write this render's onSuccess, so
-  // `day` is the field as it stands.
   const record = useFormMutation({
     mutate: (reading: Reading) => recordOdometerReading(unit.id, reading).then(() => reading),
     invalidate: [unitKey(unit.id)],
@@ -87,8 +78,6 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const parsed = readOdometer(km);
-    // The API's own words for these are field names and a format, and a
-    // number past 2^53 reaches it already rounded (DR-009).
     const kmError = !parsed.ok
       ? odometerRefusal(labels)
       : parsed.value === undefined
@@ -99,8 +88,6 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
     const dayError = day === "" ? "Enter the date of the reading." : null;
     setLocalError(kmError);
     setDateError(dayError);
-    // A field's error reaches a screen reader through aria-describedby,
-    // which is read when the field takes focus (Field.tsx).
     if (dayError !== null || kmError !== null) {
       const field = e.currentTarget.elements.namedItem(
         dayError !== null ? "readingDate" : "odometerKm",
@@ -113,9 +100,6 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   }
 
   const error = record.error ?? check.error;
-  // A check answered after the manager changed a field answers a reading
-  // nobody is looking at, and a reading is written once (DR-018), so the
-  // confirmation shows only while it matches the fields.
   const current = readOdometer(km);
   const confirm =
     checked !== null &&
@@ -170,8 +154,6 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
         </form>
       )}
 
-      {/* Mounted before it has content: a live region is announced when
-          its content changes, not when it arrives with it. */}
       <div aria-live="polite">
         {confirm !== null && (
           <div className="unit-odometer-confirm">
@@ -199,8 +181,6 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
         )}
       </div>
 
-      {/* Mounted empty for the same reason, and hidden until then so it
-          takes no room in the card. */}
       <p role="status" className={record.isSuccess ? undefined : "tr-vh"}>
         {record.isSuccess ? "The reading was recorded." : null}
       </p>

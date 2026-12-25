@@ -20,8 +20,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// tenantDay is the tenant's today offset by days, as SQL reads it in the
-// tenant's zone (rule 6), and the same day as TY037's messages write it.
 func tenantDay(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, days int) (iso, words string) {
 	t.Helper()
 	require.NoError(t, admin.QueryRow(ctx,
@@ -68,8 +66,6 @@ func odometerBody(day string, km int64) string {
 	return fmt.Sprintf(`{"readingDate":%q,"odometerKm":%d}`, day, km)
 }
 
-// The unit read carries the latest reading as capture picks it: the latest
-// day, and on a day two sources share, the higher km (FR-IMP-015).
 func TestUnitReadCarriesTheLatestOdometer(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -174,7 +170,6 @@ func TestOdometerReadingBodyIsValidated(t *testing.T) {
 	require.Zero(t, odometerRows(t, ctx, admin, horse))
 }
 
-// TY037's sentences are written in SQL and reach the wire as they are.
 func TestOdometerReadingRefusals(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -212,8 +207,6 @@ func TestOdometerReadingRefusals(t *testing.T) {
 	require.Zero(t, odometerRows(t, ctx, admin, trailer))
 }
 
-// ManageAssets gates both routes, and a unit outside the actor's depots or
-// fleet reads as unknown (FR-AUT-008, ADR-0011).
 func TestOdometerReadingIsCapabilityGatedAndScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -260,14 +253,13 @@ func TestOdometerReadingIsCapabilityGatedAndScoped(t *testing.T) {
 	require.Zero(t, odometerRows(t, ctx, admin, elsewhere))
 	require.Zero(t, odometerRows(t, ctx, admin, otherHorse))
 
-	// control: the controller reaches the out-of-depot unit
 	rec := post(t, h, "/api/vehicles/"+elsewhere.String()+"/odometer-readings", tenantID.String(), controller.String(),
 		odometerBody(today, 1000))
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 }
 
-// The bound is the tenant's today (rule 6). Kiritimati is ahead of UTC and
-// Pago Pago behind it, so a UTC bound fails one of the two at every hour.
+// At any hour Kiritimati (UTC+14) or Pago Pago (UTC-11) is on a different date
+// from UTC, so both are needed.
 func TestOdometerReadingIsBoundByTheTenantsCalendar(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -294,12 +286,6 @@ func TestOdometerReadingIsBoundByTheTenantsCalendar(t *testing.T) {
 	require.Equal(t, refusalBody{Code: "TY037", Message: "A reading cannot be dated after today, " + behindTodayWords + "."}, ref)
 }
 
-// odometerRace holds session B's write to a unit's odometer history open,
-// runs writer A against the same unit, and returns A's outcome once B has
-// committed. A must be seen waiting on B first: each odometer writer reads
-// only committed rows, so unless writers on one unit queue, A passes its
-// checks beside B's uncommitted reading and both land (BR-INS-002, TYRE-505).
-// bThen, when given, is B's next statement, run once A waits.
 func odometerRace(t *testing.T, ctx context.Context, s *store.Store, admin *pgx.Conn, key store.ActorKey,
 	b, bThen func(tx pgx.Tx) error, a func() error) error {
 	t.Helper()
@@ -363,11 +349,6 @@ func odometerRace(t *testing.T, ctx context.Context, s *store.Store, admin *pgx.
 	return <-aDone
 }
 
-// Every writer of a unit's odometer history waits out another writer of the
-// same unit, and then meets the reading it committed (BR-INS-002, U295,
-// TYRE-505). B records 58,000 km ten days back; each writer A offers
-// 55,000 km on a later day, which is below it. Run unqueued, A's reading
-// lands and the history decreases for good (DR-018).
 func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -396,10 +377,8 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 	}
 
 	cases := []struct {
-		name string
-		// a is writer A; it returns what the case asserts on.
-		a func(t *testing.T, tenantID, unit uuid.UUID, key store.ActorKey, d5 string) func() error
-		// check asserts A's outcome.
+		name  string
+		a     func(t *testing.T, tenantID, unit uuid.UUID, key store.ActorKey, d5 string) func() error
 		check func(t *testing.T, err error)
 	}{
 		{"a raw insert as the app login", func(t *testing.T, tenantID, unit uuid.UUID, key store.ActorKey, d5 string) func() error {
@@ -512,11 +491,6 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 	}
 }
 
-// A manual entry holds its unit as every odometer writer's trigger does
-// (000080), never FOR SHARE: a request that held a share lock and then wrote
-// would wait on another holding the same, and the two would deadlock into a
-// 503. B holds the unit FOR SHARE, as any in-flight write on the unit may,
-// and writes a reading once the depot manager's entry waits on it.
 func TestOdometerManualEntryNeverUpgradesAShareLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -559,10 +533,6 @@ func TestOdometerManualEntryNeverUpgradesAShareLock(t *testing.T) {
 	require.Equal(t, 1, odometerRows(t, ctx, admin, unit))
 }
 
-// Two manual entries for one unit and day: the second waits out the first
-// and is refused in TY037's words, naming the reading the first recorded,
-// never as the key's bare 409 (TYRE-322 R1b). A tenant-wide actor's entry
-// holds the unit before its check, as a depot actor's does.
 func TestOdometerManualEntriesOnOneDayQueue(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

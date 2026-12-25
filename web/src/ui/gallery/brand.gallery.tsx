@@ -4,8 +4,6 @@ import { BrandMark } from "../BrandMark";
 import { Icon, type IconGlyph } from "../Icon";
 import type { GallerySection } from "./types";
 
-// Every glyph module, so a new icon shows here with no edit. Each cell
-// shows the export a screen imports.
 const glyphs = Object.entries(
   import.meta.glob<Record<string, IconGlyph>>("../icons/*.tsx", { eager: true }),
 )
@@ -36,8 +34,6 @@ const cell: CSSProperties = {
   color: "var(--ink-secondary)",
 };
 
-// U53: the on-brand mark and icon button show on the shells' brand band,
-// so no brand fill is drawn here outside the allowlisted chrome.
 export const section: GallerySection = {
   id: "brand",
   title: "Brand and icons: the tenant's mark and Tread's glyphs",

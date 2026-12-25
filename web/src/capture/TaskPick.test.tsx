@@ -34,7 +34,6 @@ function renderPick(tasks: readonly MyTask[]) {
 describe("TaskPick", () => {
   it("asks for a choice and lists each task as My inspections does, in the order given", () => {
     const day = formatTenantDate(DUE, "Asia/Kolkata");
-    // The date must come from the tenant zone, so the zones must disagree.
     for (const zone of ["UTC", "Africa/Johannesburg"]) {
       expect(day).not.toBe(formatTenantDate(DUE, zone));
     }

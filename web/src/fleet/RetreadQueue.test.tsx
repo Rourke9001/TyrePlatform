@@ -20,8 +20,6 @@ function job(overrides: Partial<RetreadJob> & { id: string }): RetreadJob {
   };
 }
 
-// A retread pattern, a BOTH pattern and a new-tyre one the picker must not
-// offer (FR-CFG-004).
 const CATALOGUE: TyreCatalogue = {
   sizes: [],
   brands: [],
@@ -40,10 +38,6 @@ const CATALOGUE: TyreCatalogue = {
 
 type Reply = () => Response | Promise<Response>;
 
-// GET /api/retread-jobs?open=true takes the next of `jobs`, the last one
-// repeating; GET /api/tyre-catalogue answers `catalogue` (null: it never
-// answers); each POST to a job's return takes the next of `returns`.
-// Anything else is a request this screen should not make.
 function mockApi({
   jobs,
   catalogue = () => respond(200, CATALOGUE),
@@ -74,7 +68,6 @@ function mockApi({
   });
 }
 
-// Every POST in order, with its body.
 function posts(): { url: string; body: unknown }[] {
   return vi
     .mocked(fetch)
@@ -99,9 +92,6 @@ describe("the retread queue", () => {
     vi.unstubAllGlobals();
   });
 
-  // sentAt is genuinely date-only on the wire (retreads.go's own
-  // `sent_at::text` select, a date column) and renders in UTC unshifted;
-  // daysOut is the server's own arithmetic, rendered as given.
   it("renders sent on through useTenantDate and days out from the server", async () => {
     mockApi({ jobs: [[job({ id: "j1", sentAt: "2026-08-01", daysOut: 12 })]] });
     renderScreen();
@@ -112,7 +102,6 @@ describe("the retread queue", () => {
     expect(within(row).getByText("12")).toBeInTheDocument();
   });
 
-  // NFR-USE-007: each input's accessible name is the label on screen.
   it("names every return input by a visible label, never an aria-label", async () => {
     mockApi({ jobs: [[job({ id: "j1" })]] });
     const user = userEvent.setup();
@@ -148,7 +137,6 @@ describe("the retread queue", () => {
     expect(screen.queryByLabelText(/casing value for pos1/i)).not.toBeInTheDocument();
   });
 
-  // jsdom/fireEvent.submit test technique: see the fireEvent.submit comment in ReceiveTyre.test.tsx.
   it("shows a local refusal, not a silent no-op, when required fields are missing", async () => {
     mockApi({ jobs: [[job({ id: "j1" })]] });
     const user = userEvent.setup();
@@ -164,9 +152,6 @@ describe("the retread queue", () => {
     expect(posts()).toHaveLength(0);
   });
 
-  // Literal inputs, unrounded, exactly as typed; the
-  // database rounds. open=true excludes a closed job, so every post-write
-  // refetch reads the empty list.
   it("posts the accepted body with money as strings", async () => {
     mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
     const user = userEvent.setup();
@@ -197,7 +182,6 @@ describe("the retread queue", () => {
     });
   });
 
-  // Omitted-optional-field pattern: see omitIfBlank in RetreadQueue.tsx.
   it("omits a money field typed as whitespace rather than sending an empty string", async () => {
     mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
     const user = userEvent.setup();
@@ -212,8 +196,6 @@ describe("the retread queue", () => {
     await user.type(screen.getByLabelText(/retread cost for pos1/i), "   ");
     await user.type(screen.getByLabelText(/post-tread for pos1/i), "16");
     await user.type(screen.getByLabelText(/casing value for pos1/i), "800");
-    // A real click, not fireEvent.submit: the point is that the browser's own
-    // required check passes on whitespace, so the write is reached.
     await user.click(screen.getByRole("button", { name: /log return/i }));
 
     await waitFor(() => expect(posts()).toHaveLength(1));
@@ -248,9 +230,6 @@ describe("the retread queue", () => {
     });
   });
 
-  // The confirmation lives at RetreadQueue, not inside the row. The same
-  // refetch that surfaces it also removes the closed job's row, proving the
-  // message did not come from a row still on screen.
   it("shows the confirmation once the job's own row has left the list on the refetch", async () => {
     mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
     const user = userEvent.setup();
@@ -268,9 +247,6 @@ describe("the retread queue", () => {
     expect(screen.queryByRole("rowheader", { name: "POS1" })).not.toBeInTheDocument();
   });
 
-  // TY015's own sentence is the whole content of the refusal (NFR-USE-005),
-  // rendered verbatim, not replaced by a general one, mirroring
-  // DispatchForm.test.tsx's own TY015 case.
   it("renders TY015's message verbatim when the casing is at its retread cap", async () => {
     mockApi({
       jobs: [[job({ id: "j1" })]],
@@ -302,9 +278,6 @@ describe("the retread queue", () => {
     );
   });
 
-  // The confirmation names one closed job; it must not still be standing
-  // once an operator's attention has visibly moved to another job's return
-  // (NFR-USE-010).
   it("clears the confirmation once a return is started on a different job", async () => {
     mockApi({
       jobs: [
@@ -331,9 +304,6 @@ describe("the retread queue", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  // B23, U225 (TYRE-102): an accepted casing comes back on an active retread
-  // pattern, pre-selected when it went out on one, and the form sends it
-  // only when it changed.
   describe("the pattern it came back on", () => {
     async function acceptWithFigures(user: ReturnType<typeof userEvent.setup>, code = "pos1") {
       await user.click(screen.getByRole("radio", { name: "Accepted" }));

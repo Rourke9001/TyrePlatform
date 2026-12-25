@@ -1,9 +1,3 @@
--- What 000062 changes in the catalogue, one sorted line per fact, read as
--- postgres with -At after db/tests/helpers.sql (TYRE-99,
--- scripts/provision-tenant.test.sh step 17). Read at 61 before the up and
--- again after the down, the two must match: a green suite after a round trip
--- is not the proof (docs/lessons.md 2026-10-01). A fact with no row prints
--- absent or nothing, so a dropped object or grant shows in the diff.
 WITH roles AS (SELECT r.oid FROM pg_roles r WHERE r.rolname IN ('app_rw', 'app_writer')),
 tbls AS (SELECT c.oid, c.relname FROM pg_class c
           WHERE c.oid IN ('app.tyre'::regclass, 'app.tyre_event'::regclass, 'app.tyre_receipt'::regclass))

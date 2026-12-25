@@ -16,11 +16,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// twoDepotRig is a horse at depot A towing a trailer at depot B, with a third
-// unit at depot C and a manager joined to each depot (TYRE-325, U248 item 3).
-// plantUnitFixture homes neither unit, and app.v_depot_vehicle joins on
-// home_depot_id, so both are homed here or every depot assertion would pass
-// for the wrong reason.
 type twoDepotRig struct {
 	Tenant, Horse, Trailer, Outsider                                  uuid.UUID
 	HorseFleet, TrailerFleet                                          string
@@ -48,8 +43,6 @@ func plantTwoDepotRig(t *testing.T, ctx context.Context, admin *pgx.Conn, label 
 		`UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1 RETURNING fleet_number`,
 		f.Trailer, depotB).Scan(&f.TrailerFleet))
 
-	// plantDepotWithVehicle answers the depot and the fleet number, not the
-	// unit's id (httpapi_test.go).
 	depotC, outsiderFleet := plantDepotWithVehicle(t, ctx, admin, f.Tenant)
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`,
@@ -71,11 +64,6 @@ func plantTwoDepotRig(t *testing.T, ctx context.Context, admin *pgx.Conn, label 
 	return f
 }
 
-// plantRigInspection plants one walk-around of the rig addressed to the
-// horse, in one transaction for the seal (TY020): a horse reading, a trailer
-// reading with a tie at its minimum, a trailer reading with no tread, a
-// warning on a trailer reading, two on no reading, and the trailer's spare
-// reported absent. onTimeline files the odometer as submit would.
 func plantRigInspection(t *testing.T, ctx context.Context, admin *pgx.Conn, f twoDepotRig, submittedAt time.Time, onTimeline bool) uuid.UUID {
 	t.Helper()
 	tx, err := admin.Begin(ctx)
@@ -132,7 +120,6 @@ func plantRigInspection(t *testing.T, ctx context.Context, admin *pgx.Conn, f tw
 	return insp
 }
 
-// plantInspectionAt is plantVoidableInspection at a chosen instant.
 func plantInspectionAt(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID, driverID, positionID uuid.UUID, at time.Time) uuid.UUID {
 	t.Helper()
 	tx, err := admin.Begin(ctx)
@@ -410,7 +397,6 @@ func TestUnitInspectionReadsAreDepotScoped(t *testing.T) {
 		require.Equal(t, "COLD", left.PressureBasis)
 		require.Equal(t, []string{"OUTER", "CENTRE", "INNER"}, left.TreadAnatomy)
 
-		// A reading with no tread carries [] and nulls.
 		var raw struct {
 			Readings []map[string]json.RawMessage `json:"readings"`
 		}
@@ -517,7 +503,6 @@ func TestVoidedInspectionStaysListedAndReadable(t *testing.T) {
 	require.Equal(t, "VOIDED", d.Inspection.State)
 }
 
-// The latest inspection is named whatever page holds it (TYRE-325).
 func TestUnitInspectionListPagesAndNamesTheLatestBeyondThePage(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -568,9 +553,6 @@ func TestUnitInspectionListPagesAndNamesTheLatestBeyondThePage(t *testing.T) {
 	require.Equal(t, "after must be a uuid", decodeRefusal(t, rec.Body.Bytes()).Message)
 }
 
-// Spec D2: a reading the phone asked a photograph for says so, and only
-// that reading. Both readings share the inspection, so an unqualified column
-// in the fragment would answer true for both (red team C1).
 func TestInspectionReadingCarriesPhotoAsked(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
-# Cases for make check's cloud path (TYRE-497, section 8 of
-# docs/superpowers/specs/2026-12-05-cloud-check-path-design.md): the switch,
-# the checks before a cloud gate, the Postgres start and the four skips. They
-# read the real Makefile with make -n and run its cloud scripts on stubs, so
-# none needs Postgres, Go or Docker.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
-# POSIX form: a C:/ folder on PATH is never searched in Git Bash
-# (docs/lessons.md, 2026-11-11).
 work=$(cd "$(mktemp -d)" && pwd)
 trap 'rm -rf "$work"' EXIT
 fails=0
@@ -17,21 +10,16 @@ want_go=$(sed -nE 's/^go[[:space:]]+([0-9]+\.[0-9]+).*/\1/p' "$root/api/go.mod")
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; fails=$((fails + 1)); }
-# ok <label>: passes when the command just before it succeeded.
 ok() {
   local st=$?
   if [ "$st" -eq 0 ]; then pass "$1"; else fail "$1"; fi
 }
 
-# Every make here starts as a top-level make in a local session does, so a
-# caller's own cloud-mode make test cannot change what a case expects.
 cleared=(-u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD -u CLAUDE_CODE_REMOTE
   -u PSQL_SUPER -u PSQL_APP -u MIGRATE -u PG_PORT -u PG_CONTAINER -u PG_DB
   -u TEST_DATABASE_URL -u TEST_ADMIN_DATABASE_URL -u TEST_JOB_DATABASE_URL)
 names=(PSQL_SUPER PSQL_APP MIGRATE TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL)
 
-# dry [NAME=value ...] -- <make args>: make -n's output, CRs and trailing
-# blanks stripped (docs/lessons.md, 2026-11-10); the status is make's.
 dry() {
   local assigns=() rc
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do assigns+=("$1"); shift; done
@@ -42,8 +30,6 @@ dry() {
   return "$rc"
 }
 
-# run_make [NAME=value ...] -- <make args>: a real run with $stub_path first on
-# PATH when it is set; sets out and rc.
 run_make() {
   local assigns=()
   while [ "$#" -gt 0 ] && [ "$1" != -- ]; do assigns+=("$1"); shift; done
@@ -76,7 +62,6 @@ count_of() {
   while IFS= read -r l; do [[ "$l" == *"$2"* ]] && c=$((c + 1)); done <<<"$1"
   echo "$c"
 }
-# A missing needle's line_of is 0, so order is never read from a bare compare.
 in_order() {
   local label=$1 text=$2 prev=0 n needle
   shift 2
@@ -89,12 +74,8 @@ in_order() {
 }
 nth() { sed -n "${2}p" <<<"$1"; }
 
-# resolves <PATH> <tool> <want>: command -v under that PATH prints want, or
-# nothing when want is empty (docs/lessons.md, 2026-11-11).
 resolves() { [ "$(PATH=$1; command -v "$2")" = "$3" ]; }
 
-# A stub must resolve inside a recipe of the real make, as it would for the
-# recipe under test, or the cases that rest on it fail unrun.
 mkdir -p "$work/probe"
 printf 'SHELL := /bin/bash\nprobe:\n\t@bash -c %s\n' "'command -v \$(TOOL)'" >"$work/probe/Makefile"
 probe() {
@@ -103,9 +84,6 @@ probe() {
   [[ "$got" == */"${1##*/}/$2" ]]
 }
 
-# Stubs start #!$BASH, expanded here, so they run on a PATH of stubs alone,
-# and are made executable at once: Git Bash runs a #! file whatever its mode,
-# and Linux does not (TYRE-497).
 mkdir -p "$work/stub-go" "$work/empty" "$work/goroot/bin" "$work/goroot-bare"
 cat >"$work/stub-go/go" <<EOF
 #!$BASH
@@ -120,8 +98,6 @@ EOF
 chmod +x "$work/stub-go/go"
 printf '#!%s\nexit 0\n' "$BASH" >"$work/goroot/bin/gofmt"
 chmod +x "$work/goroot/bin/gofmt"
-
-# ---------------------------------------------------------------- the switch
 
 base=$(dry -- check)
 for v in CLAUDE_CODE_REMOTE=false CLAUDE_CODE_REMOTE=1 CLAUDE_CODE_REMOTE=; do
@@ -197,10 +173,6 @@ else
   [ "$rc" -ne 0 ] && [[ "$out" == *TEST_DATABASE_URL* && "$out" == *TEST_ADMIN_DATABASE_URL* && "$out" == *TEST_JOB_DATABASE_URL* ]]; ok "A9 make api-test stops without the TEST_* URLs"
 fi
 
-# ---------------------------------------------------------------- the Go check
-
-# preflight <PATH> [NAME=value ...] -- <args>: the script on that PATH alone,
-# with GOTOOLCHAIN and the six variables cleared unless given; sets out, rc.
 preflight() {
   local p=$1 assigns=()
   shift
@@ -245,14 +217,11 @@ else
   [ "$rc" -eq 1 ] && [[ "$out" == *'go env GOROOT failed in api/'* && "$out" != *'/bin/gofmt'* ]]; ok "G9 an empty GOROOT stops before any gofmt path"
 fi
 
-# ---------------------------------------------------------------- the environment check
-
 good=(PSQL_SUPER='psql -U postgres -d tyre' PSQL_APP='psql -U app_login -d tyre'
   MIGRATE='migrate -path=db/migrations -database postgres:///tyre'
   TEST_DATABASE_URL='postgres://app_login@localhost:5433/tyre?sslmode=disable'
   TEST_ADMIN_DATABASE_URL='postgres://postgres@localhost:5433/tyre?sslmode=disable'
   TEST_JOB_DATABASE_URL='postgres://app_job@localhost:5433/tyre?sslmode=disable')
-# names_only <name>: the output names that variable and no other of the six.
 names_only() {
   local n
   [[ "$out" == *"$1"* && "$out" == *TyrePlatform* ]] || return 1
@@ -285,10 +254,8 @@ for n in TEST_DATABASE_URL TEST_ADMIN_DATABASE_URL TEST_JOB_DATABASE_URL; do
   [ "$rc" -eq 0 ] && [ -z "$out" ]; ok "E12 a postgresql:// $n passes"
   preflight "$work/empty" "${good[@]}" "$n=docker exec -i tyre-pg" -- env
   [ "$rc" -eq 1 ] && names_only "$n"; ok "E9 a $n whose first word is docker stops"
-  # TYRE-487 R6: pgx reads anything but a bare URL as a keyword/value DSN.
   url='postgres://app_login@localhost:5433/tyre?sslmode=disable'
   for v in "  $url" "$url sslmode=require" "$url"$'\n'"$url" "$url"$'\n'; do
-    # Named first: a substitution in ok's argument would set the status it reads.
     label="E14 a $n that is more than one URL stops: $(printf '%q' "$v")"
     preflight "$work/empty" "${good[@]}" "$n=$v" -- env
     [ "$rc" -eq 1 ] && names_only "$n" && [[ "$out" == *postgres://* ]]
@@ -307,11 +274,6 @@ out=$(dry CLAUDE_CODE_REMOTE=true -- guard-check)
 out=$(dry -- guard-check CLOUD=1)
 [[ "$(tail -n 1 <<<"$out")" == *'scripts/guard-check.sh --cloud' ]]; ok "W1 guard-check reads CLOUD"
 
-# ---------------------------------------------------------------- Postgres
-
-# db_stubs <dir> <tool...>: stubs for the Postgres start, each recording to
-# <dir>.rec. pg_isready exits the nth code of STUB_ISREADY on its nth call and
-# the last one after; pg_ctlcluster exits STUB_CTL_RC; sleep returns at once.
 db_stubs() {
   local dir=$1 rec="$1.rec" t
   shift
@@ -350,16 +312,12 @@ EOF
     chmod +x "$dir/$t"
   done
 }
-# stubs_resolve <dir>: each of the three resolves to its stub, or to nothing
-# when the case left it out.
 stubs_resolve() {
   local t
   for t in pg_isready pg_ctlcluster sleep; do
     if [ -e "$1/$t" ]; then resolves "$1" "$t" "$1/$t" || return 1; else resolves "$1" "$t" '' || return 1; fi
   done
 }
-# db_case <label> <dir> [NAME=value ...] -- <args>: cloud-db-up.sh on a PATH
-# of the dir's stubs alone; sets out, rc, and the three records.
 db_case() {
   local label=$1 dir=$2 assigns=()
   shift 2
@@ -441,8 +399,6 @@ ok "D10 db-reset starts Postgres the cloud way"
 [ "$(nth "$(dry -- db-up)" 1)" = 'docker compose up -d postgres' ]
 ok "D11 local db-up still runs docker"
 
-# ---------------------------------------------------------------- the gates
-
 skip1="SKIPPED in a cloud session: api-release-check: the check is the image's own build stage. CI runs it: Go, Release binary names no dev header."
 skip2="SKIPPED in a cloud session: Bicep lint and build-params: the Bicep CLI runs from a Docker image. CI runs it: Infrastructure and workflows, Bicep and workflow lint."
 skip3="SKIPPED in a cloud session: actionlint: actionlint runs from a Docker image. CI runs it: Infrastructure and workflows, Bicep and workflow lint."
@@ -518,8 +474,6 @@ gofmt_lines=$(grep -F gofmt <<<"$cloud")
 [ "$(count_of "$gofmt_lines" '')" -eq 2 ] && [[ "${gofmt_lines//$selected_gofmt/}" != *gofmt* ]]
 ok "C6 the cloud run never calls the gofmt on PATH"
 
-# The cloud lint's gofmt line, run on the stub go: a gofmt that fails with
-# nothing on stdout, as on a file it cannot parse, fails the check.
 mkdir -p "$work/goroot-lists/bin" "$work/goroot-broken/bin"
 printf '#!%s\necho bad.go\n' "$BASH" >"$work/goroot-lists/bin/gofmt"
 printf '#!%s\necho "bad.go:1:1: expected package" >&2\nexit 2\n' "$BASH" >"$work/goroot-broken/bin/gofmt"
@@ -528,7 +482,6 @@ check_line=$(grep -F -- ' -l .' <<<"$lint")
 if [ "$(count_of "$check_line" '')" -ne 1 ] || ! resolves "$sg:$PATH" go "$sg/go"; then
   fail "C7 not run: no single gofmt check line in make -n lint CLOUD=1, or the stub go does not resolve"
 else
-  # fmt_check <GOROOT>: the line from the repo root with that GOROOT; sets out, rc.
   fmt_check() {
     out=$(cd "$root" && env "${cleared[@]}" PATH="$sg:$PATH" STUB_GOROOT="$1" bash -c "$check_line" 2>&1)
     rc=$?
@@ -541,10 +494,6 @@ else
   [ "$rc" -eq 1 ] && [[ "$out" == *'expected package'* && "$out" != *'run make fmt'* ]]; ok "C7 a gofmt that fails with nothing on stdout fails the check"
 fi
 
-# ---------------------------------------------------------------- the provisioning test's migrate
-
-# The value the "TyrePlatform" environment sets, its binary off PATH
-# (owner's cloud run, 5 Dec 2026; the spec's lead's call 13).
 env_migrate='/root/go/bin/migrate -path=db/migrations -database postgres://postgres@localhost:5433/tyre?sslmode=disable'
 out=$(dry MIGRATE="$env_migrate" -- check CLOUD=1)
 has "M1 the environment's migrate binary reaches the provisioning test" "$out" 'MIGRATE="/root/go/bin/migrate -path=db/migrations"'
@@ -565,8 +514,6 @@ preflight "$work/empty" MIGRATE="MSYS_NO_PATHCONV=1 $env_migrate" -- migrate
 ok "M5 a MIGRATE that starts with an assignment stops naming MIGRATE and the assignment"
 preflight "$work/empty" MIGRATE='docker compose run --rm migrate -path=/migrations' -- migrate
 [ "$rc" -eq 1 ] && [[ "$out" == *MIGRATE* && "$out" == *docker* ]]; ok "M5 a docker MIGRATE stops"
-# The recipe takes MIGRATE's first word alone and the test runs it unquoted,
-# so a word the shell would expand, unquote or wrap cannot be the binary.
 for first in '~/go/bin/migrate' "'/root/go/bin/migrate'" '"/root/go/bin/migrate"' \
   'env /root/go/bin/migrate' 'timeout 600 /root/go/bin/migrate' \
   '$HOME/go/bin/migrate' '/root/$(GOBIN)/migrate' 'nice /root/go/bin/migrate' \
@@ -578,9 +525,6 @@ for first in '~/go/bin/migrate' "'/root/go/bin/migrate'" '"/root/go/bin/migrate"
   ok "M7 a MIGRATE that starts with $word stops naming MIGRATE and the word"
 done
 
-# A real make db-provision-test CLOUD=1 up to the test's first migrate. Each
-# stub records its arguments to <name>.rec; the environment's binary, off
-# PATH, records to env.rec and fails, so the test stops at step 3.
 m="$work/mig"
 mkdir -p "$m/path" "$m/bin"
 stub() { printf '#!%s\nprintf "%%s\\n" "$*" >>"%s"\nexit %s\n' "$BASH" "$2" "$3" >"$1" && chmod +x "$1"; }
@@ -592,7 +536,6 @@ elif [ "$(nth "$(dry -- db-provision-test CLOUD=1)" 1)" != 'bash scripts/cloud-d
   fail "M6 not run: the local db-provision-test recipe runs docker"
 else
   stub_path="$m/path"
-  # m_run [MIGRATE=value]: sets out, rc and the three records.
   m_run() {
     rm -f "$m"/*.rec
     run_make PYTHON="$m/path/python" "$@" -- db-provision-test CLOUD=1

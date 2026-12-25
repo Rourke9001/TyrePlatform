@@ -1,7 +1,3 @@
-/* A pending sign-in keeps keyboard focus (aria-disabled, SignInButton) and
-   says so in its label as well as its tone (NFR-USE-009). Two classes on the
-   button, so it beats Button.css's hover and press fills by specificity
-   whatever order the sheets load in. */
 .auth-action .tr-btn.tr-btn--primary[aria-disabled="true"] {
   border-color: var(--line);
   background: var(--surface-muted);
@@ -9,9 +5,6 @@
   cursor: default;
 }
 
-/* The sign-in and access screens sit in the driver shell's body
-   (ADR-0020): a title, what to do, and a glove-size action where the
-   screen has one. */
 .auth-screen {
   display: grid;
   gap: var(--space-4);
@@ -40,8 +33,6 @@
   color: var(--ink-secondary);
 }
 
-/* A refusal reads in words first; the soft ground and the bar only mark it
-   (NFR-USE-009). */
 .auth-screen .auth-body[role="alert"] {
   padding: var(--space-3) var(--space-4);
   border-left: var(--space-1) solid var(--warn-text);
@@ -65,8 +56,8 @@
   justify-items: stretch;
 }
 
-/* The failure line wraps at the button's width, so it cannot widen a row
-   such as the outbox band. */
+/* Zero width with a 100% minimum lets the text wrap at the button's width
+   without widening the container. */
 .auth-action .auth-note {
   width: 0;
   min-width: 100%;
@@ -81,8 +72,6 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* Alone, a refusal appears under the button and wraps to a measure. Inside
-   a shell's bar, shell/shell.css gives it a row of its own. */
 .auth-signout {
   position: relative;
   display: grid;
@@ -92,8 +81,6 @@
   text-align: end;
 }
 
-/* aria-disabled keeps keyboard focus; the shape says so as well as the tone
-   (NFR-USE-009). */
 .auth-signout .tr-btn.tr-btn--secondary[aria-disabled="true"] {
   border-style: dashed;
   color: var(--ink-secondary);
@@ -101,8 +88,6 @@
   cursor: default;
 }
 
-/* An empty live region stays in the accessibility tree, so its first
-   message is an update a screen reader announces, not an insertion. */
 .auth-live:empty {
   position: absolute;
   width: 1px;
@@ -111,8 +96,6 @@
   clip-path: inset(50%);
 }
 
-/* NFR-USE-004: a glove target. Underlined, so it reads as a link without
-   its colour (NFR-USE-009). */
 .auth-goto {
   display: inline-flex;
   align-items: center;

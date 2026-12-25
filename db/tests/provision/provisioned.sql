@@ -1,10 +1,3 @@
--- What a provisioned tenant holds, read on tyre_provision after
--- scripts/provision-tenant.test.sh has run the generator (TYRE-374). Runs as
--- postgres; the history and isolation blocks drop to app_login so RLS binds
--- them. Each block raises FAIL <n>.
---
--- Variables: generated (G, from generated.json), free (F, from free.json),
--- absent (comma-separated ids of runs that must have left nothing).
 \set ON_ERROR_STOP on
 \o /dev/null
 SELECT set_config('provision.generated', :'generated', false),
@@ -13,8 +6,6 @@ SELECT set_config('provision.generated', :'generated', false),
        set_config('provision.keys', 'tread_reading_count,capture_spares,width_spread_warn_mm,dual_mate_warn_mm,axle_divergence_warn_mm,tread_bands,removal_reasons,removal_reason_labels,damage_types,reading_staleness_days,wear_rate_min_distance_km,odometer_max_daily_km,odometer_rate_window_days,duplicate_inspection_min_hours,submitted_at_future_skew_minutes,inspection_max_duration_hours,due_inspection_blocks_trip,wear_rate_alert_multiple,forecast_horizon_days,forecast_band_slack,inflation_compliance_window_days,tread_capture_granularity_mm,photo_requirement,photo_max_per_position,photo_max_dimension_px,photo_jpeg_quality_pct', false);
 \o
 
--- 1. Both tenants in PROVISIONING, as their files describe them. The name
--- carries an apostrophe, so it proves the generator's quoting round-trips.
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;
@@ -35,9 +26,6 @@ BEGIN
   END IF;
 END $$;
 
--- 2. History-ready: every baseline is in force years before either tenant
--- existed, resolved by the readers themselves under RLS. Before the literal
--- checks, so a row dated anything but -infinity fails here first.
 BEGIN;
 SET LOCAL ROLE app_login;
 DO $$
@@ -69,8 +57,6 @@ BEGIN
   IF (tp.retread_threshold_mm, tp.warning_threshold_mm) IS DISTINCT FROM (5.0, 7.0) THEN
     RAISE EXCEPTION 'FAIL 2: generated policy in force at % is %/%', at, tp.retread_threshold_mm, tp.warning_threshold_mm;
   END IF;
-  -- The STEER row starts from the fleet-wide figures (provision_tenant.py,
-  -- _thresholds), so a changed fleet-wide threshold reaches steer positions.
   tp := app.threshold_policy_for(g, NULL, 'STEER', at);
   IF (tp.retread_threshold_mm, tp.warning_threshold_mm, tp.retreads_permitted) IS DISTINCT FROM (5.0, 7.0, false) THEN
     RAISE EXCEPTION 'FAIL 2: generated STEER policy is %/% permitted %', tp.retread_threshold_mm, tp.warning_threshold_mm, tp.retreads_permitted;
@@ -100,8 +86,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- 3. Configuration: exactly the platform's keys, each a -infinity baseline;
--- the generated file's two overrides, and every other value the fixture's.
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;
@@ -146,8 +130,6 @@ BEGIN
   END IF;
 END $$;
 
--- 4. The unit-type library and the exception rule catalogue match the
--- fixture tenants', from the one module both read.
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;
@@ -189,7 +171,6 @@ BEGIN
   END LOOP;
 END $$;
 
--- 5. The platform catalogue, seeded whole into each tenant.
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;
@@ -214,7 +195,6 @@ BEGIN
   END LOOP;
 END $$;
 
--- 6. A counter for the GENERATED tenant only.
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;
@@ -229,8 +209,6 @@ BEGIN
   END IF;
 END $$;
 
--- 7. Depots as the file names them. The non-ASCII name is spelled by code
--- point, so the check holds whatever encoding this file is read in.
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;
@@ -250,8 +228,6 @@ BEGIN
   END IF;
 END $$;
 
--- 8. Consent as the client file states it, written with no actor; none for
--- the platform-owned tenant (U138).
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;
@@ -274,7 +250,6 @@ BEGIN
   END IF;
 END $$;
 
--- 9. A refused run leaves no row anywhere under its id.
 DO $$
 DECLARE
   t uuid;
@@ -298,10 +273,6 @@ BEGIN
   END LOOP;
 END $$;
 
--- 10. Isolation under app_login: bound to each tenant, every table the
--- suite's sweep enrols shows only that tenant's rows. Under RLS the absence
--- half holds by construction; what can fail is the positive control, and
--- with the fixture-count diff and section 9 it is the isolation evidence.
 BEGIN;
 SET LOCAL ROLE app_login;
 DO $$
@@ -337,9 +308,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- 11. Operating groups as the FREE file names them, active, written by the
--- run row security binds; none for the generated tenant, whose file has no
--- key (FR-VEH-040, TYRE-109).
 DO $$
 DECLARE
   g uuid := current_setting('provision.generated')::uuid;

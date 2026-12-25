@@ -1,8 +1,3 @@
--- The tenant listing under an owner shaped like tyreadmin, run after
--- db/tests/helpers.sql as postgres (TYRE-371, scripts/provision-tenant.test.sh
--- step 17): app_job lists every ACTIVE tenant through it, and a NOBYPASSRLS
--- owner lists none, which is why every release reads the owner's attribute
--- (ADR-0021, ADR-0025). One transaction, rolled back.
 BEGIN;
 DO $$
 DECLARE
@@ -20,8 +15,6 @@ BEGIN
   IF n <> want THEN
     RAISE EXCEPTION 'FAIL S8: owned by %, app.active_tenant_ids() lists % of % ACTIVE tenants', own, n, want;
   END IF;
-  -- The control, ADR-0021's warning: an owner that stops bypassing row
-  -- security lists nobody, because app.tenant is under FORCE.
   RESET ROLE;
   EXECUTE format('ALTER ROLE %I NOBYPASSRLS', own);
   SET LOCAL ROLE app_job;

@@ -7,9 +7,6 @@ import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-// app.mark_code_on_sidewall answers TY012 for every refusal (000062): a tyre
-// not pending or gone from the fleet, a receipt with nothing to mark, and a
-// day after today or before receipt.
 const MARK_WORDING = {
   speakable: ["TY012"],
   forbidden: "You do not have permission to record a code as marked.",
@@ -21,10 +18,6 @@ interface MarkVars {
   markedOn?: string;
 }
 
-// B22 (TYRE-99): records that a code the platform issued is on the
-// sidewall, for this tyre or, when another loaded row waits on its receipt,
-// for the whole receipt. A blank day is the server's today (rule 6). The
-// confirmation lives at the register (ActedOn, TyreList.tsx, NFR-USE-010).
 export function MarkCodeForm({
   tyre,
   tenantKey,
@@ -37,7 +30,6 @@ export function MarkCodeForm({
   onMarked: (marked: ReceivedTyre[]) => void;
 }) {
   const [markedOn, setMarkedOn] = useState("");
-  // Which of the two buttons sent the write in flight, so only it says so.
   const [sentWhole, setSentWhole] = useState(false);
 
   const mark = useFormMutation<MarkVars, ReceivedTyre[]>({

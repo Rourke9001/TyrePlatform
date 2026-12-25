@@ -6,7 +6,6 @@ import type { Money } from "../api/money";
 import { renderWithActor, requestedUrl, respond } from "../test/fixtures";
 import { FleetSettings } from "./FleetSettings";
 
-// A tenant with nothing configured, the shape settings.go answers for one.
 function bare(): FleetSettingsBody {
   return {
     fleet: {
@@ -100,7 +99,6 @@ describe("fleet settings", () => {
     });
     renderScreen();
     const thresholds = await section("Tread thresholds");
-    // WCAG 2.1.1: a keyboard reaches the table's hidden columns on a phone.
     expect(
       within(thresholds).getByRole("region", { name: "Tread thresholds table" }),
     ).toHaveAttribute("tabindex", "0");
@@ -116,7 +114,6 @@ describe("fleet settings", () => {
     expect(steer).toHaveTextContent("20 Oct 2026");
   });
 
-  // An empty ledger is not consent: a purpose never recorded says so.
   it("shows every consent purpose, recorded or not", async () => {
     stub({
       ...bare(),
@@ -205,7 +202,6 @@ describe("fleet settings", () => {
     expect(rowWith(catalogue, "SP431")).toHaveTextContent("Added for this fleet");
   });
 
-  // Review focus 4: a section with nothing in it says so.
   it("empty sections say so", async () => {
     stub(bare());
     renderScreen();
@@ -230,8 +226,6 @@ describe("fleet settings", () => {
   });
 });
 
-// TYRE-152 (spec D6): the photograph settings, read-only, beside the
-// thresholds.
 describe("fleet settings' photographs", () => {
   it("shows the requirement and the limit per tyre", async () => {
     stub({ ...bare(), photos: { requirement: "optional", maxPerPosition: 2 } });

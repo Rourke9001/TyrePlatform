@@ -56,7 +56,6 @@ describe("AuthGate", () => {
     await vi.waitFor(() => expect(oidc.signIn).toHaveBeenCalledWith("/"));
   });
 
-  // The prompt never interrupts a capture, so a later 401 keeps the screen.
   it("keeps the routes when an actor is already in hand", () => {
     gate("signed-out", me());
     expect(screen.getByText("the routes")).toBeInTheDocument();
@@ -83,7 +82,6 @@ describe("AuthGate", () => {
     expect(screen.getByText("the routes")).toBeInTheDocument();
   });
 
-  // Shown only after the U104 undo, and read once.
   it("shows the other-driver message when the marker is set, then clears it", () => {
     window.sessionStorage.setItem("tyre.auth.other-driver", "1");
     gate("signed-out");
@@ -91,9 +89,6 @@ describe("AuthGate", () => {
     expect(window.sessionStorage.getItem("tyre.auth.other-driver")).toBeNull();
   });
 
-  // A driver whose own session lapsed is never told the work is someone else's.
-  // The one waiting count is the outbox band's, mounted above the gate as the
-  // shell does (U107).
   it("shows the neutral line without the marker, and no count beside the band's", async () => {
     await db.table("outbox").put({
       clientUuid: "u1",
@@ -126,9 +121,6 @@ describe("AuthGate", () => {
   });
 });
 
-// Spec section 4, The prompt never interrupts a capture. The real provider and
-// a real 401 from /api/me, through the token store. The gate's child stands in
-// for the capture route and counts its own mounts.
 describe("a refetch of /api/me answering 401 while an actor is held", () => {
   let mounts = 0;
   let unmounts = 0;
@@ -143,7 +135,6 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
     return <p>capture in progress</p>;
   }
 
-  // Outside the gate, so it reads the provider whatever the gate shows.
   function Actor() {
     const failure = useContext(ActorContext).failure ?? null;
     return (
@@ -160,11 +151,7 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
 
   it("keeps the actor, and never unmounts the capture", async () => {
     bearerSession();
-    // Planted, not obtained by this page, so the 401 reads as a lapse, not as
-    // an API that refuses every token (token.ts, refused()).
     plantSession({ accessToken: "at-a", subject: "oid-a" });
-    // The refresh token is refused too, so fetchMe's one retry after the 401
-    // ends signed out (TYRE-471 spec, Sending).
     const oidc = await import("./oidc");
     vi.mocked(oidc.renew).mockResolvedValue(null);
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
@@ -200,8 +187,6 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
       await client.refetchQueries({ queryKey: ["me"] });
     });
 
-    // The query notifies its observers on a later tick, so this waits until
-    // the provider has named the 401 before judging what it kept.
     expect(await screen.findByText(/failure: signed-out/)).toHaveTextContent(
       "actor: Driver A, failure: signed-out",
     );

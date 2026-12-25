@@ -41,8 +41,6 @@ type unitTripBody struct {
 	PulledBy *tripUnitBody `json:"pulledBy"`
 }
 
-// plantHomedUnit plants a unit of kind on a configuration of its own, homed
-// at depotID (nil for none).
 func plantHomedUnit(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, kind string, depotID *uuid.UUID) uuid.UUID {
 	t.Helper()
 	id := plantRigUnit(t, ctx, admin, tenantID, kind)
@@ -156,7 +154,6 @@ func TestStartTripRefusals(t *testing.T) {
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, inactive)
 	require.NoError(t, err)
-	// The trailer is coupled to another horse, so it is not free.
 	var rig uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.combination (tenant_id, motive_vehicle_id, effective_from)
@@ -244,8 +241,6 @@ func TestTripRoutesAreCapabilityGated(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "trip-gate")
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	// A technician is depot-scoped (FR-AUT-006), so the horse is homed at
-	// their depot.
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	depot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
 	joinDepot(t, ctx, admin, tenantID, technician, depot)
@@ -263,9 +258,6 @@ func TestTripRoutesAreCapabilityGated(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, get(t, h, "/api/my/trip", tenantID.String(), technician.String()).Code)
 }
 
-// FR-AUT-008: a depot manager's trip writes are judged by the motive, and a
-// start that would end the driver's trip on a truck elsewhere is refused.
-// The controller is each refusal's control.
 func TestTripWritesAreDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -296,7 +288,6 @@ func TestTripWritesAreDepotScoped(t *testing.T) {
 	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.trip WHERE id = $1 AND ended_at IS NULL`, awayTrip).Scan(&n))
 	require.Equal(t, 1, n, "the refused end left the trip open")
 
-	// An added trailer is judged through its motive (spec, Depot scope).
 	rec = post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(mine, driver, awayTrailer))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	mineTrip := decodeTrip(t, rec.Body.Bytes())
@@ -378,9 +369,6 @@ func TestUnitTripCrossTenantIsInvisible(t *testing.T) {
 	require.Equal(t, "no such unit in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
 }
 
-// U148. Every due instant is planted from the tenant's own calendar and
-// every expected date is read back in SQL, never from the runner's clock,
-// which reads a different day for two hours each night (lesson 2026-09-03).
 func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -444,7 +432,6 @@ func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	require.Equal(t, horseTask.String(), got[0].TaskID, "the motive first, in walk order")
 	require.Equal(t, trailerTask.String(), got[1].TaskID)
 
-	// The setting off: nothing blocks.
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
 		 VALUES ($1, 'due_inspection_blocks_trip', 'false'::jsonb, '-infinity')`, tenantID)
@@ -453,7 +440,6 @@ func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	rec = post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	// A task due tomorrow does not block, with the setting on.
 	other := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	plantDue(other, startOfTomorrow)
 	_, err = admin.Exec(ctx,
@@ -469,10 +455,6 @@ func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, get(t, h, path, tenantID.String(), driver.String()).Code)
 }
 
-// The blockers read in one order, whoever asks and however often a unit is
-// named: walk order, then due instant, then task id, so the panel and the
-// TY028 message agree (U148). The ids are drawn and sorted so the id order
-// runs against the due order.
 func TestTripBlockersReadInOneOrder(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -513,11 +495,6 @@ func TestTripBlockersReadInOneOrder(t *testing.T) {
 	require.Equal(t, []string{ids[1].String(), ids[0].String(), ids[2].String(), trailerTask.String()}, order)
 }
 
-// FR-AUT-008: the blockers read an added unit only when the start could
-// couple it, a free trailer, so a depot manager naming another depot's horse
-// or a trailer it tows reads none of their tasks, and a start naming the
-// horse is refused by the unit alone. The controller's read of the horse
-// itself is the control that both tasks are planted and due.
 func TestTripBlockersStayInScope(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

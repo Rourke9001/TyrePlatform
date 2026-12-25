@@ -36,14 +36,8 @@ func TestAnalyticsRoutesAreGatedOnViewFleet(t *testing.T) {
 		t.Run(route, func(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, get(t, h, route, tenantID.String(), driver.String()).Code)
 			require.Equal(t, http.StatusUnauthorized, get(t, h, route, "", "").Code)
-			// A technician on an empty tenant reads 200 from every route: an
-			// unconfigured tile answers with a named absence, and inflation
-			// answers TENANT_ONLY for a depot actor (U32). That the routes
-			// open for ViewFleet at all is what this proves.
 			rec := get(t, h, route, tenantID.String(), technician.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			// A stranger's tenant has nothing: every list is [] and no BAC
-			// row leaks through any of the six (NFR-SEC-004).
 			rec = get(t, h, route, other.String(), stranger.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			require.NotContains(t, rec.Body.String(), "2102BAC")
@@ -75,7 +69,6 @@ func TestTreadDistributionRelaysTheViewAndSumsDepots(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Len(t, body.Bands, 5)
 
-	// Relay fidelity: the TENANT/RUNNING rows of the view, band for band.
 	rows, err := admin.Query(ctx, `
 		SELECT band_ordinal, band_label, lower_mm::float8, upper_exclusive_mm::float8, tyre_count, pct_of_group::float8
 		  FROM app.v_tread_distribution
@@ -92,8 +85,6 @@ func TestTreadDistributionRelaysTheViewAndSumsDepots(t *testing.T) {
 	require.NoError(t, rows.Err())
 	require.Equal(t, want, body.Bands)
 
-	// Depot scope on a name-keyed view: the planted tenant's two 3.0 mm
-	// tyres land in the first band; the technician of depot A sees one.
 	f := plantDepotFixture(t, ctx, admin, "bands-scope")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
@@ -111,18 +102,11 @@ func TestTreadDistributionRelaysTheViewAndSumsDepots(t *testing.T) {
 	require.Len(t, body.Bands, 10)
 }
 
-// app.tread_band_list closes each band at the next one's lower bound, so the
-// bands leave one gap and it is below the lowest: a tyre worn under it is in
-// the population the view divides by and in no band. The summed reading has
-// to divide by that population too, or a share of the banded tyres is
-// reported as a share of the fleet (FR-ANL-024).
 func TestTreadDistributionDividesByThePopulationNotTheBands(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	// Bands from 4 mm up, so the fixture's two 3.0 mm tyres are unbanded,
-	// and one 5.0 mm tyre in depot A is the only banded one.
 	f := plantDepotFixture(t, ctx, admin, "bands-gap")
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
@@ -142,7 +126,6 @@ func TestTreadDistributionDividesByThePopulationNotTheBands(t *testing.T) {
 	require.Equal(t, int64(1), body.Bands[0].TyreCount)
 	require.Equal(t, 33.33, body.Bands[0].PctOfGroup)
 
-	// One group, so every figure the API returns is the view's own.
 	rows, err := admin.Query(ctx, `
 		SELECT pct_of_group::float8
 		  FROM app.v_tread_distribution
@@ -162,8 +145,6 @@ func TestTreadDistributionDividesByThePopulationNotTheBands(t *testing.T) {
 		require.Equal(t, want[i], band.PctOfGroup, "band %d", i)
 	}
 
-	// The depot actor sums its own DEPOT rows, and depot A holds two tyres
-	// of which one is banded.
 	rec = get(t, h, "/api/analytics/tread-distribution", f.Tenant.String(), technician.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -171,7 +152,6 @@ func TestTreadDistributionDividesByThePopulationNotTheBands(t *testing.T) {
 	require.Equal(t, 50.0, body.Bands[0].PctOfGroup)
 }
 
-// plantBandedTyre fits a 5.0 mm tyre on a new unit in the fixture's depot A.
 func plantBandedTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, f depotFixture) {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
@@ -218,10 +198,6 @@ func plantBandedTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, f depot
 	require.NoError(t, tx.Commit(ctx))
 }
 
-// The ranking at or over the configured 4 mm spread, the spare disclosed
-// only on request. Section 8 pins FR-EXC-035 at five running positions on
-// the July sheet; the ranking judges each tyre's latest reading, so the
-// count is read from the view rather than assumed to be that five.
 func TestIrregularWearAppliesTheConfiguredSpread(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -291,8 +267,6 @@ func TestWearRateRelaysEveryFittedTyre(t *testing.T) {
 	require.Positive(t, measured)
 }
 
-// Section 59e over HTTP, at the date it pins (U34): six running tyres reach
-// the threshold within the configured 30 days of 2026-08-01; two within 7.
 func TestRemovalForecastPinsTheHorizonAtADate(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -325,9 +299,6 @@ func TestRemovalForecastPinsTheHorizonAtADate(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Len(t, body.Tyres, 2)
 
-	// The largest horizon an int holds still answers, since the window
-	// cannot carry a date past Postgres's range, and one more is refused
-	// naming the field rather than failing the bind (TYRE-379).
 	rec = get(t, h, "/api/analytics/removal-forecast?from=2026-08-01&horizonDays=2147483647", bacTenant, nomsa)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -341,7 +312,6 @@ func TestRemovalForecastPinsTheHorizonAtADate(t *testing.T) {
 		require.Equal(t, refusalBody{Code: "invalid_submission", Message: "horizonDays must be a whole number of at most 2147483647"}, ref)
 	}
 
-	// Without a horizon key the tile is not configured, never 30 by default.
 	bare, _ := plantTenant(t, ctx, admin, "forecast-bare")
 	user := plantUser(t, ctx, admin, bare, auth.RoleController)
 	rec = get(t, h, "/api/analytics/removal-forecast", bare.String(), user.String())
@@ -370,8 +340,6 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	}
 	nomsa := seedID("controller1").String()
 
-	// An explicit period is relayed from app.inflation_compliance directly;
-	// five bands always, zero-filled (BR-RPT-004).
 	rec := get(t, h, "/api/analytics/inflation-compliance?from=2026-07-01&to=2026-08-01", bacTenant, nomsa)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -380,9 +348,6 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	for _, b := range body.Bands {
 		wantTotal += b.ReadingCount
 	}
-	// The control binds the tenant itself: the function reads
-	// current_setting('app.tenant_id'), which the admin connection does not
-	// carry, so an unbound control counts nothing and passes vacuously.
 	var readings int64
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
@@ -394,7 +359,6 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	require.Positive(t, readings)
 	require.Equal(t, readings, wantTotal)
 
-	// The default period is the configured window ending tomorrow, exclusive.
 	rec = get(t, h, "/api/analytics/inflation-compliance", bacTenant, nomsa)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -403,8 +367,6 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	require.NotNil(t, body.To)
 	require.Len(t, body.Bands, 5)
 
-	// Narrowing to a depot is refused the same way a depot-scoped actor is,
-	// so this route and the dashboard's tile answer alike (U32).
 	f2 := plantDepotFixture(t, ctx, admin, "inflation-depot-filter")
 	owner := plantUser(t, ctx, admin, f2.Tenant, auth.RoleController)
 	rec = get(t, h, "/api/analytics/inflation-compliance?depot="+f2.DepotA.String(), f2.Tenant.String(), owner.String())
@@ -413,11 +375,9 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	require.Equal(t, "TENANT_ONLY", *body.Unavailable)
 	require.Empty(t, body.Bands)
 
-	// One bound without the other is a client mistake.
 	rec = get(t, h, "/api/analytics/inflation-compliance?from=2026-07-01", bacTenant, nomsa)
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 
-	// No window key, no default (rule 5, U28).
 	bare, _ := plantTenant(t, ctx, admin, "inflation-bare")
 	user := plantUser(t, ctx, admin, bare, auth.RoleController)
 	rec = get(t, h, "/api/analytics/inflation-compliance", bare.String(), user.String())
@@ -425,8 +385,6 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	require.Equal(t, "NO_WINDOW", *body.Unavailable)
 	require.Empty(t, body.Bands)
 
-	// The function has no depot dimension, so a depot actor is told so
-	// rather than shown the tenant's figure (U32).
 	f := plantDepotFixture(t, ctx, admin, "inflation-scope")
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
 	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
@@ -437,8 +395,6 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	require.Empty(t, body.Bands)
 }
 
-// Section 59e's spare row: 2102BACS, measured by a reading on 2026-07-23,
-// 2.0 mm, and an age in whole days (FR-RPT-041: a spare is judged on age).
 func TestSparesRelayTheFixtureSpare(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -468,9 +424,6 @@ func TestSparesRelayTheFixtureSpare(t *testing.T) {
 	require.GreaterOrEqual(t, sp.AgeDays, 0)
 }
 
-// TYRE-365: a technician's spares are their depots' only (FR-AUT-006, U25),
-// a spare at another depot planted beside theirs, so a widened unit source
-// lists both.
 func TestSparesShowATechnicianOnlyTheirDepotsSpare(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

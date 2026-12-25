@@ -21,10 +21,6 @@ import (
 	"tyreplatform/api/internal/photostore"
 )
 
-// The harness answers (value, present) like os.LookupEnv, because the
-// distinction is the whole test: os.Getenv reads "" for both an unset
-// variable and one set to "", and a stray --set-env-vars CONTAINER_APP_NAME=
-// in staging is the second case (TYRE-160).
 func TestDevHeaderResolverGating(t *testing.T) {
 	tests := []struct {
 		name string
@@ -61,9 +57,6 @@ func TestDevResolverWiring(t *testing.T) {
 		"the veto still holds in a devheader build")
 }
 
-// TestTrustedProxyHopsParsing pins the absent-vs-invalid distinction
-// NFR-SEC-007's address limit depends on; trustedProxyHops in main.go carries
-// the reasoning.
 func TestTrustedProxyHopsParsing(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -111,9 +104,6 @@ func authEnv(overrides map[string]string) func(string) string {
 	return func(k string) string { return env[k] }
 }
 
-// ADR-0016: all six set wires the resolver, none set wires none, anything in
-// between is a deploy mistake that stops startup, as a malformed
-// TRUSTED_PROXY_HOPS does.
 func TestAuthConfig(t *testing.T) {
 	none := map[string]string{
 		"AUTH_DISCOVERY_URL": "", "AUTH_ISSUER": "", "AUTH_TENANT_ID": "",
@@ -173,8 +163,6 @@ func (r *recordingResolver) Identify(context.Context, *http.Request) (httpapi.Id
 	return httpapi.Identity{TenantID: uuid.New(), Subject: uuid.New(), SessionID: "sid:x"}, nil
 }
 
-// Spec section 1, Composing the resolvers: a request that carries a token is
-// the bearer resolver's to judge, even when it also carries the dev headers.
 func TestDevResolverRoutesByTheAuthorizationHeader(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	on := func(k string) (string, bool) {
@@ -208,8 +196,6 @@ func TestDevResolverRoutesByTheAuthorizationHeader(t *testing.T) {
 		"with the dev switch off only the bearer resolver is wired")
 }
 
-// bearer compares azp and tid byte for byte, so authConfig hands it the
-// canonical lower-case form, and each value lands in its own field.
 func TestAuthConfigValues(t *testing.T) {
 	cfg, wired, err := authConfig(authEnv(nil))
 	require.NoError(t, err)
@@ -242,8 +228,6 @@ func TestAuthConfigNamesTheUnsetVariables(t *testing.T) {
 	require.NotContains(t, err.Error(), "AUTH_AUDIENCE")
 }
 
-// TestAllowedOriginsParsing pins every form allowedOrigins refuses;
-// allowedOrigins in main.go carries why (ADR-0019).
 func TestAllowedOriginsParsing(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -337,8 +321,6 @@ type fakeProber struct {
 
 func (f fakeProber) Probe(context.Context) (int, string, error) { return f.status, f.code, f.err }
 
-// Only a blob's own 404 proves the endpoint, the identity and the role; a
-// 404 for the container is a store fault (spec D9).
 func TestProbePhotoStoreReadsTheErrorCode(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -381,9 +363,6 @@ func TestDevPhotoStoreFallsBackToTemp(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TYRE-434: the image's schema head is linked in by api/Dockerfile and
-// reported by /readyz. Empty, as in a local build, reports null; anything
-// else that is not a positive migration number stops startup.
 func TestParseSchemaHead(t *testing.T) {
 	cases := []struct {
 		raw     string

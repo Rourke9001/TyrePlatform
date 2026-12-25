@@ -2,32 +2,22 @@ import { apiGet, apiPost } from "./client";
 import { fetchExceptions, type ExceptionRow } from "./dashboard";
 import type { PhotoRef } from "./photos";
 
-// Wire shapes of a unit's inspections (api/internal/httpapi/inspection_reads.go,
-// TYRE-325). Every nullable Go field is `T | null`; codes stay strings, since
-// the server owns them (me.ts).
-
 export interface UnitInspection {
   inspectionId: string;
   fleetNumber: string;
   state: string;
   latest: boolean;
   voidReason: string | null;
-  // A display name, never a user id.
   voidedBy: string | null;
   voidedAt: string | null;
   startedAt: string;
   submittedAt: string;
   receivedAt: string;
-  // FR-TYR-017: days since submittedAt in the tenant's calendar.
   ageDays: number;
   driver: { id: string; displayName: string };
   addressedHere: boolean;
-  // The unit the capture was addressed to, whose odometer this is (U249).
-  // Its id, the odometer and the flag are null when that unit is outside
-  // the actor's depots.
   addressedUnit: { fleetNumber: string; vehicleId: string | null };
   odometerKm: number | null;
-  // Whether the odometer timeline took the reading (DR-020).
   odometerOnRecord: boolean | null;
   comment: string | null;
   defectReport: string | null;
@@ -38,8 +28,6 @@ export interface UnitInspection {
 export interface UnitInspectionPage {
   inspections: UnitInspection[];
   nextAfter: string | null;
-  // The unit's latest whatever page holds it; a client never takes it from
-  // a page (TYRE-325).
   latestInspectionId: string | null;
 }
 
@@ -50,8 +38,6 @@ export interface InspectionUnit {
   addressed: boolean;
 }
 
-// governingIndex is zero-based and found by the server, which owns the
-// minimum (rule 4, CR-011). targetKpa is the tenant's target on the day.
 export interface InspectionReading {
   readingId: string;
   positionId: string;
@@ -76,11 +62,7 @@ export interface InspectionReading {
   damageType: string | null;
   wearPattern: string | null;
   note: string | null;
-  // TYRE-152 (spec D5): optional because a new web build can meet an older
-  // API that sends none; read as photos ?? [].
   photos?: PhotoRef[];
-  // TYRE-448: the phone asked for a photograph of this tyre (FR-INS-039);
-  // optional for the same reason.
   photoAsked?: boolean;
 }
 
@@ -106,8 +88,6 @@ export interface InspectionDetail {
   warnings: InspectionWarning[];
 }
 
-// What the unit screen judges condition from (spec section 3): the latest
-// inspection and the unit's open exception rows, read together.
 export interface UnitCondition {
   latest: InspectionDetail | null;
   exceptions: ExceptionRow[];
@@ -138,9 +118,6 @@ async function readPair(unitId: string) {
   return { latestId: page.latestInspectionId, known, exceptions: body.exceptions };
 }
 
-// Open records are facts: none is dropped. Sorting sheets would copy SQL's
-// rule, and the two reads may straddle a capture, so an unknown inspection id
-// costs one more read, every load once its sheet is past the first page.
 export async function fetchUnitCondition(unitId: string): Promise<UnitCondition> {
   let pair = await readPair(unitId);
   if (pair.exceptions.some((row) => !pair.known.has(row.inspectionId))) {
@@ -150,8 +127,6 @@ export async function fetchUnitCondition(unitId: string): Promise<UnitCondition>
   return { latest, exceptions: pair.exceptions };
 }
 
-// FR-INS-012: every rule of the void is app.void_inspection's; the server
-// adds depot scope (inspections.go).
 export function voidInspection(inspectionId: string, reason: string): Promise<void> {
   return apiPost<void>(`/api/inspections/${inspectionId}/void`, { reason });
 }

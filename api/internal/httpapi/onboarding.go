@@ -17,10 +17,6 @@ type onboardingProgressJSON struct {
 	PctFitted         *int  `json:"pctFitted"`
 }
 
-// onboardingProgress is the units list's fleet figure (FR-TYR-034 as
-// amended). It covers the units the viewer sees, the list's own relation
-// (U277 answer 2, spec lead's call 11), so it takes no ?depot=. The sums and
-// the percentage are this statement's columns; Go relays them.
 func onboardingProgress(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

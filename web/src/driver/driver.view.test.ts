@@ -21,8 +21,6 @@ const T2 = { vehicleId: "t2", fleetNumber: "T2" };
 const onTrip: MyTrip = { trip: { motive: H1, trailers: [T1, T2] } };
 const noTrip: MyTrip = { trip: null };
 
-// FR-DSH-012 as amended. undefined is a read that has not answered, or
-// failed: the screen passes data only once its query has succeeded.
 describe("the driver's home view", () => {
   it("rows the truck then each trailer, each with what is due on it", () => {
     const view = homeView([task("k2", "t2"), task("k1", "h1")], onTrip);
@@ -40,7 +38,6 @@ describe("the driver's home view", () => {
     expect(homeView([], noTrip).nothingDue).toBe(false);
   });
 
-  // Nothing is known to be due when the tasks have not loaded.
   it("rows the trip with nothing due and says nothing when the tasks are missing", () => {
     const view = homeView(undefined, onTrip);
     expect(view.trip?.map((u) => u.due)).toEqual([[], [], []]);
@@ -53,7 +50,6 @@ describe("the driver's home view", () => {
     expect(view.nominated.map((t) => t.id)).toEqual(["k9"]);
   });
 
-  // The one tap to a task never waits on the trip read.
   it("leaves the tasks ungrouped until the trip has answered", () => {
     const tasks = [task("k1", "h1")];
     const view = homeView(tasks, undefined);
@@ -70,7 +66,6 @@ describe("the driver's home view", () => {
   });
 });
 
-// TYRE-448 (spec D7): Today's greeting and what is open on this phone.
 describe("greeting", () => {
   it("greets by the tenant's hour and the first name", () => {
     expect(greeting(11, "Sipho Ndlovu")).toBe("Morning, Sipho");

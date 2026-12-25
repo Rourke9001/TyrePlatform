@@ -1,19 +1,13 @@
--- How long would the first page's one read take on a fleet with two years of history? (slice 7 of the plan, GET /api/today)
--- The review copy is that fleet: 62 trucks and trailers, 30,354 readings, 1,047 inspections, 287 stored problems.
--- The views are first drafts of the ones slices 6 and 7 describe, made here and rolled back. Everything runs as app_login,
--- the role the API connects with, so row-level security is in every plan.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < today-read.sql
 \pset footer off
 \set ON_ERROR_STOP on
 BEGIN;
 
--- Slice 6: one row for each active truck or trailer.
 CREATE VIEW app.v_trial_inspection_plan WITH (security_invoker = true) AS
 SELECT s.tenant_id, s.vehicle_id, s.fleet_number, s.depot_id, v.unit_kind,
        COALESCE(rig.truck_id, s.vehicle_id) AS truck_id,
        s.last_inspected_at, li.user_id AS last_by, s.interval_days, s.stale,
        task.id AS task_id, task.due_at, task.responsible_user_id AS asked_user_id, task.responsible_via AS asked_because,
-       gone.due_at AS due_again,                          -- N5: the inspection that closed the request was taken out
+       gone.due_at AS due_again,
        COALESCE(app.tenant_today(tn.timezone, task.due_at), app.tenant_today(tn.timezone, gone.due_at))
          < app.tenant_today(tn.timezone) AS overdue
   FROM app.v_unit_inspection_status s
@@ -34,7 +28,6 @@ SELECT s.tenant_id, s.vehicle_id, s.fleet_number, s.depot_id, v.unit_kind,
         WHERE t.tenant_id = s.tenant_id AND t.vehicle_id = s.vehicle_id AND i.state = 'VOIDED' AND i.submitted_at > COALESCE(s.last_inspected_at, '-infinity')
         ORDER BY t.due_at LIMIT 1) gone ON true;
 
--- Slice 7: the trucks with an urgent problem, in the order the page shows them.
 CREATE VIEW app.v_trial_truck_need WITH (security_invoker = true) AS
 WITH problem AS (
   SELECT e.tenant_id, e.id, e.vehicle_id, COALESCE(rig.truck_id, e.vehicle_id) AS truck_id, e.raised_at, e.measure_mm, e.measure_pct,

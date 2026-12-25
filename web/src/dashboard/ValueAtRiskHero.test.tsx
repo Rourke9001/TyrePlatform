@@ -5,8 +5,6 @@ import type { AtRiskClass } from "../api/dashboard";
 import { dashboardBody, renderWithActor } from "../test/fixtures";
 import { ValueAtRiskHero } from "./ValueAtRiskHero";
 
-// What valuation.go sends for a class with no tyre at or below the
-// threshold: every count 0 and the money null.
 const emptyClass: AtRiskClass = {
   tyreCount: 0,
   actualCount: 0,
@@ -30,8 +28,6 @@ function renderHero(overrides: Parameters<typeof dashboardBody>[0] = {}, depot?:
 }
 
 describe("ValueAtRiskHero", () => {
-  // H.3 criterion 6: one credible rand figure with its provenance split
-  // disclosed. The figure is the wire string formatted, never a sum.
   it("leads with the running figure, its provenance and the count behind it", () => {
     renderHero();
     const hero = screen.getByRole("region", { name: "Value at risk" });
@@ -54,7 +50,6 @@ describe("ValueAtRiskHero", () => {
     );
   });
 
-  // U36: hidden is a projection, not a zero.
   it("says Hidden when the actor may not see money", () => {
     renderHero({
       moneyVisible: false,
@@ -69,13 +64,9 @@ describe("ValueAtRiskHero", () => {
     expect(hero).toHaveTextContent("Spares: Hidden from 1 tyre");
     expect(hero).not.toHaveTextContent("R0.00");
     expect(hero).not.toHaveTextContent("Not valued");
-    // D7: no link to a screen the reader cannot open.
     expect(screen.queryByRole("link", { name: "See the at-risk list" })).toBeNull();
   });
 
-  // U27, U18: fields that share no value, so each figure reads its own; the
-  // count behind the figure is the register's below-threshold count, not
-  // the class's tyreCount, which comes from another view.
   it("reads each running count from its own field and the count from below-threshold", () => {
     const base = dashboardBody().valueAtRisk;
     renderHero({
@@ -108,7 +99,6 @@ describe("ValueAtRiskHero", () => {
     ).toBeInTheDocument();
   });
 
-  // U55: one of a thing is singular, on the qualifier and on the spare line.
   it("says one running tyre and one spare tyre in the singular", () => {
     renderHero({ belowThreshold: { judgedAt: "TODAY", running: 1, spare: 1 } });
     expect(
@@ -117,8 +107,6 @@ describe("ValueAtRiskHero", () => {
     expect(screen.getByText("Spares: R1,837.50 from 1 tyre")).toBeInTheDocument();
   });
 
-  // U36, U44: a class with no tyre at risk also sends null. That is the
-  // empty set, never "Not valued".
   it("says none at risk and no spares at risk for two empty classes", () => {
     renderHero({
       valueAtRisk: { judgedAt: "TODAY", running: emptyClass, spare: emptyClass },
@@ -135,7 +123,6 @@ describe("ValueAtRiskHero", () => {
     expect(hero).not.toHaveTextContent("Not valued");
   });
 
-  // U36: the projection wins over the empty set.
   it("says Hidden for an empty class when the actor may not see money", () => {
     renderHero({
       moneyVisible: false,
@@ -149,8 +136,6 @@ describe("ValueAtRiskHero", () => {
     expect(hero).not.toHaveTextContent("No spares at or below");
   });
 
-  // U36: a class whose every member is unvalued keeps "Not valued", with
-  // the count beside it.
   it("says Not valued for classes whose every tyre is unvalued", () => {
     renderHero({
       valueAtRisk: {

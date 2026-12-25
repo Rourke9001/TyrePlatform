@@ -14,10 +14,6 @@ import {
 const instant = (at: string) => `I(${at})`;
 
 describe("the exceptions URL", () => {
-  // The order the params are read in is the order the request URL carries
-  // them, so a link and a picked filter ask for the same URL.
-  // TYRE-243 D9: the page's status and mine are the API's state and
-  // assignee; an absent status is the open list.
   it("reads every filter in a fixed order, status as state and mine as assignee", () => {
     const params = readExceptionsParams(
       new URLSearchParams("mine=true&status=closed&depot=d1&rule=FR-EXC-020&severity=CRITICAL"),
@@ -53,7 +49,6 @@ describe("the exceptions URL", () => {
 });
 
 describe("exceptionsLede", () => {
-  // U18, U55: the count and the clock it is judged at; one is singular.
   it("counts the rows and names the clock", () => {
     expect(exceptionsLede(4, "SUBMITTED_AT", undefined, undefined)).toBe(
       "4 exceptions, as inspected",
@@ -63,7 +58,6 @@ describe("exceptionsLede", () => {
     );
   });
 
-  // U17: a depot view names its depot, or says one depot until it is known.
   it("names the depot of a depot view", () => {
     expect(exceptionsLede(4, "SUBMITTED_AT", "d1", "Johannesburg")).toBe(
       "4 exceptions, as inspected, at Johannesburg",
@@ -73,7 +67,6 @@ describe("exceptionsLede", () => {
     );
   });
 
-  // The default open list keeps its words; closed and all say which.
   it("says closed or open and closed for those lists", () => {
     expect(exceptionsLede(4, "SUBMITTED_AT", undefined, undefined, "open")).toBe(
       "4 exceptions, as inspected",
@@ -108,8 +101,6 @@ describe("the filter options", () => {
     ]);
   });
 
-  // A link from a tile always finds its rule in the list, even when no row
-  // carries it.
   it("offers the codes present plus the one chosen, once each, sorted", () => {
     const rows = [
       exceptionRow({ subjectId: "a", ruleCode: "FR-EXC-035" }),
@@ -127,7 +118,6 @@ describe("the filter options", () => {
 });
 
 describe("exceptionRows", () => {
-  // U18: the measure and the threshold it was judged against share a unit.
   it("writes the measure against its threshold, in mm or in %", () => {
     const [mm, pct, none] = exceptionRows(
       [
@@ -148,8 +138,6 @@ describe("exceptionRows", () => {
     expect(none.measure).toBe("not measured");
   });
 
-  // FR-TYR-017: the sheet's age joins its time; rule 6: the instant is the
-  // tenant's, through the formatter the screen passes.
   it("gives each row its record, subject, time with age, status and assignee", () => {
     const [row] = exceptionRows(
       [
@@ -183,8 +171,6 @@ describe("exceptionRows", () => {
     });
   });
 
-  // A closed record and its successor share rule, subject and inspection
-  // under Status All (TYRE-243, 84m), so the key is the record's id.
   it("keys two records of one rule, subject and inspection apart", () => {
     const [closed, open] = exceptionRows(
       [
@@ -198,7 +184,6 @@ describe("exceptionRows", () => {
     expect(open.assignee).toBe("Nobody");
   });
 
-  // The critical edge sits beside the badge's word, never instead of it.
   it("marks only a critical row with the critical edge", () => {
     const [warning] = exceptionRows(
       [exceptionRow({ subjectId: "w", severity: "WARNING" })],

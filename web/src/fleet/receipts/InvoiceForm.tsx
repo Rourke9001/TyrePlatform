@@ -17,9 +17,6 @@ interface InvoiceBody {
   invoiceDate?: string;
 }
 
-// FR-CFG-041, spec D2 and D3: one invoice prices every tyre on the receipt
-// still in the fleet, once. The number and date are optional; the date is
-// the tyres' purchase date, and the server refuses one after today.
 export function InvoiceForm({
   receipt,
   tenantKey,
@@ -54,7 +51,6 @@ export function InvoiceForm({
       focusInvalid(e.currentTarget);
       return;
     }
-    // Money stays the typed string (rule 2); the database rounds it.
     const body: InvoiceBody = { price: price.trim() };
     if (invoiceNumber.trim() !== "") body.invoiceNumber = invoiceNumber.trim();
     if (invoiceDate !== "") body.invoiceDate = invoiceDate;

@@ -21,8 +21,6 @@ import { mayCarry } from "./sendRules";
 import { holdsForSignIn, useOutbox, usePhotoQueue, useSignInToSend } from "./useOutbox";
 import "./outbox.css";
 
-// Mounted in the app shell rather than inside capture: a driver who has walked
-// away from the vehicle still needs to know something is waiting to send.
 export function OutboxIndicator() {
   const entries = useOutbox();
   const photos = usePhotoQueue();
@@ -35,8 +33,6 @@ export function OutboxIndicator() {
       ? [`${needSignIn.photos}\u00a0photo${needSignIn.photos === 1 ? "" : "s"}`]
       : []),
   ];
-  // TYRE-218: the entry whose removal IndexedDB refused. It stays in the
-  // queue, so without a line the tap reads as ignored (NFR-USE-005).
   const [removeFailed, setRemoveFailed] = useState<string | null>(null);
 
   function remove(clientUuid: string) {
@@ -50,13 +46,9 @@ export function OutboxIndicator() {
   }
 
   useEffect(() => {
-    // FR-OFF-009: on app-open, and whenever connectivity returns while the
-    // app is open. Never Background Sync. iOS Safari has none and ADR-0009
-    // settled that nothing here depends on it.
     void flushOutbox();
     const onOnline = () => void flushOutbox();
     window.addEventListener("online", onOnline);
-    // FR-OFF-012's schedule needs a pulse while the app is open.
     const stopHeartbeat = startOutboxHeartbeat();
     return () => {
       window.removeEventListener("online", onOnline);
@@ -64,21 +56,11 @@ export function OutboxIndicator() {
     };
   }, []);
 
-  // U270: a photograph alone keeps the band, since it holds sign-out and its
-  // Remove must be reachable (TYRE-152, Lead's call 17).
   if (entries.length === 0 && photos.waiting === 0 && photos.failed.length === 0) return null;
-  // FR-OFF-013: a permanent refusal is not 'waiting to send'. Nothing is
-  // going to happen to it without a person, and saying otherwise leaves a
-  // driver watching a queue that will never drain.
   const waiting = entries.filter((e) => e.state !== "failed");
   const blocked = entries.filter((e) => e.state === "failed");
   const stale = waiting.filter((e) => isStale(e));
-  // FR-OFF-020 warns of a stale entry once, naming what it waits on. The
-  // clock line and the band's sign-in line prefix the warning for the entries
-  // they cover. Any other stale entry gets a line per cause.
   const me = stampSubject();
-  // U104: sendEntry sends nothing mayCarry refuses, so an entry `me` may not
-  // carry waits on its stamped driver's sign-in, whatever hold it last met.
   const onClock = (e: OutboxEntry) => e.lastCode === "TY021" && mayCarry(e, me);
   const signsIn = (e: OutboxEntry) => needSignIn.inspections > 0 && holdsForSignIn(e, me);
   const causeOf = (e: OutboxEntry) =>
@@ -93,10 +75,7 @@ export function OutboxIndicator() {
 
   return (
     <div className="cap-outbox">
-      {/* Only the lines are live, so the actions beside them, and the sign-in
-          action's own alert, are not read into every status change. */}
       <div className="cap-outbox-lines" role="status">
-        {/* NFR-USE-009: the count is in words, not only a coloured badge. */}
         {waiting.length > 0 && (
           <span className="cap-outbox-line">
             {waiting.length} inspection{waiting.length === 1 ? "" : "s"} waiting to send
@@ -113,13 +92,7 @@ export function OutboxIndicator() {
           </span>
         )}
         {blocked.map((e) => (
-          // ConfirmDiscard renders block content (section/p) once opened, which a
-          // <span>, phrasing content only, cannot legally contain.
           <div key={e.clientUuid} className="cap-outbox-line cap-outbox-line--stop">
-            {/* TYRE-167/FR-OFF-013: the recovery action once the office has
-                taken the readings by phone, confirmed, never automatic.
-                Named by vehicle so two failed entries get two
-                distinguishable delete buttons. */}
             <ConfirmDiscard
               trigger={
                 e.fleetNumber ? `The office has ${e.fleetNumber}` : "The office has this one"
@@ -181,7 +154,6 @@ export function OutboxIndicator() {
         ))}
       </div>
       {signInFor.length > 0 && <SignInButton label="Sign in" />}
-      {/* FR-OFF-010 */}
       <Button
         variant="secondary"
         size="glove"

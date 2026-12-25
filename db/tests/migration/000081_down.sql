@@ -1,12 +1,3 @@
--- The data half of 000081's down, read as postgres at 80 after it
--- (TYRE-509, scripts/provision-tenant.test.sh step 17): the backfilled 90 is
--- gone, and a tenant's own row stays. A tenant that wrote its own row after
--- the default keeps both, since the up skips a tenant that holds the key and
--- 000069 admits a -infinity row only as a key's first, so a deleted baseline
--- would never come back. A tenant provisioned after the up keeps the row
--- provisioning wrote, though it reads the same as the backfill's
--- (db/CLAUDE.md, a down file never retires what its up did not create), and
--- so does a row of another key under a tenant's derived id.
 DO $$
 DECLARE got text;
 BEGIN
@@ -30,8 +21,6 @@ BEGIN
   IF got IS DISTINCT FROM '90@-infinity' THEN
     RAISE EXCEPTION 'FAIL M81d: m81d holds %, not the 90 provisioning wrote', COALESCE(got, 'none');
   END IF;
-  -- m81e's row stands under its derived id with another key, so the up
-  -- never wrote it (review 1's F2).
   IF NOT EXISTS (SELECT 1 FROM app.configuration c
                   WHERE c.id = md5('000081 odometer_rate_window_days ' || md5('m81e')::uuid)::uuid
                     AND c.tenant_id = md5('m81e')::uuid AND c.key = 'tread_reading_count') THEN

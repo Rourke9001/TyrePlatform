@@ -8,8 +8,6 @@ import chipsCss from "./ChoiceChips.css?raw";
 import css from "./DamageNote.css?raw";
 import inputCss from "./TextInput.css?raw";
 
-// FR-INS-024: the types are tenant configuration, so the fixture's words are
-// the test's own and the component brings none.
 const types = [
   { value: "CUT", label: "Cut" },
   { value: "BULGE", label: "Bulge" },
@@ -38,7 +36,6 @@ describe("DamageNote", () => {
     expect(onTypeChange).toHaveBeenCalledExactlyOnceWith("OTHER");
   });
 
-  // WAI-ARIA radio group: one tab stop, and the arrows move the choice.
   it("is one tab stop whose arrows move the choice", async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -89,8 +86,6 @@ describe("DamageNote", () => {
     expect(onNoteChange).toHaveBeenLastCalledWith("Sidewall!");
   });
 
-  // U287 item 4(b): the note shows once a type is chosen, and tapping the
-  // chosen type removes the damage.
   it("shows the note only once a type is chosen", () => {
     const { rerender } = render(
       <DamageNote
@@ -140,10 +135,6 @@ describe("DamageNote", () => {
     expect(container.firstElementChild).toHaveAttribute("data-testid", "damage");
   });
 
-  // TYRE-152, TYRE-448: a driver control by design, so every target is the
-  // glove size and none drops to the 44px floor. The chips and the note are
-  // ChoiceChips and TextArea at their glove size; jsdom applies no CSS, so
-  // this reads the sheets that size them.
   it("sizes every control for gloves", () => {
     render(
       <DamageNote types={types} type="CUT" onTypeChange={vi.fn()} note="" onNoteChange={vi.fn()} />,

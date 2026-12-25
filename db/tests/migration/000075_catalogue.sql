@@ -1,7 +1,3 @@
--- What 000075 changes in the catalogue, one sorted line per fact, read as
--- postgres with -At (TYRE-100, scripts/provision-tenant.test.sh step 17).
--- Read at 74 before the up and again after the down, the two must match. A
--- fact with no row prints absent, so a dropped object shows in the diff.
 SELECT line FROM (
   SELECT format('constraint tyre_event_type_in_vocabulary %s', COALESCE((
            SELECT format('transferred=%s def=%s', (pg_get_constraintdef(c.oid) LIKE '%''TRANSFERRED''%')::text,

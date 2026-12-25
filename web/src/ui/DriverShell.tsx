@@ -13,31 +13,21 @@ export interface DriverNavItem {
 }
 
 export interface DriverShellProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
-  // The tenant's mark on the app bar, where the back button goes instead.
   brand?: ReactNode;
-  // The vehicle while capturing, the organisation otherwise.
   barTitle?: ReactNode;
   barSubtitle?: ReactNode;
   onBack?: () => void;
   backLabel?: string;
-  // Who the app thinks is asking, as one string, so it reads as one line.
   actor?: string;
   signOut?: ReactNode;
-  // U159: under the bar, not in it, so the bar keeps its width for the name
-  // on a phone and the links scroll away on capture.
   nav?: readonly DriverNavItem[];
-  // Right of the app bar, before sign-out.
   sync?: ReactNode;
-  // The outbox (ADR-0009): under the bar, ahead of everything a screen draws.
   status?: ReactNode;
   signIn?: ReactNode;
-  // TYRE-242: after the content, never in the bar.
   devBar?: ReactNode;
   eyebrow?: ReactNode;
   title?: ReactNode;
   lede?: ReactNode;
-  // The thumb-zone action bar: the screen's one primary button, last in
-  // the page so it is the last tab stop.
   footer?: ReactNode;
   children?: ReactNode;
 }

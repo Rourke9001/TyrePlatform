@@ -12,7 +12,6 @@ describe("groupThousands", () => {
     expect(groupThousands("-1234")).toBe("-1,234");
   });
 
-  // The capture readout shows a placeholder of zeros before the first key.
   it("groups leading zeros like any other digit", () => {
     expect(groupThousands("000000")).toBe("000,000");
   });

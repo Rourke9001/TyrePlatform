@@ -10,15 +10,11 @@ export interface SearchInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
   "size" | "type"
 > {
-  // Required: a search field shows no visible label.
   label: string;
   size?: "md" | "glove";
-  // Makes the frame a search landmark. Off by default, so a filter field
-  // adds no landmark to its screen.
   landmark?: boolean;
 }
 
-// className and the other props split as TextInput's do.
 export function SearchInput({
   label,
   size = "md",

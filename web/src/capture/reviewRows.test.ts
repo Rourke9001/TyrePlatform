@@ -51,7 +51,6 @@ function draftOf(positions: DraftPosition[]): Draft {
     odometerKm: null,
     comment: null,
     defectReport: null,
-    // Inserted out of rig order, so the rows' order is shown to be the rig's.
     positions: Object.fromEntries(positions.map((p) => [cellKey(p.vehicleId, p.positionId), p])),
     warnings: [],
     absentSpares: [],
@@ -66,7 +65,6 @@ const asked = [
   { code: "FR-INS-039" as const, enteredValue: null, response: "ACKNOWLEDGED" as const },
 ];
 
-// Spec D5: what the review says of each tyre's damage, flag and photographs.
 describe("reviewRows", () => {
   it("names damage and the flag on a read tyre", () => {
     const rows = reviewRows(
@@ -99,7 +97,6 @@ describe("reviewRows", () => {
     ]);
   });
 
-  // Review Focus 1: a photograph on a tyre the draft holds nothing for.
   it("names a photo-only cell", () => {
     expect(reviewRows(rig, draftOf([]), new Map([[at("p3"), 1]]), where)).toEqual([
       {
@@ -111,7 +108,6 @@ describe("reviewRows", () => {
     ]);
   });
 
-  // Red team M12: a cell of a unit outside the rig comes last.
   it("lists a cell the rig no longer has after the rig's, by its unit", () => {
     const gone = cellKey("v-gone", "p1");
     const rows = reviewRows(

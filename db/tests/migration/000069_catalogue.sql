@@ -1,8 +1,3 @@
--- What 000069 changes in the catalogue, one sorted line per fact, read as
--- postgres with -At (TYRE-432, scripts/provision-tenant.test.sh step 17).
--- Read at 68 before the up and again after the down, the two must match. A
--- fact with no row prints absent, so a dropped object shows in the diff.
--- Column ACLs are swept over live columns only, as 000068_catalogue.sql does.
 SELECT line FROM (
   SELECT format('function %s %s', f.sig, COALESCE((
            SELECT format('owner=%s definer=%s config=%s src=%s acl=%s',

@@ -1,9 +1,3 @@
-// The admin write surface: users, units and the assignment between them.
-// Every handler here follows ADR-0013: shape validated in Go before a
-// transaction opens, the row's own rules left to the constraints that already
-// state them, and tenant_id taken from the bound session and never from the
-// request.
-
 package httpapi
 
 import (
@@ -29,16 +23,9 @@ type axleConfigurationJSON struct {
 	AxleCount int    `json:"axleCount"`
 }
 
-// listAxleConfigurations serves the create-unit library (FR-CFG-001..007),
-// gated on ManageAssets rather than ViewFleet. Authoring a configuration is
-// not here: D8 reserves it for ManageTemplates, ORG_ADMIN alone (TYRE-84),
-// because a wrong template silently corrupts every position on every unit
-// that uses it.
 func listAxleConfigurations(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		// Initialised, not nil: writeJSON encodes what it is handed, and a
-		// nil slice reaches the client as JSON `null` rather than `[]`.
 		configs := []axleConfigurationJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {
@@ -89,19 +76,11 @@ type vehicleInsert struct {
 	homeDepotID     *uuid.UUID
 }
 
-// unitKinds mirrors app.unit_kind. The database is the authority (ADR-0011);
-// this list exists so an unknown kind is refused as a malformed request rather
-// than reaching the enum cast as a Postgres error a client cannot read.
 var unitKinds = map[string]bool{"HORSE": true, "TRAILER": true, "RIGID": true, "LIGHT": true}
 
-// FR-VEH-002 requires a unit's kind to be recorded. The column is NOT NULL
-// (000042), so this check answers a missing or unknown kind with a 422 that
-// names the field rather than a database refusal (ADR-0013).
 func (b createVehicleRequest) validate() (vehicleInsert, error) {
 	var v vehicleInsert
 
-	// FR-VEH-003: alphanumeric fleet numbers, with no numeric assumption. The
-	// only check is that there is one. A pattern here would reject real data.
 	v.fleetNumber = strings.TrimSpace(b.FleetNumber)
 	if v.fleetNumber == "" {
 		return v, invalid("fleetNumber", "is required")
@@ -141,11 +120,6 @@ func (b createVehicleRequest) validate() (vehicleInsert, error) {
 	return v, nil
 }
 
-// createVehicle is D8's add-a-unit, gated on ManageAssets and never on a role
-// name. The insert itself reaches every row through app.vehicle rather than
-// composing unitSource, unlike the by-id unit surface (FR-AUT-008,
-// TYRE-162); the depot a unit lands at is narrowed by TYRE-222 rule 1
-// instead, below.
 func createVehicle(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -158,23 +132,11 @@ func createVehicle(s *store.Store) http.HandlerFunc {
 			return
 		}
 
-		// ADR-0013 decision 9: a create answers the list's row less its two
-		// tyres-fitted figures (fleetUnitJSON) so a caller holds what it just
-		// wrote without a second round trip; unitKind and status are both
-		// known at insert time (TYRE-180 F4b, TYRE-286).
 		var created fleetUnitJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			// TYRE-222 rule 1 (owner, 7 Sep 2026). A transfer between depots
-			// is a tenant-scope act, so a depot-scoped creator names a home
-			// and it is one of theirs; a unit created with no home is visible
-			// to nobody but a controller, because every depot predicate joins
-			// it out (app.v_depot_vehicle). Refused as a field error and not
-			// as the by-id surface's 404: a depot id is a value this actor
-			// sent from a list they can read (GET /api/depots), so naming the
-			// field discloses nothing about another depot's fleet.
 			if a.Scope() != auth.ScopeTenant {
 				if ins.homeDepotID == nil {
 					return refusalError{refusal{
@@ -192,11 +154,6 @@ func createVehicle(s *store.Store) http.HandlerFunc {
 				}
 			}
 			var id uuid.UUID
-			// tenant_id comes from the bound session, never from the request:
-			// the WITH CHECK half of tenant_isolation is the guarantee, and a
-			// request-supplied tenant is the thing it exists to refuse
-			// (non-negotiable rule 1). created_by needs no mention, because
-			// it defaults to app.current_actor_id() (DR-013, 000017).
 			err := tx.QueryRow(ctx,
 				`INSERT INTO app.vehicle
 				   (tenant_id, fleet_number, registration, description,
@@ -224,33 +181,18 @@ type createUserRequest struct {
 	DisplayName string  `json:"displayName"`
 	StaffNumber *string `json:"staffNumber"`
 	Role        string  `json:"role"`
-	// D10's rehire answer. Absent means "add a new user"; true means the
-	// admin has been shown the deactivated row and asked for it back.
-	Reactivate bool `json:"reactivate"`
+	Reactivate  bool    `json:"reactivate"`
 }
 
 type userInsert struct {
-	email       string
-	displayName string
-	staffNumber *string
-	// A staffNumber sent as "" is a decision, not an omission: the admin
-	// blanked the field, so a reactivate clears the column. text() collapses
-	// both to nil, which is right for the insert (NULL either way) but loses
-	// the distinction the reactivate UPDATE needs. This flag carries it.
+	email            string
+	displayName      string
+	staffNumber      *string
 	clearStaffNumber bool
 	role             string
 	reactivate       bool
 }
 
-// tenantRoles is app.user_role minus PLATFORM_ADMIN. Platform staff carry a
-// NULL tenant_id and are never the subject of a tenant-scoped request any more
-// than they are its actor (ADR-0011); platform_admin_has_no_tenant would
-// refuse the row anyway, and a refusal that depends on a constraint firing is
-// an accident that happens to be safe rather than a decision.
-//
-// D9 narrows this per actor: CONTROLLER and DEPOT_MANAGER may create DRIVER
-// alone, through a finer capability. That narrowing is an edit to this map's
-// use in createUser and to nothing else (TYRE-83).
 var tenantRoles = map[string]bool{
 	"DRIVER": true, "TECHNICIAN": true, "CONTROLLER": true,
 	"DEPOT_MANAGER": true, "ORG_ADMIN": true,
@@ -283,26 +225,15 @@ func (b createUserRequest) validate() (userInsert, error) {
 	}
 	u.role = b.Role
 
-	// FR-AUT-022: a durable identifier independent of the display name, and
-	// optional. R13 identifies its driver as "Melusi" and nothing else.
 	var err error
 	if u.staffNumber, err = text("staffNumber", b.StaffNumber); err != nil {
 		return u, err
 	}
-	// Absent keeps a rehire's number (FR-AUT-022 survives an omitting form);
-	// present-but-blank clears it. Only the reactivate UPDATE consults this.
 	u.clearStaffNumber = b.StaffNumber != nil && u.staffNumber == nil
 	u.reactivate = b.Reactivate
 	return u, nil
 }
 
-// mayCreateRole answers D9. ManageUsers creates any role tenantRoles allows;
-// InviteDriver creates a DRIVER and nothing else. Both are capability
-// questions. The actor's role name never appears, so separating the
-// controller jobs later stays an edit to auth's table (ADR-0011).
-//
-// The pairing is what makes the guardrail hold: an actor without ManageUsers
-// cannot create an administrator, so no path here promotes anyone.
 func mayCreateRole(a auth.Actor, role string) error {
 	if a.Can(auth.ManageUsers) {
 		return nil
@@ -313,11 +244,6 @@ func mayCreateRole(a auth.Actor, role string) error {
 	return fmt.Errorf("%w: %s may not create %s", errForbidden, a.Role, role)
 }
 
-// createUser is FR-AUT-010's invite, gated on ManageUsers, or on InviteDriver
-// for a DRIVER alone (D9). It creates an active user and nothing else: leaving
-// a company is active = false and never a delete (D10, FR-VEH-008). That
-// deactivation surface is not built here, and nothing blocks it; NFR-PRV-004
-// already governs a deactivated driver's data until OI-17 says otherwise.
 func createUser(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -332,21 +258,12 @@ func createUser(s *store.Store) http.HandlerFunc {
 
 		var created userJSON
 		var createdID uuid.UUID
-		// 201 promises a caller that a new person now exists; a reactivate is
-		// an in-place UPDATE of someone who may have years of history, so its
-		// arm answers 200 (TYRE-95).
 		status := http.StatusCreated
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := mayCreateRole(a, ins.role); err != nil {
 				return err
 			}
 
-			// Classify the collision before inserting: the unique index spans
-			// inactive rows and Postgres cannot say which kind it caught. RLS
-			// already scopes the lookup to this tenant. lower() on both sides
-			// matches 000027's index and 000026's one comparison rule (the
-			// stored address keeps the admin's casing; only comparison
-			// folds).
 			var existingActive bool
 			lookup := tx.QueryRow(ctx,
 				`SELECT active FROM app.app_user WHERE lower(email) = lower($1)`,
@@ -358,13 +275,6 @@ func createUser(s *store.Store) http.HandlerFunc {
 			case lookup == nil && !ins.reactivate:
 				return refusalError{refusal{http.StatusConflict, codeEmailInactive, msgEmailInactive}}
 			case lookup == nil:
-				// A rehire is the same person: updating in place keeps the
-				// id their inspections are attributed through (FR-VEH-008).
-				// UPDATE is granted and only DELETE was revoked (000002,
-				// 000018), because a person is not an event. staff_number:
-				// absent keeps a rehire's number (FR-AUT-022 survives an
-				// omitting form); explicitly blank clears it, a distinction
-				// COALESCE alone cannot see.
 				status = http.StatusOK
 				err := tx.QueryRow(ctx,
 					`UPDATE app.app_user
@@ -378,11 +288,6 @@ func createUser(s *store.Store) http.HandlerFunc {
 					Scan(&createdID, &created.Email, &created.DisplayName, &created.Role,
 						&created.StaffNumber, &created.Active)
 				if errors.Is(err, pgx.ErrNoRows) {
-					// Reactivated by someone else between the lookup and this
-					// update. That is an active collision now, and the admin's
-					// next action is the same as for any other one. The loser
-					// matching nothing rather than raising 40001 depends on
-					// READ COMMITTED, which store.InActorTx pins.
 					return refusalError{refusal{http.StatusConflict, codeEmailTaken, msgEmailTaken}}
 				}
 				if err != nil {
@@ -391,13 +296,8 @@ func createUser(s *store.Store) http.HandlerFunc {
 				created.ID = createdID.String()
 				return nil
 			case errors.Is(lookup, pgx.ErrNoRows) && ins.reactivate:
-				// The admin answered a prompt about a row that has since been
-				// renamed or removed from view. Minting a new person here
-				// would report "was added" for a restore that restored
-				// nobody; refuse so the screen can say what actually holds.
 				return refusalError{refusal{http.StatusConflict, codeNothingToReactivate, msgNothingToReactivate}}
 			case errors.Is(lookup, pgx.ErrNoRows):
-				// Nothing here holds the address; fall through to the insert.
 			default:
 				return fmt.Errorf("checking for an existing user: %w", lookup)
 			}
@@ -432,11 +332,6 @@ type userJSON struct {
 	Active      bool    `json:"active"`
 }
 
-// refuseNonCapturer refuses a driver or nominee whose role holds no
-// CaptureInspection, because a trip or a nomination exists so its holder can
-// capture the unit. The rule is Go's, not a constraint (ADR-0013, decision 1
-// as amended 2026-10-21). A user the tenant cannot see is left to the
-// write's own refusal.
 func refuseNonCapturer(ctx context.Context, tx pgx.Tx, field string, userID uuid.UUID) error {
 	var role string
 	err := tx.QueryRow(ctx, `SELECT role::text FROM app.app_user WHERE id = $1`, userID).Scan(&role)

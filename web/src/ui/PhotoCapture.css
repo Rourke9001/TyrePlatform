@@ -21,8 +21,6 @@
   color: var(--on-warn);
 }
 
-/* NFR-USE-004: the driver's one action here, at the glove target. Filled
-   in the fixed platform colour, since U53 keeps the brand to chrome. */
 .tr-photos__take {
   grid-column: 1 / -1;
   display: inline-flex;
@@ -120,8 +118,6 @@
   color: var(--on-critical);
 }
 
-/* NFR-USE-004: the visible disc is 28px; the button is the 56px glove
-   target, like every control in this driver component (TYRE-152). */
 .tr-photo__remove {
   position: absolute;
   top: 0;

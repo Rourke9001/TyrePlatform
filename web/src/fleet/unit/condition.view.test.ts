@@ -16,8 +16,6 @@ import {
   unitPosition,
 } from "../../test/fixtures";
 
-// The spec's condition table (section 3), one case per row, on a unit with
-// tyre t1 fitted at p1 unless the case says otherwise.
 const UNIT = unit({
   id: "u9",
   positions: [unitPosition({ id: "p1", code: "1", fitment: openFitment({ tyreId: "t1" }) })],
@@ -152,7 +150,6 @@ describe("positionStates", () => {
     const states = positionStates(dual, { latest, exceptions: [row] });
     expect(at(states, "p7").condition).toBe("near");
     expect(at(states, "p8").condition).toBe("near");
-    // The outer tyre gone, a pass not yet run: neither end is judged by it.
     const replaced = unit({
       id: "u9",
       positions: [
@@ -165,9 +162,6 @@ describe("positionStates", () => {
     expect(at(after, "p8").exceptions).toEqual([]);
   });
 
-  // Review 0 CR-3: a departed tyre's record still open, because the pass
-  // after its removal and the next submit's both failed, does not judge the
-  // tyre fitted in its place (app.tyre_holds_position's test).
   it("does not judge a replacement tyre by the departed tyre's open record", () => {
     const replaced = unit({
       id: "u9",

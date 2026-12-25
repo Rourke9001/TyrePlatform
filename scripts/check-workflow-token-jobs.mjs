@@ -1,18 +1,3 @@
-// A job in .github/workflows that grants id-token: write runs no package
-// manager, and no workflow grants it at workflow level, so dependency code
-// never runs where it could mint the deploy identity's token (TYRE-437,
-// TYRE-438).
-//
-// The build reaches the token job as an artifact, so where a job waits on an
-// environment's approval and a job downloads an artifact, every upload keeps
-// its artifact for as long as the run can wait (TYRE-438).
-//
-// There is no YAML library at the repo root, so this reads lines and relies on
-// the two-space job indent every workflow here uses, as
-// scripts/check-workflow-timeouts.mjs does. Text it cannot place is refused
-// (TYRE-49), and an alias is such text: it is read where it is anchored, not
-// where it is used. A job indented deeper than two spaces is not read, and
-// the timeout check refuses its runs-on.
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,26 +5,19 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workflowDir = '.github/workflows';
 
-// Keys may be quoted, and a flow mapping counts as well as a block. Trailing
-// comments are read with the line, so they can only refuse.
 const grantsToken = /['"]?id-token['"]?\s*:\s*['"]?write/;
 const jobWriteAll = /^\s+['"]?permissions['"]?\s*:\s*['"]?write-all\b/;
 const jobPermissions = /^ {4}['"]?permissions['"]?\s*:/;
 const marginPermissions = /^['"]?permissions['"]?\s*:(.*)$/;
-// make, because its targets run npm (make web-bundle). A bash or node call
-// to a repo script is not followed: a script that starts npm is a diff a
-// reviewer reads.
 const packageManager = /\b(npm|npx|pnpm|yarn|corepack|make)\b/;
 const aliasName = /^\*([^\s,[\]{}]*)/;
 const environmentKey = /^ {4}['"]?environment['"]?\s*:/;
 const uploadAction = /\buses['"]?\s*:\s*['"]?actions\/upload-artifact@/;
 const downloadAction = /\buses['"]?\s*:\s*['"]?actions\/download-artifact@/;
 const retentionKey = /(?:^|[\s{,])['"]?retention-days['"]?\s*:\s*([^\s,}#]*)/;
-// A run lives up to 35 days, approval waits included
-// (docs.github.com/en/actions/reference/limits, read 19 Nov 2026).
+// GitHub ends a workflow run after 35 days, approval waits included.
 const runDays = 35;
 
-// The index just past the quote that closes a scalar, or -1 when it runs on.
 function closeQuote(line, from, quote) {
   for (let i = from; i < line.length; i++) {
     if (quote === '"' && line[i] === '\\') i++;
@@ -51,10 +29,6 @@ function closeQuote(line, from, quote) {
   return -1;
 }
 
-// A star is an alias wherever a node opens: at a line's content, after '- ',
-// '? ' or ': ', or after '[', '{' or ',' in a flow collection, key or value.
-// A quoted scalar and a block scalar's lines are text, so shell in a run
-// block is never read as one (YAML 1.2.2 7.1, TYRE-438).
 function readAlias(line, y) {
   if (/^\s*$/.test(line)) return null;
   const indent = /^ */.exec(line)[0].length;
@@ -71,8 +45,6 @@ function readAlias(line, y) {
       i = closeQuote(line, i, y.quote);
       if (i < 0) return found;
       y.quote = null;
-      // A quoted key in a flow mapping may take its ':' with no space
-      // (YAML 1.2.2 7.4.2).
       if (line[i] === ':') {
         y.open = true;
         i++;
@@ -140,7 +112,6 @@ export function check(files) {
     let workflowGrant = null;
     const fileJobs = [];
     let job = null;
-    // A step runs from its '- ' line to the next line at or left of the dash.
     const uploads = [];
     let step = null;
 
@@ -230,8 +201,6 @@ export function check(files) {
     close();
 
     if (!sawJobs) problems.push(`${file}: no jobs: key at the margin`);
-    // Without a margin key, a job with no permissions: of its own inherits
-    // the caller's grant, and ci.yml's deploy callers grant id-token: write.
     if (!sawMarginPermissions) {
       problems.push(
         `${file}: no workflow-level permissions: key, so a job without its own inherits the caller's or the repository's; set one (TYRE-438)`,
@@ -268,7 +237,6 @@ export function check(files) {
       }
     }
   }
-  // A gate that reads nothing would report agreement it did not check.
   if (jobs.length === 0) problems.push(`no job found in ${workflowDir}`);
   return { jobs, problems, keptUploads };
 }

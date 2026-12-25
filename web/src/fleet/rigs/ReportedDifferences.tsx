@@ -26,19 +26,12 @@ import { useFormMutation } from "../useFormMutation";
 import { observationsKey, rigsKey, tyreDifferencesKey, vehiclesKey } from "../unit/queryKeys";
 import "../fleet.css";
 
-// The codes these writes can actually raise: TY022 is the resolution's own
-// refusals, TY017 arrives when a seen unit has since been disposed/coupled
-// elsewhere, TY012 is an out-of-view report (falls to the fallback for a
-// depot manager).
 const WORDING = {
   speakable: ["TY022", "TY017", "TY012"],
   forbidden: "You do not have permission to action a reported difference.",
   fallback: "The report could not be actioned. Refresh and retry.",
 };
 
-// The driver's sentence in yard words. The date is the CAPTURE's, not the
-// submit's: ADR-0009's outbox can deliver hours later, and the controller
-// is being asked about when the coupling was seen.
 function sentence(row: ReportedDifference, asDate: (instant: string) => string): string {
   const missing = row.removed.join(", ");
   const verb = row.removed.length === 1 ? "was" : "were";
@@ -111,17 +104,12 @@ function DifferenceCard({
   );
 }
 
-// TY022 is the dismissal's own refusals and TY012 a report out of view
-// (000076).
 const TYRE_WORDING = {
   speakable: ["TY022", "TY012"],
   forbidden: "You do not have permission to dismiss a tyre report.",
   fallback: "The report could not be dismissed. Refresh and retry.",
 };
 
-// TYRE-448 (U287 item 2): the driver said the tyre at a position is not the
-// one on record. There is nothing to apply: the controller records the tyre
-// change on the unit's page, which clears the report, or dismisses it.
 function TyreReportRow({
   row,
   tenantKey,
@@ -144,7 +132,6 @@ function TyreReportRow({
 
   return (
     <li className="fleet-report">
-      {/* The capture's date, as the rig report's sentence gives it. */}
       <p className="fleet-report__sentence">
         {`${row.driver.displayName} reported on ${asDate(row.startedAt)} that the tyre at ${where} is not ${row.tyre.code}.`}
       </p>
@@ -185,18 +172,12 @@ function TyreReportRow({
   );
 }
 
-// D5: the reports sit above the register they change, because acting on one
-// is what the controller came to this screen to do. Nothing renders when
-// there are none. An empty state here would be a permanent line of furniture
-// on a screen whose own job is the rig list below it.
 export function ReportedDifferences() {
   const tenantKey = getDevTenantId() ?? "default";
   const reports = useQuery({
     queryKey: observationsKey(tenantKey),
     queryFn: () => fetchReportedDifferences(),
   });
-  // A failed read, as from an API older than the web, is no tyre reports:
-  // the rig reports still show (spec, Lead's call 24).
   const tyres = useQuery({
     queryKey: tyreDifferencesKey(tenantKey),
     queryFn: () => fetchTyreDifferences(),
@@ -204,8 +185,6 @@ export function ReportedDifferences() {
   });
   const rigRows = reports.data ?? [];
   const tyreRows = tyres.data ?? [];
-  // NFR-USE-010: held here, not on the card, so it outlives the card the
-  // refetch removes, as RetreadQueue holds closedCode.
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const status = confirmed === null ? null : <p role="status">{confirmed}</p>;
 

@@ -33,31 +33,15 @@ R = {
     26: (750, [14, 14, 14]),
 }
 SPARE = (700, [6, 2, 6])
-# Tread at the earlier capture is this sheet's plus a per-position delta
-# (TYRE-35). One sheet cannot yield a wear rate: BR-ANL-001 needs a pair of
-# readings and FR-ANL-002 needs them a configured distance apart. The deltas
-# differ across positions so that a rate cannot pass a test by being a
-# constant: over 10,000km, +0.5/+1.0/+2.0mm are 0.05/0.10/0.20 mm per
-# 1000km.
 PRIOR_DELTA = {1: 0.5, 9: 2.0, 15: 1.5}
 PRIOR_DEFAULT = 1.0
 T = "11111111-1111-1111-1111-111111111111"
 T2 = "22222222-2222-2222-2222-222222222222"
 T3 = "33333333-3333-3333-3333-333333333333"
-# CHG-010 / CFL-007: canonical tread positions by ordinal, relative to the
-# vehicle centreline. The 2021-style sheet recorded three boxes with no stated
-# convention (OI-28), so every fixture measurement loads orientation_known =
-# FALSE (CHG-011): it counts toward min/average tread but is excluded from any
-# directional wear-pattern diagnosis. Whole-millimetre sheet => granularity 1.0
-# (CHG-012).
 POSITIONS = ["OUTER", "CENTRE", "INNER"]
-# The demonstration tenant counts its date shift from this capture (TYRE-510).
 LATEST_SHEET_AT = "2026-07-23T05:40:00Z"
 
 
-# sheet position 1..26 -> (member unit, that unit's own position code).
-# The sheet numbering is a display projection of the 2026-07-23 composition
-# (CFL-006); it is not stored anywhere in the schema.
 def member(p):
     if p <= 10:
         return (1, str(p))
@@ -73,10 +57,6 @@ UNIT = {
 }
 
 
-# The strings in the fixture's BAC tenant that name BAC, its vehicles or the
-# real sheet the readings were copied from. The demonstration tenant swaps
-# them and keeps every number (U92, OR-TRN-003). dated and open_trip_end let
-# it date itself from its load day and hand the horse over (TYRE-510).
 @dataclass(frozen=True)
 class FixtureNames:
     branding: dict | None
@@ -93,15 +73,6 @@ def as_written(literal, sql_type):
     return literal
 
 
-# Branding is tenant configuration like any threshold (rule 5, FR-TEN-011);
-# the three values differ visibly so a cross-tenant leak shows up on sight
-# (TYRE-26). logoUrl stays null: staging blob storage is private, so a logo
-# URL cannot render until serving arrives with RBAC.
-#
-# #E2202A is BAC's real brand red (--accent in the BAC Transport site's
-# design system), used for the testing phase. A red brand is also the live
-# proof of the theming rule: chrome goes brand red while the below-removal
-# status red stays its own fixed colour.
 FIXTURE = FixtureNames(
     branding={
         "displayName": "BAC Transport",
@@ -138,8 +109,6 @@ def measurements(rd_key, values, delta=0.0):
     return f"INSERT INTO app.reading_measurement (tenant_id,reading_id,ordinal,position,tread_mm,orientation_known,granularity_mm) VALUES {vals};"
 
 
-# The fixture's rows for tenant 1, and with others the Second Fleet and
-# Sandbox rows the isolation sweep and the write surfaces need.
 def fixture_body(names, others):
     L = []
     branding = {}
@@ -156,8 +125,6 @@ def fixture_body(names, others):
         "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('depot1')::uuid,'%s','Johannesburg','DEPOT');"
         % T
     )
-    # driver1 and driver2 carry a sign-in subject so suite section 68 can prove
-    # a subject resolves only in its own tenant (TYRE-317).
     subject = "md5('subject-driver1')::uuid" if names.driver_subject else "NULL"
     L.append(
         "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role,subject) VALUES"
@@ -181,10 +148,6 @@ def fixture_body(names, others):
         "  (md5('driver3')::uuid,'%s','sipho@example.invalid','Sipho','EMP-0002','DRIVER');"
         % T
     )
-    # A CONTROLLER and an ORG_ADMIN so the management surfaces have someone to
-    # be in development. Neither gets a user_depot row: their scope is the
-    # whole tenant (FR-AUT-007/009), and the suite pins tenant 1 at exactly one
-    # depot-scoped user.
     L.append(
         "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role) VALUES"
     )
@@ -198,10 +161,6 @@ def fixture_body(names, others):
     )
     L.append("")
     if others:
-        # The second tenant gets a depot-scoped user too, so the cross-tenant
-        # sweep in the verification suite has real foreign user_depot rows to
-        # prove invisible. With none, that isolation check would pass
-        # vacuously.
         L.append(
             "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('depot2')::uuid,'%s','Cape Town','DEPOT');"
             % T2
@@ -218,30 +177,14 @@ def fixture_body(names, others):
             % T2
         )
         L.append("")
-        # Deliberately carries NO tyres, fitments or readings: nothing here may
-        # be reachable by an Appendix E or Appendix J assertion, and an empty
-        # estate is the cheapest guarantee of that. What it does carry is the
-        # minimum an operator needs to be present in the app at all: a depot,
-        # one user per role, and two units on the shared configuration library.
-        # The write surfaces have a tenant to be exercised against as they land
-        # (TYRE-3, TYRE-55). Its fleet numbers repeat tenant 1's on purpose:
-        # fleet numbers are unique per tenant, never globally (DR-003), and a
-        # sandbox that quietly used distinct ones would hide a regression in
-        # that constraint rather than expose it.
         L.append(
             "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbdepot1')::uuid,'%s','Sandbox Depot','DEPOT');"
             % T3
         )
-        # Dispatch (TYRE-92) needs a destination of each kind, and nothing
-        # creates a depot through the API yet. Sandbox only, because BAC's rows
-        # are the fixture.
         L.append(
             "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbretreader1')::uuid,'%s','Sandbox Retreaders','RETREADER'),(md5('sbbreakdown1')::uuid,'%s','Sandbox Roadside','BREAKDOWN_SUPPLIER');"
             % (T3, T3)
         )
-        # A transfer needs a second stock location, and nothing creates a
-        # depot through the API yet. Sandbox only, because BAC's rows are the
-        # fixture (TYRE-100).
         L.append(
             "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbstore1')::uuid,'%s','Sandbox Store','STORE');"
             % T3
@@ -261,9 +204,6 @@ def fixture_body(names, others):
             "  (md5('sbadmin1')::uuid,'%s','sandbox-admin@example.invalid','Sandbox Admin','SBX-0003','ORG_ADMIN');"
             % T3
         )
-        # Only the driver is depot-scoped; a controller and an org admin see the
-        # whole tenant (FR-AUT-007/009), so a user_depot row for either would
-        # misrepresent the scope the dashboard is being exercised at.
         L.append(
             "INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('%s',md5('sbdriver1')::uuid,md5('sbdepot1')::uuid);"
             % T3
@@ -278,21 +218,12 @@ def fixture_body(names, others):
             L.append(
                 f"  VALUES (md5('sbveh{sbseq}')::uuid,'{T3}','{sbfleet}','{sbreg}',md5('{T3}{sbcfg}')::uuid,'{sbkind}','Flat deck',md5('sbdepot1')::uuid,250000,'ACTIVE');"
             )
-        # FR-AUT-005 scopes GET /api/my/vehicles to the driver's own units,
-        # so without an open trip the sandbox driver's capture list is empty
-        # and the tenant cannot be walked end to end.
         L.append(
             "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at,started_by) VALUES"
         )
         L.append(
             f"  (md5('sbtrip1')::uuid,'{T3}',md5('sbveh1')::uuid,md5('sbdriver1')::uuid,'2026-01-01'::timestamp AT TIME ZONE 'Africa/Johannesburg',md5('sbcontroller1')::uuid);"
         )
-        # Sandbox's catalogue takes every branch of the Receive tyres pickers
-        # (TYRE-318): a branded NEW pattern, an unbranded NEW pattern, a brand
-        # that owns no pattern, and a RETREAD-only pattern the form must not
-        # offer. The names differ from gen_seed_volume.py's, because the three
-        # tables are UNIQUE (tenant_id, name) and make db-volume loads into
-        # this tenant.
         L.append(
             "INSERT INTO app.tyre_size (id,tenant_id,name,construction) VALUES (md5('sbsz1')::uuid,'%s','295/80R22.5','RADIAL'),(md5('sbsz2')::uuid,'%s','385/65R22.5','RADIAL');"
             % (T3, T3)
@@ -319,8 +250,6 @@ def fixture_body(names, others):
         % T
     )
     L.append("")
-    # three units (ADR-0007): a horse and two link trailers, each on its own
-    # unit-scoped configuration, unit_kind backfilled at source (CHG-027)
     for seq, (fleet, cfg, kind, label) in UNIT.items():
         reg = names.registrations[seq]
         L.append(
@@ -330,10 +259,6 @@ def fixture_body(names, others):
             f"  VALUES (md5('veh{seq}')::uuid,'{T}','{fleet}','{reg}',md5('{T}{cfg}')::uuid,'{kind}','Flat deck',$${label}$$,md5('depot1')::uuid,412500,'ACTIVE');"
         )
     L.append("")
-    # Trips (FR-VEH-007 as amended, TYRE-326). Sipho's ended trip is the
-    # retained history FR-VEH-008 asks for. Melusi's opens in 2025 because a
-    # fixture inspection is attributed to the trip that covers it, and the
-    # fixture's inspections fall inside his.
     L.append(
         "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at,ended_at,started_by,ended_by) VALUES"
     )
@@ -348,9 +273,6 @@ def fixture_body(names, others):
         f"  (md5('trip1')::uuid,'{T}',md5('veh1')::uuid,md5('driver1')::uuid,{trip1_start}::timestamp AT TIME ZONE 'Africa/Johannesburg',{trip1_end},md5('controller1')::uuid,{trip1_ender});"
     )
     L.append("")
-    # Tenant 2 gets a vehicle named HORSE (fleet numbers may collide across
-    # tenants, DR-003) and one trip: foreign rows for the isolation sweep, as
-    # the tenant-2 user_depot seed above.
     if others:
         L.append(
             "INSERT INTO app.vehicle (id,tenant_id,fleet_number,registration,configuration_id,unit_kind,status) VALUES"
@@ -425,12 +347,6 @@ def fixture_body(names, others):
         )
         L.append(f"   WHERE v.id=md5('veh{mseq}')::uuid AND pos.code='{own}';")
     L.append("")
-    # The earlier capture, 25 days and 10,000km before the sheet below. It is
-    # emitted first so the load order is chronological, and it carries only
-    # the 26 running positions: a spare read once is the FR-ANL-003
-    # insufficient-data case the fixture has to contain. Every figure pinned on
-    # the Appendix J sheet resolves the LATEST reading of each tyre, so that
-    # sheet still governs all of them and this capture moves none.
     L.append(
         "INSERT INTO app.inspection (id,tenant_id,vehicle_id,combination_id,user_id,client_uuid,started_at,submitted_at,odometer,device_id,app_version,duration_seconds)"
     )
@@ -503,8 +419,6 @@ def main():
     ]
     L.extend(fixture_body(FIXTURE, others=True))
     L.append("COMMIT;")
-    # TYRE-243 D10: the pass raises each fixture tenant's records, as it
-    # would after the first event, so the API and e2e pins read them.
     for tid in (T, T2, T3):
         L.append(
             f"DO $$ BEGIN PERFORM set_config('app.tenant_id', '{tid}', true); PERFORM app.evaluate_exceptions(); END $$;"

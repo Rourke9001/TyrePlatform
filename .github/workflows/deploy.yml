@@ -1,25 +1,6 @@
-# The deploy for both environments (ADR-0017). ci.yml calls it with target
-# staging on a push to develop and target prod on a push to main, once every
-# gate job has passed. A dispatch with image_sha rolls back to an image
-# already in the registry (NFR-MNT-006): staging from develop, prod from
-# main. Not on workflow_run: that event runs as the default branch, main,
-# which the staging environment's branch rule refuses (TYRE-79).
-#
-# Auth is OIDC on id-tyre-deploy-<env> through the GitHub environment
-# staging or production; no long-lived Azure secret exists in this repo.
-# Each identity holds a custom role on its own resource group, declared in
-# infra/platform.bicep and unable to write a role assignment, so the workflow
-# applies infra/migrate.bicep and infra/app.bicep and never
-# infra/platform.bicep (U117, TYRE-438). The api job migrates first: it runs
-# caj-migrate-<env> to the commit's head before the app template applies, and
-# a rollback runs no job (ADR-0028, U280).
-# Staging's identity also holds AcrPush; production's reads crtyrestaging
-# with AcrPull and pushes nothing.
 name: Deploy
 
 on:
-  # image_sha is declared on both triggers so the inputs context is typed
-  # for a CI call too; a call leaves it empty, and IMAGE_SHA falls back.
   workflow_call:
     inputs:
       target:
@@ -43,9 +24,6 @@ on:
         required: true
         type: string
 
-# Only the two jobs that sign in to Azure ask for the OIDC token; web-build
-# runs npm without it (TYRE-437, TYRE-438).
-# scripts/check-workflow-token-jobs.mjs keeps it so.
 permissions:
   contents: read
 
@@ -56,8 +34,6 @@ env:
   APP: ca-api-${{ inputs.target }}
   PG: psql-tyre-${{ inputs.target }}
   SWA: stapp-tyre-${{ inputs.target }}
-  # TEMPLATE_SHA is the run's commit; IMAGE_SHA is the rollback input when
-  # set, else that commit (NFR-MNT-006).
   TEMPLATE_SHA: ${{ github.sha }}
   IMAGE_SHA: ${{ inputs.image_sha || github.sha }}
 
@@ -69,22 +45,11 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    # The red proof makes ARM wait on a revision that never readies; this
-    # bounds the run rather than leaving it to GitHub's six-hour default.
-    # Budget: at least 10 min starting the database, two builds, 35 min of
-    # migrate (the job's 1800 s replicaTimeout plus deploy-migrate.sh's 300 s)
-    # and 10 min of gate.
     timeout-minutes: 80
-    # Job level, so a dispatch and a CI deploy also exclude each other; the
-    # caller job in ci.yml carries its own group for the CI path.
     concurrency:
       group: deploy-${{ inputs.target }}-api
       cancel-in-progress: false
     steps:
-      # Pinned to a commit SHA for the reason set out at the top of the
-      # database job in ci.yml. Full history: the guard proves ancestry and
-      # reads each branch's head, which a shallow clone cannot. The guard's
-      # fetch uses the token the checkout stores (contents: read).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TEMPLATE_SHA }}
@@ -95,10 +60,6 @@ jobs:
           ROLLBACK_SHA: ${{ inputs.image_sha }}
         run: bash scripts/deploy-guard.sh commit "$TARGET" "$GITHUB_REF" "$TEMPLATE_SHA" "$GITHUB_RUN_ATTEMPT" "$ROLLBACK_SHA"
 
-      # Prints the token's subject claim, which id-tyre-deploy-<env>'s
-      # federated credential must match byte for byte (runbook: staging's
-      # bring-up step 3, Production bring-up step 2). The token itself is
-      # never printed. A diagnostic, so its own failure never stops a deploy.
       - name: OIDC subject
         continue-on-error: true
         run: |
@@ -113,17 +74,9 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      # Before anything changes, on a rollback too: the API identity must hold
-      # no role reaching kv-tyre-<env>, whose admin password bypasses RLS
-      # (rule 1, TYRE-438). The web job ships only static files, so it does
-      # not repeat it.
       - name: API identity's roles
         run: bash scripts/deploy-roles.sh "$TARGET"
 
-      # Staging's server stays running (U232) but Azure can stop it, and the
-      # API exits at startup without it, so a staging deploy starts it first.
-      # Production's server is never stopped, so anything but Ready fails
-      # at once rather than being waited out.
       - name: Database running
         run: |
           if [ "$TARGET" = prod ]; then
@@ -147,15 +100,10 @@ jobs:
           echo "::error::$PG did not reach Ready (last state: $state)"
           exit 1
 
-      # A tag is pushed once: a re-run reuses the pushed image, so staging's
-      # record and the tag always name the same image (ADR-0017's 2026-10-19
-      # amendment). Each image is judged on its own, so a re-run that finds
-      # tyre-api pushed still builds a missing tyre-migrate.
       - name: Build and push images
         if: inputs.image_sha == '' && inputs.target == 'staging'
         run: |
           az acr login --name "$ACR"
-          # Read first, so an empty head stops the step before any build.
           head=$(bash scripts/migration-head.sh db/migrations)
           push_once() { # IMAGE CONTEXT [BUILD_FLAG...]
             local image=$1 context=$2 out
@@ -187,8 +135,8 @@ jobs:
             || { echo "::error::tyre-api:$IMAGE_SHA is not in $ACR"; exit 1; }
           echo "API_IMAGE=$ACR.azurecr.io/tyre-api:$IMAGE_SHA" >> "$GITHUB_ENV"
 
-      # Production runs the image by the digest the guard checked, so a later
-      # push to the tag never reaches a restart or scale-out (U140).
+      # Container Apps pulls a tag again on restart and scale-out, so production
+      # is pinned by digest.
       - name: Staging passed this image
         if: inputs.target == 'prod'
         run: |
@@ -196,10 +144,6 @@ jobs:
           bash scripts/deploy-guard.sh image "$ACR.azurecr.io" tyre-api "$IMAGE_SHA" "$RUNNER_TEMP/api-image"
           echo "API_IMAGE=$(cat "$RUNNER_TEMP/api-image")" >> "$GITHUB_ENV"
 
-      # The migrate image follows the API's rule: staging's by its tag,
-      # production's by the digest staging's record holds (U140, TYRE-434).
-      # A rollback runs no down migration and no job (NFR-MNT-006), so it
-      # chooses none.
       - name: Choose the migrate image
         if: inputs.image_sha == ''
         run: |
@@ -215,9 +159,6 @@ jobs:
 
       - name: Bicep
         run: |
-          # The runner's own Bicep is unpinned; this version matches
-          # infra/bicep.Dockerfile and the Makefile's BICEP_IMAGE tag, and all
-          # three are bumped together (TYRE-304).
           az config set bicep.use_binary_from_path=false
           az bicep install --version v0.47.16
 
@@ -228,8 +169,6 @@ jobs:
           az deployment group create -g "$RG" -n "migrate-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${IMAGE_SHA:0:7}" \
             -p "infra/migrate.$TARGET.bicepparam" -o none
 
-      # A failure here ends the job before any revision changes, and the web
-      # job, which needs api, does not run (U280, ADR-0028).
       - name: Migrate
         if: inputs.image_sha == ''
         run: bash scripts/deploy-migrate.sh "$TARGET"
@@ -238,8 +177,8 @@ jobs:
         env:
           ROLLBACK_SHA: ${{ inputs.image_sha }}
         run: |
-          # c for a CI deploy, d for a dispatch: the two count runs
-          # separately, so the prefix keeps their suffixes apart.
+          # GitHub counts runs per workflow, so a CI deploy (c) and a dispatch
+          # (d) can share a run number.
           kind=c; [ -n "$ROLLBACK_SHA" ] && kind=d
           suffix="${kind}${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${IMAGE_SHA:0:7}"
           echo "REVISION_SUFFIX=$suffix" >> "$GITHUB_ENV"
@@ -251,27 +190,20 @@ jobs:
       - name: Gate
         env:
           ROLLBACK_SHA: ${{ inputs.image_sha }}
-        # A rollback runs no down migration, so its floor is the database at
-        # or above the image's head (TYRE-434, spec 5.7).
         run: |
           mode=deploy
           [ -z "$ROLLBACK_SHA" ] || mode=rollback
           bash scripts/deploy-gate.sh "$RG" "$APP" "$REVISION_SUFFIX" "$IMAGE_SHA" "$mode" 600
 
-  # No environment, no token and no Azure login: npm and the dependency code
-  # it runs never share a job with the deploy identity (TYRE-437, TYRE-438).
   web-build:
     name: Build the web
     runs-on: ubuntu-latest
-    # Budget: ci.yml's Frontend job installs, lints, tests and builds the same
-    # tree inside its 10 minutes; this job only installs and builds.
     timeout-minutes: 10
     steps:
-      # Built from the image's commit, so a rollback ships that commit's web too.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.IMAGE_SHA }}
-          persist-credentials: false # no git token on the disk the dependencies run on
+          persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -279,14 +211,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # The budget, dev-string and sign-in gates ci.yml runs, on the dist the
-      # web job uploads rather than a rebuild of it (TYRE-79).
       - name: Build and check
         run: |
           cd web
-          # Only esbuild and fsevents carry install scripts, and esbuild's
-          # binary comes from its platform package, so skipping them loses
-          # nothing the build needs (TYRE-437).
           npm ci --ignore-scripts
           npm run build
           npm run bundle:check
@@ -297,24 +224,19 @@ jobs:
         with:
           name: web-dist
           path: web/dist
-          include-hidden-files: true # the dist's .vite/manifest.json ships as it always has
+          include-hidden-files: true
           if-no-files-found: error
-          overwrite: true # a second upload of one name in a run fails without it (the action's README)
-          retention-days: 35 # outlives production's approval wait (scripts/check-workflow-token-jobs.mjs)
+          overwrite: true # a re-run fails on the existing artifact name without this
+          retention-days: 35
 
   web:
     name: Web to Static Web Apps
-    # A frontend never ships ahead of an API that failed to activate.
     needs: [api, web-build]
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     permissions:
       id-token: write
       contents: read
-    # A hung upload would otherwise hold deploy-<env>-web, and CI behind it,
-    # for six hours. The smoke rides on top of the upload and stops at its
-    # first failed check, which takes at most about 8 minutes to fail: 12
-    # tries, each a curl of up to 30 s, 10 s apart.
     timeout-minutes: 30
     concurrency:
       group: deploy-${{ inputs.target }}-web
@@ -325,15 +247,13 @@ jobs:
           ref: ${{ env.TEMPLATE_SHA }}
           fetch-depth: 0
 
-      # "Re-run failed jobs" can re-run this job alone, so it runs the guard
-      # too rather than trusting the api job's run.
+      # GitHub's Re-run failed jobs can run this job without the api job, so the
+      # guard runs here too.
       - name: Guard
         env:
           ROLLBACK_SHA: ${{ inputs.image_sha }}
         run: bash scripts/deploy-guard.sh commit "$TARGET" "$GITHUB_REF" "$TEMPLATE_SHA" "$GITHUB_RUN_ATTEMPT" "$ROLLBACK_SHA"
 
-      # The config writer and the smoke run from the image's commit, the one
-      # web-build built the dist from.
       - name: Check out the image's commit
         run: git checkout --quiet --detach "$IMAGE_SHA"
 
@@ -342,7 +262,6 @@ jobs:
           name: web-dist
           path: web/dist
 
-      # Node for scripts/write-web-config.mjs alone: this job installs nothing.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: web/.nvmrc
@@ -353,9 +272,6 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      # The API origin differs per environment, so it lands in config.json and
-      # the CSP beside the bundle, never in it, and after web-build's checks,
-      # so the bundle measured is the one shipped (ADR-0019).
       - name: Runtime configuration
         run: |
           api=$(az containerapp show -g "$RG" -n "$APP" --query properties.configuration.ingress.fqdn -o tsv)
@@ -370,9 +286,6 @@ jobs:
             echo "::warning::$IMAGE_SHA predates config.json (TYRE-51): its web calls a relative /api, and the smoke fails"
           fi
 
-      # The SWA deployment token is fetched fresh via OIDC each run instead of
-      # living in repo secrets: one less credential that can go stale or leak.
-      # add-mask before it touches an output so the log can never show it.
       - name: Get deployment token
         id: swa
         run: |
@@ -381,11 +294,9 @@ jobs:
           echo "::add-mask::$key"
           echo "key=$key" >> "$GITHUB_OUTPUT"
 
-      # TYRE-53 option (a): the v1 branch head of 11 Sep 2024, which declares
-      # skip_api_build; the v1 tag is the March 2021 build that ignored it.
-      # Renovate would read a version comment as the tag and revert this, so
-      # renovate.json disables the package and a bump is a deliberate edit.
-      - uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1 # branch head 2024-09-11, TYRE-53
+      # Pinned to the v1 branch head: the v1 tag is a 2021 build that ignores
+      # skip_api_build.
+      - uses: Azure/static-web-apps-deploy@4d27395796ac319302594769cfe812bd207490b1
         with:
           azure_static_web_apps_api_token: ${{ steps.swa.outputs.key }}
           action: upload
@@ -393,8 +304,6 @@ jobs:
           skip_app_build: true
           skip_api_build: true
 
-      # TYRE-398's first post-deploy smoke tests: both origins, CORS and the
-      # refusal shape, as deployed (scripts/deploy-smoke.sh).
       - name: Smoke both origins
         run: |
           if [ ! -f scripts/deploy-smoke.sh ]; then
@@ -403,14 +312,6 @@ jobs:
           fi
           bash scripts/deploy-smoke.sh "$WEB_ORIGIN" "$API_ORIGIN" web/dist/staticwebapp.config.json
 
-      # Production's deploy demands these records (ADR-0017's 2026-10-19
-      # amendment, ADR-0028), so they are written only after the gate and the
-      # smoke pass, and only while staging's API still runs the image. A
-      # rollback dispatch writes none: a commit earns its records in its own
-      # run. Each is a carbon copy of the one image its tag ever names, so its
-      # digest is the image staging ran: tyre-api:<sha>-staging-passed for
-      # the API, tyre-migrate:<sha>-staging-passed for the migrations staging
-      # applied. Only staging's identity can push.
       - name: Record that staging passed these images
         if: inputs.target == 'staging' && inputs.image_sha == ''
         run: |

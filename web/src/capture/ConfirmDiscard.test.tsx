@@ -13,9 +13,6 @@ const props = {
 };
 
 describe("ConfirmDiscard", () => {
-  // ADR-0009: a discard is explicit, confirmed and NAMED: which vehicle and
-  // how many positions. Two taps on the recovery path, none on the clean one:
-  // the trigger is the only thing rendered until it is pressed.
   it("shows nothing but the trigger until it is pressed", () => {
     render(<ConfirmDiscard {...props} onConfirm={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Discard this inspection" })).toBeInTheDocument();
@@ -38,7 +35,6 @@ describe("ConfirmDiscard", () => {
     expectNothingForbiddenSpoken(container, /discard/i);
   });
 
-  // "Keep it" is the safe default and must be the way back, not a reload.
   it("closes without discarding when the driver keeps it", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

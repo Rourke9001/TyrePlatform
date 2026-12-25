@@ -1,7 +1,3 @@
--- A tenant planted as postgres at version 71, whose one inspection holds a
--- tyres_created count, so 000072's guard must refuse the drop (TYRE-286,
--- rule 3, scripts/provision-tenant.test.sh step 17). Step 17 deletes the
--- tenant once the refusal is proved.
 DO $$
 DECLARE
   m72 constant uuid := md5('m72')::uuid;
