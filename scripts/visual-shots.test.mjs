@@ -42,23 +42,32 @@ test('a page is new when the base has no route for it', () => {
 
 const FORMS = { phone: 390, desk: 1440 };
 const pictures = [];
+const address = { get: (file) => file };
 for (const [side, name, part] of [['before', 'units', 1], ['after', 'units', 1], ['after', 'units', 2], ['after', 'rigs', 1]])
   for (const form of ['phone', 'desk'])
     for (const theme of ['light', 'dark']) pictures.push({ side, name, theme, width: FORMS[form], file: pictureName(side, name, form, theme, part) });
 
 test('the page shows the report, then each shot with before beside after', () => {
-  const html = pageHtml('/a/2026-12-26-pipeline-TYRE-412', 'F1: <b> & "more"\nVISUAL: findings 1', pictures);
+  const html = pageHtml('/a/2026-12-26-pipeline-TYRE-412', 'F1: <b> & "more"\nVISUAL: findings 1', pictures, address);
   assert.match(html, /^<!DOCTYPE html>/);
   assert.match(html, /<title>TYRE-412: before and after<\/title>/);
   assert.match(html, /<pre>F1: &#60;b&#62; &#38; &#34;more&#34;\nVISUAL: findings 1<\/pre>/);
   const shown = [...html.matchAll(/src="([^"]+)"/g)].map(([, file]) => file);
   assert.equal(shown.length, pictures.length);
-  assert.deepEqual(shown.slice(3, 6), ['before-units-phone-dark.jpg', 'after-units-phone-dark.jpg', 'after-units-phone-dark-2.jpg']);
+  assert.deepEqual(shown.slice(3, 6), ['before-units-phone-dark.png', 'after-units-phone-dark.png', 'after-units-phone-dark-2.png']);
   assert.equal(html.match(/This page is new\./g).length, 4);
 });
 
+test('the page leaves out a before picture that is the same as after', () => {
+  const same = pictures.map((picture) => ({ ...picture, same: picture.side === 'after' && picture.name === 'units' && picture.theme === 'dark' }));
+  const html = pageHtml('/a/run', '', same, address);
+  assert.equal(html.match(/The same\./g).length, 2);
+  assert.doesNotMatch(html, /before-units-\w+-dark/);
+  assert.match(html, /before-units-phone-light/);
+});
+
 test('the page has no script, no link and nothing from outside', () => {
-  const html = pageHtml('/a/run', 'See https://github.com/someone/repo/pull/1 and https://example.test/a.', pictures);
+  const html = pageHtml('/a/run', 'See https://github.com/someone/repo/pull/1 and https://example.test/a.', pictures, address);
   assert.match(html, /<title>run: before and after<\/title>/);
   assert.doesNotMatch(html, /<script|<a |<link|https?:/i);
 });

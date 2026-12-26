@@ -11,6 +11,8 @@ PEOPLE = [
     ("sbmanager1", "Sandbox Depot Manager", "DEPOT_MANAGER"),
     ("sbtechnician1", "Sandbox Technician", "TECHNICIAN"),
 ]
+if sys.argv[1:] not in ([], ["small"]):
+    sys.exit("usage: gen_seed_volume.py [small]")
 SMALL = sys.argv[1:] == ["small"]
 RIGS, FORTNIGHTS, LEAST_START_MM = (4, 6, 5) if SMALL else (20, 52, 12)
 END = dt.date(2026, 9, 1)
@@ -312,6 +314,9 @@ if SMALL:
         f"SELECT app.receive_tyres(jsonb_build_object('quantity',4,'size_id',md5('sbvol-sz1')::uuid,'pattern_id',md5('sbvol-pt1')::uuid,'depot_id',{DEPOT},'new_tread_mm',{n1(NEW_TREAD_MM)}));"
     )
     L.append("SELECT app.evaluate_exceptions();")
+    L.append(
+        f"UPDATE app.app_user SET active = false WHERE tenant_id IS DISTINCT FROM '{T3}';"
+    )
 L.append("COMMIT;")
 open("006_seed_volume.sql", "w", encoding="utf-8", newline="\n").write(
     "\n".join(L) + "\n"

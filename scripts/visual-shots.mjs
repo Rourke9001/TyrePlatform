@@ -34,9 +34,7 @@ open(role, { phone })  a signed-in Playwright page for a "controller", "org admi
 shot(page, "name")     the screen 390 and 1440 wide, each in daylight and night shift. Wait first for what
                        you want to see. It is the whole page from the top, in up to ${PARTS} pictures, so filter
                        a long list first. With a dialog, sheet or drawer open, or the page scrolled, it is
-                       the window as it stands. In a whole page, a bar that stays in place is drawn where the
-                       first window has it. If one stays at the bottom, scroll to the end and take another:
-                       a page left at its end is at its end in each width.
+                       the window as it stands. A page left at its end is at its end in each width.
 side                   "before" or "after". Every name needs both. Where the base has no such step, take
                        its nearest screen under that name. Only a page that the base lacks needs no before.
 
@@ -267,7 +265,7 @@ async function takeWalk(walk, side, app, isNew, look) {
     return page;
   };
 
-  const take = async (page, name, { form, width }, theme) => {
+  const take = async (page, name, { form, width, height }, theme) => {
     const drawn = await page.evaluate(async () => {
       await document.fonts.ready;
       for (const motion of document.getAnimations()) if (motion.effect.getComputedTiming().endTime < Infinity) motion.finish();
@@ -276,16 +274,20 @@ async function takeWalk(walk, side, app, isNew, look) {
       const inside = new Set();
       let laidOver = false;
       for (const element of document.querySelectorAll('body *')) {
-        const { position, overflowX, textOverflow } = getComputedStyle(element);
+        const { position, overflowX, overflowY, textOverflow } = getComputedStyle(element);
         if (element.clientWidth < 2 || !element.checkVisibility({ visibilityProperty: true })) continue;
         laidOver ||= position === 'fixed';
-        if (overflowX === 'visible' || element.scrollWidth <= element.clientWidth) continue;
-        const how = textOverflow === 'ellipsis' ? 'shortened with dots' : /auto|scroll/.test(overflowX) ? 'scrolls sideways' : 'cut off';
-        inside.add(`${how}: ${element.classList.length ? `.${[...element.classList].join('.')}` : element.localName}`);
+        const tell = (how) => inside.add(`${how}: ${element.classList.length ? `.${[...element.classList].join('.')}` : element.localName}`);
+        const scrolls = /auto|scroll/;
+        if (overflowX !== 'visible' && element.scrollWidth > element.clientWidth)
+          tell(textOverflow === 'ellipsis' ? 'shortened with dots' : scrolls.test(overflowX) ? 'scrolls sideways' : 'cut off');
+        if (overflowY !== 'visible' && element.scrollHeight > element.clientHeight + 1) tell(scrolls.test(overflowY) ? 'scrolls down' : 'cut off below');
       }
       const whole = scrollY === 0 && !laidOver;
       return { whole, width: scrollWidth, height: whole ? scrollHeight : innerHeight, sideways: scrollWidth > clientWidth, inside: [...inside] };
     });
+    // As high as the page, so that a bar that stays at the bottom is at the bottom of the picture.
+    if (drawn.whole) await page.setViewportSize({ width, height: Math.min(drawn.height, PARTS * PART_HEIGHT) });
     for (let part = 1, y = 0; part <= PARTS && y < drawn.height; part++, y += PART_HEIGHT) {
       const file = pictureName(side, name, form, theme, part);
       if (taken.has(file)) throw new Error(`two shots have the name "${name}"`);
@@ -298,6 +300,7 @@ async function takeWalk(walk, side, app, isNew, look) {
       const words = [`${file}, ${drawn.whole ? 'the whole page' : 'the window'}`, ...(same ? ['same as before'] : []), ...(drawn.sideways ? ['the page scrolls sideways'] : [])];
       console.log([...words, ...drawn.inside, ...facts.errors.map((error) => `console error: ${error}`)].join('\n  '));
     }
+    await page.setViewportSize({ width, height });
     if (drawn.height > PARTS * PART_HEIGHT)
       console.log(`  the page is ${drawn.height} high, and only the first ${PARTS * PART_HEIGHT} were taken`);
   };

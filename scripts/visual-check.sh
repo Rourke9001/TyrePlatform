@@ -65,7 +65,7 @@ shots_facts='.pictures as $all
         | "alone \(.file)"))'
 
 fault() {
-  local look=${1%/shots.json} head=$2 facts sha before after base changed kind file report last looked=''
+  local look=${1%/shots.json} head=$2 facts sha before after base changed others kind file report last looked=''
   report=$look.md
   facts=$(jq -r "$shots_facts" "$1" 2>/dev/null | tr -d '\r') || { echo "shots.json cannot be read"; return; }
   read -r before after <<<"$facts"
@@ -75,7 +75,9 @@ fault() {
     git cat-file -e "$sha^{commit}" 2>/dev/null || { echo "it looked at $sha, which is not in this checkout"; return; }
   done
   base=$(merge_base "$after")
-  changed=$(screen_files "$base" "$before" | sed -n '/^web\//p')
+  changed=$(screen_files "$base" "$before")
+  others=$(screen_files "$before" "$after" | sed '/^web\//d')
+  [ -n "$others" ] || changed=$(sed -n '/^web\//p' <<<"$changed")
   [ -z "$changed" ] || { echo "its before side $before is not the screens that this branch began from: ${changed%%$'\n'*} differs"; return; }
   [ -n "$(screen_files "$before" "$after")" ] || { echo "its before side $before shows the same as its after side"; return; }
   changed=$(screen_files "$after" "$head")
