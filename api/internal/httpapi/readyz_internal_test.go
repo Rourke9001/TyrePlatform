@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -113,12 +114,13 @@ func concurrentReadyz(t *testing.T, result func(int32) error, check func(p *coun
 			wg.Go(func() { recs[i] = serveReadyz(context.Background(), h) })
 		}
 		synctest.Wait()
-		require.EqualValues(t, 1, p.calls.Load(), "requests that found a ping in flight must wait for it, not start their own")
-		for _, rec := range recs {
-			require.Nil(t, rec, "no request may answer before the ping does")
-		}
+		pingsInFlight, answeredEarly := p.calls.Load(), slices.Clone(recs)
 		close(p.release)
 		wg.Wait()
+		require.EqualValues(t, 1, pingsInFlight, "requests that found a ping in flight must wait for it, not start their own")
+		for _, rec := range answeredEarly {
+			require.Nil(t, rec, "no request may answer before the ping does")
+		}
 		check(p, recs)
 	})
 }

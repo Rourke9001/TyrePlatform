@@ -192,18 +192,22 @@ func TestTyreHistoryIsManageAssetsGated(t *testing.T) {
 	f := plantTyreHistory(t, ctx, admin)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	for _, who := range []struct {
-		name string
-		id   uuid.UUID
-	}{{"technician", f.Technician}, {"driver", f.Driver}} {
-		rec := get(t, h, historyPath(f.Tyre.String()), f.Tenant.String(), who.id.String())
-		require.Equal(t, http.StatusForbidden, rec.Code, "%s: %s", who.name, rec.Body.String())
-		require.Equal(t, "forbidden", decodeRefusal(t, rec.Body.Bytes()).Code, who.name)
+	for _, tt := range []struct {
+		name, user string
+		want       int
+		wantCode   string
+	}{
+		{"a technician", f.Technician.String(), http.StatusForbidden, "forbidden"},
+		{"a driver", f.Driver.String(), http.StatusForbidden, "forbidden"},
+		{"nobody signed in", "", http.StatusUnauthorized, "unauthorized"},
+		{"a depot manager of no depot", f.Manager.String(), http.StatusOK, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := get(t, h, historyPath(f.Tyre.String()), f.Tenant.String(), tt.user)
+			require.Equal(t, tt.want, rec.Code, rec.Body.String())
+			require.Equal(t, tt.wantCode, decodeRefusal(t, rec.Body.Bytes()).Code)
+		})
 	}
-	rec := get(t, h, historyPath(f.Tyre.String()), f.Tenant.String(), "")
-	require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
-	rec = get(t, h, historyPath(f.Tyre.String()), f.Tenant.String(), f.Manager.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
 func TestTyreHistoryRefusesAMalformedOrUnknownTyre(t *testing.T) {
@@ -212,21 +216,27 @@ func TestTyreHistoryRefusesAMalformedOrUnknownTyre(t *testing.T) {
 	f := plantTyreHistory(t, ctx, admin)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec := get(t, h, historyPath("not-a-uuid"), f.Tenant.String(), f.Controller.String())
-	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	require.Equal(t, "bad_request", decodeRefusal(t, rec.Body.Bytes()).Code)
-
-	rec = get(t, h, historyPath(uuid.NewString()), f.Tenant.String(), f.Controller.String())
-	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	ref := decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "not_found", ref.Code)
-	require.Equal(t, "no such tyre in this fleet", ref.Message)
-
 	otherTenant, _ := plantTenant(t, ctx, admin, "tyre-history-other")
 	otherController := plantUser(t, ctx, admin, otherTenant, auth.RoleController)
-	rec = get(t, h, historyPath(f.Tyre.String()), otherTenant.String(), otherController.String())
-	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	require.Equal(t, "no such tyre in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
+	noSuchTyre := refusalBody{Code: "not_found", Message: "no such tyre in this fleet"}
+
+	for _, tt := range []struct {
+		name, tyre   string
+		tenant, user uuid.UUID
+		want         int
+		wantBody     refusalBody
+	}{
+		{"an id that is not a uuid", "not-a-uuid", f.Tenant, f.Controller, http.StatusBadRequest,
+			refusalBody{Code: "bad_request", Message: "malformed id in path"}},
+		{"a tyre that does not exist", uuid.NewString(), f.Tenant, f.Controller, http.StatusNotFound, noSuchTyre},
+		{"another tenant's tyre", f.Tyre.String(), otherTenant, otherController, http.StatusNotFound, noSuchTyre},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := get(t, h, historyPath(tt.tyre), tt.tenant.String(), tt.user.String())
+			require.Equal(t, tt.want, rec.Code, rec.Body.String())
+			require.Equal(t, tt.wantBody, decodeRefusal(t, rec.Body.Bytes()))
+		})
+	}
 }
 
 func TestTyreHistoryRelaysThePlantedRecordNewestFirst(t *testing.T) {
@@ -316,7 +326,7 @@ func TestTyreHistoryOfATyreWithNothingRecorded(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `"entries":[]`)
 }
 
-func TestTyreHistoryRelaysATransfer(t *testing.T) {
+func TestTyreHistoryReadsATransferFromItsOriginToItsDestination(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "tyre-history-transfer")
@@ -349,7 +359,7 @@ func TestTyreHistoryRelaysATransfer(t *testing.T) {
 	require.Equal(t, ptr("Hist B"), e.DepotName)
 	require.Equal(t, ptr("Hist A"), e.FromDepotName)
 	require.Equal(t, ptr("moved on the bakkie"), e.BackdateReason)
-	require.Nil(t, e.Reason)
+	require.Nil(t, e.Reason, "a back-date reason is not the movement's own reason")
 	require.Equal(t, ptr(name), e.RecordedBy)
 	require.True(t, strings.HasSuffix(e.OccurredAt, "Z"), "occurredAt %s is not UTC", e.OccurredAt)
 }

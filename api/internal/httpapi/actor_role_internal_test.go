@@ -5,7 +5,6 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"os"
 	"strings"
 	"testing"
 
@@ -16,7 +15,7 @@ import (
 // put in an error, never read to decide.
 var typesWithARoleOfTheirOwn = map[string]bool{"createUserRequest": true, "userJSON": true}
 
-func actorRoleReads(t *testing.T, name string, src any) []string {
+func actorRoleReads(t *testing.T, name, src string) []string {
 	t.Helper()
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
@@ -88,12 +87,8 @@ func sentOrReported(stack []ast.Node) bool {
 }
 
 func TestNoHandlerDecidesByTheActorsRole(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
-	for _, e := range entries {
-		if name := e.Name(); strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
-			require.Empty(t, actorRoleReads(t, name, nil), "ask requireCapability or a.Can, never the role")
-		}
+	for file, src := range packageSources(t) {
+		require.Empty(t, actorRoleReads(t, file, src), "ask requireCapability or a.Can, never the role")
 	}
 }
 

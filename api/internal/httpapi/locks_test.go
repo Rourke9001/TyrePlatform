@@ -85,11 +85,18 @@ func runWhileWriterHolds(t *testing.T, ctx context.Context, s *store.Store, admi
 	}
 
 	go func() { secondDone <- race.second() }()
-	awaitWaiterOn(t, ctx, admin, holder)
-	select {
-	case err := <-secondDone:
-		t.Fatalf("the second writer finished while the first was uncommitted: %v", err)
-	default:
+	timeout := time.After(10 * time.Second)
+	for queued := false; !queued; {
+		select {
+		case err := <-secondDone:
+			t.Fatalf("the second writer finished while the first was uncommitted: %v", err)
+		case <-timeout:
+			t.Fatal("the second writer neither finished nor waited for the held lock")
+		case <-time.After(20 * time.Millisecond):
+			var err error
+			queued, err = blocksAnother(ctx, admin, holder)
+			require.NoError(t, err)
+		}
 	}
 	free()
 	require.NoError(t, <-firstDone)

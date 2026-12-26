@@ -12,7 +12,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -310,20 +309,15 @@ func TestNoMessageNamesARequirement(t *testing.T) {
 	require.Regexp(t, idInASentence, "remove it first (D14)")
 	require.NotRegexp(t, idInASentence, "w.warning_code = 'FR-INS-063'")
 
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
 	read := 0
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(token.NewFileSet(), entry.Name(), nil, 0)
+	for name, src := range packageSources(t) {
+		file, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
 		require.NoError(t, err)
 		ast.Inspect(file, func(n ast.Node) bool {
 			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
 				text, err := strconv.Unquote(lit.Value)
 				require.NoError(t, err)
-				require.NotRegexp(t, idInASentence, text, entry.Name())
+				require.NotRegexp(t, idInASentence, text, name)
 				read++
 			}
 			return true
@@ -652,16 +646,10 @@ func codeConstantValues(t *testing.T, f *ast.File) map[string]bool {
 
 func discoverGoCodeConstants(t *testing.T) map[string]bool {
 	t.Helper()
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
 	fset := token.NewFileSet()
 	values := map[string]bool{}
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, name, nil, 0)
+	for name, src := range packageSources(t) {
+		f, err := parser.ParseFile(fset, name, src, 0)
 		require.NoError(t, err)
 		maps.Copy(values, codeConstantValues(t, f))
 	}

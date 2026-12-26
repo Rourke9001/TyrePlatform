@@ -23,6 +23,7 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 		{"healthz, no actor needed", "/healthz", http.StatusOK},
 		{"readyz, no actor needed", "/readyz", http.StatusOK},
 		{"an unauthenticated request", "/api/me", http.StatusUnauthorized},
+		{"an unmatched route under /api, nobody signed in", "/api/no-such-route", http.StatusUnauthorized},
 		{"an unmatched route outside /api", "/no-such-route", http.StatusNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
