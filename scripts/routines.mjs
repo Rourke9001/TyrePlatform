@@ -363,7 +363,7 @@ function main([command, ...args]) {
     const problems = check(files, head);
     if (problems.length) {
       console.error(problems.join('\n'));
-      console.error('Change the file, then write its migration with make db-migration N=short_name. db/CLAUDE.md, A migration.');
+      console.error('The file is where a function or view is changed. Edit it, run make db-reset, then make db-migration N=short_name, which writes the migration.');
       return 1;
     }
     console.log(`${Object.keys(files).length} files in db/routines match the database at migration ${head}`);
