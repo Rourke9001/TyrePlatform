@@ -56,7 +56,10 @@ export function gateFor(input: {
   const linked = openForUnit(tasks, linkTaskId, unit);
   if (linked !== undefined) return { kind: "start", task: linked };
   const mine = tasks.filter((t) => t.captureVehicleId === unit || t.vehicleId === unit);
-  if (mine.length === 0) return { kind: "nothing-due" };
+  if (mine.length === 0) {
+    const moved = tasks.find((t) => t.id === linkTaskId);
+    return moved === undefined ? { kind: "nothing-due" } : { kind: "forward", task: moved };
+  }
   if (mine.length > 1) {
     return { kind: "pick", tasks: [...mine].sort(byDueAt) };
   }

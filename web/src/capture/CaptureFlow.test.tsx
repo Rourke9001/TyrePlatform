@@ -2520,6 +2520,21 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
+  it("goes on to the trailer's own Start once the motive is done and only the trailer is due", async () => {
+    const client = testQueryClient();
+    const alone: CaptureContext = { ...trailer, combination: null };
+    stubApi(201, [rigMotive, alone], null, [k3]);
+    renderRouted("/capture/v1?taskId=k3", client);
+    await startButton();
+
+    stubApi(201, [alone], null, [{ ...k3, captureVehicleId: "v2" }]);
+    await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
+
+    expect(await screen.findByText("REPLACE /capture/v2?taskId=k3")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "BAC711TR" })).toBeInTheDocument();
+    expect(screen.queryByText(NOTHING_DUE)).toBeNull();
+  });
+
   it("a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
     const user = newUser();
     const client = testQueryClient();

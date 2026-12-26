@@ -115,8 +115,15 @@ describe("gateFor", () => {
     expect(gateFor({ unit: "v1", linkTaskId: null, draft: null, tasks: [] })).toEqual({
       kind: "nothing-due",
     });
-    expect(gateFor({ unit: "v1", linkTaskId: "k9", draft: null, tasks: [k9] })).toEqual({
+    expect(gateFor({ unit: "v1", linkTaskId: "gone", draft: null, tasks: [k9] })).toEqual({
       kind: "nothing-due",
+    });
+  });
+
+  it("a link task that is now captured on another vehicle forwards there, with nothing due here", () => {
+    expect(gateFor({ unit: "v1", linkTaskId: "k9", draft: null, tasks: [k9] })).toEqual({
+      kind: "forward",
+      task: k9,
     });
   });
 
