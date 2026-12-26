@@ -255,10 +255,14 @@ else
 endif
 
 .PHONY: api-run
-api-run: ## Run the API locally on :8080 (needs db-up and a .env file)
+api-run: $(CLOUD_API_PRE) ## Run the API locally on :8080 (needs db-up and, outside a cloud session, a .env file)
 	echo "ALTER ROLE app_login PASSWORD 'dev';" | $(ROLE_LOCK) $(PSQL_SUPER) -q
+ifeq ($(CLOUD_SWITCH),)
 	$(GO_RUN) --network tyreplatform_default --env-file .env -e DATABASE_URL="$(API_DATABASE_URL)" -p 8080:8080 \
 	  $(GO_IMAGE) go run -tags devheader ./cmd/api
+else
+	cd api && DATABASE_URL="$$TEST_DATABASE_URL" APP_DEV_TENANT_HEADER=1 go run -tags devheader ./cmd/api
+endif
 
 VISUAL_API = go build -tags devheader -o /tmp/visual-api ./cmd/api && { /tmp/visual-api & cat >/dev/null; kill $$!; }
 
@@ -328,11 +332,7 @@ web-test: ## Frontend tests
 
 .PHONY: web-production
 web-production: ## Test the production bundle in Chromium, under its CSP and config.json
-ifeq ($(CLOUD_SWITCH),)
 	cd web && npx playwright install chromium && npm run e2e:production
-else
-	@echo "$(call cloud_skip,web-production,the cloud's network does not allow Playwright's Chromium download,Browser smoke,Production bundle under its CSP)"
-endif
 
 .PHONY: deploy-gate-test
 deploy-gate-test: ## Test the deploy gate, with stub az and curl
@@ -495,7 +495,7 @@ py-tools-check:
 ifneq ($(CLOUD_SWITCH),)
 .PHONY: cloud-mode
 cloud-mode:
-	@echo "Cloud mode ($(CLOUD_SWITCH)): the gates that need Docker or a browser download are skipped and named, and the PR's CI runs them."
+	@echo "Cloud mode ($(CLOUD_SWITCH)): the gates that need Docker are skipped and named, and the PR's CI runs them."
 	@bash scripts/cloud-preflight.sh go
 
 .PHONY: cloud-env-check
