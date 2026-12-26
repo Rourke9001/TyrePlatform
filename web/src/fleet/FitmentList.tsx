@@ -10,7 +10,7 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { PageHeader } from "../ui/PageHeader";
 import { TableScroll } from "../ui/DataTable";
-import { byNaturalCode } from "./unit/naturalOrder";
+import { byNaturalCode } from "../format/naturalOrder";
 import { openFitmentsKey } from "./unit/queryKeys";
 import "./fleet.css";
 

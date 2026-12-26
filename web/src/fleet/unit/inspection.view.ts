@@ -8,7 +8,7 @@ import type {
 import { diagramSide, TREAD_POSITIONS, type DiagramSide } from "../../domain/side";
 import { pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
-import { byNaturalCode } from "./naturalOrder";
+import { byNaturalCode } from "../../format/naturalOrder";
 
 export function odometerCell(row: UnitInspection, distanceUnit: string): string {
   const refused = row.odometerOnRecord === false ? " (not on the odometer record)" : "";

@@ -22,7 +22,6 @@ import { TableScroll } from "../ui/DataTable";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
 import { priceMisshapen, priceShapeError, treadMisshapen, TREAD_SHAPE_ERROR } from "./figureShapes";
 import { RefusalAlert } from "./RefusalAlert";
-import { byNaturalCode } from "./unit/naturalOrder";
 import { retreadJobsKey, tyreCatalogueKey, tyresKey } from "./unit/queryKeys";
 import { useFormMutation } from "./useFormMutation";
 import "./fleet.css";
@@ -287,9 +286,7 @@ export function RetreadQueue() {
     queryFn: fetchTyreCatalogue,
   });
   const patterns = catalogue.data
-    ? catalogue.data.patterns
-        .filter((p) => p.appliesTo !== "NEW")
-        .sort((a, b) => byNaturalCode(a.name, b.name))
+    ? catalogue.data.patterns.filter((p) => p.appliesTo !== "NEW")
     : null;
 
   return (

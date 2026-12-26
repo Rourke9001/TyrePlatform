@@ -24,7 +24,7 @@ import { Select } from "../../ui/Select";
 import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
 import { NominateControl } from "./NominateControl";
-import { byNaturalCode } from "./naturalOrder";
+import { byNaturalCode } from "../../format/naturalOrder";
 import {
   driversKey,
   rigsKey,

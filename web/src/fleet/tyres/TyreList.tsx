@@ -30,7 +30,7 @@ import { RefreshIcon } from "../../ui/icons/Refresh";
 import { PageHeader } from "../../ui/PageHeader";
 import { TextInput } from "../../ui/TextInput";
 import { TableScroll } from "../../ui/DataTable";
-import { byNaturalCode } from "../unit/naturalOrder";
+import { byNaturalCode } from "../../format/naturalOrder";
 import { tyresKey } from "../unit/queryKeys";
 import { CostForm } from "./CostForm";
 import { DispatchForm } from "./DispatchForm";

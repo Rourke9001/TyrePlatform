@@ -1,3 +1,4 @@
+import { byNaturalCode } from "../format/naturalOrder";
 import { apiGet } from "./client";
 
 type PatternUse = "NEW" | "RETREAD" | "BOTH";
@@ -28,6 +29,18 @@ export interface TyreCatalogue {
   patterns: TyrePattern[];
 }
 
-export function fetchTyreCatalogue(): Promise<TyreCatalogue> {
-  return apiGet<TyreCatalogue>("/api/tyre-catalogue");
+function byName(a: { name: string }, b: { name: string }): number {
+  return byNaturalCode(a.name, b.name);
+}
+
+export function inNaturalOrder(catalogue: TyreCatalogue): TyreCatalogue {
+  return {
+    sizes: [...catalogue.sizes].sort(byName),
+    brands: [...catalogue.brands].sort(byName),
+    patterns: [...catalogue.patterns].sort(byName),
+  };
+}
+
+export async function fetchTyreCatalogue(): Promise<TyreCatalogue> {
+  return inNaturalOrder(await apiGet<TyreCatalogue>("/api/tyre-catalogue"));
 }

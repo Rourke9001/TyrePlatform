@@ -19,7 +19,7 @@ import { Select } from "../ui/Select";
 import { TextInput } from "../ui/TextInput";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
 import { priceMisshapen, priceShapeError, treadMisshapen, TREAD_SHAPE_ERROR } from "./figureShapes";
-import { byNaturalCode } from "./unit/naturalOrder";
+import { byNaturalCode } from "../format/naturalOrder";
 import { depotsKey, priceEstimateKey, tyreCatalogueKey } from "./unit/queryKeys";
 import "./fleet.css";
 
@@ -32,8 +32,7 @@ const RECEIVE_WORDING: RefusalWording = {
 function newTyrePatterns(catalogue: TyreCatalogue, brandId: string): TyrePattern[] {
   return catalogue.patterns
     .filter((p) => p.appliesTo !== "RETREAD")
-    .filter((p) => brandId === "" || p.brandId === null || p.brandId === brandId)
-    .sort((a, b) => byNaturalCode(a.name, b.name));
+    .filter((p) => brandId === "" || p.brandId === null || p.brandId === brandId);
 }
 
 export function ReceiveTyre() {
@@ -104,8 +103,8 @@ export function ReceiveTyre() {
   // TanStack Query keeps data but drops isSuccess when a background refetch
   // fails, so this reads data and the pickers stay.
   const loaded = catalogue.data ?? null;
-  const sizes = loaded ? [...loaded.sizes].sort((a, b) => byNaturalCode(a.name, b.name)) : [];
-  const brands = loaded ? [...loaded.brands].sort((a, b) => byNaturalCode(a.name, b.name)) : [];
+  const sizes = loaded?.sizes ?? [];
+  const brands = loaded?.brands ?? [];
   const patterns = loaded ? newTyrePatterns(loaded, brandId) : [];
   const ready = loaded !== null && sizes.length > 0 && newTyrePatterns(loaded, "").length > 0;
 

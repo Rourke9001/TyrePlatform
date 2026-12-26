@@ -181,6 +181,30 @@ describe("fleet settings", () => {
     expect(dunlop).toHaveTextContent("01 Jun 2026");
   });
 
+  it("lists each part of the catalogue in natural order", async () => {
+    const entry = (name: string) => ({ id: name, name, platformCatalogueId: null });
+    const pattern = (name: string) => ({
+      ...entry(name),
+      brandId: null,
+      appliesTo: "NEW" as const,
+    });
+    stub({
+      ...bare(),
+      catalogue: {
+        sizes: [entry("1200R20"), entry("315/80R22.5"), entry("295/80R22.5")],
+        brands: [entry("Sava"), entry("Dunlop")],
+        patterns: [pattern("SP10"), pattern("SP2")],
+      },
+    });
+    renderScreen();
+    const catalogue = await section("Catalogue");
+    expect(
+      within(catalogue)
+        .getAllByRole("rowheader")
+        .map((name) => name.textContent),
+    ).toEqual(["295/80R22.5", "315/80R22.5", "1200R20", "Dunlop", "Sava", "SP2", "SP10"]);
+  });
+
   it("marks each catalogue entry's lineage", async () => {
     stub({
       ...bare(),

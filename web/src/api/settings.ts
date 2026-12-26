@@ -1,4 +1,4 @@
-import type { TyreCatalogue } from "./catalogue";
+import { inNaturalOrder, type TyreCatalogue } from "./catalogue";
 import { apiGet } from "./client";
 import type { Money } from "./money";
 
@@ -49,6 +49,7 @@ interface FleetSettingsPhotos {
   maxPerPosition: number | null;
 }
 
-export function fetchFleetSettings(): Promise<FleetSettingsBody> {
-  return apiGet<FleetSettingsBody>("/api/fleet-settings");
+export async function fetchFleetSettings(): Promise<FleetSettingsBody> {
+  const body = await apiGet<FleetSettingsBody>("/api/fleet-settings");
+  return { ...body, catalogue: inNaturalOrder(body.catalogue) };
 }
