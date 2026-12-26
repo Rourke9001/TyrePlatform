@@ -235,7 +235,7 @@ async function startApp(side, sha, name) {
   return app;
 }
 
-async function takeWalk(walk, side, app, isNew) {
+async function takeWalk(walk, side, app, isNew, look) {
   const { chromium, devices } = playwright();
   const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
   undo.push(() => browser.close());
@@ -281,9 +281,11 @@ async function takeWalk(walk, side, app, isNew) {
       if (taken.has(file)) throw new Error(`two shots have the name "${name}"`);
       const clip = { x: 0, y, width: drawn.width, height: Math.min(PART_HEIGHT, drawn.height - y) };
       const png = await page.screenshot({ fullPage: true, clip, animations: 'disabled', scale: 'css' });
-      const facts = { file, side, name, width, theme, new: isNew(page), sideways: drawn.sideways, errors: errors.get(page)?.splice(0) ?? [] };
+      const twin = join(look, file.replace(/^after/, 'before'));
+      const same = side === 'after' && existsSync(twin) && png.equals(readFileSync(twin));
+      const facts = { file, side, name, width, theme, new: isNew(page), same, sideways: drawn.sideways, errors: errors.get(page)?.splice(0) ?? [] };
       taken.set(file, { png, facts });
-      const words = [file, ...(facts.sideways ? ['scrolls sideways'] : []), ...facts.errors.map((error) => `console error: ${error}`)];
+      const words = [file, ...(same ? ['same as before'] : []), ...(facts.sideways ? ['scrolls sideways'] : []), ...facts.errors.map((error) => `console error: ${error}`)];
       console.log(words.join('\n  '));
     }
     if (drawn.height > PARTS * PART_HEIGHT)
@@ -341,7 +343,7 @@ async function takeSide(side, runFolder, id, walkFile, from) {
   for (const file of readdirSync(look)) if (stale.test(file)) rmSync(join(look, file));
 
   const app = await startApp(side, sha, name);
-  const taken = await takeWalk(walk, side, app, (page) => lacksRoute(routes, new URL(page.url()).pathname));
+  const taken = await takeWalk(walk, side, app, (page) => lacksRoute(routes, new URL(page.url()).pathname), look);
   if (side === 'after' && lastCommit() !== sha) throw new Error('the checkout moved to another commit during the walk');
   for (const { png, facts } of taken) writeFileSync(join(look, facts.file), png);
   save({ [side]: sha, pictures: [...kept, ...taken.map(({ facts }) => facts)] });
