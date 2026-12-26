@@ -15,7 +15,6 @@ const config: CaptureConfig = {
   treadReadingCount: 3,
   treadGranularityMm: 1.0,
   widthSpreadWarnMm: 4,
-  odometerMaxDailyKm: 1600,
   wearRateAlertMultiple: 3,
   removalThresholdMm: 4.0,
   captureSpares: true,
@@ -106,7 +105,7 @@ describe("positionWarnings", () => {
   });
 
   it("warns at the configured spread at tenths", () => {
-    const tenths = { ...config, treadGranularityMm: 0.1 };
+    const tenths: CaptureConfig = { ...config, treadGranularityMm: 0.1 };
     const w = positionWarnings({ treads: [4.6, 0.6, 2], pressureKpa: 800 }, steer, tenths, metric);
     expect(w.find((x) => x.code === "FR-INS-041")?.enteredValue).toBe("4");
   });

@@ -13,6 +13,7 @@ import {
   type DraftPosition,
 } from "./draft";
 import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
+import type { CaptureConfig } from "./captureContext";
 import {
   addPhoto,
   discardDraft,
@@ -261,11 +262,10 @@ describe("discarding a draft another window has replaced", () => {
 });
 
 describe("photoSettings", () => {
-  const base = {
+  const base: CaptureConfig = {
     treadReadingCount: 3,
     treadGranularityMm: 1,
     widthSpreadWarnMm: 4,
-    odometerMaxDailyKm: 1600,
     wearRateAlertMultiple: 3,
     removalThresholdMm: 4,
     captureSpares: true,
@@ -302,9 +302,7 @@ describe("photoSettings", () => {
       "photoMaxDimensionPx",
       "photoJpegQualityPct",
     ] as const) {
-      const partial: Record<string, unknown> = { ...base, ...all };
-      delete partial[k];
-      expect(photoSettings(partial as typeof base), k).toBeNull();
+      expect(photoSettings({ ...base, ...all, [k]: undefined }), k).toBeNull();
     }
   });
 });

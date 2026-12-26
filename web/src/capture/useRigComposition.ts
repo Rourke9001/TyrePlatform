@@ -4,7 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import { useActor } from "../auth/actorContext";
 import type { CaptureContext } from "./captureContext";
-import { captureContextQuery } from "./captureContext";
+import { captureContextQuery, draftContextQuery } from "./captureContext";
 
 export function useRigComposition(
   motive: CaptureContext | undefined,
@@ -35,7 +35,7 @@ export function useRigComposition(
   const client = useQueryClient();
   const timeZone = useActor()?.timezone ?? "UTC";
   const memberQueries = useQueries({
-    queries: memberIds.map((id) => captureContextQuery(id, startedAt, client, timeZone)),
+    queries: memberIds.map((id) => captureContextQuery(client, id, timeZone, startedAt)),
   });
 
   function take(base: ReadonlyMap<string, CaptureContext> | null) {
@@ -58,12 +58,12 @@ export function useRigComposition(
     for (const [id, ctx] of units) {
       void client
         .ensureQueryData({
-          ...captureContextQuery(id, draftStartedAt, client, timeZone),
+          ...draftContextQuery(client, id, draftStartedAt),
           initialData: ctx,
         })
         .catch(() => undefined);
     }
-  }, [units, draftStartedAt, client, timeZone]);
+  }, [units, draftStartedAt, client]);
 
   const loaded = memberIds
     .map((id, i) => units?.get(id) ?? memberQueries[i].data)

@@ -8,7 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { ActorContext } from "../auth/actorContext";
 import { CaptureFlow } from "../capture/CaptureFlow";
-import { captureContextQuery, type CaptureContext } from "../capture/captureContext";
+import {
+  captureContextKey,
+  draftContextQuery,
+  type CaptureContext,
+} from "../capture/captureContext";
 import { DriverHome } from "../driver/DriverHome";
 import { myTasksQuery, myTripQuery } from "../driver/driver.data";
 import { clearDraft, db, loadDraft, startDraft } from "../capture/draft";
@@ -282,7 +286,7 @@ const readsOf = (api: ReturnType<typeof serveReads>) =>
   api.mock.calls.map(([input]) => requestedUrl(input));
 
 const throwingContext = { ...captureContext(), positions: null } as unknown as CaptureContext;
-const atNow = captureContextQuery("v1").queryKey;
+const atNow = captureContextKey("v1");
 const vehicle = "/api/capture/vehicles/v1";
 
 function cachedThrowing(): QueryClient {
@@ -413,7 +417,7 @@ describe("the second failure in a row (TYRE-340)", () => {
     const startedAt = new Date(Date.now() - 3_600_000).toISOString();
     await seedDraft({ startedAt });
     const client = testQueryClient();
-    const windowed = captureContextQuery("v1", startedAt, client, "Africa/Johannesburg");
+    const windowed = draftContextQuery(client, "v1", startedAt);
     await client.ensureQueryData({ ...windowed, initialData: throwingContext });
     expect(client.getQueryState(windowed.queryKey)?.dataUpdateCount).toBe(0);
     const api = serveReads({ [vehicle]: captureContext() });
@@ -503,7 +507,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
       warnings: [],
     });
     const client = testQueryClient();
-    client.setQueryData(captureContextQuery("v1", startedAt).queryKey, throwingContext);
+    client.setQueryData(captureContextKey("v1", startedAt), throwingContext);
     renderAt("/capture/v1", capturePage(), { client });
     await tryAgain(user);
 
@@ -518,7 +522,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     const startedAt = new Date(Date.now() - 3_600_000).toISOString();
     await seedDraft({ startedAt, patch: { fleetNumber: null } });
     const client = testQueryClient();
-    client.setQueryData(captureContextQuery("v1", startedAt).queryKey, throwingContext);
+    client.setQueryData(captureContextKey("v1", startedAt), throwingContext);
     renderAt("/capture/v1", capturePage(), { client });
     await tryAgain(user);
 

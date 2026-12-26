@@ -45,7 +45,6 @@ const context: CaptureContext = {
     treadReadingCount: 3,
     treadGranularityMm: 1.0,
     widthSpreadWarnMm: 4,
-    odometerMaxDailyKm: 1600,
     wearRateAlertMultiple: 3,
     removalThresholdMm: 4,
     captureSpares: true,

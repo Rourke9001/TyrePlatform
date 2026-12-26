@@ -4,7 +4,7 @@ import { useLocation, useMatch } from "react-router";
 
 import { bounded } from "../api/deadline";
 import { useActor } from "../auth/actorContext";
-import { refreshCaptureContexts } from "../capture/captureContext";
+import { refetchLoadedCaptureContexts } from "../capture/captureContext";
 import { ErrorDiscard } from "../capture/ErrorDiscard";
 import { useStorageFaults, type StorageFaults } from "../capture/storageFaults";
 import { refreshDriverHome } from "../driver/driver.data";
@@ -143,7 +143,9 @@ export function RouteErrorBoundary({
   const client = useQueryClient();
   const timeZone = useActor()?.timezone ?? "UTC";
   const refresh = () =>
-    route === "capture" ? refreshCaptureContexts(client, timeZone) : refreshDriverHome(client);
+    route === "capture"
+      ? refetchLoadedCaptureContexts(client, timeZone)
+      : refreshDriverHome(client);
   return (
     <Boundary resetKey={key} route={route} storage={storage} refresh={refresh} reload={reload}>
       {children}

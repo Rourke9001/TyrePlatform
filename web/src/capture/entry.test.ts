@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { applyKey, newEntryState } from "./entry";
-import type { EntryState } from "./entry";
+import type { EntryOptions, EntryState } from "./entry";
 
-const whole = { treadReadingCount: 3, granularityMm: 1.0 };
-const tenths = { treadReadingCount: 3, granularityMm: 0.1 };
-const halves = { treadReadingCount: 3, granularityMm: 0.5 };
+const whole: EntryOptions = { treadReadingCount: 3, granularityMm: 1.0 };
+const tenths: EntryOptions = { treadReadingCount: 3, granularityMm: 0.1 };
+const halves: EntryOptions = { treadReadingCount: 3, granularityMm: 0.5 };
 
-function type(start: EntryState, digits: string, opts: typeof whole) {
+function type(start: EntryState, digits: string, opts: EntryOptions) {
   return digits.split("").reduce(
     (acc, d) => {
       const r = applyKey(acc.state, { type: "digit", digit: d }, opts);
@@ -260,7 +260,7 @@ describe("applyKey at other granularities (FR-CFG-027)", () => {
 });
 
 describe("the half key straight after the keypad moves on", () => {
-  const thirteenThenNext = (opts: typeof whole) =>
+  const thirteenThenNext = (opts: EntryOptions) =>
     applyKey(type(newEntryState(3), "13", opts).state, { type: "next" }, opts).state;
 
   it("adds the half to the cell it left", () => {

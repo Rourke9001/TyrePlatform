@@ -7,7 +7,12 @@ import { ApiError } from "../api/apiError";
 import { ActorContext } from "../auth/actorContext";
 import { me, testQueryClient } from "../test/fixtures";
 import type { CaptureContext } from "./captureContext";
-import { captureContextQuery, fetchCaptureContext, useCaptureContext } from "./captureContext";
+import {
+  captureContextKey,
+  currentContextQuery,
+  fetchCaptureContext,
+  useCaptureContext,
+} from "./captureContext";
 import { useRigComposition } from "./useRigComposition";
 
 const body: CaptureContext = {
@@ -46,7 +51,6 @@ const body: CaptureContext = {
     treadReadingCount: 3,
     treadGranularityMm: 1.0,
     widthSpreadWarnMm: 4,
-    odometerMaxDailyKm: 1600,
     wearRateAlertMultiple: 3,
     removalThresholdMm: 4.0,
     captureSpares: true,
@@ -106,6 +110,22 @@ describe("fetchCaptureContext", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
+  it.each([0.25, 2, null])(
+    "fails the read when the tread step is %s",
+    async (treadGranularityMm) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() =>
+          Promise.resolve(
+            Response.json({ ...body, config: { ...body.config, treadGranularityMm } }),
+          ),
+        ),
+      );
+
+      await expect(fetchCaptureContext(body.vehicleId)).rejects.toThrow(/tread step/);
+    },
+  );
+
   it("surfaces a refusal without guessing why", async () => {
     vi.stubGlobal(
       "fetch",
@@ -121,17 +141,17 @@ describe("fetchCaptureContext", () => {
   });
 });
 
-describe("captureContextQuery key", () => {
+describe("captureContextKey", () => {
   it("differs with and without a startedAt, and only then", () => {
-    const atNow = captureContextQuery("v1").queryKey;
-    expect(captureContextQuery("v1", undefined).queryKey).toEqual(atNow);
-    expect(captureContextQuery("v1", "2026-10-22T06:00:00.000Z").queryKey).not.toEqual(atNow);
+    const atNow = captureContextKey("v1");
+    expect(captureContextKey("v1", undefined)).toEqual(atNow);
+    expect(captureContextKey("v1", "2026-10-22T06:00:00.000Z")).not.toEqual(atNow);
   });
 });
 
-describe("captureContextQuery retry", () => {
+describe("currentContextQuery retry", () => {
   it("does not retry a 401 or a 403 but retries a network failure", () => {
-    const { retry } = captureContextQuery("v1");
+    const { retry } = currentContextQuery(testQueryClient(), "v1", "UTC");
     expect(retry(0, new ApiError(401, "x"))).toBe(false);
     expect(retry(0, new ApiError(403, "x"))).toBe(false);
     expect(retry(0, new TypeError("Failed to fetch"))).toBe(true);
@@ -139,7 +159,7 @@ describe("captureContextQuery retry", () => {
   });
 
   it("does not retry the latched store's 503 but retries any other 503", () => {
-    const { retry } = captureContextQuery("v1");
+    const { retry } = currentContextQuery(testQueryClient(), "v1", "UTC");
     expect(retry(0, new ApiError(503, "x", "auth_unavailable"))).toBe(false);
     expect(retry(0, new ApiError(503, "x"))).toBe(true);
   });
@@ -165,7 +185,7 @@ describe("useCaptureContext's cache", () => {
     const { client } = await mount();
     const query = client
       .getQueryCache()
-      .find({ queryKey: captureContextQuery(body.vehicleId).queryKey, exact: true });
+      .find({ queryKey: captureContextKey(body.vehicleId), exact: true });
     expect(query?.options.gcTime).toBe(Infinity);
   });
 
@@ -232,8 +252,7 @@ describe("useCaptureContext's cache", () => {
           ),
       },
     );
-    const cached = (id: string) =>
-      client.getQueryCache().find({ queryKey: captureContextQuery(id).queryKey });
+    const cached = (id: string) => client.getQueryCache().find({ queryKey: captureContextKey(id) });
     await waitFor(() => expect(cached("v2")?.state.status).toBe("success"));
 
     vi.setSystemTime(new Date("2026-08-28T09:59:00Z"));

@@ -608,7 +608,6 @@ export function captureContext(overrides: Partial<CaptureContext> = {}): Capture
       treadReadingCount: 3,
       treadGranularityMm: 1.0,
       widthSpreadWarnMm: 4,
-      odometerMaxDailyKm: 1600,
       wearRateAlertMultiple: 3,
       removalThresholdMm: 4,
       captureSpares: true,

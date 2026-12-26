@@ -27,7 +27,7 @@ import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
 import { CaptureRoute } from "../routes";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
-import { captureContextQuery } from "./captureContext";
+import { captureContextKey } from "./captureContext";
 import {
   cellKey,
   clearDraft,
@@ -994,6 +994,19 @@ describe("a vehicle that does not load", () => {
     expect(screen.getByRole("link", { name: "My inspections" })).toHaveAttribute("href", "/my");
   });
 
+  it("offers no Start on a tread step the keypad does not have", async () => {
+    const fetch = vi.fn(() =>
+      Promise.resolve(
+        respond(200, { ...context, config: { ...context.config, treadGranularityMm: 0.25 } }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    renderFlow();
+
+    expect(await screen.findByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
+  });
+
   it("says why a rig member's 403 refuses it, not signal", async () => {
     answer(403, "forbidden", rigMotive);
     renderFlow();
@@ -1097,7 +1110,7 @@ const cachedAt = (
 ) => {
   const client = testQueryClient();
   for (const u of units) {
-    client.setQueryData(captureContextQuery(u.vehicleId).queryKey, u, { updatedAt });
+    client.setQueryData(captureContextKey(u.vehicleId), u, { updatedAt });
   }
   return client;
 };
@@ -1111,7 +1124,7 @@ const renewed: CaptureContext = {
 
 const landed = (client: QueryClient, id: string, check: (c: CaptureContext) => boolean) =>
   waitFor(() => {
-    const cached = client.getQueryData<CaptureContext>(captureContextQuery(id).queryKey);
+    const cached = client.getQueryData<CaptureContext>(captureContextKey(id));
     expect(cached !== undefined && check(cached)).toBe(true);
   });
 
@@ -1140,9 +1153,7 @@ async function typeInto(user: UserEvent, digits: string[], next: string) {
   await waitFor(() => expect(screen.getByLabelText(next)).toHaveAttribute("aria-current", "true"));
 }
 const inFlight = (client: QueryClient, id: string) =>
-  waitFor(() =>
-    expect(client.getQueryState(captureContextQuery(id).queryKey)?.fetchStatus).toBe("fetching"),
-  );
+  waitFor(() => expect(client.getQueryState(captureContextKey(id))?.fetchStatus).toBe("fetching"));
 
 describe("a vehicle loaded on an earlier day", () => {
   const askedForV1 = (api: ReturnType<typeof stubApi>) =>
@@ -1468,7 +1479,7 @@ describe("the contexts held at Start", () => {
 
     act(() => void client.resetQueries({ queryKey: ["capture-context"] }));
     await waitFor(() =>
-      expect(client.getQueryState(captureContextQuery("v1").queryKey)?.status).toBe("pending"),
+      expect(client.getQueryState(captureContextKey("v1"))?.status).toBe("pending"),
     );
     await user.click(screen.getByRole("button", { name: "3" }));
 
@@ -1487,7 +1498,7 @@ describe("the contexts held at Start", () => {
 
     await act(() => client.resetQueries({ queryKey: ["capture-context"] }));
     await waitFor(() =>
-      expect(client.getQueryState(captureContextQuery("v2").queryKey)?.status).toBe("error"),
+      expect(client.getQueryState(captureContextKey("v2"))?.status).toBe("error"),
     );
 
     expect(screen.queryByRole("alert")).toBeNull();
@@ -2114,8 +2125,8 @@ describe("a refresh that fails with a copy in hand", () => {
     const motiveAt = dayAgo();
     const memberAt = motiveAt - 86_400_000;
     const client = testQueryClient();
-    client.setQueryData(captureContextQuery("v1").queryKey, rigMotive, { updatedAt: motiveAt });
-    client.setQueryData(captureContextQuery("v2").queryKey, trailer, { updatedAt: memberAt });
+    client.setQueryData(captureContextKey("v1"), rigMotive, { updatedAt: motiveAt });
+    client.setQueryData(captureContextKey("v2"), trailer, { updatedAt: memberAt });
     const api = serveUnits({});
     mount(client);
 
@@ -3446,13 +3457,13 @@ describe("after an inspection is submitted", () => {
       return answer(url, init);
     });
     act(() => onlineManager.setOnline(true));
-    void client.refetchQueries({ queryKey: captureContextQuery("v1").queryKey, type: "all" });
+    void client.refetchQueries({ queryKey: captureContextKey("v1"), type: "all" });
     await inFlight(client, "v1");
     await act(() => flushOutbox({ ignoreBackoff: true }));
     expect(sendsOnce(api)).toBe(1);
     land();
     await waitFor(() =>
-      expect(client.getQueryState(captureContextQuery("v1").queryKey)?.fetchStatus).toBe("idle"),
+      expect(client.getQueryState(captureContextKey("v1"))?.fetchStatus).toBe("idle"),
     );
 
     stubApi(201, [later], null, [k2]);

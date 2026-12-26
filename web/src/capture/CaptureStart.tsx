@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import type { UnitKind } from "../api/vehicles";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Keypad } from "../ui/Keypad";
@@ -14,13 +15,12 @@ import "./capture.css";
 
 const ODOMETER_MAX_DIGITS = 7;
 
-const UNIT_WORD: Record<string, string> = {
+const UNIT_WORD: Record<UnitKind, string> = {
   HORSE: "Horse",
   TRAILER: "Trailer",
   RIGID: "Rigid",
   LIGHT: "Light vehicle",
 };
-const unitWord = (kind: string) => UNIT_WORD[kind] ?? kind;
 
 export function CaptureStart({
   motive,
@@ -72,7 +72,7 @@ export function CaptureStart({
   return (
     <section className="cap-screen" aria-labelledby="start-heading">
       <header className="cap-screen-head">
-        <p className="cap-eyebrow">{unitWord(motive.unitKind)}</p>
+        <p className="cap-eyebrow">{UNIT_WORD[motive.unitKind]}</p>
         <h1 id="start-heading" className="cap-screen-title">
           {motive.fleetNumber}
         </h1>
