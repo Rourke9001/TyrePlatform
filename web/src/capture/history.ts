@@ -52,10 +52,6 @@ export function historyWarnings(
   return out;
 }
 
-export function projectedOdometerKm(ctx: CaptureContext): number | null {
-  return ctx.odometerProjectedKm ?? null;
-}
-
 export function odometerRejection(
   odometerKm: number | null,
   ctx: CaptureContext,

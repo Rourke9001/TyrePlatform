@@ -86,7 +86,6 @@ function queued(clientUuid: string): OutboxEntry {
     nextAttemptAt: Date.now() + 3_600_000,
     lastStatus: null,
     lastCode: null,
-    lastError: null,
     fleetNumber: null,
     driverSubject: "oid-driver-1",
     legacy: false,

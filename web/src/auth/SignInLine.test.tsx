@@ -74,7 +74,6 @@ function held(clientUuid: string, driverSubject: string, lastStatus: number | nu
     nextAttemptAt: Date.now() + 3_600_000,
     lastStatus,
     lastCode: null,
-    lastError: null,
     fleetNumber: null,
     driverSubject,
     legacy: false,

@@ -38,7 +38,7 @@ import {
   type Draft,
   type DraftPosition,
 } from "./draft";
-import { PRESSURE_HOLD_MS } from "./keypadHolds";
+import { PRESSURE_FINISH_DELAY_MS } from "./keypadHolds";
 import { flushOutbox, listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
@@ -298,7 +298,6 @@ describe("CaptureFlow", () => {
       nextAttemptAt: 0,
       lastStatus: null,
       lastCode: null,
-      lastError: null,
     });
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
@@ -3017,7 +3016,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
       await enterTreads(user);
       for (const d of ["8", "0", "0"]) await user.click(screen.getByRole("button", { name: d }));
       await user.click(screen.getByRole("button", { name: /no spare on this unit/i }));
-      await new Promise((resolve) => setTimeout(resolve, PRESSURE_HOLD_MS + 150));
+      await new Promise((resolve) => setTimeout(resolve, PRESSURE_FINISH_DELAY_MS + 150));
     });
 
     const body = await submitted(user, api);

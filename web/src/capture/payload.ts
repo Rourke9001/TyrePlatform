@@ -1,4 +1,4 @@
-import type { CellKey, Draft, DraftPosition, RecordedWarning } from "./draft";
+import type { CellKey, Draft, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
 import { treadsRead } from "./warnings";
 
@@ -81,14 +81,10 @@ function durationSeconds(startedAt: string, submittedAt: string): number | null 
   return elapsed < 0 ? null : elapsed;
 }
 
-function isCaptured(position: DraftPosition): boolean {
-  return treadsRead(position.treads);
-}
-
 export function capturedCells(draft: Draft): Set<CellKey> {
   return new Set(
     Object.values(draft.positions)
-      .filter(isCaptured)
+      .filter((p) => treadsRead(p.treads))
       .map((p) => cellKey(p.vehicleId, p.positionId)),
   );
 }
@@ -105,7 +101,7 @@ export function halfEnteredCell(draft: Draft): CellKey | null {
 }
 
 export function toSubmitPayload(draft: Draft, meta: SubmitMeta): SubmitPayload {
-  const captured = Object.values(draft.positions).filter(isCaptured);
+  const captured = Object.values(draft.positions).filter((p) => treadsRead(p.treads));
 
   const readings: SubmitReading[] = captured
     .sort(

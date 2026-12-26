@@ -120,7 +120,7 @@ describe("completeRedirect", () => {
   it("does nothing on a URL that is not a callback", async () => {
     window.history.replaceState(null, "", "/my");
     const { callback, oidc, outbox } = await fresh();
-    const stamps = vi.spyOn(outbox, "heldStamps");
+    const stamps = vi.spyOn(outbox, "heldDriverSubjectsOrNone");
     await expect(callback.completeRedirect()).resolves.toBe("none");
     expect(oidc.completeSignIn).not.toHaveBeenCalled();
     expect(stamps).not.toHaveBeenCalled();
@@ -138,7 +138,7 @@ describe("completeRedirect", () => {
   it("does nothing under the DEV header path, even on a callback URL", async () => {
     window.localStorage.removeItem("tyre.dev.auth");
     const { callback, oidc, outbox } = await fresh();
-    const stamps = vi.spyOn(outbox, "heldStamps");
+    const stamps = vi.spyOn(outbox, "heldDriverSubjectsOrNone");
     await expect(callback.completeRedirect()).resolves.toBe("none");
     expect(oidc.completeSignIn).not.toHaveBeenCalled();
     expect(stamps).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe("completeRedirect", () => {
   it("reads the held stamps before the exchange, and awaits nothing from the library's store to the subject write", async () => {
     const { callback, oidc, token, outbox } = await fresh();
     const order: string[] = [];
-    vi.spyOn(outbox, "heldStamps").mockImplementation(() => {
+    vi.spyOn(outbox, "heldDriverSubjectsOrNone").mockImplementation(() => {
       order.push("stamps");
       return new Promise((resolve) => setTimeout(() => resolve([]), 0));
     });

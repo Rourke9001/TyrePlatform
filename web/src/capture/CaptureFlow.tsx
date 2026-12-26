@@ -15,7 +15,7 @@ import { CaptureReview } from "./CaptureReview";
 import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { CellKey, RecordedWarning } from "./draft";
-import { draftPath, InspectionEnded, saveHeader } from "./draft";
+import { resumeCapturePath, InspectionEnded, saveHeader } from "./draft";
 import { TreadStepUnknown, useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
@@ -405,7 +405,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         <p role="alert" className="cap-alert cap-alert--stop">
           An inspection for another vehicle is still open on this phone. Finish that one first.
         </p>
-        <Button to={draftPath(held)} variant="primary" size="glove" block>
+        <Button to={resumeCapturePath(held)} variant="primary" size="glove" block>
           Go to it
         </Button>
         <ConfirmDiscard
@@ -588,7 +588,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
               key={active.key}
               rig={active}
               ctx={active.context}
-              initial={draft.positions[active.key]}
+              savedEntry={draft.positions[active.key]}
               onChange={handleChange}
               onDone={handleDone}
               onClose={() => setActiveKey(null)}

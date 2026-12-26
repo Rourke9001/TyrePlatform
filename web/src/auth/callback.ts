@@ -6,7 +6,7 @@ import {
   rememberSubject,
 } from "../api/token";
 import { bounded } from "../api/deadline";
-import { flushOutbox, heldStamps } from "../capture/outbox";
+import { flushOutbox, heldDriverSubjectsOrNone } from "../capture/outbox";
 import { completeSignIn, discardUserIfHolding, signOut, type SignedIn } from "./oidc";
 
 let didNotFinish = false;
@@ -46,7 +46,7 @@ export async function completeRedirect(): Promise<RedirectOutcome> {
   const url = new URL(window.location.href);
   if (!bearerMode() || !isRedirectCallback(url)) return "none";
 
-  const stamps = await heldStamps();
+  const stamps = await heldDriverSubjectsOrNone();
 
   const exchange = completeSignIn(url.href);
   let signedIn: SignedIn;

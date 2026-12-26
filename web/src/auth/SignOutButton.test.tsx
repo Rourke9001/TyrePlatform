@@ -61,7 +61,6 @@ function heldEntry(clientUuid: string, state: string) {
     nextAttemptAt: 0,
     lastStatus: 409,
     lastCode: null,
-    lastError: null,
     fleetNumber: null,
     driverSubject: "oid-a",
     legacy: false,
@@ -264,7 +263,7 @@ describe("SignOutButton (PD-S3)", () => {
   it("marks the button aria-disabled while pending and ignores taps", async () => {
     let release: (held: HeldWork) => void = () => undefined;
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockImplementation(
+    vi.spyOn(outbox, "heldWorkOrNone").mockImplementation(
       () => new Promise<HeldWork>((resolve) => (release = resolve)),
     );
     renderButton();
@@ -276,13 +275,13 @@ describe("SignOutButton (PD-S3)", () => {
     release({ draft: null, entries: 0, photos: 0 });
     const oidc = await import("./oidc");
     await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(1));
-    expect(outbox.heldCount).toHaveBeenCalledTimes(1);
+    expect(outbox.heldWorkOrNone).toHaveBeenCalledTimes(1);
   });
 
   it("says Sign out while the guard reads, and Signing out only once it has passed", async () => {
     let release: (held: HeldWork) => void = () => undefined;
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockImplementation(
+    vi.spyOn(outbox, "heldWorkOrNone").mockImplementation(
       () => new Promise<HeldWork>((resolve) => (release = resolve)),
     );
     const oidc = await import("./oidc");
@@ -379,7 +378,7 @@ describe("a sign-out the page outlives", () => {
 describe("the way back from a refused sign-out (TYRE-319)", () => {
   it("links a refused sign-out to the held inspection, outside the announced words", async () => {
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockResolvedValue({
+    vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({
       draft: {
         vehicleId: "v1",
         taskId: "k1",
@@ -465,7 +464,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     { draft: "gives no link to a draft that names no driver", legacy: false, href: null },
   ])("$draft", async ({ legacy, href }) => {
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockResolvedValue({
+    vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({
       draft: {
         vehicleId: "v1",
         taskId: null,
@@ -506,7 +505,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     "says an unstamped draft names no driver, and never says to finish it, with $entries entries",
     async ({ entries, words }) => {
       const outbox = await import("../capture/outbox");
-      vi.spyOn(outbox, "heldCount").mockResolvedValue({
+      vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({
         draft: {
           vehicleId: "v1",
           taskId: null,
@@ -530,7 +529,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
 
   it("offers no link when only outbox entries are held", async () => {
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockResolvedValue({ draft: null, entries: 2, photos: 0 });
+    vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({ draft: null, entries: 2, photos: 0 });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
 

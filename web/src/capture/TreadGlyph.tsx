@@ -3,6 +3,7 @@ import "./capture.css";
 export function TreadGlyph({ side, count }: { side: "LEFT" | "RIGHT"; count: number }) {
   const label = `Tyre from above, ${side === "LEFT" ? "left" : "right"} side of the vehicle; readings 1 to ${count} run left to right`;
   const step = 60 / count;
+  const centrelineX = side === "RIGHT" ? 8 : 92;
   return (
     <svg className="cap-glyph" role="img" aria-label={label} data-side={side} viewBox="0 0 100 40">
       <rect
@@ -16,9 +17,9 @@ export function TreadGlyph({ side, count }: { side: "LEFT" | "RIGHT"; count: num
         strokeWidth="3"
       />
       <line
-        x1={side === "RIGHT" ? 8 : 92}
+        x1={centrelineX}
         y1="0"
-        x2={side === "RIGHT" ? 8 : 92}
+        x2={centrelineX}
         y2="40"
         stroke="currentColor"
         strokeWidth="3"

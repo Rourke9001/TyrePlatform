@@ -63,7 +63,7 @@ const inspections = liveStore<OutboxEntry[]>(() => listOutbox(), []);
 const photographs = liveStore<PhotoSummary>(() => photoSummary(), {
   waiting: 0,
   failed: [],
-  signIn: [],
+  awaitingSignIn: [],
 });
 
 export const useOutbox = () => useSyncExternalStore(inspections.subscribe, inspections.latest);
@@ -95,6 +95,6 @@ export function useSignInToSend(
   const me = stampSubject();
   return {
     inspections: entries === UNREADABLE ? 0 : entries.filter((e) => holdsForSignIn(e, me)).length,
-    photos: photos === UNREADABLE ? 0 : photos.signIn.filter((p) => mayCarry(p, me)).length,
+    photos: photos === UNREADABLE ? 0 : photos.awaitingSignIn.filter((p) => mayCarry(p, me)).length,
   };
 }

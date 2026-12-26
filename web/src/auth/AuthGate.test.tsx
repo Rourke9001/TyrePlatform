@@ -93,7 +93,6 @@ describe("AuthGate", () => {
       nextAttemptAt: Date.now() + 600_000,
       lastStatus: 401,
       lastCode: null,
-      lastError: null,
       fleetNumber: null,
       driverSubject: "oid-a",
       legacy: false,

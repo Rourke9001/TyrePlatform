@@ -14,6 +14,9 @@ import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY, queueDraft } from "./outbox";
 import { OutboxIndicator } from "./OutboxIndicator";
 import type { SubmitPayload } from "./payload";
 
+const THIS_DRIVER = "oid-driver-1";
+const NOT_DUE_FOR_AN_HOUR_MS = 3_600_000;
+
 function entry(
   clientUuid: string,
   state: OutboxState,
@@ -25,12 +28,11 @@ function entry(
     payload: { client_uuid: clientUuid, readings: [] } as unknown as SubmitPayload,
     queuedAt: Date.now(),
     attempts: 0,
-    nextAttemptAt: Date.now() + 3_600_000,
+    nextAttemptAt: Date.now() + NOT_DUE_FOR_AN_HOUR_MS,
     lastStatus: null,
     lastCode: null,
-    lastError: null,
     fleetNumber,
-    driverSubject: "oid-driver-1",
+    driverSubject: THIS_DRIVER,
     legacy: false,
   };
 }
@@ -47,7 +49,7 @@ beforeEach(async () => {
   await outbox().clear();
   await photos().clear();
   await clearDraft();
-  window.localStorage.setItem("tyre.dev.user-id", "oid-driver-1");
+  window.localStorage.setItem("tyre.dev.user-id", THIS_DRIVER);
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
@@ -114,7 +116,7 @@ describe("OutboxIndicator", () => {
     await vi.waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
-  it("agrees with itself about number in both directions", async () => {
+  it("says 1 inspection needs and 2 inspections need the office", async () => {
     await outbox().put(entry("u1", "failed"));
     render(<OutboxIndicator />);
     expect(await screen.findByText(/^1 inspection needs the office$/)).toBeInTheDocument();
@@ -224,7 +226,7 @@ describe("OutboxIndicator", () => {
     expect(screen.queryByText("Could not remove it. Try again.")).toBeNull();
   });
 
-  it("the band words a refused TY029 entry, and not a TY003 one", async () => {
+  it("says an entry was refused for citing no task, beside that vehicle only", async () => {
     await outbox().put({
       ...entry("u-029", "failed", "BAC 029"),
       lastStatus: 422,
@@ -273,7 +275,7 @@ describe("OutboxIndicator", () => {
 
   it("stale and failed lines and Sync now are visible", async () => {
     window.localStorage.setItem("tyre.dev.auth", "bearer");
-    window.localStorage.setItem("tyre.auth.subject", "oid-driver-1");
+    window.localStorage.setItem("tyre.auth.subject", THIS_DRIVER);
     try {
       await outbox().put({ ...entry("u-stale", "queued"), queuedAt: Date.now() - 49 * 3_600_000 });
       await outbox().put({ ...entry("u-held", "queued"), lastStatus: 401 });
@@ -299,7 +301,7 @@ describe("OutboxIndicator", () => {
   });
 
   it("sends an inspection that is still backing off when Sync now is tapped", async () => {
-    window.localStorage.setItem("tyre.dev.user-id", "oid-driver-1");
+    window.localStorage.setItem("tyre.dev.user-id", THIS_DRIVER);
     try {
       vi.mocked(fetch).mockResolvedValue(
         new Response(JSON.stringify({ inspectionId: "i-1" }), { status: 201 }),
@@ -322,7 +324,7 @@ describe("OutboxIndicator", () => {
 describe("the sign-in line", () => {
   beforeEach(() => {
     window.localStorage.setItem("tyre.dev.auth", "bearer");
-    window.localStorage.setItem("tyre.auth.subject", "oid-driver-1");
+    window.localStorage.setItem("tyre.auth.subject", THIS_DRIVER);
   });
   it("prefixes the sign-in line for this driver's stale entry, once", async () => {
     await outbox().put({
@@ -644,7 +646,7 @@ describe("photographs in the band", () => {
 
   it("renders no line for a draft's photograph, and counts it once the draft is queued", async () => {
     const draft = await startDraft({
-      driverSubject: "oid-driver-1",
+      driverSubject: THIS_DRIVER,
       vehicleId: "v1",
       taskId: null,
       startedAt: "2026-12-07T06:00:00Z",

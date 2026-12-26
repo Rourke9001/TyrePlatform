@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CaptureContext, CapturePosition } from "./captureContext";
-import {
-  historyWarnings,
-  odometerRejection,
-  odometerWarnings,
-  projectedOdometerKm,
-} from "./history";
+import { historyWarnings, odometerRejection, odometerWarnings } from "./history";
 import { unitLabels } from "../units/units";
 
 const NOW = new Date("2026-08-25T06:00:00Z");
@@ -45,7 +40,7 @@ const ctx: CaptureContext = {
   lastOdometerAgeDays: 6,
   odometerBaseKm: 412180,
   odometerBaseAgeDays: 6,
-  odometerCeilingKm: 421780,
+  odometerCeilingKm: 412180 + 6 * 1600,
   odometerProjectedKm: null,
   combination: null,
   positions: [position],
@@ -239,20 +234,6 @@ describe("odometerWarnings", () => {
     expect(w[0]?.message).toBe(
       "That is about 1,800 km a day since the 412,180 km reading 1 day ago. Check the digits.",
     );
-  });
-});
-
-describe("projectedOdometerKm", () => {
-  it("offers the served projection", () => {
-    expect(projectedOdometerKm({ ...ctx, odometerProjectedKm: 416180 })).toBe(416180);
-  });
-
-  it("offers nothing when the server projects nothing", () => {
-    expect(projectedOdometerKm({ ...ctx, odometerProjectedKm: null })).toBeNull();
-  });
-
-  it("offers nothing from an API that sends no projection", () => {
-    expect(projectedOdometerKm({ ...ctx, odometerProjectedKm: undefined })).toBeNull();
   });
 });
 

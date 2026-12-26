@@ -5,7 +5,7 @@ import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Keypad } from "../ui/Keypad";
 import type { CaptureContext } from "./captureContext";
-import { odometerRejection, odometerWarnings, projectedOdometerKm } from "./history";
+import { odometerRejection, odometerWarnings } from "./history";
 import type { RecordedWarning } from "./draft";
 import { entryKey } from "./keypadKey";
 import { groupThousands } from "../format/groupThousands";
@@ -59,7 +59,7 @@ export function CaptureStart({
   const [confirmedWarnings, setConfirmedWarnings] = useState<string | null>(null);
   const labels = useUnitLabels();
 
-  const projected = projectedOdometerKm(motive);
+  const projected = motive.odometerProjectedKm ?? null;
   const recordedKm =
     typed !== "" ? parseInt(typed, 10) : confirmedKm === projected ? projected : null;
   const rejection = odometerRejection(recordedKm, motive, labels);

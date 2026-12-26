@@ -61,7 +61,7 @@ export interface DraftUnit {
   positions: number;
 }
 
-const DRAFT_KEY = "current";
+const ONLY_DRAFT_KEY = "current";
 
 interface DraftRow {
   key: string;
@@ -174,7 +174,7 @@ database
 export const db = database;
 
 export async function loadDraft(): Promise<Draft | undefined> {
-  return (await db.drafts.get(DRAFT_KEY))?.draft;
+  return (await db.drafts.get(ONLY_DRAFT_KEY))?.draft;
 }
 
 export async function startDraft(init: {
@@ -211,7 +211,7 @@ export async function startDraft(init: {
     legacy: false,
     units: null,
   };
-  await db.drafts.put({ key: DRAFT_KEY, draft });
+  await db.drafts.put({ key: ONLY_DRAFT_KEY, draft });
   return draft;
 }
 
@@ -224,9 +224,9 @@ export class InspectionEnded extends Error {
 
 async function mutate(clientUuid: string, fn: (draft: Draft) => Draft): Promise<void> {
   await db.transaction("rw", db.drafts, async () => {
-    const row = await db.drafts.get(DRAFT_KEY);
+    const row = await db.drafts.get(ONLY_DRAFT_KEY);
     if (row?.draft.clientUuid !== clientUuid) throw new InspectionEnded();
-    await db.drafts.put({ key: DRAFT_KEY, draft: fn(row.draft) });
+    await db.drafts.put({ key: ONLY_DRAFT_KEY, draft: fn(row.draft) });
   });
 }
 
@@ -234,7 +234,7 @@ export function holdsReading(position: DraftPosition): boolean {
   return position.treads.some((t) => t !== null) || position.pressureKpa !== null;
 }
 
-function absentAfterSave(
+function absentSparesAfterSaving(
   absentSpares: Draft["absentSpares"],
   position: DraftPosition,
 ): Draft["absentSpares"] {
@@ -251,7 +251,7 @@ export function withPosition(draft: Draft, position: DraftPosition): Draft {
       ...draft.positions,
       [cellKey(position.vehicleId, position.positionId)]: position,
     },
-    absentSpares: absentAfterSave(draft.absentSpares, position),
+    absentSpares: absentSparesAfterSaving(draft.absentSpares, position),
   };
 }
 
@@ -344,7 +344,7 @@ export async function repointTask(clientUuid: string, taskId: string): Promise<v
   await mutate(clientUuid, (draft) => ({ ...draft, taskId }));
 }
 
-export function draftPath(d: { vehicleId: string; taskId: string | null }): string {
+export function resumeCapturePath(d: { vehicleId: string; taskId: string | null }): string {
   const path = `/capture/${d.vehicleId}`;
   return d.taskId === null ? path : `${path}?taskId=${encodeURIComponent(d.taskId)}`;
 }
@@ -370,5 +370,5 @@ export function withoutSpareAbsent(draft: Draft, vehicleId: string, positionId: 
 }
 
 export async function clearDraft(): Promise<void> {
-  await db.drafts.delete(DRAFT_KEY);
+  await db.drafts.delete(ONLY_DRAFT_KEY);
 }

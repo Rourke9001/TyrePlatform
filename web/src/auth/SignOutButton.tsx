@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { bearerMode, lastKnownSubject, stampSubject } from "../api/token";
-import { draftPath } from "../capture/draft";
-import { heldCount, type HeldDraft, type HeldWork } from "../capture/outbox";
+import { resumeCapturePath } from "../capture/draft";
+import { heldWorkOrNone, type HeldDraft, type HeldWork } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
 import { Button } from "../ui/Button";
 import { signOut } from "./oidc";
@@ -72,7 +72,7 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
     setHeld(null);
     setUnfinished(false);
     try {
-      const work = await heldCount();
+      const work = await heldWorkOrNone();
       if (work.draft !== null || work.entries > 0 || work.photos > 0) {
         setHeld(work);
         return;
@@ -106,7 +106,7 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
       </p>
       {held?.draft && mayCarry(held.draft, stampSubject()) && (
         <Button
-          to={draftPath(held.draft)}
+          to={resumeCapturePath(held.draft)}
           variant="ghost"
           size="glove"
           onClick={() => setHeld(null)}

@@ -12,7 +12,7 @@ vi.mock("./oidc", () => ({
 }));
 
 vi.mock("../capture/outbox", () => ({
-  heldStamps: vi.fn(() => Promise.resolve([])),
+  heldDriverSubjectsOrNone: vi.fn(() => Promise.resolve([])),
   flushOutbox: vi.fn(() => Promise.resolve()),
 }));
 

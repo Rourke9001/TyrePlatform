@@ -16,9 +16,9 @@ import { toSubmitPayload } from "./payload";
 import {
   dropPhotos,
   flushPhotos,
-  keepPhotosOnQueue,
+  deletePhotosOutside,
   photoCount,
-  photoStamps,
+  photoDriverSubjects,
   photoTable,
   releasePhotos,
 } from "./photoQueue";
@@ -36,7 +36,6 @@ export interface OutboxEntry {
   nextAttemptAt: number;
   lastStatus: number | null;
   lastCode: ErrorCode | null;
-  lastError: string | null;
   fleetNumber: string | null;
   driverSubject: string | null;
   legacy: boolean;
@@ -124,13 +123,12 @@ export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
       nextAttemptAt: 0,
       lastStatus: null,
       lastCode: null,
-      lastError: null,
       fleetNumber: draft.fleetNumber,
       driverSubject: draft.driverSubject,
       legacy: draft.legacy,
     };
     await table().put(entry);
-    await keepPhotosOnQueue(
+    await deletePhotosOutside(
       draft.clientUuid,
       new Set(payload.readings.map((r) => cellKey(r.vehicle_id, r.position_id))),
     );
@@ -155,7 +153,6 @@ async function recordFailure(entry: OutboxEntry, error: unknown): Promise<void> 
     nextAttemptAt: permanent ? 0 : Date.now() + backoffMs(attempts),
     lastStatus: error instanceof ApiError ? error.status : null,
     lastCode: error instanceof ApiError ? error.code : null,
-    lastError: error instanceof Error ? error.message : String(error),
   });
 }
 
@@ -239,9 +236,13 @@ export async function flushOutbox(opts: SendOptions = {}): Promise<void> {
   await flushPhotos(opts, credential);
 }
 
-export async function heldStamps(): Promise<string[]> {
+export async function heldDriverSubjectsOrNone(): Promise<string[]> {
   try {
-    const [draft, entries, photos] = await Promise.all([loadDraft(), listOutbox(), photoStamps()]);
+    const [draft, entries, photos] = await Promise.all([
+      loadDraft(),
+      listOutbox(),
+      photoDriverSubjects(),
+    ]);
     const rows = [...(draft ? [draft] : []), ...entries];
     const stamps = rows.flatMap((r) =>
       !r.legacy && r.driverSubject !== null ? [r.driverSubject] : [],
@@ -291,7 +292,7 @@ export async function readHeldWork(): Promise<HeldWork> {
   return { draft: heldDraftOf(draft), entries, photos };
 }
 
-export async function heldCount(): Promise<HeldWork> {
+export async function heldWorkOrNone(): Promise<HeldWork> {
   try {
     return await readHeldWork();
   } catch {
@@ -299,7 +300,9 @@ export async function heldCount(): Promise<HeldWork> {
   }
 }
 
-export function startOutboxHeartbeat(everyMs = 30_000): () => void {
-  const handle = window.setInterval(() => void flushOutbox(), everyMs);
+export const HEARTBEAT_MS = 30_000;
+
+export function startOutboxHeartbeat(): () => void {
+  const handle = window.setInterval(() => void flushOutbox(), HEARTBEAT_MS);
   return () => window.clearInterval(handle);
 }

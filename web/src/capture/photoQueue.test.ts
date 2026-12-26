@@ -87,11 +87,10 @@ function photo(
     nextAttemptAt: 0,
     lastStatus: null,
     lastCode: null,
-    lastError: null,
   };
 }
 
-function failing(kind: "deleting" | "updating"): () => void {
+function makePhotoWritesThrow(kind: "deleting" | "updating"): () => void {
   const fn = () => {
     throw new Error(`the photograph table refused a ${kind}`);
   };
@@ -140,7 +139,7 @@ describe("queueing a draft", () => {
       photo(cli, "v1", "p1"),
       photo(cli, "v1", "p2"),
     ]);
-    const restore = failing("deleting");
+    const restore = makePhotoWritesThrow("deleting");
     try {
       await expect(queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" })).rejects.toThrow();
     } finally {
@@ -180,7 +179,7 @@ describe("an acknowledgement", () => {
 
   it("keeps the entry and its photographs held when the release fails, for the replay to settle", async () => {
     const cli = await queued();
-    const restore = failing("updating");
+    const restore = makePhotoWritesThrow("updating");
     try {
       await attemptSend(cli);
     } finally {
@@ -212,7 +211,7 @@ describe("removing a refused entry", () => {
 
   it("leaves the entry and its photographs when the delete fails", async () => {
     const cli = await refused();
-    const restore = failing("deleting");
+    const restore = makePhotoWritesThrow("deleting");
     try {
       await expect(discardEntry(cli)).rejects.toThrow();
     } finally {
@@ -238,7 +237,7 @@ describe("discarding a draft", () => {
   it("leaves the draft and its photographs when the delete fails", async () => {
     const cli = await draftWithACompletedCell();
     await photoTable().bulkPut([photo(cli, "v1", "p1")]);
-    const restore = failing("deleting");
+    const restore = makePhotoWritesThrow("deleting");
     try {
       await expect(discardDraft(cli)).rejects.toThrow();
     } finally {
@@ -696,7 +695,7 @@ describe("sending photographs", () => {
     stubPuts();
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const row = await queuedPhoto();
-    const restore = failing("updating");
+    const restore = makePhotoWritesThrow("updating");
     try {
       await expect(flushPhotos()).resolves.toBeUndefined();
       await expect(flushOutbox()).resolves.toBeUndefined();

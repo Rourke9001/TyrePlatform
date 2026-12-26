@@ -705,7 +705,6 @@ export function heldPhoto(over: Partial<PhotoRow> = {}): PhotoRow {
     nextAttemptAt: Date.now() + 3_600_000,
     lastStatus: null,
     lastCode: null,
-    lastError: null,
     ...over,
   };
 }

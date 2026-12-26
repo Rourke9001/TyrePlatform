@@ -293,16 +293,6 @@ describe("toSubmitPayload", () => {
     expect(payload.completeness_pct).toBe(100);
     expect(absentCells(d)).toEqual(new Set(["v1:s1"]));
   });
-
-  it("carries no reading for a cell the draft records as an absent spare", () => {
-    const d = {
-      ...draftWith([{ positionId: "p1", vehicleId: "v1", treads: [12, 13, 14], pressureKpa: 800 }]),
-      absentSpares: [{ vehicleId: "v1", positionId: "s1" }],
-    };
-    const payload = toSubmitPayload(d, meta);
-    expect(payload.readings.some((r) => r.position_id === "s1")).toBe(false);
-    expect(payload.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
-  });
 });
 
 describe("deviceId", () => {

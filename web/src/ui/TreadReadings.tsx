@@ -32,7 +32,7 @@ export interface TreadReadingsProps extends Omit<
   condition?: Condition;
   governingText?: string;
   size?: "md" | "lg";
-  needsReading?: { index: number; beat: number };
+  needsReading?: { index: number; replayCount: number };
 }
 
 const defaultCellLabel = (i: number, n: number) => `Tread reading ${i + 1} of ${n}`;
@@ -133,7 +133,7 @@ export function TreadReadings({
   const names = cellNames(n, naming, side);
   const tone = condition ? PILL_TONE[condition] : undefined;
   const needsOf = (i: number) =>
-    needsReading?.index === i ? (needsReading.beat % 2 === 0 ? "a" : "b") : undefined;
+    needsReading?.index === i ? (needsReading.replayCount % 2 === 0 ? "a" : "b") : undefined;
   const needsName =
     needsReading === undefined
       ? null
@@ -194,7 +194,9 @@ export function TreadReadings({
       </div>
       {onSelect ? (
         <p className="tr-vh" aria-live="polite">
-          {needsName === null ? null : <span key={needsReading?.beat}>{needsName} is empty.</span>}
+          {needsName === null ? null : (
+            <span key={needsReading?.replayCount}>{needsName} is empty.</span>
+          )}
         </p>
       ) : null}
     </div>

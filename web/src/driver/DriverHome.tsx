@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { stampSubject } from "../api/token";
 import { useActor } from "../auth/actorContext";
-import { draftPath } from "../capture/draft";
+import { resumeCapturePath } from "../capture/draft";
 import { readHeldDraft, type HeldDraft } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
 import { Button } from "../ui/Button";
@@ -144,7 +144,7 @@ export function DriverHome() {
 
       {carry && open && (
         <div className="driver-home__foot">
-          <Button to={draftPath(carry)} variant="primary" size="glove" block>
+          <Button to={resumeCapturePath(carry)} variant="primary" size="glove" block>
             {open.continueLabel}
           </Button>
         </div>

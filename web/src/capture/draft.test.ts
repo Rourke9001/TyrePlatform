@@ -8,7 +8,7 @@ import {
   cellOf,
   clearDraft,
   db,
-  draftPath,
+  resumeCapturePath,
   InspectionEnded,
   loadDraft,
   repointTask,
@@ -534,8 +534,8 @@ describe("the draft buffer", () => {
   });
 
   it("names a draft's address with and without its task", () => {
-    expect(draftPath({ vehicleId: "v1", taskId: "k1" })).toBe("/capture/v1?taskId=k1");
-    expect(draftPath({ vehicleId: "v1", taskId: null })).toBe("/capture/v1");
+    expect(resumeCapturePath({ vehicleId: "v1", taskId: "k1" })).toBe("/capture/v1?taskId=k1");
+    expect(resumeCapturePath({ vehicleId: "v1", taskId: null })).toBe("/capture/v1");
   });
 });
 

@@ -212,8 +212,11 @@ describe("CaptureStart's odometer", () => {
     expect(screen.queryByText(/a day since/)).toBeNull();
   });
 
-  it("starts empty when the server offers no projection", () => {
-    renderStart(vi.fn(), { odometerProjectedKm: null });
+  it.each([
+    ["the server projects nothing", null],
+    ["an older API sends no projection", undefined],
+  ])("starts empty when %s", (_, odometerProjectedKm) => {
+    renderStart(vi.fn(), { odometerProjectedKm });
     expect(screen.getByText(/000,000/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
   });

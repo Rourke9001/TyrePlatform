@@ -187,7 +187,7 @@ describe("TreadReadings", () => {
           governingIndex={null}
           activeIndex={1}
           onSelect={vi.fn()}
-          needsReading={{ index: 1, beat: 1 }}
+          needsReading={{ index: 1, replayCount: 1 }}
         />,
       );
       expect(cell(2)).toHaveAttribute("data-needs", "b");
@@ -203,21 +203,23 @@ describe("TreadReadings", () => {
           governingIndex={null}
           onSelect={vi.fn()}
           pressure={{ value: "", caption: "kPa", ariaLabel: "Pressure", onSelect: vi.fn() }}
-          needsReading={{ index: 3, beat: 2 }}
+          needsReading={{ index: 3, replayCount: 2 }}
         />,
       );
       expect(screen.getByRole("button", { name: "Pressure" })).toHaveAttribute("data-needs", "a");
       expect(screen.getByText("Pressure is empty.")).toBeInTheDocument();
     });
 
-    it("a new beat swaps the shake and says it again", () => {
+    it("a new replay count swaps the shake and says it again", () => {
       const props = { readings: ["13", "", ""], governingIndex: null, onSelect: vi.fn() };
       const { rerender } = render(
-        <TreadReadings {...props} activeIndex={1} needsReading={{ index: 1, beat: 1 }} />,
+        <TreadReadings {...props} activeIndex={1} needsReading={{ index: 1, replayCount: 1 }} />,
       );
       const first = screen.getByText("Tread reading 2 of 3 is empty.");
       expect(cell(2)).toHaveAttribute("data-needs", "b");
-      rerender(<TreadReadings {...props} activeIndex={1} needsReading={{ index: 1, beat: 2 }} />);
+      rerender(
+        <TreadReadings {...props} activeIndex={1} needsReading={{ index: 1, replayCount: 2 }} />,
+      );
       expect(cell(2)).toHaveAttribute("data-needs", "a");
       expect(screen.getByText("Tread reading 2 of 3 is empty.")).not.toBe(first);
     });
