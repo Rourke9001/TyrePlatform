@@ -32,7 +32,7 @@ one, a credential that may merge does.
   line is rewritten.
 - Git Bash splits `PATH` at a drive's colon, so a `C:/` folder is never
   searched and the real binary runs. Add a stub's folder as `/c/...`, and
-  check that `command -v` prints the stub before the first call.
+  call `require_stubs_on_path` (`scripts/test-helpers.sh`) before the first case.
 - `jq -r` writes CRLF, and grep without `-U` never matches a CR. Strip CRs
   before comparing lines, and test with more than one line.
 - Write long files, or text that holds a heredoc, with the Write tool. Never
