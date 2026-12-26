@@ -34,8 +34,8 @@
 
 - A migration that breaks the image already running. That image serves on the new schema
   until the new revision is ready, and an older one does after a rollback. Such a change
-  takes two releases. CI tests each new migration against the code of the pull request's base commit
-  and, once production's own deploy migrates this way, against production's. It skips only
+  takes two releases. CI tests each new migration against the code that staging and production
+  serve, a rollback included, and against the pull request's base commit. It skips only
   the tests that compare the code's lists with the schema's: a failing route test is a real
   break.
 - A check by hand between two migrations of one release. The job runs them all, so a

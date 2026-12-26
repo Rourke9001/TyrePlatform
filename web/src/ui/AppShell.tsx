@@ -2,6 +2,7 @@ import { useId, useRef, useState, type HTMLAttributes, type ReactNode } from "re
 import { NavLink } from "react-router";
 
 import { formatCount } from "../format/numbers";
+import { breakpoint } from "../theme/tokens";
 import { cx } from "./cx";
 import { focusRegion } from "./focusRegion";
 import { useFocusTrap } from "./focusTrap";
@@ -11,7 +12,7 @@ import { Icon } from "./Icon";
 import { MenuIcon } from "./icons/Menu";
 import "./AppShell.css";
 
-const DRAWER_QUERY = "(max-width: 1023px)";
+const DRAWER_QUERY = `(max-width: ${breakpoint.drawer}px)`;
 
 interface NavItem {
   label: string;
@@ -19,7 +20,6 @@ interface NavItem {
   icon?: ReactNode;
   count?: number;
   critical?: boolean;
-  end?: boolean;
 }
 
 export interface NavGroup {
@@ -30,11 +30,9 @@ export interface NavGroup {
 export interface AppShellProps extends HTMLAttributes<HTMLDivElement> {
   nav: NavGroup[];
   brand?: ReactNode;
-  scope?: ReactNode;
   actor?: string;
   signOut?: ReactNode;
-  topbar?: ReactNode;
-  status?: ReactNode;
+  outbox?: ReactNode;
   signIn?: ReactNode;
   devBar?: ReactNode;
   menuLabel?: string;
@@ -44,11 +42,9 @@ export interface AppShellProps extends HTMLAttributes<HTMLDivElement> {
 export function AppShell({
   nav,
   brand,
-  scope,
   actor,
   signOut,
-  topbar,
-  status,
+  outbox,
   signIn,
   devBar,
   menuLabel = "Menu",
@@ -72,7 +68,7 @@ export function AppShell({
 
   return (
     <div className={cx("tr-shell", className)} data-open={open ? "true" : undefined} {...rest}>
-      <header ref={bar} className="tr-shell__top">
+      <header ref={bar} className="tr-shell__top tr-focus-halo">
         <a
           className="tr-shell__skip"
           href={`#${mainId}`}
@@ -96,18 +92,12 @@ export function AppShell({
             <Icon icon={MenuIcon} size={24} />
           </button>
         ) : null}
-        {brand || scope ? (
-          <div className="tr-shell__org">
-            {brand}
-            {scope ? <span className="tr-shell__scope">{scope}</span> : null}
-          </div>
-        ) : null}
+        {brand ? <div className="tr-shell__org">{brand}</div> : null}
         <span className="tr-shell__spacer" />
-        {topbar ? <div className="tr-shell__tools">{topbar}</div> : null}
         {actor ? <p className="tr-shell__actor">{actor}</p> : null}
         {signOut}
       </header>
-      {status}
+      {outbox}
       {signIn}
       <div className={cx("tr-shell__frame", groups.length === 0 && "tr-shell__frame--bare")}>
         {groups.length > 0 ? (
@@ -133,7 +123,7 @@ export function AppShell({
                             <NavLink
                               className="tr-nav"
                               to={item.to}
-                              end={item.end ?? true}
+                              end
                               onClick={() => setOpen(false)}
                             >
                               {item.icon ? (

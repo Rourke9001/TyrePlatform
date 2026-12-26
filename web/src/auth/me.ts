@@ -11,13 +11,13 @@ export interface Me {
   timezone: string;
   displayCodePolicy: string;
   tenantId: string;
-  currency?: string;
-  pressureUnit?: string;
-  distanceUnit?: string;
+  currency: string;
+  pressureUnit: string;
+  distanceUnit: string;
 }
 
 function refusedByApi(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 401 && error.code === null;
+  return error instanceof ApiError && error.code === "token_refused";
 }
 
 export async function fetchMe(): Promise<Me> {

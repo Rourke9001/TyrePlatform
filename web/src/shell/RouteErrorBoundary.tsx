@@ -4,7 +4,7 @@ import { useLocation, useMatch } from "react-router";
 
 import { bounded } from "../api/deadline";
 import { useActor } from "../auth/actorContext";
-import { refreshCaptureContexts } from "../capture/captureContext";
+import { refetchLoadedCaptureContexts } from "../capture/captureContext";
 import { ErrorDiscard } from "../capture/ErrorDiscard";
 import { useStorageFaults, type StorageFaults } from "../capture/storageFaults";
 import { refreshDriverHome } from "../driver/driver.data";
@@ -14,7 +14,7 @@ import "./shell.css";
 
 interface BoundaryProps {
   resetKey: string;
-  route: "capture" | "home" | null;
+  route: "capture" | "home" | "lazy";
   storage: StorageFaults;
   refresh: () => Promise<void>;
   reload: () => void;
@@ -29,10 +29,10 @@ interface BoundaryState {
 }
 
 function readingsLine(storage: StorageFaults): string | null {
-  if (storage.degraded) {
+  if (storage.unsavedWrite) {
     return "This phone was not saving reliably, so the last readings you entered may be missing. Check each position after you try again.";
   }
-  return storage.unavailable ? null : "Readings already entered are kept on this phone.";
+  return storage.cannotStart ? null : "Readings already entered are kept on this phone.";
 }
 
 class Boundary extends Component<BoundaryProps, BoundaryState> {
@@ -80,11 +80,10 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   private readonly discarded = (): void => this.recover(0);
 
   private readonly retry = (): void => {
-    if (this.props.route === null) {
+    if (this.props.route === "lazy") {
       this.props.reload();
       return;
     }
-    if (this.state.busy) return;
     if (this.state.retries === 0) {
       this.recover(1);
       return;
@@ -105,20 +104,22 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     const { route, storage } = this.props;
-    const escalated = route !== null && this.state.retries > 0;
+    const escalated = route !== "lazy" && this.state.retries > 0;
     const readings = route === "capture" ? readingsLine(storage) : null;
     return (
-      <div ref={this.frame} className="route-error" role="alert">
-        <p className="route-error__lead">
-          {escalated ? "This page still cannot be shown." : "This page could not be shown."}
-        </p>
-        {escalated && <p>Try again fetches a fresh copy first. Find signal if you can.</p>}
-        {readings !== null && <p>{readings}</p>}
+      <div ref={this.frame} className="route-error">
+        <div className="route-error__words" role="alert">
+          <p className="route-error__lead">
+            {escalated ? "This page still cannot be shown." : "This page could not be shown."}
+          </p>
+          {escalated && <p>Try again fetches a fresh copy first. Find signal if you can.</p>}
+          {readings !== null && <p>{readings}</p>}
+        </div>
         <Button
           variant={escalated ? "primary" : "secondary"}
-          size={route !== null ? "glove" : "md"}
+          size={route !== "lazy" ? "glove" : "md"}
           block={escalated}
-          aria-disabled={this.state.busy}
+          loading={this.state.busy}
           onClick={this.retry}
         >
           {this.state.busy ? "Trying again…" : "Try again"}
@@ -139,12 +140,14 @@ export function RouteErrorBoundary({
   const { key } = useLocation();
   const onCapture = useMatch("/capture/:vehicleId") !== null;
   const onDriverHome = useMatch("/my") !== null;
-  const route = onCapture ? "capture" : onDriverHome ? "home" : null;
+  const route = onCapture ? "capture" : onDriverHome ? "home" : "lazy";
   const storage = useStorageFaults();
   const client = useQueryClient();
   const timeZone = useActor()?.timezone ?? "UTC";
   const refresh = () =>
-    route === "capture" ? refreshCaptureContexts(client, timeZone) : refreshDriverHome(client);
+    route === "capture"
+      ? refetchLoadedCaptureContexts(client, timeZone)
+      : refreshDriverHome(client);
   return (
     <Boundary resetKey={key} route={route} storage={storage} refresh={refresh} reload={reload}>
       {children}

@@ -8,7 +8,7 @@ import "./Metric.css";
 
 export interface MetricProps extends Omit<HTMLAttributes<HTMLElement>, "children"> {
   label: ReactNode;
-  value: ReactNode;
+  value: string;
   unit?: ReactNode;
   icon?: ReactNode;
   tone?: "default" | "critical" | "warning" | "ok";

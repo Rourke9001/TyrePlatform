@@ -7,7 +7,7 @@ import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { formatTenantInstant } from "../time/tenantTime";
 import type { CaptureContext, CapturePosition } from "./captureContext";
 import { CaptureReview } from "./CaptureReview";
-import type { Draft, DraftPosition } from "./draft";
+import type { Draft, DraftPosition, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
 import type { WarningCode } from "./warnings";
 
@@ -44,14 +44,12 @@ function unit(vehicleId: string, fleetNumber: string): CaptureContext {
     unitKind: "TRAILER",
     lastOdometerKm: null,
     lastOdometerAt: null,
-    averageDailyKm: null,
     positions: [spare(vehicleId)],
     combination: null,
     config: {
       treadReadingCount: 3,
       treadGranularityMm: 1.0,
       widthSpreadWarnMm: 4,
-      odometerMaxDailyKm: 1600,
       wearRateAlertMultiple: 3,
       removalThresholdMm: 4,
       captureSpares: true,
@@ -68,7 +66,6 @@ function flaggedSpare(vehicleId: string): DraftPosition {
     treads: [3, 3, 3],
     pressureKpa: null,
     pressureTemperature: "UNKNOWN",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -107,7 +104,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
@@ -152,7 +149,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
@@ -175,7 +172,7 @@ describe("CaptureReview", () => {
     const user = userEvent.setup();
     const onOpen = vi.fn<(cell: string) => void>();
     const contexts = [unit("v1", "BAC039SP")];
-    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut", damageFlag: true };
+    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut" };
     const positions = { [cellKey("v1", "spare")]: damaged };
     const draft: Draft = {
       clientUuid: "c1",
@@ -199,7 +196,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
@@ -220,7 +217,7 @@ describe("CaptureReview", () => {
     const onOpen = vi.fn<(cell: string) => void>();
     const onBack = vi.fn();
     const contexts = [unit("v1", "BAC039SP")];
-    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut", damageFlag: true };
+    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut" };
     const positions = { [cellKey("v1", "spare")]: damaged };
     const draft: Draft = {
       clientUuid: "c1",
@@ -244,7 +241,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={onBack}
@@ -265,17 +262,22 @@ describe("CaptureReview", () => {
   });
 
   it("names everything it found without a forbidden word", () => {
-    const codes: WarningCode[] = [
-      "FR-INS-031a",
-      "FR-INS-034",
-      "FR-INS-035",
-      "FR-INS-036",
-      "FR-INS-037",
-      "FR-INS-041",
-    ];
+    const foundOn: Record<WarningCode, "tyre" | "vehicle"> = {
+      "FR-INS-031a": "tyre",
+      "FR-INS-033": "vehicle",
+      "FR-INS-034": "tyre",
+      "FR-INS-035": "tyre",
+      "FR-INS-036": "tyre",
+      "FR-INS-037": "tyre",
+      "FR-INS-041": "tyre",
+    };
+    const recorded = (on: "tyre" | "vehicle"): RecordedWarning[] =>
+      (Object.keys(foundOn) as WarningCode[])
+        .filter((code) => foundOn[code] === on)
+        .map((code) => ({ code, enteredValue: "3", response: "ACKNOWLEDGED" }));
     const flagged: DraftPosition = {
       ...flaggedSpare("v1"),
-      warnings: codes.map((code) => ({ code, enteredValue: "3", response: "ACKNOWLEDGED" })),
+      warnings: recorded("tyre"),
     };
     const draft: Draft = {
       clientUuid: "c1",
@@ -289,7 +291,7 @@ describe("CaptureReview", () => {
       comment: null,
       defectReport: null,
       positions: { [cellKey("v1", "spare")]: flagged },
-      warnings: [{ code: "FR-INS-033", enteredValue: "999999", response: "CONFIRMED" }],
+      warnings: recorded("vehicle"),
       absentSpares: [],
       driverSubject: "oid-driver-1",
       legacy: false,
@@ -314,37 +316,28 @@ describe("CaptureReview", () => {
     expectNothingForbiddenSpoken(container, /replacement point/);
   });
 
-  it("groups the figure each flag carries", () => {
-    const flagged: DraftPosition = {
-      ...flaggedSpare("v1"),
-      warnings: [
-        { code: "FR-INS-031a", enteredValue: "1100", response: "CONFIRMED" },
-        { code: "FR-INS-041", enteredValue: "3.3000000000000007", response: "ACKNOWLEDGED" },
-      ],
-    };
-    const draft: Draft = {
-      clientUuid: "c1",
-      vehicleId: "v1",
-      fleetNumber: "BAC039SP",
-      combinationId: null,
-      observedMemberVehicleIds: ["v1"],
-      taskId: null,
-      startedAt: new Date().toISOString(),
-      odometerKm: 999999,
-      comment: null,
-      defectReport: null,
-      positions: { [cellKey("v1", "spare")]: flagged },
-      warnings: [{ code: "FR-INS-033", enteredValue: "999999", response: "CONFIRMED" }],
-      absentSpares: [],
-      driverSubject: "oid-driver-1",
-      legacy: false,
-      units: null,
-    };
-
+  function figuresOf(cell: Draft["warnings"], vehicle: Draft["warnings"] = []) {
     const { container } = render(
       <CaptureReview
         contexts={[unit("v1", "BAC039SP")]}
-        draft={draft}
+        draft={{
+          clientUuid: "c1",
+          vehicleId: "v1",
+          fleetNumber: "BAC039SP",
+          combinationId: null,
+          observedMemberVehicleIds: ["v1"],
+          taskId: null,
+          startedAt: new Date().toISOString(),
+          odometerKm: 999999,
+          comment: null,
+          defectReport: null,
+          positions: { [cellKey("v1", "spare")]: { ...flaggedSpare("v1"), warnings: cell } },
+          warnings: vehicle,
+          absentSpares: [],
+          driverSubject: "oid-driver-1",
+          legacy: false,
+          units: null,
+        }}
         doneCells={new Set([cellKey("v1", "spare")])}
         absentCells={new Set()}
         resumedStartedAt={null}
@@ -354,12 +347,24 @@ describe("CaptureReview", () => {
         onSubmit={vi.fn()}
       />,
     );
-
-    const figure = (code: string) =>
+    return (code: string) =>
       container.querySelector(`[data-warning-code="${code}"] .cap-flag-val`)?.textContent;
+  }
+
+  it("groups the figure each flag carries", () => {
+    const figure = figuresOf(
+      [{ code: "FR-INS-031a", enteredValue: "1100", response: "CONFIRMED" }],
+      [{ code: "FR-INS-033", enteredValue: "999999", response: "CONFIRMED" }],
+    );
     expect(figure("FR-INS-031a")).toBe("1,100");
-    expect(figure("FR-INS-041")).toBe("3.3000000000000007");
     expect(figure("FR-INS-033")).toBe("999,999");
+  });
+
+  it("shows a fractional figure as stored", () => {
+    const figure = figuresOf([
+      { code: "FR-INS-041", enteredValue: "3.3000000000000007", response: "ACKNOWLEDGED" },
+    ]);
+    expect(figure("FR-INS-041")).toBe("3.3000000000000007");
   });
 });
 
@@ -405,7 +410,7 @@ describe("CaptureReview's elapsed time", () => {
         onSubmit={vi.fn()}
       />,
     );
-    return screen.getByText(/positions done/).textContent;
+    return screen.getByText(/positions? done/).textContent;
   }
 
   it.each([
@@ -416,7 +421,7 @@ describe("CaptureReview's elapsed time", () => {
     [3 * 86_400, "72 hr 0 min"],
     [1000 * 3600, "1,000 hr 0 min"],
   ])("reads %i seconds as %s", (seconds, words) => {
-    expect(subtitleAfter(seconds)).toBe(`0 of 1 positions done · ${words}`);
+    expect(subtitleAfter(seconds)).toBe(`0 of 1 position done · ${words}`);
   });
 });
 

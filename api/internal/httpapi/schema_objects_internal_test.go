@@ -9,65 +9,78 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/testdb"
 )
 
-var (
-	schemaFunctionRef = regexp.MustCompile(`app\.([a-z][a-z0-9_]*)\(`)
-	schemaViewRef     = regexp.MustCompile(`app\.(v_[a-z0-9_]+)`)
-)
-
-func discoverSchemaReferences(t *testing.T) (functions map[string]bool, views map[string]bool) {
+func packageSources(t *testing.T) map[string]string {
 	t.Helper()
-	functions = map[string]bool{}
-	views = map[string]bool{}
 	entries, err := os.ReadDir(".")
-	req.NoError(t, err)
+	require.NoError(t, err)
+	sources := map[string]string{}
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		src, err := os.ReadFile(name)
-		req.NoError(t, err)
-		text := string(src)
-		for _, m := range schemaFunctionRef.FindAllStringSubmatch(text, -1) {
-			functions[m[1]] = true
-		}
-		for _, m := range schemaViewRef.FindAllStringSubmatch(text, -1) {
-			views[m[1]] = true
-		}
+		require.NoError(t, err)
+		sources[name] = string(src)
 	}
-	return functions, views
+	require.NotEmpty(t, sources)
+	return sources
 }
 
-func TestSchemaFunctionsAndViewsExistLive(t *testing.T) {
+func TestSchemaObjectsThatTheCodeNamesExistLive(t *testing.T) {
 	ctx := context.Background()
-	adminURL := os.Getenv("TEST_ADMIN_DATABASE_URL")
-	if adminURL == "" {
-		t.Skip("TEST_ADMIN_DATABASE_URL not set; this check needs a migrated Postgres")
-	}
-	conn, err := pgx.Connect(ctx, adminURL)
-	req.NoError(t, err)
+	conn, err := pgx.Connect(ctx, testdb.Admin(t))
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	sources := packageSources(t)
 
-	functions, views := discoverSchemaReferences(t)
-
-	for name := range functions {
-		var exists bool
-		req.NoError(t, conn.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-			                 WHERE n.nspname = 'app' AND p.proname = $1)`,
-			name).Scan(&exists))
-		req.True(t, exists, "this package calls app.%s(), which no live function carries", name)
+	for _, tt := range []struct {
+		kind   string
+		ref    *regexp.Regexp
+		exists string
+	}{
+		{"function", regexp.MustCompile(`app\.([a-z][a-z0-9_]*)\(`),
+			`SELECT EXISTS (SELECT 1 FROM pg_proc WHERE pronamespace = 'app'::regnamespace AND proname = $1)`},
+		{"view", regexp.MustCompile(`app\.(v_[a-z0-9_]+)`),
+			`SELECT EXISTS (SELECT 1 FROM pg_class WHERE relnamespace = 'app'::regnamespace AND relname = $1 AND relkind = 'v')`},
+		{"type", regexp.MustCompile(`::app\.([a-z][a-z0-9_]*)`),
+			`SELECT EXISTS (SELECT 1 FROM pg_type WHERE typnamespace = 'app'::regnamespace AND typname = $1)`},
+	} {
+		t.Run(tt.kind, func(t *testing.T) {
+			named := map[string]string{}
+			for file, src := range sources {
+				for _, m := range tt.ref.FindAllStringSubmatch(src, -1) {
+					named[m[1]] = file
+				}
+			}
+			require.NotEmpty(t, named)
+			for name, file := range named {
+				var exists bool
+				require.NoError(t, conn.QueryRow(ctx, tt.exists, name).Scan(&exists))
+				require.True(t, exists, "%s names app.%s, and the database has no such %s", file, name, tt.kind)
+			}
+		})
 	}
+}
 
-	for name := range views {
-		var exists bool
-		req.NoError(t, conn.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-			                 WHERE n.nspname = 'app' AND c.relname = $1 AND c.relkind = 'v')`,
-			name).Scan(&exists))
-		req.True(t, exists, "this package names app.%s, which no live view carries", name)
+var refusalPastWriteError = regexp.MustCompile(`\bhttp\.(Error|NotFound)\(|\berrorBody\{`)
+
+func TestOnlyWriteErrorSendsARefusal(t *testing.T) {
+	for _, planted := range []string{
+		`http.Error(w, "no", http.StatusBadRequest)`,
+		`http.NotFound(w, r)`,
+		`writeStatus(ctx, w, 400, errorBody{Code: code})`,
+	} {
+		require.Regexp(t, refusalPastWriteError, planted)
+	}
+	for file, src := range packageSources(t) {
+		if file != "request.go" {
+			require.False(t, refusalPastWriteError.MatchString(src), "%s sends a refusal of its own; call writeError", file)
+		}
 	}
 }

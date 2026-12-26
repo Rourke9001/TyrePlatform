@@ -1,7 +1,7 @@
 import { type Page } from "@playwright/test";
 
 import config from "../playwright.config";
-import { DRIVER_ACTOR } from "./sandbox";
+import { SANDBOX_DRIVER_HEADERS } from "./sandbox";
 
 export interface IdpSettings {
   authority: string;
@@ -17,16 +17,23 @@ const DEV_IDP: IdpSettings = {
   webOrigin: new URL(config.use?.baseURL ?? "").origin,
 };
 
+export const FIRST_DRIVER = "e2e-oid-a";
+const BEARER = "Bearer e2e-at-";
+
+interface ApiCall {
+  method: string;
+  path: string;
+}
+
 export interface IdpStub {
-  subject: string;
+  nextTokenOid: string;
   failNextAuthorize: boolean;
   refuseSubmits: boolean;
   authorizeUrls: URL[];
   endSessionUrls: URL[];
-  apiBearers: string[];
-  withoutBearer: string[];
-  withDevHeaders: string[];
-  submitBearers: string[];
+  bearerCalls: (ApiCall & { oid: string })[];
+  withoutBearer: ApiCall[];
+  withDevHeaders: ApiCall[];
 }
 
 function b64url(value: unknown): string {
@@ -49,22 +56,21 @@ function idToken(idp: IdpSettings, oid: string): string {
 export async function stubIdentityProvider(
   page: Page,
   idp: IdpSettings = DEV_IDP,
-  opts: { swapApi?: boolean } = {},
+  opts: { swapBearerForDevHeaders?: boolean } = {},
 ): Promise<IdpStub> {
   const base = idp.authority.replace(/\/$/, "");
   const origin = idp.webOrigin;
   const cors = { "Access-Control-Allow-Origin": origin };
   const scope = `openid profile offline_access ${idp.apiScope}`;
   const stub: IdpStub = {
-    subject: "e2e-oid-a",
+    nextTokenOid: FIRST_DRIVER,
     failNextAuthorize: false,
     refuseSubmits: false,
     authorizeUrls: [],
     endSessionUrls: [],
-    apiBearers: [],
+    bearerCalls: [],
     withoutBearer: [],
     withDevHeaders: [],
-    submitBearers: [],
   };
 
   await page.route(
@@ -115,9 +121,9 @@ export async function stubIdentityProvider(
       return route.fulfill({
         headers: cors,
         json: {
-          access_token: `e2e-at-${stub.subject}`,
-          id_token: idToken(idp, stub.subject),
-          refresh_token: `e2e-rt-${stub.subject}`,
+          access_token: `e2e-at-${stub.nextTokenOid}`,
+          id_token: idToken(idp, stub.nextTokenOid),
+          refresh_token: `e2e-rt-${stub.nextTokenOid}`,
           token_type: "Bearer",
           expires_in: 3600,
           scope,
@@ -138,36 +144,33 @@ export async function stubIdentityProvider(
     },
   );
 
-  if (opts.swapApi === false) return stub;
+  if (opts.swapBearerForDevHeaders === false) return stub;
 
   await page.route(
     (url) => url.origin === origin && url.pathname.startsWith("/api/"),
     (route) => {
       const request = route.request();
       const bearer = request.headers()["authorization"];
-      const path = new URL(request.url()).pathname;
-      if (!bearer?.startsWith("Bearer e2e-at-")) {
-        stub.withoutBearer.push(`${request.method()} ${path}`);
+      const call = { method: request.method(), path: new URL(request.url()).pathname };
+      if (!bearer?.startsWith(BEARER)) {
+        stub.withoutBearer.push(call);
         return route.fulfill({ status: 401, json: { code: "unauthorized", message: "no bearer" } });
       }
-      stub.apiBearers.push(`${path} ${bearer}`);
+      stub.bearerCalls.push({ ...call, oid: bearer.slice(BEARER.length) });
       const sent = request.headers();
       if (sent["x-tenant-id"] !== undefined || sent["x-user-id"] !== undefined) {
-        stub.withDevHeaders.push(`${request.method()} ${path}`);
+        stub.withDevHeaders.push(call);
       }
-      if (request.method() === "POST" && path === "/api/inspections") {
-        stub.submitBearers.push(bearer);
-        if (stub.refuseSubmits) {
-          return route.fulfill({
-            status: 401,
-            json: { code: "unauthorized", message: "refused by the stub" },
-          });
-        }
+      if (stub.refuseSubmits && call.method === "POST" && call.path === "/api/inspections") {
+        return route.fulfill({
+          status: 401,
+          json: { code: "unauthorized", message: "refused by the stub" },
+        });
       }
       const headers = { ...request.headers() };
       delete headers["authorization"];
       return route.continue({
-        headers: { ...headers, ...DRIVER_ACTOR },
+        headers: { ...headers, ...SANDBOX_DRIVER_HEADERS },
       });
     },
   );

@@ -67,69 +67,77 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	nomsa := seedID("controller1").String()
 
-	rec := get(t, h, "/api/exceptions", bacTenant, nomsa)
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var body exceptionsBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, "SUBMITTED_AT", body.JudgedAt)
-	require.Len(t, body.Exceptions, 19)
-
-	byRule := map[string]int{}
-	urgent := 0
-	for _, e := range body.Exceptions {
-		byRule[e.RuleCode]++
-		if e.Urgent {
-			urgent++
-		}
-		require.NotEmpty(t, e.Detail)
-		require.NotNil(t, e.ID)
-		require.Equal(t, "RAISED", e.State)
-		require.True(t, e.Open)
-		require.NotNil(t, e.RaisedAt)
-		require.Nil(t, e.AssigneeID)
+	list := func(t *testing.T, query string) exceptionsBody {
+		t.Helper()
+		rec := get(t, h, "/api/exceptions"+query, bacTenant, nomsa)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body exceptionsBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		return body
 	}
-	require.Equal(t, 11, urgent)
-	require.Equal(t, map[string]int{"FR-EXC-020": 9, "FR-EXC-021": 1, "FR-EXC-022": 1, "FR-EXC-035": 6, "FR-EXC-036": 1, "FR-EXC-038": 1}, byRule)
 
-	for _, e := range body.Exceptions {
-		if e.RuleCode == "FR-EXC-020" {
+	t.Run("the pinned counts", func(t *testing.T) {
+		body := list(t, "")
+		require.Equal(t, "SUBMITTED_AT", body.JudgedAt)
+		require.Len(t, body.Exceptions, 19)
+		byRule := map[string]int{}
+		urgent := 0
+		for _, e := range body.Exceptions {
+			byRule[e.RuleCode]++
+			if e.Urgent {
+				urgent++
+			}
+		}
+		require.Equal(t, 11, urgent)
+		require.Equal(t, map[string]int{"FR-EXC-020": 9, "FR-EXC-021": 1, "FR-EXC-022": 1, "FR-EXC-035": 6, "FR-EXC-036": 1, "FR-EXC-038": 1}, byRule)
+	})
+
+	t.Run("each is a raised record that nobody holds", func(t *testing.T) {
+		for _, e := range list(t, "").Exceptions {
+			require.NotEmpty(t, e.Detail)
+			require.NotNil(t, e.ID)
+			require.Equal(t, "RAISED", e.State)
+			require.True(t, e.Open)
+			require.NotNil(t, e.RaisedAt)
+			require.Nil(t, e.AssigneeID)
+		}
+	})
+
+	t.Run("a tyre below the threshold names it", func(t *testing.T) {
+		below := list(t, "?rule=FR-EXC-020").Exceptions
+		require.Len(t, below, 9)
+		for _, e := range below {
+			require.Equal(t, "FR-EXC-020", e.RuleCode)
 			require.NotNil(t, e.ThresholdMm)
 			require.Equal(t, 4.0, *e.ThresholdMm)
 		}
-	}
+	})
 
-	rec = get(t, h, "/api/exceptions?rule=FR-EXC-020", bacTenant, nomsa)
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Len(t, body.Exceptions, 9)
-	rec = get(t, h, "/api/exceptions?severity=CRITICAL", bacTenant, nomsa)
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Len(t, body.Exceptions, 11)
-	rec = get(t, h, "/api/exceptions?vehicle="+seedID("veh1").String(), bacTenant, nomsa)
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.NotEmpty(t, body.Exceptions)
-	for _, e := range body.Exceptions {
-		require.Equal(t, "HORSE", e.FleetNumber)
-	}
+	t.Run("one unit's", func(t *testing.T) {
+		own := list(t, "?vehicle="+seedID("veh1").String()).Exceptions
+		require.NotEmpty(t, own)
+		for _, e := range own {
+			require.Equal(t, "HORSE", e.FleetNumber)
+		}
+	})
 
 	for _, c := range []struct {
 		query string
 		want  int
-	}{{"?state=closed", 0}, {"?state=all", 19}, {"?state=open", 19}, {"?assignee=me", 0}} {
-		rec = get(t, h, "/api/exceptions"+c.query, bacTenant, nomsa)
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		require.Len(t, body.Exceptions, c.want, c.query)
+	}{{"?severity=CRITICAL", 11}, {"?state=closed", 0}, {"?state=all", 19}, {"?state=open", 19}, {"?assignee=me", 0}} {
+		t.Run(c.query, func(t *testing.T) {
+			require.Len(t, list(t, c.query).Exceptions, c.want)
+		})
 	}
 	for _, c := range []struct{ query, message string }{
 		{"?state=loud", "state must be open, closed or all"},
 		{"?assignee=you", "assignee must be me"},
 	} {
-		rec = get(t, h, "/api/exceptions"+c.query, bacTenant, nomsa)
-		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-		var ref refusalBody
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-		require.Equal(t, "invalid_submission", ref.Code)
-		require.Equal(t, c.message, ref.Message)
+		t.Run(c.query, func(t *testing.T) {
+			rec := get(t, h, "/api/exceptions"+c.query, bacTenant, nomsa)
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			require.Equal(t, refusalBody{Code: "invalid_submission", Message: c.message}, decodeRefusal(t, rec.Body.Bytes()))
+		})
 	}
 }
 
@@ -161,64 +169,77 @@ func TestGetExceptionReadsOneRecord(t *testing.T) {
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	spare := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	managerB := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
+	joinDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
 	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 	var id uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT id FROM app.exception WHERE tenant_id = $1 AND vehicle_id = $2`, f.Tenant, f.VehicleA).Scan(&id))
 	path := "/api/exceptions/" + id.String()
 
-	read := func(user uuid.UUID) exceptionRecordBody {
+	read := func(t *testing.T, user uuid.UUID) exceptionRecordBody {
+		t.Helper()
 		rec := get(t, h, path, f.Tenant.String(), user.String())
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var body exceptionRecordBody
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		return body
 	}
-	body := read(controller)
-	require.Equal(t, id, body.Exception.ID)
-	require.Equal(t, "RAISED", body.Exception.State)
-	require.Len(t, body.Timeline, 1)
-	require.Equal(t, "RAISED", body.Timeline[0].StateAfter)
-	require.Nil(t, body.Timeline[0].ActorName, "the pass raised it, so the timeline names no one")
-	require.Equal(t, []string{"acknowledge", "action", "close", "assign"}, body.Moves)
-	require.NotNil(t, body.Assignees)
-	offered := map[uuid.UUID]bool{}
-	for _, a := range *body.Assignees {
-		offered[a.UserID] = true
+	offered := func(t *testing.T, body exceptionRecordBody) []uuid.UUID {
+		t.Helper()
+		require.NotNil(t, body.Assignees)
+		ids := []uuid.UUID{}
+		for _, a := range *body.Assignees {
+			ids = append(ids, a.UserID)
+		}
+		return ids
 	}
-	require.True(t, offered[controller])
-	require.True(t, offered[spare])
 
-	body = read(technician)
-	require.Equal(t, []string{}, body.Moves)
-	require.Nil(t, body.Assignees)
+	t.Run("a controller reads its timeline and what may be done", func(t *testing.T) {
+		body := read(t, controller)
+		require.Equal(t, id, body.Exception.ID)
+		require.Equal(t, "RAISED", body.Exception.State)
+		require.Len(t, body.Timeline, 1)
+		require.Equal(t, "RAISED", body.Timeline[0].StateAfter)
+		require.Nil(t, body.Timeline[0].ActorName, "the pass raised it, so the timeline names no one")
+		require.Equal(t, []string{"acknowledge", "action", "close", "assign"}, body.Moves)
+		require.Subset(t, offered(t, body), []uuid.UUID{controller, spare})
+	})
+
+	t.Run("a technician is offered no move and no assignee", func(t *testing.T) {
+		body := read(t, technician)
+		require.Equal(t, []string{}, body.Moves)
+		require.Nil(t, body.Assignees)
+	})
 
 	for _, c := range []struct {
-		path, tenant string
-		user         uuid.UUID
+		name, path, tenant string
+		user               uuid.UUID
 	}{
-		{path, f.Tenant.String(), managerB},
-		{path, other.String(), stranger},
-		{"/api/exceptions/" + uuid.NewString(), f.Tenant.String(), controller},
+		{"a manager of another depot", path, f.Tenant.String(), managerB},
+		{"a controller of another tenant", path, other.String(), stranger},
+		{"an id that no record has", "/api/exceptions/" + uuid.NewString(), f.Tenant.String(), controller},
 	} {
-		rec := get(t, h, c.path, c.tenant, c.user.String())
-		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-		var ref refusalBody
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-		require.Equal(t, "not_found", ref.Code)
+		t.Run(c.name+" finds nothing", func(t *testing.T) {
+			rec := get(t, h, c.path, c.tenant, c.user.String())
+			require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+			require.Equal(t, "not_found", decodeRefusal(t, rec.Body.Bytes()).Code)
+		})
 	}
-	rec := get(t, h, "/api/exceptions/not-a-uuid", f.Tenant.String(), controller.String())
-	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 
-	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, spare)
-	require.NoError(t, err)
-	body = read(controller)
-	for _, a := range *body.Assignees {
-		require.NotEqual(t, spare, a.UserID)
-	}
+	t.Run("an id that is no uuid is refused", func(t *testing.T) {
+		rec := get(t, h, "/api/exceptions/not-a-uuid", f.Tenant.String(), controller.String())
+		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	})
+
+	t.Run("a deactivated user is not offered as assignee", func(t *testing.T) {
+		_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, spare)
+		require.NoError(t, err)
+		ids := offered(t, read(t, controller))
+		require.Contains(t, ids, controller)
+		require.NotContains(t, ids, spare)
+	})
 }
 
 func TestListExceptionsCarriesObservedAge(t *testing.T) {
@@ -270,7 +291,7 @@ func TestListExceptionsIsTenantAndDepotScoped(t *testing.T) {
 
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	unassigned := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
 	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 
@@ -313,10 +334,11 @@ func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
 		 VALUES ($1, 'FR-EXC-028', 'Damage reported', true, 'WARNING'::app.severity, 'NEVER')`, f.Tenant)
 	require.NoError(t, err)
 
-	damaged := func(unit, tyre uuid.UUID, ago time.Duration, asked bool) uuid.UUID {
+	damaged := func(t *testing.T, unit, tyre uuid.UUID, ago time.Duration, asked bool) uuid.UUID {
+		t.Helper()
 		tx, err := admin.Begin(ctx)
 		require.NoError(t, err)
-		defer func() { _ = tx.Rollback(ctx) }()
+		defer tx.Rollback(ctx)
 		var insp, reading uuid.UUID
 		require.NoError(t, tx.QueryRow(ctx,
 			`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
@@ -343,10 +365,10 @@ func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
 			require.NoError(t, err)
 		}
 		require.NoError(t, tx.Commit(ctx))
-		httpapi.EvaluateAfter(ctx, s, f.Tenant)
+		httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant)
 		return insp
 	}
-	owed := func(record uuid.UUID) []string {
+	owed := func(t *testing.T, record uuid.UUID) []string {
 		t.Helper()
 		got := get(t, h, "/api/exceptions/"+record.String(), f.Tenant.String(), controller.String())
 		require.Equal(t, http.StatusOK, got.Code, got.Body.String())
@@ -358,23 +380,27 @@ func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
 		return body.PhotoOwed
 	}
 
-	inspA := damaged(f.VehicleA, f.TyreA, time.Hour, true)
-	recA := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-028")
-	require.Equal(t, inspA, recA.Inspection)
-	require.Equal(t, []string{"1"}, owed(recA.ID))
+	t.Run("a report that asked for a photograph owes it until it arrives", func(t *testing.T) {
+		inspection := damaged(t, f.VehicleA, f.TyreA, time.Hour, true)
+		record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-028")
+		require.Equal(t, inspection, record.Inspection)
+		require.Equal(t, []string{"1"}, owed(t, record.ID))
 
-	var cli, pos uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT i.client_uuid, r.position_id FROM app.inspection i JOIN app.reading r ON r.inspection_id = i.id
-		  WHERE i.id = $1`, inspA).Scan(&cli, &pos))
-	up := putRaw(t, h, photoPath(cli, uuid.New(), f.VehicleA, pos, "2026-12-07T08:00:00Z"), f.Tenant, driver, jpeg(16))
-	require.Equal(t, http.StatusCreated, up.Code, up.Body.String())
-	require.Equal(t, []string{}, owed(recA.ID))
+		var client, position uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT i.client_uuid, r.position_id FROM app.inspection i JOIN app.reading r ON r.inspection_id = i.id
+			  WHERE i.id = $1`, inspection).Scan(&client, &position))
+		up := putRaw(t, h, photoPath(client, uuid.New(), f.VehicleA, position, "2026-12-07T08:00:00Z"), f.Tenant, driver, jpeg(16))
+		require.Equal(t, http.StatusCreated, up.Code, up.Body.String())
+		require.Equal(t, []string{}, owed(t, record.ID))
+	})
 
-	damaged(f.VehicleB, f.TyreB, 6*time.Hour, true)
-	inspB := damaged(f.VehicleB, f.TyreB, time.Hour, false)
-	recB := recordOf(t, ctx, admin, f.Tenant, f.TyreB, "FR-EXC-028")
-	require.Equal(t, inspB, recB.Inspection)
-	require.NotEqual(t, inspB, recB.RaisedInspection)
-	require.Equal(t, []string{}, owed(recB.ID))
+	t.Run("a later report that asked for none owes none", func(t *testing.T) {
+		damaged(t, f.VehicleB, f.TyreB, 6*time.Hour, true)
+		later := damaged(t, f.VehicleB, f.TyreB, time.Hour, false)
+		record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreB, "FR-EXC-028")
+		require.Equal(t, later, record.Inspection)
+		require.NotEqual(t, later, record.RaisedInspection)
+		require.Equal(t, []string{}, owed(t, record.ID))
+	})
 }

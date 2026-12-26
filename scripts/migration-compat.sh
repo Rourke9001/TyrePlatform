@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/readyz.sh"
 
 usage() {
   echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS | failures GO_JSON_FILE | escape BODY_FILE NUMBER... | check" >&2
@@ -11,94 +13,104 @@ fail() {
   exit 1
 }
 
-FLOOR=f5c1b9c5f2288d430d735b5d84e37a959673d823
-
-PROD_API_JOB="Deploy production / API to Container Apps"
+API_JOB="API to Container Apps"
 
 cmd_added() {
   [ "$#" -eq 2 ] || usage
   local base=$1 head=$2 names
   names=$(git diff --name-only --no-renames --diff-filter=AM "$base...$head" -- db/migrations) \
     || fail "git could not diff $base...$head, so the migrations the PR adds or corrects are unknown"
-  local re='^db/migrations/([0-9]+)_[^/]+\.up\.sql$' line out=""
+  local migration_file_name='^db/migrations/([0-9]+)_[^/]+\.up\.sql$' line out=""
   while IFS= read -r line; do
     line=${line%$'\r'}
-    if [[ "$line" =~ $re ]]; then
+    if [[ "$line" =~ $migration_file_name ]]; then
       out+="${BASH_REMATCH[1]}"$'\n'
     fi
   done <<<"$names"
   printf '%s' "$out" | LC_ALL=C sort -u | paste -sd' ' -
 }
 
-past_floor() {
-  local status
-  status=$(gh api "repos/$1/compare/$FLOOR...$2" --jq .status | tr -d '\r') \
-    || fail "cannot compare $2 with TYRE-434's merge commit, so whether it is past the floor is unknown"
-  [ "$status" = ahead ] || [ "$status" = identical ]
+api_deploy_ended() {
+  local repo=$1 run=$2 job=$3 environment=$4
+  gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all&per_page=100" \
+    --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .completed_at" \
+    | tr -d '\r' | LC_ALL=C sort | tail -n 1 \
+    || fail "cannot read the jobs of run $run, so $environment's image is unknown"
+}
+
+serving_commit() {
+  local repo=$1 environment=$2 branch=$3 target=$4 unknown="so $2's image is unknown"
+  local runs rollbacks run sha title ended deployed="" rolled_back="" rollback_run rollback_title serving=""
+  runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=$branch&event=push&per_page=100" \
+    --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' | tr -d '\r') \
+    || fail "cannot read the $branch runs of ci.yml, $unknown"
+  rollbacks=$(gh api "repos/$repo/actions/workflows/deploy.yml/runs?branch=$branch&event=workflow_dispatch&per_page=100" \
+    --jq '.workflow_runs[] | "\(.id) \(.display_title)"' | tr -d '\r') \
+    || fail "cannot read the rollbacks from $branch, $unknown"
+  while read -r run sha; do
+    [ -n "$run" ] || continue
+    deployed=$(api_deploy_ended "$repo" "$run" "Deploy $environment / $API_JOB" "$environment") || exit 1
+    [ -n "$deployed" ] || continue
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "$branch run $run reports head sha '$sha', which is not a full commit SHA"
+    serving=$sha
+    break
+  done <<<"$runs"
+  # A rollback that is run again keeps its place in GitHub's list, so the newest
+  # one there need not be the one that serves.
+  while read -r run title; do
+    [ -n "$run" ] || continue
+    ended=$(api_deploy_ended "$repo" "$run" "$API_JOB" "$environment") || exit 1
+    [[ "$ended" > "$rolled_back" ]] || continue
+    rolled_back=$ended rollback_run=$run rollback_title=$title
+  done <<<"$rollbacks"
+  if [[ "$rolled_back" > "$deployed" ]]; then
+    [[ "$rollback_title" =~ ^Roll\ back\ $target\ to\ ([0-9a-f]{40})$ ]] \
+      || fail "rollback run $rollback_run is titled '$rollback_title', which names no commit for $target, $unknown"
+    serving=${BASH_REMATCH[1]}
+  fi
+  [ -n "$serving" ] || fail "no run deployed the API to $environment, $unknown"
+  echo "$serving"
 }
 
 cmd_old_shas() {
   [ "$#" -eq 2 ] || usage
-  local repo=$1 base=$2
+  local repo=$1 base=$2 staging production
   [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
   [[ "$base" =~ ^[0-9a-f]{40}$ ]] || usage
+  staging=$(serving_commit "$repo" staging develop staging) || exit 1
+  production=$(serving_commit "$repo" production main prod) || exit 1
 
-  # A merge migrates staging while the base commit's image still serves, so the
-  # base commit is staging's old image.
-  local runs id sha jobs prod=""
-  runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
-    --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' | tr -d '\r') \
-    || fail "cannot read the main runs of ci.yml, so production's image is unknown"
-  while read -r id sha; do
-    [ -n "$id" ] || continue
-    jobs=$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" \
-      --jq ".jobs[] | select(.name == \"$PROD_API_JOB\") | .conclusion" | tr -d '\r') \
-      || fail "cannot read the jobs of main run $id, so production's image is unknown"
-    if [[ $'\n'"$jobs"$'\n' == *$'\nsuccess\n'* ]]; then
-      [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "main run $id reports head sha '$sha', which is not a full commit SHA"
-      prod=$sha
-      break
-    fi
-  done <<<"$runs"
-
-  local checked=""
-  if [ -n "$prod" ]; then
-    past_floor "$repo" "$prod" && checked=$prod
-  elif past_floor "$repo" main; then
-    fail "main is past TYRE-434 but no main run deployed the API to production, so production's image is unknown"
-  fi
-  if [ -z "$checked" ]; then
-    echo "::notice::production predates TYRE-434, so only the base commit's image is checked" >&2
-    echo "$base staging"
-  elif [ "$checked" = "$base" ]; then
-    echo "$base staging and production"
+  if [ "$staging" = "$production" ]; then
+    echo "$staging staging and production"
   else
-    echo "$base staging"
-    echo "$checked production"
+    echo "$staging staging"
+    echo "$production production"
+  fi
+  # The base commit's own deploy may still be running, so it can serve by the
+  # time this pull request's migration runs.
+  if [ "$base" != "$staging" ] && [ "$base" != "$production" ]; then
+    echo "$base base commit"
   fi
 }
 
 wait_ready() {
   local url=$1 want=$2 timeout=$3 poll=${MC_POLL_SECONDS:-2} body deadline
-  local code="" got_sha="" sv="" sd="" sh=""
+  local code=""
   body=$(mktemp)
-  deadline=$((SECONDS + timeout))
-  field() { tr -d '\r' <"$body" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\([0-9a-z]*\).*/\1/p"; }
+  deadline=$(($(date +%s) + timeout))
   while :; do
     : >"$body"
     code=$(curl -s --max-time 5 -o "$body" -w '%{http_code}' "$url/readyz") || true
-    got_sha=$(tr -d '\r' <"$body" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-zA-Z]*\)".*/\1/p')
-    sv=$(field schemaVersion) sd=$(field schemaDirty) sh=$(field schemaHead)
-    if [ "$code" = 200 ] && [ "$got_sha" = "$want" ] && [ "$sd" = false ] \
-      && [[ "$sv" =~ ^[0-9]+$ ]] && [[ "$sh" =~ ^[0-9]+$ ]] && [ "$sv" -ge "$sh" ]; then
+    read_readyz "$body"
+    if [ "$code" = 200 ] && [ "$ready_sha" = "$want" ] && [ "$(schema_verdict rollback)" = yes ]; then
       rm -f "$body"
       return 0
     fi
-    [ "$SECONDS" -lt "$deadline" ] || break
+    [ "$(date +%s)" -lt "$deadline" ] || break
     sleep "$poll"
   done
   rm -f "$body"
-  echo "::error::$want did not answer ready within ${timeout}s on this schema (/readyz status=${code:-none} sha=${got_sha:-none} schemaVersion=${sv:-none} schemaDirty=${sd:-none} schemaHead=${sh:-none})" >&2
+  echo "::error::$want did not answer ready within ${timeout}s on this schema (/readyz status=${code:-none} sha=${ready_sha:-none} schemaVersion=${schema_version:-none} schemaDirty=${schema_dirty:-none} schemaHead=${schema_head:-none})" >&2
   return 1
 }
 
@@ -152,7 +164,7 @@ plain_number() {
   printf '%s' "$n"
 }
 
-named_two_release() {
+numbers_not_named() {
   local file=$1 line want tok missing="" named=" "
   local s=$'[ \t]'
   local list="^$s*[0-9]+(($s*,$s*|$s+)[0-9]+)*\\.?$s*\$"
@@ -171,20 +183,21 @@ named_two_release() {
   for want in "$@"; do
     [[ "$named" == *" $(plain_number "$want") "* ]] || missing+="${missing:+ }$want"
   done
-  [ -z "$missing" ] || { printf '%s\n' "$missing"; return 1; }
+  printf '%s' "$missing"
 }
 
 cmd_escape() {
   [ "$#" -ge 2 ] || usage
   [ -f "$1" ] || usage
   local missing
-  missing=$(named_two_release "$@") || { echo "not named: $missing"; return 1; }
+  missing=$(numbers_not_named "$@")
+  [ -z "$missing" ] || { echo "not named: $missing"; return 1; }
 }
 
 DB_ADMIN=postgres://postgres:postgres@localhost:5433
 DB_ORIGIN="postgres://app_login:ci@localhost:5433/tyre?sslmode=disable"
 
-SKIP_TESTS=(
+FAIL_ON_ANY_ADDITIVE_MIGRATION=(
   TestEveryTYCodeRaisedInSchemaIsRegistered
   TestEnumMirrorsMatchTheLiveSchema
 )
@@ -200,9 +213,8 @@ migrations_above() {
   printf '%s' "$out" | LC_ALL=C sort -u | paste -sd, - | sed 's/,/, /g'
 }
 
-run_pass() {
-  local sha7=$1 sha=$2 old=$3 old_head=$4 pass=$5 res=$6 started=$SECONDS rc=0 target
-  mkdir -p "$res"
+load_schema() {
+  local sha7=$1 old=$2 pass=$3 target
   echo "::group::$sha7 $pass pass: database"
   # Roles belong to the cluster, not the database, so dropping the database
   # leaves them for the next pass.
@@ -217,18 +229,20 @@ run_pass() {
   psql "$DB_ADMIN/tyre" -v ON_ERROR_STOP=1 -q -f "$old/db/seeds/003_seed_fixture.sql" \
     || fail "the fixture seed of $sha7 did not load ($pass pass)"
   if [ "$pass" = base ]; then target="$WORK/base/db/migrations"; else target="$PWD/db/migrations"; fi
-  migrate_up "$target" || fail "the $pass migrations failed on the database seeded from $sha7 (D3: no two-release line excuses a migration that does not apply)"
+  migrate_up "$target" || fail "the $pass migrations failed on the database seeded from $sha7 (no two-release line excuses a migration that does not apply)"
   psql "$DB_ADMIN/tyre" -v ON_ERROR_STOP=1 -q -c "ALTER ROLE app_login PASSWORD 'ci'" -c "ALTER ROLE app_job PASSWORD 'ci'" \
     || fail "the role passwords could not be set before the $pass pass for $sha7"
   echo "::endgroup::"
+}
 
+ask_ready() {
+  local sha7=$1 sha=$2 pass=$3 res=$4 msg rc=0
   echo "::group::$sha7 $pass pass: /readyz"
   docker run -d --name mc-api --network host \
     -e DATABASE_URL="$DB_ORIGIN" -e PORT=18080 \
     -e PHOTO_STORE_URL=https://photos.migration-check.invalid/photos \
     -e AZURE_CLIENT_ID=00000000-0000-0000-0000-000000000000 \
     "mc-api:$sha" >/dev/null || fail "the API image of $sha7 did not start ($pass pass)"
-  local msg
   msg=$(wait_ready http://localhost:18080 "$sha" "${MC_READY_TIMEOUT:-60}" 2>&1 >/dev/null) || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "${msg//::error::/}"
@@ -243,11 +257,12 @@ run_pass() {
   fi
   docker rm -f mc-api >/dev/null 2>&1 || true
   echo "::endgroup::"
+}
 
+run_go_tests() {
+  local sha7=$1 sha=$2 pass=$3 res=$4 skip rc=0
   echo "::group::$sha7 $pass pass: go test"
-  local skip
-  skip="^($(IFS='|'; echo "${SKIP_TESTS[*]}"))\$"
-  rc=0
+  skip="^($(IFS='|'; echo "${FAIL_ON_ANY_ADDITIVE_MIGRATION[*]}"))\$"
   docker run --rm --network host \
     -e TEST_DATABASE_URL="$DB_ORIGIN" \
     -e TEST_ADMIN_DATABASE_URL="$DB_ADMIN/tyre?sslmode=disable" \
@@ -262,21 +277,19 @@ run_pass() {
     tail -n 20 "$res/go.stderr" >&2 || true
     fail "go test failed with no failing test named for $sha7 ($pass pass), exit $rc"
   fi
+}
+
+run_pass() {
+  local sha7=$1 sha=$2 old=$3 old_head=$4 pass=$5 res=$6 started=$SECONDS
+  mkdir -p "$res"
+  load_schema "$sha7" "$old" "$pass"
+  ask_ready "$sha7" "$sha" "$pass" "$res"
+  run_go_tests "$sha7" "$sha" "$pass" "$res"
   if [ "$pass" = base ]; then
     migrations_above "$WORK/base/db/migrations" "$old_head" >"$res/above" \
       || fail "cannot list the base's migrations above $old_head"
   fi
   echo "timing: $pass pass for $sha7 in $((SECONDS - started))s"
-}
-
-migration_head() {
-  local out
-  if out=$(bash "$here/migration-head.sh" "$1"); then
-    printf '%s\n' "$out"
-  else
-    printf '%s\n' "${out:-::error::migration-head.sh could not read $1}" >&2
-    return 1
-  fi
 }
 
 migrate_up() {
@@ -324,15 +337,13 @@ cmd_check() {
   [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ] && git rev-parse -q --verify HEAD^2 >/dev/null \
     || fail "the checkout is not a merge of $BASE_SHA, so the migrations on this PR's schema are unknown: the event's merge commit was not made on its own base sha. A new push to the branch starts a new event that clears it"
   WORK=$RUNNER_TEMP/migration-compat
-  local here
-  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   mkdir -p "$WORK/base" "$WORK/results"
   trap 'docker rm -f mc-api >/dev/null 2>&1 || true' EXIT
 
   local shas sha label old old_head base_head sha7 started pass res
   shas=$(cmd_old_shas "$REPO" "$BASE_SHA") || exit 1
   git archive "$BASE_SHA" db/migrations | tar -x -C "$WORK/base" || fail "cannot read the migrations of $BASE_SHA"
-  base_head=$(migration_head "$WORK/base/db/migrations") || exit 1
+  base_head=$(bash "$here/migration-head.sh" "$WORK/base/db/migrations") || exit 1
 
   local fails_found=() warns_found=() line
   while read -r sha label; do
@@ -342,7 +353,7 @@ cmd_check() {
     old=$WORK/old-$sha
     mkdir -p "$old"
     git archive "$sha" api db | tar -x -C "$old" || fail "cannot read $sha, so its image cannot be built"
-    old_head=$(migration_head "$old/db/migrations") || exit 1
+    old_head=$(bash "$here/migration-head.sh" "$old/db/migrations") || exit 1
     if [ "$old_head" -gt "$base_head" ]; then
       fail "$sha7 ($label) has migrations up to $old_head, above the base's $base_head: update the branch onto develop, since the merge ref lacks a migration the database already has"
     fi
@@ -359,7 +370,7 @@ cmd_check() {
     echo "::endgroup::"
 
     local passes=(merge)
-    if [ "$label" = production ] && [ "$base_head" -gt "$old_head" ]; then passes=(base merge); fi
+    if [ "$base_head" -gt "$old_head" ]; then passes=(base merge); fi
     res=$WORK/results/$sha
     mkdir -p "$res"
     printf '%s|%s|%s\n' "$sha7" "$label" "$old_head" >"$res/meta"
@@ -381,8 +392,9 @@ cmd_check() {
 
   gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' >"$WORK/body" \
     || fail "cannot read the body of pull request $PR_NUMBER, so a two-release line cannot be looked for"
-  local f
-  if named_two_release "$WORK/body" $ADDED >/dev/null; then
+  local f unnamed
+  unnamed=$(numbers_not_named "$WORK/body" $ADDED)
+  if [ -z "$unnamed" ]; then
     for f in "${fails_found[@]}"; do echo "::warning::$f: named a two-release change in this PR's body"; done
     return 0
   fi

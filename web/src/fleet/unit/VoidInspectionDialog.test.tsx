@@ -9,6 +9,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
   testQueryClient,
   unitInspection,
@@ -32,11 +33,10 @@ function renderDialog(client = testQueryClient()) {
   const onVoided = vi.fn();
   const view = renderWithActor(
     <VoidInspectionDialog
-      open
       onClose={onClose}
       inspection={INSPECTION}
       units={UNITS}
-      when="20 Nov 2026 10:03"
+      inspectedAtText="20 Nov 2026 10:03"
       onVoided={onVoided}
     />,
     { capabilities: ["ViewFleet", "VoidInspection"], client },
@@ -99,7 +99,7 @@ describe("the void dialog", () => {
   });
 
   it("posts the reason, reports the void and marks every read it changes stale", async () => {
-    vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(respondNoContent()));
     const client = testQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const user = userEvent.setup();
@@ -182,19 +182,21 @@ describe("the void dialog", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it("sends a reason the form allows and shows the server's refusal of its length", async () => {
+  it("sends the whole of the longest accented reason the form allows, and shows a refusal", async () => {
     vi.mocked(fetch).mockImplementation(() =>
-      Promise.resolve(respond(422, { code: "invalid_submission", message: "reason is too long" })),
+      Promise.resolve(
+        respond(422, { code: "TY019", message: "this inspection is already voided" }),
+      ),
     );
     const user = userEvent.setup();
     renderDialog();
 
-    const reason = "é".repeat(150);
+    const reason = "é".repeat(200);
     await user.click(screen.getByRole("textbox", { name: "Reason" }));
     await user.paste(reason);
     await user.click(screen.getByRole("button", { name: "Void inspection" }));
 
-    expect(await screen.findByText("reason is too long")).toBeInTheDocument();
+    expect(await screen.findByText("this inspection is already voided")).toBeInTheDocument();
     expect(sentBody(0)).toEqual({ reason });
   });
 

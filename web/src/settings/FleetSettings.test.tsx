@@ -20,6 +20,7 @@ function bare(): FleetSettingsBody {
     priceList: [],
     catalogue: { sizes: [], brands: [], patterns: [] },
     moneyVisible: true,
+    photos: { requirement: "optional", maxPerPosition: 2 },
   };
 }
 
@@ -180,6 +181,62 @@ describe("fleet settings", () => {
     expect(dunlop).toHaveTextContent("01 Jun 2026");
   });
 
+  it("lists the prices in natural order of size, any brand before the size's own brands", async () => {
+    const price = (sizeName: string, brandName: string | null) => ({
+      sizeName,
+      brandName,
+      typicalPrice: "3500.00" as Money,
+      effectiveFrom: "2026-09-01",
+    });
+    stub({
+      ...bare(),
+      priceList: [
+        price("1200R20", null),
+        price("315/80R22.5", "Sava"),
+        price("315/80R22.5", "Dunlop"),
+        price("315/80R22.5", null),
+        price("295/80R22.5", "Dunlop"),
+      ],
+    });
+    renderScreen();
+    const rows = within(await section("Price list"))
+      .getAllByRole("row")
+      .slice(1);
+    expect(
+      rows.map((row) => [...row.children].slice(0, 2).map((cell) => cell.textContent)),
+    ).toEqual([
+      ["295/80R22.5", "Dunlop"],
+      ["315/80R22.5", "Any brand"],
+      ["315/80R22.5", "Dunlop"],
+      ["315/80R22.5", "Sava"],
+      ["1200R20", "Any brand"],
+    ]);
+  });
+
+  it("lists each part of the catalogue in natural order", async () => {
+    const entry = (name: string) => ({ id: name, name, platformCatalogueId: null });
+    const pattern = (name: string) => ({
+      ...entry(name),
+      brandId: null,
+      appliesTo: "NEW" as const,
+    });
+    stub({
+      ...bare(),
+      catalogue: {
+        sizes: [entry("1200R20"), entry("315/80R22.5"), entry("295/80R22.5")],
+        brands: [entry("Sava"), entry("Dunlop")],
+        patterns: [pattern("SP10"), pattern("SP2")],
+      },
+    });
+    renderScreen();
+    const catalogue = await section("Catalogue");
+    expect(
+      within(catalogue)
+        .getAllByRole("rowheader")
+        .map((name) => name.textContent),
+    ).toEqual(["295/80R22.5", "315/80R22.5", "1200R20", "Dunlop", "Sava", "SP2", "SP10"]);
+  });
+
   it("marks each catalogue entry's lineage", async () => {
     stub({
       ...bare(),
@@ -235,18 +292,18 @@ describe("fleet settings' photographs", () => {
     expect(within(photos).getByText("2 per tyre")).toBeInTheDocument();
   });
 
+  it("says Not set for a value the fleet does not have", async () => {
+    stub({ ...bare(), photos: { requirement: null, maxPerPosition: null } });
+    renderScreen();
+    const photos = await section("Photographs");
+    expect(within(photos).getAllByText("Not set")).toHaveLength(2);
+  });
+
   it("names a requirement it does not know by its code", async () => {
     stub({ ...bare(), photos: { requirement: "sometimes", maxPerPosition: 1 } });
     renderScreen();
     const photos = await section("Photographs");
     expect(within(photos).getByText("sometimes")).toBeInTheDocument();
     expect(within(photos).getByText("1 per tyre")).toBeInTheDocument();
-  });
-
-  it("shows no Photographs card for an older API", async () => {
-    stub(bare());
-    renderScreen();
-    await section("Fleet");
-    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
 });

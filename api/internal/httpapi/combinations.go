@@ -2,10 +2,8 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -21,7 +19,7 @@ type combinationMemberJSON struct {
 	FleetNumber string  `json:"fleetNumber"`
 	Sequence    int     `json:"sequence"`
 	Descriptor  *string `json:"descriptor"`
-	UnitKind    *string `json:"unitKind"`
+	UnitKind    string  `json:"unitKind"`
 }
 
 type combinationJSON struct {
@@ -48,7 +46,7 @@ type endCombinationRequest struct {
 	EndedOn *string `json:"endedOn"`
 }
 
-func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUID, openOnly bool) ([]combinationJSON, error) {
+func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUID) ([]combinationJSON, error) {
 	rigs := []combinationJSON{}
 	ids := []uuid.UUID{}
 	at := map[uuid.UUID]int{}
@@ -64,9 +62,8 @@ func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUI
 		  FROM app.combination c
 		  JOIN app.vehicle mv ON mv.id = c.motive_vehicle_id
 		 WHERE ($1::uuid IS NULL OR c.id = $1)
-		   AND (NOT $2::boolean OR c.effective_to IS NULL)
 		   `+scope+`
-		 ORDER BY c.effective_to IS NULL DESC, c.effective_from DESC`, id, openOnly)
+		 ORDER BY c.effective_to IS NULL DESC, c.effective_from DESC`, id)
 	if err != nil {
 		return nil, fmt.Errorf("listing rigs: %w", err)
 	}
@@ -128,7 +125,7 @@ func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUI
 }
 
 func combinationByID(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID) (combinationJSON, error) {
-	rigs, err := loadCombinations(ctx, tx, a, &id, false)
+	rigs, err := loadCombinations(ctx, tx, a, &id)
 	if err != nil {
 		return combinationJSON{}, err
 	}
@@ -141,13 +138,12 @@ func combinationByID(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID)
 func listCombinations(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		openOnly := r.URL.Query().Get("open") == "true"
 		rigs := []combinationJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
-			loaded, err := loadCombinations(ctx, tx, a, nil, openOnly)
+			loaded, err := loadCombinations(ctx, tx, a, nil)
 			if err != nil {
 				return err
 			}
@@ -202,34 +198,22 @@ func createCombination(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		raw, err := json.Marshal(towed)
-		if err != nil {
-			slog.ErrorContext(ctx, "marshalling rig payload", "err", err)
-			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
-			return
-		}
 
 		var rig combinationJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			const notFound = "no such unit in this fleet"
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
-					return err
-				}
-			}
 			var rigID uuid.UUID
-			if err := tx.QueryRow(ctx,
-				`SELECT app.create_combination($1, $2::jsonb, $3::date)`,
-				motive, raw, effectiveOn).Scan(&rigID); err != nil {
-				return fmt.Errorf("creating rig headed by unit %s: %w", motive, err)
-			}
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
-					return err
+			if err := withUnitInScope(ctx, tx, a, motive, "no such unit in this fleet", func() error {
+				if err := tx.QueryRow(ctx,
+					`SELECT app.create_combination($1, $2::jsonb, $3::date)`,
+					motive, towed, effectiveOn).Scan(&rigID); err != nil {
+					return fmt.Errorf("creating rig headed by unit %s: %w", motive, err)
 				}
+				return nil
+			}); err != nil {
+				return err
 			}
 			created, err := combinationByID(ctx, tx, a, rigID)
 			if err != nil {
@@ -263,7 +247,7 @@ func endCombination(s *store.Store) http.HandlerFunc {
 
 		var rig combinationJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			if err := scopeRigEnd(ctx, tx, a, rigID); err != nil {

@@ -87,13 +87,6 @@
   border: 2px solid var(--line-strong);
 }
 
-.tr-tile--empty {
-  background: transparent;
-  color: var(--ink-secondary);
-  border: 2px dotted var(--line-strong);
-  cursor: default;
-}
-
 .tr-tile[aria-pressed="true"] {
   box-shadow:
     0 0 0 2px var(--surface),

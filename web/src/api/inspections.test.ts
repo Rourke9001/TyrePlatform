@@ -12,6 +12,7 @@ import {
   inspectionDetail,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
   unitInspection,
 } from "../test/fixtures";
@@ -189,7 +190,7 @@ describe("the inspection API module", () => {
   });
 
   it("posts the void's reason to the inspection", async () => {
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(fetch).mockResolvedValue(respondNoContent());
 
     await voidInspection("i1", "wrong rig");
 

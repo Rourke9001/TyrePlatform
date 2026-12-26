@@ -15,10 +15,10 @@ describe("IconButton", () => {
   });
 
   it("carries its variant and glove size", () => {
-    render(<IconButton label="Menu" icon={CloseIcon} variant="on-brand" size="glove" />);
+    render(<IconButton label="Menu" icon={CloseIcon} variant="secondary" size="glove" />);
     expect(screen.getByRole("button", { name: "Menu" })).toHaveClass(
       "tr-iconbtn",
-      "tr-iconbtn--on-brand",
+      "tr-iconbtn--secondary",
       "tr-iconbtn--glove",
     );
   });
@@ -34,14 +34,9 @@ describe("IconButton", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps its label as its name when a caller passes aria-label", () => {
-    render(
-      <>
-        <IconButton label="Close" icon={CloseIcon} aria-label={undefined} />
-        <IconButton label="Refresh" icon={CloseIcon} aria-label="Something else" />
-      </>,
-    );
-    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  it("takes its name from label alone", () => {
+    // @ts-expect-error -- a second name would be dropped
+    render(<IconButton label="Refresh" icon={CloseIcon} aria-label="Something else" />);
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
   });
 
@@ -49,13 +44,5 @@ describe("IconButton", () => {
     const bare = iconCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(bare).toMatch(/\.tr-iconbtn:disabled \{[^}]*cursor: not-allowed;/);
     expect(bare).not.toMatch(/:hover \{/);
-  });
-
-  it("keeps a disabled on-brand glyph in the on-brand colour", () => {
-    const bare = iconCss.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = /\.tr-iconbtn--on-brand:disabled \{([^}]*)\}/.exec(bare);
-    expect(rule?.[1]).toMatch(/color: var\(--on-brand\);/);
-    expect(rule?.[1]).toMatch(/opacity: 0\.55;/);
-    expect(rule?.index).toBeGreaterThan(bare.indexOf(".tr-iconbtn:disabled {"));
   });
 });

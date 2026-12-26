@@ -57,18 +57,18 @@ if (lock.lockfileVersion < 2) {
   exit(1);
 }
 
-const wanted = new Map();
+const versionsByName = new Map();
 for (const [path, entry] of Object.entries(lock.packages ?? {})) {
   if (!path) continue;
   if (entry.link) continue;
   const name = entry.name ?? nameFromPath(path);
   if (!name || !entry.version) continue;
   if (entry.resolved && !entry.resolved.startsWith(registry)) continue;
-  if (!wanted.has(name)) wanted.set(name, new Set());
-  wanted.get(name).add(entry.version);
+  if (!versionsByName.has(name)) versionsByName.set(name, new Set());
+  versionsByName.get(name).add(entry.version);
 }
 
-if (wanted.size === 0) {
+if (versionsByName.size === 0) {
   console.error(`::error::${lockPath} yielded no registry packages to check, refusing to pass vacuously`);
   exit(1);
 }
@@ -88,7 +88,7 @@ async function packumentTime(name, attempt = 0) {
   }
 }
 
-const names = [...wanted.keys()];
+const names = [...versionsByName.keys()];
 const rows = [];
 const failures = [];
 let cursor = 0;
@@ -98,7 +98,7 @@ await Promise.all(
     while (cursor < names.length) {
       const name = names[cursor++];
       const time = await packumentTime(name);
-      for (const version of wanted.get(name)) {
+      for (const version of versionsByName.get(name)) {
         const published = time[version];
         if (!published) {
           failures.push({ name, version, why: 'no publish date in registry' });

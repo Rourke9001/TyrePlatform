@@ -6,7 +6,7 @@ interface RigMember {
   fleetNumber: string;
   sequence: number;
   descriptor: string | null;
-  unitKind: UnitKind | null;
+  unitKind: UnitKind;
 }
 
 export interface Rig {
@@ -24,9 +24,8 @@ export interface NewRig {
   effectiveOn?: string;
 }
 
-export function fetchRigs(opts?: { open?: boolean }): Promise<Rig[]> {
-  const qs = opts?.open ? "?open=true" : "";
-  return apiGet<Rig[]>(`/api/combinations${qs}`);
+export function fetchRigs(): Promise<Rig[]> {
+  return apiGet<Rig[]>("/api/combinations");
 }
 
 export function createRig(body: NewRig): Promise<Rig> {

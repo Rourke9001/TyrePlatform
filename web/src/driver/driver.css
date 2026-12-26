@@ -1,3 +1,8 @@
+.driver-home {
+  --driver-foot-padding: var(--space-3);
+  --driver-foot-height: calc(var(--target-glove) + 2 * var(--driver-foot-padding));
+}
+
 .driver-home__eyebrow {
   margin: 0;
   font-size: var(--type-eyebrow-size);
@@ -21,7 +26,7 @@
 }
 
 .driver-home__empty {
-  padding: var(--space-3) var(--space-6) var(--space-5);
+  padding: var(--space-3) var(--space-4) var(--space-5);
 }
 
 .driver-home__alert {
@@ -75,16 +80,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  margin-top: var(--space-3);
 }
 
 .driver-home :is(a, button) {
-  scroll-margin-bottom: calc(var(--target-glove) + 2 * var(--space-3));
+  scroll-margin-bottom: var(--driver-foot-height);
 }
 
 .driver-home__foot {
   position: sticky;
   bottom: 0;
-  padding: var(--space-3) 0;
+  min-height: var(--driver-foot-height);
+  padding: var(--driver-foot-padding) 0;
   background: var(--canvas);
 }

@@ -20,7 +20,7 @@ export function UnitPlan({
       role="group"
       aria-label="Unit plan view"
       units={[diagramUnit(unit, states)]}
-      selectedId={selectedId ?? ""}
+      selectedId={selectedId}
       onSelect={(position) => onSelect(position.id)}
     />
   );

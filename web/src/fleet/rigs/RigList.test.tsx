@@ -4,13 +4,17 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { RigList } from "./RigList";
 import type { Rig } from "../../api/combinations";
-import { renderWithActor, respond } from "../../test/fixtures";
+import {
+  LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG,
+  renderWithActor,
+  respond,
+} from "../../test/fixtures";
 
 function rig(overrides: Partial<Rig> & { id: string }): Rig {
   return {
     motiveVehicleId: "u1",
     motiveFleetNumber: "HORSE-1",
-    effectiveFrom: "2026-08-01T22:30:00Z",
+    effectiveFrom: "2026-08-01T06:00:00Z",
     effectiveTo: null,
     members: [
       { vehicleId: "u1", fleetNumber: "HORSE-1", sequence: 1, descriptor: null, unitKind: "HORSE" },
@@ -57,13 +61,16 @@ describe("the rigs list", () => {
     expect(row).toHaveTextContent("HORSE-1 › LINK-A (front) › LINK-B");
   });
 
-  it("renders Since through the tenant zone", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, [rig({ id: "r1" })]));
+  it("shows Since as the tenant's day, not the UTC day", async () => {
+    const { instant, tenantDay } = LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG;
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, [rig({ id: "r1", effectiveFrom: instant })]),
+    );
     renderList();
 
     const row = (await screen.findByRole("link", { name: "HORSE-1" })).closest("tr");
     if (!row) throw new Error("row not found");
-    expect(within(row).getByText("02 Aug 2026")).toBeInTheDocument();
+    expect(within(row).getByText(tenantDay)).toBeInTheDocument();
   });
 
   it("lists an ended rig under Ended rigs, with Since and Until", async () => {
@@ -125,11 +132,13 @@ describe("the rigs list", () => {
     await screen.findByRole("link", { name: "HORSE-1" });
 
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(422, { code: "TY017", message: "this rig ended on 20 Jul 2026" }),
+      respond(422, { code: "TY017", message: "this rig ended on 2026-07-20 14:30" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "End rig" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("this rig ended on 20 Jul 2026");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "this rig ended on 2026-07-20 14:30",
+    );
   });
 
   it("shows the empty states when there are no rigs", async () => {

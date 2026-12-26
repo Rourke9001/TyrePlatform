@@ -31,7 +31,6 @@ function chromeEvent() {
 let stop: () => void;
 
 beforeEach(() => {
-  window.localStorage.clear();
   stop = startInstallOffer(window);
 });
 
@@ -54,6 +53,7 @@ describe("installForm", () => {
     ["Android or desktop Chrome with no event", ANDROID, CLEAR, null],
     ["dismissed", IPHONE, { ...CLEAR, dismissed: true }, null],
     ["something held", IPHONE, { ...CLEAR, held: "some" as const }, null],
+    ["the held read failed", IPHONE, { ...CLEAR, held: "unreadable" as const }, null],
     ["the held read still out", IPHONE, { ...CLEAR, held: "unknown" as const }, null],
     ["Chrome's event with nothing held", ANDROID, { ...CLEAR, prompt: true }, "button"],
     ["Chrome's event on an iPhone-shaped device", IPHONE, { ...CLEAR, prompt: true }, "button"],

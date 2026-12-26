@@ -7,7 +7,10 @@ import {
   authConfigured,
   bearerMode,
   brandingTenant,
+  clearOtherDriverMark,
   forgetTenant,
+  markOtherDriver,
+  otherDriverMarked,
   rememberSubject,
   rememberTenant,
 } from "./token";
@@ -17,16 +20,11 @@ import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 vi.mock("../auth/oidc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth/oidc")>()),
   renew: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
-beforeEach(() => {
-  window.localStorage.clear();
-});
-
 afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -84,7 +82,7 @@ describe("the branding tenant", () => {
 });
 
 describe("clearSession", () => {
-  it("clears the subject, the tenant key and what the store compares against", async () => {
+  it("clears the subject and the tenant, and no longer counts the old token as fresh", async () => {
     bearerSession();
     const { token } = await fresh();
     token.rememberSubject("oid-a");
@@ -95,19 +93,45 @@ describe("clearSession", () => {
 
     expect(window.localStorage.getItem(SUBJECT_KEY)).toBeNull();
     expect(window.localStorage.getItem(TENANT_KEY)).toBeNull();
-    expect(token.refused("at-1")).toBe(false);
+    token.recordRefusal("at-1");
+    expect(token.freshTokenWasRefused()).toBe(false);
   });
 
-  it("keeps the latch", async () => {
+  it("does not let the page call again once a fresh token was refused", async () => {
     bearerSession();
     const { token } = await fresh();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     token.recordObtained("at-1");
-    expect(token.refused("at-1")).toBe(true);
+    expect(token.recordRefusal("at-1")).toBe(true);
 
     token.clearSession();
 
-    expect(token.isLatched()).toBe(true);
+    expect(token.freshTokenWasRefused()).toBe(true);
+    await expect(token.credential()).rejects.toMatchObject({ code: "auth_unavailable" });
+  });
+});
+
+describe("the other-driver mark", () => {
+  it("reads as set until it is cleared", () => {
+    expect(otherDriverMarked()).toBe(false);
+    markOtherDriver();
+    expect(otherDriverMarked()).toBe(true);
+    clearOtherDriverMark();
+    expect(otherDriverMarked()).toBe(false);
+  });
+
+  it("reads as not set, and nothing throws, when storage refuses access", () => {
+    markOtherDriver();
+    for (const method of ["getItem", "setItem", "removeItem"] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+    }
+    expect(markOtherDriver).not.toThrow();
+    expect(clearOtherDriverMark).not.toThrow();
+    expect(otherDriverMarked()).toBe(false);
+    vi.restoreAllMocks();
+    clearOtherDriverMark();
   });
 });
 
@@ -152,14 +176,14 @@ describe("credential", () => {
 
   it("hands back a live stored token without renewing", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-1", subject: "oid-a" });
     expect(oidc.renew).not.toHaveBeenCalled();
   });
 
   it("answers 401 signed_out without renewing when no driver has signed in", async () => {
     window.localStorage.removeItem(SUBJECT_KEY);
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     const { token, oidc, ApiError } = await fresh();
 
     const error = await token.credential().catch((e: unknown) => e);
@@ -172,11 +196,11 @@ describe("credential", () => {
 
   it("renews a token that is about to expire", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: 30 });
+    plantSession({ accessToken: "at-1", oid: "oid-a", expiresInSeconds: 30 });
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
-    expect(oidc.discardUser).not.toHaveBeenCalled();
+    expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
   });
 
   it("shares one renewal between three concurrent callers", async () => {
@@ -192,7 +216,7 @@ describe("credential", () => {
 
   it("answers 401 signed_out on a renewal that finds no session, and keeps the last-known subject", async () => {
     const { token, oidc, ApiError } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: -60 });
+    plantSession({ accessToken: "at-1", oid: "oid-a", expiresInSeconds: -60 });
     token.rememberSubject("oid-a");
     vi.mocked(oidc.renew).mockResolvedValue(null);
     const lapsed = vi.fn();
@@ -209,39 +233,47 @@ describe("credential", () => {
 
   it("drops a renewal that returns another subject, and keeps the last-known one", async () => {
     const { token, oidc, ApiError } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: -60 });
+    plantSession({ accessToken: "at-1", oid: "oid-a", expiresInSeconds: -60 });
     vi.mocked(oidc.renew).mockResolvedValue({ ...RENEWED, subject: "oid-b" });
 
     const error = await token.credential().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as InstanceType<typeof ApiError>).status).toBe(401);
     expect((error as InstanceType<typeof ApiError>).code).toBe("signed_out");
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-2");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-2");
     expect(token.lastKnownSubject()).toBe("oid-a");
   });
 
   it("drops a renewal that settles after the last-known subject was cleared", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: -60 });
+    plantSession({ accessToken: "at-1", oid: "oid-a", expiresInSeconds: -60 });
     vi.mocked(oidc.renew).mockImplementation(() => {
       window.localStorage.removeItem(SUBJECT_KEY);
       return Promise.resolve(RENEWED);
     });
 
     await expect(token.credential()).rejects.toMatchObject({ status: 401, code: "signed_out" });
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-2");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-2");
     expect(token.lastKnownSubject()).toBeNull();
   });
 
   it("refuses the renewal even when the stored user cannot be discarded", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: -60 });
-    vi.mocked(oidc.renew).mockResolvedValue({ ...RENEWED, subject: "oid-b" });
-    vi.mocked(oidc.discardUser).mockRejectedValueOnce(new Error("storage"));
+    plantSession({ accessToken: "at-1", oid: "oid-a", expiresInSeconds: -60 });
+    vi.mocked(oidc.renew).mockImplementation(() => {
+      plantSession({ accessToken: "at-2", oid: "oid-b" });
+      return Promise.resolve({ ...RENEWED, subject: "oid-b" });
+    });
+    const real = await vi.importActual<typeof import("../auth/oidc")>("../auth/oidc");
+    vi.mocked(oidc.discardUserIfHolding).mockImplementationOnce(real.discardUserIfHolding);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
 
     await expect(token.credential()).rejects.toMatchObject({ status: 401, code: "signed_out" });
+    expect(remove).toHaveBeenCalledWith(LIBRARY_USER_KEY);
     expect(token.lastKnownSubject()).toBe("oid-a");
   });
 
@@ -253,7 +285,7 @@ describe("credential", () => {
     await expect(token.credential()).rejects.toMatchObject({ status: 401 });
     expect(token.sessionLapsed()).toBe(true);
 
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-1", subject: "oid-a" });
     expect(token.sessionLapsed()).toBe(false);
     expect(changed).toHaveBeenCalledTimes(2);
@@ -312,7 +344,7 @@ describe("credential", () => {
 
   it("renews, and so signs out, when another tab's sign-out removed the stored user", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue(null);
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-1" });
 
@@ -344,7 +376,7 @@ describe("credential", () => {
   });
 });
 
-describe("refused", () => {
+describe("recordRefusal", () => {
   beforeEach(() => {
     bearerSession();
     rememberSubject("oid-a");
@@ -356,12 +388,12 @@ describe("refused", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-2" });
 
-    expect(token.refused("at-2")).toBe(true);
+    expect(token.recordRefusal("at-2")).toBe(true);
     await expect(token.credential()).rejects.toMatchObject({
       status: 503,
       code: "auth_unavailable",
     });
-    expect(token.refused("at-2")).toBe(true);
+    expect(token.recordRefusal("at-2")).toBe(true);
     expect(logged).toHaveBeenCalledTimes(1);
     expect(oidc.renew).toHaveBeenCalledTimes(1);
   });
@@ -371,8 +403,8 @@ describe("refused", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     token.recordObtained("at-1");
 
-    expect(token.refused("at-1")).toBe(true);
-    expect(token.refused("at-9")).toBe(true);
+    expect(token.recordRefusal("at-1")).toBe(true);
+    expect(token.recordRefusal("at-9")).toBe(true);
   });
 
   it("does not latch on a token whose obtained time is ahead of the clock", async () => {
@@ -382,8 +414,8 @@ describe("refused", () => {
     token.recordObtained("at-1");
     vi.setSystemTime(now - 2 * 3_600_000);
 
-    expect(token.refused("at-1")).toBe(false);
-    expect(token.isLatched()).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
+    expect(token.freshTokenWasRefused()).toBe(false);
   });
 
   it("does not latch on a token obtained more than 60 seconds earlier, and renews it on the next call", async () => {
@@ -392,67 +424,67 @@ describe("refused", () => {
       .mockResolvedValueOnce(RENEWED)
       .mockResolvedValueOnce({ ...RENEWED, accessToken: "at-3" });
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-2" });
-    plantSession({ accessToken: "at-2", subject: "oid-a" });
+    plantSession({ accessToken: "at-2", oid: "oid-a" });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 61_000);
 
-    expect(token.refused("at-2")).toBe(false);
+    expect(token.recordRefusal("at-2")).toBe(false);
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-3" });
     expect(oidc.renew).toHaveBeenCalledTimes(2);
   });
 
   it("renews after a 401 on an unexpired token that is not fresh, and the library keeps its user", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
     expect(oidc.renew).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).not.toHaveBeenCalled();
+    expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).not.toBeNull();
   });
 
   it("leaves a since-renewed token alone on a slow 401 for an older one", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-2", subject: "oid-a" });
+    plantSession({ accessToken: "at-2", oid: "oid-a" });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
     expect(oidc.renew).not.toHaveBeenCalled();
   });
 
   it("starts the store's one renewal at once on a 401 for the stored user's token", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     vi.mocked(oidc.renew).mockImplementation(() => {
-      plantSession({ accessToken: "at-2", subject: "oid-a" });
+      plantSession({ accessToken: "at-2", oid: "oid-a" });
       return Promise.resolve(RENEWED);
     });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
 
     await vi.waitFor(() => expect(oidc.renew).toHaveBeenCalledTimes(1));
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
     expect(oidc.renew).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).not.toHaveBeenCalled();
+    expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
   });
 
   it.each([
     [
       "the stored user holds a since-renewed token",
-      () => plantSession({ accessToken: "at-2", subject: "oid-a" }),
+      () => plantSession({ accessToken: "at-2", oid: "oid-a" }),
     ],
     [
       "no driver has signed in",
       () => {
         window.localStorage.removeItem(SUBJECT_KEY);
-        plantSession({ accessToken: "at-1", subject: "oid-a" });
+        plantSession({ accessToken: "at-1", oid: "oid-a" });
       },
     ],
     [
       "the stored user is another driver's",
-      () => plantSession({ accessToken: "at-1", subject: "oid-b" }),
+      () => plantSession({ accessToken: "at-1", oid: "oid-b" }),
     ],
     ["nothing is stored", () => undefined],
   ])("starts no renewal on a 401 when %s", async (_, state) => {
@@ -460,7 +492,7 @@ describe("refused", () => {
     state();
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
 
     await afterTheRead();
     expect(oidc.renew).not.toHaveBeenCalled();
@@ -468,10 +500,10 @@ describe("refused", () => {
 
   it("starts no renewal on a 401 once a sign-out has cleared the session", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     token.clearSession();
 
     await afterTheRead();
@@ -480,15 +512,14 @@ describe("refused", () => {
 
   it("lets a renewal it starts fail without a caller seeing it, and the next call renews again", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
-    let calls = 0;
-    vi.mocked(oidc.renew).mockImplementation(() =>
-      ++calls === 1 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(RENEWED),
-    );
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
+    vi.mocked(oidc.renew)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(RENEWED);
     const lapsed = vi.fn();
     token.onLapse(lapsed);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await vi.waitFor(() => expect(oidc.renew).toHaveBeenCalledTimes(1));
     await afterTheRead();
 
@@ -500,14 +531,13 @@ describe("refused", () => {
 
   it("makes a renewal it starts the store's one renewal, abandoned at its bound", async () => {
     const { token, oidc, ApiError } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
-    let calls = 0;
-    vi.mocked(oidc.renew).mockImplementation(() =>
-      ++calls === 1 ? new Promise<never>(() => undefined) : Promise.resolve(RENEWED),
-    );
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
+    vi.mocked(oidc.renew)
+      .mockReturnValueOnce(new Promise<never>(() => undefined))
+      .mockResolvedValueOnce(RENEWED);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     const joined = token.credential().catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_SECONDS * 1000);
     const error = await joined;
@@ -521,12 +551,12 @@ describe("refused", () => {
 
   it("leaves the lapse to the next call when a renewal it starts finds no session", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue(null);
     const lapsed = vi.fn();
     token.onLapse(lapsed);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await vi.waitFor(() => expect(oidc.renew).toHaveBeenCalledTimes(1));
     await afterTheRead();
 
@@ -536,10 +566,10 @@ describe("refused", () => {
 
   it("renews a refused token once, even when the provider issues the same string again", async () => {
     const { token, oidc } = await fresh();
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue({ ...RENEWED, accessToken: "at-1" });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-1" });
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-1" });
     expect(oidc.renew).toHaveBeenCalledTimes(1);

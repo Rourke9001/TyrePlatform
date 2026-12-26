@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode, Ref } from "react";
 import { Link, type LinkProps } from "react-router";
 
 import { cx } from "./cx";
@@ -59,6 +59,12 @@ function Content({
   );
 }
 
+const LOADING = {
+  "aria-disabled": true,
+  "aria-busy": true,
+  onClick: (event: MouseEvent) => event.preventDefault(),
+} as const;
+
 export function Button(props: ButtonProps) {
   if (props.to !== undefined) {
     const { variant, size, icon, iconEnd, block, className, children, ...rest } = props;
@@ -80,7 +86,6 @@ export function Button(props: ButtonProps) {
     children,
     loading,
     type = "button",
-    disabled,
     ...rest
   } = props;
   return (
@@ -88,8 +93,7 @@ export function Button(props: ButtonProps) {
       {...rest}
       type={type}
       className={lookClass({ variant, size, block, className })}
-      disabled={disabled === true || loading === true}
-      aria-busy={loading ? true : rest["aria-busy"]}
+      {...(loading ? LOADING : null)}
     >
       <Content icon={icon} iconEnd={iconEnd} size={size} loading={loading}>
         {children}

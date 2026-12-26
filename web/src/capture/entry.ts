@@ -1,9 +1,11 @@
-const TREAD_CEILING_MM = 35;
-const PRESSURE_CEILING_KPA = 1200;
+import type { TreadGranularityMm } from "./captureContext";
+
+export const TREAD_CEILING_MM = 35;
+export const PRESSURE_CEILING_KPA = 1200;
 
 export interface EntryOptions {
   treadReadingCount: number;
-  granularityMm: number;
+  granularityMm: TreadGranularityMm;
 }
 
 export interface EntryState {
@@ -44,7 +46,13 @@ const isPressure = (state: EntryState, opts: EntryOptions) => state.field >= opt
 function valueOf(buffer: string, state: EntryState, opts: EntryOptions): number {
   const n = parseInt(buffer, 10);
   if (isPressure(state, opts)) return n;
-  return opts.granularityMm === 0.1 ? n / 10 : n;
+  switch (opts.granularityMm) {
+    case 0.1:
+      return n / 10;
+    case 0.5:
+    case 1:
+      return n;
+  }
 }
 
 const ceilingFor = (state: EntryState, opts: EntryOptions) =>

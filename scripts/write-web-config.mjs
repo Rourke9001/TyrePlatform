@@ -113,6 +113,9 @@ function selfTest() {
       throw new Error(`connect-src is ${connect.join(" ")}`);
     }
 
+    writeFileSync(envFile, `VITE_AUTH_AUTHORITY=${ciam} # the sign-in tenant\n`);
+    count("a comment after the value", 0, prepare({ ...input, apiOrigin: origin }));
+
     for (const bad of [`${origin}/`, `${origin}/api`, "http://api.test", ""]) {
       count(`the origin ${JSON.stringify(bad)}`, 1, prepare({ ...input, apiOrigin: bad }));
     }

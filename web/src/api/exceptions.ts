@@ -40,8 +40,8 @@ export interface ExceptionRecord {
   moves: string[];
   assignees: Assignee[] | null;
   timeline: TimelineEntry[];
-  photos?: ExceptionPhoto[];
-  photoOwed?: string[];
+  photos: ExceptionPhoto[];
+  photoOwed: string[];
 }
 
 export function fetchException(id: string): Promise<ExceptionRecord> {

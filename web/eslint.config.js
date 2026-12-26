@@ -4,6 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier/flat";
+import { colourMessages, namedColours } from "./lint/colours.js";
 import { moneyStaysString } from "./lint/moneyStaysString.js";
 import { tablesInUi } from "./lint/tablesInUi.js";
 
@@ -55,6 +56,22 @@ const classComponentBan = {
   message: "Function components only. The one exception is src/shell/RouteErrorBoundary.tsx.",
 };
 
+const documentObject =
+  ":matches([object.name='document'], [object.property.name='document'], [object.property.value='document'])";
+const titleProperty = ":matches([computed=false][property.name='title'], [property.value='title'])";
+const documentTitle = `MemberExpression${documentObject}${titleProperty}`;
+
+const pageTitleBan = {
+  selector: [
+    `AssignmentExpression > ${documentTitle}.left`,
+    `:matches(ArrayPattern, AssignmentPattern, RestElement) > ${documentTitle}`,
+    `ObjectPattern > Property > ${documentTitle}.value`,
+    `CallExpression[callee.object.name='Object'][callee.property.name='assign'][arguments.0.name='document']`,
+  ].join(", "),
+  message:
+    "Only src/shell/RouteTitle.tsx writes the page's title. Name the page in routes.tsx, or the record through useRecordTitle.",
+};
+
 // In flat config a later block's options for a rule replace an earlier block's,
 // so every block repeats its full list.
 const appBans = [
@@ -64,34 +81,6 @@ const appBans = [
   intlNumberFormatBan,
   classComponentBan,
 ];
-
-const namedColours = `
-  aliceblue antiquewhite aqua aquamarine azure beige bisque black
-  blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
-  chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
-  darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta
-  darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
-  darkslateblue darkslategray darkslategrey darkturquoise darkviolet
-  deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite
-  forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green
-  greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender
-  lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
-  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon
-  lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue
-  lightyellow lime limegreen linen magenta maroon mediumaquamarine
-  mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
-  mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
-  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange
-  orangered orchid palegoldenrod palegreen paleturquoise palevioletred
-  papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red
-  rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna
-  silver skyblue slateblue slategray slategrey snow springgreen steelblue
-  tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
-  yellowgreen
-`
-  .trim()
-  .split(/\s+/)
-  .join("|");
 
 const hexDigits = "(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
 
@@ -103,7 +92,7 @@ const colourFunction = String.raw`/\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|colo
 
 const slash = String.raw`\x2f`;
 
-const namedColour = String.raw`/(?<![-\w.#${slash}])(?:${namedColours})(?![-\w.])/i`;
+const namedColour = String.raw`/(?<![-\w.#${slash}])(?:${namedColours.join("|")})(?![-\w.])/i`;
 
 const styleKey = String.raw`/^(?:color|fill|stroke|stopColor|floodColor|lightingColor|background\w*|border\w*|outline\w*|boxShadow|textShadow|caretColor|accentColor|textDecorationColor|columnRuleColor)$/`;
 
@@ -130,26 +119,30 @@ const styleValue = `:matches(${[
   `TSEnumMember[id.value=${styleKey}]`,
 ].join(", ")})`;
 
-const colourRemedy = "Read the token's custom property instead (web/CLAUDE.md, TYRE-27).";
-
 const colourBans = [
   {
     selector: colourString(wholeHex),
-    message: `A hex colour outside src/theme/tokens.ts. ${colourRemedy}`,
+    message: colourMessages.hex,
   },
   {
     selector: colourString(colourFunction),
-    message: `A colour function outside src/theme/tokens.ts. ${colourRemedy}`,
+    message: colourMessages.colourFunction,
   },
   {
     selector: `${styleValue} ${colourString(hexToken)}`,
-    message: `A hex colour in a style value. ${colourRemedy}`,
+    message: colourMessages.hexInStyle,
   },
   {
     selector: `${styleValue} ${colourString(namedColour)}`,
-    message: `A named colour in a style value. ${colourRemedy}`,
+    message: colourMessages.namedInStyle,
   },
 ];
+
+const rawAnchorBan = {
+  selector: "JSXOpeningElement[name.name='a']",
+  message:
+    "A raw anchor loads the page again, and without signal the app is gone. Use Link, or Button with a to prop.",
+};
 
 const dexieBan = {
   group: ["dexie"],
@@ -157,6 +150,34 @@ const dexieBan = {
   message:
     "Only capture/outbox.ts, capture/draft.ts, capture/useOutbox.ts and capture/photoQueue.ts open Dexie (ADR-0022, ADR-0009).",
 };
+
+const providerBan = {
+  group: ["oidc-client-ts"],
+  message:
+    "Only src/auth/oidc.ts imports the sign-in library, which holds the only copy of the tokens. Read them through src/api/token.ts (ADR-0016).",
+};
+
+const lastDriverBan = {
+  group: ["**/token", "**/token.*"],
+  importNames: ["rememberSubject"],
+  message:
+    "Only src/auth/callback.ts writes the last driver, once the sign-in has finished (ADR-0016).",
+};
+
+// The import bans above do not see a dynamic import or what comes out of one.
+const sessionBans = [
+  { selector: "ImportExpression[source.value='oidc-client-ts']", message: providerBan.message },
+  {
+    selector:
+      ":matches(MemberExpression[property.name='rememberSubject'], ObjectPattern > Property[key.name='rememberSubject'])",
+    message: lastDriverBan.message,
+  },
+];
+
+const everywhere = [dexieBan, providerBan, lastDriverBan];
+
+const srcBans = [...colourBans, ...sessionBans, pageTitleBan];
+const screenBans = [...srcBans, rawAnchorBan];
 
 const uiBans = {
   group: [
@@ -265,13 +286,18 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "error",
       "no-restricted-syntax": ["error", ...appBans],
       "house/money-stays-string": "error",
+      "max-params": ["error", 5],
       "no-restricted-imports": "off",
     },
   },
   {
     files: ["src/**/*.{ts,tsx}"],
+    linterOptions: { noInlineConfig: true },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
     ignores: colourExempt,
-    rules: { "no-restricted-syntax": ["error", ...appBans, ...colourBans] },
+    rules: { "no-restricted-syntax": ["error", ...appBans, ...screenBans] },
   },
   {
     files: ["src/time/**/*.{ts,tsx}"],
@@ -280,7 +306,7 @@ export default tseslint.config(
   {
     files: ["src/time/**/*.{ts,tsx}"],
     ignores: colourExempt,
-    rules: { "no-restricted-syntax": ["error", ...timeBans, ...colourBans] },
+    rules: { "no-restricted-syntax": ["error", ...timeBans, ...screenBans] },
   },
   {
     files: ["src/shell/RouteErrorBoundary.tsx"],
@@ -288,22 +314,37 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         ...appBans.filter((ban) => ban !== classComponentBan),
-        ...colourBans,
+        ...screenBans,
       ],
     },
+  },
+  {
+    files: ["src/shell/RouteTitle.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...appBans,
+        ...screenBans.filter((ban) => ban !== pageTitleBan),
+      ],
+    },
+  },
+  {
+    // The skip link moves within the page.
+    files: ["src/ui/AppShell.tsx"],
+    rules: { "no-restricted-syntax": ["error", ...appBans, ...srcBans] },
   },
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: testFiles,
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: everywhere }],
     },
   },
   {
     files: ["src/ui/**/*.{ts,tsx}"],
     ignores: ["src/ui/gallery/**", ...testFiles],
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan, uiBans] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [...everywhere, uiBans] }],
     },
   },
   {
@@ -312,7 +353,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, pureLayerBans, pureBans, entryForbidden] },
+        { patterns: [...everywhere, pureLayerBans, pureBans, entryForbidden] },
       ],
     },
   },
@@ -322,7 +363,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, domainBans, pureBans] },
+        { patterns: [...everywhere, domainBans, pureBans] },
       ],
     },
   },
@@ -330,7 +371,7 @@ export default tseslint.config(
     files: ["src/{dashboard,fleet,admin,settings}/**/*.{ts,tsx}"],
     ignores: testFiles,
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: everywhere }],
     },
   },
   {
@@ -345,14 +386,35 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, entryForbidden] },
+        { patterns: [...everywhere, entryForbidden] },
       ],
     },
   },
   {
     files: ["src/capture/{outbox,draft,useOutbox,photoQueue}.ts"],
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [entryForbidden] }],
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [providerBan, lastDriverBan, entryForbidden] },
+      ],
+    },
+  },
+  {
+    files: ["src/auth/oidc.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [dexieBan, lastDriverBan, entryForbidden] },
+      ],
+    },
+  },
+  {
+    files: ["src/auth/callback.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [dexieBan, providerBan, entryForbidden] },
+      ],
     },
   },
   {
@@ -361,7 +423,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, transformBans] },
+        { patterns: [...everywhere, transformBans] },
       ],
     },
   },
@@ -371,7 +433,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, entryForbidden, transformBans] },
+        { patterns: [...everywhere, entryForbidden, transformBans] },
       ],
     },
   },

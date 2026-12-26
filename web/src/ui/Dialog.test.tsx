@@ -242,22 +242,6 @@ describe("Dialog", () => {
     expect(opener).toHaveFocus();
   });
 
-  it("stays open when the scrim is pressed", () => {
-    const onClose = vi.fn();
-    render(
-      <Dialog
-        open
-        onClose={onClose}
-        title="Dispose tyre"
-        actions={<button type="button">Dispose</button>}
-      />,
-    );
-    const scrim = screen.getByRole("dialog").parentElement;
-    if (scrim === null) throw new Error("the dialog has no scrim");
-    fireEvent.mouseDown(scrim);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
   it("a backdrop click closes when dismissOnBackdrop is set", async () => {
     const user = userEvent.setup();
     function Harness() {

@@ -13,7 +13,8 @@ SELECT tenant_id,
         END AS position_class,
     count(*)::integer AS tyre_count,
     sum(current_tread_mm) AS total_tread_mm,
-    round(avg(current_tread_mm), 2) AS avg_tread_mm
+    round(avg(current_tread_mm), 2) AS avg_tread_mm,
+    depot_id
    FROM app.v_fitted_tread
   WHERE current_tread_mm IS NOT NULL
-  GROUP BY tenant_id, GROUPING SETS ((fleet_number), (depot_name), ()), ROLLUP(is_spare);
+  GROUP BY tenant_id, GROUPING SETS ((fleet_number), (depot_id, depot_name), ()), ROLLUP(is_spare);

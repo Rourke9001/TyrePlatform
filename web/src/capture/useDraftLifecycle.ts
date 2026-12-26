@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 import type { CaptureContext } from "./captureContext";
-import type { Draft, RecordedWarning } from "./draft";
-import { InspectionEnded, loadDraft, repointTask, saveHeader, startDraft } from "./draft";
+import type { CellKey, Draft, RecordedWarning } from "./draft";
+import { InspectionEnded, loadDraft, repointTask, startDraft } from "./draft";
 import { stampSubject } from "../api/token";
 import { discardDraft } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -14,11 +14,11 @@ export type Screen = "start" | "capture" | "review" | "done";
 
 export function useDraftLifecycle(
   vehicleId: string,
-  setActiveKey: Dispatch<SetStateAction<string | null>>,
+  setActiveKey: Dispatch<SetStateAction<CellKey | null>>,
   setAttachedIds: Dispatch<SetStateAction<string[] | null>>,
 ) {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [resumed, setResumed] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [resumedStartedAt, setResumedStartedAt] = useState<string | null>(null);
   const [held, setHeld] = useState<Draft | null>(null);
   const [screen, setScreen] = useState<Screen>("start");
@@ -40,22 +40,18 @@ export function useDraftLifecycle(
         } else if (existing?.vehicleId === vehicleId) {
           setResumedStartedAt(existing.startedAt);
           setDraft(existing);
-          setAttachedIds(
-            existing.observedMemberVehicleIds.includes(vehicleId)
-              ? existing.observedMemberVehicleIds
-              : [vehicleId, ...existing.observedMemberVehicleIds],
-          );
+          setAttachedIds(existing.observedMemberVehicleIds);
           setScreen("capture");
           setActiveKey(halfEnteredCell(existing));
         } else if (existing) {
           setHeld(existing);
         }
-        setResumed(true);
+        setDraftLoaded(true);
       },
       () => {
         if (dropped) return;
         storageRefused();
-        setResumed(true);
+        setDraftLoaded(true);
       },
     );
     return () => {
@@ -79,7 +75,7 @@ export function useDraftLifecycle(
     }
     setSignInNeeded(false);
     try {
-      const { clientUuid } = await startDraft({
+      const started = await startDraft({
         driverSubject,
         vehicleId,
         taskId: init.taskId,
@@ -87,9 +83,10 @@ export function useDraftLifecycle(
         fleetNumber: ctx.fleetNumber,
         combinationId: ctx.combination?.id ?? null,
         observedMemberVehicleIds: init.observedMemberVehicleIds,
+        odometerKm: init.odometerKm,
+        warnings: init.warnings,
       });
-      await saveHeader(clientUuid, { odometerKm: init.odometerKm, warnings: init.warnings });
-      setDraft((await loadDraft()) ?? null);
+      setDraft(started);
       setEndedElsewhere(false);
       setScreen("capture");
     } catch {
@@ -110,7 +107,7 @@ export function useDraftLifecycle(
   }
 
   function retryStorage() {
-    setResumed(false);
+    setDraftLoaded(false);
     setStorageAttempt((n) => n + 1);
   }
 
@@ -163,7 +160,7 @@ export function useDraftLifecycle(
   return {
     draft,
     setDraft,
-    resumed,
+    draftLoaded,
     resumedStartedAt,
     held,
     screen,

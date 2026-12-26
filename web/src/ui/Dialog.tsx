@@ -21,7 +21,7 @@ export interface DialogProps extends Omit<HTMLAttributes<HTMLDivElement>, "title
   children?: ReactNode;
   actions: ReactNode;
   tone?: "default" | "danger";
-  inline?: boolean;
+  contained?: boolean;
   dismissOnBackdrop?: boolean;
   returnTo?: RefObject<HTMLElement | SVGElement | null>;
 }
@@ -34,7 +34,7 @@ export function Dialog({
   children,
   actions,
   tone = "default",
-  inline,
+  contained,
   dismissOnBackdrop = false,
   returnTo,
   className,
@@ -53,7 +53,7 @@ export function Dialog({
   const described = hasDescription || hasBody;
   return (
     <div
-      className={cx("tr-dialog__scrim", inline && "tr-dialog__scrim--inline")}
+      className={cx("tr-dialog__scrim", contained && "tr-dialog__scrim--contained")}
       onMouseDown={(e) => {
         pressedScrim.current = e.target === e.currentTarget;
         releasedScrim.current = false;

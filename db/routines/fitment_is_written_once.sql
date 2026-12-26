@@ -24,7 +24,7 @@ BEGIN
     RAISE EXCEPTION USING
       ERRCODE = 'TY014',
       MESSAGE = 'an open fitment can only be closed, never edited',
-      HINT    = 'close it with a reason and fit again; a flip is a remove-and-fit (D13)';
+      HINT    = 'close it with a reason and fit it again; a tyre turned on its rim is removed and fitted again';
   END IF;
   IF NEW.removed_at IS NULL
   AND (NEW.removed_odometer IS DISTINCT FROM OLD.removed_odometer

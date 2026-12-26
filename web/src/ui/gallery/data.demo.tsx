@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 
 import { formatMoney, type Money } from "../../api/money";
-import { basisLabel } from "../../domain/vocabulary";
+import { casingBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
 import { formatTenantDate } from "../../time/tenantTime";
 import { Card } from "../Card";
@@ -38,7 +38,7 @@ const rows: SampleRow[] = [
     position: "3",
     tread: formatMm(2),
     value: formatMoney(rand("9000.00"), "ZAR"),
-    basis: basisLabel("AUDIT"),
+    basis: casingBasisLabel("AUDIT"),
   },
   {
     id: "2",
@@ -46,7 +46,7 @@ const rows: SampleRow[] = [
     position: "10",
     tread: formatMm(3.5),
     value: formatMoney(rand("3000.00"), "ZAR"),
-    basis: basisLabel("ESTIMATED"),
+    basis: casingBasisLabel("ESTIMATED"),
   },
   {
     id: "3",
@@ -54,7 +54,7 @@ const rows: SampleRow[] = [
     position: "22",
     tread: formatMm(11),
     value: formatMoney(rand("1250.00"), "ZAR"),
-    basis: basisLabel("ESTIMATED"),
+    basis: casingBasisLabel("ESTIMATED"),
   },
 ];
 
@@ -63,7 +63,7 @@ const columns: Column<SampleRow>[] = [
   { key: "position", header: "Position", align: "right", render: (r) => r.position },
   { key: "tread", header: "Tread", align: "right", mono: true, render: (r) => r.tread },
   { key: "value", header: "Casing value", align: "right", mono: true, render: (r) => r.value },
-  { key: "basis", header: "Basis", basis: true, render: (r) => r.basis },
+  { key: "basis", header: "Basis", footnote: true, render: (r) => r.basis },
 ];
 
 function TableSample() {
@@ -152,7 +152,7 @@ export function DataSamples() {
         </Card>
         <Card title="Sample tyre" level={3}>
           <KeyValue
-            columns={3}
+            maxColumns={3}
             items={[
               { label: "Code", value: "T-104", mono: true },
               { label: "Size", value: "315/80R22.5", mono: true },

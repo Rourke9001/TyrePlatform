@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ExceptionRow } from "../api/dashboard";
 import { exceptionRow, renderWithActor, requestedUrl, respond } from "../test/fixtures";
-import { forceMatchMedia } from "../test/media";
+import { forceNarrow } from "../test/media";
 import { expectNoLegalClaim } from "../test/spoken";
 import Exceptions from "./Exceptions";
 
@@ -257,7 +257,7 @@ describe("Exceptions", () => {
     let restore: () => void;
 
     beforeEach(() => {
-      restore = forceMatchMedia(true);
+      restore = forceNarrow();
     });
 
     afterEach(() => {

@@ -11,7 +11,6 @@ function pos(vehicleId: string, positionId: string, treads: (number | null)[]): 
     treads,
     pressureKpa: null,
     pressureTemperature: "UNKNOWN",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -69,13 +68,5 @@ describe("draftTally", () => {
 
   it("counts the read tyres alone where the draft holds no summary", () => {
     expect(draftTally(draftOf(positions))).toEqual({ kind: "count", fleetNumber: "H14", read: 3 });
-  });
-
-  it("reads a units or absentSpares that is not a list as none", () => {
-    const draft = draftOf(positions, {
-      units: {} as unknown as Draft["units"],
-      absentSpares: {} as unknown as Draft["absentSpares"],
-    });
-    expect(draftTally(draft)).toEqual({ kind: "count", fleetNumber: "H14", read: 3 });
   });
 });

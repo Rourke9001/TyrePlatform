@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func tenantDay(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, days int) (iso, words string) {
@@ -74,16 +74,21 @@ func TestUnitReadCarriesTheLatestOdometer(t *testing.T) {
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	horse := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 
-	require.Nil(t, latestOdometer(t, h, tenantID, controller, horse))
-
-	d40, _ := tenantDay(t, ctx, admin, tenantID, -40)
-	d10, _ := tenantDay(t, ctx, admin, tenantID, -10)
-	plantOdometer(t, ctx, admin, tenantID, horse, d40, 290000, "LOGBOOK")
-	plantOdometer(t, ctx, admin, tenantID, horse, d10, 300000, "LOGBOOK")
-	plantOdometer(t, ctx, admin, tenantID, horse, d10, 300400, "FUEL_RECORD")
-
-	require.Equal(t, &odometerReading{ReadingDate: d10, OdometerKm: 300400, Source: "FUEL_RECORD"},
-		latestOdometer(t, h, tenantID, controller, horse))
+	t.Run("a unit with no reading has none", func(t *testing.T) {
+		require.Nil(t, latestOdometer(t, h, tenantID, controller, horse))
+	})
+	t.Run("the newest day wins, and the highest reading of that day", func(t *testing.T) {
+		d40, _ := tenantDay(t, ctx, admin, tenantID, -40)
+		d10, _ := tenantDay(t, ctx, admin, tenantID, -10)
+		plantOdometer(t, ctx, admin, tenantID, horse, d40, 290000, "LOGBOOK")
+		plantOdometer(t, ctx, admin, tenantID, horse, d10, 300000, "LOGBOOK")
+		plantOdometer(t, ctx, admin, tenantID, horse, d10, 300400, "FUEL_RECORD")
+		require.Equal(t, &odometerReading{ReadingDate: d10, OdometerKm: 300400, Source: "FUEL_RECORD"},
+			latestOdometer(t, h, tenantID, controller, horse))
+	})
+	t.Run("another unit's readings are not this unit's", func(t *testing.T) {
+		require.Nil(t, latestOdometer(t, h, tenantID, controller, plantRigUnit(t, ctx, admin, tenantID, "HORSE")))
+	})
 }
 
 func TestCheckAndRecordOdometerReading(t *testing.T) {
@@ -215,12 +220,9 @@ func TestOdometerReadingIsCapabilityGatedAndScoped(t *testing.T) {
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
-	_, elsewhereFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	var elsewhere uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`, tenantID, elsewhereFleet).Scan(&elsewhere))
+	elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Vehicle
 	otherTenant, _ := plantTenant(t, ctx, admin, "odo-scope-other")
 	otherHorse := plantRigUnit(t, ctx, admin, otherTenant, "HORSE")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
@@ -258,14 +260,12 @@ func TestOdometerReadingIsCapabilityGatedAndScoped(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 }
 
-// At any hour Kiritimati (UTC+14) or Pago Pago (UTC-11) is on a different date
-// from UTC, so both are needed.
 func TestOdometerReadingIsBoundByTheTenantsCalendar(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	ahead, _ := plantTenantInZone(t, ctx, admin, "odo-kiritimati", "Pacific/Kiritimati")
+	ahead, _ := plantTenantInZone(t, ctx, admin, "odo-ahead", zoneUTCPlus14)
 	aheadUser := plantUser(t, ctx, admin, ahead, auth.RoleController)
 	aheadHorse := plantRigUnit(t, ctx, admin, ahead, "HORSE")
 	aheadToday, _ := tenantDay(t, ctx, admin, ahead, 0)
@@ -273,7 +273,7 @@ func TestOdometerReadingIsBoundByTheTenantsCalendar(t *testing.T) {
 		odometerBody(aheadToday, 1000))
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	behind, _ := plantTenantInZone(t, ctx, admin, "odo-pago-pago", "Pacific/Pago_Pago")
+	behind, _ := plantTenantInZone(t, ctx, admin, "odo-behind", zoneUTCMinus11)
 	behindUser := plantUser(t, ctx, admin, behind, auth.RoleController)
 	behindHorse := plantRigUnit(t, ctx, admin, behind, "HORSE")
 	_, behindTodayWords := tenantDay(t, ctx, admin, behind, 0)
@@ -286,76 +286,13 @@ func TestOdometerReadingIsBoundByTheTenantsCalendar(t *testing.T) {
 	require.Equal(t, refusalBody{Code: "TY037", Message: "A reading cannot be dated after today, " + behindTodayWords + "."}, ref)
 }
 
-func odometerRace(t *testing.T, ctx context.Context, s *store.Store, admin *pgx.Conn, key store.ActorKey,
-	b, bThen func(tx pgx.Tx) error, a func() error) error {
-	t.Helper()
-	release := make(chan struct{})
-	released := false
-	free := func() {
-		if !released {
-			released = true
-			close(release)
-		}
-	}
-	t.Cleanup(free)
-
-	bPid, bDone := make(chan uint32, 1), make(chan error, 1)
-	go func() {
-		bDone <- s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
-			var p uint32
-			if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&p); err != nil {
-				return err
-			}
-			if err := b(tx); err != nil {
-				return err
-			}
-			bPid <- p
-			<-release
-			if bThen != nil {
-				return bThen(tx)
-			}
-			return nil
-		})
-	}()
-	var pid uint32
-	select {
-	case pid = <-bPid:
-	case err := <-bDone:
-		t.Fatalf("session B did not write: %v", err)
-	}
-
-	aDone := make(chan error, 1)
-	go func() { aDone <- a() }()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		select {
-		case err := <-aDone:
-			t.Fatalf("writer A finished while B's reading was uncommitted: %v", err)
-		default:
-		}
-		var waiting int
-		require.NoError(t, admin.QueryRow(ctx,
-			`SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid))`, pid).Scan(&waiting))
-		if waiting > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("writer A never waited on session B")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	free()
-	require.NoError(t, <-bDone)
-	return <-aDone
-}
-
 func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	bWrites := func(unit uuid.UUID, day string) func(tx pgx.Tx) error {
+	logbookWrite := func(unit uuid.UUID, day string) func(tx pgx.Tx) error {
 		return func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx,
 				`INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
@@ -377,9 +314,9 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 	}
 
 	cases := []struct {
-		name  string
-		a     func(t *testing.T, tenantID, unit uuid.UUID, key store.ActorKey, d5 string) func() error
-		check func(t *testing.T, err error)
+		name   string
+		writer func(t *testing.T, tenantID, unit uuid.UUID, key store.ActorKey, d5 string) func() error
+		check  func(t *testing.T, err error)
 	}{
 		{"a raw insert as the app login", func(t *testing.T, tenantID, unit uuid.UUID, key store.ActorKey, d5 string) func() error {
 			return func() error {
@@ -389,7 +326,7 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 			}
 		}, func(t *testing.T, err error) { requireCode(t, err, "TY001") }},
 		{"a raw insert as the owner", func(t *testing.T, tenantID, unit uuid.UUID, _ store.ActorKey, d5 string) func() error {
-			owner, err := pgx.Connect(ctx, os.Getenv("TEST_ADMIN_DATABASE_URL"))
+			owner, err := pgx.Connect(ctx, testdb.Admin(t))
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = owner.Close(context.Background()) })
 			return func() error { return insertAs(owner.Exec, tenantID, unit, d5) }
@@ -467,16 +404,17 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tenantID, horse, _ := plantCaptureFixture(t, ctx, admin, "odo-race")
-			controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-			key := store.ActorKey{TenantID: tenantID, UserID: controller}
-			d20, _ := tenantDay(t, ctx, admin, tenantID, -20)
-			d10, _ := tenantDay(t, ctx, admin, tenantID, -10)
-			d5, _ := tenantDay(t, ctx, admin, tenantID, -5)
-			plantOdometer(t, ctx, admin, tenantID, horse, d20, 50000, "LOGBOOK")
-			a := c.a(t, tenantID, horse, key, d5)
+			f := plantCaptureFixture(t, ctx, admin, "odo-race")
+			controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+			key := store.ActorKey{TenantID: f.Tenant, UserID: controller}
+			d20, _ := tenantDay(t, ctx, admin, f.Tenant, -20)
+			d10, _ := tenantDay(t, ctx, admin, f.Tenant, -10)
+			d5, _ := tenantDay(t, ctx, admin, f.Tenant, -5)
+			plantOdometer(t, ctx, admin, f.Tenant, f.Horse, d20, 50000, "LOGBOOK")
+			second := c.writer(t, f.Tenant, f.Horse, key, d5)
 
-			c.check(t, odometerRace(t, ctx, s, admin, key, bWrites(horse, d10), nil, a))
+			c.check(t, runWhileWriterHolds(t, ctx, s, admin, key,
+				writerRace{first: logbookWrite(f.Horse, d10), second: second}))
 
 			var falls int
 			require.NoError(t, admin.QueryRow(ctx,
@@ -484,9 +422,9 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 				   JOIN app.vehicle_odometer_reading b ON b.vehicle_id = a.vehicle_id
 				                                     AND b.reading_date > a.reading_date
 				                                     AND b.odometer_km < a.odometer_km
-				  WHERE a.vehicle_id = $1`, horse).Scan(&falls))
+				  WHERE a.vehicle_id = $1`, f.Horse).Scan(&falls))
 			require.Zero(t, falls, "the unit's odometer history decreases")
-			require.Equal(t, 2, odometerRows(t, ctx, admin, horse))
+			require.Equal(t, 2, odometerRows(t, ctx, admin, f.Horse))
 		})
 	}
 }
@@ -499,31 +437,30 @@ func TestOdometerManualEntryNeverUpgradesAShareLock(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "odo-share")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	depot, fleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	joinDepot(t, ctx, admin, tenantID, manager, depot)
-	var unit uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`, tenantID, fleet).Scan(&unit))
+	home := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	joinDepot(t, ctx, admin, tenantID, manager, home.Depot)
+	unit := home.Vehicle
 	d10, d10words := tenantDay(t, ctx, admin, tenantID, -10)
 	d5, _ := tenantDay(t, ctx, admin, tenantID, -5)
 
 	var answer *httptest.ResponseRecorder
-	err := odometerRace(t, ctx, s, admin, store.ActorKey{TenantID: tenantID, UserID: controller},
-		func(tx pgx.Tx) error {
+	err := runWhileWriterHolds(t, ctx, s, admin, store.ActorKey{TenantID: tenantID, UserID: controller}, writerRace{
+		first: func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `SELECT 1 FROM app.vehicle WHERE id = $1 FOR SHARE`, unit)
 			return err
 		},
-		func(tx pgx.Tx) error {
+		firstOnceQueued: func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx,
 				`INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
 				 VALUES (app.current_tenant_id(), $1, $2::date, 58000, 'LOGBOOK')`, unit, d10)
 			return err
 		},
-		func() error {
+		second: func() error {
 			answer = post(t, h, "/api/vehicles/"+unit.String()+"/odometer-readings", tenantID.String(),
 				manager.String(), odometerBody(d5, 55000))
 			return nil
-		})
+		},
+	})
 	require.NoError(t, err)
 	require.Equal(t, http.StatusUnprocessableEntity, answer.Code, answer.Body.String())
 	var ref refusalBody
@@ -544,16 +481,17 @@ func TestOdometerManualEntriesOnOneDayQueue(t *testing.T) {
 	d5, d5words := tenantDay(t, ctx, admin, tenantID, -5)
 
 	var answer *httptest.ResponseRecorder
-	err := odometerRace(t, ctx, s, admin, store.ActorKey{TenantID: tenantID, UserID: controller},
-		func(tx pgx.Tx) error {
+	err := runWhileWriterHolds(t, ctx, s, admin, store.ActorKey{TenantID: tenantID, UserID: controller}, writerRace{
+		first: func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `SELECT app.record_odometer_reading($1, $2::date, 55000)`, horse, d5)
 			return err
-		}, nil,
-		func() error {
+		},
+		second: func() error {
 			answer = post(t, h, "/api/vehicles/"+horse.String()+"/odometer-readings", tenantID.String(),
 				controller.String(), odometerBody(d5, 55000))
 			return nil
-		})
+		},
+	})
 	require.NoError(t, err)
 	require.Equal(t, http.StatusUnprocessableEntity, answer.Code, answer.Body.String())
 	var ref refusalBody

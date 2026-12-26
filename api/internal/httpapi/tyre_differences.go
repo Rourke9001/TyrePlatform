@@ -25,15 +25,15 @@ type tyreDifferenceRefJSON struct {
 }
 
 type tyreDifferenceJSON struct {
-	ID           string                 `json:"id"`
-	InspectionID string                 `json:"inspectionId"`
-	StartedAt    string                 `json:"startedAt"`
-	SubmittedAt  string                 `json:"submittedAt"`
-	Driver       observationDriverJSON  `json:"driver"`
-	Unit         tyreDifferenceUnitJSON `json:"unit"`
-	Position     tyreDifferenceRefJSON  `json:"position"`
-	Tyre         tyreDifferenceRefJSON  `json:"tyre"`
-	Reports      int64                  `json:"reports"`
+	WarningID           string                 `json:"id"`
+	InspectionID        string                 `json:"inspectionId"`
+	StartedAt           string                 `json:"startedAt"`
+	SubmittedAt         string                 `json:"submittedAt"`
+	Driver              observationDriverJSON  `json:"driver"`
+	Unit                tyreDifferenceUnitJSON `json:"unit"`
+	Position            tyreDifferenceRefJSON  `json:"position"`
+	Tyre                tyreDifferenceRefJSON  `json:"tyre"`
+	ReportsSinceSettled int64                  `json:"reports"`
 }
 
 func listTyreDifferences(s *store.Store) http.HandlerFunc {
@@ -41,7 +41,7 @@ func listTyreDifferences(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		out := []tyreDifferenceJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -58,9 +58,9 @@ func listTyreDifferences(s *store.Store) http.HandlerFunc {
 			for rows.Next() {
 				var o tyreDifferenceJSON
 				var started, submitted time.Time
-				if err := rows.Scan(&o.ID, &o.InspectionID, &started, &submitted,
+				if err := rows.Scan(&o.WarningID, &o.InspectionID, &started, &submitted,
 					&o.Driver.ID, &o.Driver.DisplayName, &o.Unit.ID, &o.Unit.FleetNumber,
-					&o.Position.ID, &o.Position.Code, &o.Tyre.ID, &o.Tyre.Code, &o.Reports); err != nil {
+					&o.Position.ID, &o.Position.Code, &o.Tyre.ID, &o.Tyre.Code, &o.ReportsSinceSettled); err != nil {
 					return fmt.Errorf("scanning tyre report: %w", err)
 				}
 				o.StartedAt = started.UTC().Format(time.RFC3339)
@@ -93,7 +93,7 @@ func dismissTyreDifference(s *store.Store) http.HandlerFunc {
 		}
 
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if err := reachableTyreDifference(ctx, tx, a, warningID); err != nil {

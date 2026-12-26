@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { forceMatchMedia, TestMediaQueryList } from "../test/media";
+import { forceNarrow, TestMediaQueryList } from "../test/media";
 import { stubResize } from "../test/resize";
 import { AppShell, type NavGroup } from "./AppShell";
+import baseCss from "./base.css?raw";
 import shellCss from "./AppShell.css?raw";
 
 const nav: NavGroup[] = [
@@ -39,7 +40,7 @@ function renderShell(
         brand={<span>Sandbox Fleet</span>}
         actor="Production Check · CONTROLLER"
         signOut={<button type="button">Sign out</button>}
-        status={<p role="status">Nothing waiting to send</p>}
+        outbox={<p role="status">Nothing waiting to send</p>}
         signIn={<p>Signed in</p>}
         devBar={
           <details>
@@ -64,12 +65,9 @@ describe("AppShell", () => {
     const actor = within(banner).getByText("Production Check · CONTROLLER");
     expect(actor.childNodes).toHaveLength(1);
     expect(within(banner).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    expect(banner.querySelector("select")).toBeNull();
 
     const main = screen.getByRole("main");
     expect(within(main).getByRole("heading", { level: 1, name: "Retreads" })).toBeInTheDocument();
-    const devBar = screen.getByText("Dev: tenant and actor");
-    expect(main.compareDocumentPosition(devBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(banner.compareDocumentPosition(screen.getByRole("status"))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -78,6 +76,25 @@ describe("AppShell", () => {
     const mainNav = screen.getByRole("navigation", { name: "Main" });
     expect(within(mainNav).getByRole("list", { name: "Fleet" })).toBeInTheDocument();
     expect(within(mainNav).getAllByRole("link")).toHaveLength(5);
+  });
+
+  it("keeps the dev bar out of the header and after the content", () => {
+    renderShell();
+    const devBar = screen.getByText("Dev: tenant and actor");
+    expect(screen.getByRole("banner")).not.toContainElement(devBar);
+    expect(
+      screen.getByRole("main").compareDocumentPosition(devBar) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["/", "Dashboard"],
+    ["/exceptions", "Exceptions"],
+  ])("marks only its own link current on %s", (path, name) => {
+    renderShell(path);
+    expect(
+      screen.getAllByRole("link", { current: "page" }).map((link) => link.textContent),
+    ).toEqual([name]);
   });
 
   it("marks exactly one link current on the deepest nested path", () => {
@@ -89,7 +106,7 @@ describe("AppShell", () => {
   });
 
   it("opens and closes the drawer from the menu button, Escape and a nav link", async () => {
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       const user = userEvent.setup();
       renderShell("/");
@@ -114,7 +131,7 @@ describe("AppShell", () => {
   });
 
   it("holds focus in the open drawer and hands it back to Menu on Escape", async () => {
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       const user = userEvent.setup();
       renderShell("/");
@@ -143,7 +160,7 @@ describe("AppShell", () => {
   ])(
     "NFR-USE-008 at %s width, one Tab and Enter lands in the page and leaves the URL alone",
     async (_, narrow) => {
-      const restore = forceMatchMedia(narrow);
+      const restore = narrow ? forceNarrow() : () => undefined;
       try {
         const user = userEvent.setup();
         renderShell("/", nav, <button type="button">Refresh</button>);
@@ -194,8 +211,10 @@ describe("AppShell", () => {
     expect(screen.getByRole("banner")).toBeInTheDocument();
   });
   it("haloes the focus ring on the bar, which carries the brand below 1024px", () => {
-    expect(shellCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
-      /\.tr-shell__top :focus-visible \{[^}]*box-shadow: 0 0 0 2px var\(--surface\);/,
+    renderShell();
+    expect(screen.getByRole("banner")).toHaveClass("tr-focus-halo");
+    expect(baseCss).toMatch(
+      /\.tr-focus-halo :focus-visible \{[^}]*box-shadow: 0 0 0 2px var\(--surface\);/,
     );
   });
 

@@ -1,14 +1,15 @@
 import { useEffect, useId, useMemo, useState } from "react";
 
-import { groupThousands, groupWhole } from "../format/groupThousands";
+import { groupThousands } from "../format/groupThousands";
+import { plural } from "../format/numbers";
 import { useTenantInstant } from "../time/tenantTime";
 import { Button } from "../ui/Button";
 import { ListRow } from "../ui/ListRow";
 import { TextArea } from "../ui/TextArea";
 import type { CaptureContext } from "./captureContext";
-import type { Draft, RecordedWarning } from "./draft";
+import type { CellKey, Draft, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
-import { heldPhotoCounts } from "./photoQueue";
+import { type CellPhotoCount, heldPhotoCounts } from "./photoQueue";
 import { reviewRows } from "./reviewRows";
 import { completenessByUnit, rigPositions } from "./rig";
 import { PHOTO_ASKED, type WarningCode } from "./warnings";
@@ -50,11 +51,11 @@ export function CaptureReview({
 }: {
   contexts: CaptureContext[];
   draft: Draft;
-  doneCells: ReadonlySet<string>;
-  absentCells: ReadonlySet<string>;
+  doneCells: ReadonlySet<CellKey>;
+  absentCells: ReadonlySet<CellKey>;
   resumedStartedAt: string | null;
   onBack: () => void;
-  onOpen: (cell: string) => void;
+  onOpen: (cell: CellKey) => void;
   onText: (patch: { comment: string | null } | { defectReport: string | null }) => void;
   onSubmit: (patch: { comment: string | null; defectReport: string | null }) => void;
   submitting?: boolean;
@@ -71,19 +72,17 @@ export function CaptureReview({
   const total = units.reduce((n, u) => n + u.total, 0);
 
   const whereOf = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<CellKey, string>();
     for (const r of rigPositions(contexts)) {
       map.set(
         r.key,
-        r.displayNumber === null
-          ? `Spare, ${r.context.fleetNumber}`
-          : `Position ${r.displayNumber}`,
+        r.position.isSpare ? `Spare, ${r.unit.fleetNumber}` : `Position ${r.rigNumber}`,
       );
     }
     return map;
   }, [contexts]);
   const rig = useMemo(() => rigPositions(contexts), [contexts]);
-  const [photoCounts, setPhotoCounts] = useState<ReadonlyMap<string, number>>(new Map());
+  const [photoCounts, setPhotoCounts] = useState<ReadonlyMap<CellKey, CellPhotoCount>>(new Map());
   useEffect(() => {
     let alive = true;
     heldPhotoCounts(draft.clientUuid).then(
@@ -96,13 +95,11 @@ export function CaptureReview({
       alive = false;
     };
   }, [draft.clientUuid]);
-  const placeOf = (cell: string, vehicleId: string) =>
+  const placeOf = (cell: CellKey, vehicleId: string) =>
     whereOf.get(cell) ??
     contexts.find((c) => c.vehicleId === vehicleId)?.fleetNumber ??
     "This vehicle";
-  const rows = reviewRows(rig, draft, photoCounts, (cell) =>
-    placeOf(cell, cell.slice(0, cell.indexOf(":"))),
-  );
+  const rows = reviewRows(rig, draft, photoCounts, placeOf);
 
   const flagged = [
     ...draft.warnings
@@ -126,7 +123,8 @@ export function CaptureReview({
           Review
         </h1>
         <p className="cap-screen-sub">
-          {done} of {total} positions done · {elapsedWords(draft.startedAt, openedAt)}
+          {done} of {plural(total, "position", "positions")} done ·{" "}
+          {elapsedWords(draft.startedAt, openedAt)}
         </p>
         {resumedStartedAt !== null && (
           <p className="cap-screen-sub">Started {tenantInstant(resumedStartedAt)}</p>
@@ -170,7 +168,7 @@ export function CaptureReview({
                 meta={WARNING_NAME[f.code]}
                 trailing={
                   f.enteredValue !== null ? (
-                    <span className="cap-flag-val">{groupWhole(f.enteredValue)}</span>
+                    <span className="cap-flag-val">{groupThousands(f.enteredValue)}</span>
                   ) : undefined
                 }
               />

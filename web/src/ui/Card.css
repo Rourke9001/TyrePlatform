@@ -28,7 +28,7 @@
 }
 
 .tr-card--pad-none .tr-card__head {
-  padding: var(--space-5) var(--space-6) 0;
+  padding: var(--space-5) var(--space-4) 0;
 }
 
 .tr-card__eyebrow {
@@ -44,14 +44,14 @@
 
 .tr-card__title {
   margin: 0;
-  font-size: 20px;
-  line-height: 26px;
-  font-weight: 700;
+  font-size: var(--type-card-title-size);
+  line-height: var(--type-card-title-line);
+  font-weight: var(--type-card-title-weight);
 }
 
 .tr-card__desc {
   margin: var(--space-1) 0 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--type-detail-size);
+  line-height: var(--type-detail-line);
   color: var(--ink-secondary);
 }

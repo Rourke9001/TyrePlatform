@@ -1,0 +1,19 @@
+name: Seeded database
+description: Migrates the job's Postgres on localhost:5433, loads the pinned seeds and gives the two login roles the password ci
+
+runs:
+  using: composite
+  steps:
+    - name: Migrate and seed
+      shell: bash
+      run: |
+        (cd db/seeds && python3 gen_seed_configurations.py && python3 gen_seed_fixture.py)
+        docker run --rm --network host \
+          -v "$PWD/db/migrations:/migrations:ro" \
+          migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7 \
+          -path=/migrations \
+          -database "postgres://postgres:postgres@localhost:5433/tyre?sslmode=disable" up
+        PGURL="postgres://postgres:postgres@localhost:5433/tyre"
+        psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/002_seed_configurations.sql
+        psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/003_seed_fixture.sql
+        psql "$PGURL" -v ON_ERROR_STOP=1 -q -c "ALTER ROLE app_login PASSWORD 'ci'" -c "ALTER ROLE app_job PASSWORD 'ci'"

@@ -53,15 +53,18 @@ The dashboard shows each figure as `GET /api/dashboard` sends it. The phone is t
 warns from its own copy of the thresholds, because it cannot wait for the network
 (`web/src/capture/warnings.ts`).
 
-`app.v_estate_valuation` splits the fleet's value by operating group for today only. A unit holds
-only its present group, so a past date has no such split.
+`app.estate_valuation` adds up the fleet's value at a date, by unit, depot, size, brand and pattern.
+Its split by operating group is true for the present only, because a unit holds only its present
+group. `app.v_estate_valuation` is that function for the current UTC day.
 
 ## A request
 
 `api/internal/store` runs each request in one transaction. `InActorTx` binds `app.tenant_id`, finds
 the user by the token's subject under row security, and binds `app.actor_id`. Role, depots and
 whether the user is active come from the database, never from the caller. `InTenantTx` binds the
-tenant alone, for the daily job and the pass that follows an event.
+tenant alone, for the daily job and the pass that follows an event. `InActorSnapshot` is the
+read-only form of `InActorTx` for a page of figures that must agree: every query in it reads the
+same instant.
 
 Both settings last for the transaction only, so a pooled connection cannot carry one tenant's
 context into the next request. When they are unset they read as NULL, which matches no row: a
@@ -134,9 +137,10 @@ is answered 499, which the request line logs at `INFO`, and
 `writeFailure`'s own line for it is `WARN`. A photograph's upload
 abandoned during the store write is the exception: it is answered 503, as
 the store's own failure is. The API bounds a request's own work from the
-moment its body has arrived, below the phone's 10-second deadline
-(`boundRequests`, and `photoTxBound` for an upload), so a database that
-stalls is a 500 and not a client that left, and a slow uplink is neither.
+moment its body has arrived, below the phone's own deadline for it: 10
+seconds, or two minutes for a photograph (`boundRequests`, and
+`photoTxBound` for an upload), so a database that stalls is a 500 and not
+a client that left, and a slow uplink is neither.
 The bound is not a promise to answer before the phone gives up: a slow
 body, the COMMIT's own two seconds and the after-event exception pass fall
 outside it. A COMMIT still running at its two seconds is ended and answered

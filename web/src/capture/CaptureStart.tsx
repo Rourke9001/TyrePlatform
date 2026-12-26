@@ -1,38 +1,52 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
+import type { UnitKind } from "../api/vehicles";
 import { Button } from "../ui/Button";
 import { Checkbox } from "../ui/Checkbox";
 import { Keypad } from "../ui/Keypad";
 import type { CaptureContext } from "./captureContext";
-import { odometerRejection, odometerWarnings, projectedOdometerKm } from "./history";
+import { odometerRejection, odometerWarnings } from "./history";
 import type { RecordedWarning } from "./draft";
 import { entryKey } from "./keypadKey";
 import { groupThousands } from "../format/groupThousands";
+import { plural } from "../format/numbers";
 import { formatTreadAge } from "../format/treadAge";
 import { useUnitLabels } from "../units/units";
 import "./capture.css";
 
 const ODOMETER_MAX_DIGITS = 7;
 
-const UNIT_WORD: Record<string, string> = {
+const UNIT_WORD: Record<UnitKind, string> = {
   HORSE: "Horse",
   TRAILER: "Trailer",
   RIGID: "Rigid",
   LIGHT: "Light vehicle",
 };
-const unitWord = (kind: string) => UNIT_WORD[kind] ?? kind;
+
+function CardGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="cap-card">
+      <fieldset className="cap-card-group">
+        <legend className="cap-card-title">{title}</legend>
+        {children}
+      </fieldset>
+    </div>
+  );
+}
 
 export function CaptureStart({
   motive,
   storageBlocked,
-  startBlockedFor,
+  readingAgain,
+  untickedTaskUnit,
   attachedIds,
   onToggleAttached,
   onStart,
 }: {
   motive: CaptureContext;
   storageBlocked: boolean;
-  startBlockedFor: string | null;
+  readingAgain: boolean;
+  untickedTaskUnit: string | null;
   attachedIds: string[];
   onToggleAttached: (vehicleId: string) => void;
   onStart: (init: {
@@ -42,24 +56,32 @@ export function CaptureStart({
   }) => void;
 }) {
   const [typed, setTyped] = useState("");
-  const [accepted, setAccepted] = useState(false);
-  const [plausible, setPlausible] = useState(false);
+  const [confirmedKm, setConfirmedKm] = useState<number | null>(null);
+  const [confirmedWarnings, setConfirmedWarnings] = useState<string | null>(null);
   const labels = useUnitLabels();
 
-  const projected = projectedOdometerKm(motive);
-  const value = typed !== "" ? parseInt(typed, 10) : accepted ? projected : null;
-  const rejection = odometerRejection(value, motive, labels);
-  const warnings = odometerWarnings(value, motive, labels);
+  const projected = motive.odometerProjectedKm ?? null;
+  const recordedKm =
+    typed !== "" ? parseInt(typed, 10) : confirmedKm === projected ? projected : null;
+  const rejection = odometerRejection(recordedKm, motive, labels);
+  const warnings = odometerWarnings(recordedKm, motive, labels);
   const shown = typed !== "" ? typed : projected !== null ? String(projected) : "";
   const wantsOdometer = motive.unitKind !== "TRAILER";
-  const held = warnings.length > 0 && !plausible;
+  const warned = warnings.map((w) => w.message).join(" ");
+  const warningsConfirmed = confirmedWarnings === warned;
+  const held = warnings.length > 0 && !warningsConfirmed;
+
+  function clearConfirmed() {
+    setConfirmedKm(null);
+    setConfirmedWarnings(null);
+  }
 
   function start() {
-    if (startBlockedFor !== null) return;
+    if (readingAgain || untickedTaskUnit !== null) return;
     if (rejection) return;
     if (held) return;
     onStart({
-      odometerKm: wantsOdometer ? value : null,
+      odometerKm: wantsOdometer ? recordedKm : null,
       observedMemberVehicleIds: attachedIds,
       warnings: warnings.map((w) => ({
         code: w.code,
@@ -72,16 +94,17 @@ export function CaptureStart({
   return (
     <section className="cap-screen" aria-labelledby="start-heading">
       <header className="cap-screen-head">
-        <p className="cap-eyebrow">{unitWord(motive.unitKind)}</p>
+        <p className="cap-eyebrow">{UNIT_WORD[motive.unitKind]}</p>
         <h1 id="start-heading" className="cap-screen-title">
           {motive.fleetNumber}
         </h1>
-        <p className="cap-screen-sub">{motive.positions.length} positions on this unit</p>
+        <p className="cap-screen-sub">
+          {plural(motive.positions.length, "position", "positions")} on this unit
+        </p>
       </header>
 
       {motive.combination && (
-        <fieldset className="cap-card">
-          <legend className="cap-card-title">Your rig</legend>
+        <CardGroup title="Your rig">
           <p className="cap-hint">Confirm what is coupled up. Untick anything that is not here.</p>
           <ul className="cap-members">
             {motive.combination.members.map((m) => (
@@ -104,13 +127,12 @@ export function CaptureStart({
           <p className="cap-hint">
             Something else coupled up? Finish this inspection and tell the office. They set the rig.
           </p>
-        </fieldset>
+        </CardGroup>
       )}
 
       {wantsOdometer && (
-        <fieldset className="cap-card">
-          <legend className="cap-card-title">Odometer</legend>
-          <p className={`cap-odo${value === null ? " is-empty" : ""}`} aria-live="polite">
+        <CardGroup title="Odometer">
+          <p className={`cap-odo${recordedKm === null ? " is-empty" : ""}`} aria-live="polite">
             {groupThousands(shown === "" ? "000000" : shown)}
             <span className="cap-odo-unit">{labels.distance}</span>
           </p>
@@ -122,12 +144,17 @@ export function CaptureStart({
               ? `, ${formatTreadAge(motive.lastOdometerAgeDays)}`
               : ""}
           </p>
-          {value === null && projected !== null && (
-            <Button variant="secondary" size="glove" block onClick={() => setAccepted(true)}>
+          {recordedKm === null && projected !== null && (
+            <Button
+              variant="secondary"
+              size="glove"
+              block
+              onClick={() => setConfirmedKm(projected)}
+            >
               Confirm {groupThousands(String(projected))} {labels.distance}
             </Button>
           )}
-          {value === null && projected !== null && (
+          {recordedKm === null && projected !== null && (
             <p className="cap-hint">
               Worked out from that reading and this unit&apos;s usual daily distance. Check it
               against the dash. Confirm it, type the real number, or skip it.
@@ -139,13 +166,11 @@ export function CaptureStart({
             onKey={(key) => {
               const k = entryKey(key);
               if (k.type === "digit" && typed.length < ODOMETER_MAX_DIGITS) {
-                setAccepted(false);
-                setPlausible(false);
+                clearConfirmed();
                 setTyped((o) => (o.length >= ODOMETER_MAX_DIGITS ? o : o + k.digit));
               }
               if (k.type === "delete") {
-                setAccepted(false);
-                setPlausible(false);
+                clearConfirmed();
                 setTyped((t) => t.slice(0, -1));
               }
               if (k.type === "next") start();
@@ -161,8 +186,8 @@ export function CaptureStart({
               key={w.code}
               variant="card"
               className="cap-confirm"
-              checked={plausible}
-              onChange={(e) => setPlausible(e.target.checked)}
+              checked={warningsConfirmed}
+              onChange={(e) => setConfirmedWarnings(e.target.checked ? warned : null)}
               label={
                 <>
                   <span className="cap-confirm-msg">{w.message}</span>
@@ -171,7 +196,7 @@ export function CaptureStart({
               }
             />
           ))}
-        </fieldset>
+        </CardGroup>
       )}
 
       <p className="cap-notice">
@@ -179,10 +204,10 @@ export function CaptureStart({
         identifies the phone to the platform, not you. Nothing else about the fleet is stored here.
       </p>
 
-      {startBlockedFor !== null ? (
+      {untickedTaskUnit !== null ? (
         <p role="status" className="cap-alert cap-alert--caution">
-          This inspection is for {startBlockedFor}. Tick it to inspect it, or tell your fleet office
-          it is not attached.
+          This inspection is for {untickedTaskUnit}. Tick it to inspect it, or tell your fleet
+          office it is not attached.
         </p>
       ) : (
         <Button
@@ -190,6 +215,7 @@ export function CaptureStart({
           size="glove"
           block
           onClick={start}
+          loading={readingAgain}
           disabled={storageBlocked || rejection !== null || held}
         >
           Start inspection

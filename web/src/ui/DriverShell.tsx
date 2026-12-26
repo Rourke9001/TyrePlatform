@@ -22,7 +22,7 @@ export interface DriverShellProps extends Omit<HTMLAttributes<HTMLDivElement>, "
   signOut?: ReactNode;
   nav?: readonly DriverNavItem[];
   sync?: ReactNode;
-  status?: ReactNode;
+  outbox?: ReactNode;
   signIn?: ReactNode;
   devBar?: ReactNode;
   eyebrow?: ReactNode;
@@ -42,7 +42,7 @@ export function DriverShell({
   signOut,
   nav,
   sync,
-  status,
+  outbox,
   signIn,
   devBar,
   eyebrow,
@@ -59,7 +59,7 @@ export function DriverShell({
   useScrollPadding(foot, "bottom", Boolean(footer));
   return (
     <div className={cx("tr-driver", className)} {...rest}>
-      <header ref={bar} className="tr-driver__bar">
+      <header ref={bar} className="tr-driver__bar tr-focus-halo">
         {onBack ? (
           <button type="button" className="tr-driver__back" aria-label={backLabel} onClick={onBack}>
             <Icon icon={ChevronLeftIcon} size={24} />
@@ -84,7 +84,7 @@ export function DriverShell({
           ))}
         </nav>
       ) : null}
-      {status}
+      {outbox}
       {signIn}
       <main className="tr-driver__main">
         {title ? (
@@ -94,7 +94,7 @@ export function DriverShell({
             {lede ? <p className="tr-driver__lede">{lede}</p> : null}
           </div>
         ) : null}
-        <div className="tr-driver__body">{children}</div>
+        <div className="tr-driver__body tr-stack">{children}</div>
       </main>
       {devBar}
       {footer ? (

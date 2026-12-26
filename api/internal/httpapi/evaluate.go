@@ -13,13 +13,18 @@ import (
 
 const evaluateDeadline = 3 * time.Second
 
-var evaluateSQL = `SELECT app.evaluate_exceptions()`
+const evaluateSQL = `SELECT app.evaluate_exceptions()`
 
-func evaluateAfter(ctx context.Context, s *store.Store, tenant uuid.UUID) {
+type exceptionPass struct {
+	store *store.Store
+	sql   string
+}
+
+func (p exceptionPass) runLoggingFailure(ctx context.Context, tenant uuid.UUID) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), evaluateDeadline)
 	defer cancel()
-	err := s.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, evaluateSQL)
+	err := p.store.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, p.sql)
 		return err
 	})
 	if err != nil {

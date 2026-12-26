@@ -2,6 +2,7 @@ import { useRef, type HTMLAttributes, type KeyboardEvent } from "react";
 
 import { formatCount } from "../format/numbers";
 import { cx } from "./cx";
+import { hasModifier } from "./hasModifier";
 import "./Tabs.css";
 
 export interface TabItem {
@@ -44,7 +45,7 @@ export function Tabs({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     callerKeyDown?.(event);
     if (event.defaultPrevented) return;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (hasModifier(event)) return;
     const move = MOVES[event.key];
     if (move === undefined || items.length === 0) return;
     event.preventDefault();

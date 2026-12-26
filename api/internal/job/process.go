@@ -34,7 +34,7 @@ func RunDaily(ctx context.Context, getenv func(string) string, out io.Writer) in
 		return 1
 	}
 	defer s.Close()
-	if err := (Daily{Store: s, Tenants: ListActiveTenants(s), Steps: DailySteps, Log: logger}).Run(ctx); err != nil {
+	if err := (Daily{Store: s, Tenants: s.ActiveTenantIDs, Steps: DailySteps, Log: logger}).Run(ctx); err != nil {
 		return 1
 	}
 	return 0

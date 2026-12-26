@@ -12,13 +12,14 @@ import type { Unit, UnitPosition } from "../../api/units";
 import {
   exceptionRow,
   inspectionReading,
-  me,
   openFitment,
   registerTyre,
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
+  signedInAs,
   testQueryClient,
   unit,
   unitInspection,
@@ -43,7 +44,7 @@ function stubFetch(fitResponse: unknown = { fitmentId: "f9", warnings: [] }) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
     const url = requestedUrl(input);
     if (url.startsWith("/api/tyres")) return Promise.resolve(respond(200, { tyres: STOCK }));
-    if (url.endsWith("/remove")) return Promise.resolve(new Response(null, { status: 204 }));
+    if (url.endsWith("/remove")) return Promise.resolve(respondNoContent());
     if (url.endsWith("/fitments")) return Promise.resolve(respond(201, fitResponse));
     throw new Error(`unstubbed ${url}`);
   });
@@ -157,6 +158,42 @@ describe("a position panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
+  it.each(["15.55", "abc"])("refuses the fit tread %s at its field", async (typed) => {
+    stubFetch();
+    const user = userEvent.setup();
+    renderPanel(unitPosition({ id: "p1", code: "POS1" }), { hasOdometer: false });
+
+    await screen.findByRole("option", { name: "TY007" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Tyre" }), "t7");
+    const tread = screen.getByRole("textbox", { name: "Tread (mm)" });
+    await user.type(tread, typed);
+    await user.click(screen.getByRole("button", { name: "Fit tyre" }));
+
+    expect(tread).toBeInvalid();
+    expect(tread).toHaveAccessibleDescription(/depth in millimetres/);
+    expect(tread).toHaveFocus();
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a removal tread the server would round, at its field", async () => {
+    stubFetch();
+    const user = userEvent.setup();
+    renderPanel(unitPosition({ id: "p2", code: "POS2", fitment: openFitment() }), {
+      hasOdometer: false,
+      removalReasons: ["Worn out"],
+    });
+
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Reason" }), "Worn out");
+    const tread = screen.getByRole("textbox", { name: "Tread (mm)" });
+    await user.type(tread, "4.55");
+    await user.click(screen.getByRole("button", { name: "Remove tyre" }));
+
+    expect(tread).toBeInvalid();
+    expect(tread).toHaveAccessibleDescription(/depth in millimetres/);
+    expect(tread).toHaveFocus();
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
   it("sends the fit under the server's own field names", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -223,9 +260,7 @@ describe("a position panel", () => {
     });
     const u = unit({ hasOdometer: true, removalReasons: ["Worn out"], positions: [f1] });
     const tree = (position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel unit={u} position={position} />
         </QueryClientProvider>
@@ -333,9 +368,7 @@ describe("a position panel", () => {
     const empty = unitPosition({ id: "p1", code: "POS1" });
     const u = unit({ hasOdometer: false, removalReasons: ["Worn out"], positions: [empty] });
     const tree = (position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel unit={u} position={position} />
         </QueryClientProvider>
@@ -376,9 +409,7 @@ describe("a position panel", () => {
     const position = unitPosition({ id: "p1", code: "POS1" });
 
     render(
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel
             unit={unit({ hasOdometer: false, positions: [position] })}
@@ -409,9 +440,7 @@ describe("a position panel", () => {
       return client;
     };
     const tree = (client: QueryClient, position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel
             unit={unit({ hasOdometer: false, removalReasons: ["Worn out"], positions: [position] })}
@@ -553,9 +582,7 @@ describe("a position panel", () => {
     const empty = unitPosition({ id: "p1", code: "POS1" });
     const u = unit({ hasOdometer: false, positions: [empty] });
     const tree = (position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel unit={u} position={position} />
         </QueryClientProvider>
@@ -944,20 +971,16 @@ describe("a fit or a removal recorded for an earlier day", () => {
     });
   });
 
-  it("opens the reason field after the database asks why", async () => {
+  it.each([
+    ["TY014", "a movement recorded for an earlier day records why"],
+    ["TY040", "say why"],
+  ])("opens the reason field after the database asks why with %s", async (code, message) => {
     let call = 0;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
       const url = requestedUrl(input);
       if (url.endsWith("/remove")) {
         call += 1;
-        return Promise.resolve(
-          call === 1
-            ? respond(422, {
-                code: "TY014",
-                message: "a movement recorded for an earlier day records why",
-              })
-            : new Response(null, { status: 204 }),
-        );
+        return Promise.resolve(call === 1 ? respond(422, { code, message }) : respondNoContent());
       }
       throw new Error(`unstubbed ${url}`);
     });
@@ -983,6 +1006,23 @@ describe("a fit or a removal recorded for an earlier day", () => {
       occurredOn: "2026-11-25",
       backdateReason: "office was shut",
     });
+  });
+
+  it("says that a fitment is already closed", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      respond(422, { code: "TY041", message: "this fitment is already closed" }),
+    );
+    const user = userEvent.setup();
+    renderPanel(
+      unitPosition({ id: "p2", code: "POS2", fitment: openFitment({ fitmentId: "f4" }) }),
+      { hasOdometer: false, removalReasons: ["Worn out"] },
+    );
+
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Reason" }), "Worn out");
+    await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "4.5");
+    await user.click(screen.getByRole("button", { name: "Remove tyre" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("this fitment is already closed");
   });
 
   it("reads today in the tenant's zone, not the browser's", async () => {

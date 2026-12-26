@@ -22,7 +22,7 @@ while IFS= read -r file; do
   file=${file%$'\r'}
   case $file in
     '') ;;
-    scripts/provision-tenant.test.sh | scripts/routines*.mjs) db=1 tools=1 ;;
+    docs/runbooks/provision-a-tenant.md | scripts/provision-tenant.test.sh | scripts/load-tenant-file.sh | scripts/routines*.mjs) db=1 tools=1 ;;
     scripts/database.sh | scripts/role-lock.sh) db=1 api=1 tools=1 ;;
     scripts/write-web-config.mjs | scripts/read-env.mjs) web=1 tools=1 ;;
     .claude/* | .githooks/* | .github/* | infra/* | scripts/* | Makefile) tools=1 ;;

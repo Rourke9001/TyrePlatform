@@ -2,6 +2,7 @@ package job
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -20,7 +21,8 @@ type Step struct {
 
 var DailySteps = []Step{{
 	Name: "generate_inspection_tasks",
-	SQL:  `SELECT app.generate_inspection_tasks(app.tenant_today((SELECT timezone FROM app.tenant)))`,
+	SQL: `SELECT app.generate_inspection_tasks(app.tenant_today(
+		(SELECT timezone FROM app.tenant WHERE id = app.current_tenant_id())))`,
 }, {
 	Name: "evaluate_exceptions",
 	SQL:  `SELECT app.evaluate_exceptions()`,
@@ -56,27 +58,27 @@ func (d Daily) Run(ctx context.Context) error {
 
 	failed, created := 0, 0
 	for _, id := range ids {
-		v, step, err := d.visit(ctx, id)
-		if err != nil {
+		results, active, fault := d.visit(ctx, id)
+		if fault != nil {
 			failed++
-			log.Error(EventTenantFailed, append([]any{"event", EventTenantFailed, "tenant_id", id.String(), "step", step},
-				store.FailureAttrs(err)...)...)
+			log.Error(EventTenantFailed, append([]any{"event", EventTenantFailed, "tenant_id", id.String(), "step", fault.stage},
+				store.FailureAttrs(fault.err)...)...)
 			continue
 		}
-		if !v.active {
+		if !active {
 			log.Info(EventTenantSkipped, "event", EventTenantSkipped, "tenant_id", id.String())
 			continue
 		}
 		stepFailed := false
 		for i, s := range d.Steps {
-			if v.errs[i] != nil {
+			if results[i].err != nil {
 				stepFailed = true
 				log.Error(EventTenantFailed, append([]any{"event", EventTenantFailed, "tenant_id", id.String(), "step", s.Name},
-					store.FailureAttrs(v.errs[i])...)...)
+					store.FailureAttrs(results[i].err)...)...)
 				continue
 			}
-			log.Info(EventTenantDone, "event", EventTenantDone, "tenant_id", id.String(), "step", s.Name, "created", v.counts[i])
-			created += v.counts[i]
+			log.Info(EventTenantDone, "event", EventTenantDone, "tenant_id", id.String(), "step", s.Name, "created", results[i].created)
+			created += results[i].created
 		}
 		if stepFailed {
 			failed++
@@ -92,69 +94,59 @@ func (d Daily) Run(ctx context.Context) error {
 
 const stillActive = `SELECT EXISTS (SELECT 1 FROM app.active_tenant_ids() AS id WHERE id = app.current_tenant_id())`
 
-type visited struct {
-	active bool
-	counts []int
-	errs   []error
+type stepResult struct {
+	created int
+	err     error
 }
 
-func (d Daily) visit(ctx context.Context, tenant uuid.UUID) (visited, string, error) {
-	stage := "transaction"
-	v := visited{counts: make([]int, len(d.Steps)), errs: make([]error, len(d.Steps))}
+type stageError struct {
+	stage string
+	err   error
+}
+
+func (e *stageError) Error() string { return e.stage + ": " + e.err.Error() }
+func (e *stageError) Unwrap() error { return e.err }
+
+func (d Daily) visit(ctx context.Context, tenant uuid.UUID) (results []stepResult, active bool, fault *stageError) {
 	err := d.Store.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		stage = "lock"
 		if err := lockTenant(ctx, tx, tenant); err != nil {
-			return err
+			return &stageError{"lock", err}
 		}
-		stage = "state"
-		if err := tx.QueryRow(ctx, stillActive).Scan(&v.active); err != nil {
-			return fmt.Errorf("re-reading tenant state: %w", err)
+		if err := tx.QueryRow(ctx, stillActive).Scan(&active); err != nil {
+			return &stageError{"state", err}
 		}
-		if !v.active {
-			stage = "transaction"
+		if !active {
 			return nil
 		}
-		for i, s := range d.Steps {
-			stage = s.Name
-			if err := runStep(ctx, tx, s, &v.counts[i], &v.errs[i]); err != nil {
-				return err
+		for _, s := range d.Steps {
+			created, stepErr, txErr := runStep(ctx, tx, s)
+			if txErr != nil {
+				return &stageError{s.Name, txErr}
 			}
+			results = append(results, stepResult{created, stepErr})
 		}
-		stage = "transaction"
 		return nil
 	})
-	return v, stage, err
+	if err != nil && !errors.As(err, &fault) {
+		fault = &stageError{"transaction", err}
+	}
+	return results, active, fault
 }
 
-func runStep(ctx context.Context, tx pgx.Tx, s Step, count *int, stepErr *error) error {
+// A stepErr leaves the tenant's transaction usable. A txErr does not.
+func runStep(ctx context.Context, tx pgx.Tx, s Step) (created int, stepErr, txErr error) {
 	sp, err := tx.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("step %s: opening savepoint: %w", s.Name, err)
+		return 0, nil, fmt.Errorf("opening savepoint: %w", err)
 	}
-	if err := sp.QueryRow(ctx, s.SQL).Scan(count); err != nil {
-		*count = 0
-		*stepErr = fmt.Errorf("step %s: %w", s.Name, err)
+	if err := sp.QueryRow(ctx, s.SQL).Scan(&created); err != nil {
 		if rbErr := sp.Rollback(ctx); rbErr != nil {
-			return fmt.Errorf("step %s: rolling back savepoint: %w", s.Name, rbErr)
+			return 0, err, fmt.Errorf("rolling back savepoint: %w", rbErr)
 		}
-		return nil
+		return 0, err, nil
 	}
 	if err := sp.Commit(ctx); err != nil {
-		return fmt.Errorf("step %s: releasing savepoint: %w", s.Name, err)
+		return 0, nil, fmt.Errorf("releasing savepoint: %w", err)
 	}
-	return nil
-}
-
-func ListActiveTenants(s *store.Store) func(context.Context) ([]uuid.UUID, error) {
-	return func(ctx context.Context) ([]uuid.UUID, error) {
-		rows, err := s.Pool().Query(ctx, `SELECT id FROM app.active_tenant_ids() AS id`)
-		if err != nil {
-			return nil, fmt.Errorf("listing active tenants: %w", err)
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-		if err != nil {
-			return nil, fmt.Errorf("listing active tenants: %w", err)
-		}
-		return ids, nil
-	}
+	return created, nil, nil
 }

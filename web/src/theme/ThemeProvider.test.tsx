@@ -10,7 +10,7 @@ import { ActorContext } from "../auth/actorContext";
 import { SUBJECT_KEY, rememberTenant } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { plantSession } from "../test/librarySession";
-import { me, testQueryClient } from "../test/fixtures";
+import { LOADING_ACTOR, me, signedInAs, testQueryClient } from "../test/fixtures";
 
 const BRANDING = { displayName: "Acme", primaryColor: "#123456", logoUrl: null };
 
@@ -21,7 +21,7 @@ function Name() {
 function tree(actor: ReturnType<typeof me> | null) {
   return (
     <QueryClientProvider client={client}>
-      <ActorContext.Provider value={{ actor, settled: actor !== null }}>
+      <ActorContext.Provider value={actor === null ? LOADING_ACTOR : signedInAs(actor)}>
         <ThemeProvider>
           <Name />
         </ThemeProvider>
@@ -42,14 +42,13 @@ function brandingKeys(): string[] {
 
 function signedIn(tenantId: string | null) {
   bearerSession();
-  plantSession({ accessToken: "at", subject: "oid-a" });
+  plantSession({ accessToken: "at", oid: "oid-a" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   if (tenantId !== null) rememberTenant(tenantId, "oid-a");
 }
 
 beforeEach(() => {
   client = testQueryClient();
-  window.localStorage.clear();
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.resolve(new Response(JSON.stringify(BRANDING), { status: 200 }))),
@@ -58,7 +57,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 describe("the branding cache key", () => {
@@ -85,7 +83,7 @@ describe("the branding cache key", () => {
       }, [set]);
       return (
         <QueryClientProvider client={client}>
-          <ActorContext.Provider value={{ actor, settled: actor !== null }}>
+          <ActorContext.Provider value={actor === null ? LOADING_ACTOR : signedInAs(actor)}>
             <ThemeProvider>
               <Name />
             </ThemeProvider>

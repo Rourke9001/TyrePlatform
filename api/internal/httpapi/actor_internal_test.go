@@ -12,9 +12,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/reqlog"
+	"tyreplatform/api/internal/store"
 )
 
 type stubResolver struct {
@@ -67,42 +68,42 @@ func TestRequireActorMapsEachRefusalToItsStatus(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := serveThrough(stubResolver{err: tc.err}, "")
-			req.Equal(t, tc.status, rec.Code, rec.Body.String())
-			req.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
+			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
 		})
 	}
 }
 
 func TestRequireActorWithNoResolverIsUnavailable(t *testing.T) {
 	rec := serveThrough(nil, "")
-	req.Equal(t, http.StatusServiceUnavailable, rec.Code)
-	req.Contains(t, rec.Body.String(), `"code":"auth_unavailable"`)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Contains(t, rec.Body.String(), `"code":"auth_unavailable"`)
 }
 
 func TestRequireActorLogsTheRefusalButNeverTheToken(t *testing.T) {
 	buf := captureLog(t)
 	rec := serveThrough(stubResolver{err: loggedRefusal{kind: ErrUnauthenticated}}, "Bearer secret-token-text")
-	req.Equal(t, http.StatusUnauthorized, rec.Code)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
 	line := buf.String()
-	req.Contains(t, line, `"kid":"key-1"`)
-	req.Contains(t, line, `"reason":"expired"`)
-	req.Contains(t, line, `"client":"192.0.2.1"`)
-	req.NotContains(t, line, "secret-token-text")
+	require.Contains(t, line, `"kid":"key-1"`)
+	require.Contains(t, line, `"reason":"expired"`)
+	require.Contains(t, line, `"client":"192.0.2.1"`)
+	require.NotContains(t, line, "secret-token-text")
 }
 
 func TestActorAttrsOmitTheIdentityFieldThatIsNil(t *testing.T) {
 	tenant, subject, user := uuid.New(), uuid.New(), uuid.New()
 	ctx := context.Background()
 
-	bearer := fmt.Sprint(actorAttrs(ctx, Identity{TenantID: tenant, Subject: subject, SessionID: "sid:a"}))
-	req.Contains(t, bearer, "subject "+subject.String())
-	req.NotContains(t, bearer, "user")
-	req.NotContains(t, bearer, uuid.Nil.String())
+	bearer := fmt.Sprint(actorAttrs(ctx, store.ActorKey{TenantID: tenant, EntraObjectID: subject, SessionID: "sid:a"}))
+	require.Contains(t, bearer, "subject "+subject.String())
+	require.NotContains(t, bearer, "user")
+	require.NotContains(t, bearer, uuid.Nil.String())
 
-	dev := fmt.Sprint(actorAttrs(ctx, Identity{TenantID: tenant, UserID: user}))
-	req.Contains(t, dev, "user "+user.String())
-	req.NotContains(t, dev, "subject")
-	req.NotContains(t, dev, uuid.Nil.String())
+	dev := fmt.Sprint(actorAttrs(ctx, store.ActorKey{TenantID: tenant, UserID: user}))
+	require.Contains(t, dev, "user "+user.String())
+	require.NotContains(t, dev, "subject")
+	require.NotContains(t, dev, uuid.Nil.String())
 }
 
 func TestHeaderResolverRefusesANilUUID(t *testing.T) {
@@ -117,7 +118,7 @@ func TestHeaderResolverRefusesANilUUID(t *testing.T) {
 			r.Header.Set("X-Tenant-ID", tc.tenant)
 			r.Header.Set("X-User-ID", tc.user)
 			_, err := HeaderActorResolver{}.Identify(context.Background(), r)
-			req.ErrorIs(t, err, ErrUnauthenticated)
+			require.ErrorIs(t, err, ErrUnauthenticated)
 		})
 	}
 }
@@ -125,13 +126,12 @@ func TestHeaderResolverRefusesANilUUID(t *testing.T) {
 func TestRequireActorLogsWhatFailedOnA500(t *testing.T) {
 	buf := captureLog(t)
 	rec := serveThrough(stubResolver{err: loggedRefusal{kind: errors.New("resolver bug")}}, "")
-	req.Equal(t, http.StatusInternalServerError, rec.Code)
-	req.Contains(t, buf.String(), `"err":"refused"`)
-	req.Contains(t, buf.String(), `"kid":"key-1"`)
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Contains(t, buf.String(), `"err":"refused"`)
+	require.Contains(t, buf.String(), `"kid":"key-1"`)
 }
 
 func TestRequireActorSetsSourceFromTheClientAddress(t *testing.T) {
-	preset := netip.MustParseAddr("198.51.100.1")
 	cases := []struct {
 		name   string
 		xff    []string
@@ -160,11 +160,11 @@ func TestRequireActorSetsSourceFromTheClientAddress(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var got Identity
+			var got store.ActorKey
 			reached := false
-			resolver := stubResolver{id: Identity{TenantID: uuid.New(), UserID: uuid.New(), Source: preset}}
+			resolver := stubResolver{id: Identity{TenantID: uuid.New(), UserID: uuid.New()}}
 			h := requireActor(resolver, tc.hops)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				got, reached = identityFrom(r.Context())
+				got, reached = actorKeyFrom(r.Context())
 				w.WriteHeader(http.StatusOK)
 			}))
 			r := httptest.NewRequest(http.MethodGet, "/api/me", nil)
@@ -174,9 +174,9 @@ func TestRequireActorSetsSourceFromTheClientAddress(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, r)
-			req.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			req.True(t, reached, "the handler never saw an identity")
-			req.Equal(t, tc.want, got.Source)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.True(t, reached, "the handler never saw an identity")
+			require.Equal(t, tc.want, got.Source)
 		})
 	}
 }

@@ -11,8 +11,10 @@ export interface RecordedWarning {
 
 // Position ids belong to an axle configuration, so two identical trailers on one
 // rig share them. Only the vehicle and position together name a wheel.
-export function cellKey(vehicleId: string, positionId: string): string {
-  return `${vehicleId}:${positionId}`;
+export type CellKey = string & { readonly __cell: true };
+
+export function cellKey(vehicleId: string, positionId: string): CellKey {
+  return `${vehicleId}:${positionId}` as CellKey;
 }
 
 export interface DraftPosition {
@@ -24,7 +26,6 @@ export interface DraftPosition {
   treads: (number | null)[];
   pressureKpa: number | null;
   pressureTemperature: "HOT" | "COLD" | "UNKNOWN";
-  damageFlag: boolean;
   damageType: string | null;
   tyreDiffers: boolean;
   note: string | null;
@@ -43,10 +44,10 @@ export interface Draft {
   odometerKm: number | null;
   comment: string | null;
   defectReport: string | null;
-  positions: Record<string, DraftPosition>;
+  positions: Record<CellKey, DraftPosition>;
   warnings: RecordedWarning[];
   absentSpares: { vehicleId: string; positionId: string }[];
-  changedAt?: Record<string, number>;
+  changedAt?: Record<CellKey, number>;
   driverSubject: string | null;
   // True only on a row stored before drafts recorded their driver. Any signed-in
   // driver may send it.
@@ -60,7 +61,7 @@ export interface DraftUnit {
   positions: number;
 }
 
-const DRAFT_KEY = "current";
+const ONLY_DRAFT_KEY = "current";
 
 interface DraftRow {
   key: string;
@@ -96,35 +97,84 @@ database.version(3).stores({
     "clientUuid, inspectionClientUuid, [inspectionClientUuid+vehicleId+positionId], [state+addedAt], driverSubject, lastStatus",
 });
 
-export const db = database;
+type LaterMarks = "damageType" | "tyreDiffers";
 
-function byCell(positions: Record<string, DraftPosition>): Record<string, DraftPosition> {
-  const out: Record<string, DraftPosition> = {};
-  for (const p of Object.values(positions)) out[cellKey(p.vehicleId, p.positionId)] = withDamage(p);
-  return out;
+type StoredPosition = Omit<DraftPosition, LaterMarks> &
+  Partial<Pick<DraftPosition, LaterMarks>> & { damageFlag?: boolean };
+
+type LaterFields = "fleetNumber" | "absentSpares" | "driverSubject" | "legacy" | "units";
+
+type StoredDraft = Omit<Draft, LaterFields | "positions"> &
+  Partial<Pick<Draft, LaterFields>> & { positions?: Record<string, StoredPosition> };
+
+type StoredEntry = Partial<{
+  fleetNumber: string | null;
+  driverSubject: string | null;
+  legacy: boolean;
+  lastCode: string | null;
+}>;
+
+function listOr<T>(value: T[] | null | undefined): T[] {
+  return Array.isArray(value) ? value : [];
 }
 
-function withDamage(p: DraftPosition): DraftPosition {
-  const damageType = p.damageType ?? null;
-  return { ...p, damageType, damageFlag: damageType !== null, tyreDiffers: p.tyreDiffers ?? false };
+function upgradedPosition(stored: StoredPosition): DraftPosition {
+  const position = {
+    ...stored,
+    damageType: stored.damageType ?? null,
+    tyreDiffers: stored.tyreDiffers ?? false,
+  };
+  delete position.damageFlag;
+  return position;
 }
 
-function normalise(draft: Draft): Draft {
+function upgradedDraft(stored: StoredDraft): Draft {
+  const observed = listOr(stored.observedMemberVehicleIds);
   return {
-    ...draft,
-    fleetNumber: draft.fleetNumber ?? null,
-    positions: byCell(draft.positions),
-    absentSpares: draft.absentSpares ?? [],
-    driverSubject: draft.driverSubject ?? null,
-    legacy: draft.legacy ?? false,
-    units: draft.units ?? null,
+    ...stored,
+    fleetNumber: stored.fleetNumber ?? null,
+    observedMemberVehicleIds:
+      observed.length === 0 || observed.includes(stored.vehicleId)
+        ? observed
+        : [stored.vehicleId, ...observed],
+    positions: Object.fromEntries(
+      Object.values(stored.positions ?? {}).map((p) => [
+        cellKey(p.vehicleId, p.positionId),
+        upgradedPosition(p),
+      ]),
+    ),
+    absentSpares: listOr(stored.absentSpares),
+    driverSubject: stored.driverSubject ?? null,
+    legacy: stored.legacy ?? false,
+    units: Array.isArray(stored.units) ? stored.units : null,
   };
 }
 
+database
+  .version(4)
+  .stores({})
+  .upgrade(async (tx) => {
+    await tx
+      .table<{ draft: StoredDraft }, string>("drafts")
+      .toCollection()
+      .modify((row) => {
+        row.draft = upgradedDraft(row.draft);
+      });
+    await tx
+      .table<StoredEntry, string>("outbox")
+      .toCollection()
+      .modify((entry) => {
+        entry.fleetNumber ??= null;
+        entry.driverSubject ??= null;
+        entry.legacy ??= false;
+        entry.lastCode ??= null;
+      });
+  });
+
+export const db = database;
+
 export async function loadDraft(): Promise<Draft | undefined> {
-  const row = await db.drafts.get(DRAFT_KEY);
-  if (!row) return undefined;
-  return normalise(row.draft);
+  return (await db.drafts.get(ONLY_DRAFT_KEY))?.draft;
 }
 
 export async function startDraft(init: {
@@ -135,6 +185,8 @@ export async function startDraft(init: {
   fleetNumber?: string | null;
   combinationId?: string | null;
   observedMemberVehicleIds?: string[];
+  odometerKm?: number | null;
+  warnings?: RecordedWarning[];
 }): Promise<Draft> {
   if (init.driverSubject === "") throw new Error("No driver is signed in on this phone.");
   const existing = await loadDraft();
@@ -149,17 +201,17 @@ export async function startDraft(init: {
     observedMemberVehicleIds: init.observedMemberVehicleIds ?? [],
     taskId: init.taskId,
     startedAt: init.startedAt,
-    odometerKm: null,
+    odometerKm: init.odometerKm ?? null,
     comment: null,
     defectReport: null,
     positions: {},
-    warnings: [],
+    warnings: init.warnings ?? [],
     absentSpares: [],
     driverSubject: init.driverSubject,
     legacy: false,
     units: null,
   };
-  await db.drafts.put({ key: DRAFT_KEY, draft });
+  await db.drafts.put({ key: ONLY_DRAFT_KEY, draft });
   return draft;
 }
 
@@ -172,9 +224,9 @@ export class InspectionEnded extends Error {
 
 async function mutate(clientUuid: string, fn: (draft: Draft) => Draft): Promise<void> {
   await db.transaction("rw", db.drafts, async () => {
-    const row = await db.drafts.get(DRAFT_KEY);
+    const row = await db.drafts.get(ONLY_DRAFT_KEY);
     if (row?.draft.clientUuid !== clientUuid) throw new InspectionEnded();
-    await db.drafts.put({ key: DRAFT_KEY, draft: fn(normalise(row.draft)) });
+    await db.drafts.put({ key: ONLY_DRAFT_KEY, draft: fn(row.draft) });
   });
 }
 
@@ -182,7 +234,7 @@ export function holdsReading(position: DraftPosition): boolean {
   return position.treads.some((t) => t !== null) || position.pressureKpa !== null;
 }
 
-function absentAfterSave(
+function absentSparesAfterSaving(
   absentSpares: Draft["absentSpares"],
   position: DraftPosition,
 ): Draft["absentSpares"] {
@@ -199,7 +251,7 @@ export function withPosition(draft: Draft, position: DraftPosition): Draft {
       ...draft.positions,
       [cellKey(position.vehicleId, position.positionId)]: position,
     },
-    absentSpares: absentAfterSave(draft.absentSpares, position),
+    absentSpares: absentSparesAfterSaving(draft.absentSpares, position),
   };
 }
 
@@ -232,11 +284,11 @@ export function cellOf(before: Draft, after: Draft, vehicleId: string, positionI
   };
 }
 
-function changedAt(draft: Draft, key: string): number {
+function changedAt(draft: Draft, key: CellKey): number {
   return draft.changedAt?.[key] ?? 0;
 }
 
-function withoutPosition(positions: Draft["positions"], key: string): Draft["positions"] {
+function withoutPosition(positions: Draft["positions"], key: CellKey): Draft["positions"] {
   return Object.fromEntries(Object.entries(positions).filter(([k]) => k !== key));
 }
 
@@ -277,12 +329,8 @@ export async function saveScreen(work: ScreenWork): Promise<void> {
 export async function saveHeader(
   clientUuid: string,
   patch: {
-    odometerKm?: number | null;
     comment?: string | null;
     defectReport?: string | null;
-    combinationId?: string | null;
-    observedMemberVehicleIds?: string[];
-    warnings?: RecordedWarning[];
   },
 ): Promise<void> {
   await mutate(clientUuid, (draft) => ({ ...draft, ...patch }));
@@ -296,7 +344,7 @@ export async function repointTask(clientUuid: string, taskId: string): Promise<v
   await mutate(clientUuid, (draft) => ({ ...draft, taskId }));
 }
 
-export function draftPath(d: { vehicleId: string; taskId: string | null }): string {
+export function resumeCapturePath(d: { vehicleId: string; taskId: string | null }): string {
   const path = `/capture/${d.vehicleId}`;
   return d.taskId === null ? path : `${path}?taskId=${encodeURIComponent(d.taskId)}`;
 }
@@ -322,5 +370,5 @@ export function withoutSpareAbsent(draft: Draft, vehicleId: string, positionId: 
 }
 
 export async function clearDraft(): Promise<void> {
-  await db.drafts.delete(DRAFT_KEY);
+  await db.drafts.delete(ONLY_DRAFT_KEY);
 }

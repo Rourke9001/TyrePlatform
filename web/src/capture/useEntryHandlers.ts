@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { Cell, Draft, DraftPosition } from "./draft";
+import type { Cell, CellKey, Draft, DraftPosition } from "./draft";
 import {
   cellKey,
   cellOf,
@@ -20,15 +20,15 @@ import { writeFailed } from "./storageFaults";
 export function useEntryHandlers(deps: {
   draft: Draft | null;
   setDraft: Dispatch<SetStateAction<Draft | null>>;
-  setActiveKey: Dispatch<SetStateAction<string | null>>;
+  setActiveKey: Dispatch<SetStateAction<CellKey | null>>;
   rig: RigPosition[];
-  doneCells: ReadonlySet<string>;
-  absent: ReadonlySet<string>;
+  doneCells: ReadonlySet<CellKey>;
+  absent: ReadonlySet<CellKey>;
   onEntry: () => void;
   onEnded: () => void;
 }) {
   const { draft, setDraft, setActiveKey, rig, doneCells, absent, onEntry, onEnded } = deps;
-  const unsaved = useRef(new Map<string, { clientUuid: string; cell: Cell }>());
+  const unsaved = useRef(new Map<CellKey, { clientUuid: string; cell: Cell }>());
 
   function change(before: Draft, after: Draft, vehicleId: string, positionId: string) {
     const { clientUuid } = after;

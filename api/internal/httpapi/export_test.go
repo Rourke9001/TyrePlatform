@@ -1,30 +1,35 @@
 package httpapi
 
-import "time"
+import (
+	"context"
+	"time"
 
-func SetEvaluateSQL(sql string) (restore func()) {
-	prev := evaluateSQL
-	evaluateSQL = sql
-	return func() { evaluateSQL = prev }
+	"github.com/google/uuid"
+
+	"tyreplatform/api/internal/store"
+)
+
+func WithEvaluateSQL(sql string) Option {
+	return func(o *options) { o.evaluateSQL = sql }
 }
 
-var EvaluateAfter = evaluateAfter
-
-const EvaluateDeadline = evaluateDeadline
-
-func SetRequestBound(d time.Duration) (restore func()) {
-	prev := requestBound
-	requestBound = d
-	return func() { requestBound = prev }
+func WithRequestBound(d time.Duration) Option {
+	return func(o *options) { o.requestBound = d }
 }
 
-func SetPhotoTxBound(d time.Duration) (restore func()) {
-	prev := photoTxBound
-	photoTxBound = d
-	return func() { photoTxBound = prev }
+func WithPhotoTxBound(d time.Duration) Option {
+	return func(o *options) { o.photoTxBound = d }
+}
+
+func RunExceptionPassLoggingFailure(ctx context.Context, s *store.Store, tenant uuid.UUID) {
+	exceptionPass{store: s, sql: evaluateSQL}.runLoggingFailure(ctx, tenant)
 }
 
 const (
+	EvaluateDeadline = evaluateDeadline
+
 	MaxWriteBytes  = maxWriteBytes
 	MaxSubmitBytes = maxSubmitBytes
+
+	AddressSubmitsPerMinute = addressSubmitsPerMinute
 )

@@ -1,10 +1,3 @@
-.auth-action .tr-btn.tr-btn--primary[aria-disabled="true"] {
-  border-color: var(--line);
-  background: var(--surface-muted);
-  color: var(--ink-secondary);
-  cursor: default;
-}
-
 .auth-screen {
   display: grid;
   gap: var(--space-4);
@@ -81,29 +74,10 @@
   text-align: end;
 }
 
-.auth-signout .tr-btn.tr-btn--secondary[aria-disabled="true"] {
-  border-style: dashed;
-  color: var(--ink-secondary);
-  background: var(--surface-muted);
-  cursor: default;
-}
-
 .auth-live:empty {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-
-.auth-goto {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target-glove);
-  font-weight: 700;
-  color: var(--interactive);
-}
-
-.auth-goto:hover {
-  text-decoration-thickness: 2px;
 }

@@ -1,15 +1,17 @@
 import { type FormEvent, useId, useState } from "react";
 
-import { COST_SOURCES, setTyreCost, type CostSource, type Tyre } from "../../api/tyres";
+import { COST_SOURCES, setTyreCost, type ChosenCostSource, type Tyre } from "../../api/tyres";
+import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
+import { FieldError } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
-import { priceMisshapen, PRICE_SHAPE_ERROR } from "../priceShape";
+import { priceMisshapen, priceShapeError } from "../figureShapes";
 import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const COST_WORDING = {
+const COST_WORDING: RefusalWording = {
   speakable: ["TY012", "TY013"],
   forbidden: "You do not have permission to record a tyre's cost.",
   fallback: "The cost could not be recorded. Try again, or call support if it keeps happening.",
@@ -25,14 +27,14 @@ export function CostForm({
   onSuccess?: () => void;
 }) {
   const [price, setPrice] = useState("");
-  const [costSource, setCostSource] = useState<CostSource | "">("");
+  const [costSource, setCostSource] = useState<ChosenCostSource | "">("");
   const hintId = useId();
   const priceErrorId = useId();
   const sourceMissing = price.trim() !== "" && costSource === "";
   const priceBad = priceMisshapen(price);
 
   const cost = useFormMutation({
-    mutate: (vars: { price: string; source: CostSource }) => setTyreCost(tyre.id, vars),
+    mutate: (vars: { price: string; source: ChosenCostSource }) => setTyreCost(tyre.id, vars),
     invalidate: [tyresKey(tenantKey)],
     onSuccess: () => {
       setPrice("");
@@ -59,11 +61,7 @@ export function CostForm({
         aria-invalid={priceBad}
         aria-describedby={priceBad ? priceErrorId : undefined}
       />
-      {priceBad && (
-        <p className="fleet-hint" id={priceErrorId}>
-          {PRICE_SHAPE_ERROR}
-        </p>
-      )}
+      {priceBad && <FieldError id={priceErrorId}>{priceShapeError("price")}</FieldError>}
 
       <Select
         aria-label={`Cost source for ${tyre.displayCode}`}

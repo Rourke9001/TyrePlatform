@@ -1,21 +1,34 @@
+from typing import NamedTuple
+
 from gen_seed_configurations import baseline_lines
-from gen_seed_fixture import LATEST_SHEET_AT, T, FixtureNames, fixture_body
+from gen_seed_fixture import LATEST_SHEET_AT, T, FleetDetails, fixture_body
+from seed_policy import INSPECTION_INTERVAL_DAYS
 
 LATEST_SHEET_DAYS_AGO = 2
+
+
+class SignIn(NamedTuple):
+    stem: str
+    role: str
+    name: str
+    staff_number: str
+
+
 SIGN_INS = (
-    ("admin", "ORG_ADMIN", "Demo Admin", "DEMO-0001"),
-    ("driver", "DRIVER", "Demo Driver", "DEMO-0002"),
-    ("controller", "CONTROLLER", "Demo Controller", "DEMO-0003"),
+    SignIn("admin", "ORG_ADMIN", "Demo Admin", "DEMO-0001"),
+    SignIn("driver", "DRIVER", "Demo Driver", "DEMO-0002"),
+    SignIn("controller", "CONTROLLER", "Demo Controller", "DEMO-0003"),
 )
 GROUPS = {"Long haul": ("demo-long-haul", (1, 2)), "Regional": ("demo-regional", (3,))}
 DEPOTS = (
     ("demo-store", "Demo Tyre Store", "STORE"),
     ("demo-retreaders", "Demo Retreaders", "RETREADER"),
 )
-SCHEDULE_INTERVAL_DAYS = 7
 TASK_DUE_IN_DAYS = {1: 0, 2: -3, 3: 4}
 SIGN_IN_VARIABLES = [
-    f"demo_{stem}_{field}" for stem, *_ in SIGN_INS for field in ("subject", "email")
+    f"demo_{person.stem}_{field}"
+    for person in SIGN_INS
+    for field in ("subject", "email")
 ]
 
 
@@ -27,7 +40,7 @@ def shifted(literal, sql_type):
     return f"({literal}::{sql_type} + :demo_shift_days * interval '24 hours')"
 
 
-DEMO = FixtureNames(
+DEMO = FleetDetails(
     branding=None,
     registrations={1: "DEM001GP", 2: "DEM002GP", 3: "DEM003GP"},
     code_fleet="DEM",
@@ -61,7 +74,6 @@ def demo_sql():
         "SET search_path = app, public;",
         "BEGIN;",
         f"SELECT set_config('app.tenant_id', '{T}', true);",
-        f"DELETE FROM app.display_code_counter c USING app.tenant t WHERE c.tenant_id = t.id AND t.id = '{T}' AND t.name = 'Demonstration Fleet';",
         f"DELETE FROM app.tenant WHERE id = '{T}' AND name = 'Demonstration Fleet';",
         f"INSERT INTO app.tenant (id,name,subdomain,state,display_code_policy) VALUES ('{T}','Demonstration Fleet','demo','ACTIVE','GENERATED');",
         f"UPDATE app.tenant SET history_horizon = app.tenant_today(timezone) WHERE id = '{T}';",
@@ -78,12 +90,12 @@ def demo_sql():
     L.append(
         "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role,subject) VALUES "
         + ",".join(
-            f"(md5('demo-{stem}')::uuid,'{T}',:'demo_{stem}_email','{name}','{staff}','{role}',:'demo_{stem}_subject')"
-            for stem, role, name, staff in SIGN_INS
+            f"(md5('demo-{p.stem}')::uuid,'{T}',:'demo_{p.stem}_email','{p.name}','{p.staff_number}','{p.role}',:'demo_{p.stem}_subject')"
+            for p in SIGN_INS
         )
         + ";"
     )
-    L.extend(fixture_body(DEMO, others=False))
+    L.extend(fixture_body(DEMO))
     L.append(
         f"INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('{T}',md5('demo-driver')::uuid,md5('depot1')::uuid);"
     )
@@ -107,18 +119,17 @@ def demo_sql():
     L.append(
         "INSERT INTO app.inspection_schedule (id,tenant_id,vehicle_id,interval_days) VALUES "
         + ",".join(
-            f"(md5('demo-schedule{seq}')::uuid,'{T}',md5('veh{seq}')::uuid,{SCHEDULE_INTERVAL_DAYS})"
+            f"(md5('demo-schedule{seq}')::uuid,'{T}',md5('veh{seq}')::uuid,{INSPECTION_INTERVAL_DAYS})"
             for seq in TASK_DUE_IN_DAYS
         )
         + ";"
     )
     for seq, days in TASK_DUE_IN_DAYS.items():
-        after = days + 1
-        sign = "+" if after >= 0 else "-"
+        sign = "+" if days >= 0 else "-"
         L.append(
             "INSERT INTO app.inspection_task (id,tenant_id,schedule_id,vehicle_id,due_at,state)"
             f" SELECT md5('demo-task{seq}')::uuid,'{T}',md5('demo-schedule{seq}')::uuid,md5('veh{seq}')::uuid,"
-            f"((app.tenant_today(t.timezone) {sign} {abs(after)})::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond','OPEN'"
+            f"app.tenant_day_end(t.timezone, app.tenant_today(t.timezone) {sign} {abs(days)}),'OPEN'"
             f" FROM app.tenant t WHERE t.id = '{T}';"
         )
     L.append("DO $$ BEGIN PERFORM app.evaluate_exceptions(); END $$;")

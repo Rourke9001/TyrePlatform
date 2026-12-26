@@ -1,11 +1,12 @@
-import type { Table } from "dexie";
+import Dexie, { type Table } from "dexie";
 
+import type { ErrorCode } from "../api/apiError";
 import { ApiError } from "../api/client";
 import { PHOTO_REFUSAL_CODES, uploadPhoto } from "../api/photos";
 import { sender, type Sender } from "../api/token";
 
 import type { CaptureConfig } from "./captureContext";
-import { cellKey, clearDraft, db, InspectionEnded, loadDraft } from "./draft";
+import { cellKey, type CellKey, clearDraft, db, InspectionEnded, loadDraft } from "./draft";
 import { compressPhoto } from "./photoCompress";
 import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
@@ -31,30 +32,29 @@ export interface PhotoRow {
   attempts: number;
   nextAttemptAt: number;
   lastStatus: number | null;
-  lastCode: string | null;
-  lastError: string | null;
+  lastCode: ErrorCode | null;
 }
 
 export const photoTable = (): Table<PhotoRow, string> => db.table<PhotoRow, string>("photos");
 
-const AFTER_ANY_ID = String.fromCharCode(0xffff);
-
 // eachKey reads only the index. toArray would load every photograph's bytes.
-async function cellsOf(inspectionClientUuid: string): Promise<{ key: string; cell: string }[]> {
-  const out: { key: string; cell: string }[] = [];
+async function cellsOf(
+  inspectionClientUuid: string,
+): Promise<{ key: string; vehicleId: string; cell: CellKey }[]> {
+  const out: { key: string; vehicleId: string; cell: CellKey }[] = [];
   await photoTable()
     .where("[inspectionClientUuid+vehicleId+positionId]")
-    .between([inspectionClientUuid, "", ""], [inspectionClientUuid, AFTER_ANY_ID, AFTER_ANY_ID])
+    .between([inspectionClientUuid, Dexie.minKey], [inspectionClientUuid, Dexie.maxKey])
     .eachKey((indexKey, cursor) => {
       const [, vehicleId, positionId] = indexKey as [string, string, string];
-      out.push({ key: cursor.primaryKey, cell: cellKey(vehicleId, positionId) });
+      out.push({ key: cursor.primaryKey, vehicleId, cell: cellKey(vehicleId, positionId) });
     });
   return out;
 }
 
-export async function keepPhotosOnQueue(
+export async function deletePhotosOutside(
   inspectionClientUuid: string,
-  kept: ReadonlySet<string>,
+  kept: ReadonlySet<CellKey>,
 ): Promise<void> {
   const dropped = (await cellsOf(inspectionClientUuid))
     .filter((c) => !kept.has(c.cell))
@@ -93,10 +93,10 @@ export function photoSettings(config: CaptureConfig): PhotoSettings | null {
   const { photoRequirement, photoMaxPerPosition, photoMaxDimensionPx, photoJpegQualityPct } =
     config;
   if (
-    photoRequirement === undefined ||
-    photoMaxPerPosition === undefined ||
-    photoMaxDimensionPx === undefined ||
-    photoJpegQualityPct === undefined
+    photoRequirement == null ||
+    photoMaxPerPosition == null ||
+    photoMaxDimensionPx == null ||
+    photoJpegQualityPct == null
   ) {
     return null;
   }
@@ -193,10 +193,17 @@ export async function removeHeldPhoto(clientUuid: string): Promise<void> {
   });
 }
 
-export async function heldPhotoCounts(inspectionClientUuid: string): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  for (const { cell } of await cellsOf(inspectionClientUuid))
-    out.set(cell, (out.get(cell) ?? 0) + 1);
+export interface CellPhotoCount {
+  vehicleId: string;
+  count: number;
+}
+
+export async function heldPhotoCounts(
+  inspectionClientUuid: string,
+): Promise<Map<CellKey, CellPhotoCount>> {
+  const out = new Map<CellKey, CellPhotoCount>();
+  for (const { cell, vehicleId } of await cellsOf(inspectionClientUuid))
+    out.set(cell, { vehicleId, count: (out.get(cell)?.count ?? 0) + 1 });
   return out;
 }
 
@@ -205,8 +212,7 @@ export async function heldPhotoCounts(inspectionClientUuid: string): Promise<Map
 export async function addPhoto(
   inspectionClientUuid: string,
   file: Blob,
-  vehicleId: string,
-  positionId: string,
+  { vehicleId, positionId }: Pick<PhotoRow, "vehicleId" | "positionId">,
   settings: PhotoSettings,
   compress: typeof compressPhoto = compressPhoto,
 ): Promise<AddPhotoResult> {
@@ -255,7 +261,6 @@ export async function addPhoto(
           nextAttemptAt: 0,
           lastStatus: null,
           lastCode: null,
-          lastError: null,
         });
         return { ok: true, clientUuid };
       },
@@ -296,7 +301,6 @@ async function recordPhotoFailure(row: PhotoRow, error: unknown): Promise<void> 
     nextAttemptAt: failed ? 0 : Date.now() + backoffMs(attempts),
     lastStatus: error instanceof ApiError ? error.status : null,
     lastCode: error instanceof ApiError ? error.code : null,
-    lastError: error instanceof Error ? error.message : String(error),
   });
 }
 
@@ -391,22 +395,22 @@ export function photoCount(): Promise<number> {
   return photoTable().count();
 }
 
-export async function photoStamps(): Promise<string[]> {
+export async function photoDriverSubjects(): Promise<string[]> {
   return (await photoTable().orderBy("driverSubject").uniqueKeys()) as string[];
 }
 
 export interface PhotoSummary {
   waiting: number;
   failed: { clientUuid: string; fleetNumber: string | null }[];
-  signIn: { driverSubject: string | null; legacy: boolean }[];
+  awaitingSignIn: { driverSubject: string | null; legacy: boolean }[];
 }
 
 // Reads the indexes so that no photograph bytes load. Only a row with no driver,
 // which the index leaves out, is read whole.
-async function signInHolds(): Promise<PhotoSummary["signIn"]> {
+async function readAwaitingSignIn(): Promise<PhotoSummary["awaitingSignIn"]> {
   const keys = new Set(await photoTable().where("lastStatus").equals(401).primaryKeys());
   if (keys.size === 0) return [];
-  const out: PhotoSummary["signIn"] = [];
+  const out: PhotoSummary["awaitingSignIn"] = [];
   await photoTable()
     .orderBy("driverSubject")
     .eachKey((subject, cursor) => {
@@ -427,18 +431,18 @@ export async function photoSummary(): Promise<PhotoSummary> {
     .where("state")
     .anyOf("queued", "sending")
     .primaryKeys()) as string[];
-  const [queued, sending, held, failed, signIn] = await Promise.all([
+  const [queued, sending, behindOutbox, failed, awaitingSignIn] = await Promise.all([
     inState("queued").count(),
     inState("sending").count(),
     outboxKeys.length === 0
       ? Promise.resolve(0)
       : photoTable().where("inspectionClientUuid").anyOf(outboxKeys).count(),
     inState("failed").toArray(),
-    signInHolds(),
+    readAwaitingSignIn(),
   ]);
   return {
-    waiting: queued + sending + held,
+    waiting: queued + sending + behindOutbox,
     failed: failed.map((r) => ({ clientUuid: r.clientUuid, fleetNumber: r.fleetNumber })),
-    signIn,
+    awaitingSignIn,
   };
 }

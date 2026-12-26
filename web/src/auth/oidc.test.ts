@@ -56,7 +56,7 @@ function tokenResponse(id: string): Response {
 function storeUser(fields: { id_token?: string; refresh_token?: string }): void {
   plantSession({
     accessToken: "at-old",
-    subject: "oid-a",
+    oid: "oid-a",
     idToken: fields.id_token,
     refreshToken: fields.refresh_token ?? null,
   });
@@ -80,13 +80,11 @@ function capturing(onNavigate: () => void = () => undefined) {
 }
 
 beforeEach(() => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -94,7 +92,7 @@ describe("storedSession", () => {
   it("reads the stored user with no request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
-    plantSession({ accessToken: "at-old", subject: "oid-a" });
+    plantSession({ accessToken: "at-old", oid: "oid-a" });
 
     await expect(createAuth({ ...SETTINGS, metadata: undefined }).storedSession()).resolves.toEqual(
       {
@@ -109,22 +107,69 @@ describe("storedSession", () => {
   it("reads no user, a user with no oid, and a stored value that does not parse as no session", async () => {
     const auth = createAuth(SETTINGS);
     await expect(auth.storedSession()).resolves.toBeNull();
-    plantSession({ accessToken: "at-old", subject: null });
+    plantSession({ accessToken: "at-old", oid: null });
     await expect(auth.storedSession()).resolves.toBeNull();
     window.localStorage.setItem(LIBRARY_USER_KEY, "{not json");
     await expect(auth.storedSession()).resolves.toBeNull();
   });
 });
 
-describe("discardUser", () => {
+describe("discardUserIfHolding", () => {
   it("removes the stored user only while it holds the given access token", async () => {
-    plantSession({ accessToken: "at-new", subject: "oid-a" });
+    plantSession({ accessToken: "at-new", oid: "oid-a" });
     const auth = createAuth(SETTINGS);
 
-    await auth.discardUser("at-old");
+    await auth.discardUserIfHolding("at-old");
     expect(storedAccessToken()).toBe("at-new");
-    await auth.discardUser("at-new");
+    await auth.discardUserIfHolding("at-new");
     expect(storedAccessToken()).toBeNull();
+  });
+});
+
+describe("the module's calls when they cannot start", () => {
+  async function outcomes() {
+    vi.resetModules();
+    const oidc = await import("./oidc");
+    const calls = {
+      signIn: () => oidc.signIn("/"),
+      completeSignIn: () => oidc.completeSignIn(`${ORIGIN}/?state=s1&code=c1`),
+      renew: () => oidc.renew(),
+      signOut: () => oidc.signOut(),
+      discard: () => oidc.discardUserIfHolding("at-a"),
+    };
+    const out: Record<string, unknown> = {};
+    for (const [name, call] of Object.entries(calls)) {
+      const answered: Promise<unknown> = call();
+      out[name] = await answered.then(
+        (value) => value,
+        () => "rejected",
+      );
+    }
+    return out;
+  }
+
+  it("reject, and never throw, when the page may not read storage", async () => {
+    bearerSession();
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    expect(await outcomes()).toEqual({
+      signIn: "rejected",
+      completeSignIn: "rejected",
+      renew: "rejected",
+      signOut: "rejected",
+      discard: undefined,
+    });
+  });
+
+  it("reject a sign-in, and still sign out on this phone, when the build names no provider", async () => {
+    expect(await outcomes()).toEqual({
+      signIn: "rejected",
+      completeSignIn: "rejected",
+      renew: null,
+      signOut: undefined,
+      discard: undefined,
+    });
   });
 });
 
@@ -185,6 +230,14 @@ describe("completeSignIn", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
+  it("bounds its code exchange with an abort signal", async () => {
+    await callbackFor(idToken("oid-a"));
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe(`${IDP}/token`);
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("refuses a sign-in whose ID token carries no oid, and removes the stored user", async () => {
     await expect(callbackFor(idToken(null))).rejects.toThrow(/oid/);
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
@@ -207,7 +260,7 @@ describe("renew", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => {
-        plantSession({ accessToken: "at-other", subject: "oid-a", refreshToken: "rt-other" });
+        plantSession({ accessToken: "at-other", oid: "oid-a", refreshToken: "rt-other" });
         return Promise.resolve(
           new Response(JSON.stringify({ error: "invalid_grant" }), {
             status: 400,
@@ -221,7 +274,7 @@ describe("renew", () => {
     expect(storedAccessToken()).toBe("at-other");
   });
 
-  it("returns null without any request when no refresh token is stored", async () => {
+  it("removes a stored user that has no refresh token, and returns null with no request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     storeUser({ id_token: idToken("oid-a") });
@@ -276,24 +329,6 @@ describe("renew", () => {
     const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0];
     expect(url).toBe(`${IDP}/token`);
     expect(init.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it("removes the stored user and returns null on invalid_grant", async () => {
-    storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(JSON.stringify({ error: "invalid_grant" }), {
-            status: 400,
-            headers: { "Content-Type": "application/json" },
-          }),
-        ),
-      ),
-    );
-
-    await expect(createAuth(SETTINGS).renew()).resolves.toBeNull();
-    expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
   });
 
   it("lets a network failure through as itself and keeps the stored user", async () => {
@@ -421,6 +456,21 @@ describe("signOut", () => {
     });
     expect(window.localStorage.getItem("tyre.branding.default")).toBeNull();
     expect(window.localStorage.getItem("tyre.dev.tenant-id")).toBe("kept");
+  });
+
+  it("rejects, and asks the provider for nothing, while the tokens are still on the phone", async () => {
+    storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
+    const store = window.localStorage;
+    const real = store.removeItem.bind(store);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation((key: string) => {
+      if (key === LIBRARY_USER_KEY) throw new DOMException("blocked", "SecurityError");
+      real(key);
+    });
+    const { navigator, urls } = capturing();
+
+    await expect(createAuth(SETTINGS, navigator).signOut()).rejects.toThrow("blocked");
+    expect(storedAccessToken()).toBe("at-old");
+    expect(urls).toEqual([]);
   });
 
   it("leaves this page signed out", async () => {

@@ -67,7 +67,6 @@ type captureContextBody struct {
 	OdometerBaseAgeDays *int                `json:"odometerBaseAgeDays"`
 	OdometerCeilingKm   *int64              `json:"odometerCeilingKm"`
 	OdometerProjectedKm *int64              `json:"odometerProjectedKm"`
-	AverageDailyKm      *float64            `json:"averageDailyKm"`
 	Positions           []capturePosition   `json:"positions"`
 	Combination         *captureCombination `json:"combination"`
 	Config              map[string]any      `json:"config"`
@@ -91,7 +90,7 @@ func captureContext(s *store.Store) http.HandlerFunc {
 		}
 		var body captureContextBody
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			return loadCaptureContext(r.Context(), tx, a, vehicleID, startedAt, &body)
@@ -108,6 +107,24 @@ const captureAsAt = `CROSS JOIN LATERAL (
 		         FROM (SELECT least(COALESCE($2::timestamptz, now()), now()) AS at) x) d`
 
 func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, startedAt *time.Time, out *captureContextBody) error {
+	if err := loadCaptureVehicle(ctx, tx, a, vehicleID, startedAt, out); err != nil {
+		return err
+	}
+	var err error
+	if out.Positions, err = loadCapturePositions(ctx, tx, vehicleID, startedAt); err != nil {
+		return err
+	}
+	if out.CohortWearRateMmPerMonth, err = loadCohortWearRates(ctx, tx); err != nil {
+		return err
+	}
+	if out.Combination, err = loadCaptureRig(ctx, tx, vehicleID, startedAt); err != nil {
+		return err
+	}
+	out.Config, err = loadCaptureConfig(ctx, tx, a.TenantID)
+	return err
+}
+
+func loadCaptureVehicle(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, startedAt *time.Time, out *captureContextBody) error {
 	from, where, args := `app.vehicle v`, "", []any{vehicleID, startedAt}
 	if a.Scope() != auth.ScopeTenant {
 		from = `app.v_capture_vehicle cv JOIN app.vehicle v ON v.id = cv.vehicle_id`
@@ -121,8 +138,7 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.unit_kind::text,
 		       co.last_km, co.last_day, co.last_age_days,
-		       co.base_km, co.base_age_days, co.max_km, co.projected_km,
-		       co.rate_km_per_day
+		       co.base_km, co.base_age_days, co.max_km, co.projected_km
 		  FROM `+from+`
 		  JOIN app.tenant tn ON tn.id = v.tenant_id
 		  `+captureAsAt+`
@@ -131,14 +147,17 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		Scan(&out.VehicleID, &out.FleetNumber, &out.Registration, &out.UnitKind,
 			&out.LastOdometerKm, &out.LastOdometerAt, &out.LastOdometerAgeDays,
 			&out.OdometerBaseKm, &out.OdometerBaseAgeDays, &out.OdometerCeilingKm,
-			&out.OdometerProjectedKm, &out.AverageDailyKm)
+			&out.OdometerProjectedKm)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errForbidden
 	}
 	if err != nil {
 		return fmt.Errorf("loading capture vehicle: %w", err)
 	}
+	return nil
+}
 
+func loadCapturePositions(ctx context.Context, tx pgx.Tx, vehicleID uuid.UUID, startedAt *time.Time) ([]capturePosition, error) {
 	// OFFSET 0 stops Postgres flattening the target subquery, which would call
 	// app.target_pressure_for once for every column read.
 	rows, err := tx.Query(ctx, `
@@ -166,7 +185,7 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		         JOIN app.inspection i ON i.id = r.inspection_id
 		        WHERE r.position_id = p.id AND r.vehicle_id = v.id AND i.state <> 'VOIDED'
 		          AND ($2::timestamptz IS NULL OR i.submitted_at <= d.at)
-		        ORDER BY i.submitted_at DESC LIMIT 1) prev ON true
+		        ORDER BY i.submitted_at DESC, i.received_at DESC, i.id LIMIT 1) prev ON true
 		  LEFT JOIN LATERAL (
 		       SELECT tgt.target_kpa, tgt.warn_under_pct, tgt.critical_under_pct,
 		              tgt.warn_over_pct, tgt.critical_over_pct
@@ -175,9 +194,10 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		 WHERE v.id = $1
 		 ORDER BY p.sequence`, vehicleID, startedAt)
 	if err != nil {
-		return fmt.Errorf("loading capture positions: %w", err)
+		return nil, fmt.Errorf("loading capture positions: %w", err)
 	}
 	defer rows.Close()
+	var positions []capturePosition
 	for rows.Next() {
 		var p capturePosition
 		if err := rows.Scan(&p.ID, &p.VehicleID, &p.Code, &p.Sequence, &p.AxleClass,
@@ -185,36 +205,41 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 			&p.PreviousMm, &p.PreviousAt, &p.PreviousAgeDays, &p.FitmentSincePrevious,
 			&p.TargetKpa, &p.WarnUnderPct, &p.CriticalUnderPct,
 			&p.WarnOverPct, &p.CriticalOverPct); err != nil {
-			return fmt.Errorf("scanning capture position: %w", err)
+			return nil, fmt.Errorf("scanning capture position: %w", err)
 		}
-		out.Positions = append(out.Positions, p)
+		positions = append(positions, p)
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("reading capture positions: %w", err)
+		return nil, fmt.Errorf("reading capture positions: %w", err)
 	}
+	return positions, nil
+}
 
-	out.CohortWearRateMmPerMonth = map[string]float64{}
-	crows, err := tx.Query(ctx, `
+func loadCohortWearRates(ctx context.Context, tx pgx.Tx) (map[string]float64, error) {
+	rows, err := tx.Query(ctx, `
 		SELECT c.axle_class::text || ':' || c.axle_type::text, c.rate_mm_per_month
 		  FROM app.v_cohort_wear_rate c`)
 	if err != nil {
-		return fmt.Errorf("loading cohort wear rates: %w", err)
+		return nil, fmt.Errorf("loading cohort wear rates: %w", err)
 	}
-	defer crows.Close()
-	for crows.Next() {
+	defer rows.Close()
+	rates := map[string]float64{}
+	for rows.Next() {
 		var key string
 		var rate float64
-		if err := crows.Scan(&key, &rate); err != nil {
-			return fmt.Errorf("scanning cohort wear rate: %w", err)
+		if err := rows.Scan(&key, &rate); err != nil {
+			return nil, fmt.Errorf("scanning cohort wear rate: %w", err)
 		}
-		out.CohortWearRateMmPerMonth[key] = rate
+		rates[key] = rate
 	}
-	if err := crows.Err(); err != nil {
-		return fmt.Errorf("reading cohort wear rates: %w", err)
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading cohort wear rates: %w", err)
 	}
+	return rates, nil
+}
 
-	var combo captureCombination
-	mrows, err := tx.Query(ctx, `
+func loadCaptureRig(ctx context.Context, tx pgx.Tx, vehicleID uuid.UUID, startedAt *time.Time) (*captureCombination, error) {
+	rows, err := tx.Query(ctx, `
 		SELECT c.id, cm.vehicle_id, mv.fleet_number, cm.sequence, cm.descriptor
 		  FROM app.combination c
 		  JOIN app.tenant tn ON tn.id = c.tenant_id
@@ -226,24 +251,29 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		            ELSE tstzrange(c.effective_from, c.effective_to, '[)') @> d.at END
 		 ORDER BY cm.sequence`, vehicleID, startedAt)
 	if err != nil {
-		return fmt.Errorf("loading combination: %w", err)
+		return nil, fmt.Errorf("loading combination: %w", err)
 	}
-	defer mrows.Close()
-	for mrows.Next() {
+	defer rows.Close()
+	var rig captureCombination
+	for rows.Next() {
 		var m captureMember
-		if err := mrows.Scan(&combo.ID, &m.VehicleID, &m.FleetNumber, &m.Sequence, &m.Descriptor); err != nil {
-			return fmt.Errorf("scanning combination member: %w", err)
+		if err := rows.Scan(&rig.ID, &m.VehicleID, &m.FleetNumber, &m.Sequence, &m.Descriptor); err != nil {
+			return nil, fmt.Errorf("scanning combination member: %w", err)
 		}
-		combo.Members = append(combo.Members, m)
+		rig.Members = append(rig.Members, m)
 	}
-	if err := mrows.Err(); err != nil {
-		return fmt.Errorf("reading combination: %w", err)
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading combination: %w", err)
 	}
-	if len(combo.Members) > 0 {
-		out.Combination = &combo
+	if len(rig.Members) == 0 {
+		return nil, nil
 	}
+	return &rig, nil
+}
 
-	return tx.QueryRow(ctx, `
+func loadCaptureConfig(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (map[string]any, error) {
+	var config map[string]any
+	err := tx.QueryRow(ctx, `
 		SELECT jsonb_build_object(
 		         'treadReadingCount',     app.config_for($1, 'tread_reading_count',      now()),
 		         'treadGranularityMm',    app.config_for($1, 'tread_capture_granularity_mm', now()),
@@ -251,19 +281,29 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		         'odometerMaxDailyKm',    app.config_for($1, 'odometer_max_daily_km',    now()),
 		         'wearRateAlertMultiple', app.config_for($1, 'wear_rate_alert_multiple', now()),
 		         'removalThresholdMm',    app.removal_threshold_mm_for($1, now()),
-		         'captureSpares',         COALESCE(app.config_for($1, 'capture_spares', now()), 'true'::jsonb),
+		         'captureSpares',         app.required_setting($1, 'capture_spares', now()),
 		         'photoRequirement',      ps -> 'requirement',
 		         'photoMaxPerPosition',   ps -> 'maxPerPosition',
 		         'photoMaxDimensionPx',   ps -> 'maxDimensionPx',
 		         'photoJpegQualityPct',   ps -> 'jpegQualityPct',
 		         'damageTypes',           COALESCE(app.config_for($1, 'damage_types', now()), '[]'::jsonb))
 		  FROM app.photo_settings($1, now()) ps`,
-		a.TenantID).Scan(&out.Config)
+		tenantID).Scan(&config)
+	return config, err
+}
+
+// Validates only. With repeated keys, Go matches names in any case and Postgres
+// only the exact name, so the two can read different ids.
+func checkVehicleIDCasts(submission []byte) error {
+	var body struct {
+		VehicleID castableUUID `json:"vehicle_id"`
+	}
+	return json.Unmarshal(submission, &body)
 }
 
 const maxSubmitBytes = 1 << 20
 
-func submitInspection(s *store.Store) http.HandlerFunc {
+func submitInspection(s *store.Store, pass exceptionPass) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSubmitBytes))
 		if err != nil {
@@ -275,10 +315,7 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 			return
 		}
 
-		var body struct {
-			VehicleID castableUUID `json:"vehicle_id"`
-		}
-		if err := json.Unmarshal(raw, &body); err != nil {
+		if err := checkVehicleIDCasts(raw); err != nil {
 			writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
 			return
 		}
@@ -286,7 +323,7 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 		var id, tenant uuid.UUID
 		var created bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			tenant = a.TenantID
@@ -313,7 +350,7 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		if created {
-			evaluateAfter(r.Context(), s, tenant)
+			pass.runLoggingFailure(r.Context(), tenant)
 			status = http.StatusCreated
 		}
 		writeStatus(r.Context(), w, status, map[string]string{"inspectionId": id.String()})

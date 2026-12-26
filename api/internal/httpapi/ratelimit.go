@@ -10,13 +10,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"tyreplatform/api/internal/store"
 )
 
-// Drivers at one depot often share one public address, so an address gets ten
-// times an account's limit.
+const accountsSharingOneDepotAddress = 10
+
 const (
 	accountSubmitsPerMinute = 60
-	addressSubmitsPerMinute = 10 * accountSubmitsPerMinute
+	addressSubmitsPerMinute = accountsSharingOneDepotAddress * accountSubmitsPerMinute
 	rateLimitWindow         = time.Minute
 )
 
@@ -24,7 +26,7 @@ const (
 // pass doubles that.
 const (
 	accountPhotosPerMinute = 120
-	addressPhotosPerMinute = 10 * accountPhotosPerMinute
+	addressPhotosPerMinute = accountsSharingOneDepotAddress * accountPhotosPerMinute
 )
 
 // Counts live in this replica, so each running replica allows the full limit.
@@ -67,9 +69,9 @@ func (l *rateLimiter) allow(key string, now time.Time) bool {
 func submitRateLimit(account, address *rateLimiter) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id, ok := identityFrom(r.Context())
+			key, ok := actorKeyFrom(r.Context())
 			if !ok {
-				slog.ErrorContext(r.Context(), "rate limiter reached with no bound identity")
+				slog.ErrorContext(r.Context(), "rate limiter reached with no bound actor")
 				writeError(r.Context(), w, http.StatusInternalServerError, codeInternal, msgInternal)
 				return
 			}
@@ -79,7 +81,7 @@ func submitRateLimit(account, address *rateLimiter) func(http.Handler) http.Hand
 			now := time.Now()
 			// Count both before refusing, so a request that one counter refuses
 			// still counts against the other.
-			accountOK := account.allow(accountKey(id), now)
+			accountOK := account.allow(accountKey(key), now)
 			addressOK := address.allow(host, now)
 			if !accountOK || !addressOK {
 				w.Header().Set("Retry-After", strconv.Itoa(int(rateLimitWindow.Seconds())))
@@ -91,11 +93,11 @@ func submitRateLimit(account, address *rateLimiter) func(http.Handler) http.Hand
 	}
 }
 
-func accountKey(id Identity) string {
-	if id.Subject != uuid.Nil {
-		return id.TenantID.String() + "/subject/" + id.Subject.String()
+func accountKey(key store.ActorKey) string {
+	if key.EntraObjectID != uuid.Nil {
+		return key.TenantID.String() + "/subject/" + key.EntraObjectID.String()
 	}
-	return id.TenantID.String() + "/user/" + id.UserID.String()
+	return key.TenantID.String() + "/user/" + key.UserID.String()
 }
 
 func clientAddress(r *http.Request, trustedProxyHops int) string {

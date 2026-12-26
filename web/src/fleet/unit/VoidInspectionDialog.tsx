@@ -1,6 +1,8 @@
 import { useState, type MouseEvent } from "react";
 
 import type { InspectionUnit, UnitInspection } from "../../api/inspections";
+import type { RefusalWording } from "../../api/refusal";
+import { MAX_NOTE_LENGTH } from "../../api/textLimits";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
@@ -11,25 +13,23 @@ import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { RefusalAlert } from "../RefusalAlert";
 import { useVoidInspection } from "./inspections.data";
 
-const VOID_WORDING = {
+const VOID_WORDING: RefusalWording = {
   speakable: ["TY019", "TY012", "not_found"],
   forbidden: "Only a controller, depot manager or org admin can void an inspection.",
   fallback: "The void did not go through. Check your connection and try again.",
 };
 
 export function VoidInspectionDialog({
-  open,
   onClose,
   inspection,
   units,
-  when,
+  inspectedAtText,
   onVoided,
 }: {
-  open: boolean;
   onClose: () => void;
   inspection: UnitInspection;
   units: InspectionUnit[];
-  when: string;
+  inspectedAtText: string;
   onVoided: () => void;
 }) {
   const [reason, setReason] = useState("");
@@ -52,7 +52,7 @@ export function VoidInspectionDialog({
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={close}
       tone="danger"
       title="Void this inspection?"
@@ -68,7 +68,7 @@ export function VoidInspectionDialog({
         </>
       }
     >
-      <p className="void-dialog-line">{`The inspection of ${when} by ${inspection.driver.displayName}, which read:`}</p>
+      <p className="void-dialog-line">{`The inspection of ${inspectedAtText} by ${inspection.driver.displayName}, which read:`}</p>
       <ul className="void-dialog-units">
         {units.map((u) => (
           <li key={u.fleetNumber}>{u.fleetNumber}</li>
@@ -84,7 +84,7 @@ export function VoidInspectionDialog({
           name="reason"
           autoComplete="off"
           value={reason}
-          maxLength={200}
+          maxLength={MAX_NOTE_LENGTH}
           onChange={(e) => {
             setReason(e.target.value);
           }}

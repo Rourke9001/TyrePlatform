@@ -29,15 +29,7 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, boo
 }
 
 func writeJSON(ctx context.Context, w http.ResponseWriter, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	b, err := json.Marshal(body)
-	if err != nil {
-		slog.ErrorContext(ctx, "encoding response", "err", err)
-		return
-	}
-	if _, err := w.Write(append(b, '\n')); err != nil {
-		slog.WarnContext(ctx, "writing response", "err", err)
-	}
+	writeStatus(ctx, w, http.StatusOK, body)
 }
 
 type errorBody struct {
@@ -50,9 +42,17 @@ func writeError(ctx context.Context, w http.ResponseWriter, status int, code, me
 }
 
 func writeStatus(ctx context.Context, w http.ResponseWriter, status int, body any) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		slog.ErrorContext(ctx, "encoding response", "err", err)
+		writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	writeJSON(ctx, w, body)
+	if _, err := w.Write(append(b, '\n')); err != nil {
+		slog.WarnContext(ctx, "writing response", "err", err)
+	}
 }
 
 const maxWriteBytes = 16 << 10
@@ -92,29 +92,31 @@ func decodeJSONStrict(w http.ResponseWriter, r *http.Request, into any) bool {
 		writeError(r.Context(), w, http.StatusBadRequest, codeBadRequest, "body too large or unreadable")
 		return false
 	}
+	if !json.Valid(raw) || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
+		return false
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(into); err != nil {
 		if field, found := unknownJSONField(err); found {
-			if len(field) > maxTextLen {
-				field = strings.ToValidUTF8(field[:maxTextLen], "")
-			}
 			writeError(r.Context(), w, http.StatusUnprocessableEntity, codeInvalidSubmission,
-				field+" is not a field of this request")
+				clipCallerText(field)+" is not a field of this request")
 			return false
 		}
 		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
 		return false
 	}
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
-		return false
-	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
-		return false
-	}
 	return true
+}
+
+const maxEchoedBytes = 200
+
+func clipCallerText(s string) string {
+	if len(s) <= maxEchoedBytes {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxEchoedBytes], "")
 }
 
 const unknownFieldPrefix = `json: unknown field `
@@ -139,18 +141,37 @@ func refuseInvalid(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
+func tooLong(s string) bool {
+	return utf8.RuneCountInString(s) > maxTextLen
+}
+
 func text(field string, in *string) (*string, error) {
+	trimmed, err := textOrClear(field, in)
+	if err != nil || trimmed == nil || *trimmed == "" {
+		return nil, err
+	}
+	return trimmed, nil
+}
+
+func textOrClear(field string, in *string) (*string, error) {
 	if in == nil {
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*in)
-	if trimmed == "" {
-		return nil, nil
-	}
-	if utf8.RuneCountInString(trimmed) > maxTextLen {
+	if tooLong(trimmed) {
 		return nil, invalid(field, "is too long")
 	}
 	return &trimmed, nil
+}
+
+type optional[T any] struct {
+	Set   bool
+	Value *T
+}
+
+func (o *optional[T]) UnmarshalJSON(raw []byte) error {
+	o.Set = true
+	return json.Unmarshal(raw, &o.Value)
 }
 
 func uuidField(field, raw string) (uuid.UUID, error) {
@@ -161,9 +182,6 @@ func uuidField(field, raw string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// Use this to validate, never for its value. With repeated keys, Go matches
-// names in any case and Postgres only the exact name, so the two can read
-// different ids.
 type castableUUID uuid.UUID
 
 func (id *castableUUID) UnmarshalText(text []byte) error {
@@ -191,6 +209,9 @@ func requiredText(field, raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", invalid(field, "is required")
+	}
+	if tooLong(trimmed) {
+		return "", invalid(field, "is too long")
 	}
 	return trimmed, nil
 }
@@ -249,15 +270,20 @@ func optionalID(field string, raw *string) (*string, error) {
 	return &canonical, nil
 }
 
-func optionalIDOrClear(field string, raw *string) (*string, error) {
+// An empty string clears the id. Null, like a field left out, does not change it.
+func optionalIDOrClear(field string, raw *string) (optional[uuid.UUID], error) {
 	if raw == nil {
-		return nil, nil
+		return optional[uuid.UUID]{}, nil
 	}
 	trimmed := strings.TrimSpace(*raw)
 	if trimmed == "" {
-		return &trimmed, nil
+		return optional[uuid.UUID]{Set: true}, nil
 	}
-	return optionalID(field, &trimmed)
+	id, err := uuidField(field, trimmed)
+	if err != nil {
+		return optional[uuid.UUID]{}, err
+	}
+	return optional[uuid.UUID]{Set: true, Value: &id}, nil
 }
 
 func cleanTags(in []string) ([]string, error) {
@@ -271,7 +297,7 @@ func cleanTags(in []string) ([]string, error) {
 		if name == "" {
 			return nil, invalid("tags", "may not contain a blank name")
 		}
-		if len(name) > maxTextLen {
+		if tooLong(name) {
 			return nil, invalid("tags", "contains a name that is too long")
 		}
 		if seen[name] {

@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { endRig, fetchRigs, type Rig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { useCan } from "../../auth/actorContext";
 import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
@@ -14,7 +14,7 @@ import { useFormMutation } from "../useFormMutation";
 import { rigsKey, vehiclesKey } from "../unit/queryKeys";
 import "../fleet.css";
 
-const END_WORDING = {
+const END_WORDING: RefusalWording = {
   speakable: ["TY017", "TY012"],
   forbidden: "You do not have permission to end a rig.",
   fallback: "The rig could not be ended. Retry.",
@@ -42,7 +42,7 @@ export function RigList() {
   const tenantKey = getDevTenantId() ?? "default";
   const canEnd = useCan("ManageAssignments");
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
 
   const end = useFormMutation({
     mutate: (rigId: string) => endRig(rigId, {}),

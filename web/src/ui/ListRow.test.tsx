@@ -60,4 +60,18 @@ describe("ListRow", () => {
     await user.click(screen.getByRole("button", { name: "Receive tyres" }));
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it("takes disabled only as a button, one kind of text and one target", () => {
+    const refused = [
+      // @ts-expect-error -- a link cannot be disabled
+      <ListRow key="link" to="/fleet/v1" title="TRK-01" disabled />,
+      // @ts-expect-error -- children would hide the title
+      <ListRow key="text" title="TRK-01">
+        TRK-01, due 27 Oct
+      </ListRow>,
+      // @ts-expect-error -- the link would drop the click
+      <ListRow key="target" to="/fleet/v1" title="TRK-01" onClick={() => undefined} />,
+    ];
+    expect(refused).toHaveLength(3);
+  });
 });

@@ -41,7 +41,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  padding: 0 var(--space-3);
+  padding: 0 var(--tr-input-pad-end, var(--space-3)) 0 var(--space-3);
   appearance: none;
 }
 
@@ -52,8 +52,8 @@
 .tr-input__affix {
   padding: 0 var(--space-3);
   color: var(--ink-secondary);
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--type-affix-size);
+  font-weight: var(--type-affix-weight);
   white-space: nowrap;
 }
 

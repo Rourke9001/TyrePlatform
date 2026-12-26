@@ -36,7 +36,7 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
 
   const unit = useQuery({ queryKey: unitKey(unitId), queryFn: () => fetchUnit(unitId) });
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const fitments = useQuery({
     queryKey: unitFitmentsKey(unitId),
     queryFn: () => fetchUnitFitments(unitId),
@@ -65,8 +65,8 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   }
 
   const selected = unit.data.positions.find((p) => p.id === selectedPositionId) ?? null;
-  const states = condition.isSuccess ? positionStates(unit.data, condition.data) : undefined;
-  const unitRules = condition.isSuccess ? unitLevelExceptions(condition.data) : [];
+  const states = condition.data && positionStates(unit.data, condition.data);
+  const unitRules = condition.data ? unitLevelExceptions(condition.data) : [];
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.data.id),
   );
@@ -76,7 +76,8 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   return (
     <section className="unit-detail tr-stack" aria-labelledby="unit-heading">
       <PageHeader
-        title={<span id="unit-heading">{unit.data.fleetNumber}</span>}
+        title={unit.data.fleetNumber}
+        headingId="unit-heading"
         description={[
           unit.data.registration ?? "No registration",
           unit.data.configurationName,
@@ -108,7 +109,11 @@ export function UnitDetail({ unitId }: { unitId: string }) {
           )}
           {condition.isError && (
             <p className="unit-plan-condition">
-              <span>Condition could not be loaded.</span>{" "}
+              <span>
+                {condition.data
+                  ? "Could not refresh the condition. It may be out of date."
+                  : "Condition could not be loaded."}
+              </span>{" "}
               <Button
                 variant="secondary"
                 aria-label="Retry the condition"
@@ -144,7 +149,9 @@ export function UnitDetail({ unitId }: { unitId: string }) {
 
       {canManage && <RotateForm unit={unit.data} />}
       {canManage && <UnitEditForm unit={unit.data} />}
-      {canManage && <UnitStatusForm unit={unit.data} />}
+      {canManage && (
+        <UnitStatusForm key={unit.data.id} unit={unit.data} readAt={unit.dataUpdatedAt} />
+      )}
 
       {canAssign && <ScheduleInspectionForm unit={unit.data} />}
       <UnitTaskList unitId={unitId} />

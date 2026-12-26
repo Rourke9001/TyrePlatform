@@ -166,7 +166,7 @@ func getUnitTrip(s *store.Store) http.HandlerFunc {
 		}
 		var out unitTripJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			if err := checkUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
@@ -212,7 +212,7 @@ func listDrivers(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		drivers := []driverJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -262,7 +262,7 @@ func getMyTrip(s *store.Store) http.HandlerFunc {
 			Trip *tripJSON `json:"trip"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			trips, err := loadTrips(ctx, tx, nil, nil, &a.UserID, true)
@@ -307,30 +307,26 @@ func startTrip(s *store.Store) http.HandlerFunc {
 
 		var trip tripJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
-				return err
-			}
-			const notFound = "no such unit in this fleet"
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
-					return err
-				}
-			}
-			if err := refuseDriverTripOutOfScope(ctx, tx, a, driver); err != nil {
-				return err
-			}
-			if err := refuseNonCapturer(ctx, tx, "driverUserId", driver); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			var tripID uuid.UUID
-			if err := tx.QueryRow(ctx, `SELECT app.start_trip($1, $2, $3::uuid[])`,
-				motive, driver, trailers).Scan(&tripID); err != nil {
-				return fmt.Errorf("starting a trip on unit %s: %w", motive, err)
-			}
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
+			if err := withUnitInScope(ctx, tx, a, motive, "no such unit in this fleet", func() error {
+				if err := refuseDriverTripOutOfScope(ctx, tx, a, driver); err != nil {
 					return err
 				}
+				if err := refuseNonCapturer(ctx, tx, "driverUserId", driver); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, `SELECT app.start_trip($1, $2, $3::uuid[])`,
+					motive, driver, trailers).Scan(&tripID); err != nil {
+					return fmt.Errorf("starting a trip on unit %s: %w", motive, err)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if a.Scope() != auth.ScopeTenant {
 				if err := refuseEndedTripsOutOfScope(ctx, tx, a); err != nil {
 					return err
 				}
@@ -423,7 +419,7 @@ func endTrip(s *store.Store) http.HandlerFunc {
 		}
 		var trip tripJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			const notFound = "no such trip in this fleet"
@@ -476,7 +472,7 @@ func listTripBlockers(s *store.Store) http.HandlerFunc {
 		}
 		blockers := []tripBlockerJSON{}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			if err := checkUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {

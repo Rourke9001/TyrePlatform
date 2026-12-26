@@ -179,15 +179,21 @@ func TestTheRequestLineNamesTheTenantRequireActorAccepted(t *testing.T) {
 	userID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	c := captureRequestLog(t)
-	rec := serve(h, http.MethodGet, "/api/me", identity(tenantID, userID))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, tenantID.String(), theRequestLine(t, c)["tenant"])
-
-	c = captureRequestLog(t)
-	rec = serve(h, http.MethodGet, "/api/me", identity(tenantID, uuid.New()))
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Equal(t, tenantID.String(), theRequestLine(t, c)["tenant"])
+	for _, tc := range []struct {
+		name string
+		user uuid.UUID
+		want int
+	}{
+		{"a request that is answered", userID, http.StatusOK},
+		{"a request of a user the tenant does not have", uuid.New(), http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := captureRequestLog(t)
+			rec := serve(h, http.MethodGet, "/api/me", identity(tenantID, tc.user))
+			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			require.Equal(t, tenantID.String(), theRequestLine(t, c)["tenant"])
+		})
+	}
 }
 
 func TestAClientThatLeftLeavesNoErrorLine(t *testing.T) {
@@ -222,8 +228,7 @@ func TestARequestTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "reqlog-stall")
 	userID := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
 	unit := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
-	defer httpapi.SetRequestBound(300 * time.Millisecond)()
-	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithRequestBound(300*time.Millisecond))
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
@@ -297,8 +302,7 @@ func TestAWriteCommittedAsTheBoundFiresIsAnsweredAsCommitted(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "reqlog-slow-commit")
 	userID := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
 	unit := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
-	defer httpapi.SetRequestBound(300 * time.Millisecond)()
-	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithRequestBound(300*time.Millisecond))
 
 	fn := "public.slow_commit_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	_, err := admin.Exec(ctx, `CREATE FUNCTION `+fn+`() RETURNS trigger LANGUAGE plpgsql
@@ -359,8 +363,7 @@ func TestABodyThatArrivesSlowlyIsNotAServerFailure(t *testing.T) {
 	f := plantDepotFixture(t, ctx, admin, "reqlog-slow-body")
 	admin1 := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	defer httpapi.SetRequestBound(300 * time.Millisecond)()
-	srv := httptest.NewServer(httpapi.New(s, httpapi.HeaderActorResolver{}))
+	srv := httptest.NewServer(httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithRequestBound(300*time.Millisecond)))
 	defer srv.Close()
 
 	for _, tc := range []struct {
@@ -427,16 +430,20 @@ func TestABodyIsReadUnderItsRoutesOwnCap(t *testing.T) {
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
 	headers := identity(uuid.New(), uuid.New())
 
-	rec, counted := sendCounted(h, "/api/vehicles", headers, bytes.Repeat([]byte("a"), 1<<20))
-	requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
-	require.LessOrEqual(t, counted.read, httpapi.MaxWriteBytes+1)
-
-	rec, counted = sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), 2*httpapi.MaxWriteBytes))
-	requireRefusal(t, rec, http.StatusBadRequest, "malformed_json")
-	require.Equal(t, 2*httpapi.MaxWriteBytes, counted.read)
-
-	rec, _ = sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), httpapi.MaxSubmitBytes+1))
-	requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
+	t.Run("a write stops reading at its own cap", func(t *testing.T) {
+		rec, counted := sendCounted(h, "/api/vehicles", headers, bytes.Repeat([]byte("a"), 1<<20))
+		requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
+		require.LessOrEqual(t, counted.read, httpapi.MaxWriteBytes+1)
+	})
+	t.Run("a submit over a write's cap is read whole", func(t *testing.T) {
+		rec, counted := sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), 2*httpapi.MaxWriteBytes))
+		requireRefusal(t, rec, http.StatusBadRequest, "malformed_json")
+		require.Equal(t, 2*httpapi.MaxWriteBytes, counted.read)
+	})
+	t.Run("a submit over its own cap is refused", func(t *testing.T) {
+		rec, _ := sendCounted(h, "/api/inspections", headers, bytes.Repeat([]byte("a"), httpapi.MaxSubmitBytes+1))
+		requireRefusal(t, rec, http.StatusBadRequest, "bad_request")
+	})
 }
 
 func TestASubmitOverItsLimitIsRefusedBeforeItsBodyIsRead(t *testing.T) {

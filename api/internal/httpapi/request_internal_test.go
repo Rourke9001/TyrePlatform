@@ -7,13 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/testdb"
 )
 
 type probeBody struct {
@@ -35,24 +36,73 @@ func TestDecodingRefusesAValueItCannotStoreAndNamesNoField(t *testing.T) {
 				rec := httptest.NewRecorder()
 				r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 				var into probeBody
-				req.False(t, decode(rec, r, &into))
-				req.Equal(t, http.StatusBadRequest, rec.Code)
+				require.False(t, decode(rec, r, &into))
+				require.Equal(t, http.StatusBadRequest, rec.Code)
 				var refusal errorBody
-				req.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
-				req.Equal(t, errorBody{Code: "malformed_json", Message: "malformed json"}, refusal)
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
+				require.Equal(t, errorBody{Code: "malformed_json", Message: "malformed json"}, refusal)
 			})
 		}
 	}
 }
 
-func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
-	appURL := os.Getenv("TEST_DATABASE_URL")
-	if appURL == "" {
-		t.Skip("TEST_DATABASE_URL not set; this check needs Postgres")
+func TestDecodeJSONStrictRefusesAnythingAfterTheBody(t *testing.T) {
+	for _, body := range []string{`{"odometer":1} x`, `{"odometer":1}}`, `{"odometer":1}{"odometer":2}`, `null`, ` null `, ``} {
+		t.Run(body, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			var into probeBody
+			require.False(t, decodeJSONStrict(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), &into))
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			require.JSONEq(t, `{"code":"malformed_json","message":"malformed json"}`, rec.Body.String())
+		})
 	}
+	t.Run("a control: space around one value is accepted", func(t *testing.T) {
+		var into probeBody
+		rec := httptest.NewRecorder()
+		require.True(t, decodeJSONStrict(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(" {\"odometer\":1}\n")), &into))
+		require.Equal(t, 1, *into.Odometer)
+	})
+}
+
+func TestOptionalTellsAbsentNullEmptyAndAValueApart(t *testing.T) {
+	empty, value := "", "x"
+	for _, tt := range []struct {
+		name, body string
+		want       optional[string]
+	}{
+		{"absent", `{}`, optional[string]{}},
+		{"null", `{"field":null}`, optional[string]{Set: true}},
+		{"empty", `{"field":""}`, optional[string]{Set: true, Value: &empty}},
+		{"a value", `{"field":"x"}`, optional[string]{Set: true, Value: &value}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var body struct {
+				Field optional[string] `json:"field"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(tt.body), &body))
+			require.Equal(t, tt.want, body.Field)
+		})
+	}
+}
+
+func TestDecodeJSONStrictClipsAnUnknownFieldBetweenLetters(t *testing.T) {
+	name := "k" + strings.Repeat("\u00e9", maxEchoedBytes)
+	body, err := json.Marshal(map[string]int{name: 1})
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	var into probeBody
+	require.False(t, decodeJSONStrict(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))), &into))
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	var refusal errorBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
+	require.Equal(t, "k"+strings.Repeat("\u00e9", maxEchoedBytes/2-1)+" is not a field of this request", refusal.Message)
+}
+
+func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
+	appURL := testdb.App(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, appURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	const id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
@@ -90,13 +140,13 @@ func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 	}
 
 	rows, err := conn.Query(ctx, `SELECT s, pg_input_is_valid(s, 'uuid') FROM unnest($1::text[]) AS s`, accepted)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	var checked, read int
 	var disagree []string
 	for rows.Next() {
 		var s string
 		var valid bool
-		req.NoError(t, rows.Scan(&s, &valid))
+		require.NoError(t, rows.Scan(&s, &valid))
 		checked++
 		if valid {
 			read++
@@ -105,22 +155,19 @@ func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 			disagree = append(disagree, s)
 		}
 	}
-	req.NoError(t, rows.Err())
+	require.NoError(t, rows.Err())
 	t.Logf("%d of %d texts parse as a uuid, and the cast reads %d of them", checked, len(texts), read)
-	req.Equal(t, len(accepted), checked)
-	req.Empty(t, disagree, "texts where postgresReadsUUID and the cast disagree")
-	req.NotZero(t, read, "a control: the cast reads some of these texts")
-	req.Less(t, read, checked, "a control: the cast refuses some of these texts")
+	require.Equal(t, len(accepted), checked)
+	require.Empty(t, disagree, "texts where postgresReadsUUID and the cast disagree")
+	require.NotZero(t, read, "a control: the cast reads some of these texts")
+	require.Less(t, read, checked, "a control: the cast refuses some of these texts")
 }
 
 func TestDateChecksAgreeWithTheCast(t *testing.T) {
-	appURL := os.Getenv("TEST_DATABASE_URL")
-	if appURL == "" {
-		t.Skip("TEST_DATABASE_URL not set; this check needs Postgres")
-	}
+	appURL := testdb.App(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, appURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	var texts []string
@@ -132,13 +179,13 @@ func TestDateChecksAgreeWithTheCast(t *testing.T) {
 		}
 	}
 	rows, err := conn.Query(ctx, `SELECT s, pg_input_is_valid(s, 'date') FROM unnest($1::text[]) AS s`, texts)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	var checked, read int
 	var disagree []string
 	for rows.Next() {
 		var s string
 		var valid bool
-		req.NoError(t, rows.Scan(&s, &valid))
+		require.NoError(t, rows.Scan(&s, &valid))
 		checked++
 		if valid {
 			read++
@@ -149,9 +196,9 @@ func TestDateChecksAgreeWithTheCast(t *testing.T) {
 			disagree = append(disagree, s)
 		}
 	}
-	req.NoError(t, rows.Err())
-	req.Equal(t, len(texts), checked)
-	req.Empty(t, disagree, "texts where a date check and the cast disagree")
-	req.NotZero(t, read, "a control: the cast reads some of these texts")
-	req.Less(t, read, checked, "a control: the cast refuses some of these texts")
+	require.NoError(t, rows.Err())
+	require.Equal(t, len(texts), checked)
+	require.Empty(t, disagree, "texts where a date check and the cast disagree")
+	require.NotZero(t, read, "a control: the cast reads some of these texts")
+	require.Less(t, read, checked, "a control: the cast refuses some of these texts")
 }

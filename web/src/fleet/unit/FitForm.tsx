@@ -3,26 +3,35 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
 import { fetchTyres } from "../../api/tyres";
-import { fitTyre, type NewFitment, type Unit, type UnitPosition } from "../../api/units";
+import {
+  fitTyre,
+  type MountOrientation,
+  type NewFitment,
+  type Unit,
+  type UnitPosition,
+} from "../../api/units";
+import type { RefusalWording } from "../../api/refusal";
 import { useTenantToday } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import type { ActedSummary } from "./PositionPanel";
-import { byNaturalCode } from "./naturalOrder";
-import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
+import { byNaturalCode } from "../../format/naturalOrder";
+import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
-import { MOUNT_ORIENTATIONS, ORIENTATION_UNKNOWN } from "./vocabulary";
+import { MOUNT_ORIENTATIONS } from "./vocabulary";
 
-const FIT_WORDING = {
-  speakable: ["TY009", "TY012", "TY014", "position_occupied", "tyre_already_fitted"],
+const FIT_WORDING: RefusalWording = {
+  speakable: ["TY009", "TY012", "TY014", "TY040", "position_occupied", "tyre_already_fitted"],
   forbidden: "You do not have permission to fit a tyre.",
   fallback: "The tyre could not be fitted. Try again, or call support if it keeps happening.",
 };
@@ -43,10 +52,12 @@ export function FitForm({
 
   const [tyreId, setTyreId] = useState("");
   const [fitTread, setFitTread] = useState("");
-  const [orientation, setOrientation] = useState<string>(ORIENTATION_UNKNOWN);
+  const [orientation, setOrientation] = useState<MountOrientation>("UNKNOWN");
   const [fitOdometer, setFitOdometer] = useState("");
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
+  const treadBad = treadMisshapen(fitTread);
+  const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
   const submittedCode = useRef("");
 
@@ -88,17 +99,20 @@ export function FitForm({
   function submitFit(e: FormEvent) {
     e.preventDefault();
     if (tyreId === "" || fitTread.trim() === "") return;
-    if (unit.hasOdometer && fitOdometer.trim() === "") {
-      onRefused(ODOMETER_REQUIRED);
+    if (treadBad) {
+      onRefused("");
+      focusInvalid(e.currentTarget);
       return;
     }
-    const odometer = readOdometer(unit.hasOdometer ? fitOdometer : "");
-    if (!odometer.ok) {
-      onRefused(odometerRefusal(labels));
+    const odometer = unit.hasOdometer
+      ? readRequiredOdometer(fitOdometer, labels)
+      : { km: undefined };
+    if ("refusal" in odometer) {
+      onRefused(odometer.refusal);
       return;
     }
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       onRefused(WHY_REQUIRED);
       return;
     }
@@ -109,9 +123,9 @@ export function FitForm({
       positionId: position.id,
       treadMm: fitTread.trim(),
       mountOrientation: orientation,
-      odometer: odometer.value,
-      occurredOn: occurred.occurredOn,
-      reason: occurred.why,
+      odometer: odometer.km,
+      occurredOn: occurred.body.occurredOn,
+      reason: occurred.body.backdateReason,
     });
   }
 
@@ -150,7 +164,7 @@ export function FitForm({
         </Field>
       )}
 
-      <Field label="Tread (mm)">
+      <Field label="Tread (mm)" error={treadBad ? TREAD_SHAPE_ERROR : undefined}>
         <TextInput
           id={`fit-tread-${position.id}`}
           inputMode="decimal"

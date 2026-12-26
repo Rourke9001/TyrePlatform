@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OpenReceipt } from "../../api/receipts";
 import type { Money } from "../../api/money";
-import { renderWithActor, requestedUrl, respond } from "../../test/fixtures";
+import { renderWithActor, requestedUrl, respond, respondNoContent } from "../../test/fixtures";
 import { ReceiptList } from "./ReceiptList";
 
 function receipt(overrides: Partial<OpenReceipt> & { id: string }): OpenReceipt {
@@ -227,7 +227,7 @@ describe("open receipts", () => {
   });
 
   it("keeping the estimate asks first", async () => {
-    mockApi({ moves: [() => new Response(null, { status: 204 })] });
+    mockApi({ moves: [() => respondNoContent()] });
     renderScreen();
     const unpriced = await rowFor("BAC-00010");
     expect(
@@ -303,7 +303,7 @@ describe("open receipts", () => {
       await userEvent.click(scrim(dialog));
       expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-      release(new Response(null, { status: 204 }));
+      release(respondNoContent());
       expect(await screen.findByRole("status")).toBeInTheDocument();
     });
   });

@@ -32,7 +32,6 @@ DECLARE
   to_code    text;
   to_fleet   text;
   bad        text;
-  fit_at     timestamptz;
 BEGIN
   SELECT * INTO veh FROM app.vehicle v WHERE v.id = p_vehicle FOR SHARE;
   IF NOT FOUND THEN
@@ -152,13 +151,6 @@ BEGIN
         MESSAGE = format('position %s carries a tyre this rotation does not move',
                          (SELECT p.code FROM app.position p WHERE p.id = (m->>'to_position_id')::uuid));
     END IF;
-    SELECT f.fitted_at INTO fit_at FROM app.fitment f
-     WHERE f.tyre_id = (m->>'tyre_id')::uuid AND f.removed_at IS NULL;
-    IF stamp < fit_at THEN
-      RAISE EXCEPTION USING ERRCODE = 'TY012',
-        MESSAGE = format('tyre %s was fitted at %s; a rotation cannot predate its own fitment',
-                         m->>'tyre_id', app.tenant_ts_text(fit_at, true));
-    END IF;
     IF p_occurred_on IS NULL THEN
       PERFORM app.fitment_instant_ok((m->>'tyre_id')::uuid, stamp, p_backdate_reason);
     END IF;
@@ -268,10 +260,8 @@ BEGIN
     RETURNING id INTO new_fit;
 
     UPDATE app.tyre t
-       SET last_tread_mm = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                THEN mv.tread ELSE t.last_tread_mm END,
-           last_tread_at = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                THEN stamp ELSE t.last_tread_at END
+       SET (last_tread_mm, last_tread_at) =
+             (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, mv.tread, stamp) n)
      WHERE t.id = mv.tid;
 
     SELECT p.code INTO to_code FROM app.position p WHERE p.id = mv.pid;

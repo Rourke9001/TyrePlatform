@@ -17,16 +17,15 @@ import (
 )
 
 type twoDepotRig struct {
-	Tenant, Horse, Trailer, Outsider                                  uuid.UUID
+	unitFixture
+	Outsider                                                          uuid.UUID
 	HorseFleet, TrailerFleet                                          string
-	LeftPos, RightPos, SparePos                                       uuid.UUID
 	Driver, Controller, HorseManager, TrailerManager, OutsiderManager uuid.UUID
 }
 
 func plantTwoDepotRig(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) twoDepotRig {
 	t.Helper()
-	var f twoDepotRig
-	f.Tenant, f.Horse, f.Trailer, f.LeftPos, f.RightPos, f.SparePos = plantUnitFixture(t, ctx, admin, label)
+	f := twoDepotRig{unitFixture: plantUnitFixture(t, ctx, admin, label)}
 	suffix := uuid.NewString()[:8]
 
 	var depotA, depotB uuid.UUID
@@ -43,10 +42,8 @@ func plantTwoDepotRig(t *testing.T, ctx context.Context, admin *pgx.Conn, label 
 		`UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1 RETURNING fleet_number`,
 		f.Trailer, depotB).Scan(&f.TrailerFleet))
 
-	depotC, outsiderFleet := plantDepotWithVehicle(t, ctx, admin, f.Tenant)
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`,
-		f.Tenant, outsiderFleet).Scan(&f.Outsider))
+	outsider := plantDepotWithVehicle(t, ctx, admin, f.Tenant)
+	f.Outsider = outsider.Vehicle
 
 	f.Driver = plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	f.Controller = plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
@@ -55,7 +52,7 @@ func plantTwoDepotRig(t *testing.T, ctx context.Context, admin *pgx.Conn, label 
 	f.OutsiderManager = plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
 	joinDepot(t, ctx, admin, f.Tenant, f.HorseManager, depotA)
 	joinDepot(t, ctx, admin, f.Tenant, f.TrailerManager, depotB)
-	joinDepot(t, ctx, admin, f.Tenant, f.OutsiderManager, depotC)
+	joinDepot(t, ctx, admin, f.Tenant, f.OutsiderManager, outsider.Depot)
 
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.target_pressure (tenant_id, axle_class, target_kpa, effective_from)
@@ -68,7 +65,7 @@ func plantRigInspection(t *testing.T, ctx context.Context, admin *pgx.Conn, f tw
 	t.Helper()
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer tx.Rollback(ctx)
 
 	var insp uuid.UUID
 	require.NoError(t, tx.QueryRow(ctx,
@@ -124,7 +121,7 @@ func plantInspectionAt(t *testing.T, ctx context.Context, admin *pgx.Conn, tenan
 	t.Helper()
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer tx.Rollback(ctx)
 	var inspID, readingID uuid.UUID
 	require.NoError(t, tx.QueryRow(ctx,
 		`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
@@ -349,69 +346,75 @@ func TestUnitInspectionReadsAreDepotScoped(t *testing.T) {
 		require.Nil(t, row.OdometerOnRecord)
 	})
 
-	t.Run("the trailer's manager reads the trailer's readings, warnings and spares, and no horse id", func(t *testing.T) {
+	t.Run("the trailer's manager on the trailer's page", func(t *testing.T) {
 		rec := get(t, h, inspectionPath(f.Trailer, insp), f.Tenant.String(), f.TrailerManager.String())
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var d inspectionDetailBody
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &d))
 
-		require.Len(t, d.Units, 2)
-		require.Equal(t, f.HorseFleet, d.Units[0].FleetNumber)
-		require.Nil(t, d.Units[0].VehicleID)
-		require.False(t, d.Units[0].InScope)
-		require.True(t, d.Units[0].Addressed)
-		require.Equal(t, f.TrailerFleet, d.Units[1].FleetNumber)
-		require.NotNil(t, d.Units[1].VehicleID)
-		require.Equal(t, f.Trailer.String(), *d.Units[1].VehicleID)
-		require.True(t, d.Units[1].InScope)
-
-		require.Len(t, d.Warnings, 1)
-		require.Equal(t, "FR-INS-037", d.Warnings[0].Code)
-		require.NotNil(t, d.Warnings[0].PositionCode)
-		require.Equal(t, "1L", *d.Warnings[0].PositionCode)
-		require.NotNil(t, d.Warnings[0].EnteredValue)
-		require.Equal(t, "640", *d.Warnings[0].EnteredValue)
-		require.NotNil(t, d.Warnings[0].Response)
-		require.Equal(t, "ACKNOWLEDGED", *d.Warnings[0].Response)
-
-		require.Len(t, d.Readings, 2)
-		var trailerReadings []string
-		rows, err := admin.Query(ctx,
-			`SELECT id::text FROM app.reading WHERE inspection_id = $1 AND vehicle_id = $2 ORDER BY position_id = $3 DESC`,
-			insp, f.Trailer, f.LeftPos)
-		require.NoError(t, err)
-		for rows.Next() {
-			var id string
-			require.NoError(t, rows.Scan(&id))
-			trailerReadings = append(trailerReadings, id)
-		}
-		require.NoError(t, rows.Err())
-		left, right := d.Readings[0], d.Readings[1]
-		require.Equal(t, "1L", left.PositionCode)
-		require.Equal(t, "1R", right.PositionCode)
-		require.Equal(t, trailerReadings, []string{left.ReadingID, right.ReadingID}, "the trailer's own readings, not the horse's 1L")
-		require.NotNil(t, left.GoverningIndex)
-		require.Equal(t, 1, *left.GoverningIndex)
-		require.NotNil(t, left.TargetKpa)
-		require.Equal(t, 800, *left.TargetKpa)
-		require.Equal(t, "COLD", left.PressureBasis)
-		require.Equal(t, []string{"OUTER", "CENTRE", "INNER"}, left.TreadAnatomy)
-
-		var raw struct {
-			Readings []map[string]json.RawMessage `json:"readings"`
-		}
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
-		require.Equal(t, "[]", string(raw.Readings[1]["treadsMm"]))
-		require.Equal(t, "null", string(raw.Readings[1]["governingTreadMm"]))
-		require.Equal(t, "null", string(raw.Readings[1]["governingIndex"]))
-		require.Equal(t, "null", string(raw.Readings[1]["orientationKnown"]))
-
-		require.Len(t, d.AbsentSpares, 1)
-		require.Equal(t, f.SparePos.String(), d.AbsentSpares[0].PositionID)
-		require.Equal(t, "SP1", d.AbsentSpares[0].PositionCode)
+		t.Run("reads no horse id", func(t *testing.T) {
+			require.Len(t, d.Units, 2)
+			require.Equal(t, f.HorseFleet, d.Units[0].FleetNumber)
+			require.Nil(t, d.Units[0].VehicleID)
+			require.False(t, d.Units[0].InScope)
+			require.True(t, d.Units[0].Addressed)
+			require.Equal(t, f.TrailerFleet, d.Units[1].FleetNumber)
+			require.NotNil(t, d.Units[1].VehicleID)
+			require.Equal(t, f.Trailer.String(), *d.Units[1].VehicleID)
+			require.True(t, d.Units[1].InScope)
+		})
+		t.Run("reads the trailer's warning", func(t *testing.T) {
+			require.Len(t, d.Warnings, 1)
+			require.Equal(t, "FR-INS-037", d.Warnings[0].Code)
+			require.NotNil(t, d.Warnings[0].PositionCode)
+			require.Equal(t, "1L", *d.Warnings[0].PositionCode)
+			require.NotNil(t, d.Warnings[0].EnteredValue)
+			require.Equal(t, "640", *d.Warnings[0].EnteredValue)
+			require.NotNil(t, d.Warnings[0].Response)
+			require.Equal(t, "ACKNOWLEDGED", *d.Warnings[0].Response)
+		})
+		t.Run("reads the trailer's readings and not the horse's", func(t *testing.T) {
+			require.Len(t, d.Readings, 2)
+			var trailerReadings []string
+			rows, err := admin.Query(ctx,
+				`SELECT id::text FROM app.reading WHERE inspection_id = $1 AND vehicle_id = $2 ORDER BY position_id = $3 DESC`,
+				insp, f.Trailer, f.LeftPos)
+			require.NoError(t, err)
+			for rows.Next() {
+				var id string
+				require.NoError(t, rows.Scan(&id))
+				trailerReadings = append(trailerReadings, id)
+			}
+			require.NoError(t, rows.Err())
+			left, right := d.Readings[0], d.Readings[1]
+			require.Equal(t, "1L", left.PositionCode)
+			require.Equal(t, "1R", right.PositionCode)
+			require.Equal(t, trailerReadings, []string{left.ReadingID, right.ReadingID})
+			require.NotNil(t, left.GoverningIndex)
+			require.Equal(t, 1, *left.GoverningIndex)
+			require.NotNil(t, left.TargetKpa)
+			require.Equal(t, 800, *left.TargetKpa)
+			require.Equal(t, "COLD", left.PressureBasis)
+			require.Equal(t, []string{"OUTER", "CENTRE", "INNER"}, left.TreadAnatomy)
+		})
+		t.Run("reads a reading with no tread as no measurement and no lowest", func(t *testing.T) {
+			var raw struct {
+				Readings []map[string]json.RawMessage `json:"readings"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+			require.Equal(t, "[]", string(raw.Readings[1]["treadsMm"]))
+			require.Equal(t, "null", string(raw.Readings[1]["governingTreadMm"]))
+			require.Equal(t, "null", string(raw.Readings[1]["governingIndex"]))
+			require.Equal(t, "null", string(raw.Readings[1]["orientationKnown"]))
+		})
+		t.Run("reads the spare that was absent", func(t *testing.T) {
+			require.Len(t, d.AbsentSpares, 1)
+			require.Equal(t, f.SparePos.String(), d.AbsentSpares[0].PositionID)
+			require.Equal(t, "SP1", d.AbsentSpares[0].PositionCode)
+		})
 	})
 
-	t.Run("the horse's manager reads the inspection-level warnings, and no ids in the rig report", func(t *testing.T) {
+	t.Run("the horse's manager reads the inspection's warnings without the rig report's unit ids", func(t *testing.T) {
 		d := getUnitInspectionAs(t, h, f.Horse, insp, f.Tenant, f.HorseManager)
 		require.Len(t, d.Warnings, 2)
 		byCode := map[string]*string{}
@@ -424,7 +427,10 @@ func TestUnitInspectionReadsAreDepotScoped(t *testing.T) {
 		require.Equal(t, "412300", *byCode["FR-INS-033"])
 		require.Contains(t, byCode, "FR-INS-063")
 		require.Nil(t, byCode["FR-INS-063"], "the rig report's unit ids never reach the wire")
+	})
 
+	t.Run("the horse's manager reads the trailer by fleet number only", func(t *testing.T) {
+		d := getUnitInspectionAs(t, h, f.Horse, insp, f.Tenant, f.HorseManager)
 		require.Len(t, d.Units, 2)
 		require.Equal(t, f.TrailerFleet, d.Units[1].FleetNumber)
 		require.Nil(t, d.Units[1].VehicleID)
@@ -506,22 +512,22 @@ func TestVoidedInspectionStaysListedAndReadable(t *testing.T) {
 func TestUnitInspectionListPagesAndNamesTheLatestBeyondThePage(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenant, unit, other, leftPos, _, _ := plantUnitFixture(t, ctx, admin, "insp-page")
-	driver := plantUser(t, ctx, admin, tenant, auth.RoleDriver)
-	controller := plantUser(t, ctx, admin, tenant, auth.RoleController)
+	f := plantUnitFixture(t, ctx, admin, "insp-page")
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	base := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
 	ids := make([]uuid.UUID, 21)
 	for i := range ids {
-		ids[i] = plantInspectionAt(t, ctx, admin, tenant, unit, driver, leftPos, base.Add(time.Duration(i)*time.Minute))
+		ids[i] = plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, base.Add(time.Duration(i)*time.Minute))
 	}
 	_, err := admin.Exec(ctx,
 		`UPDATE app.inspection SET state = 'VOIDED', void_reason = 'page test' WHERE id = ANY ($1) AND id <> $2`,
 		ids, ids[0])
 	require.NoError(t, err)
 
-	first := listUnitInspectionsAs(t, h, inspectionsPath(unit), tenant, controller)
+	first := listUnitInspectionsAs(t, h, inspectionsPath(f.Horse), f.Tenant, controller)
 	require.Len(t, first.Inspections, 20)
 	seen := map[string]bool{}
 	for i, row := range first.Inspections {
@@ -534,21 +540,21 @@ func TestUnitInspectionListPagesAndNamesTheLatestBeyondThePage(t *testing.T) {
 	require.NotNil(t, first.LatestInspectionID)
 	require.Equal(t, ids[0].String(), *first.LatestInspectionID)
 
-	second := listUnitInspectionsAs(t, h, inspectionsPath(unit)+"?after="+*first.NextAfter, tenant, controller)
+	second := listUnitInspectionsAs(t, h, inspectionsPath(f.Horse)+"?after="+*first.NextAfter, f.Tenant, controller)
 	require.Len(t, second.Inspections, 1)
 	require.Equal(t, ids[0].String(), second.Inspections[0].InspectionID)
 	require.True(t, second.Inspections[0].Latest)
 	require.Nil(t, second.NextAfter)
 	require.False(t, seen[second.Inspections[0].InspectionID], "no inspection is on both pages")
 
-	elsewhere := plantInspectionAt(t, ctx, admin, tenant, other, driver, leftPos, base)
-	rec := get(t, h, inspectionsPath(unit)+"?after="+elsewhere.String(), tenant.String(), controller.String())
+	elsewhere := plantInspectionAt(t, ctx, admin, f.Tenant, f.Trailer, driver, f.LeftPos, base)
+	rec := get(t, h, inspectionsPath(f.Horse)+"?after="+elsewhere.String(), f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	body := decodeRefusal(t, rec.Body.Bytes())
 	require.Equal(t, "invalid_submission", body.Code)
 	require.Equal(t, "after names no inspection of this unit", body.Message)
 
-	rec = get(t, h, inspectionsPath(unit)+"?after=nope", tenant.String(), controller.String())
+	rec = get(t, h, inspectionsPath(f.Horse)+"?after=nope", f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	require.Equal(t, "after must be a uuid", decodeRefusal(t, rec.Body.Bytes()).Message)
 }
@@ -556,26 +562,26 @@ func TestUnitInspectionListPagesAndNamesTheLatestBeyondThePage(t *testing.T) {
 func TestInspectionReadingCarriesPhotoAsked(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "photo-asked")
-	driverID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	plantTrip(t, ctx, admin, tenantID, vehicleID, driverID)
-	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	f := plantCaptureFixture(t, ctx, admin, "photo-asked")
+	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	var left, right uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT max(p.id::text) FILTER (WHERE p.code = '1L')::uuid, max(p.id::text) FILTER (WHERE p.code = '1R')::uuid
 		   FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
-		  WHERE v.id = $1`, vehicleID).Scan(&left, &right))
+		  WHERE v.id = $1`, f.Horse).Scan(&left, &right))
 	now := time.Now().UTC()
 	reading := func(pos uuid.UUID, warnings []map[string]any) map[string]any {
 		return map[string]any{
-			"vehicle_id": vehicleID.String(), "position_id": pos.String(), "pressure_kpa": 800,
+			"vehicle_id": f.Horse.String(), "position_id": pos.String(), "pressure_kpa": 800,
 			"treads": []float64{8.0, 8.5, 8.2}, "warnings": warnings,
 		}
 	}
 	raw, err := json.Marshal(map[string]any{
-		"client_uuid": uuid.New().String(), "vehicle_id": vehicleID.String(),
+		"client_uuid": uuid.New().String(), "vehicle_id": f.Horse.String(),
 		"started_at": now.Add(-2 * time.Minute).Format(time.RFC3339), "submitted_at": now.Format(time.RFC3339),
 		"odometer_km": 60000,
 		"readings": []map[string]any{
@@ -584,16 +590,16 @@ func TestInspectionReadingCarriesPhotoAsked(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	payload := citing(t, string(raw), plantOpenTask(t, ctx, admin, tenantID, vehicleID, standingDue))
-	rec := post(t, h, "/api/inspections", tenantID.String(), driverID.String(), payload)
+	payload := withTaskID(t, string(raw), plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture))
+	rec := post(t, h, "/api/inspections", f.Tenant.String(), driverID.String(), payload)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created struct {
 		InspectionID uuid.UUID `json:"inspectionId"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 
-	got := get(t, h, fmt.Sprintf("/api/vehicles/%s/inspections/%s", vehicleID, created.InspectionID),
-		tenantID.String(), controller.String())
+	got := get(t, h, fmt.Sprintf("/api/vehicles/%s/inspections/%s", f.Horse, created.InspectionID),
+		f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
 	var body struct {
 		Readings []struct {

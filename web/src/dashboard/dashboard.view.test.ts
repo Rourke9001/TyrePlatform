@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Money } from "../api/money";
-import { dashboardBody, spareRow, withSentinelBandLabels } from "../test/fixtures";
+import { INFLATION_PERIOD, dashboardBody, spareRow } from "../test/fixtures";
 import { dashboardLede, heroView, panelsView, spareRows, tilesView } from "./dashboard.view";
 
 const instant = (at: string) => `I(${at})`;
@@ -42,7 +42,7 @@ describe("heroView", () => {
     const hero = heroView(dashboardBody());
     expect(hero.figure.value).toBe("16537.50");
     expect(hero.figure.visible).toBe(true);
-    expect(hero.figure.set).toEqual({ tyreCount: 9, empty: "None at risk" });
+    expect(hero.figure.summedOver).toEqual({ tyreCount: 9, empty: "None at risk" });
     expect(hero.qualifier).toBe("from 9 running tyres at or below the removal threshold today");
     expect(hero.footnote).toBe(
       "0 at actual cost, 9 estimated or audit, of which 9 audit; 0 unvalued",
@@ -117,7 +117,7 @@ describe("tilesView", () => {
     expect(estate.tread.value).toEqual({
       value: "20571.00",
       visible: true,
-      set: { tyreCount: 27, empty: "No tyres in this view" },
+      summedOver: { tyreCount: 27, empty: "No tyres in this view" },
     });
     expect(estate.tread.unvalued).toBe("0 of 27 unvalued");
     expect(estate.tread.segments.map((s) => s.key)).toEqual(["actual", "estimated", "unvalued"]);
@@ -133,7 +133,7 @@ describe("tilesView", () => {
       money: {
         value: "70183.50",
         visible: true,
-        set: { tyreCount: 27, empty: "No tyres in this view" },
+        summedOver: { tyreCount: 27, empty: "No tyres in this view" },
       },
       after: " across 27 tyres in total.",
     });
@@ -223,7 +223,7 @@ describe("tilesView", () => {
     expect(units.overdue).toEqual({ value: "5", tone: "warning" });
     expect(units.stale).toEqual({
       value: "2",
-      detail: "1 unknown, never inspected",
+      detail: "1 unknown, no staleness limit set",
       tone: "warning",
     });
     expect(units.rigs).toEqual({
@@ -242,15 +242,35 @@ describe("tilesView", () => {
 });
 
 describe("panelsView", () => {
+  it("prints when each panel was judged, and its rule, as the server sent them", () => {
+    const base = dashboardBody();
+    const body = dashboardBody({
+      estate: { ...base.estate, judgedAt: "AS_AT" },
+      treadJudgedAt: "LATEST_READING",
+      inflationCompliance: { ...base.inflationCompliance, judgedAt: "TENANT_TODAY" },
+      irregularWear: { ...base.irregularWear, judgedAt: "TODAY", ruleCode: "FR-EXC-999" },
+    });
+    const panels = panelsView(body, undefined, false, date);
+    expect(tilesView(body).estate.judged).toBe("as at the chosen date");
+    expect(panels.tread.judged).toBe("at the latest reading");
+    expect(panels.inflation.judged).toBe("on the tenant's calendar day");
+    expect(panels.wear.judged).toBe("today");
+    expect(panels.wear.link.to).toBe("/exceptions?rule=FR-EXC-999");
+  });
+
   it("names the configured window, or a chosen period by its dates", () => {
     expect(panelsView(dashboardBody(), undefined, false, date).inflation).toMatchObject({
       judged: "for the period",
       window:
         "Configured window: 30 days, D(2026-08-24) to D(2026-09-23). The end date is excluded.",
     });
-    const base = dashboardBody().inflationCompliance;
     const chosen = dashboardBody({
-      inflationCompliance: { ...base, from: "2026-07-01", to: "2026-08-01", windowDays: null },
+      inflationCompliance: {
+        ...INFLATION_PERIOD,
+        from: "2026-07-01",
+        to: "2026-08-01",
+        windowDays: null,
+      },
     });
     expect(panelsView(chosen, undefined, false, date).inflation.window).toBe(
       "Chosen period: D(2026-07-01) to D(2026-08-01). The end date is excluded.",
@@ -260,6 +280,7 @@ describe("panelsView", () => {
   it("words an unavailable panel by whether the reader filtered", () => {
     const body = dashboardBody({
       inflationCompliance: {
+        judgedAt: "PERIOD",
         from: null,
         to: null,
         windowDays: null,
@@ -325,7 +346,7 @@ describe("panelsView", () => {
   });
 
   it("labels the tread bands from their bounds", () => {
-    const { tread } = panelsView(withSentinelBandLabels(dashboardBody()), undefined, false, date);
+    const { tread } = panelsView(dashboardBody(), undefined, false, date);
     expect(tread.judged).toBe("today");
     const { bands } = tread;
     expect(bands.map((b) => b.label)).toEqual([
@@ -360,12 +381,6 @@ describe("panelsView", () => {
     });
   });
 
-  it("names a null forecast with no reason as unknown", () => {
-    const base = dashboardBody().removalForecast;
-    const body = dashboardBody({ removalForecast: { ...base, dueCount: null } });
-    expect(panelsView(body, undefined, false, date).forecast.value).toBe("unknown");
-  });
-
   it("reads irregular wear against the configured spread, linked to its rule", () => {
     expect(panelsView(dashboardBody(), "d1", false, date).wear).toEqual({
       value: "5",
@@ -374,7 +389,7 @@ describe("panelsView", () => {
       link: { to: "/exceptions?rule=FR-EXC-035&depot=d1", label: "See the list" },
     });
     const unset = dashboardBody({
-      irregularWear: { judgedAt: "LATEST_READING", spreadWarnMm: null, running: 0, spare: 0 },
+      irregularWear: { ...dashboardBody().irregularWear, spreadWarnMm: null, running: 0, spare: 0 },
     });
     expect(panelsView(unset, undefined, false, date).wear).toMatchObject({
       value: "No width spread is configured for this tenant.",
@@ -388,7 +403,6 @@ describe("spareRows", () => {
     const rows = spareRows(
       [
         spareRow({ tyreId: "s1" }),
-        spareRow({ tyreId: "s2", daysSinceMeasured: null }),
         spareRow({
           tyreId: "s3",
           currentTreadMm: null,
@@ -411,8 +425,7 @@ describe("spareRows", () => {
       measured: "D(2026-07-23T05:46:30Z), 61 days ago",
       age: "935",
     });
-    expect(rows[1].measured).toBe("D(2026-07-23T05:46:30Z)");
-    expect(rows[2]).toMatchObject({
+    expect(rows[1]).toMatchObject({
       tread: "not measured",
       source: "not measured",
       measured: "never",

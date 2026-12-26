@@ -21,5 +21,5 @@ SELECT t.tenant_id,
            FROM app.reading r
              JOIN app.inspection i ON i.id = r.inspection_id
           WHERE r.tyre_id = t.id AND i.state <> 'VOIDED'::app.inspection_state AND r.governing_tread_mm IS NOT NULL
-          ORDER BY i.submitted_at DESC
+          ORDER BY i.submitted_at DESC, i.received_at DESC, i.id
          LIMIT 1) lr ON true;

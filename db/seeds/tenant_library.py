@@ -1,45 +1,72 @@
+from typing import NamedTuple
+
+
+class Axle(NamedTuple):
+    axle_class: str
+    dual: bool
+
+
+class UnitType(NamedTuple):
+    code: str
+    name: str
+    kind: str
+    evidential_status: str
+    axles: list[Axle]
+
+
+class ExceptionRule(NamedTuple):
+    code: str
+    name: str
+    severity: str
+    cleared_by: str
+
+
 UNITS = [
-    (
+    UnitType(
         "HORSE_4X2",
         "Truck tractor 4x2",
         "HORSE",
         "CONFIRMED",
-        [("STEER", False), ("DRIVE", True)],
+        [Axle("STEER", dual=False), Axle("DRIVE", dual=True)],
     ),
-    (
+    UnitType(
         "HORSE_6X4",
         "Truck tractor 6x4",
         "HORSE",
         "CONFIRMED",
-        [("STEER", False), ("DRIVE", True), ("DRIVE", True)],
+        [Axle("STEER", dual=False), Axle("DRIVE", dual=True), Axle("DRIVE", dual=True)],
     ),
-    (
+    UnitType(
         "TRAILER_2AXLE",
         "2-axle trailer",
         "TRAILER",
         "CONFIRMED",
-        [("TRAILER", True), ("TRAILER", True)],
+        [Axle("TRAILER", dual=True), Axle("TRAILER", dual=True)],
     ),
-    (
+    UnitType(
         "TRAILER_3AXLE",
         "3-axle trailer",
         "TRAILER",
         "UNVERIFIED",
-        [("TRAILER", True), ("TRAILER", True), ("TRAILER", True)],
+        [
+            Axle("TRAILER", dual=True),
+            Axle("TRAILER", dual=True),
+            Axle("TRAILER", dual=True),
+        ],
     ),
-    (
+    UnitType(
         "RIGID_4X2",
         "Rigid truck 4x2",
         "RIGID",
         "UNVERIFIED",
-        [("STEER", False), ("DRIVE", True)],
+        [Axle("STEER", dual=False), Axle("DRIVE", dual=True)],
     ),
-    (
+    UnitType(
         "LIGHT_4X2",
         "Light vehicle 4x2",
         "LIGHT",
         "UNVERIFIED",
-        [("STEER", False), ("DRIVE", False)],
+        [Axle("STEER", dual=False), Axle("DRIVE", dual=False)],
     ),
 ]
 
@@ -47,7 +74,7 @@ UNITS = [
 def build(axles):
     rows = []
     own = 0
-    for axle, (cls, dual) in enumerate(axles, start=1):
+    for number, axle in enumerate(axles, start=1):
         slots = (
             [
                 ("LEFT", "OUTER"),
@@ -55,33 +82,47 @@ def build(axles):
                 ("RIGHT", "INNER"),
                 ("RIGHT", "OUTER"),
             ]
-            if dual
+            if axle.dual
             else [("LEFT", "SINGLE"), ("RIGHT", "SINGLE")]
         )
         for side, slot in slots:
             own += 1
-            rows.append(dict(own=own, axle=axle, cls=cls, side=side, slot=slot))
+            rows.append(
+                dict(own=own, axle=number, cls=axle.axle_class, side=side, slot=slot)
+            )
     return rows
 
 
 EXCEPTION_RULES = [
-    ("FR-EXC-020", "Tread below removal threshold", "CRITICAL", "TREAD_READING"),
-    ("FR-EXC-021", "Tread approaching threshold", "WARNING", "TREAD_READING"),
-    ("FR-EXC-022", "Pressure dangerously under", "CRITICAL", "PRESSURE_READING"),
-    ("FR-EXC-023", "Pressure under", "WARNING", "PRESSURE_READING"),
-    ("FR-EXC-028", "Damage reported", "WARNING", "NEVER"),
-    ("FR-EXC-035", "Irregular wear across the tread", "WARNING", "TREAD_READING"),
-    ("FR-EXC-036", "Dual-mate mismatch", "WARNING", "TREAD_READING"),
-    ("FR-EXC-038", "Spare below removal threshold", "CRITICAL", "TREAD_READING"),
-    ("FR-EXC-039", "Suspected pressure transcription", "INFO", "ANY_INSPECTION"),
+    ExceptionRule(
+        "FR-EXC-020", "Tread below removal threshold", "CRITICAL", "TREAD_READING"
+    ),
+    ExceptionRule(
+        "FR-EXC-021", "Tread approaching threshold", "WARNING", "TREAD_READING"
+    ),
+    ExceptionRule(
+        "FR-EXC-022", "Pressure dangerously under", "CRITICAL", "PRESSURE_READING"
+    ),
+    ExceptionRule("FR-EXC-023", "Pressure under", "WARNING", "PRESSURE_READING"),
+    ExceptionRule("FR-EXC-028", "Damage reported", "WARNING", "NEVER"),
+    ExceptionRule(
+        "FR-EXC-035", "Irregular wear across the tread", "WARNING", "TREAD_READING"
+    ),
+    ExceptionRule("FR-EXC-036", "Dual-mate mismatch", "WARNING", "TREAD_READING"),
+    ExceptionRule(
+        "FR-EXC-038", "Spare below removal threshold", "CRITICAL", "TREAD_READING"
+    ),
+    ExceptionRule(
+        "FR-EXC-039", "Suspected pressure transcription", "INFO", "ANY_INSPECTION"
+    ),
 ]
 
 
 def library_lines(tid):
     L = []
-    for code, name, sev, cleared in EXCEPTION_RULES:
+    for rule in EXCEPTION_RULES:
         L.append(
-            f"INSERT INTO app.exception_rule (id,tenant_id,code,name,enabled,severity,cleared_by) VALUES (md5('{tid}excr-{code}')::uuid,'{tid}','{code}',$${name}$$,true,'{sev}','{cleared}');"
+            f"INSERT INTO app.exception_rule (id,tenant_id,code,name,enabled,severity,cleared_by) VALUES (md5('{tid}excr-{rule.code}')::uuid,'{tid}','{rule.code}',$${rule.name}$$,true,'{rule.severity}','{rule.cleared_by}');"
         )
     L.append("")
     for code, name, kind, status, axles in UNITS:

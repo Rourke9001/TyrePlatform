@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 entry="$here/../db/migrate-entry.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -23,8 +24,7 @@ esac
 EOF
 chmod +x "$work/bin/migrate"
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
-[ "$(command -v migrate)" = "$work/bin/migrate" ] \
-  || { echo "FAIL: migrate on PATH is '$(command -v migrate)', not the stub, so no case can run"; exit 1; }
+require_stubs_on_path "$work/bin" migrate
 
 url='postgres://tyreadmin@db.example.test:5432/tyre?sslmode=require'
 fails=0
@@ -34,11 +34,12 @@ run() {
   rm -f "$work/calls" "$work/pgpassword" "$work/bad-call"
   out=$(PGPASSWORD=pw-probe-5150 sh "$entry" "$@" 2>&1); got=$?
 }
-fail() { echo "FAIL: $1 ($2): $out"; fails=$((fails + 1)); }
+fail() { local name=$1 problem=$2; echo "FAIL: $name ($problem): $out"; fails=$((fails + 1)); }
 check() {
-  if [ -s "$work/bad-call" ]; then fail "$1" "a call the entry must never make"; return 1; fi
-  if [ "$got" -ne "$2" ]; then fail "$1" "exit $got, wanted $2"; return 1; fi
-  if [ "$#" -ge 3 ] && [ "$out" != "$3" ]; then fail "$1" "output differs"; return 1; fi
+  local name=$1 want_exit=$2 want_out=${3-$out}
+  if [ -s "$work/bad-call" ]; then fail "$name" "a call the entry must never make"; return 1; fi
+  if [ "$got" -ne "$want_exit" ]; then fail "$name" "exit $got, wanted $want_exit"; return 1; fi
+  if [ "$out" != "$want_out" ]; then fail "$name" "output differs"; return 1; fi
   return 0
 }
 ok() { echo "ok: $1"; }

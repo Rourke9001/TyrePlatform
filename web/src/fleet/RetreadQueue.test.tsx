@@ -5,7 +5,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { RetreadQueue } from "./RetreadQueue";
 import type { TyreCatalogue } from "../api/catalogue";
 import type { RetreadJob } from "../api/retreads";
-import { renderWithActor, requestedUrl, respond } from "../test/fixtures";
+import { renderWithActor, requestedUrl, respond, respondNoContent } from "../test/fixtures";
 
 function job(overrides: Partial<RetreadJob> & { id: string }): RetreadJob {
   return {
@@ -78,8 +78,6 @@ function posts(): { url: string; body: unknown }[] {
     }));
 }
 
-const noContent: Reply = () => new Response(null, { status: 204 });
-
 function renderScreen() {
   return renderWithActor(<RetreadQueue />, { capabilities: ["LogRetread"], withRouter: true });
 }
@@ -92,7 +90,7 @@ describe("the retread queue", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders sent on through useTenantDate and days out from the server", async () => {
+  it("shows a date-only sent on without shifting the day, and days out as the server gives it", async () => {
     mockApi({ jobs: [[job({ id: "j1", sentAt: "2026-08-01", daysOut: 12 })]] });
     renderScreen();
 
@@ -153,7 +151,7 @@ describe("the retread queue", () => {
   });
 
   it("posts the accepted body with money as strings", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -163,7 +161,7 @@ describe("the retread queue", () => {
     fireEvent.change(screen.getByLabelText(/returned on for pos1/i), {
       target: { value: "2026-08-20" },
     });
-    await user.type(screen.getByLabelText(/retread cost for pos1/i), "2500.005");
+    await user.type(screen.getByLabelText(/retread cost for pos1/i), "2500.05");
     await user.type(screen.getByLabelText(/post-tread for pos1/i), "16");
     await user.type(screen.getByLabelText(/casing value for pos1/i), "800");
     await user.click(screen.getByRole("button", { name: /log return/i }));
@@ -175,15 +173,52 @@ describe("the retread queue", () => {
         returnedOn: "2026-08-20",
         casingAccepted: true,
         reportReference: "RPT-1",
-        retreadCost: "2500.005",
+        retreadCost: "2500.05",
         postTreadMm: "16",
         casingValue: "800",
       },
     });
   });
 
+  it.each([
+    { field: "Retread cost for POS1", fault: "Enter the cost as digits with a point" },
+    { field: "Post-tread for POS1", fault: "Enter the depth in millimetres" },
+    { field: "Casing value for POS1", fault: "Enter the casing value as digits with a point" },
+  ])("sends nothing while $field is not a figure, and moves focus to it", async (bad) => {
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByRole("rowheader", { name: "POS1" });
+    await user.click(screen.getByRole("radio", { name: "Accepted" }));
+    await screen.findByLabelText("Pattern for POS1");
+    await user.type(screen.getByLabelText("Report reference for POS1"), "RPT-1");
+    fireEvent.change(screen.getByLabelText("Returned on for POS1"), {
+      target: { value: "2026-08-20" },
+    });
+    await user.type(screen.getByLabelText("Retread cost for POS1"), "2500");
+    await user.type(screen.getByLabelText("Post-tread for POS1"), "16");
+    await user.type(screen.getByLabelText("Casing value for POS1"), "800");
+    const control = screen.getByLabelText(bad.field);
+    await user.clear(control);
+    await user.type(control, "abc");
+    await user.click(screen.getByRole("button", { name: "Log return" }));
+
+    await waitFor(() => expect(control).toHaveFocus());
+    expect(control).toHaveAttribute("aria-invalid", "true");
+    expect(control).toHaveAccessibleDescription(new RegExp(bad.fault));
+    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+    expect(posts()).toHaveLength(0);
+
+    await user.clear(control);
+    await user.type(control, "12.5");
+    await user.click(screen.getByRole("button", { name: "Log return" }));
+    expect(await screen.findByText("The return for POS1 was logged.")).toBeInTheDocument();
+    expect(posts()).toHaveLength(1);
+    expect(Object.values(posts()[0]?.body as object)).toContain("12.5");
+  });
+
   it("omits a money field typed as whitespace rather than sending an empty string", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -211,7 +246,7 @@ describe("the retread queue", () => {
   });
 
   it("posts the rejected body without a cost or a casing value", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -231,7 +266,7 @@ describe("the retread queue", () => {
   });
 
   it("shows the confirmation once the job's own row has left the list on the refetch", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -284,7 +319,7 @@ describe("the retread queue", () => {
         [job({ id: "j1" }), job({ id: "j2", displayCode: "POS2" })],
         [job({ id: "j2", displayCode: "POS2" })],
       ],
-      returns: [noContent],
+      returns: [respondNoContent],
     });
     const user = userEvent.setup();
     renderScreen();
@@ -326,7 +361,7 @@ describe("the retread queue", () => {
     }
 
     it("offers the active retread patterns, never a new-tyre one, with the casing's own pre-selected and unsent", async () => {
-      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
       const user = userEvent.setup();
       renderScreen();
       await screen.findByRole("rowheader", { name: "POS1" });
@@ -345,7 +380,7 @@ describe("the retread queue", () => {
     it("starts a casing that went out on a new-tyre pattern on the placeholder and refuses until one is chosen", async () => {
       mockApi({
         jobs: [[job({ id: "j1", patternId: "np1", patternName: "SP431" })], []],
-        returns: [noContent],
+        returns: [respondNoContent],
       });
       const user = userEvent.setup();
       const { container } = renderScreen();
@@ -372,7 +407,7 @@ describe("the retread queue", () => {
     });
 
     it("sends a pattern chosen in place of the casing's own", async () => {
-      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
       const user = userEvent.setup();
       renderScreen();
       await screen.findByRole("rowheader", { name: "POS1" });
@@ -395,7 +430,7 @@ describe("the retread queue", () => {
             ...CATALOGUE,
             patterns: CATALOGUE.patterns.filter((p) => p.appliesTo === "NEW"),
           }),
-        returns: [noContent],
+        returns: [respondNoContent],
       });
       const user = userEvent.setup();
       const { container } = renderScreen();

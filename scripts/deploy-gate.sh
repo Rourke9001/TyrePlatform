@@ -6,9 +6,10 @@ rg=$1 app=$2 suffix=$3 want=$4 mode=$5 timeout=${6:-600}
 case "$mode" in deploy | rollback) ;; *) usage ;; esac
 [[ "$timeout" =~ ^[0-9]+$ ]] || usage
 poll=${GATE_POLL_SECONDS:-10}
-settle=${GATE_SETTLE_SECONDS:-5}
+readyz_cache_seconds=${GATE_READYZ_CACHE_SECONDS:-5}
 deadline=$(( $(date +%s) + timeout ))
 rev="$app--$suffix"
+. "$(dirname "$0")/readyz.sh"
 
 expired() { [ "$(date +%s)" -ge "$deadline" ]; }
 
@@ -18,10 +19,8 @@ trap 'rm -f "$body"' EXIT
 
 # With minReplicas 0 only a request wakes a replica, so every pass calls
 # /readyz.
-prov="" run="" weight="" code="" got_sha="" got_rev=""
-sv="" sd="" sh="" fields="" first_wrong=""
+prov="" run="" weight="" code="" first_wrong=""
 
-field() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\([0-9a-z]*\).*/\1/p" "$body"; }
 while :; do
   state=$(az containerapp revision show -g "$rg" -n "$app" --revision "$rev" \
             --query "[properties.provisioningState, properties.runningState, properties.trafficWeight]" \
@@ -32,45 +31,31 @@ while :; do
   esac
   : >"$body"
   code=$(curl -s --max-time 30 -o "$body" -w '%{http_code}' "https://$fqdn/readyz") || code=000
-  got_sha=$(sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-zA-Z]*\)".*/\1/p' "$body")
-  got_rev=$(sed -n 's/.*"revision"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$body")
-  sv=$(field schemaVersion) sd=$(field schemaDirty) sh=$(field schemaHead)
-  fields=no
-  if grep -qE '"schema(Version|Dirty|Head)"' "$body"; then fields=yes; fi
-  schema_ok=no notice=""
-  if [ "$code" = "200" ] && [ "$got_sha" = "$want" ] && [ "$got_rev" = "$rev" ]; then
-    if [ "$fields" = no ] && [ "$mode" = rollback ]; then
-      schema_ok=yes
-      notice="::notice::$rev reports no schema fields: its image predates TYRE-434, so the rollback floor is the owner's to hold (runbook, Roll back)"
-      first_wrong=""
-    elif [[ "$sv" =~ ^[0-9]+$ ]] && [[ "$sh" =~ ^[0-9]+$ ]] && { [ "$sd" = true ] || [ "$sd" = false ]; }; then
-      if [ "$mode" = deploy ]; then
-        need="the two equal and clean"
-        if [ "$sv" -eq "$sh" ] && [ "$sd" = false ]; then schema_ok=yes; fi
-      else
-        need="the database at or above the head and clean"
-        if [ "$sv" -ge "$sh" ] && [ "$sd" = false ]; then schema_ok=yes; fi
-      fi
-      if [ "$schema_ok" = yes ]; then
-        first_wrong=""
-      else
-        [ -n "$first_wrong" ] || first_wrong=$(date +%s)
-        if [ $(( $(date +%s) - first_wrong )) -ge "$settle" ]; then
-          echo "::error::$rev serves $want, but the database is at $sv (dirty $sd) and the image's head is $sh: a $mode needs $need, and waiting cannot change that (runbook: docs/runbooks/environment-release.md, When a migrate fails)"
-          exit 1
-        fi
-      fi
-    else
-      first_wrong=""
+  read_readyz "$body"
+  serves=no notice=""
+  if [ "$code" = "200" ] && [ "$ready_sha" = "$want" ] && [ "$ready_revision" = "$rev" ]; then
+    serves=$(schema_verdict "$mode")
+    if [ "$serves" = unreported ] && [ "$mode" = rollback ]; then
+      serves=yes
+      notice="::notice::$rev reports no schema fields: its image is older than those fields, so the rollback floor is the owner's to hold (runbook, Roll back)"
+    fi
+  fi
+  if [ "$serves" = no_match ]; then
+    [ -n "$first_wrong" ] || first_wrong=$(date +%s)
+    if [ $(( $(date +%s) - first_wrong )) -ge "$readyz_cache_seconds" ]; then
+      need="the two equal and clean"
+      [ "$mode" = deploy ] || need="the database at or above the head and clean"
+      echo "::error::$rev serves $want, but the database is at $schema_version (dirty $schema_dirty) and the image's head is $schema_head: a $mode needs $need, and waiting cannot change that (runbook: docs/runbooks/environment-release.md, When a migrate fails)"
+      exit 1
     fi
   else
     first_wrong=""
   fi
-  if [ "$schema_ok" = yes ] && [ "$weight" = "100" ]; then
+  if [ "$serves" = yes ] && [ "$weight" = "100" ]; then
     [ -z "$notice" ] || echo "$notice"
-    echo "$rev answers /readyz with $want, schema ${sv:-none} of head ${sh:-none}, and holds 100% traffic: the new build is serving"
+    echo "$rev answers /readyz with $want, schema ${schema_version:-none} of head ${schema_head:-none}, and holds 100% traffic: the new build is serving"
     exit 0
   fi
-  expired && { echo "::error::$rev not serving $want before the timeout (provisioning=${prov:-none} running=${run:-none} traffic=${weight:-none}; /readyz status=$code sha=${got_sha:-none} revision=${got_rev:-none} schemaVersion=${sv:-none} schemaDirty=${sd:-none} schemaHead=${sh:-none})"; exit 1; }
+  expired && { echo "::error::$rev not serving $want before the timeout (provisioning=${prov:-none} running=${run:-none} traffic=${weight:-none}; /readyz status=$code sha=${ready_sha:-none} revision=${ready_revision:-none} schemaVersion=${schema_version:-none} schemaDirty=${schema_dirty:-none} schemaHead=${schema_head:-none})"; exit 1; }
   sleep "$poll"
 done

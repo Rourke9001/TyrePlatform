@@ -88,7 +88,7 @@ describe("the interactive colour", () => {
   });
 });
 
-function blocks(): Map<string, string> {
+function themeBlocksBySelector(): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of themeCss().matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.set(m[1].trim(), m[2]);
   return out;
@@ -137,7 +137,7 @@ describe("Tread's colours", () => {
     expect(short).toEqual([]);
   });
 
-  it("ok and critical fills differ by 3:1 in both themes", () => {
+  it("ok and critical fills differ in lightness", () => {
     for (const theme of THEME_NAMES) {
       expect(contrastRatio(themes[theme].ok, themes[theme].critical), theme).toBeGreaterThanOrEqual(
         3,
@@ -158,23 +158,29 @@ describe("Tread's colours", () => {
 
 describe("themeCss", () => {
   it('emits a [data-theme="light"] block', () => {
-    expect([...blocks().keys()]).toContain(LIGHT);
+    expect([...themeBlocksBySelector().keys()]).toContain(LIGHT);
   });
 
   it("names each theme block's color-scheme", () => {
-    expect(blocks().get(LIGHT)).toMatch(/(?:^|;)\s*color-scheme\s*:\s*light\s*(?:;|$)/);
-    expect(blocks().get(DARK)).toMatch(/(?:^|;)\s*color-scheme\s*:\s*dark\s*(?:;|$)/);
+    expect(themeBlocksBySelector().get(LIGHT)).toMatch(
+      /(?:^|;)\s*color-scheme\s*:\s*light\s*(?:;|$)/,
+    );
+    expect(themeBlocksBySelector().get(DARK)).toMatch(
+      /(?:^|;)\s*color-scheme\s*:\s*dark\s*(?:;|$)/,
+    );
   });
 
   it("declares the brand slot on :root alone, so no theme block hides a tenant's colour", () => {
     for (const block of [LIGHT, DARK]) {
       expect(
-        BRAND_SLOT.filter((name) => declares(blocks().get(block), name)),
+        BRAND_SLOT.filter((name) => declares(themeBlocksBySelector().get(block), name)),
         block,
       ).toEqual([]);
     }
-    expect(namesIn(blocks().get(":root") ?? "").sort()).toEqual([...BRAND_SLOT].sort());
-    expect(blocks().get(":root")).toContain(`--brand:${PLATFORM_BRAND}`);
+    expect(namesIn(themeBlocksBySelector().get(":root") ?? "").sort()).toEqual(
+      [...BRAND_SLOT].sort(),
+    );
+    expect(themeBlocksBySelector().get(":root")).toContain(`--brand:${PLATFORM_BRAND}`);
   });
 
   it("writes every other colour's own value in each theme block", () => {
@@ -182,7 +188,7 @@ describe("themeCss", () => {
       [LIGHT, "light"],
       [DARK, "dark"],
     ] as const) {
-      const declared = declarations(blocks().get(block) ?? "");
+      const declared = declarations(themeBlocksBySelector().get(block) ?? "");
       for (const name of Object.keys(themes[theme]) as ColorToken[]) {
         if (BRAND_SLOT.includes(name)) continue;
         expect(declared, `${theme} ${name}`).toContainEqual({
@@ -195,14 +201,14 @@ describe("themeCss", () => {
 
   it("puts each shadow in both theme blocks", () => {
     for (const name of ["shadow-raised", "shadow-overlay", "shadow-sheet"]) {
-      expect(declares(blocks().get(LIGHT), name), name).toBe(true);
-      expect(declares(blocks().get(DARK), name), name).toBe(true);
+      expect(declares(themeBlocksBySelector().get(LIGHT), name), name).toBe(true);
+      expect(declares(themeBlocksBySelector().get(DARK), name), name).toBe(true);
     }
   });
 
   it("holds the glove target at 56px and the keypad key at 64px", () => {
-    expect(blocks().get(LIGHT)).toContain("--target-glove:56px");
-    expect(blocks().get(LIGHT)).toContain("--target-key:64px");
+    expect(themeBlocksBySelector().get(LIGHT)).toContain("--target-glove:56px");
+    expect(themeBlocksBySelector().get(LIGHT)).toContain("--target-key:64px");
   });
 });
 
@@ -268,7 +274,7 @@ describe("treadFont", () => {
   const read = (face: string, property: string) =>
     new RegExp(String.raw`${property}:\s*([^;]+);`).exec(face)?.[1].trim();
 
-  it("treadFont names the self-hosted families", () => {
+  it("each weight has a shipped font file", () => {
     expect(faces).toHaveLength(6);
     const wanted = new Set(
       Object.values(treadType).map((spec) => {

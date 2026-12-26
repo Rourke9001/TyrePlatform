@@ -16,33 +16,23 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /bacTasks\.setup\.ts/,
     },
-    // capture.spec.ts writes the rows whose totals dashboard.spec.ts asserts, so
-    // android waits for this project.
-    {
-      name: "bac-readonly",
-      use: { ...devices["Desktop Chrome"] },
-      testMatch: /dashboard\.spec/,
-      dependencies: ["bac-setup"],
-    },
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["bac-setup"],
-      testIgnore: /capture\.spec|captureLink\.spec|dashboard\.spec|auth\.spec|production\.spec/,
+      testMatch: ["**/e2e/office/*.spec.ts", "**/e2e/shared/*.spec.ts"],
     },
     {
       name: "android",
       use: { ...devices["Pixel 7"] },
-      dependencies: ["bac-readonly"],
-      testIgnore:
-        /admin\.spec|tyres\.spec|fitments\.spec|rotation\.spec|dashboard\.spec|auth\.spec|production\.spec/,
+      dependencies: ["bac-setup"],
+      testMatch: ["**/e2e/android/*.spec.ts", "**/e2e/phone/*.spec.ts", "**/e2e/shared/*.spec.ts"],
     },
     {
       name: "ios",
       use: { ...devices["iPhone 14"] },
       dependencies: ["bac-setup"],
-      testIgnore:
-        /capture\.spec|admin\.spec|tyres\.spec|fitments\.spec|rotation\.spec|dashboard\.spec|auth\.spec|production\.spec/,
+      testMatch: ["**/e2e/phone/*.spec.ts", "**/e2e/shared/*.spec.ts"],
     },
     {
       name: "auth",

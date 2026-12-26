@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { createUnit, fetchAxleConfigurations, type CreatedUnit, type UnitKind } from "../api/admin";
-import { refusalMessage } from "../api/refusal";
+import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { getDevTenantId } from "../api/devTenant";
 import { axleConfigurationsKey } from "../fleet/unit/queryKeys";
 import { Banner } from "../ui/Banner";
@@ -21,7 +21,7 @@ const KINDS: { value: UnitKind; label: string }[] = [
   { value: "LIGHT", label: "Light vehicle" },
 ];
 
-const CREATE_WORDING = {
+const CREATE_WORDING: RefusalWording = {
   speakable: ["fleet_number_taken"],
   forbidden: "You do not have permission to add a unit.",
   fallback: "The unit could not be added. Try again, or call support if it keeps happening.",
@@ -63,7 +63,7 @@ export function AddUnit() {
 
   return (
     <section aria-labelledby="add-unit-heading" className="adm-page tr-stack">
-      <PageHeader title={<span id="add-unit-heading">Add a unit</span>} />
+      <PageHeader title="Add a unit" headingId="add-unit-heading" />
 
       {configs.isPending && <p>Loading…</p>}
       {configs.isError && (

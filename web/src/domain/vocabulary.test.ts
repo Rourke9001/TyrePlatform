@@ -5,7 +5,7 @@ import {
   damageDetailText,
   photoNotReceivedLabel,
   bandRangeLabel,
-  basisLabel,
+  casingBasisLabel,
   conditionLabel,
   costSourceLabel,
   exceptionClosureLabel,
@@ -75,15 +75,15 @@ describe("unavailableLabel", () => {
   });
 });
 
-describe("treadSourceLabel and basisLabel", () => {
+describe("treadSourceLabel and casingBasisLabel", () => {
   it("say what each source is in words and pass an unknown code through", () => {
     expect(treadSourceLabel("READING")).toBe("inspection reading");
     expect(treadSourceLabel("AUDIT")).toBe("measured outside an inspection");
     expect(treadSourceLabel("GAUGE")).toBe("GAUGE");
-    expect(basisLabel("ACTUAL")).toBe("actual cost");
-    expect(basisLabel("ESTIMATED")).toBe("estimated");
-    expect(basisLabel("AUDIT")).toBe("audit valuation");
-    expect(basisLabel("OTHER")).toBe("OTHER");
+    expect(casingBasisLabel("ACTUAL")).toBe("actual cost");
+    expect(casingBasisLabel("ESTIMATED")).toBe("estimated");
+    expect(casingBasisLabel("AUDIT")).toBe("audit valuation");
+    expect(casingBasisLabel("OTHER")).toBe("OTHER");
   });
 });
 
@@ -199,9 +199,9 @@ describe("absenceLabel", () => {
   });
 });
 
-describe("basisLabel", () => {
+describe("casingBasisLabel", () => {
   it("names the register's UNVALUED basis the way the money column does", () => {
-    expect(basisLabel("UNVALUED")).toBe("not valued");
+    expect(casingBasisLabel("UNVALUED")).toBe("not valued");
   });
 });
 

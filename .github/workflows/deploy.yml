@@ -1,4 +1,5 @@
 name: Deploy
+run-name: Roll back ${{ inputs.target }} to ${{ inputs.image_sha }}
 
 on:
   workflow_call:
@@ -158,9 +159,7 @@ jobs:
           fi
 
       - name: Bicep
-        run: |
-          az config set bicep.use_binary_from_path=false
-          az bicep install --version v0.47.16
+        run: bash scripts/deploy-bicep.sh infra/bicep.Dockerfile
 
       - name: Apply the migrate template
         if: inputs.image_sha == ''
@@ -283,7 +282,7 @@ jobs:
           if [ -f scripts/write-web-config.mjs ]; then
             node scripts/write-web-config.mjs --api-origin "https://$api" --dist web/dist
           else
-            echo "::warning::$IMAGE_SHA predates config.json (TYRE-51): its web calls a relative /api, and the smoke fails"
+            echo "::warning::$IMAGE_SHA predates config.json: its web calls a relative /api, and the smoke fails"
           fi
 
       - name: Get deployment token

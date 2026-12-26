@@ -5,27 +5,31 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func testURLs(t *testing.T) (appURL, adminURL string) {
 	t.Helper()
-	appURL = os.Getenv("TEST_DATABASE_URL")
-	adminURL = os.Getenv("TEST_ADMIN_DATABASE_URL")
-	if appURL == "" || adminURL == "" {
-		t.Skip("TEST_DATABASE_URL / TEST_ADMIN_DATABASE_URL not set; integration test needs a migrated Postgres")
+	return testdb.App(t), testdb.Admin(t)
+}
+
+func withParam(dsn, param string) string {
+	if strings.Contains(dsn, "?") {
+		return dsn + "&" + param
 	}
-	return appURL, adminURL
+	return dsn + "?" + param
 }
 
 type tenantFixture struct {
@@ -33,7 +37,7 @@ type tenantFixture struct {
 	fleetNumber string
 }
 
-func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) tenantFixture {
+func plantTenantWithVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) tenantFixture {
 	t.Helper()
 
 	suffix := uuid.NewString()[:8]
@@ -75,8 +79,8 @@ func openFixtures(t *testing.T, ctx context.Context) (*store.Store, *pgx.Conn, t
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 
-	a := plantTenant(t, ctx, admin, "a")
-	b := plantTenant(t, ctx, admin, "b")
+	a := plantTenantWithVehicle(t, ctx, admin, "a")
+	b := plantTenantWithVehicle(t, ctx, admin, "b")
 
 	s, err := store.New(ctx, appURL)
 	require.NoError(t, err)
@@ -155,20 +159,14 @@ func TestQueryWithoutTenantContextSeesNoRows(t *testing.T) {
 
 func TestTenantContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	ctx := context.Background()
-	appURL, adminURL := testURLs(t)
+	_, adminURL := testURLs(t)
 
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-	a := plantTenant(t, ctx, admin, "leak")
+	a := plantTenantWithVehicle(t, ctx, admin, "leak")
 
-	sep := "?"
-	if strings.Contains(appURL, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, appURL+sep+"pool_max_conns=1")
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	s := singleConnStore(t, ctx)
 
 	require.NoError(t, s.InTenantTx(ctx, a.id, func(tx pgx.Tx) error { return nil }))
 
@@ -213,11 +211,7 @@ func plantDepotFor(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID,
 func singleConnStore(t *testing.T, ctx context.Context) *store.Store {
 	t.Helper()
 	appURL, _ := testURLs(t)
-	sep := "?"
-	if strings.Contains(appURL, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, appURL+sep+"pool_max_conns=1")
+	s, err := store.New(ctx, appURL, store.WithMaxConns(1))
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 	return s
@@ -239,7 +233,7 @@ func TestInActorTxResolvesASubjectToItsUser(t *testing.T) {
 
 	var got auth.Actor
 	var boundActor string
-	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, Subject: subject},
+	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject},
 		func(tx pgx.Tx, actor auth.Actor) error {
 			got = actor
 			return tx.QueryRow(ctx, `SELECT current_setting('app.actor_id', true)`).Scan(&boundActor)
@@ -256,9 +250,9 @@ func TestInActorTxRefusesASubjectClaimedForAnotherTenant(t *testing.T) {
 	userInB := plantUser(t, ctx, admin, b.id, auth.RoleDriver, true)
 	subject := linkSubject(t, ctx, admin, userInB)
 
-	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: b.id, Subject: subject},
+	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: b.id, EntraObjectID: subject},
 		func(pgx.Tx, auth.Actor) error { return nil }))
-	err := s.InActorTx(ctx, store.ActorKey{TenantID: a.id, Subject: subject},
+	err := s.InActorTx(ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject},
 		func(pgx.Tx, auth.Actor) error {
 			t.Fatal("fn must not run for a subject claimed for another tenant")
 			return nil
@@ -272,7 +266,7 @@ func TestInActorTxRefusesAKeyWithBothOrNeitherIdentity(t *testing.T) {
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
 
 	for name, key := range map[string]store.ActorKey{
-		"both":    {TenantID: a.id, UserID: userID, Subject: uuid.New()},
+		"both":    {TenantID: a.id, UserID: userID, EntraObjectID: uuid.New()},
 		"neither": {TenantID: a.id},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -300,7 +294,7 @@ func TestInActorTxSessionIDDoesNotLeakIntoTheNextTransaction(t *testing.T) {
 		return tx.QueryRow(ctx, `SELECT nullif(current_setting('app.session_id', true), '')`).Scan(&bound)
 	}
 	session := "sid:" + uuid.NewString()
-	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, Subject: subject, SessionID: session}, readSession))
+	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject, SessionID: session}, readSession))
 	require.NotNil(t, bound)
 	require.Equal(t, session, *bound)
 
@@ -308,25 +302,46 @@ func TestInActorTxSessionIDDoesNotLeakIntoTheNextTransaction(t *testing.T) {
 	require.Nil(t, bound)
 }
 
+func boundSource(t *testing.T, ctx context.Context, s *store.Store, key store.ActorKey) *string {
+	t.Helper()
+	var bound *string
+	require.NoError(t, s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
+		return tx.QueryRow(ctx, `SELECT nullif(current_setting('app.source_ip', true), '')`).Scan(&bound)
+	}))
+	return bound
+}
+
 func TestInActorTxBindsTheSourceAddressOnlyWhenValid(t *testing.T) {
+	ctx := context.Background()
+	s, admin, a, _ := openFixtures(t, ctx)
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
+	ipv4, ipv6 := "203.0.113.9", "2001:db8::1"
+
+	for _, tt := range []struct {
+		name   string
+		source netip.Addr
+		want   *string
+	}{
+		{"an IPv4 address", netip.MustParseAddr(ipv4), &ipv4},
+		{"an IPv6 address", netip.MustParseAddr(ipv6), &ipv6},
+		{"no address", netip.Addr{}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, boundSource(t, ctx, s, store.ActorKey{TenantID: a.id, UserID: userID, Source: tt.source}))
+		})
+	}
+}
+
+func TestInActorTxSourceAddressDoesNotLeakIntoTheNextTransaction(t *testing.T) {
 	ctx := context.Background()
 	_, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
 	s := singleConnStore(t, ctx)
 
-	var bound *string
-	readSource := func(tx pgx.Tx, _ auth.Actor) error {
-		return tx.QueryRow(ctx, `SELECT nullif(current_setting('app.source_ip', true), '')`).Scan(&bound)
-	}
-	for _, addr := range []string{"203.0.113.9", "2001:db8::1"} {
-		key := store.ActorKey{TenantID: a.id, UserID: userID, Source: netip.MustParseAddr(addr)}
-		require.NoError(t, s.InActorTx(ctx, key, readSource))
-		require.NotNil(t, bound, "a valid Source bound nothing")
-		require.Equal(t, addr, *bound)
-
-		require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, UserID: userID}, readSource))
-		require.Nil(t, bound, "a zero Source bound an address, or the last request's address survived")
-	}
+	key := store.ActorKey{TenantID: a.id, UserID: userID, Source: netip.MustParseAddr("203.0.113.9")}
+	require.NotNil(t, boundSource(t, ctx, s, key))
+	key.Source = netip.Addr{}
+	require.Nil(t, boundSource(t, ctx, s, key), "the last request's address survived on the pooled connection")
 }
 
 func TestInActorTxResolvesRoleAndDepotsFromTheDatabase(t *testing.T) {
@@ -394,7 +409,7 @@ func TestActorContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-	a := plantTenant(t, ctx, admin, "actor-leak")
+	a := plantTenantWithVehicle(t, ctx, admin, "actor-leak")
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleTechnician, true)
 	plantDepotFor(t, ctx, admin, a.id, userID)
 
@@ -414,83 +429,45 @@ func TestActorContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	require.Zero(t, count, "actor context must not survive the transaction on a pooled connection")
 }
 
-func TestPoolPinsSessionTimeZoneToUTC(t *testing.T) {
+func TestPoolPinsUTCOverTheDSNsTimeZone(t *testing.T) {
 	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, dsn+sep+"timezone=Africa/Johannesburg")
+	s, err := store.New(ctx, withParam(testdb.App(t), "timezone=Africa/Johannesburg"))
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 
 	var tz string
 	require.NoError(t, s.Pool().QueryRow(ctx, `SHOW TimeZone`).Scan(&tz))
-	require.Equal(t, "UTC", tz, "the pool must override any zone the DSN or the server supplies")
+	require.Equal(t, "UTC", tz)
 }
 
-func TestMaxConnsDefaultsWhenDSNNamesNone(t *testing.T) {
+func TestThePoolSizeIsNeverTheDSNs(t *testing.T) {
 	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
+	for _, tt := range []struct {
+		name string
+		opts []store.Option
+		want int32
+	}{
+		{"the default", nil, 7},
+		{"an option", []store.Option{store.WithMaxConns(2)}, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := store.New(ctx, withParam(testdb.App(t), "pool_max_conns=3"), tt.opts...)
+			require.NoError(t, err)
+			t.Cleanup(s.Close)
+			require.Equal(t, tt.want, s.MaxConns())
+		})
 	}
-	s, err := store.New(ctx, dsn)
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
-
-	require.EqualValues(t, 7, s.MaxConns())
 }
 
-func TestMaxConnsHonoursDSNOverride(t *testing.T) {
-	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, dsn+sep+"pool_max_conns=3")
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
-
-	require.EqualValues(t, 3, s.MaxConns())
-}
-
-func TestWithMaxConnsWinsOverTheDSN(t *testing.T) {
-	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, dsn+sep+"pool_max_conns=5", store.WithMaxConns(2))
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
-	require.EqualValues(t, 2, s.MaxConns())
-}
-
-func TestInTenantTxRunsReadCommittedWhateverTheSessionDefault(t *testing.T) {
+func TestTransactionsRunReadCommittedWhateverTheSessionDefault(t *testing.T) {
 	ctx := context.Background()
 	appURL, adminURL := testURLs(t)
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-	a := plantTenant(t, ctx, admin, "isolation")
-	sep := "?"
-	if strings.Contains(appURL, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, appURL+sep+"default_transaction_isolation=repeatable%20read")
+	a := plantTenantWithVehicle(t, ctx, admin, "isolation")
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
+	s, err := store.New(ctx, withParam(appURL, "default_transaction_isolation=repeatable%20read"))
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 
@@ -498,11 +475,21 @@ func TestInTenantTxRunsReadCommittedWhateverTheSessionDefault(t *testing.T) {
 	require.NoError(t, s.Pool().QueryRow(ctx, `SHOW default_transaction_isolation`).Scan(&def))
 	require.Equal(t, "repeatable read", def, "control: the DSN's default took effect")
 
-	var level string
-	require.NoError(t, s.InTenantTx(ctx, a.id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SHOW transaction_isolation`).Scan(&level)
-	}))
-	require.Equal(t, "read committed", level)
+	for name, run := range map[string]func(func(pgx.Tx) error) error{
+		"InTenantTx": func(fn func(pgx.Tx) error) error { return s.InTenantTx(ctx, a.id, fn) },
+		"InActorTx": func(fn func(pgx.Tx) error) error {
+			return s.InActorTx(ctx, store.ActorKey{TenantID: a.id, UserID: userID},
+				func(tx pgx.Tx, _ auth.Actor) error { return fn(tx) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var level string
+			require.NoError(t, run(func(tx pgx.Tx) error {
+				return tx.QueryRow(ctx, `SHOW transaction_isolation`).Scan(&level)
+			}))
+			require.Equal(t, "read committed", level)
+		})
+	}
 }
 
 func setTenantState(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, state string) {
@@ -558,7 +545,7 @@ func TestASessionStartIsWrittenOncePerSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	require.NoError(t, s.InActorTx(ctx, key, noop))
 	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID), "the first request records the start")
@@ -566,7 +553,7 @@ func TestASessionStartIsWrittenOncePerSession(t *testing.T) {
 	_, err := admin.Exec(ctx, `DELETE FROM app.audit_log WHERE tenant_id = $1 AND session_id = $2`, a.id, key.SessionID)
 	require.NoError(t, err)
 	require.NoError(t, s.InActorTx(ctx, key, noop))
-	require.Zero(t, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
+	require.Zero(t, countSessionStarts(t, ctx, admin, a.id, key.SessionID), "a session this process recorded is written again")
 }
 
 func TestASecondReplicaDoesNotDuplicateASessionStart(t *testing.T) {
@@ -577,7 +564,7 @@ func TestASecondReplicaDoesNotDuplicateASessionStart(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(replica.Close)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	require.NoError(t, s.InActorTx(ctx, key, noop))
 	require.NoError(t, replica.InActorTx(ctx, key, noop))
@@ -596,13 +583,71 @@ func TestARolledBackRequestNeitherRecordsNorRemembersItsSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	err := s.InActorTx(ctx, key, func(pgx.Tx, auth.Actor) error { return errors.New("handler refused") })
 	require.Error(t, err)
-	require.Zero(t, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
+	require.Zero(t, countSessionStarts(t, ctx, admin, a.id, key.SessionID), "a request that rolled back recorded a start")
 
 	require.NoError(t, s.InActorTx(ctx, key, noop))
+	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID), "the next request records it")
+}
+
+func TestInActorSnapshotReadsOneInstantAndCannotWrite(t *testing.T) {
+	ctx := context.Background()
+	s, admin, a, _ := openFixtures(t, ctx)
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleController, true)
+	key := store.ActorKey{TenantID: a.id, UserID: userID}
+	rename := `UPDATE app.vehicle SET fleet_number = $2 WHERE tenant_id = $1`
+
+	err := s.InActorSnapshot(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
+		before, err := listFleetNumbers(ctx, tx)
+		require.NoError(t, err)
+		require.Equal(t, []string{a.fleetNumber}, before)
+		_, err = admin.Exec(ctx, rename, a.id, "renamed-"+a.fleetNumber)
+		require.NoError(t, err)
+		after, err := listFleetNumbers(ctx, tx)
+		require.NoError(t, err)
+		require.Equal(t, before, after, "a write committed during the snapshot showed in it")
+		_, err = tx.Exec(ctx, rename, a.id, "written-in-the-snapshot")
+		return err
+	})
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "25006", pgErr.Code)
+}
+
+func TestInActorSnapshotRecordsASessionStartOnce(t *testing.T) {
+	ctx := context.Background()
+	s, admin, a, _ := openFixtures(t, ctx)
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+
+	require.NoError(t, s.InActorSnapshot(ctx, key, noop))
+	require.NoError(t, s.InActorSnapshot(ctx, key, noop))
+	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
+}
+
+func TestInActorSnapshotSurvivesAnotherRequestRecordingTheSameSession(t *testing.T) {
+	ctx := context.Background()
+	s, admin, a, _ := openFixtures(t, ctx)
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+
+	snapshot := make(chan error, 1)
+	require.NoError(t, s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
+		var pid int
+		require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid))
+		go func() { snapshot <- s.InActorSnapshot(ctx, key, noop) }()
+		require.Eventually(t, func() bool {
+			var waiting bool
+			err := admin.QueryRow(ctx,
+				`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid)))`, pid).Scan(&waiting)
+			return err == nil && waiting
+		}, 10*time.Second, 20*time.Millisecond, "the snapshot never waited for the first request's session start")
+		return nil
+	}))
+	require.NoError(t, <-snapshot)
 	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
 }
 
@@ -615,7 +660,7 @@ func TestADevKeyRecordsNoSessionStart(t *testing.T) {
 	var n int
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT count(*) FROM app.audit_log WHERE tenant_id = $1 AND action = 'SESSION_START'`, a.id).Scan(&n))
-	require.Zero(t, n)
+	require.Zero(t, n, "a key with no session id recorded a session start")
 }
 
 func TestInActorTxMarksAFaultInItsOwnSteps(t *testing.T) {
@@ -632,7 +677,7 @@ func TestInActorTxMarksAFaultInItsOwnSteps(t *testing.T) {
 		key  store.ActorKey
 	}{
 		{"beginning the transaction", cancelled, store.ActorKey{TenantID: a.id, UserID: userID}},
-		{"binding the context", ctx, store.ActorKey{TenantID: a.id, Subject: subject, SessionID: "sid:nul\x00byte"}},
+		{"binding the context", ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject, SessionID: "sid:nul\x00byte"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

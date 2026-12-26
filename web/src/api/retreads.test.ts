@@ -1,11 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { fetchRetreadJobs, logRetreadReturn } from "./retreads";
-import { respond, sentBody } from "../test/fixtures";
-
-function respondNoContent(): Response {
-  return new Response(null, { status: 204 });
-}
+import { respond, respondNoContent, sentBody } from "../test/fixtures";
 
 describe("the retread queue API module", () => {
   beforeEach(() => {

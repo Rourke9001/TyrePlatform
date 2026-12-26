@@ -40,7 +40,9 @@ AS $function$
     CROSS JOIN LATERAL (
          SELECT CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < bound.ts
                      THEN t.last_tread_mm END AS mm) fb
-    CROSS JOIN LATERAL (SELECT app.removal_threshold_mm_for(t.tenant_id, bound.ts) AS mm) thr
+    -- OFFSET 0 stops Postgres folding this subquery in, which would run its function for
+    -- each use and stop it folding app.tread_value into the plan.
+    CROSS JOIN LATERAL (SELECT app.removal_threshold_mm_for(t.tenant_id, bound.ts) AS mm OFFSET 0) thr
     LEFT JOIN LATERAL (
          SELECT (c.value #>> '{}')::int AS days
            FROM app.configuration c
@@ -70,10 +72,7 @@ AS $function$
           ORDER BY i.submitted_at DESC, i.received_at DESC, i.id
           LIMIT 1) lr ON true
     CROSS JOIN LATERAL (
-         SELECT CASE WHEN t.rand_per_mm IS NOT NULL AND thr.mm IS NOT NULL
-                      AND COALESCE(lr.governing_tread_mm, fb.mm) IS NOT NULL
-                     THEN app.tread_value(COALESCE(lr.governing_tread_mm, fb.mm),
-                                          thr.mm, t.rand_per_mm) END AS val) tv
+         SELECT app.tread_value(COALESCE(lr.governing_tread_mm, fb.mm), thr.mm, t.rand_per_mm) AS val) tv
     LEFT JOIN LATERAL (
          SELECT c.value, c.source
            FROM app.casing_valuation c

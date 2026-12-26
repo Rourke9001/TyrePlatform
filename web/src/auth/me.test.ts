@@ -6,7 +6,6 @@ import { fetchMe } from "./me";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  window.localStorage.clear();
 });
 
 it("records the tenant GET /api/me proved", async () => {

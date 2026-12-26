@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,15 +19,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func jobFixtures(t *testing.T, ctx context.Context) (*store.Store, *pgx.Conn) {
 	t.Helper()
-	jobURL := os.Getenv("TEST_JOB_DATABASE_URL")
-	adminURL := os.Getenv("TEST_ADMIN_DATABASE_URL")
-	if jobURL == "" || adminURL == "" {
-		t.Skip("TEST_JOB_DATABASE_URL / TEST_ADMIN_DATABASE_URL not set; the job's tests need a migrated Postgres")
-	}
+	jobURL := testdb.Job(t)
+	adminURL := testdb.Admin(t)
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
@@ -51,7 +49,7 @@ func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, tz string) 
 	return id
 }
 
-func plantFleet(t *testing.T, ctx context.Context, admin *pgx.Conn, tz string) uuid.UUID {
+func plantTenantOwedOneTask(t *testing.T, ctx context.Context, admin *pgx.Conn, tz string) uuid.UUID {
 	t.Helper()
 	tenant := plantTenant(t, ctx, admin, tz)
 	var configID, vehicleID uuid.UUID
@@ -68,11 +66,15 @@ func plantFleet(t *testing.T, ctx context.Context, admin *pgx.Conn, tz string) u
 	return tenant
 }
 
-func given(ids ...uuid.UUID) func(context.Context) ([]uuid.UUID, error) {
-	return func(context.Context) ([]uuid.UUID, error) { return ids, nil }
-}
-
 func logInto(buf *bytes.Buffer) *slog.Logger { return slog.New(slog.NewJSONHandler(buf, nil)) }
+
+func runDaily(t *testing.T, ctx context.Context, s *store.Store, steps []Step, tenants ...uuid.UUID) ([]map[string]any, error) {
+	t.Helper()
+	var buf bytes.Buffer
+	listed := func(context.Context) ([]uuid.UUID, error) { return tenants, nil }
+	err := Daily{Store: s, Tenants: listed, Steps: steps, Log: logInto(&buf)}.Run(ctx)
+	return lines(t, &buf), err
+}
 
 func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
 	t.Helper()
@@ -105,7 +107,7 @@ func taskCount(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant uuid.U
 	return n
 }
 
-func TestListActiveTenantsListsOnlyActiveTenants(t *testing.T) {
+func TestTheJobsTenantsAreTheActiveOnes(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
 	active := plantTenant(t, ctx, admin, "Africa/Johannesburg")
@@ -113,32 +115,37 @@ func TestListActiveTenantsListsOnlyActiveTenants(t *testing.T) {
 	_, err := admin.Exec(ctx, `UPDATE app.tenant SET state = 'SUSPENDED' WHERE id = $1`, suspended)
 	require.NoError(t, err)
 
-	ids, err := ListActiveTenants(s)(ctx)
+	ids, err := s.ActiveTenantIDs(ctx)
 	require.NoError(t, err)
 	require.Contains(t, ids, active)
 	require.NotContains(t, ids, suspended)
+}
 
-	appURL := os.Getenv("TEST_DATABASE_URL")
-	require.NotEmpty(t, appURL)
-	api, err := store.New(ctx, appURL)
+func TestTheAPIRoleMayNotListTheActiveTenants(t *testing.T) {
+	ctx := context.Background()
+	api, err := store.New(ctx, testdb.App(t))
 	require.NoError(t, err)
 	t.Cleanup(api.Close)
-	_, err = ListActiveTenants(api)(ctx)
+	_, err = api.ActiveTenantIDs(ctx)
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	require.Equal(t, "42501", pgErr.Code)
 }
 
+// At any hour one of these zones is on a different date from UTC, so a test of
+// the tenant's day needs both.
+const (
+	zoneUTCPlus14  = "Pacific/Kiritimati"
+	zoneUTCMinus11 = "Pacific/Pago_Pago"
+)
+
 func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	// At any hour one of these zones (UTC-11, UTC+14) is on a different date
-	// from UTC, so both are needed.
-	west := plantFleet(t, ctx, admin, "Pacific/Pago_Pago")
-	east := plantFleet(t, ctx, admin, "Pacific/Kiritimati")
-	var buf bytes.Buffer
-	d := Daily{Store: s, Tenants: given(west, east), Steps: DailySteps, Log: logInto(&buf)}
-	require.NoError(t, d.Run(ctx))
+	west := plantTenantOwedOneTask(t, ctx, admin, zoneUTCMinus11)
+	east := plantTenantOwedOneTask(t, ctx, admin, zoneUTCPlus14)
+	got, err := runDaily(t, ctx, s, DailySteps, west, east)
+	require.NoError(t, err)
 
 	for _, id := range []uuid.UUID{west, east} {
 		require.Equal(t, 1, taskCount(t, ctx, admin, id))
@@ -149,7 +156,6 @@ func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 			  WHERE k.tenant_id = $1`, id).Scan(&fromTenantDay))
 		require.True(t, fromTenantDay, "tenant %s's task is not due seven days from its own today (rule 6)", id)
 	}
-	got := lines(t, &buf)
 	for _, l := range got {
 		require.Equal(t, "daily", l["job"])
 	}
@@ -169,18 +175,20 @@ func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 	require.EqualValues(t, 2, ok[0]["tenants"])
 	require.EqualValues(t, 2, ok[0]["created"])
 
-	buf.Reset()
-	require.NoError(t, d.Run(ctx))
-	require.Equal(t, 1, taskCount(t, ctx, admin, west))
-	require.Equal(t, 1, taskCount(t, ctx, admin, east))
-	require.EqualValues(t, 0, withEvent(lines(t, &buf), EventSucceeded)[0]["created"])
+	t.Run("a second run on the same day issues nothing", func(t *testing.T) {
+		got, err := runDaily(t, ctx, s, DailySteps, west, east)
+		require.NoError(t, err)
+		require.Equal(t, 1, taskCount(t, ctx, admin, west))
+		require.Equal(t, 1, taskCount(t, ctx, admin, east))
+		require.EqualValues(t, 0, withEvent(got, EventSucceeded)[0]["created"])
+	})
 }
 
 func TestDailyCarriesOnPastAFailingTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	a := plantFleet(t, ctx, admin, "Africa/Johannesburg")
-	b := plantFleet(t, ctx, admin, "Africa/Johannesburg")
+	a := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
+	b := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
 	first, second := a, b
 	if b.String() < a.String() {
 		first, second = b, a
@@ -199,15 +207,12 @@ func TestDailyCarriesOnPastAFailingTenant(t *testing.T) {
 	require.ErrorAs(t, premise, &pgErr)
 	require.Contains(t, pgErr.Message, name)
 
-	var buf bytes.Buffer
-	err = Daily{Store: s, Tenants: given(first, second),
-		Steps: append(append([]Step{}, DailySteps...), probe), Log: logInto(&buf)}.Run(ctx)
+	got, err := runDaily(t, ctx, s, append(slices.Clone(DailySteps), probe), first, second)
 	require.Error(t, err)
 
 	require.Equal(t, 1, taskCount(t, ctx, admin, first), "the failing tenant's earlier step kept its task")
 	require.Equal(t, 1, taskCount(t, ctx, admin, second))
-	require.NotContains(t, buf.String(), name)
-	got := lines(t, &buf)
+	require.NotContains(t, fmt.Sprint(got), name)
 	failed := withEvent(got, EventTenantFailed)
 	require.Len(t, failed, 1)
 	require.Equal(t, first.String(), failed[0]["tenant_id"])
@@ -231,7 +236,7 @@ func TestDailyCarriesOnPastAFailingTenant(t *testing.T) {
 func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	tenant := plantFleet(t, ctx, admin, "Africa/Johannesburg")
+	tenant := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
 
 	locked, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -261,12 +266,19 @@ func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 		t.Fatalf("run A ended before taking the lock: %v", err)
 	}
 
-	var buf bytes.Buffer
-	bErr := make(chan error, 1)
+	var got []map[string]any
+	var bErr error
+	bDone := make(chan struct{})
 	go func() {
-		bErr <- Daily{Store: s, Tenants: given(tenant), Steps: DailySteps, Log: logInto(&buf)}.Run(ctx)
+		defer close(bDone)
+		got, bErr = runDaily(t, ctx, s, DailySteps, tenant)
 	}()
 	require.Eventually(t, func() bool {
+		select {
+		case <-bDone:
+			return true
+		default:
+		}
 		var waiting int
 		if err := admin.QueryRow(ctx,
 			`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = $1::int8::oid AND NOT granted
@@ -274,14 +286,15 @@ func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 			int64(lockClass)).Scan(&waiting); err != nil {
 			return false
 		}
-		return waiting > 0 || len(bErr) > 0
+		return waiting > 0
 	}, 10*time.Second, 50*time.Millisecond)
 	releaseA()
 	require.NoError(t, <-aErr)
-	require.NoError(t, <-bErr)
+	<-bDone
+	require.NoError(t, bErr)
 
 	require.Equal(t, 1, taskCount(t, ctx, admin, tenant))
-	done := withEvent(lines(t, &buf), EventTenantDone)
+	done := withEvent(got, EventTenantDone)
 	require.Len(t, done, 2)
 	for i, step := range []string{"generate_inspection_tasks", "evaluate_exceptions"} {
 		require.Equal(t, step, done[i]["step"])
@@ -292,9 +305,9 @@ func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 func TestDailyWithNoTenantsSucceeds(t *testing.T) {
 	ctx := context.Background()
 	s, _ := jobFixtures(t, ctx)
-	var buf bytes.Buffer
-	require.NoError(t, Daily{Store: s, Tenants: given(), Steps: DailySteps, Log: logInto(&buf)}.Run(ctx))
-	ok := withEvent(lines(t, &buf), EventSucceeded)
+	got, err := runDaily(t, ctx, s, DailySteps)
+	require.NoError(t, err)
+	ok := withEvent(got, EventSucceeded)
 	require.Len(t, ok, 1)
 	require.EqualValues(t, 0, ok[0]["tenants"])
 	require.EqualValues(t, 0, ok[0]["created"])
@@ -303,24 +316,23 @@ func TestDailyWithNoTenantsSucceeds(t *testing.T) {
 func TestDailySkipsATenantThatLeftActiveBeforeItsTurn(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	active := plantFleet(t, ctx, admin, "Africa/Johannesburg")
+	active := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
 	var left []uuid.UUID
 	for _, state := range []string{"SUSPENDED", "CLOSED", "PROVISIONING"} {
-		id := plantFleet(t, ctx, admin, "Africa/Johannesburg")
+		id := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
 		_, err := admin.Exec(ctx, `UPDATE app.tenant SET state = $2::text::app.tenant_state WHERE id = $1`, id, state)
 		require.NoError(t, err)
 		left = append(left, id)
 	}
 
-	var buf bytes.Buffer
 	listed := append([]uuid.UUID{active}, left...)
-	require.NoError(t, Daily{Store: s, Tenants: given(listed...), Steps: DailySteps, Log: logInto(&buf)}.Run(ctx))
+	got, err := runDaily(t, ctx, s, DailySteps, listed...)
+	require.NoError(t, err)
 
 	require.Equal(t, 1, taskCount(t, ctx, admin, active))
 	for _, id := range left {
 		require.Zero(t, taskCount(t, ctx, admin, id), "tenant %s left ACTIVE before its turn and still got a task", id)
 	}
-	got := lines(t, &buf)
 	done := withEvent(got, EventTenantDone)
 	require.Len(t, done, 2)
 	for i, step := range []string{"generate_inspection_tasks", "evaluate_exceptions"} {
@@ -340,13 +352,12 @@ func TestDailySkipsATenantThatLeftActiveBeforeItsTurn(t *testing.T) {
 	require.EqualValues(t, 1, ok[0]["created"])
 }
 
-func TestDailyVisitsAVanishedTenantWithoutFailing(t *testing.T) {
+func TestDailySkipsATenantDeletedAfterListing(t *testing.T) {
 	ctx := context.Background()
 	s, _ := jobFixtures(t, ctx)
 	gone := uuid.New()
-	var buf bytes.Buffer
-	require.NoError(t, Daily{Store: s, Tenants: given(gone), Steps: DailySteps, Log: logInto(&buf)}.Run(ctx))
-	got := lines(t, &buf)
+	got, err := runDaily(t, ctx, s, DailySteps, gone)
+	require.NoError(t, err)
 	require.Empty(t, withEvent(got, EventTenantDone))
 	require.Empty(t, withEvent(got, EventTenantFailed))
 	skipped := withEvent(got, EventTenantSkipped)
@@ -361,13 +372,12 @@ func TestDailyVisitsAVanishedTenantWithoutFailing(t *testing.T) {
 func TestDailyPastItsDeadlineFailsEveryTenantAndLogsNoSuccess(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	a := plantFleet(t, ctx, admin, "Africa/Johannesburg")
-	b := plantFleet(t, ctx, admin, "Africa/Johannesburg")
+	a := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
+	b := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
 	past, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
 	defer cancel()
-	var buf bytes.Buffer
-	require.Error(t, Daily{Store: s, Tenants: given(a, b), Steps: DailySteps, Log: logInto(&buf)}.Run(past))
-	got := lines(t, &buf)
+	got, err := runDaily(t, past, s, DailySteps, a, b)
+	require.Error(t, err)
 	failed := withEvent(got, EventTenantFailed)
 	require.Len(t, failed, 2)
 	for _, l := range failed {
@@ -380,6 +390,41 @@ func TestDailyPastItsDeadlineFailsEveryTenantAndLogsNoSuccess(t *testing.T) {
 	require.EqualValues(t, 2, f[0]["failed_tenants"])
 	require.Zero(t, taskCount(t, ctx, admin, a))
 	require.Zero(t, taskCount(t, ctx, admin, b))
+}
+
+func TestDailyNamesTheStageThatLostATenantsTransaction(t *testing.T) {
+	ctx := context.Background()
+	s, admin := jobFixtures(t, ctx)
+	tenant := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
+	requireFailedAt := func(t *testing.T, ctx context.Context, steps []Step, stage string) {
+		t.Helper()
+		got, err := runDaily(t, ctx, s, steps, tenant)
+		require.Error(t, err)
+		failed := withEvent(got, EventTenantFailed)
+		require.Len(t, failed, 1)
+		require.Equal(t, stage, failed[0]["step"])
+		require.Empty(t, withEvent(got, EventTenantDone))
+	}
+
+	t.Run("before the transaction opens", func(t *testing.T) {
+		past, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+		defer cancel()
+		requireFailedAt(t, past, DailySteps, "transaction")
+	})
+	t.Run("while it waits for the tenant's lock", func(t *testing.T) {
+		require.NoError(t, s.InTenantTx(ctx, tenant, func(tx pgx.Tx) error {
+			require.NoError(t, lockTenant(ctx, tx, tenant))
+			short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			defer cancel()
+			requireFailedAt(t, short, DailySteps, "lock")
+			return nil
+		}))
+	})
+	t.Run("in a step that ends the connection", func(t *testing.T) {
+		hangUp := Step{Name: "hang_up", SQL: `SELECT pg_terminate_backend(pg_backend_pid())::int`}
+		requireFailedAt(t, ctx, append(slices.Clone(DailySteps), hangUp), "hang_up")
+		require.Zero(t, taskCount(t, ctx, admin, tenant), "the earlier steps went with the transaction")
+	})
 }
 
 func TestDailyLogsNoSuccessWhenListingFails(t *testing.T) {
@@ -400,13 +445,11 @@ func TestDailyLogsNoSuccessWhenListingFails(t *testing.T) {
 func TestDailyKeepsAnEarlierStepWhenALaterOneFails(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	tenant := plantFleet(t, ctx, admin, "Africa/Johannesburg")
-	var buf bytes.Buffer
-	err := Daily{Store: s, Tenants: given(tenant),
-		Steps: []Step{DailySteps[0], {Name: "evaluate_exceptions", SQL: "SELECT 1/0"}}, Log: logInto(&buf)}.Run(ctx)
+	tenant := plantTenantOwedOneTask(t, ctx, admin, "Africa/Johannesburg")
+	got, err := runDaily(t, ctx, s,
+		[]Step{DailySteps[0], {Name: "evaluate_exceptions", SQL: "SELECT 1/0"}}, tenant)
 	require.Error(t, err)
 	require.Equal(t, 1, taskCount(t, ctx, admin, tenant))
-	got := lines(t, &buf)
 	failed := withEvent(got, EventTenantFailed)
 	require.Len(t, failed, 1)
 	require.Equal(t, "evaluate_exceptions", failed[0]["step"])
@@ -417,7 +460,7 @@ func TestDailyKeepsAnEarlierStepWhenALaterOneFails(t *testing.T) {
 	require.Empty(t, withEvent(got, EventSucceeded))
 }
 
-func TestDailyRaisesExceptionRecords(t *testing.T) {
+func TestDailyRaisesAnExceptionOnceAcrossRuns(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
 	tenant := plantTenant(t, ctx, admin, "Africa/Johannesburg")
@@ -469,20 +512,25 @@ func TestDailyRaisesExceptionRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
-	for _, want := range []int{1, 0} {
-		var buf bytes.Buffer
-		require.NoError(t, Daily{Store: s, Tenants: given(tenant), Steps: DailySteps, Log: logInto(&buf)}.Run(ctx))
-		var created any = "absent"
-		for _, l := range withEvent(lines(t, &buf), EventTenantDone) {
-			if l["step"] == "evaluate_exceptions" {
-				created = l["created"]
+	for _, run := range []struct {
+		name        string
+		wantCreated int
+	}{{"the first run raises it", 1}, {"the second run raises nothing", 0}} {
+		t.Run(run.name, func(t *testing.T) {
+			got, err := runDaily(t, ctx, s, DailySteps, tenant)
+			require.NoError(t, err)
+			var created any = "absent"
+			for _, l := range withEvent(got, EventTenantDone) {
+				if l["step"] == "evaluate_exceptions" {
+					created = l["created"]
+				}
 			}
-		}
-		require.EqualValues(t, want, created)
+			require.EqualValues(t, run.wantCreated, created)
+			var n int
+			require.NoError(t, admin.QueryRow(ctx,
+				`SELECT count(*) FROM app.exception WHERE tenant_id = $1 AND tyre_id = $2 AND state = 'RAISED'`,
+				tenant, tyreID).Scan(&n))
+			require.Equal(t, 1, n)
+		})
 	}
-	var n int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.exception WHERE tenant_id = $1 AND tyre_id = $2 AND state = 'RAISED'`,
-		tenant, tyreID).Scan(&n))
-	require.Equal(t, 1, n)
 }

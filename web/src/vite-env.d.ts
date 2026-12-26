@@ -1,3 +1,7 @@
+interface ViteTypeOptions {
+  strictImportMetaEnv: unknown;
+}
+
 interface ImportMetaEnv {
   readonly VITE_DEV_TENANT_ID?: string;
   readonly VITE_DEV_USER_ID?: string;

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bearerSession } from "../test/bearerSession";
 import { heldPhoto } from "../test/fixtures";
-import { plantSession } from "../test/librarySession";
+import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 
 vi.mock("./oidc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./oidc")>()),
@@ -10,7 +10,7 @@ vi.mock("./oidc", async (importOriginal) => ({
   signOut: vi.fn(),
   renew: vi.fn(),
   signIn: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
 const SIGNED_IN = {
@@ -22,7 +22,7 @@ const SIGNED_IN = {
 
 function signsIn(oidc: typeof import("./oidc")) {
   vi.mocked(oidc.completeSignIn).mockImplementation(() => {
-    plantSession({ accessToken: "at-a", subject: "oid-a" });
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     return Promise.resolve(SIGNED_IN);
   });
 }
@@ -41,7 +41,6 @@ async function fresh() {
 }
 
 beforeEach(() => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
   bearerSession();
   window.history.replaceState(null, "", "/?code=c1&state=s1");
@@ -49,7 +48,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -73,7 +71,6 @@ async function holdEntryStampedFor(
     treads: [9, 9, 9],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -85,7 +82,7 @@ async function holdEntryStampedFor(
     granularityMm: 1,
     deviceId: "d",
     appVersion: "0",
-    totalPositions: 1,
+    rigCells: [draft.cellKey("v1", "p1")],
     submittedAt: "2026-09-30T06:05:00Z",
   });
   await draft.db
@@ -116,24 +113,22 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
     expect(token.lastKnownSubject()).toBeNull();
   });
 
   it("does nothing on a URL that is not a callback", async () => {
     window.history.replaceState(null, "", "/my");
     const { callback, oidc, outbox } = await fresh();
-    const stamps = vi.spyOn(outbox, "heldStamps");
+    const stamps = vi.spyOn(outbox, "heldDriverSubjectsOrNone");
     await expect(callback.completeRedirect()).resolves.toBe("none");
     expect(oidc.completeSignIn).not.toHaveBeenCalled();
     expect(stamps).not.toHaveBeenCalled();
   });
 
-  it("reports a sign-in whose exchange throws at once as not finished, and clears the URL", async () => {
+  it("reports a sign-in whose exchange is refused as not finished, and clears the URL", async () => {
     const { callback, oidc } = await fresh();
-    vi.mocked(oidc.completeSignIn).mockImplementation(() => {
-      throw new DOMException("blocked", "SecurityError");
-    });
+    vi.mocked(oidc.completeSignIn).mockRejectedValue(new DOMException("blocked", "SecurityError"));
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
@@ -143,7 +138,7 @@ describe("completeRedirect", () => {
   it("does nothing under the DEV header path, even on a callback URL", async () => {
     window.localStorage.removeItem("tyre.dev.auth");
     const { callback, oidc, outbox } = await fresh();
-    const stamps = vi.spyOn(outbox, "heldStamps");
+    const stamps = vi.spyOn(outbox, "heldDriverSubjectsOrNone");
     await expect(callback.completeRedirect()).resolves.toBe("none");
     expect(oidc.completeSignIn).not.toHaveBeenCalled();
     expect(stamps).not.toHaveBeenCalled();
@@ -152,14 +147,14 @@ describe("completeRedirect", () => {
   it("reads the held stamps before the exchange, and awaits nothing from the library's store to the subject write", async () => {
     const { callback, oidc, token, outbox } = await fresh();
     const order: string[] = [];
-    vi.spyOn(outbox, "heldStamps").mockImplementation(() => {
+    vi.spyOn(outbox, "heldDriverSubjectsOrNone").mockImplementation(() => {
       order.push("stamps");
       return new Promise((resolve) => setTimeout(() => resolve([]), 0));
     });
     let seen: string | null | undefined;
     vi.mocked(oidc.completeSignIn).mockImplementation(() => {
       order.push("exchange");
-      plantSession({ accessToken: "at-a", subject: "oid-a" });
+      plantSession({ accessToken: "at-a", oid: "oid-a" });
       setTimeout(() => {
         seen = token.lastKnownSubject();
       }, 0);
@@ -186,7 +181,7 @@ describe("completeRedirect", () => {
     const init = vi.mocked(fetch).mock.calls[0][1];
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer at-a");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(token.refused("at-a")).toBe(true);
+    expect(token.recordRefusal("at-a")).toBe(true);
   });
 
   it("undoes a sign-in by anyone else while another driver's work is held, before any API call", async () => {
@@ -200,7 +195,8 @@ describe("completeRedirect", () => {
 
     expect(oidc.signOut).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-    expect(token.lastKnownSubject()).not.toBe("oid-a");
+    expect(token.lastKnownSubject()).toBe("oid-b");
+    expect(window.location.search).toBe("");
     expect(window.sessionStorage.getItem("tyre.auth.other-driver")).toBe("1");
     expect(await outbox.listOutbox()).toHaveLength(1);
   });
@@ -217,7 +213,7 @@ describe("completeRedirect", () => {
     await draft.db.table("photos").clear();
   });
 
-  it("writes the marker before signOut, and treats a rejected signOut as signed out", async () => {
+  it("writes the marker before signOut, and undoes the sign-in when the page outlives the sign-out", async () => {
     const { callback, oidc, token, outbox, draft } = await fresh();
     await holdEntryStampedFor(outbox, draft, "oid-b");
     token.rememberSubject("oid-b");
@@ -225,7 +221,7 @@ describe("completeRedirect", () => {
     let markerAtSignOut: string | null = null;
     vi.mocked(oidc.signOut).mockImplementation(() => {
       markerAtSignOut = window.sessionStorage.getItem("tyre.auth.other-driver");
-      return Promise.reject(new Error("end-session metadata unavailable"));
+      return Promise.resolve();
     });
 
     await expect(callback.completeRedirect()).resolves.toBe("undone");
@@ -291,15 +287,18 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
   });
 
   it("still reports failed when the library's user cannot be removed", async () => {
     const { callback, oidc } = await fresh();
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     vi.mocked(oidc.completeSignIn).mockResolvedValue(SIGNED_IN);
-    vi.mocked(oidc.discardUser).mockImplementation(() => {
-      throw new Error("chunk unavailable");
+    const real = await vi.importActual<typeof import("./oidc")>("./oidc");
+    vi.mocked(oidc.discardUserIfHolding).mockImplementationOnce(real.discardUserIfHolding);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation((key) => {
+      if (key === LIBRARY_USER_KEY) throw new DOMException("blocked", "SecurityError");
     });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");
@@ -307,6 +306,7 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
+    expect(remove).toHaveBeenCalledWith(LIBRARY_USER_KEY);
   });
 
   it("fails the same way when only the last-known subject cannot be written", async () => {
@@ -321,8 +321,8 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
   });
 });
 

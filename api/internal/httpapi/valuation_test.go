@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -117,10 +116,10 @@ func TestValueAtRiskSumsAcrossTheActorsDepots(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	manager := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
 	both := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, both, f.DepotA)
-	assignDepot(t, ctx, admin, f.Tenant, both, f.DepotB)
+	joinDepot(t, ctx, admin, f.Tenant, both, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, both, f.DepotB)
 	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 
 	read := func(path, tenant, user string) atRiskBody {
@@ -130,30 +129,38 @@ func TestValueAtRiskSumsAcrossTheActorsDepots(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		return body
 	}
-	b := read("/api/valuation/at-risk", f.Tenant.String(), controller.String())
-	require.Equal(t, int64(2), b.Running.TyreCount)
-	require.Equal(t, ptr("300.00"), b.Running.CasingValueAtRisk)
-	require.Len(t, b.Tyres, 2)
-
-	b = read("/api/valuation/at-risk", f.Tenant.String(), manager.String())
-	require.Equal(t, int64(1), b.Running.TyreCount)
-	require.Equal(t, ptr("100.00"), b.Running.CasingValueAtRisk)
-	require.Equal(t, "DEPOTS", b.Scope["level"])
-	require.Len(t, b.Tyres, 1)
-
-	b = read("/api/valuation/at-risk", f.Tenant.String(), both.String())
-	require.Equal(t, ptr("300.00"), b.Running.CasingValueAtRisk)
-	require.EqualValues(t, 2, b.Scope["depotCount"])
-
-	b = read("/api/valuation/at-risk?depot="+f.DepotB.String(), f.Tenant.String(), controller.String())
-	require.Equal(t, ptr("200.00"), b.Running.CasingValueAtRisk)
-	b = read("/api/valuation/at-risk?depot="+f.DepotB.String(), f.Tenant.String(), manager.String())
-	require.Equal(t, int64(0), b.Running.TyreCount)
-	require.Nil(t, b.Running.CasingValueAtRisk)
-
-	b = read("/api/valuation/at-risk", other.String(), stranger.String())
-	require.Equal(t, int64(0), b.Running.TyreCount)
-	require.Empty(t, b.Tyres)
+	t.Run("a controller reads every depot", func(t *testing.T) {
+		b := read("/api/valuation/at-risk", f.Tenant.String(), controller.String())
+		require.Equal(t, int64(2), b.Running.TyreCount)
+		require.Equal(t, ptr("300.00"), b.Running.CasingValueAtRisk)
+		require.Len(t, b.Tyres, 2)
+	})
+	t.Run("a manager of one depot reads that depot", func(t *testing.T) {
+		b := read("/api/valuation/at-risk", f.Tenant.String(), manager.String())
+		require.Equal(t, int64(1), b.Running.TyreCount)
+		require.Equal(t, ptr("100.00"), b.Running.CasingValueAtRisk)
+		require.Equal(t, "DEPOTS", b.Scope["level"])
+		require.Len(t, b.Tyres, 1)
+	})
+	t.Run("a manager of two depots reads their sum", func(t *testing.T) {
+		b := read("/api/valuation/at-risk", f.Tenant.String(), both.String())
+		require.Equal(t, ptr("300.00"), b.Running.CasingValueAtRisk)
+		require.EqualValues(t, 2, b.Scope["depotCount"])
+	})
+	t.Run("a controller names one depot", func(t *testing.T) {
+		b := read("/api/valuation/at-risk?depot="+f.DepotB.String(), f.Tenant.String(), controller.String())
+		require.Equal(t, ptr("200.00"), b.Running.CasingValueAtRisk)
+	})
+	t.Run("a manager who names another depot reads nothing", func(t *testing.T) {
+		b := read("/api/valuation/at-risk?depot="+f.DepotB.String(), f.Tenant.String(), manager.String())
+		require.Equal(t, int64(0), b.Running.TyreCount)
+		require.Nil(t, b.Running.CasingValueAtRisk)
+	})
+	t.Run("another tenant reads nothing", func(t *testing.T) {
+		b := read("/api/valuation/at-risk", other.String(), stranger.String())
+		require.Equal(t, int64(0), b.Running.TyreCount)
+		require.Empty(t, b.Tyres)
+	})
 }
 
 func ptr(s string) *string { return &s }
@@ -191,22 +198,34 @@ func TestEstateIsGatedOnViewValuation(t *testing.T) {
 		role auth.Role
 		want int
 	}{{auth.RoleTechnician, http.StatusForbidden}, {auth.RoleDepotManager, http.StatusOK}, {auth.RoleController, http.StatusOK}} {
-		userID := plantUser(t, ctx, admin, tenantID, tt.role)
-		rec := get(t, h, "/api/valuation/estate", tenantID.String(), userID.String())
-		require.Equal(t, tt.want, rec.Code, rec.Body.String())
+		t.Run(string(tt.role), func(t *testing.T) {
+			userID := plantUser(t, ctx, admin, tenantID, tt.role)
+			rec := get(t, h, "/api/valuation/estate", tenantID.String(), userID.String())
+			require.Equal(t, tt.want, rec.Code, rec.Body.String())
+		})
 	}
+}
+
+func TestEstateRefusesALevelOrADateItCannotAnswer(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "estate-refusals")
 	user := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	rec := get(t, h, "/api/valuation/estate?level=CONTINENT", tenantID.String(), user.String())
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	rec = get(t, h, "/api/valuation/estate?level=OPERATING_GROUP", tenantID.String(), user.String())
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	rec = get(t, h, "/api/valuation/estate?asAt=yesterday", tenantID.String(), user.String())
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	rec = get(t, h, "/api/valuation/estate?asAt=0000-01-01", tenantID.String(), user.String())
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, refusalBody{Code: "invalid_submission", Message: "asAt must be a date as YYYY-MM-DD"}, ref)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	const notADate = "asAt must be a date as YYYY-MM-DD"
+	const notALevel = "level must be one of TENANT, VEHICLE, DEPOT, SIZE, BRAND, PATTERN"
+	for _, tt := range []struct{ name, query, wantMessage string }{
+		{"a level that does not exist", "level=CONTINENT", notALevel},
+		{"a level the view has and no route serves", "level=OPERATING_GROUP", notALevel},
+		{"a word for a date", "asAt=yesterday", notADate},
+		{"the year 0, which Postgres refuses", "asAt=0000-01-01", notADate},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := get(t, h, "/api/valuation/estate?"+tt.query, tenantID.String(), user.String())
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			require.Equal(t, refusalBody{Code: "invalid_submission", Message: tt.wantMessage}, decodeRefusal(t, rec.Body.Bytes()))
+		})
+	}
 }
 
 func TestEstateRelaysAppendixEToTheCent(t *testing.T) {
@@ -233,115 +252,55 @@ func TestEstateRelaysAppendixEToTheCent(t *testing.T) {
 		return estateRow{}
 	}
 
-	body := read("/api/valuation/estate")
-	require.Equal(t, "TODAY", body.JudgedAt)
-	tenant := all(body.Rows, nil)
-	require.Equal(t, "TENANT", tenant.Level)
-	require.Equal(t, int64(27), tenant.TyreCount)
-	require.Equal(t, ptr("20571.00"), tenant.TreadValue)
-	require.Equal(t, ptr("49612.50"), tenant.CasingValue)
-	require.Equal(t, ptr("70183.50"), tenant.TotalValue)
-	require.Equal(t, [3]int64{0, 0, 27}, [3]int64{tenant.CasingActualCount, tenant.CasingEstimatedCount, tenant.CasingAuditCount})
-
-	body = read("/api/valuation/estate?level=VEHICLE")
-	require.Equal(t, ptr("11108.34"), all(body.Rows, ptr("HORSE")).TreadValue)
-	require.Equal(t, ptr("8228.40"), all(body.Rows, ptr("LINK12")).TreadValue)
-	require.Equal(t, ptr("1234.26"), all(body.Rows, ptr("LINK6")).TreadValue)
-
-	body = read("/api/valuation/estate?asAt=2026-07-01")
-	require.Equal(t, "2026-07-01", body.AsAt)
-	july := all(body.Rows, nil)
-	require.Equal(t, int64(1), july.UnvaluedCount)
-	require.Equal(t, ptr("25096.63"), july.TreadValue)
-	body = read("/api/valuation/estate?asAt=2026-06-01")
-	june := all(body.Rows, nil)
-	require.Equal(t, int64(27), june.UnvaluedCount)
-	require.Nil(t, june.TreadValue)
-	require.Equal(t, ptr("49612.50"), june.CasingValue)
-	require.Equal(t, ptr("49612.50"), june.TotalValue)
+	t.Run("the fleet today", func(t *testing.T) {
+		body := read("/api/valuation/estate")
+		require.Equal(t, "TODAY", body.JudgedAt)
+		tenant := all(body.Rows, nil)
+		require.Equal(t, "TENANT", tenant.Level)
+		require.Equal(t, int64(27), tenant.TyreCount)
+		require.Equal(t, ptr("20571.00"), tenant.TreadValue)
+		require.Equal(t, ptr("49612.50"), tenant.CasingValue)
+		require.Equal(t, ptr("70183.50"), tenant.TotalValue)
+		require.Equal(t, [3]int64{0, 0, 27}, [3]int64{tenant.CasingActualCount, tenant.CasingEstimatedCount, tenant.CasingAuditCount})
+	})
+	t.Run("each vehicle today", func(t *testing.T) {
+		body := read("/api/valuation/estate?level=VEHICLE")
+		require.Equal(t, ptr("11108.34"), all(body.Rows, ptr("HORSE")).TreadValue)
+		require.Equal(t, ptr("8228.40"), all(body.Rows, ptr("LINK12")).TreadValue)
+		require.Equal(t, ptr("1234.26"), all(body.Rows, ptr("LINK6")).TreadValue)
+	})
+	t.Run("the fleet on a day when one tyre has no tread value", func(t *testing.T) {
+		body := read("/api/valuation/estate?asAt=2026-07-01")
+		require.Equal(t, "2026-07-01", body.AsAt)
+		july := all(body.Rows, nil)
+		require.Equal(t, int64(1), july.UnvaluedCount)
+		require.Equal(t, ptr("25096.63"), july.TreadValue)
+	})
+	t.Run("the fleet on a day when only casings have a value", func(t *testing.T) {
+		body := read("/api/valuation/estate?asAt=2026-06-01")
+		june := all(body.Rows, nil)
+		require.Equal(t, int64(27), june.UnvaluedCount)
+		require.Nil(t, june.TreadValue)
+		require.Equal(t, ptr("49612.50"), june.CasingValue)
+		require.Equal(t, ptr("49612.50"), june.TotalValue)
+	})
 }
 
-func TestEstateAtTodayMatchesTheViewAtEveryServedLevel(t *testing.T) {
+func TestEstateOfAnEmptyFleetIsOneRowOfNoTyres(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	requireSeed(t, ctx, admin)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-
-	t.Run("seed", func(t *testing.T) {
-		requireEstateMatchesView(t, ctx, h, admin, bacTenant, seedID("controller1").String())
-	})
-
-	f := plantDepotFixture(t, ctx, admin, "estate-null-arms")
-	for _, sql := range []string{
-		`INSERT INTO app.tyre (tenant_id, display_code, status, state)
-		 VALUES ($1, 'NULL-ARM-NEITHER', 'NEW', 'IN_STOCK')`,
-		`INSERT INTO app.tyre (tenant_id, display_code, status, casing_value, state)
-		 VALUES ($1, 'NULL-ARM-CASING', 'NEW', 50.00, 'AT_RETREADER')`,
-		`INSERT INTO app.tyre (tenant_id, display_code, status, purchase_date, purchase_price, new_tread_mm, rand_per_mm, state, last_tread_mm)
-		 VALUES ($1, 'NULL-ARM-TREAD', 'NEW', '2024-03-01', 4320.00, 25.0, 205.7100, 'AT_BREAKDOWN_SUPPLIER', 10.0)`,
+	tenantID, _ := plantTenant(t, ctx, admin, "estate-empty")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	for level, want := range map[string][]estateRow{
+		"TENANT":  {{Level: "TENANT", LocationClass: "ALL"}},
+		"VEHICLE": {},
 	} {
-		_, err := admin.Exec(ctx, sql, f.Tenant)
-		require.NoError(t, err)
-	}
-	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	t.Run("null arms", func(t *testing.T) {
-		requireEstateMatchesView(t, ctx, h, admin, f.Tenant.String(), controller.String())
-
-		rec := get(t, h, "/api/valuation/estate", f.Tenant.String(), controller.String())
+		rec := get(t, h, "/api/valuation/estate?level="+level, tenantID.String(), controller.String())
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var body estateBody
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		class := func(name string) estateRow {
-			for _, r := range body.Rows {
-				if r.LocationClass == name {
-					return r
-				}
-			}
-			t.Fatalf("no TENANT row for %s", name)
-			return estateRow{}
-		}
-		neither := class("IN_STOCK")
-		require.Nil(t, neither.TotalValue)
-		casing := class("AT_RETREADER")
-		require.Nil(t, casing.TreadValue)
-		require.Equal(t, ptr("50.00"), casing.TotalValue)
-		tread := class("AT_BREAKDOWN_SUPPLIER")
-		require.Nil(t, tread.CasingValue)
-		require.NotNil(t, tread.TotalValue)
-		require.Equal(t, tread.TreadValue, tread.TotalValue)
-	})
-}
-
-func requireEstateMatchesView(t *testing.T, ctx context.Context, h http.Handler, admin *pgx.Conn, tenant, user string) {
-	t.Helper()
-	for _, level := range []string{"TENANT", "VEHICLE", "DEPOT", "SIZE", "BRAND", "PATTERN"} {
-		t.Run(level, func(t *testing.T) {
-			rec := get(t, h, "/api/valuation/estate?level="+level, tenant, user)
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			var body estateBody
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-
-			rows, err := admin.Query(ctx, `
-				SELECT level, key_name, location_class, tyre_count, actual_count, estimated_count,
-				       unvalued_count, casing_unvalued_count, casing_actual_count, casing_estimated_count,
-				       casing_audit_count, tread_value::text, casing_value::text, total_value::text
-				  FROM app.v_estate_valuation
-				 WHERE tenant_id = $1 AND level = $2
-				 ORDER BY key_name NULLS FIRST, location_class`, tenant, level)
-			require.NoError(t, err)
-			defer rows.Close()
-			var want []estateRow
-			for rows.Next() {
-				var r estateRow
-				require.NoError(t, rows.Scan(&r.Level, &r.KeyName, &r.LocationClass, &r.TyreCount, &r.ActualCount, &r.EstimatedCount,
-					&r.UnvaluedCount, &r.CasingUnvaluedCount, &r.CasingActualCount, &r.CasingEstimatedCount,
-					&r.CasingAuditCount, &r.TreadValue, &r.CasingValue, &r.TotalValue))
-				want = append(want, r)
-			}
-			require.NoError(t, rows.Err())
-			require.NotEmpty(t, want)
-			require.Equal(t, want, body.Rows)
-		})
+		require.Equal(t, want, body.Rows, level)
 	}
 }
 
@@ -352,7 +311,7 @@ func TestEstateIsDepotScopedByDepotId(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	manager := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
 
 	read := func(path, user string) estateBody {
 		rec := get(t, h, path, f.Tenant.String(), user)

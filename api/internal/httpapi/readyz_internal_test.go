@@ -5,12 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 type testClock struct {
@@ -101,40 +103,36 @@ func waitFor(t *testing.T, ch <-chan struct{}, what string) {
 	}
 }
 
-func concurrentReadyz(t *testing.T, p *countingPinger, n int) []*httptest.ResponseRecorder {
+func concurrentReadyz(t *testing.T, result func(int32) error, check func(p *countingPinger, recs []*httptest.ResponseRecorder)) {
 	t.Helper()
-	clock := &testClock{t: time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)}
-	probe := newReadinessProbe(p, clock.Now)
-	joined := make(chan struct{}, n)
-	probe.onJoin = func() { joined <- struct{}{} }
-	h := readyz(probe, "abc1234", "", nil)
-
-	recs := make([]*httptest.ResponseRecorder, n)
-	var wg sync.WaitGroup
-	for i := range n {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			recs[i] = serveReadyz(context.Background(), h)
-		}()
-	}
-	waitFor(t, p.entered, "the first ping")
-	for range n - 1 {
-		waitFor(t, joined, "a request to join the flight")
-	}
-	req.EqualValues(t, 1, p.calls.Load(), "requests that found a ping in flight must wait for it, not start their own")
-	close(p.release)
-	wg.Wait()
-	return recs
+	synctest.Test(t, func(t *testing.T) {
+		p := newCountingPinger(result)
+		h := readyz(newReadinessProbe(p, time.Now), "abc1234", "", nil)
+		recs := make([]*httptest.ResponseRecorder, 20)
+		var wg sync.WaitGroup
+		for i := range recs {
+			wg.Go(func() { recs[i] = serveReadyz(context.Background(), h) })
+		}
+		synctest.Wait()
+		pingsInFlight, answeredEarly := p.calls.Load(), slices.Clone(recs)
+		close(p.release)
+		wg.Wait()
+		require.EqualValues(t, 1, pingsInFlight, "requests that found a ping in flight must wait for it, not start their own")
+		for _, rec := range answeredEarly {
+			require.Nil(t, rec, "no request may answer before the ping does")
+		}
+		check(p, recs)
+	})
 }
 
 func TestReadyzOnePingForConcurrentRequests(t *testing.T) {
-	p := newCountingPinger(alwaysReady)
-	for _, rec := range concurrentReadyz(t, p, 20) {
-		req.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	}
-	req.EqualValues(t, 1, p.calls.Load())
-	req.EqualValues(t, 1, p.reads.Load(), "the schema read rides the one flight")
+	concurrentReadyz(t, alwaysReady, func(p *countingPinger, recs []*httptest.ResponseRecorder) {
+		for _, rec := range recs {
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		}
+		require.EqualValues(t, 1, p.calls.Load())
+		require.EqualValues(t, 1, p.reads.Load(), "the schema read rides the one flight")
+	})
 }
 
 func TestReadyzPingsAgainAfterTheBound(t *testing.T) {
@@ -144,29 +142,30 @@ func TestReadyzPingsAgainAfterTheBound(t *testing.T) {
 	clock := &testClock{t: t0}
 	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "", nil)
 
-	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
-	req.EqualValues(t, 1, p.calls.Load())
-	req.EqualValues(t, 1, p.reads.Load())
+	require.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
+	require.EqualValues(t, 1, p.calls.Load())
+	require.EqualValues(t, 1, p.reads.Load())
 
-	clock.Set(t0.Add(readyFor - time.Millisecond))
-	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
-	req.EqualValues(t, 1, p.calls.Load(), "a result younger than readyFor stands")
-	req.EqualValues(t, 1, p.reads.Load(), "a schema read younger than readyFor stands")
+	clock.Set(t0.Add(readyCacheTTL - time.Millisecond))
+	require.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
+	require.EqualValues(t, 1, p.calls.Load(), "a result younger than readyCacheTTL stands")
+	require.EqualValues(t, 1, p.reads.Load(), "a schema read younger than readyCacheTTL stands")
 
-	clock.Set(t0.Add(readyFor))
-	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
-	req.EqualValues(t, 2, p.calls.Load(), "a result readyFor old is stale")
-	req.EqualValues(t, 2, p.reads.Load(), "the schema is read again with the ping")
+	clock.Set(t0.Add(readyCacheTTL))
+	require.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
+	require.EqualValues(t, 2, p.calls.Load(), "a result readyCacheTTL old is stale")
+	require.EqualValues(t, 2, p.reads.Load(), "the schema is read again with the ping")
 }
 
 func TestReadyzFailureReachesEveryWaiter(t *testing.T) {
-	p := newCountingPinger(func(int32) error { return errDatabaseGone })
-	for _, rec := range concurrentReadyz(t, p, 20) {
-		req.Equal(t, http.StatusServiceUnavailable, rec.Code)
-		req.JSONEq(t, `{"status":"unready","sha":"abc1234","revision":"","schemaVersion":null,"schemaDirty":null,"schemaHead":null}`, rec.Body.String())
-	}
-	req.EqualValues(t, 1, p.calls.Load())
-	req.EqualValues(t, 0, p.reads.Load(), "a failed ping reads no schema")
+	concurrentReadyz(t, func(int32) error { return errDatabaseGone }, func(p *countingPinger, recs []*httptest.ResponseRecorder) {
+		for _, rec := range recs {
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+			require.JSONEq(t, `{"status":"unready","sha":"abc1234","revision":"","schemaVersion":null,"schemaDirty":null,"schemaHead":null}`, rec.Body.String())
+		}
+		require.EqualValues(t, 1, p.calls.Load())
+		require.EqualValues(t, 0, p.reads.Load(), "a failed ping reads no schema")
+	})
 }
 
 func TestReadyzRecoveryShowsWithinTheBound(t *testing.T) {
@@ -181,9 +180,9 @@ func TestReadyzRecoveryShowsWithinTheBound(t *testing.T) {
 	clock := &testClock{t: t0}
 	h := readyz(newReadinessProbe(p, clock.Now), "abc1234", "", nil)
 
-	req.Equal(t, http.StatusServiceUnavailable, serveReadyz(context.Background(), h).Code)
-	clock.Set(t0.Add(readyFor))
-	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code, "a failure is cached for the same bound as a success, no longer")
+	require.Equal(t, http.StatusServiceUnavailable, serveReadyz(context.Background(), h).Code)
+	clock.Set(t0.Add(readyCacheTTL))
+	require.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code, "a failure is cached for the same bound as a success, no longer")
 }
 
 func TestReadyzPingOutlivesTheFirstCaller(t *testing.T) {
@@ -198,24 +197,24 @@ func TestReadyzPingOutlivesTheFirstCaller(t *testing.T) {
 	cancelA()
 	select {
 	case code := <-answerA:
-		req.Equal(t, http.StatusServiceUnavailable, code, "a caller whose context ends answers unready")
+		require.Equal(t, http.StatusServiceUnavailable, code, "a caller whose context ends answers unready")
 	case <-time.After(5 * time.Second):
 		t.Fatal("a cancelled caller kept waiting on the ping")
 	}
 
 	pingCtx := p.captured()
-	req.NoError(t, pingCtx.Err(), "the first caller's cancellation must not reach the shared ping")
+	require.NoError(t, pingCtx.Err(), "the first caller's cancellation must not reach the shared ping")
 	deadline, ok := pingCtx.Deadline()
-	req.True(t, ok, "the shared ping keeps its own budget")
-	req.LessOrEqual(t, time.Until(deadline), readyTimeout)
+	require.True(t, ok, "the shared ping keeps its own budget")
+	require.LessOrEqual(t, time.Until(deadline), readyTimeout)
 
 	close(p.release)
-	req.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
-	req.EqualValues(t, 1, p.calls.Load())
-	req.Same(t, pingCtx, p.capturedRead(), "the schema read shares the ping's budget, not a caller's")
+	require.Equal(t, http.StatusOK, serveReadyz(context.Background(), h).Code)
+	require.EqualValues(t, 1, p.calls.Load())
+	require.Same(t, pingCtx, p.capturedRead(), "the schema read shares the ping's budget, not a caller's")
 }
 
-func TestReadyzReportsTheSchema(t *testing.T) {
+func TestReadyzAnswersByThePingAndReportsTheSchema(t *testing.T) {
 	head := int64(74)
 	cases := []struct {
 		name     string
@@ -226,19 +225,19 @@ func TestReadyzReportsTheSchema(t *testing.T) {
 		wantBody string
 		wantRead int32
 	}{
-		{"at head and clean", nil, func() (int64, bool, error) { return 74, false, nil }, &head, http.StatusOK,
+		{"ready at the head and clean", nil, func() (int64, bool, error) { return 74, false, nil }, &head, http.StatusOK,
 			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":74,"schemaDirty":false,"schemaHead":74}`, 1},
-		{"behind", nil, func() (int64, bool, error) { return 73, false, nil }, &head, http.StatusOK,
+		{"ready though behind the head", nil, func() (int64, bool, error) { return 73, false, nil }, &head, http.StatusOK,
 			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":73,"schemaDirty":false,"schemaHead":74}`, 1},
-		{"dirty", nil, func() (int64, bool, error) { return 74, true, nil }, &head, http.StatusOK,
+		{"ready though dirty", nil, func() (int64, bool, error) { return 74, true, nil }, &head, http.StatusOK,
 			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":74,"schemaDirty":true,"schemaHead":74}`, 1},
-		{"the read fails", nil, func() (int64, bool, error) {
+		{"ready though the schema cannot be read", nil, func() (int64, bool, error) {
 			return 0, false, errors.New("permission denied for table schema_migrations")
 		}, &head, http.StatusOK,
 			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":null,"schemaDirty":null,"schemaHead":74}`, 1},
-		{"no head", nil, func() (int64, bool, error) { return 74, false, nil }, nil, http.StatusOK,
+		{"ready with no expected head", nil, func() (int64, bool, error) { return 74, false, nil }, nil, http.StatusOK,
 			`{"status":"ready","sha":"abc1234","revision":"","schemaVersion":74,"schemaDirty":false,"schemaHead":null}`, 1},
-		{"the ping fails", errDatabaseGone, func() (int64, bool, error) { return 74, false, nil }, &head, http.StatusServiceUnavailable,
+		{"unready when the ping fails", errDatabaseGone, func() (int64, bool, error) { return 74, false, nil }, &head, http.StatusServiceUnavailable,
 			`{"status":"unready","sha":"abc1234","revision":"","schemaVersion":null,"schemaDirty":null,"schemaHead":74}`, 0},
 	}
 	for _, tc := range cases {
@@ -248,10 +247,10 @@ func TestReadyzReportsTheSchema(t *testing.T) {
 			close(p.release)
 			clock := &testClock{t: time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)}
 			rec := serveReadyz(context.Background(), readyz(newReadinessProbe(p, clock.Now), "abc1234", "", tc.head))
-			req.Equal(t, tc.wantCode, rec.Code, rec.Body.String())
-			req.JSONEq(t, tc.wantBody, rec.Body.String())
-			req.NotContains(t, rec.Body.String(), "permission")
-			req.EqualValues(t, tc.wantRead, p.reads.Load())
+			require.Equal(t, tc.wantCode, rec.Code, rec.Body.String())
+			require.JSONEq(t, tc.wantBody, rec.Body.String())
+			require.NotContains(t, rec.Body.String(), "permission")
+			require.EqualValues(t, tc.wantRead, p.reads.Load())
 		})
 	}
 }

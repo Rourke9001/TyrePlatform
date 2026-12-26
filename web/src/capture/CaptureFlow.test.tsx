@@ -1,23 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { focusManager, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import Dexie from "dexie";
 
 import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router";
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
+import { DriverHome } from "../driver/DriverHome";
 import { myTasksQuery, type MyTask } from "../driver/driver.data";
 import {
   captureContext,
+  heldInspection,
   heldPhoto,
   renderWithActor,
   respond,
   stubObjectUrls,
   testQueryClient,
 } from "../test/fixtures";
+import { dashboardRefreshKeys } from "../fleet/unit/queryKeys";
 import { markSpareAbsent, savePosition } from "../test/draftStore";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
+import { Chrome } from "../shell/Chrome";
 import { RouteTitle } from "../shell/RouteTitle";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
@@ -25,16 +29,30 @@ import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
 import { CaptureRoute } from "../routes";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
-import { captureContextQuery } from "./captureContext";
-import { clearDraft, db, loadDraft, startDraft, type Draft, type DraftPosition } from "./draft";
-import { listOutbox } from "./outbox";
+import { captureContextKey } from "./captureContext";
+import {
+  cellKey,
+  clearDraft,
+  db,
+  loadDraft,
+  startDraft,
+  type Draft,
+  type DraftPosition,
+} from "./draft";
+import { PRESSURE_FINISH_DELAY_MS } from "./keypadHolds";
+import { flushOutbox, listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
 
 const DRIVER = "oid-driver-1";
+const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
+const sandboxTheme = { branding, theme: deriveBrandTheme(branding.primaryColor) };
 
-function renderFlow() {
-  return renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+function renderFlow(options: Parameters<typeof renderWithActor>[1] = {}) {
+  return renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    withRouter: true,
+    ...options,
+  });
 }
 
 const context: CaptureContext = captureContext();
@@ -281,7 +299,6 @@ describe("CaptureFlow", () => {
       nextAttemptAt: 0,
       lastStatus: null,
       lastCode: null,
-      lastError: null,
     });
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
@@ -323,7 +340,7 @@ describe("CaptureFlow", () => {
     expect(await db.table("outbox").count()).toBe(1);
   });
 
-  it("resumes an in-progress inspection after a remount", async () => {
+  it("keeps the entered treads when an in-progress inspection is remounted", async () => {
     const user = newUser();
     stubApi();
     const { unmount } = renderFlow();
@@ -369,7 +386,7 @@ describe("CaptureFlow", () => {
       const user = newUser();
       stubApi(201, served);
       const client = testQueryClient();
-      const mount = () => renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+      const mount = () => renderFlow({ client });
 
       const first = mount();
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
@@ -432,7 +449,9 @@ describe("CaptureFlow", () => {
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
     await user.click(await screen.findByRole("button", { name: /^Position 2,/ }));
     await user.click(screen.getByRole("button", { name: "9" }));
-    await waitFor(async () => expect((await loadDraft())?.positions["v1:p2"]?.treads[0]).toBe(9));
+    await waitFor(async () =>
+      expect((await loadDraft())?.positions[cellKey("v1", "p2")]?.treads[0]).toBe(9),
+    );
     unmount();
 
     renderFlow();
@@ -461,7 +480,7 @@ describe("CaptureFlow", () => {
     expect(await screen.findByRole("region", { name: "Position 2" })).toBeInTheDocument();
   });
 
-  it("keeps the review's comment and defect report through a tyre opened from its row", async () => {
+  it("keeps the review's comment and defect report when the driver leaves the review, and sends them", async () => {
     const user = newUser();
     stubObjectUrls();
     const api = stubApi(201, [twoPositions]);
@@ -560,48 +579,32 @@ describe("CaptureFlow", () => {
     const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
     const body = JSON.parse(String(posted?.body)) as {
       completeness_pct: number;
-      combination_id: string | null;
-      observed_member_vehicle_ids: string[];
       readings: unknown[];
     };
     expect(body.readings).toHaveLength(1);
     expect(body.completeness_pct).toBe(33);
+  });
+
+  it("sends the rig the driver confirmed, motive unit included", async () => {
+    const user = newUser();
+    const api = stubApi(201, [rigMotive, trailer]);
+    renderFlow();
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
+    const body = JSON.parse(String(posted?.body)) as {
+      combination_id: string | null;
+      observed_member_vehicle_ids: string[];
+    };
     expect(body.combination_id).toBe("c1");
     expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
   });
-
-  it.each([
-    { served: "the draft's rig", motive: rigMotive },
-    { served: "no rig", motive: { ...rigMotive, combination: null } },
-  ])(
-    "walks and submits the draft's own unit when its list left it out, $served",
-    async ({ motive }) => {
-      const user = newUser();
-      const api = stubApi(201, [motive, trailer]);
-      await startDraft({
-        driverSubject: DRIVER,
-        vehicleId: "v1",
-        taskId: null,
-        startedAt: "2026-10-22T06:00:00.000Z",
-        fleetNumber: "BAC039SP",
-        combinationId: "c1",
-        observedMemberVehicleIds: ["v2"],
-      });
-      renderFlow();
-
-      expect(await screen.findByRole("heading", { name: /done$/ })).toHaveTextContent(
-        "0 of 3 done",
-      );
-      expect(screen.getByRole("button", { name: /^Position 1, BAC039SP,/ })).toBeInTheDocument();
-      await capturePosition(user);
-      await user.click(screen.getByRole("button", { name: /review and submit/i }));
-      await user.click(screen.getByRole("button", { name: /submit inspection/i }));
-      expect(await screen.findByText("Inspection sent")).toBeInTheDocument();
-      const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
-      const body = JSON.parse(String(posted?.body)) as { observed_member_vehicle_ids: string[] };
-      expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
-    },
-  );
 
   it("opens the next outstanding position on the next unit rather than stepping over it", async () => {
     const user = newUser();
@@ -660,10 +663,12 @@ describe("CaptureFlow", () => {
     stubApi(201);
     const blocked = vi.spyOn(db.drafts, "get").mockRejectedValue(new Error("storage blocked"));
     renderFlow();
-    await screen.findByRole("alert");
+    const alert = await screen.findByRole("alert");
+    const recheck = screen.getByRole("button", { name: /recheck storage/i });
+    expect(alert).not.toContainElement(recheck);
 
     blocked.mockRestore();
-    await user.click(screen.getByRole("button", { name: /recheck storage/i }));
+    await user.click(recheck);
 
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled(),
@@ -671,7 +676,7 @@ describe("CaptureFlow", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("says so again when a retry finds the device still refusing", async () => {
+  it("reads storage again on a retry, and keeps the refusal when the device still blocks it", async () => {
     const user = newUser();
     stubApi(201);
     const blocked = vi.spyOn(db.drafts, "get").mockRejectedValue(new Error("storage blocked"));
@@ -696,6 +701,36 @@ describe("CaptureFlow", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/cannot be started/i);
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeDisabled();
+  });
+
+  it("writes the odometer with the inspection, so no later failure can part them", async () => {
+    const user = newUser();
+    stubApi(201);
+    const put = db.drafts.put.bind(db.drafts);
+    vi.spyOn(db.drafts, "put")
+      .mockImplementationOnce(put)
+      .mockRejectedValue(new Error("storage blocked"));
+    renderFlow();
+
+    for (const digit of "412200") {
+      await user.click(await screen.findByRole("button", { name: digit }));
+    }
+    await user.click(screen.getByRole("button", { name: /start inspection/i }));
+
+    expect(await screen.findByRole("heading", { name: "0 of 1 done" })).toBeInTheDocument();
+    expect((await loadDraft())?.odometerKm).toBe(412200);
+  }, 15000);
+
+  it("leaves no inspection behind when the write at Start fails", async () => {
+    const user = newUser();
+    stubApi(201);
+    vi.spyOn(db.drafts, "put").mockRejectedValueOnce(new Error("storage blocked"));
+    renderFlow();
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/cannot be started/i);
+    expect(await loadDraft()).toBeUndefined();
   });
 
   it("names each retry by what it retries when storage and the context fetch both fail", async () => {
@@ -872,7 +907,7 @@ describe("CaptureFlow", () => {
     await user.click(screen.getByLabelText("Tread reading 1 of 3"));
     await user.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(async () =>
-      expect((await loadDraft())?.positions["v1:s1"]?.tyreDiffers).toBe(true),
+      expect((await loadDraft())?.positions[cellKey("v1", "s1")]?.tyreDiffers).toBe(true),
     );
     expect((await loadDraft())?.absentSpares).toEqual([{ vehicleId: "v1", positionId: "s1" }]);
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
@@ -944,19 +979,24 @@ describe("sign-in inside capture", () => {
   });
 });
 
-describe("a vehicle that does not load", () => {
-  const json = (status: number, body: unknown) =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { "Content-Type": "application/json" },
-    });
+const SETTING_MISSING =
+  "Your fleet is missing a setting that inspections need. Ask your fleet office to call support.";
+const NO_SUCH_STEP =
+  "This app cannot enter treads in the step your fleet has set. Ask your fleet office to change it.";
 
-  function answer(status: number, code: string, motive?: CaptureContext) {
+describe("a vehicle that does not load", () => {
+  const failEveryRead = (status: number, code: string) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(respond(status, { code, message: "x" }))),
+    );
+
+  function failMemberReads(status: number, code: string) {
     const fetch = vi.fn((url: string) =>
       Promise.resolve(
-        motive !== undefined && url.split("?")[0].endsWith("/v1")
-          ? json(200, motive)
-          : json(status, { code, message: "x" }),
+        url.split("?")[0].endsWith("/v1")
+          ? respond(200, rigMotive)
+          : respond(status, { code, message: "x" }),
       ),
     );
     vi.stubGlobal("fetch", fetch);
@@ -971,7 +1011,7 @@ describe("a vehicle that does not load", () => {
     ["tenant_inactive", "This company's account is not active. Contact your fleet office."],
     ["not_provisioned", "Ask your fleet office to set up your account."],
   ])("says why a 403 %s refuses it, with nothing to reload", async (code, sentence) => {
-    answer(403, code);
+    failEveryRead(403, code);
     renderFlow();
 
     expect((await screen.findByRole("alert")).textContent).toBe(sentence);
@@ -980,8 +1020,42 @@ describe("a vehicle that does not load", () => {
     expect(screen.getByRole("link", { name: "My inspections" })).toHaveAttribute("href", "/my");
   });
 
+  it("offers no Start on a tread step the keypad does not have", async () => {
+    const fetch = vi.fn(() =>
+      Promise.resolve(
+        respond(200, { ...context, config: { ...context.config, treadGranularityMm: 0.25 } }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    renderFlow();
+
+    expect(await screen.findByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe(NO_SUCH_STEP);
+  });
+
+  it("says a setting is missing, not to find signal, when the fleet has no value for one", async () => {
+    failEveryRead(422, "TY005");
+    renderFlow();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(SETTING_MISSING);
+    expect(screen.getByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
+  });
+
+  it("says the same for a rig member's missing setting", async () => {
+    failMemberReads(422, "TY005");
+    renderFlow();
+
+    await newUser().click(await screen.findByRole("button", { name: /start inspection/i }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `${SETTING_MISSING} Your readings are saved.`,
+    );
+    expect(screen.getByRole("button", { name: "Reload rig" })).toBeInTheDocument();
+  });
+
   it("says why a rig member's 403 refuses it, not signal", async () => {
-    answer(403, "forbidden", rigMotive);
+    failMemberReads(403, "forbidden");
     renderFlow();
 
     await newUser().click(await screen.findByRole("button", { name: /start inspection/i }));
@@ -994,7 +1068,7 @@ describe("a vehicle that does not load", () => {
   });
 
   it("says to sign in, not to find signal, when a rig member answers 401", async () => {
-    answer(401, "unauthorized", rigMotive);
+    failMemberReads(401, "unauthorized");
     renderFlow();
 
     await newUser().click(await screen.findByRole("button", { name: /start inspection/i }));
@@ -1010,7 +1084,7 @@ describe("a vehicle that does not load", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string) =>
-        url.split("?")[0].endsWith("/v1") ? Promise.resolve(json(200, rigMotive)) : hang,
+        url.split("?")[0].endsWith("/v1") ? Promise.resolve(respond(200, rigMotive)) : hang,
       ),
     );
     renderFlow();
@@ -1020,7 +1094,7 @@ describe("a vehicle that does not load", () => {
 
   it("reloads a rig member that failed with a 500", async () => {
     const user = newUser();
-    const fetch = answer(500, "internal", rigMotive);
+    const fetch = failMemberReads(500, "internal");
     renderFlow();
 
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
@@ -1029,7 +1103,7 @@ describe("a vehicle that does not load", () => {
     );
 
     fetch.mockImplementation((url: string) =>
-      Promise.resolve(json(200, url.split("?")[0].endsWith("/v1") ? rigMotive : trailer)),
+      Promise.resolve(respond(200, url.split("?")[0].endsWith("/v1") ? rigMotive : trailer)),
     );
     await user.click(screen.getByRole("button", { name: "Reload rig" }));
 
@@ -1037,7 +1111,7 @@ describe("a vehicle that does not load", () => {
   });
 
   it.each([
-    ["a 500", () => answer(500, "internal")],
+    ["a 500", () => failEveryRead(500, "internal")],
     [
       "a network fault",
       () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))),
@@ -1053,7 +1127,7 @@ describe("a vehicle that does not load", () => {
   });
 
   it("says sign-in is unavailable, with a page reload, for a latched store", async () => {
-    answer(503, "auth_unavailable");
+    failEveryRead(503, "auth_unavailable");
     renderFlow();
 
     expect((await screen.findByRole("alert")).textContent).toBe(
@@ -1064,7 +1138,7 @@ describe("a vehicle that does not load", () => {
   });
 
   it("says the same for a rig member", async () => {
-    answer(503, "auth_unavailable", rigMotive);
+    failMemberReads(503, "auth_unavailable");
     renderFlow();
 
     await newUser().click(await screen.findByRole("button", { name: /start inspection/i }));
@@ -1083,21 +1157,25 @@ const cachedAt = (
 ) => {
   const client = testQueryClient();
   for (const u of units) {
-    client.setQueryData(captureContextQuery(u.vehicleId).queryKey, u, { updatedAt });
+    client.setQueryData(captureContextKey(u.vehicleId), u, { updatedAt });
   }
   return client;
 };
 const dayAgo = () => Date.now() - 86_400_000;
 
-const renewed: CaptureContext = {
+const renewedWithStricterThreshold: CaptureContext = {
   ...context,
   fleetNumber: "RENEWED",
   config: { ...context.config, removalThresholdMm: 20 },
 };
 
-const landed = (client: QueryClient, id: string, check: (c: CaptureContext) => boolean) =>
+const waitForCachedContext = (
+  client: QueryClient,
+  id: string,
+  check: (c: CaptureContext) => boolean,
+) =>
   waitFor(() => {
-    const cached = client.getQueryData<CaptureContext>(captureContextQuery(id).queryKey);
+    const cached = client.getQueryData<CaptureContext>(captureContextKey(id));
     expect(cached !== undefined && check(cached)).toBe(true);
   });
 
@@ -1107,7 +1185,7 @@ const heldOnScreen = () => {
   expect(screen.queryAllByText(/RENEWED/)).toHaveLength(0);
 };
 
-function serveOpen(open: string, answered: CaptureContext[] = []) {
+function serveHoldingReplyFor(open: string, answered: CaptureContext[] = []) {
   let answer: (c: CaptureContext) => void = () => undefined;
   const pending = new Promise<CaptureContext>((resolve) => (answer = resolve));
   const byId = new Map(answered.map((c) => [c.vehicleId, c]));
@@ -1126,9 +1204,7 @@ async function typeInto(user: UserEvent, digits: string[], next: string) {
   await waitFor(() => expect(screen.getByLabelText(next)).toHaveAttribute("aria-current", "true"));
 }
 const inFlight = (client: QueryClient, id: string) =>
-  waitFor(() =>
-    expect(client.getQueryState(captureContextQuery(id).queryKey)?.fetchStatus).toBe("fetching"),
-  );
+  waitFor(() => expect(client.getQueryState(captureContextKey(id))?.fetchStatus).toBe("fetching"));
 
 describe("a vehicle loaded on an earlier day", () => {
   const askedForV1 = (api: ReturnType<typeof stubApi>) =>
@@ -1136,7 +1212,7 @@ describe("a vehicle loaded on an earlier day", () => {
 
   it("is loaded again when a capture opens on a later day", async () => {
     const api = stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1146,7 +1222,7 @@ describe("a vehicle loaded on an earlier day", () => {
 
   it("is read from the cache on the day it was loaded", async () => {
     const api = stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now()),
     });
 
@@ -1158,7 +1234,7 @@ describe("a vehicle loaded on an earlier day", () => {
     stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
     onlineManager.setOnline(false);
     try {
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+      renderFlow({
         client: cachedAt(Date.now() - 86_400_000),
       });
       expect(await screen.findByText("Last reading 412,180 km, 1 day ago")).toBeInTheDocument();
@@ -1169,7 +1245,7 @@ describe("a vehicle loaded on an earlier day", () => {
 
   it("keeps the earlier day's copy when the renewal fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1185,7 +1261,7 @@ describe("a vehicle loaded on an earlier day", () => {
       startedAt: new Date(Date.now() - 86_400_000).toISOString(),
     });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1197,7 +1273,7 @@ describe("a vehicle loaded on an earlier day", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+      renderFlow({
         client: cachedAt(Date.now()),
       });
       expect(await screen.findByText("Last reading 412,180 km, 1 day ago")).toBeInTheDocument();
@@ -1226,17 +1302,47 @@ describe("a vehicle loaded on an earlier day", () => {
       return (method === undefined || method === "GET") && String(url).includes("/vehicles/v1");
     }).length;
 
+  it("keeps the start form and its digits while it is loaded again, and starts only once it has landed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const user = newUser();
+      stubApi();
+      const client = cachedAt(Date.now());
+      renderFlow({ client });
+      await startButton();
+      for (const d of "412500") await user.click(screen.getByRole("button", { name: d }));
+      const answer = serveHoldingReplyFor("v1");
+
+      vi.setSystemTime(Date.now() + 86_400_000);
+      focus();
+      await inFlight(client, "v1");
+      expect(screen.getByText("412,500", { selector: "p" })).toBeInTheDocument();
+      await user.click(await startButton());
+      await user.click(screen.getByRole("button", { name: "Done ›" }));
+      expect(await loadDraft()).toBeUndefined();
+
+      answer({ ...context, lastOdometerKm: 412400 });
+      expect(await screen.findByText("Last reading 412,400 km")).toBeInTheDocument();
+      await user.click(await startButton());
+      await walkAround();
+      expect((await loadDraft())?.odometerKm).toBe(412500);
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps a fresh capture's walk-around through a focus once the day has turned", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const user = newUser();
       stubApi();
       const client = cachedAt(Date.now());
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+      renderFlow({ client });
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
       await user.click(screen.getByRole("button", { name: "1" }));
-      const answer = serveOpen("v1");
+      const answer = serveHoldingReplyFor("v1");
 
       vi.setSystemTime(Date.now() + 86_400_000);
       focus();
@@ -1244,8 +1350,8 @@ describe("a vehicle loaded on an earlier day", () => {
       await typeInto(user, ["3"], "Tread reading 2 of 3");
       expect(screen.queryByText("Loading…")).toBeNull();
 
-      answer(renewed);
-      await landed(client, "v1", (c) => c.fleetNumber === "RENEWED");
+      answer(renewedWithStricterThreshold);
+      await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
       await typeInto(user, ["1", "3"], "Tread reading 3 of 3");
       await typeInto(user, ["1", "4"], "Pressure");
 
@@ -1264,21 +1370,21 @@ describe("a vehicle loaded on an earlier day", () => {
       const api = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
       vi.stubGlobal("fetch", api);
       const client = cachedAt(dayAgo());
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
-      const start = await screen.findByRole("button", { name: /start inspection/i });
+      renderFlow({ client });
+      await screen.findByText(/^Could not refresh this vehicle/);
       expect(reads(api)).toBeGreaterThan(0);
-      await user.click(start);
+      await user.click(await startButton());
       await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
       await user.click(screen.getByRole("button", { name: "1" }));
-      const answer = serveOpen("v1");
+      const answer = serveHoldingReplyFor("v1");
 
       focus();
       await inFlight(client, "v1");
       await typeInto(user, ["3"], "Tread reading 2 of 3");
       expect(screen.queryByText("Loading…")).toBeNull();
 
-      answer(renewed);
-      await landed(client, "v1", (c) => c.fleetNumber === "RENEWED");
+      answer(renewedWithStricterThreshold);
+      await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
       await typeInto(user, ["1", "3"], "Tread reading 3 of 3");
       await typeInto(user, ["1", "4"], "Pressure");
 
@@ -1293,7 +1399,7 @@ describe("a vehicle loaded on an earlier day", () => {
   it("tries a renewal once when a copy is in hand", async () => {
     const api = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
     vi.stubGlobal("fetch", api);
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1323,8 +1429,7 @@ describe("a vehicle loaded on an earlier day", () => {
 });
 
 describe("the contexts held at Start", () => {
-  const mount = (client: QueryClient) =>
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+  const mount = (client: QueryClient) => renderFlow({ client });
 
   it("holds the contexts at the tap, before the draft write leaves the start screen", async () => {
     const user = newUser();
@@ -1337,9 +1442,9 @@ describe("the contexts held at Start", () => {
       written.then(() => put(...args))) as never);
     mount(client);
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
-    stubApi(201, [renewed]);
+    stubApi(201, [renewedWithStricterThreshold]);
     await act(() => client.invalidateQueries({ queryKey: ["capture-context"] }));
-    await landed(client, "v1", (c) => c.fleetNumber === "RENEWED");
+    await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
     release();
 
     await screen.findAllByRole("button", { name: /^Position 1,/ });
@@ -1348,7 +1453,7 @@ describe("the contexts held at Start", () => {
 
   it("keeps the walk-around on its context when a renewal paused before Start lands", async () => {
     const user = newUser();
-    stubApi(201, [renewed]);
+    stubApi(201, [renewedWithStricterThreshold]);
     const client = cachedAt(dayAgo());
     onlineManager.setOnline(false);
     try {
@@ -1357,7 +1462,7 @@ describe("the contexts held at Start", () => {
       await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
       await user.click(screen.getByRole("button", { name: "1" }));
       act(() => onlineManager.setOnline(true));
-      await landed(client, "v1", (c) => c.fleetNumber === "RENEWED");
+      await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
       await user.click(screen.getByRole("button", { name: "3" }));
 
       heldOnScreen();
@@ -1369,7 +1474,7 @@ describe("the contexts held at Start", () => {
 
   it("keeps a rig's trailer on its context when a renewal paused before Start lands", async () => {
     const user = newUser();
-    const answer = serveOpen("v2", [rigMotive]);
+    const answer = serveHoldingReplyFor("v2", [rigMotive]);
     const client = cachedAt(dayAgo(), [rigMotive, trailer]);
     onlineManager.setOnline(false);
     try {
@@ -1380,7 +1485,7 @@ describe("the contexts held at Start", () => {
       await inFlight(client, "v2");
       expect(screen.queryByText("Loading…")).toBeNull();
       answer({ ...trailer, fleetNumber: "RENEWED-TR" });
-      await landed(client, "v2", (c) => c.fleetNumber === "RENEWED-TR");
+      await waitForCachedContext(client, "v2", (c) => c.fleetNumber === "RENEWED-TR");
 
       heldOnScreen();
       expect(screen.getAllByText("BAC711TR")).not.toHaveLength(0);
@@ -1399,7 +1504,7 @@ describe("the contexts held at Start", () => {
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await screen.findAllByRole("button", { name: /, BAC711TR, / });
       act(() => onlineManager.setOnline(true));
-      await landed(client, "v1", (c) => c.combination === null);
+      await waitForCachedContext(client, "v1", (c) => c.combination === null);
 
       expect(screen.getByRole("heading", { name: "0 of 3 done" })).toBeInTheDocument();
       expect(screen.getAllByRole("button", { name: /, BAC711TR, / })).toHaveLength(2);
@@ -1433,10 +1538,10 @@ describe("the contexts held at Start", () => {
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
     await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
     await user.click(screen.getByRole("button", { name: "1" }));
-    stubApi(201, [renewed]);
+    stubApi(201, [renewedWithStricterThreshold]);
 
     await act(() => call(client));
-    await landed(client, "v1", (c) => c.fleetNumber === "RENEWED");
+    await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
     await user.click(screen.getByRole("button", { name: "3" }));
 
     heldOnScreen();
@@ -1455,7 +1560,7 @@ describe("the contexts held at Start", () => {
 
     act(() => void client.resetQueries({ queryKey: ["capture-context"] }));
     await waitFor(() =>
-      expect(client.getQueryState(captureContextQuery("v1").queryKey)?.status).toBe("pending"),
+      expect(client.getQueryState(captureContextKey("v1"))?.status).toBe("pending"),
     );
     await user.click(screen.getByRole("button", { name: "3" }));
 
@@ -1474,7 +1579,7 @@ describe("the contexts held at Start", () => {
 
     await act(() => client.resetQueries({ queryKey: ["capture-context"] }));
     await waitFor(() =>
-      expect(client.getQueryState(captureContextQuery("v2").queryKey)?.status).toBe("error"),
+      expect(client.getQueryState(captureContextKey("v2"))?.status).toBe("error"),
     );
 
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1484,7 +1589,7 @@ describe("the contexts held at Start", () => {
 
   it("resumes a same-tab remount on the contexts held at Start", async () => {
     const user = newUser();
-    stubApi(201, [renewed]);
+    stubApi(201, [renewedWithStricterThreshold]);
     const client = cachedAt(dayAgo());
     onlineManager.setOnline(false);
     try {
@@ -1492,7 +1597,7 @@ describe("the contexts held at Start", () => {
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await screen.findAllByRole("button", { name: /^Position 1,/ });
       act(() => onlineManager.setOnline(true));
-      await landed(client, "v1", (c) => c.fleetNumber === "RENEWED");
+      await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
       first.unmount();
 
       mount(client);
@@ -1544,6 +1649,15 @@ describe("a cold reload of a rig draft after the office changed the rig", () => 
     expect(unitsRead(api)).toEqual(["v1", "v2"]);
   });
 
+  it("walks its own unit when the draft observed none and the read serves another rig", async () => {
+    await stamped([]);
+    stubApi(201, [{ ...rigMotive, combination: { ...rigMotive.combination!, id: "c2" } }, trailer]);
+    renderFlow();
+
+    await settled();
+    expect(screen.getByRole("heading", { name: /done$/ })).toHaveTextContent("0 of 1 done");
+  });
+
   it("walks the draft's units in the draft's order when the read serves another rig", async () => {
     await stamped(["v1", "v2", "v4"]);
     const api = stubApi(201, [
@@ -1572,20 +1686,15 @@ describe("a cold reload of a rig draft after the office changed the rig", () => 
     expect(unitsRead(api)).toEqual(["v1", "v2", "v4"]);
   });
 
-  it("says a unit of the draft the read refuses is refused", async () => {
+  it("says the driver has no permission when a unit in the draft answers 403", async () => {
     await stamped(["v1", "v2"]);
-    const json = (status: number, body: unknown) =>
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { "Content-Type": "application/json" },
-      });
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string) =>
         Promise.resolve(
           url.split("?")[0].endsWith("/v1")
-            ? json(200, { ...rigMotive, combination: null })
-            : json(403, { code: "forbidden", message: "x" }),
+            ? respond(200, { ...rigMotive, combination: null })
+            : respond(403, { code: "forbidden", message: "x" }),
         ),
       ),
     );
@@ -1674,7 +1783,7 @@ describe("what the done screen says a queued submit waits on", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /submit inspection/i })).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
     expect(await db.table("outbox").count()).toBe(1);
   });
 
@@ -1697,7 +1806,7 @@ describe("what the done screen says a queued submit waits on", () => {
 
       expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
       expect(screen.queryByText(/will send when the signal returns/)).toBeNull();
-      expect(readStorageFaults().degraded).toBe(false);
+      expect(readStorageFaults().unsavedWrite).toBe(false);
       expect(await db.table("outbox").count()).toBe(held);
     },
   );
@@ -1733,7 +1842,7 @@ describe("what the done screen says a queued submit waits on", () => {
     expect(await screen.findByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
     expect(screen.getByText(words)).toBeInTheDocument();
     expect(screen.queryByText(/will send when the signal returns/)).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
     expect(await db.table("outbox").count()).toBe(1);
   });
 
@@ -1755,7 +1864,7 @@ describe("what the done screen says a queued submit waits on", () => {
         "Your inspection is saved on this phone and will send when the signal returns.",
       ),
     ).toBeInTheDocument();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 });
 
@@ -1765,7 +1874,7 @@ const DEGRADED =
   "This phone is not saving reliably. Keep the app open until this inspection has been sent.";
 
 describe("a storage fault that outlives the page", () => {
-  it("clears the degraded warning when the submit's queue write resolves", async () => {
+  it("clears the unsaved-write warning when the submit's queue write resolves", async () => {
     const user = newUser();
     stubApi(201);
     renderFlow();
@@ -1779,10 +1888,10 @@ describe("a storage fault that outlives the page", () => {
 
     await screen.findByRole("status");
     expect(screen.queryByText(DEGRADED)).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 
-  it("raises no warning when a box is typed in while Send waits", async () => {
+  it("locks the review's boxes and Send while the send is in flight, and raises no storage warning", async () => {
     const user = newUser();
     const api = stubApi(201);
     let releasePost: () => void = () => undefined;
@@ -1813,7 +1922,7 @@ describe("a storage fault that outlives the page", () => {
     releasePost();
     expect(await screen.findByRole("heading", { name: "Inspection sent" })).toBeInTheDocument();
     expect(screen.queryByText(DEGRADED)).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 
   it("keeps the driver on the review while Send waits", async () => {
@@ -1843,10 +1952,10 @@ describe("a storage fault that outlives the page", () => {
 
     releasePost();
     expect(await screen.findByRole("heading", { name: "Inspection sent" })).toBeInTheDocument();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 
-  it("clears the degraded warning when the driver discards the inspection", async () => {
+  it("clears the unsaved-write warning when the driver discards the inspection", async () => {
     const user = newUser();
     stubApi();
     renderFlow();
@@ -1861,7 +1970,7 @@ describe("a storage fault that outlives the page", () => {
     expect(screen.queryByText(DEGRADED)).toBeNull();
   });
 
-  it("clears the degraded warning when the other vehicle's inspection is discarded", async () => {
+  it("clears the unsaved-write warning when the other vehicle's inspection is discarded", async () => {
     const user = newUser();
     stubApi();
     await startDraft({
@@ -1881,18 +1990,18 @@ describe("a storage fault that outlives the page", () => {
     expect(screen.queryByText(DEGRADED)).toBeNull();
   });
 
-  it("clears the degraded warning when the draft read finds no draft", async () => {
+  it("clears the unsaved-write warning when the draft read finds no draft", async () => {
     stubApi();
     writeFailed();
     renderFlow();
     expect(screen.getByText(DEGRADED)).toBeInTheDocument();
 
-    await waitFor(() => expect(readStorageFaults().degraded).toBe(false));
+    await waitFor(() => expect(readStorageFaults().unsavedWrite).toBe(false));
     expect(await screen.findByRole("button", { name: /start inspection/i })).toBeEnabled();
     expect(screen.queryByText(DEGRADED)).toBeNull();
   });
 
-  it("keeps the degraded warning across a navigation", async () => {
+  it("keeps the unsaved-write warning across a navigation", async () => {
     const user = newUser();
     stubApi();
     await startDraft({
@@ -1926,7 +2035,7 @@ describe("a storage fault that outlives the page", () => {
     expect(screen.getByText(DEGRADED)).toBeInTheDocument();
   });
 
-  it("shows the blocked banner over a degraded fault, and the degraded one again once a recheck finds the draft", async () => {
+  it("shows the blocked banner over an unsaved write, and the unsaved-write one again once a recheck finds the draft", async () => {
     const user = newUser();
     stubApi();
     await startDraft({
@@ -1969,8 +2078,7 @@ describe("a refresh that fails with a copy in hand", () => {
   const offline = () => Promise.reject(new TypeError("Failed to fetch"));
   const reads = (api: ReturnType<typeof serveUnits>) => api.mock.calls.map(([url]) => url);
   const copyDate = (at: number) => formatTenantDate(new Date(at), "Africa/Johannesburg");
-  const mount = (client: QueryClient) =>
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+  const mount = (client: QueryClient) => renderFlow({ client });
 
   it("keeps the start screen, says so with the copy's date, and starts", async () => {
     const user = newUser();
@@ -1984,7 +2092,7 @@ describe("a refresh that fails with a copy in hand", () => {
         `Could not refresh this vehicle. Showing the copy from ${copyDate(at)}. Find signal, then reload.`,
       ),
     ).toBeInTheDocument();
-    expect(within(notice).getByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
+    expect(notice).not.toContainElement(screen.getByRole("button", { name: "Reload vehicle" }));
     await user.click(screen.getByRole("button", { name: /start inspection/i }));
     expect(await screen.findAllByRole("button", { name: /^Position 1,/ })).not.toHaveLength(0);
   });
@@ -2036,10 +2144,9 @@ describe("a refresh that fails with a copy in hand", () => {
         `You do not have permission to inspect a unit on this rig. Ask your fleet office to check you are assigned to it. Showing the copy from ${copyDate(at)}.`,
       ),
     ).toBeInTheDocument();
-    expect(within(notice).getByRole("link", { name: "My inspections" })).toHaveAttribute(
-      "href",
-      "/my",
-    );
+    const wayBack = screen.getByRole("link", { name: "My inspections" });
+    expect(wayBack).toHaveAttribute("href", "/my");
+    expect(notice).not.toContainElement(wayBack);
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
   });
 
@@ -2057,44 +2164,53 @@ describe("a refresh that fails with a copy in hand", () => {
       refusedWords,
     ],
     [
+      "an earlier member's latched store, for a missing setting",
+      answer(503, "auth_unavailable"),
+      answer(422, "TY005"),
+      (d: string) => `${SETTING_MISSING} Showing the copy from ${d}.`,
+    ],
+    [
       "an earlier member's lost signal, for a latched store",
       offline,
       answer(503, "auth_unavailable"),
       latchedWords,
     ],
-  ])("words the member notice over %s", async (_, link1Reply, link2Reply, words) => {
-    const at = dayAgo();
-    const superlink: CaptureContext = {
-      ...context,
-      combination: {
-        id: "c1",
-        members: [
-          ...(rigMotive.combination?.members ?? []),
-          { vehicleId: "v3", fleetNumber: "BAC722TR", sequence: 3, descriptor: "Link 2" },
-        ],
-      },
-    };
-    const link2: CaptureContext = {
-      ...trailer,
-      vehicleId: "v3",
-      fleetNumber: "BAC722TR",
-      positions: trailer.positions.map((p) => ({ ...p, vehicleId: "v3" })),
-    };
-    serveUnits({ v1: ok(superlink), v2: link1Reply, v3: link2Reply });
-    mount(cachedAt(at, [superlink, trailer, link2]));
+  ])(
+    "shows the most serious member failure whatever order they come in: %s",
+    async (_, link1Reply, link2Reply, words) => {
+      const at = dayAgo();
+      const superlink: CaptureContext = {
+        ...context,
+        combination: {
+          id: "c1",
+          members: [
+            ...(rigMotive.combination?.members ?? []),
+            { vehicleId: "v3", fleetNumber: "BAC722TR", sequence: 3, descriptor: "Link 2" },
+          ],
+        },
+      };
+      const link2: CaptureContext = {
+        ...trailer,
+        vehicleId: "v3",
+        fleetNumber: "BAC722TR",
+        positions: trailer.positions.map((p) => ({ ...p, vehicleId: "v3" })),
+      };
+      serveUnits({ v1: ok(superlink), v2: link1Reply, v3: link2Reply });
+      mount(cachedAt(at, [superlink, trailer, link2]));
 
-    const notice = await screen.findByRole("status");
-    expect(within(notice).getByText(words(copyDate(at)))).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
-  });
+      const notice = await screen.findByRole("status");
+      expect(within(notice).getByText(words(copyDate(at)))).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
+    },
+  );
 
   it("words one notice for the vehicle, with the older copy's date, and reloads every unit that failed", async () => {
     const user = newUser();
     const motiveAt = dayAgo();
     const memberAt = motiveAt - 86_400_000;
     const client = testQueryClient();
-    client.setQueryData(captureContextQuery("v1").queryKey, rigMotive, { updatedAt: motiveAt });
-    client.setQueryData(captureContextQuery("v2").queryKey, trailer, { updatedAt: memberAt });
+    client.setQueryData(captureContextKey("v1"), rigMotive, { updatedAt: motiveAt });
+    client.setQueryData(captureContextKey("v2"), trailer, { updatedAt: memberAt });
     const api = serveUnits({});
     mount(client);
 
@@ -2106,7 +2222,7 @@ describe("a refresh that fails with a copy in hand", () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole("status")).toHaveLength(1);
     const before = reads(api).length;
-    await user.click(within(notice).getByRole("button", { name: "Reload vehicle" }));
+    await user.click(screen.getByRole("button", { name: "Reload vehicle" }));
 
     await waitFor(() =>
       expect(reads(api).slice(before).sort()).toEqual([
@@ -2131,6 +2247,12 @@ describe("a refresh that fails with a copy in hand", () => {
       "Reload vehicle",
     ],
     [
+      "a missing setting",
+      answer(422, "TY005"),
+      (d: string) => `${SETTING_MISSING} Showing the copy from ${d}.`,
+      "Reload vehicle",
+    ],
+    [
       "a latched sign-in store",
       answer(503, "auth_unavailable"),
       (d: string) =>
@@ -2146,7 +2268,7 @@ describe("a refresh that fails with a copy in hand", () => {
 
       const notice = await screen.findByRole("status");
       expect(within(notice).getByText(words(copyDate(at)))).toBeInTheDocument();
-      expect(within(notice).getByRole("button", { name: control })).toBeInTheDocument();
+      expect(notice).not.toContainElement(screen.getByRole("button", { name: control }));
       expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
     },
   );
@@ -2158,6 +2280,7 @@ const k1: MyTask = {
   dueAt: "2026-11-21T21:59:59Z",
   state: "OPEN",
   overdue: false,
+  captureVehicleId: "v1",
 };
 const k2: MyTask = { ...k1, id: "k2", dueAt: "2026-11-22T21:59:59Z" };
 const k3: MyTask = {
@@ -2165,9 +2288,14 @@ const k3: MyTask = {
   id: "k3",
   vehicleId: "v2",
   fleetNumber: "BAC711TR",
-  captureVehicleId: "v1",
 };
-const k9: MyTask = { ...k1, id: "k9", vehicleId: "v9", fleetNumber: "BAC100SP" };
+const k9: MyTask = {
+  ...k1,
+  id: "k9",
+  vehicleId: "v9",
+  fleetNumber: "BAC100SP",
+  captureVehicleId: "v9",
+};
 const PICK = "More than one inspection is due on this vehicle. Choose the one to start.";
 const HELD_AT = "2026-11-20T06:00:00.000Z";
 const NOTHING_DUE =
@@ -2176,6 +2304,7 @@ const CHOICE = /The task you opened is a different one/;
 
 function renderScoped(linkTaskId: string | null, client = testQueryClient()) {
   return renderWithActor(<CaptureFlow vehicleId="v1" taskId={linkTaskId} />, {
+    withRouter: true,
     client,
     actor: { role: "DRIVER", scope: "DEPOT" },
   });
@@ -2271,7 +2400,7 @@ describe("the task gate (TYRE-319)", () => {
     const client = testQueryClient();
     renderScoped(null, client);
 
-    await landed(client, "v1", () => true);
+    await waitForCachedContext(client, "v1", () => true);
     await expect(screen.findByText(NOTHING_DUE, undefined, { timeout: 500 })).rejects.toThrow();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
@@ -2391,15 +2520,29 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
+  it("goes on to the trailer's own Start once the motive is done and only the trailer is due", async () => {
+    const client = testQueryClient();
+    const alone: CaptureContext = { ...trailer, combination: null };
+    stubApi(201, [rigMotive, alone], null, [k3]);
+    renderRouted("/capture/v1?taskId=k3", client);
+    await startButton();
+
+    stubApi(201, [alone], null, [{ ...k3, captureVehicleId: "v2" }]);
+    await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
+
+    expect(await screen.findByText("REPLACE /capture/v2?taskId=k3")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "BAC711TR" })).toBeInTheDocument();
+    expect(screen.queryByText(NOTHING_DUE)).toBeNull();
+  });
+
   it("a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
     const user = newUser();
     const client = testQueryClient();
-    const ownTask: MyTask = { ...k3, id: "k4", captureVehicleId: "v2" };
+    const taskListedBeforeCoupling: MyTask = { ...k3, id: "k4", captureVehicleId: "v2" };
     const coupled: CaptureContext = { ...trailer, combination: rigMotive.combination };
-    stubApi(201, [rigMotive, coupled], null, [ownTask]);
-    const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
+    stubApi(201, [rigMotive, coupled], null, [taskListedBeforeCoupling]);
     renderWithActor(
-      <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
+      <ThemeContext value={sandboxTheme}>
         <RouteTitle page="Inspection">
           <Routes>
             <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
@@ -2465,7 +2608,7 @@ describe("the task gate (TYRE-319)", () => {
     const client = testQueryClient();
     renderScoped("k1", client);
 
-    await landed(client, "v1", () => true);
+    await waitForCachedContext(client, "v1", () => true);
     expect(await screen.findByText("Loading…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
   });
@@ -2596,7 +2739,6 @@ describe("the choice screen (TYRE-323)", () => {
       treads: [13, 13, 14],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -2677,7 +2819,6 @@ describe("a reading whose save failed (TYRE-543)", () => {
     treads: [13, 13, 14],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -2892,7 +3033,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
       await enterTreads(user);
       for (const d of ["8", "0", "0"]) await user.click(screen.getByRole("button", { name: d }));
       await user.click(screen.getByRole("button", { name: /no spare on this unit/i }));
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await new Promise((resolve) => setTimeout(resolve, PRESSURE_FINISH_DELAY_MS + 150));
     });
 
     const body = await submitted(user, api);
@@ -2915,7 +3056,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
     await user.click(screen.getByRole("button", { name: "Not the tyre I expected" }));
     await user.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(async () =>
-      expect((await loadDraft())?.positions["v1:s1"]?.tyreDiffers).toBe(true),
+      expect((await loadDraft())?.positions[cellKey("v1", "s1")]?.tyreDiffers).toBe(true),
     );
 
     const body = await submitted(user, api);
@@ -2983,6 +3124,32 @@ describe("an inspection sent or discarded in another window (TYRE-543)", () => {
     const other = await otherWindowStartsV9();
     await user.click(screen.getByRole("button", { name: "1" }));
     await expectOnlyV9(other);
+  }, 15000);
+
+  it("says so before the driver goes on to the trailer that is still due", async () => {
+    const user = newUser();
+    const client = testQueryClient();
+    stubApi(201, [rigMotive, trailer], null, [k1, k3]);
+    renderRouted("/capture/v1?taskId=k3", client);
+    await startButton();
+    await user.click(screen.getByRole("checkbox", { name: /BAC711TR/ }));
+    await user.click(await startButton());
+    await walkAround();
+    await capturePosition(user);
+
+    await clearDraft();
+    const alone: CaptureContext = { ...trailer, combination: null };
+    stubApi(201, [rigMotive, alone], null, [{ ...k3, captureVehicleId: "v2" }]);
+    await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.type(await screen.findByLabelText(/comment/i), "x");
+
+    expect(await screen.findByRole("link", { name: "My inspections" })).toHaveAttribute(
+      "href",
+      "/my",
+    );
+    expect(screen.getByText(ENDED)).toBeInTheDocument();
+    expect(screen.queryByText(/^REPLACE/)).toBeNull();
   }, 15000);
 
   it("saves no comment into it", async () => {
@@ -3143,6 +3310,31 @@ describe("the cited task at Start (TYRE-319, the owner's answer 3)", () => {
       "/capture/v9?taskId=k9",
     );
   });
+
+  it("the other vehicle's Go to it opens that draft inside the app, with no page load", async () => {
+    const user = newUser();
+    await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v2",
+      taskId: null,
+      startedAt: HELD_AT,
+      fleetNumber: "BAC711TR",
+    });
+    stubApi(201, [context, trailer]);
+    renderWithActor(
+      <Routes>
+        <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
+      </Routes>,
+      {
+        capabilities: ["CaptureInspection"],
+        withRouter: true,
+        initialEntries: ["/capture/v1"],
+      },
+    );
+
+    await user.click(await screen.findByRole("link", { name: "Go to it" }));
+    expect(await screen.findByRole("heading", { name: "0 of 2 done" })).toBeInTheDocument();
+  });
 });
 
 describe("the start line on a resumed inspection", () => {
@@ -3152,7 +3344,7 @@ describe("the start line on a resumed inspection", () => {
     expect(want).not.toBe(`Started ${formatTenantInstant(HELD_AT, "UTC")}`);
     await holdDraft();
     stubApi();
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       actor: { timezone: "Asia/Kolkata" },
     });
 
@@ -3188,7 +3380,10 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
     },
   };
   const stored = async () =>
-    ((await loadDraft())?.positions["v1:p1"]?.warnings ?? []).map((w) => [w.code, w.response]);
+    ((await loadDraft())?.positions[cellKey("v1", "p1")]?.warnings ?? []).map((w) => [
+      w.code,
+      w.response,
+    ]);
 
   it("records FR-INS-036 and the photo ask unanswered when a worn tyre closes before its pressure", async () => {
     const user = newUser();
@@ -3230,7 +3425,6 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
       treads: [3, 3, 3],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -3253,8 +3447,428 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
     await user.click(screen.getByRole("button", { name: "Close" }));
 
     await waitFor(async () =>
-      expect((await loadDraft())?.positions["v1:p1"]?.treads).toEqual([12, 12, 12]),
+      expect((await loadDraft())?.positions[cellKey("v1", "p1")]?.treads).toEqual([12, 12, 12]),
     );
     expect(await stored()).toEqual([]);
+  }, 15000);
+});
+
+describe("after an inspection is submitted", () => {
+  const notYetDue: MyTask = { ...k2, dueAt: "2099-01-01T21:59:59Z" };
+  const sendsOnce = (api: ReturnType<typeof stubApi>) =>
+    api.mock.calls.filter(([, init]) => init?.method === "POST").length;
+
+  function renderApp(
+    tasks: MyTask[] | undefined,
+    client = testQueryClient(),
+    at = "/capture/v1?taskId=k1",
+  ) {
+    if (tasks) client.setQueryData(myTasksQuery().queryKey, tasks);
+    renderWithActor(
+      <ThemeContext value={sandboxTheme}>
+        <Chrome>
+          <Routes>
+            <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
+            <Route
+              path="/my"
+              element={
+                <>
+                  <DriverHome />
+                  <Link to="/capture/v1?taskId=k2">Open it again</Link>
+                </>
+              }
+            />
+          </Routes>
+        </Chrome>
+      </ThemeContext>,
+      {
+        capabilities: ["CaptureInspection"],
+        withRouter: true,
+        initialEntries: [at],
+        actor: { role: "DRIVER", scope: "DEPOT" },
+        client,
+      },
+    );
+    return client;
+  }
+
+  async function submitIt(user: UserEvent) {
+    await user.click(await startButton());
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+  }
+
+  const backToMine = (user: UserEvent) =>
+    user.click(within(screen.getByRole("main")).getByRole("link", { name: "My inspections" }));
+
+  const goOffline = () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    onlineManager.setOnline(false);
+  };
+
+  const later = { ...context, lastOdometerKm: 412999 };
+
+  afterEach(() => onlineManager.setOnline(true));
+
+  it("My inspections no longer offers the task or another due on the same unit, before the list has been read again", async () => {
+    const user = newUser();
+    const alsoDue: MyTask = { ...k1, id: "k0", dueAt: "2020-01-01T21:59:59Z" };
+    stubApi(201, [context], null, "pending");
+    renderApp([alsoDue, k1, notYetDue]);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    await backToMine(user);
+    const links = await screen.findAllByRole("link", { name: /^BAC039SP, due / });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
+  it("My inspections no longer offers the task with no signal", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    await backToMine(user);
+    const links = await screen.findAllByRole("link", { name: /^BAC039SP, due / });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
+  it("My inspections and its link do not offer the task while the server holds the inspection", async () => {
+    const user = newUser();
+    stubApi(500, [context], null, [k1, notYetDue]);
+    const client = renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    await backToMine(user);
+    await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
+    expect(client.getQueryData(myTasksQuery().queryKey)).toEqual([k1, notYetDue]);
+    const links = await screen.findAllByRole("link", { name: /^BAC039SP, due / });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
+  const offeredLinks = async () =>
+    (await screen.findAllByRole("link", { name: /, due / })).map((l) => l.getAttribute("href"));
+
+  it("a rig inspection that waits to send answers what is due on each unit it read, and nothing due later", async () => {
+    const user = newUser();
+    const onTheTrailer = { ...k3, dueAt: "2020-01-01T21:59:59Z" };
+    const laterOnTheTrailer = { ...k3, id: "k4", dueAt: notYetDue.dueAt };
+    stubApi(500, [rigMotive, trailer], null, [k1, onTheTrailer, laterOnTheTrailer, k9]);
+    renderApp(undefined);
+    await user.click(await startButton());
+    for (const unit of ["v1", "v2"]) {
+      const first = unit === "v1" ? /^Position 1,/ : /^Position 2,/;
+      await user.click(await screen.findByRole("button", { name: first }));
+      await enterReadings(user);
+    }
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    await backToMine(user);
+    expect(await offeredLinks()).toEqual(["/capture/v1?taskId=k4", "/capture/v9?taskId=k9"]);
+  }, 15000);
+
+  it("the link to a task whose inspection waits to send opens nothing to start", async () => {
+    const user = newUser();
+    stubApi(500, [context], null, [k1]);
+    const client = renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    cleanup();
+
+    renderApp(undefined, client);
+    expect(await screen.findByText(NOTHING_DUE)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
+  }, 15000);
+
+  function holdListReads() {
+    const landings: (() => void)[] = [];
+    const api = stubApi(201, [context], null, [k1, notYetDue]);
+    const answer = api.getMockImplementation()!;
+    api.mockImplementation(async (url, init) => {
+      if (url.startsWith("/api/my/tasks")) {
+        await new Promise<void>((resolve) => landings.push(resolve));
+      }
+      return answer(url, init);
+    });
+    return { api, landings };
+  }
+
+  it("a list read that began before the send does not offer the sent task again when it lands", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    const client = renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    expect(await offeredLinks()).toEqual(["/capture/v1?taskId=k2"]);
+
+    const { api, landings } = holdListReads();
+    act(() => onlineManager.setOnline(true));
+    void client.refetchQueries({ queryKey: myTasksQuery().queryKey });
+    await waitFor(() => expect(landings).toHaveLength(1));
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    await waitFor(() => expect(landings).toHaveLength(2));
+
+    await act(async () => {
+      landings[0]();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await offeredLinks()).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
+  it("the first list read, begun before the send, gives way to one that begins after it", async () => {
+    await db
+      .table("outbox")
+      .put(heldInspection("held-1", { nextAttemptAt: 0, payload: { task_id: "k1" } }));
+    const { api, landings } = holdListReads();
+    renderApp(undefined, testQueryClient(), "/my");
+    await waitFor(() => expect(landings).toHaveLength(1));
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    await waitFor(() => expect(landings).toHaveLength(2));
+
+    await act(async () => {
+      landings[0]();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole("link", { name: /, due / })).toBeNull();
+  }, 15000);
+
+  it("the next Start reads the vehicle again once the inspection was sent", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    stubApi(201, [later], null, [notYetDue]);
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+  }, 15000);
+
+  it("the next Start reads the vehicle again when the inspection was sent after the signal returned", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    const before = stubApi(201, [context], null, [notYetDue]);
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(before)).toBe(1);
+
+    stubApi(201, [later], null, [notYetDue]);
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+  }, 15000);
+
+  it("the next Start reads the vehicle again when an earlier read lands after the send", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    const client = renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+
+    let land: () => void = () => undefined;
+    const api = stubApi(201, [context], null, [notYetDue]);
+    const answer = api.getMockImplementation()!;
+    api.mockImplementation(async (url, init) => {
+      if (url.startsWith("/api/capture/vehicles/")) {
+        await new Promise<void>((resolve) => (land = resolve));
+      }
+      return answer(url, init);
+    });
+    act(() => onlineManager.setOnline(true));
+    void client.refetchQueries({ queryKey: captureContextKey("v1"), type: "all" });
+    await inFlight(client, "v1");
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    land();
+    await waitFor(() =>
+      expect(client.getQueryState(captureContextKey("v1"))?.fetchStatus).toBe("idle"),
+    );
+
+    stubApi(201, [later], null, [notYetDue]);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+  }, 15000);
+
+  async function sendTheQueued() {
+    act(() => onlineManager.setOnline(true));
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+  }
+
+  it("a Start already open reads the vehicle again once the queued inspection is sent, and keeps the typed digits", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    await startButton();
+    for (const d of "412500") await user.click(screen.getByRole("button", { name: d }));
+
+    const api = stubApi(201, [later], null, [notYetDue]);
+    await sendTheQueued();
+    expect(sendsOnce(api)).toBe(1);
+
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+    expect(screen.getByText("412,500", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("Lower than the last recorded 412,999 km.")).toBeInTheDocument();
+    expect(await startButton()).toBeDisabled();
+  }, 15000);
+
+  async function openStartWhileTheRigWaits(user: UserEvent) {
+    stubApi(201, [rigMotive, trailer], null, [k1, notYetDue]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    await startButton();
+  }
+
+  it("a Start already open reads every ticked unit again once the queued rig inspection is sent, and waits for them", async () => {
+    const user = newUser();
+    await openStartWhileTheRigWaits(user);
+
+    let land: () => void = () => undefined;
+    const api = stubApi(201, [rigMotive, trailer], null, [notYetDue]);
+    const answer = api.getMockImplementation()!;
+    api.mockImplementation(async (url, init) => {
+      if (url === "/api/capture/vehicles/v2") {
+        await new Promise<void>((resolve) => (land = resolve));
+      }
+      return answer(url, init);
+    });
+    await sendTheQueued();
+    await waitFor(() =>
+      expect(contextReads(api).sort()).toEqual([
+        "/api/capture/vehicles/v1",
+        "/api/capture/vehicles/v2",
+      ]),
+    );
+
+    await waitFor(async () => expect(await startButton()).toHaveAttribute("aria-busy", "true"));
+    await user.click(await startButton());
+    expect(await loadDraft()).toBeUndefined();
+
+    await act(async () => {
+      land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await user.click(await startButton());
+    expect(await walkAround()).toBeInTheDocument();
+  }, 15000);
+
+  it("a unit that leaves the rig while Start is open is not recorded as coupled", async () => {
+    const user = newUser();
+    await openStartWhileTheRigWaits(user);
+    const tick = () => screen.getByRole("checkbox", { name: /BAC711TR/ });
+    await user.click(tick());
+    await user.click(tick());
+
+    stubApi(201, [context], null, [notYetDue]);
+    await sendTheQueued();
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: /BAC711TR/ })).toBeNull());
+    await user.click(await startButton());
+    await walkAround();
+    expect((await loadDraft())?.observedMemberVehicleIds).toEqual(["v1"]);
+  }, 15000);
+
+  it("a rig's sent inspection has the next Start read every unit on it again", async () => {
+    const user = newUser();
+    stubApi(201, [rigMotive, trailer], null, [k1, notYetDue]);
+    renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    const api = stubApi(201, [rigMotive, trailer], null, [notYetDue]);
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    await startButton();
+    await waitFor(() =>
+      expect(contextReads(api).sort()).toEqual([
+        "/api/capture/vehicles/v1",
+        "/api/capture/vehicles/v2",
+      ]),
+    );
+  }, 15000);
+
+  it("My inspections reads its list again when a queued inspection is sent while it is open", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    const client = renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    stubApi(201, [context], null, "failed");
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() =>
+      expect(client.getQueryState(myTasksQuery().queryKey)?.fetchStatus).toBe("idle"),
+    );
+
+    const api = stubApi(201, [context], null, [k9]);
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    expect(await screen.findByRole("link", { name: /^BAC100SP, due / })).toBeInTheDocument();
+  }, 15000);
+
+  it("the dashboard's figures are read again after a send", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    const client = renderApp(undefined);
+    const keys = dashboardRefreshKeys("default");
+    for (const key of keys) client.setQueryData(key, {});
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(
+      keys.map(() => true),
+    );
+  }, 15000);
+
+  it("a dashboard on screen reads its figures again after a send", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    const client = testQueryClient();
+    const read = vi.fn(() => Promise.resolve({}));
+    const [queryKey] = dashboardRefreshKeys("default");
+    const onScreen = new QueryObserver(client, { queryKey, queryFn: read });
+    const leave = onScreen.subscribe(() => undefined);
+    renderApp(undefined, client);
+    await submitIt(user);
+    expect(read).toHaveBeenCalledTimes(1);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    leave();
   }, 15000);
 });

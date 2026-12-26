@@ -80,20 +80,35 @@ describe("readingCells", () => {
     const left = inspectionReading({
       positionId: "p1",
       side: "LEFT",
-      treadsMm: [5, 4, 4],
+      treadsMm: [5, 4, 3],
       treadAnatomy: ["OUTER", "CENTRE", "INNER"],
       orientationKnown: true,
-      governingIndex: 1,
+      governingIndex: 2,
     });
     expect(readingCells(left)).toEqual({
-      readings: ["5.0", "4.0", "4.0"],
+      readings: ["5.0", "4.0", "3.0"],
       unitText: "mm",
-      governingIndex: 1,
+      governingIndex: 2,
       naming: "named",
       side: "left",
     });
     const right = { ...left, side: "RIGHT", treadAnatomy: ["INNER", "CENTRE", "OUTER"] };
     expect(readingCells(right)).toMatchObject({ naming: "named", side: "right" });
+  });
+
+  it("marks the one the server chose when two positions tie for the lowest", () => {
+    const tied = inspectionReading({
+      positionId: "p1",
+      side: "LEFT",
+      treadsMm: [5, 4, 4],
+      treadAnatomy: ["OUTER", "CENTRE", "INNER"],
+      orientationKnown: true,
+      governingIndex: 1,
+    });
+    expect(readingCells(tied)).toMatchObject({
+      readings: ["5.0", "4.0", "4.0"],
+      governingIndex: 1,
+    });
   });
 
   it("numbers the cells when a name could not be the stored one", () => {

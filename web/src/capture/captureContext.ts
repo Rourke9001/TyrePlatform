@@ -4,8 +4,9 @@ import { apiGet } from "../api/client";
 import { retryQuery } from "../api/apiError";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchNow } from "../api/fetchNow";
+import type { UnitKind } from "../api/vehicles";
 import { useActor } from "../auth/actorContext";
-import { tenantDayKey } from "../time/tenantTime";
+import { tenantDayIso } from "../time/tenantTime";
 
 export interface CapturePosition {
   id: string;
@@ -36,18 +37,21 @@ export interface CapturePosition {
   criticalOverPct: number | null;
 }
 
+const TREAD_GRANULARITIES_MM = [0.1, 0.5, 1] as const;
+
+export type TreadGranularityMm = (typeof TREAD_GRANULARITIES_MM)[number];
+
 export interface CaptureConfig {
   treadReadingCount: number;
-  treadGranularityMm: number;
+  treadGranularityMm: TreadGranularityMm;
   widthSpreadWarnMm: number;
-  odometerMaxDailyKm: number;
   wearRateAlertMultiple: number;
   removalThresholdMm: number;
   captureSpares: boolean;
-  photoRequirement?: string;
-  photoMaxPerPosition?: number;
-  photoMaxDimensionPx?: number;
-  photoJpegQualityPct?: number;
+  photoRequirement?: string | null;
+  photoMaxPerPosition?: number | null;
+  photoMaxDimensionPx?: number | null;
+  photoJpegQualityPct?: number | null;
   damageTypes?: string[];
 }
 
@@ -63,11 +67,13 @@ interface CaptureCombination {
   members: CaptureMember[];
 }
 
+type AxleClassAndType = `${string}:${string}`;
+
 export interface CaptureContext {
   vehicleId: string;
   fleetNumber: string;
   registration: string | null;
-  unitKind: string;
+  unitKind: UnitKind;
   lastOdometerKm: number | null;
   lastOdometerAt: string | null;
   lastOdometerAgeDays?: number | null;
@@ -77,73 +83,108 @@ export interface CaptureContext {
   odometerBaseAgeDays?: number | null;
   odometerCeilingKm?: number | null;
   odometerProjectedKm?: number | null;
-  averageDailyKm: number | null;
   positions: CapturePosition[];
   // Null unless this unit leads a rig, so null on a trailer does not mean it is
   // uncoupled.
   combination: CaptureCombination | null;
   config: CaptureConfig;
-  // Keyed "AXLE_CLASS:AXLE_TYPE"; a missing key means no known rate. A lifting
-  // axle never has one, because it is often off the road.
-  cohortWearRateMmPerMonth: Record<string, number>;
+  // A lifting axle never has a rate, because it is often off the road.
+  cohortWearRateMmPerMonth: Partial<Record<AxleClassAndType, number>>;
 }
 
-export function fetchCaptureContext(
+export class TreadStepUnknown extends Error {
+  constructor(stepMm: number) {
+    super(`The keypad has no tread step of ${stepMm} mm`);
+    this.name = "TreadStepUnknown";
+  }
+}
+
+export async function fetchCaptureContext(
   vehicleId: string,
-  startedAt?: string,
+  draftStartedAt?: string,
 ): Promise<CaptureContext> {
-  const query = startedAt === undefined ? "" : `?startedAt=${encodeURIComponent(startedAt)}`;
-  return apiGet<CaptureContext>(`/api/capture/vehicles/${vehicleId}${query}`);
+  const query =
+    draftStartedAt === undefined ? "" : `?startedAt=${encodeURIComponent(draftStartedAt)}`;
+  const context = await apiGet<CaptureContext>(`/api/capture/vehicles/${vehicleId}${query}`);
+  if (!TREAD_GRANULARITIES_MM.includes(context.config.treadGranularityMm)) {
+    throw new TreadStepUnknown(context.config.treadGranularityMm);
+  }
+  return context;
 }
 
 const tenantPart = () => getDevTenantId() ?? "default";
 
-function captureContextKey(vehicleId: string, startedAt?: string) {
-  return ["capture-context", tenantPart(), vehicleId, startedAt ?? null];
-}
+export const captureContextsOf = (vehicleId: string) => [
+  "capture-context",
+  tenantPart(),
+  vehicleId,
+];
 
-export function captureContextQuery(
-  vehicleId: string,
-  startedAt?: string,
-  seed?: QueryClient,
-  timeZone = "UTC",
-) {
-  const queryKey = captureContextKey(vehicleId, startedAt);
+export const captureContextKey = (vehicleId: string, draftStartedAt?: string) => [
+  ...captureContextsOf(vehicleId),
+  draftStartedAt ?? null,
+];
+
+function contextRead(client: QueryClient, vehicleId: string, draftStartedAt?: string) {
+  const queryKey = captureContextKey(vehicleId, draftStartedAt);
   return {
     queryKey,
-    queryFn: () => fetchCaptureContext(vehicleId, startedAt),
-    initialData:
-      startedAt === undefined || !seed
-        ? undefined
-        : () => seed.getQueryData<CaptureContext>(captureContextKey(vehicleId)),
-    staleTime:
-      startedAt !== undefined
-        ? Infinity
-        : (query: { state: { dataUpdatedAt: number } }) =>
-            tenantDayKey(query.state.dataUpdatedAt, timeZone) === tenantDayKey(Date.now(), timeZone)
-              ? Infinity
-              : 0,
+    queryFn: () => fetchCaptureContext(vehicleId, draftStartedAt),
     gcTime: Infinity,
     retry: (failures: number, error: unknown) =>
-      seed?.getQueryData(queryKey) === undefined && retryQuery(failures, error),
+      client.getQueryData(queryKey) === undefined && retryQuery(failures, error),
   };
 }
 
-export async function refreshCaptureContexts(client: QueryClient, timeZone: string): Promise<void> {
+export function currentContextQuery(client: QueryClient, vehicleId: string, timeZone: string) {
+  return {
+    ...contextRead(client, vehicleId),
+    staleTime: (query: { state: { dataUpdatedAt: number } }) =>
+      tenantDayIso(query.state.dataUpdatedAt, timeZone) === tenantDayIso(Date.now(), timeZone)
+        ? Infinity
+        : 0,
+  };
+}
+
+export function draftContextQuery(client: QueryClient, vehicleId: string, draftStartedAt: string) {
+  return {
+    ...contextRead(client, vehicleId, draftStartedAt),
+    initialData: () => client.getQueryData<CaptureContext>(captureContextKey(vehicleId)),
+    staleTime: Infinity,
+  };
+}
+
+export function captureContextQuery(
+  client: QueryClient,
+  vehicleId: string,
+  timeZone: string,
+  draftStartedAt: string | undefined,
+) {
+  return draftStartedAt === undefined
+    ? currentContextQuery(client, vehicleId, timeZone)
+    : draftContextQuery(client, vehicleId, draftStartedAt);
+}
+
+export async function refetchLoadedCaptureContexts(
+  client: QueryClient,
+  timeZone: string,
+): Promise<void> {
   const fetches: Promise<void>[] = [];
   for (const entry of client
     .getQueryCache()
     .findAll({ queryKey: ["capture-context", tenantPart()] })) {
     const [, , vehicleId, startedAt] = entry.queryKey;
     if (entry.state.data === undefined || typeof vehicleId !== "string") continue;
-    const window = typeof startedAt === "string" ? startedAt : undefined;
-    fetches.push(fetchNow(client, captureContextQuery(vehicleId, window, client, timeZone)));
+    const draftStartedAt = typeof startedAt === "string" ? startedAt : undefined;
+    fetches.push(
+      fetchNow(client, captureContextQuery(client, vehicleId, timeZone, draftStartedAt)),
+    );
   }
   await Promise.all(fetches);
 }
 
-export function useCaptureContext(vehicleId: string, startedAt?: string, enabled = true) {
+export function useCaptureContext(vehicleId: string, draftStartedAt?: string, enabled = true) {
   const client = useQueryClient();
   const timeZone = useActor()?.timezone ?? "UTC";
-  return useQuery({ ...captureContextQuery(vehicleId, startedAt, client, timeZone), enabled });
+  return useQuery({ ...captureContextQuery(client, vehicleId, timeZone, draftStartedAt), enabled });
 }

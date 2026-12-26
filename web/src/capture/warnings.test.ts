@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CaptureConfig, CapturePosition } from "./captureContext";
 import {
   governingTread,
-  isComplete,
+  allFieldsEntered,
   positionWarnings,
   severityFor,
   treadsRead,
@@ -15,7 +15,6 @@ const config: CaptureConfig = {
   treadReadingCount: 3,
   treadGranularityMm: 1.0,
   widthSpreadWarnMm: 4,
-  odometerMaxDailyKm: 1600,
   wearRateAlertMultiple: 3,
   removalThresholdMm: 4.0,
   captureSpares: true,
@@ -105,8 +104,8 @@ describe("positionWarnings", () => {
     expect(spread?.message).toBe("5mm difference across this tyre.");
   });
 
-  it("warns at the configured spread at tenths", () => {
-    const tenths = { ...config, treadGranularityMm: 0.1 };
+  it("warns at the spread limit when float subtraction lands just below it", () => {
+    const tenths: CaptureConfig = { ...config, treadGranularityMm: 0.1 };
     const w = positionWarnings({ treads: [4.6, 0.6, 2], pressureKpa: 800 }, steer, tenths, metric);
     expect(w.find((x) => x.code === "FR-INS-041")?.enteredValue).toBe("4");
   });
@@ -123,15 +122,13 @@ describe("positionWarnings", () => {
     expect(w.find((x) => x.code === "FR-INS-031a")?.requiresConfirmation).toBe(true);
   });
 
-  // As floats, 930 against 1000 is -7.000000000000001% and 1161 against 900 is
-  // 28.999999999999996%, so a plain float comparison gets both edges wrong.
-  it("meets the strict under edge as the database does", () => {
+  it("meets the strict under edge as the database does, where a float percentage would miss it", () => {
     const at7 = { ...steer, targetKpa: 1000, criticalUnderPct: 7, warnUnderPct: 5 };
     const w = positionWarnings({ treads: [12, 12, 13], pressureKpa: 930 }, at7, config, metric);
     expect(codes(w)).toEqual(["FR-INS-037"]);
   });
 
-  it("meets the inclusive over edge as the database does", () => {
+  it("meets the inclusive over edge as the database does, where a float percentage would miss it", () => {
     const at29 = { ...steer, targetKpa: 900, criticalOverPct: 29 };
     const w = positionWarnings({ treads: [12, 12, 13], pressureKpa: 1161 }, at29, config, metric);
     expect(codes(w)).toEqual(["FR-INS-031a"]);
@@ -197,21 +194,21 @@ describe("positionWarnings", () => {
   });
 });
 
-describe("treadsRead and isComplete", () => {
+describe("treadsRead and allFieldsEntered", () => {
   it("call a tread-complete position with no pressure read, but not finished", () => {
     const entry = { treads: [10, 10, 11], pressureKpa: null };
     expect(treadsRead(entry.treads)).toBe(true);
-    expect(isComplete(entry, 3)).toBe(false);
+    expect(allFieldsEntered(entry, 3)).toBe(false);
   });
 
   it("agree that a half-entered position is neither", () => {
     const entry = { treads: [10, null, null], pressureKpa: null };
     expect(treadsRead(entry.treads)).toBe(false);
-    expect(isComplete(entry, 3)).toBe(false);
+    expect(allFieldsEntered(entry, 3)).toBe(false);
   });
 
   it("do not call a position finished against a longer configured tread count", () => {
-    expect(isComplete({ treads: [10, 10, 11], pressureKpa: 800 }, 4)).toBe(false);
+    expect(allFieldsEntered({ treads: [10, 10, 11], pressureKpa: 800 }, 4)).toBe(false);
   });
 });
 

@@ -12,6 +12,7 @@ function task(id: string, vehicleId: string): MyTask {
     dueAt: "2026-10-23T06:00:00Z",
     state: "OPEN",
     overdue: false,
+    captureVehicleId: vehicleId,
   };
 }
 
@@ -38,7 +39,7 @@ describe("the driver's home view", () => {
     expect(homeView([], noTrip).nothingDue).toBe(false);
   });
 
-  it("rows the trip with nothing due and says nothing when the tasks are missing", () => {
+  it("keeps the trip's units and does not claim that nothing is due while the tasks are missing", () => {
     const view = homeView(undefined, onTrip);
     expect(view.trip?.map((u) => u.due)).toEqual([[], [], []]);
     expect(view.nothingDue).toBe(false);

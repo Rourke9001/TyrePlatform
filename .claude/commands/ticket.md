@@ -59,5 +59,5 @@ which does the same with one subagent at a time.
      two fixes under Design audit candidates, with its files and those commits.
    - If there was a visual check, make its private page as `.claude/commands/pipeline.md`, Hand
      over 3, says.
-   - Mark it ready, move the tickets to In Review and link it on each.
+   - Mark it ready, or on the PC ask the owner to press **Ready for review**. Move the tickets to In Review and link it on each.
    - Tell the owner what changed, what you decided, the page, and each step owed after the merge.

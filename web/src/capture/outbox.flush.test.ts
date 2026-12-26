@@ -11,7 +11,7 @@ vi.mock("../auth/oidc", async (importOriginal) => ({
   signIn: vi.fn(),
   completeSignIn: vi.fn(),
   signOut: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
@@ -20,11 +20,16 @@ import { renew } from "../auth/oidc";
 import { bearerSession } from "../test/bearerSession";
 import { savePosition } from "../test/draftStore";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, startDraft } from "./draft";
+import { cellKey, clearDraft, db, startDraft } from "./draft";
 import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
 
 const DRIVER = "oid-driver-1";
-const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 1 };
+const meta = {
+  granularityMm: 1.0,
+  deviceId: "device-1",
+  appVersion: "0.0.0",
+  rigCells: [cellKey("v1", "p1")],
+};
 
 beforeEach(async () => {
   await db.open();
@@ -35,10 +40,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   clearDevActorId();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-  window.localStorage.clear();
 });
 
 async function queueOne() {
@@ -56,7 +59,6 @@ async function queueOne() {
     treads: [13, 13, 14],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -106,7 +108,7 @@ describe("one renewal per flush (TYRE-385)", () => {
   beforeEach(() => {
     clearDevActorId();
     bearerSession();
-    plantSession({ accessToken: "at-old", subject: DRIVER, expiresInSeconds: -1 });
+    plantSession({ accessToken: "at-old", oid: DRIVER, expiresInSeconds: -1 });
     window.localStorage.setItem(SUBJECT_KEY, DRIVER);
   });
 

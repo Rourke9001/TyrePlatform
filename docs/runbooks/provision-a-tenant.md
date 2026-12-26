@@ -210,8 +210,7 @@ Expect one row with the fleet's name. Then:
 
 ```sql
 SELECT app.record_consent('<PURPOSE>', <true|false>, '<notice version>',
-  '<YYYY-MM-DD>'::date::timestamp AT TIME ZONE
-    (SELECT timezone FROM app.tenant WHERE id = app.current_tenant_id()));
+  p_given_on => '<YYYY-MM-DD>');
 SELECT purpose_code, granted, notice_version, occurred_at
   FROM app.v_tenant_consent_current
  WHERE tenant_id = app.current_tenant_id();
@@ -299,7 +298,8 @@ platform's defaults.
   `SPARE`, whose pressure is unclassifiable (FR-CFG-013, errata E1). Fields:
   `target_kpa`, a whole number from 100 to 1200; `warn_under_pct`,
   `critical_under_pct`, `warn_over_pct` and `critical_over_pct`, at most one
-  decimal place, each critical figure above its warning figure.
+  decimal place, each critical figure above its warning figure and both
+  "under" figures below 100.
 - **Configuration.** Each key takes the default's type, and the values its
   reader accepts, because a value at `-infinity` governs every date:
 
@@ -309,7 +309,7 @@ platform's defaults.
   | `capture_spares` | true or false |
   | `due_inspection_blocks_trip` | true or false |
   | `width_spread_warn_mm`, `dual_mate_warn_mm`, `axle_divergence_warn_mm` | a number above 0 |
-  | `tread_bands` | a list of `[lower, upper]` pairs starting at 0, lower bounds rising, the last upper bound and only the last `null` |
+  | `tread_bands` | a list of `[lower, upper]` pairs starting at 0, lower bounds rising, the last upper bound and only the last `null`; every other upper bound is at least its own lower bound and below the next band's lower bound |
   | `removal_reasons` | a list of distinct reasons, text with no space at either end |
   | `removal_reason_labels` | an object from each reason to its words, each text with no space at either end |
   | `damage_types` | a list of distinct damage types, text with no space at either end; the driver sees these words |

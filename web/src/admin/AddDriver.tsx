@@ -70,7 +70,7 @@ export function AddDriver() {
 
   return (
     <section aria-labelledby="add-user-heading" className="adm-page tr-stack">
-      <PageHeader title={<span id="add-user-heading">Add a user</span>} />
+      <PageHeader title="Add a user" headingId="add-user-heading" />
 
       <Card>
         <form className="tr-stack" onSubmit={submitUser}>

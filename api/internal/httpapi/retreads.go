@@ -32,7 +32,7 @@ func listRetreadJobs(s *store.Store) http.HandlerFunc {
 		}
 		out := []retreadJobJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.LogRetread); err != nil {
+			if err := requireCapability(a, auth.LogRetread); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -106,10 +106,6 @@ func logRetreadReturn(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		if len(reportReference) > maxTextLen {
-			refuseInvalid(w, r, invalid("reportReference", "is too long"))
-			return
-		}
 		rawReturnedOn, err := requiredText("returnedOn", body.ReturnedOn)
 		if refuseInvalid(w, r, err) {
 			return
@@ -128,7 +124,7 @@ func logRetreadReturn(s *store.Store) http.HandlerFunc {
 		}
 
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.LogRetread); err != nil {
+			if err := requireCapability(a, auth.LogRetread); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,

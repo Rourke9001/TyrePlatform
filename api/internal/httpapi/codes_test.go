@@ -28,7 +28,7 @@ func (f receiptFixture) receiveSet(t *testing.T, ctx context.Context, admin *pgx
 	return out, receipt
 }
 
-func (f receiptFixture) register(t *testing.T, query string) tyresListBody {
+func (f receiptFixture) listTyresAsController(t *testing.T, query string) tyresListBody {
 	t.Helper()
 	rec := get(t, f.h, "/api/tyres"+query, f.tenantID.String(), f.controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -82,7 +82,7 @@ func TestMarkCodeRoutesRefuseADriverAndATechnician(t *testing.T) {
 			})
 		}
 	}
-	require.Equal(t, 1, codesToMarkOf(t, f.register(t, "")), "a refused marking marks nothing")
+	require.Equal(t, 1, codesToMarkOf(t, f.listTyresAsController(t, "")), "a refused marking marks nothing")
 }
 
 func TestMarkCodeAsADepotManager(t *testing.T) {
@@ -112,7 +112,7 @@ func TestMarkCodeOnSidewallMarksOneTyre(t *testing.T) {
 	require.Equal(t, marked.ID, out.Tyres[0].ID)
 	require.Equal(t, marked.DisplayCode, out.Tyres[0].DisplayCode)
 
-	body := f.register(t, "")
+	body := f.listTyresAsController(t, "")
 	flags := codePending(t, body)
 	require.False(t, flags[marked.ID], "the marked tyre still reads pending")
 	require.True(t, flags[other.ID], "the unmarked tyre no longer reads pending")
@@ -134,7 +134,7 @@ func TestMarkCodesOnAReceiptMarksTheSet(t *testing.T) {
 		want = append(want, ty.ID)
 	}
 	require.ElementsMatch(t, want, markedIDs(t, rec.Body.Bytes()))
-	require.Equal(t, 0, codesToMarkOf(t, f.register(t, "")))
+	require.Equal(t, 0, codesToMarkOf(t, f.listTyresAsController(t, "")))
 }
 
 func TestMarkCodeRefusalIsTY012(t *testing.T) {
@@ -150,7 +150,7 @@ func TestMarkCodeRefusalIsTY012(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, "invalid_submission", ref.Code)
 	require.Equal(t, "markedOn must be a date as YYYY-MM-DD", ref.Message)
-	require.Equal(t, 1, codesToMarkOf(t, f.register(t, "")), "a refused date marks nothing")
+	require.Equal(t, 1, codesToMarkOf(t, f.listTyresAsController(t, "")), "a refused date marks nothing")
 
 	rec = post(t, f.h, path, f.tenantID.String(), f.controller.String(), `{}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -181,7 +181,7 @@ func TestMarkCodeCrossTenantIsInvisible(t *testing.T) {
 			require.Equal(t, tt.want, ref.Message)
 		})
 	}
-	require.Equal(t, 1, codesToMarkOf(t, a.register(t, "")), "the other fleet's attempts marked nothing")
+	require.Equal(t, 1, codesToMarkOf(t, a.listTyresAsController(t, "")), "the other fleet's attempts marked nothing")
 }
 
 func TestListTyresFiltersCodesToMark(t *testing.T) {
@@ -204,21 +204,30 @@ func TestListTyresFiltersCodesToMark(t *testing.T) {
 		}
 		return out
 	}
-	pending := f.register(t, "?codesToMark=true")
-	require.ElementsMatch(t, []string{priced.Tyres[0].ID, unpriced.Tyres[0].ID}, ids(pending))
-	require.Equal(t, 2, codesToMarkOf(t, pending))
-	both := f.register(t, "?codesToMark=true&awaitingCost=true")
-	require.ElementsMatch(t, []string{unpriced.Tyres[0].ID}, ids(both))
-	require.Equal(t, 2, codesToMarkOf(t, both), "the count is the queue's, whatever the filter")
+	t.Run("the queue lists the tyres with a code to mark", func(t *testing.T) {
+		pending := f.listTyresAsController(t, "?codesToMark=true")
+		require.ElementsMatch(t, []string{priced.Tyres[0].ID, unpriced.Tyres[0].ID}, ids(pending))
+		require.Equal(t, 2, codesToMarkOf(t, pending))
+	})
 
-	freeTenant, _ := plantTenant(t, ctx, admin, "codes-free")
-	cat := plantReceiveCatalogue(t, ctx, admin, freeTenant)
-	controller := plantUser(t, ctx, admin, freeTenant, auth.RoleController)
+	t.Run("a second filter narrows the list and not the count", func(t *testing.T) {
+		both := f.listTyresAsController(t, "?codesToMark=true&awaitingCost=true")
+		require.ElementsMatch(t, []string{unpriced.Tyres[0].ID}, ids(both))
+		require.Equal(t, 2, codesToMarkOf(t, both))
+	})
+}
+
+func TestAFleetWithFreeCodesHasNoCodeToMark(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "codes-free")
+	cat := plantReceiveCatalogue(t, ctx, admin, tenantID)
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	rec = post(t, h, "/api/tyres", freeTenant.String(), controller.String(),
+	rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
 		cat.body(t, map[string]any{"displayCode": "FREE-" + uuid.NewString()[:8]}))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	rec = get(t, h, "/api/tyres", freeTenant.String(), controller.String())
+	rec = get(t, h, "/api/tyres", tenantID.String(), controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var free tyresListBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &free))

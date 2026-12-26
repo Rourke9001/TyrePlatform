@@ -30,7 +30,7 @@ BEGIN
                        p_subject, p_new_tread_mm, thr);
   END IF;
   rate := app.rand_per_mm(price, p_new_tread_mm, thr);
-  IF rate >= 100000000 THEN
+  IF NOT app.rate_fits_register(rate) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY013',
       MESSAGE = format('%s''s price of %s over %s mm of usable tread is a rate above what the register carries; check the price and the new tread recorded for it',
                        p_subject, price, p_new_tread_mm - thr);

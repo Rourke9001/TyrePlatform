@@ -10,7 +10,7 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { PageHeader } from "../ui/PageHeader";
 import { TableScroll } from "../ui/DataTable";
-import { byNaturalCode } from "./unit/naturalOrder";
+import { byNaturalCode } from "../format/naturalOrder";
 import { openFitmentsKey } from "./unit/queryKeys";
 import "./fleet.css";
 
@@ -28,7 +28,7 @@ export function FitmentList() {
 
   return (
     <section aria-labelledby="fitments-heading" className="fleet-page tr-stack">
-      <PageHeader title={<span id="fitments-heading">Fitments</span>} />
+      <PageHeader title="Fitments" headingId="fitments-heading" />
 
       {fitments.isPending && <p>Loading…</p>}
 

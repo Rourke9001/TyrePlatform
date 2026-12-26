@@ -2,14 +2,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { ruleBody } from "../test/cssRules";
 import { Checkbox } from "./Checkbox";
 import checkboxCss from "./Checkbox.css?raw";
-
-function ruleBody(css: string, selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  return new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(code)?.[1] ?? "";
-}
 
 describe("Checkbox", () => {
   it("Checkbox card variant is a glove target", () => {

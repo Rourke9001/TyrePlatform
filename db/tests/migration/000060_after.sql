@@ -99,7 +99,7 @@ BEGIN
                  (md5('mr-k4')::uuid, 'k04'), (md5('mr-k5')::uuid, 'k05'), (md5('mr-k6')::uuid, 'k06'),
                  (md5('mr-k9')::uuid, 'k09'), (md5('mr-k10')::uuid, 'k10'), (md5('mr-k11')::uuid, 'k11'),
                  (md5('mr-k12')::uuid, 'k12'), (md5('mr-k15')::uuid, 'k15')) k(id, label)
-    LEFT JOIN app.app_user u ON u.id = app.task_driver_at(k.id, now());
+    LEFT JOIN app.app_user u ON u.id = (SELECT r.user_id FROM app.task_responsibility_at(k.id, now()) r);
   want := 'k01:MR Driver Two,k02:MR Driver One,k03:MR Driver Two,k04:MR Driver Three,'
           || 'k05:nobody,k06:MR Driver Two,k09:MR Driver Two,k10:MR Driver Two,k11:nobody,k12:MR Driver Five,'
           || 'k15:MR Driver Three';

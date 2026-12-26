@@ -4,16 +4,27 @@ import { createElement, type ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
-import { ActorContext } from "../auth/actorContext";
+import { ActorContext, type ActorState, type AuthFailure } from "../auth/actorContext";
 import type { Me } from "../auth/me";
 import type { FitmentHistoryRow, OpenFitment, Unit, UnitPosition } from "../api/units";
-import type { DashboardBody, ExceptionRow, SpareRow, TyreAtRisk } from "../api/dashboard";
+import type {
+  DashboardBody,
+  ExceptionRow,
+  ForecastSummary,
+  InflationCompliance,
+  SpareMeasured,
+  SpareRow,
+  TreadRead,
+  TyreAtRisk,
+} from "../api/dashboard";
 import type { ExceptionRecord } from "../api/exceptions";
+import type { OutboxEntry } from "../capture/outbox";
+import type { SubmitPayload } from "../capture/payload";
 import type { PhotoRow } from "../capture/photoQueue";
 import type { InspectionDetail, InspectionReading, UnitInspection } from "../api/inspections";
 import type { Money } from "../api/money";
 import type { CaptureContext } from "../capture/captureContext";
-import type { Tyre, TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
+import type { HistoryEntryOf, Tyre, TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
 
 export function testQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
@@ -37,6 +48,21 @@ export function me(overrides: Partial<Me> = {}): Me {
   };
 }
 
+export const LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG = {
+  instant: "2026-08-01T22:30:00Z",
+  tenantDay: "02 Aug 2026",
+};
+
+export const LOADING_ACTOR: ActorState = { status: "loading" };
+
+export function signedInAs(overrides: Partial<Me> = {}): ActorState {
+  return { status: "signed-in", actor: me(overrides) };
+}
+
+export function signInFailed(failure: AuthFailure = null): ActorState {
+  return { status: "failed", failure };
+}
+
 export function renderWithActor(
   ui: ReactElement,
   options: {
@@ -58,7 +84,7 @@ export function renderWithActor(
   return render(
     createElement(
       ActorContext.Provider,
-      { value: { actor: me({ capabilities, ...actor }), settled: true } },
+      { value: signedInAs({ capabilities, ...actor }) },
       createElement(QueryClientProvider, { client }, content),
     ),
   );
@@ -69,6 +95,10 @@ export function respond(status: number, body: unknown): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+export function respondNoContent(): Response {
+  return new Response(null, { status: 204 });
 }
 
 export function sentBody(call: number): unknown {
@@ -195,6 +225,7 @@ export function inspectionReading(
     wearPattern: null,
     note: null,
     photos: [],
+    photoAsked: false,
     ...overrides,
   };
 }
@@ -240,15 +271,88 @@ export function requestedUrl(input: RequestInfo | URL): string {
   return input;
 }
 
-export function withSentinelBandLabels(body: DashboardBody): DashboardBody {
-  return {
-    ...body,
-    treadDistribution: body.treadDistribution.map((b) => ({
-      ...b,
-      bandLabel: `wire label ${b.bandOrdinal}`,
-    })),
-  };
-}
+export const INFLATION_PERIOD = {
+  judgedAt: "PERIOD",
+  from: "2026-08-24",
+  to: "2026-09-23",
+  windowDays: 30,
+  unavailable: null,
+  bands: [
+    {
+      bandOrdinal: 1,
+      bandKey: "dangerously_under",
+      readingCount: 0,
+      tyreCount: 0,
+      pctOfClassified: null,
+      coldCount: 0,
+      hotCount: 0,
+      unknownCount: 0,
+      totalReadings: 0,
+      totalTyres: 0,
+      unclassifiedCount: 0,
+    },
+    {
+      bandOrdinal: 2,
+      bandKey: "under",
+      readingCount: 0,
+      tyreCount: 0,
+      pctOfClassified: null,
+      coldCount: 0,
+      hotCount: 0,
+      unknownCount: 0,
+      totalReadings: 0,
+      totalTyres: 0,
+      unclassifiedCount: 0,
+    },
+    {
+      bandOrdinal: 3,
+      bandKey: "correct",
+      readingCount: 0,
+      tyreCount: 0,
+      pctOfClassified: null,
+      coldCount: 0,
+      hotCount: 0,
+      unknownCount: 0,
+      totalReadings: 0,
+      totalTyres: 0,
+      unclassifiedCount: 0,
+    },
+    {
+      bandOrdinal: 4,
+      bandKey: "over",
+      readingCount: 0,
+      tyreCount: 0,
+      pctOfClassified: null,
+      coldCount: 0,
+      hotCount: 0,
+      unknownCount: 0,
+      totalReadings: 0,
+      totalTyres: 0,
+      unclassifiedCount: 0,
+    },
+    {
+      bandOrdinal: 5,
+      bandKey: "dangerously_over",
+      readingCount: 0,
+      tyreCount: 0,
+      pctOfClassified: null,
+      coldCount: 0,
+      hotCount: 0,
+      unknownCount: 0,
+      totalReadings: 0,
+      totalTyres: 0,
+      unclassifiedCount: 0,
+    },
+  ],
+} satisfies InflationCompliance;
+
+export const FORECAST_DUE = {
+  horizonDays: 30,
+  from: "2026-09-22",
+  unavailable: null,
+  judgedAt: "TODAY",
+  dueCount: 10,
+} satisfies ForecastSummary;
 
 export function dashboardBody(overrides: Partial<DashboardBody> = {}): DashboardBody {
   return {
@@ -275,6 +379,7 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       },
     },
     estate: {
+      judgedAt: "TODAY",
       level: "TENANT",
       keyName: null,
       locationClass: "ALL",
@@ -354,84 +459,11 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
     },
     overdueTasks: 0,
     pendingCompositionReports: 0,
-    inflationCompliance: {
-      from: "2026-08-24",
-      to: "2026-09-23",
-      windowDays: 30,
-      unavailable: null,
-      bands: [
-        {
-          bandOrdinal: 1,
-          bandKey: "dangerously_under",
-          readingCount: 0,
-          tyreCount: 0,
-          pctOfClassified: null,
-          coldCount: 0,
-          hotCount: 0,
-          unknownCount: 0,
-          totalReadings: 0,
-          totalTyres: 0,
-          unclassifiedCount: 0,
-        },
-        {
-          bandOrdinal: 2,
-          bandKey: "under",
-          readingCount: 0,
-          tyreCount: 0,
-          pctOfClassified: null,
-          coldCount: 0,
-          hotCount: 0,
-          unknownCount: 0,
-          totalReadings: 0,
-          totalTyres: 0,
-          unclassifiedCount: 0,
-        },
-        {
-          bandOrdinal: 3,
-          bandKey: "correct",
-          readingCount: 0,
-          tyreCount: 0,
-          pctOfClassified: null,
-          coldCount: 0,
-          hotCount: 0,
-          unknownCount: 0,
-          totalReadings: 0,
-          totalTyres: 0,
-          unclassifiedCount: 0,
-        },
-        {
-          bandOrdinal: 4,
-          bandKey: "over",
-          readingCount: 0,
-          tyreCount: 0,
-          pctOfClassified: null,
-          coldCount: 0,
-          hotCount: 0,
-          unknownCount: 0,
-          totalReadings: 0,
-          totalTyres: 0,
-          unclassifiedCount: 0,
-        },
-        {
-          bandOrdinal: 5,
-          bandKey: "dangerously_over",
-          readingCount: 0,
-          tyreCount: 0,
-          pctOfClassified: null,
-          coldCount: 0,
-          hotCount: 0,
-          unknownCount: 0,
-          totalReadings: 0,
-          totalTyres: 0,
-          unclassifiedCount: 0,
-        },
-      ],
-    },
+    inflationCompliance: INFLATION_PERIOD,
     treadDistribution: [
       {
         keyName: null,
         bandOrdinal: 1,
-        bandLabel: "0 to under 5 mm",
         lowerMm: 0,
         upperExclusiveMm: 5,
         tyreCount: 10,
@@ -440,7 +472,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 2,
-        bandLabel: "5 to under 8 mm",
         lowerMm: 5,
         upperExclusiveMm: 8,
         tyreCount: 6,
@@ -449,7 +480,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 3,
-        bandLabel: "8 to under 11 mm",
         lowerMm: 8,
         upperExclusiveMm: 11,
         tyreCount: 2,
@@ -458,7 +488,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 4,
-        bandLabel: "11 to under 14 mm",
         lowerMm: 11,
         upperExclusiveMm: 14,
         tyreCount: 7,
@@ -467,21 +496,21 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 5,
-        bandLabel: "14 mm and over",
         lowerMm: 14,
         upperExclusiveMm: null,
         tyreCount: 2,
         pctOfGroup: 7.41,
       },
     ],
-    removalForecast: {
-      horizonDays: 30,
-      from: "2026-09-22",
-      unavailable: null,
-      judgedAt: "TODAY",
-      dueCount: 10,
+    removalForecast: FORECAST_DUE,
+    treadJudgedAt: "TODAY",
+    irregularWear: {
+      judgedAt: "LATEST_READING",
+      ruleCode: "FR-EXC-035",
+      spreadWarnMm: 4,
+      running: 5,
+      spare: 1,
     },
-    irregularWear: { judgedAt: "LATEST_READING", spreadWarnMm: 4, running: 5, spare: 1 },
     ...overrides,
   };
 }
@@ -526,7 +555,15 @@ export function exceptionRow(
   };
 }
 
-export function atRiskTyre(overrides: Partial<TyreAtRisk> & { tyreId: string }): TyreAtRisk {
+type Overrides<T, Dated, Undated> = Partial<Omit<T, keyof Dated>> & (Partial<Dated> | Undated);
+
+export function atRiskTyre(
+  overrides: Overrides<
+    TyreAtRisk,
+    Extract<TreadRead, { readAt: string }>,
+    Extract<TreadRead, { readAt: null }>
+  > & { tyreId: string },
+): TyreAtRisk {
   return {
     displayCode: "2102BAC7",
     vehicleId: "v1",
@@ -545,7 +582,13 @@ export function atRiskTyre(overrides: Partial<TyreAtRisk> & { tyreId: string }):
   };
 }
 
-export function spareRow(overrides: Partial<SpareRow> & { tyreId: string }): SpareRow {
+export function spareRow(
+  overrides: Overrides<
+    SpareRow,
+    Extract<SpareMeasured, { lastMeasuredAt: string }>,
+    Extract<SpareMeasured, { lastMeasuredAt: null }>
+  > & { tyreId: string },
+): SpareRow {
   return {
     displayCode: "2102BACS",
     vehicleId: "v12",
@@ -569,7 +612,6 @@ export function captureContext(overrides: Partial<CaptureContext> = {}): Capture
     unitKind: "HORSE",
     lastOdometerKm: 412180,
     lastOdometerAt: "2026-08-19T06:00:00Z",
-    averageDailyKm: null,
     combination: null,
     positions: [
       {
@@ -599,7 +641,6 @@ export function captureContext(overrides: Partial<CaptureContext> = {}): Capture
       treadReadingCount: 3,
       treadGranularityMm: 1.0,
       widthSpreadWarnMm: 4,
-      odometerMaxDailyKm: 1600,
       wearRateAlertMultiple: 3,
       removalThresholdMm: 4,
       captureSpares: true,
@@ -632,6 +673,7 @@ export function exceptionRecord(
     moves: [],
     assignees: null,
     photos: [],
+    photoOwed: [],
     timeline: [
       {
         at: "2026-07-23T05:47:00Z",
@@ -649,6 +691,50 @@ export function exceptionRecord(
       },
     ],
     ...rest,
+  };
+}
+
+export function heldInspection(
+  clientUuid: string,
+  {
+    payload,
+    ...over
+  }: Partial<Omit<OutboxEntry, "clientUuid" | "payload">> & {
+    payload?: Partial<Omit<SubmitPayload, "client_uuid">>;
+  } = {},
+): OutboxEntry {
+  return {
+    clientUuid,
+    state: "queued",
+    payload: {
+      vehicle_id: "v1",
+      combination_id: null,
+      observed_member_vehicle_ids: [],
+      task_id: null,
+      started_at: "2026-12-07T07:55:00.000Z",
+      submitted_at: "2026-12-07T08:00:00.000Z",
+      odometer_km: null,
+      duration_seconds: 300,
+      completeness_pct: 100,
+      comment: null,
+      defect_report: null,
+      device_id: "device-1",
+      app_version: "test",
+      readings: [],
+      warnings: [],
+      absent_spares: [],
+      ...payload,
+      client_uuid: clientUuid,
+    },
+    queuedAt: Date.now(),
+    attempts: 0,
+    nextAttemptAt: Date.now() + 3_600_000,
+    lastStatus: null,
+    lastCode: null,
+    fleetNumber: null,
+    driverSubject: "oid-driver-1",
+    legacy: false,
+    ...over,
   };
 }
 
@@ -670,7 +756,6 @@ export function heldPhoto(over: Partial<PhotoRow> = {}): PhotoRow {
     nextAttemptAt: Date.now() + 3_600_000,
     lastStatus: null,
     lastCode: null,
-    lastError: null,
     ...over,
   };
 }
@@ -702,10 +787,12 @@ export function jpegResponse(): Response {
   });
 }
 
-export function tyreHistoryEntry(
-  o: Partial<TyreHistoryEntry> & { entryId: string; kind: string },
-): TyreHistoryEntry {
-  return {
+type HistoryOverrides<E> = E extends TyreHistoryEntry ? Partial<E> & Pick<E, "kind"> : never;
+export type HistoryEntryOverrides<K extends TyreHistoryEntry["kind"] = TyreHistoryEntry["kind"]> =
+  HistoryOverrides<HistoryEntryOf<K>>;
+
+export function tyreHistoryEntry(o: HistoryEntryOverrides & { entryId: string }): TyreHistoryEntry {
+  const everyFact = {
     occurredAt: "2026-11-12T08:00:00Z",
     recordedAt: "2026-11-12T08:00:00Z",
     recordedBy: null,
@@ -750,8 +837,8 @@ export function tyreHistoryEntry(
     voidedBy: null,
     voidedAt: null,
     fitmentDiffers: false,
-    ...o,
   };
+  return { ...everyFact, ...o };
 }
 
 export function registerTyre(o: Partial<Tyre> = {}): Tyre {
@@ -759,6 +846,7 @@ export function registerTyre(o: Partial<Tyre> = {}): Tyre {
     id: "t1",
     displayCode: "POS1",
     state: "IN_STOCK",
+    disposals: ["SCRAPPED", "LOST"],
     status: "OK",
     retreadCount: 0,
     sizeName: "295/80R22.5",

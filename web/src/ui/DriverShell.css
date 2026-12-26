@@ -22,10 +22,6 @@
   color: var(--on-brand);
 }
 
-.tr-driver__bar :focus-visible {
-  box-shadow: 0 0 0 2px var(--surface);
-}
-
 .tr-driver__back {
   flex: none;
   display: inline-grid;
@@ -125,10 +121,6 @@
 
 .tr-driver__body {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: var(--space-4);
   padding: var(--space-2) var(--space-4) var(--space-6);
 }
 

@@ -54,11 +54,6 @@ BEGIN
   END IF;
   IF p_occurred_on IS NULL THEN
     stamp := COALESCE(p_occurred_at, now());
-    IF stamp < fit.fitted_at THEN
-      RAISE EXCEPTION USING ERRCODE = 'TY012',
-        MESSAGE = format('this tyre was fitted at %s; a removal cannot predate its own fitment',
-                         app.tenant_ts_text(fit.fitted_at, true));
-    END IF;
     PERFORM app.fitment_instant_ok(fit.tyre_id, stamp, p_backdate_reason);
   ELSE
     PERFORM app.backdate_reason_ok(p_occurred_on, p_backdate_reason);
@@ -88,10 +83,8 @@ BEGIN
   UPDATE app.tyre t
      SET state            = 'REMOVED',
          current_depot_id = home,
-         last_tread_mm    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                 THEN p_tread_mm ELSE t.last_tread_mm END,
-         last_tread_at    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                 THEN stamp ELSE t.last_tread_at END
+         (last_tread_mm, last_tread_at) =
+           (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, p_tread_mm, stamp) n)
    WHERE t.id = fit.tyre_id;
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,
                               from_state, to_state, reason, payload)

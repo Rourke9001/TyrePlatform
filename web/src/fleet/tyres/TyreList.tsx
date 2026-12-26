@@ -13,7 +13,7 @@ import {
 } from "../../api/tyres";
 import { useCan } from "../../auth/actorContext";
 import {
-  basisLabel,
+  casingBasisLabel,
   costSourceLabel,
   rateBasisLabel,
   tyreStateLabel,
@@ -30,7 +30,7 @@ import { RefreshIcon } from "../../ui/icons/Refresh";
 import { PageHeader } from "../../ui/PageHeader";
 import { TextInput } from "../../ui/TextInput";
 import { TableScroll } from "../../ui/DataTable";
-import { byNaturalCode } from "../unit/naturalOrder";
+import { byNaturalCode } from "../../format/naturalOrder";
 import { tyresKey } from "../unit/queryKeys";
 import { CostForm } from "./CostForm";
 import { DispatchForm } from "./DispatchForm";
@@ -97,6 +97,8 @@ function actedMessage(acted: ActedOn): string {
   }
 }
 
+const FITTED_TEXT = "Fitted, see the unit";
+
 function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => void) {
   if (isDisposed(t.state)) return "—";
   switch (t.state) {
@@ -148,14 +150,14 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
     case "AT_RETREADER":
       return "At the retreader, log the return under Retreads";
     case "FITTED":
-      return "Fitted, see the unit";
+      return FITTED_TEXT;
     default:
       return "—";
   }
 }
 
 function locationText(t: Tyre): string {
-  if (t.state === "FITTED") return "Fitted, see the unit";
+  if (t.state === "FITTED") return FITTED_TEXT;
   return t.depotName ?? "—";
 }
 
@@ -166,15 +168,13 @@ export function TyreList() {
   const asOf = useTenantDate();
 
   const [awaitingCost, setAwaitingCost] = useState(false);
-  const [codesToMark, setCodesToMark] = useState(false);
+  const [onlyCodesToMark, setOnlyCodesToMark] = useState(false);
   const [codeInput, setCodeInput] = useState("");
   const [dateInput, setDateInput] = useState("");
-  const [lookup, setLookup] = useState<{ code: string; on: string } | null>(null);
+  const [lookup, setLookup] = useState<{ code: string; codeAsOfDate: string } | null>(null);
   const [acted, setActed] = useState<ActedOn | null>(null);
 
-  const filters: TyreRegisterFilters = lookup
-    ? { code: lookup.code, on: lookup.on }
-    : { awaitingCost, codesToMark };
+  const filters: TyreRegisterFilters = lookup ?? { awaitingCost, onlyCodesToMark };
 
   const tyres = useQuery({
     queryKey: [...tyresKey(tenantKey), filters],
@@ -184,7 +184,7 @@ export function TyreList() {
   function submitLookup(e: FormEvent) {
     e.preventDefault();
     if (codeInput.trim() === "" || dateInput === "") return;
-    setLookup({ code: codeInput.trim(), on: dateInput });
+    setLookup({ code: codeInput.trim(), codeAsOfDate: dateInput });
     setActed(null);
   }
 
@@ -210,7 +210,8 @@ export function TyreList() {
   return (
     <section aria-labelledby="tyres-heading" className="fleet-page tr-stack">
       <PageHeader
-        title={<span id="tyres-heading">Tyres</span>}
+        title="Tyres"
+        headingId="tyres-heading"
         actions={
           <>
             <Button to="/fleet/tyres/new" variant="primary" icon={PlusIcon}>
@@ -264,9 +265,9 @@ export function TyreList() {
                 ? `Codes to mark (${formatCount(tyres.data.codesToMark)})`
                 : "Codes to mark"
             }
-            checked={codesToMark}
+            checked={onlyCodesToMark}
             onChange={(e) => {
-              setCodesToMark(e.target.checked);
+              setOnlyCodesToMark(e.target.checked);
               setActed(null);
             }}
           />
@@ -386,7 +387,7 @@ export function TyreList() {
                     {moneyVisible && (
                       <MoneyCell
                         value={t.casingValue}
-                        basis={basisLabel(t.casingBasis ?? "UNVALUED")}
+                        basis={casingBasisLabel(t.casingBasis ?? "UNVALUED")}
                         currency={currency}
                       />
                     )}

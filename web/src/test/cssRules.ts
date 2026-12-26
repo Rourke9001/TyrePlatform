@@ -47,6 +47,12 @@ export function cssRules(css: string): CssRule[] {
   return out;
 }
 
+export function ruleBody(css: string, selector: string): string {
+  const rule = cssRules(css).find((r) => r.selectors.includes(selector));
+  if (rule === undefined) throw new Error(`No rule for ${selector}`);
+  return rule.body;
+}
+
 export function declarations(body: string): CssDeclaration[] {
   return [...body.matchAll(/([-\w]+)\s*:\s*([^;]*)/g)].map((m) => ({
     property: m[1],

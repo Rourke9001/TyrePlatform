@@ -15,6 +15,7 @@ expected=$(node -e '
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 code="" why="" value=""
+readonly give_up=2
 
 fetch() {
   local name=$1 method=$2 url=$3
@@ -55,9 +56,10 @@ single() {
   value=${got[0]}
 }
 
-one() {
-  single "$1" "$2" || return 1
-  if [ "$value" != "$3" ]; then why="$2 is '$value', want '$3'"; return 1; fi
+expect_header() {
+  local answer=$1 header=$2 want=$3
+  single "$answer" "$header" || return 1
+  if [ "$value" != "$want" ]; then why="$header is '$value', want '$want'"; return 1; fi
 }
 
 web_origin() {
@@ -65,7 +67,7 @@ web_origin() {
   [ "$code" = 200 ] || { why="GET $web/ answered $code"; return 1; }
   local name want
   while IFS=$'\t' read -r name want; do
-    one root "$name" "$want" || return 1
+    expect_header root "$name" "$want" || return 1
   done <<<"$expected"
   [[ "$(values root content-security-policy)" == *" $api "* ]] || { why="the CSP does not name $api"; return 1; }
 }
@@ -78,7 +80,7 @@ deep_link() {
   cmp -s "$work/now.b" "$work/deep.b" || { why="a deep link answered a body other than /"; return 1; }
   local name want
   while IFS=$'\t' read -r name want; do
-    one deep "$name" "$want" || { why="the deep link: $why"; return 1; }
+    expect_header deep "$name" "$want" || { why="the deep link: $why"; return 1; }
   done <<<"$expected"
   fetch missing GET "$web/assets/deploy-smoke-missing.js"
   [ "$code" = 404 ] || { why="a missing asset answered $code, not 404"; return 1; }
@@ -90,7 +92,7 @@ configuration() {
   local got
   got=$(json_field "$work/config.b" apiOrigin)
   [ "$got" = "$api" ] || { why="config.json names '${got:-nothing}', want $api"; return 1; }
-  one config cache-control no-cache
+  expect_header config cache-control no-cache
 }
 
 web_manifest() {
@@ -109,8 +111,8 @@ web_manifest() {
 preflight() {
   fetch pre OPTIONS "$api/api/org/branding" "Origin: $web" \
     "Access-Control-Request-Method: GET" "Access-Control-Request-Headers: authorization"
-  [ "$code" = 204 ] || { why="the preflight answered $code (an image from before TYRE-51 answers 401)"; return 1; }
-  one pre access-control-allow-origin "$web" || return 1
+  [ "$code" = 204 ] || { why="the preflight answered $code (an image from before the API answered preflights answers 401)"; return 1; }
+  expect_header pre access-control-allow-origin "$web" || return 1
   local allowed
   allowed=$(values pre access-control-allow-headers | tr '[:upper:]' '[:lower:]')
   [[ "$allowed" == *authorization* ]] || { why="the preflight allows headers '${allowed}', not authorization"; return 1; }
@@ -120,11 +122,11 @@ refusal() {
   fetch ref GET "$api/api/org/branding" "Origin: $web" "Authorization: Bearer deploy-smoke"
   if [ "$code" = 503 ] && [ "$(json_field "$work/ref.b" code)" = auth_unavailable ]; then
     why="the revision has no AUTH_* configuration (ADR-0016)"
-    return 2
+    return "$give_up"
   fi
   [ "$code" = 401 ] || { why="a malformed bearer answered $code, not 401"; return 1; }
   [ "$(json_field "$work/ref.b" code)" = unauthorized ] || { why="the 401 is not Go's envelope"; return 1; }
-  one ref access-control-allow-origin "$web" || return 1
+  expect_header ref access-control-allow-origin "$web" || return 1
   local h
   for h in strict-transport-security x-content-type-options x-frame-options referrer-policy content-security-policy; do
     [ -n "$(values ref "$h")" ] || { why="the refusal has no $h"; return 1; }
@@ -145,7 +147,7 @@ check() {
     rc=0
     "$fn" || rc=$?
     if [ "$rc" -eq 0 ]; then echo "ok: $name"; return 0; fi
-    [ "$rc" -ne 2 ] || break
+    [ "$rc" -ne "$give_up" ] || break
     [ "$i" -eq "$tries" ] || sleep "$poll"
   done
   echo "::error::$name: $why"

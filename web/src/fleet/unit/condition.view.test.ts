@@ -124,20 +124,7 @@ describe("positionStates", () => {
     expect(s.exceptions).toEqual([info]);
   });
 
-  it("a dual-mate row marks both positions it names", () => {
-    const dual = unit({
-      id: "u9",
-      positions: [
-        unitPosition({ id: "p7", code: "7", fitment: openFitment({ tyreId: "t7" }) }),
-        unitPosition({ id: "p8", code: "8", fitment: openFitment({ tyreId: "t8" }) }),
-      ],
-    });
-    const latest = inspectionDetail({
-      readings: [
-        inspectionReading({ positionId: "p7", positionCode: "7", tyreId: "t7" }),
-        inspectionReading({ positionId: "p8", positionCode: "8", tyreId: "t8" }),
-      ],
-    });
+  describe("a dual-mate row", () => {
     const row = exceptionRow({
       subjectId: "t7",
       vehicleId: "u9",
@@ -147,19 +134,38 @@ describe("positionStates", () => {
       positionCode2: "8",
       tyreId: "t7",
     });
-    const states = positionStates(dual, { latest, exceptions: [row] });
-    expect(at(states, "p7").condition).toBe("near");
-    expect(at(states, "p8").condition).toBe("near");
-    const replaced = unit({
-      id: "u9",
-      positions: [
-        unitPosition({ id: "p7", code: "7", fitment: openFitment({ tyreId: "t9" }) }),
-        unitPosition({ id: "p8", code: "8", fitment: openFitment({ tyreId: "t8" }) }),
-      ],
+
+    it("marks both positions it names", () => {
+      const dual = unit({
+        id: "u9",
+        positions: [
+          unitPosition({ id: "p7", code: "7", fitment: openFitment({ tyreId: "t7" }) }),
+          unitPosition({ id: "p8", code: "8", fitment: openFitment({ tyreId: "t8" }) }),
+        ],
+      });
+      const latest = inspectionDetail({
+        readings: [
+          inspectionReading({ positionId: "p7", positionCode: "7", tyreId: "t7" }),
+          inspectionReading({ positionId: "p8", positionCode: "8", tyreId: "t8" }),
+        ],
+      });
+      const states = positionStates(dual, { latest, exceptions: [row] });
+      expect(at(states, "p7").condition).toBe("near");
+      expect(at(states, "p8").condition).toBe("near");
     });
-    const after = positionStates(replaced, { latest: null, exceptions: [row] });
-    expect(at(after, "p7").exceptions).toEqual([]);
-    expect(at(after, "p8").exceptions).toEqual([]);
+
+    it("marks neither position once the tyre it was raised on is replaced", () => {
+      const replaced = unit({
+        id: "u9",
+        positions: [
+          unitPosition({ id: "p7", code: "7", fitment: openFitment({ tyreId: "t9" }) }),
+          unitPosition({ id: "p8", code: "8", fitment: openFitment({ tyreId: "t8" }) }),
+        ],
+      });
+      const after = positionStates(replaced, { latest: null, exceptions: [row] });
+      expect(at(after, "p7").exceptions).toEqual([]);
+      expect(at(after, "p8").exceptions).toEqual([]);
+    });
   });
 
   it("does not judge a replacement tyre by the departed tyre's open record", () => {

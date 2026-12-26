@@ -5,20 +5,20 @@ import (
 	"sync"
 )
 
-const sessionLimit = 10_000
+const maxRememberedSessions = 10_000
 
-type sessionSet struct {
+type recordedSessionCache struct {
 	mu    sync.Mutex
 	limit int
 	order *list.List
 	byKey map[string]*list.Element
 }
 
-func newSessionSet(limit int) *sessionSet {
-	return &sessionSet{limit: limit, order: list.New(), byKey: make(map[string]*list.Element)}
+func newRecordedSessionCache(limit int) *recordedSessionCache {
+	return &recordedSessionCache{limit: limit, order: list.New(), byKey: make(map[string]*list.Element)}
 }
 
-func (s *sessionSet) has(key string) bool {
+func (s *recordedSessionCache) has(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.byKey[key]
@@ -28,7 +28,7 @@ func (s *sessionSet) has(key string) bool {
 	return ok
 }
 
-func (s *sessionSet) add(key string) {
+func (s *recordedSessionCache) add(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.byKey[key]; ok {

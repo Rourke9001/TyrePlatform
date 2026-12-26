@@ -26,25 +26,25 @@ import (
 )
 
 type memStore struct {
-	mu      sync.Mutex
-	blobs   map[string][]byte
-	puts    []string
-	failPut bool
-	panics  bool
-	noSize  bool
-	hold    chan struct{}
-	entered chan struct{}
+	mu            sync.Mutex
+	blobs         map[string][]byte
+	puts          []string
+	failPut       bool
+	panics        bool
+	lengthUnknown bool
+	releasePut    chan struct{}
+	entered       chan struct{}
 }
 
 func newMemStore() *memStore { return &memStore{blobs: map[string][]byte{}} }
 
-func (m *memStore) Put(ctx context.Context, name string, body []byte) (bool, int64, error) {
+func (m *memStore) PutIfAbsent(ctx context.Context, name string, body []byte) (alreadyThere bool, size int64, err error) {
 	if m.entered != nil {
 		m.entered <- struct{}{}
 	}
-	if m.hold != nil {
+	if m.releasePut != nil {
 		select {
-		case <-m.hold:
+		case <-m.releasePut:
 		case <-ctx.Done():
 			return false, 0, ctx.Err()
 		}
@@ -65,15 +65,15 @@ func (m *memStore) Put(ctx context.Context, name string, body []byte) (bool, int
 	return false, int64(len(body)), nil
 }
 
-func (m *memStore) Get(_ context.Context, name string) (io.ReadCloser, int64, error) {
+func (m *memStore) Get(_ context.Context, name string) (body io.ReadCloser, size int64, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b, ok := m.blobs[name]
 	if !ok {
-		return nil, 0, fmt.Errorf("photograph %s: %w", name, photostore.ErrNotFound)
+		return nil, 0, fmt.Errorf("photograph %s: %w", name, photostore.ErrBytesMissing)
 	}
-	if m.noSize {
-		return io.NopCloser(bytes.NewReader(b)), -1, nil
+	if m.lengthUnknown {
+		return io.NopCloser(bytes.NewReader(b)), photostore.UnknownLength, nil
 	}
 	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
 }
@@ -229,7 +229,7 @@ func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	other := plantDepotFixture(t, ctx, admin, "photo-starve-submit")
 	controller := plantUser(t, ctx, admin, other.Tenant, auth.RoleController)
 	ms := newMemStore()
-	ms.hold = make(chan struct{})
+	ms.releasePut = make(chan struct{})
 	ms.entered = make(chan struct{}, 3)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 
@@ -258,7 +258,7 @@ func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	sub := submitOnUnitA(t, ctx, admin, h, other, controller, false)
 	require.Equal(t, http.StatusCreated, sub.Code, sub.Body.String())
 
-	close(ms.hold)
+	close(ms.releasePut)
 	for range cells {
 		require.Equal(t, http.StatusCreated, <-results)
 	}
@@ -298,14 +298,6 @@ func TestPhotoUploadRefusals(t *testing.T) {
 	otherDriver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
 
-	for range 2 {
-		rec := putPhoto(t, h, f, f.Driver, uuid.New(), f.Trailer, f.RightPos, jpeg(16))
-		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	}
-	taken := uuid.New()
-	rec := putPhoto(t, h, f, f.Driver, taken, f.Horse, f.LeftPos, jpeg(16))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-
 	at := "2026-12-07T08:00:00Z"
 	for _, tc := range []struct {
 		name   string
@@ -319,7 +311,6 @@ func TestPhotoUploadRefusals(t *testing.T) {
 		{"an unknown inspection", func(p uuid.UUID) string { return photoPath(uuid.New(), p, f.Horse, f.LeftPos, at) }, f.Driver, jpeg(16), 404, "TY032"},
 		{"another driver's inspection", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Horse, f.LeftPos, at) }, otherDriver, jpeg(16), 404, "TY032"},
 		{"a technician", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Horse, f.LeftPos, at) }, technician, jpeg(16), 403, "forbidden"},
-		{"past the limit", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.RightPos, at) }, f.Driver, jpeg(16), 422, "TY034"},
 		{"over the cap", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.LeftPos, at) }, f.Driver, jpeg(1<<20 + 1), 413, "photo_too_large"},
 		{"an empty body", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.LeftPos, at) }, f.Driver, nil, 415, "photo_not_jpeg"},
 		{"a GIF", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.LeftPos, at) }, f.Driver, []byte("GIF89a....."), 415, "photo_not_jpeg"},
@@ -345,7 +336,19 @@ func TestPhotoUploadRefusals(t *testing.T) {
 		rec := putRaw(t, h, photoPath(f.Client, uuid.New(), uuid.Nil, f.LeftPos, at), f.Tenant, f.Driver, jpeg(16))
 		require.Contains(t, rec.Body.String(), "vehicleId")
 	})
+	t.Run("a third photograph of a reading that may have two", func(t *testing.T) {
+		for range 2 {
+			rec := putPhoto(t, h, f, f.Driver, uuid.New(), f.Trailer, f.RightPos, jpeg(16))
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		}
+		third := uuid.New()
+		requireRefusal(t, putPhoto(t, h, f, f.Driver, third, f.Trailer, f.RightPos, jpeg(16)),
+			http.StatusUnprocessableEntity, "TY034")
+		require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, third))
+	})
 	t.Run("the same id on another reading", func(t *testing.T) {
+		taken := uuid.New()
+		require.Equal(t, http.StatusCreated, putPhoto(t, h, f, f.Driver, taken, f.Horse, f.LeftPos, jpeg(16)).Code)
 		rec := putPhoto(t, h, f, f.Driver, taken, f.Trailer, f.LeftPos, jpeg(16))
 		requireRefusal(t, rec, http.StatusConflict, "TY033")
 		require.Equal(t, 1, photoRows(t, ctx, admin, f.Tenant, taken))
@@ -386,7 +389,7 @@ func TestPhotoUploadWhoseClientLeftLogsNoError(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-left")
 	ms := newMemStore()
-	ms.hold = make(chan struct{})
+	ms.releasePut = make(chan struct{})
 	ms.entered = make(chan struct{}, 1)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 
@@ -416,8 +419,8 @@ func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-stall")
-	defer httpapi.SetPhotoTxBound(300 * time.Millisecond)()
-	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(newMemStore()))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(newMemStore()),
+		httpapi.WithPhotoTxBound(300*time.Millisecond))
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
@@ -453,16 +456,15 @@ func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-slowdb")
-	defer httpapi.SetPhotoTxBound(600 * time.Millisecond)()
 	ms := newMemStore()
 	ms.entered = make(chan struct{}, 1)
-	ms.hold = make(chan struct{})
+	ms.releasePut = make(chan struct{})
 	go func() {
 		<-ms.entered
 		time.Sleep(400 * time.Millisecond)
-		close(ms.hold)
+		close(ms.releasePut)
 	}()
-	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms), httpapi.WithPhotoTxBound(600*time.Millisecond))
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
@@ -590,9 +592,8 @@ func TestPhotoReadOutlastingTheBoundIsStreamedWhole(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-slowread")
 	ms := slowGetStore{memStore: newMemStore(), pause: 600 * time.Millisecond}
-	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms), httpapi.WithRequestBound(300*time.Millisecond))
 	id := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(80))
-	defer httpapi.SetRequestBound(300 * time.Millisecond)()
 
 	c := captureRequestLog(t)
 	rec := get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String())
@@ -625,7 +626,7 @@ func TestPhotoReadOfAnUnknownLengthSendsNoLength(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 	id := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(80))
 	ms.mu.Lock()
-	ms.noSize = true
+	ms.lengthUnknown = true
 	ms.mu.Unlock()
 
 	rec := get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String())
@@ -738,22 +739,32 @@ func TestInspectionReadCarriesPhotos(t *testing.T) {
 	h2 := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(24))
 	t1 := uploadedPhoto(t, h, f, f.Trailer, f.LeftPos, jpeg(32))
 
-	horse := readingPhotos(t, h, f.Horse, f.Inspection, f.Tenant, f.Controller)
-	var got []photoRefBody
-	require.NoError(t, json.Unmarshal(horse[readingOf(t, ctx, admin, f.Inspection, f.Horse, f.LeftPos)], &got))
-	ids := []uuid.UUID{}
-	for _, p := range got {
-		ids = append(ids, p.ID)
-		require.NotEmpty(t, p.CapturedAt)
+	photosOf := func(t *testing.T, unit, pos uuid.UUID) []photoRefBody {
+		t.Helper()
+		raw := readingPhotos(t, h, unit, f.Inspection, f.Tenant, f.Controller)[readingOf(t, ctx, admin, f.Inspection, unit, pos)]
+		var got []photoRefBody
+		require.NoError(t, json.Unmarshal(raw, &got))
+		require.NotNil(t, got, "a reading with no photograph sends [], not null")
+		return got
 	}
-	require.ElementsMatch(t, []uuid.UUID{h1, h2}, ids)
 
-	trailer := readingPhotos(t, h, f.Trailer, f.Inspection, f.Tenant, f.Controller)
-	require.NoError(t, json.Unmarshal(trailer[readingOf(t, ctx, admin, f.Inspection, f.Trailer, f.LeftPos)], &got))
-	require.Len(t, got, 1)
-	require.Equal(t, t1, got[0].ID)
-	require.Equal(t, 32, got[0].SizeBytes)
-	require.JSONEq(t, `[]`, string(trailer[readingOf(t, ctx, admin, f.Inspection, f.Trailer, f.RightPos)]))
+	t.Run("a reading with two carries both", func(t *testing.T) {
+		ids := []uuid.UUID{}
+		for _, p := range photosOf(t, f.Horse, f.LeftPos) {
+			ids = append(ids, p.ID)
+			require.NotEmpty(t, p.CapturedAt)
+		}
+		require.ElementsMatch(t, []uuid.UUID{h1, h2}, ids)
+	})
+	t.Run("the trailer's page carries the trailer's own", func(t *testing.T) {
+		got := photosOf(t, f.Trailer, f.LeftPos)
+		require.Len(t, got, 1)
+		require.Equal(t, t1, got[0].ID)
+		require.Equal(t, 32, got[0].SizeBytes)
+	})
+	t.Run("a reading with none carries an empty list", func(t *testing.T) {
+		require.Empty(t, photosOf(t, f.Trailer, f.RightPos))
+	})
 }
 
 func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
@@ -777,7 +788,7 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 	sheet := func(ago time.Duration, extra bool) uuid.UUID {
 		tx, err := admin.Begin(ctx)
 		require.NoError(t, err)
-		defer func() { _ = tx.Rollback(ctx) }()
+		defer tx.Rollback(ctx)
 		insp := plantSheet(t, ctx, tx, f, driver, ago, 3.0)
 		if extra {
 			for _, c := range [][2]uuid.UUID{{f.VehicleA, pos2}, {f.VehicleB, pos1}} {
@@ -788,13 +799,13 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 			}
 		}
 		require.NoError(t, tx.Commit(ctx))
-		httpapi.EvaluateAfter(ctx, s, f.Tenant)
+		httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant)
 		return insp
 	}
 	between := sheet(2*time.Hour, false)
 	latest := sheet(time.Hour, true)
 
-	rec := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	rec := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, latest, rec.Inspection)
 	require.NotEqual(t, latest, rec.RaisedInspection)
 	require.NotEqual(t, between, rec.RaisedInspection)
@@ -809,9 +820,11 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 	}
 	raised := upload(rec.RaisedInspection, f.VehicleA, pos1)
 	last := upload(latest, f.VehicleA, pos1)
-	upload(between, f.VehicleA, pos1)
-	upload(latest, f.VehicleA, pos2)
-	upload(latest, f.VehicleB, pos1)
+	leftOut := map[string]uuid.UUID{
+		"an inspection between the two":     upload(between, f.VehicleA, pos1),
+		"another position of the unit":      upload(latest, f.VehicleA, pos2),
+		"the same position of another unit": upload(latest, f.VehicleB, pos1),
+	}
 
 	got := get(t, h, "/api/exceptions/"+rec.ID.String(), f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
@@ -826,15 +839,24 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 		} `json:"photos"`
 	}
 	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &body))
-	require.Len(t, body.Photos, 2, got.Body.String())
-	require.Equal(t, raised, body.Photos[0].ID)
-	require.Equal(t, rec.RaisedInspection, body.Photos[0].InspectionID)
-	require.Equal(t, last, body.Photos[1].ID)
-	require.Equal(t, latest, body.Photos[1].InspectionID)
-	for _, p := range body.Photos {
-		require.Equal(t, "1", p.PositionCode)
-		require.NotEmpty(t, p.InspectionAt)
-		require.Equal(t, 16, p.SizeBytes)
+	t.Run("the raising inspection's photograph comes first, then the latest's", func(t *testing.T) {
+		require.Len(t, body.Photos, 2, got.Body.String())
+		require.Equal(t, raised, body.Photos[0].ID)
+		require.Equal(t, rec.RaisedInspection, body.Photos[0].InspectionID)
+		require.Equal(t, last, body.Photos[1].ID)
+		require.Equal(t, latest, body.Photos[1].InspectionID)
+		for _, p := range body.Photos {
+			require.Equal(t, "1", p.PositionCode)
+			require.NotEmpty(t, p.InspectionAt)
+			require.Equal(t, 16, p.SizeBytes)
+		}
+	})
+	for of, photo := range leftOut {
+		t.Run("a photograph of "+of+" is left out", func(t *testing.T) {
+			for _, p := range body.Photos {
+				require.NotEqual(t, photo, p.ID)
+			}
+		})
 	}
 }
 
@@ -847,28 +869,27 @@ func TestCaptureContextCarriesThePhotoSettings(t *testing.T) {
 		plant map[string]string
 		want  map[string]any
 	}{
-		{"no keys", nil, map[string]any{"photoRequirement": "optional", "photoMaxPerPosition": 2.0, "photoMaxDimensionPx": 1600.0, "photoJpegQualityPct": 70.0}},
+		{"not set", map[string]string{
+			"photo_requirement": "null", "photo_max_per_position": "null",
+			"photo_max_dimension_px": "null", "photo_jpeg_quality_pct": "null",
+		}, map[string]any{"photoRequirement": nil, "photoMaxPerPosition": nil, "photoMaxDimensionPx": nil, "photoJpegQualityPct": nil}},
 		{"planted", map[string]string{
 			"photo_requirement": `"mandatory"`, "photo_max_per_position": "3",
 			"photo_max_dimension_px": "1200", "photo_jpeg_quality_pct": "60",
 		}, map[string]any{"photoRequirement": "mandatory", "photoMaxPerPosition": 3.0, "photoMaxDimensionPx": 1200.0, "photoJpegQualityPct": 60.0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "photo-capture-"+strings.ReplaceAll(tc.name, " ", "-"))
-			for k, v := range tc.plant {
-				_, err := admin.Exec(ctx,
-					`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
-					tenantID, k, v)
-				require.NoError(t, err)
-			}
-			user := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
-			rec := get(t, h, "/api/capture/vehicles/"+vehicleID.String(), tenantID.String(), user.String())
+			f := plantCaptureFixture(t, ctx, admin, "photo-capture-"+strings.ReplaceAll(tc.name, " ", "-"))
+			plantSettings(t, ctx, admin, f.Tenant, tc.plant)
+			user := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
+			rec := get(t, h, "/api/capture/vehicles/"+f.Horse.String(), f.Tenant.String(), user.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			var body struct {
 				Config map[string]any `json:"config"`
 			}
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 			for k, v := range tc.want {
+				require.Contains(t, body.Config, k)
 				require.Equal(t, v, body.Config[k], k)
 			}
 		})
@@ -884,18 +905,14 @@ func TestFleetSettingsCarriesThePhotoSettings(t *testing.T) {
 		plant map[string]string
 		want  string
 	}{
-		{"no keys", nil, `{"requirement":"optional","maxPerPosition":2}`},
+		{"not set", map[string]string{"photo_requirement": "null", "photo_max_per_position": "null"},
+			`{"requirement":null,"maxPerPosition":null}`},
 		{"planted", map[string]string{"photo_requirement": `"on_exception"`, "photo_max_per_position": "1"},
 			`{"requirement":"on_exception","maxPerPosition":1}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tenantID, _ := plantTenant(t, ctx, admin, "photo-settings-"+strings.ReplaceAll(tc.name, " ", "-"))
-			for k, v := range tc.plant {
-				_, err := admin.Exec(ctx,
-					`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
-					tenantID, k, v)
-				require.NoError(t, err)
-			}
+			plantSettings(t, ctx, admin, tenantID, tc.plant)
 			controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 			rec := get(t, h, "/api/fleet-settings", tenantID.String(), controller.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

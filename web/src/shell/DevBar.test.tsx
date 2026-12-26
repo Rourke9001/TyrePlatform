@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DevBar } from "./DevBar";
 
 afterEach(() => {
-  window.localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
 });
 

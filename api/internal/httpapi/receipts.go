@@ -62,7 +62,7 @@ func priceEstimate(s *store.Store) http.HandlerFunc {
 
 		var out *priceEstimateJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			var row priceEstimateRow
@@ -141,7 +141,7 @@ func listOpenReceipts(s *store.Store) http.HandlerFunc {
 		out := []openReceiptJSON{}
 		var moneyVisible bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			moneyVisible = a.Can(auth.ViewValuation)
@@ -210,7 +210,7 @@ func recordReceiptInvoice(s *store.Store) http.HandlerFunc {
 
 		var out moveResultJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if err := tx.QueryRow(ctx,
@@ -236,7 +236,7 @@ func applyReceiptListPrice(s *store.Store) http.HandlerFunc {
 		}
 		var out moveResultJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if err := tx.QueryRow(ctx,
@@ -261,7 +261,7 @@ func keepReceiptEstimate(s *store.Store) http.HandlerFunc {
 			return
 		}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `SELECT app.keep_receipt_estimate($1)`, receiptID); err != nil {

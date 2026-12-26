@@ -140,7 +140,8 @@ export function ReceiptList() {
   return (
     <section aria-labelledby="receipts-heading" className="fleet-page tr-stack">
       <PageHeader
-        title={<span id="receipts-heading">Receipts</span>}
+        title="Receipts"
+        headingId="receipts-heading"
         back={{ label: "Back to register", to: "/fleet/tyres" }}
       />
 

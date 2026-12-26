@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const MONEY = /(price|cost|amount|valuation|rand_?per_?mm|(?<!b)rand(?!om)|casing_?value|tread_?value|total_?value|estimated_?value|proceeds|at_?risk)/i;
 const FLOAT = /\b(float(32|64)|NullFloat64|ParseFloat)\b/;
@@ -42,6 +44,28 @@ function scan(name, source) {
   return hits;
 }
 
+function goFiles(root, env = process.env) {
+  const out = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'api'], { cwd: root, env, encoding: 'utf8' });
+  return [...new Set(out.split('\n'))].filter((f) => f.endsWith('.go') && existsSync(join(root, f)));
+}
+
+function goFilesAfterAnUnstagedDeletion() {
+  const root = mkdtempSync(join(tmpdir(), 'money-types-'));
+  // A git hook sets GIT_DIR and GIT_INDEX_FILE, which would point these calls at the real repo.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  try {
+    mkdirSync(join(root, 'api'));
+    for (const f of ['kept.go', 'deleted.go']) writeFileSync(join(root, 'api', f), 'package api\n');
+    execFileSync('git', ['init', '-q'], { cwd: root, env });
+    execFileSync('git', ['add', '-A'], { cwd: root, env, stdio: 'ignore' });
+    rmSync(join(root, 'api/deleted.go'));
+    writeFileSync(join(root, 'api/new.go'), 'package api\n');
+    return goFiles(root, env).toSorted().join(' ');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 const args = process.argv.slice(2);
 if (args.includes('--self-test')) {
   const planted = [
@@ -78,15 +102,16 @@ if (args.includes('--self-test')) {
     console.error('money gate self-test: a money string, a tread, a comment or a literal was refused');
     process.exit(1);
   }
+  const scanned = goFilesAfterAnUnstagedDeletion();
+  if (scanned !== 'api/kept.go api/new.go') {
+    console.error(`money gate self-test: after a deletion that is not staged it scans "${scanned}", not the files that are there`);
+    process.exit(1);
+  }
   console.log(`money gate self-test: ${planted.length} planted floats refused, good code stays quiet`);
   process.exit(0);
 }
 
-const listed = () =>
-  execSync('git ls-files api && git ls-files --others --exclude-standard api', { encoding: 'utf8' })
-    .split('\n')
-    .filter((f) => f.endsWith('.go'));
-const files = args.length > 0 ? args : [...new Set(listed())];
+const files = args.length > 0 ? args : goFiles(process.cwd());
 
 let total = 0;
 for (const f of files) {

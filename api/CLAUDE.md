@@ -7,7 +7,7 @@ makes no decision about tyres and no arithmetic on money.
 
 ```go
 ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-    if err := require(a, auth.ViewFleet); err != nil {
+    if err := requireCapability(a, auth.ViewFleet); err != nil {
         return err
     }
     // every query on tx
@@ -23,7 +23,7 @@ has no tenant and returns nothing, which looks like missing data.
 
 Three questions for every route:
 
-1. **What may this person do?** Ask with `require(a, auth.SomeCapability)`. Never test a
+1. **What may this person do?** Ask with `requireCapability(a, auth.SomeCapability)`. Never test a
    role's name.
 2. **Whose rows may they see?** Row security keeps tenants apart. It does not keep depots
    apart. A route about a unit, or about anything that belongs to one, must refuse a unit
@@ -70,7 +70,7 @@ and never an error's text.
 - Log with the request's context. A failure line carries `store.FailureAttrs(err)`, never
   the error's own text, which can hold a person's name.
 - Tests use `testify/require` against a real Postgres, and a table when cases differ only in input
-  and answer. Run them with `make api-test`. A bare `go test` skips every database test and still
-  prints `ok`. One test may run on the host with the three `TEST_` URLs set, and `-v` read for SKIP.
+  and answer. Run them with `make api-test`. One test may run on the host with the three
+  `TEST_` URLs set.
 - See a new test fail with the feature removed, and check that a control's own figure is
   not empty before you compare with it.

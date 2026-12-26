@@ -118,15 +118,12 @@ describe("the vehicle screen's diagram", () => {
     expect(odd.axles[0].positions.map((p) => p.side)).toEqual([undefined, "left"]);
   });
 
-  it("gives no tile a condition, and never marks an empty position untappable", () => {
+  it("gives no tile a condition", () => {
     const drawn = diagramUnit(UNIT);
     const tiles = [...drawn.axles.flatMap((a) => a.positions), ...(drawn.spares ?? [])];
 
     expect(tiles).toHaveLength(UNIT.positions.length);
-    for (const tile of tiles) {
-      expect(tile.condition).toBeUndefined();
-      expect(tile.empty).toBeUndefined();
-    }
+    for (const tile of tiles) expect(tile.condition).toBeUndefined();
   });
 });
 

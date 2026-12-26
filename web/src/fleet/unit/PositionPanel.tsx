@@ -70,7 +70,7 @@ export function PositionPanel({
       ) : (
         <KeyValue
           className="unit-panel-facts"
-          columns={3}
+          maxColumns={3}
           items={[
             { label: "Tyre", value: position.fitment.displayCode, mono: true },
             { label: "Size", value: position.fitment.sizeName ?? "—", mono: true },

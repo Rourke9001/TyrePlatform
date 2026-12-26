@@ -7,7 +7,7 @@ DECLARE
   cur     app.tyre_state;
   last_at timestamptz;
   why     text := NULLIF(btrim(COALESCE(p_reason,'')), '');
-  paid numeric(12,2) := p_proceeds;
+  paid    numeric(12,2);
 BEGIN
   IF p_disposal NOT IN ('SCRAPPED','SOLD','LOST') THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
@@ -17,24 +17,26 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such tyre in this fleet';
   END IF;
-  IF p_disposal = 'SOLD' AND cur <> 'REMOVED' THEN
+  IF p_disposal <> ALL (app.disposals_allowed(cur)) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('a tyre is sold from REMOVED only; this one is %s (Appendix C)', cur);
-  END IF;
-  IF p_disposal IN ('SCRAPPED','LOST') AND cur NOT IN ('IN_STOCK','REMOVED') THEN
-    RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('this tyre is %s; close its fitment or log its retread return first', cur),
-      HINT    = 'the rejected-casing scrap belongs to Log Retread (TYRE-93), not here';
+      MESSAGE = CASE p_disposal
+                  WHEN 'SOLD' THEN format('a tyre is sold from REMOVED only; this one is %s', cur)
+                  ELSE format('this tyre is %s; close its fitment or log its retread return first', cur) END;
   END IF;
   IF p_disposal = 'SCRAPPED' AND why IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'a scrap records its reason';
   END IF;
-  IF p_disposal = 'SOLD' AND paid IS NULL THEN
-    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'a sale records its proceeds (FR-FIT-023)';
+  IF p_disposal = 'SOLD' AND p_proceeds IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'a sale records its proceeds';
   END IF;
-  IF p_disposal <> 'SOLD' AND paid IS NOT NULL THEN
+  IF p_disposal <> 'SOLD' AND p_proceeds IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'only a sale carries proceeds';
   END IF;
+  IF p_proceeds < 0 OR p_proceeds > 9999999999.99 THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = 'the proceeds of a sale are an amount from 0 to 9999999999.99';
+  END IF;
+  paid := p_proceeds;
   IF p_occurred > now() THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
       MESSAGE = 'a disposal is recorded as at now or earlier, never in the future';
@@ -43,7 +45,8 @@ BEGIN
     FROM app.tyre_event e WHERE e.tyre_id = p_tyre AND e.to_state IS NOT NULL;
   IF last_at IS NOT NULL AND p_occurred < last_at THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('this tyre''s last recorded movement is %s; a disposal cannot predate it', last_at);
+      MESSAGE = format('this tyre''s last recorded movement is %s; a disposal cannot predate it',
+                       app.tenant_ts_text(last_at));
   END IF;
 
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,

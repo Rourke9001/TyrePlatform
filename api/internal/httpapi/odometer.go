@@ -63,7 +63,7 @@ func checkOdometerReading(s *store.Store) http.HandlerFunc {
 		}
 		var out odometerCheckJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if err := checkUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
@@ -105,7 +105,7 @@ func recordOdometerReading(s *store.Store) http.HandlerFunc {
 			return
 		}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if err := checkUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {

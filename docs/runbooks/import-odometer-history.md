@@ -136,7 +136,7 @@ and the first and last day and km it would load or finds on record.
 | `X already has ... on record, and this file gives n km` | The platform already holds another reading for that day. Check the sheet; a reading on record is never changed. |
 | `... is below the reading before it, ...` | The reading is lower than the one before it, named with its day and source. Check both. |
 | `... is above the reading after it, ...` | The reading is higher than the one after it. Check both. |
-| `... climbs n km in d days from ...; this fleet's ceiling is c km a day` | More distance than the fleet's daily ceiling allows. Usually a mistyped digit. |
+| `... climbs n km in d days from ...; this fleet's ceiling is c km a day`, or `... leaves n km in d days to the reading after it, ...` | More distance than the fleet's daily ceiling allows. Usually a mistyped digit. |
 
 A neighbour named `from this file, line n` is another reading in the same
 file. Every problem in the file is listed at once, and a unit and date with

@@ -85,11 +85,8 @@ function HistoryView({ record }: { record: TyreHistoryRecord }) {
   return (
     <section aria-labelledby="tyre-history-heading" className="fleet-page tr-stack">
       <PageHeader
-        title={
-          <span id="tyre-history-heading" data-mono="true">
-            {record.tyre.displayCode}
-          </span>
-        }
+        title={<span data-mono="true">{record.tyre.displayCode}</span>}
+        headingId="tyre-history-heading"
         description={tyreSummary(record.tyre)}
         back={BACK}
       />

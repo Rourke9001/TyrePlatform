@@ -2,12 +2,14 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { bearerMode, lastKnownSubject, stampSubject } from "../api/token";
-import { draftPath } from "../capture/draft";
-import { heldCount, type HeldDraft, type HeldWork } from "../capture/outbox";
+import { resumeCapturePath } from "../capture/draft";
+import { heldWorkOrNone, type HeldDraft, type HeldWork } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
 import { Button } from "../ui/Button";
 import { signOut } from "./oidc";
 import "./auth.css";
+
+const UNFINISHED = "Sign-out did not finish. Try again.";
 
 function photosHeld(photos: number): string {
   return photos === 1
@@ -62,25 +64,25 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
   const queryClient = useQueryClient();
   const [held, setHeld] = useState<HeldWork | null>(null);
   const [phase, setPhase] = useState<"idle" | "checking" | "signing-out">("idle");
-  if (!bearerMode() || lastKnownSubject() === null) return null;
+  const [unfinished, setUnfinished] = useState(false);
+  const inUse = phase !== "idle" || unfinished;
+  if (!bearerMode() || (lastKnownSubject() === null && !inUse)) return null;
 
   async function onClick() {
-    if (phase !== "idle") return;
     setPhase("checking");
     setHeld(null);
+    setUnfinished(false);
     try {
-      const work = await heldCount();
+      const work = await heldWorkOrNone();
       if (work.draft !== null || work.entries > 0 || work.photos > 0) {
         setHeld(work);
         return;
       }
       setPhase("signing-out");
-      try {
-        await signOut();
-      } catch {
-        // Local state is already cleared.
-      }
+      await signOut();
       void queryClient.resetQueries();
+    } catch {
+      setUnfinished(true);
     } finally {
       setPhase("idle");
     }
@@ -91,18 +93,28 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
       <Button
         variant="secondary"
         size={size}
-        aria-disabled={phase !== "idle"}
+        loading={phase !== "idle"}
         onClick={() => void onClick()}
       >
         {phase === "signing-out" ? "Signing out…" : "Sign out"}
       </Button>
       <p role="status" className="auth-note auth-live">
-        {held !== null ? stillHeld(held, whoseDraft(held.draft, stampSubject())) : ""}
+        {unfinished
+          ? UNFINISHED
+          : held !== null
+            ? stillHeld(held, whoseDraft(held.draft, stampSubject()))
+            : ""}
       </p>
       {held?.draft && mayCarry(held.draft, stampSubject()) && (
-        <a className="auth-goto" href={draftPath(held.draft)}>
+        <Button
+          to={resumeCapturePath(held.draft)}
+          variant="secondary"
+          size="glove"
+          className="auth-goto"
+          onClick={() => setHeld(null)}
+        >
           Go to it
-        </a>
+        </Button>
       )}
     </div>
   );

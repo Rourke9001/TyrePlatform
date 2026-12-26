@@ -31,6 +31,13 @@ for target in db-reset db-drop db-volume db-explain db-test db-test-privileged d
 done
 ok "with PG_DB set every target names that database and never tyre, and without it tyre"
 
+published() {
+  run_make --eval 'published: ; @docker compose config --format json' published "$@" | jq -r '.services.postgres.ports[].published' | tr -d '\r'
+}
+[ "$(published)" = 5433 ] || fail "with no PG_PORT compose publishes Postgres on $(published)"
+[ "$(published PG_PORT=5499)" = 5499 ] || fail "with PG_PORT=5499 compose publishes Postgres on $(published PG_PORT=5499)"
+ok "compose publishes Postgres on the port that PG_PORT names, and on 5433 without it"
+
 mkdir "$work/bin"
 for stub in curl npx npm; do printf '#!/usr/bin/env bash\n' >"$work/bin/$stub"; done
 cat >"$work/bin/docker" <<'EOF'

@@ -14,6 +14,12 @@ title (`rg --hidden`) at where the rule now lives.
 With no down file, `migrate goto` to a lower number (v4.20.1) exits 0 and
 records it, and the schema stays as it was. Never run `down` or a lower `goto`.
 
+## 2026-12-10 - A database suite that hangs on some runs can be a plan chosen on half-refreshed statistics (TYRE-503)
+
+The sign is a backend on CPU that waits on no lock. Do not re-run the job or raise its
+limit. Keep the database that hung, and reproduce it on copies of it with
+`autovacuum_naptime` at 1 to 5 seconds. Never `ANALYZE` between two tries.
+
 ## 2026-11-14 - A credential's rights are probed where they apply (TYRE-473)
 
 Probe a cloud session's rights from inside a cloud session, never from this
@@ -26,7 +32,7 @@ one, a credential that may merge does.
   line is rewritten.
 - Git Bash splits `PATH` at a drive's colon, so a `C:/` folder is never
   searched and the real binary runs. Add a stub's folder as `/c/...`, and
-  check that `command -v` prints the stub before the first call.
+  call `require_stubs_on_path` (`scripts/test-helpers.sh`) before the first case.
 - `jq -r` writes CRLF, and grep without `-U` never matches a CR. Strip CRs
   before comparing lines, and test with more than one line.
 - Write long files, or text that holds a heredoc, with the Write tool. Never
@@ -118,11 +124,6 @@ its `ROLLBACK;`, as `app_login`.
 
 A test date the tenant must call future is a fixed far-future literal, never
 arithmetic on the browser or CI clock.
-
-## 2026-09-01 - `app.display_code_counter` does not cascade a tenant delete (TYRE-91)
-
-Delete a planted counter row before its tenant: register its `t.Cleanup`
-after the tenant's.
 
 ## 2026-08-27 - A requirement declared unbuildable was never re-read (TYRE-4)
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { stampSubject } from "../api/token";
 import { useActor } from "../auth/actorContext";
-import { draftPath } from "../capture/draft";
+import { resumeCapturePath } from "../capture/draft";
 import { readHeldDraft, type HeldDraft } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
 import { Button } from "../ui/Button";
@@ -34,28 +34,31 @@ function useHeldDraft(): HeldDraft | null | "reading" {
   return held;
 }
 
+function useLastShownAt(): number {
+  const [lastShownAt, setLastShownAt] = useState(() => Date.now());
+  useEffect(() => {
+    const shown = () => {
+      if (document.visibilityState === "visible") setLastShownAt(Date.now());
+    };
+    document.addEventListener("visibilitychange", shown);
+    window.addEventListener("focus", shown);
+    return () => {
+      document.removeEventListener("visibilitychange", shown);
+      window.removeEventListener("focus", shown);
+    };
+  }, []);
+  return lastShownAt;
+}
+
 export function DriverHome() {
   const tasks = useMyTasks();
   const trip = useMyTrip();
   const held = useHeldDraft();
   const actor = useActor();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [mountedAt, setMountedAt] = useState(() => Date.now());
-  useEffect(() => {
-    const back = () => {
-      if (document.visibilityState === "visible") setMountedAt(Date.now());
-    };
-    document.addEventListener("visibilitychange", back);
-    window.addEventListener("focus", back);
-    return () => {
-      document.removeEventListener("visibilitychange", back);
-      window.removeEventListener("focus", back);
-    };
-  }, []);
+  const lastShownAt = useLastShownAt();
   const zone = actor?.timezone ?? "UTC";
   const view = homeView(tasks.data, trip.data);
-  const tasksFailed = tasks.isError && tasks.data === undefined;
-  const tripFailed = trip.isError && trip.data === undefined;
   const reading = held === "reading";
   const carry = !reading && held !== null && mayCarry(held, stampSubject()) ? held : null;
   const open = carry === null ? null : openOnPhone(carry);
@@ -63,30 +66,30 @@ export function DriverHome() {
   return (
     <section className="tr-stack driver-home" aria-labelledby="today-heading">
       <div>
-        <p className="driver-home__eyebrow">{formatTenantDayLong(mountedAt, zone)}</p>
+        <p className="driver-home__eyebrow">{formatTenantDayLong(lastShownAt, zone)}</p>
         <h1 id="today-heading" ref={heading} tabIndex={-1} className="driver-home__title">
-          {greeting(tenantHour(mountedAt, zone), actor?.displayName)}
+          {greeting(tenantHour(lastShownAt, zone), actor?.displayName)}
         </h1>
       </div>
-      {(tasks.isPending || (tasksFailed && trip.isPending) || reading) && (
+      {(tasks.isPending || (tasks.isLoadingError && trip.isPending) || reading) && (
         <p className="driver-home__note">Loading…</p>
       )}
-      {tasksFailed && (
+      {tasks.isLoadingError && (
         <p role="alert" className="driver-home__alert">
           Could not load your inspections.
         </p>
       )}
-      {tripFailed && (
+      {trip.isLoadingError && (
         <p role="alert" className="driver-home__alert">
           Could not load your trip.
         </p>
       )}
-      {tasks.isError && tasks.data !== undefined && (
+      {tasks.isRefetchError && (
         <p role="status" className="driver-home__notice">
           Could not refresh your inspections. This list may be out of date.
         </p>
       )}
-      {trip.isError && trip.data !== undefined && (
+      {trip.isRefetchError && (
         <p role="status" className="driver-home__notice">
           Could not refresh your trip. It may be out of date.
         </p>
@@ -144,7 +147,7 @@ export function DriverHome() {
 
       {carry && open && (
         <div className="driver-home__foot">
-          <Button to={draftPath(carry)} variant="primary" size="glove" block>
+          <Button to={resumeCapturePath(carry)} variant="primary" size="glove" block>
             {open.continueLabel}
           </Button>
         </div>

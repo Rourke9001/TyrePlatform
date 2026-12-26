@@ -1,4 +1,5 @@
 import { apiGet, apiPatch, apiPost } from "./client";
+import type { UnitKind } from "./vehicles";
 
 export interface OpenFitment {
   fitmentId: string;
@@ -45,7 +46,7 @@ export interface Unit {
   description: string | null;
   bodyType: string | null;
   unitDescriptor: string | null;
-  unitKind: string | null;
+  unitKind: UnitKind;
   status: string;
   configurationId: string;
   configurationName: string;
@@ -105,10 +106,12 @@ export interface FleetFitment {
   sequence: number;
 }
 
+export type DepotType = "DEPOT" | "STORE" | "RETREADER" | "BREAKDOWN_SUPPLIER";
+
 export interface Depot {
   id: string;
   name: string;
-  type: string;
+  type: DepotType;
 }
 
 export function fetchUnit(id: string): Promise<Unit> {
@@ -123,8 +126,8 @@ export function fetchOpenFitments(): Promise<FleetFitment[]> {
   return apiGet<FleetFitment[]>("/api/fitments?open=true");
 }
 
-export function fetchDepots(type?: string): Promise<Depot[]> {
-  const qs = type ? `?type=${encodeURIComponent(type)}` : "";
+export function fetchDepots(type?: DepotType): Promise<Depot[]> {
+  const qs = type ? `?type=${type}` : "";
   return apiGet<Depot[]>(`/api/depots${qs}`);
 }
 
@@ -137,13 +140,14 @@ export function fetchOperatingGroups(): Promise<OperatingGroup[]> {
   return apiGet<OperatingGroup[]>("/api/operating-groups");
 }
 
+export type MountOrientation = "MARK_OUTBOARD" | "MARK_INBOARD" | "UNKNOWN";
+
 export interface NewFitment {
   tyreId: string;
   positionId: string;
   treadMm: string;
-  mountOrientation: string;
+  mountOrientation: MountOrientation;
   odometer?: number;
-  occurredAt?: string;
   occurredOn?: string;
   reason?: string;
 }
@@ -166,7 +170,6 @@ export interface Removal {
   reason: string;
   treadMm: string;
   odometer?: number;
-  occurredAt?: string;
   occurredOn?: string;
   backdateReason?: string;
 }
@@ -182,14 +185,15 @@ export interface RotationMove {
   treadMm: string;
 }
 
-export interface Rotation {
+type RotationOdometer =
+  | { odometer?: number; odometers?: undefined }
+  | { odometer?: undefined; odometers?: Record<string, number> };
+
+export type Rotation = {
   moves: RotationMove[];
-  odometer?: number;
-  odometers?: Record<string, number>;
-  occurredAt?: string;
   occurredOn?: string;
   backdateReason?: string;
-}
+} & RotationOdometer;
 
 interface RotationMoveResult {
   tyreId: string;
@@ -233,9 +237,14 @@ export function recordOdometerReading(
   return apiPost<void>(`/api/vehicles/${unitId}/odometer-readings`, body);
 }
 
-export function setUnitStatus(
-  id: string,
-  body: { status: string; reason?: string },
-): Promise<void> {
+export type VehicleStatus =
+  "ACTIVE" | "WORKSHOP" | "INACTIVE" | "DISPOSED" | "PARKED" | "OUT_OF_SERVICE";
+
+export interface StatusChange {
+  status: VehicleStatus;
+  reason?: string;
+}
+
+export function setUnitStatus(id: string, body: StatusChange): Promise<void> {
   return apiPost<void>(`/api/vehicles/${id}/status`, body);
 }

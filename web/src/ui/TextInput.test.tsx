@@ -2,15 +2,10 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { ruleBody } from "../test/cssRules";
 import baseCss from "./base.css?raw";
 import { TextInput } from "./TextInput";
 import inputCss from "./TextInput.css?raw";
-
-function ruleBody(css: string, selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  return new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(code)?.[1] ?? "";
-}
 
 describe("the input frame's focus", () => {
   it("rings the frame in the platform colour whenever its control has focus", () => {

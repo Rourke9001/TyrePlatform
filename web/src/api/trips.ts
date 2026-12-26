@@ -1,6 +1,6 @@
 import { apiGet, apiPost } from "./client";
 
-interface TripUnit {
+export interface TripUnit {
   vehicleId: string;
   fleetNumber: string;
 }

@@ -2,14 +2,17 @@ import type { CaptureConfig, CapturePosition } from "./captureContext";
 import { groupThousands } from "../format/groupThousands";
 import type { UnitLabels } from "../units/units";
 
+export const BELOW_REMOVAL = "FR-INS-036";
+export const UNEVEN_TREAD = "FR-INS-041";
+
 export type WarningCode =
   | "FR-INS-031a"
   | "FR-INS-033"
   | "FR-INS-034"
   | "FR-INS-035"
-  | "FR-INS-036"
+  | typeof BELOW_REMOVAL
   | "FR-INS-037"
-  | "FR-INS-041";
+  | typeof UNEVEN_TREAD;
 
 export const PHOTO_ASKED = "FR-INS-039" as const;
 export type RecordedCode = WarningCode | typeof PHOTO_ASKED;
@@ -32,7 +35,7 @@ export function treadsRead(treads: (number | null)[]): boolean {
   return treads.length > 0 && treads.every((t) => t !== null);
 }
 
-export function isComplete(entry: PositionEntry, treadReadingCount: number): boolean {
+export function allFieldsEntered(entry: PositionEntry, treadReadingCount: number): boolean {
   return (
     entry.treads.length === treadReadingCount &&
     treadsRead(entry.treads) &&
@@ -65,7 +68,7 @@ export function positionWarnings(
 
   if (governing !== null && governing <= config.removalThresholdMm) {
     out.push({
-      code: "FR-INS-036",
+      code: BELOW_REMOVAL,
       requiresConfirmation: false,
       message: `At or below this fleet's ${config.removalThresholdMm}mm replacement point. Report it.`,
       enteredValue: String(governing),
@@ -74,7 +77,7 @@ export function positionWarnings(
 
   if (spread !== null && spread >= config.widthSpreadWarnMm) {
     out.push({
-      code: "FR-INS-041",
+      code: UNEVEN_TREAD,
       requiresConfirmation: false,
       message: `${spread}mm difference across this tyre.`,
       enteredValue: String(spread),
@@ -115,8 +118,8 @@ export function positionWarnings(
   return out;
 }
 
-export function severityFor(warnings: Warning[], measured: boolean): Severity {
-  if (!measured) return "unmeasured";
-  if (warnings.some((w) => w.code === "FR-INS-036")) return "below-removal";
+export function severityFor(warnings: Warning[], allTreadsRead: boolean): Severity {
+  if (!allTreadsRead) return "unmeasured";
+  if (warnings.some((w) => w.code === BELOW_REMOVAL)) return "below-removal";
   return warnings.length > 0 ? "caution" : "roadworthy";
 }

@@ -19,8 +19,8 @@
   justify-self: start;
   min-height: var(--target-min);
   margin-left: calc(-1 * var(--space-1));
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
   color: var(--interactive);
   text-decoration: none;
 }

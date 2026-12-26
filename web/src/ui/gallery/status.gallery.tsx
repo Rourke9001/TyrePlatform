@@ -51,6 +51,17 @@ export const section: GallerySection = {
         Every figure here is an example.
       </Banner>
       <Banner tone="success" title="Inspection sent" />
+      <Banner
+        title="Install this app"
+        actionBelow
+        action={
+          <>
+            <Button variant="secondary">Install</Button> <Button variant="ghost">No thanks</Button>
+          </>
+        }
+      >
+        It opens from your Home screen like any other app.
+      </Banner>
       <EmptyState
         title="No exceptions"
         headingLevel={4}

@@ -35,7 +35,8 @@ export function VehicleList() {
   return (
     <section className="unit-list" aria-labelledby="vehicles-heading">
       <PageHeader
-        title={<span id="vehicles-heading">Units</span>}
+        title="Units"
+        headingId="vehicles-heading"
         actions={
           <SearchInput
             className="unit-search"

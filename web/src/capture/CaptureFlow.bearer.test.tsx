@@ -6,12 +6,11 @@ import { renderWithActor } from "../test/fixtures";
 import { CaptureFlow } from "./CaptureFlow";
 import { clearDraft, db } from "./draft";
 
-const who = vi.hoisted(() => ({ subject: null as string | null }));
 vi.mock("../api/token", async (original) => ({
   ...(await original<typeof import("../api/token")>()),
   bearerMode: () => true,
-  stampSubject: () => who.subject,
-  sender: () => Promise.resolve({ accessToken: "t", subject: who.subject }),
+  stampSubject: () => null,
+  sender: () => Promise.resolve({ accessToken: "t", subject: null }),
   refused: () => false,
 }));
 
@@ -22,7 +21,6 @@ const unit = {
   unitKind: "HORSE",
   lastOdometerKm: null,
   lastOdometerAt: null,
-  averageDailyKm: null,
   combination: null,
   positions: [],
   config: { treadGranularityMm: 1 },
@@ -31,7 +29,6 @@ const unit = {
 beforeEach(async () => {
   await db.open();
   await clearDraft();
-  who.subject = null;
 });
 
 afterEach(async () => {
@@ -52,7 +49,7 @@ describe("CaptureFlow in bearer mode", () => {
         }),
       ),
     );
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { withRouter: true });
 
     expect(await screen.findByText("Sign in to load this vehicle.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
@@ -64,7 +61,7 @@ describe("CaptureFlow in bearer mode", () => {
       "fetch",
       vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(unit) })),
     );
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { withRouter: true });
     await userEvent.setup().click(await screen.findByRole("button", { name: /start inspection/i }));
 
     expect(await screen.findByText("Sign in before you start an inspection.")).toBeInTheDocument();
@@ -76,7 +73,7 @@ describe("CaptureFlow in bearer mode", () => {
       "fetch",
       vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(unit) })),
     );
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { withRouter: true });
     await userEvent.setup().click(await screen.findByRole("button", { name: /start inspection/i }));
 
     const message = await screen.findByText("Sign in before you start an inspection.");

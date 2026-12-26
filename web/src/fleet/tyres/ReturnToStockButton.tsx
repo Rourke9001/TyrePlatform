@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import { returnTyreToStock, type Tyre } from "../../api/tyres";
+import type { RefusalWording } from "../../api/refusal";
 import { useTenantToday } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { OccurredOnFields } from "../OccurredOnFields";
@@ -9,8 +10,8 @@ import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const RETURN_WORDING = {
-  speakable: ["TY012", "TY014"],
+const RETURN_WORDING: RefusalWording = {
+  speakable: ["TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to return a tyre to stock.",
   fallback:
     "The tyre could not be returned to stock. Try again, or call support if it keeps happening.",
@@ -44,15 +45,12 @@ export function ReturnToStockButton({
   function submit(e: FormEvent) {
     e.preventDefault();
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       setRefused(WHY_REQUIRED);
       return;
     }
     setRefused("");
-    const body: { occurredOn?: string; backdateReason?: string } = {};
-    if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
-    if (occurred.why !== undefined) body.backdateReason = occurred.why;
-    ret.submit(body);
+    ret.submit(occurred.body);
   }
 
   return (

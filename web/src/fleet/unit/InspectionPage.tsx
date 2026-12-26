@@ -109,7 +109,6 @@ function InspectionBody({
 }) {
   const canVoid = useCan("VoidInspection");
   const [voiding, setVoiding] = useState(false);
-  const [openings, setOpenings] = useState(0);
   const asInstant = useTenantInstant();
   const units = useUnitLabels();
   const row = detail.inspection;
@@ -127,21 +126,20 @@ function InspectionBody({
     const active = document.activeElement;
     if (active === null || active === document.body) heading.current?.focus();
   }, [voiding, mark]);
-  const when = asInstant(row.submittedAt);
+  const inspectedAtText = asInstant(row.submittedAt);
   const others = detail.units.filter((u) => u.fleetNumber !== row.fleetNumber);
-  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const [openPhotoReadingIds, setOpenPhotoReadingIds] = useState<ReadonlySet<string>>(new Set());
   const photosId = useId();
-  const photosServed = detail.readings.some((r) => r.photos !== undefined);
   const toggle = (readingId: string) => {
-    setShown((was) => {
+    setOpenPhotoReadingIds((was) => {
       const next = new Set(was);
       if (!next.delete(readingId)) next.add(readingId);
       return next;
     });
   };
   const shelf = detail.readings.flatMap((r) =>
-    shown.has(r.readingId)
-      ? (r.photos ?? []).map((p) => ({
+    openPhotoReadingIds.has(r.readingId)
+      ? r.photos.map((p) => ({
           id: p.id,
           caption: `Position ${r.positionCode}`,
           meta: asInstant(p.capturedAt),
@@ -154,7 +152,6 @@ function InspectionBody({
     {
       key: "warning",
       header: "Warning",
-      rowHeader: true,
       render: (w) => inspectionWarningLabel(w.code),
     },
     {
@@ -175,7 +172,6 @@ function InspectionBody({
     {
       key: "position",
       header: "Position",
-      rowHeader: true,
       nowrap: true,
       render: (r) => (r.kind === "reading" ? r.reading.positionCode : r.spare.positionCode),
     },
@@ -222,36 +218,32 @@ function InspectionBody({
       header: "Note",
       render: (r) => (r.kind === "reading" ? (r.reading.note ?? "—") : "—"),
     },
-    ...(photosServed
-      ? [
-          {
-            key: "photos",
-            header: "Photos",
-            nowrap: true,
-            render: (r: InspectionRow) => {
-              const count = r.kind === "reading" ? (r.reading.photos ?? []).length : 0;
-              if (r.kind === "reading" && count === 0 && r.reading.photoAsked === true) {
-                return photoNotReceivedLabel(null);
-              }
-              if (r.kind !== "reading" || count === 0) return "None";
-              const open = shown.has(r.reading.readingId);
-              const readingId = r.reading.readingId;
-              return (
-                <Button
-                  variant="ghost"
-                  aria-expanded={open}
-                  aria-controls={open ? photosId : undefined}
-                  onClick={() => {
-                    toggle(readingId);
-                  }}
-                >
-                  {open ? "Hide photos" : `Show ${plural(count, "photo", "photos")}`}
-                </Button>
-              );
-            },
-          },
-        ]
-      : []),
+    {
+      key: "photos",
+      header: "Photos",
+      nowrap: true,
+      render: (r) => {
+        const count = r.kind === "reading" ? r.reading.photos.length : 0;
+        if (r.kind === "reading" && count === 0 && r.reading.photoAsked) {
+          return photoNotReceivedLabel(null);
+        }
+        if (r.kind !== "reading" || count === 0) return "None";
+        const open = openPhotoReadingIds.has(r.reading.readingId);
+        const readingId = r.reading.readingId;
+        return (
+          <Button
+            variant="ghost"
+            aria-expanded={open}
+            aria-controls={open ? photosId : undefined}
+            onClick={() => {
+              toggle(readingId);
+            }}
+          >
+            {open ? "Hide photos" : `Show ${plural(count, "photo", "photos")}`}
+          </Button>
+        );
+      },
+    },
   ];
 
   const standing =
@@ -262,7 +254,8 @@ function InspectionBody({
       <PageHeader
         back={{ label: `Back to ${row.fleetNumber}`, to: `/fleet/units/${unitId}` }}
         headingRef={heading}
-        title={<span id="inspection-heading">{`Inspection of ${row.fleetNumber}`}</span>}
+        title={`Inspection of ${row.fleetNumber}`}
+        headingId="inspection-heading"
         description={`${plural(row.positionsRead, "position", "positions")} read on this unit`}
         actions={
           canVoid && mark !== "voided" ? (
@@ -279,7 +272,6 @@ function InspectionBody({
               }}
               onClick={() => {
                 offered.current = true;
-                setOpenings((n) => n + 1);
                 setVoiding(true);
               }}
             >
@@ -306,21 +298,21 @@ function InspectionBody({
           What&apos;s shown may be out of date. Check your connection, then retry.
         </Banner>
       )}
-      <VoidInspectionDialog
-        key={openings}
-        open={voiding}
-        onClose={() => {
-          if (mark !== "voided") offered.current = false;
-          setVoiding(false);
-        }}
-        inspection={row}
-        units={detail.units}
-        when={when}
-        onVoided={() => {
-          setVoiding(false);
-          onVoided();
-        }}
-      />
+      {voiding && (
+        <VoidInspectionDialog
+          onClose={() => {
+            if (mark !== "voided") offered.current = false;
+            setVoiding(false);
+          }}
+          inspection={row}
+          units={detail.units}
+          inspectedAtText={inspectedAtText}
+          onVoided={() => {
+            setVoiding(false);
+            onVoided();
+          }}
+        />
+      )}
 
       {mark === "voided" && (
         <Banner tone="info" title="Voided">
@@ -330,9 +322,9 @@ function InspectionBody({
 
       <Card padding="md">
         <KeyValue
-          columns={3}
+          maxColumns={3}
           items={[
-            { label: "When", value: when },
+            { label: "When", value: inspectedAtText },
             { label: "Driver", value: row.driver.displayName },
             { label: "Odometer", value: odometerCell(row, units.distance) },
             { label: "Status", value: standing },
@@ -343,7 +335,7 @@ function InspectionBody({
       {(row.comment !== null || row.defectReport !== null) && (
         <Card title="Driver's notes" padding="md">
           <KeyValue
-            columns={2}
+            maxColumns={2}
             items={[
               ...(row.comment === null ? [] : [{ label: "Comment", value: row.comment }]),
               ...(row.defectReport === null
@@ -379,6 +371,7 @@ function InspectionBody({
           columns={warningColumns}
           rows={warnings}
           rowKey={(w) => w.key}
+          rowHeaderKey="warning"
           empty={<EmptyState className="unit-empty" title="No warnings were recorded." />}
         />
       </Card>
@@ -389,6 +382,7 @@ function InspectionBody({
           columns={readingColumns}
           rows={inspectionRows(detail)}
           rowKey={(r) => (r.kind === "reading" ? r.reading.positionId : r.spare.positionId)}
+          rowHeaderKey="position"
           empty={<EmptyState className="unit-empty" title="No positions were read on this unit." />}
         />
       </Card>

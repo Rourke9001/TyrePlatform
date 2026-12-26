@@ -16,7 +16,7 @@ type voidInspectionRequest struct {
 	Reason string `json:"reason"`
 }
 
-func voidInspection(s *store.Store) http.HandlerFunc {
+func voidInspection(s *store.Store, pass exceptionPass) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		inspectionID, ok := pathID(w, r, "inspectionID")
@@ -31,13 +31,9 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		if len(reason) > maxTextLen {
-			refuseInvalid(w, r, invalid("reason", "is too long"))
-			return
-		}
 		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.VoidInspection); err != nil {
+			if err := requireCapability(a, auth.VoidInspection); err != nil {
 				return err
 			}
 			tenant = a.TenantID
@@ -52,7 +48,7 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		evaluateAfter(ctx, s, tenant)
+		pass.runLoggingFailure(ctx, tenant)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

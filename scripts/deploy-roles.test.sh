@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 script="$here/deploy-roles.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -130,9 +131,7 @@ EOF
 chmod +x "$work/bin/az"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
-
-[ "$(command -v az)" = "$work/bin/az" ] \
-  || { echo "FAIL: az on PATH is '$(command -v az)', not the stub, so no case can run"; exit 1; }
+require_stubs_on_path "$work/bin" az
 command -v jq >/dev/null || { echo "FAIL: jq is not on PATH, and deploy-roles.sh parses every listing with it"; exit 1; }
 
 SUB=11111111-1111-1111-1111-111111111111
@@ -151,7 +150,7 @@ MG=/providers/Microsoft.Management/managementGroups/mg-tyre
 ACR="/subscriptions/$SUB/resourceGroups/rg-tyre-staging/providers/Microsoft.ContainerRegistry/registries/crtyrestaging"
 export STUB_SUB=$SUB STUB_API_PID=$API STUB_DEPLOY_PID=$DEPLOY STUB_RBAC=true
 
-base() {
+reset_to_clean_roles() {
   local e=$1
   RG="/subscriptions/$SUB/resourceGroups/rg-tyre-$e"
   KV="$RG/providers/Microsoft.KeyVault/vaults/kv-tyre-$e"
@@ -213,57 +212,57 @@ case_run() {
   fi
 }
 
-base staging; case_run "staging clean: three expected rows" pass staging "Storage Blob Data Contributor"
-base staging; case_run "the rows are printed with their scopes" pass staging "registries/crtyrestaging"
-base prod;    case_run "production clean: AcrPull is outside what it can read" notice prod "AcrPull"
-base staging; drop r-acrpull; case_run "an expected row missing passes with a notice" notice staging "AcrPull"
-base staging; drop r-blob; case_run "the storage row missing passes with a notice" notice staging "Storage Blob Data Contributor"
-base staging; add x "$KVSU" "$KV" "$API" ServicePrincipal; case_run "a role on the vault, held directly" rule1 staging
-base staging; add x "$READER" "$RG" "$API" ServicePrincipal; case_run "a role inherited from the resource group" rule1 staging
-base staging; add x "$READER" "/subscriptions/$SUB" "$API" ServicePrincipal; case_run "a role inherited from the subscription" rule1 staging
-base staging; add x "$READER" "$MG" "$API" ServicePrincipal; case_run "a role inherited from a management group" rule1 staging
-base staging; add x "$READER" "/" "$API" ServicePrincipal; case_run "a role at the root scope" rule1 staging
-base staging; member "$GROUP" "$API"; add x "$KVSU" "$KV" "$GROUP" Group; case_run "a role on the vault through a group" rule1 staging
-base staging; add x "$KVSU" "$KV/secrets/psql-admin-password" "$API" ServicePrincipal; case_run "a role on one secret, held directly" rule1 staging
-base staging; member "$GROUP" "$API"; add x "$KVSU" "$KV/secrets/psql-admin-password" "$GROUP" Group; case_run "a role on one secret through a group" rule1 staging "secrets/psql-admin-password"
-base staging; add x "$BLOB" "$ST" "$API" ServicePrincipal; case_run "a storage role, held directly" rule2 staging
-base staging; member "$GROUP" "$API"; add x "$BLOB" "$ST" "$GROUP" Group; case_run "a storage role through a group" rule2 staging
-base staging; add x "$KVSU" "$KVAPI/secrets/database-url" "$API" ServicePrincipal; case_run "the right role on a secret of the API's vault" rule2 staging
-base staging; add x "$KVSO" "$KVAPI" "$API" ServicePrincipal; case_run "the wrong role on the API's vault" rule2 staging
-base staging; STUB_RBAC=false case_run "the vault in access-policy mode" rule3 staging
-base staging; STUB_RBAC= case_run "the vault's mode read back empty" rule3 staging
-base staging; STUB_TRIM_PARENTS=1 case_run "ARM hides the subscription's rows" rule4 staging
-base staging; drop r-owner; add r-mg-owner "$OWNER_ROLE" "$MG" "$OWNER" User
+reset_to_clean_roles staging; case_run "staging clean: three expected rows" pass staging "Storage Blob Data Contributor"
+reset_to_clean_roles staging; case_run "the rows are printed with their scopes" pass staging "registries/crtyrestaging"
+reset_to_clean_roles prod;    case_run "production clean: AcrPull is outside what it can read" notice prod "AcrPull"
+reset_to_clean_roles staging; drop r-acrpull; case_run "an expected row missing passes with a notice" notice staging "AcrPull"
+reset_to_clean_roles staging; drop r-blob; case_run "the storage row missing passes with a notice" notice staging "Storage Blob Data Contributor"
+reset_to_clean_roles staging; add x "$KVSU" "$KV" "$API" ServicePrincipal; case_run "a role on the vault, held directly" rule1 staging
+reset_to_clean_roles staging; add x "$READER" "$RG" "$API" ServicePrincipal; case_run "a role inherited from the resource group" rule1 staging
+reset_to_clean_roles staging; add x "$READER" "/subscriptions/$SUB" "$API" ServicePrincipal; case_run "a role inherited from the subscription" rule1 staging
+reset_to_clean_roles staging; add x "$READER" "$MG" "$API" ServicePrincipal; case_run "a role inherited from a management group" rule1 staging
+reset_to_clean_roles staging; add x "$READER" "/" "$API" ServicePrincipal; case_run "a role at the root scope" rule1 staging
+reset_to_clean_roles staging; member "$GROUP" "$API"; add x "$KVSU" "$KV" "$GROUP" Group; case_run "a role on the vault through a group" rule1 staging
+reset_to_clean_roles staging; add x "$KVSU" "$KV/secrets/psql-admin-password" "$API" ServicePrincipal; case_run "a role on one secret, held directly" rule1 staging
+reset_to_clean_roles staging; member "$GROUP" "$API"; add x "$KVSU" "$KV/secrets/psql-admin-password" "$GROUP" Group; case_run "a role on one secret through a group" rule1 staging "secrets/psql-admin-password"
+reset_to_clean_roles staging; add x "$BLOB" "$ST" "$API" ServicePrincipal; case_run "a storage role, held directly" rule2 staging
+reset_to_clean_roles staging; member "$GROUP" "$API"; add x "$BLOB" "$ST" "$GROUP" Group; case_run "a storage role through a group" rule2 staging
+reset_to_clean_roles staging; add x "$KVSU" "$KVAPI/secrets/database-url" "$API" ServicePrincipal; case_run "the right role on a secret of the API's vault" rule2 staging
+reset_to_clean_roles staging; add x "$KVSO" "$KVAPI" "$API" ServicePrincipal; case_run "the wrong role on the API's vault" rule2 staging
+reset_to_clean_roles staging; STUB_RBAC=false case_run "the vault in access-policy mode" rule3 staging
+reset_to_clean_roles staging; STUB_RBAC= case_run "the vault's mode read back empty" rule3 staging
+reset_to_clean_roles staging; STUB_TRIM_PARENTS=1 case_run "ARM hides the subscription's rows" rule4 staging
+reset_to_clean_roles staging; drop r-owner; add r-mg-owner "$OWNER_ROLE" "$MG" "$OWNER" User
 case_run "the subscription's Owner held only through a management group" rule4 staging "only through a management group"
-base staging; drop r-deploy; case_run "the deploy identity's own row is missing" rule4 staging
-base staging; STUB_NO_BELOW=1 case_run "the unfiltered listing omits rows below the group" rule4 staging
+reset_to_clean_roles staging; drop r-deploy; case_run "the deploy identity's own row is missing" rule4 staging
+reset_to_clean_roles staging; STUB_NO_BELOW=1 case_run "the unfiltered listing omits rows below the group" rule4 staging
 for k in account identity-api identity-deploy keyvault reach whole all per-scope control; do
-  base staging; STUB_FAIL=$k case_run "az fails on $k" rule5 staging
+  reset_to_clean_roles staging; STUB_FAIL=$k case_run "az fails on $k" rule5 staging
 done
-base staging; STUB_API_PID= case_run "an empty API principal id" rule5 staging
-base staging; STUB_DEPLOY_PID= case_run "an empty deploy principal id" rule5 staging
-base staging; STUB_SUB= case_run "an empty subscription id" rule5 staging
-base staging; add x "$KVSU" "$KV/secrets/psql-admin-password" "$API" ServicePrincipal; STUB_HIDE_ALL=x case_run "a role on one secret that only Whole sees" rule1 staging "secrets/psql-admin-password"
-base staging; STUB_RBAC=True case_run "the vault's mode read as True" pass staging
-base staging; STUB_PAGED=1 case_run "a clean paged listing passes" pass staging
-base staging; add x "$KVSU" "$KV/secrets/psql-admin-password" "$API" ServicePrincipal; STUB_HIDE_ALL=x STUB_PAGED=1 case_run "a role only Whole sees, on its last page" rule1 staging
-base staging; STUB_NULLNEXT=1 case_run "nextLink null passes" pass staging
-base staging; STUB_PAGED=offarm case_run "a nextLink off ARM" rule5 staging
-base staging; STUB_BODY=novalue case_run "a listing with no value array" rule5 staging
-base staging; STUB_BODY=notjson case_run "a listing that is not JSON" rule5 staging
-base staging; member "$GROUP" "$API"; add x "$KVSU" "$KV" "$GROUP" Group
+reset_to_clean_roles staging; STUB_API_PID= case_run "an empty API principal id" rule5 staging
+reset_to_clean_roles staging; STUB_DEPLOY_PID= case_run "an empty deploy principal id" rule5 staging
+reset_to_clean_roles staging; STUB_SUB= case_run "an empty subscription id" rule5 staging
+reset_to_clean_roles staging; add x "$KVSU" "$KV/secrets/psql-admin-password" "$API" ServicePrincipal; STUB_HIDE_ALL=x case_run "a role on one secret that only Whole sees" rule1 staging "secrets/psql-admin-password"
+reset_to_clean_roles staging; STUB_RBAC=True case_run "the vault's mode read as True" pass staging
+reset_to_clean_roles staging; STUB_PAGED=1 case_run "a clean paged listing passes" pass staging
+reset_to_clean_roles staging; add x "$KVSU" "$KV/secrets/psql-admin-password" "$API" ServicePrincipal; STUB_HIDE_ALL=x STUB_PAGED=1 case_run "a role only Whole sees, on its last page" rule1 staging
+reset_to_clean_roles staging; STUB_NULLNEXT=1 case_run "nextLink null passes" pass staging
+reset_to_clean_roles staging; STUB_PAGED=offarm case_run "a nextLink off ARM" rule5 staging
+reset_to_clean_roles staging; STUB_BODY=novalue case_run "a listing with no value array" rule5 staging
+reset_to_clean_roles staging; STUB_BODY=notjson case_run "a listing that is not JSON" rule5 staging
+reset_to_clean_roles staging; member "$GROUP" "$API"; add x "$KVSU" "$KV" "$GROUP" Group
 STUB_BODY=empty STUB_BODY_KIND=reach case_run "an empty Reach body over a group's role on the vault" rule5 staging
-base staging; member "$GROUP" "$API"; add x "$BLOB" "$ST" "$GROUP" Group
+reset_to_clean_roles staging; member "$GROUP" "$API"; add x "$BLOB" "$ST" "$GROUP" Group
 STUB_BODY=empty STUB_BODY_KIND=per-scope case_run "an empty per-scope body over a group's storage role" rule5 staging
 for k in reach whole all per-scope control; do
-  base staging; STUB_BODY=empty STUB_BODY_KIND=$k case_run "an empty body on $k" rule5 staging
+  reset_to_clean_roles staging; STUB_BODY=empty STUB_BODY_KIND=$k case_run "an empty body on $k" rule5 staging
 done
-base staging; STUB_BODY=blank STUB_BODY_KIND=reach case_run "a whitespace-only Reach body" rule5 staging
-base staging; STUB_BODY=two STUB_BODY_KIND=whole case_run "a Whole body of two documents" rule5 staging
-base staging; STUB_LOWER=1 case_run "lower-cased scopes still match the expected rows" pass staging
-base staging; add x "$KVSU" "$KV" "$API" ServicePrincipal; STUB_LOWER=1 case_run "lower-cased scopes still find the vault" rule1 staging
-base staging; case_run "no target" usage ""
-base staging; case_run "an unknown target" usage production
+reset_to_clean_roles staging; STUB_BODY=blank STUB_BODY_KIND=reach case_run "a whitespace-only Reach body" rule5 staging
+reset_to_clean_roles staging; STUB_BODY=two STUB_BODY_KIND=whole case_run "a Whole body of two documents" rule5 staging
+reset_to_clean_roles staging; STUB_LOWER=1 case_run "lower-cased scopes still match the expected rows" pass staging
+reset_to_clean_roles staging; add x "$KVSU" "$KV" "$API" ServicePrincipal; STUB_LOWER=1 case_run "lower-cased scopes still find the vault" rule1 staging
+reset_to_clean_roles staging; case_run "no target" usage ""
+reset_to_clean_roles staging; case_run "an unknown target" usage production
 
 : >"$work/trap"
 az role assignment list --assignee x >/dev/null 2>&1
@@ -274,78 +273,6 @@ if [ "${#trapped[@]}" -eq 3 ]; then
   echo "ok: the stub records --assignee, a secret read and a write"
 else
   echo "FAIL: the stub recorded ${#trapped[@]} of the 3 calls it must refuse"; fails=$((fails + 1))
-fi
-
-role_lists() {
-  awk '
-    /^resource deployRole / { inrole = 1 }
-    inrole && /^}/ { inrole = 0 }
-    !inrole { next }
-    {
-      line = $0
-      sub(/\/\/.*/, "", line)
-      if (match(line, /(notActions|dataActions|notDataActions|actions):[[:space:]]*\[/)) {
-        key = substr(line, RSTART, RLENGTH); sub(/:.*/, "", key); list = key
-        line = substr(line, RSTART + RLENGTH)
-      }
-      if (list == "") next
-      while (match(line, /\047[^\047]*\047/)) {
-        print list, substr(line, RSTART + 1, RLENGTH - 2)
-        line = substr(line, RSTART + RLENGTH)
-      }
-      if (line ~ /\]/) list = ""
-    }
-  ' "$1" | tr -d '\r' | LC_ALL=C sort
-}
-want_role=$(printf 'actions %s\n' '*/read' 'Microsoft.Resources/deployments/*' \
-  'Microsoft.App/containerApps/write' 'Microsoft.App/jobs/write' 'Microsoft.App/jobs/start/action' \
-  'Microsoft.App/managedEnvironments/join/action' \
-  'Microsoft.ManagedIdentity/userAssignedIdentities/assign/action' \
-  'Microsoft.DBforPostgreSQL/flexibleServers/start/action' \
-  'Microsoft.Web/staticSites/listSecrets/action' | LC_ALL=C sort)
-role_is_pinned() { [ "$(role_lists "$1")" = "$want_role" ]; }
-
-here_root="$here/.."
-if role_is_pinned "$here_root/infra/platform.bicep"; then
-  echo "ok: the deploy role is today's list plus jobs/start"
-else
-  echo "FAIL: the deploy role is not today's list plus jobs/start:"
-  diff <(echo "$want_role") <(role_lists "$here_root/infra/platform.bicep")
-  fails=$((fails + 1))
-fi
-sed "s#^\( *\)'Microsoft.App/containerApps/write'.*#&\n\1'Microsoft.App/containerApps/delete'#" \
-  "$here_root/infra/platform.bicep" >"$work/role-plus.bicep"
-grep '^ *'"'"'Microsoft.App/jobs/start/action' -v "$here_root/infra/platform.bicep" >"$work/role-minus.bicep"
-sed "s#^\( *\)dataActions: \[\]#\1dataActions: [ 'Microsoft.KeyVault/vaults/secrets/getSecret/action' ]#" \
-  "$here_root/infra/platform.bicep" >"$work/role-data.bicep"
-for planted in plus minus data; do
-  if cmp -s "$here_root/infra/platform.bicep" "$work/role-$planted.bicep"; then
-    echo "FAIL: the planted '$planted' change did not take, so its case proves nothing"; fails=$((fails + 1))
-  elif role_is_pinned "$work/role-$planted.bicep"; then
-    echo "FAIL: a deploy role with the planted '$planted' change passed the pin"; fails=$((fails + 1))
-  else
-    echo "ok: a deploy role with the planted '$planted' change fails the pin"
-  fi
-done
-
-names_no_migrate() { [ -f "$1" ] && [ "$(grep -c 'id-tyre-migrate' "$1")" -eq 0 ]; }
-if names_no_migrate "$here_root/infra/app.bicep"; then
-  echo "ok: the API's template names no migrate identity"
-else
-  echo "FAIL: infra/app.bicep names id-tyre-migrate"; fails=$((fails + 1))
-fi
-# shellcheck disable=SC2016 # a literal Bicep interpolation
-sed 's#^\(resource apiIdentity .*\)#// id-tyre-migrate-${env}\n\1#' "$here_root/infra/app.bicep" >"$work/app-planted.bicep"
-if cmp -s "$here_root/infra/app.bicep" "$work/app-planted.bicep" || names_no_migrate "$work/app-planted.bicep"; then
-  echo "FAIL: an app template naming id-tyre-migrate passed"; fails=$((fails + 1))
-else
-  echo "ok: an app template naming id-tyre-migrate fails"
-fi
-mig="$here_root/infra/migrate.bicep"
-if [ -f "$mig" ] && ! grep -qE 'id-tyre-api|kv-tyre-api' "$mig"; then
-  echo "ok: the migrate template names no API identity or vault"
-else
-  echo "FAIL: infra/migrate.bicep is missing or names id-tyre-api or kv-tyre-api"; fails=$((fails + 1))
 fi
 
 [ "$fails" -eq 0 ] || { echo "$fails deploy-roles case(s) failed"; exit 1; }

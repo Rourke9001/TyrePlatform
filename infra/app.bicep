@@ -27,6 +27,8 @@ param authAudience string
 param authClientId string
 param authTenantClaim string
 
+var apiPort = 8080
+
 var tags = {
   project: 'tyreplatform'
   env: env
@@ -62,7 +64,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
       activeRevisionsMode: 'Single'
       ingress: {
         external: true
-        targetPort: 8080
+        targetPort: apiPort
         allowInsecure: false
       }
       registries: [
@@ -88,6 +90,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
           resources: { cpu: json('0.25'), memory: '0.5Gi' }
           env: [
             { name: 'DATABASE_URL', secretRef: 'database-url' }
+            { name: 'PORT', value: string(apiPort) }
             // Container Apps ingress appends one X-Forwarded-For entry. Raise
             // this if another proxy goes in front, or every caller shares one
             // rate limit.
@@ -107,19 +110,19 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
           probes: [
             {
               type: 'Startup'
-              httpGet: { path: '/healthz', port: 8080 }
+              httpGet: { path: '/healthz', port: apiPort }
               periodSeconds: 3
               failureThreshold: 10
             }
             {
               type: 'Liveness'
-              httpGet: { path: '/healthz', port: 8080 }
+              httpGet: { path: '/healthz', port: apiPort }
               periodSeconds: 30
               failureThreshold: 3
             }
             {
               type: 'Readiness'
-              httpGet: { path: '/readyz', port: 8080 }
+              httpGet: { path: '/readyz', port: apiPort }
               periodSeconds: 10
               timeoutSeconds: 3
               failureThreshold: 3

@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSessionSetForgetsTheLeastRecentlyUsed(t *testing.T) {
-	s := newSessionSet(2)
+func TestRecordedSessionCacheForgetsTheLeastRecentlyUsed(t *testing.T) {
+	s := newRecordedSessionCache(2)
 	s.add("a")
 	s.add("b")
 	require.True(t, s.has("a"), "has refreshes a, so b is now the oldest")
@@ -17,8 +17,8 @@ func TestSessionSetForgetsTheLeastRecentlyUsed(t *testing.T) {
 	require.True(t, s.has("c"))
 }
 
-func TestSessionSetAddingAKnownSessionDoesNotGrowIt(t *testing.T) {
-	s := newSessionSet(2)
+func TestRecordedSessionCacheDoesNotGrowOnAKnownSession(t *testing.T) {
+	s := newRecordedSessionCache(2)
 	s.add("a")
 	s.add("a")
 	s.add("b")

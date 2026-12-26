@@ -1,6 +1,7 @@
 import { useRef, type HTMLAttributes, type KeyboardEvent } from "react";
 
 import { cx } from "./cx";
+import { hasModifier } from "./hasModifier";
 import { Icon } from "./Icon";
 import { CheckIcon } from "./icons/Check";
 import "./ChoiceChips.css";
@@ -32,7 +33,7 @@ export function ChoiceChips({
   const selected = options.findIndex((o) => o.value === value);
   const stop = selected === -1 ? 0 : selected;
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (hasModifier(event)) return;
     const d = step(event.key);
     if (d === 0) return;
     event.preventDefault();

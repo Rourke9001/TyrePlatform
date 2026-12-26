@@ -4,7 +4,7 @@ export const LIBRARY_USER_KEY = "oidc.user:https://idp.test/:pwa";
 
 export interface PlantedSession {
   accessToken: string;
-  subject: string | null;
+  oid: string | null;
   expiresInSeconds?: number;
   refreshToken?: string | null;
   idToken?: string;
@@ -17,7 +17,7 @@ export function plantSession(session: PlantedSession): void {
     aud: "pwa",
     exp: 0,
     iat: 0,
-    ...(session.subject === null ? {} : { oid: session.subject }),
+    ...(session.oid === null ? {} : { oid: session.oid }),
   };
   const user = new User({
     access_token: session.accessToken,

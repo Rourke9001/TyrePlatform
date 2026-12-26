@@ -1,21 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { installChunkReload } from "./chunkReload";
+import { installChunkReload, type ChunkReloadDeps } from "./chunkReload";
 
-function fakeStorage(): Storage {
+function fakeStorage(): ChunkReloadDeps["storage"] {
   const data = new Map<string, string>();
   return {
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => {
       data.set(key, value);
-    },
-    removeItem: (key: string) => {
-      data.delete(key);
-    },
-    clear: () => data.clear(),
-    key: () => null,
-    get length() {
-      return data.size;
     },
   };
 }
@@ -85,17 +77,13 @@ describe("installChunkReload", () => {
 
   it("never reloads when storage throws", () => {
     const reload = vi.fn();
-    const storage: Storage = {
+    const storage: ChunkReloadDeps["storage"] = {
       getItem: () => {
         throw new Error("blocked");
       },
       setItem: () => {
         throw new Error("blocked");
       },
-      removeItem: vi.fn(),
-      clear: vi.fn(),
-      key: () => null,
-      length: 0,
     };
     uninstall = installChunkReload({ reload, storage, now: () => 1_000 });
 

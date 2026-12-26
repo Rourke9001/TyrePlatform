@@ -53,4 +53,5 @@ router's own 404 and 405.
 ## Still to do
 
 One place still goes by the sentence. `web/src/fleet/occurredOn.ts` reads the words of `TY014` to
-tell a movement for an earlier day that gives no reason. That refusal needs a code of its own.
+tell a movement for an earlier day that gives no reason. The web already knows that refusal by a
+code of its own, `TY040`. Once the database raises it, the words go.

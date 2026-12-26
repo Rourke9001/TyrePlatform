@@ -8,7 +8,7 @@ import {
   cellOf,
   clearDraft,
   db,
-  draftPath,
+  resumeCapturePath,
   InspectionEnded,
   loadDraft,
   repointTask,
@@ -21,6 +21,7 @@ import {
   withPosition,
   withSpareAbsent,
 } from "./draft";
+import { draftTally } from "./tally";
 
 const DRIVER = "oid-driver-1";
 
@@ -46,6 +47,22 @@ describe("the draft buffer", () => {
     expect(reloaded?.clientUuid).toBe(draft.clientUuid);
   });
 
+  it("keeps the odometer and the warnings given at the start", async () => {
+    const warnings: Draft["warnings"] = [
+      { code: "FR-INS-033", enteredValue: "500000", response: "CONFIRMED" },
+    ];
+    const started = await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: "2026-08-25T06:00:00Z",
+      odometerKm: 500000,
+      warnings,
+    });
+    expect(started).toMatchObject({ odometerKm: 500000, warnings });
+    expect(await loadDraft()).toEqual(started);
+  });
+
   it("persists a position the moment it is entered", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -60,7 +77,6 @@ describe("the draft buffer", () => {
       treads: [13, 13, 14],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -87,7 +103,6 @@ describe("the draft buffer", () => {
       treads: [9, 9, 10],
       pressureKpa: 750,
       pressureTemperature: "COLD",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -108,9 +123,9 @@ describe("the draft buffer", () => {
       vehicleId: "v1",
       taskId: null,
       startedAt: "2026-08-25T06:00:00Z",
+      odometerKm: 412500,
     });
     await saveHeader(clientUuid, {
-      odometerKm: 412500,
       comment: "7/8 need replacing",
       defectReport: null,
     });
@@ -141,134 +156,6 @@ describe("the draft buffer", () => {
     expect(cellKey("v1", "p1")).toBe("v1:p1");
   });
 
-  it("reads a draft filed under superseded keys back by unit and position", async () => {
-    const draft = await startDraft({
-      driverSubject: DRIVER,
-      vehicleId: "v1",
-      taskId: null,
-      startedAt: "2026-08-25T06:00:00Z",
-    });
-    const entry = (vehicleId: string, positionId: string, treads: number[]): DraftPosition => ({
-      positionId,
-      vehicleId,
-      tyreId: null,
-      treads,
-      pressureKpa: 750,
-      pressureTemperature: "UNKNOWN",
-      damageFlag: false,
-      damageType: null,
-      tyreDiffers: false,
-      note: null,
-      seconds: 4,
-      warnings: [],
-    });
-
-    await db.drafts.put({
-      key: "current",
-      draft: {
-        ...draft,
-        positions: {
-          p1: entry("v1", "p1", [9, 9, 9]),
-          [cellKey("v1", "p1")]: entry("v1", "p1", [13, 13, 14]),
-          [cellKey("v2", "p1")]: entry("v2", "p1", [11, 11, 12]),
-        },
-      },
-    });
-
-    const reloaded = await loadDraft();
-    expect(Object.keys(reloaded?.positions ?? {}).sort()).toEqual([
-      cellKey("v1", "p1"),
-      cellKey("v2", "p1"),
-    ]);
-    expect(reloaded?.positions[cellKey("v1", "p1")].treads).toEqual([13, 13, 14]);
-    expect(reloaded?.positions[cellKey("v2", "p1")].treads).toEqual([11, 11, 12]);
-  });
-
-  it("saves onto a draft persisted before fleetNumber and absentSpares existed", async () => {
-    const startedAt = "2026-09-06T08:00:00Z";
-    await db.drafts.put({
-      key: "current",
-      draft: {
-        clientUuid: "c1",
-        vehicleId: "v1",
-        combinationId: null,
-        observedMemberVehicleIds: [],
-        taskId: null,
-        startedAt,
-        odometerKm: null,
-        comment: null,
-        defectReport: null,
-        positions: {},
-        warnings: [],
-      } as unknown as Draft,
-    });
-
-    const position: DraftPosition = {
-      positionId: "p1",
-      vehicleId: "v1",
-      tyreId: null,
-      treads: [9, 9, 10],
-      pressureKpa: null,
-      pressureTemperature: "UNKNOWN",
-      damageFlag: false,
-      damageType: null,
-      tyreDiffers: false,
-      note: null,
-      seconds: 4,
-      warnings: [],
-    };
-    await expect(savePosition(position)).resolves.toBeUndefined();
-    await expect(markSpareAbsent("v1", "s1")).resolves.toBeUndefined();
-    await expect(unmarkSpareAbsent("v1", "s1")).resolves.toBeUndefined();
-
-    const reloaded = await loadDraft();
-    expect(reloaded?.fleetNumber).toBeNull();
-    expect(Array.isArray(reloaded?.absentSpares)).toBe(true);
-    expect(reloaded?.positions[cellKey("v1", "p1")].treads).toEqual([9, 9, 10]);
-  });
-
-  it("reads a draft written before damage, the tyre flag and the unit summary existed", async () => {
-    await db.drafts.put({
-      key: "current",
-      draft: {
-        clientUuid: "c1",
-        vehicleId: "v1",
-        fleetNumber: "H14",
-        combinationId: null,
-        observedMemberVehicleIds: [],
-        taskId: null,
-        startedAt: "2026-12-09T08:00:00Z",
-        odometerKm: null,
-        comment: null,
-        defectReport: null,
-        positions: {
-          [cellKey("v1", "p1")]: {
-            positionId: "p1",
-            vehicleId: "v1",
-            tyreId: "t1",
-            treads: [9, 9, 10],
-            pressureKpa: null,
-            pressureTemperature: "UNKNOWN",
-            damageFlag: true,
-            note: "old",
-            seconds: 4,
-            warnings: [],
-          },
-        },
-        warnings: [],
-        absentSpares: [],
-        driverSubject: DRIVER,
-        legacy: false,
-      } as unknown as Draft,
-    });
-    const reloaded = await loadDraft();
-    expect(reloaded?.units).toBeNull();
-    const p = reloaded?.positions[cellKey("v1", "p1")];
-    expect(p?.damageType).toBeNull();
-    expect(p?.tyreDiffers).toBe(false);
-    expect(p?.damageFlag).toBe(false);
-  });
-
   it("writes the unit summary and keeps every position", async () => {
     const { clientUuid } = await startDraft({
       driverSubject: DRIVER,
@@ -283,7 +170,6 @@ describe("the draft buffer", () => {
       treads: [9, 9, 10],
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
-      damageFlag: true,
       damageType: "Cut",
       tyreDiffers: true,
       note: "deep",
@@ -326,7 +212,6 @@ describe("the draft buffer", () => {
       treads: [9, 9, 10],
       pressureKpa: 750,
       pressureTemperature: "COLD",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -445,7 +330,6 @@ describe("the draft buffer", () => {
       treads: [3, 3, 4],
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -478,7 +362,6 @@ describe("the draft buffer", () => {
       treads: [3, 3, 4],
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -506,7 +389,6 @@ describe("the draft buffer", () => {
       treads: [null, null, null],
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
-      damageFlag: true,
       damageType: "Cut",
       tyreDiffers: true,
       note: null,
@@ -525,6 +407,8 @@ describe("the draft buffer", () => {
       startedAt: "2026-11-20T06:00:00.000Z",
       fleetNumber: "BAC039SP",
       observedMemberVehicleIds: ["v1", "v2"],
+      odometerKm: 1,
+      warnings: [{ code: "FR-INS-037", enteredValue: "1", response: "CONFIRMED" }],
     });
     await savePosition({
       positionId: "p1",
@@ -533,7 +417,6 @@ describe("the draft buffer", () => {
       treads: [13, 13, 14],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -541,10 +424,6 @@ describe("the draft buffer", () => {
       warnings: [],
     });
     await markSpareAbsent("v2", "s1");
-    await saveHeader(clientUuid, {
-      odometerKm: 1,
-      warnings: [{ code: "FR-INS-037", enteredValue: "1", response: "CONFIRMED" }],
-    });
     const before = await loadDraft();
 
     await repointTask(clientUuid, "k2");
@@ -584,7 +463,6 @@ describe("the draft buffer", () => {
       treads,
       pressureKpa: 800,
       pressureTemperature: "COLD",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -615,7 +493,7 @@ describe("the draft buffer", () => {
 
       await saveCell(screen.clientUuid, taken(screen));
 
-      expect((await loadDraft())?.positions["v1:s1"].treads).toEqual([9, 9, 9]);
+      expect((await loadDraft())?.positions[cellKey("v1", "s1")].treads).toEqual([9, 9, 9]);
     });
 
     it("is not what a damage note says on a screen that has not seen the mark", async () => {
@@ -656,8 +534,8 @@ describe("the draft buffer", () => {
   });
 
   it("names a draft's address with and without its task", () => {
-    expect(draftPath({ vehicleId: "v1", taskId: "k1" })).toBe("/capture/v1?taskId=k1");
-    expect(draftPath({ vehicleId: "v1", taskId: null })).toBe("/capture/v1");
+    expect(resumeCapturePath({ vehicleId: "v1", taskId: "k1" })).toBe("/capture/v1?taskId=k1");
+    expect(resumeCapturePath({ vehicleId: "v1", taskId: null })).toBe("/capture/v1");
   });
 });
 
@@ -705,10 +583,185 @@ describe("the version 3 upgrade (TYRE-152)", () => {
 
     await db.open();
 
-    expect(db.verno).toBe(3);
+    expect(db.verno).toBe(4);
     expect(await loadDraft()).toEqual({ ...draft, units: null });
     expect(await db.table("outbox").toArray()).toEqual([entry]);
     expect(await db.table("photos").count()).toBe(0);
+  });
+});
+
+describe("the version 4 upgrade", () => {
+  const stored = {
+    clientUuid: "c1",
+    vehicleId: "v1",
+    combinationId: null,
+    observedMemberVehicleIds: [] as string[],
+    taskId: null,
+    startedAt: "2026-09-06T08:00:00Z",
+    odometerKm: 412500,
+    comment: "7/8 need replacing",
+    defectReport: null,
+    positions: {} as Record<string, unknown>,
+    warnings: [{ code: "FR-INS-033", enteredValue: "412500", response: "CONFIRMED" }],
+  };
+  const later = {
+    fleetNumber: "H14",
+    absentSpares: [],
+    driverSubject: DRIVER,
+    legacy: false,
+    units: null,
+  };
+  const reading = (vehicleId: string, positionId: string, treads: (number | null)[]) => ({
+    positionId,
+    vehicleId,
+    tyreId: "t1",
+    treads,
+    pressureKpa: 750,
+    pressureTemperature: "UNKNOWN" as const,
+    note: null,
+    seconds: 4,
+    warnings: [],
+  });
+  const marks = { damageType: null, tyreDiffers: false };
+
+  async function openFromVersion3(draft: object, entries: object[] = []): Promise<Draft> {
+    db.close();
+    await Dexie.delete("tyre-capture");
+    const v3 = new Dexie("tyre-capture");
+    v3.version(3).stores({ drafts: "key", outbox: "clientUuid, state", photos: "clientUuid" });
+    await v3.open();
+    await v3.table("drafts").put({ key: "current", draft });
+    await v3.table("outbox").bulkPut(entries);
+    v3.close();
+    await db.open();
+    const opened = await loadDraft();
+    if (!opened) throw new Error("The upgrade lost the draft.");
+    return opened;
+  }
+
+  it("files a position by unit and position, and the later entry for one wins", async () => {
+    const opened = await openFromVersion3({
+      ...stored,
+      ...later,
+      positions: {
+        p1: reading("v1", "p1", [9, 9, 9]),
+        [cellKey("v1", "p1")]: reading("v1", "p1", [13, 13, 14]),
+        [cellKey("v2", "p1")]: reading("v2", "p1", [11, 11, 12]),
+      },
+    });
+    expect(opened.positions).toEqual({
+      [cellKey("v1", "p1")]: { ...reading("v1", "p1", [13, 13, 14]), ...marks },
+      [cellKey("v2", "p1")]: { ...reading("v2", "p1", [11, 11, 12]), ...marks },
+    });
+  });
+
+  it("fills a draft from before the fleet number, the spares, the stamp and the units", async () => {
+    const opened = await openFromVersion3({
+      ...stored,
+      positions: { p1: reading("v1", "p1", [9, 9, 10]) },
+    });
+    expect(opened).toEqual({
+      ...stored,
+      fleetNumber: null,
+      absentSpares: [],
+      driverSubject: null,
+      legacy: false,
+      units: null,
+      positions: { [cellKey("v1", "p1")]: { ...reading("v1", "p1", [9, 9, 10]), ...marks } },
+    });
+
+    await savePosition({ ...reading("v1", "p2", [8, 8, 8]), ...marks });
+    await markSpareAbsent("v1", "s1");
+    await unmarkSpareAbsent("v1", "s1");
+    const saved = await loadDraft();
+    expect(Object.keys(saved?.positions ?? {})).toEqual([cellKey("v1", "p1"), cellKey("v1", "p2")]);
+    expect(saved?.absentSpares).toEqual([]);
+  });
+
+  it("reopens an old draft with no damage and the tyre expected, and drops the damage flag", async () => {
+    const opened = await openFromVersion3({
+      ...stored,
+      ...later,
+      positions: {
+        [cellKey("v1", "p1")]: { ...reading("v1", "p1", [9, 9, 10]), damageFlag: true },
+      },
+    });
+    expect(opened.positions[cellKey("v1", "p1")]).toEqual({
+      ...reading("v1", "p1", [9, 9, 10]),
+      ...marks,
+    });
+  });
+
+  it("keeps the damage, the note and the tyre flag of a draft that has them", async () => {
+    const damaged = {
+      ...reading("v1", "p1", [9, 9, 10]),
+      damageType: "Cut",
+      note: "deep",
+      tyreDiffers: true,
+    };
+    const opened = await openFromVersion3({
+      ...stored,
+      ...later,
+      positions: { [cellKey("v1", "p1")]: { ...damaged, damageFlag: true } },
+      changedAt: { [cellKey("v1", "p1")]: 5 },
+    });
+    expect(opened.positions[cellKey("v1", "p1")]).toEqual(damaged);
+    expect(opened.changedAt).toEqual({ [cellKey("v1", "p1")]: 5 });
+  });
+
+  it("opens a malformed draft, so what is queued beside it can still be sent", async () => {
+    const opened = await openFromVersion3({
+      ...stored,
+      ...later,
+      units: {},
+      absentSpares: {},
+      observedMemberVehicleIds: null,
+      positions: undefined,
+    });
+    expect(opened.observedMemberVehicleIds).toEqual([]);
+    expect(opened.positions).toEqual({});
+    expect(opened.units).toBeNull();
+    expect(opened.absentSpares).toEqual([]);
+    expect(draftTally(opened)).toEqual({ kind: "count", fleetNumber: "H14", read: 0 });
+  });
+
+  it.each([
+    { listed: ["v2"], kept: ["v1", "v2"] },
+    { listed: ["v2", "v1"], kept: ["v2", "v1"] },
+    { listed: [], kept: [] },
+  ])("puts the driver's own unit in an observed list of $listed", async ({ listed, kept }) => {
+    const opened = await openFromVersion3({
+      ...stored,
+      ...later,
+      observedMemberVehicleIds: listed,
+    });
+    expect(opened.observedMemberVehicleIds).toEqual(kept);
+  });
+
+  it("keeps every queued inspection, and fills what an old one lacks", async () => {
+    const old = {
+      clientUuid: "e-old",
+      state: "queued",
+      payload: { client_uuid: "e-old", readings: [] },
+      queuedAt: 7,
+      attempts: 2,
+      nextAttemptAt: 9,
+      lastStatus: 500,
+      lastError: "x",
+    };
+    const full = {
+      ...old,
+      clientUuid: "e-full",
+      lastCode: "TY021",
+      fleetNumber: "T2",
+      driverSubject: DRIVER,
+      legacy: true,
+    };
+    await openFromVersion3({ ...stored, ...later }, [old, full]);
+    expect(await db.table("outbox").toArray()).toEqual([
+      full,
+      { ...old, lastCode: null, fleetNumber: null, driverSubject: null, legacy: false },
+    ]);
   });
 });
 

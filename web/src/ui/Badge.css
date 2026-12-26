@@ -15,7 +15,7 @@
 .tr-badge--md {
   height: 30px;
   padding: 0 10px 0 8px;
-  font-size: 15px;
+  font-size: var(--type-label-size);
   gap: 6px;
 }
 

@@ -6,13 +6,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OdometerPanel } from "./OdometerPanel";
 import { ActorContext } from "../../auth/actorContext";
 import type { Unit } from "../../api/units";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  respondNoContent,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const LATEST = { readingDate: "2026-10-21", odometerKm: 412833, source: "INSPECTION" };
 
 function renderPanel(overrides: Partial<Unit> = {}, capabilities = ["ManageAssets"]) {
   return render(
-    <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={testQueryClient()}>
         <OdometerPanel unit={unit({ id: "u9", ...overrides })} />
       </QueryClientProvider>
@@ -105,7 +113,7 @@ describe("the unit's odometer panel", () => {
   it("checks, shows the reading before and the km a day, then records", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(respond(200, { previous: LATEST, kmPerDay: 67 }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      .mockResolvedValueOnce(respondNoContent());
     const user = userEvent.setup();
     renderPanel({ latestOdometer: LATEST });
     const day = dateField().value;
@@ -151,7 +159,7 @@ describe("the unit's odometer panel", () => {
     await user.click(await screen.findByRole("button", { name: "Record this reading" }));
     await user.clear(odometer);
     await user.type(odometer, "5200");
-    recorded(new Response(null, { status: 204 }));
+    recorded(respondNoContent());
     await waitFor(() => {
       expect(screen.getByRole("status").textContent).toBe("The reading was recorded.");
     });
@@ -174,7 +182,7 @@ describe("the unit's odometer panel", () => {
     await user.click(screen.getByRole("button", { name: "Check" }));
     await user.click(await screen.findByRole("button", { name: "Record this reading" }));
     fireEvent.change(dateField(), { target: { value: "2026-01-02" } });
-    recorded(new Response(null, { status: 204 }));
+    recorded(respondNoContent());
     await waitFor(() => {
       expect(screen.getByRole("status").textContent).toBe("The reading was recorded.");
     });
@@ -201,7 +209,7 @@ describe("the unit's odometer panel", () => {
   it("announces the recorded reading through a status region already on the page", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(respond(200, { previous: null, kmPerDay: null }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      .mockResolvedValueOnce(respondNoContent());
     const user = userEvent.setup();
     renderPanel({ latestOdometer: null });
     const region = screen.getByRole("status");

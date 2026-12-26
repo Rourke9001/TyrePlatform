@@ -26,4 +26,4 @@ BEGIN
 END $function$;
 
 REVOKE ALL ON FUNCTION app.tenant_ts_text FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.tenant_ts_text TO app_rw;
+GRANT EXECUTE ON FUNCTION app.tenant_ts_text TO app_rw, app_writer;

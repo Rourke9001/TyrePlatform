@@ -21,7 +21,6 @@ const IMAGE_REF = /\bgolang[:@][^\s'"`,}\])]*/g;
 const IMAGE = /^golang:(\d+\.\d+)([\w.-]*)(?:@(sha256:[0-9a-f]{64}))?$/;
 const SETUP_GO = /\buses:\s*['"]?actions\/setup-go@/g;
 const GO_VERSION = /(?<![\w-])go-version:\s*['"]?([^'"\s,}#]*)/g;
-const BICEP = /(?:tyre-bicep:|\/bicep\/releases\/download\/v|bicep install --version v)(\d+\.\d+\.\d+)/g;
 const MINOR = /^(\d+\.\d+)(?:\.(?:\d+|x))?$/;
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
@@ -37,7 +36,6 @@ function check(files) {
   let goImage = false;
   let buildStage = false;
   let setupGo = 0;
-  const bicep = [];
   for (const [rel, raw] of files) {
     const text = uncommented(rel, raw);
     const at = (index) => `${rel}:${lineOf(text, index)}`;
@@ -48,7 +46,6 @@ function check(files) {
       }
       continue;
     }
-    for (const m of text.matchAll(BICEP)) bicep.push({ where: at(m.index), version: m[1] });
     for (const ref of text.matchAll(IMAGE_REF)) {
       const m = IMAGE.exec(ref[0]);
       if (!m) {
@@ -89,10 +86,6 @@ function check(files) {
   if (!goImage) problems.push("no golang image on the Makefile's GO_IMAGE line");
   if (!buildStage) problems.push('no Dockerfile builds FROM a golang image');
   if (setupGo === 0) problems.push('no setup-go step in .github/workflows');
-  if (bicep.length < 3 || new Set(bicep.map((b) => b.version)).size > 1) {
-    problems.push(`infra/bicep.Dockerfile, the Makefile and deploy.yml must name one Bicep version, found:`);
-    for (const b of bicep) problems.push(`  ${b.where}: ${b.version}`);
-  }
   const minors = [...new Set(pins.map((p) => p.minor))];
   if (minors.length > 1) {
     problems.push(`the Go pins name ${minors.length} minors (${minors.join(', ')}):`);
@@ -124,9 +117,6 @@ if (args.includes('--self-test')) {
       Object.entries({
         'api/go.mod': 'module x\n\ngo 1.27\n\nrequire (\n)\n',
         Makefile: `# golang:*-alpine has no C toolchain\nGO_IMAGE ?= golang:1.27-alpine@${D1}\n`,
-        'infra/bicep.Dockerfile': `ADD https://github.com/Azure/bicep/releases/download/v0.47.16/bicep-linux-x64 /b\n`,
-        'docker-compose.yml': 'image: tyre-bicep:0.47.16\n',
-        '.github/workflows/deploy.yml': 'run: az bicep install --version v0.47.16\n',
         'api/Dockerfile': `FROM golang:1.27-alpine@${D1} AS build\nFROM gcr.io/distroless/static\n`,
         '.github/workflows/ci.yml': ci("'1.27'", '"1.27"'),
         ...over,
@@ -135,8 +125,6 @@ if (args.includes('--self-test')) {
   const planted = { Makefile: `GO_IMAGE ?= golang:1.26-alpine@${D1}\n` };
   const cases = [
     ['the pins agree', {}, null],
-    ['one Bicep version moves alone', { '.github/workflows/deploy.yml': 'run: az bicep install --version v0.48.1\n' }, 'one Bicep version'],
-    ['a Bicep pin is gone', { 'infra/bicep.Dockerfile': null }, 'one Bicep version'],
     ['go.mod names a patch', { 'api/go.mod': 'module x\n\ngo 1.27.0\n' }, null],
     ['go.mod names a matching toolchain', { 'api/go.mod': 'go 1.27\ntoolchain go1.27.3\n' }, null],
     ['GO_IMAGE moves alone', planted, 'minors'],
@@ -202,7 +190,7 @@ const files = new Map(
 const { pins, problems } = check(files);
 if (problems.length > 0) {
   for (const line of problems) console.error(line);
-  console.error('Move every pin of one tool in one change.');
+  console.error('Move every Go pin in one change.');
   process.exit(1);
 }
-console.log(`go pins: ${pins[0].minor} in ${pins.length} places (${pins.map((p) => p.where).join(', ')}), one Bicep version in three`);
+console.log(`go pins: ${pins[0].minor} in ${pins.length} places (${pins.map((p) => p.where).join(', ')})`);

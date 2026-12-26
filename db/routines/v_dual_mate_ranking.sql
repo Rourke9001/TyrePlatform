@@ -12,9 +12,5 @@ SELECT dm.tenant_id,
     dm.difference_mm,
     rank() OVER (PARTITION BY dm.tenant_id ORDER BY dm.difference_mm DESC)::integer AS rank
    FROM app.v_dual_mate_difference dm
-     JOIN app.vehicle v ON v.id = dm.vehicle_id
-  WHERE dm.inspection_id = (( SELECT rd.inspection_id
-           FROM app.v_reading_detail rd
-          WHERE rd.vehicle_id = dm.vehicle_id
-          ORDER BY rd.submitted_at DESC
-         LIMIT 1));
+     JOIN app.v_latest_unit_inspection l ON l.tenant_id = dm.tenant_id AND l.vehicle_id = dm.vehicle_id AND l.inspection_id = dm.inspection_id
+     JOIN app.vehicle v ON v.id = dm.vehicle_id;

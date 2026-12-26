@@ -44,7 +44,6 @@ export function useUnitCondition(unitId: string) {
   return useQuery({
     queryKey: unitConditionKey(unitId),
     queryFn: () => fetchUnitCondition(unitId),
-    refetchOnWindowFocus: false,
   });
 }
 

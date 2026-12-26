@@ -105,9 +105,9 @@ BEGIN
      ORDER BY c.effective_from DESC
      LIMIT 1;
     IF band IS NOT NULL THEN
-      -- A reading taken after this fitment did not inform the fitter, so it is left
-      -- out.
-      SELECT COALESCE(lr.governing_tread_mm, o.last_tread_mm) INTO mate
+      -- A tread measured after this fitment did not inform the fitter, so it is left out.
+      SELECT COALESCE(lr.governing_tread_mm,
+                      CASE WHEN o.last_tread_at IS NULL OR o.last_tread_at <= stamp THEN o.last_tread_mm END) INTO mate
         FROM app.fitment f
         JOIN app.position p ON p.id = f.position_id
         JOIN app.tyre o     ON o.id = f.tyre_id
@@ -119,7 +119,7 @@ BEGIN
                 AND i.state <> 'VOIDED'
                 AND r.governing_tread_mm IS NOT NULL
                 AND i.submitted_at <= stamp
-              ORDER BY i.submitted_at DESC
+              ORDER BY i.submitted_at DESC, i.received_at DESC, i.id
               LIMIT 1) lr ON true
        WHERE f.vehicle_id = p_vehicle AND f.removed_at IS NULL
          AND p.axle_number = pos.axle_number AND p.side = pos.side
@@ -144,10 +144,8 @@ BEGIN
   UPDATE app.tyre t
      SET state            = 'FITTED',
          current_depot_id = NULL,
-         last_tread_mm    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                 THEN p_tread_mm ELSE t.last_tread_mm END,
-         last_tread_at    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                 THEN stamp ELSE t.last_tread_at END
+         (last_tread_mm, last_tread_at) =
+           (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, p_tread_mm, stamp) n)
    WHERE t.id = p_tyre;
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,
                               from_state, to_state, reason, payload)

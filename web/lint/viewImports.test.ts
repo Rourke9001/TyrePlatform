@@ -9,9 +9,10 @@ const VIEW = "src/dashboard/atRisk.view.ts";
 
 async function restricted(code: string): Promise<number> {
   const results = await eslint.lintText(code, { filePath: VIEW });
-  return results
-    .flatMap((r) => r.messages)
-    .filter((m) => m.ruleId === "@typescript-eslint/no-restricted-imports").length;
+  const messages = results.flatMap((r) => r.messages);
+  const fatal = messages.find((m) => m.fatal);
+  if (fatal) throw new Error(`${VIEW}: the planted file did not parse: ${fatal.message}`);
+  return messages.filter((m) => m.ruleId === "@typescript-eslint/no-restricted-imports").length;
 }
 
 describe("a view model's import bans", { timeout: 60_000 }, () => {
@@ -29,14 +30,18 @@ describe("a view model's import bans", { timeout: 60_000 }, () => {
     expect(await restricted(probe)).toBe(6);
   });
 
+  it("are not counted on a probe that does not parse", async () => {
+    await expect(restricted("export const all = [;\n")).rejects.toThrow(/did not parse/);
+  });
+
   it("let it import domain/, format/ and wire and component types", async () => {
     const probe = [
       'import type { TyreAtRisk } from "../api/dashboard";',
       'import type { Band } from "../ui/BandChart";',
-      'import { basisLabel } from "../domain/vocabulary";',
+      'import { casingBasisLabel } from "../domain/vocabulary";',
       'import { formatMm } from "../format/numbers";',
       "export type Row = [TyreAtRisk, Band];",
-      "export const all = [basisLabel, formatMm];",
+      "export const all = [casingBasisLabel, formatMm];",
       "",
     ].join("\n");
     expect(await restricted(probe)).toBe(0);

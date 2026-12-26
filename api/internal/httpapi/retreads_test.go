@@ -69,22 +69,32 @@ func TestRetreadJobsRequireLogRetread(t *testing.T) {
 
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	require.Equal(t, http.StatusForbidden,
-		get(t, h, "/api/retread-jobs?open=true", tenantID.String(), technician.String()).Code)
+	t.Run("a technician is refused", func(t *testing.T) {
+		require.Equal(t, http.StatusForbidden,
+			get(t, h, "/api/retread-jobs?open=true", tenantID.String(), technician.String()).Code)
+	})
+	t.Run("a controller reads the open job", func(t *testing.T) {
+		rec := get(t, h, "/api/retread-jobs?open=true", tenantID.String(), controller.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	rec := get(t, h, "/api/retread-jobs?open=true", tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var jobs []retreadJobBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &jobs))
+		require.Len(t, jobs, 1)
+		require.Equal(t, jobID.String(), jobs[0].ID)
+		require.Equal(t, tyreID.String(), jobs[0].TyreID)
+		require.Equal(t, depotName, jobs[0].DepotName)
+		require.Equal(t, 3, jobs[0].DaysOut, "daysOut is computed in the tenant's own civil calendar")
+	})
+}
 
-	var jobs []retreadJobBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &jobs))
-	require.Len(t, jobs, 1)
-	require.Equal(t, jobID.String(), jobs[0].ID)
-	require.Equal(t, tyreID.String(), jobs[0].TyreID)
-	require.Equal(t, depotName, jobs[0].DepotName)
-	require.Equal(t, 3, jobs[0].DaysOut, "daysOut is computed in the tenant's own civil calendar")
+func TestRetreadJobsRefuseAReadThatDoesNotAskForTheOpenOnes(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "retread-open-only")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 
-	require.Equal(t, http.StatusBadRequest,
-		get(t, h, "/api/retread-jobs", tenantID.String(), controller.String()).Code)
+	rec := get(t, httpapi.New(s, httpapi.HeaderActorResolver{}), "/api/retread-jobs", tenantID.String(), controller.String())
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 }
 
 func TestRetreadJobDaysOutIsTenantLocal(t *testing.T) {
@@ -92,8 +102,8 @@ func TestRetreadJobDaysOutIsTenantLocal(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	east, _ := plantTenantInZone(t, ctx, admin, "retread-tz-east", "Pacific/Kiritimati")
-	west, _ := plantTenantInZone(t, ctx, admin, "retread-tz-west", "Pacific/Midway")
+	east, _ := plantTenantInZone(t, ctx, admin, "retread-tz-east", zoneUTCPlus14)
+	west, _ := plantTenantInZone(t, ctx, admin, "retread-tz-west", zoneUTCMinus11)
 
 	for _, tenantID := range []uuid.UUID{east, west} {
 		_, _, _ = plantOpenRetreadJob(t, ctx, admin, tenantID, 3)

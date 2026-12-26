@@ -1,8 +1,13 @@
 import type { AtRiskClass, TyreAtRisk } from "../api/dashboard";
-import { absenceLabel, basisLabel, judgedAtLabel, treadSourceLabel } from "../domain/vocabulary";
-import { formatCount, formatMm, plural } from "../format/numbers";
+import {
+  absenceLabel,
+  casingBasisLabel,
+  judgedAtLabel,
+  treadSourceLabel,
+} from "../domain/vocabulary";
+import { formatMm, plural } from "../format/numbers";
 import { formatTreadAge } from "../format/treadAge";
-import type { MoneyFigure } from "./dashboard.view";
+import { provenanceText, type MoneyFigure } from "./dashboard.view";
 
 export interface AtRiskClassView {
   value: MoneyFigure;
@@ -14,9 +19,9 @@ export function atRiskClassView(c: AtRiskClass): AtRiskClassView {
     value: {
       value: c.casingValueAtRisk,
       visible: true,
-      set: { tyreCount: c.tyreCount, empty: absenceLabel("noneAtRisk") },
+      summedOver: { tyreCount: c.tyreCount, empty: absenceLabel("noneAtRisk") },
     },
-    detail: `${plural(c.tyreCount, "tyre", "tyres")}: ${formatCount(c.actualCount)} at actual cost, ${formatCount(c.estimatedOrAuditCount)} estimated or audit, of which ${formatCount(c.auditCount)} audit; ${formatCount(c.unvaluedCount)} unvalued`,
+    detail: `${plural(c.tyreCount, "tyre", "tyres")}: ${provenanceText(c)}`,
   };
 }
 
@@ -58,10 +63,8 @@ export function atRiskRows(
     read:
       t.readAt === null
         ? absenceLabel("undated")
-        : t.treadAgeDays === null
-          ? formatInstant(t.readAt)
-          : `${formatInstant(t.readAt)}, ${formatTreadAge(t.treadAgeDays)}`,
+        : `${formatInstant(t.readAt)}, ${formatTreadAge(t.treadAgeDays)}`,
     value: { value: t.casingValue, visible: true },
-    basis: basisLabel(t.casingBasis),
+    basis: casingBasisLabel(t.casingBasis),
   }));
 }

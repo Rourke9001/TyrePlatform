@@ -12,11 +12,7 @@ import {
   setUnitStatus,
 } from "./units";
 import { ApiError } from "./client";
-import { respond, sentBody } from "../test/fixtures";
-
-function respondNoContent(): Response {
-  return new Response(null, { status: 204 });
-}
+import { respond, respondNoContent, sentBody } from "../test/fixtures";
 
 describe("the unit and fitment API module", () => {
   beforeEach(() => {
@@ -36,7 +32,7 @@ describe("the unit and fitment API module", () => {
           description: null,
           bodyType: null,
           unitDescriptor: null,
-          unitKind: null,
+          unitKind: "HORSE",
           status: "ACTIVE",
           configurationId: "c1",
           configurationName: "Superlink",
@@ -87,7 +83,7 @@ describe("the unit and fitment API module", () => {
             removalReason: null,
             distanceKm: null,
             distanceSource: "UNAVAILABLE",
-            mountOrientation: "OUTER",
+            mountOrientation: "MARK_OUTBOARD",
           },
         ]),
       );
@@ -136,7 +132,7 @@ describe("the unit and fitment API module", () => {
         tyreId: "t1",
         positionId: "p1",
         treadMm: "12.00",
-        mountOrientation: "OUTER",
+        mountOrientation: "MARK_OUTBOARD",
       });
 
       const [url, init] = vi.mocked(fetch).mock.calls[0];
@@ -146,7 +142,7 @@ describe("the unit and fitment API module", () => {
         tyreId: "t1",
         positionId: "p1",
         treadMm: "12.00",
-        mountOrientation: "OUTER",
+        mountOrientation: "MARK_OUTBOARD",
       });
       expect(result).toEqual({ fitmentId: "f1", warnings: [] });
     });
@@ -228,7 +224,7 @@ describe("the unit and fitment API module", () => {
           description: null,
           bodyType: null,
           unitDescriptor: null,
-          unitKind: null,
+          unitKind: "HORSE",
           status: "ACTIVE",
           configurationId: "c1",
           configurationName: "Superlink",

@@ -1,10 +1,12 @@
-import { cellKey, type Draft, type DraftPosition } from "./draft";
+import { cellKey, type CellKey, type Draft, type DraftPosition } from "./draft";
+import type { CellPhotoCount } from "./photoQueue";
 import type { RigPosition } from "./rig";
 import { PHOTO_ASKED, treadsRead } from "./warnings";
 
 export interface ReviewRow {
   key: string;
-  cell: string;
+  cell: CellKey;
+  vehicleId: string;
   where: string;
   words: string;
 }
@@ -15,12 +17,19 @@ function listed(items: string[]): string {
 }
 
 function rowsAt(
-  cell: string,
+  cell: CellKey,
+  vehicleId: string,
   p: DraftPosition | undefined,
   photos: number,
   where: string,
 ): ReviewRow[] {
-  const row = (kind: string, words: string) => ({ key: `${cell}-${kind}`, cell, where, words });
+  const row = (kind: string, words: string) => ({
+    key: `${cell}-${kind}`,
+    cell,
+    vehicleId,
+    where,
+    words,
+  });
   if (p === undefined || !treadsRead(p.treads)) {
     const items = [
       ...(p?.damageType != null ? ["damage note"] : []),
@@ -43,19 +52,27 @@ function rowsAt(
 export function reviewRows(
   rig: readonly RigPosition[],
   draft: Draft,
-  photos: ReadonlyMap<string, number>,
-  whereOf: (cell: string) => string,
+  photos: ReadonlyMap<CellKey, CellPhotoCount>,
+  whereOf: (cell: CellKey, vehicleId: string) => string,
 ): ReviewRow[] {
-  const held = new Set([
-    ...Object.values(draft.positions).map((p) => cellKey(p.vehicleId, p.positionId)),
-    ...photos.keys(),
+  const held = new Map<CellKey, string>([
+    ...Object.values(draft.positions).map(
+      (p) => [cellKey(p.vehicleId, p.positionId), p.vehicleId] as const,
+    ),
+    ...[...photos].map(([cell, { vehicleId }]) => [cell, vehicleId] as const),
   ]);
   const inRig = new Set(rig.map((r) => r.key));
   const cells = [
-    ...rig.map((r) => r.key).filter((c) => held.has(c)),
-    ...[...held].filter((c) => !inRig.has(c)).sort(),
+    ...rig.filter((r) => held.has(r.key)).map((r) => [r.key, r.position.vehicleId] as const),
+    ...[...held].filter(([cell]) => !inRig.has(cell)).sort(([a], [b]) => (a < b ? -1 : 1)),
   ];
-  return cells.flatMap((cell) =>
-    rowsAt(cell, draft.positions[cell], photos.get(cell) ?? 0, whereOf(cell)),
+  return cells.flatMap(([cell, vehicleId]) =>
+    rowsAt(
+      cell,
+      vehicleId,
+      draft.positions[cell],
+      photos.get(cell)?.count ?? 0,
+      whereOf(cell, vehicleId),
+    ),
   );
 }

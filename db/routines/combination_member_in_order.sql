@@ -29,7 +29,7 @@ BEGIN
     RAISE EXCEPTION USING
       ERRCODE = 'TY017',
       MESSAGE = format('%s left the rig headed by %s on %s; this rig cannot start before that',
-                       unit, other, left_at);
+                       unit, other, app.tenant_ts_text(left_at));
   END IF;
   RETURN NEW;
 END $function$;

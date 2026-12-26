@@ -10,11 +10,11 @@ BEGIN
                   AND p.operating_group_id IS NOT DISTINCT FROM NEW.operating_group_id
                   AND p.axle_class IS NOT DISTINCT FROM NEW.axle_class) THEN
       RAISE EXCEPTION USING ERRCODE = 'TY023',
-        MESSAGE = 'this scope already has a threshold policy; only its first row may be the -infinity baseline (SRS 5.1, errata E1)';
+        MESSAGE = 'this scope already has a threshold policy; only its first row may be the -infinity baseline';
     END IF;
   ELSIF NEW.effective_from < now() THEN
     RAISE EXCEPTION USING ERRCODE = 'TY023',
-      MESSAGE = 'a threshold policy row takes effect when it is written or later, never earlier (FR-CFG-051)';
+      MESSAGE = 'a threshold policy row takes effect when it is written or later, never earlier';
   END IF;
   RETURN NEW;
 END $function$;

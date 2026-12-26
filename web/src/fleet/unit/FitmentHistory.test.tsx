@@ -4,14 +4,14 @@ import { describe, expect, it } from "vitest";
 import { FitmentHistory } from "./FitmentHistory";
 import { ActorContext } from "../../auth/actorContext";
 import { formatTenantDate } from "../../time/tenantTime";
-import { fitmentRow, me } from "../../test/fixtures";
+import { fitmentRow, signedInAs } from "../../test/fixtures";
 
 function renderHistory(
   rows: Parameters<typeof FitmentHistory>[0]["rows"],
   reasonLabels: Readonly<Record<string, string>> = {},
 ) {
   return render(
-    <ActorContext.Provider value={{ actor: me(), settled: true }}>
+    <ActorContext.Provider value={signedInAs()}>
       <FitmentHistory rows={rows} reasonLabels={reasonLabels} />
     </ActorContext.Provider>,
   );
@@ -92,7 +92,7 @@ describe("a unit's fitment history", () => {
 describe("a fitment history's distance unit", () => {
   it("labels a distance with the tenant's unit", () => {
     render(
-      <ActorContext.Provider value={{ actor: me({ distanceUnit: "XKM" }), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ distanceUnit: "XKM" })}>
         <FitmentHistory
           rows={[
             fitmentRow({

@@ -8,11 +8,11 @@ BEGIN
     IF EXISTS (SELECT 1 FROM app.configuration c
                 WHERE c.tenant_id = NEW.tenant_id AND c.key = NEW.key) THEN
       RAISE EXCEPTION USING ERRCODE = 'TY023',
-        MESSAGE = 'this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later (FR-CFG-051, SRS 5.1 errata E1)';
+        MESSAGE = 'this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later';
     END IF;
   ELSIF NEW.effective_from < now() THEN
     RAISE EXCEPTION USING ERRCODE = 'TY023',
-      MESSAGE = 'a configuration row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
+      MESSAGE = 'a configuration row is never dated before the transaction that writes it; date it now or later';
   END IF;
   RETURN NEW;
 END $function$;

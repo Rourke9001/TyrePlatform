@@ -1,11 +1,41 @@
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
 
+import { renderWithActor } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { CaptureDone } from "./CaptureDone";
 import { NOT_ON_TASK_COPY, STAMP_HOLD_COPY } from "./outbox";
 
+const render = (ui: ReactElement) => renderWithActor(ui, { withRouter: true });
+
 describe("CaptureDone", () => {
+  it("goes back to My inspections inside the app, with no page load", async () => {
+    render(
+      <Routes>
+        <Route path="/" element={<CaptureDone state="sent" lastCode={null} lastStatus={null} />} />
+        <Route path="/my" element={<p>the driver's list</p>} />
+      </Routes>,
+    );
+    await userEvent.setup().click(screen.getByRole("link", { name: "My inspections" }));
+    expect(screen.getByText("the driver's list")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["status", "sent", "Inspection sent"],
+    ["status", "queued", "Inspection saved"],
+    ["alert", "failed", "This one needs the office"],
+  ] as const)(
+    "a %s of a %s inspection is named by its heading, and leaves the way back outside it",
+    (role, state, name) => {
+      render(<CaptureDone state={state} lastCode={null} lastStatus={null} />);
+      const message = screen.getByRole(role, { name });
+      expect(message).not.toContainElement(screen.getByRole("link", { name: "My inspections" }));
+    },
+  );
+
   it("says the inspection is saved and asks for a sign-in when a 401 is holding it", () => {
     render(<CaptureDone state="queued" lastCode={null} lastStatus={401} />);
     expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
@@ -16,12 +46,15 @@ describe("CaptureDone", () => {
     [503, "auth_unavailable", "Sign-in is unavailable right now. Try again shortly."],
     [403, "tenant_inactive", "This company's account is not active. Contact your fleet office."],
     [403, "not_provisioned", "Ask your fleet office to set up your account."],
-  ])("says what a %i %s hold needs instead of promising a send", (status, code, sentence) => {
-    render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
-    expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
-    expect(screen.getByText(sentence)).toBeInTheDocument();
-    expect(screen.queryByText(/open with signal/)).not.toBeInTheDocument();
-  });
+  ] as const)(
+    "says what a %i %s hold needs instead of promising a send",
+    (status, code, sentence) => {
+      render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
+      expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
+      expect(screen.getByText(sentence)).toBeInTheDocument();
+      expect(screen.queryByText(/open with signal/)).not.toBeInTheDocument();
+    },
+  );
 
   it("says the phone clock is ahead when that is what holds it", () => {
     render(<CaptureDone state="queued" lastCode="TY021" lastStatus={422} />);
@@ -38,7 +71,7 @@ describe("CaptureDone", () => {
     [500, null],
     [429, null],
     [503, "concurrent_change"],
-  ])("says the server holds a %i %s, not signal", (status, code) => {
+  ] as const)("says the server holds a %i %s, not signal", (status, code) => {
     render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
     expect(
       screen.getByText(
@@ -63,6 +96,14 @@ describe("CaptureDone", () => {
   ])("says a %s %s hold sends while the app is open", (status, code) => {
     render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
     expect(screen.getByText(/You can close the app\.$/)).toHaveTextContent(/while the app is open/);
+  });
+
+  it("reads as a status, never an alert, while the inspection is queued", () => {
+    render(<CaptureDone state="queued" lastCode={null} lastStatus={null} />);
+    expect(within(screen.getByRole("status")).getByRole("heading")).toHaveTextContent(
+      "Inspection saved",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("names the capturing driver's sign-in when the stamp holds it", () => {

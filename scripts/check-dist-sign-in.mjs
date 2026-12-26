@@ -35,6 +35,8 @@ if (process.argv.includes("--self-test")) {
       `VITE_AUTH_AUTHORITY=https://idp.test/\n${clientKey}=pwa\nVITE_AUTH_API_SCOPE=api://x/s\n`;
     writeFileSync(envFile, env("VITE_AUTH_CLIENT_ID"));
     if (problems(envFile, dist).length !== 0) throw new Error("a configured build was flagged");
+    writeFileSync(envFile, env("VITE_AUTH_CLIENT_ID").replace("=pwa", "=pwa # the app's registration"));
+    if (problems(envFile, dist).length !== 0) throw new Error("a comment after a value was read as part of it");
     writeFileSync(envFile, env("VITE_AUTH_CLIENTID"));
     if (problems(envFile, dist).length !== 1) throw new Error("a renamed key was passed");
     writeFileSync(envFile, env("VITE_AUTH_CLIENT_ID"));

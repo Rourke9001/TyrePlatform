@@ -32,7 +32,6 @@ come early. The owner can change the order, but not what the last column says.
 | 58 | `make pipeline T=TYRE-518` | slice 2, the first job | web | none |
 | 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, eight small fixes | web, API | none |
 | 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection | web, capture | none |
-| 76 | not launched: the clean-up under TYRE-513 does it, in its second pull request | TYRE-556, the 610 faults found under comments | database, API, web | the clean-up's first pull request merged |
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
 | 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow | process | none |
 | 85 | `make pipeline T=TYRE-549` | none | API, process | none |
@@ -109,8 +108,8 @@ Each waits on the owner or a live step.
 
 ### No place yet
 
-For the owner to place: TYRE-499 (High), 559 (Medium), and 469, 540, 541, 542, 558,
-560, 561 and 562 (Low).
+For the owner to place: TYRE-499 (High), 559 (Medium), and 540, 541, 542, 558, 560, 561,
+562, 563 and 564 (Low). TYRE-563 waits until production runs the release with TYRE-556.
 
 ## The pilot plan
 
@@ -126,7 +125,7 @@ all three choices, so work can start before it is chosen.
 The dates assume full-time work from Mon 4 Jan 2027 at the pace of 5 to 11 December, when 15
 smaller rows merged. There is no slack in them, and each week later moves them a week.
 
-- **How to know in time.** If rows 58, 59, 75, 76, 79, 86 and 85 have merged by the evening of
+- **How to know in time.** If rows 58, 59, 75, 79, 86 and 85 have merged by the evening of
   12 Jan, 8 March holds. If not, rows 34 and 44 go out first, because they change only the
   database's own tests, and the date is set again.
 - **What waits until BAC has started,** each with a Must: TYRE-441 with 455 (FR-FIT-025), 76

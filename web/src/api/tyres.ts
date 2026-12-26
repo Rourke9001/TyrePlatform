@@ -1,10 +1,12 @@
 import { apiGet, apiPost } from "./client";
 import type { Money } from "./money";
+import type { DepotType } from "./units";
 
 export interface Tyre {
   id: string;
   displayCode: string;
   state: string;
+  disposals: Disposal[];
   status: string;
   retreadCount: number;
   sizeName: string | null;
@@ -29,7 +31,12 @@ export interface ReceivedTyre {
   displayCode: string;
 }
 
-export interface NewTyres {
+type NewTyresCost =
+  | { costSource?: undefined; purchasePrice?: undefined; invoiceNumber?: undefined }
+  | { costSource: "INVOICE"; purchasePrice: string; invoiceNumber?: string }
+  | { costSource: "PRICE_LIST_ESTIMATE"; purchasePrice: string; invoiceNumber?: undefined };
+
+export type NewTyres = NewTyresCost & {
   quantity?: number;
   displayCode?: string;
   sizeId: string;
@@ -37,26 +44,17 @@ export interface NewTyres {
   brandId?: string;
   depotId?: string;
   newTreadMm: string;
-  purchasePrice?: string;
-  costSource?: string;
-  invoiceNumber?: string;
   purchaseDate?: string;
   receivedDate?: string;
-}
+};
 
 export type Disposal = "SCRAPPED" | "SOLD" | "LOST";
 
-const DISPOSALS: { value: Disposal; label: string }[] = [
+export const DISPOSALS: { value: Disposal; label: string }[] = [
   { value: "SCRAPPED", label: "Scrapped" },
   { value: "SOLD", label: "Sold" },
   { value: "LOST", label: "Lost" },
 ];
-
-export function disposalsFor(state: string): { value: Disposal; label: string }[] {
-  return DISPOSALS.filter((d) =>
-    d.value === "SOLD" ? state === "REMOVED" : state === "IN_STOCK" || state === "REMOVED",
-  );
-}
 
 export function isDisposed(state: string): boolean {
   return DISPOSALS.some((d) => d.value === state);
@@ -64,23 +62,27 @@ export function isDisposed(state: string): boolean {
 
 export type Destination = "AT_RETREADER" | "AT_BREAKDOWN_SUPPLIER";
 
-export const DESTINATIONS: { value: Destination; label: string }[] = [
-  { value: "AT_RETREADER", label: "Retreader" },
-  { value: "AT_BREAKDOWN_SUPPLIER", label: "Breakdown supplier" },
+export const DESTINATIONS: { value: Destination; label: string; depotType: DepotType }[] = [
+  { value: "AT_RETREADER", label: "Retreader", depotType: "RETREADER" },
+  {
+    value: "AT_BREAKDOWN_SUPPLIER",
+    label: "Breakdown supplier",
+    depotType: "BREAKDOWN_SUPPLIER",
+  },
 ];
 
-export type CostSource = "INVOICE" | "PRICE_LIST_ESTIMATE";
+export type ChosenCostSource = "INVOICE" | "PRICE_LIST_ESTIMATE";
 
-export const COST_SOURCES: { value: CostSource; label: string }[] = [
+export const COST_SOURCES: { value: ChosenCostSource; label: string }[] = [
   { value: "INVOICE", label: "Invoice" },
   { value: "PRICE_LIST_ESTIMATE", label: "Price list estimate" },
 ];
 
 export interface TyreRegisterFilters {
   code?: string;
-  on?: string;
+  codeAsOfDate?: string;
   awaitingCost?: boolean;
-  codesToMark?: boolean;
+  onlyCodesToMark?: boolean;
 }
 
 export interface TyreRegister {
@@ -92,9 +94,9 @@ export interface TyreRegister {
 export function fetchTyreRegister(opts?: TyreRegisterFilters): Promise<TyreRegister> {
   const params = new URLSearchParams();
   if (opts?.code) params.set("code", opts.code);
-  if (opts?.on) params.set("on", opts.on);
+  if (opts?.codeAsOfDate) params.set("on", opts.codeAsOfDate);
   if (opts?.awaitingCost) params.set("awaitingCost", "true");
-  if (opts?.codesToMark) params.set("codesToMark", "true");
+  if (opts?.onlyCodesToMark) params.set("codesToMark", "true");
   const qs = params.toString();
   return apiGet<TyreRegister>(`/api/tyres${qs ? `?${qs}` : ""}`);
 }
@@ -125,7 +127,7 @@ export function receiveTyres(body: NewTyres): Promise<ReceivedTyre[]> {
 
 export function setTyreCost(
   tyreId: string,
-  body: { price: string; source: string },
+  body: { price: string; source: ChosenCostSource },
 ): Promise<void> {
   return apiPost<void>(`/api/tyres/${tyreId}/cost`, body);
 }
@@ -137,15 +139,11 @@ export function disposeTyre(
   return apiPost<void>(`/api/tyres/${tyreId}/dispose`, body);
 }
 
-export interface DispatchResult {
-  retreadJobId?: string;
-}
-
 export function dispatchTyre(
   tyreId: string,
-  body: { destination: string; depotId: string; sentOn?: string },
-): Promise<DispatchResult> {
-  return apiPost<DispatchResult>(`/api/tyres/${tyreId}/dispatch`, body);
+  body: { destination: Destination; depotId: string; sentOn?: string },
+): Promise<void> {
+  return apiPost<void>(`/api/tyres/${tyreId}/dispatch`, body);
 }
 
 export function returnTyreToStock(
@@ -173,54 +171,96 @@ export interface TyreHistoryTyre {
   retreadCount: number;
 }
 
-export interface TyreHistoryEntry {
+interface HistoryEntryBase {
   entryId: string;
-  kind: string;
   occurredAt: string;
   recordedAt: string;
   recordedBy: string | null;
-  depotName: string | null;
-  fromDepotName: string | null;
-  invoiceNumber: string | null;
-  displayCode: string | null;
-  marked: boolean;
+  backdateReason: string | null;
+}
+
+interface AtPosition {
   fleetNumber: string | null;
   positionCode: string | null;
-  fromFleetNumber: string | null;
-  fromPositionCode: string | null;
+}
+
+interface StretchClosed {
   treadMm: number | null;
   odometerKm: number | null;
   distanceKm: number | null;
   distanceSource: string | null;
-  mountOrientation: string | null;
-  removalReason: string | null;
-  reason: string | null;
-  backdateReason: string | null;
-  reportReference: string | null;
-  retreadCost: Money | null;
-  casingValue: Money | null;
-  turnaroundDays: number | null;
-  previousPatternName: string | null;
-  patternName: string | null;
-  retreadCount: number | null;
-  casingRejected: boolean;
-  proceeds: Money | null;
-  inspectionId: string | null;
-  inspectionState: string | null;
-  treadsMm: number[];
-  treadAnatomy: string[];
-  orientationKnown: boolean | null;
-  pressureKpa: number | null;
-  pressureBasis: string | null;
-  damageFlag: boolean;
-  damageType: string | null;
-  wearPattern: string | null;
-  note: string | null;
-  voidReason: string | null;
-  voidedBy: string | null;
-  voidedAt: string | null;
-  fitmentDiffers: boolean;
 }
+
+type HistoryFacts =
+  | { kind: "RECEIVED"; depotName: string | null; invoiceNumber: string | null }
+  | { kind: "BRANDED"; displayCode: string | null; marked: boolean }
+  | ({
+      kind: "FITTED";
+      treadMm: number | null;
+      odometerKm: number | null;
+      mountOrientation: string | null;
+    } & AtPosition)
+  | ({
+      kind: "ROTATED";
+      fromFleetNumber: string | null;
+      fromPositionCode: string | null;
+    } & AtPosition &
+      StretchClosed)
+  | ({ kind: "REMOVED"; removalReason: string | null } & AtPosition & StretchClosed)
+  | {
+      kind: "RETURNED_TO_STOCK" | "SENT_FOR_RETREAD" | "SENT_TO_BREAKDOWN_SUPPLIER";
+      depotName: string | null;
+    }
+  | { kind: "TRANSFERRED"; fromDepotName: string | null; depotName: string | null }
+  | {
+      kind: "RETREAD_RETURNED";
+      depotName: string | null;
+      reportReference: string | null;
+      previousPatternName: string | null;
+      patternName: string | null;
+      retreadCost: Money | null;
+      casingValue: Money | null;
+      treadMm: number | null;
+      turnaroundDays: number | null;
+      retreadCount: number | null;
+    }
+  | { kind: "SCRAPPED"; casingRejected: false; reason: string | null }
+  | {
+      kind: "SCRAPPED";
+      casingRejected: true;
+      reason: string | null;
+      depotName: string | null;
+      reportReference: string | null;
+      casingValue: Money | null;
+    }
+  | { kind: "SOLD"; reason: string | null; proceeds: Money | null }
+  | { kind: "LOST"; reason: string | null }
+  | ({
+      kind: "READING";
+      treadMm: number | null;
+      treadsMm: number[];
+      treadAnatomy: string[];
+      orientationKnown: boolean | null;
+      pressureKpa: number | null;
+      pressureBasis: string | null;
+      damageFlag: boolean;
+      damageType: string | null;
+      wearPattern: string | null;
+      note: string | null;
+      inspectionId: string | null;
+      inspectionState: string | null;
+      voidReason: string | null;
+      voidedBy: string | null;
+      voidedAt: string | null;
+      fitmentDiffers: boolean;
+    } & AtPosition);
+
+export type TyreHistoryEntry = HistoryEntryBase & HistoryFacts;
+
+export type HistoryEntryOf<K extends TyreHistoryEntry["kind"]> = Extract<
+  TyreHistoryEntry,
+  { kind: K }
+>;
 
 export interface TyreHistoryRecord {
   tyre: TyreHistoryTyre;

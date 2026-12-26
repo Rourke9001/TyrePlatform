@@ -7,8 +7,8 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--type-detail-size);
+  line-height: var(--type-detail-line);
 }
 
 .tr-table caption {
@@ -69,9 +69,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tr-table td[data-basis="true"],
-.tr-table tbody th[data-basis="true"],
-.tr-tcards__item dd[data-basis="true"] {
+.tr-table td[data-footnote="true"],
+.tr-table tbody th[data-footnote="true"],
+.tr-tcards__item dd[data-footnote="true"] {
   font-size: var(--type-small-size);
   line-height: var(--type-small-line);
   color: var(--ink-secondary);
@@ -200,8 +200,8 @@
   display: grid;
   grid-template-columns: 6.5rem minmax(0, 1fr);
   gap: var(--space-3);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--type-detail-size);
+  line-height: var(--type-detail-line);
 }
 
 .tr-tcards__item dt {

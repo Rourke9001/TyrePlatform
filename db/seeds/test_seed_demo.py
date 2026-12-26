@@ -1,8 +1,17 @@
+import dataclasses
 import re
 import unittest
+from unittest import mock
 
+import gen_seed_configurations
 from gen_seed_demo import demo_sql
-from gen_seed_fixture import FIXTURE, LATEST_SHEET_AT, T, fixture_body
+from gen_seed_fixture import (
+    FIXTURE,
+    LATEST_SHEET_AT,
+    T,
+    fixture_body,
+    other_tenants_body,
+)
 
 BAC = re.compile(r"BAC|Bac|\bbac\b")
 DATE = re.compile(r"'(\d{4}-\d{2}-\d{2}[^']*)'")
@@ -14,6 +23,30 @@ SIGN_IN_VARIABLES = [
     for stem in ("admin", "driver", "controller")
     for field in ("subject", "email")
 ]
+
+
+class SeedText(unittest.TestCase):
+    def test_an_apostrophe_in_a_setting_stays_inside_its_literal(self):
+        labels = [("removal_reason_labels", {"damage": "Driver's damage"})]
+        with mock.patch.object(gen_seed_configurations, "CONFIG_DEFAULTS", labels):
+            sql = "\n".join(gen_seed_configurations.baseline_lines(T))
+        self.assertIn(
+            """'removal_reason_labels','{"damage": "Driver''s damage"}'::jsonb""", sql
+        )
+
+    def test_an_apostrophe_in_the_branding_stays_inside_its_literal(self):
+        names = dataclasses.replace(FIXTURE, branding={"displayName": "Harbour's"})
+        sql = "\n".join(fixture_body(names))
+        self.assertIn("""'branding','{"displayName": "Harbour''s"}'::jsonb""", sql)
+
+    def test_each_tolerance_goes_to_the_column_it_names(self):
+        turned = {"critical_over_pct": 21.0, "warn_under_pct": 11.0}
+        with mock.patch.object(
+            gen_seed_configurations, "PRESSURE_TOLERANCE_PCT", turned
+        ):
+            sql = "\n".join(gen_seed_configurations.baseline_lines(T))
+        self.assertIn("target_kpa,critical_over_pct,warn_under_pct,effective_from", sql)
+        self.assertIn(",800,21.0,11.0,", sql)
 
 
 class DemoTenant(unittest.TestCase):
@@ -53,7 +86,7 @@ class DemoTenant(unittest.TestCase):
             f"(md5('demo-regional')::uuid,'{T}','Regional');"
         )
         self.assertEqual(self.lines.count(want), 1)
-        fixture = "\n".join(fixture_body(FIXTURE, others=False))
+        fixture = "\n".join(fixture_body(FIXTURE))
         self.assertNotIn("app.operating_group", fixture)
 
     def test_exceptions_raised_last(self):
@@ -72,7 +105,7 @@ class DemoTenant(unittest.TestCase):
         self.assertLess(raised[0], self.lines.index("COMMIT;"))
 
     def test_numbers_kept(self):
-        fixture = "\n".join(fixture_body(FIXTURE, others=False)).split("\n")
+        fixture = "\n".join(fixture_body(FIXTURE)).split("\n")
         demo = self.sql.split("\n")
         for prefix in ("INSERT INTO app.reading_measurement", "INSERT INTO app.tyre "):
             want = sum(1 for line in fixture if line.startswith(prefix))
@@ -84,7 +117,7 @@ class DemoTenant(unittest.TestCase):
     def test_every_fixture_date_moves(self):
         body = "\n".join(line for line in self.lines if not line.endswith("\\gset"))
         found = list(DATE.finditer(body))
-        fixture = "\n".join(fixture_body(FIXTURE, others=False))
+        fixture = "\n".join(fixture_body(FIXTURE))
         self.assertEqual(len(found), len(DATE.findall(fixture)))
         for m in found:
             self.assertRegex(
@@ -118,7 +151,7 @@ class DemoTenant(unittest.TestCase):
         self.assertLess(gset[0], first_use)
 
     def test_fixture_writes_its_dates_as_written(self):
-        fixture = "\n".join(fixture_body(FIXTURE, others=True))
+        fixture = "\n".join(fixture_body(FIXTURE) + other_tenants_body())
         self.assertNotIn("demo_shift_days", fixture)
         self.assertIn(f"'{LATEST_SHEET_AT}'", fixture)
 
@@ -195,9 +228,6 @@ class DemoTenant(unittest.TestCase):
         self.assertEqual(
             [self.lines[i] for i in deletes],
             [
-                "DELETE FROM app.display_code_counter c USING app.tenant t"
-                f" WHERE c.tenant_id = t.id AND t.id = '{T}'"
-                " AND t.name = 'Demonstration Fleet';",
                 f"DELETE FROM app.tenant WHERE id = '{T}' AND name = 'Demonstration Fleet';",
             ],
         )

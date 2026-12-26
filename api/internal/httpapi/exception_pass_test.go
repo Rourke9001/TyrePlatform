@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -16,12 +15,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func submitOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Handler, f depotFixture, user uuid.UUID, damage bool) *httptest.ResponseRecorder {
@@ -64,7 +63,7 @@ type passRecord struct {
 	ClosedBy                            *uuid.UUID
 }
 
-func recordOf(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant, tyre uuid.UUID, rule string) passRecord {
+func latestRecordOf(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant, tyre uuid.UUID, rule string) passRecord {
 	t.Helper()
 	var r passRecord
 	require.NoError(t, admin.QueryRow(ctx,
@@ -128,10 +127,10 @@ func TestSubmitRaisesItsRecordsInTheSameRequest(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 
-	damage := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-028")
+	damage := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-028")
 	require.Equal(t, body.InspectionID, damage.RaisedInspection)
 	require.Equal(t, "RAISED", damage.State)
-	require.Equal(t, body.InspectionID, recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020").Inspection,
+	require.Equal(t, body.InspectionID, latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020").Inspection,
 		"the persisting record was refreshed from the submit")
 }
 
@@ -153,7 +152,7 @@ func TestRemoveRunsThePass(t *testing.T) {
 	var event uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT id FROM app.tyre_event WHERE tyre_id = $1 AND type = 'REMOVED'`, f.TyreA).Scan(&event))
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "TYRE_LEFT", *r.ClosedBecause)
 	require.Equal(t, &event, r.ResolvingEvent)
@@ -191,7 +190,7 @@ func TestRotateRunsThePass(t *testing.T) {
 	var event uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT id FROM app.tyre_event WHERE tyre_id = $1 AND type = 'ROTATED'`, f.TyreA).Scan(&event))
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "TYRE_LEFT", *r.ClosedBecause)
 	require.Equal(t, &event, r.ResolvingEvent)
@@ -211,7 +210,7 @@ func TestVoidRunsThePass(t *testing.T) {
 		`{"reason": "the wrong unit"}`)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "INSPECTION_VOIDED", *r.ClosedBecause)
 }
@@ -221,8 +220,7 @@ func TestAFailedPassLeavesTheSubmitStored(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-fails")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	t.Cleanup(httpapi.SetEvaluateSQL("SELECT 1/0"))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithEvaluateSQL("SELECT 1/0"))
 	buf := captureLog(t)
 
 	rec := submitOnUnitA(t, ctx, admin, h, f, controller, false)
@@ -250,8 +248,7 @@ func TestATimedOutPassLeavesTheSubmitStored(t *testing.T) {
 	held, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	defer held.Rollback(ctx)
-	_, err = held.Exec(ctx, `SELECT pg_advisory_xact_lock(243, hashtext($1::text))`, f.Tenant.String())
-	require.NoError(t, err)
+	holdExceptionPass(t, ctx, held, f.Tenant)
 
 	start := time.Now()
 	rec := submitOnUnitA(t, ctx, admin, h, f, controller, false)
@@ -280,7 +277,7 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	f := plantDepotFixture(t, ctx, admin, "pass-race")
 	plantRemovalReasons(t, ctx, admin, f.Tenant, "worn")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	buf := captureLog(t)
 
 	bind := func(tx pgx.Tx) {
@@ -304,29 +301,15 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	_, err = closing.Exec(ctx, `SELECT app.close_exception($1, 'closed by hand first')`, record.ID)
 	require.NoError(t, err)
 
-	wait := goJoined(t, func() { httpapi.EvaluateAfter(ctx, s, f.Tenant) })
-	require.Eventually(t, func() bool { return blocksAnother(ctx, closing) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the manager's close")
+	wait := goJoined(t, func() { httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant) })
+	awaitWaiterOn(t, ctx, admin, closing)
 	require.NoError(t, closing.Commit(ctx))
 	wait()
 
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "BY_HAND", *r.ClosedBecause)
 	require.Empty(t, errorLines(t, buf), buf.String())
-}
-
-type sheetWriter interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func blocksAnother(ctx context.Context, q sheetWriter) bool {
-	var blocks bool
-	if err := q.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`).Scan(&blocks); err != nil {
-		return false
-	}
-	return blocks
 }
 
 func goJoined(t testing.TB, run func()) (wait func()) {
@@ -337,7 +320,7 @@ func goJoined(t testing.TB, run func()) (wait func()) {
 	return wg.Wait
 }
 
-func plantSheet(t *testing.T, ctx context.Context, w sheetWriter, f depotFixture, driver uuid.UUID, ago time.Duration, mm float64) uuid.UUID {
+func plantSheet(t *testing.T, ctx context.Context, w connOrTx, f depotFixture, driver uuid.UUID, ago time.Duration, mm float64) uuid.UUID {
 	t.Helper()
 	var insp, reading uuid.UUID
 	require.NoError(t, w.QueryRow(ctx,
@@ -368,8 +351,8 @@ func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, a
 	require.NoError(t, err)
 	race(tx)
 
-	wait := goJoined(t, func() { httpapi.EvaluateAfter(ctx, s, f.Tenant) })
-	require.Eventually(t, func() bool { return blocksAnother(ctx, tx) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the racing transaction")
+	wait := goJoined(t, func() { httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant) })
+	awaitWaiterOn(t, ctx, admin, tx)
 	require.NoError(t, tx.Commit(ctx))
 	wait()
 }
@@ -379,7 +362,7 @@ func TestPassClosesBesideASheetCommittedWhileItRan(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-close-race")
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	setup, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	clean := plantSheet(t, ctx, setup, f, driver, 2*time.Hour, 9.0)
@@ -392,14 +375,14 @@ func TestPassClosesBesideASheetCommittedWhileItRan(t *testing.T) {
 	})
 
 	require.Empty(t, errorLines(t, buf), buf.String())
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "CLEARED", *r.ClosedBecause)
 	require.Equal(t, &clean, r.ResolvingInspection, "the close cites the latest sheet the pass's statement saw")
 
 	evaluateFor(t, ctx, admin, f.Tenant)
-	r = recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r = latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.NotEqual(t, racing, r.Inspection)
 }
@@ -409,7 +392,7 @@ func TestPassRefreshesBesideASheetCommittedWhileItRan(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-refresh-race")
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	setup, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	worse := plantSheet(t, ctx, setup, f, driver, 2*time.Hour, 1.0)
@@ -422,13 +405,13 @@ func TestPassRefreshesBesideASheetCommittedWhileItRan(t *testing.T) {
 	})
 
 	require.Empty(t, errorLines(t, buf), buf.String())
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "RAISED", r.State)
 	require.Equal(t, worse, r.Inspection, "the repoint goes to the latest sheet the pass's statement saw")
 
 	evaluateFor(t, ctx, admin, f.Tenant)
-	r = recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r = latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, racing, r.Inspection, "the next pass moves the record to the racing sheet")
 }
@@ -438,7 +421,7 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-void-race")
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	setup, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	clean := plantSheet(t, ctx, setup, f, driver, time.Hour, 9.0)
@@ -461,50 +444,58 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	require.Equal(t, clean, resolving)
 
 	evaluateFor(t, ctx, admin, f.Tenant)
-	again := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	again := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.NotEqual(t, record.ID, again.ID)
 	require.Equal(t, "RAISED", again.State)
 	require.Equal(t, record.RaisedInspection, again.Inspection)
+	var open int
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT count(*) FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+		  WHERE e.tenant_id = $1 AND e.tyre_id = $2 AND er.code = 'FR-EXC-020' AND e.state <> 'CLOSED'`,
+		f.Tenant, f.TyreA).Scan(&open))
+	require.Equal(t, 1, open, "the tyre has one open record of the rule")
 }
 
-func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
+func TestBlocksAnotherCountsOnlyWaitsOnTheHolder(t *testing.T) {
 	ctx := context.Background()
 	_, admin := testStore(t, ctx)
 	tenant, _ := plantTenant(t, ctx, admin, "blocks-another")
-	connect := func() *pgx.Conn {
-		t.Helper()
-		conn, err := pgx.Connect(ctx, os.Getenv("TEST_ADMIN_DATABASE_URL"))
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = conn.Close(context.Background()) })
-		return conn
-	}
+	adminURL := testdb.Admin(t)
 	lockRow := `SELECT 1 FROM app.tenant WHERE id = $1 FOR UPDATE`
+	blocks := func(holder pgx.Tx) bool {
+		t.Helper()
+		got, err := blocksAnother(ctx, admin, holder)
+		require.NoError(t, err)
+		return got
+	}
 
-	a, err := admin.Begin(ctx)
+	holder, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer a.Rollback(ctx)
-	_, err = a.Exec(ctx, lockRow, tenant)
+	defer holder.Rollback(ctx)
+	_, err = holder.Exec(ctx, lockRow, tenant)
 	require.NoError(t, err)
-	c, err := connect().Begin(ctx)
+	idleConn, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
-	defer c.Rollback(ctx)
-	require.False(t, blocksAnother(ctx, a), "nothing waits yet")
+	defer idleConn.Close(ctx)
+	idle, err := idleConn.Begin(ctx)
+	require.NoError(t, err)
+	require.False(t, blocks(holder), "nothing waits yet")
 
-	bConn := connect()
-	released := goJoined(t, func() {
-		b, err := bConn.Begin(ctx)
+	var waiterErr error
+	joinWaiter := goJoined(t, func() {
+		conn, err := pgx.Connect(ctx, adminURL)
 		if err != nil {
+			waiterErr = err
 			return
 		}
-		defer b.Rollback(ctx)
-		_, _ = b.Exec(ctx, lockRow, tenant)
+		defer conn.Close(ctx)
+		_, waiterErr = conn.Exec(ctx, lockRow, tenant)
 	})
-	require.Eventually(t, func() bool { return blocksAnother(ctx, a) }, 5*time.Second, 20*time.Millisecond,
-		"B never waited on A")
-
-	require.False(t, blocksAnother(ctx, c), "C holds nothing, so no session waits on it")
-	require.NoError(t, a.Rollback(ctx))
-	released()
+	awaitWaiterOn(t, ctx, admin, holder)
+	require.False(t, blocks(idle), "it holds nothing, so no session waits on it")
+	require.NoError(t, holder.Rollback(ctx))
+	joinWaiter()
+	require.NoError(t, waiterErr)
 }
 
 type cleanupRecorder struct {

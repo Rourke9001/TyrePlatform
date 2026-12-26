@@ -3,11 +3,10 @@ import { act, render, screen } from "@testing-library/react";
 
 import { credential, SUBJECT_KEY } from "../api/token";
 import { db } from "../capture/draft";
-import type { OutboxEntry } from "../capture/outbox";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
-import type { SubmitPayload } from "../capture/payload";
+import * as photoQueue from "../capture/photoQueue";
 import { bearerSession } from "../test/bearerSession";
-import { heldPhoto, me } from "../test/fixtures";
+import { heldInspection, heldPhoto, signedInAs } from "../test/fixtures";
 import { ActorContext } from "./actorContext";
 import { SignInLine } from "./SignInLine";
 import authCss from "./auth.css?raw";
@@ -20,7 +19,6 @@ vi.mock("./oidc", async (importOriginal) => ({
 const LAPSED = "Your sign-in has run out. Sign in to carry on.";
 
 beforeEach(async () => {
-  window.localStorage.clear();
   bearerSession();
   await db.open();
   await db.table("outbox").clear();
@@ -28,9 +26,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  window.localStorage.clear();
+  vi.restoreAllMocks();
   await db.table("outbox").clear();
   await db.table("photos").clear();
 });
@@ -47,7 +44,7 @@ it("announces a lapse through a status region already in the tree, with the butt
   document.head.append(style);
   try {
     render(
-      <ActorContext value={{ actor: me(), settled: true }}>
+      <ActorContext value={signedInAs()}>
         <SignInLine />
       </ActorContext>,
     );
@@ -65,26 +62,9 @@ it("announces a lapse through a status region already in the tree, with the butt
   }
 });
 
-function held(clientUuid: string, driverSubject: string, lastStatus: number | null): OutboxEntry {
-  return {
-    clientUuid,
-    state: "queued",
-    payload: { client_uuid: clientUuid, readings: [] } as unknown as SubmitPayload,
-    queuedAt: Date.now(),
-    attempts: 1,
-    nextAttemptAt: Date.now() + 3_600_000,
-    lastStatus,
-    lastCode: null,
-    lastError: null,
-    fleetNumber: null,
-    driverSubject,
-    legacy: false,
-  };
-}
-
 function shell() {
   return render(
-    <ActorContext value={{ actor: me(), settled: true }}>
+    <ActorContext value={signedInAs()}>
       <OutboxIndicator />
       <SignInLine />
     </ActorContext>,
@@ -101,7 +81,7 @@ describe("beside the outbox band", () => {
   });
 
   it("is hidden while the band offers to sign in and send this driver's work", async () => {
-    await db.table("outbox").put(held("u1", "oid-a", 401));
+    await db.table("outbox").put(heldInspection("u1", { driverSubject: "oid-a", lastStatus: 401 }));
     shell();
     await lapse();
 
@@ -122,8 +102,29 @@ describe("beside the outbox band", () => {
     expect(screen.queryByText(LAPSED)).toBeNull();
   });
 
+  it("is hidden as soon as the band offers a photograph, however slow a second read would be", async () => {
+    await db
+      .table("photos")
+      .put(heldPhoto({ state: "queued", lastStatus: 401, driverSubject: "oid-a" }));
+    const answered = await photoQueue.photoSummary();
+    vi.spyOn(photoQueue, "photoSummary")
+      .mockImplementation(() => new Promise(() => undefined))
+      .mockResolvedValueOnce(answered);
+    shell();
+    await lapse();
+
+    expect(await screen.findByText("Sign in to send 1 photo")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
+    expect(screen.queryByText(LAPSED)).toBeNull();
+  });
+
   it("still shows when nothing of this driver's is held on a 401", async () => {
-    await db.table("outbox").bulkPut([held("u1", "oid-a", null), held("u2", "oid-b", 401)]);
+    await db
+      .table("outbox")
+      .bulkPut([
+        heldInspection("u1", { driverSubject: "oid-a" }),
+        heldInspection("u2", { driverSubject: "oid-b", lastStatus: 401 }),
+      ]);
     shell();
     await lapse();
 

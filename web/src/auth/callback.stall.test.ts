@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { BOUND_MS, after, afterTheBound } from "../test/afterTheBound";
 import { bearerSession } from "../test/bearerSession";
 
 vi.mock("./oidc", () => ({
@@ -7,11 +8,11 @@ vi.mock("./oidc", () => ({
   signOut: vi.fn(),
   renew: vi.fn(),
   signIn: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock("../capture/outbox", () => ({
-  heldStamps: vi.fn(() => Promise.resolve([])),
+  heldDriverSubjectsOrNone: vi.fn(() => Promise.resolve([])),
   flushOutbox: vi.fn(() => Promise.resolve()),
 }));
 
@@ -31,17 +32,7 @@ async function fresh() {
   return { callback, oidc, token, boot };
 }
 
-const PENDING = "pending" as const;
-
-async function afterTheBound<T>(work: Promise<T>, extraMs = 0): Promise<T | typeof PENDING> {
-  const { REQUEST_TIMEOUT_SECONDS } = await import("../api/deadline");
-  const settled = work.then((v) => v);
-  await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_SECONDS * 1000 + extraMs);
-  return Promise.race([settled, Promise.resolve(PENDING)]);
-}
-
 beforeEach(() => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
   bearerSession();
   window.history.replaceState(null, "", "/?code=c1&state=s1");
@@ -51,7 +42,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -79,15 +69,15 @@ it("renders the app, signed out, once the bound passes on a code exchange that n
 it("discards a code exchange that finishes after the bound, and records nothing", async () => {
   const { callback, oidc, token } = await fresh();
   vi.mocked(oidc.completeSignIn).mockReturnValue(
-    new Promise((resolve) => setTimeout(() => resolve(SIGNED_IN), 11_000)),
+    new Promise((resolve) => setTimeout(() => resolve(SIGNED_IN), BOUND_MS + 1000)),
   );
 
   const outcome = callback.completeRedirect();
   expect(await afterTheBound(outcome)).toBe("failed");
   await vi.advanceTimersByTimeAsync(1000);
 
-  expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-  expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+  expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+  expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
 
   expect(token.lastKnownSubject()).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
@@ -97,7 +87,7 @@ it("does not discard anything when the exchange fails outright", async () => {
   const { callback, oidc } = await fresh();
   vi.mocked(oidc.completeSignIn).mockRejectedValue(new Error("access_denied"));
 
-  expect(await afterTheBound(callback.completeRedirect(), 1000)).toBe("failed");
+  expect(await after(BOUND_MS + 1000, callback.completeRedirect())).toBe("failed");
 
-  expect(oidc.discardUser).not.toHaveBeenCalled();
+  expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
 });

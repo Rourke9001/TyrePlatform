@@ -18,7 +18,6 @@ import (
 type treadBandJSON struct {
 	KeyName          *string  `json:"keyName"`
 	BandOrdinal      int      `json:"bandOrdinal"`
-	BandLabel        string   `json:"bandLabel"`
 	LowerMm          float64  `json:"lowerMm"`
 	UpperExclusiveMm *float64 `json:"upperExclusiveMm"`
 	TyreCount        int64    `json:"tyreCount"`
@@ -35,28 +34,28 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 	switch level {
 	case "TENANT":
 		sql = `
-		SELECT NULL::text, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
+		SELECT NULL::text, v.band_ordinal, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       sum(v.tyre_count)::bigint,
 		       round(sum(v.tyre_count) * 100.0 / NULLIF(sum(s.tyre_count), 0), 2)::float8
 		  FROM app.v_tread_distribution v
 		  JOIN app.v_tread_summary s
 		    ON s.tenant_id = v.tenant_id
 		   AND s.level = v.level
-		   AND s.key_name IS NOT DISTINCT FROM v.key_name
+		   AND s.depot_id IS NOT DISTINCT FROM v.depot_id
 		   AND s.position_class = v.position_class
-		 WHERE v.position_class = $2` + aggregateScope(a, depotByName) + `
-		 GROUP BY v.band_ordinal, v.band_label, v.lower_mm, v.upper_exclusive_mm
+		 WHERE v.position_class = $2` + aggregateScope(a) + `
+		 GROUP BY v.band_ordinal, v.lower_mm, v.upper_exclusive_mm
 		 ORDER BY v.band_ordinal`
 	case "DEPOT":
 		sql = `
-		SELECT v.key_name, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
+		SELECT v.key_name, v.band_ordinal, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       v.tyre_count::bigint, v.pct_of_group::float8
 		  FROM app.v_tread_distribution v
-		 WHERE v.position_class = $2` + depotRowsScope(a, depotByName) + `
+		 WHERE v.position_class = $2` + depotRowsScope(a) + `
 		 ORDER BY v.key_name, v.band_ordinal`
 	default:
 		sql = `
-		SELECT v.key_name, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
+		SELECT v.key_name, v.band_ordinal, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       v.tyre_count::bigint, v.pct_of_group::float8
 		  FROM app.v_tread_distribution v
 		 WHERE v.position_class = $2 AND v.level = 'VEHICLE'
@@ -72,7 +71,7 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 	out := []treadBandJSON{}
 	for rows.Next() {
 		var b treadBandJSON
-		if err := rows.Scan(&b.KeyName, &b.BandOrdinal, &b.BandLabel, &b.LowerMm, &b.UpperExclusiveMm, &b.TyreCount, &b.PctOfGroup); err != nil {
+		if err := rows.Scan(&b.KeyName, &b.BandOrdinal, &b.LowerMm, &b.UpperExclusiveMm, &b.TyreCount, &b.PctOfGroup); err != nil {
 			return nil, fmt.Errorf("scanning tread band: %w", err)
 		}
 		out = append(out, b)
@@ -111,7 +110,7 @@ func treadDistribution(s *store.Store) http.HandlerFunc {
 			Bands         []treadBandJSON `json:"bands"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt, body.Level, body.PositionClass = scopeFor(a, depot), "TODAY", *level, *class
@@ -148,7 +147,10 @@ func irregularWear(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		includeSpares := boolParam(q, "includeSpares")
+		includeSpares, err := boolParam(q, "includeSpares")
+		if refuseInvalid(w, r, err) {
+			return
+		}
 		var body struct {
 			Scope        scopeJSON           `json:"scope"`
 			JudgedAt     string              `json:"judgedAt"`
@@ -157,7 +159,7 @@ func irregularWear(s *store.Store) http.HandlerFunc {
 			Tyres        []irregularWearJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt, body.RankScope = scopeFor(a, depot), "LATEST_READING", "TENANT"
@@ -232,7 +234,7 @@ func wearRate(s *store.Store) http.HandlerFunc {
 			Tyres    []wearRateJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "TODAY"
@@ -277,7 +279,7 @@ func resolveForecastWindow(ctx context.Context, tx pgx.Tx, a auth.Actor, horizon
 	var w forecastWindowJSON
 	err := tx.QueryRow(ctx, `
 		SELECT COALESCE($2::int, (app.config_for($1, 'forecast_horizon_days', now()) #>> '{}')::int),
-		       COALESCE($3::date, app.tenant_today((SELECT timezone FROM app.tenant)))::text`,
+		       COALESCE($3::date, app.tenant_today((SELECT timezone FROM app.tenant WHERE id = app.current_tenant_id())))::text`,
 		a.TenantID, horizon, from).Scan(&w.HorizonDays, &w.From)
 	if err != nil {
 		return w, fmt.Errorf("resolving the forecast window: %w", err)
@@ -309,10 +311,6 @@ type removalForecastJSON struct {
 	ForecastStatus      string     `json:"forecastStatus"`
 }
 
-const forecastWithinWhere = `f.forecast_status = 'FORECAST'
-		   AND f.earliest_removal_date - $3::date <= $2::int
-		   AND ($4::boolean OR NOT f.is_spare)`
-
 func removalForecast(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -329,7 +327,10 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		includeSpares := boolParam(q, "includeSpares")
+		includeSpares, err := boolParam(q, "includeSpares")
+		if refuseInvalid(w, r, err) {
+			return
+		}
 		var body struct {
 			Scope    scopeJSON `json:"scope"`
 			JudgedAt string    `json:"judgedAt"`
@@ -337,7 +338,7 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 			Tyres []removalForecastJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "TODAY"
@@ -354,10 +355,10 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 				       f.current_tread_mm::float8, f.later_read_at, f.removal_threshold_mm::float8,
 				       f.wear_rate_mm_per_month::float8, f.wear_rate_mm_per_1000km::float8, f.reading_count::bigint,
 				       f.earliest_removal_date::text, f.latest_removal_date::text, f.basis, f.forecast_status
-				  FROM app.v_removal_forecast f
-				 WHERE `+forecastWithinWhere+unitScope(a, "f.vehicle_id")+`
+				  FROM app.removal_forecast_within($2::date, $3::int, $4, false) f
+				 WHERE true`+unitScope(a, "f.vehicle_id")+`
 				 ORDER BY f.earliest_removal_date, f.fleet_number, length(f.position_code), f.position_code`,
-				depot, *body.HorizonDays, body.From, includeSpares)
+				depot, body.From, *body.HorizonDays, includeSpares)
 			if err != nil {
 				return fmt.Errorf("listing the removal forecast: %w", err)
 			}
@@ -416,7 +417,8 @@ func loadInflationCompliance(ctx context.Context, tx pgx.Tx, a auth.Actor, depot
 			       (t.today + 1 - w.days)::text,
 			       (t.today + 1)::text
 			  FROM (SELECT (app.config_for($1, 'inflation_compliance_window_days', now()) #>> '{}')::int AS days) w,
-			       (SELECT app.tenant_today(timezone) AS today FROM app.tenant) t`,
+			       (SELECT app.tenant_today(timezone) AS today
+			          FROM app.tenant WHERE id = app.current_tenant_id()) t`,
 			a.TenantID).Scan(&out.WindowDays, &out.From, &out.To)
 		if err != nil {
 			return out, fmt.Errorf("resolving the inflation window: %w", err)
@@ -476,7 +478,7 @@ func inflationCompliance(s *store.Store) http.HandlerFunc {
 			inflationComplianceJSON
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "PERIOD"
@@ -517,7 +519,7 @@ func listSpares(s *store.Store) http.HandlerFunc {
 			Spares   []spareJSON `json:"spares"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "TENANT_TODAY"

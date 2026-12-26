@@ -72,25 +72,37 @@ const (
 	msgNothingToReactivate = "no deactivated user holds that email address any more; refresh and add them as a new user if that is still the intent"
 	msgTripOverlaps        = "that unit or driver went on another trip at the same moment; refresh and try again"
 	msgStaffNumberTaken    = "another active user already has that staff number; give this one a different number"
-	msgDisplayCodeTaken    = "an active tyre already carries that display code; two active tyres may never share one (FR-TYR-004/DR-002)"
-	msgPositionOccupied    = "that position already carries a tyre; remove it first (FR-FIT-004)"
-	msgTyreAlreadyFitted   = "that tyre is already fitted elsewhere; remove it first (D14)"
+	msgDisplayCodeTaken    = "an active tyre already carries that display code; two active tyres may never share one"
+	msgPositionOccupied    = "that position already carries a tyre; remove it first"
+	msgTyreAlreadyFitted   = "that tyre is already fitted elsewhere; remove it first"
 	msgObservationResolved = "someone has already applied or dismissed that report; refresh the list"
 	msgConcurrentChange    = "another change to the same records landed at the same moment; try again"
 
 	msgPhotoTooLarge         = "the photograph is larger than 1 MiB"
 	msgPhotoNotJPEG          = "the body is not a JPEG"
 	msgPhotoStoreUnavailable = "photographs cannot be stored or read right now; try again shortly"
-	msgPhotoTaken            = "this photograph's id is already stored with different bytes (FR-OFF-011)"
+	msgPhotoTaken            = "this photograph's id is already stored with different bytes"
+)
+
+const (
+	sqlstateNotNullViolation    = "23502"
+	sqlstateForeignKeyViolation = "23503"
+	sqlstateUniqueViolation     = "23505"
+	sqlstateCheckViolation      = "23514"
+	sqlstateExclusionViolation  = "23P01"
+	sqlstateDeadlockDetected    = "40P01"
+	sqlstateQueryCanceled       = "57014"
+
+	sqlstateClassDataException = "22"
 )
 
 var sqlStateStatus = map[string]int{
-	"23502": http.StatusUnprocessableEntity,
-	"23503": http.StatusUnprocessableEntity,
-	"23514": http.StatusUnprocessableEntity,
-	"23505": http.StatusConflict,
-	"23P01": http.StatusConflict,
-	"40P01": http.StatusServiceUnavailable,
+	sqlstateNotNullViolation:    http.StatusUnprocessableEntity,
+	sqlstateForeignKeyViolation: http.StatusUnprocessableEntity,
+	sqlstateCheckViolation:      http.StatusUnprocessableEntity,
+	sqlstateUniqueViolation:     http.StatusConflict,
+	sqlstateExclusionViolation:  http.StatusConflict,
+	sqlstateDeadlockDetected:    http.StatusServiceUnavailable,
 }
 
 //go:embed refusal_codes.json
@@ -173,12 +185,12 @@ func refusalForPgError(err error) (refusal, bool) {
 	switch {
 	case strings.HasPrefix(pgErr.Code, "TY"):
 		return refusal{status: status, code: pgErr.Code, message: pgErr.Message}, true
-	case pgErr.Code == "23505" || pgErr.Code == "23P01":
+	case pgErr.Code == sqlstateUniqueViolation || pgErr.Code == sqlstateExclusionViolation:
 		if code, found := conflictCodes[pgErr.ConstraintName]; found {
 			return refusal{status: status, code: code, message: conflictMessages[code]}, true
 		}
 		return refusal{status: status, code: codeConflict, message: msgConflict}, true
-	case pgErr.Code == "40P01":
+	case pgErr.Code == sqlstateDeadlockDetected:
 		return refusal{status: status, code: codeConcurrentChange, message: msgConcurrentChange}, true
 	default:
 		return refusal{status: status, code: codeInvalidSubmission, message: msgInvalidSubmission}, true
@@ -186,34 +198,44 @@ func refusalForPgError(err error) (refusal, bool) {
 }
 
 func isDataException(code string) bool {
-	return strings.HasPrefix(code, "22")
+	return strings.HasPrefix(code, sqlstateClassDataException)
 }
 
+type actorTx func(context.Context, store.ActorKey, func(pgx.Tx, auth.Actor) error) error
+
 func withActor(w http.ResponseWriter, r *http.Request, s *store.Store, fn func(pgx.Tx, auth.Actor) error) bool {
+	return runAsActor(w, r, s.InActorTx, fn)
+}
+
+func withActorSnapshot(w http.ResponseWriter, r *http.Request, s *store.Store, fn func(pgx.Tx, auth.Actor) error) bool {
+	return runAsActor(w, r, s.InActorSnapshot, fn)
+}
+
+func runAsActor(w http.ResponseWriter, r *http.Request, run actorTx, fn func(pgx.Tx, auth.Actor) error) bool {
 	ctx := r.Context()
-	id, ok := identityFrom(ctx)
+	key, ok := actorKeyFrom(ctx)
 	if !ok {
 		writeError(ctx, w, http.StatusUnauthorized, codeUnauthorized, msgUnauthorized)
 		return false
 	}
-	err := s.InActorTx(ctx, store.ActorKey(id), fn)
+	err := run(ctx, key, fn)
 	if err == nil {
 		return true
 	}
-	writeActorTxError(ctx, w, id, err)
+	writeActorTxError(ctx, w, key, err)
 	return false
 }
 
-func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, err error) {
+func writeActorTxError(ctx context.Context, w http.ResponseWriter, key store.ActorKey, err error) {
 	pgRef, isClient := refusalForPgError(err)
 	var ref refusalError
 	var setup *store.ActorSetupError
 	switch {
 	case errors.Is(err, store.ErrNoSuchActor):
-		slog.WarnContext(ctx, "refusing unresolvable actor", actorAttrs(ctx, id)...)
+		slog.WarnContext(ctx, "refusing unresolvable actor", actorAttrs(ctx, key)...)
 		writeError(ctx, w, http.StatusForbidden, codeForbidden, msgForbidden)
 	case errors.Is(err, store.ErrTenantInactive):
-		slog.WarnContext(ctx, "refusing actor of a tenant that is not active", actorAttrs(ctx, id)...)
+		slog.WarnContext(ctx, "refusing actor of a tenant that is not active", actorAttrs(ctx, key)...)
 		writeError(ctx, w, http.StatusForbidden, codeTenantInactive, msgTenantInactive)
 	case errors.As(err, &setup):
 		writeFailure(ctx, w, "actor setup failed", err)
@@ -226,15 +248,15 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 	case isClient:
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && isDataException(pgErr.Code) {
-			attrs := append(actorAttrs(ctx, id), "sqlstate", pgErr.Code)
+			attrs := append(actorAttrs(ctx, key), "sqlstate", pgErr.Code)
 			if rc := chi.RouteContext(ctx); rc != nil {
 				attrs = append(attrs, "route", rc.RoutePattern())
 			}
 			slog.WarnContext(ctx, "refusing a data exception", attrs...)
 		}
-		if errors.As(err, &pgErr) && pgErr.Code == "40P01" {
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateDeadlockDetected {
 			slog.WarnContext(ctx, "refusing a deadlock as a concurrent change",
-				append(actorAttrs(ctx, id), "sqlstate", pgErr.Code, "err", err)...)
+				append(actorAttrs(ctx, key), "sqlstate", pgErr.Code, "err", err, "detail", pgErr.Detail)...)
 		}
 		writeError(ctx, w, pgRef.status, pgRef.code, pgRef.message)
 	default:
@@ -255,7 +277,7 @@ func writeFailure(ctx context.Context, w http.ResponseWriter, msg string, err er
 
 func causedByCancel(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.Is(err, context.Canceled) || (errors.As(err, &pgErr) && pgErr.Code == "57014")
+	return errors.Is(err, context.Canceled) || (errors.As(err, &pgErr) && pgErr.Code == sqlstateQueryCanceled)
 }
 
 var errForbidden = errors.New("capability not held")
@@ -266,7 +288,7 @@ func (e refusalError) Error() string { return e.code + ": " + e.message }
 
 var errVehicleNotVisible = errors.New("vehicle not visible")
 
-func require(a auth.Actor, c auth.Capability) error {
+func requireCapability(a auth.Actor, c auth.Capability) error {
 	if !a.Can(c) {
 		return fmt.Errorf("%w: %s lacks %s", errForbidden, a.Role, c)
 	}

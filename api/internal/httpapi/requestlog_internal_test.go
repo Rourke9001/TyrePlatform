@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 func decodeLines(t *testing.T, s string) []map[string]any {
@@ -20,7 +20,7 @@ func decodeLines(t *testing.T, s string) []map[string]any {
 	dec := json.NewDecoder(strings.NewReader(s))
 	for dec.More() {
 		var m map[string]any
-		req.NoError(t, dec.Decode(&m))
+		require.NoError(t, dec.Decode(&m))
 		out = append(out, m)
 	}
 	return out
@@ -28,11 +28,11 @@ func decodeLines(t *testing.T, s string) []map[string]any {
 
 func TestRequestLevelSplitsTheFiveHundreds(t *testing.T) {
 	for _, status := range []int{200, 404, 499} {
-		req.Equal(t, slog.LevelInfo, requestLevel(status), status)
+		require.Equal(t, slog.LevelInfo, requestLevel(status), status)
 	}
-	req.Equal(t, slog.LevelError, requestLevel(500))
+	require.Equal(t, slog.LevelError, requestLevel(500))
 	for _, status := range []int{502, 503, 504} {
-		req.Equal(t, slog.LevelWarn, requestLevel(status), status)
+		require.Equal(t, slog.LevelWarn, requestLevel(status), status)
 	}
 }
 
@@ -41,10 +41,10 @@ func TestAHandlerThatWritesNothingIsLoggedAs200(t *testing.T) {
 	h := logRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/anything", nil))
-	req.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, http.StatusOK, rec.Code)
 	lines := decodeLines(t, buf.String())
-	req.Len(t, lines, 1)
-	req.Equal(t, float64(200), lines[0]["status"])
+	require.Len(t, lines, 1)
+	require.Equal(t, float64(200), lines[0]["status"])
 }
 
 func TestAMethodNetHTTPDoesNotNameIsLoggedAsOther(t *testing.T) {
@@ -63,9 +63,9 @@ func TestAMethodNetHTTPDoesNotNameIsLoggedAsOther(t *testing.T) {
 		r.Method = tc.sent
 		h.ServeHTTP(httptest.NewRecorder(), r)
 		lines := decodeLines(t, buf.String())
-		req.Len(t, lines, 1)
-		req.Equal(t, tc.logged, lines[0]["method"], len(tc.sent))
-		req.Less(t, buf.Len(), 1024)
+		require.Len(t, lines, 1)
+		require.Equal(t, tc.logged, lines[0]["method"], len(tc.sent))
+		require.Less(t, buf.Len(), 1024)
 	}
 }
 
@@ -80,11 +80,11 @@ func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	resp, err := http.Get(srv.URL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
-	req.NoError(t, err)
-	req.Equal(t, "<nil> <nil>", string(body))
+	require.NoError(t, err)
+	require.Equal(t, "<nil> <nil>", string(body))
 }
 
 func TestAPanicAfterTheStatusIsWrittenWritesNothingMore(t *testing.T) {
@@ -96,8 +96,8 @@ func TestAPanicAfterTheStatusIsWrittenWritesNothingMore(t *testing.T) {
 	})))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/anything", nil))
-	req.Equal(t, http.StatusAccepted, rec.Code)
-	req.Equal(t, "partial", rec.Body.String())
+	require.Equal(t, http.StatusAccepted, rec.Code)
+	require.Equal(t, "partial", rec.Body.String())
 
 	lines := decodeLines(t, buf.String())
 	var panics, requests []map[string]any
@@ -109,10 +109,10 @@ func TestAPanicAfterTheStatusIsWrittenWritesNothingMore(t *testing.T) {
 			requests = append(requests, l)
 		}
 	}
-	req.Len(t, panics, 1, buf.String())
-	req.Equal(t, "ERROR", panics[0]["level"])
-	req.Len(t, requests, 1, buf.String())
-	req.Equal(t, float64(http.StatusAccepted), requests[0]["status"])
+	require.Len(t, panics, 1, buf.String())
+	require.Equal(t, "ERROR", panics[0]["level"])
+	require.Len(t, requests, 1, buf.String())
+	require.Equal(t, float64(http.StatusAccepted), requests[0]["status"])
 }
 
 func TestRecoverPanicsAloneAnswersTheEnvelope(t *testing.T) {
@@ -120,6 +120,6 @@ func TestRecoverPanicsAloneAnswersTheEnvelope(t *testing.T) {
 	h := recoverPanics(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("alone") }))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/anything", nil))
-	req.Equal(t, http.StatusInternalServerError, rec.Code)
-	req.JSONEq(t, `{"code":"internal","message":"internal error"}`, rec.Body.String())
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.JSONEq(t, `{"code":"internal","message":"internal error"}`, rec.Body.String())
 }

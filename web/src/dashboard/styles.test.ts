@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { ruleBody } from "../test/cssRules";
 import analyticsCss from "./analytics.css?raw";
 import unitListCss from "./dashboard.css?raw";
 import pageHeadCss from "../ui/PageHeader.css?raw";
-
-function ruleBody(css: string, selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  return new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(code)?.[1] ?? "";
-}
 
 describe("the unit list's sheet", () => {
   it("never clips a row's focus ring, and rounds the end rows to the card", () => {
@@ -20,6 +15,10 @@ describe("the unit list's sheet", () => {
     expect(ruleBody(unitListCss, ".vehicle-rows > li:last-child > .tr-row")).toMatch(
       /border-radius:\s*0\s+0\s+var\(--radius-lg\)\s+var\(--radius-lg\)/,
     );
+  });
+
+  it("rounds all four corners of a lone row, over the first and last row's rules", () => {
+    const code = unitListCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(ruleBody(unitListCss, ".vehicle-rows > li:only-child > .tr-row")).toMatch(
       /border-radius:\s*var\(--radius-lg\);/,
     );
@@ -35,15 +34,6 @@ describe("the unit search", () => {
 });
 
 describe("the overview's sheet", () => {
-  it("draws a busy Refresh as disabled", () => {
-    const body = ruleBody(
-      analyticsCss,
-      '.list-filters .tr-btn.tr-btn--secondary[aria-disabled="true"]',
-    );
-    expect(body).toMatch(/border-style:\s*dashed/);
-    expect(body).toMatch(/background:\s*var\(--surface-muted\)/);
-  });
-
   it("gives each severity link the 44px floor", () => {
     const body = ruleBody(analyticsCss, ".severity-lines a");
     expect(body).toMatch(/display:\s*inline-flex/);

@@ -11,7 +11,7 @@ import (
 
 const readyTimeout = 2 * time.Second
 
-const readyFor = 5 * time.Second
+const readyCacheTTL = 5 * time.Second
 
 type readinessSource interface {
 	Ping(ctx context.Context) error
@@ -35,7 +35,6 @@ type schemaReading struct {
 type readinessProbe struct {
 	source readinessSource
 	now    func() time.Time
-	onJoin func()
 
 	mu     sync.Mutex
 	flight *pingFlight
@@ -55,23 +54,17 @@ func newReadinessProbe(s readinessSource, now func() time.Time) *readinessProbe 
 func (p *readinessProbe) check(ctx context.Context) (*schemaReading, error) {
 	p.mu.Lock()
 	f := p.flight
-	joined := false
 	switch {
 	case f == nil:
-		f = p.start()
+		f = p.startLocked()
 	case isClosed(f.done):
-		if p.now().Sub(f.started) < readyFor {
+		if p.now().Sub(f.started) < readyCacheTTL {
 			p.mu.Unlock()
 			return f.schema, f.err
 		}
-		f = p.start()
-	default:
-		joined = true
+		f = p.startLocked()
 	}
 	p.mu.Unlock()
-	if joined && p.onJoin != nil {
-		p.onJoin()
-	}
 	select {
 	case <-f.done:
 		return f.schema, f.err
@@ -80,7 +73,7 @@ func (p *readinessProbe) check(ctx context.Context) (*schemaReading, error) {
 	}
 }
 
-func (p *readinessProbe) start() *pingFlight {
+func (p *readinessProbe) startLocked() *pingFlight {
 	f := &pingFlight{started: p.now(), done: make(chan struct{})}
 	p.flight = f
 	go func() {

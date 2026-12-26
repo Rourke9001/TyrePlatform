@@ -55,21 +55,18 @@ type fleetSettingsJSON struct {
 	Photos       fleetSettingsPhotosJSON      `json:"photos"`
 }
 
+// Each is null while the fleet has no value for it.
 type fleetSettingsPhotosJSON struct {
-	Requirement    string `json:"requirement"`
-	MaxPerPosition int    `json:"maxPerPosition"`
+	Requirement    *string `json:"requirement"`
+	MaxPerPosition *int    `json:"maxPerPosition"`
 }
 
 func fleetSettings(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		out := fleetSettingsJSON{
-			Thresholds: []fleetSettingsThresholdJSON{},
-			Consent:    []fleetSettingsConsentJSON{},
-			PriceList:  []fleetSettingsPriceJSON{},
-		}
+		var out fleetSettingsJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageConfig); err != nil {
+			if err := requireCapability(a, auth.ManageConfig); err != nil {
 				return err
 			}
 			out.MoneyVisible = a.Can(auth.ViewValuation)
@@ -161,7 +158,7 @@ func loadPriceListInForce(ctx context.Context, tx pgx.Tx, canSeeMoney bool) ([]f
 	rows, err := tx.Query(ctx, `
 		SELECT v.size_name, v.brand_name, v.typical_price::text, v.effective_from::text
 		  FROM app.v_tyre_price_list_in_force v
-		 ORDER BY length(v.size_name), v.size_name, v.brand_name NULLS FIRST`)
+		 ORDER BY v.size_name, v.brand_name NULLS FIRST`)
 	if err != nil {
 		return nil, fmt.Errorf("listing the price list in force: %w", err)
 	}

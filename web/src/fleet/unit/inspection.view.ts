@@ -5,10 +5,10 @@ import type {
   InspectionWarning,
   UnitInspection,
 } from "../../api/inspections";
-import { diagramSide } from "../../domain/side";
+import { diagramSide, TREAD_POSITIONS, type DiagramSide } from "../../domain/side";
 import { pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
-import { byNaturalCode } from "./naturalOrder";
+import { byNaturalCode } from "../../format/naturalOrder";
 
 export function odometerCell(row: UnitInspection, distanceUnit: string): string {
   const refused = row.odometerOnRecord === false ? " (not on the odometer record)" : "";
@@ -28,24 +28,19 @@ export function voidedLocally(row: UnitInspection, reason: string): UnitInspecti
   return { ...row, state: "VOIDED", latest: false, voidReason: reason.trim() };
 }
 
-export function voidedText(row: UnitInspection, when: string | null): string {
+export function voidedText(row: UnitInspection, voidedAtText: string | null): string {
   const who = row.voidedBy === null ? "" : ` by ${row.voidedBy}`;
-  const at = when === null ? "" : ` on ${when}`;
+  const at = voidedAtText === null ? "" : ` on ${voidedAtText}`;
   const why = row.voidReason === null ? "" : ` Reason: ${row.voidReason}.`;
   return `Voided${who}${at}.${why}`;
 }
-
-const DRAWN: Record<"left" | "right", readonly string[]> = {
-  left: ["OUTER", "CENTRE", "INNER"],
-  right: ["INNER", "CENTRE", "OUTER"],
-};
 
 export interface ReadingCells {
   readings: string[];
   unitText: "mm";
   governingIndex: number | null;
   naming: "named" | "numbered";
-  side?: "left" | "right";
+  side?: DiagramSide;
 }
 
 export type ReadingSet = Pick<
@@ -60,8 +55,8 @@ export function readingCells(r: ReadingSet): ReadingCells {
   const named =
     side !== undefined &&
     r.orientationKnown === true &&
-    r.treadAnatomy.length === 3 &&
-    DRAWN[side].every((a, i) => r.treadAnatomy[i] === a);
+    r.treadAnatomy.length === TREAD_POSITIONS[side].length &&
+    TREAD_POSITIONS[side].every((a, i) => r.treadAnatomy[i] === a);
   return named
     ? { readings, unitText: "mm", governingIndex, naming: "named", side }
     : { readings, unitText: "mm", governingIndex, naming: "numbered" };

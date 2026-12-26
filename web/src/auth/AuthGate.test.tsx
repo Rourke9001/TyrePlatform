@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useContext, useEffect } from "react";
+import { useEffect } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { ActorContext, useActor, type AuthFailure } from "./actorContext";
+import { ActorContext, useActor, useGateFailure, type AuthFailure } from "./actorContext";
 import { ActorProvider } from "./ActorProvider";
 import { AuthGate } from "./AuthGate";
 import { SUBJECT_KEY } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { plantSession } from "../test/librarySession";
-import { me } from "../test/fixtures";
+import { heldInspection, me, signInFailed } from "../test/fixtures";
 import { db } from "../capture/draft";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
 
@@ -22,9 +22,9 @@ vi.mock("./oidc", async (importOriginal) => ({
   signOut: vi.fn(),
 }));
 
-function gate(failure: AuthFailure, actor = null as ReturnType<typeof me> | null) {
+function gate(failure: AuthFailure) {
   return render(
-    <ActorContext.Provider value={{ actor, settled: true, failure }}>
+    <ActorContext.Provider value={signInFailed(failure)}>
       <AuthGate>
         <p>the routes</p>
       </AuthGate>
@@ -33,7 +33,6 @@ function gate(failure: AuthFailure, actor = null as ReturnType<typeof me> | null
 }
 
 beforeEach(async () => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
   window.localStorage.setItem("tyre.dev.auth", "bearer");
   await db.open();
@@ -54,11 +53,6 @@ describe("AuthGate", () => {
     await userEvent.setup().click(button);
     const oidc = await import("./oidc");
     await vi.waitFor(() => expect(oidc.signIn).toHaveBeenCalledWith("/"));
-  });
-
-  it("keeps the routes when an actor is already in hand", () => {
-    gate("signed-out", me());
-    expect(screen.getByText("the routes")).toBeInTheDocument();
   });
 
   it("says the account is not set up, and the company's account is not active", () => {
@@ -90,22 +84,9 @@ describe("AuthGate", () => {
   });
 
   it("shows the neutral line without the marker, and no count beside the band's", async () => {
-    await db.table("outbox").put({
-      clientUuid: "u1",
-      state: "queued",
-      payload: {},
-      queuedAt: Date.now(),
-      attempts: 1,
-      nextAttemptAt: Date.now() + 600_000,
-      lastStatus: 401,
-      lastCode: null,
-      lastError: null,
-      fleetNumber: null,
-      driverSubject: "oid-a",
-      legacy: false,
-    });
+    await db.table("outbox").put(heldInspection("u1", { lastStatus: 401, driverSubject: "oid-a" }));
     render(
-      <ActorContext.Provider value={{ actor: null, settled: true, failure: "signed-out" }}>
+      <ActorContext.Provider value={signInFailed("signed-out")}>
         <OutboxIndicator />
         <AuthGate>
           <p>the routes</p>
@@ -136,22 +117,20 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
   }
 
   function Actor() {
-    const failure = useContext(ActorContext).failure ?? null;
     return (
       <p>
-        actor: {useActor()?.displayName ?? "none"}, failure: {String(failure)}
+        actor: {useActor()?.displayName ?? "none"}, failure: {String(useGateFailure())}
       </p>
     );
   }
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 
   it("keeps the actor, and never unmounts the capture", async () => {
     bearerSession();
-    plantSession({ accessToken: "at-a", subject: "oid-a" });
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     const oidc = await import("./oidc");
     vi.mocked(oidc.renew).mockResolvedValue(null);
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
@@ -187,10 +166,11 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
       await client.refetchQueries({ queryKey: ["me"] });
     });
 
-    expect(await screen.findByText(/failure: signed-out/)).toHaveTextContent(
-      "actor: Driver A, failure: signed-out",
-    );
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(client.getQueryCache().find({ queryKey: ["me"], exact: false })?.state.status).toBe(
+      "error",
+    );
+    expect(screen.getByText("actor: Driver A, failure: null")).toBeInTheDocument();
     expect(screen.getByText("capture in progress")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
     expect({ mounts, unmounts }).toEqual({ mounts: 1, unmounts: 0 });

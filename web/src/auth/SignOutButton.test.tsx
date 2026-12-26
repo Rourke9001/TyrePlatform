@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router";
 
 import { ActorProvider } from "./ActorProvider";
 import { AuthGate } from "./AuthGate";
@@ -9,8 +10,8 @@ import { fetchMe } from "./me";
 import { SignOutButton } from "./SignOutButton";
 import { ApiError } from "../api/apiError";
 import { clearDraft, db, startDraft } from "../capture/draft";
-import type { HeldWork } from "../capture/outbox";
-import { heldPhoto, me } from "../test/fixtures";
+import type { HeldWork, OutboxState } from "../capture/outbox";
+import { heldInspection, heldPhoto, me } from "../test/fixtures";
 import authCss from "./auth.css?raw";
 
 vi.mock("./oidc", () => ({
@@ -25,13 +26,18 @@ function renderButton() {
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <SignOutButton />
+      <MemoryRouter>
+        <SignOutButton />
+        <Routes>
+          <Route path="/" element={null} />
+          <Route path="/capture/:vehicleId" element={<p>the open inspection</p>} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
 beforeEach(async () => {
-  window.localStorage.clear();
   window.localStorage.setItem("tyre.dev.auth", "bearer");
   window.localStorage.setItem("tyre.auth.subject", "oid-a");
   await db.open();
@@ -45,21 +51,14 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function heldEntry(clientUuid: string, state: string) {
-  return {
-    clientUuid,
+function heldEntry(clientUuid: string, state: OutboxState) {
+  return heldInspection(clientUuid, {
     state,
-    payload: {},
-    queuedAt: 0,
     attempts: 1,
     nextAttemptAt: 0,
     lastStatus: 409,
-    lastCode: null,
-    lastError: null,
-    fleetNumber: null,
     driverSubject: "oid-a",
-    legacy: false,
-  };
+  });
 }
 
 function openDraft() {
@@ -202,11 +201,11 @@ describe("SignOutButton (PD-S3)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  it("does not throw or stick when signOut rejects after the local clear", async () => {
+  it("does not stick when only the local sign-out worked", async () => {
     const oidc = await import("./oidc");
     vi.mocked(oidc.signOut).mockImplementationOnce(() => {
       window.localStorage.removeItem("tyre.auth.subject");
-      return Promise.reject(new Error("end-session metadata not loaded"));
+      return Promise.resolve();
     });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
@@ -215,16 +214,58 @@ describe("SignOutButton (PD-S3)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("says that a sign-out storage refused did not finish, and offers it again", async () => {
+    const oidc = await import("./oidc");
+    vi.mocked(oidc.signOut).mockImplementationOnce(() => {
+      window.localStorage.removeItem("tyre.auth.subject");
+      return Promise.reject(new DOMException("blocked", "SecurityError"));
+    });
+    renderButton();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Sign-out did not finish. Try again."),
+    );
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("stays, busy and with the focus, while a first or a repeated sign-out works", async () => {
+    const oidc = await import("./oidc");
+    let refuse: (reason: Error) => void = () => undefined;
+    const pendingSignOut = () => {
+      window.localStorage.removeItem("tyre.auth.subject");
+      return new Promise<void>((_, reject) => (refuse = reject));
+    };
+    vi.mocked(oidc.signOut)
+      .mockImplementationOnce(pendingSignOut)
+      .mockImplementationOnce(pendingSignOut);
+    renderButton();
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Sign out" });
+
+    for (const attempt of [1, 2]) {
+      await user.click(button);
+      await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(attempt));
+      expect(button).toBeInTheDocument();
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveFocus();
+
+      refuse(new DOMException("blocked", "SecurityError"));
+      expect(await screen.findByText("Sign-out did not finish. Try again.")).toBeInTheDocument();
+      expect(button).toHaveFocus();
+    }
+  });
+
   it("is tappable again once the sign-out settles", async () => {
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
     const oidc = await import("./oidc");
     await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(1));
     await vi.waitFor(() =>
-      expect(screen.getByRole("button", { name: "Sign out" })).toHaveAttribute(
-        "aria-disabled",
-        "false",
-      ),
+      expect(screen.getByRole("button", { name: "Sign out" })).not.toHaveAttribute("aria-disabled"),
     );
   });
 
@@ -243,7 +284,7 @@ describe("SignOutButton (PD-S3)", () => {
   it("marks the button aria-disabled while pending and ignores taps", async () => {
     let release: (held: HeldWork) => void = () => undefined;
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockImplementation(
+    vi.spyOn(outbox, "heldWorkOrNone").mockImplementation(
       () => new Promise<HeldWork>((resolve) => (release = resolve)),
     );
     renderButton();
@@ -255,13 +296,13 @@ describe("SignOutButton (PD-S3)", () => {
     release({ draft: null, entries: 0, photos: 0 });
     const oidc = await import("./oidc");
     await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(1));
-    expect(outbox.heldCount).toHaveBeenCalledTimes(1);
+    expect(outbox.heldWorkOrNone).toHaveBeenCalledTimes(1);
   });
 
   it("says Sign out while the guard reads, and Signing out only once it has passed", async () => {
     let release: (held: HeldWork) => void = () => undefined;
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockImplementation(
+    vi.spyOn(outbox, "heldWorkOrNone").mockImplementation(
       () => new Promise<HeldWork>((resolve) => (release = resolve)),
     );
     const oidc = await import("./oidc");
@@ -333,7 +374,7 @@ describe("a sign-out the page outlives", () => {
     const oidc = await import("./oidc");
     vi.mocked(oidc.signOut).mockImplementationOnce(() => {
       window.localStorage.removeItem("tyre.auth.subject");
-      return Promise.reject(new Error("end-session metadata not loaded"));
+      return Promise.resolve();
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -358,7 +399,7 @@ describe("a sign-out the page outlives", () => {
 describe("the way back from a refused sign-out (TYRE-319)", () => {
   it("links a refused sign-out to the held inspection, outside the announced words", async () => {
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockResolvedValue({
+    vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({
       draft: {
         vehicleId: "v1",
         taskId: "k1",
@@ -379,6 +420,18 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/still open on this phone/);
     expect(status).not.toContainElement(link);
+  });
+
+  it("opens the held inspection inside the app, and takes the refusal down", async () => {
+    await openDraft();
+    renderButton();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(await screen.findByRole("link", { name: "Go to it" }));
+
+    expect(screen.getByText("the open inspection")).toBeInTheDocument();
+    expect(screen.queryByText(/still open on this phone/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Go to it" })).toBeNull();
   });
 
   it("offers no link to a draft stamped for another driver", async () => {
@@ -424,11 +477,15 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
   });
 
   it.each([
-    { legacy: true, href: "/capture/v1" },
-    { legacy: false, href: null },
-  ])("with no stamp and legacy $legacy, links to $href", async ({ legacy, href }) => {
+    {
+      draft: "links to a draft from before drafts named their driver",
+      legacy: true,
+      href: "/capture/v1",
+    },
+    { draft: "gives no link to a draft that names no driver", legacy: false, href: null },
+  ])("$draft", async ({ legacy, href }) => {
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockResolvedValue({
+    vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({
       draft: {
         vehicleId: "v1",
         taskId: null,
@@ -469,7 +526,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     "says an unstamped draft names no driver, and never says to finish it, with $entries entries",
     async ({ entries, words }) => {
       const outbox = await import("../capture/outbox");
-      vi.spyOn(outbox, "heldCount").mockResolvedValue({
+      vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({
         draft: {
           vehicleId: "v1",
           taskId: null,
@@ -493,7 +550,7 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
 
   it("offers no link when only outbox entries are held", async () => {
     const outbox = await import("../capture/outbox");
-    vi.spyOn(outbox, "heldCount").mockResolvedValue({ draft: null, entries: 2, photos: 0 });
+    vi.spyOn(outbox, "heldWorkOrNone").mockResolvedValue({ draft: null, entries: 2, photos: 0 });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
 

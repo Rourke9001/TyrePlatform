@@ -2,12 +2,13 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  INFLATION_PERIOD,
+  FORECAST_DUE,
   dashboardBody,
   renderWithActor,
   requestedUrl,
   respond,
   spareRow,
-  withSentinelBandLabels,
 } from "../test/fixtures";
 import { DashboardPanels } from "./DashboardPanels";
 
@@ -39,7 +40,7 @@ const follows = (a: Node, b: Node) =>
 
 describe("DashboardPanels", () => {
   it("lays the panels out in the accepted mockup's order", async () => {
-    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
+    renderWithActor(<DashboardPanels body={dashboardBody()} canClearDepotFilter={false} />, {
       withRouter: true,
     });
     const inflation = screen.getByRole("region", { name: "Inflation compliance" });
@@ -52,7 +53,7 @@ describe("DashboardPanels", () => {
   });
 
   it("renders the inflation window and its bands in words, with a null share named", () => {
-    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
+    renderWithActor(<DashboardPanels body={dashboardBody()} canClearDepotFilter={false} />, {
       withRouter: true,
     });
     const panel = screen.getByRole("region", { name: "Inflation compliance" });
@@ -88,7 +89,7 @@ describe("DashboardPanels", () => {
             ],
           },
         })}
-        depotFiltered={false}
+        canClearDepotFilter={false}
       />,
       { withRouter: true },
     );
@@ -102,11 +103,17 @@ describe("DashboardPanels", () => {
   });
 
   it("names a chosen period by its dates", () => {
-    const base = dashboardBody().inflationCompliance;
     const body = dashboardBody({
-      inflationCompliance: { ...base, from: "2026-07-01", to: "2026-08-01", windowDays: null },
+      inflationCompliance: {
+        ...INFLATION_PERIOD,
+        from: "2026-07-01",
+        to: "2026-08-01",
+        windowDays: null,
+      },
     });
-    renderWithActor(<DashboardPanels body={body} depotFiltered={false} />, { withRouter: true });
+    renderWithActor(<DashboardPanels body={body} canClearDepotFilter={false} />, {
+      withRouter: true,
+    });
     expect(
       screen.getByText(/^Chosen period: 01 Jul 2026 to 01 Aug 2026\. The end date is excluded\.$/),
     ).toBeInTheDocument();
@@ -115,6 +122,7 @@ describe("DashboardPanels", () => {
   it("tells a depot-filtered reader to clear the filter and a depot actor it is not there yet", () => {
     const body = dashboardBody({
       inflationCompliance: {
+        judgedAt: "PERIOD",
         from: null,
         to: null,
         windowDays: null,
@@ -122,33 +130,39 @@ describe("DashboardPanels", () => {
         bands: [],
       },
     });
-    const { unmount } = renderWithActor(<DashboardPanels body={body} depot="d1" depotFiltered />, {
-      withRouter: true,
-    });
+    const { unmount } = renderWithActor(
+      <DashboardPanels body={body} depot="d1" canClearDepotFilter />,
+      {
+        withRouter: true,
+      },
+    );
     expect(
       screen.getByText("Tenant-wide only. Clear the depot filter to see it."),
     ).toBeInTheDocument();
     unmount();
-    renderWithActor(<DashboardPanels body={body} depotFiltered={false} />, { withRouter: true });
+    renderWithActor(<DashboardPanels body={body} canClearDepotFilter={false} />, {
+      withRouter: true,
+    });
     expect(screen.getByText("Not available for a depot view yet.")).toBeInTheDocument();
   });
 
   it("draws the tread bands from their bounds", () => {
-    renderWithActor(
-      <DashboardPanels body={withSentinelBandLabels(dashboardBody())} depotFiltered={false} />,
-      { withRouter: true },
-    );
+    renderWithActor(<DashboardPanels body={dashboardBody()} canClearDepotFilter={false} />, {
+      withRouter: true,
+    });
     const panel = screen.getByRole("region", { name: "Tread depth" });
     expect(
       within(panel).getByRole("img", { name: "0 to under 5 mm: 10 tyres, 37%" }),
     ).toBeInTheDocument();
-    expect(within(panel).queryByText(/wire label/)).toBeNull();
   });
 
   it("renders the forecast and irregular-wear tiles with the window's date and the configured spread", () => {
-    renderWithActor(<DashboardPanels body={dashboardBody()} depot="d1" depotFiltered={false} />, {
-      withRouter: true,
-    });
+    renderWithActor(
+      <DashboardPanels body={dashboardBody()} depot="d1" canClearDepotFilter={false} />,
+      {
+        withRouter: true,
+      },
+    );
     const forecast = screen.getByRole("article", { name: "Replacement window opens" });
     expect(forecast).toHaveAttribute("data-requirement", "FR-DSH-009");
     expect(within(forecast).getByText("10")).toBeInTheDocument();
@@ -171,11 +185,11 @@ describe("DashboardPanels", () => {
     renderWithActor(
       <DashboardPanels
         body={dashboardBody({
-          inflationCompliance: { ...base.inflationCompliance, windowDays: 1 },
-          removalForecast: { ...base.removalForecast, horizonDays: 1 },
+          inflationCompliance: { ...INFLATION_PERIOD, windowDays: 1 },
+          removalForecast: { ...FORECAST_DUE, horizonDays: 1 },
           irregularWear: { ...base.irregularWear, running: 1 },
         })}
-        depotFiltered={false}
+        canClearDepotFilter={false}
       />,
       { withRouter: true },
     );
@@ -195,7 +209,7 @@ describe("DashboardPanels", () => {
     renderWithActor(
       <DashboardPanels
         body={dashboardBody({ inflationCompliance: { ...base, bands: [] } })}
-        depotFiltered={false}
+        canClearDepotFilter={false}
       />,
       { withRouter: true },
     );
@@ -214,9 +228,14 @@ describe("DashboardPanels", () => {
             judgedAt: "TODAY",
             dueCount: null,
           },
-          irregularWear: { judgedAt: "LATEST_READING", spreadWarnMm: null, running: 0, spare: 0 },
+          irregularWear: {
+            ...dashboardBody().irregularWear,
+            spreadWarnMm: null,
+            running: 0,
+            spare: 0,
+          },
         })}
-        depotFiltered={false}
+        canClearDepotFilter={false}
       />,
       { withRouter: true },
     );
@@ -229,7 +248,7 @@ describe("DashboardPanels", () => {
   });
 
   it("lists the spares from their own endpoint", async () => {
-    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
+    renderWithActor(<DashboardPanels body={dashboardBody()} canClearDepotFilter={false} />, {
       withRouter: true,
     });
     const panel = await screen.findByRole("region", { name: "Spares" });
@@ -256,7 +275,7 @@ describe("DashboardPanels", () => {
         ),
       ),
     );
-    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
+    renderWithActor(<DashboardPanels body={dashboardBody()} canClearDepotFilter={false} />, {
       withRouter: true,
     });
     const panel = await screen.findByRole("region", { name: "Spares" });
@@ -278,7 +297,7 @@ describe("DashboardPanels", () => {
         ),
       ),
     );
-    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
+    renderWithActor(<DashboardPanels body={dashboardBody()} canClearDepotFilter={false} />, {
       withRouter: true,
     });
     const panel = await screen.findByRole("region", { name: "Spares" });
@@ -312,7 +331,7 @@ describe("DashboardPanels spare age", () => {
         ),
       ),
     );
-    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
+    renderWithActor(<DashboardPanels body={dashboardBody()} canClearDepotFilter={false} />, {
       withRouter: true,
     });
     const panel = await screen.findByRole("region", { name: "Spares" });

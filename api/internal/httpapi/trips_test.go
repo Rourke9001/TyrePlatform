@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -79,7 +81,7 @@ func unitTrip(t *testing.T, h http.Handler, tenantID, actor, unitID uuid.UUID) u
 func TestStartTripOpensATripAndAddsTrailers(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, first := plantRigUnits(t, ctx, admin, "trip-start")
+	tenantID, horse, first := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-start")
 	second := plantRigUnit(t, ctx, admin, tenantID, "TRAILER")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -124,7 +126,7 @@ func TestStartTripOpensATripAndAddsTrailers(t *testing.T) {
 func TestStartTripClosesTheDriversOtherTrip(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, _ := plantRigUnits(t, ctx, admin, "trip-close")
+	tenantID, horse, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-close")
 	other := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -143,10 +145,36 @@ func TestStartTripClosesTheDriversOtherTrip(t *testing.T) {
 	require.Nil(t, unitTrip(t, h, tenantID, controller, horse).Trip)
 }
 
+func TestADepotManagerSeesTheTripOfTheirTrailerBehindAnotherDepotsTruck(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "trip-pulled-away")
+	mine := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+	joinDepot(t, ctx, admin, tenantID, manager, mine)
+	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+	horse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &elsewhere)
+	trailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &mine)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	rec := post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver, trailer))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	trip := decodeTrip(t, rec.Body.Bytes())
+
+	panel := unitTrip(t, h, tenantID, manager, trailer)
+	require.Equal(t, &tripUnitBody{horse.String(), fleetNumberOf(t, ctx, admin, horse)}, panel.PulledBy)
+	require.NotNil(t, panel.Trip)
+	require.Equal(t, trip.ID, panel.Trip.ID)
+	require.Equal(t, http.StatusNotFound,
+		get(t, h, "/api/vehicles/"+horse.String()+"/trip", tenantID.String(), manager.String()).Code,
+		"the truck itself is another depot's unit")
+}
+
 func TestStartTripRefusals(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-refuse")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-refuse")
 	elsewhere := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -176,6 +204,10 @@ func TestStartTripRefusals(t *testing.T) {
 			displayNameOf(t, ctx, admin, inactive) + " is no longer active"},
 		{"a driver whose role cannot capture", startTripBody(horse, technician), "invalid_submission",
 			"driverUserId names a user whose role cannot capture inspections"},
+		{"no motive", fmt.Sprintf(`{"driverUserId":%q}`, driver), "invalid_submission",
+			"motiveVehicleId must be a uuid"},
+		{"a trailer id that is not a uuid", fmt.Sprintf(`{"motiveVehicleId":%q,"driverUserId":%q,"addTrailers":["nope"]}`, horse, driver),
+			"invalid_submission", "addTrailers[0] must be a uuid"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,16 +218,6 @@ func TestStartTripRefusals(t *testing.T) {
 			require.Equal(t, tc.message, ref.Message)
 		})
 	}
-	for _, tc := range []struct{ body, field string }{
-		{fmt.Sprintf(`{"driverUserId":%q}`, driver), "motiveVehicleId"},
-		{fmt.Sprintf(`{"motiveVehicleId":%q,"driverUserId":%q,"addTrailers":["nope"]}`, horse, driver), "addTrailers[0]"},
-	} {
-		rec := post(t, h, "/api/trips", tenantID.String(), controller.String(), tc.body)
-		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-		ref := decodeRefusal(t, rec.Body.Bytes())
-		require.Equal(t, "invalid_submission", ref.Code)
-		require.Contains(t, ref.Message, tc.field)
-	}
 	var n int
 	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.trip WHERE tenant_id = $1`, tenantID).Scan(&n))
 	require.Zero(t, n)
@@ -204,7 +226,7 @@ func TestStartTripRefusals(t *testing.T) {
 func TestEndTrip(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-end")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-end")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -213,27 +235,31 @@ func TestEndTrip(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	trip := decodeTrip(t, rec.Body.Bytes())
 
-	rec = post(t, h, "/api/trips/"+trip.ID+"/end", tenantID.String(), controller.String(), ``)
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	ended := decodeTrip(t, rec.Body.Bytes())
-	require.NotNil(t, ended.EndedAt)
-	require.Len(t, ended.Trailers, 1, "the rig stays coupled")
-	var open int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.combination WHERE motive_vehicle_id = $1 AND effective_to IS NULL`, horse).Scan(&open))
-	require.Equal(t, 1, open)
-
-	rec = post(t, h, "/api/trips/"+trip.ID+"/end", tenantID.String(), controller.String(), ``)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	ref := decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "TY028", ref.Code)
-	require.Equal(t, "this trip has already ended; refresh to see who is on the truck now", ref.Message)
-
-	rec = post(t, h, "/api/trips/"+uuid.NewString()+"/end", tenantID.String(), controller.String(), ``)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	ref = decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "TY012", ref.Code)
-	require.Equal(t, "no such trip in this fleet", ref.Message)
+	t.Run("the trip ends and the rig stays coupled", func(t *testing.T) {
+		rec := post(t, h, "/api/trips/"+trip.ID+"/end", tenantID.String(), controller.String(), ``)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		ended := decodeTrip(t, rec.Body.Bytes())
+		require.NotNil(t, ended.EndedAt)
+		require.Len(t, ended.Trailers, 1)
+		var open int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.combination WHERE motive_vehicle_id = $1 AND effective_to IS NULL`, horse).Scan(&open))
+		require.Equal(t, 1, open)
+	})
+	t.Run("a trip that has ended", func(t *testing.T) {
+		rec := post(t, h, "/api/trips/"+trip.ID+"/end", tenantID.String(), controller.String(), ``)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
+		require.Equal(t, "TY028", ref.Code)
+		require.Equal(t, "this trip has already ended; refresh to see who is on the truck now", ref.Message)
+	})
+	t.Run("a trip that does not exist", func(t *testing.T) {
+		rec := post(t, h, "/api/trips/"+uuid.NewString()+"/end", tenantID.String(), controller.String(), ``)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
+		require.Equal(t, "TY012", ref.Code)
+		require.Equal(t, "no such trip in this fleet", ref.Message)
+	})
 }
 
 func TestTripRoutesAreCapabilityGated(t *testing.T) {
@@ -242,7 +268,7 @@ func TestTripRoutesAreCapabilityGated(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "trip-gate")
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
-	depot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	depot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, technician, depot)
 	horse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &depot)
 	trip := plantTrip(t, ctx, admin, tenantID, horse, driver)
@@ -270,54 +296,114 @@ func TestTripWritesAreDepotScoped(t *testing.T) {
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	busy := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	elsewhereDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	elsewhereDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
 	mine := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mineDepot)
 	away := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &elsewhereDepot)
 	awayTrailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &elsewhereDepot)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec := post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(away, driver))
-	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	require.Equal(t, "no such unit in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
-	var n int
-	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.trip WHERE vehicle_id = $1`, away).Scan(&n))
-	require.Zero(t, n)
+	count := func(t *testing.T, where string, args ...any) (n int) {
+		t.Helper()
+		require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.trip WHERE `+where, args...).Scan(&n))
+		return n
+	}
+
+	t.Run("a manager starts no trip on another depot's truck", func(t *testing.T) {
+		rec := post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(away, driver))
+		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+		require.Equal(t, "no such unit in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
+		require.Zero(t, count(t, `vehicle_id = $1`, away))
+	})
 
 	awayTrip := plantTrip(t, ctx, admin, tenantID, away, busy)
-	rec = post(t, h, "/api/trips/"+awayTrip.String()+"/end", tenantID.String(), manager.String(), ``)
-	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	require.Equal(t, "no such trip in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
-	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.trip WHERE id = $1 AND ended_at IS NULL`, awayTrip).Scan(&n))
-	require.Equal(t, 1, n, "the refused end left the trip open")
+	t.Run("a manager does not end another depot's trip", func(t *testing.T) {
+		rec := post(t, h, "/api/trips/"+awayTrip.String()+"/end", tenantID.String(), manager.String(), ``)
+		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+		require.Equal(t, "no such trip in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
+		require.Equal(t, 1, count(t, `id = $1 AND ended_at IS NULL`, awayTrip))
+	})
 
-	rec = post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(mine, driver, awayTrailer))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	mineTrip := decodeTrip(t, rec.Body.Bytes())
+	var mineTrip tripBody
+	t.Run("a manager adds another depot's trailer to their own truck's trip", func(t *testing.T) {
+		rec := post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(mine, driver, awayTrailer))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		mineTrip = decodeTrip(t, rec.Body.Bytes())
+	})
+	t.Run("a driver on another depot's trip stays on it", func(t *testing.T) {
+		rec := post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(mine, busy))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
+		require.Equal(t, "invalid_submission", ref.Code)
+		require.Equal(t, "driverUserId is on the trip with "+fleetNumberOf(t, ctx, admin, away)+
+			", outside your depots; end it there first", ref.Message)
+		require.Equal(t, 2, count(t, `id IN ($1, $2) AND ended_at IS NULL`, awayTrip, mineTrip.ID), "both trips are still open")
+	})
+	t.Run("a controller ends any depot's trip", func(t *testing.T) {
+		rec := post(t, h, "/api/trips/"+awayTrip.String()+"/end", tenantID.String(), controller.String(), ``)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	})
+}
 
-	rec = post(t, h, "/api/trips", tenantID.String(), manager.String(), startTripBody(mine, busy))
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	ref := decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "invalid_submission", ref.Code)
-	require.Equal(t, "driverUserId is on the trip with "+fleetNumberOf(t, ctx, admin, away)+
-		", outside your depots; end it there first", ref.Message)
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.trip WHERE id IN ($1, $2) AND ended_at IS NULL`, awayTrip, mineTrip.ID).Scan(&n))
-	require.Equal(t, 2, n, "both trips read as before")
+func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	for _, tt := range []struct {
+		name  string
+		path  string
+		table string
+		body  func(horse, trailer, driver uuid.UUID) string
+	}{
+		{"starting a trip", "/api/trips", "app.trip", func(horse, _, driver uuid.UUID) string {
+			return startTripBody(horse, driver)
+		}},
+		{"creating a rig", "/api/combinations", "app.combination", func(horse, trailer, _ uuid.UUID) string {
+			return fmt.Sprintf(`{"motiveVehicleId":%q,"towed":[{"vehicleId":%q}]}`, horse, trailer)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tenantID, _ := plantTenant(t, ctx, admin, "scope-race")
+			mine := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+			elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+			manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+			joinDepot(t, ctx, admin, tenantID, manager, mine)
+			driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+			horse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mine)
+			trailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &mine)
 
-	require.Equal(t, http.StatusOK,
-		post(t, h, "/api/trips/"+awayTrip.String()+"/end", tenantID.String(), controller.String(), ``).Code,
-		"the control: a controller ends the same trip")
+			move, err := admin.Begin(ctx)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = move.Rollback(context.Background()) })
+			_, err = move.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1`, horse, elsewhere)
+			require.NoError(t, err)
+
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				done <- post(t, h, tt.path, tenantID.String(), manager.String(), tt.body(horse, trailer, driver))
+			}()
+			awaitWaiterOn(t, ctx, admin, move)
+			require.NoError(t, move.Commit(ctx))
+
+			rec := <-done
+			require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+			require.Equal(t, "no such unit in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
+			var rows int
+			require.NoError(t, admin.QueryRow(ctx,
+				`SELECT count(*) FROM `+tt.table+` WHERE tenant_id = $1`, tenantID).Scan(&rows))
+			require.Zero(t, rows)
+		})
+	}
 }
 
 func TestDriversListsCapturersAndTheirTrips(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, _ := plantRigUnits(t, ctx, admin, "trip-drivers")
+	tenantID, horse, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-drivers")
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	homeDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	otherDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	homeDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	otherDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, homeDepot)
 	onTrip := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	joinDepot(t, ctx, admin, tenantID, onTrip, otherDepot)
@@ -363,7 +449,7 @@ func keys(m map[string]*tripUnitBody) []string {
 func TestUnitTripCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	_, horseA, _ := plantRigUnits(t, ctx, admin, "trip-xten-a")
+	_, horseA, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-xten-a")
 	tenantB, _ := plantTenant(t, ctx, admin, "trip-xten-b")
 	controllerB := plantUser(t, ctx, admin, tenantB, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -373,130 +459,142 @@ func TestUnitTripCrossTenantIsInvisible(t *testing.T) {
 	require.Equal(t, "no such unit in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
 }
 
+const (
+	endOfYesterday  = `(app.tenant_today(t.timezone)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'`
+	thisMorning     = `(app.tenant_today(t.timezone)::timestamp + interval '6 hours') AT TIME ZONE t.timezone`
+	endOfToday      = `((app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'`
+	startOfTomorrow = `(app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone`
+)
+
+func plantTaskDue(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, id, unit uuid.UUID, instant string) {
+	t.Helper()
+	_, err := admin.Exec(ctx, `
+		INSERT INTO app.inspection_task (id, tenant_id, vehicle_id, due_at, created_at)
+		SELECT $2, t.id, $3, (`+instant+`), now() - interval '12 hours'
+		  FROM app.tenant t WHERE t.id = $1`, tenantID, id, unit)
+	require.NoError(t, err)
+}
+
+type tripBlockerBody struct {
+	TaskID      string `json:"taskId"`
+	FleetNumber string `json:"fleetNumber"`
+	DueAt       string `json:"dueAt"`
+}
+
+func tripBlockers(t *testing.T, h http.Handler, tenantID, actor, motive uuid.UUID, added ...string) []tripBlockerBody {
+	t.Helper()
+	path := "/api/vehicles/" + motive.String() + "/trip-blockers"
+	if len(added) > 0 {
+		path += "?addTrailers=" + strings.Join(added, ",")
+	}
+	rec := get(t, h, path, tenantID.String(), actor.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var out []tripBlockerBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	return out
+}
+
+func taskIDs(blockers []tripBlockerBody) []string {
+	ids := make([]string, 0, len(blockers))
+	for _, b := range blockers {
+		ids = append(ids, b.TaskID)
+	}
+	return ids
+}
+
 func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-gate-due")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-gate-due")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	horseTask, trailerTask := uuid.New(), uuid.New()
+	plantTaskDue(t, ctx, admin, tenantID, horseTask, horse, endOfYesterday)
+	plantTaskDue(t, ctx, admin, tenantID, trailerTask, trailer, endOfToday)
 
-	plantDue := func(unit uuid.UUID, instant string) uuid.UUID {
-		t.Helper()
-		var id uuid.UUID
-		require.NoError(t, admin.QueryRow(ctx, `
-			INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
-			SELECT t.id, $2, (`+instant+`), now() - interval '12 hours'
-			  FROM app.tenant t WHERE t.id = $1 RETURNING id`, tenantID, unit).Scan(&id))
-		return id
-	}
-	const endOfYesterday = `(app.tenant_today(t.timezone)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'`
-	const endOfToday = `((app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'`
-	const startOfTomorrow = `(app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone`
-	var yesterday string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT (app.tenant_today(timezone) - 1)::text FROM app.tenant WHERE id = $1`, tenantID).Scan(&yesterday))
-
-	horseTask := plantDue(horse, endOfYesterday)
-	rec := post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	ref := decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "TY028", ref.Code)
-	require.Equal(t, "a trip cannot start before its due inspections are done: "+
-		fleetNumberOf(t, ctx, admin, horse)+" due "+yesterday, ref.Message)
-	var n int
-	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.trip WHERE tenant_id = $1`, tenantID).Scan(&n))
-	require.Zero(t, n)
-
-	blockers := func(path string) []struct {
-		TaskID      string `json:"taskId"`
-		FleetNumber string `json:"fleetNumber"`
-		DueAt       string `json:"dueAt"`
-	} {
-		t.Helper()
-		rec := get(t, h, path, tenantID.String(), controller.String())
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		var out []struct {
-			TaskID      string `json:"taskId"`
-			FleetNumber string `json:"fleetNumber"`
-			DueAt       string `json:"dueAt"`
-		}
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
-		return out
-	}
-	path := "/api/vehicles/" + horse.String() + "/trip-blockers"
-	got := blockers(path)
-	require.Len(t, got, 1)
-	require.Equal(t, horseTask.String(), got[0].TaskID)
-	require.Equal(t, fleetNumberOf(t, ctx, admin, horse), got[0].FleetNumber)
-	require.NotEmpty(t, got[0].DueAt)
-	trailerTask := plantDue(trailer, endOfToday)
-	got = blockers(path + "?addTrailers=" + trailer.String())
-	require.Len(t, got, 2)
-	require.Equal(t, horseTask.String(), got[0].TaskID, "the motive first, in walk order")
-	require.Equal(t, trailerTask.String(), got[1].TaskID)
-
-	_, err := admin.Exec(ctx,
-		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'due_inspection_blocks_trip', 'false'::jsonb, '-infinity')`, tenantID)
-	require.NoError(t, err)
-	require.Empty(t, blockers(path+"?addTrailers="+trailer.String()))
-	rec = post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-
-	other := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
-	plantDue(other, startOfTomorrow)
-	_, err = admin.Exec(ctx,
-		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'due_inspection_blocks_trip', 'true'::jsonb, now())`, tenantID)
-	require.NoError(t, err)
-	otherPath := "/api/vehicles/" + other.String() + "/trip-blockers"
-	require.Empty(t, blockers(otherPath))
-	second := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	rec = post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(other, second))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-
-	require.Equal(t, http.StatusForbidden, get(t, h, path, tenantID.String(), driver.String()).Code)
+	t.Run("the refusal names the unit and the day", func(t *testing.T) {
+		var yesterday string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT (app.tenant_today(timezone) - 1)::text FROM app.tenant WHERE id = $1`, tenantID).Scan(&yesterday))
+		rec := post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
+		require.Equal(t, "TY028", ref.Code)
+		require.Equal(t, "a trip cannot start before its due inspections are done: "+
+			fleetNumberOf(t, ctx, admin, horse)+" due "+yesterday, ref.Message)
+		var n int
+		require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.trip WHERE tenant_id = $1`, tenantID).Scan(&n))
+		require.Zero(t, n)
+	})
+	t.Run("the list names the truck's own task", func(t *testing.T) {
+		got := tripBlockers(t, h, tenantID, controller, horse)
+		require.Len(t, got, 1)
+		require.Equal(t, horseTask.String(), got[0].TaskID)
+		require.Equal(t, fleetNumberOf(t, ctx, admin, horse), got[0].FleetNumber)
+		require.NotEmpty(t, got[0].DueAt)
+	})
+	t.Run("an added trailer's task follows the truck's", func(t *testing.T) {
+		require.Equal(t, []string{horseTask.String(), trailerTask.String()},
+			taskIDs(tripBlockers(t, h, tenantID, controller, horse, trailer.String())))
+	})
+	t.Run("a driver may not read the list", func(t *testing.T) {
+		require.Equal(t, http.StatusForbidden,
+			get(t, h, "/api/vehicles/"+horse.String()+"/trip-blockers", tenantID.String(), driver.String()).Code)
+	})
 }
 
-func TestTripBlockersReadInOneOrder(t *testing.T) {
+func TestADueInspectionBlocksNoTripWhileTheSettingIsOff(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-gate-order")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-gate-off")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	plantTaskDue(t, ctx, admin, tenantID, uuid.New(), horse, endOfYesterday)
+	plantTaskDue(t, ctx, admin, tenantID, uuid.New(), trailer, endOfToday)
+	require.Len(t, tripBlockers(t, h, tenantID, controller, horse, trailer.String()), 2, "the control: both block while it is on")
+
+	plantSettings(t, ctx, admin, tenantID, map[string]string{"due_inspection_blocks_trip": "false"})
+	require.Empty(t, tripBlockers(t, h, tenantID, controller, horse, trailer.String()))
+	rec := post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+}
+
+func TestAnInspectionDueTomorrowBlocksNoTrip(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, horse, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-gate-tomorrow")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	plantSettings(t, ctx, admin, tenantID, map[string]string{"due_inspection_blocks_trip": "true"})
+	plantTaskDue(t, ctx, admin, tenantID, uuid.New(), horse, startOfTomorrow)
+
+	require.Empty(t, tripBlockers(t, h, tenantID, controller, horse))
+	rec := post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+}
+
+func TestTripBlockersReadByWalkOrderThenDueTimeThenTask(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-gate-order")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	plantOpenRig(t, ctx, admin, tenantID, horse, trailer)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
 	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
-	plant := func(id, unit uuid.UUID, instant string) {
-		t.Helper()
-		_, err := admin.Exec(ctx, `
-			INSERT INTO app.inspection_task (id, tenant_id, vehicle_id, due_at, created_at)
-			SELECT $3, t.id, $2, (`+instant+`), now() - interval '12 hours'
-			  FROM app.tenant t WHERE t.id = $1`, tenantID, unit, id)
-		require.NoError(t, err)
-	}
-	const morning = `(app.tenant_today(t.timezone)::timestamp + interval '6 hours') AT TIME ZONE t.timezone`
-	const endOfToday = `((app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'`
-	plant(ids[1], horse, morning)
-	plant(ids[0], horse, endOfToday)
-	plant(ids[2], horse, endOfToday)
+	plantTaskDue(t, ctx, admin, tenantID, ids[1], horse, thisMorning)
+	plantTaskDue(t, ctx, admin, tenantID, ids[0], horse, endOfToday)
+	plantTaskDue(t, ctx, admin, tenantID, ids[2], horse, endOfToday)
 	trailerTask := uuid.New()
-	plant(trailerTask, trailer, endOfToday)
+	plantTaskDue(t, ctx, admin, tenantID, trailerTask, trailer, endOfToday)
 
-	path := fmt.Sprintf("/api/vehicles/%s/trip-blockers?addTrailers=%s,%s,%s", horse, trailer, horse, trailer)
-	rec := get(t, h, path, tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var got []struct {
-		TaskID string `json:"taskId"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-	order := make([]string, 0, len(got))
-	for _, b := range got {
-		order = append(order, b.TaskID)
-	}
-	require.Equal(t, []string{ids[1].String(), ids[0].String(), ids[2].String(), trailerTask.String()}, order)
+	repeated := []string{trailer.String(), horse.String(), trailer.String()}
+	require.Equal(t, []string{ids[1].String(), ids[0].String(), ids[2].String(), trailerTask.String()},
+		taskIDs(tripBlockers(t, h, tenantID, controller, horse, repeated...)), "however often a unit is named")
 }
 
 func TestTripBlockersStayInScope(t *testing.T) {
@@ -506,8 +604,8 @@ func TestTripBlockersStayInScope(t *testing.T) {
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	awayDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	awayDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
 	mine := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mineDepot)
 	away := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &awayDepot)
@@ -516,44 +614,20 @@ func TestTripBlockersStayInScope(t *testing.T) {
 	plantOpenRig(t, ctx, admin, tenantID, away, towed)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	plantDue := func(unit uuid.UUID) string {
-		t.Helper()
-		var id uuid.UUID
-		require.NoError(t, admin.QueryRow(ctx, `
-			INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
-			SELECT t.id, $2, (app.tenant_today(t.timezone)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond',
-			       now() - interval '12 hours'
-			  FROM app.tenant t WHERE t.id = $1 RETURNING id`, tenantID, unit).Scan(&id))
-		return id.String()
+	awayTask, towedTask, freeTask := uuid.New(), uuid.New(), uuid.New()
+	for task, unit := range map[uuid.UUID]uuid.UUID{awayTask: away, towedTask: towed, freeTask: free} {
+		plantTaskDue(t, ctx, admin, tenantID, task, unit, endOfYesterday)
 	}
-	awayTask, towedTask, freeTask := plantDue(away), plantDue(towed), plantDue(free)
 	var yesterday string
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT (app.tenant_today(timezone) - 1)::text FROM app.tenant WHERE id = $1`, tenantID).Scan(&yesterday))
 
-	read := func(actor, motive uuid.UUID, added ...uuid.UUID) []string {
-		t.Helper()
-		path := "/api/vehicles/" + motive.String() + "/trip-blockers"
-		if len(added) > 0 {
-			path += "?addTrailers=" + added[0].String()
-		}
-		rec := get(t, h, path, tenantID.String(), actor.String())
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		var got []struct {
-			TaskID string `json:"taskId"`
-		}
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-		ids := make([]string, 0, len(got))
-		for _, b := range got {
-			ids = append(ids, b.TaskID)
-		}
-		return ids
-	}
-	require.Equal(t, []string{awayTask, towedTask}, read(controller, away), "the control")
+	require.Equal(t, []string{awayTask.String(), towedTask.String()},
+		taskIDs(tripBlockers(t, h, tenantID, controller, away)), "the control")
 	for name, actor := range map[string]uuid.UUID{"manager": manager, "controller": controller} {
-		require.Empty(t, read(actor, mine, away), "%s naming another depot's horse", name)
-		require.Empty(t, read(actor, mine, towed), "%s naming a trailer another truck tows", name)
-		require.Equal(t, []string{freeTask}, read(actor, mine, free),
+		require.Empty(t, tripBlockers(t, h, tenantID, actor, mine, away.String()), "%s naming another depot's horse", name)
+		require.Empty(t, tripBlockers(t, h, tenantID, actor, mine, towed.String()), "%s naming a trailer another truck tows", name)
+		require.Equal(t, []string{freeTask.String()}, taskIDs(tripBlockers(t, h, tenantID, actor, mine, free.String())),
 			"%s naming a free trailer elsewhere, judged through the motive", name)
 	}
 

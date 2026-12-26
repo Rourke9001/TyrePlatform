@@ -72,7 +72,7 @@ export function CaptureRoute() {
   return <CaptureFlow key={vehicleId} vehicleId={vehicleId} taskId={params.get("taskId")} />;
 }
 
-export function UnitRoute() {
+function UnitRoute() {
   const { unitId } = useParams();
   if (!unitId) return <NotFound />;
   return <UnitDetail unitId={unitId} />;

@@ -10,11 +10,11 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import type { Unit } from "../../api/units";
 import {
-  me,
   openFitment,
   requestedUrl,
   respond,
   sentBody,
+  signedInAs,
   testQueryClient,
   unit,
   unitPosition,
@@ -125,9 +125,7 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
   return {
     client,
     ...render(
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <RotateForm unit={u} />
         </QueryClientProvider>
@@ -209,6 +207,26 @@ describe("rotating tyres across the units of a rig", () => {
       ],
       odometer: 220000,
     });
+  });
+
+  it("refuses a tread the server would round, at the field of the position it is for", async () => {
+    const user = userEvent.setup();
+    renderForm({ hasOdometer: false });
+
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS1" }), "p2");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS2" }), "p1");
+    await user.type(screen.getByRole("textbox", { name: "Tread for POS1" }), "11.0");
+    const misshapen = screen.getByRole("textbox", { name: "Tread for POS2" });
+    await user.type(misshapen, "12.55");
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+
+    expect(misshapen).toBeInvalid();
+    expect(misshapen).toHaveAccessibleDescription(/depth in millimetres/);
+    expect(misshapen).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Tread for POS1" })).toBeValid();
+    expect(rotationCalls()).toEqual([]);
   });
 
   it("names no destination unit, and offers no unit column, outside an open rig", async () => {

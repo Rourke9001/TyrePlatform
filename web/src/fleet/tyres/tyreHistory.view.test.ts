@@ -1,20 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import { moneyText, type Money } from "../../api/money";
-import type { TyreHistoryEntry, TyreHistoryRecord } from "../../api/tyres";
-import { tyreHistoryEntry, tyreHistoryRecord } from "../../test/fixtures";
+import type { TyreHistoryRecord } from "../../api/tyres";
+import {
+  tyreHistoryEntry,
+  tyreHistoryRecord,
+  type HistoryEntryOverrides,
+} from "../../test/fixtures";
 import { historyItems, tyreSummary, type HistoryFormat } from "./tyreHistory.view";
 
 const f: HistoryFormat = {
   day: (s) => "day:" + s,
   instant: (s) => "at:" + s,
   money: (value, visible) => moneyText(value, visible, "ZAR"),
-  units: { distance: "km", pressure: "kPa", distanceWord: "kilometres" },
+  units: { distance: "km", pressure: "kPa", distanceLongName: "kilometres" },
 };
 
-type EntryOverrides = Partial<TyreHistoryEntry> & { kind: string };
-
-function itemFor(o: EntryOverrides, record: Partial<TyreHistoryRecord> = {}) {
+function itemFor(o: HistoryEntryOverrides, record: Partial<TyreHistoryRecord> = {}) {
   const items = historyItems(
     tyreHistoryRecord({ ...record, entries: [tyreHistoryEntry({ entryId: "e1", ...o })] }),
     f,
@@ -23,7 +25,7 @@ function itemFor(o: EntryOverrides, record: Partial<TyreHistoryRecord> = {}) {
   return items[0];
 }
 
-function factsFor(o: EntryOverrides, record: Partial<TyreHistoryRecord> = {}): string[] {
+function factsFor(o: HistoryEntryOverrides, record: Partial<TyreHistoryRecord> = {}): string[] {
   return itemFor(o, record).facts;
 }
 
@@ -126,7 +128,7 @@ describe("historyItems", () => {
   });
 
   it("5. a removal on a trailer says its distance is unavailable, in the tenant's words for the reason", () => {
-    const removal = {
+    const removal: HistoryEntryOverrides<"REMOVED"> = {
       kind: "REMOVED",
       fleetNumber: "LINK6",
       positionCode: "3",
@@ -209,18 +211,18 @@ describe("historyItems", () => {
     ).toStrictEqual(["To Retreader X"]);
   });
 
-  const retreadReturn = {
+  const retreadReturn: HistoryEntryOverrides<"RETREAD_RETURNED"> = {
     kind: "RETREAD_RETURNED",
     depotName: "Retreader X",
     reportReference: "RPT-9",
     previousPatternName: "Pattern A",
     patternName: "Pattern B",
-    retreadCost: "2450.00",
-    casingValue: "1200.00",
+    retreadCost: "2450.00" as Money,
+    casingValue: "1200.00" as Money,
     treadMm: 14,
     turnaroundDays: 14,
     retreadCount: 2,
-  } as EntryOverrides;
+  };
 
   it("8. a retread return names both patterns, its cost and casing, the new tread and its count", () => {
     expect(factsFor(retreadReturn)).toStrictEqual([
@@ -250,14 +252,14 @@ describe("historyItems", () => {
     expect(facts).toContain("Casing: Hidden");
   });
 
-  const rejected = {
+  const rejected: HistoryEntryOverrides<"SCRAPPED"> = {
     kind: "SCRAPPED",
     casingRejected: true,
     depotName: "Retreader X",
     reportReference: "RPT-R",
-    casingValue: "0.00",
+    casingValue: "0.00" as Money,
     reason: "casing rejected by retreader",
-  } as EntryOverrides;
+  };
 
   it("9a. a rejected casing shows the rejection with its zero", () => {
     expect(factsFor(rejected)).toStrictEqual([
@@ -285,12 +287,12 @@ describe("historyItems", () => {
   });
 
   it("11. a kind with no word keeps its code in the title and shows its reason", () => {
-    const item = itemFor({ kind: "XYZ", reason: "r" });
+    const item = itemFor({ kind: "XYZ" as "LOST", reason: "r" });
     expect(item.title).toBe("Other event (XYZ)");
     expect(item.facts).toStrictEqual(["Reason: r"]);
   });
 
-  const reading = {
+  const reading: HistoryEntryOverrides<"READING"> = {
     kind: "READING",
     fleetNumber: "T87-H",
     positionCode: "1",
@@ -304,7 +306,7 @@ describe("historyItems", () => {
     damageType: "cut",
     wearPattern: "shoulder",
     note: "check",
-  } as EntryOverrides;
+  };
 
   it("12. a reading shows the governing depth beside its measurements, the pressure and its basis", () => {
     const item = itemFor(reading);
@@ -338,7 +340,7 @@ describe("historyItems", () => {
   });
 
   it("12d. a voided reading says who voided it, when and why, in the warn tone", () => {
-    const voided = {
+    const voided: HistoryEntryOverrides<"READING"> = {
       ...reading,
       inspectionState: "VOIDED",
       voidReason: "wrong unit",

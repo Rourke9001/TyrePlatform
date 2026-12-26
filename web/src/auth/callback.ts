@@ -1,13 +1,13 @@
 import {
-  OTHER_DRIVER_KEY,
   bearerMode,
   forgetTenant,
+  markOtherDriver,
   recordObtained,
   rememberSubject,
 } from "../api/token";
 import { bounded } from "../api/deadline";
-import { flushOutbox, heldStamps } from "../capture/outbox";
-import { completeSignIn, discardUser, signOut, type SignedIn } from "./oidc";
+import { flushOutbox, heldDriverSubjectsOrNone } from "../capture/outbox";
+import { completeSignIn, discardUserIfHolding, signOut, type SignedIn } from "./oidc";
 
 let didNotFinish = false;
 
@@ -36,24 +36,8 @@ function othersHeld(stamps: string[], subject: string): boolean {
 }
 
 async function undoSignIn(): Promise<void> {
-  try {
-    window.sessionStorage.setItem(OTHER_DRIVER_KEY, "1");
-  } catch {
-    // The sign-in screen shows its neutral line instead.
-  }
-  try {
-    await signOut();
-  } catch {
-    // Local state is already cleared.
-  }
-}
-
-async function discardLate(late: SignedIn): Promise<void> {
-  try {
-    await discardUser(late.accessToken);
-  } catch {
-    // A user left in storage serves no call unless it is the last-known subject.
-  }
+  markOtherDriver();
+  await signOut();
 }
 
 export type RedirectOutcome = "none" | "signed-in" | "failed" | "undone";
@@ -62,15 +46,18 @@ export async function completeRedirect(): Promise<RedirectOutcome> {
   const url = new URL(window.location.href);
   if (!bearerMode() || !isRedirectCallback(url)) return "none";
 
-  const stamps = await heldStamps();
+  const stamps = await heldDriverSubjectsOrNone();
 
-  const exchange = Promise.resolve(url.href).then(completeSignIn);
+  const exchange = completeSignIn(url.href);
   let signedIn: SignedIn;
   try {
     signedIn = await bounded(exchange, "sign-in callback");
   } catch {
     didNotFinish = true;
-    exchange.then(discardLate, () => undefined);
+    exchange.then(
+      (late) => discardUserIfHolding(late.accessToken),
+      () => undefined,
+    );
     return "failed";
   } finally {
     window.history.replaceState(null, "", "/");
@@ -85,11 +72,7 @@ export async function completeRedirect(): Promise<RedirectOutcome> {
     forgetTenant();
     rememberSubject(signedIn.subject);
   } catch {
-    try {
-      await discardUser(signedIn.accessToken);
-    } catch {
-      // A user left in storage serves no call unless it is the last-known subject.
-    }
+    await discardUserIfHolding(signedIn.accessToken);
     didNotFinish = true;
     return "failed";
   }

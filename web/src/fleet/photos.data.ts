@@ -6,7 +6,7 @@ import { fetchPhoto } from "../api/photos";
 const photoKey = (id: string) => ["photo", id] as const;
 
 export interface PhotoSources {
-  sources: ReadonlyMap<string, string>;
+  urlByPhotoId: ReadonlyMap<string, string>;
   loading: number;
   failed: number;
   retry: () => void;
@@ -54,7 +54,7 @@ export function usePhotoSources(ids: readonly string[], enabled: boolean): Photo
     },
     [idKey, blobs],
   );
-  const sources = useSyncExternalStore(
+  const urlByPhotoId = useSyncExternalStore(
     subscribe,
     () => held.current,
     () => NONE,
@@ -62,7 +62,7 @@ export function usePhotoSources(ids: readonly string[], enabled: boolean): Photo
 
   const failedIds = failedAt.map((i) => ids[i]);
   return {
-    sources,
+    urlByPhotoId,
     loading,
     failed: failedIds.length,
     retry: () => {

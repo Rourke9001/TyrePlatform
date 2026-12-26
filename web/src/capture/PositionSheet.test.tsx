@@ -6,11 +6,12 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { CaptureContext, CapturePosition } from "./captureContext";
 import type { DraftPosition } from "./draft";
 import { cellKey } from "./draft";
+import { PRESSURE_FINISH_DELAY_MS } from "./keypadHolds";
 import type { RigPosition } from "./rig";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { PositionSheet } from "./PositionSheet";
 import { ActorContext } from "../auth/actorContext";
-import { heldPhoto, me, stubObjectUrls } from "../test/fixtures";
+import { heldPhoto, signedInAs, stubObjectUrls } from "../test/fixtures";
 import * as queue from "./photoQueue";
 
 const position: CapturePosition = {
@@ -43,14 +44,12 @@ const ctx: CaptureContext = {
   unitKind: "HORSE",
   lastOdometerKm: null,
   lastOdometerAt: null,
-  averageDailyKm: null,
   positions: [position],
   combination: null,
   config: {
     treadReadingCount: 3,
     treadGranularityMm: 1.0,
     widthSpreadWarnMm: 4,
-    odometerMaxDailyKm: 1600,
     wearRateAlertMultiple: 3,
     removalThresholdMm: 4,
     captureSpares: true,
@@ -61,8 +60,8 @@ const ctx: CaptureContext = {
 const rig: RigPosition = {
   position,
   key: cellKey(ctx.vehicleId, position.id),
-  context: ctx,
-  displayNumber: 1,
+  unit: ctx,
+  rigNumber: 1,
 };
 
 function props(overrides: {
@@ -88,13 +87,14 @@ const acknowledged: DraftPosition = {
   treads: [3, 3, 4],
   pressureKpa: 800,
   pressureTemperature: "UNKNOWN",
-  damageFlag: false,
   damageType: null,
   tyreDiffers: false,
   note: null,
   seconds: 6,
   warnings: [{ code: "FR-INS-036", enteredValue: "3", response: "ACKNOWLEDGED" }],
 };
+
+const PAST_PRESSURE_FINISH_MS = PRESSURE_FINISH_DELAY_MS + 150;
 
 async function advance(ms: number) {
   await act(async () => {
@@ -140,7 +140,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, 1 3 then half reads 13.5", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "1" }));
@@ -153,7 +153,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half straight after the keypad moves on lands on the cell it left", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
@@ -173,7 +173,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half inside the hold gives 13.5 and one advance", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
@@ -194,9 +194,9 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, context: halves }}
+        rig={{ ...rig, unit: halves }}
         ctx={halves}
-        initial={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
+        savedEntry={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
       />,
     );
 
@@ -219,9 +219,9 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, context: halves }}
+        rig={{ ...rig, unit: halves }}
         ctx={halves}
-        initial={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
+        savedEntry={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
       />,
     );
 
@@ -245,9 +245,9 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, context: halves }}
+        rig={{ ...rig, unit: halves }}
         ctx={halves}
-        initial={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
+        savedEntry={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
       />,
     );
 
@@ -265,9 +265,7 @@ describe("PositionSheet", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onChange = vi.fn<(p: DraftPosition) => void>();
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(
-      <PositionSheet {...props({ onChange })} rig={{ ...rig, context: halves }} ctx={halves} />,
-    );
+    render(<PositionSheet {...props({ onChange })} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
@@ -280,7 +278,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half at 35 inside the hold leaves 35 and advances once", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "3" }));
     await user.click(screen.getByRole("button", { name: "5" }));
@@ -296,7 +294,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half after the go key reaches back and nothing skips", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "3" }));
     await user.click(screen.getByRole("button", { name: /next ›/i }));
@@ -347,7 +345,7 @@ describe("PositionSheet", () => {
     await enter(user, ["9", "9", "9"], "800");
 
     expect(onDone).not.toHaveBeenCalled();
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
 
     expect(onDone).toHaveBeenCalledOnce();
     expect(onDone.mock.calls[0][0].pressureKpa).toBe(800);
@@ -360,7 +358,7 @@ describe("PositionSheet", () => {
     render(<PositionSheet {...props({ onDone })} />);
     await enter(user, ["9", "9", "9"], "800");
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    await advance(600);
+    await advance(PAST_PRESSURE_FINISH_MS);
 
     expect(onDone).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Pressure")).toHaveTextContent("–");
@@ -382,14 +380,13 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({ onDone })}
-        initial={{
+        savedEntry={{
           positionId: "p1",
           vehicleId: "v1",
           tyreId: null,
           treads: [13, 13, 14],
           pressureKpa: 800,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -462,7 +459,7 @@ describe("PositionSheet", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onChange = vi.fn<(p: DraftPosition) => void>();
     const onClose = vi.fn();
-    render(<PositionSheet {...props({ onChange, onClose })} initial={acknowledged} />);
+    render(<PositionSheet {...props({ onChange, onClose })} savedEntry={acknowledged} />);
 
     await user.click(screen.getByRole("button", { name: "Close" }));
 
@@ -470,26 +467,43 @@ describe("PositionSheet", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("keeps the recorded response when a driver taps a field and changes nothing", async () => {
+  it("saves nothing when a driver taps a field and changes nothing", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onChange = vi.fn<(p: DraftPosition) => void>();
-    render(<PositionSheet {...props({ onChange })} initial={acknowledged} />);
+    render(<PositionSheet {...props({ onChange })} savedEntry={acknowledged} />);
 
     await user.click(screen.getByLabelText("Tread reading 1 of 3"));
     await advance(250);
     await user.click(screen.getByRole("button", { name: "Close" }));
 
-    for (const call of onChange.mock.calls) {
-      expect(call[0].warnings).toEqual([
-        { code: "FR-INS-036", enteredValue: "3", response: "ACKNOWLEDGED" },
-      ]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("saves each digit once, with the warnings of the entry it completes", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onChange = vi.fn<(p: DraftPosition) => void>();
+    render(<PositionSheet {...props({ onChange })} />);
+    for (const digit of ["3", "9", "9"]) {
+      await user.click(screen.getByRole("button", { name: digit }));
+      await user.click(screen.getByRole("button", { name: /next ›/i }));
     }
+
+    expect(onChange.mock.calls.map(([p]) => p.treads)).toEqual([
+      [3, null, null],
+      [3, 9, null],
+      [3, 9, 9],
+    ]);
+    expect(onChange.mock.calls.map(([p]) => p.warnings.map((w) => w.code))).toEqual([
+      [],
+      [],
+      ["FR-INS-036", "FR-INS-041"],
+    ]);
   });
 
   it("records an unanswered warning when a reopened position is edited and closed", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onChange = vi.fn<(p: DraftPosition) => void>();
-    render(<PositionSheet {...props({ onChange })} initial={acknowledged} />);
+    render(<PositionSheet {...props({ onChange })} savedEntry={acknowledged} />);
 
     await user.click(screen.getByLabelText("Tread reading 1 of 3"));
     await user.click(screen.getByRole("button", { name: "4" }));
@@ -520,30 +534,29 @@ describe("PositionSheet", () => {
   });
 
   it("bands against the clock the sheet opened with, not the clock at entry", async () => {
-    vi.setSystemTime(new Date("2026-08-27T06:00:00Z"));
+    const lastRead = "2026-07-28T06:00:00Z";
+    const openedAMonthLater = new Date("2026-08-27T06:00:00Z");
+    const typedThreeMonthsLater = new Date("2026-10-26T06:00:00Z");
+    vi.setSystemTime(openedAMonthLater);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onDone = vi.fn<(p: DraftPosition) => void>();
-    const wearing = {
-      ...position,
-      previousGoverningMm: 14,
-      previousReadingAt: "2026-07-28T06:00:00Z",
-    };
-    const wearingCtx: CaptureContext = {
+    const lastReadAt14Mm = { ...position, previousGoverningMm: 14, previousReadingAt: lastRead };
+    const slowWearingFleet: CaptureContext = {
       ...ctx,
-      positions: [wearing],
+      positions: [lastReadAt14Mm],
       cohortWearRateMmPerMonth: { "STEER:FIXED": 0.8 },
     };
     render(
       <PositionSheet
         {...props({ onDone })}
-        rig={{ ...rig, position: wearing, context: wearingCtx }}
-        ctx={wearingCtx}
+        rig={{ ...rig, position: lastReadAt14Mm, unit: slowWearingFleet }}
+        ctx={slowWearingFleet}
       />,
     );
 
-    vi.setSystemTime(new Date("2026-10-26T06:00:00Z"));
+    vi.setSystemTime(typedThreeMonthsLater);
     await enter(user, ["9", "9", "9"], "800");
-    await advance(600);
+    await advance(PAST_PRESSURE_FINISH_MS);
 
     expect(screen.getByRole("alert")).toHaveTextContent(/wearing far faster/i);
     expect(onDone).not.toHaveBeenCalled();
@@ -551,7 +564,7 @@ describe("PositionSheet", () => {
 
   it("names a spare's sheet for the unit that owns it", () => {
     const spare = { ...position, isSpare: true };
-    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, displayNumber: null }} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, rigNumber: null }} />);
     expect(screen.getByRole("region", { name: "Spare, BAC039SP" })).toBeInTheDocument();
   });
 
@@ -562,9 +575,7 @@ describe("PositionSheet", () => {
     expect(screen.getByText("BAC039SP · steer · axle 1, right")).toBeInTheDocument();
 
     const spare = { ...position, isSpare: true, axleClass: "SPARE", axleNumber: null, side: null };
-    rerender(
-      <PositionSheet {...props({})} rig={{ ...rig, position: spare, displayNumber: null }} />,
-    );
+    rerender(<PositionSheet {...props({})} rig={{ ...rig, position: spare, rigNumber: null }} />);
     expect(screen.getByText("BAC039SP · spare")).toBeInTheDocument();
   });
 
@@ -589,14 +600,13 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        initial={{
+        savedEntry={{
           positionId: "p1",
           vehicleId: "v1",
           tyreId: null,
           treads: [13, 13, 14],
           pressureKpa: 800,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -634,14 +644,13 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        initial={{
+        savedEntry={{
           positionId: "p1",
           vehicleId: "v1",
           tyreId: null,
           treads: [12, 13, null],
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -658,14 +667,13 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        initial={{
+        savedEntry={{
           positionId: "p1",
           vehicleId: "v1",
           tyreId: null,
           treads: [12, 13, 14],
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -681,14 +689,13 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        initial={{
+        savedEntry={{
           positionId: "p1",
           vehicleId: "v1",
           tyreId: null,
           treads: [12, 13, 14],
           pressureKpa: 800,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -707,7 +714,7 @@ describe("PositionSheet", () => {
     const { container } = render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), displayNumber: null }}
+        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), rigNumber: null }}
         onAbsent={onAbsent}
       />,
     );
@@ -729,7 +736,7 @@ describe("PositionSheet", () => {
     const { container } = render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), displayNumber: null }}
+        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), rigNumber: null }}
         absent
         onAbsent={onAbsent}
       />,
@@ -745,7 +752,7 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), displayNumber: null }}
+        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), rigNumber: null }}
         absent
         onAbsent={vi.fn()}
       />,
@@ -771,7 +778,7 @@ describe("PositionSheet", () => {
 
   it("shows no glyph on a spare", () => {
     const spare = { ...position, isSpare: true, axleClass: "SPARE", axleNumber: null, side: null };
-    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, displayNumber: null }} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, rigNumber: null }} />);
     expect(screen.queryByRole("img")).toBeNull();
   });
 });
@@ -779,7 +786,7 @@ describe("PositionSheet", () => {
 describe("the pressure field's unit", () => {
   it("shows the tenant's pressure unit beside the field", () => {
     render(
-      <ActorContext.Provider value={{ actor: me({ pressureUnit: "XKPA" }), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ pressureUnit: "XKPA" })}>
         <PositionSheet {...props({})} />
       </ActorContext.Provider>,
     );
@@ -899,7 +906,7 @@ describe("Next on an empty box (TYRE-491)", () => {
   it("at 0.5 mm a half after the auto-advance and a stayed Next reaches back", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
     await advance(250);
@@ -922,7 +929,7 @@ describe("Next on an empty box (TYRE-491)", () => {
     render(<PositionSheet {...props({ onDone })} />);
 
     await enter(user, ["9", "9", "9"], "800");
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
 
     expect(onDone).toHaveBeenCalledOnce();
     expect(document.querySelector("[data-needs]")).toBeNull();
@@ -958,16 +965,16 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
       onChange?: (p: DraftPosition) => void;
       onDone?: (p: DraftPosition) => void;
       onClose?: () => void;
-      initial?: DraftPosition;
+      savedEntry?: DraftPosition;
       pos?: CapturePosition;
     } = {},
   ) {
     const pos = over.pos ?? fitted;
     return (
       <PositionSheet
-        rig={{ position: pos, key: cellKey(c.vehicleId, pos.id), context: c, displayNumber: 1 }}
+        rig={{ position: pos, key: cellKey(c.vehicleId, pos.id), unit: c, rigNumber: 1 }}
         ctx={c}
-        initial={over.initial}
+        savedEntry={over.savedEntry}
         onChange={over.onChange ?? vi.fn()}
         onDone={over.onDone ?? vi.fn()}
         onClose={over.onClose ?? vi.fn()}
@@ -1002,7 +1009,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     const onDone = vi.fn<(p: DraftPosition) => void>();
     render(sheet(sheetCtx(), { onDone }));
     await enter(user, ["9", "9", "9"], "800");
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
     expect(onDone).toHaveBeenCalledOnce();
     expect(onDone.mock.calls[0][0]).toMatchObject({ damageType: null, tyreDiffers: false });
   });
@@ -1033,7 +1040,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     render(sheet(sheetCtx(), { onChange, onDone }));
     await user.click(screen.getByRole("button", { name: "Damage" }));
     await user.click(screen.getByRole("radio", { name: "Cut" }));
-    expect(onChange.mock.lastCall?.[0]).toMatchObject({ damageType: "Cut", damageFlag: true });
+    expect(onChange.mock.lastCall?.[0]).toMatchObject({ damageType: "Cut" });
     expect(screen.getByRole("button", { name: "Damage: Cut" })).toBeInTheDocument();
     const calls = onChange.mock.calls.length;
     await user.type(screen.getByRole("textbox", { name: "Note (optional)" }), "deep");
@@ -1042,13 +1049,12 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     await user.click(screen.getByRole("radio", { name: "Cut" }));
     expect(onChange.mock.lastCall?.[0]).toMatchObject({
       damageType: null,
-      damageFlag: false,
       note: null,
     });
     expect(screen.queryByRole("textbox", { name: "Note (optional)" })).toBeNull();
 
     await enter(user, ["9", "9", "9"], "800");
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
     expect(onDone).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /done ›/i }));
     expect(onDone).toHaveBeenCalledOnce();
@@ -1085,8 +1091,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expect(add).toHaveBeenCalledWith(
       "insp-1",
       file,
-      "v1",
-      "p1",
+      { vehicleId: "v1", positionId: "p1" },
       expect.objectContaining({ maxPerPosition: 1 }),
     );
     expect(screen.getByText("On phone")).toBeInTheDocument();
@@ -1102,10 +1107,10 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     if (!input) throw new Error("no camera input");
     fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
     await advance(0);
-    expect(screen.getAllByText("Not enough space for photos")).toHaveLength(2);
-    expect(
-      screen.getByText("Keep reading. The office will ask for this photo later."),
-    ).toBeInTheDocument();
+    const notice = screen.getByText(
+      "Keep reading. The office will ask for this photo later.",
+    ).parentElement!;
+    expect(within(notice).getByText("Not enough space for photos")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "9" }));
     expect(screen.getByLabelText("Tread reading 1 of 3")).toHaveTextContent("9");
   });
@@ -1113,8 +1118,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
   it("5c. says a refusal in a status line that was already there", async () => {
     vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });
     const { container } = render(sheet(sheetCtx()));
-    const line = container.querySelector<HTMLElement>('.cap-tools-status[role="status"]');
-    expect(line).not.toBeNull();
+    const line = screen.getByRole("status");
     expect(line).toBeEmptyDOMElement();
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error("no camera input");
@@ -1129,11 +1133,10 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
       const user = userFor();
       vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
       const { container } = render(sheet(sheetCtx({ photoRequirement })));
-      const line = container.querySelector<HTMLElement>('.cap-tools-status[role="status"]');
-      if (!line) throw new Error("no status line");
+      const line = screen.getByRole("status");
       if (photoRequirement === "mandatory") {
         await enter(user, ["9", "9", "9"], "800");
-        await advance(300);
+        await advance(PAST_PRESSURE_FINISH_MS);
         expect(screen.getByText("Photo needed")).toBeInTheDocument();
       }
       expect(line).toBeEmptyDOMElement();
@@ -1176,7 +1179,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     const onDone = vi.fn<(p: DraftPosition) => void>();
     render(sheet(sheetCtx({ photoRequirement: "on_exception" }), { onDone }));
     await enter(user, ["9", "9", "9"], "800");
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
     expect(onDone).toHaveBeenCalledOnce();
     expect(codes(onDone.mock.calls[0][0])).toEqual([]);
   });
@@ -1188,7 +1191,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     const onDone = vi.fn<(p: DraftPosition) => void>();
     render(sheet(sheetCtx({ photoRequirement: "mandatory" }), { onChange, onDone }));
     await enter(user, ["9", "9", "9"], "800");
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
     expect(onDone).not.toHaveBeenCalled();
     expect(codes(onChange.mock.lastCall?.[0])).toEqual([["FR-INS-039", null]]);
     await user.click(screen.getByRole("button", { name: "Next tyre" }));
@@ -1222,21 +1225,20 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
   });
 
   it("11. shows a reopened tyre's damage and flag as they were saved", () => {
-    const initial: DraftPosition = {
+    const savedEntry: DraftPosition = {
       positionId: "p1",
       vehicleId: "v1",
       tyreId: "t1",
       treads: [9, 9, 9],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: true,
       damageType: "Bulge",
       tyreDiffers: true,
       note: null,
       seconds: 3,
       warnings: [],
     };
-    render(sheet(sheetCtx(), { initial }));
+    render(sheet(sheetCtx(), { savedEntry }));
     expect(screen.getByRole("button", { name: "Damage: Bulge" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Not the tyre I expected" })).toHaveAttribute(
       "aria-pressed",
@@ -1261,7 +1263,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
       const { container } = render(sheet(sheetCtx({ photoRequirement }), { onDone }));
       await enter(user, ["9", "9", "9"], "800");
       await user.click(screen.getByRole("button", { name: "Photo" }));
-      await advance(500);
+      await advance(PAST_PRESSURE_FINISH_MS);
       expect(onDone).not.toHaveBeenCalled();
       expect(screen.queryByText("Photo needed")).toBeNull();
       expect(container.querySelector('input[type="file"]')).not.toBeNull();
@@ -1282,7 +1284,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
       const input = strip.querySelector<HTMLInputElement>('input[type="file"]');
       if (!input) throw new Error("no strip camera input");
       await user.click(another);
-      await advance(500);
+      await advance(PAST_PRESSURE_FINISH_MS);
       expect(onDone).not.toHaveBeenCalled();
       expect(input.isConnected).toBe(true);
     },
@@ -1295,7 +1297,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     render(sheet(sheetCtx({ photoRequirement: "mandatory" }), { onChange, onDone }));
     await enter(user, ["9", "9", "9"], "800");
     await user.click(screen.getByRole("button", { name: "Next: photo ›" }));
-    await advance(500);
+    await advance(PAST_PRESSURE_FINISH_MS);
     expect(codes(onChange.mock.lastCall?.[0])).toEqual([["FR-INS-039", "ACKNOWLEDGED"]]);
     expect(screen.getByText("Photo needed")).toBeInTheDocument();
     expect(onDone).not.toHaveBeenCalled();
@@ -1311,7 +1313,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     if (!input) throw new Error("no camera input");
     fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
     await enter(user, ["9", "9", "9"], "800");
-    await advance(500);
+    await advance(PAST_PRESSURE_FINISH_MS);
     expect(onDone).not.toHaveBeenCalled();
     settle({ ok: false, reason: "undecodable" });
     await advance(0);
@@ -1353,7 +1355,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     if (!camera) throw new Error("no camera input");
     fireEvent.change(camera, { target: { files: [new File(["x"], "b.jpg")] } });
     await enter(user, ["9", "9", "9"], "800");
-    await advance(500);
+    await advance(PAST_PRESSURE_FINISH_MS);
     const done = screen.getByRole("button", { name: /done ›/i });
     expect(done).toBeDisabled();
     settle({ ok: false, reason: "limit" });
@@ -1370,11 +1372,10 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
       () => new Promise((resolve) => (settle = resolve)),
     );
     const { container } = render(sheet(sheetCtx({ photoRequirement: "mandatory" })));
-    const line = container.querySelector<HTMLElement>('.cap-tools-status[role="status"]');
-    if (!line) throw new Error("no status line");
+    const line = screen.getByRole("status");
     expect(line).toBeEmptyDOMElement();
     await enter(user, ["9", "9", "9"], "800");
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error("no camera input");
     fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
@@ -1400,7 +1401,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     const spare = { ...fitted, id: "s1", isSpare: true, axleClass: "SPARE", axleNumber: null };
     const { container } = render(
       <PositionSheet
-        rig={{ position: spare, key: cellKey(c.vehicleId, "s1"), context: c, displayNumber: null }}
+        rig={{ position: spare, key: cellKey(c.vehicleId, "s1"), unit: c, rigNumber: null }}
         ctx={c}
         onChange={vi.fn()}
         onDone={vi.fn()}
@@ -1429,7 +1430,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     const onClose = vi.fn();
     render(sheet(sheetCtx({ photoRequirement: "mandatory" }), { onChange, onClose }));
     await enter(user, ["9", "9", "9"], "800");
-    await advance(300);
+    await advance(PAST_PRESSURE_FINISH_MS);
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(codes(onChange.mock.lastCall?.[0])).toEqual([["FR-INS-039", "ACKNOWLEDGED"]]);
     expect(onClose).toHaveBeenCalledOnce();

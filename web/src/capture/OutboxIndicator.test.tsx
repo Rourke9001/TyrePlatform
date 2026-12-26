@@ -1,37 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ActorContext } from "../auth/actorContext";
 import { savePosition } from "../test/draftStore";
-import { heldPhoto, me } from "../test/fixtures";
+import { heldInspection, heldPhoto, signedInAs, signInFailed } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
-import { clearDraft, db, startDraft } from "./draft";
-import type { OutboxEntry, OutboxState } from "./outbox";
+import { cellKey, clearDraft, db, startDraft } from "./draft";
+import type { OutboxEntry } from "./outbox";
+import * as outboxModule from "./outbox";
+import * as photoModule from "./photoQueue";
 import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY, queueDraft } from "./outbox";
 import { OutboxIndicator } from "./OutboxIndicator";
-import type { SubmitPayload } from "./payload";
 
-function entry(
-  clientUuid: string,
-  state: OutboxState,
-  fleetNumber: string | null = null,
-): OutboxEntry {
-  return {
-    clientUuid,
-    state,
-    payload: { client_uuid: clientUuid, readings: [] } as unknown as SubmitPayload,
-    queuedAt: Date.now(),
-    attempts: 0,
-    nextAttemptAt: Date.now() + 3_600_000,
-    lastStatus: null,
-    lastCode: null,
-    lastError: null,
-    fleetNumber,
-    driverSubject: "oid-driver-1",
-    legacy: false,
-  };
-}
+const THIS_DRIVER = "oid-driver-1";
 
 const outbox = () => db.table<OutboxEntry, string>("outbox");
 const photos = () => db.table("photos");
@@ -45,7 +27,7 @@ beforeEach(async () => {
   await outbox().clear();
   await photos().clear();
   await clearDraft();
-  window.localStorage.setItem("tyre.dev.user-id", "oid-driver-1");
+  window.localStorage.setItem("tyre.dev.user-id", THIS_DRIVER);
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
@@ -53,17 +35,34 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  window.localStorage.clear();
   await outbox().clear();
   await photos().clear();
   await clearDraft();
 });
 
+async function renderAndReadQueues() {
+  const inspections = vi.spyOn(outboxModule, "listOutbox");
+  const summary = vi.spyOn(photoModule, "photoSummary");
+  const view = render(<OutboxIndicator />);
+  await waitFor(() => {
+    expect(inspections).toHaveBeenCalled();
+    expect(summary).toHaveBeenCalled();
+  });
+  await act(async () => {
+    await Promise.all(
+      [...inspections.mock.results, ...summary.mock.results].map(
+        (r) => r.value as Promise<unknown>,
+      ),
+    );
+  });
+  return view;
+}
+
 describe("OutboxIndicator", () => {
   it("renders nothing while the queue is empty", async () => {
-    const { container } = render(<OutboxIndicator />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { container } = await renderAndReadQueues();
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -71,13 +70,22 @@ describe("OutboxIndicator", () => {
     render(<OutboxIndicator />);
     expect(screen.queryByRole("status")).toBeNull();
 
-    await outbox().put(entry("u1", "queued"));
+    await outbox().put(heldInspection("u1"));
 
     expect(await screen.findByText(/1 inspection waiting to send/i)).toBeInTheDocument();
   });
 
+  it("is a region a screen reader can find by name", async () => {
+    await outbox().put(heldInspection("u1"));
+    render(<OutboxIndicator />);
+
+    expect(await screen.findByRole("region", { name: "Saved on this phone" })).toHaveTextContent(
+      "1 inspection waiting to send",
+    );
+  });
+
   it("drops the count again when the queue drains", async () => {
-    await outbox().put(entry("u1", "queued"));
+    await outbox().put(heldInspection("u1"));
     const { container } = render(<OutboxIndicator />);
     await screen.findByText(/1 inspection waiting to send/i);
 
@@ -86,18 +94,18 @@ describe("OutboxIndicator", () => {
     await vi.waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 
-  it("agrees with itself about number in both directions", async () => {
-    await outbox().put(entry("u1", "failed"));
+  it("says 1 inspection needs and 2 inspections need the office", async () => {
+    await outbox().put(heldInspection("u1", { state: "failed" }));
     render(<OutboxIndicator />);
     expect(await screen.findByText(/^1 inspection needs the office$/)).toBeInTheDocument();
 
-    await outbox().put(entry("u2", "failed"));
+    await outbox().put(heldInspection("u2", { state: "failed" }));
     expect(await screen.findByText(/^2 inspections need the office$/)).toBeInTheDocument();
   });
 
   it("separates what is waiting from what needs a person", async () => {
-    await outbox().put(entry("u1", "queued"));
-    await outbox().put(entry("u2", "failed"));
+    await outbox().put(heldInspection("u1"));
+    await outbox().put(heldInspection("u2", { state: "failed" }));
     render(<OutboxIndicator />);
 
     expect(await screen.findByText(/1 inspection waiting to send/i)).toBeInTheDocument();
@@ -105,7 +113,7 @@ describe("OutboxIndicator", () => {
   });
 
   it("says so when an inspection has been waiting over two days", async () => {
-    await outbox().put({ ...entry("u1", "queued"), queuedAt: Date.now() - 49 * 3_600_000 });
+    await outbox().put(heldInspection("u1", { queuedAt: Date.now() - 49 * 3_600_000 }));
     render(<OutboxIndicator />);
 
     expect(await screen.findByText(/waiting over two days/i)).toBeInTheDocument();
@@ -116,13 +124,14 @@ describe("OutboxIndicator", () => {
     [403, "not_provisioned", "Ask your fleet office to set up your account."],
     [503, "auth_unavailable", "Sign-in is unavailable right now. Try again shortly."],
     [500, null, "The server could not take it yet. It will send by itself."],
-  ])("names what holds a %i %s entry after two days", async (status, code, sentence) => {
-    await outbox().put({
-      ...entry("u1", "queued"),
-      queuedAt: Date.now() - 49 * 3_600_000,
-      lastStatus: status,
-      lastCode: code,
-    });
+  ] as const)("names what holds a %i %s entry after two days", async (status, code, sentence) => {
+    await outbox().put(
+      heldInspection("u1", {
+        queuedAt: Date.now() - 49 * 3_600_000,
+        lastStatus: status,
+        lastCode: code,
+      }),
+    );
     render(<OutboxIndicator />);
 
     expect(await screen.findByText(`Waiting over two days. ${sentence}`)).toBeInTheDocument();
@@ -130,12 +139,13 @@ describe("OutboxIndicator", () => {
   });
 
   it("prefixes the clock line for a stale TY021 entry, once", async () => {
-    await outbox().put({
-      ...entry("u1", "queued"),
-      queuedAt: Date.now() - 49 * 3_600_000,
-      lastStatus: 422,
-      lastCode: "TY021",
-    });
+    await outbox().put(
+      heldInspection("u1", {
+        queuedAt: Date.now() - 49 * 3_600_000,
+        lastStatus: 422,
+        lastCode: "TY021",
+      }),
+    );
     render(<OutboxIndicator />);
 
     expect(
@@ -146,7 +156,7 @@ describe("OutboxIndicator", () => {
 
   it("lets the driver hand a refused inspection to the office and drop it", async () => {
     const user = userEvent.setup();
-    await outbox().put(entry("u-failed", "failed"));
+    await outbox().put(heldInspection("u-failed", { state: "failed" }));
     const { container } = render(<OutboxIndicator />);
 
     await screen.findByText(/needs the office/);
@@ -162,14 +172,14 @@ describe("OutboxIndicator", () => {
   });
 
   it("offers no removal for an inspection still waiting to send", async () => {
-    await outbox().put(entry("u-queued", "queued"));
+    await outbox().put(heldInspection("u-queued"));
     render(<OutboxIndicator />);
     await screen.findByText(/waiting to send/);
     expect(screen.queryByRole("button", { name: /the office has this one/i })).toBeNull();
   });
 
   it("tells the driver the phone clock is ahead when that is why it has not sent", async () => {
-    await outbox().put({ ...entry("u-skew", "queued"), lastCode: "TY021", attempts: 1 });
+    await outbox().put(heldInspection("u-skew", { lastCode: "TY021", attempts: 1 }));
     const { container } = render(<OutboxIndicator />);
     const line = await screen.findByText(/clock is ahead/i);
     expect(line).toHaveTextContent(/check the time/i);
@@ -178,8 +188,8 @@ describe("OutboxIndicator", () => {
 
   it("names the vehicle so two failed entries can be told apart", async () => {
     const user = userEvent.setup();
-    await outbox().put(entry("u-101", "failed", "BAC 101"));
-    await outbox().put(entry("u-202", "failed", "BAC 202"));
+    await outbox().put(heldInspection("u-101", { state: "failed", fleetNumber: "BAC 101" }));
+    await outbox().put(heldInspection("u-202", { state: "failed", fleetNumber: "BAC 202" }));
     const { container } = render(<OutboxIndicator />);
 
     await screen.findByRole("button", { name: /the office has bac 101/i });
@@ -196,17 +206,23 @@ describe("OutboxIndicator", () => {
     expect(screen.queryByText("Could not remove it. Try again.")).toBeNull();
   });
 
-  it("the band words a refused TY029 entry, and not a TY003 one", async () => {
-    await outbox().put({
-      ...entry("u-029", "failed", "BAC 029"),
-      lastStatus: 422,
-      lastCode: "TY029",
-    });
-    await outbox().put({
-      ...entry("u-003", "failed", "BAC 003"),
-      lastStatus: 409,
-      lastCode: "TY003",
-    });
+  it("says an entry was refused for citing no task, beside that vehicle only", async () => {
+    await outbox().put(
+      heldInspection("u-029", {
+        state: "failed",
+        fleetNumber: "BAC 029",
+        lastStatus: 422,
+        lastCode: "TY029",
+      }),
+    );
+    await outbox().put(
+      heldInspection("u-003", {
+        state: "failed",
+        fleetNumber: "BAC 003",
+        lastStatus: 409,
+        lastCode: "TY003",
+      }),
+    );
     render(<OutboxIndicator />);
 
     const office = await screen.findByRole("button", { name: /the office has bac 029/i });
@@ -220,8 +236,8 @@ describe("OutboxIndicator", () => {
 
   it("says so on the entry's line when the phone refuses to remove it", async () => {
     const user = userEvent.setup();
-    await outbox().put(entry("u-101", "failed", "BAC 101"));
-    await outbox().put(entry("u-202", "failed", "BAC 202"));
+    await outbox().put(heldInspection("u-101", { state: "failed", fleetNumber: "BAC 101" }));
+    await outbox().put(heldInspection("u-202", { state: "failed", fleetNumber: "BAC 202" }));
     const refused = vi.spyOn(outbox(), "delete").mockRejectedValueOnce(new Error("blocked"));
     try {
       render(<OutboxIndicator />);
@@ -245,11 +261,11 @@ describe("OutboxIndicator", () => {
 
   it("stale and failed lines and Sync now are visible", async () => {
     window.localStorage.setItem("tyre.dev.auth", "bearer");
-    window.localStorage.setItem("tyre.auth.subject", "oid-driver-1");
+    window.localStorage.setItem("tyre.auth.subject", THIS_DRIVER);
     try {
-      await outbox().put({ ...entry("u-stale", "queued"), queuedAt: Date.now() - 49 * 3_600_000 });
-      await outbox().put({ ...entry("u-held", "queued"), lastStatus: 401 });
-      await outbox().put(entry("u-failed", "failed", "SBX 101"));
+      await outbox().put(heldInspection("u-stale", { queuedAt: Date.now() - 49 * 3_600_000 }));
+      await outbox().put(heldInspection("u-held", { lastStatus: 401 }));
+      await outbox().put(heldInspection("u-failed", { state: "failed", fleetNumber: "SBX 101" }));
       render(<OutboxIndicator />);
 
       const shown = [
@@ -271,12 +287,12 @@ describe("OutboxIndicator", () => {
   });
 
   it("sends an inspection that is still backing off when Sync now is tapped", async () => {
-    window.localStorage.setItem("tyre.dev.user-id", "oid-driver-1");
+    window.localStorage.setItem("tyre.dev.user-id", THIS_DRIVER);
     try {
       vi.mocked(fetch).mockResolvedValue(
         new Response(JSON.stringify({ inspectionId: "i-1" }), { status: 201 }),
       );
-      await outbox().put(entry("u-backoff", "queued"));
+      await outbox().put(heldInspection("u-backoff"));
       render(<OutboxIndicator />);
       await screen.findByText("1 inspection waiting to send");
       expect(fetch).not.toHaveBeenCalled();
@@ -294,18 +310,12 @@ describe("OutboxIndicator", () => {
 describe("the sign-in line", () => {
   beforeEach(() => {
     window.localStorage.setItem("tyre.dev.auth", "bearer");
-    window.localStorage.setItem("tyre.auth.subject", "oid-driver-1");
+    window.localStorage.setItem("tyre.auth.subject", THIS_DRIVER);
   });
-  afterEach(() => {
-    window.localStorage.clear();
-  });
-
   it("prefixes the sign-in line for this driver's stale entry, once", async () => {
-    await outbox().put({
-      ...entry("u1", "queued"),
-      queuedAt: Date.now() - 49 * 3_600_000,
-      lastStatus: 401,
-    });
+    await outbox().put(
+      heldInspection("u1", { queuedAt: Date.now() - 49 * 3_600_000, lastStatus: 401 }),
+    );
     render(<OutboxIndicator />);
 
     expect(
@@ -316,11 +326,9 @@ describe("the sign-in line", () => {
 
   it("asks for the capturing driver's sign-in on another driver's stale entry", async () => {
     window.localStorage.setItem("tyre.auth.subject", "oid-driver-2");
-    await outbox().put({
-      ...entry("u1", "queued"),
-      queuedAt: Date.now() - 49 * 3_600_000,
-      lastStatus: 401,
-    });
+    await outbox().put(
+      heldInspection("u1", { queuedAt: Date.now() - 49 * 3_600_000, lastStatus: 401 }),
+    );
     render(<OutboxIndicator />);
 
     expect(
@@ -336,16 +344,17 @@ describe("the sign-in line", () => {
     [503, null],
     [422, "TY021"],
     [403, "tenant_inactive"],
-  ])(
+  ] as const)(
     "asks for the capturing driver's sign-in on another driver's stale entry held by %s %s",
     async (status, code) => {
       window.localStorage.setItem("tyre.auth.subject", "oid-driver-2");
-      await outbox().put({
-        ...entry("u1", "queued"),
-        queuedAt: Date.now() - 49 * 3_600_000,
-        lastStatus: status,
-        lastCode: code,
-      });
+      await outbox().put(
+        heldInspection("u1", {
+          queuedAt: Date.now() - 49 * 3_600_000,
+          lastStatus: status,
+          lastCode: code,
+        }),
+      );
       render(<OutboxIndicator />);
 
       await screen.findByText("1 inspection waiting to send");
@@ -360,13 +369,11 @@ describe("the sign-in line", () => {
     "names no other driver for a stale %s entry while nobody is signed in",
     async (status) => {
       window.localStorage.removeItem("tyre.auth.subject");
-      await outbox().put({
-        ...entry("u1", "queued"),
-        queuedAt: Date.now() - 49 * 3_600_000,
-        lastStatus: status,
-      });
+      await outbox().put(
+        heldInspection("u1", { queuedAt: Date.now() - 49 * 3_600_000, lastStatus: status }),
+      );
       render(
-        <ActorContext.Provider value={{ actor: null, settled: true, failure: "signed-out" }}>
+        <ActorContext.Provider value={signInFailed("signed-out")}>
           <OutboxIndicator />
         </ActorContext.Provider>,
       );
@@ -381,7 +388,7 @@ describe("the sign-in line", () => {
 
   it("leaves another driver's TY021 entry off the clock line", async () => {
     window.localStorage.setItem("tyre.auth.subject", "oid-driver-2");
-    await outbox().put({ ...entry("u1", "queued"), lastStatus: 422, lastCode: "TY021" });
+    await outbox().put(heldInspection("u1", { lastStatus: 422, lastCode: "TY021" }));
     render(<OutboxIndicator />);
 
     await screen.findByText("1 inspection waiting to send");
@@ -389,11 +396,9 @@ describe("the sign-in line", () => {
   });
 
   it("warns with an alert when this driver's stale entry waits on a sign-in", async () => {
-    await outbox().put({
-      ...entry("u1", "queued"),
-      queuedAt: Date.now() - 49 * 3_600_000,
-      lastStatus: 401,
-    });
+    await outbox().put(
+      heldInspection("u1", { queuedAt: Date.now() - 49 * 3_600_000, lastStatus: 401 }),
+    );
     render(<OutboxIndicator />);
 
     const line = await screen.findByText("Waiting over two days. Sign in to send 1 inspection");
@@ -402,14 +407,14 @@ describe("the sign-in line", () => {
   });
 
   it("asks this driver to sign in to send what a 401 is holding", async () => {
-    await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
+    await outbox().put(heldInspection("u1", { lastStatus: 401 }));
     render(<OutboxIndicator />);
     expect(await screen.findByText("Sign in to send 1 inspection")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
   it("keeps the sign-in action and its failure line outside the band's live region", async () => {
-    await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
+    await outbox().put(heldInspection("u1", { lastStatus: 401 }));
     render(<OutboxIndicator />);
     await screen.findByText("Sign in to send 1 inspection");
     const button = screen.getByRole("button", { name: "Sign in" });
@@ -422,6 +427,55 @@ describe("the sign-in line", () => {
     expect(status).not.toContainElement(failure);
   });
 
+  it("keeps both Remove questions and their failure lines outside the band's live region", async () => {
+    const user = userEvent.setup();
+    await outbox().put(heldInspection("u1", { state: "failed", fleetNumber: "BAC 101" }));
+    await photos().put(heldPhoto({ state: "failed", fleetNumber: "T1", nextAttemptAt: 0 }));
+    const inspectionKept = vi.spyOn(outbox(), "delete").mockRejectedValueOnce(new Error("blocked"));
+    render(<OutboxIndicator />);
+    const status = await screen.findByRole("status");
+    try {
+      await user.click(await screen.findByRole("button", { name: "The office has BAC 101" }));
+      const question = screen.getByRole("group", { name: /remove this inspection/i });
+      expect(status).not.toContainElement(question);
+      await user.click(screen.getByRole("button", { name: "Remove" }));
+      const line = await screen.findByText("Could not remove it. Try again.");
+      expect(line).toHaveAttribute("role", "alert");
+      expect(status).not.toContainElement(line);
+      await user.click(screen.getByRole("button", { name: "Keep it" }));
+    } finally {
+      inspectionKept.mockRestore();
+    }
+
+    const photoKept = vi.spyOn(photos(), "delete").mockRejectedValueOnce(new Error("blocked"));
+    try {
+      await user.click(await screen.findByRole("button", { name: "Remove the photo of T1" }));
+      const question = screen.getByRole("group", { name: /remove this photo/i });
+      expect(status).not.toContainElement(question);
+      await user.click(screen.getByRole("button", { name: "Remove" }));
+      const line = await screen.findByText("Could not remove it. Try again.");
+      expect(line).toHaveAttribute("role", "alert");
+      expect(status).not.toContainElement(line);
+    } finally {
+      photoKept.mockRestore();
+    }
+    expect(status).toHaveTextContent("1 inspection needs the office");
+    expect(status).toHaveTextContent("1 photo could not be sent");
+  });
+
+  it("says last what only the driver can clear, next to the buttons that clear it", async () => {
+    await outbox().bulkPut([
+      heldInspection("u1", { lastCode: "TY021" }),
+      heldInspection("u2", { state: "failed", lastStatus: 422 }),
+    ]);
+    await photos().put(heldPhoto({ state: "failed" }));
+    render(<OutboxIndicator />);
+    await screen.findByText("1 photo could not be sent");
+    expect(screen.getByRole("status").textContent).toMatch(
+      /clock is ahead.*1 inspection needs the office1 photo could not be sent$/,
+    );
+  });
+
   it("asks this driver to sign in to send a photograph a 401 is holding", async () => {
     await photos().put(heldPhoto({ state: "queued", lastStatus: 401 }));
     render(<OutboxIndicator />);
@@ -431,7 +485,7 @@ describe("the sign-in line", () => {
   });
 
   it("names inspections and photographs in one sign-in line", async () => {
-    await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
+    await outbox().put(heldInspection("u1", { lastStatus: 401 }));
     await photos().bulkPut([
       heldPhoto({ state: "queued", lastStatus: 401 }),
       heldPhoto({ state: "sending", lastStatus: 401 }),
@@ -456,8 +510,8 @@ describe("the sign-in line", () => {
   });
 
   it("counts only this driver's held work", async () => {
-    await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
-    await outbox().put({ ...entry("u2", "queued"), lastStatus: 401, driverSubject: "oid-other" });
+    await outbox().put(heldInspection("u1", { lastStatus: 401 }));
+    await outbox().put(heldInspection("u2", { lastStatus: 401, driverSubject: "oid-other" }));
     render(<OutboxIndicator />);
     await screen.findByText(/2 inspections waiting to send/);
     expect(screen.getByText("Sign in to send 1 inspection")).toBeInTheDocument();
@@ -466,9 +520,9 @@ describe("the sign-in line", () => {
   it.each(["signed-out", "not-set-up", "tenant-inactive", "unavailable"] as const)(
     "stays quiet while the %s gate screen is showing",
     async (failure) => {
-      await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
+      await outbox().put(heldInspection("u1", { lastStatus: 401 }));
       render(
-        <ActorContext.Provider value={{ actor: null, settled: true, failure }}>
+        <ActorContext.Provider value={signInFailed(failure)}>
           <OutboxIndicator />
         </ActorContext.Provider>,
       );
@@ -479,13 +533,59 @@ describe("the sign-in line", () => {
   );
 
   it("still offers the sign-in when the page has an actor and a later 401 holds work", async () => {
-    await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
+    await outbox().put(heldInspection("u1", { lastStatus: 401 }));
     render(
-      <ActorContext.Provider value={{ actor: me(), settled: true, failure: "signed-out" }}>
+      <ActorContext.Provider value={signedInAs()}>
         <OutboxIndicator />
       </ActorContext.Provider>,
     );
     expect(await screen.findByText("Sign in to send 1 inspection")).toBeInTheDocument();
+  });
+});
+
+describe("a queue the phone cannot read", () => {
+  const UNREADABLE = "This phone's saved inspections cannot be read.";
+
+  it.each([
+    ["the inspections", outbox],
+    ["the photographs", photos],
+  ])("says so when %s cannot be read", async (_, table) => {
+    const read = vi.spyOn(table(), "toArray").mockRejectedValue(new Error("blocked"));
+    const index = vi.spyOn(table(), "where").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      render(<OutboxIndicator />);
+      expect(await screen.findByText(UNREADABLE)).toHaveAttribute("role", "alert");
+    } finally {
+      read.mockRestore();
+      index.mockRestore();
+    }
+  });
+
+  it("says so when the phone will not open its storage at all", async () => {
+    db.close();
+    try {
+      render(<OutboxIndicator />);
+      expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+    } finally {
+      await db.open();
+    }
+  });
+
+  it("reads again by itself, and the words go once the queue can be read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const read = vi.spyOn(outbox(), "toArray").mockRejectedValue(new Error("blocked"));
+    try {
+      const { container } = render(<OutboxIndicator />);
+      await screen.findByText(UNREADABLE);
+      read.mockRestore();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await waitFor(() => expect(container).toBeEmptyDOMElement());
+    } finally {
+      read.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -504,7 +604,7 @@ describe("photographs in the band", () => {
   });
 
   it("counts photographs in words beside the inspections", async () => {
-    await outbox().put(entry("u-q", "queued"));
+    await outbox().put(heldInspection("u-q"));
     await photos().bulkPut([
       heldPhoto({ inspectionClientUuid: "u-q" }),
       heldPhoto({ state: "sending", inspectionClientUuid: "other" }),
@@ -538,7 +638,7 @@ describe("photographs in the band", () => {
 
   it("renders no line for a draft's photograph, and counts it once the draft is queued", async () => {
     const draft = await startDraft({
-      driverSubject: "oid-driver-1",
+      driverSubject: THIS_DRIVER,
       vehicleId: "v1",
       taskId: null,
       startedAt: "2026-12-07T06:00:00Z",
@@ -550,7 +650,6 @@ describe("photographs in the band", () => {
       treads: [13, 13, 14],
       pressureKpa: 800,
       pressureTemperature: "COLD",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -558,15 +657,14 @@ describe("photographs in the band", () => {
       warnings: [],
     });
     await photos().put(heldPhoto({ inspectionClientUuid: draft.clientUuid }));
-    const { container } = render(<OutboxIndicator />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { container } = await renderAndReadQueues();
     expect(container).toBeEmptyDOMElement();
 
     await queueDraft({
       granularityMm: 1,
       deviceId: "d",
       appVersion: "0",
-      totalPositions: 1,
+      rigCells: [cellKey("v1", "p1")],
       submittedAt: "2026-12-07T06:05:00Z",
     });
 

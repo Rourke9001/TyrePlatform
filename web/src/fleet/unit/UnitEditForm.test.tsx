@@ -8,7 +8,14 @@ import { ActorContext } from "../../auth/actorContext";
 import { operatingGroupsKey } from "./queryKeys";
 import { getDevTenantId } from "../../api/devTenant";
 import type { OperatingGroup, Unit } from "../../api/units";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const DEPOTS = [
   { id: "d1", name: "Alrode", type: "WORKSHOP" },
@@ -34,7 +41,7 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
     ...overrides,
   });
   return render(
-    <ActorContext.Provider value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
       <QueryClientProvider client={client}>
         <UnitEditForm unit={u} />
       </QueryClientProvider>
@@ -88,20 +95,32 @@ describe("editing a unit's description", () => {
     expect(await screen.findByText("The unit was saved.")).toBeTruthy();
   });
 
-  it("sends the field that changed and omits the one that was blanked", async () => {
+  it.each([
+    { what: "nothing", typed: "" },
+    { what: "only spaces", typed: "   " },
+  ])("refuses a fleet number of $what at its field, and sends nothing", async ({ typed }) => {
     const user = userEvent.setup();
     renderForm();
-
-    await user.clear(await screen.findByRole("textbox", { name: "Description" }));
+    const fleetNumber = await screen.findByRole("textbox", { name: "Fleet number" });
     const registration = screen.getByRole("textbox", { name: "Registration" });
+
+    await user.clear(fleetNumber);
+    if (typed !== "") await user.type(fleetNumber, typed);
     await user.clear(registration);
     await user.type(registration, "SBX999GP");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ registration: "SBX999GP" });
+    await waitFor(() => expect(fleetNumber).toHaveFocus());
+    expect(fleetNumber).toHaveAccessibleDescription("Enter the fleet number.");
+    expect(fleetNumber).toBeInvalid();
+    expect(vi.mocked(fetch).mock.calls.every(([, init]) => init?.method !== "PATCH")).toBe(true);
+
+    await user.clear(fleetNumber);
+    await user.type(fleetNumber, "HORSE-2");
+    expect(fleetNumber).toBeValid();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("The unit was saved.")).toBeInTheDocument();
+    expect(sentBody(2)).toEqual({ fleetNumber: "HORSE-2", registration: "SBX999GP" });
   });
 
   it("drops the standing confirmation when the next save sends nothing", async () => {
@@ -140,17 +159,6 @@ describe("editing a unit's description", () => {
     expect(sentBody(3)).toEqual({ description: "Long haul" });
   });
 
-  it("omits a text field the user blanked rather than sending an empty string", async () => {
-    const user = userEvent.setup();
-    renderForm();
-    await user.clear(await screen.findByRole("textbox", { name: "Description" }));
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    expect(vi.mocked(fetch).mock.calls.length).toBe(2);
-    expect(screen.getByRole("status").textContent).toContain("left unchanged");
-    expect(screen.getByRole("alert").textContent).toContain("Nothing has changed");
-  });
-
   it("sends an empty string to clear the home depot, which is how the API clears an id", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -182,9 +190,7 @@ describe("editing a unit's description", () => {
     const user = userEvent.setup();
     const client = testQueryClient();
     const tree = (u: Unit) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <UnitEditForm unit={u} />
         </QueryClientProvider>
@@ -233,6 +239,145 @@ describe("editing a unit's description", () => {
 
     expect(vi.mocked(fetch).mock.calls.length).toBe(2);
     expect(screen.getByRole("alert").textContent).toContain("Nothing has changed");
+  });
+});
+
+describe("a save that empties a box", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+    stubFetch();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const box = (name: string) => screen.getByRole("textbox", { name });
+  const saves = () =>
+    vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PATCH").length;
+
+  async function emptied(user: ReturnType<typeof userEvent.setup>, ...names: string[]) {
+    await screen.findByRole("option", { name: "Alrode" });
+    for (const name of names) await user.clear(box(name));
+  }
+  async function askedToRemove() {
+    return screen.findByRole("dialog", { name: "Remove details from HORSE-1?" });
+  }
+
+  it("asks first, and names each box and the value that would go", async () => {
+    const user = userEvent.setup();
+    renderForm({ bodyType: "Tautliner", unitDescriptor: "Horse A" });
+    await emptied(user, "Registration", "Description", "Body type", "Unit descriptor");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    const dialog = await askedToRemove();
+    expect(
+      within(dialog)
+        .getAllByRole("term")
+        .map((t) => t.textContent),
+    ).toEqual(["Registration", "Description", "Body type", "Unit descriptor"]);
+    expect(
+      within(dialog)
+        .getAllByRole("definition")
+        .map((d) => d.textContent),
+    ).toEqual(["SBX001GP", "Long haul", "Tautliner", "Horse A"]);
+    expect(saves()).toBe(0);
+  });
+
+  it("sends the blank with the other changes after a yes, and does not ask again", async () => {
+    const user = userEvent.setup();
+    renderForm();
+    await emptied(user, "Registration", "Description");
+    await user.type(box("Registration"), "SBX999GP");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await user.click(
+      within(await askedToRemove()).getByRole("button", { name: "Remove and save" }),
+    );
+
+    expect(await screen.findByText("The unit was saved.")).toBeTruthy();
+    expect(saves()).toBe(1);
+    expect(sentBody(2)).toEqual({ registration: "SBX999GP", description: "" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save changes" }));
+
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("alert").textContent).toContain("Nothing has changed");
+    expect(saves()).toBe(1);
+  });
+
+  it.each(["Cancel", "Close", "Escape"])(
+    "sends nothing and keeps what was typed on %s",
+    async (way) => {
+      const user = userEvent.setup();
+      renderForm();
+      await emptied(user, "Registration", "Description");
+      await user.type(box("Registration"), "SBX999GP");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      const dialog = await askedToRemove();
+      if (way === "Escape") await user.keyboard("{Escape}");
+      else await user.click(within(dialog).getByRole("button", { name: way }));
+
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(box("Registration")).toHaveProperty("value", "SBX999GP");
+      expect(box("Description")).toHaveProperty("value", "");
+      expect(saves()).toBe(0);
+    },
+  );
+
+  it("meets Enter in a box with the same question, which a second Enter does not answer", async () => {
+    const user = userEvent.setup();
+    renderForm();
+    await emptied(user, "Description");
+    await user.keyboard("{Enter}");
+    await askedToRemove();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(saves()).toBe(0);
+  });
+
+  it("asks nothing when an empty box was empty before, or holds a new value", async () => {
+    const user = userEvent.setup();
+    renderForm({ bodyType: null });
+    await emptied(user, "Registration");
+    await user.type(box("Registration"), "SBX999GP");
+    await user.type(box("Body type"), " ");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("The unit was saved.")).toBeTruthy();
+    expect(sentBody(2)).toEqual({ registration: "SBX999GP" });
+  });
+
+  it("stays open while it saves, and says in the dialog that the save failed", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      }
+      const depots = requestedUrl(input).startsWith("/api/depots");
+      return Promise.resolve(respond(200, depots ? DEPOTS : []));
+    });
+    const user = userEvent.setup();
+    renderForm();
+    await emptied(user, "Description");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    const dialog = await askedToRemove();
+    const yes = within(dialog).getByRole("button", { name: "Remove and save" });
+    await user.dblClick(yes);
+    expect(yes).toHaveAttribute("aria-busy", "true");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(saves()).toBe(1);
+
+    answer(respond(500, { code: "internal", message: "boom" }));
+    const said = await screen.findByRole("alert");
+    expect(dialog.contains(said)).toBe(true);
+    expect(said.textContent).toContain("The unit could not be saved");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(box("Description")).toHaveProperty("value", "");
+    expect(screen.getByRole("alert").textContent).toContain("The unit could not be saved");
   });
 });
 

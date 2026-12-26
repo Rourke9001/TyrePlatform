@@ -47,14 +47,14 @@ type Resolver struct {
 	refresh time.Duration
 	parser  *jwt.Parser
 
-	mu      sync.Mutex
-	keys    keyfunc.Keyfunc
-	stop    context.CancelFunc
-	pending *attempt
-	closed  bool
+	mu          sync.Mutex
+	keys        keyfunc.Keyfunc
+	stop        context.CancelFunc
+	pendingLoad *keyLoad
+	closed      bool
 }
 
-type attempt struct {
+type keyLoad struct {
 	done chan struct{}
 	keys keyfunc.Keyfunc
 	err  error
@@ -116,7 +116,7 @@ func (r *Resolver) Identify(ctx context.Context, req *http.Request) (httpapi.Ide
 	_, err = r.parser.ParseWithClaims(raw, claims, keys.KeyfuncCtx(ctx))
 	switch {
 	case err == nil:
-		return r.identity(claims)
+		return r.identityFromVerifiedClaims(claims)
 	case errors.Is(err, jwt.ErrTokenInvalidClaims):
 		return httpapi.Identity{}, &refusal{kind: httpapi.ErrUnauthenticated, reason: err.Error(),
 			attrs: verifiedAttrs(claims, r.cfg.TenantClaim)}
@@ -137,7 +137,7 @@ func unverifiedReason(err error) string {
 	}
 }
 
-func (r *Resolver) identity(c jwt.MapClaims) (httpapi.Identity, error) {
+func (r *Resolver) identityFromVerifiedClaims(c jwt.MapClaims) (httpapi.Identity, error) {
 	attrs := verifiedAttrs(c, r.cfg.TenantClaim)
 	refuse := func(kind error, reason string) (httpapi.Identity, error) {
 		return httpapi.Identity{}, &refusal{kind: kind, reason: reason, attrs: attrs}
@@ -171,7 +171,7 @@ func (r *Resolver) identity(c jwt.MapClaims) (httpapi.Identity, error) {
 	if err != nil || tenant == uuid.Nil {
 		return refuse(httpapi.ErrNotProvisioned, "no usable tenant claim")
 	}
-	return httpapi.Identity{TenantID: tenant, Subject: oid, SessionID: session}, nil
+	return httpapi.Identity{TenantID: tenant, EntraObjectID: oid, SessionID: session}, nil
 }
 
 func (r *Resolver) keySet(ctx context.Context) (keyfunc.Keyfunc, error) {
@@ -181,22 +181,22 @@ func (r *Resolver) keySet(ctx context.Context) (keyfunc.Keyfunc, error) {
 		r.mu.Unlock()
 		return keys, nil
 	}
-	a := r.pending
-	if a == nil {
-		a = &attempt{done: make(chan struct{})}
-		r.pending = a
-		go r.load(a)
+	load := r.pendingLoad
+	if load == nil {
+		load = &keyLoad{done: make(chan struct{})}
+		r.pendingLoad = load
+		go r.load(load)
 	}
 	r.mu.Unlock()
 	select {
-	case <-a.done:
-		return a.keys, a.err
+	case <-load.done:
+		return load.keys, load.err
 	case <-ctx.Done():
 		return nil, &refusal{kind: httpapi.ErrAuthUnavailable, reason: "the request ended while the key set loaded"}
 	}
 }
 
-func (r *Resolver) load(a *attempt) {
+func (r *Resolver) load(l *keyLoad) {
 	keys, stop, err := r.fetch()
 	r.mu.Lock()
 	if err == nil {
@@ -206,10 +206,10 @@ func (r *Resolver) load(a *attempt) {
 			r.keys, r.stop = keys, stop
 		}
 	}
-	r.pending = nil
+	r.pendingLoad = nil
 	r.mu.Unlock()
-	a.keys, a.err = keys, err
-	close(a.done)
+	l.keys, l.err = keys, err
+	close(l.done)
 }
 
 func (r *Resolver) fetch() (keyfunc.Keyfunc, context.CancelFunc, error) {

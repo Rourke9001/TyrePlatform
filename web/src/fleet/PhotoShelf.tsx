@@ -11,12 +11,12 @@ export interface ShelfPhoto {
 }
 
 export function PhotoShelf({ photos }: { photos: readonly ShelfPhoto[] }) {
-  const { sources, loading, failed, retry } = usePhotoSources(
+  const { urlByPhotoId, loading, failed, retry } = usePhotoSources(
     photos.map((p) => p.id),
     true,
   );
   const shown = photos.flatMap((p) => {
-    const src = sources.get(p.id);
+    const src = urlByPhotoId.get(p.id);
     return src === undefined ? [] : [{ ...p, src }];
   });
 

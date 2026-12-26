@@ -24,7 +24,7 @@ function useHeldWork(enabled: boolean): HeldState {
           setHeld(work.draft !== null || work.entries > 0 || work.photos > 0 ? "some" : "none");
       },
       () => {
-        if (live) setHeld("some");
+        if (live) setHeld("unreadable");
       },
     );
     return () => {
@@ -58,6 +58,23 @@ export function InstallHint({ focusAfter }: { focusAfter: RefObject<HTMLElement 
           {form === "steps" ? "Add this app to your Home Screen" : "Install this app"}
         </h2>
       }
+      actionBelow
+      action={
+        <div className="driver-home__install-actions">
+          {form === "button" && (
+            <Button size="glove" variant="secondary" onClick={done(promptInstall)}>
+              Install
+            </Button>
+          )}
+          <Button
+            size="glove"
+            variant={form === "steps" ? "secondary" : "ghost"}
+            onClick={done(dismissInstallHint)}
+          >
+            {form === "steps" ? "Got it" : "No thanks"}
+          </Button>
+        </div>
+      }
     >
       {form === "steps" ? (
         <>
@@ -74,20 +91,6 @@ export function InstallHint({ focusAfter }: { focusAfter: RefObject<HTMLElement 
           It opens from your Home screen like any other app.
         </p>
       )}
-      <div className="driver-home__install-actions">
-        {form === "button" && (
-          <Button size="glove" variant="secondary" onClick={done(promptInstall)}>
-            Install
-          </Button>
-        )}
-        <Button
-          size="glove"
-          variant={form === "steps" ? "secondary" : "ghost"}
-          onClick={done(dismissInstallHint)}
-        >
-          {form === "steps" ? "Got it" : "No thanks"}
-        </Button>
-      </div>
     </Banner>
   );
 }

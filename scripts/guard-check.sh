@@ -36,13 +36,13 @@ else
   ok 2 "TYRE_PROMOTE not set"
 fi
 
-ids=$(gh api "repos/$repo/rules/branches/develop" --jq '[.[] | select(.type == "pull_request") | .ruleset_id] | unique | .[]' 2>/dev/null)
-rules_rc=$?
+github_answered=0
+if ids=$(gh api "repos/$repo/rules/branches/develop" --jq '[.[] | select(.type == "pull_request") | .ruleset_id] | unique | .[]' 2>/dev/null); then github_answered=1; fi
 ids=${ids//$'\r'/}
 pr_held=0
 unread=""
-[ "$rules_rc" -ne 0 ] && unread="develop's rules"
-if [ "$rules_rc" -eq 0 ] && [ -n "$ids" ]; then
+[ "$github_answered" -eq 1 ] || unread="develop's rules"
+if [ "$github_answered" -eq 1 ] && [ -n "$ids" ]; then
   for id in $ids; do
     bypass=$(gh api "repos/$repo/rulesets/$id" --jq '.current_user_can_bypass // "absent"' 2>/dev/null)
     bypass_rc=$?
@@ -92,7 +92,7 @@ if [[ "$helper" == *"auth git-credential"* ]]; then
   bad 6 "git signs in by its own credential" "git's last helper for github.com is gh's, so a push would sign in as the token" "docs/runbooks/github-access.md, Git's own credential"
 elif GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_ASKPASS= SSH_ASKPASS= git push --dry-run origin HEAD:refs/heads/tyre-473-guard-check >/dev/null 2>&1; then
   ok 6 "git signs in by its own credential"
-elif [ "$rules_rc" -eq 0 ]; then
+elif [ "$github_answered" -eq 1 ]; then
   bad 6 "git signs in by its own credential" "a dry-run push to origin failed without a prompt" "docs/runbooks/github-access.md, Git's own credential"
 else
   unchecked 6 "git signs in by its own credential" "a dry-run push to origin failed without a prompt, and so did row 3's rules read" "docs/runbooks/github-access.md, Git's own credential"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 work=$(cd "$(mktemp -d)" && pwd)
 trap 'rm -rf "$work"' EXIT
 root="$work/repo"
@@ -35,7 +36,7 @@ chmod +x "$work/bin/claude"
 export STUB_DIR="$work" PATH="$work/bin:$PATH" CLAUDE_CODE_SUBAGENT_MODEL=haiku \
   CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0
 unset MSYS2_ARG_CONV_EXCL
-[ "$(command -v claude)" = "$work/bin/claude" ] || { echo "FAIL: the stub claude is not first on PATH"; exit 1; }
+require_stubs_on_path "$work/bin" claude
 export PIPELINE_REVIEW_TIMEOUT=30
 fails=0
 
@@ -87,9 +88,9 @@ before() { echo "line $1 of the result $marker, and is not a ${fence}json line a
 inside() { echo "line $1 of the result $marker, and is not a $fence line at the margin to close the ${fence}json block that opens at line $2"; }
 after() { echo "line $1 of the result $marker, and follows the ${fence}json block at lines $2 to $3"; }
 none="no line of the result is ${fence}json at the margin"
-blk="${fence}json"$'\n'"$two"$'\n'"$fence"
-empty="${fence}json"$'\n''[]'$'\n'"$fence"
-pre() { printf '%s' "$1${two//$'\n'/$'\n'$1}"; }
+findings_block="${fence}json"$'\n'"$two"$'\n'"$fence"
+empty_block="${fence}json"$'\n''[]'$'\n'"$fence"
+findings_prefixed_with() { local prefix=$1; printf '%s' "$prefix${two//$'\n'/$'\n'$prefix}"; }
 
 refused() {
   local label=$1 out; shift
@@ -221,9 +222,9 @@ canned --arg r "- ${fence}bash"$'\n''  bash scripts/a.sh'$'\n'"$r_two" '.result 
 refuses "a block after a list item whose fence it ends" "$(before 1)"
 canned --arg r "The spec hunk:"$'\n\n'"\`${fence}markdown"$'\n'"$(fenced '[]' '')"$'\n'"\`$fence"$'\n\n'"$r_two" '.result = $r'
 refuses "a fence quoting an empty json array, before the block" "$(before 3)"
-canned --arg r 'Text'$'\n''2. Note'$'\n''    '"${fence}json"$'\n''    {}'$'\n''    '"$fence"$'\n\n'"$blk" '.result = $r'
+canned --arg r 'Text'$'\n''2. Note'$'\n''    '"${fence}json"$'\n''    {}'$'\n''    '"$fence"$'\n\n'"$findings_block" '.result = $r'
 refuses "a json fence four spaces under paragraph text, before the block" "$(before 3)"
-canned --arg r '<pre>'$'\n'"${fence}json"$'\n''{}'$'\n'"$fence"$'\n''</pre>'$'\n\n'"$blk" '.result = $r'
+canned --arg r '<pre>'$'\n'"${fence}json"$'\n''{}'$'\n'"$fence"$'\n''</pre>'$'\n\n'"$findings_block" '.result = $r'
 refuses "a json fence inside an HTML block, before the block" "$(after 7 2 4)"
 in_item() { printf '%s%sjson\n%s\n%s%s\n\n%s' "$1" "$fence" "$(sed "s/^/$2/" <<<"$two")" "$2" "$fence" "$(fenced '[]' '')"; }
 canned --arg r "$(in_item '1. ' '   ')" '.result = $r'
@@ -234,29 +235,29 @@ canned --arg r "$(in_item '10. Findings:'$'\n\n''    ' '    ')" '.result = $r'
 refuses "a json block four spaces under an ordered item beside an empty array" "$(before 3)"
 canned --arg r "$(in_item '- Findings:'$'\n''  - In scripts:'$'\n\n''    ' '    ')" '.result = $r'
 refuses "a json block in a nested item beside an empty array" "$(before 4)"
-canned --arg r '* '"${fence}json"$'\n'"$two"$'\n'"$fence"$'\n\n'"$empty" '.result = $r'
+canned --arg r '* '"${fence}json"$'\n'"$two"$'\n'"$fence"$'\n\n'"$empty_block" '.result = $r'
 refuses "a json fence on a bullet's line with unindented content, an empty array after" "$(before 1)"
-canned --arg r "$blk"$'\n\n''10. Findings:'$'\n''continued'$'\n''    '"${fence}json"$'\n''    []'$'\n''    '"$fence" '.result = $r'
+canned --arg r "$findings_block"$'\n\n''10. Findings:'$'\n''continued'$'\n''    '"${fence}json"$'\n''    []'$'\n''    '"$fence" '.result = $r'
 refuses "a json fence under an ordered item after a lazy line, after the block" "$(after 10 1 6)"
-canned --arg r "$blk"$'\n\n''-   Findings:'$'\n''more'$'\n''    '"${fence}json"$'\n''    []'$'\n''    '"$fence" '.result = $r'
+canned --arg r "$findings_block"$'\n\n''-   Findings:'$'\n''more'$'\n''    '"${fence}json"$'\n''    []'$'\n''    '"$fence" '.result = $r'
 refuses "a json fence under a bullet item after a lazy line, after the block" "$(after 10 1 6)"
-canned --arg r '10. Findings:'$'\n''continued'$'\n''    '"${fence}json"$'\n'"$(pre '    ')"$'\n''    '"$fence"$'\n\n'"$empty" '.result = $r'
+canned --arg r '10. Findings:'$'\n''continued'$'\n''    '"${fence}json"$'\n'"$(findings_prefixed_with '    ')"$'\n''    '"$fence"$'\n\n'"$empty_block" '.result = $r'
 refuses "findings under an ordered item after a lazy line, an empty array after" "$(before 3)"
-canned --arg r "$blk"$'\n\n''- > '"${fence}json"$'\n''  > []'$'\n''  > '"$fence" '.result = $r'
+canned --arg r "$findings_block"$'\n\n''- > '"${fence}json"$'\n''  > []'$'\n''  > '"$fence" '.result = $r'
 refuses "a json fence in a quote on a bullet's line, after the block" "$(after 8 1 6)"
-canned --arg r "$blk"$'\n\n''10. x'$'\n\n''    > '"${fence}json"$'\n''    > []'$'\n''    > '"$fence" '.result = $r'
+canned --arg r "$findings_block"$'\n\n''10. x'$'\n\n''    > '"${fence}json"$'\n''    > []'$'\n''    > '"$fence" '.result = $r'
 refuses "a json fence in a quote four spaces into an item, after the block" "$(after 10 1 6)"
-canned --arg r '- > '"${fence}json"$'\n'"$(pre '  > ')"$'\n''  > '"$fence"$'\n\n'"$empty" '.result = $r'
+canned --arg r '- > '"${fence}json"$'\n'"$(findings_prefixed_with '  > ')"$'\n''  > '"$fence"$'\n\n'"$empty_block" '.result = $r'
 refuses "findings in a quote on a bullet's line, an empty array after" "$(before 1)"
-canned --arg r '10. x'$'\n\n''    > '"${fence}json"$'\n'"$(pre '    > ')"$'\n''    > '"$fence"$'\n\n'"$empty" '.result = $r'
+canned --arg r '10. x'$'\n\n''    > '"${fence}json"$'\n'"$(findings_prefixed_with '    > ')"$'\n''    > '"$fence"$'\n\n'"$empty_block" '.result = $r'
 refuses "findings in a quote four spaces into an item, an empty array after" "$(before 3)"
-canned --arg r "$blk"$'\n\n''- '"${fence}bash"$'\n''  x'$'\n''> '"${fence}json"$'\n''> []'$'\n''> '"$fence" '.result = $r'
+canned --arg r "$findings_block"$'\n\n''- '"${fence}bash"$'\n''  x'$'\n''> '"${fence}json"$'\n''> []'$'\n''> '"$fence" '.result = $r'
 refuses "a quoted json fence that ends an item's bash fence, after the block" "$(after 8 1 6)"
-canned --arg r '- '"${fence}bash"$'\n''  x'$'\n''> '"${fence}json"$'\n'"$(pre '> ')"$'\n''> '"$fence"$'\n\n'"$empty" '.result = $r'
+canned --arg r '- '"${fence}bash"$'\n''  x'$'\n''> '"${fence}json"$'\n'"$(findings_prefixed_with '> ')"$'\n''> '"$fence"$'\n\n'"$empty_block" '.result = $r'
 refuses "findings in a quote that ends an item's bash fence, an empty array after" "$(before 1)"
-canned --arg r "$blk"$'\n\n''>'$'\t'"${fence}json"$'\n''>'$'\t''[]'$'\n''>'$'\t'"$fence" '.result = $r'
+canned --arg r "$findings_block"$'\n\n''>'$'\t'"${fence}json"$'\n''>'$'\t''[]'$'\n''>'$'\t'"$fence" '.result = $r'
 refuses "a json fence after a quote marker and a tab, after the block" "$(after 8 1 6)"
-canned --arg r '>'$'\t'"${fence}json"$'\n'"$(pre '>'$'\t')"$'\n''>'$'\t'"$fence"$'\n\n'"$empty" '.result = $r'
+canned --arg r '>'$'\t'"${fence}json"$'\n'"$(findings_prefixed_with '>'$'\t')"$'\n''>'$'\t'"$fence"$'\n\n'"$empty_block" '.result = $r'
 refuses "findings after a quote marker and a tab, an empty array after" "$(before 1)"
 
 canned .

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,13 +14,13 @@ import (
 	"tyreplatform/api/internal/auth"
 )
 
-// Azure's B1ms Postgres allows 35 user connections, shared by every replica,
-// including the extra ones during a rolling deploy.
+// Every replica shares the server's connections, including the extra ones during
+// a rolling deploy.
 const defaultMaxConns = 7
 
 type Store struct {
 	pool     *pgxpool.Pool
-	sessions *sessionSet
+	sessions *recordedSessionCache
 }
 
 type Option func(*pgxpool.Config)
@@ -39,9 +38,7 @@ func New(ctx context.Context, dsn string, opts ...Option) (*Store, error) {
 		cfg.ConnConfig.RuntimeParams = map[string]string{}
 	}
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
-	if !strings.Contains(dsn, "pool_max_conns") {
-		cfg.MaxConns = defaultMaxConns
-	}
+	cfg.MaxConns = defaultMaxConns
 	for _, opt := range opts {
 		opt(cfg)
 	}
@@ -53,7 +50,7 @@ func New(ctx context.Context, dsn string, opts ...Option) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("pinging database: %w", err)
 	}
-	return &Store{pool: pool, sessions: newSessionSet(sessionLimit)}, nil
+	return &Store{pool: pool, sessions: newRecordedSessionCache(maxRememberedSessions)}, nil
 }
 
 func (s *Store) Close() {
@@ -80,10 +77,16 @@ func (s *Store) MaxConns() int32 {
 	return s.pool.Config().MaxConns
 }
 
-// No tenant is bound here, so row-level security returns no rows from tenant
-// tables.
-func (s *Store) Pool() *pgxpool.Pool {
-	return s.pool
+func (s *Store) ActiveTenantIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM app.active_tenant_ids() AS id`)
+	if err != nil {
+		return nil, fmt.Errorf("listing active tenants: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("listing active tenants: %w", err)
+	}
+	return ids, nil
 }
 
 // Binds a tenant but no actor, so nothing checks what a person may do. Requests
@@ -117,37 +120,64 @@ func (e *ActorSetupError) Error() string { return e.Err.Error() }
 func (e *ActorSetupError) Unwrap() error { return e.Err }
 
 type ActorKey struct {
-	TenantID  uuid.UUID
-	UserID    uuid.UUID
-	Subject   uuid.UUID
-	SessionID string
-	Source    netip.Addr
+	TenantID      uuid.UUID
+	UserID        uuid.UUID
+	EntraObjectID uuid.UUID
+	SessionID     string
+	Source        netip.Addr
 }
 
-var errActorKeyShape = errors.New("actor key must set exactly one of UserID and Subject")
+var errActorKeyShape = errors.New("actor key must set exactly one of UserID and EntraObjectID")
 
 // A COMMIT that this cancels may still have landed, although the caller is told
 // it failed.
 const commitBound = 2 * time.Second
 
 func (s *Store) InActorTx(ctx context.Context, key ActorKey, fn func(pgx.Tx, auth.Actor) error) error {
-	if (key.UserID == uuid.Nil) == (key.Subject == uuid.Nil) {
-		return errActorKeyShape
-	}
 	// At a stricter level a concurrent update raises 40001, which no refusal
 	// maps, so the losing request would answer 500.
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	return s.inActorTx(ctx, key, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, fn)
+}
+
+// Every query in fn reads the database as it stood at one instant, and fn
+// cannot write.
+func (s *Store) InActorSnapshot(ctx context.Context, key ActorKey, fn func(pgx.Tx, auth.Actor) error) error {
+	if s.startsSession(key) {
+		// The start is a write, and two requests that record it at once would
+		// fail with 40001 in a snapshot.
+		if err := s.InActorTx(ctx, key, func(pgx.Tx, auth.Actor) error { return nil }); err != nil {
+			return err
+		}
+	}
+	return s.inActorTx(ctx, key, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, fn)
+}
+
+func (s *Store) startsSession(key ActorKey) bool {
+	return key.SessionID != "" && !s.sessions.has(sessionKey(key))
+}
+
+func (s *Store) inActorTx(ctx context.Context, key ActorKey, opts pgx.TxOptions, fn func(pgx.Tx, auth.Actor) error) error {
+	if (key.UserID == uuid.Nil) == (key.EntraObjectID == uuid.Nil) {
+		return errActorKeyShape
+	}
+	tx, err := s.pool.BeginTx(ctx, opts)
 	if err != nil {
 		return &ActorSetupError{Err: fmt.Errorf("beginning actor transaction: %w", err)}
 	}
 	defer tx.Rollback(ctx)
 
-	actor, recordSession, err := s.bindActor(ctx, tx, key)
+	actor, err := bindActor(ctx, tx, key)
 	switch {
 	case errors.Is(err, ErrNoSuchActor), errors.Is(err, ErrTenantInactive):
 		return err
 	case err != nil:
 		return &ActorSetupError{Err: err}
+	}
+	recordSession := opts.AccessMode != pgx.ReadOnly && s.startsSession(key)
+	if recordSession {
+		if _, err := tx.Exec(ctx, `SELECT app.record_session_start()`); err != nil {
+			return &ActorSetupError{Err: fmt.Errorf("recording session start: %w", err)}
+		}
 	}
 
 	if err := fn(tx, actor); err != nil {
@@ -168,7 +198,7 @@ func sessionKey(key ActorKey) string {
 	return key.TenantID.String() + "/" + key.SessionID
 }
 
-func (s *Store) bindActor(ctx context.Context, tx pgx.Tx, key ActorKey) (auth.Actor, bool, error) {
+func bindActor(ctx context.Context, tx pgx.Tx, key ActorKey) (auth.Actor, error) {
 	source := ""
 	if key.Source.IsValid() {
 		source = key.Source.String()
@@ -178,54 +208,48 @@ func (s *Store) bindActor(ctx context.Context, tx pgx.Tx, key ActorKey) (auth.Ac
 		        CASE WHEN $2::text <> '' THEN set_config('app.session_id', $2::text, true) END,
 		        CASE WHEN $3::text <> '' THEN set_config('app.source_ip', $3::text, true) END`,
 		key.TenantID.String(), key.SessionID, source); err != nil {
-		return auth.Actor{}, false, fmt.Errorf("binding tenant context: %w", err)
+		return auth.Actor{}, fmt.Errorf("binding tenant context: %w", err)
 	}
 
 	lookup, arg := `SELECT id, display_name, role::text, active FROM app.app_user WHERE id = $1`, key.UserID
-	if key.Subject != uuid.Nil {
-		lookup, arg = `SELECT id, display_name, role::text, active FROM app.app_user WHERE subject = $1`, key.Subject
+	if key.EntraObjectID != uuid.Nil {
+		lookup, arg = `SELECT id, display_name, role::text, active FROM app.app_user WHERE subject = $1`, key.EntraObjectID
 	}
 	actor := auth.Actor{TenantID: key.TenantID}
 	var roleName string
 	var active bool
 	err := tx.QueryRow(ctx, lookup, arg).Scan(&actor.UserID, &actor.DisplayName, &roleName, &active)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return auth.Actor{}, false, ErrNoSuchActor
+		return auth.Actor{}, ErrNoSuchActor
 	}
 	if err != nil {
-		return auth.Actor{}, false, fmt.Errorf("resolving actor: %w", err)
+		return auth.Actor{}, fmt.Errorf("resolving actor: %w", err)
 	}
 	if !active {
-		return auth.Actor{}, false, ErrNoSuchActor
+		return auth.Actor{}, ErrNoSuchActor
 	}
 	actor.Role = auth.Role(roleName)
 
 	if _, err := tx.Exec(ctx, `SELECT set_config('app.actor_id', $1, true)`, actor.UserID.String()); err != nil {
-		return auth.Actor{}, false, fmt.Errorf("binding actor context: %w", err)
+		return auth.Actor{}, fmt.Errorf("binding actor context: %w", err)
 	}
 
 	var state string
 	if err := tx.QueryRow(ctx,
 		`SELECT state::text FROM app.tenant WHERE id = app.current_tenant_id()`).Scan(&state); err != nil {
-		return auth.Actor{}, false, fmt.Errorf("reading tenant state: %w", err)
+		return auth.Actor{}, fmt.Errorf("reading tenant state: %w", err)
 	}
 	if state != "ACTIVE" {
-		return auth.Actor{}, false, ErrTenantInactive
+		return auth.Actor{}, ErrTenantInactive
 	}
 
 	depots, err := actorDepots(ctx, tx)
 	if err != nil {
-		return auth.Actor{}, false, err
+		return auth.Actor{}, err
 	}
 	actor.DepotIDs = depots
 
-	recordSession := key.SessionID != "" && !s.sessions.has(sessionKey(key))
-	if recordSession {
-		if _, err := tx.Exec(ctx, `SELECT app.record_session_start()`); err != nil {
-			return auth.Actor{}, false, fmt.Errorf("recording session start: %w", err)
-		}
-	}
-	return actor, recordSession, nil
+	return actor, nil
 }
 
 func actorDepots(ctx context.Context, tx pgx.Tx) ([]uuid.UUID, error) {

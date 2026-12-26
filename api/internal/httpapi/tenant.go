@@ -96,7 +96,7 @@ func orgBranding(s *store.Store) http.HandlerFunc {
 				return err
 			}
 			if err := tx.QueryRow(ctx,
-				`SELECT name FROM app.tenant`).Scan(&b.DisplayName); err != nil {
+				`SELECT name FROM app.tenant WHERE id = app.current_tenant_id()`).Scan(&b.DisplayName); err != nil {
 				return fmt.Errorf("reading tenant name for branding fallback: %w", err)
 			}
 			b.PrimaryColor = defaultPrimaryColor

@@ -10,11 +10,13 @@ export function occurredOnBody(
   day: string,
   why: string,
   today: string,
-): { occurredOn?: string; why?: string } | null {
-  const reason = why.trim();
-  if (isEarlierDay(day, today) && reason === "") return null;
-  if (day === "") return {};
-  return reason === "" ? { occurredOn: day } : { occurredOn: day, why: reason };
+): { missingReason: true } | { body: { occurredOn?: string; backdateReason?: string } } {
+  const backdateReason = why.trim();
+  if (isEarlierDay(day, today) && backdateReason === "") return { missingReason: true };
+  if (day === "") return { body: {} };
+  return {
+    body: backdateReason === "" ? { occurredOn: day } : { occurredOn: day, backdateReason },
+  };
 }
 
 const LATE_WITHOUT_WHY = "a movement recorded for an earlier day records why";
@@ -24,7 +26,6 @@ export function askWhy(day: string, today: string, error: unknown): boolean {
     isEarlierDay(day, today) ||
     (day !== "" &&
       error instanceof ApiError &&
-      error.code === "TY014" &&
-      error.message === LATE_WITHOUT_WHY)
+      (error.code === "TY040" || (error.code === "TY014" && error.message === LATE_WITHOUT_WHY)))
   );
 }

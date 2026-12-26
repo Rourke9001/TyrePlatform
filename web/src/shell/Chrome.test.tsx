@@ -8,8 +8,7 @@ import { ActorContext, type ActorState } from "../auth/actorContext";
 import { SUBJECT_KEY } from "../api/token";
 import { db } from "../capture/draft";
 import type { OutboxEntry } from "../capture/outbox";
-import type { SubmitPayload } from "../capture/payload";
-import { me } from "../test/fixtures";
+import { heldInspection, LOADING_ACTOR, me, signedInAs } from "../test/fixtures";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 
@@ -19,9 +18,7 @@ function renderShellAt(path: string, capabilities: string[]) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
-        <ActorContext
-          value={{ actor: me({ displayName: "Controller", capabilities }), settled: true }}
-        >
+        <ActorContext value={signedInAs({ displayName: "Controller", capabilities })}>
           <MemoryRouter initialEntries={[path]}>
             <Chrome>
               <p>screen</p>
@@ -78,23 +75,6 @@ describe("the shell's main nav", () => {
 
 const outbox = () => db.table<OutboxEntry, string>("outbox");
 
-function queued(clientUuid: string): OutboxEntry {
-  return {
-    clientUuid,
-    state: "queued",
-    payload: { client_uuid: clientUuid, readings: [] } as unknown as SubmitPayload,
-    queuedAt: Date.now(),
-    attempts: 0,
-    nextAttemptAt: Date.now() + 3_600_000,
-    lastStatus: null,
-    lastCode: null,
-    lastError: null,
-    fleetNumber: null,
-    driverSubject: "oid-driver-1",
-    legacy: false,
-  };
-}
-
 function shellTree(client: QueryClient, path: string, state: ActorState) {
   return (
     <QueryClientProvider client={client}>
@@ -122,6 +102,12 @@ const ADMIN = [
   "ManageUsers",
 ];
 
+const SANDBOX_DRIVER = me({
+  displayName: "Sandbox Driver",
+  role: "DRIVER",
+  capabilities: ["CaptureInspection"],
+});
+
 const WAITING = "1 inspection waiting to send";
 
 describe("the shell for each audience", () => {
@@ -130,16 +116,15 @@ describe("the shell for each audience", () => {
     window.localStorage.setItem(SUBJECT_KEY, "oid-driver-1");
     await db.open();
     await outbox().clear();
-    await outbox().put(queued("u-1"));
+    await outbox().put(heldInspection("u-1"));
   });
 
   afterEach(async () => {
-    window.localStorage.clear();
     await outbox().clear();
   });
 
   it("shows the outbox, sign-in line and dev bar before the actor settles", async () => {
-    render(shellTree(new QueryClient(), "/", { actor: null, settled: false }));
+    render(shellTree(new QueryClient(), "/", LOADING_ACTOR));
 
     expect(await screen.findByText(WAITING)).toBeVisible();
     const banner = screen.getByRole("banner");
@@ -155,12 +140,12 @@ describe("the shell for each audience", () => {
 
   it("switches to the manager shell once ViewFleet arrives", async () => {
     const client = new QueryClient();
-    const { rerender } = render(shellTree(client, "/", { actor: null, settled: false }));
+    const { rerender } = render(shellTree(client, "/", LOADING_ACTOR));
     await screen.findByText(WAITING);
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
 
     const actor = me({ displayName: "Controller", capabilities: ["ViewFleet"] });
-    rerender(shellTree(client, "/", { actor, settled: true }));
+    rerender(shellTree(client, "/", signedInAs(actor)));
 
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
@@ -171,51 +156,55 @@ describe("the shell for each audience", () => {
   });
 
   it("driver actors get the driver shell", async () => {
-    const client = new QueryClient();
-    const { rerender } = render(shellTree(client, "/my", { actor: null, settled: false }));
-    const waiting = await screen.findByText(WAITING);
-
-    const actor = me({
-      displayName: "Sandbox Driver",
-      role: "DRIVER",
-      capabilities: ["CaptureInspection"],
-    });
-    rerender(shellTree(client, "/my", { actor, settled: true }));
+    render(shellTree(new QueryClient(), "/my", signedInAs(SANDBOX_DRIVER)));
 
     const line = within(screen.getByRole("banner")).getByText("Sandbox Driver · Driver");
     expect(line.childNodes).toHaveLength(1);
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
-    expect(screen.getByText(WAITING)).toBe(waiting);
+    expect(await screen.findByText(WAITING)).toBeVisible();
     expect(within(screen.getByRole("main")).getByText("screen")).toBeInTheDocument();
   });
 
-  it("gives a driver a link to My inspections from every other page", async () => {
+  it("keeps the page and the outbox line mounted when the driver's sign-in arrives", async () => {
     const client = new QueryClient();
-    const driver = me({ role: "DRIVER", capabilities: ["CaptureInspection"] });
-    const { rerender } = render(shellTree(client, "/capture/v1", { actor: null, settled: false }));
+    const { rerender } = render(shellTree(client, "/my", LOADING_ACTOR));
+    const waiting = await screen.findByText(WAITING);
+    const page = screen.getByText("screen");
+
+    rerender(shellTree(client, "/my", signedInAs(SANDBOX_DRIVER)));
+
+    expect(screen.getByText("Sandbox Driver · Driver")).toBeInTheDocument();
+    expect(screen.getByText(WAITING)).toBe(waiting);
+    expect(screen.getByText("screen")).toBe(page);
+  });
+
+  it("gives a driver on a capture page one link, to My inspections, once the sign-in arrives", async () => {
+    const client = new QueryClient();
+    const { rerender } = render(shellTree(client, "/capture/v1", LOADING_ACTOR));
     await screen.findByText(WAITING);
     expect(screen.queryByRole("navigation")).toBeNull();
 
-    rerender(shellTree(client, "/capture/v1", { actor: driver, settled: true }));
+    rerender(shellTree(client, "/capture/v1", signedInAs(SANDBOX_DRIVER)));
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getAllByRole("link")).toHaveLength(1);
     expect(within(nav).getByRole("link", { name: "My inspections" })).toHaveAttribute(
       "href",
       "/my",
     );
+  });
 
-    for (const path of ["/no-such-page", "/MY/"]) {
-      rerender(<></>);
-      rerender(shellTree(client, path, { actor: driver, settled: true }));
-      const links = screen.queryAllByRole("link", { name: "My inspections" });
-      expect(links, path).toHaveLength(path === "/no-such-page" ? 1 : 0);
-    }
+  it.each([
+    { path: "/no-such-page", what: "links to My inspections from an unknown address", links: 1 },
+    { path: "/MY/", what: "takes /MY/ for My inspections itself, with no link to it", links: 0 },
+  ])("$what", ({ path, links }) => {
+    render(shellTree(new QueryClient(), path, signedInAs(SANDBOX_DRIVER)));
+    expect(screen.queryAllByRole("link", { name: "My inspections" })).toHaveLength(links);
   });
 
   it("ViewFleet actors get grouped navigation", () => {
     const { unmount } = render(
-      shellTree(new QueryClient(), "/", { actor: me({ capabilities: ADMIN }), settled: true }),
+      shellTree(new QueryClient(), "/", signedInAs({ capabilities: ADMIN })),
     );
     const nav = screen.getByRole("navigation", { name: "Main" });
     const labels = (group: string) =>
@@ -232,12 +221,7 @@ describe("the shell for each audience", () => {
     expect(within(nav).getAllByRole("link")).toHaveLength(12);
     unmount();
 
-    render(
-      shellTree(new QueryClient(), "/", {
-        actor: me({ capabilities: ["ViewFleet"] }),
-        settled: true,
-      }),
-    );
+    render(shellTree(new QueryClient(), "/", signedInAs({ capabilities: ["ViewFleet"] })));
     const viewer = screen.getByRole("navigation", { name: "Main" });
     expect(within(viewer).queryByRole("link", { name: "My inspections" })).toBeNull();
     expect(within(viewer).queryByRole("list", { name: "Organisation" })).toBeNull();

@@ -85,15 +85,17 @@
   background: color-mix(in srgb, var(--critical) 92%, var(--ink));
 }
 
-.tr-btn:disabled:not([aria-busy="true"]) {
+.tr-btn:disabled,
+.tr-btn[aria-disabled="true"][aria-busy="true"] {
   cursor: not-allowed;
   background: var(--surface-muted);
   color: var(--ink-secondary);
   border-color: var(--line);
 }
 
-.tr-btn[aria-busy="true"] {
+.tr-btn[aria-disabled="true"][aria-busy="true"] {
   cursor: progress;
+  transform: none;
 }
 
 .tr-btn__spinner {

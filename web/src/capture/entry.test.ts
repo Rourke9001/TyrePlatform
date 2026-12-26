@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { applyKey, newEntryState } from "./entry";
-import type { EntryState } from "./entry";
+import type { EntryOptions, EntryState } from "./entry";
 
-const whole = { treadReadingCount: 3, granularityMm: 1.0 };
-const tenths = { treadReadingCount: 3, granularityMm: 0.1 };
-const halves = { treadReadingCount: 3, granularityMm: 0.5 };
+const whole: EntryOptions = { treadReadingCount: 3, granularityMm: 1.0 };
+const tenths: EntryOptions = { treadReadingCount: 3, granularityMm: 0.1 };
+const halves: EntryOptions = { treadReadingCount: 3, granularityMm: 0.5 };
 
-function type(start: EntryState, digits: string, opts: typeof whole) {
+const PRESSURE_FIELD = 3;
+
+function type(start: EntryState, digits: string, opts: EntryOptions) {
   return digits.split("").reduce(
     (acc, d) => {
       const r = applyKey(acc.state, { type: "digit", digit: d }, opts);
@@ -92,7 +94,7 @@ describe("applyKey at whole-millimetre granularity", () => {
     expect(s.field).toBe(1);
     s = applyKey(type(s, "2", whole).state, { type: "next" }, whole).state;
     s = applyKey(type(s, "3", whole).state, { type: "next" }, whole).state;
-    expect(s.field).toBe(3);
+    expect(s.field).toBe(PRESSURE_FIELD);
   });
 
   it("clears the focused field on delete and stays put", () => {
@@ -120,13 +122,13 @@ describe("applyKey at whole-millimetre granularity", () => {
   });
 
   it("does not advance the field past pressure on next", () => {
-    const atPressure = { ...newEntryState(3), treads: [12, 12, 12], field: 3 };
+    const atPressure = { ...newEntryState(3), treads: [12, 12, 12], field: PRESSURE_FIELD };
     const r = applyKey(atPressure, { type: "next" }, whole);
-    expect(r.state.field).toBe(3);
+    expect(r.state.field).toBe(PRESSURE_FIELD);
   });
 
   it("moves from pressure to the first empty tread, keeping the pressure", () => {
-    const unfinished = { ...newEntryState(3), treads: [12, null, 13], field: 3 };
+    const unfinished = { ...newEntryState(3), treads: [12, null, 13], field: PRESSURE_FIELD };
     const typed = type(unfinished, "850", whole).state;
     const moved = applyKey(typed, { type: "next" }, whole).state;
     expect(moved.field).toBe(1);
@@ -146,14 +148,14 @@ describe("Next on an empty box (TYRE-491, the owner's answer 2)", () => {
   });
 
   it("stays on an empty pressure once every tread is filled", () => {
-    const atPressure = { ...newEntryState(3), treads: [12, 12, 12], field: 3 };
+    const atPressure = { ...newEntryState(3), treads: [12, 12, 12], field: PRESSURE_FIELD };
     const r = applyKey(atPressure, { type: "next" }, whole);
     expect(r.state).toBe(atPressure);
     expect(r.stayed).toBe(true);
   });
 
   it("goes from an empty pressure to an empty tread, as before", () => {
-    const s = { ...newEntryState(3), treads: [12, null, 13], field: 3 };
+    const s = { ...newEntryState(3), treads: [12, null, 13], field: PRESSURE_FIELD };
     const r = applyKey(s, { type: "next" }, whole);
     expect(r.state.field).toBe(1);
     expect(r.stayed).toBeFalsy();
@@ -163,7 +165,12 @@ describe("Next on an empty box (TYRE-491, the owner's answer 2)", () => {
     const r = applyKey(type(newEntryState(3), "4", whole).state, { type: "next" }, whole);
     expect(r.state.field).toBe(1);
     expect(r.stayed).toBeFalsy();
-    const done = { ...newEntryState(3), treads: [12, 12, 12], pressureKpa: 800, field: 3 };
+    const done = {
+      ...newEntryState(3),
+      treads: [12, 12, 12],
+      pressureKpa: 800,
+      field: PRESSURE_FIELD,
+    };
     expect(applyKey(done, { type: "next" }, whole).stayed).toBeFalsy();
   });
 
@@ -183,7 +190,7 @@ describe("Next on an empty box (TYRE-491, the owner's answer 2)", () => {
 });
 
 describe("applyKey on the pressure field", () => {
-  const atPressure = () => ({ ...newEntryState(3), field: 3 });
+  const atPressure = () => ({ ...newEntryState(3), field: PRESSURE_FIELD });
 
   it("accepts three digits and settles when a fourth would exceed 1200 kPa", () => {
     const { state, settled } = type(atPressure(), "800", whole);
@@ -252,15 +259,15 @@ describe("applyKey at other granularities (FR-CFG-027)", () => {
   });
 
   it("ignores the half key while focused on the pressure field", () => {
-    const atPressure = { ...newEntryState(3), field: 3 };
+    const atPressure = { ...newEntryState(3), field: PRESSURE_FIELD };
     const r = applyKey(atPressure, { type: "half" }, halves);
-    expect(r.state.pressureKpa).toBeNull();
+    expect(r.state).toBe(atPressure);
     expect(r.settled).toBe(false);
   });
 });
 
 describe("the half key straight after the keypad moves on", () => {
-  const thirteenThenNext = (opts: typeof whole) =>
+  const thirteenThenNext = (opts: EntryOptions) =>
     applyKey(type(newEntryState(3), "13", opts).state, { type: "next" }, opts).state;
 
   it("adds the half to the cell it left", () => {

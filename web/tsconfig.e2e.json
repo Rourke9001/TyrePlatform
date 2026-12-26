@@ -2,8 +2,14 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
-    "types": ["node"],
+    "types": ["node", "vite/client"],
     "skipLibCheck": true
   },
-  "include": ["e2e", "lint", "playwright.config.ts", "playwright.production.config.ts"]
+  "include": [
+    "src/vite-env.d.ts",
+    "e2e",
+    "lint",
+    "playwright.config.ts",
+    "playwright.production.config.ts"
+  ]
 }

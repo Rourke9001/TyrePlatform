@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { apiGet } from "../../api/client";
 import { fetchRigs } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   endTrip,
   fetchTripBlockers,
@@ -24,7 +24,7 @@ import { Select } from "../../ui/Select";
 import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
 import { NominateControl } from "./NominateControl";
-import { byNaturalCode } from "./naturalOrder";
+import { byNaturalCode } from "../../format/naturalOrder";
 import {
   driversKey,
   rigsKey,
@@ -36,14 +36,20 @@ import {
   vehiclesKey,
 } from "./queryKeys";
 import { tripSummary } from "./unit.view";
+import { isRetired } from "./vocabulary";
 
-const TRIP_WORDING = {
-  speakable: ["TY028", "TY017", "TY012", "trip_overlaps"],
+const TRIP_WORDING: RefusalWording = {
+  speakable: ["TY028", "TY017", "TY012", "TY005", "trip_overlaps"],
   forbidden: "You do not have permission to start or end a trip.",
   fallback: "The trip could not be changed. Retry.",
 };
 
-const RETIRED = new Set(["DISPOSED", "INACTIVE"]);
+const CHECK_FAILED = "The due inspections could not be checked.";
+const CHECK_WORDING: RefusalWording = {
+  speakable: ["TY005"],
+  forbidden: CHECK_FAILED,
+  fallback: CHECK_FAILED,
+};
 
 function tripWriteKeys(tenantKey: string): QueryKey[] {
   return [
@@ -123,7 +129,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
     queryKey: vehiclesKey(tenantKey),
     queryFn: () => apiGet<Vehicle[]>("/api/vehicles"),
   });
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const [driverId, setDriverId] = useState("");
   const [pick, setPick] = useState("");
   const [added, setAdded] = useState<string[]>([]);
@@ -157,7 +163,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
     .filter(
       (v) =>
         v.unitKind === "TRAILER" &&
-        !RETIRED.has(v.status) &&
+        !isRetired(v.status) &&
         !coupledIds.has(v.id) &&
         !added.includes(v.id),
     )
@@ -270,7 +276,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
       {blockers.isPending && <p className="unit-hint">Checking due inspections…</p>}
       {blockers.isError && (
         <>
-          <p role="alert">The due inspections could not be checked.</p>
+          <p role="alert">{refusalMessage(blockers.error, CHECK_WORDING)}</p>
           <Button
             aria-label="Retry checking due inspections"
             onClick={() => void blockers.refetch()}

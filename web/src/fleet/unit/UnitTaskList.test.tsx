@@ -7,7 +7,7 @@ import { UnitTaskList } from "./UnitTaskList";
 import { ActorContext } from "../../auth/actorContext";
 import type { UnitTask } from "../../api/tasks";
 import type { Driver } from "../../api/trips";
-import { me, requestedUrl, respond, sentBody, testQueryClient } from "../../test/fixtures";
+import { requestedUrl, respond, sentBody, signedInAs, testQueryClient } from "../../test/fixtures";
 
 function task(overrides: Partial<UnitTask> & { id: string }): UnitTask {
   return {
@@ -40,7 +40,7 @@ function stub(tasks: () => unknown, nominate?: () => Response) {
 
 function renderList(capabilities: string[] = ["ViewFleet"]) {
   return render(
-    <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={testQueryClient()}>
         <UnitTaskList unitId="u9" />
       </QueryClientProvider>

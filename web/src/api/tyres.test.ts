@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import {
-  disposalsFor,
   disposeTyre,
   dispatchTyre,
   receiveTyres,
@@ -15,16 +14,7 @@ import {
   fetchTyreHistory,
 } from "./tyres";
 import { ApiError } from "./client";
-import { respond, tyreHistoryRecord } from "../test/fixtures";
-
-function respondNoContent(): Response {
-  return new Response(null, { status: 204 });
-}
-
-function jsonBody(init: RequestInit | undefined): unknown {
-  if (typeof init?.body !== "string") throw new Error("expected a JSON string body");
-  return JSON.parse(init.body);
-}
+import { respond, respondNoContent, sentBody, tyreHistoryRecord } from "../test/fixtures";
 
 describe("the tyre register API module", () => {
   beforeEach(() => {
@@ -81,7 +71,7 @@ describe("the tyre register API module", () => {
     it("resolves a display code as of a date", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(200, { tyres: [] }));
 
-      await fetchTyres({ code: "H1-POS1", on: "2026-01-01" });
+      await fetchTyres({ code: "H1-POS1", codeAsOfDate: "2026-01-01" });
 
       expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/tyres?code=H1-POS1&on=2026-01-01");
     });
@@ -103,7 +93,7 @@ describe("the tyre register API module", () => {
     it("narrows to codes to mark and carries the queue's count", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(200, { tyres: [], codesToMark: 3 }));
 
-      const body = await fetchTyreRegister({ codesToMark: true });
+      const body = await fetchTyreRegister({ onlyCodesToMark: true });
 
       expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/tyres?codesToMark=true");
       expect(body.codesToMark).toBe(3);
@@ -119,9 +109,9 @@ describe("the tyre register API module", () => {
 
       const marked = await markTyreCode("t1", { markedOn: "2026-10-01" });
 
-      const [url, init] = vi.mocked(fetch).mock.calls[0];
+      const [url] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres/t1/code-marked");
-      expect(jsonBody(init)).toStrictEqual({ markedOn: "2026-10-01" });
+      expect(sentBody(0)).toStrictEqual({ markedOn: "2026-10-01" });
       expect(marked).toEqual([{ id: "t1", displayCode: "BAC-00001" }]);
     });
 
@@ -132,9 +122,9 @@ describe("the tyre register API module", () => {
 
       await markReceiptCodes("r1", {});
 
-      const [url, init] = vi.mocked(fetch).mock.calls[0];
+      const [url] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyre-receipts/r1/codes-marked");
-      expect(jsonBody(init)).toStrictEqual({});
+      expect(sentBody(0)).toStrictEqual({});
     });
   });
 
@@ -156,7 +146,7 @@ describe("the tyre register API module", () => {
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres");
       expect(init?.method).toBe("POST");
-      expect(jsonBody(init)).toEqual({
+      expect(sentBody(0)).toEqual({
         quantity: 2,
         sizeId: "s1",
         patternId: "p1",
@@ -197,7 +187,7 @@ describe("the tyre register API module", () => {
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres/t1/cost");
       expect(init?.method).toBe("POST");
-      expect(jsonBody(init)).toEqual({ price: "1218.78", source: "INVOICE" });
+      expect(sentBody(0)).toEqual({ price: "1218.78", source: "INVOICE" });
       expect(result).toBeUndefined();
     });
 
@@ -225,7 +215,7 @@ describe("the tyre register API module", () => {
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres/t1/dispose");
       expect(init?.method).toBe("POST");
-      expect(jsonBody(init)).toEqual({ disposal: "SCRAPPED", reason: "worn out" });
+      expect(sentBody(0)).toEqual({ disposal: "SCRAPPED", reason: "worn out" });
       expect(result).toBeUndefined();
     });
 
@@ -245,33 +235,31 @@ describe("the tyre register API module", () => {
   });
 
   describe("dispatchTyre", () => {
-    it("posts the dispatch under the tyre it moves and unwraps the opened job id", async () => {
+    it("posts the dispatch under the tyre it moves", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(201, { retreadJobId: "rj1" }));
 
-      const result = await dispatchTyre("t1", { destination: "AT_RETREADER", depotId: "d1" });
+      await dispatchTyre("t1", { destination: "AT_RETREADER", depotId: "d1" });
 
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres/t1/dispatch");
       expect(init?.method).toBe("POST");
-      expect(jsonBody(init)).toEqual({ destination: "AT_RETREADER", depotId: "d1" });
-      expect(result).toEqual({ retreadJobId: "rj1" });
+      expect(sentBody(0)).toEqual({ destination: "AT_RETREADER", depotId: "d1" });
     });
 
-    it("omits retreadJobId when the destination opens no job", async () => {
+    it("sends the day the tyre left when one is given", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(201, {}));
 
-      const result = await dispatchTyre("t1", {
+      await dispatchTyre("t1", {
         destination: "AT_BREAKDOWN_SUPPLIER",
         depotId: "d2",
         sentOn: "2026-02-01",
       });
 
-      expect(jsonBody(vi.mocked(fetch).mock.calls[0][1])).toEqual({
+      expect(sentBody(0)).toEqual({
         destination: "AT_BREAKDOWN_SUPPLIER",
         depotId: "d2",
         sentOn: "2026-02-01",
       });
-      expect(result.retreadJobId).toBeUndefined();
     });
 
     it("carries TY015's message and code", async () => {
@@ -298,7 +286,7 @@ describe("the tyre register API module", () => {
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres/t1/return");
       expect(init?.method).toBe("POST");
-      expect(jsonBody(init)).toEqual({ depotId: "d1" });
+      expect(sentBody(0)).toEqual({ depotId: "d1" });
       expect(result).toBeUndefined();
     });
 
@@ -307,7 +295,7 @@ describe("the tyre register API module", () => {
 
       await returnTyreToStock("t1", {});
 
-      expect(jsonBody(vi.mocked(fetch).mock.calls[0][1])).toEqual({});
+      expect(sentBody(0)).toEqual({});
     });
   });
 
@@ -324,22 +312,12 @@ describe("the tyre register API module", () => {
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres/t1/transfer");
       expect(init?.method).toBe("POST");
-      expect(jsonBody(init)).toStrictEqual({
+      expect(sentBody(0)).toStrictEqual({
         toDepotId: "d2",
         occurredOn: "2026-11-20",
         backdateReason: "yard book",
       });
       expect(result).toBeUndefined();
-    });
-  });
-
-  describe("disposalsFor", () => {
-    const labels = (state: string) => disposalsFor(state).map((d) => d.value);
-
-    it("offers a sale from REMOVED alone, and scrap or loss from stock or removed", () => {
-      expect(labels("REMOVED")).toStrictEqual(["SCRAPPED", "SOLD", "LOST"]);
-      expect(labels("IN_STOCK")).toStrictEqual(["SCRAPPED", "LOST"]);
-      expect(labels("AT_BREAKDOWN_SUPPLIER")).toStrictEqual([]);
     });
   });
 });

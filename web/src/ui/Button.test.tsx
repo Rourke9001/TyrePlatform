@@ -1,8 +1,11 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { cssRules, declarations } from "../test/cssRules";
 import { Button } from "./Button";
+import buttonCss from "./Button.css?raw";
 import { PlusIcon } from "./icons/Plus";
 
 describe("Button", () => {
@@ -55,17 +58,73 @@ describe("Button", () => {
     for (const icon of icons) expect(icon).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("is busy and disabled while loading, with the spinner in place of the icon", () => {
+  it("is busy while loading, with the spinner in place of the icon", () => {
     const { container } = render(
       <Button icon={PlusIcon} loading>
         Send
       </Button>,
     );
     const button = screen.getByRole("button", { name: "Send" });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).toHaveAttribute("aria-busy", "true");
     expect(container.querySelector(".tr-btn__spinner")).not.toBeNull();
     expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("keeps focus when it starts loading, and does not fire on click or Enter", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const { rerender } = render(<Button onClick={onClick}>Send</Button>);
+    const button = screen.getByRole("button", { name: "Send" });
+    await user.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <Button onClick={onClick} loading>
+        Send
+      </Button>,
+    );
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveFocus();
+    await user.click(button);
+    await user.keyboard("{Enter}");
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not submit its form while loading, by click or by Enter in a field", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    const form = (loading: boolean) => (
+      <form onSubmit={onSubmit}>
+        <input aria-label="Name" />
+        <Button type="submit" loading={loading}>
+          Save
+        </Button>
+      </form>
+    );
+    const { rerender } = render(form(false));
+    await user.type(screen.getByLabelText("Name"), "{Enter}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    rerender(form(true));
+    await user.type(screen.getByLabelText("Name"), "{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a loading button as disabled, over its hover and pressed looks", () => {
+    const rules = cssRules(buttonCss);
+    const at = rules.findIndex((rule) =>
+      rule.selectors.includes('.tr-btn[aria-disabled="true"][aria-busy="true"]'),
+    );
+    expect(declarations(rules[at]?.body ?? "")).toEqual(
+      expect.arrayContaining([
+        { property: "background", value: "var(--surface-muted)" },
+        { property: "color", value: "var(--ink-secondary)" },
+      ]),
+    );
+    const later = rules.slice(at + 1).flatMap((rule) => rule.selectors);
+    expect(later.filter((selector) => /:hover|:active/.test(selector))).toEqual([]);
   });
 
   it("passes unknown props to the button", () => {

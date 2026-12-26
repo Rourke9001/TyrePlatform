@@ -5,13 +5,11 @@ CREATE OR REPLACE FUNCTION app.reject_configuration_change_with_history()
 AS $function$
 BEGIN
   IF NEW.configuration_id IS NOT DISTINCT FROM OLD.configuration_id
-     AND (OLD.unit_kind IS NULL OR NEW.unit_kind IS NOT DISTINCT FROM OLD.unit_kind) THEN
+     AND NEW.unit_kind IS NOT DISTINCT FROM OLD.unit_kind THEN
     RETURN NEW;
   END IF;
 
-  IF EXISTS (SELECT 1 FROM app.fitment    f WHERE f.vehicle_id = OLD.id)
-     OR EXISTS (SELECT 1 FROM app.inspection i WHERE i.vehicle_id = OLD.id)
-     OR EXISTS (SELECT 1 FROM app.reading    r WHERE r.vehicle_id = OLD.id) THEN
+  IF app.unit_has_history(OLD.id) THEN
     IF NEW.configuration_id IS DISTINCT FROM OLD.configuration_id THEN
       RAISE EXCEPTION USING
         ERRCODE  = 'TY008',
@@ -21,7 +19,7 @@ BEGIN
     RAISE EXCEPTION USING
       ERRCODE  = 'TY008',
       MESSAGE  = 'unit kind cannot change once the unit has history',
-      HINT     = 'a NULL kind may be backfilled once; correcting a known kind is a retire-and-re-add (D11(ii))';
+      HINT     = 'correct a wrong kind by retiring the unit and adding it again';
   END IF;
 
   RETURN NEW;

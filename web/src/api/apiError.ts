@@ -1,8 +1,12 @@
+import type { RefusalCode } from "./refusalCode";
+
+export type ErrorCode = RefusalCode | "signed_out" | "token_refused";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
-    readonly code: string | null = null,
+    readonly code: ErrorCode | null = null,
   ) {
     super(message);
     this.name = "ApiError";

@@ -34,8 +34,7 @@ AS $function$
     JOIN app.inspection_task k ON k.tenant_id = app.current_tenant_id()
      AND k.vehicle_id = u.vehicle_id AND k.state = 'OPEN'
     JOIN app.vehicle v ON v.tenant_id = k.tenant_id AND v.id = k.vehicle_id
-   WHERE COALESCE((app.config_for(app.current_tenant_id(), 'due_inspection_blocks_trip', now()) #>> '{}')::boolean,
-                  true)
+   WHERE (app.required_setting(app.current_tenant_id(), 'due_inspection_blocks_trip', now()) #>> '{}')::boolean
      AND (k.due_at AT TIME ZONE z.tz)::date <= app.tenant_today(z.tz)
    ORDER BY u.walk_order, k.due_at, k.id
 $function$;

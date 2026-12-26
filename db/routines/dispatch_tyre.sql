@@ -37,8 +37,7 @@ BEGIN
       MESSAGE = format('%s is not an active %s', dep.name, want);
   END IF;
   sent := COALESCE(p_sent_on, app.tenant_today(tz));
-  stamp := app.tenant_day_instant(p_sent_on);
-  IF stamp IS NULL THEN
+  IF sent > app.tenant_today(tz) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY014',
       MESSAGE = 'a casing is sent on or before today, never on a future date';
   END IF;

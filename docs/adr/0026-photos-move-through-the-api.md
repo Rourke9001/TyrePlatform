@@ -13,9 +13,8 @@ way to an image.
 - **The database makes the blob's name**, from the tenant, the inspection and the
   photograph's id. The phone chooses that id and nothing else in the name.
 - **A row exists only once its blob does.** The API writes the blob inside the
-  transaction that adds the row, and a write that fails takes the row back. So
-  `upload_state` is always `UPLOADED`. Waiting and failed are the phone's own
-  states.
+  transaction that adds the row, and a write that fails takes the row back.
+  Waiting and failed are the phone's own states.
 - **A photograph is written once.** The row is never edited, and the store
   refuses to overwrite a name. A retry finds the blob already there and
   completes the row.

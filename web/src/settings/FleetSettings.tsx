@@ -41,7 +41,7 @@ function Fleet({ body }: { body: FleetSettingsBody }) {
   return (
     <Card title="Fleet">
       <KeyValue
-        columns={3}
+        maxColumns={3}
         items={[
           { label: "Timezone", value: body.fleet.timezone },
           { label: "Currency", value: currencyName(body.fleet.currency) },
@@ -112,14 +112,20 @@ function Thresholds({ body }: { body: FleetSettingsBody }) {
 }
 
 function Photos({ body }: { body: FleetSettingsBody }) {
-  if (body.photos === undefined) return null;
+  const { requirement, maxPerPosition } = body.photos;
   return (
     <Card title="Photographs">
       <KeyValue
-        columns={2}
+        maxColumns={2}
         items={[
-          { label: "Requirement", value: photoRequirementLabel(body.photos.requirement) },
-          { label: "Most per tyre", value: `${formatCount(body.photos.maxPerPosition)} per tyre` },
+          {
+            label: "Requirement",
+            value: requirement === null ? "Not set" : photoRequirementLabel(requirement),
+          },
+          {
+            label: "Most per tyre",
+            value: maxPerPosition === null ? "Not set" : `${formatCount(maxPerPosition)} per tyre`,
+          },
         ]}
       />
     </Card>
@@ -253,7 +259,7 @@ export function FleetSettings() {
 
   return (
     <section aria-labelledby="fleet-settings-heading" className="fleet-page tr-stack">
-      <PageHeader title={<span id="fleet-settings-heading">Fleet settings</span>} />
+      <PageHeader title="Fleet settings" headingId="fleet-settings-heading" />
 
       {settings.isPending && <p>Loading…</p>}
 

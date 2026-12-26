@@ -16,9 +16,10 @@ const ctx: CaptureContext = {
   })),
 };
 const rig = rigPositions([ctx]);
-function where(cell: string): string {
+function where(cell: string, vehicleId: string): string {
   const r = rig.find((x) => x.key === cell);
-  return r ? `Position ${String(r.displayNumber)}` : "LINK-A";
+  if (r) return `Position ${String(r.rigNumber)}`;
+  return vehicleId === "v-gone" ? "LINK-A" : vehicleId;
 }
 
 function pos(positionId: string, over: Partial<DraftPosition> = {}): DraftPosition {
@@ -29,7 +30,6 @@ function pos(positionId: string, over: Partial<DraftPosition> = {}): DraftPositi
     treads: [9, 9, 9],
     pressureKpa: 800,
     pressureTemperature: "UNKNOWN",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -61,6 +61,8 @@ function draftOf(positions: DraftPosition[]): Draft {
 }
 
 const at = (id: string) => cellKey(ctx.vehicleId, id);
+const photosAt = (id: string, count: number) =>
+  new Map([[at(id), { vehicleId: ctx.vehicleId, count }]]);
 const asked = [
   { code: "FR-INS-039" as const, enteredValue: null, response: "ACKNOWLEDGED" as const },
 ];
@@ -85,23 +87,24 @@ describe("reviewRows", () => {
     expect(reviewRows(rig, draft, new Map(), where).map((r) => r.words)).toEqual([
       "photo asked for, none taken",
     ]);
-    expect(reviewRows(rig, draft, new Map([[at("p5"), 1]]), where)).toEqual([]);
+    expect(reviewRows(rig, draft, photosAt("p5", 1), where)).toEqual([]);
   });
 
   it("says what an unread tyre holds will not be sent", () => {
     const draft = draftOf([
       pos("p5", { treads: [9, null, null], damageType: "Cut", tyreDiffers: true }),
     ]);
-    expect(reviewRows(rig, draft, new Map([[at("p5"), 2]]), where).map((r) => r.words)).toEqual([
+    expect(reviewRows(rig, draft, photosAt("p5", 2), where).map((r) => r.words)).toEqual([
       "no tread readings, so its damage note, tyre report and photos will not be sent",
     ]);
   });
 
   it("names a photo-only cell", () => {
-    expect(reviewRows(rig, draftOf([]), new Map([[at("p3"), 1]]), where)).toEqual([
+    expect(reviewRows(rig, draftOf([]), photosAt("p3", 1), where)).toEqual([
       {
         key: `${at("p3")}-unsent`,
         cell: at("p3"),
+        vehicleId: ctx.vehicleId,
         where: "Position 3",
         words: "no tread readings, so its photo will not be sent",
       },
@@ -113,7 +116,7 @@ describe("reviewRows", () => {
     const rows = reviewRows(
       rig,
       draftOf([pos("p2", { tyreDiffers: true })]),
-      new Map([[gone, 1]]),
+      new Map([[gone, { vehicleId: "v-gone", count: 1 }]]),
       where,
     );
     expect(rows.map((r) => [r.where, r.words])).toEqual([

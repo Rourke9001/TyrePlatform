@@ -1,12 +1,8 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -73,20 +69,6 @@ type fitTyreResponse struct {
 	Warnings  []fitWarningJSON `json:"warnings"`
 }
 
-func decodeFitWarnings(raw []byte) ([]fitWarningJSON, error) {
-	if len(raw) == 0 {
-		return []fitWarningJSON{}, nil
-	}
-	var out []fitWarningJSON
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("decoding fit warnings: %w", err)
-	}
-	if out == nil {
-		return []fitWarningJSON{}, nil
-	}
-	return out, nil
-}
-
 func fitTyre(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -104,47 +86,23 @@ func fitTyre(s *store.Store) http.HandlerFunc {
 		}
 
 		var fitmentID uuid.UUID
-		warnings := []fitWarningJSON{}
+		var warnings []fitWarningJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			// FOR SHARE keeps the unit in the actor's depots until the fit
-			// commits. FOR UPDATE could deadlock with another fit, because
-			// app.fit_tyre locks the tyre before the unit.
-			if a.Scope() != auth.ScopeTenant {
-				var locked uuid.UUID
-				err := tx.QueryRow(ctx,
-					`SELECT v.id FROM app.vehicle v
-					  WHERE v.id = $1
-					    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
-					  FOR SHARE OF v`, vehicleID).Scan(&locked)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return refusalError{refusal{
-						status:  http.StatusNotFound,
-						code:    codeNotFound,
-						message: "no such unit in this fleet",
-					}}
-				}
-				if err != nil {
-					return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
-				}
+			if err := lockUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
+				return err
 			}
-			var raw []byte
 			if err := tx.QueryRow(ctx,
 				`SELECT fitment_id, warnings
 				   FROM app.fit_tyre($1, $2, $3, $4::numeric, $5::app.mount_orientation,
 				                     $6, $7::timestamptz, $8, $9::date)`,
 				args.tyreID, vehicleID, args.positionID, args.treadMm, args.mountOrientation,
 				args.odometer, args.occurredAt, args.reason, args.occurredOn,
-			).Scan(&fitmentID, &raw); err != nil {
+			).Scan(&fitmentID, &warnings); err != nil {
 				return fmt.Errorf("fitting tyre %s to unit %s: %w", args.tyreID, vehicleID, err)
 			}
-			decoded, decodeErr := decodeFitWarnings(raw)
-			if decodeErr != nil {
-				return decodeErr
-			}
-			warnings = decoded
 			return nil
 		})
 		if !ok {
@@ -164,7 +122,7 @@ type removeFitmentRequest struct {
 	BackdateReason *string `json:"backdateReason"`
 }
 
-func removeFitment(s *store.Store) http.HandlerFunc {
+func removeFitment(s *store.Store, pass exceptionPass) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		fitmentID, ok := pathID(w, r, "fitmentID")
@@ -183,7 +141,7 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		if len(body.Reason) > maxTextLen {
+		if tooLong(body.Reason) {
 			refuseInvalid(w, r, invalid("reason", "is too long"))
 			return
 		}
@@ -193,7 +151,7 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		}
 		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			tenant = a.TenantID
@@ -208,7 +166,7 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		evaluateAfter(ctx, s, tenant)
+		pass.runLoggingFailure(ctx, tenant)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -273,11 +231,7 @@ func (b rotateRequest) odometerPayload(vehicleID string) (map[string]int64, erro
 	}
 	byUnit := make(map[string]int64, len(b.Odometers))
 	for key, reading := range b.Odometers {
-		name := key
-		if len(name) > maxTextLen {
-			name = strings.ToValidUTF8(name[:maxTextLen], "")
-		}
-		field := fmt.Sprintf("odometers.%s", name)
+		field := "odometers." + clipCallerText(key)
 		unitID, err := uuidField(field, key)
 		if err != nil {
 			return nil, err
@@ -299,7 +253,7 @@ type rotateResponse struct {
 	Moves []rotateMoveResult `json:"moves"`
 }
 
-func rotateTyres(s *store.Store) http.HandlerFunc {
+func rotateTyres(s *store.Store, pass exceptionPass) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		vehicleID, ok := pathID(w, r, "vehicleID")
@@ -310,7 +264,7 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		validated, err := body.payload()
+		fitmentMoves, err := body.payload()
 		if refuseInvalid(w, r, err) {
 			return
 		}
@@ -326,47 +280,21 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		raw, err := json.Marshal(validated)
-
-		var odometers []byte
-		if err == nil && byUnit != nil {
-			odometers, err = json.Marshal(byUnit)
-		}
-		if err != nil {
-			slog.ErrorContext(ctx, "marshalling rotation payload", "err", err)
-			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
-			return
-		}
 
 		moves := []rotateMoveResult{}
 		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			tenant = a.TenantID
-			if a.Scope() != auth.ScopeTenant {
-				var locked uuid.UUID
-				err := tx.QueryRow(ctx,
-					`SELECT v.id FROM app.vehicle v
-					  WHERE v.id = $1
-					    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
-					  FOR SHARE OF v`, vehicleID).Scan(&locked)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return refusalError{refusal{
-						status:  http.StatusNotFound,
-						code:    codeNotFound,
-						message: "no such unit in this fleet",
-					}}
-				}
-				if err != nil {
-					return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
-				}
+			if err := lockUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
+				return err
 			}
 			rows, err := tx.Query(ctx,
 				`SELECT tyre_id, fitment_id
 				   FROM app.rotate_tyres($1, $2::jsonb, $3::jsonb, $4::timestamptz, $5, $6::date)`,
-				vehicleID, raw, odometers, occurredAt, backdateReason, occurredOn)
+				vehicleID, fitmentMoves, byUnit, occurredAt, backdateReason, occurredOn)
 			if err != nil {
 				return fmt.Errorf("rotating tyres on unit %s: %w", vehicleID, err)
 			}
@@ -384,7 +312,7 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		evaluateAfter(ctx, s, tenant)
+		pass.runLoggingFailure(ctx, tenant)
 		writeStatus(ctx, w, http.StatusCreated, rotateResponse{Moves: moves})
 	}
 }

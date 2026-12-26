@@ -5,11 +5,7 @@ import {
   type Unit,
 } from "@web/api/units";
 import { occurredOnBody, WHY_REQUIRED } from "@web/fleet/occurredOn";
-import {
-  ODOMETER_REQUIRED,
-  odometerRefusal,
-  readOdometer,
-} from "@web/fleet/unit/odometer";
+import { readRequiredOdometer } from "@web/fleet/unit/odometer";
 import { formatCount } from "@web/format/numbers";
 import type { UnitLabels } from "@web/units/units";
 import type { Saveable } from "../../office";
@@ -54,16 +50,17 @@ export const takeOff = ({
     const tread = typed.tread.trim();
     if (typed.reason === "") return { fault: "Choose a reason.", at: "reason" };
     if (tread === "") return { fault: "Enter the tread.", at: "tread" };
-    if (truck.hasOdometer && typed.odometer.trim() === "") {
-      return { fault: ODOMETER_REQUIRED, at: "odometer" };
+    const odometer = truck.hasOdometer
+      ? readRequiredOdometer(typed.odometer, units)
+      : { km: undefined };
+    if ("refusal" in odometer) {
+      return { fault: odometer.refusal, at: "odometer" };
     }
-    const odometer = readOdometer(truck.hasOdometer ? typed.odometer : "");
-    if (!odometer.ok) return { fault: odometerRefusal(units), at: "odometer" };
     const fitted = tyre.fittedOdometer;
     if (
-      odometer.value !== undefined &&
+      odometer.km !== undefined &&
       fitted !== null &&
-      odometer.value < fitted
+      odometer.km < fitted
     ) {
       return {
         fault: `The odometer cannot be below ${formatCount(fitted)}, the reading this tyre was fitted at.`,
@@ -71,14 +68,13 @@ export const takeOff = ({
       };
     }
     const occurred = occurredOnBody(typed.day, typed.why, today);
-    if (occurred === null) return { fault: WHY_REQUIRED, at: "why" };
+    if ("missingReason" in occurred) return { fault: WHY_REQUIRED, at: "why" };
     return {
       body: {
         reason: typed.reason,
         treadMm: tread,
-        odometer: odometer.value,
-        occurredOn: occurred.occurredOn,
-        backdateReason: occurred.why,
+        odometer: odometer.km,
+        ...occurred.body,
       },
     };
   },

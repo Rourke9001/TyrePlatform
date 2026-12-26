@@ -15,10 +15,6 @@ const sources = import.meta.glob<string>(
 );
 
 const BRAND_ALLOWED: Record<string, Record<string, string[]>> = {
-  "/src/capture/capture.css": {
-    ".cap-primary": ["background", "color"],
-    ".cap-primary:active": ["background"],
-  },
   "/src/ui/AppShell.css": {
     '.tr-nav[aria-current="page"]::before': ["background"],
     ".tr-shell__top": ["background", "color"],
@@ -36,11 +32,6 @@ const BRAND_ALLOWED: Record<string, Record<string, string[]>> = {
     ".tr-driver__bar": ["background", "color"],
     ".tr-driver__back": ["background", "color"],
     ".tr-driver__back:hover": ["background"],
-  },
-  "/src/ui/IconButton.css": {
-    ".tr-iconbtn--on-brand": ["color"],
-    ".tr-iconbtn--on-brand:hover:not(:disabled)": ["background"],
-    ".tr-iconbtn--on-brand:disabled": ["color"],
   },
   "/src/ui/Keypad.css": {
     ".tr-key--go": ["background", "color"],
@@ -116,7 +107,7 @@ describe("the tenant brand stays in chrome", () => {
     expect(Object.keys(sheets).length).toBeGreaterThanOrEqual(6);
     const selectors = brandReads(sheets).map((r) => r.selector);
     expect(selectors).toContain(".tr-brandmark__tile");
-    expect(selectors).toContain(".cap-primary");
+    expect(selectors).toContain(".tr-btn--primary");
     expect(Object.keys(sources)).toContain("/src/theme/tokens.ts");
     expect(sources["/src/theme/ThemeProvider.tsx"]).toContain("brandVars(");
   });
@@ -135,17 +126,17 @@ describe("the tenant brand stays in chrome", () => {
 });
 
 describe("the brand checks catch each planted read", () => {
-  const capture = "/src/capture/capture.css";
+  const button = "/src/ui/Button.css";
   const elsewhere = "/src/fleet/fleet.css";
 
   it.each<[string, Files]>([
     [
       "(a) an allowed rule's other property",
-      { [capture]: ".cap-primary { outline-color: var(--brand); }" },
+      { [button]: ".tr-btn--primary { outline-color: var(--brand); }" },
     ],
     [
       "(a) an allowed selector in another file",
-      { [elsewhere]: ".cap-primary { background: var(--brand); }" },
+      { [elsewhere]: ".tr-btn--primary { background: var(--brand); }" },
     ],
     [
       "(b) a rule in @media",
@@ -158,8 +149,8 @@ describe("the brand checks catch each planted read", () => {
     [
       "(b) a nested rule",
       {
-        [capture]:
-          ".cap-primary { background: var(--brand); .x { outline: 2px solid var(--brand); } }",
+        [button]:
+          ".tr-btn--primary { background: var(--brand); .x { outline: 2px solid var(--brand); } }",
       },
     ],
     [
@@ -168,7 +159,10 @@ describe("the brand checks catch each planted read", () => {
     ],
     ["(e) a read with a fallback", { [elsewhere]: ".x { background: var(--brand, #000); }" }],
     ["(e) a read with spaces", { [elsewhere]: ".x { background: var( --brand ); }" }],
-    ["(e) an alias in an allowed rule", { [capture]: ".cap-primary { --accent: var(--brand); }" }],
+    [
+      "(e) an alias in an allowed rule",
+      { [button]: ".tr-btn--primary { --accent: var(--brand); }" },
+    ],
     ["(e) an alias elsewhere", { [elsewhere]: ".x { --accent: var(--on-brand); }" }],
   ])("%s", (_, css) => {
     expect(outsideChrome(css)).not.toEqual([]);
@@ -179,7 +173,7 @@ describe("the brand checks catch each planted read", () => {
   });
 
   it.each(["brand", "brand-hover", "brand-pressed"])("text in --%s on an allowed rule", (name) => {
-    expect(brandText({ [capture]: `.cap-primary { color: var(--${name}); }` })).not.toEqual([]);
+    expect(brandText({ [button]: `.tr-btn--primary { color: var(--${name}); }` })).not.toEqual([]);
   });
 
   it.each<[string, Files, Files]>([

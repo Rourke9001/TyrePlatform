@@ -6,7 +6,7 @@ AS $function$
 DECLARE
   pol   app.display_code_policy;
   tz    text;
-  qty   int  := COALESCE((payload->>'quantity')::int, 1);
+  qty   int  := CASE WHEN payload->>'quantity' IS NULL THEN 1 ELSE app.config_whole_number(payload->'quantity') END;
   hand  text := NULLIF(btrim(COALESCE(payload->>'display_code','')), '');
   raw   numeric := (payload->>'purchase_price')::numeric;
   -- Postgres ignores the precision on a parameter, so the cents are rounded by this
@@ -41,14 +41,13 @@ BEGIN
   -- instant is held to now().
   stamp := least(rcv::timestamptz, now());
 
-  IF qty < 1 OR qty > 200 THEN
+  IF qty IS NULL OR qty < 1 OR qty > 200 THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',
       MESSAGE = 'a receive is between 1 and 200 tyres';
   END IF;
   IF pol = 'GENERATED' AND hand IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',
-      MESSAGE = 'this fleet''s display codes are issued by the platform; leave the code blank and the next one is assigned',
-      HINT    = 'D12: under a generated scheme a hand-typed code is refused, never merely warned about';
+      MESSAGE = 'this fleet''s display codes are issued by the platform; leave the code blank and the next one is assigned';
   END IF;
   IF pol = 'FREE' AND hand IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',
@@ -170,7 +169,7 @@ BEGIN
       MESSAGE = 'this fleet has no removal threshold configured, so a priced tyre cannot be rated; configure the removal threshold first, or receive the tyre without its price';
   END IF;
   rate := app.rand_per_mm(price, tread, thr);
-  IF rate >= 100000000 THEN
+  IF NOT app.rate_fits_register(rate) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',
       MESSAGE = format('a purchase price of %s over %s mm of usable tread is a rate above what the register carries; check the price and the new tread entered',
                        price, tread - thr);

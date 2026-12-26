@@ -90,7 +90,7 @@ db-seeds: ## Regenerate the machine-generated seed SQL
 	cd db/seeds && $(PYTHON) gen_seed_configurations.py && $(PYTHON) gen_seed_fixture.py && $(PYTHON) gen_seed_demo.py
 
 .PHONY: db-seeds-check
-db-seeds-check: ## Assert every seed generator is deterministic (mirrors the CI-only gate)
+db-seeds-check: ## Assert every seed generator is deterministic
 	@tmp_a=$$(mktemp) && tmp_b=$$(mktemp) && trap 'rm -f "$$tmp_a" "$$tmp_b"' EXIT && \
 	cd db/seeds && $(PYTHON) gen_seed_configurations.py && $(PYTHON) gen_seed_fixture.py && $(PYTHON) gen_seed_volume.py && $(PYTHON) gen_seed_demo.py && cd ../.. && \
 	sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql > "$$tmp_a" && \
@@ -170,48 +170,20 @@ endif
 db-shell: ## Interactive psql as the application role
 	docker exec -it $(PG_CONTAINER) psql -U app_login -d $(PG_DB)
 
-# psql does not substitute variables inside -c, so T goes into the SQL as text.
-# The uuid check is what keeps it safe.
 .PHONY: provision-catalogue
 provision-catalogue: db-up ## Load a tenant's catalogue file locally (T=<tenant uuid> F=<file>)
-	@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make provision-catalogue T=<tenant uuid> F=<catalogue file>"; exit 2; }
-	@[ -f "$$F" ] || { echo "no catalogue file at $$F"; exit 2; }
-	$(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
-	  -c "CREATE TEMP TABLE catalogue_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
-	  -c "\copy catalogue_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
-	  -c "SELECT set_config('app.tenant_id', '$$T', true) AS tenant" \
-	  -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
-	  -c "SELECT * FROM app.provision_catalogue((SELECT app.catalogue_file_parse(string_agg(line, E'\n' ORDER BY n)) FROM catalogue_file))" \
-	  < "$$F"
-
-# psql does not substitute variables inside -c, so T goes into the SQL as text.
-# The uuid check in sheet_import is what keeps it safe.
-sheet_psql = $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
-  -c "CREATE TEMP TABLE sheet_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
-  -c "\copy sheet_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
-  -c "CREATE TEMP VIEW sheet_text AS SELECT COALESCE(string_agg(COALESCE(line, ''), E'\n' ORDER BY n), '') AS doc FROM sheet_file" \
-  -c "SELECT set_config('app.tenant_id', '$$T', true) AS tenant" \
-  -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
-  $(SHEET_SHOW)
-
-define sheet_import
-@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
-@[ -f "$$F" ] || { echo "no file at $$F"; echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
-@if [ "$${COMMIT-}" = 1 ]; then \
-  $(sheet_psql) $(SHEET_COMMIT) < "$$F"; \
-else \
-  $(sheet_psql) -c "SELECT 'nothing was written: this was a dry run, and COMMIT=1 loads the file' AS dry_run" < "$$F"; \
-fi
-endef
+	@COMMIT=1 bash scripts/load-tenant-file.sh "make $@ T=<tenant uuid> F=<catalogue file>" "$$T" "$$F" "" \
+	  "SELECT * FROM app.provision_catalogue((SELECT app.catalogue_file_parse(NULLIF(doc, '')) FROM file_text))" \
+	  $(PSQL_APP)
 
 .PHONY: import-odometer
-import-odometer: SHEET_SHOW = \
-  -c "SELECT * FROM app.odometer_import_problems((SELECT doc FROM sheet_text))" \
-  -c "SELECT * FROM app.odometer_import_preview((SELECT doc FROM sheet_text))" \
-  -c "SELECT sum(to_load) AS readings_to_load, sum(on_record) AS already_on_record, sum(rows_without_reading) AS rows_without_reading FROM app.odometer_import_preview((SELECT doc FROM sheet_text))"
-import-odometer: SHEET_COMMIT = -c "SELECT app.odometer_import_commit((SELECT doc FROM sheet_text)) AS readings_loaded"
 import-odometer: db-up ## Load a tenant's odometer history, a dry run unless COMMIT=1 (T=<tenant uuid> F=<file>)
-	$(sheet_import)
+	@bash scripts/load-tenant-file.sh "make $@ T=<tenant uuid> F=<file> [COMMIT=1]" "$$T" "$$F" \
+	  "SELECT * FROM app.odometer_import_problems((SELECT doc FROM file_text)); \
+	   SELECT * FROM app.odometer_import_preview((SELECT doc FROM file_text)); \
+	   SELECT sum(to_load) AS readings_to_load, sum(on_record) AS already_on_record, sum(rows_without_reading) AS rows_without_reading FROM app.odometer_import_preview((SELECT doc FROM file_text))" \
+	  "SELECT app.odometer_import_commit((SELECT doc FROM file_text)) AS readings_loaded" \
+	  $(PSQL_APP)
 
 .PHONY: record-consent
 record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenant uuid> P=<purpose> G=<true|false> N=<notice version> [ON=<YYYY-MM-DD>])
@@ -223,7 +195,7 @@ record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenan
 	printf '%s\n' \
 	  "SELECT set_config('app.tenant_id', :'tenant', true) AS tenant;" \
 	  "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id();" \
-	  "SELECT app.record_consent(:'purpose', :'granted'::boolean, :'notice', COALESCE(NULLIF(:'on', '')::date::timestamp AT TIME ZONE (SELECT t.timezone FROM app.tenant t WHERE t.id = app.current_tenant_id()), now())) AS consent;" \
+	  "SELECT app.record_consent(:'purpose', :'granted'::boolean, :'notice', p_given_on => NULLIF(:'on', '')::date) AS consent;" \
 	  "SELECT purpose_code, granted, notice_version, occurred_at FROM app.v_tenant_consent_current WHERE tenant_id = app.current_tenant_id();" \
 	| $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 -v tenant="$$T" -v purpose="$$P" -v granted="$$G" -v notice="$$N" -v on="$$ON"
 
@@ -285,7 +257,7 @@ else
 	@echo "$(call cloud_skip,api-release-check,the check is the image's own build stage,Go,Release binary names no dev header)"
 endif
 
-BICEP_IMAGE ?= tyre-bicep:0.47.16
+BICEP_IMAGE ?= tyre-bicep
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 BICEP_RUN = $(DOCKER_RUN) -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
@@ -293,7 +265,7 @@ BICEP_RUN = $(DOCKER_RUN) -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 infra-lint: ## Lint the Bicep templates, and check the workflows' limits, token and deploy order
 ifeq ($(CLOUD_SWITCH),)
 	docker build -q -t $(BICEP_IMAGE) -f infra/bicep.Dockerfile infra
-	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep; do \
+	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep signIn.bicep; do \
 	  out=$$($(BICEP_RUN) lint $$f 2>&1); st=$$?; echo "$$out"; \
 	  [ $$st -eq 0 ] || { echo "bicep lint $$f exited $$st"; exit 1; }; \
 	  if grep -q "Warning" <<<"$$out"; then echo "bicep lint $$f: a warning fails the gate"; exit 1; fi; \
@@ -312,6 +284,21 @@ else
 endif
 	node scripts/check-workflows.mjs --self-test
 	node scripts/check-workflows.mjs
+
+.PHONY: source-check
+source-check: ## Check the tool versions, the money types, and the names and limits shared with Azure
+	node scripts/check-go-pins.mjs --self-test
+	node scripts/check-go-pins.mjs
+	node scripts/check-money-types.mjs --self-test
+	node scripts/check-money-types.mjs
+	node scripts/check-infra-contract.mjs --self-test
+	node scripts/check-infra-contract.mjs
+	node scripts/check-limits-contract.mjs --self-test
+	node scripts/check-limits-contract.mjs
+
+.PHONY: web-lint
+web-lint: ## Check the format, the lint and the types of web/
+	cd web && npm run format:check && npm run lint && npm run lint:css && npm run typecheck
 
 .PHONY: web-test
 web-test: ## Frontend tests
@@ -341,15 +328,28 @@ deploy-smoke-test: ## Test the smoke check after a deploy, with a stub curl
 deploy-roles-test: ## Test the deploy's check of its Azure roles, with a stub az
 	bash scripts/deploy-roles.test.sh
 
+.PHONY: infra-identities-test
+infra-identities-test: ## Test what the deploy role may do, and which identity each template names
+	bash scripts/infra-identities.test.sh
+
 .PHONY: deploy-migrate-test
-deploy-migrate-test: ## Test the deploy's migration job, with stub az and migrate
+deploy-migrate-test: ## Test the deploy's Bicep and its migration job, with stub az and migrate
+	bash scripts/deploy-bicep.test.sh
 	bash scripts/deploy-migrate.test.sh
 	bash scripts/migration-head.test.sh
 	bash scripts/migrate-entry.test.sh
 
 .PHONY: migration-compat-test
-migration-compat-test: ## Test the check that the serving release still works on the new schema, with stubs
+migration-compat-test: ## Test the parts of the check that the serving release still works on the new schema
 	bash scripts/migration-compat.test.sh
+
+.PHONY: migration-compat-check-test
+migration-compat-check-test: ## Test that whole check, with stubs
+	bash scripts/migration-compat-check.test.sh
+
+.PHONY: test-helpers-test
+test-helpers-test: ## Test the helper that keeps a script's test away from the real tools
+	bash scripts/test-helpers.test.sh
 
 .PHONY: migration-files-test
 migration-files-test: ## Test the list of migrations and what may change in it, on real git history
@@ -387,7 +387,7 @@ visual-check-test: ## Test when a change needs a look, what the gate refuses, an
 
 .PHONY: web-bundle
 web-bundle: ## Check the driver's first download: its size budget, its sign-in code and its build values
-	node scripts/check-capture-bundle.mjs --self-test
+	node scripts/check-capture-bundle.test.mjs
 	cd web && npm run build && npm run bundle:check
 	node scripts/check-dist-dev-strings.mjs --self-test
 	node scripts/check-dist-dev-strings.mjs
@@ -463,10 +463,17 @@ guard-check-test: ## Test the guard check's rows, with a stub gh and a recording
 .PHONY: hooks-test
 hooks-test: ## Test the hooks, with real pushes through pre-push
 	bash scripts/hooks.test.sh
+	bash scripts/pre-push.test.sh
 
 .PHONY: cloud-path-test
 cloud-path-test: ## Test how the targets behave in a cloud session, by dry runs and stubs
+	bash scripts/cloud-preflight.test.sh
+	bash scripts/cloud-db-up.test.sh
 	bash scripts/cloud-path.test.sh
+
+.PHONY: load-tenant-file-test
+load-tenant-file-test: ## Test what a tenant's file load refuses, shows and commits, with a stub psql
+	bash scripts/load-tenant-file.test.sh
 
 .PHONY: ci-changes-test
 ci-changes-test: ## Test which CI jobs a pull request's files need, and the CI result job's verdict
@@ -518,23 +525,16 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and 
 	$(GO_API) go tool staticcheck -tags devheader ./...
 	$(MAKE) api-release-check
 	$(MAKE) infra-lint
-	cd web && npm run format:check && npm run lint && npm run lint:css && npm run typecheck
+	$(MAKE) web-lint
 	$(RUFF) format --check db/seeds
 	$(RUFF) check db/seeds
 	node scripts/check-comment-style.test.mjs
 	node scripts/check-comment-style.mjs --since origin/develop
 	node scripts/check-ruling-numbers.mjs --self-test
 	node scripts/check-ruling-numbers.mjs
-	node scripts/check-go-pins.mjs --self-test
-	node scripts/check-go-pins.mjs
-	node scripts/check-money-types.mjs --self-test
-	node scripts/check-money-types.mjs
+	$(MAKE) source-check
 	node scripts/check-migrations.mjs --self-test
 	node scripts/check-migrations.mjs --base "$$(git merge-base origin/develop HEAD)"
-	node scripts/check-job-log-contract.mjs --self-test
-	node scripts/check-job-log-contract.mjs
-	node scripts/check-api-alert-contract.mjs --self-test
-	node scripts/check-api-alert-contract.mjs
 	$(MAKE) web-bundle
 
 .PHONY: test
@@ -542,9 +542,10 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 
 # The longest come first, so that none is left to run alone at the end. Windows
 # starts programs no faster past six at a time.
-TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
+TOOLS_TESTS := migration-compat-test migration-compat-check-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
-  migrate-failure-test run-database-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
+  migrate-failure-test run-database-test load-tenant-file-test pipeline-wait-test pipeline-launch-test pipeline-usage-test \
+  infra-identities-test test-helpers-test
 
 .PHONY: tools-test
 tools-test: ## Run the tests of our own scripts, hooks and workflows, side by side

@@ -9,15 +9,18 @@ const USAGE =
   'usage: node scripts/pipeline-usage.mjs --since <UTC time> [--until <UTC time>]' +
   ' [--session <id prefix>]... [--dir <transcript folder>] [--json]';
 
-// Nano-USD per token, list prices on 3 Nov 2026:
+// Nano-USD per token, list prices on 26 Dec 2026:
 // https://platform.claude.com/docs/en/about-claude/pricing
 const PRICES = {
   'claude-fable-5-2': { input: 8000, output: 40000, read: 200 },
+  'claude-opus-5-6': { input: 4000, output: 20000, read: 200 },
   'claude-opus-5-5': { input: 4000, output: 20000, read: 200 },
+  'claude-sonnet-5-6': { input: 2000, output: 10000, read: 100 },
   'claude-sonnet-5-5': { input: 2000, output: 10000, read: 100 },
 };
 const FAST_PRICES = {
   'claude-fable-5-2': { input: 16000, output: 80000, read: 400 },
+  'claude-opus-5-6': { input: 8000, output: 40000, read: 400 },
   'claude-opus-5-5': { input: 8000, output: 40000, read: 400 },
 };
 const price = (model, speed) => {

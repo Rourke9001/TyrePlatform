@@ -5,6 +5,7 @@ import { useActor, useActorSettled, useCan } from "../auth/actorContext";
 import { roleLabel } from "../domain/roles";
 import { SignInLine } from "../auth/SignInLine";
 import { SignOutButton } from "../auth/SignOutButton";
+import { useReadAgainAfterSend } from "../capture/afterSend";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
 import { useBranding } from "../theme/themeContext";
 import { AppShell } from "../ui/AppShell";
@@ -17,6 +18,7 @@ import "./shell.css";
 const PLATFORM = "Fleet tyre platform";
 
 export function Chrome({ children }: { children: ReactNode }) {
+  useReadAgainAfterSend();
   const settled = useActorSettled();
   const manager = useCan("ViewFleet");
   const actor = useActor();
@@ -25,7 +27,7 @@ export function Chrome({ children }: { children: ReactNode }) {
 
   const actorLine = actor ? `${actor.displayName} · ${roleLabel(actor.role)}` : undefined;
   const mark = { name: branding.displayName, logoUrl: branding.logoUrl, onBrand: true };
-  const status = <OutboxIndicator />;
+  const outbox = <OutboxIndicator />;
 
   if (settled && manager) {
     return (
@@ -34,7 +36,7 @@ export function Chrome({ children }: { children: ReactNode }) {
         brand={<BrandMark {...mark} subtitle={PLATFORM} />}
         actor={actorLine}
         signOut={<SignOutButton />}
-        status={status}
+        outbox={outbox}
         signIn={<SignInLine />}
         devBar={<DevBar />}
       >
@@ -53,7 +55,7 @@ export function Chrome({ children }: { children: ReactNode }) {
       actor={actorLine}
       signOut={<SignOutButton size="glove" />}
       nav={driverNav}
-      status={status}
+      outbox={outbox}
       signIn={<SignInLine />}
       devBar={<DevBar />}
     >

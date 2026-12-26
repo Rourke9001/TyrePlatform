@@ -9,6 +9,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
 } from "../../test/fixtures";
 
@@ -30,8 +31,8 @@ describe("returning a tyre to stock", () => {
     vi.unstubAllGlobals();
   });
 
-  it("posts an empty body and calls onSuccess", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
+  it("posts an empty object and calls onSuccess", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(respondNoContent());
     const onSuccess = vi.fn();
     const user = userEvent.setup();
     renderButton(tyre({ id: "t1" }), onSuccess);
@@ -84,7 +85,7 @@ describe("returning a tyre to stock for an earlier day", () => {
   });
 
   it("asks why for an earlier day and sends the day with the reason", async () => {
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(fetch).mockResolvedValue(respondNoContent());
     const user = userEvent.setup();
     renderButton();
 

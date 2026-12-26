@@ -69,7 +69,7 @@ function OverlaySamples() {
         </button>
       </div>
       <Sheet
-        inline
+        contained
         open={sheet !== null}
         side={sheet ?? "bottom"}
         onClose={() => setSheet(null)}
@@ -85,7 +85,7 @@ function OverlaySamples() {
         <p>Tab stays inside the sheet; Escape closes it and focus goes back.</p>
       </Sheet>
       <Dialog
-        inline
+        contained
         open={dialog}
         onClose={() => setDialog(false)}
         tone="danger"
@@ -137,7 +137,6 @@ export function LayoutSamples() {
           <AppShell
             nav={nav}
             brand={<strong>Sandbox Fleet</strong>}
-            scope="All depots"
             actor="Sandbox Manager · Controller"
             signOut={<button type="button">Sign out</button>}
             devBar={<p>Dev bar</p>}
@@ -153,7 +152,7 @@ export function LayoutSamples() {
             barTitle="Sandbox Fleet"
             actor="Sandbox Driver · Driver"
             signOut={<button type="button">Sign out</button>}
-            status={
+            outbox={
               <p style={{ margin: 0, padding: "var(--space-2) var(--space-4)" }}>
                 Nothing waiting to send
               </p>

@@ -1,3 +1,4 @@
+import type { ErrorCode } from "../api/apiError";
 import { ApiError, apiPostAs } from "../api/client";
 import { sender, type Sender } from "../api/token";
 import { ACCESS_COPY } from "../auth/actorContext";
@@ -15,9 +16,9 @@ import { toSubmitPayload } from "./payload";
 import {
   dropPhotos,
   flushPhotos,
-  keepPhotosOnQueue,
+  deletePhotosOutside,
   photoCount,
-  photoStamps,
+  photoDriverSubjects,
   photoTable,
   releasePhotos,
 } from "./photoQueue";
@@ -34,8 +35,7 @@ export interface OutboxEntry {
   attempts: number;
   nextAttemptAt: number;
   lastStatus: number | null;
-  lastCode: string | null;
-  lastError: string | null;
+  lastCode: ErrorCode | null;
   fleetNumber: string | null;
   driverSubject: string | null;
   legacy: boolean;
@@ -57,7 +57,7 @@ export const NOT_ON_TASK_COPY =
 
 export const STAMP_HOLD_COPY = "The driver who captured it needs to sign in here to send it.";
 
-export function heldBy(lastStatus: number | null, lastCode: string | null): string | null {
+export function heldBy(lastStatus: number | null, lastCode: ErrorCode | null): string | null {
   if (lastStatus === 401) return "Sign in to send it.";
   if (lastCode === "auth_unavailable") return ACCESS_COPY.unavailable.body;
   if (lastCode === "tenant_inactive") return ACCESS_COPY["tenant-inactive"].body;
@@ -87,13 +87,7 @@ export function isStale(entry: { queuedAt: number }, now: number = Date.now()): 
 }
 
 export async function listOutbox(): Promise<OutboxEntry[]> {
-  const entries = await table().toArray();
-  return entries.map((e) => ({
-    ...e,
-    fleetNumber: e.fleetNumber ?? null,
-    driverSubject: e.driverSubject ?? null,
-    legacy: e.legacy ?? false,
-  }));
+  return table().toArray();
 }
 
 export async function discardEntry(clientUuid: string): Promise<void> {
@@ -129,13 +123,12 @@ export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
       nextAttemptAt: 0,
       lastStatus: null,
       lastCode: null,
-      lastError: null,
-      fleetNumber: draft.fleetNumber ?? null,
+      fleetNumber: draft.fleetNumber,
       driverSubject: draft.driverSubject,
       legacy: draft.legacy,
     };
     await table().put(entry);
-    await keepPhotosOnQueue(
+    await deletePhotosOutside(
       draft.clientUuid,
       new Set(payload.readings.map((r) => cellKey(r.vehicle_id, r.position_id))),
     );
@@ -160,8 +153,14 @@ async function recordFailure(entry: OutboxEntry, error: unknown): Promise<void> 
     nextAttemptAt: permanent ? 0 : Date.now() + backoffMs(attempts),
     lastStatus: error instanceof ApiError ? error.status : null,
     lastCode: error instanceof ApiError ? error.code : null,
-    lastError: error instanceof Error ? error.message : String(error),
   });
+}
+
+const sentListeners = new Set<(sent: SubmitPayload) => void>();
+
+export function onInspectionSent(listener: (sent: SubmitPayload) => void): () => void {
+  sentListeners.add(listener);
+  return () => void sentListeners.delete(listener);
 }
 
 const inFlight = new Map<string, Promise<void>>();
@@ -193,8 +192,7 @@ async function sendEntry(entry: OutboxEntry, credential: () => Promise<Sender>):
     await recordFailure(entry, error);
     return;
   }
-  const stamp = { driverSubject: entry.driverSubject ?? null, legacy: entry.legacy ?? false };
-  if (!mayCarry(stamp, who.subject)) return;
+  if (!mayCarry(entry, who.subject)) return;
 
   if ((await table().update(clientUuid, { state: "sending" })) === 0) return;
   try {
@@ -205,7 +203,9 @@ async function sendEntry(entry: OutboxEntry, credential: () => Promise<Sender>):
     });
   } catch (error) {
     await recordFailure(entry, error);
+    return;
   }
+  for (const listener of sentListeners) listener(entry.payload);
 }
 
 export async function flushOutbox(opts: SendOptions = {}): Promise<void> {
@@ -236,9 +236,13 @@ export async function flushOutbox(opts: SendOptions = {}): Promise<void> {
   await flushPhotos(opts, credential);
 }
 
-export async function heldStamps(): Promise<string[]> {
+export async function heldDriverSubjectsOrNone(): Promise<string[]> {
   try {
-    const [draft, entries, photos] = await Promise.all([loadDraft(), listOutbox(), photoStamps()]);
+    const [draft, entries, photos] = await Promise.all([
+      loadDraft(),
+      listOutbox(),
+      photoDriverSubjects(),
+    ]);
     const rows = [...(draft ? [draft] : []), ...entries];
     const stamps = rows.flatMap((r) =>
       !r.legacy && r.driverSubject !== null ? [r.driverSubject] : [],
@@ -288,7 +292,7 @@ export async function readHeldWork(): Promise<HeldWork> {
   return { draft: heldDraftOf(draft), entries, photos };
 }
 
-export async function heldCount(): Promise<HeldWork> {
+export async function heldWorkOrNone(): Promise<HeldWork> {
   try {
     return await readHeldWork();
   } catch {
@@ -296,7 +300,9 @@ export async function heldCount(): Promise<HeldWork> {
   }
 }
 
-export function startOutboxHeartbeat(everyMs = 30_000): () => void {
-  const handle = window.setInterval(() => void flushOutbox(), everyMs);
+export const HEARTBEAT_MS = 30_000;
+
+export function startOutboxHeartbeat(): () => void {
+  const handle = window.setInterval(() => void flushOutbox(), HEARTBEAT_MS);
   return () => window.clearInterval(handle);
 }

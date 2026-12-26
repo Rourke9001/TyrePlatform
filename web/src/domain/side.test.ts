@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { diagramSide } from "./side";
+import { diagramSide, TREAD_POSITIONS } from "./side";
+
+describe("TREAD_POSITIONS", () => {
+  it("runs from the outside of the vehicle on the left, and mirrors it on the right", () => {
+    expect(TREAD_POSITIONS.left).toEqual(["OUTER", "CENTRE", "INNER"]);
+    expect(TREAD_POSITIONS.right).toEqual([...TREAD_POSITIONS.left].reverse());
+  });
+});
 
 describe("diagramSide", () => {
   it("maps the wire's two sides and leaves anything else unset", () => {

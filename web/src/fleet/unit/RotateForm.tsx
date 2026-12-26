@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 
 import { fetchRigs } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   fetchUnit,
   rotateTyres,
@@ -19,15 +19,17 @@ import { Checkbox } from "../../ui/Checkbox";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
-import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
+import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 
-const ROTATE_WORDING = {
-  speakable: ["TY009", "TY012", "TY014"],
+const ROTATE_WORDING: RefusalWording = {
+  speakable: ["TY009", "TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to rotate tyres.",
   fallback: "The rotation could not be applied. Try again, or call support if it keeps happening.",
 };
@@ -53,9 +55,10 @@ export function RotateForm({ unit }: { unit: Unit }) {
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
   const [refused, setRefused] = useState("");
+  const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.id),
   );
@@ -104,6 +107,8 @@ export function RotateForm({ unit }: { unit: Unit }) {
 
   const chosen = occupied.filter((p) => picked[p.id]);
 
+  const treadBad = (positionId: string) => treadMisshapen(treads[positionId] ?? "");
+
   function destinationOf(positionId: string): string {
     return destinations[positionId] ?? unit.id;
   }
@@ -147,33 +152,29 @@ export function RotateForm({ unit }: { unit: Unit }) {
       }
       moves.push(move);
     }
+    if (chosen.some((p) => treadBad(p.id))) {
+      setRefused("");
+      focusInvalid(e.currentTarget);
+      return;
+    }
     const readings: Record<string, number> = {};
     for (const u of needReadings) {
-      const typed = odometers[u.id] ?? "";
-      if (typed.trim() === "") {
-        setRefused(ODOMETER_REQUIRED);
+      const reading = readRequiredOdometer(odometers[u.id] ?? "", labels);
+      if ("refusal" in reading) {
+        setRefused(reading.refusal);
         return;
       }
-      const reading = readOdometer(typed);
-      if (!reading.ok || reading.value === undefined) {
-        setRefused(odometerRefusal(labels));
-        return;
-      }
-      readings[u.id] = reading.value;
+      readings[u.id] = reading.km;
     }
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       setRefused(WHY_REQUIRED);
       return;
     }
-    const body: Rotation = { moves };
-    if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
-    if (occurred.why !== undefined) body.backdateReason = occurred.why;
-    if (perUnit) {
-      if (needReadings.length > 0) body.odometers = readings;
-    } else if (unit.hasOdometer) {
-      body.odometer = readings[unit.id];
-    }
+    const moved = { moves, ...occurred.body };
+    const body: Rotation = perUnit
+      ? { ...moved, odometers: needReadings.length > 0 ? readings : undefined }
+      : { ...moved, odometer: readings[unit.id] };
     setRefused("");
     rotate.submit(body);
   }
@@ -231,7 +232,10 @@ export function RotateForm({ unit }: { unit: Unit }) {
                       ]}
                     />
                   </Field>
-                  <Field label={`Tread for ${p.code}`}>
+                  <Field
+                    label={`Tread for ${p.code}`}
+                    error={treadBad(p.id) ? TREAD_SHAPE_ERROR : undefined}
+                  >
                     <TextInput
                       id={`rotate-tread-${p.id}`}
                       className="unit-rotate-tread"

@@ -15,13 +15,11 @@ export type Gate =
   | { kind: "resume" }
   | { kind: "choose"; task: MyTask };
 
-function captureUnit(t: MyTask): string {
-  return t.captureVehicleId ?? t.vehicleId;
+export function taskPath(t: MyTask): string {
+  return `/capture/${t.captureVehicleId}?taskId=${t.id}`;
 }
 
-export function taskPath(t: MyTask): string {
-  return `/capture/${captureUnit(t)}?taskId=${t.id}`;
-}
+const byDueAt = (a: MyTask, b: MyTask) => Date.parse(a.dueAt) - Date.parse(b.dueAt);
 
 export function openForUnit(
   tasks: readonly MyTask[],
@@ -29,7 +27,7 @@ export function openForUnit(
   unit: string,
 ): MyTask | undefined {
   if (taskId === null) return undefined;
-  return tasks.find((t) => t.id === taskId && captureUnit(t) === unit);
+  return tasks.find((t) => t.id === taskId && t.captureVehicleId === unit);
 }
 
 export function gateFor(input: {
@@ -57,32 +55,30 @@ export function gateFor(input: {
   if (tasks === "failed") return { kind: "tasks-failed" };
   const linked = openForUnit(tasks, linkTaskId, unit);
   if (linked !== undefined) return { kind: "start", task: linked };
-  const mine = tasks.filter((t) => captureUnit(t) === unit || t.vehicleId === unit);
-  if (mine.length === 0) return { kind: "nothing-due" };
+  const mine = tasks.filter((t) => t.captureVehicleId === unit || t.vehicleId === unit);
+  if (mine.length === 0) {
+    const moved = tasks.find((t) => t.id === linkTaskId);
+    return moved === undefined ? { kind: "nothing-due" } : { kind: "forward", task: moved };
+  }
   if (mine.length > 1) {
-    return {
-      kind: "pick",
-      tasks: [...mine].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt)),
-    };
+    return { kind: "pick", tasks: [...mine].sort(byDueAt) };
   }
   const only = mine[0];
-  return captureUnit(only) === unit
+  return only.captureVehicleId === unit
     ? { kind: "start", task: only }
     : { kind: "forward", task: only };
 }
 
 export function citedTask(input: {
-  linkTask: MyTask | undefined;
+  preferredTask: MyTask | undefined;
   tasks: readonly MyTask[];
   unit: string;
   ticked: readonly string[];
 }): MyTask | undefined {
-  const { linkTask, tasks, unit, ticked } = input;
-  if (linkTask !== undefined && ticked.includes(linkTask.vehicleId)) return linkTask;
-  let best: MyTask | undefined;
-  for (const t of tasks) {
-    if (!ticked.includes(t.vehicleId) || captureUnit(t) !== unit) continue;
-    if (best === undefined || Date.parse(t.dueAt) < Date.parse(best.dueAt)) best = t;
-  }
-  return best;
+  const { preferredTask, tasks, unit, ticked } = input;
+  if (preferredTask !== undefined && ticked.includes(preferredTask.vehicleId)) return preferredTask;
+  return tasks
+    .filter((t) => ticked.includes(t.vehicleId) && t.captureVehicleId === unit)
+    .sort(byDueAt)
+    .at(0);
 }

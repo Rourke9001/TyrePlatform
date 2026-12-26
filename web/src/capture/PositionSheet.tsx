@@ -13,8 +13,16 @@ import type { RigPosition } from "./rig";
 import type { DraftPosition, RecordedWarning } from "./draft";
 import type { EntryKey, EntryState } from "./entry";
 import { applyKey, newEntryState } from "./entry";
-import { governingTread, isComplete, positionWarnings, severityFor, treadsRead } from "./warnings";
+import {
+  governingTread,
+  allFieldsEntered,
+  positionWarnings,
+  severityFor,
+  treadsRead,
+  type Warning,
+} from "./warnings";
 import { historyWarnings } from "./history";
+import { PRESSURE_FINISH_DELAY_MS, TREAD_HOLD_MS } from "./keypadHolds";
 import { entryKey } from "./keypadKey";
 import { PHOTO_REASON, photoAsked, recordWarnings } from "./photoAsk";
 import { photoSettings } from "./photoQueue";
@@ -25,15 +33,18 @@ import { groupThousands } from "../format/groupThousands";
 import { useUnitLabels } from "../units/units";
 import "./capture.css";
 
-const HOLD_MS = 200;
-const PRESSURE_HOLD_MS = 450;
-
 type Reading = Pick<EntryState, "treads" | "pressureKpa">;
+
+function firstUnfilledField({ treads, pressureKpa }: Reading, count: number): number {
+  const emptyTread = treads.findIndex((t) => t === null);
+  if (emptyTread !== -1) return emptyTread;
+  return pressureKpa === null ? count : 0;
+}
 
 export function PositionSheet({
   rig,
   ctx,
-  initial,
+  savedEntry,
   onChange,
   onDone,
   onClose,
@@ -44,7 +55,7 @@ export function PositionSheet({
 }: {
   rig: RigPosition;
   ctx: CaptureContext;
-  initial?: DraftPosition;
+  savedEntry?: DraftPosition;
   onChange: (partial: DraftPosition) => void;
   onDone: (position: DraftPosition) => void;
   onClose: () => void;
@@ -55,47 +66,51 @@ export function PositionSheet({
 }) {
   const count = ctx.config.treadReadingCount;
   const [state, setState] = useState<EntryState>(() => {
-    if (!initial) return newEntryState(count);
-    const firstEmpty = initial.treads.findIndex((t) => t === null);
-    const field = firstEmpty !== -1 ? firstEmpty : initial.pressureKpa === null ? count : 0;
+    if (!savedEntry) return newEntryState(count);
     return {
-      treads: [...initial.treads],
-      pressureKpa: initial.pressureKpa,
-      field,
+      treads: [...savedEntry.treads],
+      pressureKpa: savedEntry.pressureKpa,
+      field: firstUnfilledField(savedEntry, count),
       buffer: "",
       advancedFrom: null,
       touched: false,
     };
   });
   const [acknowledged, setAcknowledged] = useState(false);
-  const [damageType, setDamageType] = useState<string | null>(initial?.damageType ?? null);
-  const [note, setNote] = useState<string>(initial?.note ?? "");
-  const [tyreDiffers, setTyreDiffers] = useState(initial?.tyreDiffers ?? false);
+  const [damageType, setDamageType] = useState<string | null>(savedEntry?.damageType ?? null);
+  const [note, setNote] = useState<string>(savedEntry?.note ?? "");
+  const [tyreDiffers, setTyreDiffers] = useState(savedEntry?.tyreDiffers ?? false);
   const [damageOpen, setDamageOpen] = useState(false);
   const [stepShown, setStepShown] = useState(false);
-  const recordedRef = useRef<RecordedWarning[]>(initial?.warnings ?? []);
+  const recordedRef = useRef<RecordedWarning[]>(savedEntry?.warnings ?? []);
   const answeredRef = useRef<Reading>({
-    treads: initial ? [...initial.treads] : Array<number | null>(count).fill(null),
-    pressureKpa: initial?.pressureKpa ?? null,
+    treads: savedEntry ? [...savedEntry.treads] : Array<number | null>(count).fill(null),
+    pressureKpa: savedEntry?.pressureKpa ?? null,
   });
-  const [needs, setNeeds] = useState<{ index: number; beat: number } | null>(null);
+  const [emptyBoxPrompt, setEmptyBoxPrompt] = useState<{
+    index: number;
+    replayCount: number;
+  } | null>(null);
   const [openedAt] = useState(() => Date.now());
-  const carried = useRef(initial?.seconds ?? 0);
+  const earlierVisitSeconds = useRef(savedEntry?.seconds ?? 0);
 
   const labels = useUnitLabels();
   const opts = { treadReadingCount: count, granularityMm: ctx.config.treadGranularityMm };
-  const entry = { treads: state.treads, pressureKpa: state.pressureKpa };
-  const warnings = useMemo(
-    () => [
+  const settings = useMemo(() => photoSettings(ctx.config), [ctx.config]);
+
+  function findingsOf({ treads, pressureKpa }: Reading): { warnings: Warning[]; asked: boolean } {
+    const entry = { treads, pressureKpa };
+    const warnings = [
       ...positionWarnings(entry, rig.position, ctx.config, labels),
       ...historyWarnings(entry, rig.position, ctx, new Date(openedAt)),
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, rig.position, ctx, labels],
-  );
-  const complete = isComplete(entry, count);
-  const held = complete && warnings.length > 0 && !acknowledged;
-  const settings = useMemo(() => photoSettings(ctx.config), [ctx.config]);
+    ];
+    const asked = photoAsked(settings?.requirement ?? null, warnings, treadsRead(treads));
+    return { warnings, asked };
+  }
+
+  const { warnings, asked } = findingsOf(state);
+  const complete = allFieldsEntered(state, count);
+  const needsAcknowledging = complete && warnings.length > 0 && !acknowledged;
   const damageTypes = ctx.config.damageTypes ?? [];
   const cell = useCellPhotos(
     inspection,
@@ -104,8 +119,9 @@ export function PositionSheet({
     settings,
     onEnded,
   );
-  const asked = photoAsked(settings?.requirement ?? null, warnings, treadsRead(state.treads));
   const photoDue = complete && asked;
+  const photoStatus = cell.adding ? "Keeping the photo…" : cell.refusal;
+  const saysNoRoom = !cell.adding && cell.storageLow && cell.photos.length === 0;
 
   function edited(from: EntryState): boolean {
     const was = answeredRef.current;
@@ -117,7 +133,9 @@ export function PositionSheet({
   }
 
   function recordedFor(from: EntryState): RecordedWarning[] {
-    return edited(from) ? recordWarnings(warnings, asked, false) : recordedRef.current;
+    if (!edited(from)) return recordedRef.current;
+    const found = findingsOf(from);
+    return recordWarnings(found.warnings, found.asked, false);
   }
 
   function snapshot(
@@ -136,27 +154,25 @@ export function PositionSheet({
       treads: from.treads,
       pressureKpa: from.pressureKpa,
       pressureTemperature: "UNKNOWN",
-      damageFlag: marks.damageType !== null,
       damageType: marks.damageType,
       tyreDiffers: marks.tyreDiffers,
       note: marks.damageType !== null && marks.note !== "" ? marks.note : null,
-      seconds: carried.current + Math.round((Date.now() - openedAt) / 1000),
+      seconds: earlierVisitSeconds.current + Math.round((Date.now() - openedAt) / 1000),
       warnings: recorded,
     };
   }
-
-  const initialState = useRef(state);
-  useEffect(() => {
-    if (state === initialState.current) return;
-    onChange(snapshot(state));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Saves when the entry changes, not when the parent passes a new onChange.
-  }, [state]);
 
   function press(key: EntryKey) {
     picking.current = false;
     const result = applyKey(state, key, opts);
     setState(result.state);
-    setNeeds(result.stayed ? { index: state.field, beat: (needs?.beat ?? 0) + 1 } : null);
+    const moves = key.type === "focus" || key.type === "next";
+    if (!moves && result.state !== state) onChange(snapshot(result.state));
+    setEmptyBoxPrompt(
+      result.stayed
+        ? { index: state.field, replayCount: (emptyBoxPrompt?.replayCount ?? 0) + 1 }
+        : null,
+    );
     if (result.settled) scheduleAdvance(result.state);
   }
 
@@ -181,7 +197,7 @@ export function PositionSheet({
     const expected = atField >= count ? from.pressureKpa : from.treads[atField];
     timer.current = window.setTimeout(
       () => onHold.current?.(atField, expected),
-      atField >= count ? PRESSURE_HOLD_MS : HOLD_MS,
+      atField >= count ? PRESSURE_FINISH_DELAY_MS : TREAD_HOLD_MS,
     );
   }
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -202,7 +218,7 @@ export function PositionSheet({
 
   function finish() {
     if (!complete) return;
-    if (held) setAcknowledged(true);
+    if (needsAcknowledging) setAcknowledged(true);
     const recorded = recordWarnings(warnings, asked, true);
     answer(recorded);
     onDone(snapshot(state, recorded));
@@ -233,9 +249,8 @@ export function PositionSheet({
         setState(applyKey(state, { type: "next" }, opts).state);
         return;
       }
-      if (!complete || warnings.length > 0 || damageOpen || picking.current || cell.adding) {
-        return;
-      }
+      const driverStillBusy = damageOpen || picking.current || cell.adding;
+      if (!complete || warnings.length > 0 || driverStillBusy) return;
       if (photoDue) {
         showStep(false);
         return;
@@ -247,10 +262,9 @@ export function PositionSheet({
   const governing = governingTread(state.treads);
   const severity = severityFor(warnings, treadsRead(state.treads));
   const place = placeWords(rig);
-  const subject =
-    rig.displayNumber === null
-      ? `the spare of ${rig.context.fleetNumber}`
-      : `${rig.context.fleetNumber} position ${rig.displayNumber}`;
+  const subject = rig.position.isSpare
+    ? `the spare of ${rig.unit.fleetNumber}`
+    : `${rig.unit.fleetNumber} position ${rig.rigNumber}`;
   const damagePanel =
     damageTypes.length > 0 && (damageOpen || stepShown) ? (
       <DamageNote
@@ -271,21 +285,19 @@ export function PositionSheet({
       modal={false}
       className="cap-sheet"
       ariaLabel={
-        rig.displayNumber === null
-          ? `Spare, ${rig.context.fleetNumber}`
-          : `Position ${rig.displayNumber}`
+        rig.position.isSpare ? `Spare, ${rig.unit.fleetNumber}` : `Position ${rig.rigNumber}`
       }
-      title={rig.displayNumber === null ? "Spare tyre" : `Position ${rig.displayNumber}`}
+      title={rig.position.isSpare ? "Spare tyre" : `Position ${rig.rigNumber}`}
       titleAs="p"
       description={
         <>
-          {rig.context.fleetNumber} · {rig.position.axleClass.toLowerCase()}
+          {rig.unit.fleetNumber} · {rig.position.axleClass.toLowerCase()}
           {place ? ` · ${place}` : ""}
           {rig.position.tyreCode ? ` · ${rig.position.tyreCode}` : ""}
         </>
       }
       onClose={close}
-      trailing={
+      afterClose={
         rig.position.isSpare && onAbsent ? (
           <Button
             variant="secondary"
@@ -293,7 +305,7 @@ export function PositionSheet({
             className="cap-sheet-spare"
             disabled={!absent && cell.adding}
             onClick={() => {
-              setNeeds(null);
+              setEmptyBoxPrompt(null);
               onAbsent(rig.position, !absent);
             }}
           >
@@ -316,9 +328,15 @@ export function PositionSheet({
             }}
             altKey={ctx.config.treadGranularityMm === 0.5 ? "half" : "delete"}
             goLabel={
-              photoDue ? "Next: photo ›" : held ? "Seen it ›" : complete ? "Done ›" : "Next ›"
+              photoDue
+                ? "Next: photo ›"
+                : needsAcknowledging
+                  ? "Seen it ›"
+                  : complete
+                    ? "Done ›"
+                    : "Next ›"
             }
-            goTone={held || (photoDue && warnings.length > 0) ? "warn" : "primary"}
+            goTone={needsAcknowledging || (photoDue && warnings.length > 0) ? "warn" : "primary"}
             goDisabled={complete && !photoDue && cell.adding}
           />
         )
@@ -347,7 +365,7 @@ export function PositionSheet({
         readings={state.treads.map((t) => (t === null ? "" : String(t)))}
         governingIndex={null}
         activeIndex={state.field < count ? state.field : undefined}
-        needsReading={needs ?? undefined}
+        needsReading={emptyBoxPrompt ?? undefined}
         onSelect={(i) => {
           setStepShown(false);
           press({ type: "focus", field: i });
@@ -400,11 +418,9 @@ export function PositionSheet({
           )}
         </div>
       )}
-      <p role="status" className="cap-hint cap-tools-status">
-        {cell.adding ? "Keeping the photo…" : cell.refusal}
-        {!cell.adding && cell.storageLow && cell.photos.length === 0 ? (
-          <span className="tr-vh">Not enough space for photos</span>
-        ) : null}
+      <p role="status" className={photoStatus || saysNoRoom ? "cap-hint" : "tr-vh"}>
+        {photoStatus}
+        {saysNoRoom && <span className="tr-vh">Not enough space for photos</span>}
       </p>
 
       {(stepShown || cell.photos.length > 0 || cell.storageLow) && (
@@ -417,7 +433,7 @@ export function PositionSheet({
           subject={subject}
           max={settings?.maxPerPosition}
           storageLow={cell.storageLow}
-          onOpen={cameraOpening}
+          onBeforeCameraOpen={cameraOpening}
         />
       )}
       {damagePanel}

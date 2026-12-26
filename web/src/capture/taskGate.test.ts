@@ -10,6 +10,7 @@ function task(overrides: Partial<MyTask> & { id: string }): MyTask {
     dueAt: "2026-11-21T21:59:59Z",
     state: "OPEN",
     overdue: false,
+    captureVehicleId: overrides.vehicleId ?? "v1",
     ...overrides,
   };
 }
@@ -114,8 +115,15 @@ describe("gateFor", () => {
     expect(gateFor({ unit: "v1", linkTaskId: null, draft: null, tasks: [] })).toEqual({
       kind: "nothing-due",
     });
-    expect(gateFor({ unit: "v1", linkTaskId: "k9", draft: null, tasks: [k9] })).toEqual({
+    expect(gateFor({ unit: "v1", linkTaskId: "gone", draft: null, tasks: [k9] })).toEqual({
       kind: "nothing-due",
+    });
+  });
+
+  it("a link task that is now captured on another vehicle forwards there, with nothing due here", () => {
+    expect(gateFor({ unit: "v1", linkTaskId: "k9", draft: null, tasks: [k9] })).toEqual({
+      kind: "forward",
+      task: k9,
     });
   });
 
@@ -153,14 +161,20 @@ describe("gateFor", () => {
     });
   });
 
-  it("any other case resumes the draft", () => {
+  it("a link whose task is not listed resumes the draft", () => {
     expect(gateFor({ unit: "v1", linkTaskId: "k2", draft: held, tasks: [k1] })).toEqual({
       kind: "resume",
     });
+  });
+
+  it("a link to a task on a unit the draft does not cover resumes the draft", () => {
     const solo: GateDraft = { vehicleId: "v1", taskId: "k1", observedMemberVehicleIds: ["v1"] };
     expect(gateFor({ unit: "v1", linkTaskId: "k3", draft: solo, tasks: [k3] })).toEqual({
       kind: "resume",
     });
+  });
+
+  it("a failed task read resumes the draft", () => {
     expect(gateFor({ unit: "v1", linkTaskId: "k2", draft: held, tasks: "failed" })).toEqual({
       kind: "resume",
     });
@@ -184,7 +198,7 @@ describe("citedTask", () => {
 
   it("the link's task when its own unit is ticked", () => {
     expect(
-      citedTask({ linkTask: towed, tasks: [k1, towed], unit: "v1", ticked: ["v1", "v2"] }),
+      citedTask({ preferredTask: towed, tasks: [k1, towed], unit: "v1", ticked: ["v1", "v2"] }),
     ).toBe(towed);
   });
 
@@ -192,7 +206,7 @@ describe("citedTask", () => {
     const later = task({ id: "later", dueAt: "2026-12-02T21:59:59Z" });
     const earlier = task({ id: "earlier", dueAt: "2026-11-21T21:59:59Z" });
     expect(
-      citedTask({ linkTask: later, tasks: [earlier, later], unit: "v1", ticked: ["v1"] }),
+      citedTask({ preferredTask: later, tasks: [earlier, later], unit: "v1", ticked: ["v1"] }),
     ).toBe(later);
   });
 
@@ -212,7 +226,7 @@ describe("citedTask", () => {
     });
     expect(
       citedTask({
-        linkTask: towed,
+        preferredTask: towed,
         tasks: [first, second, unticked, elsewhere, towed],
         unit: "v1",
         ticked: ["v1"],
@@ -223,12 +237,12 @@ describe("citedTask", () => {
   it("the first in list order on a tie", () => {
     const a = task({ id: "a" });
     const b = task({ id: "b" });
-    expect(citedTask({ linkTask: towed, tasks: [a, b], unit: "v1", ticked: ["v1"] })).toBe(a);
+    expect(citedTask({ preferredTask: towed, tasks: [a, b], unit: "v1", ticked: ["v1"] })).toBe(a);
   });
 
   it("cites none when nothing ticked carries a task", () => {
     expect(
-      citedTask({ linkTask: towed, tasks: [towed], unit: "v1", ticked: ["v1"] }),
+      citedTask({ preferredTask: towed, tasks: [towed], unit: "v1", ticked: ["v1"] }),
     ).toBeUndefined();
   });
 });

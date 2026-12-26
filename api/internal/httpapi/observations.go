@@ -51,7 +51,7 @@ func listObservations(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		out := []observationJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -108,14 +108,14 @@ func listObservations(s *store.Store) http.HandlerFunc {
 	}
 }
 
-func reachableObservation(ctx context.Context, tx pgx.Tx, a auth.Actor, warningID uuid.UUID) error {
-	if a.Scope() == auth.ScopeTenant {
-		return nil
-	}
+func lockObservationInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, warningID uuid.UUID) error {
 	const notFound = "no such report in this fleet"
 	locked, err := lockOfferedRigUnits(ctx, tx, a, warningID)
 	if err != nil {
 		return err
+	}
+	if a.Scope() == auth.ScopeTenant {
+		return nil
 	}
 	if locked == 0 {
 		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
@@ -184,15 +184,10 @@ func applyObservation(s *store.Store) http.HandlerFunc {
 
 		var out applyObservationResponse
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			if a.Scope() == auth.ScopeTenant {
-				if _, err := lockOfferedRigUnits(ctx, tx, a, warningID); err != nil {
-					return err
-				}
-			}
-			if err := reachableObservation(ctx, tx, a, warningID); err != nil {
+			if err := lockObservationInScope(ctx, tx, a, warningID); err != nil {
 				return err
 			}
 			var rigID *uuid.UUID
@@ -231,10 +226,10 @@ func dismissObservation(s *store.Store) http.HandlerFunc {
 		}
 
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			if err := reachableObservation(ctx, tx, a, warningID); err != nil {
+			if err := lockObservationInScope(ctx, tx, a, warningID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,

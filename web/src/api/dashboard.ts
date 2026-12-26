@@ -23,6 +23,7 @@ export interface ValueAtRisk {
 }
 
 export interface EstateRow {
+  judgedAt: string;
   level: string;
   keyName: string | null;
   locationClass: string;
@@ -87,13 +88,16 @@ export interface InflationBand {
   unclassifiedCount: number;
 }
 
-export interface InflationCompliance {
-  from: string | null;
-  to: string | null;
-  windowDays: number | null;
-  unavailable: string | null;
-  bands: InflationBand[];
-}
+export type InflationCompliance = { judgedAt: string } & (
+  | {
+      from: string;
+      to: string;
+      windowDays: number | null;
+      unavailable: null;
+      bands: InflationBand[];
+    }
+  | { from: null; to: null; windowDays: null; unavailable: string; bands: InflationBand[] }
+);
 
 export interface TreadBand {
   bandOrdinal: number;
@@ -102,19 +106,16 @@ export interface TreadBand {
   tyreCount: number;
   pctOfGroup: number;
   keyName: string | null;
-  bandLabel: string;
 }
 
-export interface ForecastSummary {
-  horizonDays: number | null;
-  from: string;
-  unavailable: string | null;
-  judgedAt: string;
-  dueCount: number | null;
-}
+export type ForecastSummary = { from: string; judgedAt: string } & (
+  | { horizonDays: number; dueCount: number; unavailable: null }
+  | { horizonDays: null; dueCount: null; unavailable: string }
+);
 
 interface IrregularWearSummary {
   judgedAt: string;
+  ruleCode: string;
   spreadWarnMm: number | null;
   running: number;
   spare: number;
@@ -133,6 +134,7 @@ export interface DashboardBody {
   pendingCompositionReports: number;
   inflationCompliance: InflationCompliance;
   treadDistribution: TreadBand[];
+  treadJudgedAt: string;
   removalForecast: ForecastSummary;
   irregularWear: IrregularWearSummary;
 }
@@ -194,7 +196,10 @@ export interface ExceptionsParams {
   assignee?: "me";
 }
 
-export interface TyreAtRisk {
+export type TreadRead =
+  { readAt: string; treadAgeDays: number } | { readAt: null; treadAgeDays: null };
+
+export type TyreAtRisk = TreadRead & {
   tyreId: string;
   displayCode: string;
   vehicleId: string;
@@ -205,11 +210,9 @@ export interface TyreAtRisk {
   currentTreadMm: number;
   removalThresholdMm: number;
   treadSource: string;
-  readAt: string | null;
-  treadAgeDays: number | null;
   casingValue: Money | null;
   casingBasis: string;
-}
+};
 
 export interface AtRiskBody {
   scope: Scope;
@@ -219,7 +222,11 @@ export interface AtRiskBody {
   tyres: TyreAtRisk[];
 }
 
-export interface SpareRow {
+export type SpareMeasured =
+  | { lastMeasuredAt: string; daysSinceMeasured: number }
+  | { lastMeasuredAt: null; daysSinceMeasured: null };
+
+export type SpareRow = SpareMeasured & {
   tyreId: string;
   displayCode: string;
   vehicleId: string;
@@ -227,11 +234,9 @@ export interface SpareRow {
   positionCode: string;
   receivedDate: string | null;
   ageDays: number | null;
-  lastMeasuredAt: string | null;
   measuredSource: string | null;
-  daysSinceMeasured: number | null;
   currentTreadMm: number | null;
-}
+};
 
 export interface SparesBody {
   scope: Scope;

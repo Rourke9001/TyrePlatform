@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import type { RefusalWording } from "../../api/refusal";
 import {
   fetchDepots,
   fetchOperatingGroups,
@@ -14,27 +14,32 @@ import {
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
+import { IconButton } from "../../ui/IconButton";
+import { CloseIcon } from "../../ui/icons/Close";
+import { KeyValue } from "../../ui/KeyValue";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { depotsKey, operatingGroupsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { operatingGroupChoices } from "./unit.view";
 
-const EDIT_WORDING = {
+const EDIT_WORDING: RefusalWording = {
   speakable: ["fleet_number_taken"],
   forbidden: "You do not have permission to edit this unit.",
   fallback: "The unit could not be saved. Try again, or call support if it keeps happening.",
 };
 
 const NOTHING_CHANGED = "Nothing has changed, so nothing was saved.";
-const BLANK_KEPT =
-  "A blank field is left unchanged: registration, description, body type and unit descriptor are edited here, never emptied.";
 
-function changedText(current: string, loaded: string | null): string | undefined {
-  const trimmed = current.trim();
-  if (trimmed === "" || trimmed === (loaded ?? "")) return undefined;
-  return trimmed;
+type ClearableText = "registration" | "description" | "bodyType" | "unitDescriptor";
+
+interface RemovedText {
+  label: string;
+  value: string;
 }
 
 function sameTags(a: string[], b: string[]): boolean {
@@ -44,10 +49,10 @@ function sameTags(a: string[], b: string[]): boolean {
 function withSaved(loaded: Unit, sent: UnitPatch, groups: OperatingGroup[]): Unit {
   const next = { ...loaded };
   if (sent.fleetNumber !== undefined) next.fleetNumber = sent.fleetNumber;
-  if (sent.registration !== undefined) next.registration = sent.registration;
-  if (sent.description !== undefined) next.description = sent.description;
-  if (sent.bodyType !== undefined) next.bodyType = sent.bodyType;
-  if (sent.unitDescriptor !== undefined) next.unitDescriptor = sent.unitDescriptor;
+  if (sent.registration !== undefined) next.registration = sent.registration || null;
+  if (sent.description !== undefined) next.description = sent.description || null;
+  if (sent.bodyType !== undefined) next.bodyType = sent.bodyType || null;
+  if (sent.unitDescriptor !== undefined) next.unitDescriptor = sent.unitDescriptor || null;
   if (sent.homeDepotId !== undefined) {
     next.homeDepotId = sent.homeDepotId === "" ? null : sent.homeDepotId;
   }
@@ -72,6 +77,8 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
   const sentPatch = useRef<UnitPatch | null>(null);
 
   const [fleetNumber, setFleetNumber] = useState(unit.fleetNumber);
+  const [fleetNumberMissing, setFleetNumberMissing] = useState(false);
+  const focusInvalid = useFocusInvalid();
   const [registration, setRegistration] = useState(unit.registration ?? "");
   const [description, setDescription] = useState(unit.description ?? "");
   const [bodyType, setBodyType] = useState(unit.bodyType ?? "");
@@ -81,7 +88,9 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
   const [held, setHeld] = useState({ id: unit.operatingGroupId, name: unit.operatingGroupName });
   const [tags, setTags] = useState(unit.tags.join(", "));
   const [refusal, setRefusal] = useState("");
-  const [advisory, setAdvisory] = useState("");
+  const [question, setQuestion] = useState<{ body: UnitPatch; removed: RemovedText[] } | null>(
+    null,
+  );
 
   const save = useFormMutation({
     mutate: (body: UnitPatch) => {
@@ -97,33 +106,42 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       sentPatch.current = null;
     },
   });
+  const asking = question !== null && !save.isSuccess;
 
-  function submit(e: FormEvent) {
+  function closeQuestion() {
+    if (!save.isPending) setQuestion(null);
+  }
+
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const trimmedFleet = fleetNumber.trim();
+    if (trimmedFleet === "") {
+      setFleetNumberMissing(true);
+      setRefusal("");
+      save.reset();
+      focusInvalid(e.currentTarget);
+      return;
+    }
     const body: UnitPatch = {};
 
     const loaded = seed.current;
 
-    const nextRegistration = changedText(registration, loaded.registration);
-    if (nextRegistration !== undefined) body.registration = nextRegistration;
-    const nextDescription = changedText(description, loaded.description);
-    if (nextDescription !== undefined) body.description = nextDescription;
-    const nextBodyType = changedText(bodyType, loaded.bodyType);
-    if (nextBodyType !== undefined) body.bodyType = nextBodyType;
-    const nextDescriptor = changedText(unitDescriptor, loaded.unitDescriptor);
-    if (nextDescriptor !== undefined) body.unitDescriptor = nextDescriptor;
-
-    const blanked = [
-      [registration, loaded.registration],
-      [description, loaded.description],
-      [bodyType, loaded.bodyType],
-      [unitDescriptor, loaded.unitDescriptor],
-    ].some(([current, was]) => (current ?? "").trim() === "" && (was ?? "") !== "");
-
-    const trimmedFleet = fleetNumber.trim();
-    if (trimmedFleet !== "" && trimmedFleet !== loaded.fleetNumber) {
-      body.fleetNumber = trimmedFleet;
+    const removed: RemovedText[] = [];
+    const texts: [ClearableText, string, string][] = [
+      ["registration", "Registration", registration],
+      ["description", "Description", description],
+      ["bodyType", "Body type", bodyType],
+      ["unitDescriptor", "Unit descriptor", unitDescriptor],
+    ];
+    for (const [key, label, typed] of texts) {
+      const next = typed.trim();
+      const was = loaded[key] ?? "";
+      if (next === was) continue;
+      body[key] = next;
+      if (next === "") removed.push({ label, value: was });
     }
+
+    if (trimmedFleet !== loaded.fleetNumber) body.fleetNumber = trimmedFleet;
 
     if (homeDepotId !== (loaded.homeDepotId ?? "")) body.homeDepotId = homeDepotId;
     if (operatingGroupId !== (loaded.operatingGroupId ?? "")) {
@@ -136,12 +154,17 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       .filter((t) => t !== "");
     if (!sameTags(nextTags, loaded.tags)) body.tags = nextTags;
 
-    setAdvisory(blanked ? BLANK_KEPT : "");
     if (Object.keys(body).length === 0) {
       setRefusal(NOTHING_CHANGED);
       return;
     }
     setRefusal("");
+    if (removed.length > 0) {
+      save.reset();
+      setQuestion({ body, removed });
+      return;
+    }
+    setQuestion(null);
     save.submit(body);
   }
 
@@ -161,13 +184,19 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
         )}
       </p>
 
-      <form className="unit-form" onSubmit={submit}>
-        <Field label="Fleet number">
+      <form className="unit-form" onSubmit={submit} noValidate>
+        <Field
+          label="Fleet number"
+          error={fleetNumberMissing ? "Enter the fleet number." : undefined}
+        >
           <TextInput
             id="unit-fleet-number"
             mono
             value={fleetNumber}
-            onChange={(e) => setFleetNumber(e.target.value)}
+            onChange={(e) => {
+              setFleetNumber(e.target.value);
+              setFleetNumberMissing(false);
+            }}
             required
           />
         </Field>
@@ -277,9 +306,35 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       </form>
 
       {save.isSuccess && refusal === "" && <p role="status">The unit was saved.</p>}
-      {advisory !== "" && <p role="status">{advisory}</p>}
       {refusal !== "" && <p role="alert">{refusal}</p>}
-      {save.error !== null && <p role="alert">{refusalMessage(save.error, EDIT_WORDING)}</p>}
+      {!asking && <RefusalAlert error={save.error} wording={EDIT_WORDING} />}
+
+      {question !== null && (
+        <Dialog
+          open={asking}
+          onClose={closeQuestion}
+          title={`Remove details from ${unit.fleetNumber}?`}
+          description="These boxes are empty now. Saving removes what they held:"
+          actions={
+            <>
+              <Button
+                variant="primary"
+                loading={save.isPending}
+                onClick={() => save.submit(question.body)}
+              >
+                Remove and save
+              </Button>
+              <Button variant="ghost" disabled={save.isPending} onClick={closeQuestion}>
+                Cancel
+              </Button>
+              <IconButton label="Close" icon={CloseIcon} onClick={closeQuestion} />
+            </>
+          }
+        >
+          <KeyValue items={question.removed} />
+          <RefusalAlert error={save.error} wording={EDIT_WORDING} />
+        </Dialog>
+      )}
     </Card>
   );
 }

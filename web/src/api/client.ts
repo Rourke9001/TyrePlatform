@@ -1,20 +1,20 @@
 import { getDevActorId, getDevTenantId } from "./devTenant";
-import { ApiError } from "./apiError";
+import { ApiError, type ErrorCode } from "./apiError";
 import { apiUrl } from "./runtimeConfig";
 import { deadline } from "./deadline";
-import { authUnavailable, isLatched, refused, sender, type Sender } from "./token";
+import { authUnavailable, freshTokenWasRefused, recordRefusal, sender, type Sender } from "./token";
 
 export { ApiError } from "./apiError";
 
 export const AUTH_HEADER = "Authorization";
 
-function refusal(text: string): { code: string | null; message: string | null } {
+function refusal(text: string): { code: ErrorCode | null; message: string | null } {
   const none = { code: null, message: null };
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body !== "object" || body === null) return none;
     return {
-      code: "code" in body && typeof body.code === "string" ? body.code : null,
+      code: "code" in body && typeof body.code === "string" ? (body.code as ErrorCode) : null,
       message: "message" in body && typeof body.message === "string" ? body.message : null,
     };
   } catch {
@@ -35,7 +35,7 @@ async function send<T>(method: string, path: string, init: SendInit = {}): Promi
   const headers: Record<string, string> = {};
   if (bytes !== undefined) headers["Content-Type"] = bytes.type;
   else if (json !== undefined) headers["Content-Type"] = "application/json";
-  if (as !== undefined && isLatched()) throw authUnavailable();
+  if (as !== undefined && freshTokenWasRefused()) throw authUnavailable();
   const who = as ?? (await sender());
   if (who.accessToken !== null) {
     headers[AUTH_HEADER] = `Bearer ${who.accessToken}`;
@@ -63,8 +63,8 @@ async function send<T>(method: string, path: string, init: SendInit = {}): Promi
     if (!res.ok) {
       if (res.status === 401) {
         void res.body?.cancel().catch(() => undefined);
-        if (who.accessToken !== null && refused(who.accessToken)) throw authUnavailable();
-        throw new ApiError(401, `${method} ${path} failed: 401`, null);
+        if (who.accessToken !== null && recordRefusal(who.accessToken)) throw authUnavailable();
+        throw new ApiError(401, `${method} ${path} failed: 401`, "token_refused");
       }
       const { code, message } = refusal(await bound.within(res.text()));
       throw new ApiError(res.status, message ?? `${method} ${path} failed: ${res.status}`, code);

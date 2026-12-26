@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { INavigator } from "oidc-client-ts";
 
-import { REQUEST_TIMEOUT_SECONDS } from "../api/deadline";
+import { PENDING, afterTheBound } from "../test/afterTheBound";
 import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 import { createAuth } from "./oidc";
 
@@ -85,28 +85,16 @@ function discoveryHeld(): () => void {
 function storeUser(expiresInSeconds: number) {
   plantSession({
     accessToken: "at",
-    subject: "oid-a",
+    oid: "oid-a",
     expiresInSeconds,
     refreshToken: "rt",
     idToken: "id-token-naming-the-driver",
   });
 }
 
-const PENDING = "pending" as const;
-
-async function afterTheBound(work: Promise<unknown>): Promise<unknown> {
-  const settled = work.then(
-    () => "resolved",
-    (e: unknown) => e,
-  );
-  await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_SECONDS * 1000);
-  return Promise.race([settled, Promise.resolve(PENDING)]);
-}
-
 beforeEach(() => {
   navigated.length = 0;
   navigation = Promise.resolve();
-  window.localStorage.clear();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 });
 
@@ -124,14 +112,14 @@ it("signIn rejects once the bound passes on a discovery body that never arrives"
   expect(navigated).toEqual([]);
 });
 
-it("signOut rejects once the bound passes, after clearing the local session", async () => {
+it("signOut finishes once the bound passes, after clearing the local session", async () => {
   window.localStorage.setItem("tyre.auth.subject", "oid-a");
   storeUser(3600);
   discoveryBodyStalls();
 
-  const result = await afterTheBound(createAuth(SETTINGS, navigator).signOut());
+  const signingOut = createAuth(SETTINGS, navigator).signOut();
 
-  expect(result).toBeInstanceOf(Error);
+  expect(await afterTheBound(signingOut)).toBeUndefined();
   expect(navigated).toEqual([]);
   expect(window.localStorage.getItem("tyre.auth.subject")).toBeNull();
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
@@ -145,13 +133,13 @@ it("signOut removes the stored user when discovery cannot be fetched at all", as
     vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
   );
 
-  await expect(createAuth(SETTINGS, navigator).signOut()).rejects.toBeInstanceOf(Error);
+  await expect(createAuth(SETTINGS, navigator).signOut()).resolves.toBeUndefined();
 
   expect(navigated).toEqual([]);
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
 });
 
-it("renew rejects once the bound passes on a stalled discovery, before any token is sent", async () => {
+it("renew rejects once the bound passes on a stalled discovery, sends no token and keeps the stored user", async () => {
   storeUser(-60);
   discoveryBodyStalls();
 
@@ -172,8 +160,7 @@ it("renew answers null, with no iframe, when the stored user goes during discove
   window.localStorage.removeItem(LIBRARY_USER_KEY);
   answer();
 
-  expect(await afterTheBound(renewing)).toBe("resolved");
-  await expect(renewing).resolves.toBeNull();
+  expect(await afterTheBound(renewing)).toBeNull();
   expect(document.querySelector("iframe")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
 });

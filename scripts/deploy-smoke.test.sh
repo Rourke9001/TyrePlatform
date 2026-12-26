@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 smoke="$here/deploy-smoke.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -22,6 +23,15 @@ cat >"$work/swa.json" <<EOF
 }
 EOF
 
+cat >"$work/answer-path.sh" <<'EOF'
+answer_path() {
+  local key="$1 $2 $3"
+  path="$STUB_DIR/t/${key//[^A-Za-z0-9.-]/_}"
+}
+EOF
+export STUB_DIR="$work"
+. "$work/answer-path.sh"
+
 cat >"$work/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 [[ " $* " == *" --max-time "* ]] || { echo "curl without --max-time" >>"$STUB_DIR/unexpected"; exit 3; }
@@ -40,56 +50,58 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$format" = '%{http_code}' ] || { echo "curl without -w %{http_code}" >>"$STUB_DIR/unexpected"; exit 3; }
-t="$method $url $origin"
-t="$STUB_DIR/t/${t//[^A-Za-z0-9.-]/_}"
-[ -e "$t.code" ] || { echo "no answer for $method $url Origin=$origin" >>"$STUB_DIR/unexpected"; exit 3; }
+. "$STUB_DIR/answer-path.sh"
+answer_path "$method" "$url" "$origin"
+[ -e "$path.code" ] || { echo "no answer for $method $url Origin=$origin" >>"$STUB_DIR/unexpected"; exit 3; }
 n=0
-[ ! -e "$t.calls" ] || read -r n <"$t.calls"
+[ ! -e "$path.calls" ] || read -r n <"$path.calls"
 n=$((n + 1))
-echo "$n" >"$t.calls"
-if [ "$n" -eq 1 ] && [ -e "$t.first.code" ]; then
-  read -r code <"$t.first.code"
-  read -r status <"$t.first.exit"
+echo "$n" >"$path.calls"
+if [ "$n" -eq 1 ] && [ -e "$path.first.code" ]; then
+  read -r code <"$path.first.code"
+  read -r status <"$path.first.exit"
   printf '%s' "$code"
   exit "$status"
 fi
-read -r code <"$t.code"
-read -r status <"$t.exit"
+read -r code <"$path.code"
+read -r status <"$path.exit"
 if [ -n "$headers" ]; then
   {
     printf 'HTTP/2 %s\r\n' "$code"
-    while IFS= read -r line; do printf '%s\r\n' "$line"; done <"$t.headers"
+    while IFS= read -r line; do printf '%s\r\n' "$line"; done <"$path.headers"
     printf '\r\n'
   } >"$headers"
 fi
-src="$t.body"
-[ "$n" -ne 1 ] || [ ! -e "$t.first.body" ] || src="$t.first.body"
+src="$path.body"
+[ "$n" -ne 1 ] || [ ! -e "$path.first.body" ] || src="$path.first.body"
 [ -z "$body" ] || cat "$src" >"$body"
 printf '%s' "$code"
 exit "$status"
 EOF
 chmod +x "$work/bin/curl"
-export STUB_DIR="$work" PATH="$work/bin:$PATH" SMOKE_TRIES=2 SMOKE_POLL_SECONDS=0
-
-slot() { t="$1 $2 $3"; t="$work/t/${t//[^A-Za-z0-9.-]/_}"; }
+export PATH="$work/bin:$PATH" SMOKE_TRIES=2 SMOKE_POLL_SECONDS=0
+require_stubs_on_path "$work/bin" curl
 
 answer() {
-  local t; slot "$1" "$2" "$3"
-  echo "$4" >"$t.code"
-  printf '%s\n' "${5//$'\n\n'/$'\n'}" >"$t.headers"
-  printf '%s' "$6" >"$t.body"
-  echo "${7:-0}" >"$t.exit"
+  local method=$1 url=$2 origin=$3 code=$4 headers=$5 body=$6 curl_exit=${7:-0} path
+  answer_path "$method" "$url" "$origin"
+  echo "$code" >"$path.code"
+  printf '%s\n' "${headers//$'\n\n'/$'\n'}" >"$path.headers"
+  printf '%s' "$body" >"$path.body"
+  echo "$curl_exit" >"$path.exit"
 }
 
-first() {
-  local t; slot "$1" "$2" "$3"
-  echo "$4" >"$t.first.code"
-  echo "$5" >"$t.first.exit"
+first_call_answer() {
+  local method=$1 url=$2 origin=$3 code=$4 curl_exit=$5 path
+  answer_path "$method" "$url" "$origin"
+  echo "$code" >"$path.first.code"
+  echo "$curl_exit" >"$path.first.exit"
 }
 
-first_body() {
-  local t; slot "$1" "$2" "$3"
-  printf '%s' "$4" >"$t.first.body"
+first_call_body() {
+  local method=$1 url=$2 origin=$3 body=$4 path
+  answer_path "$method" "$url" "$origin"
+  printf '%s' "$body" >"$path.first.body"
 }
 
 INDEX='<!doctype html><title>Tyre Platform</title>'
@@ -134,22 +146,23 @@ control() {
 
 fails=0
 expect() {
+  local name=$1 want_exit=$2 want_error=${3:-}
   bash "$smoke" "$WEB" "$API" "$work/swa.json" >"$work/out" 2>&1
   local got=$?
   if [ -s "$work/unexpected" ]; then
-    echo "FAIL: $1 (an unexpected curl: $(head -1 "$work/unexpected"))"; fails=$((fails + 1))
-  elif [ "$got" -ne "$2" ]; then
-    echo "FAIL: $1 (exit $got, wanted $2)"; sed 's/^/    /' "$work/out"; fails=$((fails + 1))
-  elif [ -n "${3:-}" ] && [ "$(sed -n '/^::error::/,$p' "$work/out")" != "::error::$3" ]; then
-    echo "FAIL: $1 (wanted ::error::$3)"; sed 's/^/    /' "$work/out"; fails=$((fails + 1))
+    echo "FAIL: $name (an unexpected curl: $(head -1 "$work/unexpected"))"; fails=$((fails + 1))
+  elif [ "$got" -ne "$want_exit" ]; then
+    echo "FAIL: $name (exit $got, wanted $want_exit)"; sed 's/^/    /' "$work/out"; fails=$((fails + 1))
+  elif [ -n "$want_error" ] && [ "$(sed -n '/^::error::/,$p' "$work/out")" != "::error::$want_error" ]; then
+    echo "FAIL: $name (wanted ::error::$want_error)"; sed 's/^/    /' "$work/out"; fails=$((fails + 1))
   else
-    echo "ok: $1"
+    echo "ok: $name"
   fi
 }
 
 control; expect "control: both origins answer as deployed" 0
 
-control; first OPTIONS "$API/api/org/branding" "$WEB" 000 28
+control; first_call_answer OPTIONS "$API/api/org/branding" "$WEB" 000 28
 expect "cold start: the API's first preflight gets no answer, then the right one" 0
 
 control; answer GET "$WEB/" "" 200 "$HSTS
@@ -179,7 +192,7 @@ control; answer GET "$WEB/fleet/tyres?smoke=1" "" 200 "$HSTS
 permissions-policy: camera=(), geolocation=()" "$INDEX"
 expect "the deep link sends no CSP" 1
 
-control; first_body GET "$WEB/" "" '<!doctype html><title>Tyre Platform, the build before</title>'
+control; first_call_body GET "$WEB/" "" '<!doctype html><title>Tyre Platform, the build before</title>'
 expect "/ changes between the headers check and the deep link's" 0
 
 control; answer GET "$WEB/assets/deploy-smoke-missing.js" "" 200 "content-type: text/html" "$INDEX"

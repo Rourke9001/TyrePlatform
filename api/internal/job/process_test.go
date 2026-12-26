@@ -3,11 +3,11 @@ package job
 import (
 	"bytes"
 	"context"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/testdb"
 )
 
 func TestRunDailyWithoutDatabaseURLExitsOne(t *testing.T) {
@@ -22,15 +22,7 @@ func TestRunDailyWithoutDatabaseURLExitsOne(t *testing.T) {
 }
 
 func TestOpenStoreCapsThePoolAtTwo(t *testing.T) {
-	dsn := os.Getenv("TEST_JOB_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_JOB_DATABASE_URL not set")
-	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	s, err := openStore(context.Background(), dsn+sep+"pool_max_conns=7")
+	s, err := openStore(context.Background(), testdb.Job(t))
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 	require.EqualValues(t, 2, s.MaxConns())

@@ -67,7 +67,7 @@ export default function Dashboard() {
           <DashboardPanels
             body={dashboard.data}
             depot={params.depot}
-            depotFiltered={params.depot !== undefined && actor?.scope === "TENANT"}
+            canClearDepotFilter={params.depot !== undefined && actor?.scope === "TENANT"}
           />
           {dashboard.data.estate.tyreCount === 0 && (
             <EmptyState title={absenceLabel("noTyres")} headingLevel={2} className="overview-wide">

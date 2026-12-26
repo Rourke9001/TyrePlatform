@@ -1,29 +1,14 @@
 import { useEffect, useState } from "react";
 
-import { OTHER_DRIVER_KEY } from "../api/token";
+import { clearOtherDriverMark, otherDriverMarked } from "../api/token";
 import { signInDidNotFinish } from "./callback";
 import { SignInButton } from "./SignInButton";
 import "./auth.css";
 
-// React StrictMode runs a state initialiser twice, so the marker is read here
-// and removed in an effect.
-function readMarker(): boolean {
-  try {
-    return window.sessionStorage.getItem(OTHER_DRIVER_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 export function SignInScreen() {
-  const [otherDriver] = useState(readMarker);
-  useEffect(() => {
-    try {
-      window.sessionStorage.removeItem(OTHER_DRIVER_KEY);
-    } catch {
-      // The other-driver line may show once more.
-    }
-  }, []);
+  const [otherDriver] = useState(otherDriverMarked);
+  // React StrictMode runs a state initialiser twice, so the mark is cleared here.
+  useEffect(clearOtherDriverMark, []);
 
   return (
     <section className="auth-screen" aria-labelledby="sign-in-heading">

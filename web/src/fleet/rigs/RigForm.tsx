@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 
 import { createRig, fetchRigs, type NewRig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { fetchVehicles } from "../../api/vehicles";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -14,15 +14,14 @@ import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { useFormMutation } from "../useFormMutation";
 import { rigsKey, vehiclesKey } from "../unit/queryKeys";
+import { isRetired } from "../unit/vocabulary";
 import "../fleet.css";
 
-const CREATE_WORDING = {
+const CREATE_WORDING: RefusalWording = {
   speakable: ["TY017", "TY012"],
   forbidden: "You do not have permission to set a rig.",
   fallback: "The rig could not be set. Retry.",
 };
-
-const RETIRED = new Set(["DISPOSED", "INACTIVE"]);
 
 interface TowedRow {
   vehicleId: string;
@@ -32,7 +31,7 @@ interface TowedRow {
 export function RigForm() {
   const tenantKey = getDevTenantId() ?? "default";
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const vehicles = useQuery({ queryKey: vehiclesKey(tenantKey), queryFn: fetchVehicles });
 
   const [motiveId, setMotiveId] = useState("");
@@ -58,18 +57,14 @@ export function RigForm() {
   );
 
   const motiveOptions = (vehicles.data ?? []).filter(
-    (v) =>
-      v.unitKind !== null &&
-      v.unitKind !== "TRAILER" &&
-      !RETIRED.has(v.status) &&
-      !inOpenRig.has(v.id),
+    (v) => v.unitKind !== "TRAILER" && !isRetired(v.status) && !inOpenRig.has(v.id),
   );
 
   const towedIds = new Set(towed.map((t) => t.vehicleId));
   const trailerOptions = (vehicles.data ?? []).filter(
     (v) =>
       v.unitKind === "TRAILER" &&
-      !RETIRED.has(v.status) &&
+      !isRetired(v.status) &&
       !inOpenRig.has(v.id) &&
       !towedIds.has(v.id),
   );
@@ -140,7 +135,7 @@ export function RigForm() {
             Towed, in walk order
           </p>
           {towed.length > 0 && (
-            <ul className="unit-rotate-rows fleet-towed" aria-labelledby="rig-towed-heading">
+            <ul className="fleet-towed" aria-labelledby="rig-towed-heading">
               {towed.map((row, index) => {
                 const fleetNumber = fleetNumberOf(row.vehicleId);
                 const atStart = index === 0;

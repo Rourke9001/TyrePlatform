@@ -1,4 +1,4 @@
-import type { Draft, DraftPosition, RecordedWarning } from "./draft";
+import type { CellKey, Draft, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
 import { treadsRead } from "./warnings";
 
@@ -49,7 +49,7 @@ export interface SubmitMeta {
   granularityMm: number;
   deviceId: string;
   appVersion: string;
-  totalPositions: number;
+  rigCells: readonly CellKey[];
 }
 
 const DEVICE_KEY = "tyre.device-id";
@@ -74,30 +74,35 @@ const wire = (w: RecordedWarning): SubmitWarning => ({
   response: w.response,
 });
 
-function durationSeconds(startedAt: string, submittedAt: string): number | null {
+function elapsedSecondsOrNull(startedAt: string, submittedAt: string): number | null {
   const elapsed = Math.round(
     (new Date(submittedAt).getTime() - new Date(startedAt).getTime()) / 1000,
   );
   return elapsed < 0 ? null : elapsed;
 }
 
-function isCaptured(position: DraftPosition): boolean {
-  return treadsRead(position.treads);
-}
-
-export function capturedCells(draft: Draft): Set<string> {
+export function capturedCells(draft: Draft): Set<CellKey> {
   return new Set(
     Object.values(draft.positions)
-      .filter(isCaptured)
+      .filter((p) => treadsRead(p.treads))
       .map((p) => cellKey(p.vehicleId, p.positionId)),
   );
 }
 
-export function absentCells(draft: Draft): Set<string> {
+export function absentCells(draft: Draft): Set<CellKey> {
   return new Set(draft.absentSpares.map((s) => cellKey(s.vehicleId, s.positionId)));
 }
 
-export function halfEnteredCell(draft: Draft): string | null {
+export function completeness(
+  cells: readonly CellKey[],
+  captured: ReadonlySet<CellKey>,
+  absent: ReadonlySet<CellKey>,
+): { done: number; expected: number } {
+  const expected = cells.filter((c) => !absent.has(c));
+  return { done: expected.filter((c) => captured.has(c)).length, expected: expected.length };
+}
+
+export function halfEnteredCell(draft: Draft): CellKey | null {
   const p = Object.values(draft.positions).find(
     (x) => x.treads.some((t) => t !== null) && !treadsRead(x.treads),
   );
@@ -105,7 +110,7 @@ export function halfEnteredCell(draft: Draft): string | null {
 }
 
 export function toSubmitPayload(draft: Draft, meta: SubmitMeta): SubmitPayload {
-  const captured = Object.values(draft.positions).filter(isCaptured);
+  const captured = Object.values(draft.positions).filter((p) => treadsRead(p.treads));
 
   const readings: SubmitReading[] = captured
     .sort(
@@ -129,24 +134,19 @@ export function toSubmitPayload(draft: Draft, meta: SubmitMeta): SubmitPayload {
       warnings: p.warnings.map(wire),
     }));
 
+  const { done, expected } = completeness(meta.rigCells, capturedCells(draft), absentCells(draft));
+
   return {
     client_uuid: draft.clientUuid,
     vehicle_id: draft.vehicleId,
     combination_id: draft.combinationId,
-    observed_member_vehicle_ids:
-      draft.observedMemberVehicleIds.length === 0 ||
-      draft.observedMemberVehicleIds.includes(draft.vehicleId)
-        ? draft.observedMemberVehicleIds
-        : [draft.vehicleId, ...draft.observedMemberVehicleIds],
+    observed_member_vehicle_ids: draft.observedMemberVehicleIds,
     task_id: draft.taskId,
     started_at: draft.startedAt,
     submitted_at: meta.submittedAt,
     odometer_km: draft.odometerKm,
-    duration_seconds: durationSeconds(draft.startedAt, meta.submittedAt),
-    completeness_pct:
-      meta.totalPositions <= 0
-        ? 0
-        : Math.min(100, Math.round((readings.length / meta.totalPositions) * 100)),
+    duration_seconds: elapsedSecondsOrNull(draft.startedAt, meta.submittedAt),
+    completeness_pct: expected === 0 ? 0 : Math.round((done / expected) * 100),
     comment: draft.comment,
     defect_report: draft.defectReport,
     device_id: meta.deviceId,

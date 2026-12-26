@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import {
+  heldInspection,
   heldPhoto,
   renderWithActor,
   requestedUrl,
@@ -17,23 +18,21 @@ import * as outbox from "../capture/outbox";
 import { clearDraft, db, saveUnits, startDraft } from "../capture/draft";
 import { DriverHome } from "./DriverHome";
 import { INSTALL_HINT_KEY, startInstallOffer } from "./installOffer";
-import { myTasksQuery, myTripQuery } from "./driver.data";
+import { myTasksQuery, myTripQuery, type MyTask } from "./driver.data";
 
 const DUE = "2026-10-23T06:00:00Z";
 const DUE_TEXT = formatTenantDate(DUE, "Africa/Johannesburg");
 
-interface Task {
-  id: string;
-  vehicleId: string;
-  fleetNumber: string;
-  dueAt: string;
-  state: string;
-  overdue: boolean;
-  captureVehicleId?: string;
-}
-
-function task(overrides: Partial<Task> & Pick<Task, "id" | "vehicleId" | "fleetNumber">): Task {
-  return { dueAt: DUE, state: "OPEN", overdue: false, ...overrides };
+function task(
+  overrides: Partial<MyTask> & Pick<MyTask, "id" | "vehicleId" | "fleetNumber">,
+): MyTask {
+  return {
+    dueAt: DUE,
+    state: "OPEN",
+    overdue: false,
+    captureVehicleId: overrides.vehicleId,
+    ...overrides,
+  };
 }
 
 const H1 = { vehicleId: "h1", fleetNumber: "H1" };
@@ -133,7 +132,7 @@ describe("the driver's home", () => {
     expectNothingForbiddenSpoken(container, /nominated inspections/);
   });
 
-  it("links each task to the unit it is captured through", async () => {
+  it("opens a trailer's task on the unit that pulls it, and any other task on its own unit", async () => {
     stub(
       ok([
         task({ id: "kt1", vehicleId: "t1", fleetNumber: "T1", captureVehicleId: "h1" }),
@@ -234,6 +233,75 @@ describe("the driver's home", () => {
   });
 });
 
+describe("a task whose inspection is on this phone", () => {
+  afterEach(() => db.table("outbox").clear());
+
+  it.each([
+    ["queued", 401, false],
+    ["queued", 500, false],
+    ["sending", null, false],
+    ["failed", 422, true],
+  ] as const)(
+    "%s, last answered %s: offered to start again is %s",
+    async (state, lastStatus, offered) => {
+      await db.open();
+      await db
+        .table("outbox")
+        .put(heldInspection("held-1", { state, lastStatus, payload: { task_id: "k1" } }));
+      stub(ok([task({ id: "k1", ...H1 }), task({ id: "k2", ...T1 })]), ok({ trip: null }));
+      renderHome();
+
+      await screen.findByRole("link", { name: /^T1,/ });
+      await waitFor(() =>
+        expect(screen.queryByRole("link", { name: /^H1,/ }) !== null).toBe(offered),
+      );
+    },
+  );
+
+  it("is not offered when it is due by the end of the tenant's day of the inspection, and is from the next day", async () => {
+    await db.open();
+    await db.table("outbox").put(
+      heldInspection("held-1", {
+        payload: {
+          submitted_at: "2026-12-06T22:30:00Z",
+          readings: [
+            {
+              vehicle_id: "t1",
+              position_id: "p1",
+              tyre_id: null,
+              pressure_kpa: null,
+              pressure_temperature: "UNKNOWN",
+              damage_flag: false,
+              damage_type: null,
+              note: null,
+              tyre_differs: false,
+              treads: [9, 9, 9],
+              granularity_mm: 1,
+              seconds: 5,
+              warnings: [],
+            },
+          ],
+        },
+      }),
+    );
+    stub(
+      ok([
+        task({ id: "same-day", ...T1, dueAt: "2026-12-07T21:59:59Z" }),
+        task({ id: "next-day", ...T1, dueAt: "2026-12-08T21:59:59Z" }),
+      ]),
+      ok({ trip: null }),
+    );
+    renderHome();
+
+    await screen.findAllByRole("link", { name: /^T1,/ });
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("link", { name: /^T1,/ }).map((link) => link.getAttribute("href")),
+      ).toEqual(["/capture/t1?taskId=next-day"]),
+    );
+  });
+});
+
 describe("a refresh that fails with the list in hand", () => {
   it("keeps the task links and says the list may be out of date", async () => {
     const client = testQueryClient();
@@ -281,7 +349,6 @@ describe("the install hint (TYRE-154)", () => {
     await db.open();
     await clearDraft();
     await db.table("outbox").clear();
-    window.localStorage.clear();
     stopOffer = startInstallOffer(window);
     read = vi.spyOn(outbox, "readHeldWork");
   });
@@ -315,7 +382,7 @@ describe("the install hint (TYRE-154)", () => {
     expect(screen.queryByRole("status", { name: BUTTON })).toBeNull();
   };
 
-  async function settle() {
+  async function waitForHintToMount() {
     await screen.findByRole("link", { name: /^H1,/ });
     await act(() => Promise.resolve());
   }
@@ -328,7 +395,7 @@ describe("the install hint (TYRE-154)", () => {
     await act(() => Promise.resolve());
   }
 
-  function hintKey(method: "getItem" | "setItem") {
+  function blockHintStorage(method: "getItem" | "setItem") {
     const real: unknown = Reflect.get(Storage.prototype, method);
     vi.spyOn(Storage.prototype, method).mockImplementation(function (
       this: Storage,
@@ -354,7 +421,8 @@ describe("the install hint (TYRE-154)", () => {
     expect(region.textContent).toContain(
       "You will sign in once more when you open it from the Home Screen.",
     );
-    expect(container.querySelector("section")?.lastElementChild).toBe(region);
+    expect(container.querySelector("section")?.lastElementChild).toContainElement(region);
+    expect(region).not.toContainElement(screen.getByRole("button", { name: "Got it" }));
     expectNothingForbiddenSpoken(container, /add this app to your home screen/);
   });
 
@@ -398,14 +466,14 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     expect(read).not.toHaveBeenCalled();
     noHint();
   });
 
   it("keeps a dismissal through a remount when the store cannot be written", async () => {
-    hintKey("setItem");
+    blockHintStorage("setItem");
     lists();
     asIPhone();
     const first = renderHome();
@@ -415,7 +483,7 @@ describe("the install hint (TYRE-154)", () => {
     read.mockClear();
 
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     expect(read).not.toHaveBeenCalled();
     noHint();
@@ -431,7 +499,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -442,7 +510,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -453,7 +521,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -465,7 +533,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await vi.waitFor(() => {
       expect(read).toHaveBeenCalled();
     });
@@ -479,7 +547,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -503,6 +571,9 @@ describe("the install hint (TYRE-154)", () => {
 
     const region = await button();
     expect(region.textContent).toContain("It opens from your Home screen like any other app.");
+    for (const name of ["Install", "No thanks"]) {
+      expect(region).not.toContainElement(screen.getByRole("button", { name }));
+    }
     expectNothingForbiddenSpoken(container, /install this app/);
 
     await userEvent.setup().click(screen.getByRole("button", { name: "No thanks" }));
@@ -529,7 +600,7 @@ describe("the install hint (TYRE-154)", () => {
   it("shows the button when Chrome's event arrives after the screen mounted", async () => {
     lists();
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     offerInstall();
 
@@ -539,7 +610,7 @@ describe("the install hint (TYRE-154)", () => {
   it("shows nothing on Android with no event", async () => {
     lists();
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     expect(read).not.toHaveBeenCalled();
     noHint();
@@ -559,7 +630,7 @@ describe("the install hint (TYRE-154)", () => {
   });
 
   it("shows the steps when the store cannot be read", async () => {
-    hintKey("getItem");
+    blockHintStorage("getItem");
     lists();
     asIPhone();
     renderHome();

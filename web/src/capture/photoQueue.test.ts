@@ -13,6 +13,7 @@ import {
   type DraftPosition,
 } from "./draft";
 import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
+import type { CaptureConfig } from "./captureContext";
 import {
   addPhoto,
   discardDraft,
@@ -29,7 +30,12 @@ import {
 import { backoffMs } from "./sendRules";
 
 const DRIVER = "oid-driver-1";
-const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 2 };
+const meta = {
+  granularityMm: 1.0,
+  deviceId: "device-1",
+  appVersion: "0.0.0",
+  rigCells: [cellKey("v1", "p1"), cellKey("v1", "p2")],
+};
 
 beforeEach(async () => {
   await db.open();
@@ -53,7 +59,6 @@ function position(vehicleId: string, positionId: string): DraftPosition {
     treads: [13, 13, 14],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -87,11 +92,10 @@ function photo(
     nextAttemptAt: 0,
     lastStatus: null,
     lastCode: null,
-    lastError: null,
   };
 }
 
-function failing(kind: "deleting" | "updating"): () => void {
+function makePhotoWritesThrow(kind: "deleting" | "updating"): () => void {
   const fn = () => {
     throw new Error(`the photograph table refused a ${kind}`);
   };
@@ -140,7 +144,7 @@ describe("queueing a draft", () => {
       photo(cli, "v1", "p1"),
       photo(cli, "v1", "p2"),
     ]);
-    const restore = failing("deleting");
+    const restore = makePhotoWritesThrow("deleting");
     try {
       await expect(queueDraft({ ...meta, submittedAt: "2026-12-07T06:05:00Z" })).rejects.toThrow();
     } finally {
@@ -180,7 +184,7 @@ describe("an acknowledgement", () => {
 
   it("keeps the entry and its photographs held when the release fails, for the replay to settle", async () => {
     const cli = await queued();
-    const restore = failing("updating");
+    const restore = makePhotoWritesThrow("updating");
     try {
       await attemptSend(cli);
     } finally {
@@ -212,7 +216,7 @@ describe("removing a refused entry", () => {
 
   it("leaves the entry and its photographs when the delete fails", async () => {
     const cli = await refused();
-    const restore = failing("deleting");
+    const restore = makePhotoWritesThrow("deleting");
     try {
       await expect(discardEntry(cli)).rejects.toThrow();
     } finally {
@@ -238,7 +242,7 @@ describe("discarding a draft", () => {
   it("leaves the draft and its photographs when the delete fails", async () => {
     const cli = await draftWithACompletedCell();
     await photoTable().bulkPut([photo(cli, "v1", "p1")]);
-    const restore = failing("deleting");
+    const restore = makePhotoWritesThrow("deleting");
     try {
       await expect(discardDraft(cli)).rejects.toThrow();
     } finally {
@@ -262,11 +266,10 @@ describe("discarding a draft another window has replaced", () => {
 });
 
 describe("photoSettings", () => {
-  const base = {
+  const base: CaptureConfig = {
     treadReadingCount: 3,
     treadGranularityMm: 1,
     widthSpreadWarnMm: 4,
-    odometerMaxDailyKm: 1600,
     wearRateAlertMultiple: 3,
     removalThresholdMm: 4,
     captureSpares: true,
@@ -303,9 +306,8 @@ describe("photoSettings", () => {
       "photoMaxDimensionPx",
       "photoJpegQualityPct",
     ] as const) {
-      const partial: Record<string, unknown> = { ...base, ...all };
-      delete partial[k];
-      expect(photoSettings(partial as typeof base), k).toBeNull();
+      expect(photoSettings({ ...base, ...all, [k]: undefined }), k).toBeNull();
+      expect(photoSettings({ ...base, ...all, [k]: null }), k).toBeNull();
     }
   });
 });
@@ -368,7 +370,7 @@ describe("addPhoto", () => {
     const insp = await draft();
     const before = Date.now();
 
-    const got = await addPhoto(insp, file, "v1", "p1", settings, ok);
+    const got = await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok);
 
     expect(got.ok).toBe(true);
     const row = got.ok ? await photoTable().get(got.clientUuid) : undefined;
@@ -390,20 +392,24 @@ describe("addPhoto", () => {
 
   it("refuses one past the limit before compressing", async () => {
     const insp = await draft();
-    await addPhoto(insp, file, "v1", "p1", settings, ok);
-    await addPhoto(insp, file, "v1", "p1", settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok);
     ok.mockClear();
 
-    expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
-      ok: false,
-      reason: "limit",
-    });
+    expect(await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok)).toEqual(
+      {
+        ok: false,
+        reason: "limit",
+      },
+    );
     expect(ok).not.toHaveBeenCalled();
     expect(await photoTable().count()).toBe(2);
   });
 
   it("refuses with no draft open", async () => {
-    expect(await addPhoto("ended", file, "v1", "p1", settings, ok)).toEqual({
+    expect(
+      await addPhoto("ended", file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+    ).toEqual({
       ok: false,
       reason: "no_draft",
     });
@@ -412,7 +418,9 @@ describe("addPhoto", () => {
   it("files nothing under an inspection that is not the one on screen", async () => {
     await draft();
     const refused = { ok: false, reason: "no_draft" };
-    expect(await addPhoto("ended", file, "v1", "p1", settings, ok)).toEqual(refused);
+    expect(
+      await addPhoto("ended", file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+    ).toEqual(refused);
     expect(ok).not.toHaveBeenCalled();
 
     const insp = (await loadDraft())?.clientUuid ?? "";
@@ -421,7 +429,9 @@ describe("addPhoto", () => {
       await draft();
       return { ok: true as const, bytes };
     });
-    expect(await addPhoto(insp, file, "v1", "p1", settings, meanwhile)).toEqual(refused);
+    expect(
+      await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, meanwhile),
+    ).toEqual(refused);
     expect(await photoTable().count()).toBe(0);
   });
 
@@ -429,7 +439,9 @@ describe("addPhoto", () => {
     const insp = await draft();
     for (const reason of ["too_large", "undecodable"] as const) {
       const fail = vi.fn(() => Promise.resolve({ ok: false as const, reason }));
-      expect(await addPhoto(insp, file, "v1", "p1", settings, fail)).toEqual({ ok: false, reason });
+      expect(
+        await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, fail),
+      ).toEqual({ ok: false, reason });
     }
     expect(await photoTable().count()).toBe(0);
   });
@@ -437,10 +449,12 @@ describe("addPhoto", () => {
   it("refuses when the phone is short of room", async () => {
     const insp = await draft();
     stubStorage({ estimate: () => Promise.resolve({ quota: 1_000_000, usage: 999_999 }) });
-    expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
-      ok: false,
-      reason: "no_room",
-    });
+    expect(await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok)).toEqual(
+      {
+        ok: false,
+        reason: "no_room",
+      },
+    );
   });
 
   it("reports a write that fails", async () => {
@@ -450,7 +464,9 @@ describe("addPhoto", () => {
     };
     photoTable().hook("creating").subscribe(fn);
     try {
-      expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
+      expect(
+        await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+      ).toEqual({
         ok: false,
         reason: "write_failed",
       });
@@ -472,7 +488,9 @@ describe("addPhoto", () => {
     };
     photoTable().hook("creating").subscribe(fn);
     try {
-      expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
+      expect(
+        await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+      ).toEqual({
         ok: false,
         reason: "no_room",
       });
@@ -484,11 +502,13 @@ describe("addPhoto", () => {
 
   it("asks once for persistent storage, and its absence is no error", async () => {
     const insp = await draft();
-    expect((await addPhoto(insp, file, "v1", "p1", settings, ok)).ok).toBe(true);
+    expect(
+      (await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok)).ok,
+    ).toBe(true);
     const persist = vi.fn(() => Promise.resolve(true));
     stubStorage({ persist, estimate: () => Promise.resolve({ quota: 10_000_000, usage: 0 }) });
-    await addPhoto(insp, file, "v1", "p2", settings, ok);
-    await addPhoto(insp, file, "v1", "p3", settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p2" }, settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p3" }, settings, ok);
     expect(persist).toHaveBeenCalledTimes(1);
   });
 });
@@ -698,7 +718,7 @@ describe("sending photographs", () => {
     stubPuts();
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const row = await queuedPhoto();
-    const restore = failing("updating");
+    const restore = makePhotoWritesThrow("updating");
     try {
       await expect(flushPhotos()).resolves.toBeUndefined();
       await expect(flushOutbox()).resolves.toBeUndefined();
@@ -778,8 +798,8 @@ describe("the sheet's reads of the photograph store", () => {
     ]);
     expect(await heldPhotoCounts(insp)).toEqual(
       new Map([
-        [cellKey("v1", "p1"), 2],
-        [cellKey("v2", "p1"), 1],
+        [cellKey("v1", "p1"), { vehicleId: "v1", count: 2 }],
+        [cellKey("v2", "p1"), { vehicleId: "v2", count: 1 }],
       ]),
     );
   });

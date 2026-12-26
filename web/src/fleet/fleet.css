@@ -26,7 +26,7 @@
 
 .fleet-card-empty {
   margin: 0;
-  padding: var(--space-2) var(--space-6) var(--space-5);
+  padding: var(--space-2) var(--space-4) var(--space-5);
   color: var(--ink-secondary);
 }
 
@@ -204,24 +204,6 @@
   font-weight: 700;
 }
 
-.unit-rotate-rows {
-  list-style: none;
-  margin: 0 0 var(--space-2);
-  padding: 0;
-  width: 100%;
-}
-
-.unit-rotate-rows li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0;
-  font-family: var(--font-sans);
-  font-size: var(--type-small-size);
-  color: var(--ink);
-}
-
 .tyres-row-actions {
   display: flex;
   flex-direction: column;
@@ -258,6 +240,24 @@
   width: min(100%, 20rem);
 }
 
+.fleet-towed {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  width: 100%;
+}
+
+.fleet-towed li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-small-size);
+  color: var(--ink);
+}
+
 .fleet-towed__seq {
   min-width: 1.5rem;
   font-family: var(--font-mono);
@@ -283,7 +283,7 @@
 .fleet-report {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-4);
   border-top: 1px solid var(--line);
 }
 

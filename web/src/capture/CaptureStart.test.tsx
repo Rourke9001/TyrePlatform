@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { CaptureStart } from "./CaptureStart";
 import { ActorContext } from "../auth/actorContext";
-import { me } from "../test/fixtures";
+import { captureContext, signedInAs } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import type { CaptureContext } from "./captureContext";
 
@@ -20,14 +20,12 @@ const motive: CaptureContext = {
   odometerBaseAgeDays: 8,
   odometerCeilingKm: 424980,
   odometerProjectedKm: 416180,
-  averageDailyKm: null,
   combination: null,
   positions: [],
   config: {
     treadReadingCount: 3,
     treadGranularityMm: 1.0,
     widthSpreadWarnMm: 4,
-    odometerMaxDailyKm: 1600,
     wearRateAlertMultiple: 3,
     removalThresholdMm: 4,
     captureSpares: true,
@@ -37,22 +35,25 @@ const motive: CaptureContext = {
 
 type Init = Parameters<typeof CaptureStart>[0]["onStart"];
 
-function renderStart(
+function start(
   onStart: Init,
   over: Partial<CaptureContext> = {},
-  startBlockedFor: string | null = null,
+  untickedTaskUnit: string | null = null,
 ) {
-  return render(
+  return (
     <CaptureStart
       motive={{ ...motive, ...over }}
       storageBlocked={false}
-      startBlockedFor={startBlockedFor}
+      readingAgain={false}
+      untickedTaskUnit={untickedTaskUnit}
       attachedIds={["v1"]}
       onToggleAttached={vi.fn()}
       onStart={onStart}
-    />,
+    />
   );
 }
+
+const renderStart = (...args: Parameters<typeof start>) => render(start(...args));
 
 const setup = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
@@ -143,6 +144,30 @@ describe("CaptureStart's odometer", () => {
     expect(onStart.mock.calls[0][0].odometerKm).toBe(416180);
   });
 
+  it("asks again when a new read changes the projection the driver confirmed", async () => {
+    const onStart = vi.fn<Init>();
+    const { rerender } = renderStart(onStart);
+    const user = setup();
+    await user.click(screen.getByRole("button", { name: /confirm 416,180 km/i }));
+
+    rerender(start(onStart, { odometerProjectedKm: 417000 }));
+
+    expect(screen.getByRole("button", { name: /confirm 417,000 km/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /start inspection/i }));
+    expect(onStart.mock.calls[0][0].odometerKm).toBeNull();
+  });
+
+  it("asks for a new tick when a new read changes the warning", async () => {
+    const { rerender } = renderStart(vi.fn());
+    const user = await type("512180");
+    await user.click(screen.getByRole("checkbox", { name: /tick to confirm/i }));
+
+    rerender(start(vi.fn(), { odometerBaseKm: 420000, odometerBaseAgeDays: 1 }));
+
+    expect(screen.getByRole("checkbox", { name: /tick to confirm/i })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /start inspection/i })).toBeDisabled();
+  });
+
   it("lets the inspection start with the odometer left alone", () => {
     renderStart(vi.fn());
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
@@ -171,7 +196,7 @@ describe("CaptureStart's odometer", () => {
     expect(onStart.mock.calls[0][0].odometerKm).toBe(413507);
   });
 
-  it("offers a projection its own check passes, late on the day after", async () => {
+  it("asks for no plausibility tick on a confirmed projection under the served ceiling", async () => {
     vi.setSystemTime(new Date("2026-08-24T20:00:00Z"));
     renderStart(vi.fn(), {
       lastOdometerAt: "2026-08-23",
@@ -187,14 +212,11 @@ describe("CaptureStart's odometer", () => {
     expect(screen.queryByText(/a day since/)).toBeNull();
   });
 
-  it("starts empty when the server offers no projection", () => {
-    renderStart(vi.fn(), { odometerProjectedKm: null });
-    expect(screen.getByText(/000,000/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
-  });
-
-  it("starts empty when the last reading was taken today", () => {
-    renderStart(vi.fn(), { lastOdometerAgeDays: 0, odometerProjectedKm: null });
+  it.each([
+    ["the server projects nothing", null],
+    ["an older API sends no projection", undefined],
+  ])("starts empty when %s", (_, odometerProjectedKm) => {
+    renderStart(vi.fn(), { odometerProjectedKm });
     expect(screen.getByText(/000,000/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
   });
@@ -250,6 +272,17 @@ describe("CaptureStart's odometer", () => {
     expectNothingForbiddenSpoken(container, /lower than the last recorded/);
   });
 
+  it.each([
+    [1, "1 position on this unit"],
+    [2, "2 positions on this unit"],
+  ])("counts %i on the unit in words", (n, words) => {
+    const { positions } = captureContext();
+    renderStart(vi.fn(), {
+      positions: Array.from({ length: n }, (_, i) => ({ ...positions[0], id: `p${i}` })),
+    });
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
   it("asks a trailer for nothing", () => {
     renderStart(vi.fn(), { unitKind: "TRAILER" });
     expect(screen.queryByText(/000,000/)).toBeNull();
@@ -281,11 +314,12 @@ describe("CaptureStart's rig", () => {
 describe("CaptureStart's odometer unit", () => {
   it("shows the tenant's distance unit beside the field", () => {
     render(
-      <ActorContext.Provider value={{ actor: me({ distanceUnit: "XKM" }), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ distanceUnit: "XKM" })}>
         <CaptureStart
           motive={motive}
           storageBlocked={false}
-          startBlockedFor={null}
+          readingAgain={false}
+          untickedTaskUnit={null}
           attachedIds={["v1"]}
           onToggleAttached={vi.fn()}
           onStart={vi.fn()}

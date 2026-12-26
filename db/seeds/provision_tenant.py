@@ -5,6 +5,7 @@ import sys
 import unicodedata
 import uuid
 from decimal import Decimal
+from functools import partial
 
 from seed_policy import (
     CLASS_THRESHOLDS,
@@ -15,6 +16,7 @@ from seed_policy import (
     TARGET_KPA,
     WARNING_THRESHOLD_MM,
 )
+from sql_text import sql_literal
 from tenant_library import EXCEPTION_RULES, UNITS, build, library_lines
 
 
@@ -56,10 +58,6 @@ SUBDOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 PREFIX = re.compile(r"^[A-Z0-9]{2,8}$")
 TIMEZONE = re.compile(r"^[A-Za-z0-9_+\-/]+$")
 CURRENCY = re.compile(r"^[A-Z]{3}$")
-
-
-def sql_literal(s):
-    return "'" + s.replace("'", "''") + "'"
 
 
 def _repeats_refused(pairs):
@@ -216,20 +214,7 @@ def _bands(value, path):
         )
 
 
-def _reasons(value, path):
-    ok = (
-        len(value) > 0
-        and all(isinstance(r, str) and r and r == r.strip() for r in value)
-        and len(set(value)) == len(value)
-    )
-    if not ok:
-        raise Refusal(
-            f"{path} must be a non-empty list of distinct reasons, each text with no"
-            " space at either end"
-        )
-
-
-def _damage_types(value, path):
+def _distinct_texts(value, path, noun):
     ok = (
         len(value) > 0
         and all(isinstance(t, str) and t and t == t.strip() for t in value)
@@ -237,7 +222,7 @@ def _damage_types(value, path):
     )
     if not ok:
         raise Refusal(
-            f"{path} must be a non-empty list of distinct damage types, each text"
+            f"{path} must be a non-empty list of distinct {noun}, each text"
             " with no space at either end"
         )
 
@@ -310,9 +295,9 @@ DOMAINS = {
     "forecast_horizon_days": _positive,
     "inflation_compliance_window_days": _positive,
     "tread_bands": _bands,
-    "removal_reasons": _reasons,
+    "removal_reasons": partial(_distinct_texts, noun="reasons"),
     "removal_reason_labels": _reason_labels,
-    "damage_types": _damage_types,
+    "damage_types": partial(_distinct_texts, noun="damage types"),
     "forecast_band_slack": _band_slack,
     "photo_requirement": _photo_requirement,
     "photo_max_per_position": _positive,
@@ -615,7 +600,7 @@ def row_counts(p):
         "threshold_policy": len(p["thresholds"]),
         "target_pressure": len(p["pressures"]),
         "axle_configuration": len(UNITS),
-        "position": sum(len(build(axles)) + 1 for *_, axles in UNITS),
+        "position": sum(len(build(unit.axles)) + 1 for unit in UNITS),
         "exception_rule": len(EXCEPTION_RULES),
         "display_code_counter": 1 if p["prefix"] else 0,
         "depot": len(p["depots"]),

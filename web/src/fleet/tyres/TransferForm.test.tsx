@@ -10,6 +10,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
   testQueryClient,
 } from "../../test/fixtures";
@@ -29,17 +30,16 @@ const DEPOTS = [
 
 const TRANSFER_URL = "/api/tyres/t1/transfer";
 
-function stub(depots: unknown = DEPOTS, transfer: () => Promise<Response> = noContent) {
+function stub(
+  depots: unknown = DEPOTS,
+  transfer: () => Promise<Response> = () => Promise.resolve(respondNoContent()),
+) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
     const url = requestedUrl(input);
     if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, depots));
     if (url === TRANSFER_URL) return transfer();
     return Promise.resolve(respond(404, { code: "not_found", message: "no such endpoint" }));
   });
-}
-
-function noContent(): Promise<Response> {
-  return Promise.resolve(new Response(null, { status: 204 }));
 }
 
 function calls(url: string): number[] {
@@ -166,7 +166,7 @@ describe("transferring a tyre in stock", () => {
     await offered(pickerB);
     pickerB.focus();
 
-    inFlight.resolve(new Response(null, { status: 204 }));
+    inFlight.resolve(respondNoContent());
     await waitFor(() =>
       expect(screen.queryByRole("combobox", { name: "Destination for POS1" })).toBeNull(),
     );
@@ -221,7 +221,7 @@ describe("transferring a tyre in stock", () => {
     if (form === null) throw new Error("no transfer form");
     fireEvent.submit(form);
 
-    inFlight.resolve(new Response(null, { status: 204 }));
+    inFlight.resolve(respondNoContent());
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(onSuccess).toHaveBeenCalledWith("Main Store");
     expect(calls(TRANSFER_URL)).toHaveLength(1);
@@ -404,7 +404,7 @@ describe("transferring a tyre in stock", () => {
     if (form === null) throw new Error("no transfer form");
     fireEvent.submit(form);
 
-    inFlight.resolve(new Response(null, { status: 204 }));
+    inFlight.resolve(respondNoContent());
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     expect(calls(TRANSFER_URL)).toHaveLength(1);
   });
@@ -467,7 +467,7 @@ describe("transferring a tyre for an earlier day", () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks why for an earlier day and sends the day with the reason", async () => {
+  it("refuses a reason of only spaces for an earlier day, and sends nothing", async () => {
     stub();
     const user = userEvent.setup();
     renderForm();
@@ -483,9 +483,18 @@ describe("transferring a tyre for an earlier day", () => {
       "Say why this movement is recorded for an earlier day.",
     );
     expect(calls(TRANSFER_URL)).toHaveLength(0);
+  });
 
-    await user.clear(why);
-    await user.type(why, "yard book");
+  it("sends an earlier day with its reason", async () => {
+    stub();
+    const user = userEvent.setup();
+    renderForm();
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    fireEvent.change(screen.getByLabelText("Occurred on"), { target: { value: "2026-11-20" } });
+    await user.type(screen.getByRole("textbox", { name: "Why it is recorded late" }), "yard book");
     await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
     await waitFor(() => expect(calls(TRANSFER_URL)).toHaveLength(1));
     expect(sentBody(calls(TRANSFER_URL)[0] ?? -1)).toStrictEqual({

@@ -1,42 +1,16 @@
 import { type Page } from "@playwright/test";
 
+import type { Branding } from "../src/api/branding";
+import type { ExceptionsBody } from "../src/api/dashboard";
+import type { Depot } from "../src/api/units";
+import type { Me } from "../src/auth/me";
+import type { CaptureContext, CapturePosition } from "../src/capture/captureContext";
+import type { MyTask, MyTrip } from "../src/driver/driver.data";
+
 export const TEST_API_ORIGIN = "https://api.test";
 
 export interface ApiStub {
-  calls: string[];
-}
-
-interface Me {
-  userId: string;
-  displayName: string;
-  role: string;
-  capabilities: string[];
-  depots: string[];
-  scope: string;
-  timezone: string;
-  displayCodePolicy: string;
-  tenantId: string;
-  currency: string;
-  pressureUnit: string;
-  distanceUnit: string;
-}
-
-interface Branding {
-  displayName: string;
-  primaryColor: string;
-  logoUrl: string | null;
-}
-
-interface ExceptionsBody {
-  scope: { level: string; depotCount: number; depot: string | null };
-  judgedAt: string;
-  exceptions: never[];
-}
-
-interface Depot {
-  id: string;
-  name: string;
-  type: string;
+  calls: { method: string; path: string; bearer: boolean }[];
 }
 
 const ME: Me = {
@@ -68,15 +42,6 @@ const EXCEPTIONS: ExceptionsBody = {
 
 const DEPOTS: Depot[] = [];
 
-interface Task {
-  id: string;
-  vehicleId: string;
-  fleetNumber: string;
-  dueAt: string;
-  state: string;
-  overdue: boolean;
-}
-
 const DRIVER_ME: Me = {
   ...ME,
   userId: "0c0ffee0-0000-4000-8000-0000000000a2",
@@ -85,9 +50,18 @@ const DRIVER_ME: Me = {
   scope: "DEPOT",
 };
 
+const ADMIN_ME: Me = {
+  ...ME,
+  userId: "0c0ffee0-0000-4000-8000-0000000000a3",
+  role: "ORG_ADMIN",
+  capabilities: ["ViewFleet", "ManageUsers"],
+};
+
+const ACTORS = { controller: ME, driver: DRIVER_ME, admin: ADMIN_ME };
+
 const TRAILER_ID = "0c0ffee0-0000-4000-8000-0000000000c1";
 
-const TASKS: Task[] = [
+const TASKS: MyTask[] = [
   {
     id: "0c0ffee0-0000-4000-8000-0000000000d1",
     vehicleId: TRAILER_ID,
@@ -95,10 +69,13 @@ const TASKS: Task[] = [
     dueAt: "2026-10-16T08:00:00Z",
     state: "OPEN",
     overdue: false,
+    captureVehicleId: TRAILER_ID,
   },
 ];
 
-const position = (n: number, side: "LEFT" | "RIGHT") => ({
+const TRIP: MyTrip = { trip: null };
+
+const position = (n: number, side: "LEFT" | "RIGHT"): CapturePosition => ({
   id: `0c0ffee0-0000-4000-8000-0000000000e${n}`,
   vehicleId: TRAILER_ID,
   code: String(n),
@@ -121,21 +98,19 @@ const position = (n: number, side: "LEFT" | "RIGHT") => ({
   criticalOverPct: 20,
 });
 
-const CAPTURE_CONTEXT = {
+const CAPTURE_CONTEXT: CaptureContext = {
   vehicleId: TRAILER_ID,
   fleetNumber: "PC-T1",
   registration: null,
   unitKind: "TRAILER",
   lastOdometerKm: null,
   lastOdometerAt: null,
-  averageDailyKm: null,
   positions: [position(1, "LEFT"), position(2, "RIGHT")],
   combination: null,
   config: {
     treadReadingCount: 3,
     treadGranularityMm: 1.0,
     widthSpreadWarnMm: 4,
-    odometerMaxDailyKm: 1600,
     wearRateAlertMultiple: 3,
     removalThresholdMm: 4.0,
     captureSpares: false,
@@ -144,12 +119,11 @@ const CAPTURE_CONTEXT = {
 };
 
 const ROUTES: Record<string, unknown> = {
-  "/api/me": ME,
   "/api/org/branding": BRANDING,
   "/api/exceptions": EXCEPTIONS,
   "/api/depots": DEPOTS,
   "/api/my/tasks": TASKS,
-  "/api/my/trip": { trip: null },
+  "/api/my/trip": TRIP,
   [`/api/capture/vehicles/${TRAILER_ID}`]: CAPTURE_CONTEXT,
 };
 
@@ -157,9 +131,9 @@ export async function stubProductionApi(
   page: Page,
   apiOrigin: string,
   webOrigin: string,
-  actor: "controller" | "driver" = "controller",
+  actor: keyof typeof ACTORS = "controller",
 ): Promise<ApiStub> {
-  const routes = actor === "driver" ? { ...ROUTES, "/api/me": DRIVER_ME } : ROUTES;
+  const routes: Record<string, unknown> = { ...ROUTES, "/api/me": ACTORS[actor] };
   const stub: ApiStub = { calls: [] };
   const cors = { "Access-Control-Allow-Origin": webOrigin };
   await page.route(
@@ -167,8 +141,11 @@ export async function stubProductionApi(
     (route) => {
       const request = route.request();
       const { pathname } = new URL(request.url());
-      const bearer = request.headers()["authorization"]?.startsWith("Bearer ") ? "bearer" : "none";
-      stub.calls.push(`${request.method()} ${pathname} ${bearer}`);
+      stub.calls.push({
+        method: request.method(),
+        path: pathname,
+        bearer: request.headers()["authorization"]?.startsWith("Bearer ") ?? false,
+      });
       if (request.method() === "OPTIONS") {
         return route.fulfill({
           status: 204,

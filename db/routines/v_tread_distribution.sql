@@ -17,7 +17,7 @@ WITH counted AS (
            FROM app.v_fitted_tread f
              CROSS JOIN LATERAL app.tread_band_list(app.config_for(f.tenant_id, 'tread_bands'::text, (((now() AT TIME ZONE 'UTC'::text)::date + 1)::timestamp without time zone AT TIME ZONE 'UTC'::text))) bnd_1(ordinal, lower_mm, upper_exclusive_mm, label)
           WHERE f.current_tread_mm IS NOT NULL AND f.current_tread_mm >= bnd_1.lower_mm AND (bnd_1.upper_exclusive_mm IS NULL OR f.current_tread_mm < bnd_1.upper_exclusive_mm)
-          GROUP BY f.tenant_id, GROUPING SETS ((f.fleet_number), (f.depot_name), ()), ROLLUP(f.is_spare), bnd_1.ordinal
+          GROUP BY f.tenant_id, GROUPING SETS ((f.fleet_number), (f.depot_id, f.depot_name), ()), ROLLUP(f.is_spare), bnd_1.ordinal
         )
  SELECT s.tenant_id,
     s.level,
@@ -28,7 +28,8 @@ WITH counted AS (
     bnd.lower_mm,
     bnd.upper_exclusive_mm,
     COALESCE(c.tyre_count, 0) AS tyre_count,
-    round(COALESCE(c.tyre_count, 0)::numeric * 100.0 / s.tyre_count::numeric, 2) AS pct_of_group
+    round(COALESCE(c.tyre_count, 0)::numeric * 100.0 / s.tyre_count::numeric, 2) AS pct_of_group,
+    s.depot_id
    FROM app.v_tread_summary s
      CROSS JOIN LATERAL app.tread_band_list(app.config_for(s.tenant_id, 'tread_bands'::text, (((now() AT TIME ZONE 'UTC'::text)::date + 1)::timestamp without time zone AT TIME ZONE 'UTC'::text))) bnd(ordinal, lower_mm, upper_exclusive_mm, label)
      LEFT JOIN counted c ON c.tenant_id = s.tenant_id AND c.level = s.level AND NOT c.key_name IS DISTINCT FROM s.key_name AND c.position_class = s.position_class AND c.band_ordinal = bnd.ordinal;

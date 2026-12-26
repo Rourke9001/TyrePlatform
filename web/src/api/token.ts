@@ -1,12 +1,12 @@
 import { ApiError } from "./apiError";
 import { bounded } from "./deadline";
 import { getDevActorId } from "./devTenant";
-import { discardUser, renew, storedSession, type Tokens } from "../auth/oidc";
+import { discardUserIfHolding, renew, storedSession, type Tokens } from "../auth/oidc";
 
 export const SUBJECT_KEY = "tyre.auth.subject";
 export const TENANT_KEY = "tyre.auth.tenant";
 export const BRANDING_PREFIX = "tyre.branding.";
-export const OTHER_DRIVER_KEY = "tyre.auth.other-driver";
+const OTHER_DRIVER_KEY = "tyre.auth.other-driver";
 
 export function lastKnownSubject(): string | null {
   try {
@@ -41,6 +41,30 @@ export function forgetTenant(): void {
   window.localStorage.removeItem(TENANT_KEY);
 }
 
+export function markOtherDriver(): void {
+  try {
+    window.sessionStorage.setItem(OTHER_DRIVER_KEY, "1");
+  } catch {
+    // The sign-in screen shows its neutral line instead.
+  }
+}
+
+export function otherDriverMarked(): boolean {
+  try {
+    return window.sessionStorage.getItem(OTHER_DRIVER_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function clearOtherDriverMark(): void {
+  try {
+    window.sessionStorage.removeItem(OTHER_DRIVER_KEY);
+  } catch {
+    // The other-driver line may show once more.
+  }
+}
+
 export function bearerMode(): boolean {
   if (import.meta.env.DEV) {
     try {
@@ -70,21 +94,21 @@ export interface Sender {
 }
 
 const EXPIRY_SKEW_MS = 60_000;
-const FRESH_MS = 60_000;
+const FRESH_TOKEN_MS = 60_000;
 
-let latched = false;
+let freshTokenRefused = false;
 let renewing: Promise<Tokens | null> | null = null;
 let lapsed = false;
 const lapseListeners = new Set<() => void>();
-let obtained: { accessToken: string; at: number } | null = null;
-let refusedToken: string | null = null;
+let lastObtained: { accessToken: string; at: number } | null = null;
+let lastRefusedToken: string | null = null;
 
 export function authUnavailable(): ApiError {
   return new ApiError(503, "sign-in is unavailable", "auth_unavailable");
 }
 
-export function isLatched(): boolean {
-  return latched;
+export function freshTokenWasRefused(): boolean {
+  return freshTokenRefused;
 }
 
 export function sessionLapsed(): boolean {
@@ -99,13 +123,13 @@ export function onLapse(listener: () => void): () => void {
 }
 
 export function recordObtained(accessToken: string): void {
-  obtained = { accessToken, at: Date.now() };
-  if (refusedToken === accessToken) refusedToken = null;
+  lastObtained = { accessToken, at: Date.now() };
+  if (lastRefusedToken === accessToken) lastRefusedToken = null;
 }
 
 export function clearSession(): void {
-  obtained = null;
-  refusedToken = null;
+  lastObtained = null;
+  lastRefusedToken = null;
   window.localStorage.removeItem(SUBJECT_KEY);
   window.localStorage.removeItem(TENANT_KEY);
 }
@@ -118,13 +142,9 @@ function setLapsed(value: boolean): void {
 
 type Renewed = Tokens | null;
 
-async function sameDriver(tokens: Renewed): Promise<Renewed> {
+async function discardUnlessLastKnownDriver(tokens: Renewed): Promise<Renewed> {
   if (tokens === null || tokens.subject === lastKnownSubject()) return tokens;
-  try {
-    await discardUser(tokens.accessToken);
-  } catch {
-    // A user left in storage serves no call unless it is the last-known subject.
-  }
+  await discardUserIfHolding(tokens.accessToken);
   return null;
 }
 
@@ -134,27 +154,32 @@ function obtainedNow(tokens: Renewed): Renewed {
 }
 
 function renewOnce(): Promise<Renewed> {
-  renewing ??= bounded(renew().then(sameDriver).then(obtainedNow), "sign-in renewal").finally(
-    () => {
-      renewing = null;
-    },
-  );
+  renewing ??= bounded(
+    renew().then(discardUnlessLastKnownDriver).then(obtainedNow),
+    "sign-in renewal",
+  ).finally(() => {
+    renewing = null;
+  });
   return renewing;
 }
 
 export async function credential(): Promise<{ accessToken: string; subject: string }> {
-  if (latched || !authConfigured()) throw authUnavailable();
+  if (freshTokenRefused || !authConfigured()) throw authUnavailable();
   const stored = await storedSession();
   const subject = lastKnownSubject();
-  const usable =
+  if (
     stored !== null &&
     stored.subject === subject &&
-    stored.accessToken !== refusedToken &&
-    stored.expiresAt - EXPIRY_SKEW_MS > Date.now();
-  const current = usable ? stored : subject === null ? null : await renewOnce();
-  setLapsed(current === null);
-  if (current === null) throw new ApiError(401, "signed out", "signed_out");
-  return { accessToken: current.accessToken, subject: current.subject };
+    stored.accessToken !== lastRefusedToken &&
+    stored.expiresAt - EXPIRY_SKEW_MS > Date.now()
+  ) {
+    setLapsed(false);
+    return { accessToken: stored.accessToken, subject: stored.subject };
+  }
+  const renewed = subject === null ? null : await renewOnce();
+  setLapsed(renewed === null);
+  if (renewed === null) throw new ApiError(401, "signed out", "signed_out");
+  return { accessToken: renewed.accessToken, subject: renewed.subject };
 }
 
 export function sender(): Promise<Sender> {
@@ -176,15 +201,17 @@ async function renewRefused(accessToken: string): Promise<void> {
   }
 }
 
-export function refused(accessToken: string): boolean {
-  if (latched) return true;
-  const age = obtained?.accessToken === accessToken ? Date.now() - obtained.at : -1;
-  if (age >= 0 && age < FRESH_MS) {
-    console.error("API refused a fresh token (ADR-0016)");
-    latched = true;
+export function recordRefusal(accessToken: string): boolean {
+  if (freshTokenRefused) return true;
+  const age = lastObtained?.accessToken === accessToken ? Date.now() - lastObtained.at : -1;
+  if (age >= 0 && age < FRESH_TOKEN_MS) {
+    console.error(
+      "The API refused a token obtained less than a minute ago, so a new one would be refused too. This page stops calling the API until it is loaded again (ADR-0016).",
+    );
+    freshTokenRefused = true;
     return true;
   }
-  refusedToken = accessToken;
+  lastRefusedToken = accessToken;
   void renewRefused(accessToken).catch(() => undefined);
   return false;
 }

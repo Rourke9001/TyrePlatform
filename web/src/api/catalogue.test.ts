@@ -11,13 +11,13 @@ describe("fetchTyreCatalogue", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reads the catalogue in one GET and hands back its three lists as sent", async () => {
+  it("reads the catalogue in one GET and hands back its three lists in natural order", async () => {
+    const size = (name: string) => ({ id: name, name, platformCatalogueId: "ps1" });
+    const pattern = (name: string) => ({ ...size(name), brandId: null, appliesTo: "NEW" });
     const body = {
-      sizes: [{ id: "s1", name: "315/80R22.5", platformCatalogueId: "ps1" }],
-      brands: [],
-      patterns: [
-        { id: "p1", name: "SP431", brandId: null, appliesTo: "NEW", platformCatalogueId: null },
-      ],
+      sizes: [size("12R22.5"), size("315/80R22.5"), size("295/80R22.5"), size("1200R20")],
+      brands: [size("Dunlop"), size("Apollo")],
+      patterns: [pattern("SP10"), pattern("SP2")],
     };
     vi.mocked(fetch).mockResolvedValue(respond(200, body));
 
@@ -26,6 +26,10 @@ describe("fetchTyreCatalogue", () => {
     const [url, init] = vi.mocked(fetch).mock.calls[0];
     expect(url).toBe("/api/tyre-catalogue");
     expect(init?.method).toBe("GET");
-    expect(catalogue).toEqual(body);
+    expect(catalogue).toEqual({
+      sizes: [size("12R22.5"), size("295/80R22.5"), size("315/80R22.5"), size("1200R20")],
+      brands: [size("Apollo"), size("Dunlop")],
+      patterns: [pattern("SP2"), pattern("SP10")],
+    });
   });
 });

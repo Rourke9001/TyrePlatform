@@ -5,7 +5,7 @@ import { groupThousands } from "../format/groupThousands";
 import { formatTreadAge } from "../format/treadAge";
 import type { UnitLabels } from "../units/units";
 
-const DAYS_PER_MONTH = 30.44;
+export const DAYS_PER_MONTH = 30.44;
 
 const daysBetween = (from: Date, to: Date) => (to.getTime() - from.getTime()) / 86_400_000;
 
@@ -50,10 +50,6 @@ export function historyWarnings(
   }
 
   return out;
-}
-
-export function projectedOdometerKm(ctx: CaptureContext): number | null {
-  return ctx.odometerProjectedKm ?? null;
 }
 
 export function odometerRejection(

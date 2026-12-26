@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InspectionPage } from "./InspectionPage";
 import { unitInspectionKey } from "./queryKeys";
 import type { InspectionDetail } from "../../api/inspections";
-import { forceMatchMedia } from "../../test/media";
+import { forceNarrow } from "../../test/media";
 import { TEST_TENANT, withTitle } from "../../test/routeTitle";
 import {
   inspectionDetail,
@@ -14,6 +14,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   stubObjectUrls,
   testQueryClient,
   unitInspection,
@@ -256,7 +257,7 @@ describe("the inspection page", () => {
   });
 
   it("draws the readings as cards on a phone", async () => {
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       serve(() => Promise.resolve(respond(200, DETAIL)));
       renderPage();
@@ -311,7 +312,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         voided = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) {
         const inspection = voided
@@ -353,7 +354,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         voided = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) {
         return voided
@@ -381,7 +382,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         voided = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) {
         const inspection = voided
@@ -481,6 +482,32 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
   });
 
+  it("opens the dialog without the reason or the refusal of the time before", async () => {
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = requestedUrl(input);
+      if (url === "/api/inspections/i1/void") {
+        return Promise.resolve(respond(403, { code: "forbidden", message: "forbidden" }));
+      }
+      if (url === PATH) return Promise.resolve(respond(200, DETAIL));
+      throw new Error(`unstubbed ${url}`);
+    });
+    const user = userEvent.setup();
+    renderPage(["ViewFleet", "VoidInspection"]);
+
+    const button = await screen.findByRole("button", { name: "Void inspection" });
+    await user.click(button);
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "wrong rig");
+    await user.click(within(dialog).getByRole("button", { name: "Void inspection" }));
+    await within(dialog).findByRole("alert");
+    await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await user.click(button);
+
+    const again = screen.getByRole("dialog");
+    expect(within(again).getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
   it("keeps focus in the dialog when the void is refused", async () => {
     vi.mocked(fetch).mockImplementation((input) => {
       const url = requestedUrl(input);
@@ -556,7 +583,7 @@ describe("the inspection page", () => {
     expect(client.getQueryState(["unit-inspections", "u9"])?.isInvalidated).toBe(true);
   });
 
-  it("puts focus on the page heading when a refused void's read-back removes the button", async () => {
+  it("puts focus on the page heading when a refused void's read-back removes the button while the dialog is open", async () => {
     let refused = false;
     let release: () => void = () => undefined;
     vi.mocked(fetch).mockImplementation((input) => {
@@ -650,7 +677,7 @@ describe("the inspection page", () => {
     vi.mocked(fetch).mockImplementation((input) => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) return Promise.resolve(respond(200, DETAIL));
       throw new Error(`unstubbed ${url}`);
@@ -688,7 +715,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         failing = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) return Promise.resolve(failing ? respond(500, {}) : respond(200, DETAIL));
       throw new Error(`unstubbed ${url}`);
@@ -712,7 +739,7 @@ describe("the inspection page", () => {
     expect(screen.getByRole("region", { name: "Readings" })).toBeInTheDocument();
 
     failing = false;
-    await user.click(within(notice).getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
       expect(screen.queryByRole("alert")).toBeNull();
     });
@@ -802,23 +829,6 @@ describe("the inspection page's photographs", () => {
     expect(hide).toHaveAttribute("aria-expanded", "true");
 
     await user.click(hide);
-    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
-  });
-
-  it("renders as before for an older API that sends no photographs", async () => {
-    const older = {
-      ...DETAIL,
-      readings: DETAIL.readings.map((r) => ({ ...r, photos: undefined })),
-    };
-    vi.mocked(fetch).mockImplementation((input) => {
-      if (requestedUrl(input) === PATH) return Promise.resolve(respond(200, older));
-      throw new Error("unstubbed");
-    });
-    renderPage();
-
-    const region = await screen.findByRole("region", { name: "Readings" });
-    expect(within(region).queryByRole("columnheader", { name: "Photos" })).toBeNull();
-    expect(within(region).queryByRole("button", { name: /photos/ })).toBeNull();
     expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
 });

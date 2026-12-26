@@ -1,14 +1,18 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 
-import { disposalsFor, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
+import { DISPOSALS, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
+import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
+import { FieldError } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { priceMisshapen, priceShapeError } from "../figureShapes";
 import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const DISPOSE_WORDING = {
+const DISPOSE_WORDING: RefusalWording = {
   speakable: ["TY012"],
   forbidden: "You do not have permission to dispose of a tyre.",
   fallback: "The tyre could not be disposed of. Try again, or call support if it keeps happening.",
@@ -29,7 +33,10 @@ export function DisposeForm({
   const [reason, setReason] = useState("");
   const [proceeds, setProceeds] = useState("");
   const [refused, setRefused] = useState("");
-  const offered = disposalsFor(tyre.state);
+  const proceedsErrorId = useId();
+  const proceedsBad = priceMisshapen(proceeds);
+  const focusInvalid = useFocusInvalid();
+  const offered = DISPOSALS.filter((d) => tyre.disposals.includes(d.value));
 
   const dispose = useFormMutation({
     mutate: (vars: { disposal: Disposal; reason?: string; proceeds?: string }) =>
@@ -51,6 +58,10 @@ export function DisposeForm({
       return;
     }
     setRefused("");
+    if (disposal === "SOLD" && proceedsBad) {
+      focusInvalid(e.currentTarget);
+      return;
+    }
     dispose.submit({
       disposal,
       reason: disposal === "SCRAPPED" ? reason : undefined,
@@ -77,14 +88,21 @@ export function DisposeForm({
       )}
 
       {disposal === "SOLD" && (
-        <TextInput
-          aria-label={`Proceeds for ${tyre.displayCode}`}
-          mono
-          value={proceeds}
-          onChange={(e) => setProceeds(e.target.value)}
-          inputMode="decimal"
-          required
-        />
+        <>
+          <TextInput
+            aria-label={`Proceeds for ${tyre.displayCode}`}
+            mono
+            value={proceeds}
+            onChange={(e) => setProceeds(e.target.value)}
+            inputMode="decimal"
+            required
+            aria-invalid={proceedsBad}
+            aria-describedby={proceedsBad ? proceedsErrorId : undefined}
+          />
+          {proceedsBad && (
+            <FieldError id={proceedsErrorId}>{priceShapeError("proceeds")}</FieldError>
+          )}
+        </>
       )}
 
       <Button type="submit" disabled={disposal === "" || dispose.isPending}>

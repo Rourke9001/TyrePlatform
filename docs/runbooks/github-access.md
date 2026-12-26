@@ -75,7 +75,8 @@ not look for `manager`, so read the list yourself.
 
 Create a fine-grained token named `tyre-claude-local`: repository access only
 `Rourke9001/TyrePlatform`; Contents read; Pull requests, Issues and Actions
-read and write; Metadata read (GitHub adds it); expiry one year.
+read and write; Metadata read (GitHub adds it); expiry one year. With Contents read it can neither
+merge a pull request nor take one out of draft: the owner presses both buttons.
 
 Put it in `.claude/settings.local.json`, beside any keys the file already has:
 
@@ -144,12 +145,14 @@ the same 401 from `gh`; it never fails open.
 
 ## The hooks in a Claude session
 
-Three hooks in `.claude/hooks/` refuse a command or an edit instead of warning after it:
+Four hooks in `.claude/hooks/` refuse a command or an edit instead of warning after it:
 
 - `gate-not-piped.sh` refuses a gate piped into anything, because the exit code would be the
   pipe's.
 - `migration-immutable.sh` refuses an edit to a migration already on `origin/develop`.
 - `gh-token-required.sh` refuses `gh` in a local session without the restricted token. In a
   cloud session GitHub sees the cloud's own login, whatever the token is.
+- `visual-gate.sh` refuses to open a pull request that is not a draft, and to take one out of
+  draft while a screen change has not been looked at (`docs/how-work-runs.md`, Visual check).
 
 They need `jq` on `PATH`.

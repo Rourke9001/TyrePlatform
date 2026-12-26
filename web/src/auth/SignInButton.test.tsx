@@ -17,6 +17,6 @@ it("says so when the sign-in cannot start, and offers the button again", async (
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Could not start sign-in. Find signal and try again.",
   );
-  expect(screen.getByRole("button", { name: "Sign in" })).toHaveAttribute("aria-disabled", "false");
+  expect(screen.getByRole("button", { name: "Sign in" })).not.toHaveAttribute("aria-disabled");
   expect(signIn).toHaveBeenCalledTimes(1);
 });

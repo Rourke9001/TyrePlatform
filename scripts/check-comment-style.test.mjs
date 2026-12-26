@@ -8,98 +8,98 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const SCRIPT = join(fileURLToPath(new URL('.', import.meta.url)), 'check-comment-style.mjs');
 const SLASH = '/';
-const C = SLASH + SLASH;
+const LINE_COMMENT = SLASH + SLASH;
 
 const CASES = [
   {
     name: 'the-old-with-modifier',
     file: 'modifier.go',
-    content: `${C} the ${'old'} instant-formatter ${'behaviour'} double-escaped every value\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} the ${'old'} instant-formatter ${'behaviour'} double-escaped every value\nfunc f() {}\n`,
     expectRule: 'change-narration',
     expectFail: true,
   },
   {
     name: 'the-old-unrelated-noun',
     file: 'unrelated-noun.go',
-    content: `${C} the old depot still owns every fitment created before the move\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} the old depot still owns every fitment created before the move\nfunc f() {}\n`,
     expectFail: false,
   },
   {
     name: 'is-what-made-clause',
     file: 'retrospective.go',
-    content: `${C} this ${'is what'} ${'made'} the same button exist five times in the tree\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} this ${'is what'} ${'made'} the same button exist five times in the tree\nfunc f() {}\n`,
     expectRule: 'change-narration',
     expectFail: true,
   },
   {
     name: 'is-what-makes-present-tense',
     file: 'present-tense.go',
-    content: `${C} this is what makes a pooled connection unsafe across tenants\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} this is what makes a pooled connection unsafe across tenants\nfunc f() {}\n`,
     expectFail: false,
   },
   {
     name: 'plan-step-reference',
     file: 'planstep.go',
-    content: `${C} ${'Task'} ${'4'} covers the retry budget for this handler\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} ${'Task'} ${'4'} covers the retry budget for this handler\nfunc f() {}\n`,
     expectRule: 'plan-step-reference',
     expectFail: true,
   },
   {
     name: 'lowercase-task-is-domain-vocabulary',
     file: 'scheduled-task.go',
-    content: `${C} a background task retries the outbox on the configured interval\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} a background task retries the outbox on the configured interval\nfunc f() {}\n`,
     expectFail: false,
   },
   {
     name: 'plan-step-reference-plural',
     file: 'planstep-plural.go',
-    content: `${C} ${'Tasks'} ${'4'} and 5 share the retry budget for this handler\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} ${'Tasks'} ${'4'} and 5 share the retry budget for this handler\nfunc f() {}\n`,
     expectRule: 'plan-step-reference',
     expectFail: true,
   },
   {
     name: 'plan-step-reference-suffixed',
     file: 'planstep-suffixed.go',
-    content: `${C} ${'Task'} ${'4b'} covers the retry budget for this handler\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} ${'Task'} ${'4b'} covers the retry budget for this handler\nfunc f() {}\n`,
     expectRule: 'plan-step-reference',
     expectFail: true,
   },
   {
     name: 'lowercase-plural-tasks-is-domain-vocabulary',
     file: 'scheduled-tasks.go',
-    content: `${C} the scheduler runs inspection tasks 2 at a time per tenant\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} the scheduler runs inspection tasks 2 at a time per tenant\nfunc f() {}\n`,
     expectFail: false,
   },
   {
     name: 'trailing-boundary-not-lost-for-earlier-alternatives',
     file: 'versioning.go',
-    content: `${C} the new ${'versioning'} scheme adds a monotonic column\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} the new ${'versioning'} scheme adds a monotonic column\nfunc f() {}\n`,
     expectFail: false,
   },
   {
     name: 'before-this-file-clause',
     file: 'beforethis.go',
-    content: `${C} ${'before'} ${'this'} ${'file'}, retries had no ceiling at all\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} ${'before'} ${'this'} ${'file'}, retries had no ceiling at all\nfunc f() {}\n`,
     expectRule: 'change-narration',
     expectFail: true,
   },
   {
     name: 'before-this-noun-not-in-list',
     file: 'beforethisinsert.go',
-    content: `${C} the row must exist before this insert runs\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} the row must exist before this insert runs\nfunc f() {}\n`,
     expectFail: false,
   },
   {
     name: 'bicepparam-is-checked',
     file: 'prod.bicepparam',
-    content: `using './app.bicep'\n${C} the ${'old'} ${'version'} pinned this value\nparam env = 'prod'\n`,
+    content: `using './app.bicep'\n${LINE_COMMENT} the ${'old'} ${'version'} pinned this value\nparam env = 'prod'\n`,
     expectRule: 'change-narration',
     expectFail: true,
   },
   {
     name: 'bicepparam-url-value-is-clean',
     file: 'clean.bicepparam',
-    content: `using './app.bicep'\nparam authIssuer = 'https:${C}login.example.test/v2.0'\n`,
+    content: `using './app.bicep'\nparam authIssuer = 'https:${LINE_COMMENT}login.example.test/v2.0'\n`,
     expectFail: false,
   },
   {
@@ -131,20 +131,20 @@ const CASES = [
   {
     name: 'no-longer-is-present-tense',
     file: 'no-longer.go',
-    content: `${C} a tenant deleted before its visit is no longer listed\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} a tenant deleted before its visit is no longer listed\nfunc f() {}\n`,
     expectFail: false,
   },
   {
     name: 'todo-without-ticket',
     file: 'todo.go',
-    content: `${C} ${'TODO'}: retry\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} ${'TODO'}: retry\nfunc f() {}\n`,
     expectRule: 'untracked-todo',
     expectFail: true,
   },
   {
     name: 'todo-with-ticket',
     file: 'todo-ticket.go',
-    content: `${C} ${'TODO'} TYRE-1: retry\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} ${'TODO'} TYRE-1: retry\nfunc f() {}\n`,
     expectFail: false,
   },
   {
@@ -157,7 +157,7 @@ const CASES = [
   {
     name: 'url-string-then-comment',
     file: 'url.ts',
-    content: `const u = "http:${C}example.test"; ${C} ${'previously'} slow\n`,
+    content: `const u = "http:${LINE_COMMENT}example.test"; ${LINE_COMMENT} ${'previously'} slow\n`,
     expectRule: 'change-narration',
     expectFail: true,
   },
@@ -171,7 +171,7 @@ const CASES = [
   {
     name: 'ticket-before-todo',
     file: 'todo-before.go',
-    content: `${C} TYRE-12 ${'TODO'}: retry\nfunc f() {}\n`,
+    content: `${LINE_COMMENT} TYRE-12 ${'TODO'}: retry\nfunc f() {}\n`,
     expectFail: false,
   },
   {
@@ -186,21 +186,21 @@ const CASES = [
 const many = (n) => Array(n).fill('word').join(' ');
 
 const TOUCHED = [
-  ['a.go', `${C} Readings are write-once (${'FR-INS'}-012)`, 'id-in-comment'],
+  ['a.go', `${LINE_COMMENT} Readings are write-once (${'FR-INS'}-012)`, 'id-in-comment'],
   ['b.sql', `-- ${'U'}42: every deploy migrates first`, 'id-in-comment'],
   ['c.ts', `{/* ${'D'}7: refuses out loud */}`, 'id-in-comment'],
-  ['d.go', `${C} raises '${'FR-EXC'}-020' when the rig has no spare`, null],
-  ['e.go', `${C} dates are ISO-8601, text is UTF-8`, null],
-  ['f.go', `${C} ${'TODO'} TYRE-1: retry`, null],
-  ['g.go', `${C} ${many(25)}\n${C} ${many(20)}`, 'long-comment'],
-  ['h.go', `${C} ${many(25)}\nfunc f() {}\n${C} ${many(20)}`, null],
-  ['i.ts', `const a = "https:${C}example.test/browse/${'TYRE'}-1"`, null],
+  ['d.go', `${LINE_COMMENT} raises '${'FR-EXC'}-020' when the rig has no spare`, null],
+  ['e.go', `${LINE_COMMENT} dates are ISO-8601, text is UTF-8`, null],
+  ['f.go', `${LINE_COMMENT} ${'TODO'} TYRE-1: retry`, null],
+  ['g.go', `${LINE_COMMENT} ${many(25)}\n${LINE_COMMENT} ${many(20)}`, 'long-comment'],
+  ['h.go', `${LINE_COMMENT} ${many(25)}\nfunc f() {}\n${LINE_COMMENT} ${many(20)}`, null],
+  ['i.ts', `const a = "https:${LINE_COMMENT}example.test/browse/${'TYRE'}-1"`, null],
   ['j.sh', `#!/usr/bin/env bash\n# ${many(39)}`, null],
   ['k.sh', `#!/usr/bin/env bash\n# ${many(41)}`, 'long-comment'],
   ['l.tsx', `<input accept="image/*" />\n<p>${many(45)}</p>`, null],
-  ['m.go', `${C} TYRE-12 ${'TODO'}: retry`, null],
-  ['n.go', `${C} ${'TODO'} TYRE-1: retry, as ${'FR-INS'}-012 asks`, 'id-in-comment'],
-  ['o.go', `${C} amounts round 2 decimals, then Q4 totals`, null],
+  ['m.go', `${LINE_COMMENT} TYRE-12 ${'TODO'}: retry`, null],
+  ['n.go', `${LINE_COMMENT} ${'TODO'} TYRE-1: retry, as ${'FR-INS'}-012 asks`, 'id-in-comment'],
+  ['o.go', `${LINE_COMMENT} amounts round 2 decimals, then Q4 totals`, null],
 ];
 
 const dir = mkdtempSync(join(tmpdir(), 'comment-style-'));
@@ -258,16 +258,16 @@ const expect = (name, r, rule) => {
 
 try {
   git('init', '-q');
-  put('base.go', `${C} An older comment (${'TYRE'}-1).\nfunc f() {}\n\nfunc g() {}`);
+  put('base.go', `${LINE_COMMENT} An older comment (${'TYRE'}-1).\nfunc f() {}\n\nfunc g() {}`);
   git('add', 'base.go');
   git('commit', '-qm', 'base');
   for (const [file, text, rule] of TOUCHED) {
     put(`new/${file}`, text);
     expect(`touched ${file}`, run('--since', 'HEAD', `new/${file}`), rule);
   }
-  put('base.go', `${C} An older comment (${'TYRE'}-1).\nfunc f() {}\n\nfunc g() { f() }`);
+  put('base.go', `${LINE_COMMENT} An older comment (${'TYRE'}-1).\nfunc f() {}\n\nfunc g() { f() }`);
   expect('an untouched comment', run('--since', 'HEAD', 'base.go'), null);
-  put('base.go', `${C} An older comment (${'TYRE'}-1).\n${C} One more line.\nfunc f() {}`);
+  put('base.go', `${LINE_COMMENT} An older comment (${'TYRE'}-1).\n${LINE_COMMENT} One more line.\nfunc f() {}`);
   expect('a line added to an old comment', run('--since', 'HEAD', 'base.go'), 'id-in-comment');
   const listed = run('--since', 'HEAD', '--list', 'base.go');
   checked++;
@@ -281,7 +281,7 @@ try {
   put('sub/s.go', 'func s() {}');
   git('add', 'sub/s.go');
   git('commit', '-qm', 'sub');
-  put('sub/s.go', `${C} A new rule (${'FR-INS'}-012)\nfunc s() {}`);
+  put('sub/s.go', `${LINE_COMMENT} A new rule (${'FR-INS'}-012)\nfunc s() {}`);
   const sub = spawnSync('node', [SCRIPT, '--since', 'HEAD', 's.go'], { cwd: join(repo, 'sub'), encoding: 'utf8' });
   expect('a tracked file named from a subfolder', sub, 'id-in-comment');
 } finally {

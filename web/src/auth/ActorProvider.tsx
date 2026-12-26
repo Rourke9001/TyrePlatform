@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { ActorContext, failureOf, type AuthFailure } from "./actorContext";
+import { ActorContext, failureOf, type ActorState, type AuthFailure } from "./actorContext";
 import { fetchMe } from "./me";
 import { retryQuery } from "../api/apiError";
 import { getDevTenantId } from "../api/devTenant";
@@ -23,14 +23,12 @@ export function ActorProvider({ children }: { children: ReactNode }) {
     setHeld(named);
   }
 
-  const value = useMemo(
-    () => ({
-      actor: query.data ?? null,
-      settled: !query.isPending || held !== null,
-      failure: named ?? held,
-    }),
-    [query.data, query.isPending, named, held],
-  );
+  const { data, isPending } = query;
+  const value = useMemo<ActorState>(() => {
+    if (data !== undefined) return { status: "signed-in", actor: data };
+    if (isPending && held === null) return { status: "loading" };
+    return { status: "failed", failure: named ?? held };
+  }, [data, isPending, named, held]);
 
   return <ActorContext value={value}>{children}</ActorContext>;
 }

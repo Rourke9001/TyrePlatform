@@ -5,6 +5,8 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isEntryPoint } from './entry-point.mjs';
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const ROUTINES = join(root, 'db/routines');
 export const MIGRATIONS = join(root, 'db/migrations');
@@ -385,7 +387,7 @@ function main([command, ...args]) {
   return 2;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (error) {

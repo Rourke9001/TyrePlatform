@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
 
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { nominate } from "../../api/tasks";
 import { Button } from "../../ui/Button";
 import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
 import { unitTasksKey } from "./queryKeys";
 
-const NOMINATE_WORDING = {
+const NOMINATE_WORDING: RefusalWording = {
   speakable: ["TY018", "TY012"],
   forbidden: "You do not have permission to nominate a driver.",
   fallback: "The driver could not be nominated. Retry.",

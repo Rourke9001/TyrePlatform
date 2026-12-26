@@ -1,19 +1,23 @@
 import { useSyncExternalStore } from "react";
 
 export interface StorageFaults {
-  readonly unavailable: boolean;
-  readonly degraded: boolean;
+  readonly cannotStart: boolean;
+  readonly unsavedWrite: boolean;
 }
 
-const CLEAR: StorageFaults = { unavailable: false, degraded: false };
+const CLEAR: StorageFaults = { cannotStart: false, unsavedWrite: false };
 
 let faults: StorageFaults = CLEAR;
 const listeners = new Set<() => void>();
 
 function set(next: StorageFaults): void {
-  if (next.unavailable === faults.unavailable && next.degraded === faults.degraded) return;
+  if (next.cannotStart === faults.cannotStart && next.unsavedWrite === faults.unsavedWrite) return;
   faults = next;
   listeners.forEach((listen) => listen());
+}
+
+export function resetStorageFaults(): void {
+  set(CLEAR);
 }
 
 export function readStorageFaults(): StorageFaults {
@@ -32,17 +36,17 @@ export function useStorageFaults(): StorageFaults {
 }
 
 export function draftRead(found: boolean): void {
-  set({ unavailable: false, degraded: found ? faults.degraded : false });
+  set({ cannotStart: false, unsavedWrite: found ? faults.unsavedWrite : false });
 }
 
 export function storageRefused(): void {
-  set({ ...faults, unavailable: true });
+  set({ ...faults, cannotStart: true });
 }
 
 export function writeFailed(): void {
-  set({ ...faults, degraded: true });
+  set({ ...faults, unsavedWrite: true });
 }
 
 export function inspectionEnded(): void {
-  set({ ...faults, degraded: false });
+  set({ ...faults, unsavedWrite: false });
 }

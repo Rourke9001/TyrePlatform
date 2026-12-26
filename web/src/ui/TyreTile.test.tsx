@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { ruleBody } from "../test/cssRules";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import type { Condition } from "./condition";
 import { TyreTile } from "./TyreTile";
@@ -85,15 +86,9 @@ describe("TyreTile", () => {
   });
 
   it("is a named image, not a button, when it cannot be tapped", () => {
-    const { rerender } = render(
-      <TyreTile numberText="2" valueText="11mm" ariaLabel="Position 2, 11mm" />,
-    );
+    render(<TyreTile numberText="2" valueText="11mm" ariaLabel="Position 2, 11mm" />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("img", { name: "Position 2, 11mm" })).toBeInTheDocument();
-
-    rerender(<TyreTile numberText="2" empty ariaLabel="Position 2, no tyre" onClick={vi.fn()} />);
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("img", { name: "Position 2, no tyre" })).toHaveClass("tr-tile--empty");
   });
 
   it("marks selection with aria-pressed and the open tile with data-active, and keeps the caller's class", () => {
@@ -152,8 +147,7 @@ describe("TyreTile", () => {
   it("never clips the value, so a half millimetre stays whole (TYRE-447)", () => {
     render(<TyreTile numberText="3" valueText="13.5mm" />);
     expect(screen.getByText("13.5mm")).toBeInTheDocument();
-    const rule = /\.tr-tile__val \{[^}]*\}/.exec(tileCss)?.[0] ?? "";
-    expect(rule).not.toBe("");
+    const rule = ruleBody(tileCss, ".tr-tile__val");
     expect(rule).not.toMatch(/text-overflow: ellipsis/);
     expect(rule).not.toMatch(/overflow: hidden/);
     expect(tileCss).toMatch(

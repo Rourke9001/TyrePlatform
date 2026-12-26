@@ -60,10 +60,14 @@
 }
 
 .tr-banner__body {
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--type-detail-size);
+  line-height: var(--type-detail-line);
 }
 
 .tr-banner__action {
   align-self: center;
+}
+
+.tr-banner__action--below {
+  grid-column: 2;
 }

@@ -194,6 +194,9 @@ write(join(fast, `${FAST}.jsonl`), [
   sped(20, 'f2', 'claude-opus-5-5', 'standard', usage(10, 0, 0, 1000, 20)),
   sped(30, 'f3', 'claude-fable-5-2', 'fast', usage(1, 0, 10, 100, 2)),
   sped(40, 'f4', 'claude-sonnet-5-5', 'fast', usage(1, 0, 0, 0, 1)),
+  sped(50, 'f5', 'claude-opus-5-6', 'standard', usage(10, 100, 0, 1000, 20)),
+  sped(60, 'f6', 'claude-opus-5-6', 'fast', usage(10, 0, 0, 0, 20)),
+  sped(70, 'f7', 'claude-sonnet-5-6', 'standard', usage(10, 100, 0, 1000, 20)),
 ]);
 
 const run = (...args) => {
@@ -362,6 +365,8 @@ try {
   const fastRun = JSON.parse(run('--dir', fast, '--json', ...SINCE).out);
   const costOf = (model) => fastRun.rows.find((r) => r.model === model)?.nanoUsd;
   eq('a fast reply is priced at the fast rate', costOf('claude-opus-5-5'), 2920000);
+  eq('Opus 5.6 has its price, and its fast price', costOf('claude-opus-5-6'), 1140000 + 880000);
+  eq('Sonnet 5.6 has its price', costOf('claude-sonnet-5-6'), 570000);
   eq('fast on Fable', costOf('claude-fable-5-2'), 536000);
   eq('a fast reply with no fast price has no cost', costOf('claude-sonnet-5-5'), null);
   eq('and is named as fast', fastRun.unpriced, ['claude-sonnet-5-5 (fast)']);

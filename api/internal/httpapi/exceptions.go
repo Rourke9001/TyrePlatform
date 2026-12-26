@@ -133,7 +133,7 @@ func listExceptions(s *store.Store) http.HandlerFunc {
 		var out []exceptionJSON
 		var scope scopeJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			scope = scopeFor(a, f.depot)
@@ -178,24 +178,24 @@ func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFil
 }
 
 type exceptionRecordJSON struct {
-	Exception             exceptionJSON           `json:"exception"`
-	RaisedInspectionID    uuid.UUID               `json:"raisedInspectionId"`
-	RaisedInspectionAt    string                  `json:"raisedInspectionAt"`
-	ActionNote            *string                 `json:"actionNote"`
-	ResolutionNote        *string                 `json:"resolutionNote"`
-	ClosedByID            *uuid.UUID              `json:"closedById"`
-	ClosedByName          *string                 `json:"closedByName"`
-	ClosedBecause         *string                 `json:"closedBecause"`
-	ResolvingEventID      *uuid.UUID              `json:"resolvingEventId"`
-	ResolvingEventType    *string                 `json:"resolvingEventType"`
-	ResolvingEventAt      *string                 `json:"resolvingEventAt"`
-	ResolvingInspectionID *uuid.UUID              `json:"resolvingInspectionId"`
-	ResolvingInspectionAt *string                 `json:"resolvingInspectionAt"`
-	Moves                 []string                `json:"moves"`
-	Assignees             []exceptionAssigneeJSON `json:"assignees"`
-	Timeline              []timelineEntryJSON     `json:"timeline"`
-	Photos                []exceptionPhotoJSON    `json:"photos"`
-	PhotoOwed             []string                `json:"photoOwed"`
+	Exception              exceptionJSON           `json:"exception"`
+	RaisedInspectionID     uuid.UUID               `json:"raisedInspectionId"`
+	RaisedInspectionAt     string                  `json:"raisedInspectionAt"`
+	ActionNote             *string                 `json:"actionNote"`
+	ResolutionNote         *string                 `json:"resolutionNote"`
+	ClosedByID             *uuid.UUID              `json:"closedById"`
+	ClosedByName           *string                 `json:"closedByName"`
+	ClosedBecause          *string                 `json:"closedBecause"`
+	ResolvingEventID       *uuid.UUID              `json:"resolvingEventId"`
+	ResolvingEventType     *string                 `json:"resolvingEventType"`
+	ResolvingEventAt       *string                 `json:"resolvingEventAt"`
+	ResolvingInspectionID  *uuid.UUID              `json:"resolvingInspectionId"`
+	ResolvingInspectionAt  *string                 `json:"resolvingInspectionAt"`
+	Moves                  []string                `json:"moves"`
+	Assignees              []exceptionAssigneeJSON `json:"assignees"`
+	Timeline               []timelineEntryJSON     `json:"timeline"`
+	Photos                 []exceptionPhotoJSON    `json:"photos"`
+	PhotoOwedPositionCodes []string                `json:"photoOwed"`
 }
 
 type exceptionPhotoJSON struct {
@@ -238,7 +238,7 @@ func getException(s *store.Store) http.HandlerFunc {
 		}
 		var out exceptionRecordJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			var err error
@@ -337,7 +337,7 @@ func loadExceptionRecord(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.U
 	if err != nil {
 		return out, err
 	}
-	out.PhotoOwed, err = loadExceptionPhotoOwed(ctx, tx, out.Exception)
+	out.PhotoOwedPositionCodes, err = loadExceptionPhotoOwed(ctx, tx, out.Exception)
 	return out, err
 }
 
@@ -349,7 +349,7 @@ func loadExceptionPhotoOwed(ctx context.Context, tx pgx.Tx, e exceptionJSON) ([]
 		  JOIN app.position pos ON pos.id = r.position_id
 		 WHERE r.vehicle_id = $1 AND r.inspection_id = $2
 		   AND pos.code IN ($3, $4)
-		   AND `+photoAskedSQL("r.inspection_id", "r.id")+`
+		   AND app.photo_asked(r.inspection_id, r.id)
 		   AND NOT EXISTS (SELECT 1 FROM app.photo ph WHERE ph.reading_id = r.id)
 		 ORDER BY length(pos.code), pos.code`,
 		e.VehicleID, e.InspectionID, e.PositionCode, e.PositionCode2)

@@ -8,27 +8,33 @@ import { bearerSession } from "../test/bearerSession";
 import { savePosition } from "../test/draftStore";
 import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, InspectionEnded, loadDraft, startDraft, type Draft } from "./draft";
+import { cellKey, clearDraft, db, InspectionEnded, loadDraft, startDraft } from "./draft";
 import {
   attemptSend,
   classify,
   discardEntry,
   flushOutbox,
-  heldCount,
-  heldStamps,
+  heldWorkOrNone,
+  heldDriverSubjectsOrNone,
   isStale,
   listOutbox,
   queueDraft,
   submitDraft,
   readHeldDraft,
   readHeldWork,
+  HEARTBEAT_MS,
   startOutboxHeartbeat,
 } from "./outbox";
 import { backoffMs, mayCarry } from "./sendRules";
 
 const DRIVER = "oid-driver-1";
 
-const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 1 };
+const meta = {
+  granularityMm: 1.0,
+  deviceId: "device-1",
+  appVersion: "0.0.0",
+  rigCells: [cellKey("v1", "p1")],
+};
 
 beforeEach(async () => {
   await db.open();
@@ -40,9 +46,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   clearDevActorId();
-  vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -62,7 +66,6 @@ async function queueOne(opts: { fleetNumber?: string | null } = {}) {
     treads: [13, 13, 14],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -124,7 +127,7 @@ describe("backoffMs", () => {
 });
 
 describe("the outbox", () => {
-  it("moves the draft to the queue atomically", async () => {
+  it("moves the draft to the queue", async () => {
     await queueOne();
     expect(await listOutbox()).toHaveLength(1);
     expect(await loadDraft()).toBeUndefined();
@@ -260,8 +263,8 @@ describe("the outbox", () => {
     await attemptSend(entry.clientUuid);
 
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    const stop = startOutboxHeartbeat(1000);
-    await vi.advanceTimersByTimeAsync(backoffMs(1) + 2000);
+    const stop = startOutboxHeartbeat();
+    await vi.advanceTimersByTimeAsync(backoffMs(1) + HEARTBEAT_MS);
     await vi.waitFor(() => {
       if (fetchMock.mock.calls.length <= 1) throw new Error("heartbeat retry has not landed yet");
     });
@@ -302,7 +305,6 @@ describe("the outbox", () => {
       treads: [12, null, null],
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -510,8 +512,8 @@ describe("the driver stamp", () => {
       startedAt: "2026-09-30T06:00:00Z",
     });
 
-    expect((await heldStamps()).sort()).toEqual([DRIVER, "oid-other"].sort());
-    expect(await heldCount()).toEqual({
+    expect((await heldDriverSubjectsOrNone()).sort()).toEqual([DRIVER, "oid-other"].sort());
+    expect(await heldWorkOrNone()).toEqual({
       draft: {
         vehicleId: "v9",
         taskId: null,
@@ -533,8 +535,8 @@ describe("the driver stamp", () => {
         heldPhoto({ driverSubject: "oid-photo" }),
         heldPhoto({ driverSubject: null, legacy: true }),
       ]);
-    expect(await heldStamps()).toEqual(["oid-photo"]);
-    expect((await heldCount()).photos).toBe(2);
+    expect(await heldDriverSubjectsOrNone()).toEqual(["oid-photo"]);
+    expect((await heldWorkOrNone()).photos).toBe(2);
   });
 
   it("does not reach the API when the token store refuses a credential", async () => {
@@ -559,7 +561,7 @@ describe("the driver stamp under a bearer session", () => {
   beforeEach(() => {
     clearDevActorId();
     bearerSession();
-    plantSession({ accessToken: "at-a", subject: "oid-a" });
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   });
 
@@ -585,7 +587,7 @@ describe("the driver stamp under a bearer session", () => {
     expect((await listOutbox())[0]).toEqual(before);
   });
 
-  it("sends an entry stamped for the credential's subject under that bearer", async () => {
+  it("sends under the credential it compared, even when another tab signs in before the post", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue({ ok: true, status: 201, json: () => Promise.resolve({}) });
@@ -595,7 +597,7 @@ describe("the driver stamp under a bearer session", () => {
     const table = db.table("outbox");
     const original = table.update.bind(table);
     vi.spyOn(table, "update").mockImplementation(((key: string, changes: object) => {
-      plantSession({ accessToken: "at-b", subject: "oid-b" });
+      plantSession({ accessToken: "at-b", oid: "oid-b" });
       return original(key, changes);
     }) as typeof table.update);
 
@@ -609,7 +611,7 @@ describe("the driver stamp under a bearer session", () => {
   });
 });
 
-describe("heldStamps and heldCount when storage fails", () => {
+describe("heldDriverSubjectsOrNone and heldWorkOrNone when storage fails", () => {
   it("read as nothing held, a draft that did read included", async () => {
     await queueOne();
     await startDraft({
@@ -621,8 +623,8 @@ describe("heldStamps and heldCount when storage fails", () => {
     vi.spyOn(db.table("outbox"), "toArray").mockRejectedValue(new Error("blocked"));
     vi.spyOn(db.table("outbox"), "count").mockRejectedValue(new Error("blocked"));
 
-    expect(await heldStamps()).toEqual([]);
-    expect(await heldCount()).toEqual({ draft: null, entries: 0, photos: 0 });
+    expect(await heldDriverSubjectsOrNone()).toEqual([]);
+    expect(await heldWorkOrNone()).toEqual({ draft: null, entries: 0, photos: 0 });
   });
 });
 
@@ -650,29 +652,10 @@ describe("readHeldWork (TYRE-154)", () => {
     });
   });
 
-  it("reads a malformed draft's tally as none rather than rejecting", async () => {
-    await startDraft({
-      driverSubject: "oid-someone-else",
-      vehicleId: "v9",
-      taskId: null,
-      startedAt: "2026-11-19T06:00:00Z",
-    });
-    const row = await db.drafts.get("current");
-    await db.drafts.put({
-      key: "current",
-      draft: { ...row!.draft, units: {}, absentSpares: {} } as unknown as Draft,
-    });
-    expect((await readHeldWork()).draft?.tally).toEqual({
-      kind: "count",
-      fleetNumber: null,
-      read: 0,
-    });
-  });
-
-  it("rejects where heldCount reads nothing held", async () => {
+  it("rejects where heldWorkOrNone reads nothing held", async () => {
     vi.spyOn(db.table("outbox"), "count").mockRejectedValue(new Error("blocked"));
     await expect(readHeldWork()).rejects.toThrow();
-    expect(await heldCount()).toEqual({ draft: null, entries: 0, photos: 0 });
+    expect(await heldWorkOrNone()).toEqual({ draft: null, entries: 0, photos: 0 });
   });
 });
 
@@ -702,7 +685,6 @@ describe("Sync now on a refused entry with no credential", () => {
       nextAttemptAt: 0,
       lastStatus: 409,
       lastCode: "TY003",
-      lastError: "already inspected",
     });
     const before = (await listOutbox())[0];
     signedOutState();

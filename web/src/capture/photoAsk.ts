@@ -1,6 +1,12 @@
 import type { RecordedWarning } from "./draft";
 import type { AddPhotoFailure, PhotoSettings } from "./photoQueue";
-import { PHOTO_ASKED, type Warning, type WarningCode } from "./warnings";
+import {
+  BELOW_REMOVAL,
+  PHOTO_ASKED,
+  UNEVEN_TREAD,
+  type Warning,
+  type WarningCode,
+} from "./warnings";
 
 export function photoAsked(
   requirement: PhotoSettings["requirement"] | null,
@@ -10,7 +16,7 @@ export function photoAsked(
   if (!treadsComplete) return false;
   if (requirement === "mandatory") return true;
   if (requirement === "on_exception") {
-    return warnings.some((w) => w.code === "FR-INS-036" || w.code === "FR-INS-041");
+    return warnings.some((w) => w.code === BELOW_REMOVAL || w.code === UNEVEN_TREAD);
   }
   return false;
 }

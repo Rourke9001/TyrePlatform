@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -40,7 +41,7 @@ func loadValueAtRisk(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.U
 		       COALESCE(sum(v.unvalued_count), 0)::bigint,
 		       sum(v.casing_value_at_risk)::text
 		  FROM app.v_casing_value_at_risk v
-		 WHERE true`+aggregateScope(a, depotByID)+`
+		 WHERE true`+aggregateScope(a)+`
 		 GROUP BY v.position_class`, depot)
 	if err != nil {
 		return out, fmt.Errorf("loading value at risk: %w", err)
@@ -123,7 +124,7 @@ func valueAtRisk(s *store.Store) http.HandlerFunc {
 			Tyres    []tyreAtRiskJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewValuation); err != nil {
+			if err := requireCapability(a, auth.ViewValuation); err != nil {
 				return err
 			}
 			body.Scope = scopeFor(a, depot)
@@ -161,44 +162,14 @@ type estateRowJSON struct {
 
 var estateLevels = []string{"TENANT", "VEHICLE", "DEPOT", "SIZE", "BRAND", "PATTERN"}
 
-var estateKey = map[string]string{
-	"VEHICLE": "fleet_number", "DEPOT": "depot_name", "SIZE": "size_name",
-	"BRAND": "brand_name", "PATTERN": "pattern_name",
-}
-
 func loadEstate(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, level string, asAt *string, moneyVisible bool) ([]estateRowJSON, error) {
-	key, groupBy := "NULL::text", "ROLLUP(state)"
-	if col, keyed := estateKey[level]; keyed {
-		key, groupBy = col, col+", ROLLUP(state)"
-	}
-	own := ""
-	if a.Scope() != auth.ScopeTenant {
-		own = ` AND t.depot_id IN (SELECT depot_id FROM app.v_actor_depot)`
-	}
 	rows, err := tx.Query(ctx, `
-		WITH src AS (
-		  SELECT * FROM app.tyre_valuation_asof(COALESCE($2::date, (now() AT TIME ZONE 'UTC')::date)) t
-		   WHERE t.state NOT IN ('SCRAPPED', 'LOST', 'SOLD')
-		     AND ($1::uuid IS NULL OR t.depot_id = $1)`+own+`
-		)
-		SELECT $3::text,
-		       `+key+` AS key_name,
-		       CASE WHEN GROUPING(state) = 1 THEN 'ALL' ELSE state::text END AS location_class,
-		       count(*)::bigint,
-		       count(*) FILTER (WHERE valuation_basis = 'ACTUAL')::bigint,
-		       count(*) FILTER (WHERE valuation_basis = 'ESTIMATED')::bigint,
-		       count(*) FILTER (WHERE tread_value IS NULL)::bigint,
-		       count(*) FILTER (WHERE casing_value IS NULL)::bigint,
-		       count(*) FILTER (WHERE casing_basis = 'ACTUAL')::bigint,
-		       count(*) FILTER (WHERE casing_basis = 'ESTIMATED')::bigint,
-		       count(*) FILTER (WHERE casing_basis = 'AUDIT')::bigint,
-		       sum(tread_value)::text,
-		       sum(casing_value)::text,
-		       (CASE WHEN sum(tread_value) IS NULL AND sum(casing_value) IS NULL THEN NULL
-		             ELSE COALESCE(sum(tread_value), 0) + COALESCE(sum(casing_value), 0) END)::text
-		  FROM src
-		 GROUP BY `+groupBy+`
-		 ORDER BY key_name NULLS FIRST, location_class`, depot, asAt, level)
+		SELECT level, key_name, location_class, tyre_count, actual_count, estimated_count,
+		       unvalued_count, casing_unvalued_count, casing_actual_count, casing_estimated_count,
+		       casing_audit_count, tread_value::text, casing_value::text, total_value::text
+		  FROM app.estate_valuation(COALESCE($1::date, (now() AT TIME ZONE 'UTC')::date), $2, $3, $4)
+		 ORDER BY key_name NULLS FIRST, location_class`,
+		asAt, level, depot, a.Scope() != auth.ScopeTenant)
 	if err != nil {
 		return nil, fmt.Errorf("aggregating the estate: %w", err)
 	}
@@ -217,6 +188,15 @@ func loadEstate(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, 
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func estateTotal(rows []estateRowJSON) (estateRowJSON, error) {
+	for _, row := range rows {
+		if row.LocationClass == "ALL" {
+			return row, nil
+		}
+	}
+	return estateRowJSON{}, errors.New("the estate query returned no total row")
 }
 
 func estateValuation(s *store.Store) http.HandlerFunc {
@@ -245,7 +225,7 @@ func estateValuation(s *store.Store) http.HandlerFunc {
 			Rows     []estateRowJSON `json:"rows"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewValuation); err != nil {
+			if err := requireCapability(a, auth.ViewValuation); err != nil {
 				return err
 			}
 			body.Scope = scopeFor(a, depot)

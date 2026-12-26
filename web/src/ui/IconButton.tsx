@@ -6,8 +6,9 @@ import "./IconButton.css";
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
+  "aria-label"?: never;
   icon: IconGlyph;
-  variant?: "ghost" | "secondary" | "on-brand";
+  variant?: "ghost" | "secondary";
   size?: "md" | "glove";
 }
 

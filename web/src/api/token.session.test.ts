@@ -11,7 +11,7 @@ vi.mock("../auth/oidc", async (importOriginal) => {
   return {
     ...real,
     renew: vi.fn(real.renew),
-    discardUser: vi.fn(real.discardUser),
+    discardUserIfHolding: vi.fn(real.discardUserIfHolding),
     storedSession: vi.fn(real.storedSession),
   };
 });
@@ -88,17 +88,17 @@ function unauthorized(): Response {
   return json(401, { code: "unauthorized", message: "the token was refused" });
 }
 
-async function r1Settled(oidc: typeof import("../auth/oidc")): Promise<void> {
+async function firstRenewalSettled(oidc: typeof import("../auth/oidc")): Promise<void> {
   const r1 = vi.mocked(oidc.renew).mock.results[0]?.value as Promise<unknown> | undefined;
   await r1?.catch(() => undefined);
 }
 
-async function lateRemoval(
+async function otherDriversTokenDiscarded(
   oidc: typeof import("../auth/oidc"),
   accessToken: string,
 ): Promise<void> {
-  await vi.waitFor(() => expect(oidc.discardUser).toHaveBeenCalledWith(accessToken));
-  await (vi.mocked(oidc.discardUser).mock.results[0]?.value as Promise<void> | undefined);
+  await vi.waitFor(() => expect(oidc.discardUserIfHolding).toHaveBeenCalledWith(accessToken));
+  await (vi.mocked(oidc.discardUserIfHolding).mock.results[0]?.value as Promise<void> | undefined);
 }
 
 async function fresh() {
@@ -113,20 +113,18 @@ async function fresh() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  window.localStorage.clear();
   bearerSession();
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 it("answers a live stored token with no request", async () => {
   const fetchSpy = vi.fn();
   vi.stubGlobal("fetch", fetchSpy);
-  plantSession({ accessToken: "at-1", subject: "oid-a" });
+  plantSession({ accessToken: "at-1", oid: "oid-a" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const { token } = await fresh();
 
@@ -135,7 +133,7 @@ it("answers a live stored token with no request", async () => {
 });
 
 it("never uses a stored user whose oid is not the last-known subject, and its renewal removes it", async () => {
-  plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+  plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const idp = identityProvider(json(200, tokens("at-b2", "rt-b2")));
   const { token } = await fresh();
@@ -146,7 +144,7 @@ it("never uses a stored user whose oid is not the last-known subject, and its re
 });
 
 it("keeps that user when a sign-in writes its subject while the renewal is in flight", async () => {
-  plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+  plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const refresh = stalled(200);
   const idp = identityProvider(refresh.response);
@@ -162,14 +160,14 @@ it("keeps that user when a sign-in writes its subject while the renewal is in fl
 });
 
 it("replaces a token refused with 401 in the library at once, so a reload after it lands sends the renewed one", async () => {
-  plantSession({ accessToken: "at-1", subject: "oid-a", refreshToken: "rt-1" });
+  plantSession({ accessToken: "at-1", oid: "oid-a", refreshToken: "rt-1" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const idp = identityProvider(json(200, tokens("at-2", "rt-2")));
   const { token, oidc } = await fresh();
 
-  expect(token.refused("at-1")).toBe(false);
+  expect(token.recordRefusal("at-1")).toBe(false);
   await vi.waitFor(() => expect(storedAccessToken()).toBe("at-2"));
-  await r1Settled(oidc);
+  await firstRenewalSettled(oidc);
 
   const reloaded = await fresh();
   await expect(reloaded.token.credential()).resolves.toEqual({
@@ -181,16 +179,16 @@ it("replaces a token refused with 401 in the library at once, so a reload after 
 
 describe("fetchMe after a 401 from the API", () => {
   beforeEach(() => {
-    plantSession({ accessToken: "at-1", subject: "oid-a", refreshToken: "rt-1" });
+    plantSession({ accessToken: "at-1", oid: "oid-a", refreshToken: "rt-1" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   });
 
   it("reaches the actor on a reload whose refused token's renewal never landed", async () => {
     const idp = identityProvider();
     const before = await fresh();
-    expect(before.token.refused("at-1")).toBe(false);
+    expect(before.token.recordRefusal("at-1")).toBe(false);
     await vi.waitFor(() => expect(before.oidc.renew).toHaveBeenCalledTimes(1));
-    await r1Settled(before.oidc);
+    await firstRenewalSettled(before.oidc);
     expect(storedAccessToken()).toBe("at-1");
 
     idp.answers.push(json(200, tokens("at-2", "rt-2")));
@@ -234,7 +232,7 @@ describe("fetchMe after a 401 from the API", () => {
     expect(error).toMatchObject({ status: 503, code: "auth_unavailable" });
     expect(failureOf(error)).toBe("unavailable");
     expect(idp.bearers).toEqual(["at-1", "at-2"]);
-    expect(token.isLatched()).toBe(true);
+    expect(token.freshTokenWasRefused()).toBe(true);
     expect(logged).toHaveBeenCalledTimes(1);
 
     await expect(fetchMe()).rejects.toMatchObject({ code: "auth_unavailable" });
@@ -266,7 +264,7 @@ describe("fetchMe after a 401 from the API", () => {
     const idp = identityProvider();
     idp.api.push(
       () => {
-        plantSession({ accessToken: "at-2", subject: "oid-a", refreshToken: "rt-2" });
+        plantSession({ accessToken: "at-2", oid: "oid-a", refreshToken: "rt-2" });
         return unauthorized();
       },
       unauthorized(),
@@ -276,7 +274,7 @@ describe("fetchMe after a 401 from the API", () => {
 
     const error = await fetchMe().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ status: 401, code: null });
+    expect(error).toMatchObject({ status: 401, code: "token_refused" });
     expect(idp.bearers).toEqual(["at-1", "at-2"]);
   });
 
@@ -284,7 +282,7 @@ describe("fetchMe after a 401 from the API", () => {
     ["no driver has signed in", () => window.localStorage.removeItem(SUBJECT_KEY), []],
     [
       "the session lapses",
-      () => plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: -60 }),
+      () => plantSession({ accessToken: "at-1", oid: "oid-a", expiresInSeconds: -60 }),
       [json(400, { error: "invalid_grant" })],
     ],
   ])("does not retry the store's own signed_out when %s", async (_, state, answers) => {
@@ -315,7 +313,7 @@ describe("a renewal past its bound", () => {
   beforeEach(() => {
     plantSession({
       accessToken: "at-s0",
-      subject: "oid-s",
+      oid: "oid-s",
       expiresInSeconds: -60,
       refreshToken: "rt-s0",
     });
@@ -376,7 +374,7 @@ describe("a renewal past its bound", () => {
 
       r1.finish(body);
       if (status === 200) await vi.waitFor(() => expect(storedAccessToken()).toBe("at-r1"));
-      else await r1Settled(oidc);
+      else await firstRenewalSettled(oidc);
 
       expect(storedAccessToken()).toBe(live);
       await expect(token.credential()).resolves.toEqual({ accessToken: live, subject: "oid-s" });
@@ -384,25 +382,33 @@ describe("a renewal past its bound", () => {
     },
   );
 
+  function signOutInThisTab(token: typeof import("./token")): void {
+    token.clearSession();
+    window.localStorage.removeItem(LIBRARY_USER_KEY);
+  }
+
+  function signOutInAnotherTab(): void {
+    window.localStorage.removeItem(SUBJECT_KEY);
+    window.localStorage.removeItem(LIBRARY_USER_KEY);
+  }
+
   it.each([
-    ["this tab's sign-out", true, "succeeds", 200, tokens("at-r1", "rt-r1")],
-    ["this tab's sign-out", true, "is refused", 400, { error: "invalid_grant" }],
-    ["another tab's sign-out", false, "succeeds", 200, tokens("at-r1", "rt-r1")],
-    ["another tab's sign-out", false, "is refused", 400, { error: "invalid_grant" }],
+    ["this tab's sign-out", signOutInThisTab, "succeeds", 200, tokens("at-r1", "rt-r1")],
+    ["this tab's sign-out", signOutInThisTab, "is refused", 400, { error: "invalid_grant" }],
+    ["another tab's sign-out", signOutInAnotherTab, "succeeds", 200, tokens("at-r1", "rt-r1")],
+    ["another tab's sign-out", signOutInAnotherTab, "is refused", 400, { error: "invalid_grant" }],
   ])(
     "after %s, R1 that %s late leaves the store empty and the page signed out",
-    async (_, thisTab, __, status, body) => {
+    async (_, signOut, __, status, body) => {
       const r1 = stalled(status);
       const idp = identityProvider(r1.response);
       const { token, oidc, ApiError } = await fresh();
       await abandoned(token, ApiError);
-      if (thisTab) token.clearSession();
-      else window.localStorage.removeItem(SUBJECT_KEY);
-      window.localStorage.removeItem(LIBRARY_USER_KEY);
+      signOut(token);
 
       r1.finish(body);
-      if (status === 200) await lateRemoval(oidc, "at-r1");
-      else await r1Settled(oidc);
+      if (status === 200) await otherDriversTokenDiscarded(oidc, "at-r1");
+      else await firstRenewalSettled(oidc);
 
       expect(storedAccessToken()).toBeNull();
       await expect(token.credential()).rejects.toMatchObject({
@@ -418,11 +424,11 @@ describe("a renewal past its bound", () => {
     identityProvider(r1.response);
     const { token, oidc, ApiError } = await fresh();
     await abandoned(token, ApiError);
-    plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+    plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-b");
 
     r1.finish(tokens("at-r1", "rt-r1"));
-    await lateRemoval(oidc, "at-r1");
+    await otherDriversTokenDiscarded(oidc, "at-r1");
 
     expect(storedAccessToken()).toBeNull();
     await expect(token.credential()).rejects.toMatchObject({ status: 401, code: "signed_out" });
@@ -433,11 +439,11 @@ describe("a renewal past its bound", () => {
     const idp = identityProvider(r1.response);
     const { token, oidc, ApiError } = await fresh();
     await abandoned(token, ApiError);
-    plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+    plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-b");
 
     r1.finish({ error: "invalid_grant" });
-    await r1Settled(oidc);
+    await firstRenewalSettled(oidc);
 
     expect(storedAccessToken()).toBe("at-b");
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-b", subject: "oid-b" });

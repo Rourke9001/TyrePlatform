@@ -10,13 +10,19 @@ import { ActorContext } from "../../auth/actorContext";
 import type { ReportedDifference } from "../../api/observations";
 import type { TyreDifference } from "../../api/tyreDifferences";
 import { observationsKey } from "../unit/queryKeys";
-import { me, requestedUrl, respond, testQueryClient } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  respondNoContent,
+  signedInAs,
+  testQueryClient,
+} from "../../test/fixtures";
 
 function report(overrides: Partial<ReportedDifference> & { id: string }): ReportedDifference {
   return {
     inspectionId: "i1",
-    startedAt: "2026-09-07T05:30:00Z",
-    submittedAt: "2026-09-07T05:33:00Z",
+    startedAt: "2026-10-07T05:30:00Z",
+    submittedAt: "2026-10-08T05:33:00Z",
     driver: { id: "d1", displayName: "Sipho" },
     rig: { id: "r1", motiveFleetNumber: "HORSE-1", members: ["HORSE-1", "LINK-1", "LINK-2"] },
     observed: ["HORSE-1", "LINK-1"],
@@ -31,7 +37,7 @@ function tyreReport(overrides: Partial<TyreDifference> = {}): TyreDifference {
     id: "w1",
     inspectionId: "i9",
     startedAt: "2026-12-09T05:30:00Z",
-    submittedAt: "2026-12-09T05:33:00Z",
+    submittedAt: "2026-12-10T05:33:00Z",
     driver: { id: "d1", displayName: "Sipho" },
     unit: { id: "u14", fleetNumber: "H14" },
     position: { id: "p5", code: "5" },
@@ -83,7 +89,7 @@ function renderSection(
 ) {
   const client = testQueryClient();
   const view = render(
-    <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <ReportedDifferences />
@@ -112,18 +118,18 @@ describe("reported differences", () => {
     expect(screen.queryByRole("heading", { name: "Reported differences" })).not.toBeInTheDocument();
   });
 
-  it("renders the driver's sentence", async () => {
+  it("renders the driver's sentence with the day of the capture, not of the sending", async () => {
     serve([report({ id: "o1" })]);
     renderSection();
 
     expect(
       await screen.findByText(
-        /Sipho reported on .* that LINK-2 was not coupled to HORSE-1's rig\./,
+        "Sipho reported on 07 Oct 2026 that LINK-2 was not coupled to HORSE-1's rig.",
       ),
     ).toBeInTheDocument();
   });
 
-  it("posts the note and re-fetches the list on Apply", async () => {
+  it("posts the note on Apply, and confirms it once the card has gone", async () => {
     serve([report({ id: "o1" })]);
     renderSection();
     await screen.findByRole("button", { name: "Apply" });
@@ -142,21 +148,23 @@ describe("reported differences", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "The report on HORSE-1's rig was applied.",
     );
+    expect(screen.queryByRole("heading", { name: "Reported differences" })).toBeNull();
   });
 
-  it("confirms a dismissal in a status line", async () => {
+  it("confirms a dismissal once the card has gone", async () => {
     serve([report({ id: "o1" })]);
     renderSection();
     await screen.findByRole("button", { name: "Dismiss" });
 
     await userEvent.type(screen.getByLabelText("Note"), "not our rig");
-    served.posts.push(new Response(null, { status: 204 }));
+    served.posts.push(respondNoContent());
     served.rig = [];
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
       "The report on HORSE-1's rig was dismissed.",
     );
+    expect(screen.queryByRole("heading", { name: "Reported differences" })).toBeNull();
   });
 
   it("keeps Dismiss disabled until the note is non-blank", async () => {
@@ -200,7 +208,7 @@ describe("reported differences", () => {
     renderSection();
     expect(
       await screen.findByText(
-        /^Sipho reported on .* that the tyre at H14 position 5 is not T-0042\.$/,
+        "Sipho reported on 09 Dec 2026 that the tyre at H14 position 5 is not T-0042.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Reported differences" })).toBeInTheDocument();
@@ -235,7 +243,7 @@ describe("reported differences", () => {
     const dismiss = await screen.findByRole("button", { name: "Dismiss" });
     expect(dismiss).toBeDisabled();
     await userEvent.type(screen.getByLabelText(/^Reason/), "tapped by mistake");
-    served.posts.push(new Response(null, { status: 204 }));
+    served.posts.push(respondNoContent());
     served.tyres = [];
     await userEvent.click(dismiss);
     expect(await screen.findByRole("status")).toHaveTextContent(

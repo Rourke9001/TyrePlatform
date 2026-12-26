@@ -67,27 +67,27 @@ func TestOperatingGroupsOfferOneTenantsActiveGroupsByName(t *testing.T) {
 func TestUnitReadNamesItsOperatingGroup(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, mine, _, _, _, _ := plantUnitFixture(t, ctx, admin, "group-name")
-	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	groupID := plantNamed(t, ctx, admin, "operating_group", tenantID, "Long haul", true)
+	f := plantUnitFixture(t, ctx, admin, "group-name")
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	groupID := plantNamed(t, ctx, admin, "operating_group", f.Tenant, "Long haul", true)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec := get(t, h, "/api/vehicles/"+mine.String(), tenantID.String(), controller.String())
+	rec := get(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"operatingGroupName":null`)
 
-	set := patchedUnit(t, h, mine.String(), tenantID.String(), controller.String(),
+	set := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 		`{"operatingGroupId":"`+groupID.String()+`"}`)
 	require.NotNil(t, set.OperatingGroupName)
 	require.Equal(t, "Long haul", *set.OperatingGroupName)
 
 	_, err := admin.Exec(ctx, `UPDATE app.operating_group SET active = false WHERE id = $1`, groupID)
 	require.NoError(t, err)
-	retired := unitRead(t, h, mine.String(), tenantID.String(), controller.String())
+	retired := unitRead(t, h, f.Horse.String(), f.Tenant.String(), controller.String())
 	require.NotNil(t, retired.OperatingGroupName, "a retired group is still the unit's")
 	require.Equal(t, "Long haul", *retired.OperatingGroupName)
 
-	cleared := patchedUnit(t, h, mine.String(), tenantID.String(), controller.String(),
+	cleared := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 		`{"operatingGroupId":""}`)
 	require.Nil(t, cleared.OperatingGroupName)
 }

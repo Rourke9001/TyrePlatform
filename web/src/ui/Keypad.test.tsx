@@ -80,15 +80,12 @@ describe("Keypad", () => {
     expect(screen.queryByRole("group")).toBeNull();
     unmount();
 
-    render(<Keypad onKey={vi.fn()} goLabel="Next ›" ariaLabel="Number keypad" />);
+    render(<Keypad onKey={vi.fn()} goLabel="Next ›" aria-label="Number keypad" />);
     expect(screen.getByRole("group", { name: "Number keypad" })).toBeInTheDocument();
   });
 
-  it("keeps a caller's aria-label and role when no ariaLabel is given", () => {
-    const { rerender } = render(<Keypad onKey={vi.fn()} goLabel="Next ›" aria-label="Keys" />);
-    expect(screen.getByRole("group", { name: "Keys" })).toBeInTheDocument();
-
-    rerender(<Keypad onKey={vi.fn()} goLabel="Next ›" ariaLabel="Keys" role="toolbar" />);
+  it("keeps a caller's role", () => {
+    render(<Keypad onKey={vi.fn()} goLabel="Next ›" aria-label="Keys" role="toolbar" />);
     expect(screen.getByRole("toolbar", { name: "Keys" })).toBeInTheDocument();
   });
 

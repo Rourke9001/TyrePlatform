@@ -20,22 +20,9 @@
   background: var(--surface);
 }
 
-.tr-iconbtn--on-brand {
-  color: var(--on-brand);
-}
-
-.tr-iconbtn--on-brand:hover:not(:disabled) {
-  background: var(--brand-hover);
-}
-
 .tr-iconbtn:disabled {
   cursor: not-allowed;
   color: var(--ink-muted);
-}
-
-.tr-iconbtn--on-brand:disabled {
-  color: var(--on-brand);
-  opacity: 0.55;
 }
 
 .tr-iconbtn--glove {

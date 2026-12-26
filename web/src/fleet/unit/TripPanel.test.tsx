@@ -16,7 +16,14 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import type { Driver, Trip, TripBlocker, UnitTrip } from "../../api/trips";
 import type { FleetUnit } from "../../api/vehicles";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const TENANT = getDevTenantId() ?? "default";
 const HORSE = unit({ id: "u9", fleetNumber: "HORSE-1", unitKind: "HORSE" });
@@ -125,7 +132,7 @@ function renderPanel(
   client: QueryClient = testQueryClient(),
 ) {
   render(
-    <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={client}>
         <TripPanel unit={forUnit} />
       </QueryClientProvider>
@@ -397,7 +404,27 @@ describe("the trip panel", () => {
     expect(screen.queryByText("The due inspections could not be checked.")).toBeNull();
   });
 
+  it("says which setting stops the check, and keeps the start closed", async () => {
+    const words =
+      "the setting due_inspection_blocks_trip has no value for this fleet; call support to have it set";
+    stub({
+      trip: () => ({ trip: null, pulledBy: null }),
+      blockers: () => respond(422, { code: "TY005", message: words }),
+    });
+    renderPanel();
+    await within(await screen.findByLabelText("Driver")).findByRole("option", { name: "Melusi" });
+    await userEvent.selectOptions(screen.getByLabelText("Driver"), "d1");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(screen.getByRole("button", { name: "Start trip" })).toBeDisabled();
+  });
+
   it.each([
+    [
+      "TY005",
+      "the setting due_inspection_blocks_trip has no value for this fleet; call support to have it set",
+      "the setting due_inspection_blocks_trip has no value for this fleet; call support to have it set",
+    ],
     [
       "TY028",
       "a trip cannot start before its due inspections are done: HORSE-1 due 2026-09-04",

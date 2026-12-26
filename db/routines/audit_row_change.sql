@@ -32,7 +32,7 @@ BEGIN
   entity := (audited ->> entity_column)::uuid;
   actor := app.current_actor_id();
   addr := app.current_source_ip();
-  sess := nullif(current_setting('app.session_id', true), '');
+  sess := app.current_session_id();
   IF TG_OP = 'DELETE' THEN
     -- Deleting a tenant deletes its audit rows too, so an entry filed during that
     -- delete fails this foreign key.

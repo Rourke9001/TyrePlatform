@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 script="$here/check-changed.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -24,8 +25,8 @@ for other in ${STUB_MEET:-}; do
   [ -e "$STUB_DIR/begun.$other" ] || { echo "$1 never met $other"; exit 1; }
 done
 if [ -n "${STUB_HANG:-}" ]; then
-  echo $$ >>"$STUB_DIR/pids"
   echo "$CHECK_RUN" >"$STUB_DIR/check-run"
+  echo $$ >>"$STUB_DIR/pids"
   exec sleep 300
 fi
 echo "$1 ends" | tee -a "$STUB_DIR/spans"
@@ -58,18 +59,13 @@ fail() {
   fails=$((fails + 1))
 }
 
-for tool in make nproc docker; do
-  if [ "$(command -v "$tool")" != "$work/bin/$tool" ]; then
-    echo "FAIL: the stub $tool is not the one on PATH: $(command -v "$tool")"
-    exit 1
-  fi
-done
+require_stubs_on_path "$work/bin" make nproc docker
 
 repo="$work/repo"
 git init -q -b develop "$repo"
 cd "$repo" || exit 1
-mkdir -p docs db/routines api web .claude scripts infra .github
-for f in docs/a.md README.md db/a.sql db/routines/README.md api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/routines.mjs scripts/database.sh scripts/role-lock.sh scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
+mkdir -p docs/runbooks db/routines api web .claude scripts infra .github
+for f in docs/a.md docs/runbooks/provision-a-tenant.md README.md db/a.sql db/routines/README.md api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/load-tenant-file.sh scripts/routines.mjs scripts/database.sh scripts/role-lock.sh scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
   echo one >"$f"
 done
 git add -A && git commit -q -m base
@@ -116,6 +112,12 @@ echo two >>README.md
 echo two >>web/CLAUDE.md
 check "documents only: lint and nothing else" 0 "$lint"
 
+echo two >>docs/runbooks/provision-a-tenant.md
+check "the runbook whose SQL a test runs is tested with the database" 0 "$lint
+db-reset
+$db
+tools-test"
+
 echo two >>web/a.ts
 check "web/ runs the web tests" 0 "$lint
 web-production
@@ -146,7 +148,7 @@ db-reset
 api-test
 tools-test"
 
-for f in scripts/provision-tenant.test.sh scripts/routines.mjs; do
+for f in scripts/provision-tenant.test.sh scripts/load-tenant-file.sh scripts/routines.mjs; do
   echo two >>"$f"
   check "$f runs the database suites" 0 "$lint
 db-reset

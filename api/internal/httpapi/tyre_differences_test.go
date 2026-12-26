@@ -42,7 +42,7 @@ func plantTyreReport(t *testing.T, ctx context.Context, admin *pgx.Conn, f depot
 	t.Helper()
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer tx.Rollback(ctx)
 	var insp, reading, warning uuid.UUID
 	require.NoError(t, tx.QueryRow(ctx,
 		`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
@@ -76,9 +76,11 @@ func TestTyreDifferencesList(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	empty := plantDepotFixture(t, ctx, admin, "tyre-diff-empty")
-	nobody := plantUser(t, ctx, admin, empty.Tenant, auth.RoleController)
-	require.Empty(t, listTyreDifferences(t, h, empty.Tenant, nobody))
+	t.Run("a fleet with no report", func(t *testing.T) {
+		empty := plantDepotFixture(t, ctx, admin, "tyre-diff-empty")
+		controller := plantUser(t, ctx, admin, empty.Tenant, auth.RoleController)
+		require.Empty(t, listTyreDifferences(t, h, empty.Tenant, controller))
+	})
 
 	f := plantDepotFixture(t, ctx, admin, "tyre-diff-list")
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
@@ -91,28 +93,35 @@ func TestTyreDifferencesList(t *testing.T) {
 	joinDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
 	warning := plantTyreReport(t, ctx, admin, f, driver)
 
-	rows := listTyreDifferences(t, h, f.Tenant, controller)
-	require.Len(t, rows, 1)
-	r := rows[0]
-	require.Equal(t, warning.String(), r.ID)
-	require.NotEmpty(t, r.InspectionID)
-	require.NotEmpty(t, r.StartedAt)
-	require.NotEmpty(t, r.SubmittedAt)
-	require.Equal(t, driver.String(), r.Driver.ID)
-	require.NotEmpty(t, r.Driver.DisplayName)
-	require.Equal(t, f.VehicleA.String(), r.Unit.ID)
-	require.NotEmpty(t, r.Unit.FleetNumber)
-	require.NotEmpty(t, r.Position.ID)
-	require.Equal(t, "1", r.Position.Code)
-	require.Equal(t, f.TyreA.String(), r.Tyre.ID)
-	require.NotEmpty(t, r.Tyre.Code)
-	require.Equal(t, 1, r.Reports)
-
-	require.Len(t, listTyreDifferences(t, h, f.Tenant, techA), 1)
-	require.Empty(t, listTyreDifferences(t, h, f.Tenant, techB))
-	require.Empty(t, listTyreDifferences(t, h, f.Tenant, managerB))
-	require.Equal(t, http.StatusForbidden,
-		get(t, h, "/api/tyre-differences", f.Tenant.String(), driver.String()).Code)
+	t.Run("a controller reads the whole report", func(t *testing.T) {
+		rows := listTyreDifferences(t, h, f.Tenant, controller)
+		require.Len(t, rows, 1)
+		r := rows[0]
+		require.Equal(t, warning.String(), r.ID)
+		require.NotEmpty(t, r.InspectionID)
+		require.NotEmpty(t, r.StartedAt)
+		require.NotEmpty(t, r.SubmittedAt)
+		require.Equal(t, driver.String(), r.Driver.ID)
+		require.NotEmpty(t, r.Driver.DisplayName)
+		require.Equal(t, f.VehicleA.String(), r.Unit.ID)
+		require.NotEmpty(t, r.Unit.FleetNumber)
+		require.NotEmpty(t, r.Position.ID)
+		require.Equal(t, "1", r.Position.Code)
+		require.Equal(t, f.TyreA.String(), r.Tyre.ID)
+		require.NotEmpty(t, r.Tyre.Code)
+		require.Equal(t, 1, r.Reports)
+	})
+	t.Run("the unit's own depot reads it", func(t *testing.T) {
+		require.Len(t, listTyreDifferences(t, h, f.Tenant, techA), 1)
+	})
+	t.Run("another depot does not", func(t *testing.T) {
+		require.Empty(t, listTyreDifferences(t, h, f.Tenant, techB), "a technician")
+		require.Empty(t, listTyreDifferences(t, h, f.Tenant, managerB), "a depot manager")
+	})
+	t.Run("a driver is refused", func(t *testing.T) {
+		require.Equal(t, http.StatusForbidden,
+			get(t, h, "/api/tyre-differences", f.Tenant.String(), driver.String()).Code)
+	})
 }
 
 func TestDismissTyreDifference(t *testing.T) {
@@ -130,31 +139,38 @@ func TestDismissTyreDifference(t *testing.T) {
 	path := func(id uuid.UUID) string { return "/api/tyre-differences/" + id.String() + "/dismiss" }
 	tn := f.Tenant.String()
 
-	require.Equal(t, http.StatusForbidden, post(t, h, path(warning), tn, tech.String(), `{"note":"x"}`).Code)
-
-	rec := post(t, h, path(warning), tn, managerB.String(), `{"note":"x"}`)
-	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	ref := decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "not_found", ref.Code)
-	require.Equal(t, "no such report in this fleet", ref.Message)
-
-	rec = post(t, h, path(warning), tn, controller.String(), `{"note":"  "}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	ref = decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "TY022", ref.Code)
-	require.Equal(t, "a dismissal carries a reason", ref.Message)
-
-	rec = post(t, h, path(warning), tn, controller.String(), `{"note":"tapped by mistake"}`)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	require.Empty(t, rec.Body.String())
-	require.Empty(t, listTyreDifferences(t, h, f.Tenant, controller))
-
-	rec = post(t, h, path(warning), tn, controller.String(), `{"note":"again"}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.Equal(t, "this report has left the list: it was dismissed, or the tyre has moved",
-		decodeRefusal(t, rec.Body.Bytes()).Message)
-
-	rec = post(t, h, path(uuid.New()), tn, controller.String(), `{"note":"x"}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.Equal(t, "TY012", decodeRefusal(t, rec.Body.Bytes()).Code)
+	t.Run("a technician is refused", func(t *testing.T) {
+		require.Equal(t, http.StatusForbidden, post(t, h, path(warning), tn, tech.String(), `{"note":"x"}`).Code)
+	})
+	t.Run("a manager of another depot does not find it", func(t *testing.T) {
+		rec := post(t, h, path(warning), tn, managerB.String(), `{"note":"x"}`)
+		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
+		require.Equal(t, "not_found", ref.Code)
+		require.Equal(t, "no such report in this fleet", ref.Message)
+	})
+	t.Run("a blank reason", func(t *testing.T) {
+		rec := post(t, h, path(warning), tn, controller.String(), `{"note":"  "}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
+		require.Equal(t, "TY022", ref.Code)
+		require.Equal(t, "a dismissal carries a reason", ref.Message)
+	})
+	t.Run("a dismissed report leaves the list", func(t *testing.T) {
+		rec := post(t, h, path(warning), tn, controller.String(), `{"note":"tapped by mistake"}`)
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		require.Empty(t, rec.Body.String())
+		require.Empty(t, listTyreDifferences(t, h, f.Tenant, controller))
+	})
+	t.Run("a report that was dismissed before", func(t *testing.T) {
+		rec := post(t, h, path(warning), tn, controller.String(), `{"note":"again"}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		require.Equal(t, "this report has left the list: it was dismissed, or the tyre has moved",
+			decodeRefusal(t, rec.Body.Bytes()).Message)
+	})
+	t.Run("a report that does not exist", func(t *testing.T) {
+		rec := post(t, h, path(uuid.New()), tn, controller.String(), `{"note":"x"}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		require.Equal(t, "TY012", decodeRefusal(t, rec.Body.Bytes()).Code)
+	})
 }

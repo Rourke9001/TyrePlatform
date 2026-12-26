@@ -60,7 +60,7 @@ export function ErrorDiscard({ onDiscarded }: { onDiscarded: () => void }) {
         confirm="Discard"
         onConfirm={() => discard(draft.clientUuid)}
       />
-      {failed && <p>Could not discard it. This phone is not saving reliably.</p>}
+      {failed && <p role="alert">Could not discard it. This phone is not saving reliably.</p>}
     </>
   );
 }

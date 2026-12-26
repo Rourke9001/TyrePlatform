@@ -5,14 +5,14 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { UnitDetail } from "./UnitDetail";
-import { rigsKey } from "./queryKeys";
+import { rigsKey, unitKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import type { Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
-import { forceMatchMedia } from "../../test/media";
+import { forceNarrow } from "../../test/media";
 import { expectNoLegalClaim } from "../../test/spoken";
 import {
   dashboardBody,
@@ -20,10 +20,11 @@ import {
   fitmentRow,
   inspectionDetail,
   inspectionReading,
-  me,
   openFitment,
   requestedUrl,
   respond,
+  respondNoContent,
+  signedInAs,
   testQueryClient,
   unit,
   unitInspection,
@@ -142,7 +143,7 @@ function renderScreen(
   return {
     client,
     ...render(
-      <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ capabilities })}>
         <QueryClientProvider client={client}>
           <MemoryRouter>
             <UnitDetail unitId="u9" />
@@ -249,6 +250,29 @@ describe("the unit screen", () => {
     expect(screen.getByRole("button", { name: "Rotate" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Set status" })).toBeTruthy();
+  });
+
+  it("does not carry a status picked for one unit to the next", async () => {
+    const client = testQueryClient();
+    client.setQueryData(unitKey("u8"), unit({ id: "u8", fleetNumber: "HORSE-8" }));
+    const screenFor = (unitId: string) => (
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssets"] })}>
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <UnitDetail unitId={unitId} />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ActorContext.Provider>
+    );
+    const { rerender } = render(screenFor("u9"));
+    const status = () => screen.getByRole("combobox", { name: "Status" });
+    await screen.findByRole("heading", { name: "HORSE-1" });
+    await userEvent.selectOptions(status(), "PARKED");
+
+    rerender(screenFor("u8"));
+
+    expect(await screen.findByRole("heading", { name: "HORSE-8" })).toBeInTheDocument();
+    expect(status()).toHaveValue("ACTIVE");
   });
 
   it("says the unit did not load rather than rendering an empty screen", async () => {
@@ -366,7 +390,7 @@ describe("the unit screen", () => {
     ).toBeTruthy();
   });
 
-  it("does not read the condition again on window focus", async () => {
+  it("reads the condition again with the unit on window focus", async () => {
     const calls = (path: string) =>
       vi.mocked(fetch).mock.calls.filter(([input]) => requestedUrl(input) === path).length;
     renderScreen(["ViewFleet"]);
@@ -383,11 +407,72 @@ describe("the unit screen", () => {
 
     await waitFor(() => {
       expect(calls("/api/vehicles/u9")).toBe(2);
+      expect(calls("/api/exceptions?vehicle=u9")).toBe(2);
     });
-    expect(calls("/api/exceptions?vehicle=u9")).toBe(1);
     act(() => {
       focusManager.setFocused(undefined);
     });
+  });
+
+  it("keeps the condition on the plan when it cannot be read again, and says it may be old", async () => {
+    let failing = false;
+    const row = exceptionRow({
+      subjectId: "t1",
+      vehicleId: "u9",
+      positionCode: "POS2",
+      severity: "CRITICAL",
+      inspectionId: "i1",
+    });
+    stubFetch([], {
+      ...readAtPos2([row]),
+      exceptions: () =>
+        Promise.resolve(failing ? respond(500, {}) : respond(200, exceptionsBody([row]))),
+    });
+    renderScreen(["ViewFleet"]);
+    await screen.findByRole("button", { name: "Position POS2: TY100, Critical" });
+
+    failing = true;
+    act(() => {
+      focusManager.setFocused(false);
+    });
+    act(() => {
+      focusManager.setFocused(true);
+    });
+
+    expect(
+      await screen.findByText("Could not refresh the condition. It may be out of date."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Position POS2: TY100, Critical" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry the condition" })).toBeInTheDocument();
+    expect(screen.queryByText("Condition could not be loaded.")).toBeNull();
+    act(() => {
+      focusManager.setFocused(undefined);
+    });
+  });
+
+  it("offers a status again when the unit is read back without it", async () => {
+    const user = userEvent.setup();
+    const { client } = renderScreen();
+    const status = () => screen.getByRole("combobox", { name: "Status" });
+    const button = () => screen.getByRole("button", { name: "Set status" });
+    await screen.findByRole("heading", { name: "HORSE-1" });
+    const reads = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (requestedUrl(input) === "/api/vehicles/u9/status")
+        return Promise.resolve(respondNoContent());
+      return reads?.(input, init) ?? Promise.reject(new Error("no reads"));
+    });
+
+    await user.selectOptions(status(), "PARKED");
+    await user.click(button());
+    await screen.findByText("The status was changed.");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    expect(status()).toHaveValue("ACTIVE");
+    await user.selectOptions(status(), "PARKED");
+    expect(button()).toBeEnabled();
   });
 
   describe("the Inspections card", () => {
@@ -485,7 +570,7 @@ describe("the unit screen", () => {
     });
 
     it("draws a card per inspection on a phone", async () => {
-      const restore = forceMatchMedia(true);
+      const restore = forceNarrow();
       try {
         stubFetch([], listOf(LIST));
         renderScreen(["ViewFleet"]);

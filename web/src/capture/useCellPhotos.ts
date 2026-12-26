@@ -8,7 +8,7 @@ import { writeFailed } from "./storageFaults";
 export interface CellPhotos {
   photos: Photo[];
   room: number;
-  add: (files: File[]) => void;
+  add: (file: File) => void;
   remove: (clientUuid: string) => void;
   refusal: string | null;
   storageLow: boolean;
@@ -68,13 +68,12 @@ export function useCellPhotos(
   }, [load]);
 
   const add = useCallback(
-    (files: File[]) => {
-      const file = files[0];
-      if (file === undefined || settings === null) return;
+    (file: File) => {
+      if (settings === null) return;
       setInFlight((n) => n + 1);
       lastTry.current += 1;
       const thisTry = lastTry.current;
-      void addPhoto(inspection, file, vehicleId, positionId, settings)
+      void addPhoto(inspection, file, { vehicleId, positionId }, settings)
         .then(async (result) => {
           if (!result.ok && result.reason === "write_failed") writeFailed();
           if (!alive.current) return;

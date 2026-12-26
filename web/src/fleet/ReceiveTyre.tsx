@@ -5,7 +5,7 @@ import { fetchTyreCatalogue, type TyreCatalogue, type TyrePattern } from "../api
 import { getDevTenantId } from "../api/devTenant";
 import { formatMoney, useCurrency } from "../api/money";
 import { fetchPriceEstimate } from "../api/receipts";
-import { refusalMessage } from "../api/refusal";
+import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { receiveTyres, type NewTyres, type ReceivedTyre } from "../api/tyres";
 import { fetchDepots } from "../api/units";
 import { useActor } from "../auth/actorContext";
@@ -18,24 +18,21 @@ import { PageHeader } from "../ui/PageHeader";
 import { Select } from "../ui/Select";
 import { TextInput } from "../ui/TextInput";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
-import { priceMisshapen, PRICE_SHAPE_ERROR } from "./priceShape";
-import { byNaturalCode } from "./unit/naturalOrder";
+import { priceMisshapen, priceShapeError, treadMisshapen, TREAD_SHAPE_ERROR } from "./figureShapes";
+import { byNaturalCode } from "../format/naturalOrder";
 import { depotsKey, priceEstimateKey, tyreCatalogueKey } from "./unit/queryKeys";
 import "./fleet.css";
 
-const RECEIVE_WORDING = {
+const RECEIVE_WORDING: RefusalWording = {
   speakable: ["display_code_taken", "TY011"],
   forbidden: "You do not have permission to receive tyres.",
   fallback: "The tyres could not be received. Try again, or call support if it keeps happening.",
 };
 
-const TREAD_SHAPE = /^\d{1,3}(\.\d)?$/;
-
 function newTyrePatterns(catalogue: TyreCatalogue, brandId: string): TyrePattern[] {
   return catalogue.patterns
     .filter((p) => p.appliesTo !== "RETREAD")
-    .filter((p) => brandId === "" || p.brandId === null || p.brandId === brandId)
-    .sort((a, b) => byNaturalCode(a.name, b.name));
+    .filter((p) => brandId === "" || p.brandId === null || p.brandId === brandId);
 }
 
 export function ReceiveTyre() {
@@ -57,7 +54,7 @@ export function ReceiveTyre() {
   const [brandFromPattern, setBrandFromPattern] = useState(false);
   const [patternId, setPatternId] = useState("");
   const [newTread, setNewTread] = useState("");
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typedInvoicePrice, setTypedInvoicePrice] = useState<string | null>(null);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [purchaseDate, setPurchaseDate] = useState("");
   const [receivedDate, setReceivedDate] = useState("");
@@ -93,7 +90,7 @@ export function ReceiveTyre() {
       setBrandFromPattern(false);
       setPatternId("");
       setNewTread("");
-      setTyped(null);
+      setTypedInvoicePrice(null);
       setInvoiceNumber("");
       setPurchaseDate("");
       setReceivedDate("");
@@ -106,8 +103,8 @@ export function ReceiveTyre() {
   // TanStack Query keeps data but drops isSuccess when a background refetch
   // fails, so this reads data and the pickers stay.
   const loaded = catalogue.data ?? null;
-  const sizes = loaded ? [...loaded.sizes].sort((a, b) => byNaturalCode(a.name, b.name)) : [];
-  const brands = loaded ? [...loaded.brands].sort((a, b) => byNaturalCode(a.name, b.name)) : [];
+  const sizes = loaded?.sizes ?? [];
+  const brands = loaded?.brands ?? [];
   const patterns = loaded ? newTyrePatterns(loaded, brandId) : [];
   const ready = loaded !== null && sizes.length > 0 && newTyrePatterns(loaded, "").length > 0;
 
@@ -118,17 +115,15 @@ export function ReceiveTyre() {
   const ownDepots = depots.filter((d) => actor?.depots.includes(d.id) === true);
   const depotId = depotChoice ?? (ownDepots.length === 1 ? (ownDepots[0]?.id ?? "") : "");
 
-  const treadEntered = newTread !== "";
-  const treadShaped = TREAD_SHAPE.test(newTread.trim());
-  const treadMisshapen = treadEntered && !treadShaped;
+  const treadBad = treadMisshapen(newTread);
 
   const listed = estimateWanted ? (estimate.data ?? null) : null;
   const estimateReading = estimateWanted && estimate.isFetching;
   const estimateFailed = estimateWanted && estimate.isError && !estimate.isFetching;
-  const shownPrice = typed ?? listed?.typicalPrice ?? "";
-  const invoicePrice = typed !== null && typed.trim() !== "";
-  const priceBad = typed !== null && priceMisshapen(typed);
-  const listPrice = typed === null && listed !== null;
+  const shownPrice = typedInvoicePrice ?? listed?.typicalPrice ?? "";
+  const invoicePrice = typedInvoicePrice !== null && typedInvoicePrice.trim() !== "";
+  const priceBad = typedInvoicePrice !== null && priceMisshapen(typedInvoicePrice);
+  const listPrice = typedInvoicePrice === null && listed !== null;
   const priceUnsettled = estimateReading || (estimateFailed && !invoicePrice);
 
   function brandOf(id: string): string | null {
@@ -137,12 +132,12 @@ export function ReceiveTyre() {
 
   function chooseSize(id: string) {
     setSizeId(id);
-    setTyped(null);
+    setTypedInvoicePrice(null);
   }
 
   function choosePattern(id: string) {
     setPatternId(id);
-    setTyped(null);
+    setTypedInvoicePrice(null);
     const brand = brandOf(id);
     if (brand !== null) {
       if (brand !== brandId) {
@@ -158,7 +153,7 @@ export function ReceiveTyre() {
   function chooseBrand(id: string) {
     setBrandId(id);
     setBrandFromPattern(false);
-    setTyped(null);
+    setTypedInvoicePrice(null);
     const brand = brandOf(patternId);
     if (brand !== null && brand !== id) setPatternId("");
   }
@@ -182,14 +177,24 @@ export function ReceiveTyre() {
     if (isFree && displayCode.trim() === "") return;
     if (!isFree && quantity.trim() === "") return;
     if (sizeId === "" || patternId === "" || priceUnsettled) return;
-    if (!treadShaped || priceBad) {
+    if (newTread === "" || treadBad || priceBad) {
       focusInvalid(e.currentTarget);
       return;
     }
     if (!depotsLoaded || (depots.length > 0 && depotId === "")) return;
     setReceived(null);
 
+    const invoice = invoiceNumber.trim();
     const body: NewTyres = {
+      ...(invoicePrice
+        ? {
+            costSource: "INVOICE",
+            purchasePrice: typedInvoicePrice,
+            ...(invoice === "" ? {} : { invoiceNumber: invoice }),
+          }
+        : listPrice
+          ? { costSource: "PRICE_LIST_ESTIMATE", purchasePrice: listed.typicalPrice }
+          : {}),
       ...(isFree ? { displayCode } : { quantity: Number(quantity) }),
       sizeId,
       patternId,
@@ -197,14 +202,6 @@ export function ReceiveTyre() {
     };
     if (brandId !== "") body.brandId = brandId;
     if (depotId !== "") body.depotId = depotId;
-    if (invoicePrice) {
-      body.purchasePrice = typed;
-      body.costSource = "INVOICE";
-      if (invoiceNumber.trim() !== "") body.invoiceNumber = invoiceNumber.trim();
-    } else if (listPrice) {
-      body.purchasePrice = listed.typicalPrice;
-      body.costSource = "PRICE_LIST_ESTIMATE";
-    }
     if (purchaseDate !== "") body.purchaseDate = purchaseDate;
     if (receivedDate !== "") body.receivedDate = receivedDate;
     receive.mutate(body);
@@ -212,7 +209,7 @@ export function ReceiveTyre() {
 
   return (
     <section aria-labelledby="receive-tyre-heading" className="fleet-form-page tr-stack">
-      <PageHeader title={<span id="receive-tyre-heading">Receive tyres</span>} />
+      <PageHeader title="Receive tyres" headingId="receive-tyre-heading" />
 
       <form className="tr-stack" onSubmit={submit}>
         <Card>
@@ -314,14 +311,7 @@ export function ReceiveTyre() {
               </>
             )}
 
-            <Field
-              label="New tread (mm)"
-              error={
-                treadMisshapen
-                  ? "Enter the depth in millimetres, for example 25.0. Use at most three digits and one decimal place."
-                  : undefined
-              }
-            >
+            <Field label="New tread (mm)" error={treadBad ? TREAD_SHAPE_ERROR : undefined}>
               <TextInput
                 id="newTreadMm"
                 name="newTreadMm"
@@ -331,7 +321,7 @@ export function ReceiveTyre() {
                 value={newTread}
                 onChange={(e) => setNewTread(e.target.value)}
                 required
-                aria-invalid={treadMisshapen}
+                aria-invalid={treadBad}
               />
             </Field>
 
@@ -375,7 +365,7 @@ export function ReceiveTyre() {
         <Card>
           <div className="fleet-fields">
             <div className="fleet-field-group">
-              <Field label="Unit price" error={priceBad ? PRICE_SHAPE_ERROR : undefined}>
+              <Field label="Unit price" error={priceBad ? priceShapeError("price") : undefined}>
                 <TextInput
                   id="purchasePrice"
                   name="purchasePrice"
@@ -383,7 +373,7 @@ export function ReceiveTyre() {
                   inputMode="decimal"
                   autoComplete="off"
                   value={shownPrice}
-                  onChange={(e) => setTyped(e.target.value)}
+                  onChange={(e) => setTypedInvoicePrice(e.target.value)}
                   aria-describedby="purchasePrice-source"
                 />
               </Field>

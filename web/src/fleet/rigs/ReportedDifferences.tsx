@@ -14,7 +14,7 @@ import {
   fetchTyreDifferences,
   type TyreDifference,
 } from "../../api/tyreDifferences";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { useCan } from "../../auth/actorContext";
 import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
@@ -26,7 +26,7 @@ import { useFormMutation } from "../useFormMutation";
 import { observationsKey, rigsKey, tyreDifferencesKey, vehiclesKey } from "../unit/queryKeys";
 import "../fleet.css";
 
-const WORDING = {
+const WORDING: RefusalWording = {
   speakable: ["TY022", "TY017", "TY012"],
   forbidden: "You do not have permission to action a reported difference.",
   fallback: "The report could not be actioned. Refresh and retry.",
@@ -104,7 +104,7 @@ function DifferenceCard({
   );
 }
 
-const TYRE_WORDING = {
+const TYRE_WORDING: RefusalWording = {
   speakable: ["TY022", "TY012"],
   forbidden: "You do not have permission to dismiss a tyre report.",
   fallback: "The report could not be dismissed. Refresh and retry.",
