@@ -11,7 +11,7 @@ param acrName string = 'crtyrestaging'
 param acrResourceGroup string = 'rg-tyre-staging'
 
 @secure()
-@description('PostgreSQL admin password. Used for migrations and for the provisioning runbook (docs/runbooks/provision-a-user.md). The API connects as app_login, never as this admin: RLS does not bind it (non-negotiable rule 1).')
+@description('PostgreSQL admin password. Used for migrations and for the provisioning runbook (docs/runbooks/provision-a-user.md). The API connects as app_login, never as this admin: row-level security does not bind it.')
 param pgAdminPassword string
 
 @description('Object id of the deploying user, granted Key Vault Secrets Officer so secrets can be written after deployment.')
@@ -217,7 +217,7 @@ resource deployRole 'Microsoft.Authorization/roleDefinitions@2022-04-01' = {
   name: guid(resourceGroup().id, 'tyre-deploy-role')
   properties: {
     roleName: 'TyrePlatform deploy ${env}'
-    description: 'What the pipeline needs to apply infra/migrate.bicep and infra/app.bicep here and start the migration job, and nothing that reaches the storage keys or resets the database admin (TYRE-438, TYRE-434).'
+    description: 'What the pipeline needs to apply infra/migrate.bicep and infra/app.bicep here and start the migration job, and nothing that reaches the storage keys or resets the database admin.'
     type: 'CustomRole'
     assignableScopes: [ resourceGroup().id ]
     permissions: [
@@ -281,7 +281,7 @@ resource pgLock 'Microsoft.Authorization/locks@2020-05-01' = if (lockData) {
   scope: pg
   properties: {
     level: 'CanNotDelete'
-    notes: 'Deleting the server deletes its backups (NFR-BAK-003).'
+    notes: 'Deleting the server deletes its backups.'
   }
 }
 
@@ -290,7 +290,7 @@ resource storageLock 'Microsoft.Authorization/locks@2020-05-01' = if (lockData) 
   scope: storage
   properties: {
     level: 'CanNotDelete'
-    notes: 'Deleting the account deletes every photo and its versions (NFR-BAK-007).'
+    notes: 'Deleting the account deletes every photo and its versions.'
   }
 }
 
@@ -367,7 +367,7 @@ resource dailyJobAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   tags: tags
   kind: 'LogAlert'
   properties: {
-    description: 'caj-daily-${env} wrote no daily_job_succeeded line in 26 hours (TYRE-371, ADR-0025)'
+    description: 'The daily job of ${env} has not succeeded in the last 26 hours. First read what it logged: docs/runbooks/environment-release.md, under Read the logs, The daily job.'
     severity: 1
     enabled: true
     scopes: [ logs.id ]
@@ -406,7 +406,7 @@ resource apiErrorAlert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   tags: tags
   kind: 'LogAlert'
   properties: {
-    description: 'ca-api-${env} wrote an ERROR line (TYRE-507, NFR-OBS-003)'
+    description: 'The API of ${env} logged an error in the last 15 minutes. First list its errors: docs/runbooks/environment-release.md, under Read the logs, The API\'s errors.'
     severity: 1
     enabled: true
     scopes: [ logs.id ]
