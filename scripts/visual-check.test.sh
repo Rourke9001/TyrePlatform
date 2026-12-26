@@ -45,11 +45,13 @@ git checkout -q -b TYRE-1
 
 seen=(web/src/App.tsx web/src/ui/Button.css web/src/domain/vocabulary.ts web/index.html web/public/icons/a.png web/package-lock.json
   web/staticwebapp.config.json web/new-kind.of-file 'web/src/a name.tsx' web/src/é.tsx
-  api/internal/httpapi/units.go api/internal/httpapi/refusal_codes.json api/internal/auth/auth.go
+  api/internal/httpapi/units.go api/internal/httpapi/refusal_codes.json api/internal/auth/auth.go api/internal/store/store.go
+  api/internal/job/daily.go api/cmd/api/main.go api/go.mod
   db/migrations/000001_a.up.sql db/migrations/000002_b.up.sql db/routines/a.sql db/routines/b.sql)
 unseen=(README.md docs/a.md web/CLAUDE.md web/src/ui/Button.test.tsx web/src/time/a.test.ts web/e2e/a.spec.ts web/lint/a.js
   web/src/test/setup.ts web/eslint.config.js web/tsconfig.json web/playwright.config.ts web/bundle-budget.json web/dist/a.js
-  api/internal/httpapi/units_test.go api/internal/store/store.go db/seeds/a.py db/tests/a.sql db/migrations/000001_a.down.sql Makefile scripts/a.sh)
+  web/.npmrc web/.nvmrc web/.prettierignore web/.prettierrc.json web/src/vite-env.d.ts
+  api/internal/httpapi/units_test.go api/cmd/api/main_test.go api/CLAUDE.md api/Dockerfile api/scripts/a.sh db/seeds/a.py db/tests/a.sql db/migrations/000001_a.down.sql Makefile scripts/a.sh)
 lists() {
   local label=$1 out
   shift
@@ -63,6 +65,9 @@ put "${unseen[@]}"
 answers "documents, tests, tooling, seeds and scripts need no look" 0 "VISUAL: not needed" needed
 put "${seen[@]}"
 lists "every file that somebody can see is listed, and no other" needed
+cd web/src || exit 1
+lists "a folder of the checkout gives the same list" needed
+cd "$repo" || exit 1
 git add -A && git commit -qm all
 lists "the same files are listed once they are committed" needed origin/develop HEAD
 git checkout -q -B TYRE-1 origin/develop
@@ -109,8 +114,19 @@ look
 answers "a good look passes" 0 "VISUAL: ok, *visual-0.md" gate "$run"
 answers "a good look is found with no folder" 0 "VISUAL: ok, *visual-0.md" gate
 git worktree add -q --detach "$work/other"
-(cd "$work/other" && bash "$script" gate >"$work/out") && [[ "$(cat "$work/out")" == "VISUAL: ok, "* ]] && echo "PASS: another worktree finds it in the main checkout" ||
-  { echo "FAIL: another worktree: $(cat "$work/out")"; fails=$((fails + 1)); }
+cd "$work/other" || exit 1
+answers "another worktree finds it in the main checkout" 0 "VISUAL: ok, *visual-0.md" gate
+mkdir -p .superpowers/sdd && mv "$run" .superpowers/sdd/run
+answers "a worktree's own look is found" 0 "VISUAL: ok, *visual-0.md" gate
+cd .superpowers || exit 1
+answers "a folder is named from where the command runs" 0 "VISUAL: ok, sdd/run/visual-0.md" gate sdd/run
+mv sdd/run "$run" && cd "$repo" || exit 1
+mkdir "$work/bin"
+for name in git tr; do printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$name")" >"$work/bin/$name"; done
+chmod +x "$work/bin"/*
+PATH="$work/bin" "$BASH" "$script" gate "$run" >"$work/out" 2>&1
+[ $? -eq 2 ] && [[ "$(<"$work/out")" == *"jq is not installed"* ]] && echo "PASS: a gate with no jq says so" ||
+  { echo "FAIL: no jq: $(<"$work/out")"; fails=$((fails + 1)); }
 put web/src/App.tsx
 answers "the gate judges the commit, not the checkout" 0 "VISUAL: ok, *" gate "$run"
 git checkout -q -- web
@@ -127,6 +143,12 @@ look && : >"$run/visual-0/after-fleet-phone-dark.png"
 answers "an empty picture is refused" 1 "*after-fleet-phone-dark.png is missing or empty" gate "$run"
 look && sed -i '/dark/d' "$run/visual-0.md"
 answers "a picture that the report does not name is refused" 1 "*visual-0.md does not name after-fleet-phone-dark.png" gate "$run"
+look && edit 'del(.before)'
+answers "facts that name no before side are refused" 1 "*shots.json names no before side" gate "$run"
+edit '.before = "0123456789012345678901234567890123456789"'
+answers "a before side that is not here is refused" 1 "*which is not in this checkout" gate "$run"
+edit ".before = \"$(git rev-parse HEAD)\""
+answers "a before side that has the change already is refused" 1 "*is not the screens that this branch began from: web/src/App.tsx differs" gate "$run"
 look && edit '.pictures |= map(select(.side == "after"))'
 answers "a look with no before side is refused" 1 "*has no picture of the before side" gate "$run"
 edit '.pictures |= map(.new = true)'
@@ -166,6 +188,18 @@ answers "a commit to judge that is not there is an error" 2 "*there is no commit
 cp -r "$run/visual-0" "$run/visual-1" && cp "$run/visual-0.md" "$run/visual-1.md"
 look
 answers "one good look among several is enough" 0 "VISUAL: ok, *visual-0.md" gate "$run"
+
+git checkout -q -b TYRE-3 origin/develop
+save web/src/App.tsx db/routines/a.sql Makefile
+git checkout -q origin/develop -- web
+made=$(git commit-tree -p origin/develop -m made "$(git write-tree)")
+git checkout -q HEAD -- web
+look && edit ".before = \"$made\""
+answers "develop's screens on this branch's other files are a good before side" 0 "VISUAL: ok, *visual-0.md" gate "$run"
+git checkout -q -b TYRE-4 origin/develop
+save api/internal/httpapi/units.go
+look && edit ".before = .after"
+answers "a before side that shows the same as the after side is refused" 1 "*shows the same as its after side" gate "$run"
 
 git checkout -q -b TYRE-2 origin/develop
 save README.md
