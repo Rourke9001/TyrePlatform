@@ -77,7 +77,8 @@ fault() {
   base=$(merge_base "$after")
   changed=$(screen_files "$base" "$before")
   # A base that cannot run is looked at as a commit made of its web/ and this branch's other files.
-  git merge-base --is-ancestor "$before" "$after" || changed=$(sed -n '/^web\//p' <<<"$changed")
+  git merge-base --is-ancestor "$before" "$after" || grep -qv '^web/' <<<"$(screen_files "$before" "$after")" ||
+    changed=$(sed -n '/^web\//p' <<<"$changed")
   [ -z "$changed" ] || { echo "its before side $before is not the screens that this branch began from: ${changed%%$'\n'*} differs"; return; }
   changed=$(screen_files "$after" "$head")
   [ -z "$changed" ] || { echo "${changed%%$'\n'*} changed after the look at $after"; return; }

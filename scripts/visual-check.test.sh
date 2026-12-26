@@ -201,6 +201,8 @@ save api/internal/httpapi/units.go
 look && edit ".before = .after"
 answers "a before side that is the after side is refused" 1 "*began from: api/internal/httpapi/units.go differs" gate "$run"
 half=$(git rev-parse HEAD)
+look && edit ".before = \"$(git commit-tree -p origin/develop -m made "$half^{tree}")\""
+answers "a made-up base that holds the whole change is refused" 1 "*began from: api/internal/httpapi/units.go differs" gate "$run"
 save web/src/App.tsx
 look && edit ".before = \"$half\""
 answers "a before side that has half of the change is refused" 1 "*began from: api/internal/httpapi/units.go differs" gate "$run"

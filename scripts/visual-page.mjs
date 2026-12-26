@@ -49,19 +49,19 @@ async function shrink(pictures, look) {
   const browser = await playwright().chromium.launch();
   try {
     const sheet = await browser.newPage();
-    for (const { file } of pictures.filter((p) => !twins.has(p.file)))
-      address.set(
-        file,
-        await sheet.evaluate(async (png) => {
-          const image = Object.assign(new Image(), { src: `data:image/png;base64,${png}` });
-          await image.decode();
-          const scale = Math.min(1, 960 / image.width);
-          const canvas = Object.assign(document.createElement('canvas'), { width: image.width * scale, height: image.height * scale });
-          const pen = Object.assign(canvas.getContext('2d'), { imageSmoothingQuality: 'high' });
-          pen.drawImage(image, 0, 0, canvas.width, canvas.height);
-          return canvas.toDataURL('image/webp', 0.7);
-        }, readFileSync(join(look, file), 'base64')),
-      );
+    for (const { file, same } of pictures.filter((p) => !twins.has(p.file))) {
+      const data = await sheet.evaluate(async (png) => {
+        const image = Object.assign(new Image(), { src: `data:image/png;base64,${png}` });
+        await image.decode();
+        const scale = Math.min(1, 960 / image.width);
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.width * scale, height: image.height * scale });
+        const pen = Object.assign(canvas.getContext('2d'), { imageSmoothingQuality: 'high' });
+        pen.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/webp', 0.7);
+      }, readFileSync(join(look, file), 'base64'));
+      address.set(file, data);
+      if (same) address.set(file.replace(/^after/, 'before'), data);
+    }
     return address;
   } finally {
     await browser.close();
