@@ -17,6 +17,7 @@ unset CLAUDE_CODE_EFFORT_LEVEL
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
 export CLAUDE_CODE_SUBAGENT_EFFORT=high
 unset MAKEFLAGS MFLAGS MAKELEVEL
+export PG_DB="tyre_${keys[0]#TYRE-}"
 lead=(--model opus --effort high)
 deny=(--disallowedTools 'Bash(az:*)' 'Bash(terraform:*)')
 MSYS2_ARG_CONV_EXCL='/pipeline ' exec claude "${deny[@]}" "${lead[@]}" "/pipeline $1"

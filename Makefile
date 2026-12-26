@@ -56,6 +56,11 @@ PSQL_APP   ?= docker exec -i $(PG_CONTAINER) psql -U app_login -d $(PG_DB)
 MIGRATE ?= MSYS_NO_PATHCONV=1 docker compose run --rm $(CHECK_LABEL) migrate \
              -path=/migrations \
              -database "postgres://postgres:postgres@postgres:5432/$(PG_DB)?sslmode=disable"
+
+PSQL_SERVER = docker exec -i $(PG_CONTAINER) psql -U postgres
+ROLE_LOCK = bash scripts/role-lock.sh $(PG_CONTAINER) env
+else
+PSQL_SERVER = psql -h localhost -p $(PG_PORT) -U postgres
 endif
 
 # python3 on stock Windows is a Microsoft Store stub, so it is run, not just
@@ -94,12 +99,19 @@ db-seeds-check: ## Assert every seed generator is deterministic (mirrors the CI-
 	diff "$$tmp_a" "$$tmp_b" && echo "seed generation is deterministic"
 
 .PHONY: db-reset
-db-reset: db-up db-seeds ## Drop everything, re-run all migrations, load seeds
+db-reset: db-up db-seeds ## Drop everything, re-run all migrations, load seeds; PG_DB=name does it to a database of that name
+ifeq ($(CLOUD_SWITCH),)
+	PSQL="$(PSQL_SERVER)" bash scripts/database.sh create "$(PG_DB)"
+endif
 	echo "DROP SCHEMA IF EXISTS app CASCADE; DROP TABLE IF EXISTS public.schema_migrations;" | $(PSQL_SUPER) -v ON_ERROR_STOP=1 -q
-	$(MIGRATE) up
+	$(ROLE_LOCK) $(MIGRATE) up
 	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -q < db/seeds/002_seed_configurations.sql
 	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -q < db/seeds/003_seed_fixture.sql
 	@echo "migrations and seeds applied"
+
+.PHONY: db-drop
+db-drop: ## Drop the database that PG_DB names, if db-reset made it; never tyre
+	PSQL="$(PSQL_SERVER)" bash scripts/database.sh drop "$(PG_DB)"
 
 .PHONY: db-volume
 db-volume: db-up ## Load the Sandbox Fleet volume tenant; db-reset puts the pinned state back
@@ -131,11 +143,9 @@ db-migration: ## Write what changed in db/routines into a new migration: make db
 	@set -f; PSQL="$(PSQL_SUPER)" node scripts/routines.mjs migration "$$N" $$F
 
 ifeq ($(CLOUD_SWITCH),)
-PROVISION_PSQL = docker exec -i $(PG_CONTAINER) psql -U postgres
 PROVISION_MIGRATE = docker compose run --rm $(CHECK_LABEL) migrate -path=/migrations
 PROVISION_HOSTPORT = postgres:5432
 else
-PROVISION_PSQL = psql -h localhost -p $(PG_PORT) -U postgres
 PROVISION_MIGRATE = $(firstword $(MIGRATE)) -path=db/migrations
 PROVISION_HOSTPORT = localhost:$(PG_PORT)
 endif
@@ -145,7 +155,7 @@ db-provision-test: db-up ## Test provisioning, activation and the demonstration 
 ifneq ($(CLOUD_SWITCH),)
 	@bash scripts/cloud-preflight.sh migrate
 endif
-	PSQL="$(PROVISION_PSQL)" \
+	PG_DB="$(PG_DB)" PSQL="$(PSQL_SERVER)" ROLE_LOCK="$(ROLE_LOCK)" \
 	MIGRATE="$(PROVISION_MIGRATE)" \
 	PG_HOSTPORT=$(PROVISION_HOSTPORT) PYTHON="$(PYTHON)" bash scripts/provision-tenant.test.sh
 
@@ -213,10 +223,11 @@ record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenan
 GO_IMAGE ?= golang:1.27-alpine@sha256:d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb
 GO_RUN   = $(DOCKER_RUN) \
   -v "$(CURDIR)/api:/app" -w /app -v tyre-gomodcache:/go/pkg/mod -v tyre-gocache:/root/.cache
+API_DATABASE_URL = postgres://app_login:dev@tyre-pg:5432/$(PG_DB)?sslmode=disable
 GO_DOCKER = $(GO_RUN) --network tyreplatform_default \
-  -e TEST_DATABASE_URL="postgres://app_login:dev@tyre-pg:5432/tyre?sslmode=disable" \
-  -e TEST_ADMIN_DATABASE_URL="postgres://postgres:postgres@tyre-pg:5432/tyre?sslmode=disable" \
-  -e TEST_JOB_DATABASE_URL="postgres://app_job:dev@tyre-pg:5432/tyre?sslmode=disable" \
+  -e TEST_DATABASE_URL="$(API_DATABASE_URL)" \
+  -e TEST_ADMIN_DATABASE_URL="postgres://postgres:postgres@tyre-pg:5432/$(PG_DB)?sslmode=disable" \
+  -e TEST_JOB_DATABASE_URL="postgres://app_job:dev@tyre-pg:5432/$(PG_DB)?sslmode=disable" \
   $(GO_IMAGE)
 
 ifeq ($(CLOUD_SWITCH),)
@@ -229,7 +240,7 @@ endif
 
 .PHONY: api-test
 api-test: $(CLOUD_API_PRE) ## Run the Go tests; the integration tests need db-up
-	echo "ALTER ROLE app_login PASSWORD 'dev'; ALTER ROLE app_job PASSWORD 'dev';" | $(PSQL_SUPER) -q
+	echo "ALTER ROLE app_login PASSWORD 'dev'; ALTER ROLE app_job PASSWORD 'dev';" | $(ROLE_LOCK) $(PSQL_SUPER) -q
 ifeq ($(CLOUD_SWITCH),)
 	$(GO_DOCKER) go test -count=1 -tags devheader ./...
 else
@@ -238,8 +249,8 @@ endif
 
 .PHONY: api-run
 api-run: ## Run the API locally on :8080 (needs db-up and a .env file)
-	echo "ALTER ROLE app_login PASSWORD 'dev';" | $(PSQL_SUPER) -q
-	$(GO_RUN) --network tyreplatform_default --env-file .env -p 8080:8080 \
+	echo "ALTER ROLE app_login PASSWORD 'dev';" | $(ROLE_LOCK) $(PSQL_SUPER) -q
+	$(GO_RUN) --network tyreplatform_default --env-file .env -e DATABASE_URL="$(API_DATABASE_URL)" -p 8080:8080 \
 	  $(GO_IMAGE) go run -tags devheader ./cmd/api
 
 .PHONY: api-release-check
@@ -342,6 +353,11 @@ web-bundle: ## Check the driver's first download: its size budget, its sign-in c
 e2e: ## Browser smoke tests (reseeds first; needs `make api-run` running)
 	@curl -s -o /dev/null http://localhost:8080/api/me \
 	  || { echo "API not reachable on :8080. Run 'make api-run' first"; exit 1; }
+ifeq ($(CLOUD_SWITCH),)
+	@api=$$(docker ps -q --filter publish=8080); \
+	docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $$api 2>/dev/null | grep -qxF 'DATABASE_URL=$(API_DATABASE_URL)' \
+	  || { echo "The API on :8080 does not use the database $(PG_DB), which this resets. Run 'make api-run' with the same PG_DB"; exit 1; }
+endif
 	$(MAKE) db-reset
 	cd web && npx playwright install chromium webkit && npm run e2e
 
@@ -356,6 +372,14 @@ pipeline: hooks-install ## One job from triage to a reviewed PR: make pipeline T
 .PHONY: pipeline-launch-test
 pipeline-launch-test: ## Test the pipeline launcher, with a stub claude
 	bash scripts/pipeline.test.sh
+
+.PHONY: run-database-test
+run-database-test: ## Test that PG_DB names the database everywhere, and the lock on roles, in a Postgres of its own
+ifeq ($(CLOUD_SWITCH),)
+	bash scripts/run-database.test.sh
+else
+	@echo "$(call cloud_skip,run-database-test,it starts Postgres from a Docker image,Infrastructure and workflows,Script and hook cases)"
+endif
 
 .PHONY: pipeline-review-test
 pipeline-review-test: ## Test the review script, with a stub claude
@@ -472,7 +496,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 # starts programs no faster past six at a time.
 TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test deploy-migrate-test deploy-guard-test ci-changes-test \
-  migrate-failure-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
+  migrate-failure-test run-database-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
 
 .PHONY: tools-test
 tools-test: ## Run the tests of our own scripts, hooks and workflows, side by side

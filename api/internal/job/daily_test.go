@@ -269,7 +269,8 @@ func TestTwoRunsAtOnceIssueOneTaskPerUnit(t *testing.T) {
 	require.Eventually(t, func() bool {
 		var waiting int
 		if err := admin.QueryRow(ctx,
-			`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = $1::int8::oid AND NOT granted`,
+			`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = $1::int8::oid AND NOT granted
+			    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
 			int64(lockClass)).Scan(&waiting); err != nil {
 			return false
 		}

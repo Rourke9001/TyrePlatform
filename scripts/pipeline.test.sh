@@ -13,7 +13,7 @@ printf '%s\n' "$#" "$@" "${CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS:-unset}" \
   "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE-unset}" "${CLAUDE_CODE_EFFORT_LEVEL-unset}" \
   "${CLAUDE_CODE_DISABLE_ADVISOR_TOOL-unset}" "${CLAUDE_CODE_SUBAGENT_EFFORT-unset}" \
   "${MAKEFLAGS-unset}" "${MFLAGS-unset}" "${MAKELEVEL-unset}" \
-  "${CLAUDE_CODE_AUTO_COMPACT_WINDOW-unset}" >"$STUB_DIR/called"
+  "${CLAUDE_CODE_AUTO_COMPACT_WINDOW-unset}" "${PG_DB-unset}" >"$STUB_DIR/called"
 EOF
 chmod +x "$work/bin/claude"
 
@@ -25,7 +25,7 @@ unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS MSYS2_ARG_CONV_EXCL CLAUDE_CODE_AUTO_
 export CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low \
   CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0 CLAUDE_CODE_SUBAGENT_EFFORT=low
-export MAKEFLAGS='s -- T=TYRE-1' MFLAGS=-s MAKELEVEL=1
+export MAKEFLAGS='s -- T=TYRE-1' MFLAGS=-s MAKELEVEL=1 PG_DB=tyre
 fails=0
 
 refused() {
@@ -57,11 +57,14 @@ refused "a leading space" " TYRE-12"
 refused "a comma list" "TYRE-12,TYRE-13"
 refused "a leading zero" "TYRE-012"
 
-shape() { printf '%s\n' 8 --disallowedTools 'Bash(az:*)' 'Bash(terraform:*)' --model opus --effort high "/pipeline $1" unset '/pipeline ' opus unset unset 1 high unset unset unset unset; }
+shape() {
+  local first=${1%% *}
+  printf '%s\n' 8 --disallowedTools 'Bash(az:*)' 'Bash(terraform:*)' --model opus --effort high "/pipeline $1" unset '/pipeline ' opus unset unset 1 high unset unset unset unset "tyre_${first#TYRE-}"
+}
 want=$(shape TYRE-412)
 rm -f "$work/called"
 if bash "$launcher" TYRE-412 && [ "$(cat "$work/called")" = "$want" ]; then
-  echo "PASS: launches /pipeline TYRE-412 with the models, the flag and the path exclusion"
+  echo "PASS: launches /pipeline TYRE-412 with the models, the flag, the path exclusion and a database of its own"
 else
   echo "FAIL: launch shape was: $(cat "$work/called" 2>/dev/null || echo 'claude not called')"
   fails=$((fails + 1))

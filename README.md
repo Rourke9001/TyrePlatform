@@ -15,6 +15,9 @@ make db-test      # the verification suite: start here
 `make db-test` should end with `ALL CHECKS PASSED`. `CLAUDE.md` says which figures it pins.
 `make db-test-privileged` runs the checks that need the database's admin to stage them.
 
+Every `make` target uses the database that `PG_DB` names, `tyre` by default. With
+`export PG_DB=another`, `make db-reset` makes it and `make db-drop` removes it.
+
 ## Layout
 
 ```

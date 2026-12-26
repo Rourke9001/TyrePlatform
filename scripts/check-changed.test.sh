@@ -68,7 +68,7 @@ repo="$work/repo"
 git init -q -b develop "$repo"
 cd "$repo" || exit 1
 mkdir -p docs db api web .claude scripts infra .github
-for f in docs/a.md README.md db/a.sql api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/routines.mjs scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
+for f in docs/a.md README.md db/a.sql api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/routines.mjs scripts/database.sh scripts/role-lock.sh scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
   echo one >"$f"
 done
 git add -A && git commit -q -m base
@@ -143,6 +143,15 @@ for f in scripts/provision-tenant.test.sh scripts/routines.mjs; do
   check "$f runs the database suites" 0 "$lint
 db-reset
 $db
+tools-test"
+done
+
+for f in scripts/database.sh scripts/role-lock.sh; do
+  echo two >>"$f"
+  check "$f runs the database suites and the Go tests" 0 "$lint
+db-reset
+$db
+api-test
 tools-test"
 done
 

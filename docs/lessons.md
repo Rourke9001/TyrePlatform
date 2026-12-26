@@ -66,15 +66,14 @@ must win more specific. There is no `@layer` yet.
 After a refetch, wait with `findBy` for something worked out from the new
 result: query-core notifies observers on `setTimeout(0)`.
 
-## 2026-10-02 - Agents in one checkout share its index and its database
+## 2026-10-02 - Agents in one checkout share its index
 
 - Before each commit, check the branch and that the staged files are exactly
   the task's.
 - Give each parallel agent its own scratch folder, and gate on its report's
   last line, never on the file existing.
-- A worktree's gate loads its branch's schema into the shared `tyre-pg`: run
-  it with `COMPOSE_PROJECT_NAME=tyreplatform`, and reset before the next
-  checkout uses the database.
+- Run a worktree's gates with `COMPOSE_PROJECT_NAME=tyreplatform` and a
+  `PG_DB` of its own, from `make db-reset` on, and end with `make db-drop`.
 
 ## 2026-09-29 - `npm ci` beside a running dev server leaves `node_modules` short (TYRE-143, TYRE-180)
 
