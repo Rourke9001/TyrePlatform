@@ -24,8 +24,8 @@ for other in ${STUB_MEET:-}; do
   [ -e "$STUB_DIR/begun.$other" ] || { echo "$1 never met $other"; exit 1; }
 done
 if [ -n "${STUB_HANG:-}" ]; then
-  echo $$ >>"$STUB_DIR/pids"
   echo "$CHECK_RUN" >"$STUB_DIR/check-run"
+  echo $$ >>"$STUB_DIR/pids"
   exec sleep 300
 fi
 echo "$1 ends" | tee -a "$STUB_DIR/spans"

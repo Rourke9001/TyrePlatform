@@ -14,6 +14,12 @@ title (`rg --hidden`) at where the rule now lives.
 With no down file, `migrate goto` to a lower number (v4.20.1) exits 0 and
 records it, and the schema stays as it was. Never run `down` or a lower `goto`.
 
+## 2026-12-10 - A database suite that hangs on some runs can be a plan chosen on half-refreshed statistics (TYRE-503)
+
+The sign is a backend on CPU that waits on no lock. Do not re-run the job or raise its
+limit. Keep the database that hung, and reproduce it on copies of it with
+`autovacuum_naptime` at 1 to 5 seconds. Never `ANALYZE` between two tries.
+
 ## 2026-11-14 - A credential's rights are probed where they apply (TYRE-473)
 
 Probe a cloud session's rights from inside a cloud session, never from this
