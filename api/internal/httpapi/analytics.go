@@ -147,7 +147,10 @@ func irregularWear(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		includeSpares := boolParam(q, "includeSpares")
+		includeSpares, err := boolParam(q, "includeSpares")
+		if refuseInvalid(w, r, err) {
+			return
+		}
 		var body struct {
 			Scope        scopeJSON           `json:"scope"`
 			JudgedAt     string              `json:"judgedAt"`
@@ -324,7 +327,10 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		includeSpares := boolParam(q, "includeSpares")
+		includeSpares, err := boolParam(q, "includeSpares")
+		if refuseInvalid(w, r, err) {
+			return
+		}
 		var body struct {
 			Scope    scopeJSON `json:"scope"`
 			JudgedAt string    `json:"judgedAt"`

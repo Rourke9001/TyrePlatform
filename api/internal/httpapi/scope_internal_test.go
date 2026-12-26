@@ -11,11 +11,21 @@ import (
 )
 
 func TestUnitScopeChoosesTheRelationByScopeNotRole(t *testing.T) {
-	controller := auth.Actor{Role: auth.RoleController}
-	technician := auth.Actor{Role: auth.RoleTechnician}
-	require.Contains(t, unitScope(controller, "e.vehicle_id"), "FROM app.vehicle sv")
-	require.Contains(t, unitScope(technician, "e.vehicle_id"), "FROM app.v_depot_vehicle sv")
-	require.Contains(t, unitScope(technician, "e.vehicle_id"), "$1::uuid IS NULL OR")
+	for _, tc := range []struct {
+		name, relation string
+		role           auth.Role
+	}{
+		{"a controller reads every unit", "FROM app.vehicle sv", auth.RoleController},
+		{"a technician reads their depots' units", "FROM app.v_depot_vehicle sv", auth.RoleTechnician},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Contains(t, unitScope(auth.Actor{Role: tc.role}, "e.vehicle_id"), tc.relation)
+		})
+	}
+}
+
+func TestUnitScopeFiltersByADepotOnlyWhenOneIsNamed(t *testing.T) {
+	require.Contains(t, unitScope(auth.Actor{Role: auth.RoleTechnician}, "e.vehicle_id"), "$1::uuid IS NULL OR")
 }
 
 func TestAggregateScopeReadsTenantRowOrOwnDepotRows(t *testing.T) {
@@ -42,7 +52,7 @@ func TestScopeForLabelsWhatWasSummed(t *testing.T) {
 }
 
 func TestQueryParamsRefuseWhatTheyCannotBind(t *testing.T) {
-	q := url.Values{"from": {"2026-08-01"}, "bad": {"01/08/2026"}, "n": {"7"}, "zero": {"0"}, "level": {"DEPOT"}, "flag": {"true"},
+	q := url.Values{"from": {"2026-08-01"}, "bad": {"01/08/2026"}, "n": {"7"}, "zero": {"0"}, "level": {"DEPOT"},
 		"max": {"2147483647"}, "past": {"2147483648"}, "huge": {"99999999999999999999"}, "below": {"-99999999999999999999"}}
 	from, err := dateParam(q, "from")
 	require.NoError(t, err)
@@ -74,8 +84,33 @@ func TestQueryParamsRefuseWhatTheyCannotBind(t *testing.T) {
 	_, err = oneOfParam(q, "level", "TENANT")
 	require.EqualError(t, err, "level must be one of TENANT")
 
-	require.True(t, boolParam(q, "flag"))
-	require.False(t, boolParam(q, "missing"))
+}
+
+func TestBoolParamReadsTrueFalseAndAbsentOnly(t *testing.T) {
+	for _, tc := range []struct {
+		query   string
+		want    bool
+		refused bool
+	}{
+		{"includeSpares=true", true, false},
+		{"includeSpares=false", false, false},
+		{"includeSpares=", false, false},
+		{"", false, false},
+		{"includeSpares=1", false, true},
+		{"includeSpares=yes", false, true},
+	} {
+		t.Run("?"+tc.query, func(t *testing.T) {
+			q, err := url.ParseQuery(tc.query)
+			require.NoError(t, err)
+			got, err := boolParam(q, "includeSpares")
+			if tc.refused {
+				require.EqualError(t, err, "includeSpares must be one of true, false")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestDepotRowsScopeListsOnlyReachableDepots(t *testing.T) {

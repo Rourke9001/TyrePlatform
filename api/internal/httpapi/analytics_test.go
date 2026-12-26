@@ -560,3 +560,26 @@ func TestSparesShowATechnicianOnlyTheirDepotsSpare(t *testing.T) {
 		"the control: the fleet holds both spares")
 	require.Equal(t, []string{"SPARE-A-" + suffix}, codes(technician))
 }
+
+func TestAFlagThatIsNeitherTrueNorFalseIsRefused(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "flags")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	for _, tc := range []struct{ path, flag string }{
+		{"/api/analytics/irregular-wear", "includeSpares"},
+		{"/api/analytics/removal-forecast", "includeSpares"},
+		{"/api/tyres", "awaitingCost"},
+		{"/api/tyres", "codesToMark"},
+	} {
+		t.Run(tc.path+" "+tc.flag, func(t *testing.T) {
+			rec := get(t, h, tc.path+"?"+tc.flag+"=1", tenantID.String(), controller.String())
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			require.Equal(t, refusalBody{Code: "invalid_submission", Message: tc.flag + " must be one of true, false"},
+				decodeRefusal(t, rec.Body.Bytes()))
+			rec = get(t, h, tc.path+"?"+tc.flag+"=false", tenantID.String(), controller.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		})
+	}
+}

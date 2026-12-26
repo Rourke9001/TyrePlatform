@@ -61,6 +61,7 @@ func oneOfParam(q url.Values, name string, allowed ...string) (*string, error) {
 	return nil, invalid(name, "must be one of "+strings.Join(allowed, ", "))
 }
 
-func boolParam(q url.Values, name string) bool {
-	return q.Get(name) == "true"
+func boolParam(q url.Values, name string) (bool, error) {
+	raw, err := oneOfParam(q, name, "true", "false")
+	return raw != nil && *raw == "true", err
 }

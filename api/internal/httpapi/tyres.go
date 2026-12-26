@@ -99,8 +99,14 @@ func listTyres(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		q := r.URL.Query()
 		code, on := q.Get("code"), q.Get("on")
-		awaitingOnly := q.Get("awaitingCost") == "true"
-		codesOnly := q.Get("codesToMark") == "true"
+		awaitingOnly, err := boolParam(q, "awaitingCost")
+		if refuseInvalid(w, r, err) {
+			return
+		}
+		codesOnly, err := boolParam(q, "codesToMark")
+		if refuseInvalid(w, r, err) {
+			return
+		}
 		if (code == "") != (on == "") {
 			writeError(ctx, w, http.StatusBadRequest, codeBadRequest,
 				"a code lookup names both code and on")
