@@ -22,7 +22,6 @@ const unit = {
   unitKind: "HORSE",
   lastOdometerKm: null,
   lastOdometerAt: null,
-  averageDailyKm: null,
   combination: null,
   positions: [],
   config: { treadGranularityMm: 1 },

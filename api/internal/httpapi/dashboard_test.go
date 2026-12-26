@@ -271,6 +271,19 @@ func TestDashboardTechnicianNamingAnotherDepotReadsNothing(t *testing.T) {
 	require.Equal(t, int64(1), own.Units.Total, "the control: the technician reads their own depot")
 }
 
+func TestTheEstateOfADepotWithNoTyreIsATotalOfZero(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "dashboard-empty-depot")
+	empty, _ := plantDepotOfType(t, ctx, admin, f.Tenant, "DEPOT")
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	d := readDashboard(t, h, "/api/dashboard?depot="+empty.String(), f.Tenant.String(), controller.String())
+	require.Equal(t, "ALL", d.Estate.LocationClass)
+	require.Equal(t, int64(0), d.Estate.TyreCount)
+}
+
 func TestDashboardCountsReportedDifferences(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

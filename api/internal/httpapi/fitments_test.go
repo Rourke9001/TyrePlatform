@@ -812,6 +812,34 @@ func TestRotateNormalisesTheLoneOdometer(t *testing.T) {
 	}
 }
 
+func TestARotationThatNamesNoOdometerStillMovesTheTyres(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantUnitFixture(t, ctx, admin, "rotate-no-odometer")
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	suffix := uuid.NewString()[:8]
+	leftTyre := plantTyre(t, ctx, admin, f.Tenant, "NOODO-L-"+suffix, nil)
+	rightTyre := plantTyre(t, ctx, admin, f.Tenant, "NOODO-R-"+suffix, nil)
+
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	unitPath := "/api/vehicles/" + f.Trailer.String()
+	require.Equal(t, http.StatusCreated, post(t, h, unitPath+"/fitments", f.Tenant.String(), controller.String(),
+		fitBody(leftTyre, f.LeftPos, "9.0", nil)).Code)
+	require.Equal(t, http.StatusCreated, post(t, h, unitPath+"/fitments", f.Tenant.String(), controller.String(),
+		fitBody(rightTyre, f.RightPos, "8.0", nil)).Code)
+
+	rec := post(t, h, unitPath+"/rotations", f.Tenant.String(), controller.String(),
+		fmt.Sprintf(`{"moves":[{"tyreId":%q,"toPositionId":%q,"treadMm":"8.5"},
+		                       {"tyreId":%q,"toPositionId":%q,"treadMm":"7.5"}]}`,
+			leftTyre, f.RightPos, rightTyre, f.LeftPos))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	left := fitmentAt(t, h, f.Trailer.String(), f.Tenant.String(), controller.String(), "1L")
+	require.NotNil(t, left.Fitment)
+	require.Equal(t, rightTyre.String(), left.Fitment.TyreID)
+	require.Nil(t, left.Fitment.FittedOdometer)
+}
+
 func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

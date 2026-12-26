@@ -170,9 +170,6 @@ func uuidField(field, raw string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// Use this to validate, never for its value. With repeated keys, Go matches
-// names in any case and Postgres only the exact name, so the two can read
-// different ids.
 type castableUUID uuid.UUID
 
 func (id *castableUUID) UnmarshalText(text []byte) error {

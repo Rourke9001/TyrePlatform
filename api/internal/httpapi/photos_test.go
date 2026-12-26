@@ -788,7 +788,7 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 			}
 		}
 		require.NoError(t, tx.Commit(ctx))
-		httpapi.EvaluateAfter(ctx, s, f.Tenant)
+		httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant)
 		return insp
 	}
 	between := sheet(2*time.Hour, false)

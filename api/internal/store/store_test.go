@@ -233,7 +233,7 @@ func TestInActorTxResolvesASubjectToItsUser(t *testing.T) {
 
 	var got auth.Actor
 	var boundActor string
-	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, Subject: subject},
+	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject},
 		func(tx pgx.Tx, actor auth.Actor) error {
 			got = actor
 			return tx.QueryRow(ctx, `SELECT current_setting('app.actor_id', true)`).Scan(&boundActor)
@@ -250,9 +250,9 @@ func TestInActorTxRefusesASubjectClaimedForAnotherTenant(t *testing.T) {
 	userInB := plantUser(t, ctx, admin, b.id, auth.RoleDriver, true)
 	subject := linkSubject(t, ctx, admin, userInB)
 
-	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: b.id, Subject: subject},
+	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: b.id, EntraObjectID: subject},
 		func(pgx.Tx, auth.Actor) error { return nil }))
-	err := s.InActorTx(ctx, store.ActorKey{TenantID: a.id, Subject: subject},
+	err := s.InActorTx(ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject},
 		func(pgx.Tx, auth.Actor) error {
 			t.Fatal("fn must not run for a subject claimed for another tenant")
 			return nil
@@ -266,7 +266,7 @@ func TestInActorTxRefusesAKeyWithBothOrNeitherIdentity(t *testing.T) {
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
 
 	for name, key := range map[string]store.ActorKey{
-		"both":    {TenantID: a.id, UserID: userID, Subject: uuid.New()},
+		"both":    {TenantID: a.id, UserID: userID, EntraObjectID: uuid.New()},
 		"neither": {TenantID: a.id},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -294,7 +294,7 @@ func TestInActorTxSessionIDDoesNotLeakIntoTheNextTransaction(t *testing.T) {
 		return tx.QueryRow(ctx, `SELECT nullif(current_setting('app.session_id', true), '')`).Scan(&bound)
 	}
 	session := "sid:" + uuid.NewString()
-	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, Subject: subject, SessionID: session}, readSession))
+	require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject, SessionID: session}, readSession))
 	require.NotNil(t, bound)
 	require.Equal(t, session, *bound)
 
@@ -524,7 +524,7 @@ func TestASessionStartIsWrittenOncePerSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	require.NoError(t, s.InActorTx(ctx, key, noop))
 	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID), "the first request records the start")
@@ -543,7 +543,7 @@ func TestASecondReplicaDoesNotDuplicateASessionStart(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(replica.Close)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	require.NoError(t, s.InActorTx(ctx, key, noop))
 	require.NoError(t, replica.InActorTx(ctx, key, noop))
@@ -562,7 +562,7 @@ func TestARolledBackRequestNeitherRecordsNorRemembersItsSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	err := s.InActorTx(ctx, key, func(pgx.Tx, auth.Actor) error { return errors.New("handler refused") })
 	require.Error(t, err)
@@ -600,7 +600,7 @@ func TestInActorSnapshotRecordsASessionStartOnce(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	require.NoError(t, s.InActorSnapshot(ctx, key, noop))
 	require.NoError(t, s.InActorSnapshot(ctx, key, noop))
@@ -611,7 +611,7 @@ func TestInActorSnapshotSurvivesAnotherRequestRecordingTheSameSession(t *testing
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
-	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+	key := store.ActorKey{TenantID: a.id, EntraObjectID: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
 
 	snapshot := make(chan error, 1)
 	require.NoError(t, s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
@@ -656,7 +656,7 @@ func TestInActorTxMarksAFaultInItsOwnSteps(t *testing.T) {
 		key  store.ActorKey
 	}{
 		{"beginning the transaction", cancelled, store.ActorKey{TenantID: a.id, UserID: userID}},
-		{"binding the context", ctx, store.ActorKey{TenantID: a.id, Subject: subject, SessionID: "sid:nul\x00byte"}},
+		{"binding the context", ctx, store.ActorKey{TenantID: a.id, EntraObjectID: subject, SessionID: "sid:nul\x00byte"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

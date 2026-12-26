@@ -78,7 +78,6 @@ describe("setting a rig", () => {
         vehicle({ id: "u2", fleetNumber: "TRAILER-2", unitKind: "TRAILER", status: "ACTIVE" }),
         vehicle({ id: "u5", fleetNumber: "LINK-5", unitKind: "TRAILER", status: "ACTIVE" }),
         vehicle({ id: "u3", fleetNumber: "DISPOSED-3", unitKind: "TRAILER", status: "DISPOSED" }),
-        vehicle({ id: "u4", fleetNumber: "DRIVER-4", unitKind: null, status: "ACTIVE" }),
         vehicle({ id: "u6", fleetNumber: "PARKED-6", unitKind: "TRAILER", status: "PARKED" }),
         vehicle({ id: "u7", fleetNumber: "WORKSHOP-7", unitKind: "HORSE", status: "WORKSHOP" }),
       ],
@@ -93,7 +92,6 @@ describe("setting a rig", () => {
     expect(motiveOptions).toContain("HORSE-1");
     expect(motiveOptions).not.toContain("HORSE-9");
     expect(motiveOptions).not.toContain("TRAILER-2");
-    expect(motiveOptions).not.toContain("DRIVER-4");
     expect(motiveOptions).toContain("WORKSHOP-7");
 
     const trailer = screen.getByLabelText(/^trailer$/i);

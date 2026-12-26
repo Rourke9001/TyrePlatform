@@ -9,14 +9,15 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"tyreplatform/api/internal/store"
 )
 
 type Identity struct {
-	TenantID  uuid.UUID
-	UserID    uuid.UUID
-	Subject   uuid.UUID
-	SessionID string
-	Source    netip.Addr
+	TenantID      uuid.UUID
+	UserID        uuid.UUID
+	EntraObjectID uuid.UUID
+	SessionID     string
 }
 
 type ActorResolver interface {
@@ -33,7 +34,7 @@ type logAttrs interface{ LogAttrs() []any }
 
 type logLevel interface{ LogLevel() slog.Level }
 
-type identityKey struct{}
+type actorCtxKey struct{}
 
 type clientKey struct{}
 
@@ -62,9 +63,14 @@ func requireActor(resolver ActorResolver, trustedProxyHops int) func(http.Handle
 			}
 			id, err := resolver.Identify(ctx, r)
 			if err == nil {
-				id.Source = sourceAddr(client)
 				noteTenant(ctx, id.TenantID)
-				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, identityKey{}, id)))
+				next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, actorCtxKey{}, store.ActorKey{
+					TenantID:      id.TenantID,
+					UserID:        id.UserID,
+					EntraObjectID: id.EntraObjectID,
+					SessionID:     id.SessionID,
+					Source:        sourceAddr(client),
+				})))
 				return
 			}
 			attrs := []any{"client", client}
@@ -101,18 +107,18 @@ func requireActor(resolver ActorResolver, trustedProxyHops int) func(http.Handle
 	}
 }
 
-func identityFrom(ctx context.Context) (Identity, bool) {
-	id, ok := ctx.Value(identityKey{}).(Identity)
-	return id, ok
+func actorKeyFrom(ctx context.Context) (store.ActorKey, bool) {
+	key, ok := ctx.Value(actorCtxKey{}).(store.ActorKey)
+	return key, ok
 }
 
-func actorAttrs(ctx context.Context, id Identity) []any {
-	attrs := []any{"client", clientFrom(ctx), "tenant", id.TenantID}
-	if id.Subject != uuid.Nil {
-		attrs = append(attrs, "subject", id.Subject)
+func actorAttrs(ctx context.Context, key store.ActorKey) []any {
+	attrs := []any{"client", clientFrom(ctx), "tenant", key.TenantID}
+	if key.EntraObjectID != uuid.Nil {
+		attrs = append(attrs, "subject", key.EntraObjectID)
 	}
-	if id.UserID != uuid.Nil {
-		attrs = append(attrs, "user", id.UserID)
+	if key.UserID != uuid.Nil {
+		attrs = append(attrs, "user", key.UserID)
 	}
-	return append(attrs, "session", id.SessionID)
+	return append(attrs, "session", key.SessionID)
 }

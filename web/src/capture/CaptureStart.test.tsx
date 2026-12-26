@@ -20,7 +20,6 @@ const motive: CaptureContext = {
   odometerBaseAgeDays: 8,
   odometerCeilingKm: 424980,
   odometerProjectedKm: 416180,
-  averageDailyKm: null,
   combination: null,
   positions: [],
   config: {

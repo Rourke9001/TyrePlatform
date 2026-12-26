@@ -369,7 +369,7 @@ func TestWriteActorTxErrorAnswersASetupFaultWith500(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			writeActorTxError(context.Background(), rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
+			writeActorTxError(context.Background(), rec, store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
 			require.Equal(t, tc.status, rec.Code, rec.Body.String())
 			require.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
 		})
@@ -412,7 +412,7 @@ func TestWriteActorTxErrorNamesA500ByItsFailureNotItsText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := captureLog(t)
 			rec := httptest.NewRecorder()
-			writeActorTxError(ctx, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
+			writeActorTxError(ctx, rec, store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
 			require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
 			require.Contains(t, rec.Body.String(), `"code":"internal"`)
 
@@ -458,7 +458,7 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := captureLog(t)
 			rec := httptest.NewRecorder()
-			writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
+			writeActorTxError(gone, rec, store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
 			require.Equal(t, statusClientClosedRequest, rec.Code, rec.Body.String())
 			require.Contains(t, rec.Body.String(), `"code":"client_closed_request"`)
 			require.Equal(t, slog.LevelInfo, requestLevel(rec.Code))
@@ -487,7 +487,7 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 		defer stop()
 		buf := captureLog(t)
 		rec := httptest.NewRecorder()
-		writeActorTxError(late, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
+		writeActorTxError(late, rec, store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()},
 			fmt.Errorf("listing units: %w", context.DeadlineExceeded))
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 		require.Contains(t, buf.String(), `"level":"ERROR"`)
@@ -495,7 +495,7 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 	t.Run("a cancel on a live request still alerts", func(t *testing.T) {
 		buf := captureLog(t)
 		rec := httptest.NewRecorder()
-		writeActorTxError(base, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
+		writeActorTxError(base, rec, store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()},
 			&store.ActorSetupError{Err: context.Canceled})
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 		require.Contains(t, buf.String(), `"level":"ERROR"`)
@@ -503,7 +503,7 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 	t.Run("a refusal keeps its status", func(t *testing.T) {
 		captureLog(t)
 		rec := httptest.NewRecorder()
-		writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
+		writeActorTxError(gone, rec, store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()},
 			&pgconn.PgError{Code: "23505", ConstraintName: "vehicle_tenant_id_fleet_number_key"})
 		require.Equal(t, http.StatusConflict, rec.Code)
 	})
@@ -526,7 +526,7 @@ func TestWriteActorTxErrorAlertsOnAFaultTheClientsLeavingDidNotCause(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			buf := captureLog(t)
 			rec := httptest.NewRecorder()
-			writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
+			writeActorTxError(gone, rec, store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
 			require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
 			lines := decodeLines(t, buf.String())
 			require.Len(t, lines, 1, buf.String())
@@ -542,7 +542,7 @@ func TestWriteActorTxErrorLogsADeadlock(t *testing.T) {
 	cycle := "Process 11 waits for ShareLock on transaction 22; blocked by process 33."
 	err := fmt.Errorf("applying composition report: %w",
 		&pgconn.PgError{Code: "40P01", Message: "deadlock detected", Detail: cycle})
-	writeActorTxError(context.Background(), httptest.NewRecorder(), Identity{TenantID: uuid.New(), UserID: uuid.New()}, err)
+	writeActorTxError(context.Background(), httptest.NewRecorder(), store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}, err)
 	require.Contains(t, buf.String(), `"level":"WARN"`)
 	require.Contains(t, buf.String(), `"sqlstate":"40P01"`)
 	require.Contains(t, buf.String(), cycle)

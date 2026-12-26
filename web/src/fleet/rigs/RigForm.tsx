@@ -58,11 +58,7 @@ export function RigForm() {
   );
 
   const motiveOptions = (vehicles.data ?? []).filter(
-    (v) =>
-      v.unitKind !== null &&
-      v.unitKind !== "TRAILER" &&
-      !RETIRED.has(v.status) &&
-      !inOpenRig.has(v.id),
+    (v) => v.unitKind !== "TRAILER" && !RETIRED.has(v.status) && !inOpenRig.has(v.id),
   );
 
   const towedIds = new Set(towed.map((t) => t.vehicleId));

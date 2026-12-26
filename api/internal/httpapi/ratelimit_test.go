@@ -10,6 +10,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/store"
 )
 
 func TestRateLimiterAllowsUpToTheLimitThenRefuses(t *testing.T) {
@@ -35,21 +37,21 @@ func TestRateLimiterWindowTurnsOver(t *testing.T) {
 		"a new minute must not still be refusing on the previous one's overflow")
 }
 
-func submitThrough(limiter func(http.Handler) http.Handler) func(id Identity, client string) int {
+func submitThrough(limiter func(http.Handler) http.Handler) func(id store.ActorKey, client string) int {
 	h := limiter(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	return func(id Identity, client string) int {
+	return func(id store.ActorKey, client string) int {
 		req := httptest.NewRequest(http.MethodPost, "/api/inspections", nil)
 		ctx := context.WithValue(req.Context(), clientKey{}, client)
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req.WithContext(context.WithValue(ctx, identityKey{}, id)))
+		h.ServeHTTP(rec, req.WithContext(context.WithValue(ctx, actorCtxKey{}, id)))
 		return rec.Code
 	}
 }
 
-func newAccount() Identity {
-	return Identity{TenantID: uuid.New(), UserID: uuid.New()}
+func newAccount() store.ActorKey {
+	return store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}
 }
 
 func TestSubmitRateLimitCountsTheAccountAndTheAddress(t *testing.T) {
@@ -185,8 +187,8 @@ func TestSubmitRateLimitKeysAddressOnTheBoundClient(t *testing.T) {
 		hreq := httptest.NewRequest(http.MethodPost, "/api/inspections", nil)
 		hreq.RemoteAddr = remoteAddr
 		ctx := context.WithValue(hreq.Context(), clientKey{}, client)
-		id := Identity{TenantID: uuid.New(), UserID: uuid.New()}
-		hreq = hreq.WithContext(context.WithValue(ctx, identityKey{}, id))
+		id := store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}
+		hreq = hreq.WithContext(context.WithValue(ctx, actorCtxKey{}, id))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, hreq)
 		return rec.Code
@@ -205,12 +207,12 @@ func TestSubmitRateLimitMiddlewareRefusesOverLimit(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	id := Identity{TenantID: uuid.New(), UserID: uuid.New()}
+	id := store.ActorKey{TenantID: uuid.New(), UserID: uuid.New()}
 	var codes []int
 	var lastRec *httptest.ResponseRecorder
 	for i := 0; i < 4; i++ {
 		hreq := httptest.NewRequest(http.MethodPost, "/api/inspections", nil)
-		hreq = hreq.WithContext(context.WithValue(hreq.Context(), identityKey{}, id))
+		hreq = hreq.WithContext(context.WithValue(hreq.Context(), actorCtxKey{}, id))
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, hreq)
 		codes = append(codes, rec.Code)
@@ -259,16 +261,16 @@ func TestSubmitRateLimitGivesEachBearerAccountItsOwnBucket(t *testing.T) {
 	tenant, subject := uuid.New(), uuid.New()
 	tests := []struct {
 		name string
-		ids  []Identity
+		ids  []store.ActorKey
 	}{
-		{"each subject in one tenant", []Identity{
-			{TenantID: tenant, Subject: uuid.New(), SessionID: "sid:a"},
-			{TenantID: tenant, Subject: uuid.New(), SessionID: "sid:b"},
+		{"each subject in one tenant", []store.ActorKey{
+			{TenantID: tenant, EntraObjectID: uuid.New(), SessionID: "sid:a"},
+			{TenantID: tenant, EntraObjectID: uuid.New(), SessionID: "sid:b"},
 		}},
-		{"one subject in each tenant", []Identity{
-			{TenantID: uuid.New(), Subject: subject, SessionID: "sid:a"},
-			{TenantID: uuid.New(), Subject: subject, SessionID: "sid:b"},
-			{TenantID: uuid.New(), Subject: subject, SessionID: "sid:c"},
+		{"one subject in each tenant", []store.ActorKey{
+			{TenantID: uuid.New(), EntraObjectID: subject, SessionID: "sid:a"},
+			{TenantID: uuid.New(), EntraObjectID: subject, SessionID: "sid:b"},
+			{TenantID: uuid.New(), EntraObjectID: subject, SessionID: "sid:c"},
 		}},
 	}
 	for _, tt := range tests {
@@ -280,7 +282,7 @@ func TestSubmitRateLimitGivesEachBearerAccountItsOwnBucket(t *testing.T) {
 			var codes, want []int
 			for _, id := range tt.ids {
 				hreq := httptest.NewRequest(http.MethodPost, "/api/inspections", nil)
-				hreq = hreq.WithContext(context.WithValue(hreq.Context(), identityKey{}, id))
+				hreq = hreq.WithContext(context.WithValue(hreq.Context(), actorCtxKey{}, id))
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, hreq)
 				codes = append(codes, rec.Code)

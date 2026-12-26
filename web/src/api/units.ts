@@ -1,4 +1,5 @@
 import { apiGet, apiPatch, apiPost } from "./client";
+import type { UnitKind } from "./vehicles";
 
 export interface OpenFitment {
   fitmentId: string;
@@ -45,7 +46,7 @@ export interface Unit {
   description: string | null;
   bodyType: string | null;
   unitDescriptor: string | null;
-  unitKind: string | null;
+  unitKind: UnitKind;
   status: string;
   configurationId: string;
   configurationName: string;

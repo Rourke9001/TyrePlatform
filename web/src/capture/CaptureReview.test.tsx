@@ -44,7 +44,6 @@ function unit(vehicleId: string, fleetNumber: string): CaptureContext {
     unitKind: "TRAILER",
     lastOdometerKm: null,
     lastOdometerAt: null,
-    averageDailyKm: null,
     positions: [spare(vehicleId)],
     combination: null,
     config: {

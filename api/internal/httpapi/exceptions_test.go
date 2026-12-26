@@ -343,7 +343,7 @@ func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
 			require.NoError(t, err)
 		}
 		require.NoError(t, tx.Commit(ctx))
-		httpapi.EvaluateAfter(ctx, s, f.Tenant)
+		httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant)
 		return insp
 	}
 	owed := func(record uuid.UUID) []string {

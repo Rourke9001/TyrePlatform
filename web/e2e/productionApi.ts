@@ -96,7 +96,6 @@ const CAPTURE_CONTEXT: CaptureContext = {
   unitKind: "TRAILER",
   lastOdometerKm: null,
   lastOdometerAt: null,
-  averageDailyKm: null,
   positions: [position(1, "LEFT"), position(2, "RIGHT")],
   combination: null,
   config: {

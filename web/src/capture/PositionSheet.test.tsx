@@ -43,7 +43,6 @@ const ctx: CaptureContext = {
   unitKind: "HORSE",
   lastOdometerKm: null,
   lastOdometerAt: null,
-  averageDailyKm: null,
   positions: [position],
   combination: null,
   config: {

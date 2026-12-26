@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -141,12 +143,11 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 		return err
 	}
 	out.Estate.JudgedAt = "TODAY"
-	for _, row := range estate {
-		if row.LocationClass == "ALL" {
-			out.Estate.estateRowJSON = row
-			break
-		}
+	whole := slices.IndexFunc(estate, func(row estateRowJSON) bool { return row.LocationClass == "ALL" })
+	if whole < 0 {
+		return errors.New("the estate query returned no ALL row")
 	}
+	out.Estate.estateRowJSON = estate[whole]
 
 	if err := loadExceptionSummary(ctx, tx, a, depot, &out.Exceptions); err != nil {
 		return err
@@ -234,6 +235,13 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 	return nil
 }
 
+// The values of GROUPING(rule_code, severity) for the summary's three grouping sets.
+const (
+	groupingRule     = 0
+	groupingSeverity = 2
+	groupingTotal    = 3
+)
+
 func loadExceptionSummary(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, out *exceptionSummaryJSON) error {
 	out.JudgedAt = "SUBMITTED_AT"
 	out.BySeverity = map[string]int64{}
@@ -259,11 +267,11 @@ func loadExceptionSummary(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *u
 			return fmt.Errorf("scanning exception summary: %w", err)
 		}
 		switch grouping {
-		case 0:
+		case groupingRule:
 			out.ByRule = append(out.ByRule, ruleCountJSON{RuleCode: *code, RuleName: *name, Severity: *severity, Open: open, Total: total})
-		case 2:
+		case groupingSeverity:
 			out.BySeverity[*severity] = open
-		case 3:
+		case groupingTotal:
 			out.Open, out.Total, out.Urgent = open, total, urgent
 		}
 	}

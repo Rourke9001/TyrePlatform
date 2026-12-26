@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/reqlog"
+	"tyreplatform/api/internal/store"
 )
 
 type stubResolver struct {
@@ -94,12 +95,12 @@ func TestActorAttrsOmitTheIdentityFieldThatIsNil(t *testing.T) {
 	tenant, subject, user := uuid.New(), uuid.New(), uuid.New()
 	ctx := context.Background()
 
-	bearer := fmt.Sprint(actorAttrs(ctx, Identity{TenantID: tenant, Subject: subject, SessionID: "sid:a"}))
+	bearer := fmt.Sprint(actorAttrs(ctx, store.ActorKey{TenantID: tenant, EntraObjectID: subject, SessionID: "sid:a"}))
 	require.Contains(t, bearer, "subject "+subject.String())
 	require.NotContains(t, bearer, "user")
 	require.NotContains(t, bearer, uuid.Nil.String())
 
-	dev := fmt.Sprint(actorAttrs(ctx, Identity{TenantID: tenant, UserID: user}))
+	dev := fmt.Sprint(actorAttrs(ctx, store.ActorKey{TenantID: tenant, UserID: user}))
 	require.Contains(t, dev, "user "+user.String())
 	require.NotContains(t, dev, "subject")
 	require.NotContains(t, dev, uuid.Nil.String())
@@ -131,7 +132,6 @@ func TestRequireActorLogsWhatFailedOnA500(t *testing.T) {
 }
 
 func TestRequireActorSetsSourceFromTheClientAddress(t *testing.T) {
-	preset := netip.MustParseAddr("198.51.100.1")
 	cases := []struct {
 		name   string
 		xff    []string
@@ -160,11 +160,11 @@ func TestRequireActorSetsSourceFromTheClientAddress(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var got Identity
+			var got store.ActorKey
 			reached := false
-			resolver := stubResolver{id: Identity{TenantID: uuid.New(), UserID: uuid.New(), Source: preset}}
+			resolver := stubResolver{id: Identity{TenantID: uuid.New(), UserID: uuid.New()}}
 			h := requireActor(resolver, tc.hops)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				got, reached = identityFrom(r.Context())
+				got, reached = actorKeyFrom(r.Context())
 				w.WriteHeader(http.StatusOK)
 			}))
 			r := httptest.NewRequest(http.MethodGet, "/api/me", nil)

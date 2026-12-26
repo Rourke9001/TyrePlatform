@@ -201,29 +201,29 @@ func withActorSnapshot(w http.ResponseWriter, r *http.Request, s *store.Store, f
 
 func runAsActor(w http.ResponseWriter, r *http.Request, run actorTx, fn func(pgx.Tx, auth.Actor) error) bool {
 	ctx := r.Context()
-	id, ok := identityFrom(ctx)
+	key, ok := actorKeyFrom(ctx)
 	if !ok {
 		writeError(ctx, w, http.StatusUnauthorized, codeUnauthorized, msgUnauthorized)
 		return false
 	}
-	err := run(ctx, store.ActorKey(id), fn)
+	err := run(ctx, key, fn)
 	if err == nil {
 		return true
 	}
-	writeActorTxError(ctx, w, id, err)
+	writeActorTxError(ctx, w, key, err)
 	return false
 }
 
-func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, err error) {
+func writeActorTxError(ctx context.Context, w http.ResponseWriter, key store.ActorKey, err error) {
 	pgRef, isClient := refusalForPgError(err)
 	var ref refusalError
 	var setup *store.ActorSetupError
 	switch {
 	case errors.Is(err, store.ErrNoSuchActor):
-		slog.WarnContext(ctx, "refusing unresolvable actor", actorAttrs(ctx, id)...)
+		slog.WarnContext(ctx, "refusing unresolvable actor", actorAttrs(ctx, key)...)
 		writeError(ctx, w, http.StatusForbidden, codeForbidden, msgForbidden)
 	case errors.Is(err, store.ErrTenantInactive):
-		slog.WarnContext(ctx, "refusing actor of a tenant that is not active", actorAttrs(ctx, id)...)
+		slog.WarnContext(ctx, "refusing actor of a tenant that is not active", actorAttrs(ctx, key)...)
 		writeError(ctx, w, http.StatusForbidden, codeTenantInactive, msgTenantInactive)
 	case errors.As(err, &setup):
 		writeFailure(ctx, w, "actor setup failed", err)
@@ -236,7 +236,7 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 	case isClient:
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && isDataException(pgErr.Code) {
-			attrs := append(actorAttrs(ctx, id), "sqlstate", pgErr.Code)
+			attrs := append(actorAttrs(ctx, key), "sqlstate", pgErr.Code)
 			if rc := chi.RouteContext(ctx); rc != nil {
 				attrs = append(attrs, "route", rc.RoutePattern())
 			}
@@ -244,7 +244,7 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 		}
 		if errors.As(err, &pgErr) && pgErr.Code == "40P01" {
 			slog.WarnContext(ctx, "refusing a deadlock as a concurrent change",
-				append(actorAttrs(ctx, id), "sqlstate", pgErr.Code, "err", err, "detail", pgErr.Detail)...)
+				append(actorAttrs(ctx, key), "sqlstate", pgErr.Code, "err", err, "detail", pgErr.Detail)...)
 		}
 		writeError(ctx, w, pgRef.status, pgRef.code, pgRef.message)
 	default:

@@ -160,7 +160,7 @@ type recordingResolver struct{ calls int }
 
 func (r *recordingResolver) Identify(context.Context, *http.Request) (httpapi.Identity, error) {
 	r.calls++
-	return httpapi.Identity{TenantID: uuid.New(), Subject: uuid.New(), SessionID: "sid:x"}, nil
+	return httpapi.Identity{TenantID: uuid.New(), EntraObjectID: uuid.New(), SessionID: "sid:x"}, nil
 }
 
 func TestDevResolverRoutesByTheAuthorizationHeader(t *testing.T) {
@@ -181,7 +181,7 @@ func TestDevResolverRoutesByTheAuthorizationHeader(t *testing.T) {
 	id, err := resolver.Identify(context.Background(), withBoth)
 	require.NoError(t, err)
 	require.Equal(t, 1, bearerStub.calls)
-	require.NotEqual(t, uuid.Nil, id.Subject)
+	require.NotEqual(t, uuid.Nil, id.EntraObjectID)
 
 	headersOnly := httptest.NewRequest(http.MethodGet, "/api/me", nil)
 	headersOnly.Header.Set("X-Tenant-ID", uuid.NewString())

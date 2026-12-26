@@ -63,7 +63,7 @@ type unitJSON struct {
 	Description         *string              `json:"description"`
 	BodyType            *string              `json:"bodyType"`
 	UnitDescriptor      *string              `json:"unitDescriptor"`
-	UnitKind            *string              `json:"unitKind"`
+	UnitKind            string               `json:"unitKind"`
 	Status              string               `json:"status"`
 	ConfigurationID     string               `json:"configurationId"`
 	ConfigurationName   string               `json:"configurationName"`
@@ -804,8 +804,8 @@ type vehicleJSON struct {
 
 type fleetUnitJSON struct {
 	vehicleJSON
-	UnitKind *string `json:"unitKind"`
-	Status   string  `json:"status"`
+	UnitKind string `json:"unitKind"`
+	Status   string `json:"status"`
 }
 
 type unitListRowJSON struct {

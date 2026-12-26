@@ -48,7 +48,7 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		evaluateAfter(ctx, s, tenant)
+		runExceptionPassLoggingFailure(ctx, s, tenant)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

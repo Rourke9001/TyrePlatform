@@ -30,11 +30,16 @@ const (
 	ManageExceptions  Capability = "ManageExceptions"
 )
 
+var managerCapabilities = []Capability{
+	ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread,
+	ViewValuation, ManageConfig, InviteDriver, VoidInspection, ManageExceptions,
+}
+
 var capabilities = map[Role][]Capability{
 	RoleDriver:       {CaptureInspection},
 	RoleTechnician:   {ViewFleet},
-	RoleController:   {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, InviteDriver, VoidInspection, ManageExceptions},
-	RoleDepotManager: {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, InviteDriver, VoidInspection, ManageExceptions},
+	RoleController:   managerCapabilities,
+	RoleDepotManager: managerCapabilities,
 	RoleOrgAdmin:     {ViewFleet, CaptureInspection, ManageAssignments, ManageAssets, LogRetread, ViewValuation, ManageConfig, ManageUsers, ManageTemplates, VoidInspection, ManageExceptions},
 }
 

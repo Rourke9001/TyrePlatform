@@ -6,7 +6,7 @@ interface RigMember {
   fleetNumber: string;
   sequence: number;
   descriptor: string | null;
-  unitKind: UnitKind | null;
+  unitKind: UnitKind;
 }
 
 export interface Rig {

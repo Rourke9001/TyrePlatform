@@ -14,8 +14,8 @@ import (
 	"tyreplatform/api/internal/auth"
 )
 
-// Azure's B1ms Postgres allows 35 user connections, shared by every replica,
-// including the extra ones during a rolling deploy.
+// Every replica shares the server's connections, including the extra ones during
+// a rolling deploy.
 const defaultMaxConns = 7
 
 type Store struct {
@@ -120,14 +120,14 @@ func (e *ActorSetupError) Error() string { return e.Err.Error() }
 func (e *ActorSetupError) Unwrap() error { return e.Err }
 
 type ActorKey struct {
-	TenantID  uuid.UUID
-	UserID    uuid.UUID
-	Subject   uuid.UUID
-	SessionID string
-	Source    netip.Addr
+	TenantID      uuid.UUID
+	UserID        uuid.UUID
+	EntraObjectID uuid.UUID
+	SessionID     string
+	Source        netip.Addr
 }
 
-var errActorKeyShape = errors.New("actor key must set exactly one of UserID and Subject")
+var errActorKeyShape = errors.New("actor key must set exactly one of UserID and EntraObjectID")
 
 // A COMMIT that this cancels may still have landed, although the caller is told
 // it failed.
@@ -157,7 +157,7 @@ func (s *Store) startsSession(key ActorKey) bool {
 }
 
 func (s *Store) inActorTx(ctx context.Context, key ActorKey, opts pgx.TxOptions, fn func(pgx.Tx, auth.Actor) error) error {
-	if (key.UserID == uuid.Nil) == (key.Subject == uuid.Nil) {
+	if (key.UserID == uuid.Nil) == (key.EntraObjectID == uuid.Nil) {
 		return errActorKeyShape
 	}
 	tx, err := s.pool.BeginTx(ctx, opts)
@@ -212,8 +212,8 @@ func bindActor(ctx context.Context, tx pgx.Tx, key ActorKey) (auth.Actor, error)
 	}
 
 	lookup, arg := `SELECT id, display_name, role::text, active FROM app.app_user WHERE id = $1`, key.UserID
-	if key.Subject != uuid.Nil {
-		lookup, arg = `SELECT id, display_name, role::text, active FROM app.app_user WHERE subject = $1`, key.Subject
+	if key.EntraObjectID != uuid.Nil {
+		lookup, arg = `SELECT id, display_name, role::text, active FROM app.app_user WHERE subject = $1`, key.EntraObjectID
 	}
 	actor := auth.Actor{TenantID: key.TenantID}
 	var roleName string

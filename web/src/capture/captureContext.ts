@@ -77,7 +77,6 @@ export interface CaptureContext {
   odometerBaseAgeDays?: number | null;
   odometerCeilingKm?: number | null;
   odometerProjectedKm?: number | null;
-  averageDailyKm: number | null;
   positions: CapturePosition[];
   // Null unless this unit leads a rig, so null on a trailer does not mean it is
   // uncoupled.

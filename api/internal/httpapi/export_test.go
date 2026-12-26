@@ -8,7 +8,7 @@ func SetEvaluateSQL(sql string) (restore func()) {
 	return func() { evaluateSQL = prev }
 }
 
-var EvaluateAfter = evaluateAfter
+var RunExceptionPassLoggingFailure = runExceptionPassLoggingFailure
 
 const EvaluateDeadline = evaluateDeadline
 

@@ -47,7 +47,6 @@ const ctx: CaptureContext = {
   odometerBaseAgeDays: 6,
   odometerCeilingKm: 421780,
   odometerProjectedKm: null,
-  averageDailyKm: null,
   combination: null,
   positions: [position],
   config: {
@@ -254,9 +253,7 @@ describe("projectedOdometerKm", () => {
   });
 
   it("offers nothing from an API that sends no projection", () => {
-    expect(
-      projectedOdometerKm({ ...ctx, odometerProjectedKm: undefined, averageDailyKm: 900 }),
-    ).toBeNull();
+    expect(projectedOdometerKm({ ...ctx, odometerProjectedKm: undefined })).toBeNull();
   });
 });
 

@@ -528,7 +528,6 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 		LastOdometerKm      *int64     `json:"lastOdometerKm"`
 		LastOdometerAt      *time.Time `json:"lastOdometerAt"`
 		LastOdometerAgeDays *int       `json:"lastOdometerAgeDays"`
-		AverageDailyKm      *float64   `json:"averageDailyKm"`
 	} {
 		t.Helper()
 		rec := get(t, h, "/api/capture/vehicles/"+f.Horse.String(),
@@ -538,7 +537,6 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 			LastOdometerKm      *int64     `json:"lastOdometerKm"`
 			LastOdometerAt      *time.Time `json:"lastOdometerAt"`
 			LastOdometerAgeDays *int       `json:"lastOdometerAgeDays"`
-			AverageDailyKm      *float64   `json:"averageDailyKm"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		return body
@@ -548,8 +546,6 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 	require.Nil(t, before.LastOdometerKm, "a vehicle with no reading served an odometer value")
 	require.Nil(t, before.LastOdometerAt, "a vehicle with no reading served a reading date")
 	require.Nil(t, before.LastOdometerAgeDays, "a vehicle with no reading served an age")
-	require.Nil(t, before.AverageDailyKm,
-		"a vehicle with no timeline served a rate, which FR-INS-020 would project from")
 
 	for _, r := range []struct {
 		daysAgo int
@@ -573,9 +569,6 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 
 	wantDate := time.Now().UTC().AddDate(0, 0, -5).Format("2006-01-02")
 	require.Equal(t, wantDate, after.LastOdometerAt.UTC().Format("2006-01-02"))
-
-	require.NotNil(t, after.AverageDailyKm, "two readings 25 days apart yielded no rate")
-	require.InDelta(t, 400.0, *after.AverageDailyKm, 0.005)
 }
 
 func TestCaptureContextServesTheHigherOfTwoReadingsOnOneDay(t *testing.T) {
@@ -1125,15 +1118,13 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 		LastOdometerAgeDays *int       `json:"lastOdometerAgeDays"`
 		OdometerBaseKm      *int64     `json:"odometerBaseKm"`
 		OdometerBaseAgeDays *int       `json:"odometerBaseAgeDays"`
-		AverageDailyKm      *float64   `json:"averageDailyKm"`
 	}
 	type want struct {
 		lastKm, baseKm   int64
 		lastAgo, lastAge int
 		baseAge          int
-		avg              float64
 	}
-	today := &want{lastKm: 103000, lastAgo: 0, lastAge: 0, baseKm: 102500, baseAge: 1, avg: 375}
+	today := &want{lastKm: 103000, lastAgo: 0, lastAge: 0, baseKm: 102500, baseAge: 1}
 
 	for _, zone := range []struct{ name, clock string }{
 		{"Pacific/Kiritimati", "06:00"},
@@ -1172,9 +1163,9 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 			}{
 				{"no start", nil, today},
 				{"started 3 days back", startedOn(3),
-					&want{lastKm: 101500, lastAgo: 3, lastAge: 0, baseKm: 101200, baseAge: 2, avg: 300}},
+					&want{lastKm: 101500, lastAgo: 3, lastAge: 0, baseKm: 101200, baseAge: 2}},
 				{"started 4 days back", startedOn(4),
-					&want{lastKm: 101200, lastAgo: 5, lastAge: 1, baseKm: 101200, baseAge: 1, avg: 400}},
+					&want{lastKm: 101200, lastAgo: 5, lastAge: 1, baseKm: 101200, baseAge: 1}},
 				{"started before every reading", startedOn(10), nil},
 				{"started after now", &later, today},
 			} {
@@ -1193,7 +1184,6 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 							require.Nil(t, got.LastOdometerAgeDays)
 							require.Nil(t, got.OdometerBaseKm)
 							require.Nil(t, got.OdometerBaseAgeDays)
-							require.Nil(t, got.AverageDailyKm, "a rate was served from readings after the start day")
 							return
 						}
 						w := row.want
@@ -1208,8 +1198,6 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 						require.Equal(t, w.baseKm, *got.OdometerBaseKm, "the base is the last reading before the start day")
 						require.NotNil(t, got.OdometerBaseAgeDays)
 						require.Equal(t, w.baseAge, *got.OdometerBaseAgeDays, "counted to the start day")
-						require.NotNil(t, got.AverageDailyKm)
-						require.InDelta(t, w.avg, *got.AverageDailyKm, 0.005, "the rate ends at the start day")
 					})
 				}
 			}
@@ -1570,13 +1558,11 @@ func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testin
 		OdometerBaseAgeDays *int       `json:"odometerBaseAgeDays"`
 		OdometerCeilingKm   *int64     `json:"odometerCeilingKm"`
 		OdometerProjectedKm *int64     `json:"odometerProjectedKm"`
-		AverageDailyKm      *float64   `json:"averageDailyKm"`
 	}
 	type want struct {
 		last, base, ceiling int64
 		lastAge, baseAge    int
 		projected           *int64
-		rate                float64
 	}
 	projected := int64(104533)
 	started := tenantInstant(t, ctx, admin, f.Tenant, 4, "12:00")
@@ -1585,9 +1571,9 @@ func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testin
 		startedAt *time.Time
 		want      want
 	}{
-		{"no start", nil, want{last: 105600, lastAge: -1, base: 105000, baseAge: 2, ceiling: 107000, rate: 500}},
+		{"no start", nil, want{last: 105600, lastAge: -1, base: 105000, baseAge: 2, ceiling: 107000}},
 		{"started 4 days back", &started,
-			want{last: 103400, lastAge: 2, base: 103400, baseAge: 2, ceiling: 105400, projected: &projected, rate: 566.67}},
+			want{last: 103400, lastAge: 2, base: 103400, baseAge: 2, ceiling: 105400, projected: &projected}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			rec := get(t, h, contextPath(f.Horse, row.startedAt), f.Tenant.String(), controllerID.String())
@@ -1599,20 +1585,19 @@ func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testin
 				lastKm, baseKm, maxKm, projKm *int64
 				lastDay                       *string
 				lastAge, baseAge              *int
-				rate                          *float64
 			)
 			require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: f.Tenant, UserID: controllerID},
 				func(tx pgx.Tx, _ auth.Actor) error {
 					return tx.QueryRow(ctx,
 						`SELECT co.last_km, co.last_day::text, co.last_age_days, co.base_km, co.base_age_days,
-						        co.max_km, co.projected_km, co.rate_km_per_day
+						        co.max_km, co.projected_km
 						   FROM app.tenant tn
 						  CROSS JOIN LATERAL app.capture_odometer($2,
 						        app.tenant_today(tn.timezone, least(COALESCE($1::timestamptz, now()), now())),
 						        $1::timestamptz IS NULL) co
 						  WHERE tn.id = app.current_tenant_id()`,
 						row.startedAt, f.Horse).
-						Scan(&lastKm, &lastDay, &lastAge, &baseKm, &baseAge, &maxKm, &projKm, &rate)
+						Scan(&lastKm, &lastDay, &lastAge, &baseKm, &baseAge, &maxKm, &projKm)
 				}))
 
 			require.Equal(t, lastKm, got.LastOdometerKm, "lastOdometerKm")
@@ -1624,7 +1609,6 @@ func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testin
 			require.Equal(t, baseAge, got.OdometerBaseAgeDays, "odometerBaseAgeDays")
 			require.Equal(t, maxKm, got.OdometerCeilingKm, "odometerCeilingKm")
 			require.Equal(t, projKm, got.OdometerProjectedKm, "odometerProjectedKm")
-			require.Equal(t, rate, got.AverageDailyKm, "averageDailyKm")
 
 			w := row.want
 			require.NotNil(t, got.OdometerCeilingKm)
@@ -1636,8 +1620,7 @@ func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testin
 			require.Equal(t, w.base, *got.OdometerBaseKm)
 			require.Equal(t, w.baseAge, *got.OdometerBaseAgeDays)
 			require.Equal(t, w.projected, got.OdometerProjectedKm)
-			require.NotNil(t, got.AverageDailyKm)
-			require.InDelta(t, w.rate, *got.AverageDailyKm, 0.005)
+			require.NotContains(t, rec.Body.String(), "averageDailyKm", "the rate behind the projection is not served")
 		})
 	}
 }

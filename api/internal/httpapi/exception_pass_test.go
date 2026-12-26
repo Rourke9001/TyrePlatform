@@ -304,7 +304,7 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	_, err = closing.Exec(ctx, `SELECT app.close_exception($1, 'closed by hand first')`, record.ID)
 	require.NoError(t, err)
 
-	wait := goJoined(t, func() { httpapi.EvaluateAfter(ctx, s, f.Tenant) })
+	wait := goJoined(t, func() { httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant) })
 	require.Eventually(t, func() bool { return blocksAnother(ctx, closing) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the manager's close")
 	require.NoError(t, closing.Commit(ctx))
 	wait()
@@ -368,7 +368,7 @@ func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, a
 	require.NoError(t, err)
 	race(tx)
 
-	wait := goJoined(t, func() { httpapi.EvaluateAfter(ctx, s, f.Tenant) })
+	wait := goJoined(t, func() { httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant) })
 	require.Eventually(t, func() bool { return blocksAnother(ctx, tx) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the racing transaction")
 	require.NoError(t, tx.Commit(ctx))
 	wait()

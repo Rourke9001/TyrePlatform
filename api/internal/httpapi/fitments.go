@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -208,7 +207,7 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		evaluateAfter(ctx, s, tenant)
+		runExceptionPassLoggingFailure(ctx, s, tenant)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -310,7 +309,7 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		validated, err := body.payload()
+		fitmentMoves, err := body.payload()
 		if refuseInvalid(w, r, err) {
 			return
 		}
@@ -324,17 +323,6 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		}
 		backdateReason, err := text("backdateReason", body.BackdateReason)
 		if refuseInvalid(w, r, err) {
-			return
-		}
-		raw, err := json.Marshal(validated)
-
-		var odometers []byte
-		if err == nil && byUnit != nil {
-			odometers, err = json.Marshal(byUnit)
-		}
-		if err != nil {
-			slog.ErrorContext(ctx, "marshalling rotation payload", "err", err)
-			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
 			return
 		}
 
@@ -366,7 +354,7 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 			rows, err := tx.Query(ctx,
 				`SELECT tyre_id, fitment_id
 				   FROM app.rotate_tyres($1, $2::jsonb, $3::jsonb, $4::timestamptz, $5, $6::date)`,
-				vehicleID, raw, odometers, occurredAt, backdateReason, occurredOn)
+				vehicleID, fitmentMoves, byUnit, occurredAt, backdateReason, occurredOn)
 			if err != nil {
 				return fmt.Errorf("rotating tyres on unit %s: %w", vehicleID, err)
 			}
@@ -384,7 +372,7 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		evaluateAfter(ctx, s, tenant)
+		runExceptionPassLoggingFailure(ctx, s, tenant)
 		writeStatus(ctx, w, http.StatusCreated, rotateResponse{Moves: moves})
 	}
 }

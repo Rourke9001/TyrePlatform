@@ -22,71 +22,71 @@ type exceptionAssigneeRequest struct {
 	UserID json.RawMessage `json:"userId"`
 }
 
-type exceptionMove func(w http.ResponseWriter, r *http.Request) (string, []any, bool)
+type moveCall struct {
+	sql  string
+	args []any
+}
+
+type exceptionMove func(w http.ResponseWriter, r *http.Request) (moveCall, bool)
+
+func moveFromBody[B any](parse func(B) (moveCall, error)) exceptionMove {
+	return func(w http.ResponseWriter, r *http.Request) (moveCall, bool) {
+		var body B
+		if !decodeJSON(w, r, &body) {
+			return moveCall{}, false
+		}
+		call, err := parse(body)
+		return call, !refuseInvalid(w, r, err)
+	}
+}
 
 func acknowledgeException(s *store.Store) http.HandlerFunc {
-	return moveException(s, func(http.ResponseWriter, *http.Request) (string, []any, bool) {
-		return `SELECT app.acknowledge_exception($1)`, nil, true
+	return moveException(s, func(http.ResponseWriter, *http.Request) (moveCall, bool) {
+		return moveCall{sql: `SELECT app.acknowledge_exception($1)`}, true
 	})
 }
 
 func markExceptionActioned(s *store.Store) http.HandlerFunc {
-	return moveException(s, func(w http.ResponseWriter, r *http.Request) (string, []any, bool) {
-		var body exceptionNoteRequest
-		if !decodeJSON(w, r, &body) {
-			return "", nil, false
-		}
+	return moveException(s, moveFromBody(func(body exceptionNoteRequest) (moveCall, error) {
 		note, err := text("note", body.Note)
-		if refuseInvalid(w, r, err) {
-			return "", nil, false
-		}
-		return `SELECT app.mark_exception_actioned($1, $2)`, []any{note}, true
-	})
+		return moveCall{`SELECT app.mark_exception_actioned($1, $2)`, []any{note}}, err
+	}))
 }
 
 func closeException(s *store.Store) http.HandlerFunc {
-	return moveException(s, func(w http.ResponseWriter, r *http.Request) (string, []any, bool) {
-		var body exceptionNoteRequest
-		if !decodeJSON(w, r, &body) {
-			return "", nil, false
-		}
+	return moveException(s, moveFromBody(func(body exceptionNoteRequest) (moveCall, error) {
 		raw := ""
 		if body.Note != nil {
 			raw = *body.Note
 		}
 		note, err := requiredText("note", raw)
-		if refuseInvalid(w, r, err) {
-			return "", nil, false
-		}
-		return `SELECT app.close_exception($1, $2)`, []any{note}, true
-	})
+		return moveCall{`SELECT app.close_exception($1, $2)`, []any{note}}, err
+	}))
 }
 
 func assignException(s *store.Store) http.HandlerFunc {
-	return moveException(s, func(w http.ResponseWriter, r *http.Request) (string, []any, bool) {
-		var body exceptionAssigneeRequest
-		if !decodeJSON(w, r, &body) {
-			return "", nil, false
-		}
-		if body.UserID == nil {
-			refuseInvalid(w, r, invalid("userId", "is required"))
-			return "", nil, false
-		}
-		var user *uuid.UUID
-		if string(body.UserID) != "null" {
-			var raw string
-			if err := json.Unmarshal(body.UserID, &raw); err != nil {
-				refuseInvalid(w, r, invalid("userId", "must be a uuid"))
-				return "", nil, false
-			}
-			id, err := uuidField("userId", raw)
-			if refuseInvalid(w, r, err) {
-				return "", nil, false
-			}
-			user = &id
-		}
-		return `SELECT app.assign_exception($1, $2)`, []any{user}, true
-	})
+	return moveException(s, moveFromBody(func(body exceptionAssigneeRequest) (moveCall, error) {
+		user, err := body.assignee()
+		return moveCall{`SELECT app.assign_exception($1, $2)`, []any{user}}, err
+	}))
+}
+
+func (b exceptionAssigneeRequest) assignee() (*uuid.UUID, error) {
+	if b.UserID == nil {
+		return nil, invalid("userId", "is required")
+	}
+	if string(b.UserID) == "null" {
+		return nil, nil
+	}
+	var raw string
+	if err := json.Unmarshal(b.UserID, &raw); err != nil {
+		return nil, invalid("userId", "must be a uuid")
+	}
+	id, err := uuidField("userId", raw)
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
 }
 
 func moveException(s *store.Store, parse exceptionMove) http.HandlerFunc {
@@ -96,7 +96,7 @@ func moveException(s *store.Store, parse exceptionMove) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		sql, args, ok := parse(w, r)
+		call, ok := parse(w, r)
 		if !ok {
 			return
 		}
@@ -108,7 +108,7 @@ func moveException(s *store.Store, parse exceptionMove) http.HandlerFunc {
 			if err := lockExceptionInScope(ctx, tx, a, id); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, sql, append([]any{id}, args...)...); err != nil {
+			if _, err := tx.Exec(ctx, call.sql, append([]any{id}, call.args...)...); err != nil {
 				return fmt.Errorf("moving exception %s: %w", id, err)
 			}
 			var err error

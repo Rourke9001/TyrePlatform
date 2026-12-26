@@ -6,7 +6,7 @@ export interface FleetUnit {
   id: string;
   fleetNumber: string;
   registration: string | null;
-  unitKind: UnitKind | null;
+  unitKind: UnitKind;
   status: string;
 }
 

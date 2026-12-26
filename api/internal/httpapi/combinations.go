@@ -2,10 +2,8 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -21,7 +19,7 @@ type combinationMemberJSON struct {
 	FleetNumber string  `json:"fleetNumber"`
 	Sequence    int     `json:"sequence"`
 	Descriptor  *string `json:"descriptor"`
-	UnitKind    *string `json:"unitKind"`
+	UnitKind    string  `json:"unitKind"`
 }
 
 type combinationJSON struct {
@@ -202,12 +200,6 @@ func createCombination(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		raw, err := json.Marshal(towed)
-		if err != nil {
-			slog.ErrorContext(ctx, "marshalling rig payload", "err", err)
-			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
-			return
-		}
 
 		var rig combinationJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
@@ -218,7 +210,7 @@ func createCombination(s *store.Store) http.HandlerFunc {
 			if err := withUnitInScope(ctx, tx, a, motive, "no such unit in this fleet", func() error {
 				if err := tx.QueryRow(ctx,
 					`SELECT app.create_combination($1, $2::jsonb, $3::date)`,
-					motive, raw, effectiveOn).Scan(&rigID); err != nil {
+					motive, towed, effectiveOn).Scan(&rigID); err != nil {
 					return fmt.Errorf("creating rig headed by unit %s: %w", motive, err)
 				}
 				return nil

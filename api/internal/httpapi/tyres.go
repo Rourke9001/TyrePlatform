@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -254,12 +252,6 @@ func receiveTyres(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			slog.ErrorContext(ctx, "marshalling receive payload", "err", err)
-			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
-			return
-		}
 
 		received := []receivedTyreJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
@@ -267,7 +259,7 @@ func receiveTyres(s *store.Store) http.HandlerFunc {
 				return err
 			}
 			rows, err := tx.Query(ctx,
-				`SELECT tyre_id, display_code FROM app.receive_tyres($1::jsonb)`, raw)
+				`SELECT tyre_id, display_code FROM app.receive_tyres($1::jsonb)`, payload)
 			if err != nil {
 				return fmt.Errorf("receiving tyres: %w", err)
 			}

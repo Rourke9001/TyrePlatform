@@ -75,7 +75,7 @@ func TestIdentifyAcceptsAValidToken(t *testing.T) {
 
 	id, err := r.Identify(context.Background(), request(idp.Mint(t, claims)))
 	require.NoError(t, err)
-	require.Equal(t, httpapi.Identity{TenantID: tenant, Subject: subject, SessionID: "sid:" + claims["sid"].(string)}, id)
+	require.Equal(t, httpapi.Identity{TenantID: tenant, EntraObjectID: subject, SessionID: "sid:" + claims["sid"].(string)}, id)
 }
 
 func TestIdentifyRefusesEachBadTokenWith401(t *testing.T) {
