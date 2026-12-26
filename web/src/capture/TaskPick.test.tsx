@@ -14,13 +14,13 @@ const a: MyTask = {
   dueAt: DUE,
   state: "OPEN",
   overdue: false,
+  captureVehicleId: "v1",
 };
 const towed: MyTask = {
   ...a,
   id: "kt",
   vehicleId: "v2",
   fleetNumber: "BAC711TR",
-  captureVehicleId: "v1",
   overdue: true,
 };
 

@@ -20,6 +20,7 @@ function bare(): FleetSettingsBody {
     priceList: [],
     catalogue: { sizes: [], brands: [], patterns: [] },
     moneyVisible: true,
+    photos: { requirement: "optional", maxPerPosition: 2 },
   };
 }
 
@@ -241,12 +242,5 @@ describe("fleet settings' photographs", () => {
     const photos = await section("Photographs");
     expect(within(photos).getByText("sometimes")).toBeInTheDocument();
     expect(within(photos).getByText("1 per tyre")).toBeInTheDocument();
-  });
-
-  it("shows no Photographs card for an older API", async () => {
-    stub(bare());
-    renderScreen();
-    await section("Fleet");
-    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
 });

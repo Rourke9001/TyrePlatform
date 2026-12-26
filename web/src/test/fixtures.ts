@@ -195,6 +195,7 @@ export function inspectionReading(
     wearPattern: null,
     note: null,
     photos: [],
+    photoAsked: false,
     ...overrides,
   };
 }
@@ -641,6 +642,7 @@ export function exceptionRecord(
     moves: [],
     assignees: null,
     photos: [],
+    photoOwed: [],
     timeline: [
       {
         at: "2026-07-23T05:47:00Z",

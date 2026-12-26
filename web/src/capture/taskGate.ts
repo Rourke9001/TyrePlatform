@@ -15,12 +15,8 @@ export type Gate =
   | { kind: "resume" }
   | { kind: "choose"; task: MyTask };
 
-function captureUnit(t: MyTask): string {
-  return t.captureVehicleId ?? t.vehicleId;
-}
-
 export function taskPath(t: MyTask): string {
-  return `/capture/${captureUnit(t)}?taskId=${t.id}`;
+  return `/capture/${t.captureVehicleId}?taskId=${t.id}`;
 }
 
 export function openForUnit(
@@ -29,7 +25,7 @@ export function openForUnit(
   unit: string,
 ): MyTask | undefined {
   if (taskId === null) return undefined;
-  return tasks.find((t) => t.id === taskId && captureUnit(t) === unit);
+  return tasks.find((t) => t.id === taskId && t.captureVehicleId === unit);
 }
 
 export function gateFor(input: {
@@ -57,7 +53,7 @@ export function gateFor(input: {
   if (tasks === "failed") return { kind: "tasks-failed" };
   const linked = openForUnit(tasks, linkTaskId, unit);
   if (linked !== undefined) return { kind: "start", task: linked };
-  const mine = tasks.filter((t) => captureUnit(t) === unit || t.vehicleId === unit);
+  const mine = tasks.filter((t) => t.captureVehicleId === unit || t.vehicleId === unit);
   if (mine.length === 0) return { kind: "nothing-due" };
   if (mine.length > 1) {
     return {
@@ -66,7 +62,7 @@ export function gateFor(input: {
     };
   }
   const only = mine[0];
-  return captureUnit(only) === unit
+  return only.captureVehicleId === unit
     ? { kind: "start", task: only }
     : { kind: "forward", task: only };
 }
@@ -81,7 +77,7 @@ export function citedTask(input: {
   if (linkTask !== undefined && ticked.includes(linkTask.vehicleId)) return linkTask;
   let best: MyTask | undefined;
   for (const t of tasks) {
-    if (!ticked.includes(t.vehicleId) || captureUnit(t) !== unit) continue;
+    if (!ticked.includes(t.vehicleId) || t.captureVehicleId !== unit) continue;
     if (best === undefined || Date.parse(t.dueAt) < Date.parse(best.dueAt)) best = t;
   }
   return best;

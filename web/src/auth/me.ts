@@ -11,9 +11,9 @@ export interface Me {
   timezone: string;
   displayCodePolicy: string;
   tenantId: string;
-  currency?: string;
-  pressureUnit?: string;
-  distanceUnit?: string;
+  currency: string;
+  pressureUnit: string;
+  distanceUnit: string;
 }
 
 function refusedByApi(error: unknown): boolean {

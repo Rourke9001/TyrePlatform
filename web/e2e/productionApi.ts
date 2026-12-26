@@ -75,6 +75,7 @@ interface Task {
   dueAt: string;
   state: string;
   overdue: boolean;
+  captureVehicleId: string;
 }
 
 const DRIVER_ME: Me = {
@@ -95,6 +96,7 @@ const TASKS: Task[] = [
     dueAt: "2026-10-16T08:00:00Z",
     state: "OPEN",
     overdue: false,
+    captureVehicleId: TRAILER_ID,
   },
 ];
 

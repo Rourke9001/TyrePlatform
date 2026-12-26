@@ -15,13 +15,13 @@ const k2: MyTask = {
   dueAt: "2026-11-22T21:59:59Z",
   state: "OPEN",
   overdue: false,
+  captureVehicleId: "v1",
 };
 const k3: MyTask = {
   ...k2,
   id: "k3",
   vehicleId: "v2",
   fleetNumber: "BAC711TR",
-  captureVehicleId: "v1",
 };
 
 const held: Draft = {

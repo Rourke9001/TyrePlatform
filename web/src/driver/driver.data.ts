@@ -11,7 +11,7 @@ export interface MyTask {
   dueAt: string;
   state: string;
   overdue: boolean;
-  captureVehicleId?: string;
+  captureVehicleId: string;
 }
 
 export interface TripUnit {

@@ -804,23 +804,6 @@ describe("the inspection page's photographs", () => {
     await user.click(hide);
     expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
   });
-
-  it("renders as before for an older API that sends no photographs", async () => {
-    const older = {
-      ...DETAIL,
-      readings: DETAIL.readings.map((r) => ({ ...r, photos: undefined })),
-    };
-    vi.mocked(fetch).mockImplementation((input) => {
-      if (requestedUrl(input) === PATH) return Promise.resolve(respond(200, older));
-      throw new Error("unstubbed");
-    });
-    renderPage();
-
-    const region = await screen.findByRole("region", { name: "Readings" });
-    expect(within(region).queryByRole("columnheader", { name: "Photos" })).toBeNull();
-    expect(within(region).queryByRole("button", { name: /photos/ })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
-  });
 });
 
 describe("the inspection page's owed photographs", () => {

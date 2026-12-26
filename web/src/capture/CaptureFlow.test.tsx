@@ -2175,6 +2175,7 @@ const k1: MyTask = {
   dueAt: "2026-11-21T21:59:59Z",
   state: "OPEN",
   overdue: false,
+  captureVehicleId: "v1",
 };
 const k2: MyTask = { ...k1, id: "k2", dueAt: "2026-11-22T21:59:59Z" };
 const k3: MyTask = {
@@ -2182,9 +2183,14 @@ const k3: MyTask = {
   id: "k3",
   vehicleId: "v2",
   fleetNumber: "BAC711TR",
-  captureVehicleId: "v1",
 };
-const k9: MyTask = { ...k1, id: "k9", vehicleId: "v9", fleetNumber: "BAC100SP" };
+const k9: MyTask = {
+  ...k1,
+  id: "k9",
+  vehicleId: "v9",
+  fleetNumber: "BAC100SP",
+  captureVehicleId: "v9",
+};
 const PICK = "More than one inspection is due on this vehicle. Choose the one to start.";
 const HELD_AT = "2026-11-20T06:00:00.000Z";
 const NOTHING_DUE =

@@ -41,7 +41,7 @@ export interface FleetSettingsBody {
   priceList: PriceInForce[];
   catalogue: TyreCatalogue;
   moneyVisible: boolean;
-  photos?: FleetSettingsPhotos;
+  photos: FleetSettingsPhotos;
 }
 
 interface FleetSettingsPhotos {

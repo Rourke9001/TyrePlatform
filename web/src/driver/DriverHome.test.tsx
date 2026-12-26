@@ -17,23 +17,21 @@ import * as outbox from "../capture/outbox";
 import { clearDraft, db, saveUnits, startDraft } from "../capture/draft";
 import { DriverHome } from "./DriverHome";
 import { INSTALL_HINT_KEY, startInstallOffer } from "./installOffer";
-import { myTasksQuery, myTripQuery } from "./driver.data";
+import { myTasksQuery, myTripQuery, type MyTask } from "./driver.data";
 
 const DUE = "2026-10-23T06:00:00Z";
 const DUE_TEXT = formatTenantDate(DUE, "Africa/Johannesburg");
 
-interface Task {
-  id: string;
-  vehicleId: string;
-  fleetNumber: string;
-  dueAt: string;
-  state: string;
-  overdue: boolean;
-  captureVehicleId?: string;
-}
-
-function task(overrides: Partial<Task> & Pick<Task, "id" | "vehicleId" | "fleetNumber">): Task {
-  return { dueAt: DUE, state: "OPEN", overdue: false, ...overrides };
+function task(
+  overrides: Partial<MyTask> & Pick<MyTask, "id" | "vehicleId" | "fleetNumber">,
+): MyTask {
+  return {
+    dueAt: DUE,
+    state: "OPEN",
+    overdue: false,
+    captureVehicleId: overrides.vehicleId,
+    ...overrides,
+  };
 }
 
 const H1 = { vehicleId: "h1", fleetNumber: "H1" };

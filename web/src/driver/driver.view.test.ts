@@ -12,6 +12,7 @@ function task(id: string, vehicleId: string): MyTask {
     dueAt: "2026-10-23T06:00:00Z",
     state: "OPEN",
     overdue: false,
+    captureVehicleId: vehicleId,
   };
 }
 

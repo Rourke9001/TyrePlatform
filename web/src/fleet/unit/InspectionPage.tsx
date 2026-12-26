@@ -131,7 +131,6 @@ function InspectionBody({
   const others = detail.units.filter((u) => u.fleetNumber !== row.fleetNumber);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const photosId = useId();
-  const photosServed = detail.readings.some((r) => r.photos !== undefined);
   const toggle = (readingId: string) => {
     setShown((was) => {
       const next = new Set(was);
@@ -141,7 +140,7 @@ function InspectionBody({
   };
   const shelf = detail.readings.flatMap((r) =>
     shown.has(r.readingId)
-      ? (r.photos ?? []).map((p) => ({
+      ? r.photos.map((p) => ({
           id: p.id,
           caption: `Position ${r.positionCode}`,
           meta: asInstant(p.capturedAt),
@@ -222,36 +221,32 @@ function InspectionBody({
       header: "Note",
       render: (r) => (r.kind === "reading" ? (r.reading.note ?? "—") : "—"),
     },
-    ...(photosServed
-      ? [
-          {
-            key: "photos",
-            header: "Photos",
-            nowrap: true,
-            render: (r: InspectionRow) => {
-              const count = r.kind === "reading" ? (r.reading.photos ?? []).length : 0;
-              if (r.kind === "reading" && count === 0 && r.reading.photoAsked === true) {
-                return photoNotReceivedLabel(null);
-              }
-              if (r.kind !== "reading" || count === 0) return "None";
-              const open = shown.has(r.reading.readingId);
-              const readingId = r.reading.readingId;
-              return (
-                <Button
-                  variant="ghost"
-                  aria-expanded={open}
-                  aria-controls={open ? photosId : undefined}
-                  onClick={() => {
-                    toggle(readingId);
-                  }}
-                >
-                  {open ? "Hide photos" : `Show ${plural(count, "photo", "photos")}`}
-                </Button>
-              );
-            },
-          },
-        ]
-      : []),
+    {
+      key: "photos",
+      header: "Photos",
+      nowrap: true,
+      render: (r) => {
+        const count = r.kind === "reading" ? r.reading.photos.length : 0;
+        if (r.kind === "reading" && count === 0 && r.reading.photoAsked) {
+          return photoNotReceivedLabel(null);
+        }
+        if (r.kind !== "reading" || count === 0) return "None";
+        const open = shown.has(r.reading.readingId);
+        const readingId = r.reading.readingId;
+        return (
+          <Button
+            variant="ghost"
+            aria-expanded={open}
+            aria-controls={open ? photosId : undefined}
+            onClick={() => {
+              toggle(readingId);
+            }}
+          >
+            {open ? "Hide photos" : `Show ${plural(count, "photo", "photos")}`}
+          </Button>
+        );
+      },
+    },
   ];
 
   const standing =

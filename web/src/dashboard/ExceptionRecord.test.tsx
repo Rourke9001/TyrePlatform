@@ -328,14 +328,8 @@ describe("ExceptionRecord's photographs", () => {
     expect(card).toHaveTextContent("2 Aug 2026 08:15");
   });
 
-  it("shows no card for a record with none, or from an older API", async () => {
+  it("shows no card for a record with none", async () => {
     servePhotos(OPEN);
-    const { unmount } = render(["ViewFleet"]);
-    await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
-    unmount();
-
-    servePhotos({ ...OPEN, photos: undefined });
     render(["ViewFleet"]);
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();

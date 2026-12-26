@@ -112,7 +112,6 @@ function Thresholds({ body }: { body: FleetSettingsBody }) {
 }
 
 function Photos({ body }: { body: FleetSettingsBody }) {
-  if (body.photos === undefined) return null;
   return (
     <Card title="Photographs">
       <KeyValue

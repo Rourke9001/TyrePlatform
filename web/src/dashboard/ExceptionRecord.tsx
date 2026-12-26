@@ -120,12 +120,12 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     setOpened(which);
   };
   const closure = closureText(record, formatInstant);
-  const photos = (record.photos ?? []).map((p) => ({
+  const photos = record.photos.map((p) => ({
     id: p.id,
     caption: `Position ${p.positionCode}`,
     meta: formatInstant(p.inspectionAt),
   }));
-  const owed = record.photoOwed ?? [];
+  const owed = record.photoOwed;
 
   return (
     <div className="analytics-page">

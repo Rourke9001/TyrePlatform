@@ -62,8 +62,8 @@ export interface InspectionReading {
   damageType: string | null;
   wearPattern: string | null;
   note: string | null;
-  photos?: PhotoRef[];
-  photoAsked?: boolean;
+  photos: PhotoRef[];
+  photoAsked: boolean;
 }
 
 export interface AbsentSpare {

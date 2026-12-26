@@ -10,6 +10,7 @@ function task(overrides: Partial<MyTask> & { id: string }): MyTask {
     dueAt: "2026-11-21T21:59:59Z",
     state: "OPEN",
     overdue: false,
+    captureVehicleId: overrides.vehicleId ?? "v1",
     ...overrides,
   };
 }
