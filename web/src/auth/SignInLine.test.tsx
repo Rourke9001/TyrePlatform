@@ -3,12 +3,10 @@ import { act, render, screen } from "@testing-library/react";
 
 import { credential, SUBJECT_KEY } from "../api/token";
 import { db } from "../capture/draft";
-import type { OutboxEntry } from "../capture/outbox";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
 import * as photoQueue from "../capture/photoQueue";
-import type { SubmitPayload } from "../capture/payload";
 import { bearerSession } from "../test/bearerSession";
-import { heldPhoto, signedInAs } from "../test/fixtures";
+import { heldInspection, heldPhoto, signedInAs } from "../test/fixtures";
 import { ActorContext } from "./actorContext";
 import { SignInLine } from "./SignInLine";
 import authCss from "./auth.css?raw";
@@ -64,22 +62,6 @@ it("announces a lapse through a status region already in the tree, with the butt
   }
 });
 
-function held(clientUuid: string, driverSubject: string, lastStatus: number | null): OutboxEntry {
-  return {
-    clientUuid,
-    state: "queued",
-    payload: { client_uuid: clientUuid, readings: [] } as unknown as SubmitPayload,
-    queuedAt: Date.now(),
-    attempts: 1,
-    nextAttemptAt: Date.now() + 3_600_000,
-    lastStatus,
-    lastCode: null,
-    fleetNumber: null,
-    driverSubject,
-    legacy: false,
-  };
-}
-
 function shell() {
   return render(
     <ActorContext value={signedInAs()}>
@@ -99,7 +81,7 @@ describe("beside the outbox band", () => {
   });
 
   it("is hidden while the band offers to sign in and send this driver's work", async () => {
-    await db.table("outbox").put(held("u1", "oid-a", 401));
+    await db.table("outbox").put(heldInspection("u1", { driverSubject: "oid-a", lastStatus: 401 }));
     shell();
     await lapse();
 
@@ -137,7 +119,12 @@ describe("beside the outbox band", () => {
   });
 
   it("still shows when nothing of this driver's is held on a 401", async () => {
-    await db.table("outbox").bulkPut([held("u1", "oid-a", null), held("u2", "oid-b", 401)]);
+    await db
+      .table("outbox")
+      .bulkPut([
+        heldInspection("u1", { driverSubject: "oid-a" }),
+        heldInspection("u2", { driverSubject: "oid-b", lastStatus: 401 }),
+      ]);
     shell();
     await lapse();
 

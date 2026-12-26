@@ -5,6 +5,7 @@ import { bearerMode, stampSubject } from "../api/token";
 import { useGateFailure } from "../auth/actorContext";
 import type { OutboxEntry } from "./outbox";
 import { listOutbox } from "./outbox";
+import type { SubmitPayload } from "./payload";
 import { photoSummary, type PhotoSummary } from "./photoQueue";
 import { mayCarry } from "./sendRules";
 
@@ -73,10 +74,10 @@ export function holdsForSignIn(e: OutboxEntry, me: string | null): boolean {
   return e.state !== "failed" && e.lastStatus === 401 && mayCarry(e, me);
 }
 
-export function waitsToSend(queue: LiveRead<OutboxEntry[]>, taskId: string): boolean {
-  return (
-    queue !== UNREADABLE && queue.some((e) => e.state !== "failed" && e.payload.task_id === taskId)
-  );
+export function waitingToSend(queue: LiveRead<OutboxEntry[]>): SubmitPayload[] {
+  return queue === UNREADABLE
+    ? []
+    : queue.filter((e) => e.state !== "failed").map((e) => e.payload);
 }
 
 export interface SignInToSend {

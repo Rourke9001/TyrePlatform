@@ -24,7 +24,11 @@ export function useRigComposition(
   const seededIds = shownMotive
     ? (shownMotive.combination?.members.map((m) => m.vehicleId) ?? [shownMotive.vehicleId])
     : null;
-  const confirmedIds = attachedIds ?? (draftLoaded ? seededIds : null);
+  const tickedIds =
+    startedAt === undefined && attachedIds !== null && seededIds !== null
+      ? attachedIds.filter((id) => seededIds.includes(id))
+      : attachedIds;
+  const confirmedIds = tickedIds ?? (draftLoaded ? seededIds : null);
 
   const memberIds = memberOrder(
     shownMotive,

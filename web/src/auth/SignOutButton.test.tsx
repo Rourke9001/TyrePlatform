@@ -10,8 +10,8 @@ import { fetchMe } from "./me";
 import { SignOutButton } from "./SignOutButton";
 import { ApiError } from "../api/apiError";
 import { clearDraft, db, startDraft } from "../capture/draft";
-import type { HeldWork } from "../capture/outbox";
-import { heldPhoto, me } from "../test/fixtures";
+import type { HeldWork, OutboxState } from "../capture/outbox";
+import { heldInspection, heldPhoto, me } from "../test/fixtures";
 import authCss from "./auth.css?raw";
 
 vi.mock("./oidc", () => ({
@@ -51,20 +51,14 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function heldEntry(clientUuid: string, state: string) {
-  return {
-    clientUuid,
+function heldEntry(clientUuid: string, state: OutboxState) {
+  return heldInspection(clientUuid, {
     state,
-    payload: {},
-    queuedAt: 0,
     attempts: 1,
     nextAttemptAt: 0,
     lastStatus: 409,
-    lastCode: null,
-    fleetNumber: null,
     driverSubject: "oid-a",
-    legacy: false,
-  };
+  });
 }
 
 function openDraft() {

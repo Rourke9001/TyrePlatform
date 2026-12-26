@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 
 import { groupThousands, groupWhole } from "../format/groupThousands";
+import { plural } from "../format/numbers";
 import { useTenantInstant } from "../time/tenantTime";
 import { Button } from "../ui/Button";
 import { ListRow } from "../ui/ListRow";
@@ -124,7 +125,8 @@ export function CaptureReview({
           Review
         </h1>
         <p className="cap-screen-sub">
-          {done} of {total} positions done · {elapsedWords(draft.startedAt, openedAt)}
+          {done} of {plural(total, "position", "positions")} done ·{" "}
+          {elapsedWords(draft.startedAt, openedAt)}
         </p>
         {resumedStartedAt !== null && (
           <p className="cap-screen-sub">Started {tenantInstant(resumedStartedAt)}</p>

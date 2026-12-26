@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { focusManager, onlineManager, QueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { focusManager, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import Dexie from "dexie";
 
@@ -11,6 +11,7 @@ import { DriverHome } from "../driver/DriverHome";
 import { myTasksQuery, type MyTask } from "../driver/driver.data";
 import {
   captureContext,
+  heldInspection,
   heldPhoto,
   renderWithActor,
   respond,
@@ -3411,10 +3412,15 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
 });
 
 describe("after an inspection is submitted", () => {
+  const notYetDue: MyTask = { ...k2, dueAt: "2099-01-01T21:59:59Z" };
   const sendsOnce = (api: ReturnType<typeof stubApi>) =>
     api.mock.calls.filter(([, init]) => init?.method === "POST").length;
 
-  function renderApp(tasks: MyTask[] | undefined, client = testQueryClient()) {
+  function renderApp(
+    tasks: MyTask[] | undefined,
+    client = testQueryClient(),
+    at = "/capture/v1?taskId=k1",
+  ) {
     if (tasks) client.setQueryData(myTasksQuery().queryKey, tasks);
     renderWithActor(
       <ThemeContext value={sandboxTheme}>
@@ -3436,7 +3442,7 @@ describe("after an inspection is submitted", () => {
       {
         capabilities: ["CaptureInspection"],
         withRouter: true,
-        initialEntries: ["/capture/v1?taskId=k1"],
+        initialEntries: [at],
         actor: { role: "DRIVER", scope: "DEPOT" },
         client,
       },
@@ -3466,7 +3472,7 @@ describe("after an inspection is submitted", () => {
   it("My inspections no longer offers the task, before the list has been read again", async () => {
     const user = newUser();
     stubApi(201, [context], null, "pending");
-    renderApp([k1, k2]);
+    renderApp([k1, notYetDue]);
     await submitIt(user);
     await screen.findByRole("heading", { name: "Inspection sent" });
 
@@ -3477,7 +3483,7 @@ describe("after an inspection is submitted", () => {
 
   it("My inspections no longer offers the task with no signal", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, k2]);
+    stubApi(201, [context], null, [k1, notYetDue]);
     renderApp(undefined);
     await startButton();
     goOffline();
@@ -3491,26 +3497,119 @@ describe("after an inspection is submitted", () => {
 
   it("My inspections and its link do not offer the task while the server holds the inspection", async () => {
     const user = newUser();
-    stubApi(500, [context], null, [k1, k2]);
+    stubApi(500, [context], null, [k1, notYetDue]);
     const client = renderApp(undefined);
     await submitIt(user);
     await screen.findByRole("heading", { name: "Inspection saved" });
 
     await backToMine(user);
     await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
-    expect(client.getQueryData(myTasksQuery().queryKey)).toEqual([k1, k2]);
+    expect(client.getQueryData(myTasksQuery().queryKey)).toEqual([k1, notYetDue]);
     const links = await screen.findAllByRole("link", { name: /^BAC039SP, due / });
     expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
   }, 15000);
 
+  const offeredLinks = async () =>
+    (await screen.findAllByRole("link", { name: /, due / })).map((l) => l.getAttribute("href"));
+
+  it("a rig inspection that waits to send answers what is due on each unit it read, and nothing due later", async () => {
+    const user = newUser();
+    const onTheTrailer = { ...k3, dueAt: "2020-01-01T21:59:59Z" };
+    const laterOnTheTrailer = { ...k3, id: "k4", dueAt: notYetDue.dueAt };
+    stubApi(500, [rigMotive, trailer], null, [k1, onTheTrailer, laterOnTheTrailer, k9]);
+    renderApp(undefined);
+    await user.click(await startButton());
+    for (const unit of ["v1", "v2"]) {
+      const first = unit === "v1" ? /^Position 1,/ : /^Position 2,/;
+      await user.click(await screen.findByRole("button", { name: first }));
+      await enterReadings(user);
+    }
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    await backToMine(user);
+    expect(await offeredLinks()).toEqual(["/capture/v1?taskId=k4", "/capture/v9?taskId=k9"]);
+  }, 15000);
+
+  it("the link to a task whose inspection waits to send opens nothing to start", async () => {
+    const user = newUser();
+    stubApi(500, [context], null, [k1]);
+    const client = renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    cleanup();
+
+    renderApp(undefined, client);
+    expect(await screen.findByText(NOTHING_DUE)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
+  }, 15000);
+
+  function holdListReads() {
+    const landings: (() => void)[] = [];
+    const api = stubApi(201, [context], null, [k1, notYetDue]);
+    const answer = api.getMockImplementation()!;
+    api.mockImplementation(async (url, init) => {
+      if (url.startsWith("/api/my/tasks")) {
+        await new Promise<void>((resolve) => landings.push(resolve));
+      }
+      return answer(url, init);
+    });
+    return { api, landings };
+  }
+
+  it("a list read that began before the send does not offer the sent task again when it lands", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    const client = renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    expect(await offeredLinks()).toEqual(["/capture/v1?taskId=k2"]);
+
+    const { api, landings } = holdListReads();
+    act(() => onlineManager.setOnline(true));
+    void client.refetchQueries({ queryKey: myTasksQuery().queryKey });
+    await waitFor(() => expect(landings).toHaveLength(1));
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    await waitFor(() => expect(landings).toHaveLength(2));
+
+    await act(async () => {
+      landings[0]();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(await offeredLinks()).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
+  it("the first list read, begun before the send, gives way to one that begins after it", async () => {
+    await db
+      .table("outbox")
+      .put(heldInspection("held-1", { nextAttemptAt: 0, payload: { task_id: "k1" } }));
+    const { api, landings } = holdListReads();
+    renderApp(undefined, testQueryClient(), "/my");
+    await waitFor(() => expect(landings).toHaveLength(1));
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    await waitFor(() => expect(landings).toHaveLength(2));
+
+    await act(async () => {
+      landings[0]();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByRole("link", { name: /, due / })).toBeNull();
+  }, 15000);
+
   it("the next Start reads the vehicle again once the inspection was sent", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, k2]);
+    stubApi(201, [context], null, [k1, notYetDue]);
     renderApp(undefined);
     await submitIt(user);
     await screen.findByRole("heading", { name: "Inspection sent" });
 
-    stubApi(201, [later], null, [k2]);
+    stubApi(201, [later], null, [notYetDue]);
     await backToMine(user);
     await user.click(screen.getByRole("link", { name: "Open it again" }));
     expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
@@ -3518,14 +3617,14 @@ describe("after an inspection is submitted", () => {
 
   it("the next Start reads the vehicle again when the inspection was sent after the signal returned", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, k2]);
+    stubApi(201, [context], null, [k1, notYetDue]);
     renderApp(undefined);
     await startButton();
     goOffline();
     await submitIt(user);
     await screen.findByRole("heading", { name: "Inspection saved" });
 
-    const before = stubApi(201, [context], null, [k2]);
+    const before = stubApi(201, [context], null, [notYetDue]);
     await act(async () => {
       onlineManager.setOnline(true);
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -3533,7 +3632,7 @@ describe("after an inspection is submitted", () => {
     await act(() => flushOutbox({ ignoreBackoff: true }));
     expect(sendsOnce(before)).toBe(1);
 
-    stubApi(201, [later], null, [k2]);
+    stubApi(201, [later], null, [notYetDue]);
     await backToMine(user);
     await user.click(screen.getByRole("link", { name: "Open it again" }));
     expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
@@ -3541,7 +3640,7 @@ describe("after an inspection is submitted", () => {
 
   it("the next Start reads the vehicle again when an earlier read lands after the send", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, k2]);
+    stubApi(201, [context], null, [k1, notYetDue]);
     const client = renderApp(undefined);
     await startButton();
     goOffline();
@@ -3550,7 +3649,7 @@ describe("after an inspection is submitted", () => {
     await backToMine(user);
 
     let land: () => void = () => undefined;
-    const api = stubApi(201, [context], null, [k2]);
+    const api = stubApi(201, [context], null, [notYetDue]);
     const answer = api.getMockImplementation()!;
     api.mockImplementation(async (url, init) => {
       if (url.startsWith("/api/capture/vehicles/")) {
@@ -3568,7 +3667,7 @@ describe("after an inspection is submitted", () => {
       expect(client.getQueryState(captureContextKey("v1"))?.fetchStatus).toBe("idle"),
     );
 
-    stubApi(201, [later], null, [k2]);
+    stubApi(201, [later], null, [notYetDue]);
     await user.click(screen.getByRole("link", { name: "Open it again" }));
     expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
   }, 15000);
@@ -3580,7 +3679,7 @@ describe("after an inspection is submitted", () => {
 
   it("a Start already open reads the vehicle again once the queued inspection is sent, and keeps the typed digits", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, k2]);
+    stubApi(201, [context], null, [k1, notYetDue]);
     renderApp(undefined);
     await startButton();
     goOffline();
@@ -3591,7 +3690,7 @@ describe("after an inspection is submitted", () => {
     await startButton();
     for (const d of "412500") await user.click(screen.getByRole("button", { name: d }));
 
-    const api = stubApi(201, [later], null, [k2]);
+    const api = stubApi(201, [later], null, [notYetDue]);
     await sendTheQueued();
     expect(sendsOnce(api)).toBe(1);
 
@@ -3601,14 +3700,74 @@ describe("after an inspection is submitted", () => {
     expect(await startButton()).toBeDisabled();
   }, 15000);
 
+  async function openStartWhileTheRigWaits(user: UserEvent) {
+    stubApi(201, [rigMotive, trailer], null, [k1, notYetDue]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    await startButton();
+  }
+
+  it("a Start already open reads every ticked unit again once the queued rig inspection is sent, and waits for them", async () => {
+    const user = newUser();
+    await openStartWhileTheRigWaits(user);
+
+    let land: () => void = () => undefined;
+    const api = stubApi(201, [rigMotive, trailer], null, [notYetDue]);
+    const answer = api.getMockImplementation()!;
+    api.mockImplementation(async (url, init) => {
+      if (url === "/api/capture/vehicles/v2") {
+        await new Promise<void>((resolve) => (land = resolve));
+      }
+      return answer(url, init);
+    });
+    await sendTheQueued();
+    await waitFor(() =>
+      expect(contextReads(api).sort()).toEqual([
+        "/api/capture/vehicles/v1",
+        "/api/capture/vehicles/v2",
+      ]),
+    );
+
+    await waitFor(async () => expect(await startButton()).toHaveAttribute("aria-busy", "true"));
+    await user.click(await startButton());
+    expect(await loadDraft()).toBeUndefined();
+
+    await act(async () => {
+      land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await user.click(await startButton());
+    expect(await walkAround()).toBeInTheDocument();
+  }, 15000);
+
+  it("a unit that leaves the rig while Start is open is not recorded as coupled", async () => {
+    const user = newUser();
+    await openStartWhileTheRigWaits(user);
+    const tick = () => screen.getByRole("checkbox", { name: /BAC711TR/ });
+    await user.click(tick());
+    await user.click(tick());
+
+    stubApi(201, [context], null, [notYetDue]);
+    await sendTheQueued();
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: /BAC711TR/ })).toBeNull());
+    await user.click(await startButton());
+    await walkAround();
+    expect((await loadDraft())?.observedMemberVehicleIds).toEqual(["v1"]);
+  }, 15000);
+
   it("a rig's sent inspection has the next Start read every unit on it again", async () => {
     const user = newUser();
-    stubApi(201, [rigMotive, trailer], null, [k1, k2]);
+    stubApi(201, [rigMotive, trailer], null, [k1, notYetDue]);
     renderApp(undefined);
     await submitIt(user);
     await screen.findByRole("heading", { name: "Inspection sent" });
 
-    const api = stubApi(201, [rigMotive, trailer], null, [k2]);
+    const api = stubApi(201, [rigMotive, trailer], null, [notYetDue]);
     await backToMine(user);
     await user.click(screen.getByRole("link", { name: "Open it again" }));
     await startButton();
@@ -3622,7 +3781,7 @@ describe("after an inspection is submitted", () => {
 
   it("My inspections reads its list again when a queued inspection is sent while it is open", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, k2]);
+    stubApi(201, [context], null, [k1, notYetDue]);
     const client = renderApp(undefined);
     await startButton();
     goOffline();
@@ -3643,7 +3802,7 @@ describe("after an inspection is submitted", () => {
 
   it("the dashboard's figures are read again after a send", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, k2]);
+    stubApi(201, [context], null, [k1, notYetDue]);
     const client = renderApp(undefined);
     const keys = dashboardRefreshKeys("default");
     for (const key of keys) client.setQueryData(key, {});
@@ -3652,5 +3811,21 @@ describe("after an inspection is submitted", () => {
     expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(
       keys.map(() => true),
     );
+  }, 15000);
+
+  it("a dashboard on screen reads its figures again after a send", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, notYetDue]);
+    const client = testQueryClient();
+    const read = vi.fn(() => Promise.resolve({}));
+    const [queryKey] = dashboardRefreshKeys("default");
+    const onScreen = new QueryObserver(client, { queryKey, queryFn: read });
+    const leave = onScreen.subscribe(() => undefined);
+    renderApp(undefined, client);
+    await submitIt(user);
+    expect(read).toHaveBeenCalledTimes(1);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    leave();
   }, 15000);
 });

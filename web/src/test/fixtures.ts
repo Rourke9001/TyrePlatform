@@ -18,6 +18,8 @@ import type {
   TyreAtRisk,
 } from "../api/dashboard";
 import type { ExceptionRecord } from "../api/exceptions";
+import type { OutboxEntry } from "../capture/outbox";
+import type { SubmitPayload } from "../capture/payload";
 import type { PhotoRow } from "../capture/photoQueue";
 import type { InspectionDetail, InspectionReading, UnitInspection } from "../api/inspections";
 import type { Money } from "../api/money";
@@ -689,6 +691,50 @@ export function exceptionRecord(
       },
     ],
     ...rest,
+  };
+}
+
+export function heldInspection(
+  clientUuid: string,
+  {
+    payload,
+    ...over
+  }: Partial<Omit<OutboxEntry, "clientUuid" | "payload">> & {
+    payload?: Partial<Omit<SubmitPayload, "client_uuid">>;
+  } = {},
+): OutboxEntry {
+  return {
+    clientUuid,
+    state: "queued",
+    payload: {
+      vehicle_id: "v1",
+      combination_id: null,
+      observed_member_vehicle_ids: [],
+      task_id: null,
+      started_at: "2026-12-07T07:55:00.000Z",
+      submitted_at: "2026-12-07T08:00:00.000Z",
+      odometer_km: null,
+      duration_seconds: 300,
+      completeness_pct: 100,
+      comment: null,
+      defect_report: null,
+      device_id: "device-1",
+      app_version: "test",
+      readings: [],
+      warnings: [],
+      absent_spares: [],
+      ...payload,
+      client_uuid: clientUuid,
+    },
+    queuedAt: Date.now(),
+    attempts: 0,
+    nextAttemptAt: Date.now() + 3_600_000,
+    lastStatus: null,
+    lastCode: null,
+    fleetNumber: null,
+    driverSubject: "oid-driver-1",
+    legacy: false,
+    ...over,
   };
 }
 

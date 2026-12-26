@@ -19,10 +19,10 @@ import { clearDraft, db, loadDraft, startDraft } from "../capture/draft";
 import { deferred } from "../test/deferred";
 import { savePosition } from "../test/draftStore";
 import type { OutboxEntry } from "../capture/outbox";
-import type { SubmitPayload } from "../capture/payload";
 import { readStorageFaults, storageRefused, writeFailed } from "../capture/storageFaults";
 import {
   captureContext,
+  heldInspection,
   requestedUrl,
   respond,
   signedInAs,
@@ -41,22 +41,6 @@ const MAY_BE_MISSING =
   "This phone was not saving reliably, so the last readings you entered may be missing. Check each position after you try again.";
 const DEGRADED =
   "This phone is not saving reliably. Keep the app open until this inspection has been sent.";
-
-function queued(clientUuid: string): OutboxEntry {
-  return {
-    clientUuid,
-    state: "queued",
-    payload: { client_uuid: clientUuid, readings: [] } as unknown as SubmitPayload,
-    queuedAt: Date.now(),
-    attempts: 0,
-    nextAttemptAt: Date.now() + 3_600_000,
-    lastStatus: null,
-    lastCode: null,
-    fleetNumber: null,
-    driverSubject: "oid-driver-1",
-    legacy: false,
-  };
-}
 
 function Boom(): ReactNode {
   throw new Error("render failed");
@@ -108,7 +92,7 @@ beforeEach(async () => {
   await db.open();
   await clearDraft();
   await outbox().clear();
-  await outbox().put(queued("u-1"));
+  await outbox().put(heldInspection("u-1"));
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),

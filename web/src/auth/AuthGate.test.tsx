@@ -10,7 +10,7 @@ import { AuthGate } from "./AuthGate";
 import { SUBJECT_KEY } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { plantSession } from "../test/librarySession";
-import { me, signInFailed } from "../test/fixtures";
+import { heldInspection, me, signInFailed } from "../test/fixtures";
 import { db } from "../capture/draft";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
 
@@ -84,19 +84,7 @@ describe("AuthGate", () => {
   });
 
   it("shows the neutral line without the marker, and no count beside the band's", async () => {
-    await db.table("outbox").put({
-      clientUuid: "u1",
-      state: "queued",
-      payload: {},
-      queuedAt: Date.now(),
-      attempts: 1,
-      nextAttemptAt: Date.now() + 600_000,
-      lastStatus: 401,
-      lastCode: null,
-      fleetNumber: null,
-      driverSubject: "oid-a",
-      legacy: false,
-    });
+    await db.table("outbox").put(heldInspection("u1", { lastStatus: 401, driverSubject: "oid-a" }));
     render(
       <ActorContext.Provider value={signInFailed("signed-out")}>
         <OutboxIndicator />

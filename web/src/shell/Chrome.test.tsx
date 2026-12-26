@@ -8,8 +8,7 @@ import { ActorContext, type ActorState } from "../auth/actorContext";
 import { SUBJECT_KEY } from "../api/token";
 import { db } from "../capture/draft";
 import type { OutboxEntry } from "../capture/outbox";
-import type { SubmitPayload } from "../capture/payload";
-import { LOADING_ACTOR, me, signedInAs } from "../test/fixtures";
+import { heldInspection, LOADING_ACTOR, me, signedInAs } from "../test/fixtures";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 
@@ -76,22 +75,6 @@ describe("the shell's main nav", () => {
 
 const outbox = () => db.table<OutboxEntry, string>("outbox");
 
-function queued(clientUuid: string): OutboxEntry {
-  return {
-    clientUuid,
-    state: "queued",
-    payload: { client_uuid: clientUuid, readings: [] } as unknown as SubmitPayload,
-    queuedAt: Date.now(),
-    attempts: 0,
-    nextAttemptAt: Date.now() + 3_600_000,
-    lastStatus: null,
-    lastCode: null,
-    fleetNumber: null,
-    driverSubject: "oid-driver-1",
-    legacy: false,
-  };
-}
-
 function shellTree(client: QueryClient, path: string, state: ActorState) {
   return (
     <QueryClientProvider client={client}>
@@ -133,7 +116,7 @@ describe("the shell for each audience", () => {
     window.localStorage.setItem(SUBJECT_KEY, "oid-driver-1");
     await db.open();
     await outbox().clear();
-    await outbox().put(queued("u-1"));
+    await outbox().put(heldInspection("u-1"));
   });
 
   afterEach(async () => {

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { CaptureStart } from "./CaptureStart";
 import { ActorContext } from "../auth/actorContext";
-import { signedInAs } from "../test/fixtures";
+import { captureContext, signedInAs } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import type { CaptureContext } from "./captureContext";
 
@@ -270,6 +270,17 @@ describe("CaptureStart's odometer", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/lower than the last recorded/i);
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeDisabled();
     expectNothingForbiddenSpoken(container, /lower than the last recorded/);
+  });
+
+  it.each([
+    [1, "1 position on this unit"],
+    [2, "2 positions on this unit"],
+  ])("counts %i on the unit in words", (n, words) => {
+    const { positions } = captureContext();
+    renderStart(vi.fn(), {
+      positions: Array.from({ length: n }, (_, i) => ({ ...positions[0], id: `p${i}` })),
+    });
+    expect(screen.getByText(words)).toBeInTheDocument();
   });
 
   it("asks a trailer for nothing", () => {

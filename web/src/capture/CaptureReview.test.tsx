@@ -410,7 +410,7 @@ describe("CaptureReview's elapsed time", () => {
         onSubmit={vi.fn()}
       />,
     );
-    return screen.getByText(/positions done/).textContent;
+    return screen.getByText(/positions? done/).textContent;
   }
 
   it.each([
@@ -421,7 +421,7 @@ describe("CaptureReview's elapsed time", () => {
     [3 * 86_400, "72 hr 0 min"],
     [1000 * 3600, "1,000 hr 0 min"],
   ])("reads %i seconds as %s", (seconds, words) => {
-    expect(subtitleAfter(seconds)).toBe(`0 of 1 positions done · ${words}`);
+    expect(subtitleAfter(seconds)).toBe(`0 of 1 position done · ${words}`);
   });
 });
 

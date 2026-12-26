@@ -4,7 +4,10 @@ import { apiGet } from "../api/client";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchNow } from "../api/fetchNow";
 import type { TripUnit } from "../api/trips";
-import { useOutbox, waitsToSend } from "../capture/useOutbox";
+import { useActor } from "../auth/actorContext";
+import type { SubmitPayload } from "../capture/payload";
+import { useOutbox, waitingToSend } from "../capture/useOutbox";
+import { tenantDayIso } from "../time/tenantTime";
 
 export interface MyTask {
   id: string;
@@ -32,10 +35,26 @@ export const myTripQuery = () => ({
   queryFn: () => apiGet<MyTrip>("/api/my/trip"),
 });
 
-export function takeTaskOff(client: QueryClient, taskId: string | null): void {
-  client.setQueryData<MyTask[]>(myTasksQuery().queryKey, (tasks) =>
-    tasks?.filter((t) => t.id !== taskId),
+function answersTask(inspection: SubmitPayload, task: MyTask, timeZone: string): boolean {
+  if (inspection.task_id === task.id) return true;
+  const day = (instant: string) => tenantDayIso(new Date(instant), timeZone);
+  return (
+    inspection.readings.some((r) => r.vehicle_id === task.vehicleId) &&
+    day(task.dueAt) <= day(inspection.submitted_at)
   );
+}
+
+export async function takeAnsweredTasksOff(
+  client: QueryClient,
+  sent: SubmitPayload,
+  timeZone: string,
+): Promise<void> {
+  const { queryKey } = myTasksQuery();
+  await client.cancelQueries({ queryKey });
+  client.setQueryData<MyTask[]>(queryKey, (tasks) =>
+    tasks?.filter((t) => !answersTask(sent, t, timeZone)),
+  );
+  await client.invalidateQueries({ queryKey });
 }
 
 export async function refreshDriverHome(client: QueryClient): Promise<void> {
@@ -43,11 +62,13 @@ export async function refreshDriverHome(client: QueryClient): Promise<void> {
 }
 
 export function useMyTasks(enabled = true) {
-  const queue = useOutbox();
+  const waiting = waitingToSend(useOutbox());
+  const timeZone = useActor()?.timezone ?? "UTC";
   return useQuery({
     ...myTasksQuery(),
     enabled,
-    select: (tasks: MyTask[]) => tasks.filter((t) => !waitsToSend(queue, t.id)),
+    select: (tasks: MyTask[]) =>
+      tasks.filter((t) => !waiting.some((inspection) => answersTask(inspection, t, timeZone))),
   });
 }
 

@@ -9,6 +9,7 @@ import { odometerRejection, odometerWarnings } from "./history";
 import type { RecordedWarning } from "./draft";
 import { entryKey } from "./keypadKey";
 import { groupThousands } from "../format/groupThousands";
+import { plural } from "../format/numbers";
 import { formatTreadAge } from "../format/treadAge";
 import { useUnitLabels } from "../units/units";
 import "./capture.css";
@@ -97,7 +98,9 @@ export function CaptureStart({
         <h1 id="start-heading" className="cap-screen-title">
           {motive.fleetNumber}
         </h1>
-        <p className="cap-screen-sub">{motive.positions.length} positions on this unit</p>
+        <p className="cap-screen-sub">
+          {plural(motive.positions.length, "position", "positions")} on this unit
+        </p>
       </header>
 
       {motive.combination && (
