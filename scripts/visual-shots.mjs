@@ -31,10 +31,11 @@ and takes it away again, in about a minute. A walk is your own file, and runs on
 
 open(role, { phone })  a signed-in Playwright page for a "controller", "org admin", "depot manager",
                        "technician" or "driver". A driver has a phone with touch, the others a desk.
-shot(page, "name")     the screen 390 and 1440 wide, each in daylight and night shift. Wait first for what
-                       you want to see. It is the whole page from the top, in up to ${PARTS} pictures, so filter
-                       a long list first. With a dialog, sheet or drawer open, or the page scrolled, it is
-                       the window as it stands. A page left at its end is at its end in each width.
+shot(page, "name")     the screen 390 and 1440 wide, each in daylight and night shift. A third argument,
+                       { laptop: true }, adds 1280. Wait first for what you want to see. It is the whole
+                       page from the top, in up to ${PARTS} pictures, so filter a long list first. With a dialog,
+                       sheet or drawer open, or the page scrolled, it is the window as it stands. A page
+                       left at its end is at its end in each width.
 side                   "before" or "after". Every name needs both. Where the base has no such step, take
                        its nearest screen under that name. Only a page that the base lacks needs no before.
 
@@ -58,6 +59,7 @@ const SEED_KEYS = {
 };
 export const SIZES = [
   { form: 'phone', width: 390, height: 844 },
+  { form: 'laptop', width: 1280, height: 800 },
   { form: 'desk', width: 1440, height: 900 },
 ];
 export const THEMES = { light: 'daylight', dark: 'night shift' };
@@ -308,10 +310,10 @@ async function takeWalk(walk, side, app, isNew, look) {
       console.log(`  the page is ${drawn.height} high, and only the first ${PARTS * PART_HEIGHT} were taken`);
   };
 
-  const shot = async (page, name) => {
+  const shot = async (page, name, { laptop = false } = {}) => {
     const viewport = page.viewportSize();
     const atEnd = await page.evaluate(() => scrollY > 0 && scrollY + innerHeight > document.documentElement.scrollHeight - 2);
-    for (const size of SIZES) {
+    for (const size of SIZES.filter(({ form }) => laptop || form !== 'laptop')) {
       await page.setViewportSize({ width: size.width, height: size.height });
       if (atEnd) await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
       for (const theme of Object.keys(THEMES)) {

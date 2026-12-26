@@ -66,6 +66,12 @@ test('the page leaves out a before picture that is the same as after', () => {
   assert.match(html, /before-units-phone-light/);
 });
 
+test('the page shows a laptop only where a shot has one', () => {
+  const laptop = pictures.slice(0, 1).map((picture) => ({ ...picture, name: 'wide', width: 1280 }));
+  const html = pageHtml('/a/run', '', [...pictures, ...laptop], address);
+  assert.equal(html.match(/<div class="laptop">/g).length, 2);
+});
+
 test('the page has no script, no link and nothing from outside', () => {
   const html = pageHtml('/a/run', 'See https://github.com/someone/repo/pull/1 and https://example.test/a.', pictures, address);
   assert.match(html, /<title>run: before and after<\/title>/);

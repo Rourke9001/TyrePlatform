@@ -21,7 +21,8 @@ export function pageHtml(run, report, pictures, address) {
   const pair = (name, size, theme) =>
     `<div class="${size.form}">${figure('before', name, size, theme)}${figure('after', name, size, theme)}</div>`;
   const sections = [...new Set(pictures.map(({ name }) => name))].map((name) => {
-    const pairs = SIZES.flatMap((size) => Object.keys(THEMES).map((theme) => pair(name, size, theme)));
+    const sizes = SIZES.filter(({ width }) => pictures.some((p) => p.name === name && p.width === width));
+    const pairs = sizes.flatMap((size) => Object.keys(THEMES).map((theme) => pair(name, size, theme)));
     return `<h2>${name}</h2>\n${pairs.join('\n')}`;
   });
   return `<!DOCTYPE html>
@@ -32,8 +33,8 @@ export function pageHtml(run, report, pictures, address) {
 :root{color-scheme:light dark}
 body{margin:0;padding:16px;font:16px/1.5 system-ui,sans-serif}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-width:80ch}
-.phone{display:inline-grid;width:min(100%,640px);margin-right:16px}.desk{display:grid}
-.phone,.desk{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.phone{display:inline-grid;width:min(100%,640px);margin-right:16px}.laptop,.desk{display:grid}
+.phone,.laptop,.desk{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 figure{margin:0 0 16px}img{display:block;width:100%}figcaption{font-size:14px}
 </style></head><body>
 <h1>${escaped(title)}</h1>
