@@ -10,6 +10,10 @@ BEGIN
   IF n < 10000 THEN
     RAISE EXCEPTION 'this tenant holds % readings, which is not the volume tenant. Run `make db-volume` first', n;
   END IF;
+  SELECT count(*) INTO n FROM app.v_exception_record WHERE open;
+  IF n < 200 THEN
+    RAISE EXCEPTION 'this tenant holds % open exception records, too few to measure the list. Run `make db-reset db-volume` first', n;
+  END IF;
 END $$;
 
 BEGIN;

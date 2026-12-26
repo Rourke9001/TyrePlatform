@@ -34,8 +34,10 @@ R = {
     26: (750, [14, 14, 14]),
 }
 SPARE = (700, [6, 2, 6])
-PRIOR_DELTA = {1: 0.5, 9: 2.0, 15: 1.5}
-PRIOR_DEFAULT = 1.0
+PURCHASE_PRICE = "4319.91"
+NEW_TREAD_MM = 25.0
+EARLIER_SHEET_EXTRA_MM = {1: 0.5, 9: 2.0, 15: 1.5}
+USUAL_EARLIER_SHEET_EXTRA_MM = 1.0
 T = "11111111-1111-1111-1111-111111111111"
 T2 = "22222222-2222-2222-2222-222222222222"
 T3 = "33333333-3333-3333-3333-333333333333"
@@ -43,7 +45,7 @@ POSITIONS = ["OUTER", "CENTRE", "INNER"]
 LATEST_SHEET_AT = "2026-07-23T05:40:00Z"
 
 
-def member(p):
+def unit_and_position(p):
     if p <= 10:
         return (1, str(p))
     if p <= 18:
@@ -59,7 +61,7 @@ UNIT = {
 
 
 @dataclass(frozen=True)
-class FixtureNames:
+class FleetDetails:
     branding: dict | None
     registrations: dict[int, str]
     code_fleet: str
@@ -74,7 +76,7 @@ def as_written(literal, sql_type):
     return literal
 
 
-FIXTURE = FixtureNames(
+FIXTURE = FleetDetails(
     branding={
         "displayName": "BAC Transport",
         "primaryColor": "#E2202A",
@@ -110,17 +112,106 @@ def measurements(rd_key, values, delta=0.0):
     return f"INSERT INTO app.reading_measurement (tenant_id,reading_id,ordinal,position,tread_mm,orientation_known,granularity_mm) VALUES {vals};"
 
 
-def fixture_body(names, others):
-    L = []
-    branding = {}
-    if names.branding is not None:
-        branding[T] = names.branding
-    if others:
-        branding.update(OTHER_BRANDING)
-    for btid, bval in branding.items():
+def branding_line(tid, branding):
+    return f"INSERT INTO app.configuration (tenant_id,key,value) VALUES ('{tid}','branding',{sql_literal(json.dumps(branding))}::jsonb);"
+
+
+def other_tenants_body():
+    L = [branding_line(tid, branding) for tid, branding in OTHER_BRANDING.items()]
+    L.append(
+        "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('depot2')::uuid,'%s','Cape Town','DEPOT');"
+        % T2
+    )
+    L.append(
+        "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role,subject) VALUES"
+    )
+    L.append(
+        "  (md5('driver2')::uuid,'%s','thabo@example.invalid','Thabo','EMP-2001','DRIVER',md5('subject-driver2')::uuid);"
+        % T2
+    )
+    L.append(
+        "INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('%s',md5('driver2')::uuid,md5('depot2')::uuid);"
+        % T2
+    )
+    L.append("")
+    L.append(
+        "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbdepot1')::uuid,'%s','Sandbox Depot','DEPOT');"
+        % T3
+    )
+    L.append(
+        "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbretreader1')::uuid,'%s','Sandbox Retreaders','RETREADER'),(md5('sbbreakdown1')::uuid,'%s','Sandbox Roadside','BREAKDOWN_SUPPLIER');"
+        % (T3, T3)
+    )
+    L.append(
+        "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbstore1')::uuid,'%s','Sandbox Store','STORE');"
+        % T3
+    )
+    L.append(
+        "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role) VALUES"
+    )
+    L.append(
+        "  (md5('sbdriver1')::uuid,'%s','sandbox-driver@example.invalid','Sandbox Driver','SBX-0001','DRIVER'),"
+        % T3
+    )
+    L.append(
+        "  (md5('sbcontroller1')::uuid,'%s','sandbox-controller@example.invalid','Sandbox Controller','SBX-0002','CONTROLLER'),"
+        % T3
+    )
+    L.append(
+        "  (md5('sbadmin1')::uuid,'%s','sandbox-admin@example.invalid','Sandbox Admin','SBX-0003','ORG_ADMIN');"
+        % T3
+    )
+    L.append(
+        "INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('%s',md5('sbdriver1')::uuid,md5('sbdepot1')::uuid);"
+        % T3
+    )
+    for sbseq, (sbfleet, sbreg, sbcfg, sbkind) in {
+        1: ("HORSE", "SBX001GP", "HORSE_6X4", "HORSE"),
+        2: ("LINK6", "SBX002GP", "TRAILER_2AXLE", "TRAILER"),
+    }.items():
         L.append(
-            f"INSERT INTO app.configuration (tenant_id,key,value) VALUES ('{btid}','branding',{sql_literal(json.dumps(bval))}::jsonb);"
+            "INSERT INTO app.vehicle (id,tenant_id,fleet_number,registration,configuration_id,unit_kind,body_type,home_depot_id,current_odometer,status)"
         )
+        L.append(
+            f"  VALUES (md5('sbveh{sbseq}')::uuid,'{T3}','{sbfleet}','{sbreg}',md5('{T3}{sbcfg}')::uuid,'{sbkind}','Flat deck',md5('sbdepot1')::uuid,250000,'ACTIVE');"
+        )
+    L.append(
+        "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at,started_by) VALUES"
+    )
+    L.append(
+        f"  (md5('sbtrip1')::uuid,'{T3}',md5('sbveh1')::uuid,md5('sbdriver1')::uuid,'2026-01-01'::timestamp AT TIME ZONE 'Africa/Johannesburg',md5('sbcontroller1')::uuid);"
+    )
+    L.append(
+        "INSERT INTO app.tyre_size (id,tenant_id,name,construction) VALUES (md5('sbsz1')::uuid,'%s','295/80R22.5','RADIAL'),(md5('sbsz2')::uuid,'%s','385/65R22.5','RADIAL');"
+        % (T3, T3)
+    )
+    L.append(
+        "INSERT INTO app.tyre_brand (id,tenant_id,name) VALUES (md5('sbbr1')::uuid,'%s','Sandbox Tyres'),(md5('sbbr2')::uuid,'%s','Practice Tyres');"
+        % (T3, T3)
+    )
+    L.append(
+        "INSERT INTO app.tyre_pattern (id,tenant_id,name,brand_id,applies_to) VALUES (md5('sbpt1')::uuid,'%s','SBX Drive',md5('sbbr1')::uuid,'NEW'),(md5('sbpt2')::uuid,'%s','SBX All Position',NULL,'NEW'),(md5('sbpt3')::uuid,'%s','SBX Retread',NULL,'RETREAD');"
+        % (T3, T3, T3)
+    )
+    L.append("")
+    L.append(
+        "INSERT INTO app.vehicle (id,tenant_id,fleet_number,registration,configuration_id,unit_kind,status) VALUES"
+    )
+    L.append(
+        f"  (md5('t2veh1')::uuid,'{T2}','HORSE','CAA111111',md5('{T2}HORSE_6X4')::uuid,'HORSE','ACTIVE');"
+    )
+    L.append("INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at) VALUES")
+    L.append(
+        f"  (md5('t2trip1')::uuid,'{T2}',md5('t2veh1')::uuid,md5('driver2')::uuid,'2026-01-01'::timestamp AT TIME ZONE 'Africa/Johannesburg');"
+    )
+    L.append("")
+    return L
+
+
+def fixture_body(names):
+    L = []
+    if names.branding is not None:
+        L.append(branding_line(T, names.branding))
     L.append("")
     L.append(
         "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('depot1')::uuid,'%s','Johannesburg','DEPOT');"
@@ -157,83 +248,6 @@ def fixture_body(names, others):
         % T
     )
     L.append("")
-    if others:
-        L.append(
-            "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('depot2')::uuid,'%s','Cape Town','DEPOT');"
-            % T2
-        )
-        L.append(
-            "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role,subject) VALUES"
-        )
-        L.append(
-            "  (md5('driver2')::uuid,'%s','thabo@example.invalid','Thabo','EMP-2001','DRIVER',md5('subject-driver2')::uuid);"
-            % T2
-        )
-        L.append(
-            "INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('%s',md5('driver2')::uuid,md5('depot2')::uuid);"
-            % T2
-        )
-        L.append("")
-        L.append(
-            "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbdepot1')::uuid,'%s','Sandbox Depot','DEPOT');"
-            % T3
-        )
-        L.append(
-            "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbretreader1')::uuid,'%s','Sandbox Retreaders','RETREADER'),(md5('sbbreakdown1')::uuid,'%s','Sandbox Roadside','BREAKDOWN_SUPPLIER');"
-            % (T3, T3)
-        )
-        L.append(
-            "INSERT INTO app.depot (id,tenant_id,name,type) VALUES (md5('sbstore1')::uuid,'%s','Sandbox Store','STORE');"
-            % T3
-        )
-        L.append(
-            "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role) VALUES"
-        )
-        L.append(
-            "  (md5('sbdriver1')::uuid,'%s','sandbox-driver@example.invalid','Sandbox Driver','SBX-0001','DRIVER'),"
-            % T3
-        )
-        L.append(
-            "  (md5('sbcontroller1')::uuid,'%s','sandbox-controller@example.invalid','Sandbox Controller','SBX-0002','CONTROLLER'),"
-            % T3
-        )
-        L.append(
-            "  (md5('sbadmin1')::uuid,'%s','sandbox-admin@example.invalid','Sandbox Admin','SBX-0003','ORG_ADMIN');"
-            % T3
-        )
-        L.append(
-            "INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('%s',md5('sbdriver1')::uuid,md5('sbdepot1')::uuid);"
-            % T3
-        )
-        for sbseq, (sbfleet, sbreg, sbcfg, sbkind) in {
-            1: ("HORSE", "SBX001GP", "HORSE_6X4", "HORSE"),
-            2: ("LINK6", "SBX002GP", "TRAILER_2AXLE", "TRAILER"),
-        }.items():
-            L.append(
-                "INSERT INTO app.vehicle (id,tenant_id,fleet_number,registration,configuration_id,unit_kind,body_type,home_depot_id,current_odometer,status)"
-            )
-            L.append(
-                f"  VALUES (md5('sbveh{sbseq}')::uuid,'{T3}','{sbfleet}','{sbreg}',md5('{T3}{sbcfg}')::uuid,'{sbkind}','Flat deck',md5('sbdepot1')::uuid,250000,'ACTIVE');"
-            )
-        L.append(
-            "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at,started_by) VALUES"
-        )
-        L.append(
-            f"  (md5('sbtrip1')::uuid,'{T3}',md5('sbveh1')::uuid,md5('sbdriver1')::uuid,'2026-01-01'::timestamp AT TIME ZONE 'Africa/Johannesburg',md5('sbcontroller1')::uuid);"
-        )
-        L.append(
-            "INSERT INTO app.tyre_size (id,tenant_id,name,construction) VALUES (md5('sbsz1')::uuid,'%s','295/80R22.5','RADIAL'),(md5('sbsz2')::uuid,'%s','385/65R22.5','RADIAL');"
-            % (T3, T3)
-        )
-        L.append(
-            "INSERT INTO app.tyre_brand (id,tenant_id,name) VALUES (md5('sbbr1')::uuid,'%s','Sandbox Tyres'),(md5('sbbr2')::uuid,'%s','Practice Tyres');"
-            % (T3, T3)
-        )
-        L.append(
-            "INSERT INTO app.tyre_pattern (id,tenant_id,name,brand_id,applies_to) VALUES (md5('sbpt1')::uuid,'%s','SBX Drive',md5('sbbr1')::uuid,'NEW'),(md5('sbpt2')::uuid,'%s','SBX All Position',NULL,'NEW'),(md5('sbpt3')::uuid,'%s','SBX Retread',NULL,'RETREAD');"
-            % (T3, T3, T3)
-        )
-        L.append("")
     L.append(
         "INSERT INTO app.tyre_size (id,tenant_id,name,construction) VALUES (md5('sz1')::uuid,'%s','315/80R22.5','RADIAL');"
         % T
@@ -270,20 +284,6 @@ def fixture_body(names, others):
         f"  (md5('trip1')::uuid,'{T}',md5('veh1')::uuid,md5('driver1')::uuid,{trip1_start}::timestamp AT TIME ZONE 'Africa/Johannesburg',{trip1_end},md5('controller1')::uuid,{trip1_ender});"
     )
     L.append("")
-    if others:
-        L.append(
-            "INSERT INTO app.vehicle (id,tenant_id,fleet_number,registration,configuration_id,unit_kind,status) VALUES"
-        )
-        L.append(
-            f"  (md5('t2veh1')::uuid,'{T2}','HORSE','CAA111111',md5('{T2}HORSE_6X4')::uuid,'HORSE','ACTIVE');"
-        )
-        L.append(
-            "INSERT INTO app.trip (id,tenant_id,vehicle_id,user_id,started_at) VALUES"
-        )
-        L.append(
-            f"  (md5('t2trip1')::uuid,'{T2}',md5('t2veh1')::uuid,md5('driver2')::uuid,'2026-01-01'::timestamp AT TIME ZONE 'Africa/Johannesburg');"
-        )
-        L.append("")
     L.append(
         "INSERT INTO app.combination (id,tenant_id,motive_vehicle_id) VALUES (md5('comb1')::uuid,'{}',md5('veh1')::uuid);".format(
             T
@@ -294,7 +294,7 @@ def fixture_body(names, others):
             f"INSERT INTO app.combination_member (tenant_id,combination_id,vehicle_id,sequence,descriptor) VALUES ('{T}',md5('comb1')::uuid,md5('veh{seq}')::uuid,{seq},$${label}$$);"
         )
     L.append("")
-    allpos = [(p, member(p)) for p in sorted(R)] + [("S", (3, "S"))]
+    allpos = [(p, unit_and_position(p)) for p in sorted(R)] + [("S", (3, "S"))]
     bought = names.dated("'2024-03-01'", "date")
     for p, (mseq, own) in allpos:
         tid = f"tyre{p}"
@@ -302,7 +302,7 @@ def fixture_body(names, others):
             "INSERT INTO app.tyre (id,tenant_id,display_code,size_id,brand_id,pattern_id,status,purchase_date,received_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)"
         )
         L.append(
-            f"  VALUES (md5('{tid}')::uuid,'{T}','2102{names.code_fleet}{p}',md5('sz1')::uuid,md5('br1')::uuid,md5('pt1')::uuid,'NEW',{bought},{bought},4319.91,'INVOICE',25.0,app.rand_per_mm(4319.91,25.0,{RETREAD_THRESHOLD_MM}),1837.50,'FITTED');"
+            f"  VALUES (md5('{tid}')::uuid,'{T}','2102{names.code_fleet}{p}',md5('sz1')::uuid,md5('br1')::uuid,md5('pt1')::uuid,'NEW',{bought},{bought},{PURCHASE_PRICE},'INVOICE',{NEW_TREAD_MM},app.rand_per_mm({PURCHASE_PRICE},{NEW_TREAD_MM},{RETREAD_THRESHOLD_MM}),1837.50,'FITTED');"
         )
     L.append("")
     fitted = names.dated("'2025-06-01T06:00:00Z'", "timestamptz")
@@ -312,7 +312,7 @@ def fixture_body(names, others):
             "INSERT INTO app.fitment (tenant_id,tyre_id,vehicle_id,position_id,fitted_at,fitted_odometer,fitted_tread_mm)"
         )
         L.append(
-            f"  SELECT '{T}',md5('tyre{p}')::uuid,md5('veh{mseq}')::uuid,pos.id,{fitted},{odo},25.0"
+            f"  SELECT '{T}',md5('tyre{p}')::uuid,md5('veh{mseq}')::uuid,pos.id,{fitted},{odo},{NEW_TREAD_MM}"
         )
         L.append(
             "    FROM app.position pos JOIN app.vehicle v ON v.configuration_id=pos.configuration_id"
@@ -335,7 +335,7 @@ def fixture_body(names, others):
         if p == "S":
             continue
         kpa, rd = R[p]
-        dl = PRIOR_DELTA.get(p, PRIOR_DEFAULT)
+        dl = EARLIER_SHEET_EXTRA_MM.get(p, USUAL_EARLIER_SHEET_EXTRA_MM)
         L.append(
             "INSERT INTO app.reading (id,tenant_id,inspection_id,vehicle_id,position_id,tyre_id,pressure_kpa)"
         )
@@ -386,7 +386,8 @@ def main():
         "BEGIN;",
         "",
     ]
-    L.extend(fixture_body(FIXTURE, others=True))
+    L.extend(fixture_body(FIXTURE))
+    L.extend(other_tenants_body())
     L.append("COMMIT;")
     for tid in (T, T2, T3):
         L.append(

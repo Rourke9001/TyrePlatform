@@ -855,7 +855,7 @@ class Sql(unittest.TestCase):
         )
         self.assertEqual(position_rows, counts["position"])
         self.assertEqual(
-            counts["position"], sum(len(build(axles)) + 1 for *_, axles in UNITS)
+            counts["position"], sum(len(build(unit.axles)) + 1 for unit in UNITS)
         )
 
     def test_count_gate_states_every_count(self):

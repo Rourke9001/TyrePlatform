@@ -1,11 +1,22 @@
+from typing import NamedTuple
+
 from gen_seed_configurations import baseline_lines
-from gen_seed_fixture import LATEST_SHEET_AT, T, FixtureNames, fixture_body
+from gen_seed_fixture import LATEST_SHEET_AT, T, FleetDetails, fixture_body
 
 LATEST_SHEET_DAYS_AGO = 2
+
+
+class SignIn(NamedTuple):
+    stem: str
+    role: str
+    name: str
+    staff_number: str
+
+
 SIGN_INS = (
-    ("admin", "ORG_ADMIN", "Demo Admin", "DEMO-0001"),
-    ("driver", "DRIVER", "Demo Driver", "DEMO-0002"),
-    ("controller", "CONTROLLER", "Demo Controller", "DEMO-0003"),
+    SignIn("admin", "ORG_ADMIN", "Demo Admin", "DEMO-0001"),
+    SignIn("driver", "DRIVER", "Demo Driver", "DEMO-0002"),
+    SignIn("controller", "CONTROLLER", "Demo Controller", "DEMO-0003"),
 )
 GROUPS = {"Long haul": ("demo-long-haul", (1, 2)), "Regional": ("demo-regional", (3,))}
 DEPOTS = (
@@ -15,7 +26,9 @@ DEPOTS = (
 SCHEDULE_INTERVAL_DAYS = 7
 TASK_DUE_IN_DAYS = {1: 0, 2: -3, 3: 4}
 SIGN_IN_VARIABLES = [
-    f"demo_{stem}_{field}" for stem, *_ in SIGN_INS for field in ("subject", "email")
+    f"demo_{person.stem}_{field}"
+    for person in SIGN_INS
+    for field in ("subject", "email")
 ]
 
 
@@ -27,7 +40,7 @@ def shifted(literal, sql_type):
     return f"({literal}::{sql_type} + :demo_shift_days * interval '24 hours')"
 
 
-DEMO = FixtureNames(
+DEMO = FleetDetails(
     branding=None,
     registrations={1: "DEM001GP", 2: "DEM002GP", 3: "DEM003GP"},
     code_fleet="DEM",
@@ -77,12 +90,12 @@ def demo_sql():
     L.append(
         "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role,subject) VALUES "
         + ",".join(
-            f"(md5('demo-{stem}')::uuid,'{T}',:'demo_{stem}_email','{name}','{staff}','{role}',:'demo_{stem}_subject')"
-            for stem, role, name, staff in SIGN_INS
+            f"(md5('demo-{p.stem}')::uuid,'{T}',:'demo_{p.stem}_email','{p.name}','{p.staff_number}','{p.role}',:'demo_{p.stem}_subject')"
+            for p in SIGN_INS
         )
         + ";"
     )
-    L.extend(fixture_body(DEMO, others=False))
+    L.extend(fixture_body(DEMO))
     L.append(
         f"INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('{T}',md5('demo-driver')::uuid,md5('depot1')::uuid);"
     )
