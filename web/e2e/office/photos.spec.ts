@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type Locator } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   apiGet,
   apiPost,
@@ -12,8 +12,8 @@ import {
   sandboxCatalogue,
   sandboxDepot,
   submitMinimalInspection,
-  CONTROLLER,
-  DRIVER_ACTOR,
+  SANDBOX_CONTROLLER,
+  SANDBOX_DRIVER_HEADERS,
   type AxleConfiguration,
   type CaptureContext,
   uniqueRunSuffix,
@@ -24,7 +24,7 @@ const RUN = uniqueRunSuffix();
 const FLEET = `T152-${RUN}`;
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 async function expectLoaded(image: Locator): Promise<void> {
@@ -50,7 +50,7 @@ test("a driver's photograph reaches the office, once", async ({ page }) => {
   const context = (await apiGet(
     page,
     `/api/capture/vehicles/${unitId}`,
-    DRIVER_ACTOR,
+    SANDBOX_DRIVER_HEADERS,
   )) as CaptureContext;
   const running = context.positions.filter((p) => !p.isSpare);
   expect(running, `no running position on ${FLEET}`).not.toHaveLength(0);
@@ -64,7 +64,7 @@ test("a driver's photograph reaches the office, once", async ({ page }) => {
   });
 
   const inspectionUuid = randomUUID();
-  const submitted = await submitMinimalInspection(page, DRIVER_ACTOR, {
+  const submitted = await submitMinimalInspection(page, SANDBOX_DRIVER_HEADERS, {
     vehicleId: unitId,
     positionId: position.id,
     treadCount: context.config.treadReadingCount,
@@ -96,7 +96,7 @@ test("a driver's photograph reaches the office, once", async ({ page }) => {
   });
   const upload = () =>
     page.request.put(`/api/inspections/${inspectionUuid}/photos/${photoUuid}?${query.toString()}`, {
-      headers: { ...DRIVER_ACTOR, "Content-Type": "image/jpeg" },
+      headers: { ...SANDBOX_DRIVER_HEADERS, "Content-Type": "image/jpeg" },
       data: jpeg,
     });
   const first = await upload();

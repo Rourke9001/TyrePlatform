@@ -6,9 +6,9 @@ import { moneyStaysString } from "./moneyStaysString.js";
 
 RuleTester.afterAll = afterAll;
 RuleTester.describe = describe;
-const caseTimeoutMs = 30_000;
-RuleTester.it = (name, fn) => it(name, fn, caseTimeoutMs);
-RuleTester.itOnly = (name, fn) => it.only(name, fn, caseTimeoutMs);
+const coldTypeScriptProgramTimeoutMs = 30_000;
+RuleTester.it = (name, fn) => it(name, fn, coldTypeScriptProgramTimeoutMs);
+RuleTester.itOnly = (name, fn) => it.only(name, fn, coldTypeScriptProgramTimeoutMs);
 
 const brand =
   'type Money = string & { readonly __money: "rand" }; declare const m: Money; declare const s: string; declare const q: number; declare const maybe: Money | undefined; let acc: Money;';

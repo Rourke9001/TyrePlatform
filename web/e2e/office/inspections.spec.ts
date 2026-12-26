@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   apiGet,
   configFor,
@@ -8,8 +8,8 @@ import {
   nominateSandboxDriver,
   postedResponse,
   submitMinimalInspection,
-  CONTROLLER,
-  DRIVER_ACTOR,
+  SANDBOX_CONTROLLER,
+  SANDBOX_DRIVER_HEADERS,
   type AxleConfiguration,
   type CaptureContext,
   uniqueRunSuffix,
@@ -19,7 +19,7 @@ const RUN = uniqueRunSuffix();
 const FLEET = `T325-${RUN}`;
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 test("a controller reads a submitted inspection and voids it", async ({ page }) => {
@@ -29,14 +29,16 @@ test("a controller reads a submitted inspection and voids it", async ({ page }) 
   const context = (await apiGet(
     page,
     `/api/capture/vehicles/${unitId}`,
-    DRIVER_ACTOR,
+    SANDBOX_DRIVER_HEADERS,
   )) as CaptureContext;
   const running = context.positions.filter((p) => !p.isSpare);
   expect(running, `no running position on ${FLEET}`).not.toHaveLength(0);
-  const submitted = await submitMinimalInspection(page, DRIVER_ACTOR, {
+  const lowestTreadMm = 8;
+  const submitted = await submitMinimalInspection(page, SANDBOX_DRIVER_HEADERS, {
     vehicleId: unitId,
     positionId: running[0].id,
     treadCount: context.config.treadReadingCount,
+    lowestTreadMm,
     task_id: task.id,
     odometer_km: 1000,
   });
@@ -55,7 +57,8 @@ test("a controller reads a submitted inspection and voids it", async ({ page }) 
   const reading = readings
     .getByRole("row")
     .filter({ has: page.getByRole("rowheader", { name: running[0].code, exact: true }) });
-  await expect(reading.getByRole("cell", { name: "8.0 mm", exact: true })).toBeVisible();
+  const lowest = `${lowestTreadMm.toFixed(1)} mm`;
+  await expect(reading.getByRole("cell", { name: lowest, exact: true })).toBeVisible();
   await expect(reading).toContainText("800");
 
   await page.getByRole("button", { name: "Void inspection" }).click();

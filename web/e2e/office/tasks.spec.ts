@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser, openPageAs } from "../admin";
+import { actAsSandboxUser, openPageAsSandboxUser } from "../admin";
 import { openMyInspections } from "../captureSteps";
 import {
   apiGet,
@@ -8,8 +8,8 @@ import {
   createUnit,
   postedResponse,
   submitMinimalInspection,
-  CONTROLLER,
-  DRIVER_ACTOR,
+  SANDBOX_CONTROLLER,
+  SANDBOX_DRIVER_HEADERS,
   SANDBOX_DRIVER,
   type AxleConfiguration,
   type CaptureContext,
@@ -20,7 +20,7 @@ const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `T6H-${RUN}`;
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 test("a controller schedules the Sandbox driver and the driver's submit closes the task", async ({
@@ -54,7 +54,7 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   const taskRow = taskTable.getByRole("row").filter({ hasText: "Sandbox Driver" });
   await expect(taskRow).toContainText("Open");
 
-  const driverPage = await openPageAs(browser, SANDBOX_DRIVER);
+  const driverPage = await openPageAsSandboxUser(browser, SANDBOX_DRIVER);
   await driverPage.goto("/my");
   const link = driverPage.getByRole("link", { name: new RegExp(`^${HORSE_FLEET}, due `) });
   await expect(link).toBeVisible();
@@ -67,14 +67,14 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   const captureContext = (await apiGet(
     driverPage,
     `/api/capture/vehicles/${horseId}`,
-    DRIVER_ACTOR,
+    SANDBOX_DRIVER_HEADERS,
   )) as CaptureContext;
   const running = captureContext.positions.filter((p) => !p.isSpare);
   expect(running, `no running position on ${HORSE_FLEET}`).not.toHaveLength(0);
   const treadCount = captureContext.config.treadReadingCount;
   expect(typeof treadCount, "the tenant's configured tread_reading_count").toBe("number");
 
-  const submitted = await submitMinimalInspection(driverPage, DRIVER_ACTOR, {
+  const submitted = await submitMinimalInspection(driverPage, SANDBOX_DRIVER_HEADERS, {
     vehicleId: horseId,
     positionId: running[0].id,
     treadCount,
@@ -83,7 +83,9 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   expect(submitted.status(), await submitted.text()).toBe(201);
 
   await openMyInspections(driverPage);
-  const mine = (await apiGet(driverPage, "/api/my/tasks", DRIVER_ACTOR)) as { id: string }[];
+  const mine = (await apiGet(driverPage, "/api/my/tasks", SANDBOX_DRIVER_HEADERS)) as {
+    id: string;
+  }[];
   expect(mine.map((t) => t.id)).not.toContain(task.id);
   await expect(
     driverPage.getByRole("link", { name: new RegExp(`^${HORSE_FLEET}, due `) }),

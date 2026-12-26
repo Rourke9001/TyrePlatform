@@ -1,17 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   apiGet,
   apiPost,
   configFor,
   createUnit,
-  posted,
+  postSucceeded,
   sandboxCatalogue,
   sandboxDepot,
   tenantDayAgo,
-  tileName,
-  CONTROLLER,
+  tileNameWithAnyCondition,
+  SANDBOX_CONTROLLER,
   type AxleConfiguration,
   type Position,
   uniqueRunSuffix,
@@ -21,15 +21,15 @@ const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `R3H-${RUN}`;
 const TRAILER_FLEET = `R3T-${RUN}`;
 
-async function mountedPositions(page: Page, unitId: string): Promise<Position[]> {
+async function runningPositions(page: Page, unitId: string): Promise<Position[]> {
   const unit = (await apiGet(page, `/api/vehicles/${unitId}`)) as { positions: Position[] };
-  const mounted = unit.positions.filter((p) => !p.isSpare);
-  expect(mounted.length, `${unitId} has fewer than two mounted positions`).toBeGreaterThan(1);
-  return mounted;
+  const running = unit.positions.filter((p) => !p.isSpare);
+  expect(running.length, `${unitId} has fewer than two running positions`).toBeGreaterThan(1);
+  return running;
 }
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 test("a controller rotates a casing onto the trailer of its own rig", async ({ page }) => {
@@ -59,8 +59,8 @@ test("a controller rotates a casing onto the trailer of its own rig", async ({ p
   };
   const [travelling, staying, onTrailer] = stock.tyres;
 
-  const horsePositions = await mountedPositions(page, horseId);
-  const trailerPositions = await mountedPositions(page, trailerId);
+  const horsePositions = await runningPositions(page, horseId);
+  const trailerPositions = await runningPositions(page, trailerId);
   const [horseFirst, horseSecond] = horsePositions;
   const [trailerOccupied, trailerTarget] = trailerPositions;
 
@@ -116,16 +116,18 @@ test("a controller rotates a casing onto the trailer of its own rig", async ({ p
   await rotate.getByLabel(`Odometer for ${HORSE_FLEET}`).fill("251000");
 
   await Promise.all([
-    posted(page, new RegExp(`^/api/vehicles/${horseId}/rotations$`)),
+    postSucceeded(page, new RegExp(`^/api/vehicles/${horseId}/rotations$`)),
     rotate.getByRole("button", { name: "Rotate" }).click(),
   ]);
   await expect(rotate.getByText("The rotation was applied.", { exact: true })).toBeVisible();
 
   await expect(
-    page.getByRole("button", { name: tileName(horseFirst.code, staying.displayCode) }),
+    page.getByRole("button", {
+      name: tileNameWithAnyCondition(horseFirst.code, staying.displayCode),
+    }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: tileName(horseSecond.code, "empty") }),
+    page.getByRole("button", { name: tileNameWithAnyCondition(horseSecond.code, "empty") }),
   ).toBeVisible();
 
   const closedByRotation = page
@@ -146,7 +148,9 @@ test("a controller rotates a casing onto the trailer of its own rig", async ({ p
     "/fleet/rigs",
   );
   await expect(
-    page.getByRole("button", { name: tileName(trailerTarget.code, travelling.displayCode) }),
+    page.getByRole("button", {
+      name: tileNameWithAnyCondition(trailerTarget.code, travelling.displayCode),
+    }),
   ).toBeVisible();
 
   const arrived = page.getByRole("row").filter({ hasText: travelling.displayCode });
@@ -171,7 +175,7 @@ test("a controller records a rotation for an earlier day with its reason", async
   })) as {
     tyres: { id: string; displayCode: string }[];
   };
-  const [first, second] = await mountedPositions(page, horseId);
+  const [first, second] = await runningPositions(page, horseId);
   const fittedOn = await tenantDayAgo(page, 5);
   for (const [tyre, position] of [
     [stock.tyres[0], first],
@@ -205,7 +209,7 @@ test("a controller records a rotation for an earlier day with its reason", async
   await rotate.getByLabel("Occurred on").fill(await tenantDayAgo(page, 3));
   await rotate.getByLabel("Why it is recorded late").fill("rotated at the depot, logged late");
   await Promise.all([
-    posted(page, new RegExp(`^/api/vehicles/${horseId}/rotations$`)),
+    postSucceeded(page, new RegExp(`^/api/vehicles/${horseId}/rotations$`)),
     rotate.getByRole("button", { name: "Rotate" }).click(),
   ]);
   await expect(rotate.getByText("The rotation was applied.", { exact: true })).toBeVisible();

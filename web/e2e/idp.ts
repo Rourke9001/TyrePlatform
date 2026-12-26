@@ -1,7 +1,7 @@
 import { type Page } from "@playwright/test";
 
 import config from "../playwright.config";
-import { DRIVER_ACTOR } from "./sandbox";
+import { SANDBOX_DRIVER_HEADERS } from "./sandbox";
 
 export interface IdpSettings {
   authority: string;
@@ -170,7 +170,7 @@ export async function stubIdentityProvider(
       const headers = { ...request.headers() };
       delete headers["authorization"];
       return route.continue({
-        headers: { ...headers, ...DRIVER_ACTOR },
+        headers: { ...headers, ...SANDBOX_DRIVER_HEADERS },
       });
     },
   );

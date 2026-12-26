@@ -50,6 +50,15 @@ const DRIVER_ME: Me = {
   scope: "DEPOT",
 };
 
+const ADMIN_ME: Me = {
+  ...ME,
+  userId: "0c0ffee0-0000-4000-8000-0000000000a3",
+  role: "ORG_ADMIN",
+  capabilities: ["ViewFleet", "ManageUsers"],
+};
+
+const ACTORS = { controller: ME, driver: DRIVER_ME, admin: ADMIN_ME };
+
 const TRAILER_ID = "0c0ffee0-0000-4000-8000-0000000000c1";
 
 const TASKS: MyTask[] = [
@@ -110,7 +119,6 @@ const CAPTURE_CONTEXT: CaptureContext = {
 };
 
 const ROUTES: Record<string, unknown> = {
-  "/api/me": ME,
   "/api/org/branding": BRANDING,
   "/api/exceptions": EXCEPTIONS,
   "/api/depots": DEPOTS,
@@ -123,9 +131,9 @@ export async function stubProductionApi(
   page: Page,
   apiOrigin: string,
   webOrigin: string,
-  actor: "controller" | "driver" = "controller",
+  actor: keyof typeof ACTORS = "controller",
 ): Promise<ApiStub> {
-  const routes = actor === "driver" ? { ...ROUTES, "/api/me": DRIVER_ME } : ROUTES;
+  const routes: Record<string, unknown> = { ...ROUTES, "/api/me": ACTORS[actor] };
   const stub: ApiStub = { calls: [] };
   const cors = { "Access-Control-Allow-Origin": webOrigin };
   await page.route(

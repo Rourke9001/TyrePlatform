@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   captureAll,
   capturePosition,
@@ -18,8 +18,8 @@ import {
   nominateSandboxDriver,
   submitMinimalInspection,
   uniqueRunSuffix,
-  ACTOR,
-  DRIVER_ACTOR,
+  SANDBOX_CONTROLLER_HEADERS,
+  SANDBOX_DRIVER_HEADERS,
   SANDBOX_DRIVER,
   type AxleConfiguration,
 } from "../sandbox";
@@ -31,7 +31,7 @@ const RUNNING_POSITIONS = 26;
 const SPARES = 3;
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, SANDBOX_DRIVER);
+  await actAsSandboxUser(page, SANDBOX_DRIVER);
 });
 
 const failedSubmitBanner = (page: Page) =>
@@ -52,7 +52,11 @@ interface Unit {
 }
 
 async function captureContextOf(page: Page, unit: Unit): Promise<CaptureContextBody> {
-  return (await apiGet(page, `/api/capture/vehicles/${unit.id}`, ACTOR)) as CaptureContextBody;
+  return (await apiGet(
+    page,
+    `/api/capture/vehicles/${unit.id}`,
+    SANDBOX_CONTROLLER_HEADERS,
+  )) as CaptureContextBody;
 }
 
 async function unitOf(page: Page, label: string, kind: "HORSE" | "TRAILER"): Promise<Unit> {
@@ -242,7 +246,7 @@ test("a second inspection inside the window is refused permanently", async ({ pa
   const horse = await unitOf(page, "D", "HORSE");
   const first = await nominateSandboxDriver(page, horse.id);
   const { positions, config } = await captureContextOf(page, horse);
-  const earlier = await submitMinimalInspection(page, DRIVER_ACTOR, {
+  const earlier = await submitMinimalInspection(page, SANDBOX_DRIVER_HEADERS, {
     vehicleId: horse.id,
     positionId: positions[0].id,
     treadCount: config.treadReadingCount,

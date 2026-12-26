@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsOrgAdmin } from "../admin";
-import { cellUnder, posted, SANDBOX_DEPOT, SANDBOX_PATTERN, SANDBOX_SIZE } from "../sandbox";
+import { actAsSandboxOrgAdmin } from "../admin";
+import { cellUnder, postSucceeded, SANDBOX_DEPOT, SANDBOX_PATTERN, SANDBOX_SIZE } from "../sandbox";
 
 test.beforeEach(async ({ page }) => {
-  await actAsOrgAdmin(page);
+  await actAsSandboxOrgAdmin(page);
 });
 
 test("an admin receives a tyre, prices its receipt and scraps it on Sandbox", async ({ page }) => {
@@ -41,7 +41,7 @@ test("an admin receives a tyre, prices its receipt and scraps it on Sandbox", as
   await receipt.getByRole("button", { name: "Record invoice" }).click();
   await receipt.getByLabel("Unit price").fill("550.00");
   await Promise.all([
-    posted(page, /^\/api\/tyre-receipts\/[^/]+\/invoice$/),
+    postSucceeded(page, /^\/api\/tyre-receipts\/[^/]+\/invoice$/),
     receipt.getByRole("button", { name: "Save invoice" }).click(),
   ]);
   await expect(page.getByRole("status")).toHaveText("Invoice recorded. 1 tyre priced.");
@@ -74,7 +74,7 @@ test("a priced receive through the pickers is rated on the register", async ({ p
   await expect(page.getByText("This is an invoice price.")).toBeVisible();
   await page.getByLabel("Depot", { exact: true }).selectOption({ label: SANDBOX_DEPOT });
   await Promise.all([
-    posted(page, /^\/api\/tyres$/),
+    postSucceeded(page, /^\/api\/tyres$/),
     page.getByRole("button", { name: /^receive$/i }).click(),
   ]);
   const issuedCode = page.getByRole("status").getByRole("listitem");
@@ -95,7 +95,7 @@ test("a received tyre waits in Codes to mark until its marking is recorded", asy
   await page.getByLabel("New tread (mm)").fill("25.0");
   await page.getByLabel("Depot", { exact: true }).selectOption({ label: SANDBOX_DEPOT });
   await Promise.all([
-    posted(page, /^\/api\/tyres$/),
+    postSucceeded(page, /^\/api\/tyres$/),
     page.getByRole("button", { name: /^receive$/i }).click(),
   ]);
   const issuedCode = page.getByRole("status").getByRole("listitem");
@@ -107,7 +107,7 @@ test("a received tyre waits in Codes to mark until its marking is recorded", asy
   const row = page.getByRole("row", { name: new RegExp(displayCode) });
   await expect(row.getByText("Code not yet on the sidewall")).toBeVisible();
   await Promise.all([
-    posted(page, /^\/api\/tyres\/[^/]+\/code-marked$/),
+    postSucceeded(page, /^\/api\/tyres\/[^/]+\/code-marked$/),
     row.getByRole("button", { name: "Record as marked" }).click(),
   ]);
   await expect(page.getByRole("status")).toHaveText(`Code ${displayCode} recorded as marked.`);

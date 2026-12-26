@@ -107,6 +107,37 @@ test("a driver's capture runs under its CSP, from the task list to a reading", a
   expect(violations).toEqual([]);
 });
 
+test("a long address in the Reactivate button makes no sideways scroll at 360 px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
+  await stubProductionApi(page, TEST_API_ORIGIN, webOrigin, "admin");
+  await page.route(`${TEST_API_ORIGIN}/api/users`, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 409,
+          headers: { "Access-Control-Allow-Origin": webOrigin },
+          json: { code: "email_inactive", message: "That address was deactivated." },
+        })
+      : route.fallback(),
+  );
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Email me a sign-in code" }).click();
+  await expect(page.getByText("Production Check · Organisation admin")).toBeAttached();
+  await page.goto("/admin/users/new");
+  const address = `${"a".repeat(60)}@${"b".repeat(60)}.invalid`;
+  await page.getByLabel("Email address").fill(address);
+  await page.getByLabel("Name", { exact: true }).fill("Long Address");
+  await page.getByRole("button", { name: "Add user" }).click();
+
+  const reactivate = page.getByRole("button", { name: `Reactivate ${address}` });
+  await expect(reactivate).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await reactivate.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test("an API origin the CSP does not list is blocked", async ({ page }) => {
   await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
   await page.route(isWebConfig, (route) =>

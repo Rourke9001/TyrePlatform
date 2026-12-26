@@ -22,11 +22,14 @@ test("every capture target is thumb-sized", async ({ page, request }) => {
   const start = page.getByRole("button", { name: /start inspection/i });
   await expect(start).toBeVisible();
 
-  const boxes = await page.getByRole("group", { name: "Your rig" }).getByRole("checkbox").all();
-  expect(boxes.length, "the HORSE heads a rig with boxes to tick").toBeGreaterThan(0);
-  for (const box of boxes) {
-    const card = box.locator("..");
-    await expectAtLeast(card, GLOVE_PX, `rig box "${(await card.innerText()).trim()}"`);
+  const tapTargets = await page
+    .getByRole("group", { name: "Your rig" })
+    .locator("label")
+    .filter({ has: page.getByRole("checkbox") })
+    .all();
+  expect(tapTargets.length, "the HORSE heads a rig with boxes to tick").toBeGreaterThan(0);
+  for (const tapTarget of tapTargets) {
+    await expectAtLeast(tapTarget, GLOVE_PX, `rig box "${(await tapTarget.innerText()).trim()}"`);
   }
 
   await start.click();

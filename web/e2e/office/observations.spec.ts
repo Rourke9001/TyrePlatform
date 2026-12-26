@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   apiGet,
   apiPost,
@@ -8,11 +8,11 @@ import {
   configFor,
   createUnit,
   nominateSandboxDriver,
-  posted,
+  postSucceeded,
   submitMinimalInspection,
-  ACTOR,
-  CONTROLLER,
-  DRIVER_ACTOR,
+  SANDBOX_CONTROLLER_HEADERS,
+  SANDBOX_CONTROLLER,
+  SANDBOX_DRIVER_HEADERS,
   type AxleConfiguration,
   type CaptureContext,
   uniqueRunSuffix,
@@ -25,7 +25,7 @@ const DROPPED_FLEET = `O6B-${RUN}`;
 const SPARE_HORSE_FLEET = `O6X-${RUN}`;
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 test("a controller applies the difference a driver reported", async ({ page }) => {
@@ -48,13 +48,13 @@ test("a controller applies the difference a driver reported", async ({ page }) =
   const captureContext = (await apiGet(
     page,
     `/api/capture/vehicles/${horseId}`,
-    DRIVER_ACTOR,
+    SANDBOX_DRIVER_HEADERS,
   )) as CaptureContext;
   const running = captureContext.positions.filter((p) => !p.isSpare);
   expect(running, `no running position on ${HORSE_FLEET}`).not.toHaveLength(0);
   const treadCount = captureContext.config.treadReadingCount;
 
-  const submitted = await submitMinimalInspection(page, DRIVER_ACTOR, {
+  const submitted = await submitMinimalInspection(page, SANDBOX_DRIVER_HEADERS, {
     vehicleId: horseId,
     positionId: running[0].id,
     treadCount,
@@ -72,7 +72,7 @@ test("a controller applies the difference a driver reported", async ({ page }) =
   await expect(card).toContainText(DROPPED_FLEET);
   await card.getByLabel("Note").fill("checked the yard");
   await Promise.all([
-    posted(page, /^\/api\/combinations\/observations\/[^/]+\/apply$/),
+    postSucceeded(page, /^\/api\/combinations\/observations\/[^/]+\/apply$/),
     card.getByRole("button", { name: "Apply", exact: true }).click(),
   ]);
 
@@ -86,7 +86,7 @@ test("a controller applies the difference a driver reported", async ({ page }) =
   );
 
   const freed = await page.request.post("/api/combinations", {
-    headers: ACTOR,
+    headers: SANDBOX_CONTROLLER_HEADERS,
     data: { motiveVehicleId: spareHorseId, towed: [{ vehicleId: droppedId }] },
   });
   expect(freed.status(), await freed.text()).toBe(201);

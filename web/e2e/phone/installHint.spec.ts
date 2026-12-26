@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import { GLOVE_PX, openMyInspections } from "../captureSteps";
 import { SANDBOX_DRIVER } from "../sandbox";
 
@@ -96,7 +96,7 @@ test.describe("on Android", () => {
   });
 
   test("keeps Chrome's own dialog off the capture page", async ({ page }) => {
-    await actAsUser(page, SANDBOX_DRIVER);
+    await actAsSandboxUser(page, SANDBOX_DRIVER);
     await page.goto("/capture/00000000-0000-4000-8000-000000000000");
     expect(await dispatchInstallPromptAndReportCancelled(page)).toBe(true);
   });

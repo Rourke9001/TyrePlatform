@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsSandboxUser } from "./admin";
 import { SANDBOX_DRIVER } from "./sandbox";
 
 export const GLOVE_PX = 56;
@@ -15,7 +15,7 @@ export const PRESSURE = ["8", "0", "0"];
 export type Rig = "motive-only" | "all-units" | { keepOnlyTrailer: string };
 
 export async function openMyInspections(page: Page) {
-  await actAsUser(page, SANDBOX_DRIVER);
+  await actAsSandboxUser(page, SANDBOX_DRIVER);
   await page.goto("/my");
   await expect(
     page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),

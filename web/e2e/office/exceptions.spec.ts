@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   apiGet,
   apiPost,
@@ -10,8 +10,8 @@ import {
   sandboxCatalogue,
   sandboxDepot,
   submitMinimalInspection,
-  CONTROLLER,
-  DRIVER_ACTOR,
+  SANDBOX_CONTROLLER,
+  SANDBOX_DRIVER_HEADERS,
   type AxleConfiguration,
   type CaptureContext,
   uniqueRunSuffix,
@@ -21,7 +21,7 @@ const RUN = uniqueRunSuffix();
 const FLEET = `T243-${RUN}`;
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 function unitRow(page: Page) {
@@ -47,7 +47,7 @@ test("a controller works a damage exception from raise to close", async ({ page 
   const context = (await apiGet(
     page,
     `/api/capture/vehicles/${unitId}`,
-    DRIVER_ACTOR,
+    SANDBOX_DRIVER_HEADERS,
   )) as CaptureContext;
   const running = context.positions.filter((p) => !p.isSpare);
   expect(running, `no running position on ${FLEET}`).not.toHaveLength(0);
@@ -59,7 +59,7 @@ test("a controller works a damage exception from raise to close", async ({ page 
     odometer: 900,
   });
 
-  const submitted = await submitMinimalInspection(page, DRIVER_ACTOR, {
+  const submitted = await submitMinimalInspection(page, SANDBOX_DRIVER_HEADERS, {
     vehicleId: unitId,
     positionId: running[0].id,
     treadCount: context.config.treadReadingCount,

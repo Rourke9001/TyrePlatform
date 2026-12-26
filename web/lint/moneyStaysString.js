@@ -1,3 +1,5 @@
+import ts from "typescript";
+
 const CONVERTERS = new Set(["Number", "parseFloat", "parseInt"]);
 const ARITHMETIC = new Set(["-", "*", "/", "%", "**"]);
 const COMPOUND = new Set(["-=", "*=", "/=", "%=", "**="]);
@@ -10,13 +12,11 @@ function isMoney(type) {
   return type.getProperty("__money") !== undefined;
 }
 
-const NUMBER_LIKE = 8 | 32 | 256;
-
 function isNumeric(type) {
   if (type.isUnion()) {
     return type.types.some(isNumeric);
   }
-  return (type.flags & NUMBER_LIKE) !== 0;
+  return (type.flags & ts.TypeFlags.NumberLike) !== 0;
 }
 
 export const moneyStaysString = {

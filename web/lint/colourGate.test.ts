@@ -6,17 +6,12 @@ import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 
 import { breakpoint } from "../src/theme/tokens";
+import { colourMessages, namedColours } from "./colours.js";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
 const eslint = new ESLint({ cwd: WEB });
 
-const remedy = "Read the token's custom property instead (web/CLAUDE.md, TYRE-27).";
-const TAG: Partial<Record<string, string>> = {
-  [`A hex colour outside src/theme/tokens.ts. ${remedy}`]: "hex",
-  [`A colour function outside src/theme/tokens.ts. ${remedy}`]: "colourFunction",
-  [`A hex colour in a style value. ${remedy}`]: "hexInStyle",
-  [`A named colour in a style value. ${remedy}`]: "namedInStyle",
-};
+const tagOf = new Map(Object.entries(colourMessages).map(([tag, message]) => [message, tag]));
 
 function byLine(a: string, b: string): number {
   return parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b);
@@ -48,38 +43,11 @@ async function tsx(filePath: string, code: string): Promise<string[]> {
   if (fatal) throw new Error(`${filePath}: the planted file did not parse: ${fatal.message}`);
   return messages
     .filter((m) => m.ruleId === "no-restricted-syntax")
-    .map((m) => `${m.line}: ${TAG[m.message] ?? "app"}`)
+    .map((m) => `${m.line}: ${tagOf.get(m.message) ?? "app"}`)
     .sort(byLine);
 }
 
 const lines = (...l: string[]) => l.join("\n") + "\n";
-
-const NAMED_COLOURS = `
-  aliceblue antiquewhite aqua aquamarine azure beige bisque black
-  blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
-  chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
-  darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta
-  darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
-  darkslateblue darkslategray darkslategrey darkturquoise darkviolet
-  deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite
-  forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green
-  greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender
-  lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
-  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon
-  lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue
-  lightyellow lime limegreen linen magenta maroon mediumaquamarine
-  mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
-  mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
-  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange
-  orangered orchid palegoldenrod palegreen paleturquoise palevioletred
-  papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red
-  rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna
-  silver skyblue slateblue slategray slategrey snow springgreen steelblue
-  tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
-  yellowgreen
-`
-  .trim()
-  .split(/\s+/);
 
 const QUIET_CSS = "/* #123456 and rgb( in a comment */\n.a { color: var(--ink); }\n";
 const KEYWORDS_CSS = [
@@ -537,16 +505,15 @@ describe("the colour gate in a component", { timeout: 120_000 }, () => {
 
 describe("the named colours", { timeout: 120_000 }, () => {
   it("refuses each of the 148 in a stylesheet and under a style key", async () => {
-    expect(NAMED_COLOURS).toHaveLength(148);
-    const cssCode = NAMED_COLOURS.map((name, i) => `.c${i} { color: ${name}; }`).join("\n") + "\n";
+    expect(namedColours).toHaveLength(148);
+    const cssCode = namedColours.map((name, i) => `.c${i} { color: ${name}; }`).join("\n") + "\n";
     const tsCode =
-      NAMED_COLOURS.map((name, i) => `export const c${i} = { color: "${name}" };`).join("\n") +
-      "\n";
+      namedColours.map((name, i) => `export const c${i} = { color: "${name}" };`).join("\n") + "\n";
     expect(await css("src/ui/named-all.css", cssCode)).toEqual(
-      want(NAMED_COLOURS.map((_, i) => `${i + 1}: color-named`)),
+      want(namedColours.map((_, i) => `${i + 1}: color-named`)),
     );
     expect(await tsx(UI, tsCode)).toEqual(
-      want(NAMED_COLOURS.map((_, i) => `${i + 1}: namedInStyle`)),
+      want(namedColours.map((_, i) => `${i + 1}: namedInStyle`)),
     );
   });
 });

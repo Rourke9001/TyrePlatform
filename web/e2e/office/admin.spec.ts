@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsOrgAdmin, openPageAs } from "../admin";
+import { actAsSandboxOrgAdmin, openPageAsSandboxUser } from "../admin";
 import { apiPost, uniqueRunSuffix } from "../sandbox";
 
 const RUN = uniqueRunSuffix();
@@ -8,7 +8,7 @@ const FLEET = `E2E-${RUN}`;
 const EMAIL = `e2e-driver-${RUN}@example.invalid`;
 
 test.beforeEach(async ({ page }) => {
-  await actAsOrgAdmin(page);
+  await actAsSandboxOrgAdmin(page);
 });
 
 test("an org admin can build a tenant from nothing", async ({ page, browser }) => {
@@ -51,7 +51,7 @@ test("an org admin can build a tenant from nothing", async ({ page, browser }) =
     id: string;
   };
 
-  const driverPage = await openPageAs(browser, userId);
+  const driverPage = await openPageAsSandboxUser(browser, userId);
   await driverPage.goto(`/capture/${vehicleId}?taskId=${task.id}`);
   await expect(driverPage.getByRole("heading", { name: FLEET })).toBeVisible();
   await driverPage.close();

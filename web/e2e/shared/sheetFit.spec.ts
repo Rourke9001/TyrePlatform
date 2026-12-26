@@ -8,8 +8,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 const PHONES = [
-  { width: 390, height: 844 },
-  { width: 360, height: 780 },
+  { name: "an iPhone 14", width: 390, height: 844 },
+  { name: "the smallest supported phone", width: 360, height: 780 },
 ];
 
 async function boxOf(target: Locator, what: string) {
@@ -19,7 +19,7 @@ async function boxOf(target: Locator, what: string) {
 }
 
 for (const phone of PHONES) {
-  test(`the entry tiles and the go key fit a ${phone.width}x${phone.height} phone`, async ({
+  test(`the entry tiles and the go key fit ${phone.name}, ${phone.width}x${phone.height}`, async ({
     page,
     request,
   }) => {

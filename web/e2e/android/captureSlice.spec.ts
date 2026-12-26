@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import { done, PRESSURE, startInspection, TREADS } from "../captureSteps";
 import {
   apiGet,
@@ -10,9 +10,9 @@ import {
   nominateSandboxDriver,
   sandboxCatalogue,
   sandboxDepot,
-  ACTOR,
-  CONTROLLER,
-  DRIVER_ACTOR,
+  SANDBOX_CONTROLLER_HEADERS,
+  SANDBOX_CONTROLLER,
+  SANDBOX_DRIVER_HEADERS,
   SANDBOX_DRIVER,
   type AxleConfiguration,
   type CaptureContext,
@@ -26,7 +26,7 @@ const FLEET = `T448-${RUN}`;
 test("a driver flags the tyre, notes damage and takes a photograph; the office sees all three", async ({
   page,
 }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
   const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
   const unitId = await createUnit(page, FLEET, "HORSE", configFor(configs, "HORSE_6X4"));
   const { sizeId, patternId } = await sandboxCatalogue(page);
@@ -41,7 +41,7 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
   const context = (await apiGet(
     page,
     `/api/capture/vehicles/${unitId}`,
-    DRIVER_ACTOR,
+    SANDBOX_DRIVER_HEADERS,
   )) as CaptureContext;
   const position = context.positions.find((p) => !p.isSpare);
   if (position === undefined) throw new Error(`no running position on ${FLEET}`);
@@ -53,7 +53,7 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
     odometer: 900,
   });
 
-  await actAsUser(page, SANDBOX_DRIVER);
+  await actAsSandboxUser(page, SANDBOX_DRIVER);
   await startInspection(page, { vehicleId: unitId, taskId: task.id });
   await page.locator(`[data-position-id="${position.id}"]`).click();
   const anySheet = page.getByRole("region", { name: /^Position \d/ });
@@ -97,7 +97,7 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
   await page.getByRole("button", { name: /submit inspection/i }).click();
   await expect(done(page)).toContainText("Inspection sent");
 
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
   await page.goto("/fleet/rigs");
   const report = page.getByRole("listitem").filter({ hasText: `the tyre at ${FLEET} position` });
   await expect(report).toHaveCount(1);
@@ -106,7 +106,11 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
   await expect(page.getByRole("status").filter({ hasText: "was dismissed" })).toBeVisible();
   await expect(report).toHaveCount(0);
 
-  const listed = (await apiGet(page, `/api/vehicles/${unitId}/inspections`, ACTOR)) as {
+  const listed = (await apiGet(
+    page,
+    `/api/vehicles/${unitId}/inspections`,
+    SANDBOX_CONTROLLER_HEADERS,
+  )) as {
     latestInspectionId: string | null;
   };
   const inspectionId = listed.latestInspectionId;
@@ -116,7 +120,7 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
       const detail = (await apiGet(
         page,
         `/api/vehicles/${unitId}/inspections/${inspectionId}`,
-        ACTOR,
+        SANDBOX_CONTROLLER_HEADERS,
       )) as { readings: { photos: unknown[] }[] };
       return detail.readings.reduce((n, r) => n + r.photos.length, 0);
     })
@@ -128,7 +132,7 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
   const raised = (await apiGet(
     page,
     `/api/exceptions?vehicle=${unitId}&rule=FR-EXC-028`,
-    ACTOR,
+    SANDBOX_CONTROLLER_HEADERS,
   )) as { exceptions: { id: string }[] };
   expect(raised.exceptions).toHaveLength(1);
   await page.goto(`/exceptions/${raised.exceptions[0].id}`);

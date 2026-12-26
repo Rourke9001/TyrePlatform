@@ -1,21 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   apiGet,
   cellUnder,
   configFor,
   createUnit,
-  posted,
+  postSucceeded,
   sandboxDepot,
   postedRefusal,
-  CONTROLLER,
+  SANDBOX_CONTROLLER,
   SANDBOX_DEPOT,
   SANDBOX_PATTERN,
   SANDBOX_STORE,
   SANDBOX_SIZE,
   tenantDayAgo,
-  tileName,
+  tileNameWithAnyCondition,
   uniqueRunSuffix,
   type AxleConfiguration,
 } from "../sandbox";
@@ -49,7 +49,7 @@ function panel(page: Page, positionCode: string) {
   return page.getByRole("region", { name: `Position ${positionCode}` });
 }
 
-async function mountedPositions(page: Page): Promise<PlanPosition[]> {
+async function runningPositions(page: Page): Promise<PlanPosition[]> {
   const buttons = page
     .getByRole("group", { name: "Unit plan view" })
     .getByRole("group", { name: /^Axle / })
@@ -67,7 +67,7 @@ async function mountedPositions(page: Page): Promise<PlanPosition[]> {
 }
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 function stillFittedRows(page: Page) {
@@ -80,13 +80,14 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
   page,
 }) => {
   const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
-  horseId = await createUnit(page, HORSE_FLEET, "HORSE", configFor(configs, "HORSE_6X4"));
+  const depotId = await sandboxDepot(page);
+  horseId = await createUnit(page, HORSE_FLEET, "HORSE", configFor(configs, "HORSE_6X4"), depotId);
   trailerId = await createUnit(
     page,
     TRAILER_FLEET,
     "TRAILER",
     configFor(configs, "TRAILER_2AXLE"),
-    await sandboxDepot(page),
+    depotId,
   );
 
   await test.step("three tyres are received with a date ten days back", async () => {
@@ -100,7 +101,7 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
       .getByLabel("Received date (optional, blank is today)")
       .fill(await tenantDayAgo(page, 10));
     await Promise.all([
-      posted(page, /^\/api\/tyres$/),
+      postSucceeded(page, /^\/api\/tyres$/),
       page.getByRole("button", { name: /^receive$/i }).click(),
     ]);
     const issued = page.getByRole("status").getByRole("listitem");
@@ -114,7 +115,7 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
     await expect(page).toHaveURL(new RegExp(trailerId));
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(TRAILER_FLEET);
 
-    [trailerFirst] = await mountedPositions(page);
+    [trailerFirst] = await runningPositions(page);
     await page.locator(`[data-position-id="${trailerFirst.id}"]`).click();
     const trailerPanel = panel(page, trailerFirst.code);
     await expect(trailerPanel.getByRole("combobox", { name: "Tyre" })).toBeVisible();
@@ -126,7 +127,7 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
     await trailerPanel.getByLabel("Occurred on").fill(await tenantDayAgo(page, 5));
     await trailerPanel.getByLabel("Why it is recorded late").fill("fitted from the job card");
     await Promise.all([
-      posted(page, new RegExp(`^/api/vehicles/${trailerId}/fitments$`)),
+      postSucceeded(page, new RegExp(`^/api/vehicles/${trailerId}/fitments$`)),
       trailerPanel.getByRole("button", { name: "Fit tyre" }).click(),
     ]);
     await expect(
@@ -134,7 +135,7 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
     ).toBeVisible();
     await expect(page.getByRole("status", { name: "Warnings" })).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: tileName(trailerFirst.code, stockA) }),
+      page.getByRole("button", { name: tileNameWithAnyCondition(trailerFirst.code, stockA) }),
     ).toBeVisible();
   });
 
@@ -142,7 +143,7 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
     await page.goto("/fleet");
     await page.getByRole("link", { name: new RegExp(HORSE_FLEET) }).click();
     await expect(page).toHaveURL(new RegExp(horseId));
-    [horseFirst, horseSecond] = await mountedPositions(page);
+    [horseFirst, horseSecond] = await runningPositions(page);
 
     for (const [position, code, orientation] of [
       [horseFirst, stockB, "Mark outboard"],
@@ -157,10 +158,12 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
       }
       await horsePanel.getByLabel("Odometer").fill("250100");
       await Promise.all([
-        posted(page, new RegExp(`^/api/vehicles/${horseId}/fitments$`)),
+        postSucceeded(page, new RegExp(`^/api/vehicles/${horseId}/fitments$`)),
         horsePanel.getByRole("button", { name: "Fit tyre" }).click(),
       ]);
-      await expect(page.getByRole("button", { name: tileName(position.code, code) })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: tileNameWithAnyCondition(position.code, code) }),
+      ).toBeVisible();
     }
   });
 
@@ -197,7 +200,7 @@ test("a controller swaps two tyres on the horse and each keeps its distance and 
     await rotate.getByLabel(`Tread for ${horseSecond.code}`, { exact: true }).fill("15");
     await rotate.getByLabel("Odometer").fill("251000");
     await Promise.all([
-      posted(page, new RegExp(`^/api/vehicles/${horseId}/rotations$`)),
+      postSucceeded(page, new RegExp(`^/api/vehicles/${horseId}/rotations$`)),
       rotate.getByRole("button", { name: "Rotate" }).click(),
     ]);
     await expect(rotate.getByText("The rotation was applied.", { exact: true })).toBeVisible();
@@ -205,10 +208,10 @@ test("a controller swaps two tyres on the horse and each keeps its distance and 
 
   await test.step("each tyre shows at its new position", async () => {
     await expect(
-      page.getByRole("button", { name: tileName(horseFirst.code, stockC) }),
+      page.getByRole("button", { name: tileNameWithAnyCondition(horseFirst.code, stockC) }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: tileName(horseSecond.code, stockB) }),
+      page.getByRole("button", { name: tileNameWithAnyCondition(horseSecond.code, stockB) }),
     ).toBeVisible();
   });
 
@@ -249,7 +252,7 @@ test("a tyre taken off the trailer late goes back to stock and on to another dep
     await removalPanel.getByLabel("Occurred on").fill(await tenantDayAgo(page, 2));
     await removalPanel.getByLabel("Why it is recorded late").fill("removed per the job card");
     await Promise.all([
-      posted(page, /^\/api\/fitments\/[^/]+\/remove$/),
+      postSucceeded(page, /^\/api\/fitments\/[^/]+\/remove$/),
       removalPanel.getByRole("button", { name: "Remove tyre" }).click(),
     ]);
     await expect(
@@ -275,7 +278,7 @@ test("a tyre taken off the trailer late goes back to stock and on to another dep
     await page.goto("/fleet/tyres");
     await expect(casingA.getByRole("cell", { name: "Removed", exact: true })).toBeVisible();
     await Promise.all([
-      posted(page, /^\/api\/tyres\/[^/]+\/return$/),
+      postSucceeded(page, /^\/api\/tyres\/[^/]+\/return$/),
       casingA.getByRole("button", { name: "Return to stock" }).click(),
     ]);
     await expect(
@@ -300,7 +303,7 @@ test("a tyre taken off the trailer late goes back to stock and on to another dep
       .getByRole("combobox", { name: `Destination for ${stockA}` })
       .selectOption({ label: SANDBOX_STORE });
     await Promise.all([
-      posted(page, /^\/api\/tyres\/[^/]+\/transfer$/),
+      postSucceeded(page, /^\/api\/tyres\/[^/]+\/transfer$/),
       casingA.getByRole("button", { name: "Transfer tyre" }).click(),
     ]);
     await expect(
@@ -319,7 +322,7 @@ test("a worn tyre goes to the retreader and comes back as a retread", async ({ p
     await wornPanel.getByLabel("Tread (mm)").fill("5");
     await wornPanel.getByLabel("Odometer").fill("251500");
     await Promise.all([
-      posted(page, /^\/api\/fitments\/[^/]+\/remove$/),
+      postSucceeded(page, /^\/api\/fitments\/[^/]+\/remove$/),
       wornPanel.getByRole("button", { name: "Remove tyre" }).click(),
     ]);
     await expect(
@@ -357,7 +360,7 @@ test("a worn tyre goes to the retreader and comes back as a retread", async ({ p
   await test.step("a blank date sends it today", async () => {
     await casingB.getByLabel("Sent on").fill("");
     await Promise.all([
-      posted(page, /^\/api\/tyres\/[^/]+\/dispatch$/),
+      postSucceeded(page, /^\/api\/tyres\/[^/]+\/dispatch$/),
       casingB.getByRole("button", { name: "Dispatch" }).click(),
     ]);
     await expect(
@@ -394,7 +397,7 @@ test("a worn tyre goes to the retreader and comes back as a retread", async ({ p
     await job.getByLabel(`Casing value for ${stockB}`).fill("800");
     await job.getByLabel(`Pattern for ${stockB}`).selectOption({ label: "SBX Retread" });
     await Promise.all([
-      posted(page, /^\/api\/retread-jobs\/[^/]+\/return$/),
+      postSucceeded(page, /^\/api\/retread-jobs\/[^/]+\/return$/),
       job.getByRole("button", { name: "Log return" }).click(),
     ]);
     await expect(
@@ -430,7 +433,7 @@ test("a horse is parked, and is disposed only once its last tyre is off", async 
   await test.step("the horse is parked", async () => {
     await statusForm.getByRole("combobox", { name: "Status" }).selectOption("PARKED");
     await Promise.all([
-      posted(page, new RegExp(`^/api/vehicles/${horseId}/status$`)),
+      postSucceeded(page, new RegExp(`^/api/vehicles/${horseId}/status$`)),
       statusForm.getByRole("button", { name: "Set status" }).click(),
     ]);
     await expect(statusForm.getByText("The status was changed.", { exact: true })).toBeVisible();
@@ -458,7 +461,7 @@ test("a horse is parked, and is disposed only once its last tyre is off", async 
     await lastPanel.getByLabel("Tread (mm)").fill("10");
     await lastPanel.getByLabel("Odometer").fill("252000");
     await Promise.all([
-      posted(page, /^\/api\/fitments\/[^/]+\/remove$/),
+      postSucceeded(page, /^\/api\/fitments\/[^/]+\/remove$/),
       lastPanel.getByRole("button", { name: "Remove tyre" }).click(),
     ]);
     await expect(
@@ -469,7 +472,7 @@ test("a horse is parked, and is disposed only once its last tyre is off", async 
   await test.step("the disposal goes through", async () => {
     await expect(statusForm.getByRole("combobox", { name: "Status" })).toHaveValue("DISPOSED");
     await Promise.all([
-      posted(page, new RegExp(`^/api/vehicles/${horseId}/status$`)),
+      postSucceeded(page, new RegExp(`^/api/vehicles/${horseId}/status$`)),
       statusForm.getByRole("button", { name: "Set status" }).click(),
     ]);
     await expect(statusForm.getByText("The status was changed.", { exact: true })).toBeVisible();

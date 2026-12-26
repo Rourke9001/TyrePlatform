@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser, openPageAs } from "../admin";
+import { actAsSandboxUser, openPageAsSandboxUser } from "../admin";
 import {
   apiGet,
   apiPost,
   configFor,
   createUnit,
-  posted,
-  CONTROLLER,
-  TENANT,
+  postSucceeded,
+  SANDBOX_CONTROLLER,
+  SANDBOX_TENANT,
   type AxleConfiguration,
   uniqueRunSuffix,
 } from "../sandbox";
@@ -19,7 +19,7 @@ const TRAILER_FLEET = `P6T-${RUN}`;
 const DRIVER_NAME = `Trip Driver ${RUN}`;
 
 test.beforeEach(async ({ page }) => {
-  await actAsUser(page, CONTROLLER);
+  await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
 test("a controller starts and ends a trip, and the driver's phone follows it", async ({
@@ -39,7 +39,7 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
     displayName: DRIVER_NAME,
     role: "DRIVER",
   })) as { id: string };
-  const driverHeaders = { "X-Tenant-ID": TENANT, "X-User-ID": driver.id };
+  const driverHeaders = { "X-Tenant-ID": SANDBOX_TENANT, "X-User-ID": driver.id };
 
   await page.goto(`/fleet/units/${horseId}`);
   const panel = page.getByRole("region", { name: "Trip", exact: true });
@@ -48,13 +48,13 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
   await panel.getByLabel("Add a trailer", { exact: true }).selectOption({ label: TRAILER_FLEET });
   await panel.getByRole("button", { name: "Add", exact: true }).click();
   await Promise.all([
-    posted(page, /^\/api\/trips$/),
+    postSucceeded(page, /^\/api\/trips$/),
     panel.getByRole("button", { name: "Start trip", exact: true }).click(),
   ]);
   await expect(panel.getByText(`Driver: ${DRIVER_NAME}`)).toBeVisible();
   await expect(panel.getByText(`Towing ${TRAILER_FLEET}`)).toBeVisible();
 
-  const driverPage = await openPageAs(browser, driver.id);
+  const driverPage = await openPageAsSandboxUser(browser, driver.id);
   await driverPage.goto("/my");
   const yourTrip = driverPage.getByRole("region", { name: "Your trip" });
   await expect(yourTrip.getByRole("listitem")).toHaveText([HORSE_FLEET, TRAILER_FLEET]);
@@ -64,7 +64,7 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
   expect(vehicles.map((v) => v.id).sort()).toEqual([horseId, trailerId].sort());
 
   await Promise.all([
-    posted(page, /^\/api\/trips\/[^/]+\/end$/),
+    postSucceeded(page, /^\/api\/trips\/[^/]+\/end$/),
     panel.getByRole("button", { name: "End trip", exact: true }).click(),
   ]);
   await expect(panel.getByText("Not on a trip.")).toBeVisible();

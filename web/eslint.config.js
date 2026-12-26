@@ -4,6 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier/flat";
+import { colourMessages, namedColours } from "./lint/colours.js";
 import { moneyStaysString } from "./lint/moneyStaysString.js";
 import { tablesInUi } from "./lint/tablesInUi.js";
 
@@ -55,6 +56,22 @@ const classComponentBan = {
   message: "Function components only. The one exception is src/shell/RouteErrorBoundary.tsx.",
 };
 
+const documentObject =
+  ":matches([object.name='document'], [object.property.name='document'], [object.property.value='document'])";
+const titleProperty = ":matches([computed=false][property.name='title'], [property.value='title'])";
+const documentTitle = `MemberExpression${documentObject}${titleProperty}`;
+
+const pageTitleBan = {
+  selector: [
+    `AssignmentExpression > ${documentTitle}.left`,
+    `:matches(ArrayPattern, AssignmentPattern, RestElement) > ${documentTitle}`,
+    `ObjectPattern > Property > ${documentTitle}.value`,
+    `CallExpression[callee.object.name='Object'][callee.property.name='assign'][arguments.0.name='document']`,
+  ].join(", "),
+  message:
+    "Only src/shell/RouteTitle.tsx writes the page's title. Name the page in routes.tsx, or the record through useRecordTitle.",
+};
+
 // In flat config a later block's options for a rule replace an earlier block's,
 // so every block repeats its full list.
 const appBans = [
@@ -64,34 +81,6 @@ const appBans = [
   intlNumberFormatBan,
   classComponentBan,
 ];
-
-const namedColours = `
-  aliceblue antiquewhite aqua aquamarine azure beige bisque black
-  blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
-  chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
-  darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta
-  darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
-  darkslateblue darkslategray darkslategrey darkturquoise darkviolet
-  deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite
-  forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green
-  greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender
-  lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
-  lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon
-  lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue
-  lightyellow lime limegreen linen magenta maroon mediumaquamarine
-  mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
-  mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream
-  mistyrose moccasin navajowhite navy oldlace olive olivedrab orange
-  orangered orchid palegoldenrod palegreen paleturquoise palevioletred
-  papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red
-  rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna
-  silver skyblue slateblue slategray slategrey snow springgreen steelblue
-  tan teal thistle tomato turquoise violet wheat white whitesmoke yellow
-  yellowgreen
-`
-  .trim()
-  .split(/\s+/)
-  .join("|");
 
 const hexDigits = "(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
 
@@ -103,7 +92,7 @@ const colourFunction = String.raw`/\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|colo
 
 const slash = String.raw`\x2f`;
 
-const namedColour = String.raw`/(?<![-\w.#${slash}])(?:${namedColours})(?![-\w.])/i`;
+const namedColour = String.raw`/(?<![-\w.#${slash}])(?:${namedColours.join("|")})(?![-\w.])/i`;
 
 const styleKey = String.raw`/^(?:color|fill|stroke|stopColor|floodColor|lightingColor|background\w*|border\w*|outline\w*|boxShadow|textShadow|caretColor|accentColor|textDecorationColor|columnRuleColor)$/`;
 
@@ -130,24 +119,22 @@ const styleValue = `:matches(${[
   `TSEnumMember[id.value=${styleKey}]`,
 ].join(", ")})`;
 
-const colourRemedy = "Read the token's custom property instead (web/CLAUDE.md, TYRE-27).";
-
 const colourBans = [
   {
     selector: colourString(wholeHex),
-    message: `A hex colour outside src/theme/tokens.ts. ${colourRemedy}`,
+    message: colourMessages.hex,
   },
   {
     selector: colourString(colourFunction),
-    message: `A colour function outside src/theme/tokens.ts. ${colourRemedy}`,
+    message: colourMessages.colourFunction,
   },
   {
     selector: `${styleValue} ${colourString(hexToken)}`,
-    message: `A hex colour in a style value. ${colourRemedy}`,
+    message: colourMessages.hexInStyle,
   },
   {
     selector: `${styleValue} ${colourString(namedColour)}`,
-    message: `A named colour in a style value. ${colourRemedy}`,
+    message: colourMessages.namedInStyle,
   },
 ];
 
@@ -189,7 +176,7 @@ const sessionBans = [
 
 const everywhere = [dexieBan, providerBan, lastDriverBan];
 
-const srcBans = [...colourBans, ...sessionBans];
+const srcBans = [...colourBans, ...sessionBans, pageTitleBan];
 const screenBans = [...srcBans, rawAnchorBan];
 
 const uiBans = {
@@ -327,6 +314,16 @@ export default tseslint.config(
         "error",
         ...appBans.filter((ban) => ban !== classComponentBan),
         ...screenBans,
+      ],
+    },
+  },
+  {
+    files: ["src/shell/RouteTitle.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...appBans,
+        ...screenBans.filter((ban) => ban !== pageTitleBan),
       ],
     },
   },

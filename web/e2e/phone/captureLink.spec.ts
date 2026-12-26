@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "../admin";
+import { actAsSandboxUser } from "../admin";
 import {
   captureAll,
   done,
@@ -16,10 +16,10 @@ import {
   apiPost,
   configFor,
   createUnit,
-  DRIVER_ACTOR,
+  SANDBOX_DRIVER_HEADERS,
   nominateSandboxDriver,
   SANDBOX_DRIVER,
-  TENANT,
+  SANDBOX_TENANT,
   type AxleConfiguration,
   uniqueRunSuffix,
 } from "../sandbox";
@@ -61,7 +61,7 @@ test.describe("a capture link with no task", () => {
   }) => {
     test.setTimeout(120_000);
     const unit = await unitWithTasks(page, "O", [undefined]);
-    await actAsUser(page, SANDBOX_DRIVER);
+    await actAsSandboxUser(page, SANDBOX_DRIVER);
     await page.goto(`/capture/${unit.id}`);
 
     await expect(page.getByRole("button", { name: /start inspection/i })).toBeVisible();
@@ -71,7 +71,7 @@ test.describe("a capture link with no task", () => {
     await submit(page);
 
     await expect(done(page)).toContainText("Inspection sent");
-    const mine = (await apiGet(page, "/api/my/tasks", DRIVER_ACTOR)) as { id: string }[];
+    const mine = (await apiGet(page, "/api/my/tasks", SANDBOX_DRIVER_HEADERS)) as { id: string }[];
     expect(mine.map((t) => t.id)).not.toContain(unit.taskIds[0]);
     expect(await apiGet(page, `/api/vehicles/${unit.id}/inspection-tasks`)).toEqual([]);
   });
@@ -80,7 +80,7 @@ test.describe("a capture link with no task", () => {
     page,
   }) => {
     const unit = await unitWithTasks(page, "P", [undefined, FAR_FUTURE_DUE_ON]);
-    await actAsUser(page, SANDBOX_DRIVER);
+    await actAsSandboxUser(page, SANDBOX_DRIVER);
     await page.goto(`/capture/${unit.id}`);
 
     const main = page.getByRole("main");
@@ -117,12 +117,12 @@ test.describe("a capture link with no task", () => {
       driverUserId: driver.id,
       addTrailers: [],
     });
-    const headers = { "X-Tenant-ID": TENANT, "X-User-ID": driver.id };
+    const headers = { "X-Tenant-ID": SANDBOX_TENANT, "X-User-ID": driver.id };
     const vehicles = (await apiGet(page, "/api/my/vehicles", headers)) as { id: string }[];
     expect(vehicles.map((v) => v.id)).toContain(unit.id);
     expect(await apiGet(page, "/api/my/tasks", headers)).toEqual([]);
 
-    await actAsUser(page, driver.id);
+    await actAsSandboxUser(page, driver.id);
     await page.goto(`/capture/${unit.id}`);
 
     await expect(page.getByText(NOTHING_DUE)).toBeVisible();
@@ -136,7 +136,7 @@ test.describe("a capture link with no task", () => {
 test("the choice screen keeps both controls on screen at glove size", async ({ page }) => {
   test.setTimeout(120_000);
   const unit = await unitWithTasks(page, "C", [undefined, FAR_FUTURE_DUE_ON]);
-  await actAsUser(page, SANDBOX_DRIVER);
+  await actAsSandboxUser(page, SANDBOX_DRIVER);
   await startInspection(page, { vehicleId: unit.id, taskId: unit.taskIds[0] });
   await expect(page.getByRole("heading", { name: /^0 of \d+ done$/ })).toBeVisible();
 
