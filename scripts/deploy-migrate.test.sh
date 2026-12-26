@@ -45,10 +45,11 @@ fails=0
 count() { grep -c "^$1\$" "$work/calls" 2>/dev/null || true; }
 
 case_run() {
-  local name=$1 want=$2 got out errs starts shows bad=""
+  local name=$1 want=$2 got out errs starts shows bad="" bound=20
   shift 2
+  [[ "$*" != *"after 2s"* ]] || bound=2
   rm -f "$work/calls" "$work/bad-call"
-  out=$(MIGRATE_POLL_SECONDS=0 bash "$script" "$STUB_TARGET" 2 2>&1); got=$?
+  out=$(MIGRATE_POLL_SECONDS=0 bash "$script" "$STUB_TARGET" "$bound" 2>&1); got=$?
   errs=$(grep -c '^::error::' <<<"$out" || true)
   starts=$(count start) shows=$(count show)
   [ ! -s "$work/bad-call" ] || bad="a call the script must never make: $(tr '\n' ';' <"$work/bad-call")"

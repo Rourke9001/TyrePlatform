@@ -18,6 +18,8 @@ EOF
 chmod +x "$work/bin/claude"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
+# make pipeline installs the push hook, and this keeps it out of the repo's own config.
+export GIT_CONFIG="$work/gitconfig"
 unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS MSYS2_ARG_CONV_EXCL CLAUDE_CODE_AUTO_COMPACT_WINDOW
 [ "$(command -v claude)" = "$work/bin/claude" ] || { echo "FAIL: the stub claude is not first on PATH"; exit 1; }
 export CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low \

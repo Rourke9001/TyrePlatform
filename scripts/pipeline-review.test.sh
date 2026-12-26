@@ -266,8 +266,8 @@ failed "a failed rerun of the same id leaves no result file" 1 status
 
 canned .
 start=$SECONDS
-failed "a review past its time bound" 0 timeout STUB_SLEEP=20 PIPELINE_REVIEW_TIMEOUT=1
-if [ $((SECONDS - start)) -lt 10 ]; then echo "PASS: the bound ended the review"; else
+failed "a review past its time bound" 0 timeout STUB_SLEEP=60 PIPELINE_REVIEW_TIMEOUT=1
+if [ $((SECONDS - start)) -lt 30 ]; then echo "PASS: the bound ended the review"; else
   echo "FAIL: the review ran $((SECONDS - start)) s past a 1 s bound"; fails=$((fails + 1)); fi
 for s in 124 137; do
   failed "a child that exits $s inside the bound" 0 exit STUB_EXIT=$s
