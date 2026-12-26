@@ -211,6 +211,26 @@ describe("rotating tyres across the units of a rig", () => {
     });
   });
 
+  it("refuses a tread the server would round, at the field of the position it is for", async () => {
+    const user = userEvent.setup();
+    renderForm({ hasOdometer: false });
+
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS1" }), "p2");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS2" }), "p1");
+    await user.type(screen.getByRole("textbox", { name: "Tread for POS1" }), "11.0");
+    const misshapen = screen.getByRole("textbox", { name: "Tread for POS2" });
+    await user.type(misshapen, "12.55");
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+
+    expect(misshapen).toBeInvalid();
+    expect(misshapen).toHaveAccessibleDescription(/depth in millimetres/);
+    expect(misshapen).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Tread for POS1" })).toBeValid();
+    expect(rotationCalls()).toEqual([]);
+  });
+
   it("names no destination unit, and offers no unit column, outside an open rig", async () => {
     wireFetch({ rigs: [rig({ effectiveTo: "2026-08-20T06:00:00Z" })] });
     const user = userEvent.setup();

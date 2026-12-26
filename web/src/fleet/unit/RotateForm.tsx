@@ -19,6 +19,8 @@ import { Checkbox } from "../../ui/Checkbox";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
@@ -53,6 +55,7 @@ export function RotateForm({ unit }: { unit: Unit }) {
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
   const [refused, setRefused] = useState("");
+  const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
   const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
@@ -104,6 +107,8 @@ export function RotateForm({ unit }: { unit: Unit }) {
 
   const chosen = occupied.filter((p) => picked[p.id]);
 
+  const treadBad = (positionId: string) => treadMisshapen(treads[positionId] ?? "");
+
   function destinationOf(positionId: string): string {
     return destinations[positionId] ?? unit.id;
   }
@@ -146,6 +151,11 @@ export function RotateForm({ unit }: { unit: Unit }) {
         move.toVehicleId = destinationOf(position.id);
       }
       moves.push(move);
+    }
+    if (chosen.some((p) => treadBad(p.id))) {
+      setRefused("");
+      focusInvalid(e.currentTarget);
+      return;
     }
     const readings: Record<string, number> = {};
     for (const u of needReadings) {
@@ -231,7 +241,10 @@ export function RotateForm({ unit }: { unit: Unit }) {
                       ]}
                     />
                   </Field>
-                  <Field label={`Tread for ${p.code}`}>
+                  <Field
+                    label={`Tread for ${p.code}`}
+                    error={treadBad(p.id) ? TREAD_SHAPE_ERROR : undefined}
+                  >
                     <TextInput
                       id={`rotate-tread-${p.id}`}
                       className="unit-rotate-tread"

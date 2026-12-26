@@ -212,7 +212,7 @@ describe("completeRedirect", () => {
     await draft.db.table("photos").clear();
   });
 
-  it("writes the marker before signOut, and undoes the sign-in when only the local sign-out worked", async () => {
+  it("writes the marker before signOut, and undoes the sign-in when the page outlives the sign-out", async () => {
     const { callback, oidc, token, outbox, draft } = await fresh();
     await holdEntryStampedFor(outbox, draft, "oid-b");
     token.rememberSubject("oid-b");
@@ -220,7 +220,7 @@ describe("completeRedirect", () => {
     let markerAtSignOut: string | null = null;
     vi.mocked(oidc.signOut).mockImplementation(() => {
       markerAtSignOut = window.sessionStorage.getItem("tyre.auth.other-driver");
-      return Promise.resolve("local-only");
+      return Promise.resolve();
     });
 
     await expect(callback.completeRedirect()).resolves.toBe("undone");

@@ -149,11 +149,11 @@ async function seedDraft(
 async function errorScreen(): Promise<HTMLElement> {
   const lead = await screen.findByText(/^This page (could not|still cannot) be shown.$/);
   const shown = lead.closest<HTMLElement>('[role="alert"]');
-  if (shown === null) throw new Error("the lead is not inside the error screen");
+  if (shown === null) throw new Error("the lead is not announced");
   return shown;
 }
 async function tryAgain(user: UserEvent) {
-  await user.click(within(await errorScreen()).getByRole("button", { name: "Try again" }));
+  await user.click(await screen.findByRole("button", { name: "Try again" }));
 }
 
 async function expectShellMounted() {
@@ -179,6 +179,13 @@ describe("RouteErrorBoundary", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("This page could not be shown.");
     await expectShellMounted();
     expect(onCaughtError).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces the words and not the buttons beside them", async () => {
+    renderAt("/fleet", <Route path="/fleet" element={<Boom />} />);
+
+    const announced = await errorScreen();
+    expect(announced).not.toContainElement(screen.getByRole("button", { name: "Try again" }));
   });
 
   it("reloads the page from its button off the driver's routes", async () => {
@@ -465,9 +472,8 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     const read = vi.spyOn(db.drafts, "get");
     renderAt("/capture/v1", capturePage());
 
-    expect(
-      within(await errorScreen()).queryByRole("button", { name: "Discard this inspection" }),
-    ).toBeNull();
+    await errorScreen();
+    expect(screen.queryByRole("button", { name: "Discard this inspection" })).toBeNull();
     await tryAgain(user);
     const trigger = await screen.findByRole("button", { name: "Discard this inspection" });
     expect(read).toHaveBeenCalledTimes(3);
@@ -475,7 +481,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     const confirm = screen.getByRole("group", { name: "Discard the inspection of BAC039SP?" });
     expect(confirm).toHaveTextContent("Everything entered for it will be lost.");
     expect(
-      within(await errorScreen())
+      within(screen.getByRole("main"))
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["Try again", "Keep it", "Discard"]);
@@ -560,7 +566,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
 
     expect(
       await screen.findByText("Could not discard it. This phone is not saving reliably."),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("role", "alert");
     const shown = await errorScreen();
     expect(shown).toHaveTextContent("This page still cannot be shown.");
     expect(shown).toHaveTextContent(MAY_BE_MISSING);

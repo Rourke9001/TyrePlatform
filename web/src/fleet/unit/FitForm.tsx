@@ -17,6 +17,8 @@ import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { RefusalAlert } from "../RefusalAlert";
@@ -54,6 +56,8 @@ export function FitForm({
   const [fitOdometer, setFitOdometer] = useState("");
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
+  const treadBad = treadMisshapen(fitTread);
+  const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
   const submittedCode = useRef("");
 
@@ -95,6 +99,11 @@ export function FitForm({
   function submitFit(e: FormEvent) {
     e.preventDefault();
     if (tyreId === "" || fitTread.trim() === "") return;
+    if (treadBad) {
+      onRefused("");
+      focusInvalid(e.currentTarget);
+      return;
+    }
     if (unit.hasOdometer && fitOdometer.trim() === "") {
       onRefused(ODOMETER_REQUIRED);
       return;
@@ -157,7 +166,7 @@ export function FitForm({
         </Field>
       )}
 
-      <Field label="Tread (mm)">
+      <Field label="Tread (mm)" error={treadBad ? TREAD_SHAPE_ERROR : undefined}>
         <TextInput
           id={`fit-tread-${position.id}`}
           inputMode="decimal"

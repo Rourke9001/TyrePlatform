@@ -12,6 +12,7 @@ describe("ConfigFailure", () => {
     expect(alert).toHaveTextContent("The app could not load its settings.");
     expect(alert).toHaveTextContent("Check your signal, then try again.");
     expect(alert).toHaveTextContent("Inspections already on this phone are kept.");
+    expect(alert).not.toContainElement(screen.getByRole("button", { name: "Try again" }));
   });
 
   it("retries once per press", async () => {

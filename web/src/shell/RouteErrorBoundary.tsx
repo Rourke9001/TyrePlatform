@@ -107,12 +107,14 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
     const escalated = route !== null && this.state.retries > 0;
     const readings = route === "capture" ? readingsLine(storage) : null;
     return (
-      <div ref={this.frame} className="route-error" role="alert">
-        <p className="route-error__lead">
-          {escalated ? "This page still cannot be shown." : "This page could not be shown."}
-        </p>
-        {escalated && <p>Try again fetches a fresh copy first. Find signal if you can.</p>}
-        {readings !== null && <p>{readings}</p>}
+      <div ref={this.frame} className="route-error">
+        <div className="route-error__words" role="alert">
+          <p className="route-error__lead">
+            {escalated ? "This page still cannot be shown." : "This page could not be shown."}
+          </p>
+          {escalated && <p>Try again fetches a fresh copy first. Find signal if you can.</p>}
+          {readings !== null && <p>{readings}</p>}
+        </div>
         <Button
           variant={escalated ? "primary" : "secondary"}
           size={route !== null ? "glove" : "md"}

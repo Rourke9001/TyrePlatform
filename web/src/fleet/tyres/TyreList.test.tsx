@@ -250,6 +250,29 @@ describe("the tyre register", () => {
     expect(sentBody(1)).toStrictEqual({ disposal: "SOLD", proceeds: "450.00" });
   });
 
+  it("refuses proceeds the server would round, at the field", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, {
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", disposals: ["SOLD"] })],
+      }),
+    );
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /disposal for pos1/i }),
+      "SOLD",
+    );
+    const proceeds = screen.getByLabelText(/proceeds for pos1/i);
+    await userEvent.type(proceeds, "450.005");
+    await userEvent.click(screen.getByRole("button", { name: /^dispose$/i }));
+
+    expect(proceeds).toBeInvalid();
+    expect(proceeds).toHaveAccessibleDescription(/Enter the proceeds as digits/);
+    expect(proceeds).toHaveFocus();
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses locally, without sending a request, when proceeds is whitespace only", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {

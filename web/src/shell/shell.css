@@ -17,10 +17,14 @@
   text-align: end;
 }
 
-.route-error {
+.route-error,
+.route-error__words {
   display: grid;
   gap: var(--space-3);
   justify-items: start;
+}
+
+.route-error {
   padding: var(--space-6) 0;
 }
 
@@ -29,12 +33,13 @@
   padding: var(--space-8) var(--space-4);
 }
 
-.route-error > p {
+.route-error > p,
+.route-error__words > p {
   margin: 0;
   color: var(--ink-secondary);
 }
 
-.route-error > .route-error__lead {
+.route-error__words > .route-error__lead {
   font-size: var(--type-title-3-size);
   line-height: var(--type-title-3-line);
   font-weight: var(--type-title-3-weight);

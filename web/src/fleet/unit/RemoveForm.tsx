@@ -8,6 +8,8 @@ import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { RefusalAlert } from "../RefusalAlert";
@@ -48,6 +50,8 @@ export function RemoveForm({
   const [removeOdometer, setRemoveOdometer] = useState("");
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
+  const treadBad = treadMisshapen(removeTread);
+  const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
   const submitted = useRef<{ code: string; fitmentId: string } | null>(null);
 
@@ -79,6 +83,11 @@ export function RemoveForm({
     e.preventDefault();
     const open = position.fitment;
     if (open === null || reason === "" || removeTread.trim() === "") return;
+    if (treadBad) {
+      onRefused("");
+      focusInvalid(e.currentTarget);
+      return;
+    }
     if (unit.hasOdometer && removeOdometer.trim() === "") {
       onRefused(ODOMETER_REQUIRED);
       return;
@@ -132,7 +141,7 @@ export function RemoveForm({
         />
       </Field>
 
-      <Field label="Tread (mm)">
+      <Field label="Tread (mm)" error={treadBad ? TREAD_SHAPE_ERROR : undefined}>
         <TextInput
           id={`remove-tread-${position.id}`}
           inputMode="decimal"

@@ -157,6 +157,42 @@ describe("a position panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
+  it.each(["15.55", "abc"])("refuses the fit tread %s at its field", async (typed) => {
+    stubFetch();
+    const user = userEvent.setup();
+    renderPanel(unitPosition({ id: "p1", code: "POS1" }), { hasOdometer: false });
+
+    await screen.findByRole("option", { name: "TY007" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Tyre" }), "t7");
+    const tread = screen.getByRole("textbox", { name: "Tread (mm)" });
+    await user.type(tread, typed);
+    await user.click(screen.getByRole("button", { name: "Fit tyre" }));
+
+    expect(tread).toBeInvalid();
+    expect(tread).toHaveAccessibleDescription(/depth in millimetres/);
+    expect(tread).toHaveFocus();
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a removal tread the server would round, at its field", async () => {
+    stubFetch();
+    const user = userEvent.setup();
+    renderPanel(unitPosition({ id: "p2", code: "POS2", fitment: openFitment() }), {
+      hasOdometer: false,
+      removalReasons: ["Worn out"],
+    });
+
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Reason" }), "Worn out");
+    const tread = screen.getByRole("textbox", { name: "Tread (mm)" });
+    await user.type(tread, "4.55");
+    await user.click(screen.getByRole("button", { name: "Remove tyre" }));
+
+    expect(tread).toBeInvalid();
+    expect(tread).toHaveAccessibleDescription(/depth in millimetres/);
+    expect(tread).toHaveFocus();
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+  });
+
   it("sends the fit under the server's own field names", async () => {
     stubFetch();
     const user = userEvent.setup();

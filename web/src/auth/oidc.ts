@@ -29,13 +29,11 @@ export interface AuthSettings {
   metadata?: Partial<OidcMetadata>;
 }
 
-export type SignOutOutcome = "redirected" | "local-only";
-
 export interface Auth {
   signIn(returnTo: string): Promise<void>;
   completeSignIn(url: string): Promise<SignedIn>;
   renew(): Promise<Tokens | null>;
-  signOut(): Promise<SignOutOutcome>;
+  signOut(): Promise<void>;
   storedSession(): Promise<Tokens | null>;
   discardUserIfHolding(accessToken: string): Promise<void>;
 }
@@ -194,13 +192,12 @@ export function createAuth(settings: AuthSettings, redirectNavigator?: INavigato
     async signOut() {
       forgetIdentity();
       const hint = (await reader.getUser().catch(() => null))?.id_token;
+      await reader.removeUser();
       try {
-        await reader.removeUser();
         const manager = await networkManager();
         await manager.signoutRedirect(hint === undefined ? {} : { id_token_hint: hint });
-        return "redirected";
       } catch {
-        return "local-only";
+        // Without signal the provider keeps its own session until that expires.
       }
     },
   };
@@ -230,7 +227,7 @@ export async function renew(): Promise<Tokens | null> {
   return auth().renew();
 }
 
-export async function signOut(): Promise<SignOutOutcome> {
+export async function signOut(): Promise<void> {
   return auth().signOut();
 }
 

@@ -123,7 +123,7 @@ it("signIn rejects once the bound passes on a discovery body that never arrives"
   expect(navigated).toEqual([]);
 });
 
-it("signOut answers local-only once the bound passes, after clearing the local session", async () => {
+it("signOut finishes once the bound passes, after clearing the local session", async () => {
   window.localStorage.setItem("tyre.auth.subject", "oid-a");
   storeUser(3600);
   discoveryBodyStalls();
@@ -131,7 +131,6 @@ it("signOut answers local-only once the bound passes, after clearing the local s
   const signingOut = createAuth(SETTINGS, navigator).signOut();
 
   expect(await afterTheBound(signingOut)).toBe("resolved");
-  await expect(signingOut).resolves.toBe("local-only");
   expect(navigated).toEqual([]);
   expect(window.localStorage.getItem("tyre.auth.subject")).toBeNull();
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
@@ -145,7 +144,7 @@ it("signOut removes the stored user when discovery cannot be fetched at all", as
     vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
   );
 
-  await expect(createAuth(SETTINGS, navigator).signOut()).resolves.toBe("local-only");
+  await expect(createAuth(SETTINGS, navigator).signOut()).resolves.toBeUndefined();
 
   expect(navigated).toEqual([]);
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();

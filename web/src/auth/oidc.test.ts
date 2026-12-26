@@ -167,7 +167,7 @@ describe("the module's calls when they cannot start", () => {
       signIn: "rejected",
       completeSignIn: "rejected",
       renew: null,
-      signOut: "local-only",
+      signOut: undefined,
       discard: undefined,
     });
   });
@@ -466,6 +466,21 @@ describe("signOut", () => {
     });
     expect(window.localStorage.getItem("tyre.branding.default")).toBeNull();
     expect(window.localStorage.getItem("tyre.dev.tenant-id")).toBe("kept");
+  });
+
+  it("rejects, and asks the provider for nothing, while the tokens are still on the phone", async () => {
+    storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
+    const store = window.localStorage;
+    const real = store.removeItem.bind(store);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation((key: string) => {
+      if (key === LIBRARY_USER_KEY) throw new DOMException("blocked", "SecurityError");
+      real(key);
+    });
+    const { navigator, urls } = capturing();
+
+    await expect(createAuth(SETTINGS, navigator).signOut()).rejects.toThrow("blocked");
+    expect(storedAccessToken()).toBe("at-old");
+    expect(urls).toEqual([]);
   });
 
   it("leaves this page signed out", async () => {

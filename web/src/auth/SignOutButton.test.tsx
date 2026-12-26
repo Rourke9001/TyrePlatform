@@ -15,7 +15,7 @@ import { heldPhoto, me } from "../test/fixtures";
 import authCss from "./auth.css?raw";
 
 vi.mock("./oidc", () => ({
-  signOut: vi.fn(() => Promise.resolve("redirected")),
+  signOut: vi.fn(() => Promise.resolve()),
   signIn: vi.fn(),
   completeSignIn: vi.fn(),
   renew: vi.fn(),
@@ -212,13 +212,31 @@ describe("SignOutButton (PD-S3)", () => {
     const oidc = await import("./oidc");
     vi.mocked(oidc.signOut).mockImplementationOnce(() => {
       window.localStorage.removeItem("tyre.auth.subject");
-      return Promise.resolve("local-only");
+      return Promise.resolve();
     });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
     await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull());
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that a sign-out storage refused did not finish, and offers it again", async () => {
+    const oidc = await import("./oidc");
+    vi.mocked(oidc.signOut).mockImplementationOnce(() => {
+      window.localStorage.removeItem("tyre.auth.subject");
+      return Promise.reject(new DOMException("blocked", "SecurityError"));
+    });
+    renderButton();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Sign-out did not finish. Try again."),
+    );
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
   it("is tappable again once the sign-out settles", async () => {
@@ -336,7 +354,7 @@ describe("a sign-out the page outlives", () => {
     const oidc = await import("./oidc");
     vi.mocked(oidc.signOut).mockImplementationOnce(() => {
       window.localStorage.removeItem("tyre.auth.subject");
-      return Promise.resolve("local-only");
+      return Promise.resolve();
     });
     render(
       <QueryClientProvider client={new QueryClient()}>

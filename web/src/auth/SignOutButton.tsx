@@ -9,6 +9,8 @@ import { Button } from "../ui/Button";
 import { signOut } from "./oidc";
 import "./auth.css";
 
+const UNFINISHED = "Sign-out did not finish. Try again.";
+
 function photosHeld(photos: number): string {
   return photos === 1
     ? "You can't sign out yet. 1 photo is still on this phone. Sign out once it has sent, or remove it if it could not be sent."
@@ -62,11 +64,13 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
   const queryClient = useQueryClient();
   const [held, setHeld] = useState<HeldWork | null>(null);
   const [phase, setPhase] = useState<"idle" | "checking" | "signing-out">("idle");
-  if (!bearerMode() || lastKnownSubject() === null) return null;
+  const [unfinished, setUnfinished] = useState(false);
+  if (!bearerMode() || (lastKnownSubject() === null && !unfinished)) return null;
 
   async function onClick() {
     setPhase("checking");
     setHeld(null);
+    setUnfinished(false);
     try {
       const work = await heldCount();
       if (work.draft !== null || work.entries > 0 || work.photos > 0) {
@@ -76,6 +80,8 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
       setPhase("signing-out");
       await signOut();
       void queryClient.resetQueries();
+    } catch {
+      setUnfinished(true);
     } finally {
       setPhase("idle");
     }
@@ -92,7 +98,11 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
         {phase === "signing-out" ? "Signing out…" : "Sign out"}
       </Button>
       <p role="status" className="auth-note auth-live">
-        {held !== null ? stillHeld(held, whoseDraft(held.draft, stampSubject())) : ""}
+        {unfinished
+          ? UNFINISHED
+          : held !== null
+            ? stillHeld(held, whoseDraft(held.draft, stampSubject()))
+            : ""}
       </p>
       {held?.draft && mayCarry(held.draft, stampSubject()) && (
         <Button
