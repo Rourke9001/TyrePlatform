@@ -341,6 +341,13 @@ mig_case "migration hook refuses an edit to a merged migration, and names the ne
 mig_case "migration hook names the file to edit for a function or view" 2 "$mig/db/migrations/000001_a.up.sql" "edit db/routines/<name>.sql"
 mig_case "migration hook leaves the branch's own migration alone" 0 "$mig/db/migrations/000002_b.up.sql" ""
 mig_case "migration hook leaves a new migration alone" 0 "$mig/db/migrations/000003_c.up.sql" ""
+merged=$(git -C "$mig" rev-parse origin/develop:db/migrations/000001_a.up.sql)
+echo "$merged  000001_a.up.sql  replaces $merged" >"$mig/db/migrations.sum"
+mig_case "migration hook opens the migration marked as the one that failed" 0 "$mig/db/migrations/000001_a.up.sql" ""
+echo "$merged  000001_a.up.sql  replaces ${merged//[0-7]/8}" >"$mig/db/migrations.sum"
+mig_case "migration hook keeps one closed whose correction has merged" 2 "$mig/db/migrations/000001_a.up.sql" "already on"
+echo "$merged  000002_b.up.sql  replaces $merged" >"$mig/db/migrations.sum"
+mig_case "migration hook keeps one closed when another is marked" 2 "$mig/db/migrations/000001_a.up.sql" "already on"
 
 if [ "$fails" -ne 0 ]; then
   echo "$fails CASE(S) FAILED"

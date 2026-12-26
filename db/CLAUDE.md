@@ -5,8 +5,9 @@ against known figures. `make db-reset && make db-test` must pass.
 
 ## A migration
 
-A change is one new file, `migrations/NNNNNN_name.up.sql`, with no down file. Never edit one
-that is on `develop`: it has already run somewhere.
+A change is one new file, `migrations/NNNNNN_name.up.sql`, with no down file, and its line in
+`migrations.sum`, which `make fmt` writes. Never edit one that is on `develop`: it has already run
+somewhere.
 
 - **To change a function or view, edit its file in `routines/`**, then run `make db-reset` and
   `make db-migration N=short_name`, which writes the next migration. Where that stops, write the

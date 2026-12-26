@@ -10,7 +10,7 @@ A merged migration cites section B5 of this page. It is now in `docs/delivery-hi
 
 Launch the rows top to bottom. One job runs at a time in a checkout. A row can launch once
 the row before it is handed over, unless its last column names that row: then that one
-merges first. A job with a migration waits until no open pull request adds one.
+merges first.
 
 A rule that data must keep is cheap before BAC's data exists and dear after it, so those rows
 come early. The owner can change the order, but not what the last column says.

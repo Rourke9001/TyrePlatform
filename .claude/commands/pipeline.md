@@ -104,8 +104,7 @@ owner is there: on the desktop it asks for permission.
 
 ## Plan and red team: Large only
 
-If the job adds a migration and an open pull request adds one too, stop: that one merges first.
-Then rebase onto `origin/develop` before planning.
+Rebase onto `origin/develop` before planning.
 
 **Planner.** Give it the spec, and `<run>/plan.md` to write. It uses `superpowers:writing-plans`,
 does its own research, asks for no execution method and writes no code.
