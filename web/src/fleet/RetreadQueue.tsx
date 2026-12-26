@@ -294,7 +294,8 @@ export function RetreadQueue() {
   return (
     <section aria-labelledby="retreads-heading" className="fleet-page tr-stack">
       <PageHeader
-        title={<span id="retreads-heading">Retreads</span>}
+        title="Retreads"
+        headingId="retreads-heading"
         back={{ label: "Back to register", to: "/fleet/tyres" }}
       />
 

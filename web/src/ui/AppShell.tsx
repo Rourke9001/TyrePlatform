@@ -2,6 +2,7 @@ import { useId, useRef, useState, type HTMLAttributes, type ReactNode } from "re
 import { NavLink } from "react-router";
 
 import { formatCount } from "../format/numbers";
+import { breakpoint } from "../theme/tokens";
 import { cx } from "./cx";
 import { focusRegion } from "./focusRegion";
 import { useFocusTrap } from "./focusTrap";
@@ -11,7 +12,7 @@ import { Icon } from "./Icon";
 import { MenuIcon } from "./icons/Menu";
 import "./AppShell.css";
 
-const DRAWER_QUERY = "(max-width: 1023px)";
+const DRAWER_QUERY = `(max-width: ${breakpoint.drawer}px)`;
 
 interface NavItem {
   label: string;

@@ -166,8 +166,8 @@ describe("dispatching a tyre", () => {
 
     await user.click(screen.getByRole("radio", { name: "Retreader" }));
 
-    const alert = await screen.findByRole("alert");
-    const retry = within(alert).getByRole("button", { name: /retry/i });
+    await screen.findByRole("alert");
+    const retry = screen.getByRole("button", { name: /retry/i });
     expect(screen.queryByRole("combobox", { name: /depot for pos1/i })).not.toBeInTheDocument();
 
     await user.click(retry);

@@ -252,7 +252,7 @@ export function FleetSettings() {
 
   return (
     <section aria-labelledby="fleet-settings-heading" className="fleet-page tr-stack">
-      <PageHeader title={<span id="fleet-settings-heading">Fleet settings</span>} />
+      <PageHeader title="Fleet settings" headingId="fleet-settings-heading" />
 
       {settings.isPending && <p>Loading…</p>}
 

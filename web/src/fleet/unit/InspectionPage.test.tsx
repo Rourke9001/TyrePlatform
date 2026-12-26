@@ -712,7 +712,7 @@ describe("the inspection page", () => {
     expect(screen.getByRole("region", { name: "Readings" })).toBeInTheDocument();
 
     failing = false;
-    await user.click(within(notice).getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
       expect(screen.queryByRole("alert")).toBeNull();
     });

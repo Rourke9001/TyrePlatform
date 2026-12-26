@@ -8,6 +8,7 @@ import "./PageHeader.css";
 
 export interface PageHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
   title: ReactNode;
+  headingId?: string;
   eyebrow?: ReactNode;
   description?: ReactNode;
   back?: { label: string; to: string };
@@ -17,6 +18,7 @@ export interface PageHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, "t
 
 export function PageHeader({
   title,
+  headingId,
   eyebrow,
   description,
   back,
@@ -36,6 +38,7 @@ export function PageHeader({
         ) : null}
         {eyebrow ? <span className="tr-pagehead__eyebrow">{eyebrow}</span> : null}
         <h1
+          id={headingId}
           ref={headingRef}
           tabIndex={headingRef === undefined ? undefined : -1}
           className="tr-pagehead__title"

@@ -210,7 +210,8 @@ export function TyreList() {
   return (
     <section aria-labelledby="tyres-heading" className="fleet-page tr-stack">
       <PageHeader
-        title={<span id="tyres-heading">Tyres</span>}
+        title="Tyres"
+        headingId="tyres-heading"
         actions={
           <>
             <Button to="/fleet/tyres/new" variant="primary" icon={PlusIcon}>

@@ -63,7 +63,7 @@ export function AddUnit() {
 
   return (
     <section aria-labelledby="add-unit-heading" className="adm-page tr-stack">
-      <PageHeader title={<span id="add-unit-heading">Add a unit</span>} />
+      <PageHeader title="Add a unit" headingId="add-unit-heading" />
 
       {configs.isPending && <p>Loading…</p>}
       {configs.isError && (

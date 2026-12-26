@@ -8,7 +8,7 @@ export function treadBandStep(ordinal: number, bandCount: number): number {
   return Math.min(Math.max(index, 0), last) + 1;
 }
 
-export const breakpoint = { phone: 640 } as const;
+export const breakpoint = { tile: 480, phone: 640, drawer: 1023, wide: 1280 } as const;
 
 export function applyCssVars(el: HTMLElement, vars: Record<string, string>): void {
   for (const [name, value] of Object.entries(vars)) {

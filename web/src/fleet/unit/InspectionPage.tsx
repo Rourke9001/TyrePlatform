@@ -257,7 +257,8 @@ function InspectionBody({
       <PageHeader
         back={{ label: `Back to ${row.fleetNumber}`, to: `/fleet/units/${unitId}` }}
         headingRef={heading}
-        title={<span id="inspection-heading">{`Inspection of ${row.fleetNumber}`}</span>}
+        title={`Inspection of ${row.fleetNumber}`}
+        headingId="inspection-heading"
         description={`${plural(row.positionsRead, "position", "positions")} read on this unit`}
         actions={
           canVoid && mark !== "voided" ? (

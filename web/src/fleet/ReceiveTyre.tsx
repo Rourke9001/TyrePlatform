@@ -208,7 +208,7 @@ export function ReceiveTyre() {
 
   return (
     <section aria-labelledby="receive-tyre-heading" className="fleet-form-page tr-stack">
-      <PageHeader title={<span id="receive-tyre-heading">Receive tyres</span>} />
+      <PageHeader title="Receive tyres" headingId="receive-tyre-heading" />
 
       <form className="tr-stack" onSubmit={submit}>
         <Card>

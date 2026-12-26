@@ -352,7 +352,7 @@ describe("the install hint (TYRE-154)", () => {
     expect(region.textContent).toContain(
       "You will sign in once more when you open it from the Home Screen.",
     );
-    expect(container.querySelector("section")?.lastElementChild).toBe(region);
+    expect(container.querySelector("section")?.lastElementChild).toContainElement(region);
     expectNothingForbiddenSpoken(container, /add this app to your home screen/);
   });
 

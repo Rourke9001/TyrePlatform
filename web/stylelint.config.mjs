@@ -1,3 +1,6 @@
+import { breakpoint } from "./src/theme/tokens.ts";
+
+const widths = Object.values(breakpoint).map((width) => `${width}px`);
 const remedy = "Read the token's custom property instead (web/CLAUDE.md, TYRE-27).";
 const loadsUrl = new Set(["image-set", "-webkit-image-set", "image", "src"]);
 
@@ -25,6 +28,13 @@ export default {
       {
         message:
           "A data: URL, which the production CSP refuses to load (ADR-0019). Put the file under src/ and url() its path.",
+      },
+    ],
+    "media-feature-name-value-allowed-list": [
+      { "/width$/i": widths },
+      {
+        message:
+          "A width that `breakpoint` in src/theme/tokens.ts does not name. Use one it names.",
       },
     ],
     "at-rule-disallowed-list": [

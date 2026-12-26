@@ -10,7 +10,7 @@ export function RigsScreen() {
 
   return (
     <section aria-labelledby="rigs-heading" className="fleet-page tr-stack">
-      <PageHeader title={<span id="rigs-heading">Rigs</span>} />
+      <PageHeader title="Rigs" headingId="rigs-heading" />
       <ReportedDifferences />
       {canAssign && <RigForm />}
       <RigList />

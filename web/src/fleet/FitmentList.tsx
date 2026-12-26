@@ -28,7 +28,7 @@ export function FitmentList() {
 
   return (
     <section aria-labelledby="fitments-heading" className="fleet-page tr-stack">
-      <PageHeader title={<span id="fitments-heading">Fitments</span>} />
+      <PageHeader title="Fitments" headingId="fitments-heading" />
 
       {fitments.isPending && <p>Loading…</p>}
 

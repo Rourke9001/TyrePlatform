@@ -5,6 +5,8 @@ import { ESLint } from "eslint";
 import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 
+import { breakpoint } from "../src/theme/tokens";
+
 const WEB = fileURLToPath(new URL("..", import.meta.url));
 const eslint = new ESLint({ cwd: WEB });
 
@@ -119,7 +121,7 @@ const NESTED_CSS = [
   "  border-color: red;",
   "}",
   ".b {",
-  "  @media (min-width: 40rem) { color: var(--ink); }",
+  "  @media (min-width: 640px) { color: var(--ink); }",
   "  background: #123456;",
   "}",
 ].join("\n");
@@ -426,6 +428,33 @@ describe("the colour gate in a stylesheet", { timeout: 120_000 }, () => {
   it("refuses a colour under an inline stylelint-disable", async () => {
     expect(await css("src/ui/disabled.css", DISABLED_CSS)).toEqual(
       want(["2: color-named", "5: color-no-hex", "6: color-named"]),
+    );
+  });
+});
+
+describe("the widths a stylesheet may ask about", { timeout: 120_000 }, () => {
+  const rule = "media-feature-name-value-allowed-list";
+
+  it("passes each width that breakpoint names, in both spellings", async () => {
+    const code = Object.values(breakpoint).flatMap((width) => [
+      `@media (max-width: ${width}px) { .a { color: var(--ink); } }`,
+      `@media (width >= ${width}px) { .a { color: var(--ink); } }`,
+    ]);
+    expect(await css("src/ui/widths.css", lines(...code))).toEqual([]);
+  });
+
+  it("refuses any other width, however it is written", async () => {
+    const code = [
+      "@media (max-width: 900px) { .a { color: var(--ink); } }",
+      "@media (MIN-WIDTH: 40rem) { .a { color: var(--ink); } }",
+      "@media (width <= 900px) { .a { color: var(--ink); } }",
+      "@media (900px <= width <= 1280px) { .a { color: var(--ink); } }",
+      "@media (min-device-width: 900px) { .a { color: var(--ink); } }",
+      "@media (max-width: calc(640px + 1px)) { .a { color: var(--ink); } }",
+      ".a { @media (max-width: 900px) { color: var(--ink); } }",
+    ];
+    expect(await css("src/ui/other-widths.css", lines(...code))).toEqual(
+      code.map((_, i) => `${i + 1}: ${rule}`),
     );
   });
 });

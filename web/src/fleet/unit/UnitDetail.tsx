@@ -76,7 +76,8 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   return (
     <section className="unit-detail tr-stack" aria-labelledby="unit-heading">
       <PageHeader
-        title={<span id="unit-heading">{unit.data.fleetNumber}</span>}
+        title={unit.data.fleetNumber}
+        headingId="unit-heading"
         description={[
           unit.data.registration ?? "No registration",
           unit.data.configurationName,

@@ -24,6 +24,16 @@ describe("PageHeader", () => {
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
   });
 
+  it("names the section by the h1 itself through headingId", () => {
+    render(
+      <section aria-labelledby="units-heading">
+        <PageHeader title="Units" headingId="units-heading" />
+      </section>,
+    );
+    expect(screen.getByRole("region", { name: "Units" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveAttribute("id", "units-heading");
+  });
+
   it("links back through the router", () => {
     render(
       <MemoryRouter>

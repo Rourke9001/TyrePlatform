@@ -86,8 +86,8 @@ describe("the fitments list", () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(500, { code: "boom", message: "down" }));
     renderScreen();
 
-    const alert = await screen.findByRole("alert");
-    const retry = within(alert).getByRole("button", { name: /retry/i });
+    await screen.findByRole("alert");
+    const retry = screen.getByRole("button", { name: /retry/i });
 
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [fitment({ fitmentId: "f1", fleetNumber: "HORSE-2" })]),

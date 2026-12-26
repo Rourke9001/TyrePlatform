@@ -32,16 +32,18 @@ export function Banner({
   className,
   ...rest
 }: BannerProps) {
+  const {
+    role,
+    "aria-live": live,
+    "aria-labelledby": labelledBy,
+    ...root
+  } = { role: tone === "critical" || tone === "warning" ? "alert" : "status", ...rest };
   return (
-    <div
-      role={tone === "critical" || tone === "warning" ? "alert" : "status"}
-      {...rest}
-      className={cx("tr-banner", `tr-banner--${tone}`, className)}
-    >
+    <div {...root} className={cx("tr-banner", `tr-banner--${tone}`, className)}>
       <span className="tr-banner__icon" aria-hidden="true">
         <Icon icon={ICON[tone]} size={18} />
       </span>
-      <div>
+      <div role={role} aria-live={live} aria-labelledby={labelledBy}>
         <div className="tr-banner__title">{title}</div>
         {children ? <div className="tr-banner__body">{children}</div> : null}
       </div>
