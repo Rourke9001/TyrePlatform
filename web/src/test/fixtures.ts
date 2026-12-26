@@ -759,6 +759,7 @@ export function registerTyre(o: Partial<Tyre> = {}): Tyre {
     id: "t1",
     displayCode: "POS1",
     state: "IN_STOCK",
+    disposals: ["SCRAPPED", "LOST"],
     status: "OK",
     retreadCount: 0,
     sizeName: "295/80R22.5",

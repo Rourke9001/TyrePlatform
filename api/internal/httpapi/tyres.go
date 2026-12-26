@@ -17,6 +17,7 @@ type tyreRow struct {
 	id            uuid.UUID
 	displayCode   string
 	state         string
+	disposals     []string
 	status        string
 	retreadCount  int
 	sizeName      *string
@@ -37,26 +38,27 @@ type tyreRow struct {
 }
 
 type tyreJSON struct {
-	ID            string  `json:"id"`
-	DisplayCode   string  `json:"displayCode"`
-	State         string  `json:"state"`
-	Status        string  `json:"status"`
-	RetreadCount  int     `json:"retreadCount"`
-	SizeName      *string `json:"sizeName"`
-	BrandName     *string `json:"brandName"`
-	PatternName   *string `json:"patternName"`
-	ReceivedDate  *string `json:"receivedDate"`
-	AwaitingCost  bool    `json:"awaitingCost"`
-	PurchasePrice *string `json:"purchasePrice"`
-	RandPerMm     *string `json:"randPerMm"`
-	CasingValue   *string `json:"casingValue"`
-	CostSource    *string `json:"costSource"`
-	RateBasis     *string `json:"rateBasis"`
-	CasingBasis   *string `json:"casingBasis"`
-	ReceiptID     *string `json:"receiptId"`
-	CodePending   bool    `json:"codePending"`
-	DepotID       *string `json:"depotId"`
-	DepotName     *string `json:"depotName"`
+	ID            string   `json:"id"`
+	DisplayCode   string   `json:"displayCode"`
+	State         string   `json:"state"`
+	Disposals     []string `json:"disposals"`
+	Status        string   `json:"status"`
+	RetreadCount  int      `json:"retreadCount"`
+	SizeName      *string  `json:"sizeName"`
+	BrandName     *string  `json:"brandName"`
+	PatternName   *string  `json:"patternName"`
+	ReceivedDate  *string  `json:"receivedDate"`
+	AwaitingCost  bool     `json:"awaitingCost"`
+	PurchasePrice *string  `json:"purchasePrice"`
+	RandPerMm     *string  `json:"randPerMm"`
+	CasingValue   *string  `json:"casingValue"`
+	CostSource    *string  `json:"costSource"`
+	RateBasis     *string  `json:"rateBasis"`
+	CasingBasis   *string  `json:"casingBasis"`
+	ReceiptID     *string  `json:"receiptId"`
+	CodePending   bool     `json:"codePending"`
+	DepotID       *string  `json:"depotId"`
+	DepotName     *string  `json:"depotName"`
 }
 
 func tyreJSONFor(row tyreRow, moneyVisible bool) tyreJSON {
@@ -64,6 +66,7 @@ func tyreJSONFor(row tyreRow, moneyVisible bool) tyreJSON {
 		ID:            row.id.String(),
 		DisplayCode:   row.displayCode,
 		State:         row.state,
+		Disposals:     row.disposals,
 		Status:        row.status,
 		RetreadCount:  row.retreadCount,
 		SizeName:      row.sizeName,
@@ -120,39 +123,25 @@ func listTyres(s *store.Store) http.HandlerFunc {
 				return err
 			}
 			moneyVisible = a.Can(auth.ViewValuation)
-			sql := `SELECT t.id, t.display_code, t.state::text, t.status::text,
-			               t.retread_count, s.name, b.name, p.name,
-			               t.received_date::text, (v.tyre_id IS NOT NULL),
-			               t.purchase_price::text, t.rand_per_mm::text, tv.casing_value::text,
-			               t.cost_source::text,
-			               CASE WHEN EXISTS (SELECT 1 FROM app.retread_job j
-			                                  WHERE j.tyre_id = t.id AND j.returned_at IS NOT NULL
-			                                    AND j.casing_accepted)
-			                    THEN 'RETREAD_COST' ELSE t.cost_source::text END,
-			               tv.casing_basis::text,
-			               t.receipt_id::text, (m.tyre_id IS NOT NULL),
-			               dp.id::text, dp.name
-			          FROM app.tyre t
-			          LEFT JOIN app.tyre_size    s ON s.id = t.size_id
-			          LEFT JOIN app.tyre_brand   b ON b.id = t.brand_id
-			          LEFT JOIN app.tyre_pattern p ON p.id = t.pattern_id
-			          LEFT JOIN app.v_tyre_awaiting_cost v ON v.tyre_id = t.id
-			          LEFT JOIN app.v_tyre_code_to_mark  m ON m.tyre_id = t.id
-			          LEFT JOIN app.v_tyre_valuation    tv ON tv.tyre_id = t.id
-			          LEFT JOIN app.depot               dp ON dp.id = t.current_depot_id
-			                                              AND t.state NOT IN ('FITTED', 'SCRAPPED', 'SOLD', 'LOST')
-			                                              AND (t.state <> 'IN_STOCK' OR dp.type IN ('DEPOT', 'STORE'))`
+			sql := `SELECT t.tyre_id, t.display_code, t.state::text, t.disposals::text[], t.status::text,
+			               t.retread_count, t.size_name, t.brand_name, t.pattern_name,
+			               t.received_date::text, t.awaiting_cost,
+			               t.purchase_price::text, t.rand_per_mm::text, t.casing_value::text,
+			               t.cost_source::text, t.rate_basis, t.casing_basis,
+			               t.receipt_id::text, t.code_to_mark,
+			               t.depot_id::text, t.depot_name
+			          FROM app.v_tyre_register t`
 			var args []any
 			switch {
 			case code != "":
-				sql += ` WHERE t.id IN (SELECT app.tyre_for_code($1, $2::date))`
+				sql += ` WHERE t.tyre_id IN (SELECT app.tyre_for_code($1, $2::date))`
 				args = append(args, code, on)
 			case awaitingOnly && codesOnly:
-				sql += ` WHERE v.tyre_id IS NOT NULL AND m.tyre_id IS NOT NULL`
+				sql += ` WHERE t.awaiting_cost AND t.code_to_mark`
 			case awaitingOnly:
-				sql += ` WHERE v.tyre_id IS NOT NULL`
+				sql += ` WHERE t.awaiting_cost`
 			case codesOnly:
-				sql += ` WHERE m.tyre_id IS NOT NULL`
+				sql += ` WHERE t.code_to_mark`
 			}
 			sql += ` ORDER BY t.received_date DESC NULLS LAST, t.display_code`
 			rows, err := tx.Query(ctx, sql, args...)
@@ -163,7 +152,7 @@ func listTyres(s *store.Store) http.HandlerFunc {
 			out = []tyreJSON{}
 			for rows.Next() {
 				var row tyreRow
-				if err := rows.Scan(&row.id, &row.displayCode, &row.state, &row.status,
+				if err := rows.Scan(&row.id, &row.displayCode, &row.state, &row.disposals, &row.status,
 					&row.retreadCount, &row.sizeName, &row.brandName, &row.patternName,
 					&row.receivedDate, &row.awaitingCost,
 					&row.purchasePrice, &row.randPerMm, &row.casingValue,

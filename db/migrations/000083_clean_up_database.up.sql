@@ -93,6 +93,8 @@ ALTER TABLE app.inspection
   ALTER COLUMN completeness_pct DROP DEFAULT,
   ALTER COLUMN completeness_pct DROP NOT NULL;
 
+DROP FUNCTION app.removal_forecast_within(date, integer);
+
 CREATE OR REPLACE FUNCTION app.apply_receipt_list_price(p_receipt uuid)
  RETURNS TABLE(priced integer, left_fleet integer)
  LANGUAGE plpgsql
@@ -164,6 +166,16 @@ BEGIN
   RETURN NEW;
 END $function$;
 
+CREATE OR REPLACE FUNCTION app.disposals_allowed(p_state app.tyre_state)
+ RETURNS app.tyre_state[]
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  SELECT CASE p_state WHEN 'REMOVED'  THEN '{SCRAPPED,SOLD,LOST}'
+                      WHEN 'IN_STOCK' THEN '{SCRAPPED,LOST}'
+                      ELSE '{}' END::app.tyre_state[]
+$function$;
+
 CREATE OR REPLACE FUNCTION app.dispose_tyre(p_tyre uuid, p_disposal app.tyre_state, p_reason text, p_proceeds numeric, p_occurred timestamp with time zone DEFAULT now())
  RETURNS void
  LANGUAGE plpgsql
@@ -183,13 +195,11 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such tyre in this fleet';
   END IF;
-  IF p_disposal = 'SOLD' AND cur <> 'REMOVED' THEN
+  IF p_disposal <> ALL (app.disposals_allowed(cur)) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('a tyre is sold from REMOVED only; this one is %s', cur);
-  END IF;
-  IF p_disposal IN ('SCRAPPED','LOST') AND cur NOT IN ('IN_STOCK','REMOVED') THEN
-    RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('this tyre is %s; close its fitment or log its retread return first', cur);
+      MESSAGE = CASE p_disposal
+                  WHEN 'SOLD' THEN format('a tyre is sold from REMOVED only; this one is %s', cur)
+                  ELSE format('this tyre is %s; close its fitment or log its retread return first', cur) END;
   END IF;
   IF p_disposal = 'SCRAPPED' AND why IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'a scrap records its reason';
@@ -222,6 +232,48 @@ BEGIN
           cur, p_disposal, why, paid);
   UPDATE app.tyre SET state = p_disposal WHERE id = p_tyre;
 END $function$;
+
+CREATE OR REPLACE FUNCTION app.estate_valuation(p_as_at date, p_level text DEFAULT NULL::text, p_depot uuid DEFAULT NULL::uuid, p_own_depots boolean DEFAULT false)
+ RETURNS TABLE(tenant_id uuid, level text, key_name text, location_class text, tyre_count bigint, actual_count bigint, estimated_count bigint, unvalued_count bigint, casing_unvalued_count bigint, tread_value numeric, casing_value numeric, total_value numeric, casing_actual_count bigint, casing_estimated_count bigint, casing_audit_count bigint)
+ LANGUAGE sql
+ STABLE
+AS $function$
+  SELECT e.*
+    FROM (
+      SELECT t.tenant_id,
+             CASE WHEN GROUPING(t.fleet_number) = 0 THEN 'VEHICLE'
+                  WHEN GROUPING(t.depot_name) = 0 THEN 'DEPOT'
+                  WHEN GROUPING(t.size_name) = 0 THEN 'SIZE'
+                  WHEN GROUPING(t.brand_name) = 0 THEN 'BRAND'
+                  WHEN GROUPING(t.pattern_name) = 0 THEN 'PATTERN'
+                  WHEN GROUPING(v.operating_group_id) = 0 THEN 'OPERATING_GROUP'
+                  ELSE 'TENANT' END AS level,
+             COALESCE(t.fleet_number, t.depot_name, t.size_name, t.brand_name, t.pattern_name, g.name),
+             CASE WHEN GROUPING(t.state) = 1 THEN 'ALL' ELSE t.state::text END,
+             count(*),
+             count(*) FILTER (WHERE t.valuation_basis = 'ACTUAL'),
+             count(*) FILTER (WHERE t.valuation_basis = 'ESTIMATED'),
+             count(*) FILTER (WHERE t.tread_value IS NULL),
+             count(*) FILTER (WHERE t.casing_value IS NULL),
+             sum(t.tread_value),
+             sum(t.casing_value),
+             CASE WHEN sum(t.tread_value) IS NOT NULL OR sum(t.casing_value) IS NOT NULL
+                  THEN COALESCE(sum(t.tread_value), 0) + COALESCE(sum(t.casing_value), 0) END,
+             count(*) FILTER (WHERE t.casing_basis = 'ACTUAL'),
+             count(*) FILTER (WHERE t.casing_basis = 'ESTIMATED'),
+             count(*) FILTER (WHERE t.casing_basis = 'AUDIT')
+        FROM app.tyre_valuation_asof(p_as_at) t
+        LEFT JOIN app.vehicle v         ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+        LEFT JOIN app.operating_group g ON g.tenant_id = v.tenant_id AND g.id = v.operating_group_id
+       WHERE t.state NOT IN ('SCRAPPED', 'LOST', 'SOLD')
+         AND (p_depot IS NULL OR t.depot_id = p_depot)
+         AND (NOT p_own_depots OR t.depot_id IN (SELECT a.depot_id FROM app.v_actor_depot a))
+       GROUP BY t.tenant_id,
+                GROUPING SETS ((t.fleet_number), (t.depot_name), (t.size_name), (t.brand_name), (t.pattern_name),
+                               (v.operating_group_id, g.name), ()),
+                ROLLUP(t.state)) e
+   WHERE p_level IS NULL OR e.level = p_level
+$function$;
 
 CREATE OR REPLACE FUNCTION app.log_retread_return(p_job uuid, p_returned_on date, p_casing_accepted boolean, p_report_reference text, p_retread_cost numeric DEFAULT NULL::numeric, p_post_tread_mm numeric DEFAULT NULL::numeric, p_casing_value numeric DEFAULT NULL::numeric, p_new_pattern_id uuid DEFAULT NULL::uuid)
  RETURNS void
@@ -498,6 +550,17 @@ END $function$;
 
 REVOKE ALL ON FUNCTION app.record_photo FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.record_photo TO app_rw;
+
+CREATE OR REPLACE FUNCTION app.removal_forecast_within(p_from date, p_horizon_days integer, p_include_spares boolean DEFAULT true, p_include_due boolean DEFAULT true)
+ RETURNS SETOF app.v_removal_forecast
+ LANGUAGE sql
+ STABLE
+AS $function$
+  SELECT * FROM app.v_removal_forecast
+   WHERE earliest_removal_date - p_from <= p_horizon_days
+     AND (p_include_spares OR NOT is_spare)
+     AND (p_include_due OR forecast_status = 'FORECAST')
+$function$;
 
 CREATE OR REPLACE FUNCTION app.required_setting(p_tenant uuid, p_key text, p_before timestamp with time zone)
  RETURNS jsonb
@@ -901,6 +964,61 @@ AS $function$
      AND (k.due_at AT TIME ZONE z.tz)::date <= app.tenant_today(z.tz)
    ORDER BY u.walk_order, k.due_at, k.id
 $function$;
+
+CREATE OR REPLACE VIEW app.v_estate_valuation WITH (security_invoker = true) AS
+SELECT tenant_id,
+    level,
+    key_name,
+    location_class,
+    tyre_count,
+    actual_count,
+    estimated_count,
+    unvalued_count,
+    casing_unvalued_count,
+    tread_value,
+    casing_value,
+    total_value,
+    casing_actual_count,
+    casing_estimated_count,
+    casing_audit_count
+   FROM app.estate_valuation((now() AT TIME ZONE 'UTC'::text)::date) e;
+
+CREATE OR REPLACE VIEW app.v_tyre_register WITH (security_invoker = true) AS
+SELECT t.tenant_id,
+    t.id AS tyre_id,
+    t.display_code,
+    t.state,
+    app.disposals_allowed(t.state) AS disposals,
+    t.status,
+    t.retread_count,
+    s.name AS size_name,
+    b.name AS brand_name,
+    p.name AS pattern_name,
+    t.received_date,
+    aw.tyre_id IS NOT NULL AS awaiting_cost,
+    m.tyre_id IS NOT NULL AS code_to_mark,
+    t.purchase_price,
+    t.rand_per_mm,
+    tv.casing_value,
+    t.cost_source,
+        CASE
+            WHEN (EXISTS ( SELECT 1
+               FROM app.retread_job j
+              WHERE j.tyre_id = t.id AND j.returned_at IS NOT NULL AND j.casing_accepted)) THEN 'RETREAD_COST'::text
+            ELSE t.cost_source::text
+        END AS rate_basis,
+    tv.casing_basis,
+    t.receipt_id,
+    d.id AS depot_id,
+    d.name AS depot_name
+   FROM app.tyre t
+     LEFT JOIN app.tyre_size s ON s.id = t.size_id
+     LEFT JOIN app.tyre_brand b ON b.id = t.brand_id
+     LEFT JOIN app.tyre_pattern p ON p.id = t.pattern_id
+     LEFT JOIN app.v_tyre_awaiting_cost aw ON aw.tyre_id = t.id
+     LEFT JOIN app.v_tyre_code_to_mark m ON m.tyre_id = t.id
+     LEFT JOIN app.v_tyre_valuation tv ON tv.tyre_id = t.id
+     LEFT JOIN app.depot d ON d.id = t.current_depot_id AND (t.state <> ALL (ARRAY['FITTED'::app.tyre_state, 'SCRAPPED'::app.tyre_state, 'SOLD'::app.tyre_state, 'LOST'::app.tyre_state])) AND (t.state <> 'IN_STOCK'::app.tyre_state OR (d.type = ANY (ARRAY['DEPOT'::app.depot_type, 'STORE'::app.depot_type])));
 
 CREATE OR REPLACE FUNCTION app.capture_window_between(p_started timestamp with time zone, p_until timestamp with time zone)
  RETURNS tstzrange

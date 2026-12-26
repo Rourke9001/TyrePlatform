@@ -309,10 +309,6 @@ type removalForecastJSON struct {
 	ForecastStatus      string     `json:"forecastStatus"`
 }
 
-const forecastWithinWhere = `f.forecast_status = 'FORECAST'
-		   AND f.earliest_removal_date - $3::date <= $2::int
-		   AND ($4::boolean OR NOT f.is_spare)`
-
 func removalForecast(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -354,10 +350,10 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 				       f.current_tread_mm::float8, f.later_read_at, f.removal_threshold_mm::float8,
 				       f.wear_rate_mm_per_month::float8, f.wear_rate_mm_per_1000km::float8, f.reading_count::bigint,
 				       f.earliest_removal_date::text, f.latest_removal_date::text, f.basis, f.forecast_status
-				  FROM app.v_removal_forecast f
-				 WHERE `+forecastWithinWhere+unitScope(a, "f.vehicle_id")+`
+				  FROM app.removal_forecast_within($2::date, $3::int, $4, false) f
+				 WHERE true`+unitScope(a, "f.vehicle_id")+`
 				 ORDER BY f.earliest_removal_date, f.fleet_number, length(f.position_code), f.position_code`,
-				depot, *body.HorizonDays, body.From, includeSpares)
+				depot, body.From, *body.HorizonDays, includeSpares)
 			if err != nil {
 				return fmt.Errorf("listing the removal forecast: %w", err)
 			}

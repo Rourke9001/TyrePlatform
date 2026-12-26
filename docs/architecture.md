@@ -53,8 +53,9 @@ The dashboard shows each figure as `GET /api/dashboard` sends it. The phone is t
 warns from its own copy of the thresholds, because it cannot wait for the network
 (`web/src/capture/warnings.ts`).
 
-`app.v_estate_valuation` splits the fleet's value by operating group for today only. A unit holds
-only its present group, so a past date has no such split.
+`app.estate_valuation` adds up the fleet's value at a date, by unit, depot, size, brand and pattern.
+Its split by operating group is true for today only, because a unit holds only its present group.
+`app.v_estate_valuation` is that function for today.
 
 ## A request
 

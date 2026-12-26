@@ -385,6 +385,41 @@ func TestListTyresRatesARetreadedCasingOnItsRetreadCost(t *testing.T) {
 	}, got)
 }
 
+func TestListTyresCarriesTheDisposalsEachStateAllows(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	tenantID, _ := plantTenant(t, ctx, admin, "tyres-disposals")
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	price := "2000.00"
+	want := map[string][]string{}
+	for state, disposals := range map[string][]string{
+		"IN_STOCK": {"SCRAPPED", "LOST"},
+		"REMOVED":  {"SCRAPPED", "SOLD", "LOST"},
+		"SCRAPPED": {},
+	} {
+		id := plantTyre(t, ctx, admin, tenantID, "DISPOSE-"+state, &price)
+		_, err := admin.Exec(ctx, `UPDATE app.tyre SET state = $2::app.tyre_state WHERE id = $1`, id, state)
+		require.NoError(t, err)
+		want[id.String()] = disposals
+	}
+
+	rec := get(t, h, "/api/tyres", tenantID.String(), controller.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body struct {
+		Tyres []struct {
+			ID        string   `json:"id"`
+			Disposals []string `json:"disposals"`
+		} `json:"tyres"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	got := map[string][]string{}
+	for _, row := range body.Tyres {
+		got[row.ID] = row.Disposals
+	}
+	require.Equal(t, want, got)
+}
+
 type receivedTyresBody struct {
 	Tyres []struct {
 		ID          string `json:"id"`

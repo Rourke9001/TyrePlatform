@@ -17,13 +17,11 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such tyre in this fleet';
   END IF;
-  IF p_disposal = 'SOLD' AND cur <> 'REMOVED' THEN
+  IF p_disposal <> ALL (app.disposals_allowed(cur)) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('a tyre is sold from REMOVED only; this one is %s', cur);
-  END IF;
-  IF p_disposal IN ('SCRAPPED','LOST') AND cur NOT IN ('IN_STOCK','REMOVED') THEN
-    RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('this tyre is %s; close its fitment or log its retread return first', cur);
+      MESSAGE = CASE p_disposal
+                  WHEN 'SOLD' THEN format('a tyre is sold from REMOVED only; this one is %s', cur)
+                  ELSE format('this tyre is %s; close its fitment or log its retread return first', cur) END;
   END IF;
   IF p_disposal = 'SCRAPPED' AND why IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'a scrap records its reason';

@@ -140,7 +140,9 @@ describe("the tyre register", () => {
 
   it("shows the reason field only for a scrap and the proceeds field only for a sale", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, {
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", disposals: ["SCRAPPED", "SOLD"] })],
+      }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -158,9 +160,11 @@ describe("the tyre register", () => {
     expect(screen.getByLabelText(/proceeds for pos1/i)).toBeInTheDocument();
   });
 
-  it("offers no sale on an IN_STOCK tyre, only the disposals the write accepts", async () => {
+  it("offers the disposals the register allows, and no other", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
+      respond(200, {
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", disposals: ["LOST", "SOLD"] })],
+      }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -170,7 +174,7 @@ describe("the tyre register", () => {
       within(disposalSelect)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toStrictEqual(["Choose…", "Scrapped", "Lost"]);
+    ).toStrictEqual(["Choose…", "Sold", "Lost"]);
   });
 
   it("shows a dash, never a dispose form, for a terminal tyre, while a non-terminal row keeps the form", async () => {
@@ -225,7 +229,7 @@ describe("the tyre register", () => {
   });
 
   it("posts proceeds and no reason when disposing as a sale, then refreshes the register", async () => {
-    const removed = { id: "t1", displayCode: "POS1", state: "REMOVED" };
+    const removed = { id: "t1", displayCode: "POS1", disposals: ["SOLD" as const] };
     vi.mocked(fetch)
       .mockResolvedValueOnce(respond(200, { tyres: [registerTyre(removed)] }))
       .mockResolvedValueOnce(respond(204, undefined))
@@ -248,7 +252,9 @@ describe("the tyre register", () => {
 
   it("refuses locally, without sending a request, when proceeds is whitespace only", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, {
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", disposals: ["SOLD"] })],
+      }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");

@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 
-import { disposalsFor, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
+import { DISPOSALS, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
@@ -29,7 +29,7 @@ export function DisposeForm({
   const [reason, setReason] = useState("");
   const [proceeds, setProceeds] = useState("");
   const [refused, setRefused] = useState("");
-  const offered = disposalsFor(tyre.state);
+  const offered = DISPOSALS.filter((d) => tyre.disposals.includes(d.value));
 
   const dispose = useFormMutation({
     mutate: (vars: { disposal: Disposal; reason?: string; proceeds?: string }) =>

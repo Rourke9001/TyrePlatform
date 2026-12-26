@@ -128,7 +128,6 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 	if err != nil {
 		return err
 	}
-	out.Estate = estateRowJSON{Level: "TENANT", LocationClass: "ALL"}
 	for _, row := range estate {
 		if row.LocationClass == "ALL" {
 			out.Estate = row
@@ -194,9 +193,9 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 	if out.RemovalForecast.HorizonDays != nil {
 		var due int64
 		if err := tx.QueryRow(ctx, `
-			SELECT count(*)::bigint FROM app.v_removal_forecast f
-			 WHERE `+forecastWithinWhere+unitScope(a, "f.vehicle_id"),
-			depot, *out.RemovalForecast.HorizonDays, out.RemovalForecast.From, false).Scan(&due); err != nil {
+			SELECT count(*)::bigint FROM app.removal_forecast_within($2::date, $3::int, false, false) f
+			 WHERE true`+unitScope(a, "f.vehicle_id"),
+			depot, out.RemovalForecast.From, *out.RemovalForecast.HorizonDays).Scan(&due); err != nil {
 			return fmt.Errorf("counting the removal forecast: %w", err)
 		}
 		out.RemovalForecast.DueCount = &due

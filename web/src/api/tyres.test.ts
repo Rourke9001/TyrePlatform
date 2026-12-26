@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import {
-  disposalsFor,
   disposeTyre,
   dispatchTyre,
   receiveTyres,
@@ -330,16 +329,6 @@ describe("the tyre register API module", () => {
         backdateReason: "yard book",
       });
       expect(result).toBeUndefined();
-    });
-  });
-
-  describe("disposalsFor", () => {
-    const labels = (state: string) => disposalsFor(state).map((d) => d.value);
-
-    it("offers a sale from REMOVED alone, and scrap or loss from stock or removed", () => {
-      expect(labels("REMOVED")).toStrictEqual(["SCRAPPED", "SOLD", "LOST"]);
-      expect(labels("IN_STOCK")).toStrictEqual(["SCRAPPED", "LOST"]);
-      expect(labels("AT_BREAKDOWN_SUPPLIER")).toStrictEqual([]);
     });
   });
 });

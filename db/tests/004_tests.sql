@@ -18594,7 +18594,7 @@ BEGIN
   RETURN (SELECT string_agg(e::text, ';' ORDER BY e::text) FROM app.v_estate_valuation e);
 END $fn$;
 
-\echo '== 89a. the view is still invoker with its fifteen columns, built over the register, units and groups and no tag table, and returns seven levels (rule 1, FR-VEH-041)'
+\echo '== 89a. the view is still invoker with its fifteen columns, reads nothing beside app.estate_valuation, and returns seven levels (rule 1, FR-VEH-041)'
 DO $$
 DECLARE got text;
 BEGIN
@@ -18618,8 +18618,8 @@ BEGIN
    WHERE r.ev_class = 'app.v_estate_valuation'::regclass
      AND d.refclassid = 'pg_class'::regclass
      AND d.refobjid <> 'app.v_estate_valuation'::regclass;
-  IF got IS DISTINCT FROM 'app.operating_group,app.v_tyre_valuation,app.vehicle' THEN
-    RAISE EXCEPTION 'FAIL 89a: app.v_estate_valuation is built over %, not app.operating_group,app.v_tyre_valuation,app.vehicle', got;
+  IF got IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 89a: app.v_estate_valuation reads % beside app.estate_valuation', got;
   END IF;
   SELECT string_agg(DISTINCT level, ',' ORDER BY level) INTO got FROM app.v_estate_valuation;
   IF got IS DISTINCT FROM 'BRAND,DEPOT,OPERATING_GROUP,PATTERN,SIZE,TENANT,VEHICLE' THEN
@@ -18633,7 +18633,7 @@ BEGIN
   IF got IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL 89a: with no group in the fixture, the level does not sum to the tenant row at %', got;
   END IF;
-  RAISE NOTICE 'PASS  89a the view is invoker with its fifteen columns, built over the register, units and groups alone, and returns seven levels';
+  RAISE NOTICE 'PASS  89a the view is invoker with its fifteen columns, reads nothing beside app.estate_valuation, and returns seven levels';
 END $$;
 
 \echo '== 89b to 89h. the sum, the figures, the keys, an inactive group, tags, a tyre taken off, and the other fleet (as BAC, rolled back)'
@@ -20997,6 +20997,156 @@ BEGIN
     END IF;
   END LOOP;
   RAISE NOTICE 'PASS  97d a missing completeness is stored as unknown, never as complete';
+END $$;
+ROLLBACK;
+
+\echo '== 98. TYRE-556: the rules that the pages read are answered once, in SQL'
+
+\echo '== 98a. the estate at a date, for a level, a depot and an actor''s own depots (FR-VAL-009, FR-VAL-012; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  dp constant uuid := md5('t98depot')::uuid;
+  today date := (now() AT TIME ZONE 'UTC')::date;
+  got text; lv text; day date;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  FOREACH lv IN ARRAY ARRAY['TENANT', 'VEHICLE', 'DEPOT', 'SIZE', 'BRAND', 'PATTERN', 'OPERATING_GROUP'] LOOP
+    IF (SELECT string_agg(e::text, ';' ORDER BY e::text) FROM app.estate_valuation(today, lv) e) IS DISTINCT FROM
+       (SELECT string_agg(e::text, ';' ORDER BY e::text) FROM app.v_estate_valuation e WHERE e.level = lv) THEN
+      RAISE EXCEPTION 'FAIL 98a: % alone does not read as the view''s rows of that level', lv;
+    END IF;
+  END LOOP;
+
+  INSERT INTO app.depot (id, tenant_id, name, type) VALUES (dp, bac, 'T98 Depot', 'DEPOT');
+  INSERT INTO app.tyre (tenant_id, display_code, status, purchase_price, new_tread_mm, rand_per_mm, casing_value,
+                        state, last_tread_mm, current_depot_id)
+  VALUES (bac, 'T98-NEITHER', 'NEW', NULL, NULL, NULL, NULL, 'IN_STOCK', NULL, dp),
+         (bac, 'T98-CASING', 'NEW', NULL, NULL, NULL, 50.00, 'AT_RETREADER', NULL, dp),
+         (bac, 'T98-TREAD', 'NEW', 4320.00, 25.0, 205.7100, NULL, 'AT_BREAKDOWN_SUPPLIER', 10.0, dp),
+         (bac, 'T98-GONE', 'NEW', NULL, NULL, NULL, 900.00, 'LOST', NULL, dp);
+  FOREACH day IN ARRAY ARRAY[today, today - 1] LOOP
+    SELECT string_agg(format('%s=%s/%s/%s/%s', e.location_class, e.tyre_count, COALESCE(e.tread_value::text, 'null'),
+                             COALESCE(e.casing_value::text, 'null'), COALESCE(e.total_value::text, 'null')), ','
+                      ORDER BY e.location_class) INTO got
+      FROM app.estate_valuation(day, 'TENANT', dp) e;
+    IF got IS DISTINCT FROM 'ALL=3/1234.26/50.00/1284.26,AT_BREAKDOWN_SUPPLIER=1/1234.26/null/1234.26,AT_RETREADER=1/null/50.00/50.00,IN_STOCK=1/null/null/null' THEN
+      RAISE EXCEPTION 'FAIL 98a: on % the depot reads %', day, got;
+    END IF;
+  END LOOP;
+
+  SELECT count(*)::text INTO got FROM app.estate_valuation(today, 'TENANT', NULL, true);
+  IF got <> '0' THEN
+    RAISE EXCEPTION 'FAIL 98a: an actor with no depot reads % rows of the estate', got;
+  END IF;
+  INSERT INTO app.user_depot (tenant_id, user_id, depot_id) VALUES (bac, md5('controller1')::uuid, dp);
+  SELECT e.tyre_count || '/' || e.total_value INTO got
+    FROM app.estate_valuation(today, 'TENANT', NULL, true) e WHERE e.location_class = 'ALL';
+  IF got IS DISTINCT FROM '3/1284.26' THEN
+    RAISE EXCEPTION 'FAIL 98a: an actor assigned to the depot reads %, not 3/1284.26', got;
+  END IF;
+  RAISE NOTICE 'PASS  98a the estate answers one level, one depot, own depots and a past date, and a total of nothing known is unknown';
+END $$;
+ROLLBACK;
+
+\echo '== 98b. the horizon list leaves out spares, and tyres already at their threshold, when it is told to (FR-RPT-014)'
+DO $$
+DECLARE c record; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  FOR c IN SELECT * FROM (VALUES (true, true, 27, 1, 10), (false, true, 26, 0, 9),
+                                 (true, false, 17, 0, 0), (false, false, 17, 0, 0)) v(spares, due, n, spare_n, due_n) LOOP
+    SELECT count(*) || '/' || count(*) FILTER (WHERE is_spare) || '/' || count(*) FILTER (WHERE forecast_status <> 'FORECAST')
+      INTO got FROM app.removal_forecast_within('2026-07-23', 3650, c.spares, c.due);
+    IF got IS DISTINCT FROM c.n || '/' || c.spare_n || '/' || c.due_n THEN
+      RAISE EXCEPTION 'FAIL 98b: spares % and due % read %, not %/%/%', c.spares, c.due, got, c.n, c.spare_n, c.due_n;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  98b the horizon list follows both flags';
+END $$;
+
+\echo '== 98c. app.disposals_allowed names what app.dispose_tyre accepts, in every state (FR-TYR-008; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE st app.tyre_state; d app.tyre_state; ty uuid; got text; n int := 0;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  FOREACH st IN ARRAY enum_range(NULL::app.tyre_state) LOOP
+    FOREACH d IN ARRAY ARRAY['SCRAPPED', 'SOLD', 'LOST']::app.tyre_state[] LOOP
+      INSERT INTO app.tyre (tenant_id, display_code, status, state)
+      VALUES (app.current_tenant_id(), 'T98-' || st || d, 'NEW', st) RETURNING id INTO ty;
+      got := pg_temp.t76_try(format('SELECT app.dispose_tyre(%L, %L, ''worn'', %L)', ty, d, CASE d WHEN 'SOLD' THEN 10 END));
+      IF got IS DISTINCT FROM (CASE WHEN d = ANY (app.disposals_allowed(st)) THEN 'ok'
+                                    WHEN d = 'SOLD' THEN format('TY012 a tyre is sold from REMOVED only; this one is %s', st)
+                                    ELSE format('TY012 this tyre is %s; close its fitment or log its retread return first', st) END) THEN
+        RAISE EXCEPTION 'FAIL 98c: % from % was answered "%", and the list is %', d, st, got, app.disposals_allowed(st);
+      END IF;
+      n := n + (got = 'ok')::int;
+    END LOOP;
+  END LOOP;
+  IF n <> 5 THEN
+    RAISE EXCEPTION 'FAIL 98c: % disposals were accepted, not 5', n;
+  END IF;
+  RAISE NOTICE 'PASS  98c every state''s list is what the write accepts';
+END $$;
+ROLLBACK;
+
+\echo '== 98d. the register answers the basis of the rate, where a tyre is held and what may become of it (FR-TYR-041, rule 1; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  yard constant uuid := md5('t98yard')::uuid;
+  bench constant uuid := md5('t98bench')::uuid;
+  r record; ty uuid; got text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  INSERT INTO app.depot (id, tenant_id, name, type)
+  VALUES (yard, bac, 'T98 Yard', 'STORE'), (bench, bac, 'T98 Bench', 'BREAKDOWN_SUPPLIER');
+  FOR r IN SELECT * FROM (VALUES
+      ('IN_STOCK', yard, 'T98 Yard'), ('IN_STOCK', bench, NULL), ('REMOVED', yard, 'T98 Yard'),
+      ('AT_BREAKDOWN_SUPPLIER', bench, 'T98 Bench'), ('FITTED', yard, NULL), ('SCRAPPED', yard, NULL),
+      ('SOLD', yard, NULL), ('LOST', yard, NULL)) c(st, held_at, want) LOOP
+    INSERT INTO app.tyre (tenant_id, display_code, status, state, current_depot_id)
+    VALUES (bac, 'T98-REG', 'NEW', r.st::app.tyre_state, r.held_at);
+    SELECT g.depot_name INTO STRICT got FROM app.v_tyre_register g WHERE g.display_code = 'T98-REG';
+    IF got IS DISTINCT FROM r.want THEN
+      RAISE EXCEPTION 'FAIL 98d: a % tyre last at % is held at %, not %', r.st, r.held_at, got, r.want;
+    END IF;
+    IF (SELECT g.disposals FROM app.v_tyre_register g WHERE g.display_code = 'T98-REG')
+       IS DISTINCT FROM app.disposals_allowed(r.st::app.tyre_state) THEN
+      RAISE EXCEPTION 'FAIL 98d: the register gives a % tyre other disposals than the write', r.st;
+    END IF;
+    UPDATE app.tyre SET display_code = 'T98-' || id WHERE display_code = 'T98-REG';
+  END LOOP;
+
+  FOR r IN SELECT * FROM (VALUES (true, 'RETREAD_COST'), (false, 'INVOICE'), (NULL, 'INVOICE')) c(accepted, want) LOOP
+    INSERT INTO app.tyre (tenant_id, display_code, status, state, cost_source)
+    VALUES (bac, 'T98-RATE', 'NEW', 'IN_STOCK', 'INVOICE') RETURNING id INTO ty;
+    INSERT INTO app.retread_job (tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted,
+                                 retread_cost, post_tread_mm, casing_value)
+    VALUES (bac, ty, bench, current_date - 9, CASE WHEN r.accepted IS NOT NULL THEN current_date - 2 END, r.accepted,
+            CASE WHEN r.accepted THEN 1000.00 END, CASE WHEN r.accepted THEN 16.0 END, CASE WHEN r.accepted THEN 500.00 END);
+    SELECT g.rate_basis INTO STRICT got FROM app.v_tyre_register g WHERE g.tyre_id = ty;
+    IF got IS DISTINCT FROM r.want THEN
+      RAISE EXCEPTION 'FAIL 98d: a casing whose retread was accepted % is rated on %, not %', r.accepted, got, r.want;
+    END IF;
+    UPDATE app.tyre SET display_code = 'T98-' || ty WHERE id = ty;
+  END LOOP;
+
+  SELECT count(*) INTO n FROM app.v_tyre_register;
+  IF n <> (SELECT count(*) FROM app.tyre) THEN
+    RAISE EXCEPTION 'FAIL 98d: the register lists % rows for % tyres', n, (SELECT count(*) FROM app.tyre);
+  END IF;
+
+  PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', true);
+  SELECT count(*) INTO n FROM app.v_tyre_register WHERE tenant_id = bac OR display_code LIKE 'T98-%';
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'FAIL 98d: Second Fleet reads % of BAC''s rows', n;
+  END IF;
+  RAISE NOTICE 'PASS  98d the register places a tyre, and lists each tyre once for its own fleet alone';
 END $$;
 ROLLBACK;
 

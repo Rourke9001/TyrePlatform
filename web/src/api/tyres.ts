@@ -5,6 +5,7 @@ export interface Tyre {
   id: string;
   displayCode: string;
   state: string;
+  disposals: Disposal[];
   status: string;
   retreadCount: number;
   sizeName: string | null;
@@ -46,17 +47,11 @@ export interface NewTyres {
 
 export type Disposal = "SCRAPPED" | "SOLD" | "LOST";
 
-const DISPOSALS: { value: Disposal; label: string }[] = [
+export const DISPOSALS: { value: Disposal; label: string }[] = [
   { value: "SCRAPPED", label: "Scrapped" },
   { value: "SOLD", label: "Sold" },
   { value: "LOST", label: "Lost" },
 ];
-
-export function disposalsFor(state: string): { value: Disposal; label: string }[] {
-  return DISPOSALS.filter((d) =>
-    d.value === "SOLD" ? state === "REMOVED" : state === "IN_STOCK" || state === "REMOVED",
-  );
-}
 
 export function isDisposed(state: string): boolean {
   return DISPOSALS.some((d) => d.value === state);
