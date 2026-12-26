@@ -6,7 +6,7 @@ import { ActorContext, type ActorState } from "../auth/actorContext";
 import { signedInAs, signInFailed } from "../test/fixtures";
 import { unitLabels, useUnitLabels } from "./units";
 
-const metric = { pressure: "kPa", distance: "km", distanceWord: "kilometres" };
+const metric = { pressure: "kPa", distance: "km", distanceLongName: "kilometres" };
 
 describe("unitLabels", () => {
   it("labels the tenant's metric codes", () => {
@@ -16,7 +16,7 @@ describe("unitLabels", () => {
     expect(unitLabels("XKPA", "XKM")).toEqual({
       pressure: "XKPA",
       distance: "XKM",
-      distanceWord: "XKM",
+      distanceLongName: "XKM",
     });
   });
   it("reads absent codes as metric", () => {

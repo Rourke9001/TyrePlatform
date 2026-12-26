@@ -108,7 +108,7 @@ describe("one renewal per flush (TYRE-385)", () => {
   beforeEach(() => {
     clearDevActorId();
     bearerSession();
-    plantSession({ accessToken: "at-old", subject: DRIVER, expiresInSeconds: -1 });
+    plantSession({ accessToken: "at-old", oid: DRIVER, expiresInSeconds: -1 });
     window.localStorage.setItem(SUBJECT_KEY, DRIVER);
   });
 

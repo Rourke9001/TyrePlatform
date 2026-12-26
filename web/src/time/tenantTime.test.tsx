@@ -28,12 +28,11 @@ describe("formatTenantDate", () => {
     expect(formatTenantDate("2026-03-14T22:30:00Z", "America/Los_Angeles")).toBe("14 Mar 2026");
   });
 
-  it("formats a bare YYYY-MM-DD date in the date itself, not the instant UTC midnight becomes in the zone", () => {
-    expect(formatTenantDate("2026-01-05", "Pacific/Midway")).toBe("05 Jan 2026");
-  });
-
-  it("keeps the pilot tenant's zone correct for a calendar date", () => {
-    expect(formatTenantDate("2026-01-05", "Africa/Johannesburg")).toBe("05 Jan 2026");
+  it.each([
+    ["west", "Pacific/Midway"],
+    ["east", "Africa/Johannesburg"],
+  ])("keeps a calendar date in a zone %s of UTC", (_, timeZone) => {
+    expect(formatTenantDate("2026-01-05", timeZone)).toBe("05 Jan 2026");
   });
 
   it("still projects a full ISO instant through the tenant zone, not the date-only path", () => {

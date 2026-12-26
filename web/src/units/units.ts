@@ -5,12 +5,12 @@ import { useActor } from "../auth/actorContext";
 export interface UnitLabels {
   pressure: string;
   distance: string;
-  distanceWord: string;
+  distanceLongName: string;
 }
 
 const PRESSURE: Readonly<Partial<Record<string, string>>> = { KPA: "kPa" };
-const DISTANCE: Readonly<Partial<Record<string, { short: string; word: string }>>> = {
-  KM: { short: "km", word: "kilometres" },
+const DISTANCE: Readonly<Partial<Record<string, { short: string; long: string }>>> = {
+  KM: { short: "km", long: "kilometres" },
 };
 
 export function unitLabels(
@@ -23,7 +23,7 @@ export function unitLabels(
   return {
     pressure: PRESSURE[pressure] ?? pressure,
     distance: known?.short ?? distance,
-    distanceWord: known?.word ?? distance,
+    distanceLongName: known?.long ?? distance,
   };
 }
 

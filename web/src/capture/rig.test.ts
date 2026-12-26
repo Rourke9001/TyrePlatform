@@ -227,7 +227,7 @@ describe("the count on screen and the completeness sent", () => {
       const progress = deriveProgress([horse, link], draft, 0, {
         pressure: "kPa",
         distance: "km",
-        distanceWord: "kilometres",
+        distanceLongName: "kilometres",
       });
       expect({ done: progress.doneCount, expected: progress.expectedPositions }).toEqual(count);
       const payload = toSubmitPayload(draft, {

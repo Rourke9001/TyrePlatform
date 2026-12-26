@@ -85,7 +85,7 @@ function discoveryHeld(): () => void {
 function storeUser(expiresInSeconds: number) {
   plantSession({
     accessToken: "at",
-    subject: "oid-a",
+    oid: "oid-a",
     expiresInSeconds,
     refreshToken: "rt",
     idToken: "id-token-naming-the-driver",

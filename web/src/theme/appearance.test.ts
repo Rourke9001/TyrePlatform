@@ -83,8 +83,7 @@ describe("the appearance preference", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new DOMException("denied", "SecurityError");
     });
-    expect(readAppearance()).toBeNull();
-    expect(resolveTheme(null, true)).toBe("light");
+    expect(readAppearance()).toBe("light");
     osPrefers(true);
     expect(() => {
       stop = startAppearance();

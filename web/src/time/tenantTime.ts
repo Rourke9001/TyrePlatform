@@ -96,30 +96,26 @@ export function formatTenantInstant(instant: string | Date, timeZone: string): s
   return `${part("day")} ${part("month")} ${part("year")} ${part("hour")}:${part("minute")}`;
 }
 
-export function useTenantDate(): (instant: string | Date) => string {
+function useTenantFormat(
+  format: (instant: string | Date, timeZone: string) => string,
+): (instant: string | Date) => string {
   const actor = useActor();
   const settled = useActorSettled();
   const timeZone = actor?.timezone ?? "UTC";
   const provisional = settled && actor === null;
   return useCallback(
     (instant: string | Date) => {
-      const text = formatTenantDate(instant, timeZone);
+      const text = format(instant, timeZone);
       return provisional && text !== INVALID_INSTANT ? `${text} (UTC)` : text;
     },
-    [timeZone, provisional],
+    [format, timeZone, provisional],
   );
 }
 
+export function useTenantDate(): (instant: string | Date) => string {
+  return useTenantFormat(formatTenantDate);
+}
+
 export function useTenantInstant(): (instant: string | Date) => string {
-  const actor = useActor();
-  const settled = useActorSettled();
-  const timeZone = actor?.timezone ?? "UTC";
-  const provisional = settled && actor === null;
-  return useCallback(
-    (instant: string | Date) => {
-      const text = formatTenantInstant(instant, timeZone);
-      return provisional && text !== INVALID_INSTANT ? `${text} (UTC)` : text;
-    },
-    [timeZone, provisional],
-  );
+  return useTenantFormat(formatTenantInstant);
 }

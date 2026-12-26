@@ -124,7 +124,7 @@ afterEach(() => {
 it("answers a live stored token with no request", async () => {
   const fetchSpy = vi.fn();
   vi.stubGlobal("fetch", fetchSpy);
-  plantSession({ accessToken: "at-1", subject: "oid-a" });
+  plantSession({ accessToken: "at-1", oid: "oid-a" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const { token } = await fresh();
 
@@ -133,7 +133,7 @@ it("answers a live stored token with no request", async () => {
 });
 
 it("never uses a stored user whose oid is not the last-known subject, and its renewal removes it", async () => {
-  plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+  plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const idp = identityProvider(json(200, tokens("at-b2", "rt-b2")));
   const { token } = await fresh();
@@ -144,7 +144,7 @@ it("never uses a stored user whose oid is not the last-known subject, and its re
 });
 
 it("keeps that user when a sign-in writes its subject while the renewal is in flight", async () => {
-  plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+  plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const refresh = stalled(200);
   const idp = identityProvider(refresh.response);
@@ -160,7 +160,7 @@ it("keeps that user when a sign-in writes its subject while the renewal is in fl
 });
 
 it("replaces a token refused with 401 in the library at once, so a reload after it lands sends the renewed one", async () => {
-  plantSession({ accessToken: "at-1", subject: "oid-a", refreshToken: "rt-1" });
+  plantSession({ accessToken: "at-1", oid: "oid-a", refreshToken: "rt-1" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   const idp = identityProvider(json(200, tokens("at-2", "rt-2")));
   const { token, oidc } = await fresh();
@@ -179,7 +179,7 @@ it("replaces a token refused with 401 in the library at once, so a reload after 
 
 describe("fetchMe after a 401 from the API", () => {
   beforeEach(() => {
-    plantSession({ accessToken: "at-1", subject: "oid-a", refreshToken: "rt-1" });
+    plantSession({ accessToken: "at-1", oid: "oid-a", refreshToken: "rt-1" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   });
 
@@ -264,7 +264,7 @@ describe("fetchMe after a 401 from the API", () => {
     const idp = identityProvider();
     idp.api.push(
       () => {
-        plantSession({ accessToken: "at-2", subject: "oid-a", refreshToken: "rt-2" });
+        plantSession({ accessToken: "at-2", oid: "oid-a", refreshToken: "rt-2" });
         return unauthorized();
       },
       unauthorized(),
@@ -282,7 +282,7 @@ describe("fetchMe after a 401 from the API", () => {
     ["no driver has signed in", () => window.localStorage.removeItem(SUBJECT_KEY), []],
     [
       "the session lapses",
-      () => plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: -60 }),
+      () => plantSession({ accessToken: "at-1", oid: "oid-a", expiresInSeconds: -60 }),
       [json(400, { error: "invalid_grant" })],
     ],
   ])("does not retry the store's own signed_out when %s", async (_, state, answers) => {
@@ -313,7 +313,7 @@ describe("a renewal past its bound", () => {
   beforeEach(() => {
     plantSession({
       accessToken: "at-s0",
-      subject: "oid-s",
+      oid: "oid-s",
       expiresInSeconds: -60,
       refreshToken: "rt-s0",
     });
@@ -424,7 +424,7 @@ describe("a renewal past its bound", () => {
     identityProvider(r1.response);
     const { token, oidc, ApiError } = await fresh();
     await abandoned(token, ApiError);
-    plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+    plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-b");
 
     r1.finish(tokens("at-r1", "rt-r1"));
@@ -439,7 +439,7 @@ describe("a renewal past its bound", () => {
     const idp = identityProvider(r1.response);
     const { token, oidc, ApiError } = await fresh();
     await abandoned(token, ApiError);
-    plantSession({ accessToken: "at-b", subject: "oid-b", refreshToken: "rt-b" });
+    plantSession({ accessToken: "at-b", oid: "oid-b", refreshToken: "rt-b" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-b");
 
     r1.finish({ error: "invalid_grant" });

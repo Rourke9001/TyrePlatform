@@ -561,7 +561,7 @@ describe("the driver stamp under a bearer session", () => {
   beforeEach(() => {
     clearDevActorId();
     bearerSession();
-    plantSession({ accessToken: "at-a", subject: "oid-a" });
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   });
 
@@ -597,7 +597,7 @@ describe("the driver stamp under a bearer session", () => {
     const table = db.table("outbox");
     const original = table.update.bind(table);
     vi.spyOn(table, "update").mockImplementation(((key: string, changes: object) => {
-      plantSession({ accessToken: "at-b", subject: "oid-b" });
+      plantSession({ accessToken: "at-b", oid: "oid-b" });
       return original(key, changes);
     }) as typeof table.update);
 

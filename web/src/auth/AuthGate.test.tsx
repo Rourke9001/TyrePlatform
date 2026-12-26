@@ -130,7 +130,7 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
 
   it("keeps the actor, and never unmounts the capture", async () => {
     bearerSession();
-    plantSession({ accessToken: "at-a", subject: "oid-a" });
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     const oidc = await import("./oidc");
     vi.mocked(oidc.renew).mockResolvedValue(null);
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");

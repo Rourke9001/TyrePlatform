@@ -13,7 +13,7 @@ const f: HistoryFormat = {
   day: (s) => "day:" + s,
   instant: (s) => "at:" + s,
   money: (value, visible) => moneyText(value, visible, "ZAR"),
-  units: { distance: "km", pressure: "kPa", distanceWord: "kilometres" },
+  units: { distance: "km", pressure: "kPa", distanceLongName: "kilometres" },
 };
 
 function itemFor(o: HistoryEntryOverrides, record: Partial<TyreHistoryRecord> = {}) {

@@ -56,7 +56,7 @@ function tokenResponse(id: string): Response {
 function storeUser(fields: { id_token?: string; refresh_token?: string }): void {
   plantSession({
     accessToken: "at-old",
-    subject: "oid-a",
+    oid: "oid-a",
     idToken: fields.id_token,
     refreshToken: fields.refresh_token ?? null,
   });
@@ -92,7 +92,7 @@ describe("storedSession", () => {
   it("reads the stored user with no request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
-    plantSession({ accessToken: "at-old", subject: "oid-a" });
+    plantSession({ accessToken: "at-old", oid: "oid-a" });
 
     await expect(createAuth({ ...SETTINGS, metadata: undefined }).storedSession()).resolves.toEqual(
       {
@@ -107,7 +107,7 @@ describe("storedSession", () => {
   it("reads no user, a user with no oid, and a stored value that does not parse as no session", async () => {
     const auth = createAuth(SETTINGS);
     await expect(auth.storedSession()).resolves.toBeNull();
-    plantSession({ accessToken: "at-old", subject: null });
+    plantSession({ accessToken: "at-old", oid: null });
     await expect(auth.storedSession()).resolves.toBeNull();
     window.localStorage.setItem(LIBRARY_USER_KEY, "{not json");
     await expect(auth.storedSession()).resolves.toBeNull();
@@ -116,7 +116,7 @@ describe("storedSession", () => {
 
 describe("discardUserIfHolding", () => {
   it("removes the stored user only while it holds the given access token", async () => {
-    plantSession({ accessToken: "at-new", subject: "oid-a" });
+    plantSession({ accessToken: "at-new", oid: "oid-a" });
     const auth = createAuth(SETTINGS);
 
     await auth.discardUserIfHolding("at-old");
@@ -260,7 +260,7 @@ describe("renew", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => {
-        plantSession({ accessToken: "at-other", subject: "oid-a", refreshToken: "rt-other" });
+        plantSession({ accessToken: "at-other", oid: "oid-a", refreshToken: "rt-other" });
         return Promise.resolve(
           new Response(JSON.stringify({ error: "invalid_grant" }), {
             status: 400,

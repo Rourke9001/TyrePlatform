@@ -12,12 +12,12 @@ function isAppearance(value: string | null): value is Appearance {
   return value === "system" || value === "light" || value === "dark";
 }
 
-export function readAppearance(storage?: Storage): Appearance | null {
+export function readAppearance(storage?: Storage): Appearance {
   try {
     const value = (storage ?? window.localStorage).getItem(APPEARANCE_KEY);
     return isAppearance(value) ? value : "system";
   } catch {
-    return null;
+    return "light";
   }
 }
 
@@ -29,21 +29,21 @@ export function writeAppearance(appearance: Appearance, storage?: Storage): void
   }
 }
 
-export function resolveTheme(appearance: Appearance | null, prefersDark: boolean): ThemeName {
+export function resolveTheme(appearance: Appearance, prefersDark: boolean): ThemeName {
   if (appearance === "system") return prefersDark ? "dark" : "light";
-  return appearance ?? "light";
+  return appearance;
 }
 
 function applyTheme(root: HTMLElement, theme: ThemeName): void {
   root.setAttribute("data-theme", theme);
 }
 
-let current: Appearance | null | undefined;
+let current: Appearance | undefined;
 let page: Window | null = null;
 const listeners = new Set<() => void>();
 
-function preference(): Appearance | null {
-  if (current === undefined) current = readAppearance();
+function preference(): Appearance {
+  current ??= readAppearance();
   return current;
 }
 
@@ -63,7 +63,7 @@ function storageOf(win: Window): Storage | null {
 
 export function startAppearance(win: Window = window): () => void {
   const storage = storageOf(win);
-  current = storage ? readAppearance(storage) : null;
+  current = storage ? readAppearance(storage) : "light";
   page = win;
   const query = win.matchMedia(DARK_QUERY);
   const onChange = () => {
@@ -91,10 +91,6 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function snapshot(): Appearance {
-  return preference() ?? "light";
-}
-
 export function useAppearance(): [Appearance, (appearance: Appearance) => void] {
-  return [useSyncExternalStore(subscribe, snapshot), setAppearance];
+  return [useSyncExternalStore(subscribe, preference), setAppearance];
 }

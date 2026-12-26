@@ -22,7 +22,7 @@ const SIGNED_IN = {
 
 function signsIn(oidc: typeof import("./oidc")) {
   vi.mocked(oidc.completeSignIn).mockImplementation(() => {
-    plantSession({ accessToken: "at-a", subject: "oid-a" });
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     return Promise.resolve(SIGNED_IN);
   });
 }
@@ -154,7 +154,7 @@ describe("completeRedirect", () => {
     let seen: string | null | undefined;
     vi.mocked(oidc.completeSignIn).mockImplementation(() => {
       order.push("exchange");
-      plantSession({ accessToken: "at-a", subject: "oid-a" });
+      plantSession({ accessToken: "at-a", oid: "oid-a" });
       setTimeout(() => {
         seen = token.lastKnownSubject();
       }, 0);
@@ -293,7 +293,7 @@ describe("completeRedirect", () => {
 
   it("still reports failed when the library's user cannot be removed", async () => {
     const { callback, oidc } = await fresh();
-    plantSession({ accessToken: "at-a", subject: "oid-a" });
+    plantSession({ accessToken: "at-a", oid: "oid-a" });
     vi.mocked(oidc.completeSignIn).mockResolvedValue(SIGNED_IN);
     const real = await vi.importActual<typeof import("./oidc")>("./oidc");
     vi.mocked(oidc.discardUserIfHolding).mockImplementationOnce(real.discardUserIfHolding);

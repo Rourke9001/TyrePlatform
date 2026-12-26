@@ -242,7 +242,7 @@ describe("the bearer path", () => {
     bearerSession();
   });
   function signedInOnAnEarlierLoad() {
-    plantSession({ accessToken: "at-1", subject: "oid-a" });
+    plantSession({ accessToken: "at-1", oid: "oid-a" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   }
 
