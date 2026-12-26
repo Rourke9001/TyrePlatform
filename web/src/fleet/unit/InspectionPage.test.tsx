@@ -14,6 +14,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   stubObjectUrls,
   testQueryClient,
   unitInspection,
@@ -311,7 +312,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         voided = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) {
         const inspection = voided
@@ -353,7 +354,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         voided = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) {
         return voided
@@ -381,7 +382,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         voided = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) {
         const inspection = voided
@@ -650,7 +651,7 @@ describe("the inspection page", () => {
     vi.mocked(fetch).mockImplementation((input) => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) return Promise.resolve(respond(200, DETAIL));
       throw new Error(`unstubbed ${url}`);
@@ -688,7 +689,7 @@ describe("the inspection page", () => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
         failing = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       if (url === PATH) return Promise.resolve(failing ? respond(500, {}) : respond(200, DETAIL));
       throw new Error(`unstubbed ${url}`);

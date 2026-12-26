@@ -17,6 +17,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
   signedInAs,
   testQueryClient,
@@ -43,7 +44,7 @@ function stubFetch(fitResponse: unknown = { fitmentId: "f9", warnings: [] }) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
     const url = requestedUrl(input);
     if (url.startsWith("/api/tyres")) return Promise.resolve(respond(200, { tyres: STOCK }));
-    if (url.endsWith("/remove")) return Promise.resolve(new Response(null, { status: 204 }));
+    if (url.endsWith("/remove")) return Promise.resolve(respondNoContent());
     if (url.endsWith("/fitments")) return Promise.resolve(respond(201, fitResponse));
     throw new Error(`unstubbed ${url}`);
   });
@@ -979,9 +980,7 @@ describe("a fit or a removal recorded for an earlier day", () => {
       const url = requestedUrl(input);
       if (url.endsWith("/remove")) {
         call += 1;
-        return Promise.resolve(
-          call === 1 ? respond(422, { code, message }) : new Response(null, { status: 204 }),
-        );
+        return Promise.resolve(call === 1 ? respond(422, { code, message }) : respondNoContent());
       }
       throw new Error(`unstubbed ${url}`);
     });

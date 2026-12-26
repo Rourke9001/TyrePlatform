@@ -21,6 +21,7 @@ import { CloseIcon } from "../../ui/icons/Close";
 import { KeyValue } from "../../ui/KeyValue";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { depotsKey, operatingGroupsKey, unitKey, vehiclesKey } from "./queryKeys";
@@ -76,6 +77,8 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
   const sentPatch = useRef<UnitPatch | null>(null);
 
   const [fleetNumber, setFleetNumber] = useState(unit.fleetNumber);
+  const [fleetNumberMissing, setFleetNumberMissing] = useState(false);
+  const focusInvalid = useFocusInvalid();
   const [registration, setRegistration] = useState(unit.registration ?? "");
   const [description, setDescription] = useState(unit.description ?? "");
   const [bodyType, setBodyType] = useState(unit.bodyType ?? "");
@@ -109,8 +112,16 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
     if (!save.isPending) setQuestion(null);
   }
 
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const trimmedFleet = fleetNumber.trim();
+    if (trimmedFleet === "") {
+      setFleetNumberMissing(true);
+      setRefusal("");
+      save.reset();
+      focusInvalid(e.currentTarget);
+      return;
+    }
     const body: UnitPatch = {};
 
     const loaded = seed.current;
@@ -130,10 +141,7 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       if (next === "") removed.push({ label, value: was });
     }
 
-    const trimmedFleet = fleetNumber.trim();
-    if (trimmedFleet !== "" && trimmedFleet !== loaded.fleetNumber) {
-      body.fleetNumber = trimmedFleet;
-    }
+    if (trimmedFleet !== loaded.fleetNumber) body.fleetNumber = trimmedFleet;
 
     if (homeDepotId !== (loaded.homeDepotId ?? "")) body.homeDepotId = homeDepotId;
     if (operatingGroupId !== (loaded.operatingGroupId ?? "")) {
@@ -176,13 +184,19 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
         )}
       </p>
 
-      <form className="unit-form" onSubmit={submit}>
-        <Field label="Fleet number">
+      <form className="unit-form" onSubmit={submit} noValidate>
+        <Field
+          label="Fleet number"
+          error={fleetNumberMissing ? "Enter the fleet number." : undefined}
+        >
           <TextInput
             id="unit-fleet-number"
             mono
             value={fleetNumber}
-            onChange={(e) => setFleetNumber(e.target.value)}
+            onChange={(e) => {
+              setFleetNumber(e.target.value);
+              setFleetNumberMissing(false);
+            }}
             required
           />
         </Field>

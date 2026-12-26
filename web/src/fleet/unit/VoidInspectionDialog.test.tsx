@@ -9,6 +9,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
   testQueryClient,
   unitInspection,
@@ -99,7 +100,7 @@ describe("the void dialog", () => {
   });
 
   it("posts the reason, reports the void and marks every read it changes stale", async () => {
-    vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(respondNoContent()));
     const client = testQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const user = userEvent.setup();

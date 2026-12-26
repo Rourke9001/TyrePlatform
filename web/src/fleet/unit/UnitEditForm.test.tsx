@@ -95,6 +95,34 @@ describe("editing a unit's description", () => {
     expect(await screen.findByText("The unit was saved.")).toBeTruthy();
   });
 
+  it.each([
+    { what: "nothing", typed: "" },
+    { what: "only spaces", typed: "   " },
+  ])("refuses a fleet number of $what at its field, and sends nothing", async ({ typed }) => {
+    const user = userEvent.setup();
+    renderForm();
+    const fleetNumber = await screen.findByRole("textbox", { name: "Fleet number" });
+    const registration = screen.getByRole("textbox", { name: "Registration" });
+
+    await user.clear(fleetNumber);
+    if (typed !== "") await user.type(fleetNumber, typed);
+    await user.clear(registration);
+    await user.type(registration, "SBX999GP");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(fleetNumber).toHaveFocus());
+    expect(fleetNumber).toHaveAccessibleDescription("Enter the fleet number.");
+    expect(fleetNumber).toBeInvalid();
+    expect(vi.mocked(fetch).mock.calls.every(([, init]) => init?.method !== "PATCH")).toBe(true);
+
+    await user.clear(fleetNumber);
+    await user.type(fleetNumber, "HORSE-2");
+    expect(fleetNumber).toBeValid();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("The unit was saved.")).toBeInTheDocument();
+    expect(sentBody(2)).toEqual({ fleetNumber: "HORSE-2", registration: "SBX999GP" });
+  });
+
   it("drops the standing confirmation when the next save sends nothing", async () => {
     const user = userEvent.setup();
     renderForm();

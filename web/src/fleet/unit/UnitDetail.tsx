@@ -145,7 +145,7 @@ export function UnitDetail({ unitId }: { unitId: string }) {
 
       {canManage && <RotateForm unit={unit.data} />}
       {canManage && <UnitEditForm unit={unit.data} />}
-      {canManage && <UnitStatusForm unit={unit.data} />}
+      {canManage && <UnitStatusForm key={unit.data.id} unit={unit.data} />}
 
       {canAssign && <ScheduleInspectionForm unit={unit.data} />}
       <UnitTaskList unitId={unitId} />

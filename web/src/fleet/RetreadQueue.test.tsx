@@ -5,7 +5,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { RetreadQueue } from "./RetreadQueue";
 import type { TyreCatalogue } from "../api/catalogue";
 import type { RetreadJob } from "../api/retreads";
-import { renderWithActor, requestedUrl, respond } from "../test/fixtures";
+import { renderWithActor, requestedUrl, respond, respondNoContent } from "../test/fixtures";
 
 function job(overrides: Partial<RetreadJob> & { id: string }): RetreadJob {
   return {
@@ -77,8 +77,6 @@ function posts(): { url: string; body: unknown }[] {
       body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined,
     }));
 }
-
-const noContent: Reply = () => new Response(null, { status: 204 });
 
 function renderScreen() {
   return renderWithActor(<RetreadQueue />, { capabilities: ["LogRetread"], withRouter: true });
@@ -153,7 +151,7 @@ describe("the retread queue", () => {
   });
 
   it("posts the accepted body with money as strings", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -187,7 +185,7 @@ describe("the retread queue", () => {
     { field: "Post-tread for POS1", fault: "Enter the depth in millimetres" },
     { field: "Casing value for POS1", fault: "Enter the casing value as digits with a point" },
   ])("sends nothing while $field is not a figure, and moves focus to it", async (bad) => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -220,7 +218,7 @@ describe("the retread queue", () => {
   });
 
   it("omits a money field typed as whitespace rather than sending an empty string", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -248,7 +246,7 @@ describe("the retread queue", () => {
   });
 
   it("posts the rejected body without a cost or a casing value", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -268,7 +266,7 @@ describe("the retread queue", () => {
   });
 
   it("shows the confirmation once the job's own row has left the list on the refetch", async () => {
-    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
     const user = userEvent.setup();
     renderScreen();
     await screen.findByRole("rowheader", { name: "POS1" });
@@ -321,7 +319,7 @@ describe("the retread queue", () => {
         [job({ id: "j1" }), job({ id: "j2", displayCode: "POS2" })],
         [job({ id: "j2", displayCode: "POS2" })],
       ],
-      returns: [noContent],
+      returns: [respondNoContent],
     });
     const user = userEvent.setup();
     renderScreen();
@@ -363,7 +361,7 @@ describe("the retread queue", () => {
     }
 
     it("offers the active retread patterns, never a new-tyre one, with the casing's own pre-selected and unsent", async () => {
-      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
       const user = userEvent.setup();
       renderScreen();
       await screen.findByRole("rowheader", { name: "POS1" });
@@ -382,7 +380,7 @@ describe("the retread queue", () => {
     it("starts a casing that went out on a new-tyre pattern on the placeholder and refuses until one is chosen", async () => {
       mockApi({
         jobs: [[job({ id: "j1", patternId: "np1", patternName: "SP431" })], []],
-        returns: [noContent],
+        returns: [respondNoContent],
       });
       const user = userEvent.setup();
       const { container } = renderScreen();
@@ -409,7 +407,7 @@ describe("the retread queue", () => {
     });
 
     it("sends a pattern chosen in place of the casing's own", async () => {
-      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+      mockApi({ jobs: [[job({ id: "j1" })], []], returns: [respondNoContent] });
       const user = userEvent.setup();
       renderScreen();
       await screen.findByRole("rowheader", { name: "POS1" });
@@ -432,7 +430,7 @@ describe("the retread queue", () => {
             ...CATALOGUE,
             patterns: CATALOGUE.patterns.filter((p) => p.appliesTo === "NEW"),
           }),
-        returns: [noContent],
+        returns: [respondNoContent],
       });
       const user = userEvent.setup();
       const { container } = renderScreen();

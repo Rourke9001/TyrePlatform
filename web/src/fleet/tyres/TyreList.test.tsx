@@ -10,6 +10,7 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
 } from "../../test/fixtures";
 
@@ -620,7 +621,7 @@ describe("the tyre register", () => {
       const url = requestedUrl(input);
       if (url === "/api/tyres/t1/return") {
         returned = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       return Promise.resolve(
         respond(200, {
@@ -699,7 +700,7 @@ describe("the tyre register", () => {
       }
       if (url === "/api/tyres/t1/transfer") {
         transferred = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       return Promise.resolve(
         respond(200, {
@@ -806,7 +807,7 @@ describe("the tyre register", () => {
       const url = requestedUrl(input);
       if (url === "/api/tyres/t1/dispose") {
         disposed = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       return Promise.resolve(
         respond(200, {
@@ -846,7 +847,7 @@ describe("the tyre register", () => {
       .mockResolvedValueOnce(
         respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
       )
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(respondNoContent())
       .mockResolvedValueOnce(
         respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
       )
@@ -878,7 +879,7 @@ describe("the tyre register", () => {
       .mockResolvedValueOnce(
         respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
       )
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(respondNoContent())
       .mockResolvedValueOnce(
         respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
       )
@@ -907,7 +908,7 @@ describe("the tyre register", () => {
       const url = requestedUrl(input);
       if (url === "/api/tyres/t1/cost") {
         costed = true;
-        return Promise.resolve(new Response(null, { status: 204 }));
+        return Promise.resolve(respondNoContent());
       }
       return Promise.resolve(
         respond(200, {

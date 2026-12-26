@@ -10,7 +10,13 @@ import { ActorContext } from "../../auth/actorContext";
 import type { ReportedDifference } from "../../api/observations";
 import type { TyreDifference } from "../../api/tyreDifferences";
 import { observationsKey } from "../unit/queryKeys";
-import { requestedUrl, respond, signedInAs, testQueryClient } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  respondNoContent,
+  signedInAs,
+  testQueryClient,
+} from "../../test/fixtures";
 
 function report(overrides: Partial<ReportedDifference> & { id: string }): ReportedDifference {
   return {
@@ -150,7 +156,7 @@ describe("reported differences", () => {
     await screen.findByRole("button", { name: "Dismiss" });
 
     await userEvent.type(screen.getByLabelText("Note"), "not our rig");
-    served.posts.push(new Response(null, { status: 204 }));
+    served.posts.push(respondNoContent());
     served.rig = [];
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
@@ -235,7 +241,7 @@ describe("reported differences", () => {
     const dismiss = await screen.findByRole("button", { name: "Dismiss" });
     expect(dismiss).toBeDisabled();
     await userEvent.type(screen.getByLabelText(/^Reason/), "tapped by mistake");
-    served.posts.push(new Response(null, { status: 204 }));
+    served.posts.push(respondNoContent());
     served.tyres = [];
     await userEvent.click(dismiss);
     expect(await screen.findByRole("status")).toHaveTextContent(

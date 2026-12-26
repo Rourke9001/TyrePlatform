@@ -238,6 +238,33 @@ describe("SignOutButton (PD-S3)", () => {
     await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });
 
+  it("stays, busy and with the focus, while a first or a repeated sign-out works", async () => {
+    const oidc = await import("./oidc");
+    let refuse: (reason: Error) => void = () => undefined;
+    const pendingSignOut = () => {
+      window.localStorage.removeItem("tyre.auth.subject");
+      return new Promise<void>((_, reject) => (refuse = reject));
+    };
+    vi.mocked(oidc.signOut)
+      .mockImplementationOnce(pendingSignOut)
+      .mockImplementationOnce(pendingSignOut);
+    renderButton();
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: "Sign out" });
+
+    for (const attempt of [1, 2]) {
+      await user.click(button);
+      await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(attempt));
+      expect(button).toBeInTheDocument();
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveFocus();
+
+      refuse(new DOMException("blocked", "SecurityError"));
+      expect(await screen.findByText("Sign-out did not finish. Try again.")).toBeInTheDocument();
+      expect(button).toHaveFocus();
+    }
+  });
+
   it("is tappable again once the sign-out settles", async () => {
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));

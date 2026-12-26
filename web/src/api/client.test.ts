@@ -17,7 +17,7 @@ import {
 import { clearDevActorId, clearDevTenantId, setDevActorId, setDevTenantId } from "./devTenant";
 import { SUBJECT_KEY } from "./token";
 import { BOUND_MS, PENDING, after, afterTheBound } from "../test/afterTheBound";
-import { sentBody } from "../test/fixtures";
+import { respondNoContent, sentBody } from "../test/fixtures";
 import { bearerSession } from "../test/bearerSession";
 import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 
@@ -181,7 +181,7 @@ describe("the refusal envelope", () => {
 
   it("resolves with nothing on a 204, without trying to parse an empty body", async () => {
     vi.stubGlobal("fetch", vi.fn());
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(fetch).mockResolvedValue(respondNoContent());
     await expect(apiPost("/api/tyres/t1/cost", {})).resolves.toBeUndefined();
   });
 });
@@ -221,7 +221,7 @@ describe("apiPatch", () => {
 
   it("resolves with nothing on a 204, without trying to parse an empty body", async () => {
     vi.stubGlobal("fetch", vi.fn());
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(fetch).mockResolvedValue(respondNoContent());
     await expect(apiPatch("/api/vehicles/v1", {})).resolves.toBeUndefined();
   });
 

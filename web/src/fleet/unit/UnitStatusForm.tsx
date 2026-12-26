@@ -22,18 +22,22 @@ export function UnitStatusForm({ unit }: { unit: Unit }) {
   const tenantKey = getDevTenantId() ?? "default";
   const [chosen, setChosen] = useState<VehicleStatus | null>(null);
   const [reason, setReason] = useState("");
-  const [seenStatus, setSeenStatus] = useState(unit.status);
-  if (unit.status !== seenStatus) {
-    setSeenStatus(unit.status);
-    setChosen(null);
+  const [readStatus, setReadStatus] = useState(unit.status);
+  const [current, setCurrent] = useState(unit.status);
+  if (unit.status !== readStatus) {
+    setReadStatus(unit.status);
+    setCurrent(unit.status);
+    if (chosen === unit.status) setChosen(null);
   }
-  const status = chosen ?? unit.status;
+  const status = chosen ?? current;
 
   const change = useFormMutation({
-    mutate: (vars: StatusChange) => setUnitStatus(unit.id, vars),
+    mutate: (sent: StatusChange) => setUnitStatus(unit.id, sent).then(() => sent),
     invalidate: [unitKey(unit.id), vehiclesKey(tenantKey)],
-    onSuccess: () => {
-      setReason("");
+    onSuccess: (sent) => {
+      setCurrent(sent.status);
+      setChosen((choice) => (choice === sent.status ? null : choice));
+      setReason((typed) => (typed === sent.reason ? "" : typed));
     },
   });
 
@@ -71,11 +75,7 @@ export function UnitStatusForm({ unit }: { unit: Unit }) {
           </Field>
         )}
 
-        <Button
-          variant="primary"
-          type="submit"
-          disabled={change.isPending || status === unit.status}
-        >
+        <Button variant="primary" type="submit" disabled={change.isPending || status === current}>
           {change.isPending ? "Setting…" : "Set status"}
         </Button>
       </form>

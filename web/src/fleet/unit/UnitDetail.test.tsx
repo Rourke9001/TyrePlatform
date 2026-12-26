@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { UnitDetail } from "./UnitDetail";
-import { rigsKey } from "./queryKeys";
+import { rigsKey, unitKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
@@ -251,6 +251,29 @@ describe("the unit screen", () => {
     expect(screen.getByRole("button", { name: "Set status" })).toBeTruthy();
   });
 
+  it("does not carry a status picked for one unit to the next", async () => {
+    const client = testQueryClient();
+    client.setQueryData(unitKey("u8"), unit({ id: "u8", fleetNumber: "HORSE-8" }));
+    const screenFor = (unitId: string) => (
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssets"] })}>
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <UnitDetail unitId={unitId} />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ActorContext.Provider>
+    );
+    const { rerender } = render(screenFor("u9"));
+    const status = () => screen.getByRole("combobox", { name: "Status" });
+    await screen.findByRole("heading", { name: "HORSE-1" });
+    await userEvent.selectOptions(status(), "PARKED");
+
+    rerender(screenFor("u8"));
+
+    expect(await screen.findByRole("heading", { name: "HORSE-8" })).toBeInTheDocument();
+    expect(status()).toHaveValue("ACTIVE");
+  });
+
   it("says the unit did not load rather than rendering an empty screen", async () => {
     vi.mocked(fetch).mockResolvedValue(respond(500, {}));
     renderScreen();
@@ -366,7 +389,7 @@ describe("the unit screen", () => {
     ).toBeTruthy();
   });
 
-  it("does not read the condition again on window focus", async () => {
+  it("reads the condition again with the unit on window focus", async () => {
     const calls = (path: string) =>
       vi.mocked(fetch).mock.calls.filter(([input]) => requestedUrl(input) === path).length;
     renderScreen(["ViewFleet"]);
@@ -383,8 +406,8 @@ describe("the unit screen", () => {
 
     await waitFor(() => {
       expect(calls("/api/vehicles/u9")).toBe(2);
+      expect(calls("/api/exceptions?vehicle=u9")).toBe(2);
     });
-    expect(calls("/api/exceptions?vehicle=u9")).toBe(1);
     act(() => {
       focusManager.setFocused(undefined);
     });

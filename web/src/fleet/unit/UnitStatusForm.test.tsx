@@ -6,9 +6,11 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { UnitStatusForm } from "./UnitStatusForm";
 import { ActorContext } from "../../auth/actorContext";
 import type { Unit } from "../../api/units";
+import { deferred } from "../../test/deferred";
 import {
   requestedUrl,
   respond,
+  respondNoContent,
   sentBody,
   signedInAs,
   testQueryClient,
@@ -78,7 +80,7 @@ describe("setting a unit's status", () => {
   });
 
   it("sends the status and its reason", async () => {
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(fetch).mockResolvedValue(respondNoContent());
     const user = userEvent.setup();
     renderForm();
 
@@ -95,7 +97,7 @@ describe("setting a unit's status", () => {
   });
 
   it("sends no reason at all for a transition that is not a disposal", async () => {
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
+    vi.mocked(fetch).mockResolvedValue(respondNoContent());
     const user = userEvent.setup();
     renderForm();
 
@@ -139,5 +141,67 @@ describe("setting a unit's status", () => {
     await user.selectOptions(picker(), "DISPOSED");
     rerender(tree(unit({ id: "u9", status: "PARKED" }), client));
     expect(picker().value).toBe("DISPOSED");
+  });
+
+  describe("a choice made after a save, before the unit is read again", () => {
+    const picker = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Status" });
+    const button = () => screen.getByRole("button", { name: "Set status" });
+
+    it("is kept with its reason when the read lands", async () => {
+      vi.mocked(fetch).mockResolvedValue(respondNoContent());
+      const user = userEvent.setup();
+      const client = testQueryClient();
+      const { rerender } = render(tree(unit({ id: "u9", status: "ACTIVE" }), client));
+
+      await user.selectOptions(picker(), "PARKED");
+      await user.click(button());
+      await screen.findByText("The status was changed.");
+      expect(picker().value).toBe("PARKED");
+      expect(button()).toBeDisabled();
+
+      await user.selectOptions(picker(), "DISPOSED");
+      await user.type(screen.getByRole("textbox", { name: "Reason" }), "Sold at auction");
+      rerender(tree(unit({ id: "u9", status: "PARKED" }), client));
+
+      expect(picker().value).toBe("DISPOSED");
+      expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("Sold at auction");
+      expect(button()).toBeEnabled();
+    });
+
+    it("may be the status the unit had before", async () => {
+      vi.mocked(fetch).mockImplementation(() => Promise.resolve(respondNoContent()));
+      const user = userEvent.setup();
+      const client = testQueryClient();
+      const { rerender } = render(tree(unit({ id: "u9", status: "ACTIVE" }), client));
+
+      await user.selectOptions(picker(), "PARKED");
+      await user.click(button());
+      await screen.findByText("The status was changed.");
+      await user.selectOptions(picker(), "ACTIVE");
+      rerender(tree(unit({ id: "u9", status: "PARKED" }), client));
+
+      expect(picker().value).toBe("ACTIVE");
+      await user.click(button());
+      await waitFor(() => expect(vi.mocked(fetch).mock.calls).toHaveLength(2));
+      expect(sentBody(1)).toEqual({ status: "ACTIVE" });
+    });
+  });
+
+  it("keeps a choice and a reason entered while the save before them runs", async () => {
+    const answer = deferred<Response>();
+    vi.mocked(fetch).mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    renderForm({ status: "ACTIVE" });
+    const picker = screen.getByRole("combobox", { name: "Status" });
+
+    await user.selectOptions(picker, "PARKED");
+    await user.click(screen.getByRole("button", { name: "Set status" }));
+    await user.selectOptions(picker, "DISPOSED");
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), "Sold at auction");
+    answer.resolve(respondNoContent());
+
+    await screen.findByText("The status was changed.");
+    expect(picker).toHaveValue("DISPOSED");
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("Sold at auction");
   });
 });

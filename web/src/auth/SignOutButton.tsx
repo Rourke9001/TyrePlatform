@@ -65,7 +65,8 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
   const [held, setHeld] = useState<HeldWork | null>(null);
   const [phase, setPhase] = useState<"idle" | "checking" | "signing-out">("idle");
   const [unfinished, setUnfinished] = useState(false);
-  if (!bearerMode() || (lastKnownSubject() === null && !unfinished)) return null;
+  const inUse = phase !== "idle" || unfinished;
+  if (!bearerMode() || (lastKnownSubject() === null && !inUse)) return null;
 
   async function onClick() {
     setPhase("checking");
