@@ -36,9 +36,9 @@ func plantRigUnit(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID u
 	return vehicleID
 }
 
-func plantRigUnits(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) (uuid.UUID, uuid.UUID, uuid.UUID) {
+func plantTenantWithHorseAndTrailer(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) (tenantID, horseID, trailerID uuid.UUID) {
 	t.Helper()
-	tenantID, _ := plantTenant(t, ctx, admin, label)
+	tenantID, _ = plantTenant(t, ctx, admin, label)
 	return tenantID,
 		plantRigUnit(t, ctx, admin, tenantID, "HORSE"),
 		plantRigUnit(t, ctx, admin, tenantID, "TRAILER")
@@ -78,7 +78,7 @@ type rigBody struct {
 func TestCreateCombinationIsOfferedToTheDriver(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantRigUnits(t, ctx, admin, "rig-dod")
+	tenantID, horseID, trailerID := plantTenantWithHorseAndTrailer(t, ctx, admin, "rig-dod")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	plantTrip(t, ctx, admin, tenantID, horseID, driver)
@@ -133,42 +133,44 @@ func TestCreateCombinationIsOfferedToTheDriver(t *testing.T) {
 func TestCombinationCapabilities(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantRigUnits(t, ctx, admin, "rig-caps")
+	tenantID, horseID, trailerID := plantTenantWithHorseAndTrailer(t, ctx, admin, "rig-caps")
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-
-	rec := get(t, h, "/api/combinations", tenantID.String(), technician.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.JSONEq(t, `[]`, rec.Body.String())
-
-	body := fmt.Sprintf(`{"motiveVehicleId":%q,"towed":[{"vehicleId":%q}]}`, horseID, trailerID)
-	rec = post(t, h, "/api/combinations", tenantID.String(), technician.String(), body)
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	require.Equal(t, 0, countCombinations(t, ctx, admin, tenantID),
-		"a TECHNICIAN's refused POST still wrote a rig")
-
-	rec = get(t, h, "/api/combinations", tenantID.String(), driver.String())
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-
+	refused := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+		require.Equal(t, "forbidden", decodeRefusal(t, rec.Body.Bytes()).Code)
+	}
+	towed := fmt.Sprintf(`{"motiveVehicleId":%q,"towed":[{"vehicleId":%q}]}`, horseID, trailerID)
 	endPath := "/api/combinations/" + uuid.NewString() + "/end"
-	rec = post(t, h, endPath, tenantID.String(), technician.String(), `{}`)
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	var techRefusal refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &techRefusal))
-	require.Equal(t, "forbidden", techRefusal.Code)
 
-	rec = post(t, h, endPath, tenantID.String(), driver.String(), `{}`)
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	var driverRefusal refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &driverRefusal))
-	require.Equal(t, "forbidden", driverRefusal.Code)
+	t.Run("a technician reads the rigs", func(t *testing.T) {
+		rec := get(t, h, "/api/combinations", tenantID.String(), technician.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.JSONEq(t, `[]`, rec.Body.String())
+	})
+	t.Run("a driver does not read the rigs", func(t *testing.T) {
+		refused(t, get(t, h, "/api/combinations", tenantID.String(), driver.String()))
+	})
+	for _, who := range []struct {
+		name string
+		id   uuid.UUID
+	}{{"a technician", technician}, {"a driver", driver}} {
+		t.Run(who.name+" couples no rig", func(t *testing.T) {
+			refused(t, post(t, h, "/api/combinations", tenantID.String(), who.id.String(), towed))
+			require.Equal(t, 0, countCombinations(t, ctx, admin, tenantID), "a refused POST still wrote a rig")
+		})
+		t.Run(who.name+" ends no rig", func(t *testing.T) {
+			refused(t, post(t, h, endPath, tenantID.String(), who.id.String(), `{}`))
+		})
+	}
 }
 
 func TestCombinationRefusalIsForwarded(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantRigUnits(t, ctx, admin, "rig-refusal")
+	tenantID, horseID, trailerID := plantTenantWithHorseAndTrailer(t, ctx, admin, "rig-refusal")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
@@ -189,7 +191,7 @@ func TestCombinationRefusalIsForwarded(t *testing.T) {
 func TestCombinationShapeRefusals(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantRigUnits(t, ctx, admin, "rig-shape")
+	tenantID, horseID, trailerID := plantTenantWithHorseAndTrailer(t, ctx, admin, "rig-shape")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
@@ -228,19 +230,21 @@ func TestCombinationShapeRefusals(t *testing.T) {
 		})
 	}
 
-	rec := post(t, h, "/api/combinations/not-a-uuid/end", tenantID.String(), controller.String(), `{}`)
-	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "bad_request", ref.Code)
+	t.Run("the rig in the path is not a uuid", func(t *testing.T) {
+		rec := post(t, h, "/api/combinations/not-a-uuid/end", tenantID.String(), controller.String(), `{}`)
+		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		require.Equal(t, "bad_request", decodeRefusal(t, rec.Body.Bytes()).Code)
+	})
 
-	require.Equal(t, 0, countCombinations(t, ctx, admin, tenantID))
+	t.Run("no refusal wrote a rig", func(t *testing.T) {
+		require.Equal(t, 0, countCombinations(t, ctx, admin, tenantID))
+	})
 }
 
 func TestCombinationEmptyTowedIsRefusedBySQL(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "rig-empty-towed")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "rig-empty-towed")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
@@ -346,7 +350,7 @@ func TestEndCombinationRefusals(t *testing.T) {
 func TestCombinationCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantA, coupledHorse, coupledTrailer := plantRigUnits(t, ctx, admin, "rig-xten-a")
+	tenantA, coupledHorse, coupledTrailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "rig-xten-a")
 	freeHorse := plantRigUnit(t, ctx, admin, tenantA, "HORSE")
 	freeTrailer := plantRigUnit(t, ctx, admin, tenantA, "TRAILER")
 	tenantB, _ := plantTenant(t, ctx, admin, "rig-xten-b")
@@ -396,7 +400,7 @@ func TestCombinationCrossTenantIsInvisible(t *testing.T) {
 func TestListCombinationsOrdersOpenFirst(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, openHorse, openTrailer := plantRigUnits(t, ctx, admin, "rig-order")
+	tenantID, openHorse, openTrailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "rig-order")
 	olderHorse := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	olderTrailer := plantRigUnit(t, ctx, admin, tenantID, "TRAILER")
 	newerHorse := plantRigUnit(t, ctx, admin, tenantID, "HORSE")

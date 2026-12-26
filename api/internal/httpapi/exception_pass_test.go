@@ -64,7 +64,7 @@ type passRecord struct {
 	ClosedBy                            *uuid.UUID
 }
 
-func recordOf(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant, tyre uuid.UUID, rule string) passRecord {
+func latestRecordOf(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant, tyre uuid.UUID, rule string) passRecord {
 	t.Helper()
 	var r passRecord
 	require.NoError(t, admin.QueryRow(ctx,
@@ -128,10 +128,10 @@ func TestSubmitRaisesItsRecordsInTheSameRequest(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 
-	damage := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-028")
+	damage := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-028")
 	require.Equal(t, body.InspectionID, damage.RaisedInspection)
 	require.Equal(t, "RAISED", damage.State)
-	require.Equal(t, body.InspectionID, recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020").Inspection,
+	require.Equal(t, body.InspectionID, latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020").Inspection,
 		"the persisting record was refreshed from the submit")
 }
 
@@ -153,7 +153,7 @@ func TestRemoveRunsThePass(t *testing.T) {
 	var event uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT id FROM app.tyre_event WHERE tyre_id = $1 AND type = 'REMOVED'`, f.TyreA).Scan(&event))
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "TYRE_LEFT", *r.ClosedBecause)
 	require.Equal(t, &event, r.ResolvingEvent)
@@ -191,7 +191,7 @@ func TestRotateRunsThePass(t *testing.T) {
 	var event uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT id FROM app.tyre_event WHERE tyre_id = $1 AND type = 'ROTATED'`, f.TyreA).Scan(&event))
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "TYRE_LEFT", *r.ClosedBecause)
 	require.Equal(t, &event, r.ResolvingEvent)
@@ -211,7 +211,7 @@ func TestVoidRunsThePass(t *testing.T) {
 		`{"reason": "the wrong unit"}`)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "INSPECTION_VOIDED", *r.ClosedBecause)
 }
@@ -280,7 +280,7 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	f := plantDepotFixture(t, ctx, admin, "pass-race")
 	plantRemovalReasons(t, ctx, admin, f.Tenant, "worn")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	buf := captureLog(t)
 
 	bind := func(tx pgx.Tx) {
@@ -309,18 +309,18 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	require.NoError(t, closing.Commit(ctx))
 	wait()
 
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "BY_HAND", *r.ClosedBecause)
 	require.Empty(t, errorLines(t, buf), buf.String())
 }
 
-type sheetWriter interface {
+type connOrTx interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func blocksAnother(ctx context.Context, q sheetWriter) bool {
+func blocksAnother(ctx context.Context, q connOrTx) bool {
 	var blocks bool
 	if err := q.QueryRow(ctx,
 		`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`).Scan(&blocks); err != nil {
@@ -337,7 +337,7 @@ func goJoined(t testing.TB, run func()) (wait func()) {
 	return wg.Wait
 }
 
-func plantSheet(t *testing.T, ctx context.Context, w sheetWriter, f depotFixture, driver uuid.UUID, ago time.Duration, mm float64) uuid.UUID {
+func plantSheet(t *testing.T, ctx context.Context, w connOrTx, f depotFixture, driver uuid.UUID, ago time.Duration, mm float64) uuid.UUID {
 	t.Helper()
 	var insp, reading uuid.UUID
 	require.NoError(t, w.QueryRow(ctx,
@@ -379,7 +379,7 @@ func TestPassClosesBesideASheetCommittedWhileItRan(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-close-race")
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	setup, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	clean := plantSheet(t, ctx, setup, f, driver, 2*time.Hour, 9.0)
@@ -392,14 +392,14 @@ func TestPassClosesBesideASheetCommittedWhileItRan(t *testing.T) {
 	})
 
 	require.Empty(t, errorLines(t, buf), buf.String())
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "CLOSED", r.State)
 	require.Equal(t, "CLEARED", *r.ClosedBecause)
 	require.Equal(t, &clean, r.ResolvingInspection, "the close cites the latest sheet the pass's statement saw")
 
 	evaluateFor(t, ctx, admin, f.Tenant)
-	r = recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r = latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.NotEqual(t, racing, r.Inspection)
 }
@@ -409,7 +409,7 @@ func TestPassRefreshesBesideASheetCommittedWhileItRan(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-refresh-race")
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	setup, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	worse := plantSheet(t, ctx, setup, f, driver, 2*time.Hour, 1.0)
@@ -422,13 +422,13 @@ func TestPassRefreshesBesideASheetCommittedWhileItRan(t *testing.T) {
 	})
 
 	require.Empty(t, errorLines(t, buf), buf.String())
-	r := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "RAISED", r.State)
 	require.Equal(t, worse, r.Inspection, "the repoint goes to the latest sheet the pass's statement saw")
 
 	evaluateFor(t, ctx, admin, f.Tenant)
-	r = recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	r = latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, racing, r.Inspection, "the next pass moves the record to the racing sheet")
 }
@@ -438,7 +438,7 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-void-race")
 	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	record := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	record := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	setup, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	clean := plantSheet(t, ctx, setup, f, driver, time.Hour, 9.0)
@@ -461,7 +461,7 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	require.Equal(t, clean, resolving)
 
 	evaluateFor(t, ctx, admin, f.Tenant)
-	again := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	again := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.NotEqual(t, record.ID, again.ID)
 	require.Equal(t, "RAISED", again.State)
 	require.Equal(t, record.RaisedInspection, again.Inspection)

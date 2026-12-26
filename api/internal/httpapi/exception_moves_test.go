@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -137,65 +138,82 @@ func TestExceptionMovesRefuse(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	f := plantDepotFixture(t, ctx, admin, "moves-refuse")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	a := "/api/exceptions/" + recordOn(t, ctx, admin, f, f.VehicleA).String()
-	b := "/api/exceptions/" + recordOn(t, ctx, admin, f, f.VehicleB).String()
-	send := func(path, route, body string) (int, refusalBody, moveBody) {
-		rec := post(t, h, path+"/"+route, f.Tenant.String(), controller.String(), body)
-		var ref refusalBody
-		var out moveBody
-		if rec.Code == http.StatusOK {
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
-		} else {
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref), rec.Body.String())
-		}
-		return rec.Code, ref, out
-	}
-	refused := func(path, route, body, code, message string) {
+	open := recordOn(t, ctx, admin, f, f.VehicleA)
+	send := func(t *testing.T, id uuid.UUID, route, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		got, ref, _ := send(path, route, body)
-		require.Equal(t, http.StatusUnprocessableEntity, got, "%s %s", route, body)
+		return post(t, h, "/api/exceptions/"+id.String()+"/"+route, f.Tenant.String(), controller.String(), body)
+	}
+	moved := func(t *testing.T, id uuid.UUID, route, body string) moveBody {
+		t.Helper()
+		rec := send(t, id, route, body)
+		require.Equal(t, http.StatusOK, rec.Code, "%s %s: %s", route, body, rec.Body.String())
+		var out moveBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out
+	}
+	refused := func(t *testing.T, id uuid.UUID, route, body, code string) string {
+		t.Helper()
+		rec := send(t, id, route, body)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, "%s %s: %s", route, body, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
 		require.Equal(t, code, ref.Code, "%s %s", route, body)
-		if message != "" {
-			require.Equal(t, message, ref.Message, "%s %s", route, body)
-		}
+		return ref.Message
 	}
-	assigneeOf := func(path string) *uuid.UUID {
-		var id *uuid.UUID
-		require.NoError(t, admin.QueryRow(ctx, `SELECT assignee_id FROM app.exception WHERE id = $1`,
-			uuid.MustParse(strings.TrimPrefix(path, "/api/exceptions/"))).Scan(&id))
-		return id
+	assigneeOf := func(t *testing.T, id uuid.UUID) *uuid.UUID {
+		t.Helper()
+		var assignee *uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx, `SELECT assignee_id FROM app.exception WHERE id = $1`, id).Scan(&assignee))
+		return assignee
 	}
+	longest := strings.Repeat("é", 200)
 
-	code, _, _ := send(a, "acknowledge", ``)
-	require.Equal(t, http.StatusOK, code)
-	refused(a, "acknowledge", ``, "TY030", "this exception is acknowledged; only a raised exception is acknowledged")
+	t.Run("an exception is acknowledged once", func(t *testing.T) {
+		moved(t, open, "acknowledge", ``)
+		require.Equal(t, "this exception is acknowledged; only a raised exception is acknowledged",
+			refused(t, open, "acknowledge", ``, "TY030"))
+	})
+
 	for _, body := range []string{`{}`, `{"note": "   "}`, `{"note": "\t"}`} {
-		refused(a, "close", body, "invalid_submission", "note is required")
+		t.Run("a close needs a note, not "+body, func(t *testing.T) {
+			require.Equal(t, "note is required", refused(t, open, "close", body, "invalid_submission"))
+		})
 	}
-	long, bound := strings.Repeat("é", 201), strings.Repeat("é", 200)
-	refused(a, "close", `{"note": "`+long+`"}`, "invalid_submission", "note is too long")
-	refused(a, "action", `{"note": "`+long+`"}`, "invalid_submission", "note is too long")
 
-	refused(a, "assignee", `{"userId": "`+technician.String()+`"}`, "TY031", "")
-	code, _, _ = send(a, "assignee", `{"userId": "`+controller.String()+`"}`)
-	require.Equal(t, http.StatusOK, code)
-	refused(a, "assignee", `{}`, "invalid_submission", "userId is required")
-	require.Equal(t, &controller, assigneeOf(a))
-	refused(a, "assignee", `{"userId": "x"}`, "invalid_submission", "userId must be a uuid")
-	code, _, _ = send(a, "assignee", `{"userId": null}`)
-	require.Equal(t, http.StatusOK, code)
-	require.Nil(t, assigneeOf(a))
-	code, _, out := send(a, "action", `{"note": "   "}`)
-	require.Equal(t, http.StatusOK, code)
-	require.Nil(t, out.ActionNote)
-
-	code, _, out = send(b, "action", `{"note": "`+bound+`"}`)
-	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, bound, *out.ActionNote)
-	code, _, _ = send(b, "close", `{"note": "`+bound+`"}`)
-	require.Equal(t, http.StatusOK, code)
-	for _, m := range moveRoutes {
-		refused(b, m.path, m.body, "TY030", "")
+	for _, route := range []string{"action", "close"} {
+		t.Run("a note over 200 characters is refused by "+route, func(t *testing.T) {
+			require.Equal(t, "note is too long",
+				refused(t, open, route, `{"note": "`+longest+`x"}`, "invalid_submission"))
+		})
 	}
+
+	t.Run("an assignee must be able to work exceptions", func(t *testing.T) {
+		technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
+		refused(t, open, "assignee", `{"userId": "`+technician.String()+`"}`, "TY031")
+	})
+
+	t.Run("a refused assignee leaves the last one", func(t *testing.T) {
+		moved(t, open, "assignee", `{"userId": "`+controller.String()+`"}`)
+		require.Equal(t, "userId is required", refused(t, open, "assignee", `{}`, "invalid_submission"))
+		require.Equal(t, "userId must be a uuid", refused(t, open, "assignee", `{"userId": "x"}`, "invalid_submission"))
+		require.Equal(t, "userId must be a uuid", refused(t, open, "assignee", `{"userId": 7}`, "invalid_submission"))
+		require.Equal(t, &controller, assigneeOf(t, open))
+	})
+
+	t.Run("a null assignee clears it", func(t *testing.T) {
+		require.Nil(t, moved(t, open, "assignee", `{"userId": null}`).Exception.AssigneeID)
+		require.Nil(t, assigneeOf(t, open))
+	})
+
+	t.Run("a blank action note is stored as none", func(t *testing.T) {
+		require.Nil(t, moved(t, open, "action", `{"note": "   "}`).ActionNote)
+	})
+
+	t.Run("a closed exception takes no move", func(t *testing.T) {
+		closed := recordOn(t, ctx, admin, f, f.VehicleB)
+		require.Equal(t, &longest, moved(t, closed, "action", `{"note": "`+longest+`"}`).ActionNote)
+		require.Equal(t, &longest, moved(t, closed, "close", `{"note": "`+longest+`"}`).ResolutionNote)
+		for _, m := range moveRoutes {
+			refused(t, closed, m.path, m.body, "TY030")
+		}
+	})
 }

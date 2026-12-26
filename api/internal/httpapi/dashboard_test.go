@@ -94,18 +94,25 @@ func TestDashboardIsGatedOnViewFleet(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "dashboard-gate")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	require.Equal(t, http.StatusForbidden, get(t, h, "/api/dashboard", tenantID.String(), driver.String()).Code)
-	require.Equal(t, http.StatusUnauthorized, get(t, h, "/api/dashboard", "", "").Code)
-	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
-	d := readDashboard(t, h, "/api/dashboard", tenantID.String(), technician.String())
-	require.False(t, d.MoneyVisible)
-	require.Equal(t, int64(0), d.Exceptions.Open)
-	require.Nil(t, d.ValueAtRisk.Running.CasingValueAtRisk)
-	require.Equal(t, "NO_HORIZON", *d.RemovalForecast.Unavailable)
-	require.Nil(t, d.IrregularWear.SpreadWarnMm)
-	_, err := time.Parse(time.RFC3339Nano, d.AsAt)
-	require.NoError(t, err)
+
+	t.Run("a driver is refused", func(t *testing.T) {
+		driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+		require.Equal(t, http.StatusForbidden, get(t, h, "/api/dashboard", tenantID.String(), driver.String()).Code)
+	})
+	t.Run("nobody signed in is refused", func(t *testing.T) {
+		require.Equal(t, http.StatusUnauthorized, get(t, h, "/api/dashboard", "", "").Code)
+	})
+	t.Run("a technician of a bare tenant reads no figure and no money", func(t *testing.T) {
+		technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
+		d := readDashboard(t, h, "/api/dashboard", tenantID.String(), technician.String())
+		require.False(t, d.MoneyVisible)
+		require.Equal(t, int64(0), d.Exceptions.Open)
+		require.Nil(t, d.ValueAtRisk.Running.CasingValueAtRisk)
+		require.Equal(t, ptr("NO_HORIZON"), d.RemovalForecast.Unavailable)
+		require.Nil(t, d.IrregularWear.SpreadWarnMm)
+		_, err := time.Parse(time.RFC3339Nano, d.AsAt)
+		require.NoError(t, err)
+	})
 }
 
 func TestDashboardRelaysEveryPinnedFigure(t *testing.T) {
@@ -115,69 +122,98 @@ func TestDashboardRelaysEveryPinnedFigure(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	d := readDashboard(t, h, "/api/dashboard", bacTenant, seedID("controller1").String())
 
-	require.True(t, d.MoneyVisible)
-	require.Equal(t, "TENANT", d.Scope["level"])
+	thirtyDays := 30
 
-	require.Equal(t, "TODAY", d.ValueAtRisk.JudgedAt)
-	require.Equal(t, ptr("16537.50"), d.ValueAtRisk.Running.CasingValueAtRisk)
-	require.Equal(t, int64(9), d.ValueAtRisk.Running.AuditCount)
-	require.Equal(t, ptr("1837.50"), d.ValueAtRisk.Spare.CasingValueAtRisk)
+	t.Run("the reader sees the whole fleet and its money", func(t *testing.T) {
+		require.True(t, d.MoneyVisible)
+		require.Equal(t, "TENANT", d.Scope["level"])
+	})
 
-	require.Equal(t, "ALL", d.Estate.LocationClass)
-	require.Equal(t, int64(27), d.Estate.TyreCount)
-	require.Equal(t, ptr("70183.50"), d.Estate.TotalValue)
-	require.Equal(t, int64(27), d.Estate.CasingAuditCount)
-	require.Equal(t, int64(0), d.Estate.CasingEstimatedCount)
+	t.Run("value at risk", func(t *testing.T) {
+		require.Equal(t, "TODAY", d.ValueAtRisk.JudgedAt)
+		require.Equal(t, ptr("16537.50"), d.ValueAtRisk.Running.CasingValueAtRisk)
+		require.Equal(t, int64(9), d.ValueAtRisk.Running.AuditCount)
+		require.Equal(t, ptr("1837.50"), d.ValueAtRisk.Spare.CasingValueAtRisk)
+	})
 
-	require.Equal(t, "SUBMITTED_AT", d.Exceptions.JudgedAt)
-	require.Equal(t, int64(19), d.Exceptions.Open)
-	require.Equal(t, int64(11), d.Exceptions.Urgent)
-	require.Equal(t, int64(19), d.Exceptions.Total)
-	require.Equal(t, int64(11), d.Exceptions.BySeverity["CRITICAL"])
-	byRule := map[string]int64{}
-	for _, r := range d.Exceptions.ByRule {
-		byRule[r.RuleCode] = r.Open
-	}
-	require.Equal(t, int64(9), byRule["FR-EXC-020"])
-	require.Equal(t, int64(6), byRule["FR-EXC-035"])
-	var rules int64
-	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.exception_rule WHERE tenant_id = $1 AND enabled`, bacTenant).Scan(&rules))
-	require.Equal(t, rules, d.Exceptions.RulesConfigured)
+	t.Run("the estate", func(t *testing.T) {
+		require.Equal(t, "ALL", d.Estate.LocationClass)
+		require.Equal(t, int64(27), d.Estate.TyreCount)
+		require.Equal(t, ptr("70183.50"), d.Estate.TotalValue)
+		require.Equal(t, int64(27), d.Estate.CasingAuditCount)
+		require.Equal(t, int64(0), d.Estate.CasingEstimatedCount)
+	})
 
-	require.Equal(t, "TODAY", d.BelowThreshold.JudgedAt)
-	require.Equal(t, int64(9), d.BelowThreshold.Running)
-	require.Equal(t, int64(1), d.BelowThreshold.Spare)
+	t.Run("exceptions", func(t *testing.T) {
+		require.Equal(t, "SUBMITTED_AT", d.Exceptions.JudgedAt)
+		require.Equal(t, int64(19), d.Exceptions.Open)
+		require.Equal(t, int64(11), d.Exceptions.Urgent)
+		require.Equal(t, int64(19), d.Exceptions.Total)
+		require.Equal(t, int64(11), d.Exceptions.BySeverity["CRITICAL"])
+		byRule := map[string]int64{}
+		for _, r := range d.Exceptions.ByRule {
+			byRule[r.RuleCode] = r.Open
+		}
+		require.Equal(t, int64(9), byRule["FR-EXC-020"])
+		require.Equal(t, int64(6), byRule["FR-EXC-035"])
+		var rules int64
+		require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.exception_rule WHERE tenant_id = $1 AND enabled`, bacTenant).Scan(&rules))
+		require.Equal(t, rules, d.Exceptions.RulesConfigured)
+	})
 
-	require.Equal(t, "TENANT_TODAY", d.Units.JudgedAt)
-	require.Equal(t, int64(3), d.Units.Total)
-	require.Equal(t, int64(0), d.Units.Scheduled)
-	require.Equal(t, int64(3), d.Units.Unscheduled)
+	t.Run("tyres below the threshold", func(t *testing.T) {
+		require.Equal(t, "TODAY", d.BelowThreshold.JudgedAt)
+		require.Equal(t, int64(9), d.BelowThreshold.Running)
+		require.Equal(t, int64(1), d.BelowThreshold.Spare)
+	})
 
-	require.Equal(t, int64(0), d.OverdueTasks)
-	require.Equal(t, int64(0), d.PendingCompositionReports)
+	t.Run("units", func(t *testing.T) {
+		require.Equal(t, "TENANT_TODAY", d.Units.JudgedAt)
+		require.Equal(t, int64(3), d.Units.Total)
+		require.Equal(t, int64(0), d.Units.Scheduled)
+		require.Equal(t, int64(3), d.Units.Unscheduled)
+	})
 
-	require.Equal(t, 30, *d.InflationCompliance.WindowDays)
-	require.Nil(t, d.InflationCompliance.Unavailable)
-	require.Len(t, d.InflationCompliance.Bands, 5)
+	t.Run("work that is waiting", func(t *testing.T) {
+		require.Equal(t, int64(0), d.OverdueTasks)
+		require.Equal(t, int64(0), d.PendingCompositionReports)
+	})
 
-	require.Len(t, d.TreadDistribution, 5)
+	t.Run("inflation compliance", func(t *testing.T) {
+		require.Equal(t, &thirtyDays, d.InflationCompliance.WindowDays)
+		require.Nil(t, d.InflationCompliance.Unavailable)
+		require.Len(t, d.InflationCompliance.Bands, 5)
+	})
 
-	require.Equal(t, 30, *d.RemovalForecast.HorizonDays)
-	require.Nil(t, d.RemovalForecast.Unavailable)
-	require.NotNil(t, d.RemovalForecast.DueCount)
+	t.Run("tread bands", func(t *testing.T) {
+		require.Len(t, d.TreadDistribution, 5)
+	})
 
-	require.Equal(t, 4.0, *d.IrregularWear.SpreadWarnMm)
-	var irrRunning, irrSpare int64
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FILTER (WHERE NOT is_spare), count(*) FILTER (WHERE is_spare)
-		   FROM app.v_irregular_wear_ranking WHERE tenant_id = $1 AND width_spread_mm >= 4`, bacTenant).Scan(&irrRunning, &irrSpare))
-	require.Equal(t, irrRunning, d.IrregularWear.Running)
-	require.Equal(t, irrSpare, d.IrregularWear.Spare)
+	t.Run("the removal forecast", func(t *testing.T) {
+		require.Equal(t, &thirtyDays, d.RemovalForecast.HorizonDays)
+		require.Nil(t, d.RemovalForecast.Unavailable)
+		require.NotNil(t, d.RemovalForecast.DueCount)
+	})
 
-	d = readDashboard(t, h, "/api/dashboard?from=2026-07-01&to=2026-08-01", bacTenant, seedID("controller1").String())
-	require.Nil(t, d.InflationCompliance.WindowDays)
-	require.Len(t, d.InflationCompliance.Bands, 5)
-	require.Equal(t, int64(19), d.Exceptions.Open)
+	t.Run("irregular wear", func(t *testing.T) {
+		require.NotNil(t, d.IrregularWear.SpreadWarnMm)
+		require.Equal(t, 4.0, *d.IrregularWear.SpreadWarnMm)
+		var irrRunning, irrSpare int64
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FILTER (WHERE NOT is_spare), count(*) FILTER (WHERE is_spare)
+			   FROM app.v_irregular_wear_ranking WHERE tenant_id = $1 AND width_spread_mm >= 4`, bacTenant).Scan(&irrRunning, &irrSpare))
+		require.Equal(t, irrRunning, d.IrregularWear.Running)
+		require.Equal(t, irrSpare, d.IrregularWear.Spare)
+	})
+
+	t.Run("a period changes inflation compliance and no other tile", func(t *testing.T) {
+		period := readDashboard(t, h, "/api/dashboard?from=2026-07-01&to=2026-08-01", bacTenant, seedID("controller1").String())
+		require.Nil(t, period.InflationCompliance.WindowDays)
+		require.Len(t, period.InflationCompliance.Bands, 5)
+
+		period.InflationCompliance, period.AsAt = d.InflationCompliance, d.AsAt
+		require.Equal(t, d, period)
+	})
 }
 
 func TestDashboardSaysWhenEachPanelWasJudged(t *testing.T) {
@@ -429,34 +465,34 @@ func TestDashboardTilesCountWhatTheirListsShow(t *testing.T) {
 	own := readDashboard(t, h, "/api/dashboard", f.Tenant.String(), manager.String())
 	for _, tc := range []struct {
 		name string
-		tile func(d dashboard) int64
+		tile func(t *testing.T, d dashboard) int64
 		list func(t *testing.T) int64
 	}{
-		{"open exceptions", func(d dashboard) int64 { return d.Exceptions.Open }, func(t *testing.T) int64 {
+		{"open exceptions", func(_ *testing.T, d dashboard) int64 { return d.Exceptions.Open }, func(t *testing.T) int64 {
 			return exceptions(t, "/api/exceptions", func(open, _ bool) bool { return open })
 		}},
-		{"urgent exceptions", func(d dashboard) int64 { return d.Exceptions.Urgent }, func(t *testing.T) int64 {
+		{"urgent exceptions", func(_ *testing.T, d dashboard) int64 { return d.Exceptions.Urgent }, func(t *testing.T) int64 {
 			return exceptions(t, "/api/exceptions", func(_, urgent bool) bool { return urgent })
 		}},
-		{"every exception", func(d dashboard) int64 { return d.Exceptions.Total }, func(t *testing.T) int64 {
+		{"every exception", func(_ *testing.T, d dashboard) int64 { return d.Exceptions.Total }, func(t *testing.T) int64 {
 			return exceptions(t, "/api/exceptions?state=all", func(_, _ bool) bool { return true })
 		}},
-		{"running tyres below the threshold", func(d dashboard) int64 { return d.BelowThreshold.Running }, func(t *testing.T) int64 {
+		{"running tyres below the threshold", func(_ *testing.T, d dashboard) int64 { return d.BelowThreshold.Running }, func(t *testing.T) int64 {
 			return tyres(t, "/api/valuation/at-risk", false)
 		}},
-		{"spares below the threshold", func(d dashboard) int64 { return d.BelowThreshold.Spare }, func(t *testing.T) int64 {
+		{"spares below the threshold", func(_ *testing.T, d dashboard) int64 { return d.BelowThreshold.Spare }, func(t *testing.T) int64 {
 			return tyres(t, "/api/valuation/at-risk", true)
 		}},
-		{"running tyres of value at risk", func(d dashboard) int64 { return d.ValueAtRisk.Running.TyreCount }, func(t *testing.T) int64 {
+		{"running tyres of value at risk", func(_ *testing.T, d dashboard) int64 { return d.ValueAtRisk.Running.TyreCount }, func(t *testing.T) int64 {
 			return tyres(t, "/api/valuation/at-risk", false)
 		}},
-		{"spares of value at risk", func(d dashboard) int64 { return d.ValueAtRisk.Spare.TyreCount }, func(t *testing.T) int64 {
+		{"spares of value at risk", func(_ *testing.T, d dashboard) int64 { return d.ValueAtRisk.Spare.TyreCount }, func(t *testing.T) int64 {
 			return tyres(t, "/api/valuation/at-risk", true)
 		}},
-		{"units", func(d dashboard) int64 { return d.Units.Total }, func(t *testing.T) int64 {
+		{"units", func(_ *testing.T, d dashboard) int64 { return d.Units.Total }, func(t *testing.T) int64 {
 			return int64(len(units(t)))
 		}},
-		{"overdue inspections", func(d dashboard) int64 { return d.OverdueTasks }, func(t *testing.T) int64 {
+		{"overdue inspections", func(_ *testing.T, d dashboard) int64 { return d.OverdueTasks }, func(t *testing.T) int64 {
 			var n int64
 			for _, unit := range units(t) {
 				var tasks []struct {
@@ -471,33 +507,36 @@ func TestDashboardTilesCountWhatTheirListsShow(t *testing.T) {
 			}
 			return n
 		}},
-		{"reported differences", func(d dashboard) int64 { return d.PendingCompositionReports }, func(t *testing.T) int64 {
+		{"reported differences", func(_ *testing.T, d dashboard) int64 { return d.PendingCompositionReports }, func(t *testing.T) int64 {
 			var rigs, tyres []json.RawMessage
 			read(t, "/api/combinations/observations", &rigs)
 			read(t, "/api/tyre-differences", &tyres)
 			return int64(len(rigs) + len(tyres))
 		}},
-		{"tread bands", func(d dashboard) int64 { return bands(d.TreadDistribution) }, func(t *testing.T) int64 {
+		{"tread bands", func(_ *testing.T, d dashboard) int64 { return bands(d.TreadDistribution) }, func(t *testing.T) int64 {
 			var body struct {
 				Bands []bandRow `json:"bands"`
 			}
 			read(t, "/api/analytics/tread-distribution", &body)
 			return bands(body.Bands)
 		}},
-		{"removals due", func(d dashboard) int64 { return *d.RemovalForecast.DueCount }, func(t *testing.T) int64 {
+		{"removals due", func(t *testing.T, d dashboard) int64 {
+			require.NotNil(t, d.RemovalForecast.DueCount)
+			return *d.RemovalForecast.DueCount
+		}, func(t *testing.T) int64 {
 			return tyres(t, "/api/analytics/removal-forecast", false)
 		}},
-		{"running tyres with irregular wear", func(d dashboard) int64 { return d.IrregularWear.Running }, func(t *testing.T) int64 {
+		{"running tyres with irregular wear", func(_ *testing.T, d dashboard) int64 { return d.IrregularWear.Running }, func(t *testing.T) int64 {
 			return tyres(t, "/api/analytics/irregular-wear?includeSpares=true", false)
 		}},
-		{"spares with irregular wear", func(d dashboard) int64 { return d.IrregularWear.Spare }, func(t *testing.T) int64 {
+		{"spares with irregular wear", func(_ *testing.T, d dashboard) int64 { return d.IrregularWear.Spare }, func(t *testing.T) int64 {
 			return tyres(t, "/api/analytics/irregular-wear?includeSpares=true", true)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.list(t), tc.tile(own))
-			require.Positive(t, tc.tile(own), "a count of nothing proves nothing")
-			require.Less(t, tc.tile(own), tc.tile(whole), "the other depot's rows are in the whole fleet's count only")
+			require.Equal(t, tc.list(t), tc.tile(t, own))
+			require.Positive(t, tc.tile(t, own), "a count of nothing proves nothing")
+			require.Less(t, tc.tile(t, own), tc.tile(t, whole), "the other depot's rows are in the whole fleet's count only")
 		})
 	}
 }

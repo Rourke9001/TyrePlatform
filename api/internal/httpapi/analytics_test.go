@@ -77,7 +77,7 @@ type bandRow struct {
 	PctOfGroup       float64  `json:"pctOfGroup"`
 }
 
-func TestTreadDistributionRelaysTheViewAndSumsDepots(t *testing.T) {
+func TestTreadDistributionRelaysTheView(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	requireSeed(t, ctx, admin)
@@ -106,26 +106,48 @@ func TestTreadDistributionRelaysTheViewAndSumsDepots(t *testing.T) {
 	}
 	require.NoError(t, rows.Err())
 	require.Equal(t, want, body.Bands)
+}
 
+func TestTreadDistributionIsForTheReadersDepots(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	f := plantDepotFixture(t, ctx, admin, "bands-scope")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
 	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
-	rec = get(t, h, "/api/analytics/tread-distribution", f.Tenant.String(), controller.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, int64(2), body.Bands[0].TyreCount)
-	require.Equal(t, 100.0, body.Bands[0].PctOfGroup)
-	rec = get(t, h, "/api/analytics/tread-distribution", f.Tenant.String(), technician.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, int64(1), body.Bands[0].TyreCount)
-	require.Equal(t, 100.0, body.Bands[0].PctOfGroup)
-	rec = get(t, h, "/api/analytics/tread-distribution?depot="+f.DepotA.String(), f.Tenant.String(), controller.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, int64(1), body.Bands[0].TyreCount)
-	require.Equal(t, 100.0, body.Bands[0].PctOfGroup)
-	rec = get(t, h, "/api/analytics/tread-distribution?level=DEPOT", f.Tenant.String(), controller.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Len(t, body.Bands, 10)
+	bands := func(t *testing.T, query string, user uuid.UUID) []bandRow {
+		t.Helper()
+		rec := get(t, h, "/api/analytics/tread-distribution"+query, f.Tenant.String(), user.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct {
+			Bands []bandRow `json:"bands"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		return body.Bands
+	}
+
+	t.Run("a controller reads both depots as one", func(t *testing.T) {
+		both := bands(t, "", controller)
+		require.Len(t, both, 5)
+		require.Equal(t, int64(2), both[0].TyreCount)
+		require.Equal(t, 100.0, both[0].PctOfGroup)
+	})
+	t.Run("a technician reads their own depot", func(t *testing.T) {
+		own := bands(t, "", technician)
+		require.Len(t, own, 5)
+		require.Equal(t, int64(1), own[0].TyreCount)
+		require.Equal(t, 100.0, own[0].PctOfGroup)
+	})
+	t.Run("a controller who asks for one depot reads that depot", func(t *testing.T) {
+		one := bands(t, "?depot="+f.DepotA.String(), controller)
+		require.Len(t, one, 5)
+		require.Equal(t, int64(1), one[0].TyreCount)
+		require.Equal(t, 100.0, one[0].PctOfGroup)
+	})
+	t.Run("each depot has its own bands", func(t *testing.T) {
+		require.Len(t, bands(t, "?level=DEPOT", controller), 10)
+	})
 }
 
 func TestTreadDistributionDividesByThePopulationNotTheBands(t *testing.T) {
@@ -298,7 +320,7 @@ func TestRemovalForecastPinsTheHorizonAtADate(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	requireSeed(t, ctx, admin)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	var body struct {
+	type forecast struct {
 		HorizonDays *int    `json:"horizonDays"`
 		From        string  `json:"from"`
 		Unavailable *string `json:"unavailable"`
@@ -308,44 +330,55 @@ func TestRemovalForecastPinsTheHorizonAtADate(t *testing.T) {
 			IsSpare             bool    `json:"isSpare"`
 		} `json:"tyres"`
 	}
+	read := func(t *testing.T, query, tenant, user string) forecast {
+		t.Helper()
+		rec := get(t, h, "/api/analytics/removal-forecast"+query, tenant, user)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body forecast
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		return body
+	}
 	nomsa := seedID("controller1").String()
-	rec := get(t, h, "/api/analytics/removal-forecast?from=2026-08-01", bacTenant, nomsa)
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, 30, *body.HorizonDays)
-	require.Equal(t, "2026-08-01", body.From)
-	require.Nil(t, body.Unavailable)
-	require.Len(t, body.Tyres, 6)
-	for _, ty := range body.Tyres {
-		require.Equal(t, "FORECAST", ty.ForecastStatus)
-		require.False(t, ty.IsSpare)
-		require.LessOrEqual(t, *ty.EarliestRemovalDate, "2026-08-31")
-	}
-	rec = get(t, h, "/api/analytics/removal-forecast?from=2026-08-01&horizonDays=7", bacTenant, nomsa)
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Len(t, body.Tyres, 2)
 
-	rec = get(t, h, "/api/analytics/removal-forecast?from=2026-08-01&horizonDays=2147483647", bacTenant, nomsa)
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Equal(t, 2147483647, *body.HorizonDays)
-	require.GreaterOrEqual(t, len(body.Tyres), 6)
+	t.Run("the tenant's own horizon", func(t *testing.T) {
+		body := read(t, "?from=2026-08-01", bacTenant, nomsa)
+		require.NotNil(t, body.HorizonDays)
+		require.Equal(t, 30, *body.HorizonDays)
+		require.Equal(t, "2026-08-01", body.From)
+		require.Nil(t, body.Unavailable)
+		require.Len(t, body.Tyres, 6)
+		for _, ty := range body.Tyres {
+			require.Equal(t, "FORECAST", ty.ForecastStatus)
+			require.False(t, ty.IsSpare)
+			require.NotNil(t, ty.EarliestRemovalDate)
+			require.LessOrEqual(t, *ty.EarliestRemovalDate, "2026-08-31")
+		}
+	})
+	t.Run("a shorter horizon", func(t *testing.T) {
+		require.Len(t, read(t, "?from=2026-08-01&horizonDays=7", bacTenant, nomsa).Tyres, 2)
+	})
+	t.Run("the largest horizon", func(t *testing.T) {
+		body := read(t, "?from=2026-08-01&horizonDays=2147483647", bacTenant, nomsa)
+		require.NotNil(t, body.HorizonDays)
+		require.Equal(t, 2147483647, *body.HorizonDays)
+		require.GreaterOrEqual(t, len(body.Tyres), 6)
+	})
 	for _, n := range []string{"2147483648", "3000000000"} {
-		rec = get(t, h, "/api/analytics/removal-forecast?from=2026-08-01&horizonDays="+n, bacTenant, nomsa)
-		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-		var ref refusalBody
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-		require.Equal(t, refusalBody{Code: "invalid_submission", Message: "horizonDays must be a whole number of at most 2147483647"}, ref)
+		t.Run("a horizon of "+n+" is refused", func(t *testing.T) {
+			rec := get(t, h, "/api/analytics/removal-forecast?from=2026-08-01&horizonDays="+n, bacTenant, nomsa)
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			require.Equal(t, refusalBody{Code: "invalid_submission",
+				Message: "horizonDays must be a whole number of at most 2147483647"}, decodeRefusal(t, rec.Body.Bytes()))
+		})
 	}
-
-	bare, _ := plantTenant(t, ctx, admin, "forecast-bare")
-	user := plantUser(t, ctx, admin, bare, auth.RoleController)
-	rec = get(t, h, "/api/analytics/removal-forecast", bare.String(), user.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Nil(t, body.HorizonDays)
-	require.Equal(t, "NO_HORIZON", *body.Unavailable)
-	require.Empty(t, body.Tyres)
+	t.Run("a tenant that set no horizon has no forecast", func(t *testing.T) {
+		bare, _ := plantTenant(t, ctx, admin, "forecast-bare")
+		user := plantUser(t, ctx, admin, bare, auth.RoleController)
+		body := read(t, "", bare.String(), user.String())
+		require.Nil(t, body.HorizonDays)
+		require.Equal(t, ptr("NO_HORIZON"), body.Unavailable)
+		require.Empty(t, body.Tyres)
+	})
 }
 
 func TestRemovalForecastStartsOnTheTenantsDay(t *testing.T) {
@@ -353,7 +386,7 @@ func TestRemovalForecastStartsOnTheTenantsDay(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	differs := 0
-	for _, zone := range []string{"Pacific/Kiritimati", "Pacific/Pago_Pago"} {
+	for _, zone := range []string{zoneUTCPlus14, zoneUTCMinus11} {
 		tenantID, _ := plantTenantInZone(t, ctx, admin, "forecast-day", zone)
 		user := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 		today, _ := tenantDay(t, ctx, admin, tenantID, 0)

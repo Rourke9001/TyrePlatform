@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -221,11 +220,7 @@ func TestWriteAimedAtAnotherTenantIsRefused(t *testing.T) {
 		return err
 	})
 	require.Error(t, err, "a row aimed at another tenant was accepted")
-
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	require.Equal(t, "42501", pgErr.Code)
-	require.Contains(t, pgErr.Message, `row-level security policy for table "vehicle"`)
+	requireRowPolicyRefusal(t, err, "vehicle")
 
 	var landed int
 	require.NoError(t, admin.QueryRow(ctx,
@@ -315,11 +310,7 @@ func TestWriteAimedAtAnotherTenantIsRefused_AppUser(t *testing.T) {
 		return err
 	})
 	require.Error(t, err, "a row aimed at another tenant was accepted")
-
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	require.Equal(t, "42501", pgErr.Code)
-	require.Contains(t, pgErr.Message, `row-level security policy for table "app_user"`)
+	requireRowPolicyRefusal(t, err, "app_user")
 
 	var landed int
 	require.NoError(t, admin.QueryRow(ctx,
@@ -330,7 +321,7 @@ func TestWriteAimedAtAnotherTenantIsRefused_AppUser(t *testing.T) {
 func TestAssignRoutesAreGone(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "assign-gone")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "assign-gone")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})

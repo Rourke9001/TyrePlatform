@@ -1372,7 +1372,7 @@ func TestDispatchToRetreaderOpensAJob(t *testing.T) {
 
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	var created dispatchedBody
-	t.Run("the answer names the job", func(t *testing.T) {
+	named := t.Run("the answer names the job", func(t *testing.T) {
 		rec := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
 			fmt.Sprintf(`{"destination":"AT_RETREADER","depotId":%q}`, retreader))
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -1380,6 +1380,9 @@ func TestDispatchToRetreaderOpensAJob(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 		require.NotNil(t, created.RetreadJobID, "a dispatch to the retreader opens a job")
 	})
+	if !named {
+		return
+	}
 
 	t.Run("the queue lists that job", func(t *testing.T) {
 		jobsRec := get(t, h, "/api/retread-jobs?open=true", tenantID.String(), controller.String())

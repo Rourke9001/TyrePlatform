@@ -567,11 +567,7 @@ func TestWriteAimedAtAnotherTenantIsRefused_Fitment(t *testing.T) {
 		return err
 	})
 	require.Error(t, err, "a fitment aimed at another tenant was accepted")
-
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	require.Equal(t, "42501", pgErr.Code)
-	require.Contains(t, pgErr.Message, `row-level security policy for table "fitment"`)
+	requireRowPolicyRefusal(t, err, "fitment")
 
 	var landed int
 	require.NoError(t, admin.QueryRow(ctx,

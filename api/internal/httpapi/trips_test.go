@@ -80,7 +80,7 @@ func unitTrip(t *testing.T, h http.Handler, tenantID, actor, unitID uuid.UUID) u
 func TestStartTripOpensATripAndAddsTrailers(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, first := plantRigUnits(t, ctx, admin, "trip-start")
+	tenantID, horse, first := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-start")
 	second := plantRigUnit(t, ctx, admin, tenantID, "TRAILER")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -125,7 +125,7 @@ func TestStartTripOpensATripAndAddsTrailers(t *testing.T) {
 func TestStartTripClosesTheDriversOtherTrip(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, _ := plantRigUnits(t, ctx, admin, "trip-close")
+	tenantID, horse, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-close")
 	other := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -173,7 +173,7 @@ func TestADepotManagerSeesTheTripOfTheirTrailerBehindAnotherDepotsTruck(t *testi
 func TestStartTripRefusals(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-refuse")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-refuse")
 	elsewhere := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -231,7 +231,7 @@ func TestStartTripRefusals(t *testing.T) {
 func TestEndTrip(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-end")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-end")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -392,7 +392,7 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 func TestDriversListsCapturersAndTheirTrips(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, _ := plantRigUnits(t, ctx, admin, "trip-drivers")
+	tenantID, horse, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-drivers")
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	homeDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	otherDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
@@ -441,7 +441,7 @@ func keys(m map[string]*tripUnitBody) []string {
 func TestUnitTripCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	_, horseA, _ := plantRigUnits(t, ctx, admin, "trip-xten-a")
+	_, horseA, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-xten-a")
 	tenantB, _ := plantTenant(t, ctx, admin, "trip-xten-b")
 	controllerB := plantUser(t, ctx, admin, tenantB, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -454,7 +454,7 @@ func TestUnitTripCrossTenantIsInvisible(t *testing.T) {
 func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-gate-due")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-gate-due")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -537,7 +537,7 @@ func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 func TestTripBlockersReadInOneOrder(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horse, trailer := plantRigUnits(t, ctx, admin, "trip-gate-order")
+	tenantID, horse, trailer := plantTenantWithHorseAndTrailer(t, ctx, admin, "trip-gate-order")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	plantOpenRig(t, ctx, admin, tenantID, horse, trailer)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})

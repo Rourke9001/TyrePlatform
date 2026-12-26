@@ -303,6 +303,17 @@ func TestADiscoveryIssuerMismatchAnswers503NamingBothValues(t *testing.T) {
 	require.Contains(t, attrs, idp.Issuer())
 }
 
+// Identify first asks for Done when it waits for a key load.
+type signalsWhenWaiting struct {
+	context.Context
+	waiting chan<- struct{}
+}
+
+func (c signalsWhenWaiting) Done() <-chan struct{} {
+	c.waiting <- struct{}{}
+	return c.Context.Done()
+}
+
 func TestRequestsArrivingDuringALoadShareIt(t *testing.T) {
 	idp := bearertest.New(t)
 	idp.SetDiscoveryStatus(http.StatusServiceUnavailable)
@@ -310,17 +321,24 @@ func TestRequestsArrivingDuringALoadShareIt(t *testing.T) {
 	r := newResolver(t, idp)
 	token := idp.Mint(t, idp.Claims(uuid.New(), uuid.New()))
 
-	errs := make(chan error, 10)
-	for i := 0; i < 10; i++ {
+	const requests = 10
+	waiting := make(chan struct{}, requests)
+	errs := make(chan error, requests)
+	for range requests {
 		go func() {
-			_, err := r.Identify(context.Background(), request(token))
+			_, err := r.Identify(signalsWhenWaiting{context.Background(), waiting}, request(token))
 			errs <- err
 		}()
 	}
-	require.Eventually(t, func() bool { return idp.DiscoveryHits.Load() == 1 }, time.Second, 5*time.Millisecond)
-	time.Sleep(50 * time.Millisecond)
+	for range requests {
+		select {
+		case <-waiting:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a request did not join the load")
+		}
+	}
 	release()
-	for i := 0; i < 10; i++ {
+	for range requests {
 		require.ErrorIs(t, <-errs, httpapi.ErrAuthUnavailable)
 	}
 	require.EqualValues(t, 1, idp.DiscoveryHits.Load())
@@ -379,7 +397,7 @@ func TestAFailedBackgroundRefreshKeepsTheCachedKeys(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestARefusalSaysOnlyWhatMayBeLogged(t *testing.T) {
+func TestARefusalExposesOnlyTheKidUntilTheSignatureVerifies(t *testing.T) {
 	idp := bearertest.New(t)
 	r := newResolver(t, idp)
 	ctx := context.Background()

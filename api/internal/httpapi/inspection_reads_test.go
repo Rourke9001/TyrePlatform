@@ -581,7 +581,7 @@ func TestInspectionReadingCarriesPhotoAsked(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	payload := citing(t, string(raw), plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue))
+	payload := withTaskID(t, string(raw), plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture))
 	rec := post(t, h, "/api/inspections", f.Tenant.String(), driverID.String(), payload)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created struct {

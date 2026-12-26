@@ -37,18 +37,18 @@ func varyNamesOrigin(rec *httptest.ResponseRecorder) bool {
 	return false
 }
 
+func preflight(origin, method, headers string) map[string]string {
+	return map[string]string{
+		"Origin":                         origin,
+		"Access-Control-Request-Method":  method,
+		"Access-Control-Request-Headers": headers,
+	}
+}
+
 func TestCORS(t *testing.T) {
 	ctx := context.Background()
 	s, _ := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithAllowedOrigins([]string{webOrigin}))
-
-	preflight := func(origin, method, headers string) map[string]string {
-		return map[string]string{
-			"Origin":                         origin,
-			"Access-Control-Request-Method":  method,
-			"Access-Control-Request-Headers": headers,
-		}
-	}
 
 	for _, tc := range []struct {
 		name     string
@@ -77,14 +77,6 @@ func TestCORS(t *testing.T) {
 				require.Equal(t, "max-age=63072000; includeSubDomains", hdr.Get("Strict-Transport-Security"))
 				require.Equal(t, "nosniff", hdr.Get("X-Content-Type-Options"))
 			},
-		},
-		{
-			name:     "a preflight to the rate-limited submit",
-			method:   http.MethodOptions,
-			path:     "/api/inspections",
-			headers:  preflight(webOrigin, "POST", "authorization, content-type"),
-			wantCode: http.StatusNoContent,
-			wantACAO: webOrigin,
 		},
 		{
 			name:     "a bare OPTIONS is not a preflight",
@@ -175,11 +167,7 @@ func TestCORSUnconfigured(t *testing.T) {
 	s, _ := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec := serveCORS(h, http.MethodOptions, "/api/org/branding", map[string]string{
-		"Origin":                         webOrigin,
-		"Access-Control-Request-Method":  "GET",
-		"Access-Control-Request-Headers": "authorization",
-	}, "")
+	rec := serveCORS(h, http.MethodOptions, "/api/org/branding", preflight(webOrigin, "GET", "authorization"), "")
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 	require.Empty(t, rec.Header().Get("Access-Control-Allow-Origin"))
 	require.Empty(t, rec.Header().Values("Vary"))
@@ -202,4 +190,24 @@ func TestCORSOnARateLimitRefusal(t *testing.T) {
 	}
 	require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
 	require.Equal(t, webOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
+}
+
+func TestPreflightsDoNotSpendTheSubmitLimit(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithAllowedOrigins([]string{webOrigin}))
+
+	for range httpapi.AddressSubmitsPerMinute + 1 {
+		rec := serveCORS(h, http.MethodOptions, "/api/inspections",
+			preflight(webOrigin, "POST", "authorization, content-type"), "")
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		require.Equal(t, webOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
+	}
+	rec := serveCORS(h, http.MethodPost, "/api/inspections", map[string]string{
+		"Origin":       webOrigin,
+		"X-Tenant-ID":  uuid.NewString(),
+		"X-User-ID":    uuid.NewString(),
+		"Content-Type": "application/json",
+	}, "{not json")
+	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 }

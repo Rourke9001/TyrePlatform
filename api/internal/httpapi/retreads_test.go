@@ -92,8 +92,8 @@ func TestRetreadJobDaysOutIsTenantLocal(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	east, _ := plantTenantInZone(t, ctx, admin, "retread-tz-east", "Pacific/Kiritimati")
-	west, _ := plantTenantInZone(t, ctx, admin, "retread-tz-west", "Pacific/Midway")
+	east, _ := plantTenantInZone(t, ctx, admin, "retread-tz-east", zoneUTCPlus14)
+	west, _ := plantTenantInZone(t, ctx, admin, "retread-tz-west", zoneUTCMinus11)
 
 	for _, tenantID := range []uuid.UUID{east, west} {
 		_, _, _ = plantOpenRetreadJob(t, ctx, admin, tenantID, 3)

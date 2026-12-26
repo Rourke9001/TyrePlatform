@@ -51,7 +51,7 @@ func plantOpenTask(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID,
 func TestUnitTasksNameTheResponsibleDriver(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantRigUnits(t, ctx, admin, "unit-tasks")
+	tenantID, horseID, trailerID := plantTenantWithHorseAndTrailer(t, ctx, admin, "unit-tasks")
 	idle := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -105,7 +105,7 @@ func TestUnitTasksNameTheResponsibleDriver(t *testing.T) {
 func TestUnitTaskReadsAreCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "task-reads-gate")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-reads-gate")
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -119,7 +119,7 @@ func TestUnitTaskReadsAreCapabilityGated(t *testing.T) {
 func TestUnitTaskReadsCrossTenantAreEmpty(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantA, horseID, _ := plantRigUnits(t, ctx, admin, "task-reads-a")
+	tenantA, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-reads-a")
 	driverA := plantUser(t, ctx, admin, tenantA, auth.RoleDriver)
 	plantTrip(t, ctx, admin, tenantA, horseID, driverA)
 	plantOpenTask(t, ctx, admin, tenantA, horseID, "2099-01-01T21:59:59Z")
@@ -162,9 +162,7 @@ func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT ((app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'
 		   FROM app.tenant t WHERE t.id = $1`, f.Tenant).Scan(&wantDue))
-	gotDue, err := time.Parse(time.RFC3339, task.DueAt)
-	require.NoError(t, err)
-	require.WithinDuration(t, wantDue, gotDue, 2*time.Second)
+	require.Equal(t, wantDue.UTC().Format(time.RFC3339), task.DueAt)
 
 	rec = post(t, h, "/api/vehicles/"+f.Trailer.String()+"/inspection-tasks", f.Tenant.String(), controller.String(), `{}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -214,7 +212,7 @@ func TestSubmitCompletesTheRigsDueTasks(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &trailerTask))
 
 	now := time.Now()
-	payload := captureBetween(t, ctx, admin, f.Tenant, f.Horse, now.Add(-2*time.Minute), now.Add(time.Second))
+	payload := captureBetween(t, ctx, admin, f.Tenant, f.Horse, now.Add(-2*time.Minute), now)
 	positionID, tyreID := capturePositionAndTyre(t, ctx, admin, f.Trailer)
 	payload["readings"] = append(payload["readings"].([]any), map[string]any{
 		"vehicle_id": f.Trailer.String(), "position_id": positionID.String(), "tyre_id": tyreID,
@@ -236,7 +234,7 @@ func TestSubmitCompletesTheRigsDueTasks(t *testing.T) {
 func TestScheduleTaskWithoutADriverIsEscalated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "task-escalated")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-escalated")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
@@ -281,7 +279,7 @@ func TestScheduleTaskNominatesADriver(t *testing.T) {
 	require.Equal(t, task.ID, mine[0].ID)
 
 	now := time.Now()
-	payload := captureBetween(t, ctx, admin, f.Tenant, idle, now.Add(-2*time.Minute), now.Add(time.Second))
+	payload := captureBetween(t, ctx, admin, f.Tenant, idle, now.Add(-2*time.Minute), now)
 	payload["task_id"] = task.ID
 	raw, err := json.Marshal(payload)
 	require.NoError(t, err)
@@ -294,7 +292,7 @@ func TestScheduleTaskNominatesADriver(t *testing.T) {
 func TestScheduleTaskRefusesANomineeOnACoveredUnit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "task-covered")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-covered")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	other := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -314,7 +312,7 @@ func TestScheduleTaskRefusesANomineeOnACoveredUnit(t *testing.T) {
 func TestScheduleTaskRefusesANomineeWhoCannotCapture(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "task-capturer")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-capturer")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -431,7 +429,7 @@ func TestScheduleInspectionTaskIsDepotScoped(t *testing.T) {
 func TestScheduleTaskShapeAndDate(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "task-shape")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-shape")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	path := "/api/vehicles/" + horseID.String() + "/inspection-tasks"
@@ -471,7 +469,7 @@ func TestScheduleTaskShapeAndDate(t *testing.T) {
 func TestScheduleTaskIsCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, _ := plantRigUnits(t, ctx, admin, "task-gate")
+	tenantID, horseID, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-gate")
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
@@ -484,10 +482,10 @@ func TestScheduleTaskIsCapabilityGated(t *testing.T) {
 func TestScheduleTaskCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantA, horseA, _ := plantRigUnits(t, ctx, admin, "task-xten-a")
+	tenantA, horseA, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-xten-a")
 	driverA := plantUser(t, ctx, admin, tenantA, auth.RoleDriver)
 	controllerA := plantUser(t, ctx, admin, tenantA, auth.RoleController)
-	tenantB, horseB, _ := plantRigUnits(t, ctx, admin, "task-xten-b")
+	tenantB, horseB, _ := plantTenantWithHorseAndTrailer(t, ctx, admin, "task-xten-b")
 	controllerB := plantUser(t, ctx, admin, tenantB, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	body := fmt.Sprintf(`{"nomineeUserId":%q}`, driverA)

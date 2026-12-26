@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -1289,11 +1288,7 @@ func TestWriteAimedAtAnotherTenantIsRefused_VehicleTag(t *testing.T) {
 		return err
 	})
 	require.Error(t, err, "a tag map row aimed at another tenant was accepted")
-
-	var pgErr *pgconn.PgError
-	require.ErrorAs(t, err, &pgErr)
-	require.Equal(t, "42501", pgErr.Code)
-	require.Contains(t, pgErr.Message, `row-level security policy for table "vehicle_tag_map"`)
+	requireRowPolicyRefusal(t, err, "vehicle_tag_map")
 
 	var landed int
 	require.NoError(t, admin.QueryRow(ctx,

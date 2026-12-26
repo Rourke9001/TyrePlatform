@@ -26,14 +26,14 @@ import (
 )
 
 type memStore struct {
-	mu      sync.Mutex
-	blobs   map[string][]byte
-	puts    []string
-	failPut bool
-	panics  bool
-	noSize  bool
-	hold    chan struct{}
-	entered chan struct{}
+	mu            sync.Mutex
+	blobs         map[string][]byte
+	puts          []string
+	failPut       bool
+	panics        bool
+	lengthUnknown bool
+	releasePut    chan struct{}
+	entered       chan struct{}
 }
 
 func newMemStore() *memStore { return &memStore{blobs: map[string][]byte{}} }
@@ -42,9 +42,9 @@ func (m *memStore) Put(ctx context.Context, name string, body []byte) (bool, int
 	if m.entered != nil {
 		m.entered <- struct{}{}
 	}
-	if m.hold != nil {
+	if m.releasePut != nil {
 		select {
-		case <-m.hold:
+		case <-m.releasePut:
 		case <-ctx.Done():
 			return false, 0, ctx.Err()
 		}
@@ -72,7 +72,7 @@ func (m *memStore) Get(_ context.Context, name string) (io.ReadCloser, int64, er
 	if !ok {
 		return nil, 0, fmt.Errorf("photograph %s: %w", name, photostore.ErrNotFound)
 	}
-	if m.noSize {
+	if m.lengthUnknown {
 		return io.NopCloser(bytes.NewReader(b)), -1, nil
 	}
 	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
@@ -229,7 +229,7 @@ func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	other := plantDepotFixture(t, ctx, admin, "photo-starve-submit")
 	controller := plantUser(t, ctx, admin, other.Tenant, auth.RoleController)
 	ms := newMemStore()
-	ms.hold = make(chan struct{})
+	ms.releasePut = make(chan struct{})
 	ms.entered = make(chan struct{}, 3)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 
@@ -258,7 +258,7 @@ func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	sub := submitOnUnitA(t, ctx, admin, h, other, controller, false)
 	require.Equal(t, http.StatusCreated, sub.Code, sub.Body.String())
 
-	close(ms.hold)
+	close(ms.releasePut)
 	for range cells {
 		require.Equal(t, http.StatusCreated, <-results)
 	}
@@ -386,7 +386,7 @@ func TestPhotoUploadWhoseClientLeftLogsNoError(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-left")
 	ms := newMemStore()
-	ms.hold = make(chan struct{})
+	ms.releasePut = make(chan struct{})
 	ms.entered = make(chan struct{}, 1)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 
@@ -456,11 +456,11 @@ func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 	defer httpapi.SetPhotoTxBound(600 * time.Millisecond)()
 	ms := newMemStore()
 	ms.entered = make(chan struct{}, 1)
-	ms.hold = make(chan struct{})
+	ms.releasePut = make(chan struct{})
 	go func() {
 		<-ms.entered
 		time.Sleep(400 * time.Millisecond)
-		close(ms.hold)
+		close(ms.releasePut)
 	}()
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 
@@ -625,7 +625,7 @@ func TestPhotoReadOfAnUnknownLengthSendsNoLength(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
 	id := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(80))
 	ms.mu.Lock()
-	ms.noSize = true
+	ms.lengthUnknown = true
 	ms.mu.Unlock()
 
 	rec := get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String())
@@ -794,7 +794,7 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 	between := sheet(2*time.Hour, false)
 	latest := sheet(time.Hour, true)
 
-	rec := recordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
+	rec := latestRecordOf(t, ctx, admin, f.Tenant, f.TyreA, "FR-EXC-020")
 	require.Equal(t, latest, rec.Inspection)
 	require.NotEqual(t, latest, rec.RaisedInspection)
 	require.NotEqual(t, between, rec.RaisedInspection)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -96,6 +97,23 @@ func plantTenantWithVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, 
 	require.NoError(t, err)
 	return tenantID, fleet
 }
+
+// The audit log's own policy refuses with the same code, so the table is checked too.
+func requireRowPolicyRefusal(t *testing.T, err error, table string) {
+	t.Helper()
+	const insufficientPrivilege = "42501"
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, insufficientPrivilege, pgErr.Code)
+	require.Contains(t, pgErr.Message, `row-level security policy for table "`+table+`"`)
+}
+
+// At any hour one of these zones is on a different date from UTC, so a test of
+// the tenant's day needs both.
+const (
+	zoneUTCPlus14  = "Pacific/Kiritimati"
+	zoneUTCMinus11 = "Pacific/Pago_Pago"
+)
 
 func plantTenantInZone(t *testing.T, ctx context.Context, admin *pgx.Conn, label, tz string) (uuid.UUID, string) {
 	t.Helper()
@@ -843,8 +861,8 @@ func TestMeCarriesTheTenantTimezone(t *testing.T) {
 	east, _ := plantTenant(t, ctx, admin, "tz-east")
 	west, _ := plantTenant(t, ctx, admin, "tz-west")
 	for tenantID, zone := range map[uuid.UUID]string{
-		east: "Pacific/Kiritimati",
-		west: "Pacific/Midway",
+		east: zoneUTCPlus14,
+		west: zoneUTCMinus11,
 	} {
 		_, err := admin.Exec(ctx,
 			`UPDATE app.tenant SET timezone = $2 WHERE id = $1`, tenantID, zone)
@@ -861,8 +879,8 @@ func TestMeCarriesTheTenantTimezone(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		return body.Timezone
 	}
-	require.Equal(t, "Pacific/Kiritimati", zoneSeen(east))
-	require.Equal(t, "Pacific/Midway", zoneSeen(west))
+	require.Equal(t, zoneUTCPlus14, zoneSeen(east))
+	require.Equal(t, zoneUTCMinus11, zoneSeen(west))
 }
 
 func TestMeCarriesTheTenantDisplayCodePolicy(t *testing.T) {

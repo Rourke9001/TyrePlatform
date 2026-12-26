@@ -27,4 +27,6 @@ func SetPhotoTxBound(d time.Duration) (restore func()) {
 const (
 	MaxWriteBytes  = maxWriteBytes
 	MaxSubmitBytes = maxSubmitBytes
+
+	AddressSubmitsPerMinute = addressSubmitsPerMinute
 )

@@ -125,13 +125,18 @@ func TestTheJobsTenantsAreTheActiveOnes(t *testing.T) {
 	require.Equal(t, "42501", pgErr.Code)
 }
 
+// At any hour one of these zones is on a different date from UTC, so a test of
+// the tenant's day needs both.
+const (
+	zoneUTCPlus14  = "Pacific/Kiritimati"
+	zoneUTCMinus11 = "Pacific/Pago_Pago"
+)
+
 func TestDailyIssuesEachTenantsTaskFromItsOwnDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
-	// At any hour one of these zones (UTC-11, UTC+14) is on a different date
-	// from UTC, so both are needed.
-	west := plantFleet(t, ctx, admin, "Pacific/Pago_Pago")
-	east := plantFleet(t, ctx, admin, "Pacific/Kiritimati")
+	west := plantFleet(t, ctx, admin, zoneUTCMinus11)
+	east := plantFleet(t, ctx, admin, zoneUTCPlus14)
 	var buf bytes.Buffer
 	d := Daily{Store: s, Tenants: given(west, east), Steps: DailySteps, Log: logInto(&buf)}
 	require.NoError(t, d.Run(ctx))

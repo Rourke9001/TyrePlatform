@@ -65,7 +65,7 @@ func TestTyreJSONForProjectsMoneyByCapability(t *testing.T) {
 	require.Equal(t, row.depotName, withMoney.DepotName)
 }
 
-func TestReceiveTyresForwardsOnlyWhatItChecked(t *testing.T) {
+func TestReceiveTyresSendsTheTrimmedAndParsedFields(t *testing.T) {
 	const upper, lower = "6BA7B810-9DAD-11D1-80B4-00C04FD430C8", "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
 	for _, tt := range []struct {
 		name string

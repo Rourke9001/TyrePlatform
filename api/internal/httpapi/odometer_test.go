@@ -255,14 +255,12 @@ func TestOdometerReadingIsCapabilityGatedAndScoped(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 }
 
-// At any hour Kiritimati (UTC+14) or Pago Pago (UTC-11) is on a different date
-// from UTC, so both are needed.
 func TestOdometerReadingIsBoundByTheTenantsCalendar(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	ahead, _ := plantTenantInZone(t, ctx, admin, "odo-kiritimati", "Pacific/Kiritimati")
+	ahead, _ := plantTenantInZone(t, ctx, admin, "odo-ahead", zoneUTCPlus14)
 	aheadUser := plantUser(t, ctx, admin, ahead, auth.RoleController)
 	aheadHorse := plantRigUnit(t, ctx, admin, ahead, "HORSE")
 	aheadToday, _ := tenantDay(t, ctx, admin, ahead, 0)
@@ -270,7 +268,7 @@ func TestOdometerReadingIsBoundByTheTenantsCalendar(t *testing.T) {
 		odometerBody(aheadToday, 1000))
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	behind, _ := plantTenantInZone(t, ctx, admin, "odo-pago-pago", "Pacific/Pago_Pago")
+	behind, _ := plantTenantInZone(t, ctx, admin, "odo-behind", zoneUTCMinus11)
 	behindUser := plantUser(t, ctx, admin, behind, auth.RoleController)
 	behindHorse := plantRigUnit(t, ctx, admin, behind, "HORSE")
 	_, behindTodayWords := tenantDay(t, ctx, admin, behind, 0)

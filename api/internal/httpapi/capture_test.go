@@ -50,55 +50,57 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 			}
 			var body map[string]any
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-			raw := rec.Body.String()
-			for _, banned := range []string{"randPerMm", "casingValue", "treadValue", "purchasePrice"} {
-				require.NotContains(t, raw, banned, "a monetary field reached the capture payload")
-			}
-			require.NotEmpty(t, body["positions"], "capture cannot proceed without positions")
 
-			if tt.role == auth.RoleDriver {
-				require.NotNil(t, body["combination"], "a rig's motive unit served no composition")
-			}
-
-			for _, m := range body["combination"].(map[string]any)["members"].([]any) {
-				member := m.(map[string]any)["vehicleId"].(string)
-				rec := get(t, h, "/api/capture/vehicles/"+member, f.Tenant.String(), userID.String())
-				require.Equal(t, http.StatusOK, rec.Code,
-					"a driver could not read a member unit of their own rig: "+member)
-			}
-			require.NotNil(t, body["config"], "capture cannot evaluate warnings without thresholds")
-
-			cfg, ok := body["config"].(map[string]any)
-			require.True(t, ok)
-			require.NotNil(t, cfg["wearRateAlertMultiple"], "FR-INS-035 has no multiple")
-			require.NotNil(t, cfg["removalThresholdMm"], "FR-INS-036 has no threshold")
-			require.NotNil(t, cfg["widthSpreadWarnMm"], "FR-INS-041 has no margin")
-			require.NotNil(t, cfg["odometerMaxDailyKm"], "FR-INS-033 has no ceiling")
-			require.Equal(t, true, cfg["captureSpares"], "TYRE-155: whether spares are captured is tenant configuration")
-
-			var sawRunningTarget bool
-			for _, raw := range body["positions"].([]any) {
-				pos := raw.(map[string]any)
-				_, hasPrev := pos["previousGoverningMm"]
-				require.True(t, hasPrev, "FR-INS-034 has no previous reading to compare against")
-				_, hasFit := pos["fitmentSincePrevious"]
-				require.True(t, hasFit, "FR-INS-034 cannot excuse an increase without fitment state")
-				if pos["isSpare"] == true {
-					require.Nil(t, pos["targetKpa"], "a spare was given a pressure target")
-					require.Nil(t, pos["side"], "a spare was given a side")
-					continue
+			t.Run("no money is served", func(t *testing.T) {
+				for _, banned := range []string{"randPerMm", "casingValue", "treadValue", "purchasePrice"} {
+					require.NotContains(t, rec.Body.String(), banned)
 				}
-				require.Contains(t, []any{"LEFT", "RIGHT"}, pos["side"],
-					"a running position's side was not served")
-				if pos["targetKpa"] != nil {
-					sawRunningTarget = true
-					require.NotNil(t, pos["warnUnderPct"], "FR-INS-037 has no band edge")
-					require.NotNil(t, pos["criticalOverPct"], "FR-INS-031a has no confirmation point")
+			})
+
+			t.Run("every unit of the rig can be read", func(t *testing.T) {
+				rig, ok := body["combination"].(map[string]any)
+				require.True(t, ok, "a rig's motive unit served no composition")
+				for _, m := range rig["members"].([]any) {
+					member := m.(map[string]any)["vehicleId"].(string)
+					rec := get(t, h, "/api/capture/vehicles/"+member, f.Tenant.String(), userID.String())
+					require.Equal(t, http.StatusOK, rec.Code, member)
 				}
-			}
-			require.True(t, sawRunningTarget,
-				"no running position resolved a target. app.target_pressure is seeded by 000013, "+
-					"so this means the resolution join is wrong, not that the tenant has no targets")
+			})
+
+			t.Run("the settings that the warnings need are served", func(t *testing.T) {
+				cfg, ok := body["config"].(map[string]any)
+				require.True(t, ok)
+				require.NotNil(t, cfg["wearRateAlertMultiple"], "FR-INS-035 has no multiple")
+				require.NotNil(t, cfg["removalThresholdMm"], "FR-INS-036 has no threshold")
+				require.NotNil(t, cfg["widthSpreadWarnMm"], "FR-INS-041 has no margin")
+				require.NotNil(t, cfg["odometerMaxDailyKm"], "FR-INS-033 has no ceiling")
+				require.Equal(t, true, cfg["captureSpares"], "whether spares are captured is tenant configuration")
+			})
+
+			t.Run("each position carries what its warnings need", func(t *testing.T) {
+				require.NotEmpty(t, body["positions"], "capture cannot proceed without positions")
+				var sawRunningTarget bool
+				for _, raw := range body["positions"].([]any) {
+					pos := raw.(map[string]any)
+					_, hasPrev := pos["previousGoverningMm"]
+					require.True(t, hasPrev, "FR-INS-034 has no previous reading to compare against")
+					_, hasFit := pos["fitmentSincePrevious"]
+					require.True(t, hasFit, "FR-INS-034 cannot excuse an increase without fitment state")
+					if pos["isSpare"] == true {
+						require.Nil(t, pos["targetKpa"], "a spare was given a pressure target")
+						require.Nil(t, pos["side"], "a spare was given a side")
+						continue
+					}
+					require.Contains(t, []any{"LEFT", "RIGHT"}, pos["side"],
+						"a running position's side was not served")
+					if pos["targetKpa"] != nil {
+						sawRunningTarget = true
+						require.NotNil(t, pos["warnUnderPct"], "FR-INS-037 has no band edge")
+						require.NotNil(t, pos["criticalOverPct"], "FR-INS-031a has no confirmation point")
+					}
+				}
+				require.True(t, sawRunningTarget, "no running position was served a target pressure")
+			})
 		})
 	}
 }
@@ -157,8 +159,8 @@ func TestSubmitReplayContract(t *testing.T) {
 	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	payload := citing(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse),
-		plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue))
+	payload := withTaskID(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse),
+		plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture))
 
 	first := post(t, h, "/api/inspections", f.Tenant.String(), driverID.String(), payload)
 	require.Equal(t, http.StatusCreated, first.Code, first.Body.String())
@@ -182,7 +184,7 @@ func TestSubmitRefusals(t *testing.T) {
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
 	techID := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	require.Equal(t, http.StatusForbidden,
@@ -201,10 +203,10 @@ func TestSubmitRefusals(t *testing.T) {
 
 	require.Equal(t, http.StatusCreated,
 		post(t, h, "/api/inspections", f.Tenant.String(), driverID.String(),
-			citing(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)).Code)
+			withTaskID(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)).Code)
 	require.Equal(t, http.StatusConflict,
 		post(t, h, "/api/inspections", f.Tenant.String(), driverID.String(),
-			citing(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)).Code)
+			withTaskID(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)).Code)
 }
 
 func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
@@ -213,12 +215,12 @@ func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 	f := plantCaptureFixture(t, ctx, admin, "vehicle-id-forms")
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	payload := func(set map[string]string) string {
 		var body map[string]any
-		require.NoError(t, json.Unmarshal([]byte(citing(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)), &body))
+		require.NoError(t, json.Unmarshal([]byte(withTaskID(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)), &body))
 		for key, value := range set {
 			body[key] = value
 		}
@@ -331,11 +333,11 @@ func TestSubmitAuthorizesEveryVehicleInASuperlinkPayload(t *testing.T) {
 	f := plantCaptureFixture(t, ctx, admin, "superlink")
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	var body map[string]any
-	require.NoError(t, json.Unmarshal([]byte(citing(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)), &body))
+	require.NoError(t, json.Unmarshal([]byte(withTaskID(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)), &body))
 
 	trailerPositionID, trailerTyreID := capturePositionAndTyre(t, ctx, admin, f.Trailer)
 	readings, ok := body["readings"].([]any)
@@ -361,11 +363,11 @@ func TestSubmitRefusesReadingAgainstUnauthorizedVehicle(t *testing.T) {
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
 	unrelatedVehicleID, unrelatedPositionID := plantUnrelatedVehicle(t, ctx, admin, f.Tenant)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	var body map[string]any
-	require.NoError(t, json.Unmarshal([]byte(citing(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)), &body))
+	require.NoError(t, json.Unmarshal([]byte(withTaskID(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse), task)), &body))
 	readings, ok := body["readings"].([]any)
 	require.True(t, ok)
 	body["readings"] = append(readings, map[string]any{
@@ -416,7 +418,7 @@ func TestSubmitUnretryableShapesAreClientErrors(t *testing.T) {
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
 	controllerID := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	firstReading := func(body map[string]any) map[string]any {
@@ -542,10 +544,12 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 		return body
 	}
 
-	before := read(t)
-	require.Nil(t, before.LastOdometerKm, "a vehicle with no reading served an odometer value")
-	require.Nil(t, before.LastOdometerAt, "a vehicle with no reading served a reading date")
-	require.Nil(t, before.LastOdometerAgeDays, "a vehicle with no reading served an age")
+	t.Run("a unit with no reading serves none", func(t *testing.T) {
+		before := read(t)
+		require.Nil(t, before.LastOdometerKm)
+		require.Nil(t, before.LastOdometerAt)
+		require.Nil(t, before.LastOdometerAgeDays)
+	})
 
 	for _, r := range []struct {
 		daysAgo int
@@ -562,13 +566,14 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	after := read(t)
-	require.NotNil(t, after.LastOdometerKm, "a planted odometer reading did not reach the capture context")
-	require.NotNil(t, after.LastOdometerAt, "a planted odometer reading served no reading date")
-	require.Equal(t, int64(110000), *after.LastOdometerKm, "the older reading was served as the last one")
-
-	wantDate := time.Now().UTC().AddDate(0, 0, -5).Format("2006-01-02")
-	require.Equal(t, wantDate, after.LastOdometerAt.UTC().Format("2006-01-02"))
+	t.Run("the reading of the latest day is served with its date", func(t *testing.T) {
+		after := read(t)
+		require.NotNil(t, after.LastOdometerKm)
+		require.Equal(t, int64(110000), *after.LastOdometerKm)
+		require.NotNil(t, after.LastOdometerAt)
+		wantDate := time.Now().UTC().AddDate(0, 0, -5).Format("2006-01-02")
+		require.Equal(t, wantDate, after.LastOdometerAt.UTC().Format("2006-01-02"))
+	})
 }
 
 func TestCaptureContextServesTheHigherOfTwoReadingsOnOneDay(t *testing.T) {
@@ -660,14 +665,12 @@ func TestCaptureContextServesTheOdometerBaseFromAnEarlierDay(t *testing.T) {
 	require.Equal(t, 1, *age, "the base's age is counted in this fleet's own calendar")
 }
 
-// At any hour one of these zones (UTC+14, UTC-11) is on a different date from
-// UTC, so both are needed.
 func TestCaptureContextCountsTheOdometerAgeInTheFleetsDays(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	for _, zone := range []string{"Pacific/Kiritimati", "Pacific/Midway"} {
+	for _, zone := range []string{zoneUTCPlus14, zoneUTCMinus11} {
 		t.Run(zone, func(t *testing.T) {
 			f := plantCaptureFixture(t, ctx, admin, "odometer-age")
 			_, err := admin.Exec(ctx, `UPDATE app.tenant SET timezone = $2 WHERE id = $1`, f.Tenant, zone)
@@ -701,8 +704,8 @@ func captureBetween(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID
 	t.Helper()
 	var body map[string]any
 	require.NoError(t, json.Unmarshal([]byte(captureFixture(t, ctx, admin, tenantID, vehicleID)), &body))
-	body["started_at"] = started.UTC().Format(time.RFC3339)
-	body["submitted_at"] = submitted.UTC().Format(time.RFC3339)
+	body["started_at"] = started.UTC().Format(time.RFC3339Nano)
+	body["submitted_at"] = submitted.UTC().Format(time.RFC3339Nano)
 	return body
 }
 
@@ -735,7 +738,7 @@ func TestSubmitAcceptsATripClosedDuringTheCapture(t *testing.T) {
 	f := plantCaptureFixture(t, ctx, admin, "window-closed")
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	plantTripSpan(t, ctx, admin, f.Tenant, f.Horse, driverID, "2 hours", "30 minutes")
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	now := time.Now()
@@ -802,7 +805,7 @@ func TestSubmitAcceptsALongCaptureOnItsLastPart(t *testing.T) {
 		`INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
 		 VALUES ($1, $2, $3, now() - interval '5 hours')`, f.Tenant, f.Horse, driverID)
 	require.NoError(t, err)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	now := time.Now()
@@ -885,7 +888,7 @@ func TestSubmitAcceptsASoloCaptureWithANullCombination(t *testing.T) {
 	f := plantCaptureFixture(t, ctx, admin, "window-solo")
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	now := time.Now()
@@ -897,6 +900,40 @@ func TestSubmitAcceptsASoloCaptureWithANullCombination(t *testing.T) {
 }
 
 func TestSubmitReplayIsAnsweredAfterTheTripEnds(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantCaptureFixture(t, ctx, admin, "window-replay-ended")
+	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	trip := plantTrip(t, ctx, admin, f.Tenant, f.Horse, driverID)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	now := time.Now()
+	body := captureBetween(t, ctx, admin, f.Tenant, f.Horse, now.Add(-2*time.Minute), now)
+	body["task_id"] = task.String()
+	inspectionID := func(rec *httptest.ResponseRecorder) string {
+		var answer struct {
+			InspectionID string `json:"inspectionId"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &answer))
+		return answer.InspectionID
+	}
+	first := postCapture(t, h, f.Tenant, driverID, body)
+	require.Equal(t, http.StatusCreated, first.Code, first.Body.String())
+
+	_, err := admin.Exec(ctx, `UPDATE app.trip SET ended_at = now() WHERE id = $1`, trip)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusForbidden,
+		get(t, h, contextPath(f.Horse, nil), f.Tenant.String(), driverID.String()).Code,
+		"the control: the driver no longer holds the unit")
+
+	replay := postCapture(t, h, f.Tenant, driverID, body)
+	require.Equal(t, http.StatusOK, replay.Code, replay.Body.String())
+	require.NotEmpty(t, inspectionID(first))
+	require.Equal(t, inspectionID(first), inspectionID(replay))
+}
+
+func TestSubmitReplayIsAnsweredWhenTheDriverHeldTheUnitAtNoInstant(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	f := plantCaptureFixture(t, ctx, admin, "window-replay")
@@ -933,12 +970,12 @@ func TestSubmitByAControllerNeedsNoTrip(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-const standingDue = "2099-01-01T21:59:59Z"
+const dueInTheFarFuture = "2099-01-01T21:59:59Z"
 
-func citing(t *testing.T, payload string, task uuid.UUID) string {
+func withTaskID(t *testing.T, submission string, task uuid.UUID) string {
 	t.Helper()
 	var body map[string]any
-	require.NoError(t, json.Unmarshal([]byte(payload), &body))
+	require.NoError(t, json.Unmarshal([]byte(submission), &body))
 	body["task_id"] = task.String()
 	raw, err := json.Marshal(body)
 	require.NoError(t, err)
@@ -969,7 +1006,7 @@ func TestSubmitByAScopedActorMustCiteATaskItCovers(t *testing.T) {
 		}},
 		{"a task it does not cover", auth.RoleDriver, func(t *testing.T, tenantID uuid.UUID, body map[string]any) string {
 			other, _ := plantUnrelatedVehicle(t, ctx, admin, tenantID)
-			body["task_id"] = plantOpenTask(t, ctx, admin, tenantID, other, standingDue).String()
+			body["task_id"] = plantOpenTask(t, ctx, admin, tenantID, other, dueInTheFarFuture).String()
 			var fleet string
 			require.NoError(t, admin.QueryRow(ctx,
 				`SELECT fleet_number FROM app.vehicle WHERE id = $1`, other).Scan(&fleet))
@@ -1008,7 +1045,7 @@ func TestSubmitOnAUnitNeverHeldIsNotVisibleWhateverItsTask(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantCaptureFixture(t, ctx, admin, "cite-never-held")
 	driverID := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, standingDue)
+	task := plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, dueInTheFarFuture)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	now := time.Now()
@@ -1026,47 +1063,53 @@ func TestCaptureContextAdmitsAResumedDraftsWindow(t *testing.T) {
 	controllerID := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	plantTripSpan(t, ctx, admin, f.Tenant, f.Horse, driverID, "2 hours", "10 minutes")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	read := func(unit, actor uuid.UUID, startedAgo *time.Duration) int {
+	read := func(t *testing.T, unit, actor uuid.UUID, startedAgo *time.Duration) int {
 		t.Helper()
-		path := "/api/capture/vehicles/" + unit.String()
+		var startedAt *time.Time
 		if startedAgo != nil {
-			path += "?startedAt=" + url.QueryEscape(time.Now().Add(-*startedAgo).UTC().Format(time.RFC3339))
+			at := time.Now().Add(-*startedAgo)
+			startedAt = &at
 		}
-		return get(t, h, path, f.Tenant.String(), actor.String()).Code
+		return get(t, h, contextPath(unit, startedAt), f.Tenant.String(), actor.String()).Code
 	}
 	twenty, five := 20*time.Minute, 5*time.Minute
 
-	require.Equal(t, http.StatusOK, read(f.Horse, driverID, &twenty), "the draft began while the driver held the horse")
-	require.Equal(t, http.StatusOK, read(f.Trailer, driverID, &twenty), "and the trailer its rig tows")
-	require.Equal(t, http.StatusForbidden, read(f.Horse, driverID, nil), "at now the trip has ended")
-	require.Equal(t, http.StatusForbidden, read(f.Horse, driverID, &five), "a draft begun after the end")
-	rec := get(t, h, "/api/capture/vehicles/"+f.Horse.String()+"?startedAt=yesterday", f.Tenant.String(), driverID.String())
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	ref := decodeRefusal(t, rec.Body.Bytes())
-	require.Equal(t, "invalid_submission", ref.Code)
-	require.Contains(t, ref.Message, "startedAt")
-
-	nominee := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	other := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
-	unrelated, _ := plantUnrelatedVehicle(t, ctx, admin, f.Tenant)
-	var taskID uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
-		 VALUES ($1, $2, now() + interval '1 day', now() - interval '2 hours') RETURNING id`,
-		f.Tenant, unrelated).Scan(&taskID))
-	_, err := admin.Exec(ctx,
-		`INSERT INTO app.inspection_task_nomination (tenant_id, task_id, user_id, nominated_at)
-		 VALUES ($1, $2, $3, now() - interval '1 hour')`, f.Tenant, taskID, nominee)
-	require.NoError(t, err)
-	_, err = admin.Exec(ctx,
-		`INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
-		 VALUES ($1, $2, $3, now() - interval '10 minutes')`, f.Tenant, unrelated, other)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, read(unrelated, nominee, &twenty))
-	require.Equal(t, http.StatusForbidden, read(unrelated, nominee, nil))
-
-	require.Equal(t, http.StatusOK, read(f.Horse, controllerID, nil), "a tenant-wide role reads the register")
-	require.Equal(t, http.StatusOK, read(f.Horse, controllerID, &twenty))
+	t.Run("a draft begun during the trip opens the rig", func(t *testing.T) {
+		require.Equal(t, http.StatusOK, read(t, f.Horse, driverID, &twenty))
+		require.Equal(t, http.StatusOK, read(t, f.Trailer, driverID, &twenty))
+	})
+	t.Run("nothing opens once the trip has ended", func(t *testing.T) {
+		require.Equal(t, http.StatusForbidden, read(t, f.Horse, driverID, nil))
+		require.Equal(t, http.StatusForbidden, read(t, f.Horse, driverID, &five), "a draft begun after the end")
+	})
+	t.Run("a start that is no instant is refused", func(t *testing.T) {
+		rec := get(t, h, "/api/capture/vehicles/"+f.Horse.String()+"?startedAt=yesterday", f.Tenant.String(), driverID.String())
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		ref := decodeRefusal(t, rec.Body.Bytes())
+		require.Equal(t, "invalid_submission", ref.Code)
+		require.Contains(t, ref.Message, "startedAt")
+	})
+	t.Run("a nominee keeps a draft begun before another driver's trip", func(t *testing.T) {
+		nominee := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+		other := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+		unrelated, _ := plantUnrelatedVehicle(t, ctx, admin, f.Tenant)
+		var taskID uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
+			 VALUES ($1, $2, now() + interval '1 day', now() - interval '2 hours') RETURNING id`,
+			f.Tenant, unrelated).Scan(&taskID))
+		plantNomination(t, ctx, admin, f.Tenant, taskID, nominee)
+		_, err := admin.Exec(ctx,
+			`INSERT INTO app.trip (tenant_id, vehicle_id, user_id, started_at)
+			 VALUES ($1, $2, $3, now() - interval '10 minutes')`, f.Tenant, unrelated, other)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, read(t, unrelated, nominee, &twenty))
+		require.Equal(t, http.StatusForbidden, read(t, unrelated, nominee, nil))
+	})
+	t.Run("a controller needs no trip", func(t *testing.T) {
+		require.Equal(t, http.StatusOK, read(t, f.Horse, controllerID, nil))
+		require.Equal(t, http.StatusOK, read(t, f.Horse, controllerID, &twenty))
+	})
 }
 
 func requireDaysDiffer(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, at time.Time) {
@@ -1102,7 +1145,7 @@ func tenantDate(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uui
 func contextPath(vehicleID uuid.UUID, startedAt *time.Time) string {
 	path := "/api/capture/vehicles/" + vehicleID.String()
 	if startedAt != nil {
-		path += "?startedAt=" + url.QueryEscape(startedAt.UTC().Format(time.RFC3339))
+		path += "?startedAt=" + url.QueryEscape(startedAt.UTC().Format(time.RFC3339Nano))
 	}
 	return path
 }
@@ -1127,8 +1170,8 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 	today := &want{lastKm: 103000, lastAgo: 0, lastAge: 0, baseKm: 102500, baseAge: 1}
 
 	for _, zone := range []struct{ name, clock string }{
-		{"Pacific/Kiritimati", "06:00"},
-		{"Pacific/Midway", "20:00"},
+		{zoneUTCPlus14, "06:00"},
+		{zoneUTCMinus11, "20:00"},
 	} {
 		t.Run(zone.name, func(t *testing.T) {
 			f := plantCaptureFixture(t, ctx, admin, "draft-odometer")
@@ -1237,8 +1280,8 @@ func TestCaptureContextServesADraftTheTreadHistoryItStartedOn(t *testing.T) {
 	}
 
 	for _, zone := range []struct{ name, sheet, early, late, later string }{
-		{"Pacific/Kiritimati", "05:00", "02:00", "06:00", "09:00"},
-		{"Pacific/Midway", "15:00", "14:00", "16:00", "20:00"},
+		{zoneUTCPlus14, "05:00", "02:00", "06:00", "09:00"},
+		{zoneUTCMinus11, "15:00", "14:00", "16:00", "20:00"},
 	} {
 		t.Run(zone.name, func(t *testing.T) {
 			f := plantCaptureFixture(t, ctx, admin, "draft-tread")
@@ -1363,7 +1406,7 @@ func TestCaptureContextServesADraftTheRigOpenAtItsStart(t *testing.T) {
 	var first, second, swapID uuid.UUID
 	var ended time.Time
 	require.NoError(t, admin.QueryRow(ctx,
-		`UPDATE app.combination SET effective_to = date_trunc('second', now()) - interval '20 minutes'
+		`UPDATE app.combination SET effective_to = now() - interval '20 minutes'
 		  WHERE motive_vehicle_id = $1 RETURNING id, effective_to`, f.Horse).Scan(&first, &ended))
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)

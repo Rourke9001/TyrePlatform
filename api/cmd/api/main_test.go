@@ -196,7 +196,7 @@ func TestDevResolverRoutesByTheAuthorizationHeader(t *testing.T) {
 		"with the dev switch off only the bearer resolver is wired")
 }
 
-func TestAuthConfigValues(t *testing.T) {
+func TestAuthConfigMapsEachVariableToItsField(t *testing.T) {
 	cfg, wired, err := authConfig(authEnv(nil))
 	require.NoError(t, err)
 	require.True(t, wired)
@@ -208,8 +208,10 @@ func TestAuthConfigValues(t *testing.T) {
 		ClientID:     "0c0ffee0-0000-4000-8000-000000000003",
 		TenantClaim:  "extension_abc_platformTenantId",
 	}, cfg)
+}
 
-	cfg, _, err = authConfig(authEnv(map[string]string{
+func TestAuthConfigLowerCasesUUIDs(t *testing.T) {
+	cfg, _, err := authConfig(authEnv(map[string]string{
 		"AUTH_TENANT_ID": "0C0FFEE0-0000-4000-8000-000000000001",
 		"AUTH_AUDIENCE":  "0C0FFEE0-0000-4000-8000-000000000002",
 		"AUTH_CLIENT_ID": "0C0FFEE0-0000-4000-8000-000000000003",
