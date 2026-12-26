@@ -116,8 +116,8 @@ db-drop: ## Drop the database that PG_DB names, if db-reset made it; never tyre
 	PSQL="$(PSQL_SERVER)" bash scripts/database.sh drop "$(PG_DB)"
 
 .PHONY: db-volume
-db-volume: db-up ## Load the Sandbox Fleet volume tenant; db-reset puts the pinned state back
-	cd db/seeds && $(PYTHON) gen_seed_volume.py
+db-volume: db-up ## Fill Sandbox Fleet to measure speed, or with SIZE=small for the visual check; db-reset puts the pinned state back
+	cd db/seeds && $(PYTHON) gen_seed_volume.py $(SIZE)
 	@set -e; start=$$(date +%s); \
 	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -q < db/seeds/006_seed_volume.sql; \
 	echo "volume loaded in $$(( $$(date +%s) - start ))s; the database is now off the pinned state, make db-reset restores it"

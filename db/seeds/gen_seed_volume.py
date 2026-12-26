@@ -1,5 +1,7 @@
 import datetime as dt
 import random
+import sys
+
 from seed_policy import RETREAD_THRESHOLD_MM, TARGET_KPA
 
 T3 = "33333333-3333-3333-3333-333333333333"
@@ -9,8 +11,8 @@ PEOPLE = [
     ("sbmanager1", "Sandbox Depot Manager", "DEPOT_MANAGER"),
     ("sbtechnician1", "Sandbox Technician", "TECHNICIAN"),
 ]
-RIGS = 20
-FORTNIGHTS = 52
+SMALL = sys.argv[1:] == ["small"]
+RIGS, FORTNIGHTS, LEAST_START_MM = (4, 6, 5) if SMALL else (20, 52, 12)
 END = dt.date(2026, 9, 1)
 NEW_TREAD_MM = 25.0
 KM_PER_FORTNIGHT = 2500
@@ -33,8 +35,12 @@ UNDER_INFLATED_SHARE = 0.04
 rng = random.Random(247)
 
 
+def day(d):
+    return f"(DATE '{d.isoformat()}' + :days)"
+
+
 def ts(d, hh, mm):
-    return f"{d.isoformat()}T{hh:02}:{mm:02}:00Z"
+    return f"(TIMESTAMPTZ '{d.isoformat()}T{hh:02}:{mm:02}:00Z' + :days * interval '24 hours')"
 
 
 def n1(x):
@@ -104,7 +110,7 @@ def new_tyre(unit, code, fitted_on, fitted_hh, fitted_odo, fitted_mm):
         removed=False,
         price=rng.choice(["4319.91", "3899.00", "4650.50"]),
         casing=rng.choice(["1500.00", "1837.50", "2100.00"]),
-        purchased=(fitted_on - dt.timedelta(days=15)).isoformat(),
+        purchased=day(fitted_on - dt.timedelta(days=15)),
     )
     tyres.append(t)
     f = dict(
@@ -126,7 +132,7 @@ def new_tyre(unit, code, fitted_on, fitted_hh, fitted_odo, fitted_mm):
 for ukey, r, seq, fleet, reg, cfg, kind, codes in units:
     for code, cls in codes:
         lo, hi = WEAR[cls]
-        start = float(rng.randint(12, 25))
+        start = float(rng.randint(LEAST_START_MM, 25))
         key, f = new_tyre(ukey, code, FIRST_FIT, 6, odo.get(ukey), start)
         state[(ukey, code)] = dict(
             cls=cls,
@@ -158,7 +164,8 @@ for k, d in enumerate(dates):
                 else:
                     kpa = int(target + rng.gauss(0, 15))
                 rows.append((ukey, code, s["tyre"], kpa, mm))
-                if cls != "SPARE" and gov <= RETREAD_THRESHOLD_MM:
+                worn = cls != "SPARE" and gov <= RETREAD_THRESHOLD_MM
+                if worn and k < FORTNIGHTS - 1:
                     this_odo = odo[horse] if kind == "HORSE" else None
                     s["fit"].update(
                         removed=d, removed_odo=this_odo, removed_mm=float(gov)
@@ -174,6 +181,7 @@ L = [
     "SET search_path = app, public;",
     f"SET app.tenant_id = '{T3}';",
     "BEGIN;",
+    f"SELECT app.tenant_today(timezone) - 1 - DATE '{END}' AS days FROM app.tenant WHERE id = '{T3}' \\gset",
     "",
 ]
 L.append(
@@ -208,7 +216,7 @@ for ukey, r, seq, fleet, reg, cfg, kind, codes in units:
 L.append("")
 for r in range(1, RIGS + 1):
     L.append(
-        f"INSERT INTO app.combination (id,tenant_id,motive_vehicle_id,effective_from) VALUES (md5('sbvol-comb{r}')::uuid,'{T3}',md5('sbvol-h{r}')::uuid,'{ts(FIRST_FIT, 6, 0)}');"
+        f"INSERT INTO app.combination (id,tenant_id,motive_vehicle_id,effective_from) VALUES (md5('sbvol-comb{r}')::uuid,'{T3}',md5('sbvol-h{r}')::uuid,{ts(FIRST_FIT, 6, 0)});"
     )
     for ukey, rr, seq, fleet, reg, cfg, kind, codes in units:
         if rr == r:
@@ -230,7 +238,7 @@ for t in tyres:
         "INSERT INTO app.tyre (id,tenant_id,display_code,size_id,brand_id,pattern_id,status,purchase_date,received_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)"
     )
     L.append(
-        f"  VALUES (md5('{t['key']}')::uuid,'{T3}','{t['key'].upper()}',md5('sbvol-sz1')::uuid,md5('sbvol-br1')::uuid,md5('sbvol-pt1')::uuid,'NEW','{t['purchased']}','{t['purchased']}',{t['price']},'INVOICE',{n1(NEW_TREAD_MM)},app.rand_per_mm({t['price']},{n1(NEW_TREAD_MM)},{n1(RETREAD_THRESHOLD_MM)}),{t['casing']},'{state_}');"
+        f"  VALUES (md5('{t['key']}')::uuid,'{T3}','{t['key'].upper()}',md5('sbvol-sz1')::uuid,md5('sbvol-br1')::uuid,md5('sbvol-pt1')::uuid,'NEW',{t['purchased']},{t['purchased']},{t['price']},'INVOICE',{n1(NEW_TREAD_MM)},app.rand_per_mm({t['price']},{n1(NEW_TREAD_MM)},{n1(RETREAD_THRESHOLD_MM)}),{t['casing']},'{state_}');"
     )
 L.append("")
 for f in fitments:
@@ -241,7 +249,7 @@ for f in fitments:
             "INSERT INTO app.fitment (tenant_id,tyre_id,vehicle_id,position_id,fitted_at,fitted_odometer,fitted_tread_mm)"
         )
         L.append(
-            f"  SELECT '{T3}',md5('{tkey}')::uuid,md5('{f['unit']}')::uuid,p.position_id,'{fitted_at}',{sqlnull(f['fitted_odo'])},{n1(f['fitted_mm'])}"
+            f"  SELECT '{T3}',md5('{tkey}')::uuid,md5('{f['unit']}')::uuid,p.position_id,{fitted_at},{sqlnull(f['fitted_odo'])},{n1(f['fitted_mm'])}"
         )
     else:
         removed_at = ts(f["removed"], 6, 0)
@@ -249,7 +257,7 @@ for f in fitments:
             "INSERT INTO app.fitment (tenant_id,tyre_id,vehicle_id,position_id,fitted_at,fitted_odometer,fitted_tread_mm,removed_at,removed_odometer,removed_tread_mm,removal_reason)"
         )
         L.append(
-            f"  SELECT '{T3}',md5('{tkey}')::uuid,md5('{f['unit']}')::uuid,p.position_id,'{fitted_at}',{sqlnull(f['fitted_odo'])},{n1(f['fitted_mm'])},'{removed_at}',{sqlnull(f['removed_odo'])},{n1(f['removed_mm'])},'worn_to_threshold'"
+            f"  SELECT '{T3}',md5('{tkey}')::uuid,md5('{f['unit']}')::uuid,p.position_id,{fitted_at},{sqlnull(f['fitted_odo'])},{n1(f['fitted_mm'])},{removed_at},{sqlnull(f['removed_odo'])},{n1(f['removed_mm'])},'worn_to_threshold'"
         )
     L.append(
         f"    FROM sbvol_pos p WHERE p.vehicle_id = md5('{f['unit']}')::uuid AND p.code = '{f['code']}';"
@@ -261,7 +269,7 @@ for r, k, d, horse_odo, rows in inspections:
         "INSERT INTO app.inspection (id,tenant_id,vehicle_id,combination_id,user_id,client_uuid,started_at,submitted_at,odometer,device_id,app_version,duration_seconds)"
     )
     L.append(
-        f"  VALUES (md5('{ikey}')::uuid,'{T3}',md5('sbvol-h{r}')::uuid,md5('sbvol-comb{r}')::uuid,{DRIVER},md5('sbvol-cli{r}-{k}')::uuid,'{ts(d, 5, 38)}','{ts(d, 5, 45)}',{horse_odo},'seed-volume','0.0.0-volume',420);"
+        f"  VALUES (md5('{ikey}')::uuid,'{T3}',md5('sbvol-h{r}')::uuid,md5('sbvol-comb{r}')::uuid,{DRIVER},md5('sbvol-cli{r}-{k}')::uuid,{ts(d, 5, 38)},{ts(d, 5, 45)},{horse_odo},'seed-volume','0.0.0-volume',420);"
     )
     vals = []
     for seq_i, (ukey, code, tyre, kpa, mm) in enumerate(rows):
@@ -293,6 +301,17 @@ for r, k, d, horse_odo, rows in inspections:
     )
     L.append("  " + ",\n  ".join(mvals) + ";")
 L.append("")
+if SMALL:
+    L.append(
+        "SELECT set_config('app.actor_id', md5('sbcontroller1')::uuid::text, true);"
+    )
+    L.append(
+        f"SELECT app.create_inspection_task(md5('sbvol-h1')::uuid, p_nominee => {DRIVER});"
+    )
+    L.append(
+        f"SELECT app.receive_tyres(jsonb_build_object('quantity',4,'size_id',md5('sbvol-sz1')::uuid,'pattern_id',md5('sbvol-pt1')::uuid,'depot_id',{DEPOT},'new_tread_mm',{n1(NEW_TREAD_MM)}));"
+    )
+    L.append("SELECT app.evaluate_exceptions();")
 L.append("COMMIT;")
 open("006_seed_volume.sql", "w", encoding="utf-8", newline="\n").write(
     "\n".join(L) + "\n"
