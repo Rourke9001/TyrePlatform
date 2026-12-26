@@ -13,6 +13,12 @@
   order: 1;
 }
 
+.tr-driver__bar > .auth-signout > .auth-goto,
+.tr-shell__top > .auth-signout > .auth-goto {
+  order: 1;
+  margin-left: auto;
+}
+
 .tr-shell__top > .auth-signout > .auth-note {
   text-align: end;
 }

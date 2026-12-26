@@ -99,16 +99,6 @@ export function OutboxIndicator() {
               {photos.waiting} photo{photos.waiting === 1 ? "" : "s"} waiting to send
             </span>
           )}
-          {blocked.length > 0 && (
-            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
-              {blocked.length} inspection{blocked.length === 1 ? " needs" : "s need"} the office
-            </span>
-          )}
-          {photos.failed.length > 0 && (
-            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
-              {photos.failed.length} photo{photos.failed.length === 1 ? "" : "s"} could not be sent
-            </span>
-          )}
           {waiting.some(onClock) && (
             <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
               {staleClock && "Waiting over two days. "}
@@ -134,6 +124,16 @@ export function OutboxIndicator() {
               Waiting over two days. {cause}
             </span>
           ))}
+          {blocked.length > 0 && (
+            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              {blocked.length} inspection{blocked.length === 1 ? " needs" : "s need"} the office
+            </span>
+          )}
+          {photos.failed.length > 0 && (
+            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              {photos.failed.length} photo{photos.failed.length === 1 ? "" : "s"} could not be sent
+            </span>
+          )}
         </div>
         {blocked.map((e) => (
           <div key={e.clientUuid} className="cap-outbox-line cap-outbox-line--stop">

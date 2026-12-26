@@ -108,8 +108,9 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
       {held?.draft && mayCarry(held.draft, stampSubject()) && (
         <Button
           to={resumeCapturePath(held.draft)}
-          variant="ghost"
+          variant="secondary"
           size="glove"
+          className="auth-goto"
           onClick={() => setHeld(null)}
         >
           Go to it

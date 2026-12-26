@@ -463,6 +463,19 @@ describe("the sign-in line", () => {
     expect(status).toHaveTextContent("1 photo could not be sent");
   });
 
+  it("says last what only the driver can clear, next to the buttons that clear it", async () => {
+    await outbox().bulkPut([
+      heldInspection("u1", { lastCode: "TY021" }),
+      heldInspection("u2", { state: "failed", lastStatus: 422 }),
+    ]);
+    await photos().put(heldPhoto({ state: "failed" }));
+    render(<OutboxIndicator />);
+    await screen.findByText("1 photo could not be sent");
+    expect(screen.getByRole("status").textContent).toMatch(
+      /clock is ahead.*1 inspection needs the office1 photo could not be sent$/,
+    );
+  });
+
   it("asks this driver to sign in to send a photograph a 401 is holding", async () => {
     await photos().put(heldPhoto({ state: "queued", lastStatus: 401 }));
     render(<OutboxIndicator />);
