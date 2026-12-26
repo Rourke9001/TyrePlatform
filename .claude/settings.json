@@ -77,6 +77,12 @@
             "if": "Bash(gh *)",
             "onFailure": "block",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/gh-token-required.sh"
+          },
+          {
+            "type": "command",
+            "if": "Bash(gh *)",
+            "onFailure": "block",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/visual-gate.sh"
           }
         ]
       },

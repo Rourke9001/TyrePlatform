@@ -12,17 +12,12 @@ while IFS= read -r path; do
     echo "FAIL: $path is mode ${mode:-untracked} in git, not 100755"; fails=$((fails + 1)); fi
 done < <(jq -r ".hooks[][].hooks[].command" "$root/.claude/settings.json" | tr -d "\r" | sed -E "s#^\"[$]CLAUDE_PROJECT_DIR\"/##"; echo .githooks/pre-push)
 
-reg=$(jq -c '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]
-  | select(.command | endswith("/.claude/hooks/gh-token-required.sh"))]' "$root/.claude/settings.json" | tr -d '\r')
-reg_n=$(printf '%s' "$reg" | jq 'length' | tr -d '\r')
-reg_type=$(printf '%s' "$reg" | jq -r '.[0].type // empty' | tr -d '\r')
-reg_if=$(printf '%s' "$reg" | jq -r '.[0].if // empty' | tr -d '\r')
-reg_fail=$(printf '%s' "$reg" | jq -r '.[0].onFailure // empty' | tr -d '\r')
-if [ "$reg_n" = 1 ] && [ "$reg_type" = command ] && [ "$reg_if" = 'Bash(gh *)' ] && [ "$reg_fail" = block ]; then
-  echo "PASS: gh-token-required.sh is registered for Bash with if and onFailure"
-else
-  echo "FAIL: gh-token-required.sh registration is '$reg'"; fails=$((fails + 1))
-fi
+for hook in gh-token-required visual-gate; do
+  reg=$(jq -r --arg end "hooks/$hook.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]
+    | select(.command | endswith($end)) | "\(.type) \(.if) \(.onFailure)"' "$root/.claude/settings.json" | tr -d '\r')
+  if [ "$reg" = 'command Bash(gh *) block' ]; then echo "PASS: $hook.sh is registered for gh calls, and refuses when it fails"; else
+    echo "FAIL: $hook.sh registration is '$reg'"; fails=$((fails + 1)); fi
+done
 
 servers=$(git -C "$root" grep -hoE 'mcp__(claude_ai_)?Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u | xargs)
 if [ "$servers" = "mcp__Atlassian__ mcp__claude_ai_Atlassian__" ]; then echo "PASS: .claude names the desktop and the cloud connector, and no other"; else
@@ -39,7 +34,7 @@ for rule in mcp__claude_ai_Atlassian 'mcp__*' "${prefix}executeWrite" "${prefix}
   if [ "$(mcp_allowed "$work/settings.json")" != "$want_allowed" ]; then echo "PASS: the list catches an added $rule"; else
     echo "FAIL: the list misses an added $rule"; fails=$((fails + 1)); fi
 done
-for agent in plan-red-team verifier; do
+for agent in plan-red-team verifier visual-checker; do
   tools_line=$(grep -m1 '^tools: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
   lacking=$fails
   for server in mcp__claude_ai_Atlassian__ mcp__Atlassian__; do
@@ -114,6 +109,42 @@ token_case "T11 gh hook refuses a loop that calls gh" 2
 if env -u GH_TOKEN -u CLAUDE_CODE_REMOTE bash "$root/.claude/hooks/gh-token-required.sh" <<<'not json' >/dev/null 2>&1; then
   echo "FAIL: T12 gh hook passes a call it cannot read"; fails=$((fails + 1)); else echo "PASS: T12 gh hook refuses a call it cannot read"; fi
 
+mkdir -p "$work/gate/repo/scripts" "$work/gate/bin"
+git init -q "$work/gate/repo"
+git -C "$work/gate/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m a
+gate_head=$(git -C "$work/gate/repo" rev-parse HEAD)
+printf '#!/usr/bin/env bash\necho "$*" >"%s/judged"\nexit "$GATE_RC"\n' "$work/gate" >"$work/gate/repo/scripts/visual-check.sh"
+printf '#!/usr/bin/env bash\n[ "$*" = "pr view $PR --json headRefOid --jq .headRefOid" ] && printf "%%s\\n" "$PR_HEAD"\n' >"$work/gate/bin/gh"
+chmod +x "$work/gate/bin/gh"
+gate_case() {
+  local label=$1 want=$2 want_judged=$3 cmd=$4 rc judged=""
+  shift 4
+  rm -f "$work/gate/judged"
+  jq -n --arg c "$cmd" --arg d "$work/gate/repo" '{cwd:$d,tool_name:"Bash",tool_input:{command:$c}}' \
+    | env PATH="$work/gate/bin:$PATH" CLAUDE_PROJECT_DIR="$work/gate/repo" GATE_RC=1 PR=12 PR_HEAD="$gate_head" "$@" \
+      bash "$root/.claude/hooks/visual-gate.sh" >/dev/null 2>"$work/gate/err"
+  rc=$?
+  [ ! -f "$work/gate/judged" ] || judged=$(cat "$work/gate/judged")
+  if [ "$rc" -eq "$want" ] && [ "$judged" = "$want_judged" ]; then echo "PASS: visual hook: $label"; else
+    echo "FAIL: visual hook: $label: exit $rc, wanted $want; judged '$judged', wanted '$want_judged'; $(cat "$work/gate/err")"; fails=$((fails + 1)); fi
+}
+for cmd in 'gh pr ready 12' 'git push && gh pr ready 12 -R o/r' 'gh -R o/r pr ready 12' 'gh pr ready https://github.com/o/r/pull/12'; do
+  gate_case "refuses, on the pull request's own commit: $cmd" 2 "gate  $gate_head" "$cmd"
+done
+for cmd in 'gh pr create --title x' $'gh pr create \\\n --title x' 'gh api repos/o/r/pulls -f title=x' 'gh api -X POST repos/o/r/pulls --input f.json' \
+  $'gh api repos/o/r/pulls \\\n -f title=x' 'gh api graphql -f query="mutation { markPullRequestReadyForReview }"'; do
+  gate_case "refuses, on the branch: ${cmd//$'\n'/ }" 2 "gate  HEAD" "$cmd"
+done
+gate_case "allows a pull request that passes" 0 "gate  $gate_head" 'gh pr ready 12' GATE_RC=0
+gate_case "refuses when the pull request cannot be read" 2 "" 'gh pr ready 12' PR=13
+gate_case "refuses a commit that is not here" 2 "" 'gh pr ready 12' PR_HEAD=0123456789012345678901234567890123456789
+for cmd in 'gh pr ready 12 --undo' 'gh pr create --draft --title x' $'gh pr create \\\n --draft' 'gh pr view 12' 'gh api repos/o/r/pulls' \
+  'gh api "repos/o/r/pulls?state=open"' 'gh api repos/o/r/pulls/12 -X PATCH -f body=x' 'gh api repos/o/r/pulls/12/comments -f body=x'; do
+  gate_case "leaves alone: ${cmd//$'\n'/ }" 0 "" "$cmd"
+done
+if CLAUDE_PROJECT_DIR="$work/gate/repo" bash "$root/.claude/hooks/visual-gate.sh" <<<'not json' >/dev/null 2>&1; then
+  echo "FAIL: visual hook passes a call it cannot read"; fails=$((fails + 1)); else echo "PASS: visual hook refuses a call it cannot read"; fi
+
 pipe_case() {
   local label=$1 want=$2 cmd=$3 rc json
   json=$(jq -Rs '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:.}}' <<<"$cmd")
@@ -129,7 +160,7 @@ long=$(printf 'a line of a long file\n%.0s' $(seq 2000))
 for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make db-test | tail -5' \
   'make web-test | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
   'npx vitest run src/a.test.ts | tail' 'cd web && npx tsc --noEmit 2>&1 | head' 'npm run build | tail' \
-  'make web-production | tail' 'make web-bundle | tail' 'make deps-age | tail' 'npm run e2e | tail' \
+  'make web-production | tail' 'make visual-gate | tail' 'make web-bundle | tail' 'make deps-age | tail' 'npm run e2e | tail' \
   'npm run e2e:production | tail' 'npm run bundle:check | tail' 'npm run lint:css | tail' 'npm run format:check | tail' \
   'go test ./... | tail' 'gh pr checks 58 --watch --fail-fast | tail -20' 'gh run watch 1 | tail' 'gh run view 1 | grep ok' \
   'make check | grep make -n' "make lint 2>&1 | grep -E 'make .*Error' -n" 'gh pr checks 5 | jq --json x' \

@@ -4,9 +4,9 @@
 
 | Size | When | Steps |
 | --- | --- | --- |
-| **Small** | One clear fault or change, already decided. No new route or screen | Fix, test, review |
-| **Medium** | A ticket or an approved design already decides what the user gets | Short plan, build, review |
-| **Large** | Anything else | Spec, plan, red team, build, review |
+| **Small** | One clear fault or change, already decided. No new route or screen | Fix, test, look, review |
+| **Medium** | A ticket or an approved design already decides what the user gets | Short plan, build, look, review |
+| **Large** | Anything else | Spec, plan, red team, build, look, review |
 
 It is always large if it has a migration, or changes tenant isolation, money, records that
 never change, sign-in, the phone's outbox, or a gate that holds a merge, a push or a
@@ -54,6 +54,12 @@ at most.
 whole diff once against the spec. Then open a draft pull request. CI on the last commit
 pushed is the gate, and the pull request leaves draft only when that is green.
 
+**Look.** When `make visual-needed` says that the change can alter what somebody sees, a fresh
+`visual-checker` uses the running app in a real browser, before the code review. The script decides,
+never the author. The look's findings are raw findings of that review, and it looks again
+after a fix that changes a screen. `make visual-gate` refuses a hand-over with no report, or with one
+older than the last screen change.
+
 **Review.** Nothing that wrote the code reviews it. The reviewer reads the ticket, the spec
 and the Decisions in the pull request first. Documents need no review, except a
 runbook, whose commands are checked against what they run. A change to instructions
@@ -90,7 +96,9 @@ settled, unless you can show a result it did not foresee.
 | **Important** | A user or operator meets wrong behaviour in normal use |
 | **Minor** | Wrong only at an edge that fails safe |
 
-If you cannot choose between Minor and Important, it is Important.
+If you cannot choose between Minor and Important, it is Important. On a screen, words or a control
+that somebody needs and that are cut off, covered or unreadable are Important, and a difference from
+the approved design is a `spec` finding.
 
 Look for the same fault everywhere in the code the branch touches, and fix every place
 in one commit. If older code has it too, list the places on one line under Bugs left open,

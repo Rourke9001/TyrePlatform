@@ -80,6 +80,7 @@ without waiting, unless that message asked something.
 | Planner | general-purpose | opus, xhigh | `plan.md` | `STATUS:` |
 | Red team | `plan-red-team` | from its file | `red-team-<n>.md` | `VERDICT:` |
 | Implementer | general-purpose | see Build, high | `build.md` | `STATUS:` |
+| Visual checker | `visual-checker` | from its file | `visual-<id>.md` | `VISUAL:` |
 | Auditors | `rls-auditor`, `append-only-auditor`, `valuation-verifier` | from their files | `auditor-<id>-<agent>.md` | none |
 | Verifier | `verifier` | opus, high | `review-<id>.md` | `VERDICT:` |
 | Fixer | `fixer` | opus, high | `fixer-<id>.md` | `STATUS:` |
@@ -169,7 +170,7 @@ ask the owner before you write one, and have it there from the first push: CI re
 
 Push, then:
 `gh pr create --draft --base develop --head <branch> --title "<type>(<scope>): <keys> <summary>" --body-file <run>/pr-body.md`.
-Record the number at once. Start the first review now, while CI runs.
+Record the number at once. Go on to the visual check now, while CI runs.
 
 **CI on the last commit pushed is your gate.** Do not repeat it locally. Find its run, watch it in
 the background, then read the result:
@@ -189,6 +190,13 @@ gh api repos/Rourke9001/TyrePlatform/actions/runs/<id> --jq '.status, .conclusio
   next fix round, by the rules for red CI in `docs/how-work-runs.md`.
 - **The same job fails again after its fix:** stop.
 
+## Visual check
+
+Run `make visual-needed`. Its last line decides, never you or an agent. If it says `not needed`,
+record that and go on. Otherwise start a fresh `visual-checker` with the tickets, the spec, the
+approved design, `<run>`, the `<id>` of the review that follows and the merge base. Every finding in
+its report is a raw finding of that review.
+
 ## Review
 
 `docs/how-work-runs.md` says when a change to documents or instructions needs less than this.
@@ -207,7 +215,7 @@ anything else. A fix round has the ID of the review that follows it. `<from>` is
    review 0, a change to words alone does not count.
 3. Start a fresh verifier. Give it the range, the merge base, the spec or tickets, any dropped
    key, the owner's answers, every earlier review and fixer report of this job, and every raw
-   source: `code-review-<id>.md`, the auditors' reports and `sent-up.md`.
+   source: `code-review-<id>.md`, `visual-<id>.md`, the auditors' reports and `sent-up.md`.
 4. Read its report. Every raw item must be there, kept with a class and severity or dropped with
    a reason. Send it back once if one is missing.
 5. Record the review, then act on each finding as `docs/how-work-runs.md` says for its class.
@@ -229,7 +237,8 @@ its last pass are in `docs/how-work-runs.md`.
 3. Read its report. A finding it could not make happen goes back to the verifier that kept it,
    which decides. A CI failure has no verifier: if the fixer cannot find its cause, stop. A fix
    that needs a decision is a question to you.
-4. Push. If the round changed more than words, review its commits.
+4. Push. Run `make visual-needed FROM=<round's from>`, and look again if it says so, after the last
+   pass too. If the round changed more than words, or the look found something, review its commits.
 
 At the stop after round 2, offer one more round for the smallest fix, a new design that goes back
 to the spec, or ending the job.
@@ -240,14 +249,17 @@ to fix a finding that blocks or red CI.
 
 ## Hand over
 
-1. The spec is deleted, as `docs/how-work-runs.md` says. CI is green on the full SHA of the
-   last commit pushed, and `gh pr checks <n>` shows every row finished.
+1. The spec is deleted, as `docs/how-work-runs.md` says. `make visual-gate RUN=<run>` passes. CI is
+   green on the full SHA of the last commit pushed, and `gh pr checks <n>` shows every row finished.
 2. The body accounts for every commit in `git log --oneline origin/develop..HEAD`. Update it
    with `gh pr edit <n> --body-file <run>/pr-body.md`.
 3. `gh pr ready <n>`. Move the tickets to In Review and comment the link on each. If `PG_DB` is
    set, run `make db-drop`, which drops only a database that `make db-reset` made. Record
    `handed over`.
-4. Tell the owner, for a reader who has not seen the run: what changed, what you decided, any bug
+4. If the job had a look, run `make visual-page RUN=<run> ID=<id>` for the last one, and publish the
+   folder it prints as a private page with the `claude-artifacts` tools. Its link goes to the
+   owner only.
+5. Tell the owner, for a reader who has not seen the run: what changed, what you decided, any bug
    left open, each key dropped and why, each step owed after the merge, or none, and that the
    review is done. The owner merges, and close-out starts by itself.
 
@@ -312,7 +324,7 @@ and effort in the table, and never run `az` or `terraform`.
 - Keys: <every key launched, in order>
 - Dropped: <key>: <why>
 - Size: <key>: <Small | Medium | Large>, because <reason>
-- Last finished stage: triage | spec | plan | red team | build | pushed | review <id> | fix <id> | loop done | handed over | ended
+- Last finished stage: triage | spec | plan | red team | build | pushed | visual <id> | review <id> | fix <id> | loop done | handed over | ended
 - Now: one entry for each thing running or waited for
   - <what>; agent <ID>; from <HEAD>; since <UTC time>
 - Branch: <name>
@@ -322,6 +334,7 @@ and effort in the table, and never run `az` or `terraform`.
 - Red team <n>: <verdict>; Critical <n>, Important <n>, Minor <n>; settled <how>
 - PR: #<n>
 - CI: <full sha>: run <id>, attempt <n>, <conclusion>
+- Visual <id>: <not needed | findings <n>, looked at <sha>>; <report>
 - Review <id>: <from>..<to>; <verdict>; to fix: <finding IDs>; <report>
 - Fix <id>: from <sha> to <sha>; fixed <finding IDs>; not fixed <ID>: <why>; <report>
 - Bugs left open: <ID>, <file:line>, <what is wrong>
