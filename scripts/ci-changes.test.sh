@@ -40,7 +40,7 @@ $err" != *"$frag"* ]]; then
 repo="$work/repo"
 git init -q -b main "$repo"
 cd "$repo" || exit 1
-mkdir -p docs/adr docs/superpowers/specs web/src api db .claude
+mkdir -p docs/adr docs/superpowers/specs web/src api db/routines .claude
 for f in README.md CLAUDE.md docs/adr/0001.md docs/superpowers/specs/panels.ts \
   web/CLAUDE.md web/src/a.ts api/main.go api/CLAUDE.md db/CLAUDE.md .claude/x.md; do
   echo one >"$f"
@@ -66,6 +66,8 @@ head=$(change api/CLAUDE.md db/CLAUDE.md .claude/x.md CLAUDE.md)
 run_case "instructions outside web/ are documents" 0 true "" bash "$script" docs-only develop "$base" "$head"
 head=$(change web/CLAUDE.md)
 run_case "nothing in web/ is a document, Markdown included" 0 false "" bash "$script" docs-only develop "$base" "$head"
+head=$(change db/routines/README.md)
+run_case "nothing in db/routines/ is a document, as the check there refuses it" 0 false "" bash "$script" docs-only develop "$base" "$head"
 head=$(change docs/adr/0001.md api/main.go)
 run_case "one code file among documents runs everything" 0 false "" bash "$script" docs-only develop "$base" "$head"
 head=$(change web/src/a.ts)

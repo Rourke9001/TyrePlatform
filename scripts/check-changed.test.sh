@@ -31,7 +31,8 @@ fi
 echo "$1 ends" | tee -a "$STUB_DIR/spans"
 if [ "${STUB_FAIL:-}" = "$1" ]; then
   if [ "$1" = tools-test ]; then
-    printf 'make[1]: *** [Makefile:1: %s] Error 1\n' hooks-test ci-changes-test
+    printf 'make[1]: *** [Makefile:1: %s\n' 'hooks-test] Error 1' 'ci-changes-test] Killed'
+    echo "make[1]: *** No rule to make target 'gone-test', needed by 'all'."
   fi
   echo "make: *** [Makefile:2: $1] Error 2"
   exit 2
@@ -67,8 +68,8 @@ done
 repo="$work/repo"
 git init -q -b develop "$repo"
 cd "$repo" || exit 1
-mkdir -p docs db api web .claude scripts infra .github
-for f in docs/a.md README.md db/a.sql api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/routines.mjs scripts/database.sh scripts/role-lock.sh scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
+mkdir -p docs db/routines api web .claude scripts infra .github
+for f in docs/a.md README.md db/a.sql db/routines/README.md api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/routines.mjs scripts/database.sh scripts/role-lock.sh scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
   echo one >"$f"
 done
 git add -A && git commit -q -m base
@@ -127,6 +128,13 @@ api-test"
 
 echo two >>db/a.sql
 check "db/ runs the database suites, the Go tests and the tools tests" 0 "$lint
+db-reset
+$db
+api-test
+tools-test"
+
+echo two >>db/routines/README.md
+check "a document in db/routines/ runs the database suites, as the check there refuses it" 0 "$lint
 db-reset
 $db
 api-test
@@ -237,7 +245,7 @@ for t in web-production db-test-privileged api-test web-test tools-test; do
 DID NOT RUN: db-routines-check
 DID NOT RUN: db-provision-test
 DID NOT RUN: api-test" ;;
-    tools-test) reports "a failing $t is named, with the suites that failed in it" "FAILED: $t, in hooks-test ci-changes-test" ;;
+    tools-test) reports "a failing $t is named, with the suites that failed in it" "FAILED: $t, in hooks-test ci-changes-test gone-test" ;;
     *) reports "a failing $t is named" "FAILED: $t" ;;
   esac
 done

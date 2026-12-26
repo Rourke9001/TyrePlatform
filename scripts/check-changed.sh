@@ -26,6 +26,7 @@ while IFS= read -r file; do
     scripts/database.sh | scripts/role-lock.sh) db=1 api=1 tools=1 ;;
     scripts/write-web-config.mjs | scripts/read-env.mjs) web=1 tools=1 ;;
     .claude/* | .githooks/* | .github/* | infra/* | scripts/* | Makefile) tools=1 ;;
+    db/routines/*) db=1 api=1 tools=1 ;;
     docs/* | *.md) ;;
     db/*) db=1 api=1 tools=1 ;;
     api/go.mod) api=1 tools=1 ;;
@@ -139,7 +140,8 @@ done
 while [ "${#logs[@]}" -gt 0 ]; do finish_one; done
 
 failed_steps() {
-  sed -nE 's/^make.*\*\*\* \[.*: ([a-z-]+)\] Error [0-9]+\r?$/\1/p' "$2" | grep -vxF -- "$1" | paste -sd' ' - || true
+  sed -nE -e 's/^make.*\*\*\* \[.*: ([a-z0-9_-]+)\] .*/\1/p' \
+    -e "s/^make.*\*\*\* No rule to make target '([^']+)'.*/\1/p" "$2" | grep -vxF -- "$1" | paste -sd' ' - || true
 }
 
 echo
