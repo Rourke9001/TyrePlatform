@@ -3126,6 +3126,32 @@ describe("an inspection sent or discarded in another window (TYRE-543)", () => {
     await expectOnlyV9(other);
   }, 15000);
 
+  it("says so before the driver goes on to the trailer that is still due", async () => {
+    const user = newUser();
+    const client = testQueryClient();
+    stubApi(201, [rigMotive, trailer], null, [k1, k3]);
+    renderRouted("/capture/v1?taskId=k3", client);
+    await startButton();
+    await user.click(screen.getByRole("checkbox", { name: /BAC711TR/ }));
+    await user.click(await startButton());
+    await walkAround();
+    await capturePosition(user);
+
+    await clearDraft();
+    const alone: CaptureContext = { ...trailer, combination: null };
+    stubApi(201, [rigMotive, alone], null, [{ ...k3, captureVehicleId: "v2" }]);
+    await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.type(await screen.findByLabelText(/comment/i), "x");
+
+    expect(await screen.findByRole("link", { name: "My inspections" })).toHaveAttribute(
+      "href",
+      "/my",
+    );
+    expect(screen.getByText(ENDED)).toBeInTheDocument();
+    expect(screen.queryByText(/^REPLACE/)).toBeNull();
+  }, 15000);
+
   it("saves no comment into it", async () => {
     const user = newUser();
     stubApi(201, [twoPositions]);

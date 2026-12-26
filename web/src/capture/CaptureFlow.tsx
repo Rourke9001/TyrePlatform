@@ -437,7 +437,11 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     );
   } else if (screen === "start" && draft === null && gate.kind === "loading") {
     body = <p className="cap-wait">Loading…</p>;
-  } else if (screen === "start" && draft === null && gate.kind === "nothing-due") {
+  } else if (
+    screen === "start" &&
+    draft === null &&
+    (gate.kind === "nothing-due" || (gate.kind === "forward" && lifecycle.endedElsewhere))
+  ) {
     body = (
       <section className="cap-screen">
         <p role="status" className="cap-alert cap-alert--caution">
