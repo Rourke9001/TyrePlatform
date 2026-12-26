@@ -24,17 +24,22 @@ END $$;
 \echo '== 1. Fail closed: no tenant context means no rows (FR-TEN-004)'
 RESET app.tenant_id;
 DO $$
-DECLARE n int;
+DECLARE rel text; n int; read_in int := 0;
 BEGIN
-  SELECT count(*) INTO n FROM app.vehicle;
-  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: % vehicles visible with no tenant context', n; END IF;
-  SELECT count(*) INTO n FROM app.reading;
-  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: % readings visible with no tenant context', n; END IF;
-  SELECT count(*) INTO n FROM app.tyre;
-  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: % tyres visible with no tenant context', n; END IF;
-  SELECT count(*) INTO n FROM app.user_depot;
-  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: % depot scopings visible with no tenant context', n; END IF;
-  RAISE NOTICE 'PASS  unset tenant context sees nothing';
+  FOR rel IN
+    SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE c.relnamespace = 'app'::regnamespace AND c.relkind IN ('r', 'p', 'v')
+       AND a.attname = 'tenant_id' AND NOT a.attisdropped
+     ORDER BY c.relname
+  LOOP
+    EXECUTE format('SELECT count(*) FROM app.%I', rel) INTO n;
+    IF n <> 0 THEN RAISE EXCEPTION 'FAIL: % rows of app.% visible with no tenant context', n, rel; END IF;
+    read_in := read_in + 1;
+  END LOOP;
+  IF read_in = 0 THEN RAISE EXCEPTION 'FAIL: the sweep found no table or view to read'; END IF;
+  SELECT count(*) INTO n FROM app.tenant;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL: % tenants visible with no tenant context', n; END IF;
+  RAISE NOTICE 'PASS  unset tenant context sees nothing in % tables and views', read_in;
 END $$;
 
 \echo '== 2. Cross-tenant isolation (FR-TEN-003, NFR-SEC-004)'
@@ -312,7 +317,7 @@ BEGIN
     FOR v IN SELECT c.relname FROM pg_class c JOIN pg_namespace ns ON ns.oid=c.relnamespace
               WHERE ns.nspname='app' AND c.relkind='v'
     LOOP
-      EXECUTE format('SELECT count(*) FROM app.%I WHERE tenant_id <> %L', v, fleet) INTO n;
+      EXECUTE format('SELECT count(*) FROM app.%I WHERE tenant_id IS DISTINCT FROM %L', v, fleet) INTO n;
       IF n <> 0 THEN RAISE EXCEPTION 'FAIL: view app.% leaked % foreign rows to fleet %', v, n, fleet; END IF;
     END LOOP;
   END LOOP;

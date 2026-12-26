@@ -726,7 +726,8 @@ AS $function$
          AND (NOT p_own_depots OR t.depot_id IN (SELECT a.depot_id FROM app.v_actor_depot a))
        GROUP BY GROUPING SETS ((t.fleet_number), (t.depot_name), (t.size_name), (t.brand_name), (t.pattern_name),
                                (v.operating_group_id, g.name), ()),
-                ROLLUP(t.state)) e
+                ROLLUP(t.state)
+      HAVING app.current_tenant_id() IS NOT NULL) e
    WHERE p_level IS NULL OR e.level = p_level
 $function$;
 
