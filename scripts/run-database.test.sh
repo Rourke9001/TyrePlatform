@@ -103,11 +103,16 @@ sql -c "CREATE DATABASE by_hand" >/dev/null
 refused drop tyre
 refused drop postgres
 refused drop by_hand
-sql -c "CREATE DATABASE run_a_demo" -c "CREATE ROLE run_a_admin" -c "CREATE ROLE run_a_owner" >/dev/null
+sql -c "CREATE DATABASE run_a_demo" -c "CREATE ROLE run_a_admin CREATEROLE" -c "CREATE ROLE run_a_owner" \
+  -c "GRANT app_rw TO run_a_admin WITH ADMIN TRUE, INHERIT FALSE, SET FALSE" \
+  -c "SET ROLE run_a_admin" -c "GRANT app_rw TO app_login, app_job" >/dev/null
+if sql -c "DROP ROLE run_a_admin" >/dev/null 2>&1; then fail "nothing holds run_a_admin, so the drop below proves little"; fi
 sql -d run_a_demo -c "CREATE TABLE owned ()" -c "GRANT SELECT ON owned TO run_a_owner" >/dev/null
 database drop run_a >/dev/null || fail "drop refused a database that create made"
 [ "$(databases)" = "by_hand postgres run_ab tyre" ] || fail "after drop the server holds $(databases)"
 [ "$(sql -c "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'run%'")" = 0 ] || fail "drop left a role of the provisioning test"
+[ "$(sql -c "SELECT pg_has_role('app_login', 'app_rw', 'MEMBER') AND pg_has_role('app_job', 'app_rw', 'MEMBER')")" = t ] ||
+  fail "drop took a grant that the other databases use"
 database drop run_a >/dev/null || fail "a second drop failed"
 ok "drop takes only what create made, with what the provisioning test left, and never tyre"
 

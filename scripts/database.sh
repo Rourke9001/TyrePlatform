@@ -36,5 +36,9 @@ drops=(-c "SET client_min_messages = warning")
 for db in "$name" "${name}_provision" "${name}_demo" "${name}_trip_migration" "${name}_standin"; do
   drops+=(-c "DROP DATABASE IF EXISTS $db WITH (FORCE)")
 done
-sql "${drops[@]}" -c "DROP ROLE IF EXISTS ${name}_admin, ${name}_owner"
+sql "${drops[@]}"
+roles=$(sql -c "SELECT rolname FROM pg_roles WHERE rolname IN ('${name}_owner', '${name}_admin')")
+for role in $roles; do
+  sql -c "DROP OWNED BY $role" -c "DROP ROLE $role"
+done
 echo "dropped the database $name, and what a stopped provisioning test left of its own"
