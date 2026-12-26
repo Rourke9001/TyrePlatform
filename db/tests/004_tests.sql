@@ -869,7 +869,7 @@ BEGIN
   SELECT tread_value INTO v FROM app.tyre_valuation_asof('2026-07-01')
    WHERE display_code = '2102BAC1';
   IF v IS DISTINCT FROM 1954.25 THEN
-    RAISE EXCEPTION 'FAIL: 2102BAC1 as at 2026-07-01 [%], expected 1954.25', v; END IF;
+    RAISE EXCEPTION 'FAIL: 2102BAC1 as at 2026-07-01 is valued at %, not 1954.25: 1954.245 rounds half up to the cent', v; END IF;
 
   SELECT sum(tread_value), sum(casing_value), count(*) FILTER (WHERE stale) INTO v, c, n
     FROM app.tyre_valuation_asof('2026-08-01');
@@ -2598,7 +2598,6 @@ DECLARE
   d1    constant date := (now() AT TIME ZONE 'UTC')::date;
   d2    constant date := d1 + 1;
   v_id  uuid;
-  got   text;
 BEGIN
   PERFORM set_config('app.tenant_id', t_id::text, true);
   SELECT id INTO v_id FROM app.vehicle WHERE tenant_id = t_id ORDER BY fleet_number LIMIT 1;
@@ -2606,25 +2605,15 @@ BEGIN
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (t_id, v_id, d1, 100000, 'MANUAL');
 
-  got := NULL;
-  BEGIN
-    INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
-    VALUES (t_id, v_id, d2, 99000, 'MANUAL');
-  EXCEPTION WHEN SQLSTATE 'TY001' THEN got := 'TY001';
-  END;
-  IF got IS DISTINCT FROM 'TY001' THEN
-    RAISE EXCEPTION 'FAIL: a backwards odometer did not raise TY001 (got %)', COALESCE(got, 'no error');
-  END IF;
-
-  got := NULL;
-  BEGIN
-    INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
-    VALUES (t_id, v_id, d2, 105000, 'MANUAL');
-  EXCEPTION WHEN SQLSTATE 'TY002' THEN got := 'TY002';
-  END;
-  IF got IS DISTINCT FROM 'TY002' THEN
-    RAISE EXCEPTION 'FAIL: an implausible odometer did not raise TY002 (got %)', COALESCE(got, 'no error');
-  END IF;
+  PERFORM pg_temp.expect_answer('29 a backwards odometer',
+    format('INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+            VALUES (%L, %L, %L, 99000, ''MANUAL'')', t_id, v_id, d2),
+    format('TY001 odometer went backwards for vehicle %s (100000 km on %s, 99000 km on %s)', v_id, d1, d2));
+  PERFORM pg_temp.expect_answer('29 an implausible odometer',
+    format('INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
+            VALUES (%L, %L, %L, 105000, ''MANUAL'')', t_id, v_id, d2),
+    format('TY002 implausible distance for vehicle %s: 105000 km on %s is 5000 km in 1 day(s) from 100000 km on %s; the ceiling is 1600 km a day',
+           v_id, d2, d1));
 
   RAISE NOTICE 'PASS  the odometer refusals carry TY001/TY002 at the seeded ceiling';
 END $$;
@@ -3504,6 +3493,11 @@ BEGIN
     PERFORM app.dispose_tyre(d, 'SCRAPPED', 'audit', NULL, '2026-01-01T00:00:00Z');
     RAISE EXCEPTION 'FAIL: a disposal predating the receipt was accepted';
   EXCEPTION WHEN sqlstate 'TY012' THEN
+    IF SQLERRM IS DISTINCT FROM format('this tyre''s last recorded movement is %s; a disposal cannot predate it',
+         (SELECT pg_temp.fleet_time(max(e.occurred_at)) FROM app.tyre_event e
+           WHERE e.tyre_id = d AND e.to_state IS NOT NULL)) THEN
+      RAISE EXCEPTION 'FAIL 39t: wrong TY012 message: %', SQLERRM;
+    END IF;
     RAISE NOTICE 'PASS  39t a disposal cannot predate the tyre''s last movement';
   END;
 
@@ -5087,14 +5081,14 @@ BEGIN
 
   PERFORM pg_temp.expect_answer('45e a rig ended the day before it started',
     format('SELECT app.end_combination(%L, %L)', rig, today - 1),
-    format('TY017 this rig started on %s; it cannot end before that', (SELECT c.effective_from FROM app.combination c WHERE c.id = rig)));
+    format('TY017 this rig started on %s; it cannot end before that', (SELECT pg_temp.fleet_time(c.effective_from) FROM app.combination c WHERE c.id = rig)));
   PERFORM app.end_combination(rig);
   SELECT c.effective_to INTO r FROM app.combination c WHERE c.id = rig;
   IF r.effective_to IS NULL OR r.effective_to > now() THEN
     RAISE EXCEPTION 'FAIL 45e: effective_to reads %', r.effective_to;
   END IF;
   PERFORM pg_temp.expect_answer('45e a rig ended twice', format('SELECT app.end_combination(%L)', rig),
-    format('TY017 this rig ended on %s', r.effective_to));
+    format('TY017 this rig ended on %s', pg_temp.fleet_time(r.effective_to)));
   PERFORM set_config('app.actor_id', drv::text, true);
   SELECT count(*) INTO n FROM app.v_capture_vehicle cv WHERE cv.vehicle_id IN (ta, tb);
   IF n <> 0 THEN
@@ -5102,9 +5096,15 @@ BEGIN
   END IF;
   PERFORM set_config('app.actor_id', ctl::text, true);
   PERFORM app.create_combination(h, jsonb_build_array(jsonb_build_object('vehicle_id', ta)));
+  PERFORM pg_temp.expect_answer('45e a trip that adds a trailer before it left its last rig',
+    format('UPDATE app.combination SET effective_to = now() + interval ''1 hour''
+             WHERE motive_vehicle_id = %L AND effective_to IS NULL;
+            SELECT app.start_trip(%L, %L, ARRAY[%L]::uuid[])', h, hx, drv, ta),
+    format('TY017 T45-TA left the rig headed by T45-H on %s; this rig cannot start before that',
+           pg_temp.fleet_time(now() + interval '1 hour')));
   PERFORM pg_temp.expect_answer('45e a rig started before its trailer left the last one',
     format('SELECT app.create_combination(%L, %L, %L)', hx, jsonb_build_array(jsonb_build_object('vehicle_id', tb)), today - 1),
-    format('TY017 T45-TB left the rig headed by T45-H on %s; this rig cannot start before that', r.effective_to));
+    format('TY017 T45-TB left the rig headed by T45-H on %s; this rig cannot start before that', pg_temp.fleet_time(r.effective_to)));
   RAISE NOTICE 'PASS  45e a rig ends once, frees its trailers, and history stays in order';
 
   SELECT c.id INTO rig2 FROM app.combination c WHERE c.motive_vehicle_id = h AND c.effective_to IS NULL;
@@ -7076,7 +7076,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 58c: a report was applied twice';
   EXCEPTION WHEN SQLSTATE 'TY022' THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    IF msg NOT LIKE 'this report was already applied on %' THEN
+    IF msg IS DISTINCT FROM format('this report was already applied on %s', (SELECT pg_temp.fleet_time(o.created_at)
+         FROM app.composition_observation o WHERE o.warning_id = w1)) THEN
       RAISE EXCEPTION 'FAIL 58c: wrong message %', msg;
     END IF;
   END;
@@ -7085,7 +7086,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 58c: an applied report was dismissed afterwards';
   EXCEPTION WHEN SQLSTATE 'TY022' THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    IF msg NOT LIKE 'this report was already applied on %' THEN
+    IF msg IS DISTINCT FROM format('this report was already applied on %s', (SELECT pg_temp.fleet_time(o.created_at)
+         FROM app.composition_observation o WHERE o.warning_id = w1)) THEN
       RAISE EXCEPTION 'FAIL 58c: wrong message %', msg;
     END IF;
   END;
@@ -7105,7 +7107,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 58d: a report against an ended rig was applied';
   EXCEPTION WHEN SQLSTATE 'TY022' THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    IF msg NOT LIKE 'stale: the rig ended on %' THEN
+    IF msg IS DISTINCT FROM format('stale: the rig ended on %s', (SELECT pg_temp.fleet_time(c.effective_to)
+         FROM app.combination c WHERE c.id = rig2)) THEN
       RAISE EXCEPTION 'FAIL 58d: wrong message %', msg;
     END IF;
   END;
@@ -7323,7 +7326,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 58f: a report was dismissed twice';
   EXCEPTION WHEN SQLSTATE 'TY022' THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    IF msg NOT LIKE 'this report was already dismissed on %' THEN
+    IF msg IS DISTINCT FROM format('this report was already dismissed on %s', (SELECT pg_temp.fleet_time(o.created_at)
+         FROM app.composition_observation o WHERE o.warning_id = w_dismiss)) THEN
       RAISE EXCEPTION 'FAIL 58f: wrong message %', msg;
     END IF;
   END;
@@ -7358,7 +7362,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 58g: the control call succeeded, so the TY012 above proved nothing';
   EXCEPTION WHEN SQLSTATE 'TY022' THEN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
-    IF msg NOT LIKE 'this report was already applied on %' THEN
+    IF msg IS DISTINCT FROM format('this report was already applied on %s', (SELECT pg_temp.fleet_time(o.created_at)
+         FROM app.composition_observation o WHERE o.warning_id = w1)) THEN
       RAISE EXCEPTION 'FAIL 58g: the control refused for a third reason: %', msg;
     END IF;
   END;
@@ -14690,7 +14695,7 @@ BEGIN
     format('SELECT app.fit_tyre(%L, %L, %L, 12.0, ''MARK_OUTBOARD'', p_occurred_on => %L)',
            t_late, vt, pg_temp.horse_position('2'), today),
     format('TY012 this tyre''s last recorded movement is %s; this one cannot predate it',
-           to_char((now() + interval '1 minute') AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+           pg_temp.fleet_time(now() + interval '1 minute')));
   PERFORM pg_temp.expect_answer('83b a fit for an earlier day with no reason',
     format('SELECT app.fit_tyre(%L, %L, %L, 12.0, ''MARK_OUTBOARD'', p_occurred_on => %L)',
            t_back, vt, pg_temp.horse_position('2'), today - 2), why);
@@ -14839,7 +14844,7 @@ BEGIN
     format('SELECT app.remove_tyre(%L, ''damage'', 10.0, p_backdate_reason => ''83c'', p_occurred_on => %L)',
            fit2, today - 4),
     format('TY012 this tyre''s last recorded movement is %s; this one cannot predate it',
-           to_char(m3 AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+           pg_temp.fleet_time(m3)));
 
   raw_at := app.tenant_day_instant(today - 2) + interval '13 hours';
   PERFORM pg_temp.t83_tyre('c-raw', 'FITTED');
@@ -14864,7 +14869,7 @@ BEGIN
     format('SELECT app.return_tyre_to_stock(%L, p_backdate_reason => ''83c'', p_occurred_on => %L)',
            md5('t83c-closed')::uuid, today - 4),
     format('TY012 this tyre''s last recorded movement is %s; this one cannot predate it',
-           to_char(closed_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+           pg_temp.fleet_time(closed_at)));
   PERFORM pg_temp.expect_answer('83c a return at an instant before a closure with no event',
     format('SELECT app.return_tyre_to_stock(%L, p_occurred_at => %L, p_backdate_reason => ''83c'')',
            md5('t83c-closed')::uuid, closed_at - interval '1 hour'),
@@ -14947,12 +14952,12 @@ BEGIN
     format('SELECT app.fit_tyre(%L, %L, %L, 12.0, ''MARK_OUTBOARD'', p_reason => ''83d'', p_occurred_on => %L)',
            pg_temp.t83_tyre('d-b'), vt, pg_temp.horse_position('3'), today - 4),
     'TY012 ' || format('position %s on %s was vacated at %s; this one cannot predate it', '3', 'T83-T',
-                       to_char(off_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+                       pg_temp.fleet_time(off_at)));
   PERFORM pg_temp.expect_answer('83d a return for a day before the tyre came off',
     format('SELECT app.return_tyre_to_stock(%L, p_backdate_reason => ''83d'', p_occurred_on => %L)',
            md5('t83d-a')::uuid, today - 4),
     'TY012 ' || format('this tyre''s last recorded movement is %s; this one cannot predate it',
-                       to_char(off_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+                       pg_temp.fleet_time(off_at)));
   PERFORM pg_temp.expect_answer('83d a return at an instant before the tyre came off',
     format('SELECT app.return_tyre_to_stock(%L, p_occurred_at => %L, p_backdate_reason => ''83d'')',
            md5('t83d-a')::uuid, off_at - interval '1 hour'),
@@ -15123,7 +15128,7 @@ BEGIN
   PERFORM pg_temp.expect_answer('83f a dispatch for a day before the removal',
     format('SELECT app.dispatch_tyre(%L, ''AT_RETREADER'', %L, %L)', ty, d_rt, today - 3),
     format('TY012 this tyre''s last recorded movement is %s; this one cannot predate it',
-           to_char(app.tenant_day_instant(today - 2) AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+           pg_temp.fleet_time(app.tenant_day_instant(today - 2))));
 
   ty := pg_temp.t83_tyre('f-late', 'REMOVED');
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state)
@@ -15131,11 +15136,11 @@ BEGIN
   PERFORM pg_temp.expect_answer('83f a dispatch for today behind a later movement',
     format('SELECT app.dispatch_tyre(%L, ''AT_RETREADER'', %L, %L)', ty, d_rt, today),
     format('TY012 this tyre''s last recorded movement is %s; this one cannot predate it',
-           to_char((now() + interval '1 minute') AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+           pg_temp.fleet_time(now() + interval '1 minute')));
   PERFORM pg_temp.expect_answer('83f a dispatch with no day behind a later movement',
     format('SELECT app.dispatch_tyre(%L, ''AT_RETREADER'', %L)', ty, d_rt),
     format('TY012 this tyre''s last recorded movement is %s; this one cannot predate it',
-           to_char((now() + interval '1 minute') AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI')));
+           pg_temp.fleet_time(now() + interval '1 minute')));
 
   PERFORM pg_temp.t83_closing('83f');
   RAISE NOTICE 'PASS  83f a dispatch and a return for a removal''s day follow it in order with the return''s money unchanged; an earlier day or a later movement is refused';

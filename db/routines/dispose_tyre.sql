@@ -45,7 +45,8 @@ BEGIN
     FROM app.tyre_event e WHERE e.tyre_id = p_tyre AND e.to_state IS NOT NULL;
   IF last_at IS NOT NULL AND p_occurred < last_at THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('this tyre''s last recorded movement is %s; a disposal cannot predate it', last_at);
+      MESSAGE = format('this tyre''s last recorded movement is %s; a disposal cannot predate it',
+                       app.tenant_ts_text(last_at));
   END IF;
 
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,

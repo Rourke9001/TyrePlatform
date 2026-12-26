@@ -218,6 +218,7 @@ DECLARE
     'view app.v_unit_coverage SELECT',
     'function app.end_combination_at(uuid,timestamp with time zone) EXECUTE',
     'function app.create_combination_at(uuid,jsonb,timestamp with time zone) EXECUTE',
+    'function app.tenant_ts_text(timestamp with time zone,boolean) EXECUTE',
     'table app.tyre SELECT',
     'column app.tyre.brand_pending UPDATE',
     'table app.tyre_event SELECT',
@@ -457,6 +458,13 @@ BEGIN
 END $fn$;
 
 -- With app.tenant_ts_text on both sides, its tests would prove nothing.
+CREATE FUNCTION pg_temp.fleet_time(p_at timestamptz) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT to_char(p_at AT TIME ZONE t.timezone, 'YYYY-MM-DD HH24:MI')
+    FROM app.tenant t WHERE t.id = app.current_tenant_id();
+$fn$;
+
 CREATE FUNCTION pg_temp.fleet_time_with_offset(p_at timestamptz) RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp

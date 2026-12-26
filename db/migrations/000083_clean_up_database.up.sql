@@ -214,6 +214,121 @@ COMMENT ON FUNCTION app.require_odometer_where_unit_has_one IS NULL;
 DROP TRIGGER odometer_history_queued ON app.vehicle_odometer_reading;
 DROP FUNCTION app.queue_odometer_writers();
 
+CREATE OR REPLACE FUNCTION app.apply_composition_observation(p_warning uuid, p_note text DEFAULT NULL::text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  w_code      text;
+  w_source    app.warning_source;
+  w_value     text;
+  i_state     app.inspection_state;
+  i_started   timestamptz;
+  i_received  timestamptz;
+  observed_at timestamptz;
+  rig         app.combination;
+  resolved    app.composition_observation;
+  observed    uuid[];
+  outside     text;
+  motive_fn   text;
+  towed       jsonb;
+  new_rig     uuid;
+BEGIN
+  SELECT w.warning_code, w.source, w.entered_value, i.state, i.started_at, i.received_at
+    INTO w_code, w_source, w_value, i_state, i_started, i_received
+    FROM app.inspection_warning w
+    JOIN app.inspection i ON i.id = w.inspection_id
+   WHERE w.id = p_warning;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such observation in this fleet';
+  END IF;
+  IF w_code IS DISTINCT FROM 'FR-INS-063' OR w_source IS DISTINCT FROM 'SERVER' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'this warning is not a composition report';
+  END IF;
+  IF i_state = 'VOIDED' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'the inspection was voided; nothing to apply',
+      HINT    = 'a voided capture is not evidence of a coupling (FR-INS-012)';
+  END IF;
+
+  -- Locked before the resolved check, so two controllers who act on one report take
+  -- turns here.
+  SELECT c.* INTO rig
+    FROM app.combination c
+    JOIN app.inspection i ON i.combination_id = c.id
+   WHERE i.id = (SELECT w.inspection_id FROM app.inspection_warning w WHERE w.id = p_warning)
+     FOR UPDATE OF c;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'the report names no rig; set the rig by hand';
+  END IF;
+
+  SELECT o.* INTO resolved FROM app.composition_observation o
+   WHERE o.warning_id = p_warning;
+  IF FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = format('this report was already %s on %s',
+                       lower(resolved.action::text), app.tenant_ts_text(resolved.created_at));
+  END IF;
+  IF rig.effective_to IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = format('stale: the rig ended on %s', app.tenant_ts_text(rig.effective_to)),
+      HINT    = 'dismiss the report; the coupling it describes is history';
+  END IF;
+  IF w_value IS NULL OR jsonb_typeof(w_value::jsonb) <> 'array' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'the report carries no observed set; set the rig by hand';
+  END IF;
+  SELECT array_agg(e::uuid) INTO observed
+    FROM jsonb_array_elements_text(w_value::jsonb) e;
+  IF observed IS NULL OR cardinality(observed) = 0
+     OR array_position(observed, NULL) IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'the report carries no observed set; set the rig by hand';
+  END IF;
+  SELECT COALESCE(v.fleet_number, o.id::text) INTO outside
+    FROM unnest(observed) o(id)
+    LEFT JOIN app.vehicle v ON v.id = o.id
+   WHERE NOT EXISTS (SELECT 1 FROM app.combination_member cm
+                      WHERE cm.combination_id = rig.id AND cm.vehicle_id = o.id)
+   LIMIT 1;
+  IF outside IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = format('the report names %s, which is not in the offered rig; set the rig by hand', outside);
+  END IF;
+  IF NOT (rig.motive_vehicle_id = ANY(observed)) THEN
+    SELECT v.fleet_number INTO motive_fn FROM app.vehicle v WHERE v.id = rig.motive_vehicle_id;
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = format('the report does not name %s, the rig''s motive unit; set the rig by hand', motive_fn);
+  END IF;
+
+  -- A phone's clock is not trusted, so its instant is held between the rig's own start
+  -- and the time the server received the inspection.
+  observed_at := greatest(rig.effective_from, least(i_started, i_received));
+
+  PERFORM app.end_combination_at(rig.id, observed_at);
+  SELECT jsonb_agg(jsonb_build_object('vehicle_id', cm.vehicle_id, 'descriptor', cm.descriptor)
+                   ORDER BY cm.sequence)
+    INTO towed
+    FROM app.combination_member cm
+   WHERE cm.combination_id = rig.id
+     AND cm.vehicle_id = ANY(observed)
+     AND cm.vehicle_id <> rig.motive_vehicle_id;
+  IF towed IS NOT NULL THEN
+    new_rig := app.create_combination_at(rig.motive_vehicle_id, towed, observed_at);
+  END IF;
+
+  INSERT INTO app.composition_observation
+    (tenant_id, warning_id, combination_id, action, resulting_combination_id, note)
+  VALUES (app.current_tenant_id(), p_warning, rig.id, 'APPLIED', new_rig, NULLIF(btrim(p_note), ''));
+  RETURN new_rig;
+END $function$;
+
+REVOKE ALL ON FUNCTION app.apply_composition_observation FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.apply_composition_observation TO app_rw;
+
 CREATE OR REPLACE FUNCTION app.apply_receipt_list_price(p_receipt uuid)
  RETURNS TABLE(priced integer, left_fleet integer)
  LANGUAGE plpgsql
@@ -352,6 +467,42 @@ BEGIN
     ELSE
       NULL;
   END CASE;
+  RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.combination_member_in_order()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE unit text; other text; starts timestamptz; ended timestamptz; left_at timestamptz;
+BEGIN
+  SELECT c.effective_from, c.effective_to INTO starts, ended FROM app.combination c WHERE c.id = NEW.combination_id;
+  IF ended IS NOT NULL THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'TY017',
+      MESSAGE = 'an ended rig''s members are never changed';
+  END IF;
+  SELECT v.fleet_number, mv.fleet_number, c.effective_to INTO unit, other, left_at
+    FROM app.combination_member cm
+    JOIN app.combination c  ON c.id = cm.combination_id
+    JOIN app.vehicle v      ON v.id = cm.vehicle_id
+    JOIN app.vehicle mv     ON mv.id = c.motive_vehicle_id
+   WHERE cm.vehicle_id = NEW.vehicle_id
+     AND c.id <> NEW.combination_id
+     AND (c.effective_to IS NULL OR c.effective_to > starts)
+   ORDER BY c.effective_to IS NULL DESC, c.effective_to DESC
+   LIMIT 1;
+  IF FOUND AND left_at IS NULL THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'TY017',
+      MESSAGE = format('%s is in the rig headed by %s; end that rig first', unit, other);
+  ELSIF FOUND THEN
+    RAISE EXCEPTION USING
+      ERRCODE = 'TY017',
+      MESSAGE = format('%s left the rig headed by %s on %s; this rig cannot start before that',
+                       unit, other, app.tenant_ts_text(left_at));
+  END IF;
   RETURN NEW;
 END $function$;
 
@@ -546,6 +697,66 @@ $function$;
 
 GRANT EXECUTE ON FUNCTION app.current_session_id TO app_rw;
 
+CREATE OR REPLACE FUNCTION app.dismiss_composition_observation(p_warning uuid, p_note text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  w_code   text;
+  w_source app.warning_source;
+  i_state  app.inspection_state;
+  rig      app.combination;
+  resolved app.composition_observation;
+BEGIN
+  IF p_note IS NULL OR btrim(p_note) = '' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'a dismissal carries a reason',
+      HINT    = 'say why the driver''s report is not being applied';
+  END IF;
+  SELECT w.warning_code, w.source, i.state INTO w_code, w_source, i_state
+    FROM app.inspection_warning w
+    JOIN app.inspection i ON i.id = w.inspection_id
+   WHERE w.id = p_warning;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such observation in this fleet';
+  END IF;
+  IF w_code IS DISTINCT FROM 'FR-INS-063' OR w_source IS DISTINCT FROM 'SERVER' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'this warning is not a composition report';
+  END IF;
+  IF i_state = 'VOIDED' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'the inspection was voided; nothing to apply',
+      HINT    = 'a voided capture is not evidence of a coupling (FR-INS-012)';
+  END IF;
+
+  SELECT c.* INTO rig
+    FROM app.combination c
+    JOIN app.inspection i ON i.combination_id = c.id
+   WHERE i.id = (SELECT w.inspection_id FROM app.inspection_warning w WHERE w.id = p_warning)
+     FOR UPDATE OF c;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = 'the report names no rig; set the rig by hand';
+  END IF;
+
+  SELECT o.* INTO resolved FROM app.composition_observation o
+   WHERE o.warning_id = p_warning;
+  IF FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY022',
+      MESSAGE = format('this report was already %s on %s',
+                       lower(resolved.action::text), app.tenant_ts_text(resolved.created_at));
+  END IF;
+
+  INSERT INTO app.composition_observation
+    (tenant_id, warning_id, combination_id, action, note)
+  VALUES (app.current_tenant_id(), p_warning, rig.id, 'DISMISSED', btrim(p_note));
+END $function$;
+
+REVOKE ALL ON FUNCTION app.dismiss_composition_observation FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.dismiss_composition_observation TO app_rw;
+
 CREATE OR REPLACE FUNCTION app.disposals_allowed(p_state app.tyre_state)
  RETURNS app.tyre_state[]
  LANGUAGE sql
@@ -678,7 +889,8 @@ BEGIN
     FROM app.tyre_event e WHERE e.tyre_id = p_tyre AND e.to_state IS NOT NULL;
   IF last_at IS NOT NULL AND p_occurred < last_at THEN
     RAISE EXCEPTION USING ERRCODE = 'TY012',
-      MESSAGE = format('this tyre''s last recorded movement is %s; a disposal cannot predate it', last_at);
+      MESSAGE = format('this tyre''s last recorded movement is %s; a disposal cannot predate it',
+                       app.tenant_ts_text(last_at));
   END IF;
 
   INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,
@@ -687,6 +899,37 @@ BEGIN
           cur, p_disposal, why, paid);
   UPDATE app.tyre SET state = p_disposal WHERE id = p_tyre;
 END $function$;
+
+CREATE OR REPLACE FUNCTION app.end_combination_at(p_combination uuid, p_at timestamp with time zone)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE c app.combination;
+BEGIN
+  SELECT * INTO c FROM app.combination x WHERE x.id = p_combination FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such rig in this fleet';
+  END IF;
+  IF c.effective_to IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY017',
+      MESSAGE = format('this rig ended on %s', app.tenant_ts_text(c.effective_to));
+  END IF;
+  -- NULL means a day the tenant has not reached.
+  IF p_at IS NULL OR p_at > now() THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY017',
+      MESSAGE = 'a rig is ended as at today or earlier, never in the future';
+  END IF;
+  IF p_at < c.effective_from THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY017',
+      MESSAGE = format('this rig started on %s; it cannot end before that',
+                       app.tenant_ts_text(c.effective_from));
+  END IF;
+  UPDATE app.combination SET effective_to = p_at WHERE id = p_combination;
+END $function$;
+
+REVOKE ALL ON FUNCTION app.end_combination_at FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.end_combination_at TO app_rw, app_writer;
 
 CREATE OR REPLACE FUNCTION app.estate_valuation(p_as_at date, p_level text DEFAULT NULL::text, p_depot uuid DEFAULT NULL::uuid, p_own_depots boolean DEFAULT false)
  RETURNS TABLE(tenant_id uuid, level text, key_name text, location_class text, tyre_count bigint, actual_count bigint, estimated_count bigint, unvalued_count bigint, casing_unvalued_count bigint, tread_value numeric, casing_value numeric, total_value numeric, casing_actual_count bigint, casing_estimated_count bigint, casing_audit_count bigint)
@@ -2378,6 +2621,36 @@ CREATE OR REPLACE FUNCTION app.tenant_day_end(p_timezone text, p_on date)
 AS $function$
   SELECT ((p_on + 1)::timestamp AT TIME ZONE p_timezone) - interval '1 microsecond'
 $function$;
+
+CREATE OR REPLACE FUNCTION app.tenant_ts_text(p_at timestamp with time zone, p_exact boolean DEFAULT false)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  tz  text;
+  off interval;
+  fmt text;
+BEGIN
+  IF NOT isfinite(p_at) THEN
+    RETURN p_at::text;
+  END IF;
+  SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = app.current_tenant_id();
+  IF p_exact THEN
+    off := (p_at AT TIME ZONE tz) - (p_at AT TIME ZONE 'UTC');
+    -- An offset can hold seconds, as Africa/Monrovia's did until 1972, so they are
+    -- printed where present.
+    fmt := CASE WHEN extract(second FROM off) = 0 THEN 'HH24:MI' ELSE 'HH24:MI:SS' END;
+    RETURN rtrim(rtrim(to_char(p_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI:SS.US'), '0'), '.')
+        || CASE WHEN off < interval '0' THEN '-' || to_char(-off, fmt)
+                ELSE '+' || to_char(off, fmt) END;
+  END IF;
+  RETURN to_char(p_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI');
+END $function$;
+
+REVOKE ALL ON FUNCTION app.tenant_ts_text FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.tenant_ts_text TO app_rw, app_writer;
 
 CREATE OR REPLACE FUNCTION app.threshold_policy_is_not_backdated()
  RETURNS trigger

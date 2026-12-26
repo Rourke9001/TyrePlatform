@@ -47,7 +47,7 @@ BEGIN
   IF FOUND THEN
     RAISE EXCEPTION USING ERRCODE = 'TY022',
       MESSAGE = format('this report was already %s on %s',
-                       lower(resolved.action::text), resolved.created_at);
+                       lower(resolved.action::text), app.tenant_ts_text(resolved.created_at));
   END IF;
 
   INSERT INTO app.composition_observation

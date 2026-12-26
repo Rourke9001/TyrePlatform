@@ -11,7 +11,7 @@ BEGIN
   END IF;
   IF c.effective_to IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY017',
-      MESSAGE = format('this rig ended on %s', c.effective_to);
+      MESSAGE = format('this rig ended on %s', app.tenant_ts_text(c.effective_to));
   END IF;
   -- NULL means a day the tenant has not reached.
   IF p_at IS NULL OR p_at > now() THEN
@@ -20,7 +20,8 @@ BEGIN
   END IF;
   IF p_at < c.effective_from THEN
     RAISE EXCEPTION USING ERRCODE = 'TY017',
-      MESSAGE = format('this rig started on %s; it cannot end before that', c.effective_from);
+      MESSAGE = format('this rig started on %s; it cannot end before that',
+                       app.tenant_ts_text(c.effective_from));
   END IF;
   UPDATE app.combination SET effective_to = p_at WHERE id = p_combination;
 END $function$;

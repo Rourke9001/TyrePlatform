@@ -3054,7 +3054,7 @@ BEGIN
   FOR c IN SELECT * FROM (VALUES
     ('below the higher of two readings the day before', 'HORSE,2026-05-02,150300', 'is below the reading before it, 150,400 km on 01 May 2026, from a fuel record'),
     ('too steep a climb from the higher of two readings the day before', 'HORSE,2026-05-02,152100', 'climbs 1,700 km in 1 day from 150,400 km on 01 May 2026, from a fuel record'),
-    ('above the lower of two readings the day after', 'HORSE,2026-04-15,150200', 'is above the reading after it, 150,000 km on 01 May 2026, from a logbook'),
+    ('above the lower of the next two readings', 'HORSE,2026-04-15,150200', 'is above the reading after it, 150,000 km on 01 May 2026, from a logbook'),
     ('too steep a climb to the higher of two readings the day after', 'HORSE,2026-04-30,148500', 'leaves 1,900 km in 1 day to the reading after it, 150,400 km on 01 May 2026, from a fuel record; this fleet''s ceiling is 1,600 km a day'),
     ('too steep a climb to a day with a higher ceiling', 'HORSE,2026-07-31,240000', 'leaves 10,000 km in 1 day to the reading after it, 250,000 km on 01 Aug 2026, from a logbook; this fleet''s ceiling is 2,000 km a day'),
     ('a climb to the next reading that only the later day''s higher ceiling allows', 'HORSE,2026-06-28,190000', NULL),

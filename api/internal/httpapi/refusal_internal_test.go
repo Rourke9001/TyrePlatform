@@ -263,8 +263,8 @@ func TestRefusalForPgError(t *testing.T) {
 		},
 		{
 			name:     "TY022 forwards: the resolution's refusals name the report, not a table",
-			sqlErr:   &pgconn.PgError{Code: "TY022", Message: "stale: the rig ended on 2026-09-07 06:00:00+02"},
-			want:     refusal{status: http.StatusUnprocessableEntity, code: "TY022", message: "stale: the rig ended on 2026-09-07 06:00:00+02"},
+			sqlErr:   &pgconn.PgError{Code: "TY022", Message: "stale: the rig ended on 2026-09-07 06:00"},
+			want:     refusal{status: http.StatusUnprocessableEntity, code: "TY022", message: "stale: the rig ended on 2026-09-07 06:00"},
 			isClient: true,
 		},
 		{

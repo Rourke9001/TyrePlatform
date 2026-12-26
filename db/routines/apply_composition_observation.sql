@@ -54,11 +54,11 @@ BEGIN
   IF FOUND THEN
     RAISE EXCEPTION USING ERRCODE = 'TY022',
       MESSAGE = format('this report was already %s on %s',
-                       lower(resolved.action::text), resolved.created_at);
+                       lower(resolved.action::text), app.tenant_ts_text(resolved.created_at));
   END IF;
   IF rig.effective_to IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY022',
-      MESSAGE = format('stale: the rig ended on %s', rig.effective_to),
+      MESSAGE = format('stale: the rig ended on %s', app.tenant_ts_text(rig.effective_to)),
       HINT    = 'dismiss the report; the coupling it describes is history';
   END IF;
   IF w_value IS NULL OR jsonb_typeof(w_value::jsonb) <> 'array' THEN

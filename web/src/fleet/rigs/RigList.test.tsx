@@ -132,11 +132,13 @@ describe("the rigs list", () => {
     await screen.findByRole("link", { name: "HORSE-1" });
 
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(422, { code: "TY017", message: "this rig ended on 20 Jul 2026" }),
+      respond(422, { code: "TY017", message: "this rig ended on 2026-07-20 14:30" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "End rig" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("this rig ended on 20 Jul 2026");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "this rig ended on 2026-07-20 14:30",
+    );
   });
 
   it("shows the empty states when there are no rigs", async () => {
