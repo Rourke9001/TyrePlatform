@@ -17,18 +17,18 @@ const ICON: Record<Tone, IconGlyph> = {
   success: CheckIcon,
 };
 
-export interface BannerProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
+export type BannerProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   tone?: Tone;
   title: ReactNode;
   children?: ReactNode;
-  action?: ReactNode;
-}
+} & ({ action?: ReactNode; actionBelow?: never } | { action: ReactNode; actionBelow: true });
 
 export function Banner({
   tone = "info",
   title,
   children,
   action,
+  actionBelow,
   className,
   ...rest
 }: BannerProps) {
@@ -47,7 +47,11 @@ export function Banner({
         <div className="tr-banner__title">{title}</div>
         {children ? <div className="tr-banner__body">{children}</div> : null}
       </div>
-      {action ? <div className="tr-banner__action">{action}</div> : null}
+      {action ? (
+        <div className={cx("tr-banner__action", actionBelow && "tr-banner__action--below")}>
+          {action}
+        </div>
+      ) : null}
     </div>
   );
 }

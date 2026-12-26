@@ -27,10 +27,14 @@ describe("CaptureDone", () => {
     ["status", "sent", "Inspection sent"],
     ["status", "queued", "Inspection saved"],
     ["alert", "failed", "This one needs the office"],
-  ] as const)("a %s of a %s inspection is named by its heading", (role, state, name) => {
-    render(<CaptureDone state={state} lastCode={null} lastStatus={null} />);
-    expect(screen.getByRole(role, { name })).toBeInTheDocument();
-  });
+  ] as const)(
+    "a %s of a %s inspection is named by its heading, and leaves the way back outside it",
+    (role, state, name) => {
+      render(<CaptureDone state={state} lastCode={null} lastStatus={null} />);
+      const message = screen.getByRole(role, { name });
+      expect(message).not.toContainElement(screen.getByRole("link", { name: "My inspections" }));
+    },
+  );
 
   it("says the inspection is saved and asks for a sign-in when a 401 is holding it", () => {
     render(<CaptureDone state="queued" lastCode={null} lastStatus={401} />);

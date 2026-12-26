@@ -181,8 +181,10 @@ function RefreshNotice({
     sentence = `Could not refresh ${subject}. ${shows} Find signal, then reload.`;
   }
   return (
-    <div role="status" className="cap-alert cap-alert--caution cap-banner">
-      <p className="cap-banner-msg">{sentence}</p>
+    <div className="cap-alert cap-alert--caution cap-banner">
+      <p role="status" className="cap-banner-msg">
+        {sentence}
+      </p>
       <AnswerControls
         answer={answer}
         reloadLabel={reloadLabel}
@@ -607,8 +609,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   return (
     <>
       {(faults.cannotStart || faults.unsavedWrite) && (
-        <div role="alert" className="cap-alert cap-alert--stop cap-banner">
-          <p className="cap-banner-msg">
+        <div className="cap-alert cap-alert--stop cap-banner">
+          <p role="alert" className="cap-banner-msg">
             {faults.cannotStart
               ? "This phone is not letting the app save anything, so an inspection cannot be started. Private browsing or a work-phone setting usually causes this."
               : "This phone is not saving reliably. Keep the app open until this inspection has been sent."}

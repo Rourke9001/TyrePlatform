@@ -422,6 +422,7 @@ describe("the install hint (TYRE-154)", () => {
       "You will sign in once more when you open it from the Home Screen.",
     );
     expect(container.querySelector("section")?.lastElementChild).toContainElement(region);
+    expect(region).not.toContainElement(screen.getByRole("button", { name: "Got it" }));
     expectNothingForbiddenSpoken(container, /add this app to your home screen/);
   });
 
@@ -570,6 +571,9 @@ describe("the install hint (TYRE-154)", () => {
 
     const region = await button();
     expect(region.textContent).toContain("It opens from your Home screen like any other app.");
+    for (const name of ["Install", "No thanks"]) {
+      expect(region).not.toContainElement(screen.getByRole("button", { name }));
+    }
     expectNothingForbiddenSpoken(container, /install this app/);
 
     await userEvent.setup().click(screen.getByRole("button", { name: "No thanks" }));

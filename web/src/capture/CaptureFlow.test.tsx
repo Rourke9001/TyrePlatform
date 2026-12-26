@@ -663,10 +663,12 @@ describe("CaptureFlow", () => {
     stubApi(201);
     const blocked = vi.spyOn(db.drafts, "get").mockRejectedValue(new Error("storage blocked"));
     renderFlow();
-    await screen.findByRole("alert");
+    const alert = await screen.findByRole("alert");
+    const recheck = screen.getByRole("button", { name: /recheck storage/i });
+    expect(alert).not.toContainElement(recheck);
 
     blocked.mockRestore();
-    await user.click(screen.getByRole("button", { name: /recheck storage/i }));
+    await user.click(recheck);
 
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled(),
@@ -2090,7 +2092,7 @@ describe("a refresh that fails with a copy in hand", () => {
         `Could not refresh this vehicle. Showing the copy from ${copyDate(at)}. Find signal, then reload.`,
       ),
     ).toBeInTheDocument();
-    expect(within(notice).getByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
+    expect(notice).not.toContainElement(screen.getByRole("button", { name: "Reload vehicle" }));
     await user.click(screen.getByRole("button", { name: /start inspection/i }));
     expect(await screen.findAllByRole("button", { name: /^Position 1,/ })).not.toHaveLength(0);
   });
@@ -2142,10 +2144,9 @@ describe("a refresh that fails with a copy in hand", () => {
         `You do not have permission to inspect a unit on this rig. Ask your fleet office to check you are assigned to it. Showing the copy from ${copyDate(at)}.`,
       ),
     ).toBeInTheDocument();
-    expect(within(notice).getByRole("link", { name: "My inspections" })).toHaveAttribute(
-      "href",
-      "/my",
-    );
+    const wayBack = screen.getByRole("link", { name: "My inspections" });
+    expect(wayBack).toHaveAttribute("href", "/my");
+    expect(notice).not.toContainElement(wayBack);
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
   });
 
@@ -2221,7 +2222,7 @@ describe("a refresh that fails with a copy in hand", () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole("status")).toHaveLength(1);
     const before = reads(api).length;
-    await user.click(within(notice).getByRole("button", { name: "Reload vehicle" }));
+    await user.click(screen.getByRole("button", { name: "Reload vehicle" }));
 
     await waitFor(() =>
       expect(reads(api).slice(before).sort()).toEqual([
@@ -2267,7 +2268,7 @@ describe("a refresh that fails with a copy in hand", () => {
 
       const notice = await screen.findByRole("status");
       expect(within(notice).getByText(words(copyDate(at)))).toBeInTheDocument();
-      expect(within(notice).getByRole("button", { name: control })).toBeInTheDocument();
+      expect(notice).not.toContainElement(screen.getByRole("button", { name: control }));
       expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
     },
   );

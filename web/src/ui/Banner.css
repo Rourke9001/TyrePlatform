@@ -67,3 +67,7 @@
 .tr-banner__action {
   align-self: center;
 }
+
+.tr-banner__action--below {
+  grid-column: 2;
+}

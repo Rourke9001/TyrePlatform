@@ -148,7 +148,6 @@ export const section: GallerySection = {
             />
           </div>
         ))}
-        <div style={{ width: "72px" }}></div>
       </div>
       <AxleDiagram
         units={RIG}

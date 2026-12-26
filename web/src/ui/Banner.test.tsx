@@ -23,20 +23,33 @@ describe("Banner", () => {
     ]);
   });
 
-  it("holds the words in the alert, and leaves the action outside it", () => {
-    render(
-      <Banner
-        tone="critical"
-        title="Units didn't load"
-        action={<button type="button">Retry</button>}
-      >
-        Check your connection.
-      </Banner>,
-    );
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Units didn't load");
-    expect(alert).toHaveTextContent("Check your connection.");
-    expect(alert).not.toContainElement(screen.getByRole("button", { name: "Retry" }));
+  it.each([
+    ["beside", {}],
+    ["below", { actionBelow: true }],
+  ] as const)(
+    "holds the words in the alert, and leaves an action %s them outside it",
+    (_, placement) => {
+      render(
+        <Banner
+          tone="critical"
+          title="Units didn't load"
+          action={<button type="button">Retry</button>}
+          {...placement}
+        >
+          Check your connection.
+        </Banner>,
+      );
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Units didn't load");
+      expect(alert).toHaveTextContent("Check your connection.");
+      expect(alert).not.toContainElement(screen.getByRole("button", { name: "Retry" }));
+    },
+  );
+
+  it("refuses a place for an action it does not have", () => {
+    // @ts-expect-error -- there is no action to place
+    render(<Banner title="Sandbox data" actionBelow />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("lets a caller clear the role", () => {
