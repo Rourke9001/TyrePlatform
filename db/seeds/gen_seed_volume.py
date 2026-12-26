@@ -5,6 +5,10 @@ from seed_policy import RETREAD_THRESHOLD_MM, TARGET_KPA
 T3 = "33333333-3333-3333-3333-333333333333"
 DRIVER = "md5('sbdriver1')::uuid"
 DEPOT = "md5('sbdepot1')::uuid"
+PEOPLE = [
+    ("sbmanager1", "Sandbox Depot Manager", "DEPOT_MANAGER"),
+    ("sbtechnician1", "Sandbox Technician", "TECHNICIAN"),
+]
 RIGS = 20
 FORTNIGHTS = 52
 END = dt.date(2026, 9, 1)
@@ -181,6 +185,17 @@ L.append(
 L.append(
     f"INSERT INTO app.tyre_pattern (id,tenant_id,name,brand_id) VALUES (md5('sbvol-pt1')::uuid,'{T3}','SBX1',md5('sbvol-br1')::uuid);"
 )
+L.append("")
+for n, (key, name, role) in enumerate(PEOPLE, start=4):
+    L.append(
+        "INSERT INTO app.app_user (id,tenant_id,email,display_name,staff_number,role)"
+    )
+    L.append(
+        f"  VALUES (md5('{key}')::uuid,'{T3}','{key}@example.invalid','{name}','SBX-{n:04}','{role}');"
+    )
+    L.append(
+        f"INSERT INTO app.user_depot (tenant_id,user_id,depot_id) VALUES ('{T3}',md5('{key}')::uuid,{DEPOT});"
+    )
 L.append("")
 for ukey, r, seq, fleet, reg, cfg, kind, codes in units:
     cur = odo[ukey] if kind == "HORSE" else None
