@@ -3,16 +3,12 @@ import { render, screen } from "@testing-library/react";
 
 import { ActorContext } from "./actorContext";
 import { RequireCapability } from "./RequireCapability";
-import type { Me } from "./me";
-import { me } from "../test/fixtures";
-
-const actor = (capabilities: string[]): Me =>
-  me({ userId: "00000000-0000-0000-0000-000000000001", capabilities });
+import { LOADING_ACTOR, signedInAs } from "../test/fixtures";
 
 describe("RequireCapability", () => {
   it("renders its children when the actor holds the capability", () => {
     render(
-      <ActorContext.Provider value={{ actor: actor(["ManageAssets"]), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <RequireCapability capability="ManageAssets">
           <p>asset tools</p>
         </RequireCapability>
@@ -23,7 +19,7 @@ describe("RequireCapability", () => {
 
   it("renders nothing when the actor does not", () => {
     render(
-      <ActorContext.Provider value={{ actor: actor(["CaptureInspection"]), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ capabilities: ["CaptureInspection"] })}>
         <RequireCapability capability="ManageAssets">
           <p>asset tools</p>
         </RequireCapability>
@@ -34,7 +30,7 @@ describe("RequireCapability", () => {
 
   it("renders nothing while the actor is still unknown", () => {
     render(
-      <ActorContext.Provider value={{ actor: null, settled: false }}>
+      <ActorContext.Provider value={LOADING_ACTOR}>
         <RequireCapability capability="ManageAssets">
           <p>asset tools</p>
         </RequireCapability>

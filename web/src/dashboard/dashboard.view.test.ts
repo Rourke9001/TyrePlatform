@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { Money } from "../api/money";
-import { dashboardBody, spareRow, withSentinelBandLabels } from "../test/fixtures";
+import {
+  INFLATION_PERIOD,
+  dashboardBody,
+  spareRow,
+  withSentinelBandLabels,
+} from "../test/fixtures";
 import { dashboardLede, heroView, panelsView, spareRows, tilesView } from "./dashboard.view";
 
 const instant = (at: string) => `I(${at})`;
@@ -264,9 +269,13 @@ describe("panelsView", () => {
       window:
         "Configured window: 30 days, D(2026-08-24) to D(2026-09-23). The end date is excluded.",
     });
-    const base = dashboardBody().inflationCompliance;
     const chosen = dashboardBody({
-      inflationCompliance: { ...base, from: "2026-07-01", to: "2026-08-01", windowDays: null },
+      inflationCompliance: {
+        ...INFLATION_PERIOD,
+        from: "2026-07-01",
+        to: "2026-08-01",
+        windowDays: null,
+      },
     });
     expect(panelsView(chosen, undefined, false, date).inflation.window).toBe(
       "Chosen period: D(2026-07-01) to D(2026-08-01). The end date is excluded.",
@@ -377,12 +386,6 @@ describe("panelsView", () => {
     });
   });
 
-  it("names a null forecast with no reason as unknown", () => {
-    const base = dashboardBody().removalForecast;
-    const body = dashboardBody({ removalForecast: { ...base, dueCount: null } });
-    expect(panelsView(body, undefined, false, date).forecast.value).toBe("unknown");
-  });
-
   it("reads irregular wear against the configured spread, linked to its rule", () => {
     expect(panelsView(dashboardBody(), "d1", false, date).wear).toEqual({
       value: "5",
@@ -405,7 +408,6 @@ describe("spareRows", () => {
     const rows = spareRows(
       [
         spareRow({ tyreId: "s1" }),
-        spareRow({ tyreId: "s2", daysSinceMeasured: null }),
         spareRow({
           tyreId: "s3",
           currentTreadMm: null,
@@ -428,8 +430,7 @@ describe("spareRows", () => {
       measured: "D(2026-07-23T05:46:30Z), 61 days ago",
       age: "935",
     });
-    expect(rows[1].measured).toBe("D(2026-07-23T05:46:30Z)");
-    expect(rows[2]).toMatchObject({
+    expect(rows[1]).toMatchObject({
       tread: "not measured",
       source: "not measured",
       measured: "never",

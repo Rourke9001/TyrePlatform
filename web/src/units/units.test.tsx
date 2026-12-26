@@ -2,9 +2,8 @@ import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
-import { ActorContext } from "../auth/actorContext";
-import type { Me } from "../auth/me";
-import { me } from "../test/fixtures";
+import { ActorContext, type ActorState } from "../auth/actorContext";
+import { signedInAs, signInFailed } from "../test/fixtures";
 import { unitLabels, useUnitLabels } from "./units";
 
 const metric = { pressure: "kPa", distance: "km", distanceWord: "kilometres" };
@@ -26,22 +25,20 @@ describe("unitLabels", () => {
 });
 
 describe("useUnitLabels", () => {
-  function withActor(actor: Me | null) {
+  function withActor(state: ActorState) {
     return function Wrapper({ children }: { children: ReactNode }) {
-      return (
-        <ActorContext.Provider value={{ actor, settled: true }}>{children}</ActorContext.Provider>
-      );
+      return <ActorContext.Provider value={state}>{children}</ActorContext.Provider>;
     };
   }
 
   it("is metric with no actor", () => {
-    const { result } = renderHook(() => useUnitLabels(), { wrapper: withActor(null) });
+    const { result } = renderHook(() => useUnitLabels(), { wrapper: withActor(signInFailed()) });
     expect(result.current).toEqual(metric);
   });
 
   it("follows the actor's tenant", () => {
     const { result } = renderHook(() => useUnitLabels(), {
-      wrapper: withActor(me({ pressureUnit: "XKPA", distanceUnit: "XKM" })),
+      wrapper: withActor(signedInAs({ pressureUnit: "XKPA", distanceUnit: "XKM" })),
     });
     expect(result.current.pressure).toBe("XKPA");
     expect(result.current.distance).toBe("XKM");

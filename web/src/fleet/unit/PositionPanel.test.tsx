@@ -12,13 +12,13 @@ import type { Unit, UnitPosition } from "../../api/units";
 import {
   exceptionRow,
   inspectionReading,
-  me,
   openFitment,
   registerTyre,
   renderWithActor,
   requestedUrl,
   respond,
   sentBody,
+  signedInAs,
   testQueryClient,
   unit,
   unitInspection,
@@ -259,9 +259,7 @@ describe("a position panel", () => {
     });
     const u = unit({ hasOdometer: true, removalReasons: ["Worn out"], positions: [f1] });
     const tree = (position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel unit={u} position={position} />
         </QueryClientProvider>
@@ -369,9 +367,7 @@ describe("a position panel", () => {
     const empty = unitPosition({ id: "p1", code: "POS1" });
     const u = unit({ hasOdometer: false, removalReasons: ["Worn out"], positions: [empty] });
     const tree = (position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel unit={u} position={position} />
         </QueryClientProvider>
@@ -412,9 +408,7 @@ describe("a position panel", () => {
     const position = unitPosition({ id: "p1", code: "POS1" });
 
     render(
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel
             unit={unit({ hasOdometer: false, positions: [position] })}
@@ -445,9 +439,7 @@ describe("a position panel", () => {
       return client;
     };
     const tree = (client: QueryClient, position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel
             unit={unit({ hasOdometer: false, removalReasons: ["Worn out"], positions: [position] })}
@@ -589,9 +581,7 @@ describe("a position panel", () => {
     const empty = unitPosition({ id: "p1", code: "POS1" });
     const u = unit({ hasOdometer: false, positions: [empty] });
     const tree = (position: UnitPosition) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel unit={u} position={position} />
         </QueryClientProvider>

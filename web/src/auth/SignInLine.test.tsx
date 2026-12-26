@@ -7,7 +7,7 @@ import type { OutboxEntry } from "../capture/outbox";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
 import type { SubmitPayload } from "../capture/payload";
 import { bearerSession } from "../test/bearerSession";
-import { heldPhoto, me } from "../test/fixtures";
+import { heldPhoto, signedInAs } from "../test/fixtures";
 import { ActorContext } from "./actorContext";
 import { SignInLine } from "./SignInLine";
 import authCss from "./auth.css?raw";
@@ -44,7 +44,7 @@ it("announces a lapse through a status region already in the tree, with the butt
   document.head.append(style);
   try {
     render(
-      <ActorContext value={{ actor: me(), settled: true }}>
+      <ActorContext value={signedInAs()}>
         <SignInLine />
       </ActorContext>,
     );
@@ -81,7 +81,7 @@ function held(clientUuid: string, driverSubject: string, lastStatus: number | nu
 
 function shell() {
   return render(
-    <ActorContext value={{ actor: me(), settled: true }}>
+    <ActorContext value={signedInAs()}>
       <OutboxIndicator />
       <SignInLine />
     </ActorContext>,

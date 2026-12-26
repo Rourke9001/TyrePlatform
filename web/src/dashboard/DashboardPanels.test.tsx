@@ -2,6 +2,8 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  INFLATION_PERIOD,
+  FORECAST_DUE,
   dashboardBody,
   renderWithActor,
   requestedUrl,
@@ -102,9 +104,13 @@ describe("DashboardPanels", () => {
   });
 
   it("names a chosen period by its dates", () => {
-    const base = dashboardBody().inflationCompliance;
     const body = dashboardBody({
-      inflationCompliance: { ...base, from: "2026-07-01", to: "2026-08-01", windowDays: null },
+      inflationCompliance: {
+        ...INFLATION_PERIOD,
+        from: "2026-07-01",
+        to: "2026-08-01",
+        windowDays: null,
+      },
     });
     renderWithActor(<DashboardPanels body={body} depotFiltered={false} />, { withRouter: true });
     expect(
@@ -172,8 +178,8 @@ describe("DashboardPanels", () => {
     renderWithActor(
       <DashboardPanels
         body={dashboardBody({
-          inflationCompliance: { ...base.inflationCompliance, windowDays: 1 },
-          removalForecast: { ...base.removalForecast, horizonDays: 1 },
+          inflationCompliance: { ...INFLATION_PERIOD, windowDays: 1 },
+          removalForecast: { ...FORECAST_DUE, horizonDays: 1 },
           irregularWear: { ...base.irregularWear, running: 1 },
         })}
         depotFiltered={false}

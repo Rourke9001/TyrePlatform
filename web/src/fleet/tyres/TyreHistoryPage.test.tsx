@@ -125,7 +125,9 @@ describe("one tyre's history", () => {
         200,
         tyreHistoryRecord({
           moneyVisible: false,
-          entries: [{ ...threeEntries[0], retreadCost: null }],
+          entries: [
+            tyreHistoryEntry({ entryId: "event:3", kind: "RETREAD_RETURNED", retreadCost: null }),
+          ],
         }),
       ),
     );

@@ -32,28 +32,25 @@ export const ACCESS_COPY = {
   },
 } as const;
 
-export interface ActorState {
-  actor: Me | null;
-  settled: boolean;
-  failure?: AuthFailure;
-}
+export type ActorState =
+  | { status: "loading" }
+  | { status: "signed-in"; actor: Me }
+  | { status: "failed"; failure: AuthFailure };
 
-export const ActorContext = createContext<ActorState>({
-  actor: null,
-  settled: false,
-});
+export const ActorContext = createContext<ActorState>({ status: "loading" });
 
 export function useActor(): Me | null {
-  return useContext(ActorContext).actor;
+  const state = useContext(ActorContext);
+  return state.status === "signed-in" ? state.actor : null;
 }
 
 export function useGateFailure(): AuthFailure {
-  const { actor, settled, failure } = useContext(ActorContext);
-  return bearerMode() && actor === null && settled ? (failure ?? null) : null;
+  const state = useContext(ActorContext);
+  return state.status === "failed" && bearerMode() ? state.failure : null;
 }
 
 export function useActorSettled(): boolean {
-  return useContext(ActorContext).settled;
+  return useContext(ActorContext).status !== "loading";
 }
 
 export function useCan(capability: string): boolean {

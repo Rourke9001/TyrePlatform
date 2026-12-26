@@ -11,7 +11,7 @@ import type { RigPosition } from "./rig";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { PositionSheet } from "./PositionSheet";
 import { ActorContext } from "../auth/actorContext";
-import { heldPhoto, me, stubObjectUrls } from "../test/fixtures";
+import { heldPhoto, signedInAs, stubObjectUrls } from "../test/fixtures";
 import * as queue from "./photoQueue";
 
 const position: CapturePosition = {
@@ -791,7 +791,7 @@ describe("PositionSheet", () => {
 describe("the pressure field's unit", () => {
   it("shows the tenant's pressure unit beside the field", () => {
     render(
-      <ActorContext.Provider value={{ actor: me({ pressureUnit: "XKPA" }), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ pressureUnit: "XKPA" })}>
         <PositionSheet {...props({})} />
       </ActorContext.Provider>,
     );

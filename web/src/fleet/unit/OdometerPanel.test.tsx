@@ -6,13 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OdometerPanel } from "./OdometerPanel";
 import { ActorContext } from "../../auth/actorContext";
 import type { Unit } from "../../api/units";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const LATEST = { readingDate: "2026-10-21", odometerKm: 412833, source: "INSPECTION" };
 
 function renderPanel(overrides: Partial<Unit> = {}, capabilities = ["ManageAssets"]) {
   return render(
-    <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={testQueryClient()}>
         <OdometerPanel unit={unit({ id: "u9", ...overrides })} />
       </QueryClientProvider>

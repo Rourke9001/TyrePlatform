@@ -6,13 +6,20 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { UnitStatusForm } from "./UnitStatusForm";
 import { ActorContext } from "../../auth/actorContext";
 import type { Unit } from "../../api/units";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const TY016_MESSAGE = "Unit HORSE-1 still carries 6 fitted tyres and cannot be disposed of.";
 
 function tree(u: Unit, client = testQueryClient()) {
   return (
-    <ActorContext.Provider value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
       <QueryClientProvider client={client}>
         <UnitStatusForm unit={u} />
       </QueryClientProvider>

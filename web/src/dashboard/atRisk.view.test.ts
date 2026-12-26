@@ -65,15 +65,11 @@ describe("atRiskRows", () => {
     });
   });
 
-  it("shows a read's age only where the server sends one", () => {
-    const [noAge, undated] = atRiskRows(
-      [
-        atRiskTyre({ tyreId: "t2", treadAgeDays: null }),
-        atRiskTyre({ tyreId: "t3", readAt: null, treadAgeDays: null, treadSource: "AUDIT" }),
-      ],
+  it("says that a read with no date is not dated", () => {
+    const [undated] = atRiskRows(
+      [atRiskTyre({ tyreId: "t3", readAt: null, treadAgeDays: null, treadSource: "AUDIT" })],
       instant,
     );
-    expect(noAge.read).toBe("I(2026-07-23T05:46:30Z)");
     expect(undated.read).toBe("not dated");
     expect(undated.source).toBe("measured outside an inspection");
   });

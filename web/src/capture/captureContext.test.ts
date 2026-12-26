@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/apiError";
 import { ActorContext } from "../auth/actorContext";
-import { me, testQueryClient } from "../test/fixtures";
+import { signedInAs, testQueryClient } from "../test/fixtures";
 import type { CaptureContext } from "./captureContext";
 import {
   captureContextKey,
@@ -227,7 +227,7 @@ describe("useCaptureContext's cache", () => {
       ),
     );
     const client = testQueryClient();
-    const signedIn = { actor: me({ timezone: "Pacific/Kiritimati" }), settled: true };
+    const signedIn = signedInAs({ timezone: "Pacific/Kiritimati" });
     const { rerender } = renderHook(
       () => {
         const motive = useCaptureContext("v1").data;

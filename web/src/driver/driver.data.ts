@@ -3,6 +3,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { apiGet } from "../api/client";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchNow } from "../api/fetchNow";
+import type { TripUnit } from "../api/trips";
 
 export interface MyTask {
   id: string;
@@ -12,11 +13,6 @@ export interface MyTask {
   state: string;
   overdue: boolean;
   captureVehicleId: string;
-}
-
-export interface TripUnit {
-  vehicleId: string;
-  fleetNumber: string;
 }
 
 export interface MyTrip {

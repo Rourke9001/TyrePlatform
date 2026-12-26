@@ -58,9 +58,7 @@ export function atRiskRows(
     read:
       t.readAt === null
         ? absenceLabel("undated")
-        : t.treadAgeDays === null
-          ? formatInstant(t.readAt)
-          : `${formatInstant(t.readAt)}, ${formatTreadAge(t.treadAgeDays)}`,
+        : `${formatInstant(t.readAt)}, ${formatTreadAge(t.treadAgeDays)}`,
     value: { value: t.casingValue, visible: true },
     basis: basisLabel(t.casingBasis),
   }));

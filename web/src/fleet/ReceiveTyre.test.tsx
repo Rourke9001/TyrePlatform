@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TyreCatalogue } from "../api/catalogue";
 import { ActorContext } from "../auth/actorContext";
-import { me, requestedUrl, respond, testQueryClient } from "../test/fixtures";
+import { me, requestedUrl, respond, signedInAs, testQueryClient } from "../test/fixtures";
 import { ReceiveTyre } from "./ReceiveTyre";
 
 const CATALOGUE: TyreCatalogue = {
@@ -102,7 +102,7 @@ function renderScreen(policy = "FREE", depots: string[] = []) {
     depots,
   });
   return render(
-    <ActorContext.Provider value={{ actor, settled: true }}>
+    <ActorContext.Provider value={signedInAs(actor)}>
       <QueryClientProvider client={testQueryClient()}>
         <ReceiveTyre />
       </QueryClientProvider>

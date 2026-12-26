@@ -10,7 +10,7 @@ import { ActorContext } from "../../auth/actorContext";
 import type { ReportedDifference } from "../../api/observations";
 import type { TyreDifference } from "../../api/tyreDifferences";
 import { observationsKey } from "../unit/queryKeys";
-import { me, requestedUrl, respond, testQueryClient } from "../../test/fixtures";
+import { requestedUrl, respond, signedInAs, testQueryClient } from "../../test/fixtures";
 
 function report(overrides: Partial<ReportedDifference> & { id: string }): ReportedDifference {
   return {
@@ -83,7 +83,7 @@ function renderSection(
 ) {
   const client = testQueryClient();
   const view = render(
-    <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <ReportedDifferences />

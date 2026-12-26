@@ -2,9 +2,8 @@ import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
-import { ActorContext } from "../auth/actorContext";
-import type { Me } from "../auth/me";
-import { me } from "../test/fixtures";
+import { ActorContext, type ActorState } from "../auth/actorContext";
+import { LOADING_ACTOR, me, signedInAs, signInFailed } from "../test/fixtures";
 import {
   formatTenantDayLong,
   tenantHour,
@@ -90,35 +89,37 @@ describe("useTenantDate", () => {
     capabilities: ["CaptureInspection"],
   });
 
-  function withActor(actor: Me | null, settled: boolean) {
+  function withActor(state: ActorState) {
     return function Wrapper({ children }: { children: ReactNode }) {
-      return <ActorContext.Provider value={{ actor, settled }}>{children}</ActorContext.Provider>;
+      return <ActorContext.Provider value={state}>{children}</ActorContext.Provider>;
     };
   }
 
   it("renders the tenant's zone once the actor arrives", () => {
-    const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(driver, true) });
+    const { result } = renderHook(() => useTenantDate(), {
+      wrapper: withActor(signedInAs(driver)),
+    });
     expect(result.current(instant)).toBe("15 Mar 2026");
   });
 
   it("renders plainly in UTC while the actor request is still in flight", () => {
-    const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(null, false) });
+    const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(LOADING_ACTOR) });
     expect(result.current(instant)).toBe("14 Mar 2026");
   });
 
   it("marks the date provisional once the actor request has errored", () => {
-    const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(null, true) });
+    const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(signInFailed()) });
     expect(result.current(instant)).toBe("14 Mar 2026 (UTC)");
   });
 
   it("never marks the invalid-instant marker provisional", () => {
-    const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(null, true) });
+    const { result } = renderHook(() => useTenantDate(), { wrapper: withActor(signInFailed()) });
     expect(result.current("not-a-date")).toBe(INVALID_INSTANT);
   });
 
   it("returns the same callback across re-renders with the same actor", () => {
     const { result, rerender } = renderHook(() => useTenantDate(), {
-      wrapper: withActor(driver, true),
+      wrapper: withActor(signedInAs(driver)),
     });
     const first = result.current;
     rerender();
@@ -163,30 +164,34 @@ describe("useTenantInstant", () => {
     capabilities: ["CaptureInspection"],
   });
 
-  function withActor(actor: Me | null, settled: boolean) {
+  function withActor(state: ActorState) {
     return function Wrapper({ children }: { children: ReactNode }) {
-      return <ActorContext.Provider value={{ actor, settled }}>{children}</ActorContext.Provider>;
+      return <ActorContext.Provider value={state}>{children}</ActorContext.Provider>;
     };
   }
 
   it("renders the tenant's zone once the actor arrives", () => {
-    const { result } = renderHook(() => useTenantInstant(), { wrapper: withActor(driver, true) });
+    const { result } = renderHook(() => useTenantInstant(), {
+      wrapper: withActor(signedInAs(driver)),
+    });
     expect(result.current(instant)).toMatch(/^22 Sept? 2026 09:10$/);
   });
 
   it("renders a tenant west of UTC on its own day", () => {
     const west = me({ ...driver, timezone: "Pacific/Midway" });
-    const { result } = renderHook(() => useTenantInstant(), { wrapper: withActor(west, true) });
+    const { result } = renderHook(() => useTenantInstant(), {
+      wrapper: withActor(signedInAs(west)),
+    });
     expect(result.current(instant)).toMatch(/^21 Sept? 2026 20:10$/);
   });
 
   it("marks the instant provisional once the actor request has errored", () => {
-    const { result } = renderHook(() => useTenantInstant(), { wrapper: withActor(null, true) });
+    const { result } = renderHook(() => useTenantInstant(), { wrapper: withActor(signInFailed()) });
     expect(result.current(instant)).toMatch(/^22 Sept? 2026 07:10 \(UTC\)$/);
   });
 
   it("never marks the invalid-instant marker provisional", () => {
-    const { result } = renderHook(() => useTenantInstant(), { wrapper: withActor(null, true) });
+    const { result } = renderHook(() => useTenantInstant(), { wrapper: withActor(signInFailed()) });
     expect(result.current("not-a-date")).toBe(INVALID_INSTANT);
   });
 });

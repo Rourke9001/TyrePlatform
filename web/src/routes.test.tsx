@@ -16,13 +16,14 @@ import { ThemeContext } from "./theme/themeContext";
 import type { Me } from "./auth/me";
 import {
   dashboardBody,
+  exceptionRecord,
   fitmentRow,
   inspectionDetail,
   me,
   requestedUrl,
   respond,
+  signedInAs,
   testQueryClient,
-  exceptionRecord,
   tyreHistoryRecord,
   unit,
   unitInspection,
@@ -81,7 +82,7 @@ function renderAt(path: string, me: Me, beside?: ReactNode) {
   render(
     <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
       <QueryClientProvider client={testQueryClient()}>
-        <ActorContext.Provider value={{ actor: me, settled: true }}>
+        <ActorContext.Provider value={signedInAs(me)}>
           <MemoryRouter initialEntries={[path]}>
             {beside}
             <AppRoutes />

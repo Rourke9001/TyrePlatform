@@ -176,14 +176,11 @@ export function RotateForm({ unit }: { unit: Unit }) {
       setRefused(WHY_REQUIRED);
       return;
     }
-    const body: Rotation = { moves };
+    const body: Rotation = perUnit
+      ? { moves, odometers: needReadings.length > 0 ? readings : undefined }
+      : { moves, odometer: readings[unit.id] };
     if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
     if (occurred.why !== undefined) body.backdateReason = occurred.why;
-    if (perUnit) {
-      if (needReadings.length > 0) body.odometers = readings;
-    } else if (unit.hasOdometer) {
-      body.odometer = readings[unit.id];
-    }
     setRefused("");
     rotate.submit(body);
   }

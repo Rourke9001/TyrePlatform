@@ -10,11 +10,11 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import type { Unit } from "../../api/units";
 import {
-  me,
   openFitment,
   requestedUrl,
   respond,
   sentBody,
+  signedInAs,
   testQueryClient,
   unit,
   unitPosition,
@@ -125,9 +125,7 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
   return {
     client,
     ...render(
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <RotateForm unit={u} />
         </QueryClientProvider>

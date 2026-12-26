@@ -166,15 +166,13 @@ export function TyreList() {
   const asOf = useTenantDate();
 
   const [awaitingCost, setAwaitingCost] = useState(false);
-  const [codesToMark, setCodesToMark] = useState(false);
+  const [onlyCodesToMark, setOnlyCodesToMark] = useState(false);
   const [codeInput, setCodeInput] = useState("");
   const [dateInput, setDateInput] = useState("");
-  const [lookup, setLookup] = useState<{ code: string; on: string } | null>(null);
+  const [lookup, setLookup] = useState<{ code: string; codeAsOfDate: string } | null>(null);
   const [acted, setActed] = useState<ActedOn | null>(null);
 
-  const filters: TyreRegisterFilters = lookup
-    ? { code: lookup.code, on: lookup.on }
-    : { awaitingCost, codesToMark };
+  const filters: TyreRegisterFilters = lookup ?? { awaitingCost, onlyCodesToMark };
 
   const tyres = useQuery({
     queryKey: [...tyresKey(tenantKey), filters],
@@ -184,7 +182,7 @@ export function TyreList() {
   function submitLookup(e: FormEvent) {
     e.preventDefault();
     if (codeInput.trim() === "" || dateInput === "") return;
-    setLookup({ code: codeInput.trim(), on: dateInput });
+    setLookup({ code: codeInput.trim(), codeAsOfDate: dateInput });
     setActed(null);
   }
 
@@ -265,9 +263,9 @@ export function TyreList() {
                 ? `Codes to mark (${formatCount(tyres.data.codesToMark)})`
                 : "Codes to mark"
             }
-            checked={codesToMark}
+            checked={onlyCodesToMark}
             onChange={(e) => {
-              setCodesToMark(e.target.checked);
+              setOnlyCodesToMark(e.target.checked);
               setActed(null);
             }}
           />

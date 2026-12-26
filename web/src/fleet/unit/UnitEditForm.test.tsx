@@ -8,7 +8,14 @@ import { ActorContext } from "../../auth/actorContext";
 import { operatingGroupsKey } from "./queryKeys";
 import { getDevTenantId } from "../../api/devTenant";
 import type { OperatingGroup, Unit } from "../../api/units";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const DEPOTS = [
   { id: "d1", name: "Alrode", type: "WORKSHOP" },
@@ -34,7 +41,7 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
     ...overrides,
   });
   return render(
-    <ActorContext.Provider value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
       <QueryClientProvider client={client}>
         <UnitEditForm unit={u} />
       </QueryClientProvider>
@@ -155,9 +162,7 @@ describe("editing a unit's description", () => {
     const user = userEvent.setup();
     const client = testQueryClient();
     const tree = (u: Unit) => (
-      <ActorContext.Provider
-        value={{ actor: me({ capabilities: ["ManageAssets"] }), settled: true }}
-      >
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <UnitEditForm unit={u} />
         </QueryClientProvider>

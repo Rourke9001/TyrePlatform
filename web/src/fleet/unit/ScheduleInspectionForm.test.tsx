@@ -7,7 +7,14 @@ import { ScheduleInspectionForm } from "./ScheduleInspectionForm";
 import { ActorContext } from "../../auth/actorContext";
 import type { UnitTask } from "../../api/tasks";
 import type { Driver, UnitTrip } from "../../api/trips";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const UNIT = unit({ id: "u9", fleetNumber: "TRAILER-9" });
 
@@ -55,9 +62,7 @@ function postIndex(): number {
 
 function renderForm() {
   return render(
-    <ActorContext.Provider
-      value={{ actor: me({ capabilities: ["ViewFleet", "ManageAssignments"] }), settled: true }}
-    >
+    <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssignments"] })}>
       <QueryClientProvider client={testQueryClient()}>
         <ScheduleInspectionForm unit={UNIT} />
       </QueryClientProvider>

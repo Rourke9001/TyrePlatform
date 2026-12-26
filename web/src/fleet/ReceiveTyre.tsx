@@ -185,7 +185,17 @@ export function ReceiveTyre() {
     if (!depotsLoaded || (depots.length > 0 && depotId === "")) return;
     setReceived(null);
 
+    const invoice = invoiceNumber.trim();
     const body: NewTyres = {
+      ...(invoicePrice
+        ? {
+            costSource: "INVOICE",
+            purchasePrice: typed,
+            ...(invoice === "" ? {} : { invoiceNumber: invoice }),
+          }
+        : listPrice
+          ? { costSource: "PRICE_LIST_ESTIMATE", purchasePrice: listed.typicalPrice }
+          : {}),
       ...(isFree ? { displayCode } : { quantity: Number(quantity) }),
       sizeId,
       patternId,
@@ -193,14 +203,6 @@ export function ReceiveTyre() {
     };
     if (brandId !== "") body.brandId = brandId;
     if (depotId !== "") body.depotId = depotId;
-    if (invoicePrice) {
-      body.purchasePrice = typed;
-      body.costSource = "INVOICE";
-      if (invoiceNumber.trim() !== "") body.invoiceNumber = invoiceNumber.trim();
-    } else if (listPrice) {
-      body.purchasePrice = listed.typicalPrice;
-      body.costSource = "PRICE_LIST_ESTIMATE";
-    }
     if (purchaseDate !== "") body.purchaseDate = purchaseDate;
     if (receivedDate !== "") body.receivedDate = receivedDate;
     receive.mutate(body);

@@ -20,10 +20,10 @@ import {
   fitmentRow,
   inspectionDetail,
   inspectionReading,
-  me,
   openFitment,
   requestedUrl,
   respond,
+  signedInAs,
   testQueryClient,
   unit,
   unitInspection,
@@ -142,7 +142,7 @@ function renderScreen(
   return {
     client,
     ...render(
-      <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ capabilities })}>
         <QueryClientProvider client={client}>
           <MemoryRouter>
             <UnitDetail unitId="u9" />

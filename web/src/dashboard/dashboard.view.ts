@@ -258,7 +258,7 @@ export interface PanelsView {
 }
 
 function windowLine(inflation: InflationCompliance, formatDate: Formatter): string | undefined {
-  if (inflation.from === null || inflation.to === null) return undefined;
+  if (inflation.unavailable !== null) return undefined;
   const span = `${formatDate(inflation.from)} to ${formatDate(inflation.to)}. The end date is excluded.`;
   return inflation.windowDays === null
     ? `Chosen period: ${span}`
@@ -288,9 +288,9 @@ function treadBands(distribution: TreadBand[]): Band[] {
 }
 
 function forecastValue(forecast: ForecastSummary): string {
-  if (forecast.dueCount !== null) return formatCount(forecast.dueCount);
-  if (forecast.unavailable === null) return absenceLabel("unknown");
-  return unavailableLabel(forecast.unavailable, false);
+  return forecast.unavailable === null
+    ? formatCount(forecast.dueCount)
+    : unavailableLabel(forecast.unavailable, false);
 }
 
 export function panelsView(
@@ -303,10 +303,11 @@ export function panelsView(
   return {
     inflation: {
       judged: judgedAtLabel(inflation.judgedAt),
-      unavailable: inflation.unavailable
-        ? unavailableLabel(inflation.unavailable, depotFiltered)
-        : undefined,
-      window: inflation.unavailable ? undefined : windowLine(inflation, formatDate),
+      unavailable:
+        inflation.unavailable === null
+          ? undefined
+          : unavailableLabel(inflation.unavailable, depotFiltered),
+      window: windowLine(inflation, formatDate),
       rows: inflation.bands.map(inflationRow),
     },
     tread: {
@@ -364,9 +365,7 @@ export function spareRows(spares: SpareRow[], formatDate: Formatter): SpareRowVi
     measured:
       s.lastMeasuredAt === null
         ? absenceLabel("neverMeasured")
-        : s.daysSinceMeasured === null
-          ? formatDate(s.lastMeasuredAt)
-          : `${formatDate(s.lastMeasuredAt)}, ${formatTreadAge(s.daysSinceMeasured)}`,
+        : `${formatDate(s.lastMeasuredAt)}, ${formatTreadAge(s.daysSinceMeasured)}`,
     age: s.ageDays === null ? absenceLabel("unknown") : formatCount(s.ageDays),
   }));
 }

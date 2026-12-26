@@ -1,5 +1,6 @@
 import type { HeldDraft } from "../capture/outbox";
-import type { MyTask, MyTrip, TripUnit } from "./driver.data";
+import type { TripUnit } from "../api/trips";
+import type { MyTask, MyTrip } from "./driver.data";
 
 interface TripRow extends TripUnit {
   due: MyTask[];

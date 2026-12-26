@@ -7,7 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDevTenantId } from "../api/devTenant";
 import { ActorContext } from "../auth/actorContext";
-import { dashboardBody, me, renderWithActor, requestedUrl, respond } from "../test/fixtures";
+import {
+  dashboardBody,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  signedInAs,
+} from "../test/fixtures";
 import { expectNoLegalClaim } from "../test/spoken";
 import Dashboard from "./Dashboard";
 import { PERIOD_SETTLE_MS } from "./dashboardParams";
@@ -15,7 +21,7 @@ import { PERIOD_SETTLE_MS } from "./dashboardParams";
 function renderWithDefaultRetries(ui: ReactElement) {
   const client = new QueryClient();
   return render(
-    <ActorContext.Provider value={{ actor: me({ capabilities: ["ViewFleet"] }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet"] })}>
       <QueryClientProvider client={client}>
         <MemoryRouter>{ui}</MemoryRouter>
       </QueryClientProvider>

@@ -16,7 +16,14 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import type { Driver, Trip, TripBlocker, UnitTrip } from "../../api/trips";
 import type { FleetUnit } from "../../api/vehicles";
-import { me, requestedUrl, respond, sentBody, testQueryClient, unit } from "../../test/fixtures";
+import {
+  requestedUrl,
+  respond,
+  sentBody,
+  signedInAs,
+  testQueryClient,
+  unit,
+} from "../../test/fixtures";
 
 const TENANT = getDevTenantId() ?? "default";
 const HORSE = unit({ id: "u9", fleetNumber: "HORSE-1", unitKind: "HORSE" });
@@ -125,7 +132,7 @@ function renderPanel(
   client: QueryClient = testQueryClient(),
 ) {
   render(
-    <ActorContext.Provider value={{ actor: me({ capabilities }), settled: true }}>
+    <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={client}>
         <TripPanel unit={forUnit} />
       </QueryClientProvider>

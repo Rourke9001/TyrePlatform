@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { CaptureStart } from "./CaptureStart";
 import { ActorContext } from "../auth/actorContext";
-import { me } from "../test/fixtures";
+import { signedInAs } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import type { CaptureContext } from "./captureContext";
 
@@ -273,7 +273,7 @@ describe("CaptureStart's rig", () => {
 describe("CaptureStart's odometer unit", () => {
   it("shows the tenant's distance unit beside the field", () => {
     render(
-      <ActorContext.Provider value={{ actor: me({ distanceUnit: "XKM" }), settled: true }}>
+      <ActorContext.Provider value={signedInAs({ distanceUnit: "XKM" })}>
         <CaptureStart
           motive={motive}
           storageBlocked={false}

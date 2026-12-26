@@ -20,7 +20,13 @@ import { savePosition } from "../test/draftStore";
 import type { OutboxEntry } from "../capture/outbox";
 import type { SubmitPayload } from "../capture/payload";
 import { readStorageFaults, storageRefused, writeFailed } from "../capture/storageFaults";
-import { captureContext, me, requestedUrl, respond, testQueryClient } from "../test/fixtures";
+import {
+  captureContext,
+  requestedUrl,
+  respond,
+  signedInAs,
+  testQueryClient,
+} from "../test/fixtures";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 import { Chrome } from "./Chrome";
@@ -73,10 +79,10 @@ function renderAt(
     <QueryClientProvider client={options.client ?? testQueryClient()}>
       <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
         <ActorContext
-          value={{
-            actor: me({ displayName: "Controller", capabilities: ["ViewFleet", "ManageAssets"] }),
-            settled: true,
-          }}
+          value={signedInAs({
+            displayName: "Controller",
+            capabilities: ["ViewFleet", "ManageAssets"],
+          })}
         >
           <MemoryRouter initialEntries={typeof path === "string" ? [path] : path}>
             <Chrome>

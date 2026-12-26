@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AtRiskBody } from "../api/dashboard";
+import type { AtRiskBody, TyreAtRisk } from "../api/dashboard";
 import {
   atRiskTyre,
   dashboardBody,
@@ -30,6 +30,7 @@ function atRiskBody(overrides: Partial<AtRiskBody> = {}): AtRiskBody {
         currentTreadMm: 2,
         treadSource: "AUDIT",
         readAt: null,
+        treadAgeDays: null,
         casingValue: null,
         casingBasis: "UNVALUED",
       }),
@@ -259,37 +260,32 @@ describe("AtRisk tread age", () => {
       .getAllByRole("columnheader")
       .map((h) => h.textContent);
 
-  it("each read shows its age beside its date", async () => {
-    stubAtRisk(
-      atRiskBody({
-        tyres: [
-          atRiskTyre({ tyreId: "t1", treadAgeDays: 1 }),
-          atRiskTyre({
-            tyreId: "t3",
-            displayCode: "2102BAC9",
-            positionCode: "9",
-            treadAgeDays: null,
-          }),
-          atRiskTyre({
-            tyreId: "t2",
-            positionCode: "S",
-            treadSource: "AUDIT",
-            readAt: null,
-            treadAgeDays: null,
-          }),
-        ],
-      }),
-    );
+  async function tableOf(tyre: TyreAtRisk) {
+    stubAtRisk(atRiskBody({ tyres: [tyre] }));
     renderWithActor(<AtRisk />, { capabilities: ["ViewFleet", "ViewValuation"], withRouter: true });
     const table = await screen.findByRole("table", {
       name: "Tyres at or below the removal threshold",
     });
     await waitFor(() => expect(table).not.toHaveAttribute("aria-busy"));
+    return table;
+  }
+
+  it("shows a read's age beside its date", async () => {
+    const table = await tableOf(atRiskTyre({ tyreId: "t1", treadAgeDays: 1 }));
     expect(
       within(table).getByRole("cell", { name: "23 Jul 2026 07:46, 1 day ago" }),
     ).toBeInTheDocument();
-    expect(within(table).getByRole("cell", { name: "23 Jul 2026 07:46" })).toBeInTheDocument();
+  });
+
+  it("says that a read with no date is not dated", async () => {
+    const table = await tableOf(
+      atRiskTyre({ tyreId: "t2", treadSource: "AUDIT", readAt: null, treadAgeDays: null }),
+    );
     expect(within(table).getByRole("cell", { name: "not dated" })).toBeInTheDocument();
+  });
+
+  it("gives the age no column of its own", async () => {
+    const table = await tableOf(atRiskTyre({ tyreId: "t1" }));
     expect(headers(table)).toEqual([
       "Tyre",
       "Unit",

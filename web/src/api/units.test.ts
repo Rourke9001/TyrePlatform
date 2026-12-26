@@ -12,11 +12,7 @@ import {
   setUnitStatus,
 } from "./units";
 import { ApiError } from "./client";
-import { respond, sentBody } from "../test/fixtures";
-
-function respondNoContent(): Response {
-  return new Response(null, { status: 204 });
-}
+import { respond, respondNoContent, sentBody } from "../test/fixtures";
 
 describe("the unit and fitment API module", () => {
   beforeEach(() => {

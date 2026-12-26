@@ -1,4 +1,9 @@
-import type { TyreHistoryEntry, TyreHistoryRecord, TyreHistoryTyre } from "../../api/tyres";
+import type {
+  HistoryEntryOf,
+  TyreHistoryEntry,
+  TyreHistoryRecord,
+  TyreHistoryTyre,
+} from "../../api/tyres";
 import type { Money } from "../../api/money";
 import {
   distanceSourceLabel,
@@ -46,7 +51,7 @@ function odometer(km: number | null, f: HistoryFormat): Fact {
   return km === null ? null : `Odometer ${formatCount(km)} ${f.units.distance}`;
 }
 
-function distance(e: TyreHistoryEntry, f: HistoryFormat): Fact {
+function distance(e: HistoryEntryOf<"ROTATED" | "REMOVED">, f: HistoryFormat): Fact {
   if (e.distanceSource === null) return null;
   const source = distanceSourceLabel(e.distanceSource);
   return e.distanceKm === null
@@ -63,7 +68,7 @@ function labelled(label: string, value: string | null): Fact {
   return value === null ? null : `${label}: ${value}`;
 }
 
-function readingTread(e: TyreHistoryEntry): string {
+function readingTread(e: HistoryEntryOf<"READING">): string {
   if (e.treadMm === null) return "No tread entered";
   if (e.treadsMm.length === 0) return formatMm(e.treadMm);
   const named = e.orientationKnown === true && e.treadAnatomy.length === e.treadsMm.length;
@@ -73,7 +78,7 @@ function readingTread(e: TyreHistoryEntry): string {
   return `${formatMm(e.treadMm)} (${parts.join(" / ")})`;
 }
 
-function pressure(e: TyreHistoryEntry, f: HistoryFormat): string {
+function pressure(e: HistoryEntryOf<"READING">, f: HistoryFormat): string {
   if (e.pressureKpa === null) return "Pressure not entered";
   const basis = e.pressureBasis === null ? null : pressureBasisLabel(e.pressureBasis);
   return `${formatCount(e.pressureKpa)} ${f.units.pressure}${basis === null ? "" : `, ${basis}`}`;
@@ -153,13 +158,14 @@ function factsOf(e: TyreHistoryEntry, h: TyreHistoryRecord, f: HistoryFormat): F
         labelled("Wear", e.wearPattern),
         labelled("Note", e.note),
       ];
+    case "LOST":
     default:
       return [labelled("Reason", e.reason)];
   }
 }
 
 function voidedText(e: TyreHistoryEntry, f: HistoryFormat): string | null {
-  if (e.inspectionState !== "VOIDED") return null;
+  if (e.kind !== "READING" || e.inspectionState !== "VOIDED") return null;
   const by = e.voidedBy === null ? "" : ` by ${e.voidedBy}`;
   const on = e.voidedAt === null ? "" : ` on ${f.instant(e.voidedAt)}`;
   const why = e.voidReason === null ? "" : ` Reason: ${e.voidReason}.`;
@@ -169,9 +175,10 @@ function voidedText(e: TyreHistoryEntry, f: HistoryFormat): string | null {
 export function historyItems(h: TyreHistoryRecord, f: HistoryFormat): HistoryItem[] {
   return h.entries.map((e) => {
     const voided = voidedText(e, f);
-    const flagged = e.fitmentDiffers
-      ? "When this was submitted, the fitment record had another tyre at this position."
-      : null;
+    const flagged =
+      e.kind === "READING" && e.fitmentDiffers
+        ? "When this was submitted, the fitment record had another tyre at this position."
+        : null;
     return {
       id: e.entryId,
       when: f.day(e.occurredAt),

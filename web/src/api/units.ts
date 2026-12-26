@@ -146,7 +146,6 @@ export interface NewFitment {
   treadMm: string;
   mountOrientation: MountOrientation;
   odometer?: number;
-  occurredAt?: string;
   occurredOn?: string;
   reason?: string;
 }
@@ -169,7 +168,6 @@ export interface Removal {
   reason: string;
   treadMm: string;
   odometer?: number;
-  occurredAt?: string;
   occurredOn?: string;
   backdateReason?: string;
 }
@@ -185,14 +183,15 @@ export interface RotationMove {
   treadMm: string;
 }
 
-export interface Rotation {
+type RotationOdometer =
+  | { odometer?: number; odometers?: undefined }
+  | { odometer?: undefined; odometers?: Record<string, number> };
+
+export type Rotation = {
   moves: RotationMove[];
-  odometer?: number;
-  odometers?: Record<string, number>;
-  occurredAt?: string;
   occurredOn?: string;
   backdateReason?: string;
-}
+} & RotationOdometer;
 
 interface RotationMoveResult {
   tyreId: string;

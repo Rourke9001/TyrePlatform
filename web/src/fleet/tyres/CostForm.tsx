@@ -1,6 +1,6 @@
 import { type FormEvent, useId, useState } from "react";
 
-import { COST_SOURCES, setTyreCost, type CostSource, type Tyre } from "../../api/tyres";
+import { COST_SOURCES, setTyreCost, type ChosenCostSource, type Tyre } from "../../api/tyres";
 import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
@@ -26,14 +26,14 @@ export function CostForm({
   onSuccess?: () => void;
 }) {
   const [price, setPrice] = useState("");
-  const [costSource, setCostSource] = useState<CostSource | "">("");
+  const [costSource, setCostSource] = useState<ChosenCostSource | "">("");
   const hintId = useId();
   const priceErrorId = useId();
   const sourceMissing = price.trim() !== "" && costSource === "";
   const priceBad = priceMisshapen(price);
 
   const cost = useFormMutation({
-    mutate: (vars: { price: string; source: CostSource }) => setTyreCost(tyre.id, vars),
+    mutate: (vars: { price: string; source: ChosenCostSource }) => setTyreCost(tyre.id, vars),
     invalidate: [tyresKey(tenantKey)],
     onSuccess: () => {
       setPrice("");

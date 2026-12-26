@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { ActorContext } from "../auth/actorContext";
 import { savePosition } from "../test/draftStore";
-import { heldPhoto, me } from "../test/fixtures";
+import { heldPhoto, signedInAs, signInFailed } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { clearDraft, db, startDraft } from "./draft";
 import type { OutboxEntry, OutboxState } from "./outbox";
@@ -381,7 +381,7 @@ describe("the sign-in line", () => {
         lastStatus: status,
       });
       render(
-        <ActorContext.Provider value={{ actor: null, settled: true, failure: "signed-out" }}>
+        <ActorContext.Provider value={signInFailed("signed-out")}>
           <OutboxIndicator />
         </ActorContext.Provider>,
       );
@@ -519,7 +519,7 @@ describe("the sign-in line", () => {
     async (failure) => {
       await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
       render(
-        <ActorContext.Provider value={{ actor: null, settled: true, failure }}>
+        <ActorContext.Provider value={signInFailed(failure)}>
           <OutboxIndicator />
         </ActorContext.Provider>,
       );
@@ -532,7 +532,7 @@ describe("the sign-in line", () => {
   it("still offers the sign-in when the page has an actor and a later 401 holds work", async () => {
     await outbox().put({ ...entry("u1", "queued"), lastStatus: 401 });
     render(
-      <ActorContext.Provider value={{ actor: me(), settled: true, failure: "signed-out" }}>
+      <ActorContext.Provider value={signedInAs()}>
         <OutboxIndicator />
       </ActorContext.Provider>,
     );
