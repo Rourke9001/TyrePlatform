@@ -7,6 +7,7 @@ import {
   configFor,
   createUnit,
   posted,
+  sandboxDepot,
   postedRefusal,
   CONTROLLER,
   SANDBOX_DEPOT,
@@ -80,7 +81,13 @@ test("a controller receives three tyres and fits them to a trailer and a horse",
 }) => {
   const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
   horseId = await createUnit(page, HORSE_FLEET, "HORSE", configFor(configs, "HORSE_6X4"));
-  trailerId = await createUnit(page, TRAILER_FLEET, "TRAILER", configFor(configs, "TRAILER_2AXLE"));
+  trailerId = await createUnit(
+    page,
+    TRAILER_FLEET,
+    "TRAILER",
+    configFor(configs, "TRAILER_2AXLE"),
+    await sandboxDepot(page),
+  );
 
   await test.step("three tyres are received with a date ten days back", async () => {
     await page.goto("/fleet/tyres/new");

@@ -132,11 +132,13 @@ export async function createUnit(
   fleetNumber: string,
   unitKind: string,
   configurationId: string,
+  homeDepotId?: string,
 ): Promise<string> {
   const created = (await apiPost(page, "/api/vehicles", {
     fleetNumber,
     unitKind,
     configurationId,
+    homeDepotId,
   })) as { id: string };
   return created.id;
 }

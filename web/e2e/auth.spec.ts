@@ -57,7 +57,10 @@ const WALK_TIMEOUT_MS = 120_000;
 const LONGEST_BACKOFF_MS = 30 * 60_000;
 
 function outboxBand(page: Page) {
-  return page.getByRole("status").filter({ hasText: "Sign in to send 1 inspection" }).locator("..");
+  return page
+    .getByRole("status")
+    .filter({ hasText: "Sign in to send 1 inspection" })
+    .locator("../..");
 }
 
 async function submitAndHoldOn401(page: Page, unit: DriverUnit) {
