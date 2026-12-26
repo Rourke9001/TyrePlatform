@@ -55,7 +55,10 @@ stub_resolves_in_recipe() {
   [[ "$got" == */"${1##*/}/$2" ]]
 }
 
-stub() { printf '#!%s\nprintf "%%s\\n" "$*" >>"%s"\nexit %s\n' "$BASH" "$2" "$3" >"$1" && chmod +x "$1"; }
+stub() {
+  local file=$1 record=$2 status=$3
+  printf '#!%s\nprintf "%%s\\n" "$*" >>"%s"\nexit %s\n' "$BASH" "$record" "$status" >"$file" && chmod +x "$file"
+}
 
 stub_go
 
@@ -150,7 +153,7 @@ stub "$d/pg_isready" "$d/isready.rec" 0
 if ! stub_resolves_in_recipe "$d" pg_isready; then
   fail "D9 the stub pg_isready does not resolve inside a recipe, so D9 did not run"
 elif [ "$(nth "$(dry -- db-up CLOUD=1)" 1)" != 'bash scripts/cloud-db-up.sh 5433' ]; then
-  fail "D9 not run: the local db-up recipe waits on docker for ever over a stub sleep"
+  fail "D9 not run: the local db-up recipe waits on docker for ever"
 else
   run_make PATH="$d:$PATH" -- db-up CLOUD=1
   [ "$rc" -eq 0 ] && [ "$out" = 'postgres ready on 5433' ] && [[ "$(cat "$d/isready.rec" 2>/dev/null)" == *'-p 5433'* ]]
@@ -215,7 +218,6 @@ lacks "M2 the local provisioning test runs no cloud check" "$(dry -- db-provisio
 
 m="$work/mig"
 mkdir -p "$m/path" "$m/bin"
-stub() { printf '#!%s\nprintf "%%s\\n" "$*" >>"%s"\nexit %s\n' "$BASH" "$2" "$3" >"$1" && chmod +x "$1"; }
 for t in pg_isready psql migrate python; do stub "$m/path/$t" "$m/$t.rec" 0; done
 stub "$m/bin/migrate" "$m/env.rec" 1
 if ! stub_resolves_in_recipe "$m/path" migrate || ! stub_resolves_in_recipe "$m/path" psql || ! stub_resolves_in_recipe "$m/path" pg_isready; then

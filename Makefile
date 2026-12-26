@@ -343,6 +343,10 @@ deploy-migrate-test: ## Test the deploy's Bicep and its migration job, with stub
 migration-compat-test: ## Test the check that the serving release still works on the new schema, with stubs
 	bash scripts/migration-compat.test.sh
 
+.PHONY: test-helpers-test
+test-helpers-test: ## Test the helper that keeps a script's test away from the real tools
+	bash scripts/test-helpers.test.sh
+
 .PHONY: migration-files-test
 migration-files-test: ## Test the list of migrations and what may change in it, on real git history
 	bash scripts/migration-files.test.sh
@@ -455,6 +459,7 @@ guard-check-test: ## Test the guard check's rows, with a stub gh and a recording
 .PHONY: hooks-test
 hooks-test: ## Test the hooks, with real pushes through pre-push
 	bash scripts/hooks.test.sh
+	bash scripts/pre-push.test.sh
 
 .PHONY: cloud-path-test
 cloud-path-test: ## Test how the targets behave in a cloud session, by dry runs and stubs
@@ -536,7 +541,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
   migrate-failure-test run-database-test load-tenant-file-test pipeline-wait-test pipeline-launch-test pipeline-usage-test \
-  infra-identities-test
+  infra-identities-test test-helpers-test
 
 .PHONY: tools-test
 tools-test: ## Run the tests of our own scripts, hooks and workflows, side by side

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 gate="$here/deploy-gate.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -43,13 +44,17 @@ fi
 cat "$STUB_DIR/code"
 exit "$(cat "$STUB_DIR/exit")"
 EOF
-chmod +x "$work/bin/az" "$work/bin/curl"
+# The gate's clock is the number of answers it has had, so the timeout never
+# depends on how fast this machine starts programs.
+cat >"$work/bin/date" <<'EOF'
+#!/usr/bin/env bash
+[ "$*" = +%s ] || { echo "unexpected date call: $*" >&2; exit 2; }
+cat "$STUB_DIR/calls" 2>/dev/null || echo 0
+EOF
+chmod +x "$work/bin/az" "$work/bin/curl" "$work/bin/date"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH" GATE_POLL_SECONDS=0
-for c in az curl; do
-  [ "$(command -v "$c")" = "$work/bin/$c" ] \
-    || { echo "FAIL: $c on PATH is '$(command -v "$c")', not the stub, so no case can run"; exit 1; }
-done
+require_stubs_on_path "$work/bin" az curl date
 sha=0123456789abcdef0123456789abcdef01234567
 rev=ca-api-staging--c7-1-0123456
 fails=0
@@ -71,14 +76,13 @@ later_answer() {
 }
 
 case_run() {
-  local name=$1 want=$2 text=${3:-} limit=2
+  local name=$1 want=$2 text=${3:-}
   if [ "$want" -ne 0 ] && [ -z "$text" ]; then
     echo "FAIL: $name (the case names no text, so a crash would pass as the refusal)"; fails=$((fails + 1))
     return
   fi
-  if [ "$want" -eq 0 ] || [ "${GATE_CASE_CACHE_SECONDS:-0}" -gt 0 ]; then limit=20; fi
   out=$(GATE_READYZ_CACHE_SECONDS=${GATE_CASE_CACHE_SECONDS:-0} \
-    bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" "${GATE_CASE_MODE:-deploy}" "$limit" 2>&1)
+    bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" "${GATE_CASE_MODE:-deploy}" 2 2>&1)
   got=$?
   if [ "$got" -ne "$want" ]; then
     echo "FAIL: $name (exit $got, wanted $want): $out"; fails=$((fails + 1))

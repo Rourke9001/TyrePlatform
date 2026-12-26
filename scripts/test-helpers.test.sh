@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/other"
+fails=0
+
+stub() { local file=$1; printf '#!/usr/bin/env bash\n' >"$file"; chmod +x "$file"; }
+stub "$work/bin/az"
+stub "$work/bin/gh"
+stub "$work/other/az"
+
+check() {
+  local label=$1 want_exit=$2 want_out=$3 path=$4 out got
+  shift 4
+  out=$(PATH="$path"; require_stubs_on_path "$work/bin" "$@"; echo "the cases ran")
+  got=$?
+  if [ "$got" -eq "$want_exit" ] && [[ "$out" == $want_out ]]; then echo "ok: $label"; else
+    echo "FAIL: $label (exit $got, wanted $want_exit): $out"; fails=$((fails + 1)); fi
+}
+check "each name runs its stub" 0 "the cases ran" "$work/bin:$PATH" az gh
+check "a name with no stub ends the test and is named" 1 "FAIL: no-such-tool on PATH is ''*" "$work/bin:$PATH" az no-such-tool
+check "a stub behind another program of its name ends the test" 1 "FAIL: az on PATH is '$work/other/az'*" "$work/other:$work/bin:$PATH" gh az
+
+[ "$fails" -eq 0 ] || { echo "$fails test-helpers case(s) failed"; exit 1; }
+echo "test-helpers: all cases pass"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 script="$here/check-changed.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -58,12 +59,7 @@ fail() {
   fails=$((fails + 1))
 }
 
-for tool in make nproc docker; do
-  if [ "$(command -v "$tool")" != "$work/bin/$tool" ]; then
-    echo "FAIL: the stub $tool is not the one on PATH: $(command -v "$tool")"
-    exit 1
-  fi
-done
+require_stubs_on_path "$work/bin" make nproc docker
 
 repo="$work/repo"
 git init -q -b develop "$repo"

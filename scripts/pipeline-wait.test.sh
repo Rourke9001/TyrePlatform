@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 script="$here/pipeline-wait.sh"
 work=$(cd "$(mktemp -d)" && pwd)
 trap 'rm -rf "$work"' EXIT
@@ -13,7 +14,7 @@ EOF
 chmod +x "$work/bin/sleep"
 export STUB_DIR="$work"
 stubbed="$work/bin:$PATH"
-[ "$(PATH="$stubbed" command -v sleep)" = "$work/bin/sleep" ] || { echo "FAIL: the stub sleep is not first on PATH"; exit 1; }
+PATH="$stubbed" require_stubs_on_path "$work/bin" sleep
 fails=0
 
 refused() {

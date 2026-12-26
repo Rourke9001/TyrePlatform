@@ -2,6 +2,7 @@
 set -uo pipefail
 export GH_TOKEN=github_pat_TYRE473SENTINEL
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 root=$(cd "$here/.." && pwd)
 real_git=$(command -v git)
 work=$(mktemp -d)
@@ -67,11 +68,7 @@ exec "$REAL_GIT" "$@"
 EOF
 chmod +x "$work/bin/gh" "$work/bin/git"
 export STUB_DIR="$work" REAL_GIT="$real_git" PATH="$work/bin:$PATH"
-for tool in gh git; do
-  if [ "$(command -v "$tool")" != "$work/bin/$tool" ]; then
-    echo "FAIL: command -v $tool is not the stub in $work/bin"; exit 1
-  fi
-done
+require_stubs_on_path "$work/bin" gh git
 
 cat >"$HOME/.gitconfig" <<'EOF'
 [credential "https://github.com"]

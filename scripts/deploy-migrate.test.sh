@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 script="$here/deploy-migrate.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -35,8 +36,7 @@ EOF
 chmod +x "$work/bin/az"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
-[ "$(command -v az)" = "$work/bin/az" ] \
-  || { echo "FAIL: az on PATH is '$(command -v az)', not the stub, so no case can run"; exit 1; }
+require_stubs_on_path "$work/bin" az
 
 export STUB_TARGET=staging STUB_EXEC=caj-migrate-staging-abc1234
 export STUB_START=caj-migrate-staging-abc1234 STUB_START_EXIT=0 STUB_STATUSES=Succeeded

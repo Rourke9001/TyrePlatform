@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 smoke="$here/deploy-smoke.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -79,6 +80,7 @@ exit "$status"
 EOF
 chmod +x "$work/bin/curl"
 export PATH="$work/bin:$PATH" SMOKE_TRIES=2 SMOKE_POLL_SECONDS=0
+require_stubs_on_path "$work/bin" curl
 
 answer() {
   local method=$1 url=$2 origin=$3 code=$4 headers=$5 body=$6 curl_exit=${7:-0} path

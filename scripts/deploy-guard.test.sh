@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 guard="$here/deploy-guard.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -37,10 +38,7 @@ cat "$STUB_DIR/serving"
 EOF
 chmod +x "$work/bin/az"
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
-for c in docker az; do
-  [ "$(command -v "$c")" = "$work/bin/$c" ] \
-    || { echo "FAIL: $c on PATH is '$(command -v "$c")', not the stub, so no case can run"; exit 1; }
-done
+require_stubs_on_path "$work/bin" docker az
 
 git init -q --bare -b develop "$work/origin.git"
 git init -q -b develop "$work/seed"
