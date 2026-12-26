@@ -5,7 +5,7 @@ import { PHOTO_REFUSAL_CODES, uploadPhoto } from "../api/photos";
 import { sender, type Sender } from "../api/token";
 
 import type { CaptureConfig } from "./captureContext";
-import { cellKey, clearDraft, db, InspectionEnded, loadDraft } from "./draft";
+import { cellKey, type CellKey, clearDraft, db, InspectionEnded, loadDraft } from "./draft";
 import { compressPhoto } from "./photoCompress";
 import { backoffMs, mayCarry, type SendOptions } from "./sendRules";
 
@@ -40,21 +40,23 @@ export const photoTable = (): Table<PhotoRow, string> => db.table<PhotoRow, stri
 const AFTER_ANY_ID = String.fromCharCode(0xffff);
 
 // eachKey reads only the index. toArray would load every photograph's bytes.
-async function cellsOf(inspectionClientUuid: string): Promise<{ key: string; cell: string }[]> {
-  const out: { key: string; cell: string }[] = [];
+async function cellsOf(
+  inspectionClientUuid: string,
+): Promise<{ key: string; vehicleId: string; cell: CellKey }[]> {
+  const out: { key: string; vehicleId: string; cell: CellKey }[] = [];
   await photoTable()
     .where("[inspectionClientUuid+vehicleId+positionId]")
     .between([inspectionClientUuid, "", ""], [inspectionClientUuid, AFTER_ANY_ID, AFTER_ANY_ID])
     .eachKey((indexKey, cursor) => {
       const [, vehicleId, positionId] = indexKey as [string, string, string];
-      out.push({ key: cursor.primaryKey, cell: cellKey(vehicleId, positionId) });
+      out.push({ key: cursor.primaryKey, vehicleId, cell: cellKey(vehicleId, positionId) });
     });
   return out;
 }
 
 export async function keepPhotosOnQueue(
   inspectionClientUuid: string,
-  kept: ReadonlySet<string>,
+  kept: ReadonlySet<CellKey>,
 ): Promise<void> {
   const dropped = (await cellsOf(inspectionClientUuid))
     .filter((c) => !kept.has(c.cell))
@@ -193,10 +195,17 @@ export async function removeHeldPhoto(clientUuid: string): Promise<void> {
   });
 }
 
-export async function heldPhotoCounts(inspectionClientUuid: string): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  for (const { cell } of await cellsOf(inspectionClientUuid))
-    out.set(cell, (out.get(cell) ?? 0) + 1);
+export interface CellPhotoCount {
+  vehicleId: string;
+  count: number;
+}
+
+export async function heldPhotoCounts(
+  inspectionClientUuid: string,
+): Promise<Map<CellKey, CellPhotoCount>> {
+  const out = new Map<CellKey, CellPhotoCount>();
+  for (const { cell, vehicleId } of await cellsOf(inspectionClientUuid))
+    out.set(cell, { vehicleId, count: (out.get(cell)?.count ?? 0) + 1 });
   return out;
 }
 

@@ -777,8 +777,8 @@ describe("the sheet's reads of the photograph store", () => {
     ]);
     expect(await heldPhotoCounts(insp)).toEqual(
       new Map([
-        [cellKey("v1", "p1"), 2],
-        [cellKey("v2", "p1"), 1],
+        [cellKey("v1", "p1"), { vehicleId: "v1", count: 2 }],
+        [cellKey("v2", "p1"), { vehicleId: "v2", count: 1 }],
       ]),
     );
   });

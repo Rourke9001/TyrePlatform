@@ -15,7 +15,7 @@ import { BackToWork, CaptureDone } from "./CaptureDone";
 import { CaptureReview } from "./CaptureReview";
 import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
-import type { RecordedWarning } from "./draft";
+import type { CellKey, RecordedWarning } from "./draft";
 import { draftPath, InspectionEnded, saveHeader } from "./draft";
 import { markCaptureContextsStale, useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
@@ -223,7 +223,7 @@ function LoadFailure({
 }
 
 export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: string | null }) {
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<CellKey | null>(null);
   const [attachedIds, setAttachedIds] = useState<string[] | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [submitting, setSubmitting] = useState(false);

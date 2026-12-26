@@ -1,5 +1,5 @@
 import type { CaptureContext, CapturePosition } from "./captureContext";
-import type { Draft } from "./draft";
+import type { CellKey, Draft } from "./draft";
 import { cellKey } from "./draft";
 import { historyWarnings } from "./history";
 import { absentCells, capturedCells } from "./payload";
@@ -9,16 +9,19 @@ import type { UnitLabels } from "../units/units";
 
 export interface RigPosition {
   position: CapturePosition;
-  key: string;
+  key: CellKey;
   context: CaptureContext;
   displayNumber: number | null;
+}
+
+export function capturedPositions(context: CaptureContext): CapturePosition[] {
+  return context.positions.filter((p) => !p.isSpare || context.config.captureSpares);
 }
 
 export function rigPositions(contexts: CaptureContext[]): RigPosition[] {
   let running = 0;
   return contexts.flatMap((context) =>
-    [...context.positions]
-      .filter((p) => (p.isSpare ? context.config.captureSpares !== false : true))
+    [...capturedPositions(context)]
       .sort((a, b) => a.sequence - b.sequence)
       .map((position) => ({
         position,
@@ -41,8 +44,8 @@ export function splitSpares(positions: RigPosition[]): {
 
 export function nextOutstanding(
   positions: RigPosition[],
-  doneCells: ReadonlySet<string>,
-  afterCell: string,
+  doneCells: ReadonlySet<CellKey>,
+  afterCell: CellKey,
 ): RigPosition | null {
   const { running, spares } = splitSpares(positions);
   const order = [...running, ...spares];
@@ -60,12 +63,11 @@ export interface UnitCompleteness {
 
 export function completenessByUnit(
   contexts: CaptureContext[],
-  doneCells: ReadonlySet<string>,
-  absentCells: ReadonlySet<string>,
+  doneCells: ReadonlySet<CellKey>,
+  absentCells: ReadonlySet<CellKey>,
 ): UnitCompleteness[] {
   return contexts.map((context) => {
-    const cells = context.positions
-      .filter((p) => (p.isSpare ? context.config.captureSpares !== false : true))
+    const cells = capturedPositions(context)
       .map((p) => cellKey(p.vehicleId, p.id))
       .filter((c) => !absentCells.has(c));
     return {
@@ -79,14 +81,14 @@ export function completenessByUnit(
 
 export interface Progress {
   rig: RigPosition[];
-  byCell: Map<string, RigPosition>;
-  doneCells: Set<string>;
-  absent: Set<string>;
+  byCell: Map<CellKey, RigPosition>;
+  doneCells: Set<CellKey>;
+  absent: Set<CellKey>;
   units: UnitCompleteness[];
   doneCount: number;
   totalPositions: number;
-  severityOf: (cell: string) => Severity;
-  governingOf: (cell: string) => number | null;
+  severityOf: (cell: CellKey) => Severity;
+  governingOf: (cell: CellKey) => number | null;
 }
 
 export function deriveProgress(
@@ -97,13 +99,13 @@ export function deriveProgress(
 ): Progress {
   const rig = contexts ? rigPositions(contexts) : [];
   const byCell = new Map(rig.map((r) => [r.key, r]));
-  const doneCells = draft ? capturedCells(draft) : new Set<string>();
-  const absent = draft ? absentCells(draft) : new Set<string>();
+  const doneCells = draft ? capturedCells(draft) : new Set<CellKey>();
+  const absent = draft ? absentCells(draft) : new Set<CellKey>();
   const units = contexts ? completenessByUnit(contexts, doneCells, absent) : [];
   const doneCount = units.reduce((n, u) => n + u.done, 0);
   const totalPositions = units.reduce((n, u) => n + u.total, 0);
 
-  function severityOf(cell: string): Severity {
+  function severityOf(cell: CellKey): Severity {
     const saved = draft?.positions[cell];
     const r = byCell.get(cell);
     if (!saved || !r) return "unmeasured";
@@ -117,7 +119,7 @@ export function deriveProgress(
     );
   }
 
-  function governingOf(cell: string): number | null {
+  function governingOf(cell: CellKey): number | null {
     return governingTread(draft?.positions[cell]?.treads ?? []);
   }
 

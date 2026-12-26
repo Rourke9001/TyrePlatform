@@ -11,8 +11,10 @@ export interface RecordedWarning {
 
 // Position ids belong to an axle configuration, so two identical trailers on one
 // rig share them. Only the vehicle and position together name a wheel.
-export function cellKey(vehicleId: string, positionId: string): string {
-  return `${vehicleId}:${positionId}`;
+export type CellKey = string & { readonly __cell: true };
+
+export function cellKey(vehicleId: string, positionId: string): CellKey {
+  return `${vehicleId}:${positionId}` as CellKey;
 }
 
 export interface DraftPosition {
@@ -42,10 +44,10 @@ export interface Draft {
   odometerKm: number | null;
   comment: string | null;
   defectReport: string | null;
-  positions: Record<string, DraftPosition>;
+  positions: Record<CellKey, DraftPosition>;
   warnings: RecordedWarning[];
   absentSpares: { vehicleId: string; positionId: string }[];
-  changedAt?: Record<string, number>;
+  changedAt?: Record<CellKey, number>;
   driverSubject: string | null;
   // True only on a row stored before drafts recorded their driver. Any signed-in
   // driver may send it.
@@ -282,11 +284,11 @@ export function cellOf(before: Draft, after: Draft, vehicleId: string, positionI
   };
 }
 
-function changedAt(draft: Draft, key: string): number {
+function changedAt(draft: Draft, key: CellKey): number {
   return draft.changedAt?.[key] ?? 0;
 }
 
-function withoutPosition(positions: Draft["positions"], key: string): Draft["positions"] {
+function withoutPosition(positions: Draft["positions"], key: CellKey): Draft["positions"] {
   return Object.fromEntries(Object.entries(positions).filter(([k]) => k !== key));
 }
 

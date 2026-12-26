@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ActorContext } from "../auth/actorContext";
@@ -8,6 +8,8 @@ import { heldPhoto, me } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { clearDraft, db, startDraft } from "./draft";
 import type { OutboxEntry, OutboxState } from "./outbox";
+import * as outboxModule from "./outbox";
+import * as photoModule from "./photoQueue";
 import { CLOCK_AHEAD_COPY, NOT_ON_TASK_COPY, queueDraft } from "./outbox";
 import { OutboxIndicator } from "./OutboxIndicator";
 import type { SubmitPayload } from "./payload";
@@ -53,6 +55,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.localStorage.clear();
   await outbox().clear();
@@ -60,10 +63,27 @@ afterEach(async () => {
   await clearDraft();
 });
 
+async function renderAndReadQueues() {
+  const inspections = vi.spyOn(outboxModule, "listOutbox");
+  const summary = vi.spyOn(photoModule, "photoSummary");
+  const view = render(<OutboxIndicator />);
+  await waitFor(() => {
+    expect(inspections).toHaveBeenCalled();
+    expect(summary).toHaveBeenCalled();
+  });
+  await act(async () => {
+    await Promise.all(
+      [...inspections.mock.results, ...summary.mock.results].map(
+        (r) => r.value as Promise<unknown>,
+      ),
+    );
+  });
+  return view;
+}
+
 describe("OutboxIndicator", () => {
   it("renders nothing while the queue is empty", async () => {
-    const { container } = render(<OutboxIndicator />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { container } = await renderAndReadQueues();
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -639,8 +659,7 @@ describe("photographs in the band", () => {
       warnings: [],
     });
     await photos().put(heldPhoto({ inspectionClientUuid: draft.clientUuid }));
-    const { container } = render(<OutboxIndicator />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { container } = await renderAndReadQueues();
     expect(container).toBeEmptyDOMElement();
 
     await queueDraft({

@@ -26,7 +26,15 @@ import { CaptureRoute } from "../routes";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
 import { captureContextQuery } from "./captureContext";
-import { clearDraft, db, loadDraft, startDraft, type Draft, type DraftPosition } from "./draft";
+import {
+  cellKey,
+  clearDraft,
+  db,
+  loadDraft,
+  startDraft,
+  type Draft,
+  type DraftPosition,
+} from "./draft";
 import { listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
@@ -435,7 +443,9 @@ describe("CaptureFlow", () => {
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
     await user.click(await screen.findByRole("button", { name: /^Position 2,/ }));
     await user.click(screen.getByRole("button", { name: "9" }));
-    await waitFor(async () => expect((await loadDraft())?.positions["v1:p2"]?.treads[0]).toBe(9));
+    await waitFor(async () =>
+      expect((await loadDraft())?.positions[cellKey("v1", "p2")]?.treads[0]).toBe(9),
+    );
     unmount();
 
     renderFlow();
@@ -872,7 +882,7 @@ describe("CaptureFlow", () => {
     await user.click(screen.getByLabelText("Tread reading 1 of 3"));
     await user.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(async () =>
-      expect((await loadDraft())?.positions["v1:s1"]?.tyreDiffers).toBe(true),
+      expect((await loadDraft())?.positions[cellKey("v1", "s1")]?.tyreDiffers).toBe(true),
     );
     expect((await loadDraft())?.absentSpares).toEqual([{ vehicleId: "v1", positionId: "s1" }]);
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
@@ -2921,7 +2931,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
     await user.click(screen.getByRole("button", { name: "Not the tyre I expected" }));
     await user.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(async () =>
-      expect((await loadDraft())?.positions["v1:s1"]?.tyreDiffers).toBe(true),
+      expect((await loadDraft())?.positions[cellKey("v1", "s1")]?.tyreDiffers).toBe(true),
     );
 
     const body = await submitted(user, api);
@@ -3245,7 +3255,10 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
     },
   };
   const stored = async () =>
-    ((await loadDraft())?.positions["v1:p1"]?.warnings ?? []).map((w) => [w.code, w.response]);
+    ((await loadDraft())?.positions[cellKey("v1", "p1")]?.warnings ?? []).map((w) => [
+      w.code,
+      w.response,
+    ]);
 
   it("records FR-INS-036 and the photo ask unanswered when a worn tyre closes before its pressure", async () => {
     const user = newUser();
@@ -3309,7 +3322,7 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
     await user.click(screen.getByRole("button", { name: "Close" }));
 
     await waitFor(async () =>
-      expect((await loadDraft())?.positions["v1:p1"]?.treads).toEqual([12, 12, 12]),
+      expect((await loadDraft())?.positions[cellKey("v1", "p1")]?.treads).toEqual([12, 12, 12]),
     );
     expect(await stored()).toEqual([]);
   }, 15000);

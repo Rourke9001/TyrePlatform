@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CaptureContext, CapturePosition } from "./captureContext";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { CaptureDiagram } from "./CaptureDiagram";
-import { cellKey } from "./draft";
+import { cellKey, type CellKey } from "./draft";
 import type { RigPosition } from "./rig";
 import type { Severity } from "./warnings";
 
@@ -54,17 +54,18 @@ const context: CaptureContext = {
   cohortWearRateMmPerMonth: {},
 };
 
-const SEVERITIES: {
-  id: string;
-  sequence: number;
-  displayNumber: number | null;
-  severity: Severity;
-}[] = [
-  { id: "p1", sequence: 1, displayNumber: 1, severity: "roadworthy" },
-  { id: "p2", sequence: 2, displayNumber: 2, severity: "caution" },
-  { id: "p3", sequence: 3, displayNumber: 3, severity: "below-removal" },
-  { id: "p4", sequence: 4, displayNumber: 4, severity: "unmeasured" },
-];
+const POSITION_OF: Record<Severity, number> = {
+  roadworthy: 1,
+  caution: 2,
+  "below-removal": 3,
+  unmeasured: 4,
+};
+const SEVERITIES = (Object.keys(POSITION_OF) as Severity[]).map((severity) => ({
+  id: `p${POSITION_OF[severity]}`,
+  sequence: POSITION_OF[severity],
+  displayNumber: POSITION_OF[severity],
+  severity,
+}));
 
 const rigPositions: RigPosition[] = SEVERITIES.map((s) => ({
   position: position({ id: s.id, sequence: s.sequence }),
@@ -79,11 +80,11 @@ const severityByCell = new Map(
 
 const props = {
   positions: rigPositions,
-  severityOf: (cell: string): Severity => severityByCell.get(cell) ?? "unmeasured",
-  governingOf: (cell: string) => (cell === cellKey(context.vehicleId, "p1") ? 9 : null),
+  severityOf: (cell: CellKey): Severity => severityByCell.get(cell) ?? "unmeasured",
+  governingOf: (cell: CellKey) => (cell === cellKey(context.vehicleId, "p1") ? 9 : null),
   onOpen: vi.fn(),
   activeKey: null,
-  absentCells: new Set<string>(),
+  absentCells: new Set<CellKey>(),
 };
 
 describe("CaptureDiagram", () => {
@@ -164,11 +165,11 @@ const dedupPositions: RigPosition[] = DEDUP.map((d) => ({
   displayNumber: d.displayNumber,
 }));
 
-const dedupGoverningOf = (cell: string) => (cell === cellKey(unitA.vehicleId, "p1") ? 9 : null);
-const dedupSeverityOf = (cell: string) =>
+const dedupGoverningOf = (cell: CellKey) => (cell === cellKey(unitA.vehicleId, "p1") ? 9 : null);
+const dedupSeverityOf = (cell: CellKey) =>
   cell === cellKey(unitA.vehicleId, "p1") ? "roadworthy" : "unmeasured";
 
-function renderDedup(onOpen: (cell: string) => void) {
+function renderDedup(onOpen: (cell: CellKey) => void) {
   return render(
     <CaptureDiagram
       positions={dedupPositions}

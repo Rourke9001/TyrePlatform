@@ -493,7 +493,7 @@ describe("the draft buffer", () => {
 
       await saveCell(screen.clientUuid, taken(screen));
 
-      expect((await loadDraft())?.positions["v1:s1"].treads).toEqual([9, 9, 9]);
+      expect((await loadDraft())?.positions[cellKey("v1", "s1")].treads).toEqual([9, 9, 9]);
     });
 
     it("is not what a damage note says on a screen that has not seen the mark", async () => {

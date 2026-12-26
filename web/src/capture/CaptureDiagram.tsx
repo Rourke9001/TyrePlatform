@@ -1,6 +1,7 @@
 import { diagramSide } from "../domain/side";
 import { AxleDiagram, type DiagramPosition, type DiagramUnit } from "../ui/AxleDiagram";
 import type { Condition } from "../ui/condition";
+import type { CellKey } from "./draft";
 import { placeWords } from "./place";
 import type { Severity } from "./warnings";
 import type { RigPosition } from "./rig";
@@ -9,11 +10,11 @@ import "./capture.css";
 
 interface Props {
   positions: RigPosition[];
-  severityOf: (cell: string) => Severity;
-  governingOf: (cell: string) => number | null;
-  onOpen: (cell: string) => void;
-  activeKey: string | null;
-  absentCells: ReadonlySet<string>;
+  severityOf: (cell: CellKey) => Severity;
+  governingOf: (cell: CellKey) => number | null;
+  onOpen: (cell: CellKey) => void;
+  activeKey: CellKey | null;
+  absentCells: ReadonlySet<CellKey>;
 }
 
 interface AxleGroup {
@@ -115,5 +116,13 @@ export function CaptureDiagram({
     }),
   ];
 
-  return <AxleDiagram units={units} onSelect={(p) => onOpen(p.id)} />;
+  return (
+    <AxleDiagram
+      units={units}
+      onSelect={(tapped) => {
+        const cell = positions.find((r) => r.key === tapped.id);
+        if (cell) onOpen(cell.key);
+      }}
+    />
+  );
 }

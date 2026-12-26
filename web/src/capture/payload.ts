@@ -1,4 +1,4 @@
-import type { Draft, DraftPosition, RecordedWarning } from "./draft";
+import type { CellKey, Draft, DraftPosition, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
 import { treadsRead } from "./warnings";
 
@@ -85,7 +85,7 @@ function isCaptured(position: DraftPosition): boolean {
   return treadsRead(position.treads);
 }
 
-export function capturedCells(draft: Draft): Set<string> {
+export function capturedCells(draft: Draft): Set<CellKey> {
   return new Set(
     Object.values(draft.positions)
       .filter(isCaptured)
@@ -93,11 +93,11 @@ export function capturedCells(draft: Draft): Set<string> {
   );
 }
 
-export function absentCells(draft: Draft): Set<string> {
+export function absentCells(draft: Draft): Set<CellKey> {
   return new Set(draft.absentSpares.map((s) => cellKey(s.vehicleId, s.positionId)));
 }
 
-export function halfEnteredCell(draft: Draft): string | null {
+export function halfEnteredCell(draft: Draft): CellKey | null {
   const p = Object.values(draft.positions).find(
     (x) => x.treads.some((t) => t !== null) && !treadsRead(x.treads),
   );

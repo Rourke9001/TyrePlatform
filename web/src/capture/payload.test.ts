@@ -61,7 +61,7 @@ const draft: Draft = {
   comment: "7/8 need replacing",
   defectReport: null,
   positions: {
-    p1: {
+    [cellKey("v-horse", "p1")]: {
       positionId: "p1",
       vehicleId: "v-horse",
       tyreId: "ty1",
@@ -74,7 +74,7 @@ const draft: Draft = {
       seconds: 6,
       warnings: [{ code: "FR-INS-041", enteredValue: "3", response: "ACKNOWLEDGED" }],
     },
-    p2: {
+    [cellKey("v-link6", "p2")]: {
       positionId: "p2",
       vehicleId: "v-link6",
       tyreId: null,
@@ -183,7 +183,7 @@ describe("toSubmitPayload", () => {
       ...draft,
       positions: {
         ...draft.positions,
-        p3: {
+        [cellKey("v-horse", "p3")]: {
           positionId: "p3",
           vehicleId: "v-horse",
           tyreId: null,
@@ -224,7 +224,7 @@ describe("toSubmitPayload", () => {
   it("orders readings by position id, not by the order the driver walked", () => {
     const walked: Draft = {
       ...draft,
-      positions: { p2: draft.positions.p2, p1: draft.positions.p1 },
+      positions: Object.fromEntries(Object.entries(draft.positions).reverse()),
     };
     expect(toSubmitPayload(walked, meta).readings.map((r) => r.position_id)).toEqual(["p1", "p2"]);
   });
@@ -262,7 +262,7 @@ describe("toSubmitPayload", () => {
       ...draft,
       positions: {
         ...draft.positions,
-        p4: {
+        [cellKey("v-horse", "p4")]: {
           positionId: "p4",
           vehicleId: "v-horse",
           tyreId: null,

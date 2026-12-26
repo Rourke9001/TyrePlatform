@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
 import type { CaptureContext } from "./captureContext";
-import type { Draft, RecordedWarning } from "./draft";
+import type { CellKey, Draft, RecordedWarning } from "./draft";
 import { InspectionEnded, loadDraft, repointTask, startDraft } from "./draft";
 import { stampSubject } from "../api/token";
 import { discardDraft } from "./photoQueue";
@@ -14,7 +14,7 @@ export type Screen = "start" | "capture" | "review" | "done";
 
 export function useDraftLifecycle(
   vehicleId: string,
-  setActiveKey: Dispatch<SetStateAction<string | null>>,
+  setActiveKey: Dispatch<SetStateAction<CellKey | null>>,
   setAttachedIds: Dispatch<SetStateAction<string[] | null>>,
 ) {
   const [draft, setDraft] = useState<Draft | null>(null);

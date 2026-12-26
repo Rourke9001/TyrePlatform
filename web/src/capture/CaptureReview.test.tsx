@@ -7,7 +7,7 @@ import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { formatTenantInstant } from "../time/tenantTime";
 import type { CaptureContext, CapturePosition } from "./captureContext";
 import { CaptureReview } from "./CaptureReview";
-import type { Draft, DraftPosition } from "./draft";
+import type { Draft, DraftPosition, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
 import type { WarningCode } from "./warnings";
 
@@ -106,7 +106,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
@@ -151,7 +151,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
@@ -198,7 +198,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={vi.fn()}
@@ -243,7 +243,7 @@ describe("CaptureReview", () => {
       <CaptureReview
         contexts={contexts}
         draft={draft}
-        doneCells={new Set(Object.keys(positions))}
+        doneCells={new Set(Object.values(positions).map((p) => cellKey(p.vehicleId, p.positionId)))}
         absentCells={new Set()}
         resumedStartedAt={null}
         onBack={onBack}
@@ -264,17 +264,22 @@ describe("CaptureReview", () => {
   });
 
   it("names everything it found without a forbidden word", () => {
-    const codes: WarningCode[] = [
-      "FR-INS-031a",
-      "FR-INS-034",
-      "FR-INS-035",
-      "FR-INS-036",
-      "FR-INS-037",
-      "FR-INS-041",
-    ];
+    const foundOn: Record<WarningCode, "tyre" | "vehicle"> = {
+      "FR-INS-031a": "tyre",
+      "FR-INS-033": "vehicle",
+      "FR-INS-034": "tyre",
+      "FR-INS-035": "tyre",
+      "FR-INS-036": "tyre",
+      "FR-INS-037": "tyre",
+      "FR-INS-041": "tyre",
+    };
+    const recorded = (on: "tyre" | "vehicle"): RecordedWarning[] =>
+      (Object.keys(foundOn) as WarningCode[])
+        .filter((code) => foundOn[code] === on)
+        .map((code) => ({ code, enteredValue: "3", response: "ACKNOWLEDGED" }));
     const flagged: DraftPosition = {
       ...flaggedSpare("v1"),
-      warnings: codes.map((code) => ({ code, enteredValue: "3", response: "ACKNOWLEDGED" })),
+      warnings: recorded("tyre"),
     };
     const draft: Draft = {
       clientUuid: "c1",
@@ -288,7 +293,7 @@ describe("CaptureReview", () => {
       comment: null,
       defectReport: null,
       positions: { [cellKey("v1", "spare")]: flagged },
-      warnings: [{ code: "FR-INS-033", enteredValue: "999999", response: "CONFIRMED" }],
+      warnings: recorded("vehicle"),
       absentSpares: [],
       driverSubject: "oid-driver-1",
       legacy: false,

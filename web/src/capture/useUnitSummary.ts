@@ -2,7 +2,7 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 
 import type { CaptureContext } from "./captureContext";
 import { InspectionEnded, saveUnits, type Draft, type DraftUnit } from "./draft";
-import { completenessByUnit } from "./rig";
+import { capturedPositions } from "./rig";
 import { writeFailed } from "./storageFaults";
 
 function same(a: readonly DraftUnit[], b: readonly DraftUnit[] | null): boolean {
@@ -19,10 +19,10 @@ export function useUnitSummary(
   const units = draft?.units ?? null;
   useEffect(() => {
     if (contexts === null || clientUuid === null) return;
-    const next = completenessByUnit(contexts, new Set(), new Set()).map((u) => ({
-      vehicleId: u.vehicleId,
-      fleetNumber: u.fleetNumber,
-      positions: u.total,
+    const next = contexts.map((c) => ({
+      vehicleId: c.vehicleId,
+      fleetNumber: c.fleetNumber,
+      positions: capturedPositions(c).length,
     }));
     const key = JSON.stringify(next);
     if (same(next, units) || pending.current === key) return;

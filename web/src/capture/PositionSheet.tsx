@@ -13,7 +13,14 @@ import type { RigPosition } from "./rig";
 import type { DraftPosition, RecordedWarning } from "./draft";
 import type { EntryKey, EntryState } from "./entry";
 import { applyKey, newEntryState } from "./entry";
-import { governingTread, isComplete, positionWarnings, severityFor, treadsRead } from "./warnings";
+import {
+  governingTread,
+  isComplete,
+  positionWarnings,
+  severityFor,
+  treadsRead,
+  type Warning,
+} from "./warnings";
 import { historyWarnings } from "./history";
 import { entryKey } from "./keypadKey";
 import { PHOTO_REASON, photoAsked, recordWarnings } from "./photoAsk";
@@ -84,18 +91,21 @@ export function PositionSheet({
 
   const labels = useUnitLabels();
   const opts = { treadReadingCount: count, granularityMm: ctx.config.treadGranularityMm };
-  const entry = { treads: state.treads, pressureKpa: state.pressureKpa };
-  const warnings = useMemo(
-    () => [
+  const settings = useMemo(() => photoSettings(ctx.config), [ctx.config]);
+
+  function findingsOf({ treads, pressureKpa }: Reading): { warnings: Warning[]; asked: boolean } {
+    const entry = { treads, pressureKpa };
+    const warnings = [
       ...positionWarnings(entry, rig.position, ctx.config, labels),
       ...historyWarnings(entry, rig.position, ctx, new Date(openedAt)),
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, rig.position, ctx, labels],
-  );
-  const complete = isComplete(entry, count);
+    ];
+    const asked = photoAsked(settings?.requirement ?? null, warnings, treadsRead(treads));
+    return { warnings, asked };
+  }
+
+  const { warnings, asked } = findingsOf(state);
+  const complete = isComplete(state, count);
   const held = complete && warnings.length > 0 && !acknowledged;
-  const settings = useMemo(() => photoSettings(ctx.config), [ctx.config]);
   const damageTypes = ctx.config.damageTypes ?? [];
   const cell = useCellPhotos(
     inspection,
@@ -104,7 +114,6 @@ export function PositionSheet({
     settings,
     onEnded,
   );
-  const asked = photoAsked(settings?.requirement ?? null, warnings, treadsRead(state.treads));
   const photoDue = complete && asked;
 
   function edited(from: EntryState): boolean {
@@ -117,7 +126,9 @@ export function PositionSheet({
   }
 
   function recordedFor(from: EntryState): RecordedWarning[] {
-    return edited(from) ? recordWarnings(warnings, asked, false) : recordedRef.current;
+    if (!edited(from)) return recordedRef.current;
+    const found = findingsOf(from);
+    return recordWarnings(found.warnings, found.asked, false);
   }
 
   function snapshot(
@@ -144,17 +155,12 @@ export function PositionSheet({
     };
   }
 
-  const initialState = useRef(state);
-  useEffect(() => {
-    if (state === initialState.current) return;
-    onChange(snapshot(state));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Saves when the entry changes, not when the parent passes a new onChange.
-  }, [state]);
-
   function press(key: EntryKey) {
     picking.current = false;
     const result = applyKey(state, key, opts);
     setState(result.state);
+    const moves = key.type === "focus" || key.type === "next";
+    if (!moves && result.state !== state) onChange(snapshot(result.state));
     setNeeds(result.stayed ? { index: state.field, beat: (needs?.beat ?? 0) + 1 } : null);
     if (result.settled) scheduleAdvance(result.state);
   }

@@ -278,6 +278,10 @@ export default tseslint.config(
   },
   {
     files: ["src/**/*.{ts,tsx}"],
+    linterOptions: { noInlineConfig: true },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
     ignores: colourExempt,
     rules: { "no-restricted-syntax": ["error", ...appBans, ...screenBans] },
   },

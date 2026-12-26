@@ -468,7 +468,7 @@ describe("PositionSheet", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("keeps the recorded response when a driver taps a field and changes nothing", async () => {
+  it("saves nothing when a driver taps a field and changes nothing", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onChange = vi.fn<(p: DraftPosition) => void>();
     render(<PositionSheet {...props({ onChange })} initial={acknowledged} />);
@@ -477,11 +477,28 @@ describe("PositionSheet", () => {
     await advance(250);
     await user.click(screen.getByRole("button", { name: "Close" }));
 
-    for (const call of onChange.mock.calls) {
-      expect(call[0].warnings).toEqual([
-        { code: "FR-INS-036", enteredValue: "3", response: "ACKNOWLEDGED" },
-      ]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("saves each digit once, with the warnings of the entry it completes", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onChange = vi.fn<(p: DraftPosition) => void>();
+    render(<PositionSheet {...props({ onChange })} />);
+    for (const digit of ["3", "9", "9"]) {
+      await user.click(screen.getByRole("button", { name: digit }));
+      await user.click(screen.getByRole("button", { name: /next ›/i }));
     }
+
+    expect(onChange.mock.calls.map(([p]) => p.treads)).toEqual([
+      [3, null, null],
+      [3, 9, null],
+      [3, 9, 9],
+    ]);
+    expect(onChange.mock.calls.map(([p]) => p.warnings.map((w) => w.code))).toEqual([
+      [],
+      [],
+      ["FR-INS-036", "FR-INS-041"],
+    ]);
   });
 
   it("records an unanswered warning when a reopened position is edited and closed", async () => {

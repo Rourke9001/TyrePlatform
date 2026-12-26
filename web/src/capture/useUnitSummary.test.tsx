@@ -53,6 +53,26 @@ describe("useUnitSummary", () => {
     expect((await loadDraft())?.units).toEqual(want);
   });
 
+  it("leaves the spare out of the count when the tenant does not capture spares", async () => {
+    const [running] = horse.positions;
+    const noSpares = captureContext({
+      positions: [running, { ...running, id: "s1", sequence: 99, isSpare: true }],
+      config: { ...horse.config, captureSpares: false },
+    });
+    const draft = await startDraft({
+      driverSubject: "oid-driver-1",
+      vehicleId: horse.vehicleId,
+      taskId: null,
+      startedAt: "2026-12-10T06:00:00Z",
+    });
+    const { result } = renderHook(() => {
+      const [held, setHeld] = useState<Draft | null>(draft);
+      useUnitSummary([noSpares], held, setHeld);
+      return held;
+    });
+    await waitFor(() => expect(result.current?.units?.map((u) => u.positions)).toEqual([1]));
+  });
+
   it("writes the summary again for a new draft after a discard", async () => {
     const start = () =>
       startDraft({
