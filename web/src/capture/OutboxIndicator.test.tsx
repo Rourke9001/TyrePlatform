@@ -95,6 +95,15 @@ describe("OutboxIndicator", () => {
     expect(await screen.findByText(/1 inspection waiting to send/i)).toBeInTheDocument();
   });
 
+  it("is a region a screen reader can find by name", async () => {
+    await outbox().put(entry("u1", "queued"));
+    render(<OutboxIndicator />);
+
+    expect(await screen.findByRole("region", { name: "Saved on this phone" })).toHaveTextContent(
+      "1 inspection waiting to send",
+    );
+  });
+
   it("drops the count again when the queue drains", async () => {
     await outbox().put(entry("u1", "queued"));
     const { container } = render(<OutboxIndicator />);

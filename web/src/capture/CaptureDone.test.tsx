@@ -23,6 +23,15 @@ describe("CaptureDone", () => {
     expect(screen.getByText("the driver's list")).toBeInTheDocument();
   });
 
+  it.each([
+    ["status", "sent", "Inspection sent"],
+    ["status", "queued", "Inspection saved"],
+    ["alert", "failed", "This one needs the office"],
+  ] as const)("a %s of a %s inspection is named by its heading", (role, state, name) => {
+    render(<CaptureDone state={state} lastCode={null} lastStatus={null} />);
+    expect(screen.getByRole(role, { name })).toBeInTheDocument();
+  });
+
   it("says the inspection is saved and asks for a sign-in when a 401 is holding it", () => {
     render(<CaptureDone state="queued" lastCode={null} lastStatus={401} />);
     expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();

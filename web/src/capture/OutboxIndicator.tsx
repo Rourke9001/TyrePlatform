@@ -81,7 +81,7 @@ export function OutboxIndicator() {
   ];
 
   return (
-    <div className="cap-outbox">
+    <section className="cap-outbox" aria-label="Saved on this phone">
       <div className="cap-outbox-body">
         <div className="cap-outbox-lines" role="status">
           {unreadable && (
@@ -176,6 +176,6 @@ export function OutboxIndicator() {
       >
         Sync now
       </Button>
-    </div>
+    </section>
   );
 }

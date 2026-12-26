@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { UnitKind } from "../api/vehicles";
 import { Button } from "../ui/Button";
@@ -21,6 +21,17 @@ const UNIT_WORD: Record<UnitKind, string> = {
   RIGID: "Rigid",
   LIGHT: "Light vehicle",
 };
+
+function CardGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="cap-card">
+      <fieldset className="cap-card-group">
+        <legend className="cap-card-title">{title}</legend>
+        {children}
+      </fieldset>
+    </div>
+  );
+}
 
 export function CaptureStart({
   motive,
@@ -90,8 +101,7 @@ export function CaptureStart({
       </header>
 
       {motive.combination && (
-        <fieldset className="cap-card">
-          <legend className="cap-card-title">Your rig</legend>
+        <CardGroup title="Your rig">
           <p className="cap-hint">Confirm what is coupled up. Untick anything that is not here.</p>
           <ul className="cap-members">
             {motive.combination.members.map((m) => (
@@ -114,12 +124,11 @@ export function CaptureStart({
           <p className="cap-hint">
             Something else coupled up? Finish this inspection and tell the office. They set the rig.
           </p>
-        </fieldset>
+        </CardGroup>
       )}
 
       {wantsOdometer && (
-        <fieldset className="cap-card">
-          <legend className="cap-card-title">Odometer</legend>
+        <CardGroup title="Odometer">
           <p className={`cap-odo${recordedKm === null ? " is-empty" : ""}`} aria-live="polite">
             {groupThousands(shown === "" ? "000000" : shown)}
             <span className="cap-odo-unit">{labels.distance}</span>
@@ -184,7 +193,7 @@ export function CaptureStart({
               }
             />
           ))}
-        </fieldset>
+        </CardGroup>
       )}
 
       <p className="cap-notice">

@@ -129,11 +129,7 @@ export async function expectWhollyInViewport(page: Page, target: Locator, what: 
   return box;
 }
 
-export const done = (page: Page) =>
-  page
-    .locator("main")
-    .getByRole("status")
-    .filter({ has: page.getByRole("heading") });
+export const done = (page: Page) => page.getByRole("status", { name: /^Inspection (sent|saved)$/ });
 
 export async function submit(page: Page) {
   await page.getByRole("button", { name: /review and submit/i }).click();

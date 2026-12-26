@@ -48,11 +48,13 @@ export function CaptureDone({
 }) {
   if (state === "sent") {
     return (
-      <section className="cap-screen cap-done" role="status">
+      <section className="cap-screen cap-done" role="status" aria-labelledby="done-heading">
         <p className="cap-done-mark cap-done-mark--ok" aria-hidden="true">
           <Icon icon={CheckIcon} size={48} />
         </p>
-        <h1 className="cap-done-title">Inspection sent</h1>
+        <h1 id="done-heading" className="cap-done-title">
+          Inspection sent
+        </h1>
         <p className="cap-done-body">The tyre office has it.</p>
         <BackToWork />
       </section>
@@ -60,11 +62,13 @@ export function CaptureDone({
   }
   if (state === "queued") {
     return (
-      <section className="cap-screen cap-done" role="status">
+      <section className="cap-screen cap-done" role="status" aria-labelledby="done-heading">
         <p className="cap-done-mark cap-done-mark--ok" aria-hidden="true">
           <Icon icon={CheckIcon} size={48} />
         </p>
-        <h1 className="cap-done-title">Inspection saved</h1>
+        <h1 id="done-heading" className="cap-done-title">
+          Inspection saved
+        </h1>
         <p className="cap-done-body">
           {afterFault ? SAVED_ON_PHONE : waitingOn(lastStatus, lastCode, stampHeld)}
         </p>
@@ -73,11 +77,13 @@ export function CaptureDone({
     );
   }
   return (
-    <section className="cap-screen cap-done" role="alert">
+    <section className="cap-screen cap-done" role="alert" aria-labelledby="done-heading">
       <p className="cap-done-mark cap-done-mark--stop" aria-hidden="true">
         <Icon icon={CriticalIcon} size={48} />
       </p>
-      <h1 className="cap-done-title">This one needs the office</h1>
+      <h1 id="done-heading" className="cap-done-title">
+        This one needs the office
+      </h1>
       <p className="cap-done-body">
         {lastCode === "TY029"
           ? NOT_ON_TASK_COPY
