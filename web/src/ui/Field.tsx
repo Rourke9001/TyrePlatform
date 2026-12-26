@@ -26,6 +26,15 @@ export interface FieldProps extends Omit<HTMLAttributes<HTMLDivElement>, "childr
   children: ReactElement<ControlProps>;
 }
 
+export function FieldError({ id, children }: { id: string | undefined; children: ReactNode }) {
+  return (
+    <div className="tr-field__error" id={id}>
+      <Icon icon={CriticalIcon} size={18} />
+      <span>{children}</span>
+    </div>
+  );
+}
+
 export function Field({ label, hint, error, optional, children, className, ...rest }: FieldProps) {
   const base = useId();
   const own = children.props;
@@ -50,12 +59,7 @@ export function Field({ label, hint, error, optional, children, className, ...re
         </div>
       ) : null}
       {control}
-      {error ? (
-        <div className="tr-field__error" id={errorId}>
-          <Icon icon={CriticalIcon} size={18} />
-          <span>{error}</span>
-        </div>
-      ) : null}
+      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
     </div>
   );
 }

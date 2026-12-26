@@ -365,6 +365,7 @@ describe("a save that empties a box", () => {
     const dialog = await askedToRemove();
     const yes = within(dialog).getByRole("button", { name: "Remove and save" });
     await user.dblClick(yes);
+    expect(yes).toHaveAttribute("aria-busy", "true");
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(saves()).toBe(1);

@@ -3,6 +3,7 @@ import { type FormEvent, useId, useState } from "react";
 import { DISPOSALS, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
 import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
+import { FieldError } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
@@ -99,9 +100,7 @@ export function DisposeForm({
             aria-describedby={proceedsBad ? proceedsErrorId : undefined}
           />
           {proceedsBad && (
-            <p className="fleet-hint" id={proceedsErrorId}>
-              {priceShapeError("proceeds")}
-            </p>
+            <FieldError id={proceedsErrorId}>{priceShapeError("proceeds")}</FieldError>
           )}
         </>
       )}

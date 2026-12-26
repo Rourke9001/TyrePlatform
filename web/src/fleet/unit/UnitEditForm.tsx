@@ -319,7 +319,7 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
             <>
               <Button
                 variant="primary"
-                disabled={save.isPending}
+                loading={save.isPending}
                 onClick={() => save.submit(question.body)}
               >
                 Remove and save
