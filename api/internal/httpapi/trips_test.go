@@ -144,6 +144,32 @@ func TestStartTripClosesTheDriversOtherTrip(t *testing.T) {
 	require.Nil(t, unitTrip(t, h, tenantID, controller, horse).Trip)
 }
 
+func TestADepotManagerSeesTheTripOfTheirTrailerBehindAnotherDepotsTruck(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "trip-pulled-away")
+	mine := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+	joinDepot(t, ctx, admin, tenantID, manager, mine)
+	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+	horse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &elsewhere)
+	trailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &mine)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	rec := post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver, trailer))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	trip := decodeTrip(t, rec.Body.Bytes())
+
+	panel := unitTrip(t, h, tenantID, manager, trailer)
+	require.Equal(t, &tripUnitBody{horse.String(), fleetNumberOf(t, ctx, admin, horse)}, panel.PulledBy)
+	require.NotNil(t, panel.Trip)
+	require.Equal(t, trip.ID, panel.Trip.ID)
+	require.Equal(t, http.StatusNotFound,
+		get(t, h, "/api/vehicles/"+horse.String()+"/trip", tenantID.String(), manager.String()).Code,
+		"the truck itself is another depot's unit")
+}
+
 func TestStartTripRefusals(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -243,7 +269,7 @@ func TestTripRoutesAreCapabilityGated(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "trip-gate")
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
-	depot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	depot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, technician, depot)
 	horse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &depot)
 	trip := plantTrip(t, ctx, admin, tenantID, horse, driver)
@@ -271,8 +297,8 @@ func TestTripWritesAreDepotScoped(t *testing.T) {
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	busy := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	elsewhereDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	elsewhereDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
 	mine := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mineDepot)
 	away := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &elsewhereDepot)
@@ -331,8 +357,8 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tenantID, _ := plantTenant(t, ctx, admin, "scope-race")
-			mine, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-			elsewhere, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+			mine := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+			elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 			manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 			joinDepot(t, ctx, admin, tenantID, manager, mine)
 			driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
@@ -368,8 +394,8 @@ func TestDriversListsCapturersAndTheirTrips(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	tenantID, horse, _ := plantRigUnits(t, ctx, admin, "trip-drivers")
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	homeDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	otherDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	homeDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	otherDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, homeDepot)
 	onTrip := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	joinDepot(t, ctx, admin, tenantID, onTrip, otherDepot)
@@ -555,8 +581,8 @@ func TestTripBlockersStayInScope(t *testing.T) {
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	awayDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	awayDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
 	mine := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mineDepot)
 	away := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &awayDepot)

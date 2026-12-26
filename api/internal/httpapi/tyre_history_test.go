@@ -71,55 +71,55 @@ type tyreHistoryFixture struct {
 
 func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHistoryFixture {
 	t.Helper()
-	tenantID, horse, _, leftPos, _, _ := plantUnitFixture(t, ctx, admin, "tyre-history")
-	f := tyreHistoryFixture{Tenant: tenantID}
-	f.Controller = plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	f.Technician = plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
-	f.Driver = plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	f.Manager = plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+	rig := plantUnitFixture(t, ctx, admin, "tyre-history")
+	f := tyreHistoryFixture{Tenant: rig.Tenant}
+	f.Controller = plantUser(t, ctx, admin, rig.Tenant, auth.RoleController)
+	f.Technician = plantUser(t, ctx, admin, rig.Tenant, auth.RoleTechnician)
+	f.Driver = plantUser(t, ctx, admin, rig.Tenant, auth.RoleDriver)
+	f.Manager = plantUser(t, ctx, admin, rig.Tenant, auth.RoleDepotManager)
 	require.NoError(t, admin.QueryRow(ctx, `SELECT display_name FROM app.app_user WHERE id = $1`,
 		f.Controller).Scan(&f.ControllerName))
-	plantRemovalReasons(t, ctx, admin, tenantID, "worn")
+	plantRemovalReasons(t, ctx, admin, rig.Tenant, "worn")
 	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'removal_reason_labels', '{"worn": "Worn out"}'::jsonb, '-infinity')`, tenantID)
+		 VALUES ($1, 'removal_reason_labels', '{"worn": "Worn out"}'::jsonb, '-infinity')`, rig.Tenant)
 	require.NoError(t, err)
 
 	var retreader, patternNew, patternRetread uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.depot (tenant_id, name, type) VALUES ($1, 'History Retreaders', 'RETREADER') RETURNING id`,
-		tenantID).Scan(&retreader))
+		rig.Tenant).Scan(&retreader))
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.tyre_pattern (tenant_id, name, applies_to) VALUES ($1, 'History New', 'NEW') RETURNING id`,
-		tenantID).Scan(&patternNew))
+		rig.Tenant).Scan(&patternNew))
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.tyre_pattern (tenant_id, name, applies_to) VALUES ($1, 'History Retread', 'RETREAD') RETURNING id`,
-		tenantID).Scan(&patternRetread))
+		rig.Tenant).Scan(&patternRetread))
 
 	f.Code = "HIST-" + uuid.NewString()[:8]
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.tyre (tenant_id, display_code, pattern_id, status, retread_count, state)
 		 VALUES ($1, $2, $3, 'RETREAD', 1, 'SOLD') RETURNING id`,
-		tenantID, f.Code, patternRetread).Scan(&f.Tyre))
+		rig.Tenant, f.Code, patternRetread).Scan(&f.Tyre))
 
 	t0 := time.Now().UTC().Truncate(time.Second).Add(-10 * 24 * time.Hour)
 	day := func(n int) time.Time { return t0.Add(time.Duration(n) * 24 * time.Hour) }
 
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, recorded_at, to_state, created_by)
-		 VALUES ($1, $2, 'RECEIVED', $3, $3, 'IN_STOCK', $4)`, tenantID, f.Tyre, t0, f.Controller)
+		 VALUES ($1, $2, 'RECEIVED', $3, $3, 'IN_STOCK', $4)`, rig.Tenant, f.Tyre, t0, f.Controller)
 	require.NoError(t, err)
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, recorded_at, payload, created_by)
 		 VALUES ($1, $2, 'BRANDED', $3, $3, jsonb_build_object('display_code', $4::text), $5)`,
-		tenantID, f.Tyre, t0, f.Code, f.Controller)
+		rig.Tenant, f.Tyre, t0, f.Code, f.Controller)
 	require.NoError(t, err)
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer,
 		                          fitted_tread_mm, removed_at, removed_odometer, removed_tread_mm,
 		                          removal_reason, distance_km, distance_source, created_by)
 		 VALUES ($1, $2, $3, $4, $5, 100000, 20.0, $6, 101000, 18.0, 'worn', 1000, 'MEASURED', $7)`,
-		tenantID, f.Tyre, horse, leftPos, day(1), day(2), f.Controller)
+		rig.Tenant, f.Tyre, rig.Horse, rig.LeftPos, day(1), day(2), f.Controller)
 	require.NoError(t, err)
 
 	tx, err := admin.Begin(ctx)
@@ -128,10 +128,10 @@ func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHi
 	require.NoError(t, tx.QueryRow(ctx,
 		`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at)
 		 VALUES ($1, $2, $3, gen_random_uuid(), $4, $5) RETURNING id`,
-		tenantID, horse, f.Driver, day(1).Add(50*time.Minute), day(1).Add(time.Hour)).Scan(&inspection))
+		rig.Tenant, rig.Horse, f.Driver, day(1).Add(50*time.Minute), day(1).Add(time.Hour)).Scan(&inspection))
 	_, err = tx.Exec(ctx,
 		`INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id)
-		 VALUES ($1, $2, $3, $4, $5)`, tenantID, inspection, horse, leftPos, f.Tyre)
+		 VALUES ($1, $2, $3, $4, $5)`, rig.Tenant, inspection, rig.Horse, rig.LeftPos, f.Tyre)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
@@ -143,31 +143,31 @@ func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHi
 		                              casing_accepted, report_reference, retread_cost, casing_value,
 		                              post_tread_mm, new_pattern_id, created_by)
 		 VALUES ($1, $2, $3, $4::date, $5::date, true, 'HIST-RPT', 2450.00, 1200.00, 16.0, $6, $7) RETURNING id`,
-		tenantID, f.Tyre, retreader, day(3).Format("2006-01-02"), day(5).Format("2006-01-02"),
+		rig.Tenant, f.Tyre, retreader, day(3).Format("2006-01-02"), day(5).Format("2006-01-02"),
 		patternRetread, f.Controller).Scan(&job))
 	_, err = tx.Exec(ctx,
 		`INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source, retread_job_id, effective_from, created_by)
 		 VALUES ($1, $2, 1200.00, 'RETREADER', $3, $4::date, $5)`,
-		tenantID, f.Tyre, job, day(5).Format("2006-01-02"), f.Controller)
+		rig.Tenant, f.Tyre, job, day(5).Format("2006-01-02"), f.Controller)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, payload, created_by)
 		 VALUES ($1, $2, 'SENT_FOR_RETREAD', $3, 'REMOVED', 'AT_RETREADER',
 		         jsonb_build_object('depot_id', $4::uuid, 'retread_job_id', $5::uuid), $6)`,
-		tenantID, f.Tyre, day(3), retreader, job, f.Controller)
+		rig.Tenant, f.Tyre, day(3), retreader, job, f.Controller)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, payload, created_by)
 		 VALUES ($1, $2, 'RETURNED', $3, 'AT_RETREADER', 'IN_STOCK',
 		         jsonb_build_object('retread_job_id', $4::uuid, 'retread_count', 1,
 		                            'pattern_id', $5::uuid, 'previous_pattern_id', $6::uuid), $7)`,
-		tenantID, f.Tyre, day(5), job, patternRetread, patternNew, f.Controller)
+		rig.Tenant, f.Tyre, day(5), job, patternRetread, patternNew, f.Controller)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, from_state, to_state, reason, proceeds, created_by)
 		 VALUES ($1, $2, 'SOLD', $3, 'IN_STOCK', 'SOLD', 'sold', 950.00, $4)`,
-		tenantID, f.Tyre, day(6), f.Controller)
+		rig.Tenant, f.Tyre, day(6), f.Controller)
 	require.NoError(t, err)
 
 	a, b := uuid.New(), uuid.New()
@@ -179,7 +179,7 @@ func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHi
 		`INSERT INTO app.tyre_event (id, tenant_id, tyre_id, type, occurred_at, recorded_at, created_by)
 		 VALUES ($1, $3, $4, 'INSPECTED', $5, $5, $6),
 		        ($2, $3, $4, 'INSPECTED', $5, $5 + interval '1 second', $6)`,
-		f.EarlyInspected, f.LateInspected, tenantID, f.Tyre, day(7), f.Controller)
+		f.EarlyInspected, f.LateInspected, rig.Tenant, f.Tyre, day(7), f.Controller)
 	require.NoError(t, err)
 	return f
 }

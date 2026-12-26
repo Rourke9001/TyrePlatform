@@ -158,7 +158,7 @@ func TestListTyresScopedToTenant(t *testing.T) {
 	require.NotContains(t, codes, codeB, "tenant A's response must never contain tenant B's tyre")
 }
 
-func TestListTyresCodeAndDateLookup(t *testing.T) {
+func TestListTyresFindsACodeOnlyFromTheDayItWasBranded(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "tyres-code")
@@ -172,38 +172,50 @@ func TestListTyresCodeAndDateLookup(t *testing.T) {
 	plantBrandedEvent(t, ctx, admin, tenantID, tyreID, code, brandedAt)
 
 	on := brandedAt.AddDate(0, 0, 1).Format("2006-01-02")
-	rec := get(t, h, "/api/tyres?code="+code+"&on="+on, tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var body tyresListBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Len(t, body.Tyres, 1)
-	require.Equal(t, tyreID.String(), body.Tyres[0].ID)
+	t.Run("a day after the branding finds the tyre", func(t *testing.T) {
+		rec := get(t, h, "/api/tyres?code="+code+"&on="+on, tenantID.String(), controller.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body tyresListBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Len(t, body.Tyres, 1)
+		require.Equal(t, tyreID.String(), body.Tyres[0].ID)
+	})
 
-	before := brandedAt.AddDate(0, 0, -1).Format("2006-01-02")
-	rec = get(t, h, "/api/tyres?code="+code+"&on="+before, tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	require.Empty(t, body.Tyres)
+	t.Run("a day before the branding finds nothing", func(t *testing.T) {
+		before := brandedAt.AddDate(0, 0, -1).Format("2006-01-02")
+		rec := get(t, h, "/api/tyres?code="+code+"&on="+before, tenantID.String(), controller.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body tyresListBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Empty(t, body.Tyres)
+	})
 
-	rec = get(t, h, "/api/tyres?code="+code, tenantID.String(), controller.String())
-	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	rec = get(t, h, "/api/tyres?on="+on, tenantID.String(), controller.String())
-	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	t.Run("a code or a day alone is refused", func(t *testing.T) {
+		rec := get(t, h, "/api/tyres?code="+code, tenantID.String(), controller.String())
+		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		rec = get(t, h, "/api/tyres?on="+on, tenantID.String(), controller.String())
+		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	})
 
-	rec = get(t, h, "/api/tyres?code="+code+"&on=not-a-date", tenantID.String(), controller.String())
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "invalid_submission", ref.Code)
-	require.Equal(t, "on must be a date as YYYY-MM-DD", ref.Message)
+	t.Run("a day that is not a date is refused", func(t *testing.T) {
+		rec := get(t, h, "/api/tyres?code="+code+"&on=not-a-date", tenantID.String(), controller.String())
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "invalid_submission", ref.Code)
+		require.Equal(t, "on must be a date as YYYY-MM-DD", ref.Message)
+	})
 
-	rec = get(t, h, "/api/tyres?code="+code+"&on=0000-01-01", tenantID.String(), controller.String())
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, refusalBody{Code: "invalid_submission", Message: "on must be a date as YYYY-MM-DD"}, ref)
+	t.Run("a day in year 0 is refused", func(t *testing.T) {
+		rec := get(t, h, "/api/tyres?code="+code+"&on=0000-01-01", tenantID.String(), controller.String())
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, refusalBody{Code: "invalid_submission", Message: "on must be a date as YYYY-MM-DD"}, ref)
+	})
 }
 
-func TestListTyresAwaitingCostFilter(t *testing.T) {
+func TestATyreAwaitsItsCostUntilItIsPricedOrDisposed(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "tyres-awaiting")
@@ -219,32 +231,37 @@ func TestListTyresAwaitingCostFilter(t *testing.T) {
 	scrapped := "SCRAPPED-" + suffix
 	plantScrappedTyre(t, ctx, admin, tenantID, scrapped)
 
-	rec := get(t, h, "/api/tyres?awaitingCost=true", tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var body tyresListBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	var codes []string
-	for _, ty := range body.Tyres {
-		codes = append(codes, ty.DisplayCode)
-	}
-	require.Contains(t, codes, uncosted)
-	require.NotContains(t, codes, costed, "a tyre with a recorded purchase price is not awaiting cost")
-	require.NotContains(t, codes, scrapped, "a disposed tyre is not awaiting cost even with no purchase price recorded")
+	t.Run("the filter lists only the tyres that wait", func(t *testing.T) {
+		rec := get(t, h, "/api/tyres?awaitingCost=true", tenantID.String(), controller.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body tyresListBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		var codes []string
+		for _, ty := range body.Tyres {
+			codes = append(codes, ty.DisplayCode)
+		}
+		require.Contains(t, codes, uncosted)
+		require.NotContains(t, codes, costed, "a tyre with a recorded purchase price is not awaiting cost")
+		require.NotContains(t, codes, scrapped, "a disposed tyre is not awaiting cost even with no purchase price recorded")
+	})
 
-	rec = get(t, h, "/api/tyres", tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-	byCode := map[string]tyreBody{}
-	for _, ty := range body.Tyres {
-		byCode[ty.DisplayCode] = ty
-	}
-	require.Contains(t, byCode, uncosted)
-	require.Contains(t, byCode, costed, "the unfiltered list still shows a costed tyre")
-	require.Contains(t, byCode, scrapped, "the unfiltered list still shows a disposed tyre")
-	require.True(t, byCode[uncosted].AwaitingCost)
-	require.False(t, byCode[costed].AwaitingCost)
-	require.False(t, byCode[scrapped].AwaitingCost,
-		"a disposed tyre's own flag must not claim it is awaiting cost, even though purchase_price IS NULL alone would say so")
+	t.Run("the full list flags only the tyres that wait", func(t *testing.T) {
+		rec := get(t, h, "/api/tyres", tenantID.String(), controller.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body tyresListBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		byCode := map[string]tyreBody{}
+		for _, ty := range body.Tyres {
+			byCode[ty.DisplayCode] = ty
+		}
+		require.Contains(t, byCode, uncosted)
+		require.Contains(t, byCode, costed, "the unfiltered list still shows a costed tyre")
+		require.Contains(t, byCode, scrapped, "the unfiltered list still shows a disposed tyre")
+		require.True(t, byCode[uncosted].AwaitingCost)
+		require.False(t, byCode[costed].AwaitingCost)
+		require.False(t, byCode[scrapped].AwaitingCost,
+			"a disposed tyre's own flag must not claim it is awaiting cost, even though purchase_price IS NULL alone would say so")
+	})
 }
 
 func TestListTyresIncludesMoneyForAViewValuationHolder(t *testing.T) {
@@ -500,16 +517,18 @@ func TestReceiveTyresRefusesAMalformedDateAs422(t *testing.T) {
 		})
 	}
 
-	code := "D-" + uuid.NewString()[:8]
-	rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
-		cat.body(t, map[string]any{"displayCode": code, "purchaseDate": " 2026-09-01 ", "receivedDate": "2026-09-02"}))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var purchased, received string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT purchase_date::text, received_date::text FROM app.tyre WHERE tenant_id = $1 AND display_code = $2`,
-		tenantID, code).Scan(&purchased, &received))
-	require.Equal(t, "2026-09-01", purchased, "the trimmed value is what was bound")
-	require.Equal(t, "2026-09-02", received)
+	t.Run("a date with spaces around it is stored trimmed", func(t *testing.T) {
+		code := "D-" + uuid.NewString()[:8]
+		rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
+			cat.body(t, map[string]any{"displayCode": code, "purchaseDate": " 2026-09-01 ", "receivedDate": "2026-09-02"}))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var purchased, received string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT purchase_date::text, received_date::text FROM app.tyre WHERE tenant_id = $1 AND display_code = $2`,
+			tenantID, code).Scan(&purchased, &received))
+		require.Equal(t, "2026-09-01", purchased, "the trimmed value is what was bound")
+		require.Equal(t, "2026-09-02", received)
+	})
 }
 
 func TestReceiveTyresRefusesAnIDThatDoesNotParseAs422(t *testing.T) {
@@ -581,17 +600,21 @@ func TestReceiveTyresRefusesAFutureReceivedDateAsTY011(t *testing.T) {
 		`SELECT app.tenant_today(timezone)::text, (app.tenant_today(timezone) + 2)::text
 		   FROM app.tenant WHERE id = $1`, tenantID).Scan(&today, &ahead))
 
-	rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
-		cat.body(t, map[string]any{"displayCode": "FUT-" + uuid.NewString()[:8], "receivedDate": ahead}))
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "TY011", ref.Code)
-	require.Equal(t, "a tyre is received on or before today, never on a future date", ref.Message)
+	t.Run("a day after today is refused", func(t *testing.T) {
+		rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
+			cat.body(t, map[string]any{"displayCode": "FUT-" + uuid.NewString()[:8], "receivedDate": ahead}))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "TY011", ref.Code)
+		require.Equal(t, "a tyre is received on or before today, never on a future date", ref.Message)
+	})
 
-	rec = post(t, h, "/api/tyres", tenantID.String(), controller.String(),
-		cat.body(t, map[string]any{"displayCode": "FUT-" + uuid.NewString()[:8], "receivedDate": today}))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	t.Run("the tenant's own today is accepted", func(t *testing.T) {
+		rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
+			cat.body(t, map[string]any{"displayCode": "FUT-" + uuid.NewString()[:8], "receivedDate": today}))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	})
 }
 
 func TestListTyresCarriesTheReceipt(t *testing.T) {
@@ -628,7 +651,7 @@ func TestListTyresCarriesTheReceipt(t *testing.T) {
 	require.Nil(t, seen[loose.String()], "a tyre with no receipt reads null")
 }
 
-func TestReceiveTyresCarriesAnInvoiceNumber(t *testing.T) {
+func TestReceiveTyresStoresATrimmedInvoiceNumberAsInvoiced(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "receive-invoice")
@@ -686,30 +709,35 @@ func TestReceiveTyresIsCapabilityGated(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 
-func TestReceiveTyresDisplayCodePolicyRefusals(t *testing.T) {
+func TestReceiveTyresTakesACodeOnlyFromAFleetThatBrandsItsOwn(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	genTenant := plantGeneratedPolicyTenant(t, ctx, admin, "receive-gen", "GEN")
-	genController := plantUser(t, ctx, admin, genTenant, auth.RoleController)
-	rec := post(t, h, "/api/tyres", genTenant.String(), genController.String(),
-		`{"displayCode":"HAND-TYPED"}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "TY011", ref.Code)
-	require.Equal(t,
-		"this fleet's display codes are issued by the platform; leave the code blank and the next one is assigned",
-		ref.Message)
+	t.Run("a fleet with issued codes refuses a typed one", func(t *testing.T) {
+		genTenant := plantGeneratedPolicyTenant(t, ctx, admin, "receive-gen", "GEN")
+		genController := plantUser(t, ctx, admin, genTenant, auth.RoleController)
+		rec := post(t, h, "/api/tyres", genTenant.String(), genController.String(),
+			`{"displayCode":"HAND-TYPED"}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "TY011", ref.Code)
+		require.Equal(t,
+			"this fleet's display codes are issued by the platform; leave the code blank and the next one is assigned",
+			ref.Message)
+	})
 
-	freeTenant, _ := plantTenant(t, ctx, admin, "receive-free")
-	freeController := plantUser(t, ctx, admin, freeTenant, auth.RoleController)
-	rec = post(t, h, "/api/tyres", freeTenant.String(), freeController.String(), `{}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "TY011", ref.Code)
-	require.Equal(t, "this fleet brands its own tyres; enter the code branded on the sidewall", ref.Message)
+	t.Run("a fleet that brands its own refuses a blank one", func(t *testing.T) {
+		freeTenant, _ := plantTenant(t, ctx, admin, "receive-free")
+		freeController := plantUser(t, ctx, admin, freeTenant, auth.RoleController)
+		rec := post(t, h, "/api/tyres", freeTenant.String(), freeController.String(), `{}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "TY011", ref.Code)
+		require.Equal(t, "this fleet brands its own tyres; enter the code branded on the sidewall", ref.Message)
+	})
 }
 
 func TestReceiveTyresDuplicateDisplayCodeIsConflict(t *testing.T) {
@@ -845,32 +873,36 @@ func TestANULInTextIsRefusedAs422(t *testing.T) {
 	}
 }
 
-func TestReceiveTyresDisplayCodeTooLongIsRefused(t *testing.T) {
+func TestReceiveTyresTakesADisplayCodeOfAtMost200Characters(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "receive-code-len")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 
-	tooLong := strings.Repeat("A", 201)
-	rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
-		`{"displayCode":"`+tooLong+`"}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "invalid_submission", ref.Code)
-	require.Equal(t, "displayCode is too long", ref.Message)
+	t.Run("201 characters are refused and no tyre is made", func(t *testing.T) {
+		tooLong := strings.Repeat("A", 201)
+		rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
+			`{"displayCode":"`+tooLong+`"}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "invalid_submission", ref.Code)
+		require.Equal(t, "displayCode is too long", ref.Message)
 
-	var landed int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
-	require.Zero(t, landed, "a refused receive must not have minted a tyre")
+		var landed int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
+		require.Zero(t, landed, "a refused receive must not have minted a tyre")
+	})
 
-	cat := plantReceiveCatalogue(t, ctx, admin, tenantID)
-	atBound := strings.Repeat("B", 200)
-	rec = post(t, h, "/api/tyres", tenantID.String(), controller.String(),
-		cat.body(t, map[string]any{"displayCode": atBound}))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	t.Run("200 characters are accepted", func(t *testing.T) {
+		cat := plantReceiveCatalogue(t, ctx, admin, tenantID)
+		atBound := strings.Repeat("B", 200)
+		rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
+			cat.body(t, map[string]any{"displayCode": atBound}))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	})
 }
 
 func TestReceiveTyresRefusesAnIncompleteReceiveAsTY011(t *testing.T) {
@@ -923,13 +955,15 @@ func TestReceiveTyresRefusesAnIncompleteReceiveAsTY011(t *testing.T) {
 		})
 	}
 
-	var landed int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
-	require.Zero(t, landed, "a refused receive must not mint a tyre")
+	t.Run("no refusal made a tyre", func(t *testing.T) {
+		var landed int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
+		require.Zero(t, landed, "a refused receive must not mint a tyre")
+	})
 }
 
-func TestReceiveTyresWithNoThresholdInForceRefusesAPricedReceive(t *testing.T) {
+func TestReceiveTyresWithNoThresholdInForceTakesOnlyAnUnpricedTyre(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "receive-no-threshold")
@@ -942,35 +976,39 @@ func TestReceiveTyresWithNoThresholdInForceRefusesAPricedReceive(t *testing.T) {
 		`SELECT count(*) FROM app.threshold_policy WHERE tenant_id = $1`, tenantID).Scan(&policies))
 	require.Zero(t, policies, "the premise: this tenant has no threshold policy")
 
-	rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
-		cat.body(t, map[string]any{
-			"displayCode":   "NOTHR-" + uuid.NewString()[:8],
-			"purchasePrice": "1500.00", "costSource": "INVOICE",
-		}))
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "TY011", ref.Code)
-	require.Equal(t,
-		"this fleet has no removal threshold configured, so a priced tyre cannot be rated; configure the removal threshold first, or receive the tyre without its price",
-		ref.Message)
-	var landed int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
-	require.Zero(t, landed, "a refused receive must not mint a tyre")
+	t.Run("a priced tyre is refused and none is made", func(t *testing.T) {
+		rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
+			cat.body(t, map[string]any{
+				"displayCode":   "NOTHR-" + uuid.NewString()[:8],
+				"purchasePrice": "1500.00", "costSource": "INVOICE",
+			}))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "TY011", ref.Code)
+		require.Equal(t,
+			"this fleet has no removal threshold configured, so a priced tyre cannot be rated; configure the removal threshold first, or receive the tyre without its price",
+			ref.Message)
+		var landed int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
+		require.Zero(t, landed, "a refused receive must not mint a tyre")
+	})
 
-	code := "NOTHR-" + uuid.NewString()[:8]
-	rec = post(t, h, "/api/tyres", tenantID.String(), controller.String(),
-		cat.body(t, map[string]any{"displayCode": code, "newTreadMm": "1.0"}))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var price, rate *string
-	var tread string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT purchase_price::text, rand_per_mm::text, new_tread_mm::text FROM app.tyre WHERE tenant_id = $1 AND display_code = $2`,
-		tenantID, code).Scan(&price, &rate, &tread))
-	require.Nil(t, price)
-	require.Nil(t, rate, "no threshold, no rate")
-	require.Equal(t, "1.0", tread, "no threshold, no tread check")
+	t.Run("an unpriced tyre is stored with no rate and no tread check", func(t *testing.T) {
+		code := "NOTHR-" + uuid.NewString()[:8]
+		rec := post(t, h, "/api/tyres", tenantID.String(), controller.String(),
+			cat.body(t, map[string]any{"displayCode": code, "newTreadMm": "1.0"}))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var price, rate *string
+		var tread string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT purchase_price::text, rand_per_mm::text, new_tread_mm::text FROM app.tyre WHERE tenant_id = $1 AND display_code = $2`,
+			tenantID, code).Scan(&price, &rate, &tread))
+		require.Nil(t, price)
+		require.Nil(t, rate, "no threshold, no rate")
+		require.Equal(t, "1.0", tread, "no threshold, no tread check")
+	})
 }
 
 func TestSetTyreCostHappyPath(t *testing.T) {
@@ -990,7 +1028,7 @@ func TestSetTyreCostHappyPath(t *testing.T) {
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT purchase_price::text, rand_per_mm::text FROM app.tyre WHERE id = $1`, tyreID).Scan(&price, &rate))
 	require.Equal(t, "1500.00", price)
-	require.Equal(t, "187.5000", rate)
+	require.Equal(t, "187.5000", rate, "1500.00 over the 8 mm between the 14 mm new tread and the 6 mm threshold")
 }
 
 func TestSetTyreCostIsCapabilityGated(t *testing.T) {
@@ -1328,30 +1366,37 @@ func TestDispatchToRetreaderOpensAJob(t *testing.T) {
 	tyreID := plantRemovedTyre(t, ctx, admin, tenantID, "DISPATCH-"+uuid.NewString()[:8])
 
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	rec := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
-		fmt.Sprintf(`{"destination":"AT_RETREADER","depotId":%q}`, retreader))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created dispatchedBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-	require.NotNil(t, created.RetreadJobID, "a dispatch to the retreader opens a job")
+	t.Run("the answer names the job", func(t *testing.T) {
+		rec := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
+			fmt.Sprintf(`{"destination":"AT_RETREADER","depotId":%q}`, retreader))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	jobsRec := get(t, h, "/api/retread-jobs?open=true", tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, jobsRec.Code, jobsRec.Body.String())
-	var jobs []retreadJobBody
-	require.NoError(t, json.Unmarshal(jobsRec.Body.Bytes(), &jobs))
-	require.Len(t, jobs, 1)
-	require.Equal(t, *created.RetreadJobID, jobs[0].ID, "the queue lists the job the dispatch answered")
-	require.Equal(t, tyreID.String(), jobs[0].TyreID)
-	require.Equal(t, retreaderName, jobs[0].DepotName)
-	require.Equal(t, 0, jobs[0].DaysOut, "a casing sent today has been out no days")
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+		require.NotNil(t, created.RetreadJobID, "a dispatch to the retreader opens a job")
+	})
 
-	var state string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT state::text FROM app.tyre WHERE id = $1`, tyreID).Scan(&state))
-	require.Equal(t, "AT_RETREADER", state)
+	t.Run("the queue lists that job", func(t *testing.T) {
+		jobsRec := get(t, h, "/api/retread-jobs?open=true", tenantID.String(), controller.String())
+		require.Equal(t, http.StatusOK, jobsRec.Code, jobsRec.Body.String())
+		var jobs []retreadJobBody
+		require.NoError(t, json.Unmarshal(jobsRec.Body.Bytes(), &jobs))
+		require.Len(t, jobs, 1)
+		require.Equal(t, *created.RetreadJobID, jobs[0].ID, "the queue lists the job the dispatch answered")
+		require.Equal(t, tyreID.String(), jobs[0].TyreID)
+		require.Equal(t, retreaderName, jobs[0].DepotName)
+		require.Equal(t, 0, jobs[0].DaysOut, "a casing sent today has been out no days")
+	})
+
+	t.Run("the casing is at the retreader", func(t *testing.T) {
+		var state string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT state::text FROM app.tyre WHERE id = $1`, tyreID).Scan(&state))
+		require.Equal(t, "AT_RETREADER", state)
+	})
 }
 
-func TestReturnToStockFromBreakdownSupplier(t *testing.T) {
+func TestABreakdownSupplierOpensNoJobAndItsTyreReturnsToTheNamedStore(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "return-to-stock")
@@ -1361,29 +1406,35 @@ func TestReturnToStockFromBreakdownSupplier(t *testing.T) {
 	tyreID := plantRemovedTyre(t, ctx, admin, tenantID, "RETURN-"+uuid.NewString()[:8])
 
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	out := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
-		fmt.Sprintf(`{"destination":"AT_BREAKDOWN_SUPPLIER","depotId":%q}`, supplier))
-	require.Equal(t, http.StatusCreated, out.Code, out.Body.String())
-	var dispatched dispatchedBody
-	require.NoError(t, json.Unmarshal(out.Body.Bytes(), &dispatched))
-	require.Nil(t, dispatched.RetreadJobID, "a breakdown supplier is not a retreader; no job is opened")
-	require.NotContains(t, out.Body.String(), "retreadJobId")
+	t.Run("the dispatch opens no job", func(t *testing.T) {
+		out := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
+			fmt.Sprintf(`{"destination":"AT_BREAKDOWN_SUPPLIER","depotId":%q}`, supplier))
+		require.Equal(t, http.StatusCreated, out.Code, out.Body.String())
+		var dispatched dispatchedBody
+		require.NoError(t, json.Unmarshal(out.Body.Bytes(), &dispatched))
+		require.Nil(t, dispatched.RetreadJobID, "a breakdown supplier is not a retreader; no job is opened")
+		require.NotContains(t, out.Body.String(), "retreadJobId", "with no job the key is absent, not null")
+	})
 
-	back := post(t, h, "/api/tyres/"+tyreID.String()+"/return", tenantID.String(), controller.String(),
-		fmt.Sprintf(`{"depotId":%q}`, storeDepot))
-	require.Equal(t, http.StatusNoContent, back.Code, back.Body.String())
+	t.Run("the return moves the casing to the named store", func(t *testing.T) {
+		back := post(t, h, "/api/tyres/"+tyreID.String()+"/return", tenantID.String(), controller.String(),
+			fmt.Sprintf(`{"depotId":%q}`, storeDepot))
+		require.Equal(t, http.StatusNoContent, back.Code, back.Body.String())
 
-	var state string
-	var depotID uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT state::text, current_depot_id FROM app.tyre WHERE id = $1`, tyreID).Scan(&state, &depotID))
-	require.Equal(t, "IN_STOCK", state)
-	require.Equal(t, storeDepot, depotID, "the return moved the casing to the store it named")
+		var state string
+		var depotID uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT state::text, current_depot_id FROM app.tyre WHERE id = $1`, tyreID).Scan(&state, &depotID))
+		require.Equal(t, "IN_STOCK", state)
+		require.Equal(t, storeDepot, depotID, "the return moved the casing to the store it named")
+	})
 
-	var jobs int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.retread_job WHERE tyre_id = $1`, tyreID).Scan(&jobs))
-	require.Zero(t, jobs)
+	t.Run("the round trip leaves no job", func(t *testing.T) {
+		var jobs int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.retread_job WHERE tyre_id = $1`, tyreID).Scan(&jobs))
+		require.Zero(t, jobs)
+	})
 }
 
 func TestReturnTyreToStockRefusals(t *testing.T) {
@@ -1460,30 +1511,37 @@ func TestReturnTyreToStockTakesTheDay(t *testing.T) {
 		return post(t, h, "/api/tyres/"+tyreID.String()+"/return", tenantID.String(), controller.String(), body)
 	}
 
-	tyreID := plantRemovedTyre(t, ctx, admin, tenantID, "RET-DAY-"+uuid.NewString()[:8])
-	rec := send(tyreID, fmt.Sprintf(`{"occurredOn":%q,"backdateReason":"yard book"}`, day))
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	var at time.Time
-	var why *string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT occurred_at, reason FROM app.tyre_event WHERE tyre_id = $1 AND type = 'RETURNED'`,
-		tyreID).Scan(&at, &why))
-	require.True(t, tenantMidnight(t, ctx, admin, tenantID, day).Equal(at),
-		"the return landed at %s, not the tenant's start of %s", at, day)
-	require.NotNil(t, why)
-	require.Equal(t, "yard book", *why)
-
 	other := plantRemovedTyre(t, ctx, admin, tenantID, "RET-DAY-"+uuid.NewString()[:8])
-	var ref refusalBody
-	rec = send(other, `{"occurredOn":"2026-13-01","backdateReason":"yard book"}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, refusalBody{Code: "invalid_submission", Message: "occurredOn must be a date as YYYY-MM-DD"}, ref)
+	tyreID := plantRemovedTyre(t, ctx, admin, tenantID, "RET-DAY-"+uuid.NewString()[:8])
+	t.Run("the return lands at the tenant's start of that day", func(t *testing.T) {
+		rec := send(tyreID, fmt.Sprintf(`{"occurredOn":%q,"backdateReason":"yard book"}`, day))
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		var at time.Time
+		var why *string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT occurred_at, reason FROM app.tyre_event WHERE tyre_id = $1 AND type = 'RETURNED'`,
+			tyreID).Scan(&at, &why))
+		require.True(t, tenantMidnight(t, ctx, admin, tenantID, day).Equal(at),
+			"the return landed at %s, not the tenant's start of %s", at, day)
+		require.NotNil(t, why)
+		require.Equal(t, "yard book", *why)
+	})
 
-	rec = send(other, fmt.Sprintf(`{"occurredOn":%q}`, day))
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, refusalBody{Code: "TY014", Message: "a movement recorded for an earlier day records why"}, ref)
+	t.Run("a day that is not a date is refused", func(t *testing.T) {
+		rec := send(other, `{"occurredOn":"2026-13-01","backdateReason":"yard book"}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, refusalBody{Code: "invalid_submission", Message: "occurredOn must be a date as YYYY-MM-DD"}, ref)
+	})
+
+	t.Run("an earlier day with no reason is refused", func(t *testing.T) {
+		rec := send(other, fmt.Sprintf(`{"occurredOn":%q}`, day))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, refusalBody{Code: "TY014", Message: "a movement recorded for an earlier day records why"}, ref)
+	})
 }
 
 func plantTyreAt(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, code, state string, depot *uuid.UUID) uuid.UUID {
@@ -1571,34 +1629,40 @@ func TestTransferAfterTheBreakdownSupplierHasNoOrigin(t *testing.T) {
 	tyreID := plantRemovedTyre(t, ctx, admin, tenantID, "XFER-SUP-"+uuid.NewString()[:8])
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	out := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
-		fmt.Sprintf(`{"destination":"AT_BREAKDOWN_SUPPLIER","depotId":%q}`, supplier))
-	require.Equal(t, http.StatusCreated, out.Code, out.Body.String())
-	_, name := listedDepot(t, h, tenantID, controller, tyreID)
-	require.NotNil(t, name)
-	require.Equal(t, supplierName, *name)
+	t.Run("the dispatch lists the supplier as the location", func(t *testing.T) {
+		out := post(t, h, "/api/tyres/"+tyreID.String()+"/dispatch", tenantID.String(), controller.String(),
+			fmt.Sprintf(`{"destination":"AT_BREAKDOWN_SUPPLIER","depotId":%q}`, supplier))
+		require.Equal(t, http.StatusCreated, out.Code, out.Body.String())
+		_, name := listedDepot(t, h, tenantID, controller, tyreID)
+		require.NotNil(t, name)
+		require.Equal(t, supplierName, *name)
+	})
 
-	back := post(t, h, "/api/tyres/"+tyreID.String()+"/return", tenantID.String(), controller.String(), `{}`)
-	require.Equal(t, http.StatusNoContent, back.Code, back.Body.String())
-	_, depot, _ := tyreWhere(t, ctx, admin, tyreID)
-	require.Equal(t, &supplier, depot, "the return kept the supplier on record (000067:1157-1159)")
-	id, name := listedDepot(t, h, tenantID, controller, tyreID)
-	require.Nil(t, id, "a tyre in stock lists the supplier's id")
-	require.Nil(t, name, "a tyre in stock lists the supplier as its location")
+	t.Run("the return to stock lists no location", func(t *testing.T) {
+		back := post(t, h, "/api/tyres/"+tyreID.String()+"/return", tenantID.String(), controller.String(), `{}`)
+		require.Equal(t, http.StatusNoContent, back.Code, back.Body.String())
+		_, depot, _ := tyreWhere(t, ctx, admin, tyreID)
+		require.Equal(t, &supplier, depot, "a return that names no store leaves the supplier as the recorded depot")
+		id, name := listedDepot(t, h, tenantID, controller, tyreID)
+		require.Nil(t, id, "a tyre in stock lists the supplier's id")
+		require.Nil(t, name, "a tyre in stock lists the supplier as its location")
+	})
 
-	rec := post(t, h, transferPath(tyreID), tenantID.String(), controller.String(),
-		fmt.Sprintf(`{"toDepotId":%q}`, storeDepot))
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	var fromDepot *string
-	var fromIsNull bool
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT payload ->> 'from_depot_id', payload -> 'from_depot_id' = 'null'::jsonb
+	t.Run("the transfer records no origin", func(t *testing.T) {
+		rec := post(t, h, transferPath(tyreID), tenantID.String(), controller.String(),
+			fmt.Sprintf(`{"toDepotId":%q}`, storeDepot))
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		var fromDepot *string
+		var fromIsNull bool
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT payload ->> 'from_depot_id', payload -> 'from_depot_id' = 'null'::jsonb
 		   FROM app.tyre_event WHERE tyre_id = $1 AND type = 'TRANSFERRED'`, tyreID).Scan(&fromDepot, &fromIsNull))
-	require.Nil(t, fromDepot, "the transfer recorded the supplier as its origin")
-	require.True(t, fromIsNull, "the event's origin key is present and null, as a placing transfer's is")
-	_, name = listedDepot(t, h, tenantID, controller, tyreID)
-	require.NotNil(t, name)
-	require.Equal(t, storeName, *name)
+		require.Nil(t, fromDepot, "the transfer recorded the supplier as its origin")
+		require.True(t, fromIsNull, "the event's origin key is present and null, as a placing transfer's is")
+		_, name := listedDepot(t, h, tenantID, controller, tyreID)
+		require.NotNil(t, name)
+		require.Equal(t, storeName, *name)
+	})
 }
 
 func TestTransferTyreMovesItAndRecordsTheEvent(t *testing.T) {
@@ -1611,36 +1675,40 @@ func TestTransferTyreMovesItAndRecordsTheEvent(t *testing.T) {
 	tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec := post(t, h, transferPath(tyreID), tenantID.String(), controller.String(),
-		fmt.Sprintf(`{"toDepotId":%q}`, storeDepot))
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	require.Empty(t, rec.Body.String())
+	t.Run("the tyre is at the named store", func(t *testing.T) {
+		rec := post(t, h, transferPath(tyreID), tenantID.String(), controller.String(),
+			fmt.Sprintf(`{"toDepotId":%q}`, storeDepot))
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		require.Empty(t, rec.Body.String())
 
-	state, depot, transfers := tyreWhere(t, ctx, admin, tyreID)
-	require.Equal(t, "IN_STOCK", state)
-	require.NotNil(t, depot)
-	require.Equal(t, storeDepot, *depot)
-	require.Equal(t, 1, transfers)
+		state, depot, transfers := tyreWhere(t, ctx, admin, tyreID)
+		require.Equal(t, "IN_STOCK", state)
+		require.NotNil(t, depot)
+		require.Equal(t, storeDepot, *depot)
+		require.Equal(t, 1, transfers)
+	})
 
-	var events int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.tyre_event WHERE tyre_id = $1`, tyreID).Scan(&events))
-	require.Equal(t, 1, events, "the transfer is the tyre's one event")
-	var typ, from, to, fromDepot, toDepot string
-	var reason *string
-	var createdBy uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT type, from_state::text, to_state::text, reason,
+	t.Run("its one event names both depots and the actor", func(t *testing.T) {
+		var events int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.tyre_event WHERE tyre_id = $1`, tyreID).Scan(&events))
+		require.Equal(t, 1, events, "the transfer is the tyre's one event")
+		var typ, from, to, fromDepot, toDepot string
+		var reason *string
+		var createdBy uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT type, from_state::text, to_state::text, reason,
 		        payload ->> 'from_depot_id', payload ->> 'depot_id', created_by
 		   FROM app.tyre_event WHERE tyre_id = $1`, tyreID).
-		Scan(&typ, &from, &to, &reason, &fromDepot, &toDepot, &createdBy))
-	require.Equal(t, "TRANSFERRED", typ)
-	require.Equal(t, "IN_STOCK", from)
-	require.Equal(t, "IN_STOCK", to)
-	require.Nil(t, reason)
-	require.Equal(t, depotA.String(), fromDepot)
-	require.Equal(t, storeDepot.String(), toDepot)
-	require.Equal(t, controller, createdBy)
+			Scan(&typ, &from, &to, &reason, &fromDepot, &toDepot, &createdBy))
+		require.Equal(t, "TRANSFERRED", typ)
+		require.Equal(t, "IN_STOCK", from)
+		require.Equal(t, "IN_STOCK", to)
+		require.Nil(t, reason)
+		require.Equal(t, depotA.String(), fromDepot)
+		require.Equal(t, storeDepot.String(), toDepot)
+		require.Equal(t, controller, createdBy)
+	})
 }
 
 func TestTransferTyreTakesTheDay(t *testing.T) {
@@ -1656,18 +1724,20 @@ func TestTransferTyreTakesTheDay(t *testing.T) {
 		return post(t, h, transferPath(tyreID), tenantID.String(), controller.String(), body)
 	}
 
-	tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-DAY-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
-	rec := send(tyreID, fmt.Sprintf(`{"toDepotId":%q,"occurredOn":%q,"backdateReason":"yard book"}`, storeDepot, day))
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	var at time.Time
-	var why *string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT occurred_at, reason FROM app.tyre_event WHERE tyre_id = $1 AND type = 'TRANSFERRED'`,
-		tyreID).Scan(&at, &why))
-	require.True(t, tenantMidnight(t, ctx, admin, tenantID, day).Equal(at),
-		"the transfer landed at %s, not the tenant's start of %s", at, day)
-	require.NotNil(t, why)
-	require.Equal(t, "yard book", *why)
+	t.Run("the transfer lands at the tenant's start of that day", func(t *testing.T) {
+		tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-DAY-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
+		rec := send(tyreID, fmt.Sprintf(`{"toDepotId":%q,"occurredOn":%q,"backdateReason":"yard book"}`, storeDepot, day))
+		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+		var at time.Time
+		var why *string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT occurred_at, reason FROM app.tyre_event WHERE tyre_id = $1 AND type = 'TRANSFERRED'`,
+			tyreID).Scan(&at, &why))
+		require.True(t, tenantMidnight(t, ctx, admin, tenantID, day).Equal(at),
+			"the transfer landed at %s, not the tenant's start of %s", at, day)
+		require.NotNil(t, why)
+		require.Equal(t, "yard book", *why)
+	})
 
 	other := plantTyreAt(t, ctx, admin, tenantID, "XFER-DAY-"+uuid.NewString()[:8], "IN_STOCK", &depotA)
 	for _, tc := range []struct {
@@ -1692,10 +1762,12 @@ func TestTransferTyreTakesTheDay(t *testing.T) {
 			require.Equal(t, tc.want, ref)
 		})
 	}
-	var events int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.tyre_event WHERE tyre_id = $1`, other).Scan(&events))
-	require.Zero(t, events, "a refused transfer wrote no history")
+	t.Run("a refused transfer writes no history", func(t *testing.T) {
+		var events int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.tyre_event WHERE tyre_id = $1`, other).Scan(&events))
+		require.Zero(t, events, "a refused transfer wrote no history")
+	})
 }
 
 func TestTransferTyreRefusals(t *testing.T) {
@@ -1781,7 +1853,7 @@ func TestTransferTyreIsTenantWideForADepotManager(t *testing.T) {
 	depotA, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
 	depotB, _ := plantDepotOfType(t, ctx, admin, tenantID, "DEPOT")
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, tenantID, manager, depotA)
+	joinDepot(t, ctx, admin, tenantID, manager, depotA)
 	tyreID := plantTyreAt(t, ctx, admin, tenantID, "XFER-MGR-"+uuid.NewString()[:8], "IN_STOCK", &depotB)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
@@ -1813,9 +1885,11 @@ func TestTransferTyreIsCapabilityGated(t *testing.T) {
 			require.Equal(t, refusalBody{Code: "forbidden", Message: "this action is not permitted for this role"}, ref)
 		})
 	}
-	_, depot, transfers := tyreWhere(t, ctx, admin, tyreID)
-	require.Equal(t, &depotA, depot)
-	require.Zero(t, transfers)
+	t.Run("the tyre did not move", func(t *testing.T) {
+		_, depot, transfers := tyreWhere(t, ctx, admin, tyreID)
+		require.Equal(t, &depotA, depot)
+		require.Zero(t, transfers)
+	})
 }
 
 func TestDispatchTyreRefusals(t *testing.T) {
@@ -1970,10 +2044,12 @@ func TestReceiveTyresRefusesAnOverflowingNumberAs422(t *testing.T) {
 		})
 	}
 
-	var landed int
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
-	require.Zero(t, landed, "a refused receive must not mint a tyre")
+	t.Run("no refusal made a tyre", func(t *testing.T) {
+		var landed int
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT count(*) FROM app.tyre WHERE tenant_id = $1`, tenantID).Scan(&landed))
+		require.Zero(t, landed, "a refused receive must not mint a tyre")
+	})
 }
 
 func TestWithActorLogsANumericOverflowAtWarn(t *testing.T) {
@@ -2007,4 +2083,6 @@ func TestWithActorLogsANumericOverflowAtWarn(t *testing.T) {
 	require.NotNil(t, overflow, "no log line names SQLSTATE 22003: %s", buf.String())
 	require.Equal(t, "WARN", overflow["level"])
 	require.Equal(t, tenantID.String(), overflow["tenant"])
+	require.Equal(t, "/api/tyres", overflow["route"])
+	require.NotContains(t, buf.String(), "12345678901.00", "the log holds the caller's value")
 }

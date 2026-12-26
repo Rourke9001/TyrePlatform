@@ -41,7 +41,7 @@ type applyResult struct {
 }
 
 func plantMotive(t *testing.T, ctx context.Context, admin *pgx.Conn,
-	tenantID uuid.UUID,
+	tenantID uuid.UUID, homeDepot ...uuid.UUID,
 ) (motiveID uuid.UUID, fleet string, configID uuid.UUID) {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
@@ -51,21 +51,21 @@ func plantMotive(t *testing.T, ctx context.Context, admin *pgx.Conn,
 		tenantID, "OBSTEST-"+suffix).Scan(&configID))
 	fleet = "OBS-H-" + suffix
 	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
-		 VALUES ($1, $2, $3, 'HORSE'::app.unit_kind) RETURNING id`,
-		tenantID, fleet, configID).Scan(&motiveID))
+		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind, home_depot_id)
+		 VALUES ($1, $2, $3, 'HORSE'::app.unit_kind, ($4::uuid[])[1]) RETURNING id`,
+		tenantID, fleet, configID, homeDepot).Scan(&motiveID))
 	return motiveID, fleet, configID
 }
 
 func plantTrailer(t *testing.T, ctx context.Context, admin *pgx.Conn,
-	tenantID, configID uuid.UUID,
+	tenantID, configID uuid.UUID, homeDepot ...uuid.UUID,
 ) (trailerID uuid.UUID, fleet string) {
 	t.Helper()
 	fleet = "OBS-T-" + uuid.NewString()[:8]
 	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
-		 VALUES ($1, $2, $3, 'TRAILER'::app.unit_kind) RETURNING id`,
-		tenantID, fleet, configID).Scan(&trailerID))
+		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind, home_depot_id)
+		 VALUES ($1, $2, $3, 'TRAILER'::app.unit_kind, ($4::uuid[])[1]) RETURNING id`,
+		tenantID, fleet, configID, homeDepot).Scan(&trailerID))
 	return trailerID, fleet
 }
 
@@ -113,7 +113,7 @@ func plantReportAddressedTo(t *testing.T, ctx context.Context, admin *pgx.Conn,
 
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer tx.Rollback(ctx)
 	require.NoError(t, tx.QueryRow(ctx,
 		`INSERT INTO app.inspection
 		   (tenant_id, vehicle_id, combination_id, user_id, client_uuid,
@@ -293,21 +293,12 @@ func TestObservationSurfaceIsDepotScoped(t *testing.T) {
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 
-	mineDepot, mineFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
-	_, elsewhereFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-
-	horse := func(fleet string) (uuid.UUID, uuid.UUID) {
-		var id, configID uuid.UUID
-		require.NoError(t, admin.QueryRow(ctx,
-			`SELECT id, configuration_id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`,
-			tenantID, fleet).Scan(&id, &configID))
-		return id, configID
-	}
-	mine, mineConfig := horse(mineFleet)
-	elsewhere, elsewhereConfig := horse(elsewhereFleet)
-	mineTrailer, _ := plantTrailer(t, ctx, admin, tenantID, mineConfig)
-	elsewhereTrailer, _ := plantTrailer(t, ctx, admin, tenantID, elsewhereConfig)
+	mineUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	joinDepot(t, ctx, admin, tenantID, manager, mineUnit.Depot)
+	elsewhereUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mine, elsewhere := mineUnit.Vehicle, elsewhereUnit.Vehicle
+	mineTrailer, _ := plantTrailer(t, ctx, admin, tenantID, mineUnit.Config)
+	elsewhereTrailer, _ := plantTrailer(t, ctx, admin, tenantID, elsewhereUnit.Config)
 
 	mineWarning, _, _ := plantReport(t, ctx, admin, tenantID, mine, driver,
 		[]uuid.UUID{mine}, mineTrailer)
@@ -324,7 +315,7 @@ func TestObservationSurfaceIsDepotScoped(t *testing.T) {
 
 	mineOnly := listReports(t, h, tn, mgr)
 	require.Len(t, mineOnly, 1)
-	require.Equal(t, mineFleet, mineOnly[0].Rig.MotiveFleetNumber)
+	require.Equal(t, mineUnit.Fleet, mineOnly[0].Rig.MotiveFleetNumber)
 	require.Len(t, listReports(t, h, tn, ctl), 2, "a controller reads the whole tenant (FR-AUT-007)")
 
 	refusedApply := post(t, h, applyPath(elsewhereWarning), tn, mgr, `{"note":"x"}`)
@@ -356,19 +347,13 @@ func TestObservationSurfaceHomesTheRigOnItsMotive(t *testing.T) {
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 
-	horseDepot, horseFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	joinDepot(t, ctx, admin, tenantID, horseManager, horseDepot)
-	trailerDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	horse := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	joinDepot(t, ctx, admin, tenantID, horseManager, horse.Depot)
+	trailerDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, trailerManager, trailerDepot)
 
-	var motive, configID uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT id, configuration_id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`,
-		tenantID, horseFleet).Scan(&motive, &configID))
-	trailer, _ := plantTrailer(t, ctx, admin, tenantID, configID)
-	_, err := admin.Exec(ctx,
-		`UPDATE app.vehicle SET home_depot_id = $1 WHERE id = $2`, trailerDepot, trailer)
-	require.NoError(t, err)
+	motive := horse.Vehicle
+	trailer, _ := plantTrailer(t, ctx, admin, tenantID, horse.Config, trailerDepot)
 
 	warning, rig, _ := plantReportAddressedTo(t, ctx, admin, tenantID,
 		motive, trailer, driver, `["`+motive.String()+`"]`, "SERVER", trailer)
@@ -388,7 +373,7 @@ func TestObservationSurfaceHomesTheRigOnItsMotive(t *testing.T) {
 
 	mine := listReports(t, h, tn, hMgr)
 	require.Len(t, mine, 1)
-	require.Equal(t, horseFleet, mine[0].Rig.MotiveFleetNumber)
+	require.Equal(t, horse.Fleet, mine[0].Rig.MotiveFleetNumber)
 	require.Len(t, listReports(t, h, tn, ctl), 1)
 	own := post(t, h, applyPath, tn, hMgr, `{"note":"walked the yard"}`)
 	require.Equal(t, http.StatusOK, own.Code, own.Body.String())
@@ -486,9 +471,7 @@ func resolveBehindAHeldTrailer(t *testing.T, ctx context.Context, h http.Handler
 	tenantID, depot, driver, actor uuid.UUID, action, body string,
 ) (*httptest.ResponseRecorder, error) {
 	t.Helper()
-	motive, _, configID := plantMotive(t, ctx, admin, tenantID)
-	_, err := admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1`, motive, depot)
-	require.NoError(t, err)
+	motive, _, configID := plantMotive(t, ctx, admin, tenantID, depot)
 	kept, _ := plantTrailer(t, ctx, admin, tenantID, configID)
 	dropped, _ := plantTrailer(t, ctx, admin, tenantID, configID)
 	warning, rig, _ := plantReport(t, ctx, admin, tenantID, motive, driver,
@@ -556,7 +539,7 @@ func TestObservationApplyLocksTheUnitsBeforeTheRig(t *testing.T) {
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	depot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	depot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, depot)
 
 	for _, tc := range []struct {
@@ -579,7 +562,7 @@ func TestObservationDismissLocksTheUnitsBeforeTheRig(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	depot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	depot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, depot)
 
 	rec, probeErr := resolveBehindAHeldTrailer(t, ctx, h, admin, tenantID, depot, driver, manager,
@@ -595,17 +578,15 @@ func TestObservationOutOfDepotResolutionLocksNothing(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	mine, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	elsewhere, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mine := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mine)
 
 	for _, action := range []struct{ name, body string }{
 		{"apply", `{"note":"x"}`}, {"dismiss", `{"note":"x"}`},
 	} {
 		t.Run(action.name, func(t *testing.T) {
-			motive, _, configID := plantMotive(t, ctx, admin, tenantID)
-			_, err := admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1`, motive, elsewhere)
-			require.NoError(t, err)
+			motive, _, configID := plantMotive(t, ctx, admin, tenantID, elsewhere)
 			trailer, _ := plantTrailer(t, ctx, admin, tenantID, configID)
 			warning, rig, _ := plantReport(t, ctx, admin, tenantID, motive, driver,
 				[]uuid.UUID{motive}, trailer)
@@ -660,14 +641,12 @@ func TestObservationOnRigWithNoMembersResolvesInDepot(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	mine, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mine := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mine)
 
-	motive, fleet, _ := plantMotive(t, ctx, admin, tenantID)
-	_, err := admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1`, motive, mine)
-	require.NoError(t, err)
+	motive, fleet, _ := plantMotive(t, ctx, admin, tenantID, mine)
 	warning, rig, _ := plantReport(t, ctx, admin, tenantID, motive, driver, []uuid.UUID{motive})
-	_, err = admin.Exec(ctx, `DELETE FROM app.combination_member WHERE combination_id = $1`, rig)
+	_, err := admin.Exec(ctx, `DELETE FROM app.combination_member WHERE combination_id = $1`, rig)
 	require.NoError(t, err)
 
 	tn, mgr := tenantID.String(), manager.String()

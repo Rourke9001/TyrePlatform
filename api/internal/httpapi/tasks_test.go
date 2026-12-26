@@ -140,17 +140,17 @@ func TestUnitTaskReadsCrossTenantAreEmpty(t *testing.T) {
 func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantCaptureFixture(t, ctx, admin, "task-dod")
-	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	plantTrip(t, ctx, admin, tenantID, horseID, driver)
+	f := plantCaptureFixture(t, ctx, admin, "task-dod")
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec := post(t, h, "/api/vehicles/"+horseID.String()+"/inspection-tasks", tenantID.String(), controller.String(), `{}`)
+	rec := post(t, h, "/api/vehicles/"+f.Horse.String()+"/inspection-tasks", f.Tenant.String(), controller.String(), `{}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var task unitTaskRow
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &task))
-	require.Equal(t, horseID.String(), task.VehicleID)
+	require.Equal(t, f.Horse.String(), task.VehicleID)
 	require.Equal(t, "OPEN", task.State)
 	require.False(t, task.Overdue)
 	require.NotNil(t, task.ResponsibleUserID)
@@ -161,18 +161,18 @@ func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	var wantDue time.Time
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT ((app.tenant_today(t.timezone) + 1)::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond'
-		   FROM app.tenant t WHERE t.id = $1`, tenantID).Scan(&wantDue))
+		   FROM app.tenant t WHERE t.id = $1`, f.Tenant).Scan(&wantDue))
 	gotDue, err := time.Parse(time.RFC3339, task.DueAt)
 	require.NoError(t, err)
 	require.WithinDuration(t, wantDue, gotDue, 2*time.Second)
 
-	rec = post(t, h, "/api/vehicles/"+trailerID.String()+"/inspection-tasks", tenantID.String(), controller.String(), `{}`)
+	rec = post(t, h, "/api/vehicles/"+f.Trailer.String()+"/inspection-tasks", f.Tenant.String(), controller.String(), `{}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var trailerTask unitTaskRow
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &trailerTask))
 	require.Equal(t, driver.String(), *trailerTask.ResponsibleUserID, "the horse's driver takes the trailer's task")
 
-	rec = get(t, h, "/api/my/tasks", tenantID.String(), driver.String())
+	rec = get(t, h, "/api/my/tasks", f.Tenant.String(), driver.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var mine []struct {
 		ID string `json:"id"`
@@ -181,52 +181,52 @@ func TestScheduleTaskIsSeenByTheDriverAndClosedBySubmit(t *testing.T) {
 	require.Len(t, mine, 2)
 
 	var payload map[string]any
-	require.NoError(t, json.Unmarshal([]byte(captureFixture(t, ctx, admin, tenantID, horseID)), &payload))
+	require.NoError(t, json.Unmarshal([]byte(captureFixture(t, ctx, admin, f.Tenant, f.Horse)), &payload))
 	payload["task_id"] = task.ID
 	raw, err := json.Marshal(payload)
 	require.NoError(t, err)
-	rec = post(t, h, "/api/inspections", tenantID.String(), driver.String(), string(raw))
+	rec = post(t, h, "/api/inspections", f.Tenant.String(), driver.String(), string(raw))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	rec = get(t, h, "/api/my/tasks", tenantID.String(), driver.String())
+	rec = get(t, h, "/api/my/tasks", f.Tenant.String(), driver.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &mine))
 	require.Len(t, mine, 1, "the horse's task closed and the trailer's stayed: %s", rec.Body.String())
 	require.Equal(t, trailerTask.ID, mine[0].ID)
-	rec = get(t, h, "/api/vehicles/"+horseID.String()+"/inspection-tasks", tenantID.String(), controller.String())
+	rec = get(t, h, "/api/vehicles/"+f.Horse.String()+"/inspection-tasks", f.Tenant.String(), controller.String())
 	require.JSONEq(t, `[]`, rec.Body.String())
 }
 
 func TestSubmitCompletesTheRigsDueTasks(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantCaptureFixture(t, ctx, admin, "task-rig")
-	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	plantTrip(t, ctx, admin, tenantID, horseID, driver)
+	f := plantCaptureFixture(t, ctx, admin, "task-rig")
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	var horseTask, trailerTask unitTaskRow
-	rec := post(t, h, "/api/vehicles/"+horseID.String()+"/inspection-tasks", tenantID.String(), controller.String(), `{}`)
+	rec := post(t, h, "/api/vehicles/"+f.Horse.String()+"/inspection-tasks", f.Tenant.String(), controller.String(), `{}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &horseTask))
-	rec = post(t, h, "/api/vehicles/"+trailerID.String()+"/inspection-tasks", tenantID.String(), controller.String(), `{}`)
+	rec = post(t, h, "/api/vehicles/"+f.Trailer.String()+"/inspection-tasks", f.Tenant.String(), controller.String(), `{}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &trailerTask))
 
 	now := time.Now()
-	payload := captureBetween(t, ctx, admin, tenantID, horseID, now.Add(-2*time.Minute), now.Add(time.Second))
-	positionID, tyreID := capturePositionAndTyre(t, ctx, admin, trailerID)
+	payload := captureBetween(t, ctx, admin, f.Tenant, f.Horse, now.Add(-2*time.Minute), now.Add(time.Second))
+	positionID, tyreID := capturePositionAndTyre(t, ctx, admin, f.Trailer)
 	payload["readings"] = append(payload["readings"].([]any), map[string]any{
-		"vehicle_id": trailerID.String(), "position_id": positionID.String(), "tyre_id": tyreID,
+		"vehicle_id": f.Trailer.String(), "position_id": positionID.String(), "tyre_id": tyreID,
 		"pressure_kpa": 800, "treads": []float64{8.0, 8.5, 8.2},
 	})
 	payload["task_id"] = horseTask.ID
 	raw, err := json.Marshal(payload)
 	require.NoError(t, err)
-	rec = post(t, h, "/api/inspections", tenantID.String(), driver.String(), string(raw))
+	rec = post(t, h, "/api/inspections", f.Tenant.String(), driver.String(), string(raw))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	require.Empty(t, unitTasks(t, h, tenantID, controller, trailerID))
+	require.Empty(t, unitTasks(t, h, f.Tenant, controller, f.Trailer))
 	var state string
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT state::text FROM app.inspection_task WHERE id = $1`, trailerTask.ID).Scan(&state))
@@ -256,13 +256,13 @@ func TestScheduleTaskWithoutADriverIsEscalated(t *testing.T) {
 func TestScheduleTaskNominatesADriver(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, _, _ := plantCaptureFixture(t, ctx, admin, "task-nominate")
-	idle, _ := plantUnrelatedVehicle(t, ctx, admin, tenantID)
-	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	nominee := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+	f := plantCaptureFixture(t, ctx, admin, "task-nominate")
+	idle, _ := plantUnrelatedVehicle(t, ctx, admin, f.Tenant)
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	nominee := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec := post(t, h, "/api/vehicles/"+idle.String()+"/inspection-tasks", tenantID.String(), controller.String(),
+	rec := post(t, h, "/api/vehicles/"+idle.String()+"/inspection-tasks", f.Tenant.String(), controller.String(),
 		fmt.Sprintf(`{"nomineeUserId":%q}`, nominee))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var task unitTaskRow
@@ -272,7 +272,7 @@ func TestScheduleTaskNominatesADriver(t *testing.T) {
 	require.Equal(t, "NOMINATION", *task.ResponsibleVia)
 	require.False(t, task.Escalated)
 
-	rec = get(t, h, "/api/my/tasks", tenantID.String(), nominee.String())
+	rec = get(t, h, "/api/my/tasks", f.Tenant.String(), nominee.String())
 	var mine []struct {
 		ID string `json:"id"`
 	}
@@ -281,13 +281,13 @@ func TestScheduleTaskNominatesADriver(t *testing.T) {
 	require.Equal(t, task.ID, mine[0].ID)
 
 	now := time.Now()
-	payload := captureBetween(t, ctx, admin, tenantID, idle, now.Add(-2*time.Minute), now.Add(time.Second))
+	payload := captureBetween(t, ctx, admin, f.Tenant, idle, now.Add(-2*time.Minute), now.Add(time.Second))
 	payload["task_id"] = task.ID
 	raw, err := json.Marshal(payload)
 	require.NoError(t, err)
-	rec = post(t, h, "/api/inspections", tenantID.String(), nominee.String(), string(raw))
+	rec = post(t, h, "/api/inspections", f.Tenant.String(), nominee.String(), string(raw))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	rec = get(t, h, "/api/my/tasks", tenantID.String(), nominee.String())
+	rec = get(t, h, "/api/my/tasks", f.Tenant.String(), nominee.String())
 	require.JSONEq(t, `[]`, rec.Body.String())
 }
 
@@ -336,16 +336,10 @@ func TestNominateForTask(t *testing.T) {
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	first := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	second := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	mineDepot, mineFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
-	_, elsewhereFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	unitID := func(fleet string) uuid.UUID {
-		var id uuid.UUID
-		require.NoError(t, admin.QueryRow(ctx,
-			`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`, tenantID, fleet).Scan(&id))
-		return id
-	}
-	mine, elsewhere := unitID(mineFleet), unitID(elsewhereFleet)
+	mineUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	joinDepot(t, ctx, admin, tenantID, manager, mineUnit.Depot)
+	elsewhereUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mine, elsewhere := mineUnit.Vehicle, elsewhereUnit.Vehicle
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	nominate := func(actor, taskID, userID uuid.UUID) *unitTaskRow {
 		t.Helper()
@@ -411,17 +405,11 @@ func TestScheduleInspectionTaskIsDepotScoped(t *testing.T) {
 
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	mineDepot, mineFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
-	_, elsewhereFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	joinDepot(t, ctx, admin, tenantID, manager, mineUnit.Depot)
+	elsewhereUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
 
-	unitID := func(fleet string) uuid.UUID {
-		var id uuid.UUID
-		require.NoError(t, admin.QueryRow(ctx,
-			`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`, tenantID, fleet).Scan(&id))
-		return id
-	}
-	mine, elsewhere := unitID(mineFleet), unitID(elsewhereFleet)
+	mine, elsewhere := mineUnit.Vehicle, elsewhereUnit.Vehicle
 
 	rec := post(t, h, "/api/vehicles/"+elsewhere.String()+"/inspection-tasks", tenantID.String(), manager.String(), `{}`)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())

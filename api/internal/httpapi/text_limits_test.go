@@ -63,24 +63,20 @@ func TestEveryTextLimitCountsCharacters(t *testing.T) {
 		}, "note is too long", http.StatusNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			send := func(characters int) (int, refusalBody) {
+			try := func(characters int) (int, refusalBody) {
 				body, err := json.Marshal(tt.body(strings.Repeat("é", characters)))
 				require.NoError(t, err)
-				call := post
-				if tt.method == http.MethodPatch {
-					call = patch
-				}
-				rec := call(t, h, tt.path, tenantID.String(), orgAdmin.String(), string(body))
+				rec := send(t, h, tt.method, tt.path, tenantID.String(), orgAdmin.String(), string(body))
 				var ref refusalBody
 				_ = json.Unmarshal(rec.Body.Bytes(), &ref)
 				return rec.Code, ref
 			}
 
-			status, ref := send(201)
+			status, ref := try(201)
 			require.Equal(t, http.StatusUnprocessableEntity, status)
 			require.Equal(t, refusalBody{Code: "invalid_submission", Message: tt.refusal}, ref)
 
-			status, ref = send(200)
+			status, ref = try(200)
 			require.Equal(t, tt.wantAtLimit, status, ref.Message)
 			require.NotEqual(t, "invalid_submission", ref.Code, ref.Message)
 		})

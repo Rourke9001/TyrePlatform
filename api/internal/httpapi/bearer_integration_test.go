@@ -150,13 +150,13 @@ func TestBearerASessionStartIsRecordedOnce(t *testing.T) {
 func TestBearerAuditRowsCarryTheClientAddressAndTheSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, unit, _, _, _, _ := plantUnitFixture(t, ctx, admin, "bearer-audit")
-	subject := linkSubject(t, ctx, admin, plantUser(t, ctx, admin, tenantID, auth.RoleController))
+	f := plantUnitFixture(t, ctx, admin, "bearer-audit")
+	subject := linkSubject(t, ctx, admin, plantUser(t, ctx, admin, f.Tenant, auth.RoleController))
 	h, idp := bearerHandler(t, s)
-	claims := idp.Claims(subject, tenantID)
+	claims := idp.Claims(subject, f.Tenant)
 	session := "sid:" + claims["sid"].(string)
 
-	r := httptest.NewRequest(http.MethodPost, "/api/vehicles/"+unit.String()+"/status",
+	r := httptest.NewRequest(http.MethodPost, "/api/vehicles/"+f.Horse.String()+"/status",
 		strings.NewReader(`{"status":"PARKED"}`))
 	r.Header.Set(bearer.HeaderName, "Bearer "+idp.Mint(t, claims))
 	r.Header.Set("Content-Type", "application/json")
@@ -169,7 +169,7 @@ func TestBearerAuditRowsCarryTheClientAddressAndTheSession(t *testing.T) {
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT host(source_ip) FROM app.audit_log
 		  WHERE tenant_id = $1 AND session_id = $2 AND action = 'SESSION_START'`,
-		tenantID, session).Scan(&startAddr))
+		f.Tenant, session).Scan(&startAddr))
 	require.NotNil(t, startAddr, "the session start recorded no address")
 	require.Equal(t, "203.0.113.9", *startAddr)
 
@@ -177,7 +177,7 @@ func TestBearerAuditRowsCarryTheClientAddressAndTheSession(t *testing.T) {
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT host(source_ip), session_id FROM app.audit_log
 		  WHERE tenant_id = $1 AND entity_type = 'vehicle' AND entity_id = $2 AND action = 'UPDATE'`,
-		tenantID, unit).Scan(&writeAddr, &writeSession))
+		f.Tenant, f.Horse).Scan(&writeAddr, &writeSession))
 	require.NotNil(t, writeAddr, "the audited write recorded no address")
 	require.Equal(t, "203.0.113.9", *writeAddr)
 	require.NotNil(t, writeSession, "the audited write recorded no session")

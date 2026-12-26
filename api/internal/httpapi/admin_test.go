@@ -90,31 +90,41 @@ func TestCreateVehicle(t *testing.T) {
 			`"configurationId":"` + configID + `","unitKind":"HORSE"}`
 	}
 
-	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	rec = post(t, h, "/api/vehicles", tenantID.String(), driver.String(), body("REFUSED-1"))
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	t.Run("a driver is refused", func(t *testing.T) {
+		driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+		rec := post(t, h, "/api/vehicles", tenantID.String(), driver.String(), body("REFUSED-1"))
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	})
 
-	rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var created createdVehicleBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-	require.Equal(t, "NEW-1", created.FleetNumber)
-	require.NotEmpty(t, created.ID)
-	require.NotNil(t, created.UnitKind)
-	require.Equal(t, "HORSE", *created.UnitKind)
-	require.Equal(t, "ACTIVE", created.Status)
+	t.Run("an org admin creates an active unit in their own tenant", func(t *testing.T) {
+		rec := post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var created createdVehicleBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+		require.Equal(t, "NEW-1", created.FleetNumber)
+		require.NotEmpty(t, created.ID)
+		require.NotNil(t, created.UnitKind)
+		require.Equal(t, "HORSE", *created.UnitKind)
+		require.Equal(t, "ACTIVE", created.Status)
 
-	var createdBy string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT created_by FROM app.vehicle WHERE id = $1`, created.ID).Scan(&createdBy))
-	require.Equal(t, orgAdmin.String(), createdBy)
+		var createdBy string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT created_by FROM app.vehicle WHERE id = $1`, created.ID).Scan(&createdBy))
+		require.Equal(t, orgAdmin.String(), createdBy)
+		var landedTenant string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT tenant_id FROM app.vehicle WHERE id = $1`, created.ID).Scan(&landedTenant))
+		require.Equal(t, tenantID.String(), landedTenant)
+	})
 
-	rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
-	require.Equal(t, http.StatusConflict, rec.Code)
-	var refusal refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
-	require.Equal(t, "fleet_number_taken", refusal.Code)
-	require.NotContains(t, rec.Body.String(), "vehicle_tenant_id_fleet_number_key")
+	t.Run("a fleet number in use is a conflict", func(t *testing.T) {
+		rec := post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(), body("NEW-1"))
+		require.Equal(t, http.StatusConflict, rec.Code)
+		var refusal refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
+		require.Equal(t, "fleet_number_taken", refusal.Code)
+		require.NotContains(t, rec.Body.String(), "vehicle_tenant_id_fleet_number_key")
+	})
 
 	for _, tt := range []struct{ name, payload, wantMessage string }{
 		{"no fleet number", `{"fleetNumber":"  ","configurationId":"` + configID + `","unitKind":"HORSE"}`, "fleetNumber is required"},
@@ -132,19 +142,16 @@ func TestCreateVehicle(t *testing.T) {
 		})
 	}
 
-	otherID, _ := plantTenantWithVehicle(t, ctx, admin, "createveh-other")
-	otherAdmin := plantUser(t, ctx, admin, otherID, auth.RoleOrgAdmin)
-	rec = get(t, h, "/api/axle-configurations", otherID.String(), otherAdmin.String())
-	var otherConfigs []axleConfigBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &otherConfigs))
-	rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(),
-		`{"fleetNumber":"CROSS-1","configurationId":"`+otherConfigs[0].ID+`","unitKind":"HORSE"}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-
-	var landedTenant string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT tenant_id FROM app.vehicle WHERE id = $1`, created.ID).Scan(&landedTenant))
-	require.Equal(t, tenantID.String(), landedTenant)
+	t.Run("another tenant's configuration is refused", func(t *testing.T) {
+		otherID, _ := plantTenantWithVehicle(t, ctx, admin, "createveh-other")
+		otherAdmin := plantUser(t, ctx, admin, otherID, auth.RoleOrgAdmin)
+		rec := get(t, h, "/api/axle-configurations", otherID.String(), otherAdmin.String())
+		var otherConfigs []axleConfigBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &otherConfigs))
+		rec = post(t, h, "/api/vehicles", tenantID.String(), orgAdmin.String(),
+			`{"fleetNumber":"CROSS-1","configurationId":"`+otherConfigs[0].ID+`","unitKind":"HORSE"}`)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	})
 }
 
 func TestCreateVehicleDescriptionBoundedInRunes(t *testing.T) {
@@ -246,50 +253,50 @@ func TestCreateUser(t *testing.T) {
 	body := `{"email":"` + email + `","displayName":"New Driver",` +
 		`"staffNumber":"SBX-9001","role":"DRIVER"}`
 
-	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
-	rec := post(t, h, "/api/users", tenantID.String(), technician.String(), body)
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	t.Run("a technician is refused", func(t *testing.T) {
+		technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
+		rec := post(t, h, "/api/users", tenantID.String(), technician.String(), body)
+		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	})
 
-	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), body)
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var created createdUserBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-	require.Equal(t, email, created.Email)
-	require.Equal(t, "DRIVER", created.Role)
-	require.True(t, created.Active, "a created user is active; leaving is active=false and is not built here")
+	t.Run("an org admin creates an active user in their own tenant", func(t *testing.T) {
+		rec := post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), body)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var created createdUserBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+		require.Equal(t, email, created.Email)
+		require.Equal(t, "DRIVER", created.Role)
+		require.True(t, created.Active, "a created user is active; leaving is active=false and is not built here")
+		var landedTenant string
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT tenant_id FROM app.app_user WHERE id = $1`, created.ID).Scan(&landedTenant))
+		require.Equal(t, tenantID.String(), landedTenant)
+	})
 
-	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), body)
-	require.Equal(t, http.StatusConflict, rec.Code)
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "email_taken", ref.Code)
-	require.NotContains(t, rec.Body.String(), "app_user_tenant_email_key")
-
-	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(),
-		`{"email":"pa-`+uuid.NewString()[:8]+`@example.invalid","displayName":"No","role":"PLATFORM_ADMIN"}`)
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "invalid_submission", ref.Code)
-	require.Contains(t, ref.Message, "role")
+	t.Run("an email in use is a conflict", func(t *testing.T) {
+		rec := post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), body)
+		require.Equal(t, http.StatusConflict, rec.Code)
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "email_taken", ref.Code)
+		require.NotContains(t, rec.Body.String(), "app_user_tenant_email_key")
+	})
 
 	for _, tt := range []struct{ name, payload, field string }{
 		{"no email", `{"displayName":"X","role":"DRIVER"}`, "email"},
 		{"no display name", `{"email":"a@example.invalid","role":"DRIVER"}`, "displayName"},
 		{"unknown role", `{"email":"b@example.invalid","displayName":"X","role":"WIZARD"}`, "role"},
+		{"a platform administrator", `{"email":"c@example.invalid","displayName":"No","role":"PLATFORM_ADMIN"}`, "role"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := post(t, h, "/api/users", tenantID.String(), orgAdmin.String(), tt.payload)
 			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 			var ref refusalBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+			require.Equal(t, "invalid_submission", ref.Code)
 			require.Contains(t, ref.Message, tt.field)
 		})
 	}
-
-	var landedTenant string
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT tenant_id FROM app.app_user WHERE id = $1`, created.ID).Scan(&landedTenant))
-	require.Equal(t, tenantID.String(), landedTenant)
 }
 
 func TestWriteAimedAtAnotherTenantIsRefused_AppUser(t *testing.T) {
@@ -491,6 +498,16 @@ func TestReactivateCollidesWithReusedStaffNumber(t *testing.T) {
 	require.NotContains(t, rec.Body.String(), "one_active_staff_number_per_tenant")
 }
 
+func plantFormerUser(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, email string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.app_user (tenant_id, email, display_name, role, active)
+		 VALUES ($1, $2, 'Their Person', 'DRIVER', false) RETURNING id`,
+		tenantID, email).Scan(&id))
+	return id
+}
+
 func TestReactivateCannotReachAnotherTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -499,11 +516,7 @@ func TestReactivateCannotReachAnotherTenant(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	email := "cross-" + uuid.NewString()[:8] + "@example.invalid"
-	var victim uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.app_user (tenant_id, email, display_name, role, active)
-		 VALUES ($1, $2, 'Their Person', 'DRIVER', false) RETURNING id`,
-		theirs, email).Scan(&victim))
+	victim := plantFormerUser(t, ctx, admin, theirs, email)
 
 	mineAdmin := plantUser(t, ctx, admin, mine, auth.RoleOrgAdmin)
 	rec := post(t, h, "/api/users", mine.String(), mineAdmin.String(),
@@ -525,8 +538,19 @@ func TestReactivateCannotReachAnotherTenant(t *testing.T) {
 		  WHERE tenant_id = $1 AND lower(email) = lower($2)`,
 		mine, email).Scan(&minted))
 	require.Zero(t, minted, "a refused reactivate must not create a user")
+}
 
-	rec = post(t, h, "/api/users", mine.String(), mineAdmin.String(),
+func TestCreateUserTakesAnEmailThatAnotherTenantHolds(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	mine, _ := plantTenant(t, ctx, admin, "same-email-mine")
+	theirs, _ := plantTenant(t, ctx, admin, "same-email-theirs")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	email := "cross-" + uuid.NewString()[:8] + "@example.invalid"
+	plantFormerUser(t, ctx, admin, theirs, email)
+	mineAdmin := plantUser(t, ctx, admin, mine, auth.RoleOrgAdmin)
+
+	rec := post(t, h, "/api/users", mine.String(), mineAdmin.String(),
 		fmt.Sprintf(`{"email":%q,"displayName":"Mine","role":"DRIVER"}`, email))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created userBody
@@ -650,6 +674,27 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return body.Code
 }
 
+func TestAUnitWithNoHomeDepotIsHiddenFromADepotActor(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "unhomed-unit")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	own := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+	joinDepot(t, ctx, admin, tenantID, manager, own.Depot)
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+
+	var unhomed uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
+		 VALUES ($1, $2, $3, 'HORSE'::app.unit_kind) RETURNING id`,
+		tenantID, "NULLHOME-"+uuid.NewString()[:8], own.Config).Scan(&unhomed))
+	rec := get(t, h, "/api/vehicles/"+unhomed.String(), tenantID.String(), manager.String())
+	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	rec = get(t, h, "/api/vehicles/"+unhomed.String(), tenantID.String(), controller.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}
+
 func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -662,55 +707,56 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 		 VALUES ($1, 'CREATEVEHDEPOT', 'depot create test rig', 2) RETURNING id`,
 		tenantID).Scan(&configID))
 
-	ownDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	otherDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	ownDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	otherDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	joinDepot(t, ctx, admin, tenantID, manager, ownDepot)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-
-	var nullHomedID uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
-		 VALUES ($1, $2, $3, 'HORSE'::app.unit_kind) RETURNING id`,
-		tenantID, "NULLHOME-"+uuid.NewString()[:8], configID).Scan(&nullHomedID))
-	rec := get(t, h, "/api/vehicles/"+nullHomedID.String(), tenantID.String(), manager.String())
-	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	rec = get(t, h, "/api/vehicles/"+nullHomedID.String(), tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	body := func(fleet, homeDepotJSON string) string {
 		return `{"fleetNumber":"` + fleet + `","configurationId":"` + configID.String() +
 			`","unitKind":"HORSE"` + homeDepotJSON + `}`
 	}
 
-	rec = post(t, h, "/api/vehicles", tenantID.String(), manager.String(), body("NOHOME-1", ""))
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "invalid_submission", ref.Code)
-	require.Contains(t, ref.Message, "is required when you manage a depot")
+	t.Run("no home depot is refused", func(t *testing.T) {
+		rec := post(t, h, "/api/vehicles", tenantID.String(), manager.String(), body("NOHOME-1", ""))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "invalid_submission", ref.Code)
+		require.Contains(t, ref.Message, "is required when you manage a depot")
+	})
 
-	rec = post(t, h, "/api/vehicles", tenantID.String(), manager.String(),
-		body("NOHOME-2", `,"homeDepotId":"`+otherDepot.String()+`"`))
-	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-	require.Equal(t, "invalid_submission", ref.Code)
-	require.Contains(t, ref.Message, "must be one of your own depots")
+	t.Run("a depot the actor does not belong to is refused", func(t *testing.T) {
+		rec := post(t, h, "/api/vehicles", tenantID.String(), manager.String(),
+			body("NOHOME-2", `,"homeDepotId":"`+otherDepot.String()+`"`))
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+		require.Equal(t, "invalid_submission", ref.Code)
+		require.Contains(t, ref.Message, "must be one of your own depots")
+	})
 
-	rec = post(t, h, "/api/vehicles", tenantID.String(), manager.String(),
-		body("HOME-1", `,"homeDepotId":"`+ownDepot.String()+`"`))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	var created createdVehicleBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-	var landedHome uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT home_depot_id FROM app.vehicle WHERE id = $1`, created.ID).Scan(&landedHome))
-	require.Equal(t, ownDepot, landedHome)
+	t.Run("the actor's own depot is stored", func(t *testing.T) {
+		rec := post(t, h, "/api/vehicles", tenantID.String(), manager.String(),
+			body("HOME-1", `,"homeDepotId":"`+ownDepot.String()+`"`))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var created createdVehicleBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+		var landedHome uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`SELECT home_depot_id FROM app.vehicle WHERE id = $1`, created.ID).Scan(&landedHome))
+		require.Equal(t, ownDepot, landedHome)
+	})
 
-	rec = post(t, h, "/api/vehicles", tenantID.String(), controller.String(), body("CTL-1", ""))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	rec = post(t, h, "/api/vehicles", tenantID.String(), controller.String(),
-		body("CTL-2", `,"homeDepotId":"`+ownDepot.String()+`"`))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	t.Run("a controller may leave it out", func(t *testing.T) {
+		rec := post(t, h, "/api/vehicles", tenantID.String(), controller.String(), body("CTL-1", ""))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	})
+	t.Run("a controller may name one", func(t *testing.T) {
+		rec := post(t, h, "/api/vehicles", tenantID.String(), controller.String(),
+			body("CTL-2", `,"homeDepotId":"`+ownDepot.String()+`"`))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	})
 }

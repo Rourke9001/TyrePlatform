@@ -42,7 +42,7 @@ func plantTyreReport(t *testing.T, ctx context.Context, admin *pgx.Conn, f depot
 	t.Helper()
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer tx.Rollback(ctx)
 	var insp, reading, warning uuid.UUID
 	require.NoError(t, tx.QueryRow(ctx,
 		`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)

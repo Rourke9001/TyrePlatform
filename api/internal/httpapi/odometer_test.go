@@ -215,12 +215,9 @@ func TestOdometerReadingIsCapabilityGatedAndScoped(t *testing.T) {
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
-	_, elsewhereFleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	var elsewhere uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`, tenantID, elsewhereFleet).Scan(&elsewhere))
+	elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Vehicle
 	otherTenant, _ := plantTenant(t, ctx, admin, "odo-scope-other")
 	otherHorse := plantRigUnit(t, ctx, admin, otherTenant, "HORSE")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
@@ -467,16 +464,16 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			tenantID, horse, _ := plantCaptureFixture(t, ctx, admin, "odo-race")
-			controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-			key := store.ActorKey{TenantID: tenantID, UserID: controller}
-			d20, _ := tenantDay(t, ctx, admin, tenantID, -20)
-			d10, _ := tenantDay(t, ctx, admin, tenantID, -10)
-			d5, _ := tenantDay(t, ctx, admin, tenantID, -5)
-			plantOdometer(t, ctx, admin, tenantID, horse, d20, 50000, "LOGBOOK")
-			a := c.a(t, tenantID, horse, key, d5)
+			f := plantCaptureFixture(t, ctx, admin, "odo-race")
+			controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+			key := store.ActorKey{TenantID: f.Tenant, UserID: controller}
+			d20, _ := tenantDay(t, ctx, admin, f.Tenant, -20)
+			d10, _ := tenantDay(t, ctx, admin, f.Tenant, -10)
+			d5, _ := tenantDay(t, ctx, admin, f.Tenant, -5)
+			plantOdometer(t, ctx, admin, f.Tenant, f.Horse, d20, 50000, "LOGBOOK")
+			a := c.a(t, f.Tenant, f.Horse, key, d5)
 
-			c.check(t, odometerRace(t, ctx, s, admin, key, bWrites(horse, d10), nil, a))
+			c.check(t, odometerRace(t, ctx, s, admin, key, bWrites(f.Horse, d10), nil, a))
 
 			var falls int
 			require.NoError(t, admin.QueryRow(ctx,
@@ -484,9 +481,9 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 				   JOIN app.vehicle_odometer_reading b ON b.vehicle_id = a.vehicle_id
 				                                     AND b.reading_date > a.reading_date
 				                                     AND b.odometer_km < a.odometer_km
-				  WHERE a.vehicle_id = $1`, horse).Scan(&falls))
+				  WHERE a.vehicle_id = $1`, f.Horse).Scan(&falls))
 			require.Zero(t, falls, "the unit's odometer history decreases")
-			require.Equal(t, 2, odometerRows(t, ctx, admin, horse))
+			require.Equal(t, 2, odometerRows(t, ctx, admin, f.Horse))
 		})
 	}
 }
@@ -499,11 +496,9 @@ func TestOdometerManualEntryNeverUpgradesAShareLock(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "odo-share")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
-	depot, fleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	joinDepot(t, ctx, admin, tenantID, manager, depot)
-	var unit uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`, tenantID, fleet).Scan(&unit))
+	home := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	joinDepot(t, ctx, admin, tenantID, manager, home.Depot)
+	unit := home.Vehicle
 	d10, d10words := tenantDay(t, ctx, admin, tenantID, -10)
 	d5, _ := tenantDay(t, ctx, admin, tenantID, -5)
 

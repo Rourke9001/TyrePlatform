@@ -28,20 +28,41 @@ func TestAnalyticsRoutesAreGatedOnViewFleet(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "analytics-gate")
-	other, _ := plantTenant(t, ctx, admin, "analytics-other")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	technician := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
-	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 	for _, route := range analyticsRoutes {
 		t.Run(route, func(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, get(t, h, route, tenantID.String(), driver.String()).Code)
 			require.Equal(t, http.StatusUnauthorized, get(t, h, route, "", "").Code)
 			rec := get(t, h, route, tenantID.String(), technician.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			rec = get(t, h, route, other.String(), stranger.String())
+		})
+	}
+}
+
+func TestAnalyticsListsAreEmptyForATenantWithNoTyres(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	requireSeed(t, ctx, admin)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	other, _ := plantTenant(t, ctx, admin, "analytics-other")
+	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
+	lists := map[string]string{
+		"/api/analytics/tread-distribution":   "bands",
+		"/api/analytics/irregular-wear":       "tyres",
+		"/api/analytics/inflation-compliance": "bands",
+		"/api/analytics/wear-rate":            "tyres",
+		"/api/analytics/removal-forecast":     "tyres",
+		"/api/spares":                         "spares",
+	}
+	for _, route := range analyticsRoutes {
+		t.Run(route, func(t *testing.T) {
+			rec := get(t, h, route, other.String(), stranger.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			require.NotContains(t, rec.Body.String(), "2102BAC")
+			var body map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.JSONEq(t, `[]`, string(body[lists[route]]))
 		})
 	}
 }
@@ -89,7 +110,7 @@ func TestTreadDistributionRelaysTheViewAndSumsDepots(t *testing.T) {
 	f := plantDepotFixture(t, ctx, admin, "bands-scope")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	rec = get(t, h, "/api/analytics/tread-distribution", f.Tenant.String(), controller.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, int64(2), body.Bands[0].TyreCount)
@@ -116,7 +137,7 @@ func TestTreadDistributionDividesByThePopulationNotTheBands(t *testing.T) {
 	plantBandedTyre(t, ctx, admin, f)
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 
 	var body struct {
 		Bands []bandRow `json:"bands"`
@@ -387,8 +408,11 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Equal(t, 30, *body.WindowDays)
-	require.NotNil(t, body.From)
-	require.NotNil(t, body.To)
+	bac := uuid.MustParse(bacTenant)
+	from, _ := tenantDay(t, ctx, admin, bac, -29)
+	to, _ := tenantDay(t, ctx, admin, bac, 1)
+	require.Equal(t, &from, body.From, "30 of the tenant's own days, today among them")
+	require.Equal(t, &to, body.To, "the end is the day after the tenant's own today, and is not in the window")
 	require.Len(t, body.Bands, 5)
 
 	f2 := plantDepotFixture(t, ctx, admin, "inflation-depot-filter")
@@ -411,7 +435,7 @@ func TestInflationComplianceWindowAndScope(t *testing.T) {
 
 	f := plantDepotFixture(t, ctx, admin, "inflation-scope")
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	rec = get(t, h, "/api/analytics/inflation-compliance?from=2026-07-01&to=2026-08-01", f.Tenant.String(), technician.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -476,7 +500,7 @@ func TestSparesShowATechnicianOnlyTheirDepotsSpare(t *testing.T) {
 	}
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	codes := func(actor uuid.UUID) []string {

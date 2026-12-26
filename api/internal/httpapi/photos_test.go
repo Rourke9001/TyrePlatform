@@ -777,7 +777,7 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 	sheet := func(ago time.Duration, extra bool) uuid.UUID {
 		tx, err := admin.Begin(ctx)
 		require.NoError(t, err)
-		defer func() { _ = tx.Rollback(ctx) }()
+		defer tx.Rollback(ctx)
 		insp := plantSheet(t, ctx, tx, f, driver, ago, 3.0)
 		if extra {
 			for _, c := range [][2]uuid.UUID{{f.VehicleA, pos2}, {f.VehicleB, pos1}} {
@@ -854,15 +854,15 @@ func TestCaptureContextCarriesThePhotoSettings(t *testing.T) {
 		}, map[string]any{"photoRequirement": "mandatory", "photoMaxPerPosition": 3.0, "photoMaxDimensionPx": 1200.0, "photoJpegQualityPct": 60.0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "photo-capture-"+strings.ReplaceAll(tc.name, " ", "-"))
+			f := plantCaptureFixture(t, ctx, admin, "photo-capture-"+strings.ReplaceAll(tc.name, " ", "-"))
 			for k, v := range tc.plant {
 				_, err := admin.Exec(ctx,
 					`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
-					tenantID, k, v)
+					f.Tenant, k, v)
 				require.NoError(t, err)
 			}
-			user := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
-			rec := get(t, h, "/api/capture/vehicles/"+vehicleID.String(), tenantID.String(), user.String())
+			user := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
+			rec := get(t, h, "/api/capture/vehicles/"+f.Horse.String(), f.Tenant.String(), user.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			var body struct {
 				Config map[string]any `json:"config"`

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -201,9 +202,9 @@ func TestDashboardDepotActorsSeeTheirDepotsAndNoMoneyWithoutViewValuation(t *tes
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	manager := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
 
 	whole := readDashboard(t, h, "/api/dashboard", f.Tenant.String(), controller.String())
 	require.Equal(t, int64(2), whole.ValueAtRisk.Running.TyreCount)
@@ -244,7 +245,7 @@ func TestDashboardTechnicianNamingAnotherDepotReadsNothing(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "dashboard-other-depot")
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	depotB := "/api/dashboard?depot=" + f.DepotB.String()
@@ -291,6 +292,201 @@ func TestDashboardCountsReportedDifferences(t *testing.T) {
 	rec := post(t, h, "/api/tyre-differences/"+warning.String()+"/dismiss", tn, ctl, `{"note":"checked"}`)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.Equal(t, int64(1), readDashboard(t, h, "/api/dashboard", tn, ctl).PendingCompositionReports)
+}
+
+func plantTilesFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) depotFixture {
+	t.Helper()
+	f := plantDepotFixture(t, ctx, admin, label)
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	var spare, running uuid.UUID
+	for _, p := range []struct {
+		id  *uuid.UUID
+		sql string
+	}{
+		{&running, `INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number, axle_class, side, slot, is_spare)
+		            SELECT tenant_id, configuration_id, '2', 2, 1, 'STEER'::app.axle_class, 'RIGHT'::app.side, 'SINGLE'::app.fitment_slot, false
+		              FROM app.vehicle WHERE id = $1 RETURNING id`},
+		{&spare, `INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_class, is_spare)
+		          SELECT tenant_id, configuration_id, 'SP1', 3, 'SPARE'::app.axle_class, true
+		            FROM app.vehicle WHERE id = $1 RETURNING id`},
+	} {
+		require.NoError(t, admin.QueryRow(ctx, p.sql, f.VehicleA).Scan(p.id))
+	}
+	_, err := admin.Exec(ctx,
+		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
+		 VALUES ($1, 'forecast_band_slack', '[{"min_readings": 2, "slack_pct": 50}]'::jsonb, '-infinity')`, f.Tenant)
+	require.NoError(t, err)
+	daysAgo := func(n int) time.Time { return time.Now().AddDate(0, 0, -n) }
+	for _, unit := range []struct{ vehicle, depot uuid.UUID }{{f.VehicleA, f.DepotA}, {f.VehicleB, f.DepotB}} {
+		wearing := plantTyre(t, ctx, admin, f.Tenant, "TILE-W-"+uuid.NewString()[:8], nil)
+		worn := plantTyre(t, ctx, admin, f.Tenant, "TILE-S-"+uuid.NewString()[:8], nil)
+		_, err := admin.Exec(ctx,
+			`INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer)
+			 VALUES ($1, $2, $3, $4, now() - interval '90 days', 0), ($1, $5, $3, $6, now() - interval '90 days', 0)`,
+			f.Tenant, wearing, unit.vehicle, running, worn, spare)
+		require.NoError(t, err)
+		_, err = admin.Exec(ctx, `UPDATE app.tyre SET state = 'FITTED' WHERE id IN ($1, $2)`, wearing, worn)
+		require.NoError(t, err)
+		plantSheetAt(t, ctx, admin, f.Tenant, unit.vehicle, driver, daysAgo(40), 45000,
+			plantedReading{running, wearing, [3]string{"9.0", "13.5", "13.5"}},
+			plantedReading{spare, worn, [3]string{"4.0", "9.0", "9.0"}})
+		plantSheetAt(t, ctx, admin, f.Tenant, unit.vehicle, driver, daysAgo(10), 55000,
+			plantedReading{running, wearing, [3]string{"5.0", "9.5", "9.5"}},
+			plantedReading{spare, worn, [3]string{"3.0", "8.0", "8.0"}})
+		plantOpenTask(t, ctx, admin, f.Tenant, unit.vehicle, "2020-01-01T00:00:00Z")
+
+		motive, _, configID := plantMotive(t, ctx, admin, f.Tenant, unit.depot)
+		trailer, _ := plantTrailer(t, ctx, admin, f.Tenant, configID, unit.depot)
+		plantReport(t, ctx, admin, f.Tenant, motive, driver, []uuid.UUID{motive}, trailer)
+	}
+	plantTyreReport(t, ctx, admin, f, driver)
+	evaluateFor(t, ctx, admin, f.Tenant)
+	return f
+}
+
+type listedTyre struct {
+	IsSpare bool `json:"isSpare"`
+}
+
+func TestDashboardTilesCountWhatTheirListsShow(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantTilesFixture(t, ctx, admin, "dashboard-lists")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	manager := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
+	joinDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
+
+	read := func(t *testing.T, path string, out any) {
+		t.Helper()
+		rec := get(t, h, path, f.Tenant.String(), manager.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), out))
+	}
+	tyres := func(t *testing.T, path string, spare bool) int64 {
+		t.Helper()
+		var body struct {
+			Tyres []listedTyre `json:"tyres"`
+		}
+		read(t, path, &body)
+		var n int64
+		for _, tyre := range body.Tyres {
+			if tyre.IsSpare == spare {
+				n++
+			}
+		}
+		return n
+	}
+	exceptions := func(t *testing.T, path string, counts func(open, urgent bool) bool) int64 {
+		t.Helper()
+		var body struct {
+			Exceptions []struct {
+				Open   bool `json:"open"`
+				Urgent bool `json:"urgent"`
+			} `json:"exceptions"`
+		}
+		read(t, path, &body)
+		var n int64
+		for _, e := range body.Exceptions {
+			if counts(e.Open, e.Urgent) {
+				n++
+			}
+		}
+		return n
+	}
+	units := func(t *testing.T) []struct {
+		ID string `json:"id"`
+	} {
+		t.Helper()
+		var rows []struct {
+			ID string `json:"id"`
+		}
+		read(t, "/api/vehicles", &rows)
+		return rows
+	}
+	bands := func(rows []bandRow) int64 {
+		var n int64
+		for _, b := range rows {
+			n += b.TyreCount
+		}
+		return n
+	}
+
+	whole := readDashboard(t, h, "/api/dashboard", f.Tenant.String(), controller.String())
+	own := readDashboard(t, h, "/api/dashboard", f.Tenant.String(), manager.String())
+	for _, tc := range []struct {
+		name string
+		tile func(d dashboard) int64
+		list func(t *testing.T) int64
+	}{
+		{"open exceptions", func(d dashboard) int64 { return d.Exceptions.Open }, func(t *testing.T) int64 {
+			return exceptions(t, "/api/exceptions", func(open, _ bool) bool { return open })
+		}},
+		{"urgent exceptions", func(d dashboard) int64 { return d.Exceptions.Urgent }, func(t *testing.T) int64 {
+			return exceptions(t, "/api/exceptions", func(_, urgent bool) bool { return urgent })
+		}},
+		{"every exception", func(d dashboard) int64 { return d.Exceptions.Total }, func(t *testing.T) int64 {
+			return exceptions(t, "/api/exceptions?state=all", func(_, _ bool) bool { return true })
+		}},
+		{"running tyres below the threshold", func(d dashboard) int64 { return d.BelowThreshold.Running }, func(t *testing.T) int64 {
+			return tyres(t, "/api/valuation/at-risk", false)
+		}},
+		{"spares below the threshold", func(d dashboard) int64 { return d.BelowThreshold.Spare }, func(t *testing.T) int64 {
+			return tyres(t, "/api/valuation/at-risk", true)
+		}},
+		{"running tyres of value at risk", func(d dashboard) int64 { return d.ValueAtRisk.Running.TyreCount }, func(t *testing.T) int64 {
+			return tyres(t, "/api/valuation/at-risk", false)
+		}},
+		{"spares of value at risk", func(d dashboard) int64 { return d.ValueAtRisk.Spare.TyreCount }, func(t *testing.T) int64 {
+			return tyres(t, "/api/valuation/at-risk", true)
+		}},
+		{"units", func(d dashboard) int64 { return d.Units.Total }, func(t *testing.T) int64 {
+			return int64(len(units(t)))
+		}},
+		{"overdue inspections", func(d dashboard) int64 { return d.OverdueTasks }, func(t *testing.T) int64 {
+			var n int64
+			for _, unit := range units(t) {
+				var tasks []struct {
+					Overdue bool `json:"overdue"`
+				}
+				read(t, "/api/vehicles/"+unit.ID+"/inspection-tasks", &tasks)
+				for _, task := range tasks {
+					if task.Overdue {
+						n++
+					}
+				}
+			}
+			return n
+		}},
+		{"reported differences", func(d dashboard) int64 { return d.PendingCompositionReports }, func(t *testing.T) int64 {
+			var rigs, tyres []json.RawMessage
+			read(t, "/api/combinations/observations", &rigs)
+			read(t, "/api/tyre-differences", &tyres)
+			return int64(len(rigs) + len(tyres))
+		}},
+		{"tread bands", func(d dashboard) int64 { return bands(d.TreadDistribution) }, func(t *testing.T) int64 {
+			var body struct {
+				Bands []bandRow `json:"bands"`
+			}
+			read(t, "/api/analytics/tread-distribution", &body)
+			return bands(body.Bands)
+		}},
+		{"removals due", func(d dashboard) int64 { return *d.RemovalForecast.DueCount }, func(t *testing.T) int64 {
+			return tyres(t, "/api/analytics/removal-forecast", false)
+		}},
+		{"running tyres with irregular wear", func(d dashboard) int64 { return d.IrregularWear.Running }, func(t *testing.T) int64 {
+			return tyres(t, "/api/analytics/irregular-wear?includeSpares=true", false)
+		}},
+		{"spares with irregular wear", func(d dashboard) int64 { return d.IrregularWear.Spare }, func(t *testing.T) int64 {
+			return tyres(t, "/api/analytics/irregular-wear?includeSpares=true", true)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.list(t), tc.tile(own))
+			require.Positive(t, tc.tile(own), "a count of nothing proves nothing")
+			require.Less(t, tc.tile(own), tc.tile(whole), "the other depot's rows are in the whole fleet's count only")
+		})
+	}
 }
 
 func TestDashboardReadsEveryTileAtOneInstant(t *testing.T) {

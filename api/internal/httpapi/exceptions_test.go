@@ -161,9 +161,9 @@ func TestGetExceptionReadsOneRecord(t *testing.T) {
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	spare := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	managerB := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
+	joinDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
 	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 	var id uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
@@ -270,7 +270,7 @@ func TestListExceptionsIsTenantAndDepotScoped(t *testing.T) {
 
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
-	assignDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, technician, f.DepotA)
 	unassigned := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
 	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 
@@ -316,7 +316,7 @@ func TestExceptionRecordNamesAnOwedPhoto(t *testing.T) {
 	damaged := func(unit, tyre uuid.UUID, ago time.Duration, asked bool) uuid.UUID {
 		tx, err := admin.Begin(ctx)
 		require.NoError(t, err)
-		defer func() { _ = tx.Rollback(ctx) }()
+		defer tx.Rollback(ctx)
 		var insp, reading uuid.UUID
 		require.NoError(t, tx.QueryRow(ctx,
 			`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)

@@ -17,32 +17,31 @@ import (
 )
 
 type onboardingFixture struct {
-	tenantID, mine, other, third, configID uuid.UUID
+	unitFixture
+	Third, Config uuid.UUID
 }
 
 func plantOnboardingFixture(t *testing.T, ctx context.Context, s *store.Store, admin *pgx.Conn, label string) onboardingFixture {
 	t.Helper()
-	var f onboardingFixture
-	var leftPos, sparePos uuid.UUID
-	f.tenantID, f.mine, f.other, leftPos, _, sparePos = plantUnitFixture(t, ctx, admin, label)
+	f := onboardingFixture{unitFixture: plantUnitFixture(t, ctx, admin, label)}
 	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT configuration_id FROM app.vehicle WHERE id = $1`, f.mine).Scan(&f.configID))
+		`SELECT configuration_id FROM app.vehicle WHERE id = $1`, f.Horse).Scan(&f.Config))
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind, status)
 		 VALUES ($1, $2, $3, 'HORSE', 'ACTIVE') RETURNING id`,
-		f.tenantID, "UNIT-THIRD-"+uuid.NewString()[:8], f.configID).Scan(&f.third))
-	controller := plantUser(t, ctx, admin, f.tenantID, auth.RoleController)
-	for _, pos := range []uuid.UUID{leftPos, sparePos} {
-		tyre := plantTyre(t, ctx, admin, f.tenantID, "ONB-"+uuid.NewString()[:8], nil)
-		fitTyreViaActor(t, ctx, s, f.tenantID, controller, tyre, f.mine, pos, "12.0", "MARK_OUTBOARD", int64Ptr(40000))
+		f.Tenant, "UNIT-THIRD-"+uuid.NewString()[:8], f.Config).Scan(&f.Third))
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	for _, pos := range []uuid.UUID{f.LeftPos, f.SparePos} {
+		tyre := plantTyre(t, ctx, admin, f.Tenant, "ONB-"+uuid.NewString()[:8], nil)
+		fitTyreViaActor(t, ctx, s, f.Tenant, controller, tyre, f.Horse, pos, "12.0", "MARK_OUTBOARD", int64Ptr(40000))
 	}
-	_, err := admin.Exec(ctx, `UPDATE app.vehicle SET status = 'INACTIVE' WHERE id = $1`, f.other)
+	_, err := admin.Exec(ctx, `UPDATE app.vehicle SET status = 'INACTIVE' WHERE id = $1`, f.Trailer)
 	require.NoError(t, err)
 
-	otherTenant, otherMine, _, otherLeft, _, _ := plantUnitFixture(t, ctx, admin, label+"-other")
-	otherController := plantUser(t, ctx, admin, otherTenant, auth.RoleController)
-	otherTyre := plantTyre(t, ctx, admin, otherTenant, "ONB-OTHER", nil)
-	fitTyreViaActor(t, ctx, s, otherTenant, otherController, otherTyre, otherMine, otherLeft, "12.0", "MARK_OUTBOARD", int64Ptr(40000))
+	other := plantUnitFixture(t, ctx, admin, label+"-other")
+	otherController := plantUser(t, ctx, admin, other.Tenant, auth.RoleController)
+	otherTyre := plantTyre(t, ctx, admin, other.Tenant, "ONB-OTHER", nil)
+	fitTyreViaActor(t, ctx, s, other.Tenant, otherController, otherTyre, other.Horse, other.LeftPos, "12.0", "MARK_OUTBOARD", int64Ptr(40000))
 	return f
 }
 
@@ -82,30 +81,30 @@ func TestTyresFittedOnTheUnitListAndRead(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	f := plantOnboardingFixture(t, ctx, s, admin, "tyres-fitted")
-	controller := plantUser(t, ctx, admin, f.tenantID, auth.RoleController)
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rows := listRows(t, h, f.tenantID.String(), controller.String())
+	rows := listRows(t, h, f.Tenant.String(), controller.String())
 	require.Len(t, rows, 3)
-	require.JSONEq(t, `2`, string(rows[f.mine.String()]["tyresFitted"]))
-	require.JSONEq(t, `3`, string(rows[f.mine.String()]["positionsExpected"]))
-	require.JSONEq(t, `0`, string(rows[f.third.String()]["tyresFitted"]))
-	require.JSONEq(t, `3`, string(rows[f.third.String()]["positionsExpected"]))
-	require.JSONEq(t, `null`, string(rows[f.other.String()]["tyresFitted"]), "a retired unit is not counted")
-	require.JSONEq(t, `null`, string(rows[f.other.String()]["positionsExpected"]))
+	require.JSONEq(t, `2`, string(rows[f.Horse.String()]["tyresFitted"]))
+	require.JSONEq(t, `3`, string(rows[f.Horse.String()]["positionsExpected"]))
+	require.JSONEq(t, `0`, string(rows[f.Third.String()]["tyresFitted"]))
+	require.JSONEq(t, `3`, string(rows[f.Third.String()]["positionsExpected"]))
+	require.JSONEq(t, `null`, string(rows[f.Trailer.String()]["tyresFitted"]), "a retired unit is not counted")
+	require.JSONEq(t, `null`, string(rows[f.Trailer.String()]["positionsExpected"]))
 
-	mine := unitRead(t, h, f.mine.String(), f.tenantID.String(), controller.String())
+	mine := unitRead(t, h, f.Horse.String(), f.Tenant.String(), controller.String())
 	require.NotNil(t, mine.TyresFitted)
 	require.NotNil(t, mine.PositionsExpected)
 	require.Equal(t, int64(2), *mine.TyresFitted)
 	require.Equal(t, int64(3), *mine.PositionsExpected)
-	other := unitRead(t, h, f.other.String(), f.tenantID.String(), controller.String())
+	other := unitRead(t, h, f.Trailer.String(), f.Tenant.String(), controller.String())
 	require.Nil(t, other.TyresFitted)
 	require.Nil(t, other.PositionsExpected)
 
-	orgAdmin := plantUser(t, ctx, admin, f.tenantID, auth.RoleOrgAdmin)
-	rec := post(t, h, "/api/vehicles", f.tenantID.String(), orgAdmin.String(),
-		`{"fleetNumber":"ONB-NEW","registration":"CA 1","configurationId":"`+f.configID.String()+`","unitKind":"HORSE"}`)
+	orgAdmin := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
+	rec := post(t, h, "/api/vehicles", f.Tenant.String(), orgAdmin.String(),
+		`{"fleetNumber":"ONB-NEW","registration":"CA 1","configurationId":"`+f.Config.String()+`","unitKind":"HORSE"}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
@@ -123,12 +122,12 @@ func TestOnboardingProgressSumsTheUnitsTheViewerSees(t *testing.T) {
 	f := plantOnboardingFixture(t, ctx, s, admin, "onboarding")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	depotD, _ := plantDepotOfType(t, ctx, admin, f.tenantID, "DEPOT")
-	depotE, _ := plantDepotOfType(t, ctx, admin, f.tenantID, "DEPOT")
-	depotEmpty, _ := plantDepotOfType(t, ctx, admin, f.tenantID, "DEPOT")
-	_, err := admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $1 WHERE id = $2`, depotD, f.mine)
+	depotD, _ := plantDepotOfType(t, ctx, admin, f.Tenant, "DEPOT")
+	depotE, _ := plantDepotOfType(t, ctx, admin, f.Tenant, "DEPOT")
+	depotEmpty, _ := plantDepotOfType(t, ctx, admin, f.Tenant, "DEPOT")
+	_, err := admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $1 WHERE id = $2`, depotD, f.Horse)
 	require.NoError(t, err)
-	_, err = admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $1 WHERE id = $2`, depotE, f.third)
+	_, err = admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $1 WHERE id = $2`, depotE, f.Third)
 	require.NoError(t, err)
 
 	cases := []struct {
@@ -146,11 +145,11 @@ func TestOnboardingProgressSumsTheUnitsTheViewerSees(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			user := plantUser(t, ctx, admin, f.tenantID, tc.role)
+			user := plantUser(t, ctx, admin, f.Tenant, tc.role)
 			if tc.depot != nil {
-				assignDepot(t, ctx, admin, f.tenantID, user, *tc.depot)
+				joinDepot(t, ctx, admin, f.Tenant, user, *tc.depot)
 			}
-			rec := get(t, h, "/api/onboarding-progress", f.tenantID.String(), user.String())
+			rec := get(t, h, "/api/onboarding-progress", f.Tenant.String(), user.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			require.JSONEq(t, tc.want, rec.Body.String())
 
@@ -160,14 +159,14 @@ func TestOnboardingProgressSumsTheUnitsTheViewerSees(t *testing.T) {
 				TyresFitted       int64 `json:"tyresFitted"`
 			}
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-			units, expected, fitted := sumRows(t, listRows(t, h, f.tenantID.String(), user.String()))
+			units, expected, fitted := sumRows(t, listRows(t, h, f.Tenant.String(), user.String()))
 			require.Equal(t, units, got.UnitCount, "the fleet figure covers the list's own units")
 			require.Equal(t, expected, got.PositionsExpected)
 			require.Equal(t, fitted, got.TyresFitted)
 		})
 	}
 
-	driver := plantUser(t, ctx, admin, f.tenantID, auth.RoleDriver)
-	rec := get(t, h, "/api/onboarding-progress", f.tenantID.String(), driver.String())
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	rec := get(t, h, "/api/onboarding-progress", f.Tenant.String(), driver.String())
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }

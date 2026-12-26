@@ -53,7 +53,7 @@ func TestExceptionMovesAreCapabilityGated(t *testing.T) {
 	id := recordOn(t, ctx, admin, f, f.VehicleA)
 	for _, role := range []auth.Role{auth.RoleTechnician, auth.RoleDriver} {
 		user := plantUser(t, ctx, admin, f.Tenant, role)
-		assignDepot(t, ctx, admin, f.Tenant, user, f.DepotA)
+		joinDepot(t, ctx, admin, f.Tenant, user, f.DepotA)
 		for _, m := range moveRoutes {
 			rec := post(t, h, "/api/exceptions/"+id.String()+"/"+m.path, f.Tenant.String(), user.String(), m.body)
 			require.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", role, m.path, rec.Body.String())
@@ -65,7 +65,7 @@ func TestExceptionMovesAreCapabilityGated(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleController, auth.RoleDepotManager, auth.RoleOrgAdmin} {
 		g := plantDepotFixture(t, ctx, admin, "moves-gate-"+strings.ToLower(string(role)))
 		user := plantUser(t, ctx, admin, g.Tenant, role)
-		assignDepot(t, ctx, admin, g.Tenant, user, g.DepotA)
+		joinDepot(t, ctx, admin, g.Tenant, user, g.DepotA)
 		rec := post(t, h, "/api/exceptions/"+recordOn(t, ctx, admin, g, g.VehicleA).String()+"/acknowledge",
 			g.Tenant.String(), user.String(), ``)
 		require.Equal(t, http.StatusOK, rec.Code, "%s: %s", role, rec.Body.String())
@@ -79,7 +79,7 @@ func TestExceptionMovesAreDepotScoped(t *testing.T) {
 	f := plantDepotFixture(t, ctx, admin, "moves-scope")
 	other, _ := plantTenant(t, ctx, admin, "moves-scope-other")
 	managerB := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
+	joinDepot(t, ctx, admin, f.Tenant, managerB, f.DepotB)
 	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 	id := recordOn(t, ctx, admin, f, f.VehicleA)
 	for _, who := range []struct{ tenant, user string }{

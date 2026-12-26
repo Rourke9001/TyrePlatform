@@ -476,8 +476,8 @@ func TestListCombinationsIsDepotScoped(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "rig-list-depot")
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	elsewhereDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	elsewhereDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
 	awayHorse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &elsewhereDepot)
 	awayTrailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &elsewhereDepot)
@@ -518,8 +518,8 @@ func TestCombinationWritesAreDepotScoped(t *testing.T) {
 	tenantID, _ := plantTenant(t, ctx, admin, "rig-write-depot")
 	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	mineDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	elsewhereDepot, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	mineDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
+	elsewhereDepot := plantDepotWithVehicle(t, ctx, admin, tenantID).Depot
 	joinDepot(t, ctx, admin, tenantID, manager, mineDepot)
 	myHorse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mineDepot)
 	myFreeTrailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &mineDepot)

@@ -35,23 +35,45 @@ func TestRateLimiterWindowTurnsOver(t *testing.T) {
 		"a new minute must not still be refusing on the previous one's overflow")
 }
 
-func TestSubmitRateLimitTracksTwoIndependentAxes(t *testing.T) {
-	t.Run("one account from two addresses shares the account counter", func(t *testing.T) {
-		account := newRateLimiter(2)
-		now := time.Now()
-		require.True(t, account.allow("user-1", now), "request from address A")
-		require.True(t, account.allow("user-1", now), "request from address B")
-		require.False(t, account.allow("user-1", now),
-			"a third request from yet another address still exceeds the account's own limit")
-	})
+func submitThrough(limiter func(http.Handler) http.Handler) func(id Identity, client string) int {
+	h := limiter(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	return func(id Identity, client string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/inspections", nil)
+		ctx := context.WithValue(req.Context(), clientKey{}, client)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req.WithContext(context.WithValue(ctx, identityKey{}, id)))
+		return rec.Code
+	}
+}
 
-	t.Run("one address from two accounts shares the address counter", func(t *testing.T) {
-		address := newRateLimiter(2)
-		now := time.Now()
-		require.True(t, address.allow("10.0.0.1", now), "request from account 1")
-		require.True(t, address.allow("10.0.0.1", now), "request from account 2")
-		require.False(t, address.allow("10.0.0.1", now),
-			"a third account sharing this NAT address still exceeds the address's own limit")
+func newAccount() Identity {
+	return Identity{TenantID: uuid.New(), UserID: uuid.New()}
+}
+
+func TestSubmitRateLimitCountsTheAccountAndTheAddress(t *testing.T) {
+	allowed, refused := http.StatusOK, http.StatusTooManyRequests
+	want := []int{allowed, allowed, refused}
+
+	t.Run("one account over many addresses", func(t *testing.T) {
+		send := submitThrough(submitRateLimit(newRateLimiter(2), newRateLimiter(100)))
+		id := newAccount()
+		require.Equal(t, want, []int{send(id, "203.0.113.1"), send(id, "203.0.113.2"), send(id, "203.0.113.3")})
+	})
+	t.Run("many accounts on one address", func(t *testing.T) {
+		send := submitThrough(submitRateLimit(newRateLimiter(100), newRateLimiter(2)))
+		require.Equal(t, want, []int{
+			send(newAccount(), "203.0.113.1"), send(newAccount(), "203.0.113.1"), send(newAccount(), "203.0.113.1"),
+		})
+	})
+	t.Run("a request over the account's limit still counts against the address", func(t *testing.T) {
+		send := submitThrough(submitRateLimit(newRateLimiter(1), newRateLimiter(3)))
+		id := newAccount()
+		require.Equal(t, []int{allowed, refused, refused},
+			[]int{send(id, "203.0.113.1"), send(id, "203.0.113.1"), send(id, "203.0.113.1")})
+		require.Equal(t, refused, send(newAccount(), "203.0.113.1"))
+		require.Equal(t, allowed, send(newAccount(), "203.0.113.2"))
 	})
 }
 

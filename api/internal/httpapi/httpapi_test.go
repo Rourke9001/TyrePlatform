@@ -120,18 +120,17 @@ func get(t *testing.T, h http.Handler, path, tenant, user string) *httptest.Resp
 
 func post(t *testing.T, h http.Handler, path, tenant, user, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	req.Header.Set("X-Tenant-ID", tenant)
-	req.Header.Set("X-User-ID", user)
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return rec
+	return send(t, h, http.MethodPost, path, tenant, user, body)
 }
 
 func patch(t *testing.T, h http.Handler, path, tenant, user, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(body))
+	return send(t, h, http.MethodPatch, path, tenant, user, body)
+}
+
+func send(t *testing.T, h http.Handler, method, path, tenant, user, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", tenant)
 	req.Header.Set("X-User-ID", user)
 	req.Header.Set("Content-Type", "application/json")
@@ -154,7 +153,11 @@ func plantUser(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid
 	return userID
 }
 
-func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) (uuid.UUID, uuid.UUID, uuid.UUID) {
+type captureRig struct {
+	Tenant, Horse, Trailer uuid.UUID
+}
+
+func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) captureRig {
 	t.Helper()
 	tenantID, _ := plantTenant(t, ctx, admin, label)
 	suffix := uuid.NewString()[:8]
@@ -280,7 +283,7 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 		require.NoError(t, tx.Commit(ctx))
 	}
 
-	return tenantID, motiveID, trailerID
+	return captureRig{Tenant: tenantID, Horse: motiveID, Trailer: trailerID}
 }
 
 func plantTrip(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, motiveID, userID uuid.UUID) uuid.UUID {
@@ -634,29 +637,28 @@ func TestUserFromAnotherTenantIsForbidden(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 
-func plantDepotWithVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, string) {
+type depotUnit struct {
+	Depot, Vehicle, Config uuid.UUID
+	Fleet                  string
+}
+
+func plantDepotWithVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) depotUnit {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
-
-	var depotID uuid.UUID
+	u := depotUnit{Fleet: "DEPOT-" + suffix}
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.depot (tenant_id, name, type) VALUES ($1, $2, 'DEPOT') RETURNING id`,
 		tenantID, "depot-"+suffix,
-	).Scan(&depotID))
-
-	var configID uuid.UUID
+	).Scan(&u.Depot))
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.axle_configuration (tenant_id, code, name, axle_count)
 		 VALUES ($1, $2, 'depot test rig', 2) RETURNING id`, tenantID, "DEPOTTEST-"+suffix,
-	).Scan(&configID))
-
-	fleet := "DEPOT-" + suffix
-	_, err := admin.Exec(ctx,
+	).Scan(&u.Config))
+	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, home_depot_id, unit_kind)
-		 VALUES ($1, $2, $3, $4, 'HORSE'::app.unit_kind)`,
-		tenantID, fleet, configID, depotID)
-	require.NoError(t, err)
-	return depotID, fleet
+		 VALUES ($1, $2, $3, $4, 'HORSE'::app.unit_kind) RETURNING id`,
+		tenantID, u.Fleet, u.Config, u.Depot).Scan(&u.Vehicle))
+	return u
 }
 
 func joinDepot(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, userID, depotID uuid.UUID) {
@@ -665,13 +667,6 @@ func joinDepot(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, use
 		`INSERT INTO app.user_depot (tenant_id, user_id, depot_id) VALUES ($1, $2, $3)`,
 		tenantID, userID, depotID)
 	require.NoError(t, err)
-}
-
-func plantDepotVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, userID uuid.UUID) string {
-	t.Helper()
-	depotID, fleet := plantDepotWithVehicle(t, ctx, admin, tenantID)
-	joinDepot(t, ctx, admin, tenantID, userID, depotID)
-	return fleet
 }
 
 func fleetNumbers(t *testing.T, rec *httptest.ResponseRecorder) []string {
@@ -736,17 +731,18 @@ func TestFleetListIsDepotScopedForDepotRoles(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "scoped")
-	_, elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	elsewhere := plantDepotWithVehicle(t, ctx, admin, tenantID).Fleet
 
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	for _, role := range []auth.Role{auth.RoleTechnician, auth.RoleDepotManager} {
 		t.Run(string(role), func(t *testing.T) {
 			user := plantUser(t, ctx, admin, tenantID, role)
-			mine := plantDepotVehicle(t, ctx, admin, tenantID, user)
+			mine := plantDepotWithVehicle(t, ctx, admin, tenantID)
+			joinDepot(t, ctx, admin, tenantID, user, mine.Depot)
 
 			got := fleetNumbers(t, get(t, h, "/api/vehicles", tenantID.String(), user.String()))
-			require.Equal(t, []string{mine}, got,
+			require.Equal(t, []string{mine.Fleet}, got,
 				"a depot role sees its own depot's units and no others")
 		})
 	}
@@ -1057,14 +1053,6 @@ func evaluateFor(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uu
 	require.NoError(t, tx.Commit(ctx))
 }
 
-func assignDepot(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, userID, depotID uuid.UUID) {
-	t.Helper()
-	_, err := admin.Exec(ctx,
-		`INSERT INTO app.user_depot (tenant_id, user_id, depot_id) VALUES ($1, $2, $3)`,
-		tenantID, userID, depotID)
-	require.NoError(t, err)
-}
-
 func TestPlantDepotFixtureYieldsOneRowPerDepot(t *testing.T) {
 	ctx := context.Background()
 	_, admin := testStore(t, ctx)
@@ -1123,27 +1111,27 @@ func TestWithActorRefusalLogsTheClientAddress(t *testing.T) {
 func TestMyTasksNameWhereToCapture(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, horseID, trailerID := plantCaptureFixture(t, ctx, admin, "capture-where")
-	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	nominee := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	plantTrip(t, ctx, admin, tenantID, horseID, driver)
-	free := plantRigUnit(t, ctx, admin, tenantID, "TRAILER")
+	f := plantCaptureFixture(t, ctx, admin, "capture-where")
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	nominee := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	plantTrip(t, ctx, admin, f.Tenant, f.Horse, driver)
+	free := plantRigUnit(t, ctx, admin, f.Tenant, "TRAILER")
 	plantTask := func(unit uuid.UUID) uuid.UUID {
 		t.Helper()
 		var id uuid.UUID
 		require.NoError(t, admin.QueryRow(ctx,
 			`INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, created_at)
 			 VALUES ($1, $2, now() + interval '1 day', now() - interval '2 hours') RETURNING id`,
-			tenantID, unit).Scan(&id))
+			f.Tenant, unit).Scan(&id))
 		return id
 	}
-	coupledTask := plantTask(trailerID)
+	coupledTask := plantTask(f.Trailer)
 	freeTask := plantTask(free)
-	plantNomination(t, ctx, admin, tenantID, freeTask, nominee)
+	plantNomination(t, ctx, admin, f.Tenant, freeTask, nominee)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	mine := func(actor uuid.UUID) map[string]string {
 		t.Helper()
-		rec := get(t, h, "/api/my/tasks", tenantID.String(), actor.String())
+		rec := get(t, h, "/api/my/tasks", f.Tenant.String(), actor.String())
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var tasks []struct {
 			ID               string `json:"id"`
@@ -1156,6 +1144,6 @@ func TestMyTasksNameWhereToCapture(t *testing.T) {
 		}
 		return out
 	}
-	require.Equal(t, map[string]string{coupledTask.String(): horseID.String()}, mine(driver))
+	require.Equal(t, map[string]string{coupledTask.String(): f.Horse.String()}, mine(driver))
 	require.Equal(t, map[string]string{freeTask.String(): free.String()}, mine(nominee))
 }

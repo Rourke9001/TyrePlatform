@@ -10,37 +10,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
 )
-
-func plantVoidableInspection(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID, driverID, positionID uuid.UUID) uuid.UUID {
-	t.Helper()
-	tx, err := admin.Begin(ctx)
-	require.NoError(t, err)
-
-	var inspID, readingID uuid.UUID
-	require.NoError(t, tx.QueryRow(ctx,
-		`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
-		 VALUES ($1, $2, $3, $4, now(), now(), 1000) RETURNING id`,
-		tenantID, vehicleID, driverID, uuid.New(),
-	).Scan(&inspID))
-	require.NoError(t, tx.QueryRow(ctx,
-		`INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id)
-		 VALUES ($1, $2, $3, $4) RETURNING id`,
-		tenantID, inspID, vehicleID, positionID,
-	).Scan(&readingID))
-	_, err = tx.Exec(ctx,
-		`INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, orientation_known)
-		 VALUES ($1, $2, 1, 10.0, 'CENTRE'::app.tread_position, true)`,
-		tenantID, readingID)
-	require.NoError(t, err)
-	require.NoError(t, tx.Commit(ctx))
-	return inspID
-}
 
 func voidPath(inspectionID string) string {
 	return "/api/inspections/" + inspectionID + "/void"
@@ -57,14 +31,14 @@ func TestVoidInspection(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 
-	tenantID, mine, _, leftPos, _, _ := plantUnitFixture(t, ctx, admin, "void")
-	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	f := plantUnitFixture(t, ctx, admin, "void")
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	t.Run("driver is refused: VoidInspection is CONTROLLER or higher (FR-INS-012)", func(t *testing.T) {
-		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
-		rec := post(t, h, voidPath(inspID.String()), tenantID.String(), driver.String(), `{"reason":"wrong vehicle"}`)
+		inspID := plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, time.Now())
+		rec := post(t, h, voidPath(inspID.String()), f.Tenant.String(), driver.String(), `{"reason":"wrong vehicle"}`)
 		require.Equal(t, http.StatusForbidden, rec.Code)
 		require.Equal(t, "forbidden", decodeRefusal(t, rec.Body.Bytes()).Code)
 
@@ -74,8 +48,8 @@ func TestVoidInspection(t *testing.T) {
 	})
 
 	t.Run("controller voids with a reason: 204, trimmed, audited under the actor", func(t *testing.T) {
-		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
-		rec := post(t, h, voidPath(inspID.String()), tenantID.String(), controller.String(), `{"reason":"  wrong vehicle  "}`)
+		inspID := plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, time.Now())
+		rec := post(t, h, voidPath(inspID.String()), f.Tenant.String(), controller.String(), `{"reason":"  wrong vehicle  "}`)
 		require.Equal(t, http.StatusNoContent, rec.Code)
 
 		var state, reason string
@@ -96,11 +70,11 @@ func TestVoidInspection(t *testing.T) {
 	})
 
 	t.Run("a second void is refused TY019: a void is final", func(t *testing.T) {
-		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
-		first := post(t, h, voidPath(inspID.String()), tenantID.String(), controller.String(), `{"reason":"wrong vehicle"}`)
+		inspID := plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, time.Now())
+		first := post(t, h, voidPath(inspID.String()), f.Tenant.String(), controller.String(), `{"reason":"wrong vehicle"}`)
 		require.Equal(t, http.StatusNoContent, first.Code)
 
-		second := post(t, h, voidPath(inspID.String()), tenantID.String(), controller.String(), `{"reason":"again"}`)
+		second := post(t, h, voidPath(inspID.String()), f.Tenant.String(), controller.String(), `{"reason":"again"}`)
 		require.Equal(t, http.StatusUnprocessableEntity, second.Code)
 		body := decodeRefusal(t, second.Body.Bytes())
 		require.Equal(t, "TY019", body.Code)
@@ -108,8 +82,8 @@ func TestVoidInspection(t *testing.T) {
 	})
 
 	t.Run("a blank reason is refused before any transaction opens (requiredText)", func(t *testing.T) {
-		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
-		rec := post(t, h, voidPath(inspID.String()), tenantID.String(), controller.String(), `{"reason":"   "}`)
+		inspID := plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, time.Now())
+		rec := post(t, h, voidPath(inspID.String()), f.Tenant.String(), controller.String(), `{"reason":"   "}`)
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 		body := decodeRefusal(t, rec.Body.Bytes())
 		require.Equal(t, "invalid_submission", body.Code)
@@ -121,9 +95,9 @@ func TestVoidInspection(t *testing.T) {
 	})
 
 	t.Run("reason over maxTextLen is refused before any transaction opens", func(t *testing.T) {
-		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
+		inspID := plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, time.Now())
 		long := strings.Repeat("x", 201)
-		rec := post(t, h, voidPath(inspID.String()), tenantID.String(), controller.String(),
+		rec := post(t, h, voidPath(inspID.String()), f.Tenant.String(), controller.String(),
 			fmt.Sprintf(`{"reason":%q}`, long))
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 		body := decodeRefusal(t, rec.Body.Bytes())
@@ -136,9 +110,9 @@ func TestVoidInspection(t *testing.T) {
 	})
 
 	t.Run("reason at exactly maxTextLen reaches the gate and lands", func(t *testing.T) {
-		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
+		inspID := plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, time.Now())
 		atCap := strings.Repeat("é", 200)
-		rec := post(t, h, voidPath(inspID.String()), tenantID.String(), controller.String(),
+		rec := post(t, h, voidPath(inspID.String()), f.Tenant.String(), controller.String(),
 			fmt.Sprintf(`{"reason":%q}`, atCap))
 		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
@@ -151,15 +125,15 @@ func TestVoidInspection(t *testing.T) {
 	})
 
 	t.Run("another tenant's inspection is invisible: TY012, not a silent no-op", func(t *testing.T) {
-		tenantB, mineB, _, leftPosB, _, _ := plantUnitFixture(t, ctx, admin, "void-b")
-		driverB := plantUser(t, ctx, admin, tenantB, auth.RoleDriver)
-		controllerB := plantUser(t, ctx, admin, tenantB, auth.RoleController)
-		_ = mineB
-		_ = leftPosB
+		b := plantUnitFixture(t, ctx, admin, "void-b")
+		driverB := plantUser(t, ctx, admin, b.Tenant, auth.RoleDriver)
+		controllerB := plantUser(t, ctx, admin, b.Tenant, auth.RoleController)
+		_ = b.Horse
+		_ = b.LeftPos
 		_ = driverB
 
-		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
-		rec := post(t, h, voidPath(inspID.String()), tenantB.String(), controllerB.String(), `{"reason":"not mine"}`)
+		inspID := plantInspectionAt(t, ctx, admin, f.Tenant, f.Horse, driver, f.LeftPos, time.Now())
+		rec := post(t, h, voidPath(inspID.String()), b.Tenant.String(), controllerB.String(), `{"reason":"not mine"}`)
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 		require.Equal(t, "TY012", decodeRefusal(t, rec.Body.Bytes()).Code)
 
@@ -169,7 +143,7 @@ func TestVoidInspection(t *testing.T) {
 	})
 
 	t.Run("a malformed inspection id is bad_request before the id is even looked up", func(t *testing.T) {
-		rec := post(t, h, voidPath("not-a-uuid"), tenantID.String(), controller.String(), `{"reason":"wrong vehicle"}`)
+		rec := post(t, h, voidPath("not-a-uuid"), f.Tenant.String(), controller.String(), `{"reason":"wrong vehicle"}`)
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		require.Equal(t, "bad_request", decodeRefusal(t, rec.Body.Bytes()).Code)
 	})

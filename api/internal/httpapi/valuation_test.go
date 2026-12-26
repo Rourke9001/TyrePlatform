@@ -116,10 +116,10 @@ func TestValueAtRiskSumsAcrossTheActorsDepots(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	manager := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
 	both := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, both, f.DepotA)
-	assignDepot(t, ctx, admin, f.Tenant, both, f.DepotB)
+	joinDepot(t, ctx, admin, f.Tenant, both, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, both, f.DepotB)
 	stranger := plantUser(t, ctx, admin, other, auth.RoleController)
 
 	read := func(path, tenant, user string) atRiskBody {
@@ -285,7 +285,7 @@ func TestEstateIsDepotScopedByDepotId(t *testing.T) {
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	manager := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
-	assignDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
+	joinDepot(t, ctx, admin, f.Tenant, manager, f.DepotA)
 
 	read := func(path, user string) estateBody {
 		rec := get(t, h, path, f.Tenant.String(), user)
