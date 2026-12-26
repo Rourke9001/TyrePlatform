@@ -264,10 +264,6 @@ jobs:
     name: Migration files
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
     outputs:
       added: ${{ steps.added.outputs.added }}
     steps:
@@ -275,25 +271,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: No migration ends or leaves its own transaction
-        run: |
-          node scripts/check-migration-statements.mjs --self-test
-          node scripts/check-migration-statements.mjs
       - name: Merged migrations stay as they are, and new ones come after them
-        if: github.event_name == 'pull_request'
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: bash scripts/migration-compat.sh pull-request
-      - name: What merged comes after what the last pushes held
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-          BEFORE: ${{ github.event.before }}
-        run: bash scripts/migration-compat.sh push "$BRANCH" "$BEFORE"
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: |
+          node scripts/check-migrations.mjs --self-test
+          node scripts/check-migrations.mjs --base "$BASE"
       - name: List the migrations this PR adds
         id: added
         if: github.event_name == 'pull_request'

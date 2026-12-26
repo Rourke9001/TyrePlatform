@@ -141,6 +141,11 @@ db-routines-check: ## Compare db/routines with the migrated database, and test t
 .PHONY: db-migration
 db-migration: ## Write what changed in db/routines into a new migration: make db-migration N=short_name [F="routine ..."]
 	@set -f; PSQL="$(PSQL_SUPER)" node scripts/routines.mjs migration "$$N" $$F
+	@node scripts/check-migrations.mjs --write
+
+.PHONY: db-migration-replace
+db-migration-replace: ## Let the migration that failed on staging be corrected in place: make db-migration-replace N=82
+	@node scripts/check-migrations.mjs --replace "$$N"
 
 ifeq ($(CLOUD_SWITCH),)
 PROVISION_MIGRATE = docker compose run --rm $(CHECK_LABEL) migrate -path=/migrations
@@ -328,7 +333,7 @@ migration-compat-test: ## Test the check that the serving release still works on
 	bash scripts/migration-compat.test.sh
 
 .PHONY: migration-files-test
-migration-files-test: ## Test the checks on a new migration's number and on merged ones, on real git history
+migration-files-test: ## Test the list of migrations and what may change in it, on real git history
 	bash scripts/migration-files.test.sh
 
 .PHONY: migrate-failure-test
@@ -462,6 +467,7 @@ fmt: $(CLOUD_PRE) py-tools-check ## Format everything
 	$(GO_API) $(GOFMT) -w .
 	cd web && npm run format
 	$(RUFF) format db/seeds
+	node scripts/check-migrations.mjs --write
 
 .PHONY: lint
 lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and lint check
@@ -481,8 +487,8 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and 
 	node scripts/check-go-pins.mjs
 	node scripts/check-money-types.mjs --self-test
 	node scripts/check-money-types.mjs
-	node scripts/check-migration-statements.mjs --self-test
-	node scripts/check-migration-statements.mjs
+	node scripts/check-migrations.mjs --self-test
+	node scripts/check-migrations.mjs --base "$$(git merge-base origin/develop HEAD)"
 	node scripts/check-job-log-contract.mjs --self-test
 	node scripts/check-job-log-contract.mjs
 	node scripts/check-api-alert-contract.mjs --self-test

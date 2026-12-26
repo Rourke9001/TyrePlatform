@@ -8,7 +8,7 @@ Closes TYRE- <!-- one line for each ticket this finishes, `Refs` for one with wo
 
 ## Migration
 
-- **Migration:** the API that is already running must keep working on this schema, and CI checks it. A change that cannot ships in two releases, and this body then carries a line that starts `Two-release change:` and holds nothing after the colon but the number of every migration this adds (`docs/runbooks/environment-release.md`, What this order rests on). One that puts right the migration that failed on staging carries a line that starts `Failed migration:` and holds only its number (the same page, When a migrate fails).
+- **Migration:** the API that is already running must keep working on this schema, and CI checks it. A change that cannot ships in two releases, and this body then carries a line that starts `Two-release change:` and holds nothing after the colon but the number of every migration this adds (`docs/runbooks/environment-release.md`, What this order rests on). If this corrects the migration that failed on staging, name that migration first under Decisions (the same page, When a migrate fails).
 
 ## Spec and red team
 

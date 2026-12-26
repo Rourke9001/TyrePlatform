@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 added BASE_SHA HEAD_SHA | pull-request | push BRANCH BEFORE_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS | failures GO_JSON_FILE | escape BODY_FILE NUMBER... | check" >&2
+  echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS | failures GO_JSON_FILE | escape BODY_FILE NUMBER... | check" >&2
   exit 2
 }
 
@@ -14,7 +14,6 @@ fail() {
 FLOOR=f5c1b9c5f2288d430d735b5d84e37a959673d823
 
 PROD_API_JOB="Deploy production / API to Container Apps"
-declare -A API_JOB=([develop]="Deploy staging / API to Container Apps" [main]=$PROD_API_JOB)
 
 cmd_added() {
   [ "$#" -eq 2 ] || usage
@@ -29,215 +28,6 @@ cmd_added() {
     fi
   done <<<"$names"
   printf '%s' "$out" | LC_ALL=C sort -u | paste -sd' ' -
-}
-
-read_migrations() {
-  local -n into=$2
-  local listing meta path re='^db/migrations/[0-9]+_[^/]+\.up\.sql$'
-  listing=$(git -c core.quotePath=false ls-tree -r "$1" -- db/migrations) \
-    || fail "git could not read the migrations of $1, so nothing can be compared with them"
-  into=()
-  while IFS=$'\t' read -r meta path; do
-    if [[ "$path" =~ $re ]]; then into[$path]=${meta##* }; fi
-  done <<<"$listing"
-  [ "${#into[@]}" -gt 0 ] || fail "$1 holds no up migration, so nothing can be compared with it"
-}
-
-read_number() {
-  number=${1##*/}
-  number=$((10#${number%%_*}))
-}
-
-# Prints each migration of commit $2 that a database migrated at commit $1
-# would never run, and the number that database is at.
-passed_over() {
-  local -A old=() new=()
-  local path number head=-1
-  read_migrations "$1" old
-  read_migrations "$2" new
-  for path in "${!old[@]}"; do
-    [ -n "${new[$path]:-}" ] || continue
-    read_number "$path"
-    if [ "$number" -gt "$head" ]; then head=$number; fi
-  done
-  for path in "${!new[@]}"; do
-    [ -z "${old[$path]:-}" ] || continue
-    read_number "$path"
-    if [ "$number" -le "$head" ]; then echo "$path $head"; fi
-  done
-}
-
-require_repo() {
-  [[ "${REPO:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "REPO '${REPO:-}' is not owner/name"
-}
-
-# Reads the pushes to branch $1 up to commit $2, newest first, and into ran the
-# migrations of the newest one whose deploy migrated, which that database has run.
-read_pushes() {
-  local job=${API_JOB[$1]:-} runs sha id steps path
-  [ -n "$job" ] || fail "no deploy follows a push to $1, so what its database has run is unknown"
-  runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=$1&event=push&per_page=100" \
-    --jq '.workflow_runs[] | "\(.head_sha) \(.id)"' | tr -d '\r') \
-    || fail "cannot read the push runs of $1, so what its database has run is unknown"
-  pushes=() ran=() ran_at="" ran_head=-1
-  while read -r sha id; do
-    [ -n "$sha" ] && git merge-base --is-ancestor "$sha" "$2" 2>/dev/null || continue
-    pushes+=("$sha")
-    [ -z "$ran_at" ] || continue
-    steps=$(gh api "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" \
-      --jq ".jobs[] | select(.name == \"$job\") | .steps[] | select(.name == \"Migrate\") | .conclusion" | tr -d '\r') \
-      || fail "cannot read the jobs of push run $id, so what the database of $1 has run is unknown"
-    if [[ $'\n'"$steps"$'\n' == *$'\nsuccess\n'* ]]; then ran_at=$sha; fi
-  done <<<"$runs"
-  [ -n "$ran_at" ] || return 0
-  read_migrations "$ran_at" ran
-  for path in "${!ran[@]}"; do
-    read_number "$path"
-    if [ "$number" -gt "$ran_head" ]; then ran_head=$number; fi
-  done
-}
-
-may_be_repaired() {
-  read_number "$1"
-  [ -n "$ran_at" ] && [ "$number" -gt "$ran_head" ]
-}
-
-# Whether the pull request that last touched $1, up to commit $2, repaired a
-# failed migration of that number.
-was_repaired() {
-  local sha body status=0
-  may_be_repaired "$1" || return 1
-  sha=$(git log -1 --first-parent --format=%H "$2" -- "$1") || fail "git cannot find the commit that last touched $1"
-  body=$(mktemp)
-  gh api "repos/$REPO/commits/$sha/pulls" \
-    --jq '.[] | select(.merged_at != null and .base.ref == "develop") | .body // ""' >"$body" \
-    || fail "cannot read the pull request of $sha, so a failed-migration line cannot be looked for"
-  named_in_body "Failed migration" "$body" "$number" >/dev/null || status=1
-  rm -f "$body"
-  return "$status"
-}
-
-# Prints each migration of commit $1 that a database at one of the pushes
-# before it, or at one of the other commits given, would never run.
-passed_over_since() {
-  local commit=$1 sha found="" path head
-  local -A held=()
-  shift
-  for sha in "$@" ${pushes[@]+"${pushes[@]}"}; do
-    [ "$sha" != "$commit" ] && git merge-base --is-ancestor "$sha" "$commit" 2>/dev/null || continue
-    found+=$(passed_over "$sha" "$commit")$'\n' || exit 1
-  done
-  found=$(LC_ALL=C sort -k1,1 -k2,2nr <<<"$found" | awk 'NF && !seen[$1]++')
-  read_migrations "$commit" held
-  while read -r path head; do
-    [ -n "$path" ] || continue
-    [ "${ran[$path]:-}" != "${held[$path]}" ] || continue
-    was_repaired "$path" "$commit" || echo "$path $head"
-  done <<<"$found"
-}
-
-cmd_push() {
-  [ "$#" -eq 2 ] || usage
-  require_repo
-  local branch=$1 before=$2 commit late old_late path head sha bad=0
-  local -A now=() old=() said=()
-  local -A ran=()
-  local pushes ran_at ran_head
-  git merge-base --is-ancestor "$before" HEAD 2>/dev/null \
-    || fail "$before, the commit before this push, is not in this checkout's history, so the push cannot be checked"
-  commit=$(git rev-parse HEAD)
-  read_pushes "$branch" "$commit"
-  read_migrations "$commit" now
-
-  for path in "${!ran[@]}"; do
-    [ "${now[$path]:-}" != "${ran[$path]}" ] || continue
-    echo "::error::$path changed after it merged, and the database of $branch has run it as it was at $ran_at. A new pull request puts it back, and makes the change in a new migration" >&2
-    bad=1
-  done
-
-  for sha in "$before" ${pushes[@]+"${pushes[@]}"}; do
-    if [ -n "$ran_at" ] && git merge-base --is-ancestor "$sha" "$ran_at"; then continue; fi
-    read_migrations "$sha" old
-    old_late=""
-    for path in "${!old[@]}"; do
-      if [ "${now[$path]:-}" = "${old[$path]}" ] || [ -n "${ran[$path]:-}${said[$path]:-}" ]; then continue; fi
-      if [ -z "${now[$path]:-}" ]; then
-        read_number "$path"
-        [ "$number" -gt "$ran_head" ] || continue
-        [ -n "$old_late" ] || old_late=$(passed_over_since "$sha" "$before") || exit 1
-        [[ $'\n'"$old_late" != *$'\n'"$path "* ]] || continue
-      fi
-      said[$path]=1
-      was_repaired "$path" "$commit" && continue
-      echo "::error::$path changed after it merged, so a database may hold what it was at $sha. If it failed on $branch, a new pull request puts it right, with the line 'Failed migration: <its number>' in its body (docs/runbooks/environment-release.md, When a migrate fails)" >&2
-      bad=1
-    done
-  done
-
-  late=$(passed_over_since "$commit" "$before") || exit 1
-  while read -r path head; do
-    [ -n "$path" ] || continue
-    echo "::error::$path merged after $head, so a database that is at $head never runs it. A new pull request gives it the next free number: it may rename this file, which no deploy has run" >&2
-    bad=1
-  done <<<"$late"
-  [ "$bad" -eq 0 ] || return 1
-  echo "no merged migration changed, and every new one comes after those that $branch already had"
-}
-
-cmd_pull_request() {
-  [ "$#" -eq 0 ] || usage
-  require_repo
-  [[ "${PR_NUMBER:-}" =~ ^[0-9]+$ ]] || fail "PR_NUMBER '${PR_NUMBER:-}' is not a number"
-  local base path number head late="" body="" added bad=0
-  local -A merged=() here=() ran=() failed=()
-  local touched=() pushes ran_at ran_head
-  base=$(git merge-base origin/develop HEAD) \
-    || fail "git cannot find where this branch left origin/develop, so its migrations cannot be compared"
-  read_migrations "$base" merged
-  read_migrations HEAD here
-  for path in "${!merged[@]}"; do
-    if [ "${here[$path]:-}" != "${merged[$path]}" ]; then touched+=("$path"); fi
-  done
-  added=$(passed_over "$base" HEAD) || exit 1
-
-  if [ "${#touched[@]}" -gt 0 ] || [ -n "$added" ]; then read_pushes develop "$base"; fi
-  if [ "${#touched[@]}" -gt 0 ]; then
-    late=$(passed_over_since "$base") || exit 1
-    body=$(mktemp)
-    gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' >"$body" \
-      || fail "cannot read the body of pull request $PR_NUMBER, so a failed-migration line cannot be looked for"
-  fi
-  for path in ${touched[@]+"${touched[@]}"}; do
-    read_number "$path"
-    if [ -n "${ran[$path]:-}" ]; then
-      if [ "${here[$path]:-}" = "${ran[$path]}" ]; then
-        echo "::notice::$path goes back to what staging ran"
-        continue
-      fi
-      echo "::error::$path is already on develop, and staging has run it. Put it back and write a new migration" >&2
-      bad=1
-    elif [ -z "${here[$path]:-}" ] && { [ "$number" -le "$ran_head" ] || [[ $'\n'"$late" == *$'\n'"$path "* ]]; }; then
-      echo "::notice::$path merged below a higher number, so no deploy has run it and it may go"
-    elif may_be_repaired "$path" && named_in_body "Failed migration" "$body" "$number" >/dev/null; then
-      echo "::notice::$path failed on staging, as this pull request's body says, so it may be put right"
-      if [ -z "${here[$path]:-}" ]; then failed[$number]=1; fi
-    else
-      echo "::error::$path is already on develop, so a database may have run it. Put it back and write a new migration. If it failed on staging, it may change once the body has the line 'Failed migration: $number' (docs/runbooks/environment-release.md, When a migrate fails)" >&2
-      bad=1
-    fi
-  done
-  [ -z "$body" ] || rm -f "$body"
-
-  while read -r path head; do
-    [ -n "$path" ] || continue
-    read_number "$path"
-    [ -z "${failed[$number]:-}" ] || continue
-    [ "${ran[$path]:-}" != "${here[$path]}" ] || continue
-    echo "::error::$path is numbered at or below $head, the highest migration on develop, so staging would never run it. Give it the next free number" >&2
-    bad=1
-  done <<<"$added"
-  [ "$bad" -eq 0 ] || return 1
-  echo "no merged migration changes, and each new one is numbered above develop's"
 }
 
 past_floor() {
@@ -362,16 +152,16 @@ plain_number() {
   printf '%s' "$n"
 }
 
-named_in_body() {
-  local label=$1 file=$2 line want tok missing="" named=" "
+named_two_release() {
+  local file=$1 line want tok missing="" named=" "
   local s=$'[ \t]'
   local list="^$s*[0-9]+(($s*,$s*|$s+)[0-9]+)*\\.?$s*\$"
   local -a toks
-  shift 2
+  shift
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     line=${line//\`/}
-    [[ "$line" =~ ^[[:space:]]*"$label": ]] || continue
+    [[ "$line" =~ ^[[:space:]]*Two-release\ change: ]] || continue
     line=${line#*:}
     [[ "$line" =~ $list ]] || continue
     line=${line//,/ }
@@ -388,7 +178,7 @@ cmd_escape() {
   [ "$#" -ge 2 ] || usage
   [ -f "$1" ] || usage
   local missing
-  missing=$(named_in_body "Two-release change" "$@") || { echo "not named: $missing"; return 1; }
+  missing=$(named_two_release "$@") || { echo "not named: $missing"; return 1; }
 }
 
 DB_ADMIN=postgres://postgres:postgres@localhost:5433
@@ -592,7 +382,7 @@ cmd_check() {
   gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' >"$WORK/body" \
     || fail "cannot read the body of pull request $PR_NUMBER, so a two-release line cannot be looked for"
   local f
-  if named_in_body "Two-release change" "$WORK/body" $ADDED >/dev/null; then
+  if named_two_release "$WORK/body" $ADDED >/dev/null; then
     for f in "${fails_found[@]}"; do echo "::warning::$f: named a two-release change in this PR's body"; done
     return 0
   fi
@@ -606,8 +396,6 @@ sub=$1
 shift
 case "$sub" in
   added) cmd_added "$@" ;;
-  pull-request) cmd_pull_request "$@" ;;
-  push) cmd_push "$@" ;;
   old-shas) cmd_old_shas "$@" ;;
   ready) cmd_ready "$@" ;;
   failures) cmd_failures "$@" ;;

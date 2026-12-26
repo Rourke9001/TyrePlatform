@@ -1,290 +1,204 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-script="$here/migration-compat.sh"
+script="$here/check-migrations.mjs"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/bin" "$work/home" "$work/gh"
+mkdir -p "$work/home"
 
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home" GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=files GIT_AUTHOR_EMAIL=files@example.test
 export GIT_COMMITTER_NAME=files GIT_COMMITTER_EMAIL=files@example.test
 
 fails=0
+pass() { echo "ok: $1"; }
+miss() { echo "FAIL: $1 ($2)"; fails=$((fails + 1)); }
 
 run_case() {
-  local name=$1 want=$2 want_out=$3 frag=$4 out err got why=""
-  shift 4
-  rm -f "$work/bad-call"
-  out=$("$@" 2>"$work/stderr")
+  local name=$1 want=$2 frag=$3 out got
+  shift 3
+  out=$("$@" 2>&1)
   got=$?
-  err=$(cat "$work/stderr")
-  if [ -e "$work/bad-call" ]; then
-    why="stub: $(cat "$work/bad-call")"
-  elif [ "$got" -ne "$want" ]; then
-    why="exit $got, wanted $want"
-  elif [ "$want_out" != "*" ] && [ "$out" != "$want_out" ]; then
-    why="stdout '$out', wanted '$want_out'"
-  fi
-  if [ -z "$why" ] && [ -n "$frag" ] && [[ "$out
-$err" != *"$frag"* ]]; then
-    why="no '$frag' in the output"
-  fi
-  if [ -n "$why" ]; then
-    echo "FAIL: $name ($why)"
-    printf '%s\n%s\n' "$out" "$err" | sed 's/^/    /'
-    fails=$((fails + 1))
+  if [ "$got" -ne "$want" ]; then
+    miss "$name" "exit $got, wanted $want: $out"
+  elif [[ "$out" != *"$frag"* ]]; then
+    miss "$name" "no '$frag' in: $out"
   else
-    echo "ok: $name"
+    pass "$name"
   fi
 }
-
-cat >"$work/bin/gh" <<'EOF'
-#!/usr/bin/env bash
-if [ "$#" -ne 4 ] || [ "$1" != api ] || [ "$3" != --jq ]; then
-  echo "unexpected gh call: $*" >>"$STUB_DIR/bad-call"; exit 3
-fi
-f="$STUB_DIR/gh/${2//[\/?&=.]/_}.json"
-[ -f "$f" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
-jq -r "$4" <"$f" | tr -d '\r'
-EOF
-chmod +x "$work/bin/gh"
-export STUB_DIR="$work" PATH="$work/bin:$PATH"
-[ "$(command -v gh)" = "$work/bin/gh" ] \
-  || { echo "FAIL: gh on PATH is '$(command -v gh)', not the stub, so no case can run"; exit 1; }
-
-gh_answer() { printf '%s' "$2" >"$work/gh/${1//[\/?&=.]/_}.json"; }
-gh_drop() { rm -f "$work/gh/${1//[\/?&=.]/_}.json"; }
 
 m="$work/m"
-mg() { git -C "$m" "$@"; }
-sql() { mkdir -p "$m/db/migrations"; printf '%s\n' "${2:-select 1;}" >"$m/db/migrations/$1.sql"; }
-drop() { rm "$m/db/migrations/$1.sql"; }
-rename() { mv "$m/db/migrations/$1.sql" "$m/db/migrations/$2.sql"; }
-save() { mg add -A && mg commit -q --allow-empty -m "$1" && mg rev-parse HEAD; }
-set_develop() { mg update-ref refs/remotes/origin/develop "$1"; }
-git init -q -b work "$m"
-sql 000001_a.up "select 1;"; sql 000001_a.down; sql 000002_b.up "select 2;"; sql 000002_b.down
-m1=$(save m1)
-sql 000003_c.up "select 3;"
-m2=$(save m2)
+mkdir "$m" && cd "$m" || exit 1
+sql() { printf '%s\n' "$2" >"db/migrations/$1.up.sql"; }
+drop() { rm "db/migrations/$1.up.sql"; }
+rename() { mv "db/migrations/$1.up.sql" "db/migrations/$2.up.sql"; }
+migrations() { node "$script" "$@"; }
+write() { migrations --write || echo "setup: --write failed" >&2; }
+save() { git add -A && git commit -q -m "$1" && git rev-parse HEAD; }
+at() { git checkout -q -f --detach "$1" && git clean -fdq; }
+develop_is() { git update-ref refs/remotes/origin/develop "$1"; }
+main_is() { git update-ref refs/remotes/origin/main "$1"; }
 
-runs_of() { echo "repos/o/r/actions/workflows/ci.yml/runs?branch=$1&event=push&per_page=100"; }
-jobs_of() { echo "repos/o/r/actions/runs/$1/jobs?filter=all&per_page=100"; }
-# The push runs of a branch, newest first, each <commit> or <commit>:<how its Migrate step ended>.
-ran() {
-  local branch=$1 run id=0 out="" where="Deploy staging"
-  shift
-  [ "$branch" = develop ] || where="Deploy production"
-  for run in "$@"; do
-    id=$((id + 1))
-    out+="${out:+,}{\"id\":$id,\"head_sha\":\"${run%%:*}\"}"
-    [[ "$run" == *:* ]] || run+=:success
-    gh_answer "$(jobs_of $id)" "{\"jobs\":[{\"name\":\"Go\",\"steps\":[{\"name\":\"Migrate\",\"conclusion\":\"success\"}]},
-      {\"name\":\"$where / API to Container Apps\",\"steps\":[{\"name\":\"Guard\",\"conclusion\":\"success\"},{\"name\":\"Migrate\",\"conclusion\":\"${run##*:}\"}]}]}"
-  done
-  gh_answer "$(runs_of "$branch")" "{\"workflow_runs\":[$out]}"
-}
-merged_with() {
-  gh_answer "repos/o/r/commits/$1/pulls" "$(printf '%s' "$2" | jq -Rs '[{body: ., merged_at: "2026-01-01T00:00:00Z", base: {ref: "develop"}}, {body: "Failed migration: 3, 4", merged_at: null, base: {ref: "develop"}}]')"
-}
-body() { gh_answer repos/o/r/pulls/7 "$(printf '%s' "$1" | jq -Rs '{body: .}')"; }
+git init -q -b work .
+echo '* text=auto eol=lf' >.gitattributes
+mkdir -p db/migrations
+sql 000001_a "select 1;"; sql 000002_b "select 2;"
+no_list=$(save "no list")
+write
+two=$(save two)
+sql 000003_c "select 3;"
+write
+three=$(save three)
+main_is "$two"
+develop_is "$three"
 
-# A pull request that left develop at $1, checked as GitHub merges it into $2.
-pr_from() {
-  local left=$1 onto=$2 topic
-  shift 2
-  mg checkout -q --detach "$left"
+run_case "the folder matches the list" 0 "3 files match" migrations
+sql 000005_e "select 5;"; write
+run_case "a number above the base's highest passes" 0 "follow origin/develop" migrations --base origin/develop
+at "$three"; sql 000003_x "select 9;"; write
+run_case "the base's highest number is refused, with the file and the number" 1 "000003_x.up.sql is numbered at or below 3," migrations --base origin/develop
+run_case "a number used twice is refused with no base" 1 "000003_x.up.sql has the number of 000003_c.up.sql" migrations
+at "$three"; drop 000002_b; sed -i '/000002_b/d' db/migrations.sum
+develop_is "$(save gap)"
+sql 000002_late "select 2;"; write
+run_case "a number below the base's highest is refused" 1 "000002_late.up.sql is numbered at or below 3," migrations --base origin/develop
+develop_is "$three"
+
+at "$three"; sql 000002_b "select 22;"; write
+run_case "a changed merged migration is refused, as --write leaves its line" 1 "000002_b.up.sql is not what db/migrations.sum says" migrations
+id=$(git hash-object db/migrations/000002_b.up.sql)
+sed -i "s/^.*  000002_b/$id  000002_b/" db/migrations.sum
+run_case "a changed merged migration is refused when its line is changed by hand" 1 "000002_b.up.sql changed after it merged" migrations --base origin/develop
+at "$three"; rename 000002_b 000004_b; write
+run_case "a renamed merged migration is refused" 1 "000002_b.up.sql is merged, and is not here" migrations --base origin/develop
+at "$three"; drop 000003_c; write
+run_case "a deleted merged migration is refused, as --write leaves its line" 1 "names 000003_c.up.sql, which is not in" migrations
+sed -i '/000003_c/d' db/migrations.sum
+run_case "a deleted merged migration is refused when its line is deleted by hand" 1 "000003_c.up.sql is merged, and is not here" migrations --base origin/develop
+at "$three"; rename 000002_b 000002_x; rename 000002_x 000002_B
+run_case "a merged migration renamed in capitals is refused" 1 "in small letters" migrations --base origin/develop
+drop 000002_B
+
+at "$three"; sql 000004_d "select 4;"
+run_case "a file with no line is refused" 1 "000004_d.up.sql is not in db/migrations.sum" migrations
+write
+sql 000004_d "select 44;"
+run_case "a stale line is refused" 1 "000004_d.up.sql is not what db/migrations.sum says" migrations
+write
+run_case "--write brings the line of the branch's own migration up to date" 0 "4 files match" migrations
+rename 000004_d 000005_d; write
+run_case "--write follows a rename of the branch's own migration" 0 "4 files match" migrations
+drop 000005_d
+run_case "a line with no file is refused" 1 "names 000005_d.up.sql, which is not in" migrations
+at "$three"; sed -i '1h;1d;$G' db/migrations.sum
+run_case "a list out of order is refused" 1 "is there twice or out of order" migrations
+at "$three"; sql 000004_d "begin; commit;"; write
+run_case "a migration that ends its own transaction is refused" 1 "000004_d.up.sql:1: COMMIT" migrations
+at "$three"; sql 000003_c "select 33;"; sed -i '/000003_c/d' db/migrations.sum; write
+run_case "--write gives a merged migration with no line the id that develop has" 1 "000003_c.up.sql is not what db/migrations.sum says" migrations
+at "$three"; git update-ref -d refs/remotes/origin/develop
+sql 000003_c "select 33;"; write
+run_case "--write with no origin/develop leaves every listed line alone" 1 "000003_c.up.sql is not what db/migrations.sum says" migrations
+run_case "--base with no such ref is red" 1 "cannot read the migrations of origin/develop" migrations --base origin/develop
+run_case "--replace with no origin/develop is red" 1 "cannot read the migrations of origin/develop" migrations --replace 3
+develop_is "$three"
+
+# Merges topic $2 after topic $1, as a squash or a rebase does, and prints what stopped it.
+second_merge() {
+  at "$three"
+  git merge -q --squash "$1" >/dev/null && git commit -q -m first || { echo "the first did not merge"; return; }
+  git merge --squash "$2" >/dev/null 2>&1 && { echo "nothing"; return; }
+  git diff --name-only --diff-filter=U | paste -sd' ' -
+}
+topic() {
+  at "$1"; shift
   "$@"
-  topic=$(save topic)
-  mg checkout -q --detach "$onto"
-  mg merge -q --no-ff -m merge "$topic" || { echo "FAIL: setup: the topic did not merge"; exit 1; }
-  set_develop "$onto"
+  write
+  save topic
 }
-pull_request() { (cd "$m" && REPO=o/r PR_NUMBER=7 bash "$script" pull-request); }
-pushed() { mg checkout -q --detach "$1" && (cd "$m" && REPO=o/r bash "$script" push develop "$2"); }
+expect_stop() {
+  if [ "$2" = "$3" ]; then pass "$1"; else miss "$1" "stopped on '$2', wanted '$3'"; fi
+}
+d=$(topic "$three" sql 000004_d "select 4;")
+same=$(topic "$three" sql 000004_e "select 5;")
+other=$(topic "$three" sql 000005_e "select 5;")
+expect_stop "two branches that add the same number clash on the list" "$(second_merge "$d" "$same")" db/migrations.sum
+expect_stop "two branches that add different numbers clash on the list" "$(second_merge "$d" "$other")" db/migrations.sum
+second_merge "$d" "$same" >/dev/null
+develop_is HEAD
+run_case "a list with both sides of a merge is refused" 1 "keep the lines of both sides" migrations --write
+sed -i '/^[<=>]/d' db/migrations.sum; rename 000004_e 000005_e; write
+run_case "the second passes once it has the next number" 0 "5 files match" migrations --base origin/develop
+develop_is "$three"
+at "$d"; sql 000004_d "select 44;"; write
+changed=$(save changed)
+expect_stop "a branch cut from another that changes its migration clashes once that one merged" \
+  "$(second_merge "$d" "$changed")" "db/migrations.sum db/migrations/000004_d.up.sql"
+at "$d"; rename 000004_d 000004_e; sql 000004_e "select 'e';"; write
+swapped=$(save swapped)
+expect_stop "a branch cut from another that swaps its migration clashes on the list alone" "$(second_merge "$d" "$swapped")" db/migrations.sum
 
-ran develop "$m2:failure" "$m1"
-body "Prose."
+mark() { migrations --replace "$1" >/dev/null || echo "setup: --replace $1 failed" >&2; }
+at "$three"; mark 000003
+run_case "a mark on a migration that has not changed is refused" 1 "000003_c.up.sql is replaced, and it has not changed" migrations
+sql 000003_c "select 33;"; write
+run_case "one replaced migration passes" 0 "3 files match" migrations --base origin/develop
+sql 000003_c "select 333;"; write; sql 000004_d "select 4;"; write
+run_case "a replaced migration, corrected again, passes with a new one above it" 0 "4 files match" migrations --base origin/develop
+fixed=$(save fixed)
+run_case "a branch that first reaches main may hold a replaced migration" 0 "4 files match" migrations --base origin/main
+main_is "$three"
+run_case "a replaced migration that main has is refused" 1 "000003_c.up.sql is on main" migrations --base origin/develop
+run_case "--replace refuses a migration that main has" 1 "000003_c.up.sql is on main" migrations --replace 3
+git update-ref -d refs/remotes/origin/main
+run_case "a replaced migration with no origin/main is red" 1 "cannot read the migrations of origin/main" migrations --base origin/develop
+run_case "--replace with no origin/main is red" 1 "cannot read the migrations of origin/main" migrations --replace 3
+main_is "$two"
+run_case "--replace refuses a number that develop does not have" 1 "develop holds no migration 4" migrations --replace 4
+sed -i "s/replaces .*/replaces $(git rev-parse HEAD:db/migrations/000001_a.up.sql)/" db/migrations.sum
+run_case "a mark with the wrong old id is refused" 1 "000003_c.up.sql changed after it merged" migrations --base origin/develop
 
-next_two() { sql 000004_d.up; sql 000005_e.up; }
-pr_from "$m2" "$m2" next_two
-run_case "pull-request: the next numbers pass" 0 "*" "" pull_request
-below() { sql 000003_x.up; }
-pr_from "$m2" "$m2" below
-run_case "pull-request: the head's own number is refused, with the file and the head" 1 "*" "000003_x.up.sql is numbered at or below 3," pull_request
-pr_from "$m1" "$m2" below
-run_case "pull-request: a number that develop took after the branch left it is refused" 1 "*" "000003_x.up.sql is numbered at or below 3," pull_request
-no_down() { drop 000001_a.down; drop 000002_b.down; }
-pr_from "$m2" "$m2" no_down
-run_case "pull-request: down files may go" 0 "*" "" pull_request
+at "$fixed"; develop_is "$fixed"
+sql 000003_c "select 3333;"; write
+run_case "the mark of a replacement that merged frees no other change" 1 "000003_c.up.sql is not what db/migrations.sum says" migrations
+sed -i "s/^.*  000003_c/$(git hash-object db/migrations/000003_c.up.sql)  000003_c/" db/migrations.sum
+run_case "nor with its line changed by hand" 1 "000003_c.up.sql changed after it merged" migrations --base origin/develop
+git checkout -q db/migrations.sum; mark 3
+run_case "the same number may be replaced a second time" 0 "4 files match" migrations --base origin/develop
+mark 4; sql 000004_d "select 44;"; write
+run_case "two replaced migrations are refused" 1 "Only one can have failed" migrations --base origin/develop
+develop_is "$three"
 
-change_b() { sql 000002_b.up "select 22;"; }
-delete_b() { drop 000002_b.up; }
-rename_b() { rename 000002_b.up 000004_b.up; }
-change_c() { sql 000003_c.up "select 33;"; }
-delete_c() { drop 000003_c.up; }
-replace_c() { drop 000003_c.up; sql 000003_fixed.up "select 33;"; }
-for change in change_b delete_b rename_b change_c delete_c replace_c; do
-  pr_from "$m2" "$m2" "$change"
-  file=000002_b; [[ "$change" == *_b ]] || file=000003_c
-  run_case "pull-request: $change, a merged migration, is refused" 1 "*" "$file.up.sql is already on develop" pull_request
-done
-body $'Prose.\r\nFailed migration: 000003\r\n'
-for change in change_c delete_c replace_c; do
-  pr_from "$m2" "$m2" "$change"
-  run_case "pull-request: $change passes when the body says that it failed" 0 "*" "000003_c.up.sql failed on staging" pull_request
-done
-both() { change_b; change_c; }
-pr_from "$m2" "$m2" both
-run_case "pull-request: the line for the failed one does not free another file" 1 "*" "000002_b.up.sql is already on develop" pull_request
-body "Failed migration: 000002, 000003"
-for change in change_b delete_b; do
-  pr_from "$m2" "$m2" "$change"
-  run_case "pull-request: $change is refused when the line names it, as staging has run it" 1 "*" "000002_b.up.sql is already on develop" pull_request
-done
-pr_from "$m2" "$m2" change_c
-for line in "Failed migration: 000002" "Failed migration: the third" "Failed migration:" "Not a Failed migration: 000003" "Two-release change: 000003"; do
-  body "$line"
-  run_case "pull-request: the line '$line' does not free 000003" 1 "*" "000003_c.up.sql is already on develop" pull_request
-done
-body "$(tr -d '\r' <"$here/../.github/pull_request_template.md")"
-run_case "pull-request: the template's own words do not free the failed one" 1 "*" "000003_c.up.sql is already on develop" pull_request
-gh_drop repos/o/r/pulls/7
-run_case "pull-request: a body that cannot be read is red" 1 "*" "cannot read the body" pull_request
-body "Prose."; gh_drop "$(runs_of develop)"
-run_case "pull-request: push runs that cannot be read are red" 1 "*" "cannot read the push runs" pull_request
-body "Failed migration: 000003"
-ran develop "$m2" "$m1"
-run_case "pull-request: the line does not free the highest once staging has run it" 1 "*" "staging has run it" pull_request
-ran develop "$m2:failure" "$m1:cancelled"
-run_case "pull-request: the line frees nothing when no deploy is known to have migrated" 1 "*" "000003_c.up.sql is already on develop" pull_request
-ran develop "$m2:failure" "$m1"
-gh_drop "$(jobs_of 2)"
-run_case "pull-request: a deploy that cannot be read is red" 1 "*" "cannot read the jobs" pull_request
-
-mg checkout -q --detach "$m2"
-sql 000004_d.up "select 4;"
-above=$(save above)
-ran develop "$above:failure" "$m2:failure" "$m1"
-move_c() { drop 000003_c.up; sql 000005_fixed.up "select 33;"; }
-for change in change_c delete_c replace_c move_c; do
-  body "Failed migration: 000003"
-  pr_from "$above" "$above" "$change"
-  repaired=$(mg rev-parse HEAD)
-  run_case "pull-request: $change passes when another migration merged above the failed one" 0 "*" "000003_c.up.sql failed on staging" pull_request
-  merged_with "$repaired" "Failed migration: 000003"
-  run_case "push: $change passes above it too" 0 "*" "" pushed "$repaired" "$above"
-  mg checkout -q --detach "$repaired"
-  after=$(save after)
-  run_case "push: the push after $change passes, while no deploy has worked" 0 "*" "" pushed "$after" "$repaired"
-  ran develop "$repaired" "$above:failure" "$m2:failure" "$m1"
-  run_case "push: the push after $change passes, once staging has run it" 0 "*" "" pushed "$after" "$repaired"
-  ran develop "$above:failure" "$m2:failure" "$m1"
-  merged_with "$repaired" "Prose."
-  run_case "push: $change is refused when its pull request had no line" 1 "*" "000003_c.up.sql changed after it merged" pushed "$repaired" "$above"
-done
-gh_drop "repos/o/r/commits/$repaired/pulls"
-run_case "push: a pull request that cannot be read is red" 1 "*" "cannot read the pull request of" pushed "$repaired" "$above"
-body "Failed migration: 000003"
-pr_from "$above" "$above" below
-run_case "pull-request: the line frees no number while the failed file stays" 1 "*" "000003_x.up.sql is numbered at or below 4," pull_request
-ran develop "$m2:failure" "$m1"
-body "Prose."
-
-mg checkout -q --detach "$m2"
-sql 000004_d.up "select 4;"
-stack=$(save stack)
-change_d() { sql 000004_d.up "select 44;"; }
-pr_from "$stack" "$stack" change_d
-set_develop "$m2"
-run_case "pull-request: a migration that only a feature branch holds may change" 0 "*" "" pull_request
-mg update-ref -d refs/remotes/origin/develop
-run_case "pull-request: no origin/develop is red" 1 "*" "cannot find where this branch left" pull_request
-set_develop "$m2"
-run_case "pull-request: no pull request number is red" 1 "*" "PR_NUMBER" env -C "$m" REPO=o/r bash "$script" pull-request
-run_case "pull-request: no repository is red" 1 "*" "REPO" env -C "$m" PR_NUMBER=7 bash "$script" pull-request
-empty=$(mg commit-tree -m empty "$(mg mktree </dev/null)")
-mg checkout -q --detach "$empty"; set_develop "$empty"
-run_case "pull-request: a base with no migration is red" 1 "*" "holds no up migration" pull_request
-
-run_case "push: the next number passes" 0 "*" "" pushed "$m2" "$m1"
-ran develop "$m2" "$m1"
-mg checkout -q --detach "$m2"
-sql 000003_late.up "select 9;"
-late=$(save late)
-run_case "push: a number below the last push's head is refused, with the file and the head" 1 "*" "000003_late.up.sql merged after 3," pushed "$late" "$m2"
-sql later.notes
-after=$(save after)
-ran develop "$after:skipped" "$late:skipped" "$m2" "$m1"
-run_case "push: it is still refused on the next push, when its own run was cancelled" 1 "*" "000003_late.up.sql merged after 3," pushed "$after" "$late"
-move_late() { rename 000003_late.up 000004_late.up; }
-pr_from "$after" "$after" move_late
-run_case "pull-request: a file that merged too low may take the next number" 0 "*" "merged below a higher number" pull_request
-moved=$(mg rev-parse HEAD)
-run_case "push: once it has the next number, the push passes" 0 "*" "" pushed "$moved" "$after"
-change_late() { sql 000003_late.up "select 99;"; }
-pr_from "$after" "$after" change_late
-run_case "pull-request: a file that merged too low may not change where it is" 1 "*" "000003_late.up.sql is already on develop" pull_request
-
-restore_c() { drop 000003_other.up 2>/dev/null; sql 000003_c.up "select 3;"; }
-rename_c() { rename 000003_c.up 000003_other.up; }
-body "Prose."
-for change in change_c rename_c delete_c; do
-  ran develop "$m2" "$m1"
-  pr_from "$m2" "$m2" "$change"
-  stale=$(mg rev-parse HEAD)
-  run_case "push: $change, merged on a check from before the migration did, is refused" 1 "*" "000003_c.up.sql changed after it merged, and the database of develop has run it" pushed "$stale" "$m2"
-  mg checkout -q --detach "$stale"
-  sql 000004_d.up "select 4;"
-  after=$(save after)
-  ran develop "$after:skipped" "$stale:skipped" "$m2" "$m1"
-  run_case "push: $change is still refused on the next push" 1 "*" "000003_c.up.sql changed after it merged" pushed "$after" "$stale"
-  merged_with "$stale" "Failed migration: 000003"
-  run_case "push: the line does not excuse $change once staging has run the file" 1 "*" "000003_c.up.sql changed after it merged" pushed "$stale" "$m2"
-  pr_from "$after" "$after" restore_c
-  restored=$(mg rev-parse HEAD)
-  run_case "pull-request: a pull request may put back what $change did" 0 "*" "" pull_request
-  run_case "push: once $change is put back, the push passes" 0 "*" "" pushed "$restored" "$after"
-done
-mg branch -qf main "$m2"
-ran main "$m2" "$m1"
-pr_from "$m2" "$m2" change_c
-run_case "push: production's own deploys count on main" 1 "*" "the database of main has run it" \
-  env -C "$m" REPO=o/r bash "$script" push main "$m2"
-run_case "push: a branch that nothing deploys is red" 1 "*" "no deploy follows" env -C "$m" REPO=o/r bash "$script" push other "$m2"
-
-body "Failed migration: 000003"
-ran develop "$m2:failure" "$m1"
-pr_from "$m2" "$m2" replace_c
-replaced=$(mg rev-parse HEAD)
-merged_with "$replaced" "Failed migration: 000003"
-run_case "push: a failed migration replaced under its own number passes" 0 "*" "" pushed "$replaced" "$m2"
+at "$three"
+run_case "a base with no list passes" 0 "3 files match" migrations --base "$no_list"
 zeros=0000000000000000000000000000000000000000
-run_case "push: a commit before the push that is not here is red" 1 "*" "is not in this checkout's history" pushed "$m2" "$zeros"
-ran develop "$zeros" "$m1"
-run_case "push: a run of a commit that is not here is passed over" 0 "*" "" pushed "$m2" "$m1"
-gh_drop "$(runs_of develop)"
-run_case "push: push runs that cannot be read are red" 1 "*" "cannot read the push runs" pushed "$m2" "$m1"
-run_case "push: one argument is usage" 2 "*" "" bash "$script" push develop
+run_case "a branch's first push is compared with main" 0 "follow origin/main" migrations --base "$zeros"
+at "$two"; main_is "$three"
+run_case "a branch's first push must hold what main has" 1 "000003_c.up.sql is merged, and is not here" migrations --base "$zeros"
+main_is "$two"
+empty=$(git commit-tree -m empty "$(git mktree </dev/null)")
+run_case "a base with no migration is red" 1 "holds no migration" migrations --base "$empty"
+at "$three"; sed -i 's/$/\r/' db/migrations.sum db/migrations/*
+run_case "a checkout with Windows line endings passes" 0 "3 files match" migrations --base origin/develop
+sql 000004_d $'select 4;\r'; write
+at_crlf=$(git hash-object --no-filters db/migrations.sum)
+sed -i 's/\r$//' db/migrations/*; write
+expect_stop "--write gives the same list for both line endings" "$(git hash-object --no-filters db/migrations.sum)" "$at_crlf"
+run_case "--base with no ref is usage" 2 "usage" migrations --base ""
+run_case "--replace with no number is usage" 2 "usage" migrations --replace x
 
 ci=$(tr -d '\r' <"$here/../.github/workflows/ci.yml")
 ci_job() { awk -v j="  $1:" '$0 == j {on=1; next} on && /^  [^ ]/ {on=0} on' <<<"$ci"; }
 job=$(ci_job migration-changes)
 holds() { grep -qxF -- "$2" <<<"$1" && echo 0 || echo 1; }
-expect_ci() {
-  if [ "$2" -eq 0 ]; then echo "ok: ci.yml: $1"; else echo "FAIL: ci.yml: $1"; fails=$((fails + 1)); fi
-}
-expect_ci "a pull request runs its check" "$(holds "$job" '        run: bash scripts/migration-compat.sh pull-request')"
-expect_ci "a push runs its check" "$(holds "$job" '        run: bash scripts/migration-compat.sh push "$BRANCH" "$BEFORE"')"
-expect_ci "the statement lint tests itself" "$(holds "$job" '          node scripts/check-migration-statements.mjs --self-test')"
-expect_ci "the statement lint runs" "$(holds "$job" '          node scripts/check-migration-statements.mjs')"
+expect_ci() { if [ "$2" -eq 0 ]; then pass "ci.yml: $1"; else miss "ci.yml: $1" "not so"; fi; }
+expect_ci "the check tests itself" "$(holds "$job" '          node scripts/check-migrations.mjs --self-test')"
+expect_ci "the check runs against the base" "$(holds "$job" '          node scripts/check-migrations.mjs --base "$BASE"')"
+expect_ci "the base is the target branch, or the commit before the push" \
+  "$(holds "$job" "          BASE: \${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}")"
 expect_ci "the job has no condition of its own and cannot pass on a failure" "$(! grep -qE '^    if:|continue-on-error' <<<"$job"; echo $?)"
-expect_ci "each event has its one condition" "$([ "$(grep -cxF "        if: github.event_name == 'push'" <<<"$job")" -eq 1 ] \
-  && [ "$(grep -cxF "        if: github.event_name == 'pull_request'" <<<"$job")" -eq 2 ] && [ "$(grep -c '^        if:' <<<"$job")" -eq 3 ]; echo $?)"
-deploy_yml=$(tr -d '\r' <"$here/../.github/workflows/deploy.yml")
-expect_ci "the deploys have the names that the push check looks for" "$([ "$(holds "$(ci_job deploy-staging)" '    name: Deploy staging')$(holds "$(ci_job deploy-prod)" '    name: Deploy production')$(
-  holds "$deploy_yml" '    name: API to Container Apps')$(holds "$deploy_yml" '      - name: Migrate')" = 0000 ]; echo $?)"
+expect_ci "only the list of added migrations has a condition" "$([ "$(grep -c '^        if:' <<<"$job")" -eq 1 ]; echo $?)"
 for deploy in deploy-staging deploy-prod; do
   expect_ci "$deploy waits for it" "$(ci_job "$deploy" | grep -qE '^    needs: \[.*\bmigration-changes\b'; echo $?)"
 done

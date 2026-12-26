@@ -268,10 +268,10 @@ Nothing retries by itself. **Do not force a version until you know what the fail
      there, the file left nothing. If it is, force to the file's own number.
 
 3. **Put it right.**
-   - **On staging**, no environment has applied the file. One pull request deletes it and adds
-     the corrected one, with the same number and a new name, whatever has merged above it. Its
-     description has a line `Failed migration: <number>`, without which CI refuses the change. CI
-     refuses it too once a deploy to staging has got past that number.
+   - **On staging**, run `make db-migration-replace N=<the dirty version from /readyz>`, correct the
+     file in place, and open a pull request. Every migration below that number has run and stays
+     as it is. If the file makes a function or view, correct that in `db/routines` too, by hand:
+     `make db-migration` would write a new migration, which cannot run before this one.
    - **On production**, staging holds the file, so it is never edited, and the cause is data that
      only production has. The migrations before it are applied and stay. Promote nothing more.
      Work out the data repair with a session, test it on a restored copy, get the owner's yes,
