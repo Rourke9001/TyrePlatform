@@ -4,6 +4,7 @@ import { apiGet } from "../api/client";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchNow } from "../api/fetchNow";
 import type { TripUnit } from "../api/trips";
+import { useOutbox, waitsToSend } from "../capture/useOutbox";
 
 export interface MyTask {
   id: string;
@@ -41,8 +42,13 @@ export async function refreshDriverHome(client: QueryClient): Promise<void> {
   await Promise.all([fetchNow(client, myTasksQuery()), fetchNow(client, myTripQuery())]);
 }
 
-export function useMyTasks() {
-  return useQuery(myTasksQuery());
+export function useMyTasks(enabled = true) {
+  const queue = useOutbox();
+  return useQuery({
+    ...myTasksQuery(),
+    enabled,
+    select: (tasks: MyTask[]) => tasks.filter((t) => !waitsToSend(queue, t.id)),
+  });
 }
 
 export function useMyTrip() {

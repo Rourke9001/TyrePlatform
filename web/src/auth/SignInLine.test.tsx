@@ -5,6 +5,7 @@ import { credential, SUBJECT_KEY } from "../api/token";
 import { db } from "../capture/draft";
 import type { OutboxEntry } from "../capture/outbox";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
+import * as photoQueue from "../capture/photoQueue";
 import type { SubmitPayload } from "../capture/payload";
 import { bearerSession } from "../test/bearerSession";
 import { heldPhoto, signedInAs } from "../test/fixtures";
@@ -28,6 +29,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await db.table("outbox").clear();
   await db.table("photos").clear();
 });
@@ -111,6 +113,22 @@ describe("beside the outbox band", () => {
     await db
       .table("photos")
       .put(heldPhoto({ state: "queued", lastStatus: 401, driverSubject: "oid-a" }));
+    shell();
+    await lapse();
+
+    expect(await screen.findByText("Sign in to send 1 photo")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Sign in" })).toHaveLength(1);
+    expect(screen.queryByText(LAPSED)).toBeNull();
+  });
+
+  it("is hidden as soon as the band offers a photograph, however slow a second read would be", async () => {
+    await db
+      .table("photos")
+      .put(heldPhoto({ state: "queued", lastStatus: 401, driverSubject: "oid-a" }));
+    const answered = await photoQueue.photoSummary();
+    vi.spyOn(photoQueue, "photoSummary")
+      .mockImplementation(() => new Promise(() => undefined))
+      .mockResolvedValueOnce(answered);
     shell();
     await lapse();
 

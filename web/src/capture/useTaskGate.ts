@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 
-import { myTasksQuery, type MyTask } from "../driver/driver.data";
+import { useMyTasks, type MyTask } from "../driver/driver.data";
 import type { Draft } from "./draft";
 import { gateFor, openForUnit, type Gate, type TasksRead } from "./taskGate";
 
@@ -21,7 +20,7 @@ export function useTaskGate(args: {
   settle: () => void;
 } {
   const { vehicleId, linkTaskId, needsTask, resumedDraft } = args;
-  const query = useQuery({ ...myTasksQuery(), enabled: needsTask });
+  const query = useMyTasks(needsTask);
 
   let read: TasksRead;
   if (query.data !== undefined) read = query.data;

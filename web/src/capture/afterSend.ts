@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { getDevTenantId } from "../api/devTenant";
-import { myTasksQuery } from "../driver/driver.data";
+import { myTasksQuery, takeTaskOff } from "../driver/driver.data";
 import { dashboardRefreshKeys } from "../fleet/unit/queryKeys";
 import { captureContextsOf } from "./captureContext";
 import { onInspectionSent } from "./outbox";
@@ -22,6 +22,7 @@ function readAgain(client: QueryClient, sent: SubmitPayload): void {
   const begunBeforeTheSend = [...contexts, ...lists].flatMap((queryKey) =>
     client.getQueryCache().findAll({ queryKey, fetchStatus: "fetching" }),
   );
+  takeTaskOff(client, sent.task_id);
   markStale();
   for (const query of begunBeforeTheSend) void query.promise?.then(markStale, markStale);
 }

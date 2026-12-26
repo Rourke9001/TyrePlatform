@@ -3490,6 +3490,20 @@ describe("after an inspection is submitted", () => {
     expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
   }, 15000);
 
+  it("My inspections and its link do not offer the task while the server holds the inspection", async () => {
+    const user = newUser();
+    stubApi(500, [context], null, [k1, k2]);
+    const client = renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    await backToMine(user);
+    await act(() => client.refetchQueries({ queryKey: myTasksQuery().queryKey }));
+    expect(client.getQueryData(myTasksQuery().queryKey)).toEqual([k1, k2]);
+    const links = await screen.findAllByRole("link", { name: /^BAC039SP, due / });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
   it("the next Start reads the vehicle again once the inspection was sent", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k1, k2]);

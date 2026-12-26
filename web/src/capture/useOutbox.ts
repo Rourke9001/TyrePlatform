@@ -1,4 +1,4 @@
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { liveQuery } from "dexie";
 
 import { bearerMode, stampSubject } from "../api/token";
@@ -13,46 +13,70 @@ export type LiveRead<T> = T | typeof UNREADABLE;
 
 const READ_AGAIN_MS = 5_000;
 
-function useLiveRead<T>(read: () => Promise<T>, empty: T): LiveRead<T> {
-  const held = useRef<LiveRead<T>>(empty);
-  const subscribe = useCallback(
-    (changed: () => void) => {
-      let again: number | undefined;
-      // Dexie keeps a closed database's error to itself, so the read reports its own.
-      const start = () =>
-        liveQuery(() => read().catch((): typeof UNREADABLE => UNREADABLE)).subscribe((value) => {
-          held.current = value;
-          changed();
-          window.clearTimeout(again);
-          if (value !== UNREADABLE) return;
-          again = window.setTimeout(() => {
-            subscription.unsubscribe();
-            subscription = start();
-          }, READ_AGAIN_MS);
-        });
-      let subscription = start();
-      return () => {
-        window.clearTimeout(again);
-        subscription.unsubscribe();
-      };
-    },
-    [read],
-  );
-  return useSyncExternalStore(
-    subscribe,
-    () => held.current,
-    () => empty,
-  );
+interface LiveStore<T> {
+  subscribe: (changed: () => void) => () => void;
+  latest: () => LiveRead<T>;
 }
 
-const NONE: OutboxEntry[] = [];
-const NO_PHOTOS: PhotoSummary = { waiting: 0, failed: [], signIn: [] };
+function liveStore<T>(read: () => Promise<T>, empty: T): LiveStore<T> {
+  let latest: LiveRead<T> = empty;
+  let stop: () => void = () => undefined;
+  const readers = new Set<() => void>();
 
-export const useOutbox = () => useLiveRead(listOutbox, NONE);
-export const usePhotoQueue = () => useLiveRead(photoSummary, NO_PHOTOS);
+  function start(): () => void {
+    let again: number | undefined;
+    // Dexie keeps a closed database's error to itself, so the read reports its own.
+    const watch = () =>
+      liveQuery(() => read().catch((): typeof UNREADABLE => UNREADABLE)).subscribe((value) => {
+        latest = value;
+        for (const changed of readers) changed();
+        window.clearTimeout(again);
+        if (value !== UNREADABLE) return;
+        again = window.setTimeout(() => {
+          subscription.unsubscribe();
+          subscription = watch();
+        }, READ_AGAIN_MS);
+      });
+    let subscription = watch();
+    return () => {
+      window.clearTimeout(again);
+      subscription.unsubscribe();
+    };
+  }
+
+  return {
+    subscribe(changed) {
+      readers.add(changed);
+      if (readers.size === 1) stop = start();
+      return () => {
+        readers.delete(changed);
+        if (readers.size > 0) return;
+        stop();
+        latest = empty;
+      };
+    },
+    latest: () => latest,
+  };
+}
+
+const inspections = liveStore<OutboxEntry[]>(() => listOutbox(), []);
+const photographs = liveStore<PhotoSummary>(() => photoSummary(), {
+  waiting: 0,
+  failed: [],
+  signIn: [],
+});
+
+export const useOutbox = () => useSyncExternalStore(inspections.subscribe, inspections.latest);
+export const usePhotoQueue = () => useSyncExternalStore(photographs.subscribe, photographs.latest);
 
 export function holdsForSignIn(e: OutboxEntry, me: string | null): boolean {
   return e.state !== "failed" && e.lastStatus === 401 && mayCarry(e, me);
+}
+
+export function waitsToSend(queue: LiveRead<OutboxEntry[]>, taskId: string): boolean {
+  return (
+    queue !== UNREADABLE && queue.some((e) => e.state !== "failed" && e.payload.task_id === taskId)
+  );
 }
 
 export interface SignInToSend {

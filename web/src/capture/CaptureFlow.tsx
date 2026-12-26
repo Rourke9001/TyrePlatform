@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "react-router";
 
 import { ApiError, type ErrorCode } from "../api/apiError";
@@ -8,7 +7,6 @@ import { bearerMode, stampSubject } from "../api/token";
 import { ACCESS_COPY, failureOf, useActor } from "../auth/actorContext";
 import { SignInButton } from "../auth/SignInButton";
 import { Button } from "../ui/Button";
-import { takeTaskOff } from "../driver/driver.data";
 import { inertOutside } from "../ui/inertOutside";
 
 import { CaptureDiagram } from "./CaptureDiagram";
@@ -243,7 +241,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   const [submitting, setSubmitting] = useState(false);
   const [openedAt] = useState(() => Date.now());
 
-  const client = useQueryClient();
   const lifecycle = useDraftLifecycle(vehicleId, setActiveKey, setAttachedIds);
   const tenantInstant = useTenantInstant();
   const { draft, setDraft, draftLoaded, held, screen, setScreen } = lifecycle;
@@ -359,7 +356,6 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         );
         inspectionEnded();
         queued = entry.clientUuid;
-        takeTaskOff(client, entry.payload.task_id);
         await attemptSend(entry.clientUuid);
         void flushPhotos();
         setOutcome(await queueOutcome(entry.clientUuid));

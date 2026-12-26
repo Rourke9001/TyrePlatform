@@ -232,6 +232,29 @@ describe("the driver's home", () => {
   });
 });
 
+describe("a task whose inspection is on this phone", () => {
+  afterEach(() => db.table("outbox").clear());
+
+  it.each([
+    ["queued", 401, false],
+    ["queued", 500, false],
+    ["sending", null, false],
+    ["failed", 422, true],
+  ])("%s, last answered %s: offered to start again is %s", async (state, lastStatus, offered) => {
+    await db.open();
+    await db
+      .table("outbox")
+      .put({ clientUuid: "held-1", state, lastStatus, payload: { task_id: "k1" } });
+    stub(ok([task({ id: "k1", ...H1 }), task({ id: "k2", ...T1 })]), ok({ trip: null }));
+    renderHome();
+
+    await screen.findByRole("link", { name: /^T1,/ });
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: /^H1,/ }) !== null).toBe(offered),
+    );
+  });
+});
+
 describe("a refresh that fails with the list in hand", () => {
   it("keeps the task links and says the list may be out of date", async () => {
     const client = testQueryClient();
