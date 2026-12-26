@@ -144,13 +144,18 @@ func tooLong(s string) bool {
 }
 
 func text(field string, in *string) (*string, error) {
+	trimmed, err := textOrClear(field, in)
+	if err != nil || trimmed == nil || *trimmed == "" {
+		return nil, err
+	}
+	return trimmed, nil
+}
+
+func textOrClear(field string, in *string) (*string, error) {
 	if in == nil {
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*in)
-	if trimmed == "" {
-		return nil, nil
-	}
 	if tooLong(trimmed) {
 		return nil, invalid(field, "is too long")
 	}

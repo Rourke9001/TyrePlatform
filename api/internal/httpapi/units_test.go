@@ -855,13 +855,38 @@ func TestPatchUnitEditsDescriptiveFields(t *testing.T) {
 		require.Equal(t, newFleet, cleared.FleetNumber)
 	})
 
-	t.Run("an empty text keeps the value", func(t *testing.T) {
-		blankText := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
-			`{"description":""}`)
-		require.NotNil(t, blankText.Description)
-		require.Equal(t, "Long haul horse", *blankText.Description,
-			"a text column is edited through this surface, never cleared")
-	})
+	for _, tc := range []struct {
+		key    string
+		stored func(unitBody) *string
+	}{
+		{"registration", func(u unitBody) *string { return u.Registration }},
+		{"description", func(u unitBody) *string { return u.Description }},
+		{"bodyType", func(u unitBody) *string { return u.BodyType }},
+		{"unitDescriptor", func(u unitBody) *string { return u.UnitDescriptor }},
+	} {
+		for _, blank := range []string{"", "   "} {
+			t.Run(fmt.Sprintf("%q clears %s", blank, tc.key), func(t *testing.T) {
+				filled := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
+					`{"`+tc.key+`":"filled"}`)
+				require.NotNil(t, tc.stored(filled))
+				cleared := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
+					`{"`+tc.key+`":"`+blank+`"}`)
+				require.Nil(t, tc.stored(cleared))
+				require.Equal(t, newFleet, cleared.FleetNumber)
+			})
+		}
+	}
+
+	for _, blank := range []string{"", "   "} {
+		t.Run(fmt.Sprintf("%q is refused as a fleet number", blank), func(t *testing.T) {
+			rec := patch(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String(),
+				`{"fleetNumber":"`+blank+`","description":"not written"}`)
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			after := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(), `{}`)
+			require.Equal(t, newFleet, after.FleetNumber)
+			require.Nil(t, after.Description)
+		})
+	}
 
 	t.Run("another tenant's group is refused", func(t *testing.T) {
 		tenantB, _ := plantTenant(t, ctx, admin, "patch-fields-b")

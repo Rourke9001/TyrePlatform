@@ -596,16 +596,16 @@ func (b patchUnitRequest) validate() (patchUnitArgs, error) {
 	}
 
 	var err error
-	if a.registration, err = text("registration", b.Registration); err != nil {
+	if a.registration, err = textOrClear("registration", b.Registration); err != nil {
 		return a, err
 	}
-	if a.description, err = text("description", b.Description); err != nil {
+	if a.description, err = textOrClear("description", b.Description); err != nil {
 		return a, err
 	}
-	if a.bodyType, err = text("bodyType", b.BodyType); err != nil {
+	if a.bodyType, err = textOrClear("bodyType", b.BodyType); err != nil {
 		return a, err
 	}
-	if a.unitDescriptor, err = text("unitDescriptor", b.UnitDescriptor); err != nil {
+	if a.unitDescriptor, err = textOrClear("unitDescriptor", b.UnitDescriptor); err != nil {
 		return a, err
 	}
 	if a.homeDepotID, err = optionalIDOrClear("homeDepotId", b.HomeDepotID); err != nil {
@@ -657,10 +657,14 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 			tag, err := tx.Exec(ctx, `
 				UPDATE app.vehicle SET
 				       fleet_number       = COALESCE($2::text, fleet_number),
-				       registration       = COALESCE($3::text, registration),
-				       description        = COALESCE($4::text, description),
-				       body_type          = COALESCE($5::text, body_type),
-				       unit_descriptor    = COALESCE($6::text, unit_descriptor),
+				       registration       = CASE WHEN $3::text IS NULL THEN registration
+				                                 ELSE NULLIF($3::text, '') END,
+				       description        = CASE WHEN $4::text IS NULL THEN description
+				                                 ELSE NULLIF($4::text, '') END,
+				       body_type          = CASE WHEN $5::text IS NULL THEN body_type
+				                                 ELSE NULLIF($5::text, '') END,
+				       unit_descriptor    = CASE WHEN $6::text IS NULL THEN unit_descriptor
+				                                 ELSE NULLIF($6::text, '') END,
 				       home_depot_id      = CASE WHEN $7::text IS NULL THEN home_depot_id
 				                                 WHEN $7::text = ''     THEN NULL
 				                                 ELSE $7::uuid END,
