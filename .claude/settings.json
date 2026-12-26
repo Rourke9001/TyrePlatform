@@ -54,6 +54,8 @@
       "Bash(git reset --hard:*)",
       "Read(./.env)",
       "Read(./.env.*)",
+      "Read(!web/.env.development)",
+      "Read(!web/.env.production)",
       "Read(./**/*.pem)"
     ],
     "ask": [
