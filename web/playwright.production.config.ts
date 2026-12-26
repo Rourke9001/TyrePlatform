@@ -9,14 +9,14 @@ export default defineConfig({
   retries: 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
-    baseURL: "http://localhost:4173",
+    baseURL: `http://localhost:${process.env.PRODUCTION_WEB_PORT ?? 0}`,
     trace: "retain-on-failure",
   },
   projects: [{ name: "production", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: `npm run build && node ../scripts/write-web-config.mjs --api-origin ${TEST_API_ORIGIN} --dist dist && npx vite preview --port 4173 --strictPort`,
-    url: "http://localhost:4173",
-    reuseExistingServer: false,
+    command: `npm run build && node ../scripts/write-web-config.mjs --api-origin ${TEST_API_ORIGIN} --dist dist && npx vite preview --port 0`,
+    env: { NO_COLOR: "1" },
+    wait: { stdout: /Local:\s+http:\/\/localhost:(?<production_web_port>\d+)/ },
     timeout: 180_000,
   },
 });
