@@ -22,8 +22,8 @@ import (
 )
 
 type PhotoStore interface {
-	Put(ctx context.Context, name string, body []byte) (alreadyThere bool, size int64, err error)
-	Get(ctx context.Context, name string) (io.ReadCloser, int64, error)
+	PutIfAbsent(ctx context.Context, name string, body []byte) (alreadyThere bool, size int64, err error)
+	Get(ctx context.Context, name string) (body io.ReadCloser, size int64, err error)
 }
 
 const (
@@ -138,7 +138,7 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}, txBound tim
 			}
 			putCtx, cancel := context.WithTimeout(unbounded, photoPutTimeout)
 			defer cancel()
-			already, size, err := ps.Put(putCtx, name, body)
+			already, size, err := ps.PutIfAbsent(putCtx, name, body)
 			if err != nil {
 				slog.WarnContext(ctx, "writing a photograph to the store", "photo", id, "err", err)
 				return refusalError{refusal{status: http.StatusServiceUnavailable, code: codePhotoStoreUnavailable, message: msgPhotoStoreUnavailable}}
@@ -197,7 +197,7 @@ func readPhoto(s *store.Store, ps PhotoStore, txBound time.Duration) http.Handle
 		}
 
 		rc, size, err := ps.Get(ctx, name)
-		if errors.Is(err, photostore.ErrNotFound) {
+		if errors.Is(err, photostore.ErrBytesMissing) {
 			slog.ErrorContext(ctx, "photograph's blob is missing", "photo", id)
 			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
 			return
@@ -210,7 +210,7 @@ func readPhoto(s *store.Store, ps PhotoStore, txBound time.Duration) http.Handle
 		defer func() { _ = rc.Close() }()
 		h := w.Header()
 		h.Set("Content-Type", "image/jpeg")
-		if size >= 0 {
+		if size != photostore.UnknownLength {
 			h.Set("Content-Length", strconv.FormatInt(size, 10))
 		}
 		h.Set("X-Content-Type-Options", "nosniff")

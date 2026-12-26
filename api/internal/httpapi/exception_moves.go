@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,7 +18,7 @@ type exceptionNoteRequest struct {
 }
 
 type exceptionAssigneeRequest struct {
-	UserID json.RawMessage `json:"userId"`
+	UserID optional[any] `json:"userId"`
 }
 
 type moveCall struct {
@@ -72,16 +71,13 @@ func assignException(s *store.Store) http.HandlerFunc {
 }
 
 func (b exceptionAssigneeRequest) assignee() (*uuid.UUID, error) {
-	if b.UserID == nil {
+	if !b.UserID.Set {
 		return nil, invalid("userId", "is required")
 	}
-	if string(b.UserID) == "null" {
+	if b.UserID.Value == nil {
 		return nil, nil
 	}
-	var raw string
-	if err := json.Unmarshal(b.UserID, &raw); err != nil {
-		return nil, invalid("userId", "must be a uuid")
-	}
+	raw, _ := (*b.UserID.Value).(string)
 	id, err := uuidField("userId", raw)
 	if err != nil {
 		return nil, err

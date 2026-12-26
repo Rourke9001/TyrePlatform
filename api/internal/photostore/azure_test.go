@@ -35,7 +35,7 @@ func refuse(w http.ResponseWriter, status int, code string) {
 	w.WriteHeader(status)
 }
 
-func TestAzurePutIsCreateOnly(t *testing.T) {
+func TestAzurePutIfAbsentAsksTheStoreNotToOverwrite(t *testing.T) {
 	var got *http.Request
 	var body []byte
 	az := testStore(t, func(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +43,7 @@ func TestAzurePutIsCreateOnly(t *testing.T) {
 		body, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusCreated)
 	})
-	already, size, err := az.Put(context.Background(), "a/b/c.jpg", []byte{0xFF, 0xD8, 0xFF, 1})
+	already, size, err := az.PutIfAbsent(context.Background(), "a/b/c.jpg", []byte{0xFF, 0xD8, 0xFF, 1})
 	require.NoError(t, err)
 	require.False(t, already)
 	require.Equal(t, int64(4), size)
@@ -56,7 +56,7 @@ func TestAzurePutIsCreateOnly(t *testing.T) {
 	require.Equal(t, []byte{0xFF, 0xD8, 0xFF, 1}, body)
 }
 
-func TestAzurePutReadsAnExistingBlobAsAlreadyThere(t *testing.T) {
+func TestAzurePutIfAbsentReadsAnExistingBlobAsAlreadyThere(t *testing.T) {
 	for _, tc := range []struct {
 		status int
 		code   string
@@ -76,7 +76,7 @@ func TestAzurePutReadsAnExistingBlobAsAlreadyThere(t *testing.T) {
 					t.Errorf("unexpected %s", r.Method)
 				}
 			})
-			already, size, err := az.Put(context.Background(), "a/b/c.jpg", []byte{1, 2, 3})
+			already, size, err := az.PutIfAbsent(context.Background(), "a/b/c.jpg", []byte{1, 2, 3})
 			require.NoError(t, err)
 			require.True(t, already)
 			require.Equal(t, int64(7), size)
@@ -113,7 +113,7 @@ func TestAzureGetWithNoLengthReportsUnknown(t *testing.T) {
 	b, err := io.ReadAll(rc)
 	require.NoError(t, err)
 	require.Equal(t, []byte{9, 8, 7}, b)
-	require.Equal(t, int64(-1), size)
+	require.Equal(t, UnknownLength, size)
 }
 
 func TestAzureGetOfAMissingBlob(t *testing.T) {
@@ -121,36 +121,48 @@ func TestAzureGetOfAMissingBlob(t *testing.T) {
 		refuse(w, http.StatusNotFound, "BlobNotFound")
 	})
 	_, _, err := az.Get(context.Background(), "a/b/c.jpg")
-	require.True(t, errors.Is(err, ErrNotFound), "got %v", err)
+	require.True(t, errors.Is(err, ErrBytesMissing), "got %v", err)
 }
 
 func TestAzureProbe(t *testing.T) {
 	for _, tc := range []struct {
-		status int
-		code   string
+		name    string
+		status  int
+		code    string
+		healthy bool
 	}{
-		{http.StatusNotFound, "BlobNotFound"},
-		{http.StatusForbidden, "AuthorizationPermissionMismatch"},
+		{"the blob is not there", http.StatusNotFound, "BlobNotFound", true},
+		{"the container is not there", http.StatusNotFound, "ContainerNotFound", false},
+		{"a 404 with no code", http.StatusNotFound, "", false},
+		{"the role is missing", http.StatusForbidden, "AuthorizationPermissionMismatch", false},
 	} {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			az := testStore(t, func(w http.ResponseWriter, r *http.Request) {
 				require.Equal(t, http.MethodHead, r.Method)
 				refuse(w, tc.status, tc.code)
 			})
-			status, code, err := az.Probe(context.Background())
-			require.NoError(t, err)
-			require.Equal(t, tc.status, status)
-			require.Equal(t, tc.code, code)
+			err := az.Probe(context.Background())
+			if tc.healthy {
+				require.NoError(t, err)
+				return
+			}
+			var refused *azcore.ResponseError
+			require.ErrorAs(t, err, &refused)
+			require.Equal(t, tc.status, refused.StatusCode)
+			require.Equal(t, tc.code, refused.ErrorCode)
 		})
 	}
+	t.Run("a blob that nobody wrote", func(t *testing.T) {
+		az := testStore(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		require.Error(t, az.Probe(context.Background()))
+	})
 	t.Run("unreachable", func(t *testing.T) {
 		srv := httptest.NewTLSServer(http.NotFoundHandler())
 		client := srv.Client()
 		srv.Close()
 		az, err := newAzure(srv.URL+"/photos", fakeCredential{}, client)
 		require.NoError(t, err)
-		_, _, err = az.Probe(context.Background())
-		require.Error(t, err)
+		require.Error(t, az.Probe(context.Background()))
 	})
 }
 
@@ -162,7 +174,7 @@ func TestAzureTriesOnce(t *testing.T) {
 				calls.Add(1)
 				refuse(w, status, "ServerBusy")
 			})
-			_, _, err := az.Put(context.Background(), "a/b/c.jpg", []byte{1})
+			_, _, err := az.PutIfAbsent(context.Background(), "a/b/c.jpg", []byte{1})
 			require.Error(t, err)
 			require.Equal(t, int32(1), calls.Load())
 		})

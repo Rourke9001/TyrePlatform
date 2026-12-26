@@ -164,6 +164,16 @@ func textOrClear(field string, in *string) (*string, error) {
 	return &trimmed, nil
 }
 
+type optional[T any] struct {
+	Set   bool
+	Value *T
+}
+
+func (o *optional[T]) UnmarshalJSON(raw []byte) error {
+	o.Set = true
+	return json.Unmarshal(raw, &o.Value)
+}
+
 func uuidField(field, raw string) (uuid.UUID, error) {
 	id, err := uuid.Parse(raw)
 	if err != nil {
@@ -260,15 +270,20 @@ func optionalID(field string, raw *string) (*string, error) {
 	return &canonical, nil
 }
 
-func optionalIDOrClear(field string, raw *string) (*string, error) {
+// An empty string clears the id. Null, like a field left out, does not change it.
+func optionalIDOrClear(field string, raw *string) (optional[uuid.UUID], error) {
 	if raw == nil {
-		return nil, nil
+		return optional[uuid.UUID]{}, nil
 	}
 	trimmed := strings.TrimSpace(*raw)
 	if trimmed == "" {
-		return &trimmed, nil
+		return optional[uuid.UUID]{Set: true}, nil
 	}
-	return optionalID(field, &trimmed)
+	id, err := uuidField(field, trimmed)
+	if err != nil {
+		return optional[uuid.UUID]{}, err
+	}
+	return optional[uuid.UUID]{Set: true, Value: &id}, nil
 }
 
 func cleanTags(in []string) ([]string, error) {

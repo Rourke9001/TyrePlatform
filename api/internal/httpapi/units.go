@@ -112,17 +112,6 @@ type fleetFitmentJSON struct {
 	Sequence     int    `json:"sequence"`
 }
 
-type depotJSON struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Type string `json:"type"`
-}
-
-type operatingGroupJSON struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unitJSON, error) {
 	var u unitJSON
 	var vehID, configID uuid.UUID
@@ -453,13 +442,11 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 			}
 			rows, err := tx.Query(ctx, `
 				SELECT f.id, f.vehicle_id, v.fleet_number, p.code, f.tyre_id, t.display_code, f.fitted_at,
-				       (app.tenant_today(tn.timezone) - app.tenant_today(tn.timezone, f.fitted_at))::int,
-				       p.sequence
+				       app.tenant_days_since(f.fitted_at), p.sequence
 				  FROM app.fitment f
 				  JOIN app.vehicle v  ON v.id = f.vehicle_id
 				  JOIN app.position p ON p.id = f.position_id
 				  JOIN app.tyre t     ON t.id = f.tyre_id
-				  JOIN app.tenant tn  ON tn.id = f.tenant_id
 				 WHERE f.removed_at IS NULL
 				 ORDER BY v.fleet_number, p.sequence`)
 			if err != nil {
@@ -493,77 +480,6 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 	}
 }
 
-func listDepots(s *store.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		depotType := r.URL.Query().Get("type")
-		out := []depotJSON{}
-		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := requireCapability(a, auth.ViewFleet); err != nil {
-				return err
-			}
-			sql := `SELECT id, name, type::text FROM app.depot WHERE active = true`
-			if !a.Can(auth.ManageAssets) {
-				sql += ` AND id IN (SELECT depot_id FROM app.v_actor_depot)`
-			}
-			var args []any
-			if depotType != "" {
-				sql += ` AND type = $1::app.depot_type`
-				args = append(args, depotType)
-			}
-			sql += ` ORDER BY name`
-			rows, err := tx.Query(ctx, sql, args...)
-			if err != nil {
-				return fmt.Errorf("listing depots: %w", err)
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				var name, typeText string
-				if err := rows.Scan(&id, &name, &typeText); err != nil {
-					return fmt.Errorf("scanning depot: %w", err)
-				}
-				out = append(out, depotJSON{ID: id.String(), Name: name, Type: typeText})
-			}
-			return rows.Err()
-		})
-		if !ok {
-			return
-		}
-		writeJSON(ctx, w, out)
-	}
-}
-
-func listOperatingGroups(s *store.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		out := []operatingGroupJSON{}
-		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := requireCapability(a, auth.ViewFleet); err != nil {
-				return err
-			}
-			rows, err := tx.Query(ctx, `SELECT id, name FROM app.operating_group WHERE active ORDER BY name`)
-			if err != nil {
-				return fmt.Errorf("listing operating groups: %w", err)
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id uuid.UUID
-				var name string
-				if err := rows.Scan(&id, &name); err != nil {
-					return fmt.Errorf("scanning operating group: %w", err)
-				}
-				out = append(out, operatingGroupJSON{ID: id.String(), Name: name})
-			}
-			return rows.Err()
-		})
-		if !ok {
-			return
-		}
-		writeJSON(ctx, w, out)
-	}
-}
-
 type patchUnitRequest struct {
 	FleetNumber      *string   `json:"fleetNumber"`
 	Registration     *string   `json:"registration"`
@@ -577,7 +493,7 @@ type patchUnitRequest struct {
 
 type patchUnitArgs struct {
 	fleetNumber, registration, description, bodyType, unitDescriptor *string
-	homeDepotID, operatingGroupID                                    *string
+	homeDepotID, operatingGroupID                                    optional[uuid.UUID]
 	tags                                                             *[]string
 }
 
@@ -647,7 +563,7 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			if a.Scope() != auth.ScopeTenant && body.HomeDepotID != nil {
+			if a.Scope() != auth.ScopeTenant && args.homeDepotID.Set {
 				return refusalError{refusal{
 					status:  http.StatusForbidden,
 					code:    codeForbidden,
@@ -665,16 +581,13 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 				                                 ELSE NULLIF($5::text, '') END,
 				       unit_descriptor    = CASE WHEN $6::text IS NULL THEN unit_descriptor
 				                                 ELSE NULLIF($6::text, '') END,
-				       home_depot_id      = CASE WHEN $7::text IS NULL THEN home_depot_id
-				                                 WHEN $7::text = ''     THEN NULL
-				                                 ELSE $7::uuid END,
-				       operating_group_id = CASE WHEN $8::text IS NULL THEN operating_group_id
-				                                 WHEN $8::text = ''     THEN NULL
-				                                 ELSE $8::uuid END
+				       home_depot_id      = CASE WHEN $7::boolean THEN $8::uuid ELSE home_depot_id END,
+				       operating_group_id = CASE WHEN $9::boolean THEN $10::uuid ELSE operating_group_id END
 				 WHERE id = $1
 				   AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = app.vehicle.id)`,
 				vehicleID, args.fleetNumber, args.registration, args.description, args.bodyType,
-				args.unitDescriptor, args.homeDepotID, args.operatingGroupID)
+				args.unitDescriptor, args.homeDepotID.Set, args.homeDepotID.Value,
+				args.operatingGroupID.Set, args.operatingGroupID.Value)
 			if err != nil {
 				return fmt.Errorf("editing unit %s: %w", vehicleID, err)
 			}
@@ -812,70 +725,6 @@ type unitListRowJSON struct {
 	fleetUnitJSON
 	TyresFitted       *int64 `json:"tyresFitted"`
 	PositionsExpected *int64 `json:"positionsExpected"`
-}
-
-func unitSource(a auth.Actor) string {
-	if a.Scope() == auth.ScopeTenant {
-		return `app.vehicle`
-	}
-	return `app.v_depot_vehicle`
-}
-
-// FOR SHARE keeps the unit in the actor's depots until the write commits. FOR UPDATE
-// could deadlock with a write that locks a tyre before its unit.
-func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
-	if a.Scope() == auth.ScopeTenant {
-		return nil
-	}
-	var locked uuid.UUID
-	err := tx.QueryRow(ctx,
-		`SELECT v.id FROM app.vehicle v
-		  WHERE v.id = $1
-		    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
-		  FOR SHARE OF v`, vehicleID).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
-	}
-	if err != nil {
-		return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
-	}
-	return nil
-}
-
-// For a write that locks several units in id order, where locking one of them
-// first could deadlock. The second check runs under the write's own locks, so a
-// unit that left the actor's depots after the first is refused.
-func withUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string, write func() error) error {
-	if a.Scope() == auth.ScopeTenant {
-		return write()
-	}
-	if err := checkUnitInScope(ctx, tx, a, vehicleID, notFound); err != nil {
-		return err
-	}
-	if err := write(); err != nil {
-		return err
-	}
-	return checkUnitInScope(ctx, tx, a, vehicleID, notFound)
-}
-
-func checkUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
-	in, err := unitInScope(ctx, tx, a, vehicleID)
-	if err != nil {
-		return err
-	}
-	if !in {
-		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
-	}
-	return nil
-}
-
-func unitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID) (bool, error) {
-	var in bool
-	if err := tx.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = $1)`, vehicleID).Scan(&in); err != nil {
-		return false, fmt.Errorf("resolving unit %s: %w", vehicleID, err)
-	}
-	return in, nil
 }
 
 func listVehicles(s *store.Store) http.HandlerFunc {

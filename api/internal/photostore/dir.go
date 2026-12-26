@@ -33,7 +33,7 @@ func (d *Dir) path(name string) (string, error) {
 	return filepath.Join(d.root, clean), nil
 }
 
-func (d *Dir) Put(_ context.Context, name string, body []byte) (bool, int64, error) {
+func (d *Dir) PutIfAbsent(_ context.Context, name string, body []byte) (alreadyThere bool, size int64, err error) {
 	p, err := d.path(name)
 	if err != nil {
 		return false, 0, err
@@ -59,14 +59,14 @@ func (d *Dir) Put(_ context.Context, name string, body []byte) (bool, int64, err
 	return false, int64(len(body)), f.Close()
 }
 
-func (d *Dir) Get(_ context.Context, name string) (io.ReadCloser, int64, error) {
+func (d *Dir) Get(_ context.Context, name string) (body io.ReadCloser, size int64, err error) {
 	p, err := d.path(name)
 	if err != nil {
 		return nil, 0, err
 	}
 	f, err := os.Open(p)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, fmt.Errorf("photograph %s: %w", name, ErrNotFound)
+		return nil, 0, fmt.Errorf("photograph %s: %w", name, ErrBytesMissing)
 	}
 	if err != nil {
 		return nil, 0, err

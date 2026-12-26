@@ -1,10 +1,80 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"tyreplatform/api/internal/auth"
 )
+
+func unitSource(a auth.Actor) string {
+	if a.Scope() == auth.ScopeTenant {
+		return `app.vehicle`
+	}
+	return `app.v_depot_vehicle`
+}
+
+// FOR SHARE keeps the unit in the actor's depots until the write commits. FOR UPDATE
+// could deadlock with a write that locks a tyre before its unit.
+func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
+	if a.Scope() == auth.ScopeTenant {
+		return nil
+	}
+	var locked uuid.UUID
+	err := tx.QueryRow(ctx,
+		`SELECT v.id FROM app.vehicle v
+		  WHERE v.id = $1
+		    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
+		  FOR SHARE OF v`, vehicleID).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
+	}
+	if err != nil {
+		return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
+	}
+	return nil
+}
+
+// For a write that locks several units in id order, where locking one of them
+// first could deadlock. The second check runs under the write's own locks, so a
+// unit that left the actor's depots after the first is refused.
+func withUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string, write func() error) error {
+	if a.Scope() == auth.ScopeTenant {
+		return write()
+	}
+	if err := checkUnitInScope(ctx, tx, a, vehicleID, notFound); err != nil {
+		return err
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	return checkUnitInScope(ctx, tx, a, vehicleID, notFound)
+}
+
+func checkUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
+	in, err := unitInScope(ctx, tx, a, vehicleID)
+	if err != nil {
+		return err
+	}
+	if !in {
+		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
+	}
+	return nil
+}
+
+func unitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID) (bool, error) {
+	var in bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = $1)`, vehicleID).Scan(&in); err != nil {
+		return false, fmt.Errorf("resolving unit %s: %w", vehicleID, err)
+	}
+	return in, nil
+}
 
 func unitScope(a auth.Actor, vehicleCol string) string {
 	return ` AND EXISTS (SELECT 1 FROM ` + unitSource(a) + ` sv WHERE sv.id = ` + vehicleCol + `)` +

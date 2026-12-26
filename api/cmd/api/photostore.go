@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/google/uuid"
 )
 
@@ -42,19 +42,20 @@ func azureStoreConfig(getenv func(string) string) (containerURL, clientID string
 }
 
 type photoProber interface {
-	Probe(ctx context.Context) (status int, code string, err error)
+	Probe(ctx context.Context) error
 }
 
 func probePhotoStore(ctx context.Context, az photoProber, logger *slog.Logger) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	status, code, err := az.Probe(ctx)
+	err := az.Probe(ctx)
+	var refused *azcore.ResponseError
 	switch {
-	case err != nil:
-		logger.Warn("photo store probe", "result", "unreachable", "err", err)
-	case status == http.StatusNotFound && code == string(bloberror.BlobNotFound):
-		logger.Info("photo store probe", "result", "answered", "status", status)
+	case err == nil:
+		logger.Info("photo store probe", "result", "answered", "status", http.StatusNotFound)
+	case errors.As(err, &refused):
+		logger.Warn("photo store probe", "result", "refused", "status", refused.StatusCode, "code", refused.ErrorCode)
 	default:
-		logger.Warn("photo store probe", "result", "refused", "status", status, "code", code)
+		logger.Warn("photo store probe", "result", "unreachable", "err", err)
 	}
 }

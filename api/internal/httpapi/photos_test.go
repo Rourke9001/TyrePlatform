@@ -38,7 +38,7 @@ type memStore struct {
 
 func newMemStore() *memStore { return &memStore{blobs: map[string][]byte{}} }
 
-func (m *memStore) Put(ctx context.Context, name string, body []byte) (bool, int64, error) {
+func (m *memStore) PutIfAbsent(ctx context.Context, name string, body []byte) (alreadyThere bool, size int64, err error) {
 	if m.entered != nil {
 		m.entered <- struct{}{}
 	}
@@ -65,15 +65,15 @@ func (m *memStore) Put(ctx context.Context, name string, body []byte) (bool, int
 	return false, int64(len(body)), nil
 }
 
-func (m *memStore) Get(_ context.Context, name string) (io.ReadCloser, int64, error) {
+func (m *memStore) Get(_ context.Context, name string) (body io.ReadCloser, size int64, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b, ok := m.blobs[name]
 	if !ok {
-		return nil, 0, fmt.Errorf("photograph %s: %w", name, photostore.ErrNotFound)
+		return nil, 0, fmt.Errorf("photograph %s: %w", name, photostore.ErrBytesMissing)
 	}
 	if m.lengthUnknown {
-		return io.NopCloser(bytes.NewReader(b)), -1, nil
+		return io.NopCloser(bytes.NewReader(b)), photostore.UnknownLength, nil
 	}
 	return io.NopCloser(bytes.NewReader(b)), int64(len(b)), nil
 }

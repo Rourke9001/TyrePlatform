@@ -20,7 +20,7 @@ const defaultMaxConns = 7
 
 type Store struct {
 	pool     *pgxpool.Pool
-	sessions *sessionSet
+	sessions *recordedSessionCache
 }
 
 type Option func(*pgxpool.Config)
@@ -50,7 +50,7 @@ func New(ctx context.Context, dsn string, opts ...Option) (*Store, error) {
 		pool.Close()
 		return nil, fmt.Errorf("pinging database: %w", err)
 	}
-	return &Store{pool: pool, sessions: newSessionSet(sessionLimit)}, nil
+	return &Store{pool: pool, sessions: newRecordedSessionCache(maxRememberedSessions)}, nil
 }
 
 func (s *Store) Close() {

@@ -64,6 +64,27 @@ func TestDecodeJSONStrictRefusesAnythingAfterTheBody(t *testing.T) {
 	})
 }
 
+func TestOptionalTellsAbsentNullEmptyAndAValueApart(t *testing.T) {
+	empty, value := "", "x"
+	for _, tt := range []struct {
+		name, body string
+		want       optional[string]
+	}{
+		{"absent", `{}`, optional[string]{}},
+		{"null", `{"field":null}`, optional[string]{Set: true}},
+		{"empty", `{"field":""}`, optional[string]{Set: true, Value: &empty}},
+		{"a value", `{"field":"x"}`, optional[string]{Set: true, Value: &value}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var body struct {
+				Field optional[string] `json:"field"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(tt.body), &body))
+			require.Equal(t, tt.want, body.Field)
+		})
+	}
+}
+
 func TestDecodeJSONStrictClipsAnUnknownFieldBetweenLetters(t *testing.T) {
 	name := "k" + strings.Repeat("\u00e9", maxEchoedBytes)
 	body, err := json.Marshal(map[string]int{name: 1})

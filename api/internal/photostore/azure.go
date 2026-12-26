@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -47,9 +46,9 @@ func newAzure(containerURL string, cred azcore.TokenCredential, transport policy
 	return &Azure{c: c}, nil
 }
 
-func (a *Azure) Put(ctx context.Context, name string, body []byte) (bool, int64, error) {
+func (a *Azure) PutIfAbsent(ctx context.Context, name string, body []byte) (alreadyThere bool, size int64, err error) {
 	bb := a.c.NewBlockBlobClient(name)
-	_, err := bb.Upload(ctx, streaming.NopCloser(bytes.NewReader(body)), &blockblob.UploadOptions{
+	_, err = bb.Upload(ctx, streaming.NopCloser(bytes.NewReader(body)), &blockblob.UploadOptions{
 		HTTPHeaders: &blob.HTTPHeaders{BlobContentType: to.Ptr("image/jpeg")},
 		AccessConditions: &blob.AccessConditions{
 			ModifiedAccessConditions: &blob.ModifiedAccessConditions{IfNoneMatch: to.Ptr(azcore.ETagAny)},
@@ -71,29 +70,29 @@ func (a *Azure) Put(ctx context.Context, name string, body []byte) (bool, int64,
 	return true, *props.ContentLength, nil
 }
 
-func (a *Azure) Get(ctx context.Context, name string) (io.ReadCloser, int64, error) {
+func (a *Azure) Get(ctx context.Context, name string) (body io.ReadCloser, size int64, err error) {
 	resp, err := a.c.NewBlobClient(name).DownloadStream(ctx, nil)
 	if bloberror.HasCode(err, bloberror.BlobNotFound) {
-		return nil, 0, fmt.Errorf("photograph %s: %w", name, ErrNotFound)
+		return nil, 0, fmt.Errorf("photograph %s: %w", name, ErrBytesMissing)
 	}
 	if err != nil {
 		return nil, 0, fmt.Errorf("reading photograph %s: %w", name, err)
 	}
-	size := int64(-1)
+	size = UnknownLength
 	if resp.ContentLength != nil {
 		size = *resp.ContentLength
 	}
 	return resp.Body, size, nil
 }
 
-func (a *Azure) Probe(ctx context.Context) (int, string, error) {
+// Probe asks for a name that nobody wrote, so a healthy store says that it has no such blob.
+func (a *Azure) Probe(ctx context.Context) error {
 	_, err := a.c.NewBlobClient("probe/"+uuid.NewString()).GetProperties(ctx, nil)
 	if err == nil {
-		return http.StatusOK, "", nil
+		return errors.New("the photo store found a blob that nobody wrote")
 	}
-	var re *azcore.ResponseError
-	if errors.As(err, &re) {
-		return re.StatusCode, re.ErrorCode, nil
+	if bloberror.HasCode(err, bloberror.BlobNotFound) {
+		return nil
 	}
-	return 0, "", err
+	return err
 }

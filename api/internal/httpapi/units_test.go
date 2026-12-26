@@ -844,6 +844,13 @@ func TestPatchUnitEditsDescriptiveFields(t *testing.T) {
 		require.Equal(t, groupID.String(), *kept.OperatingGroupID)
 	})
 
+	t.Run("null keeps an id", func(t *testing.T) {
+		kept := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
+			`{"homeDepotId":null,"operatingGroupId":null}`)
+		require.Equal(t, new(depotID.String()), kept.HomeDepotID)
+		require.Equal(t, new(groupID.String()), kept.OperatingGroupID)
+	})
+
 	t.Run("an empty string clears an id and nothing else", func(t *testing.T) {
 		cleared := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 			`{"homeDepotId":"","operatingGroupId":""}`)

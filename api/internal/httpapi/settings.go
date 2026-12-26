@@ -64,11 +64,7 @@ type fleetSettingsPhotosJSON struct {
 func fleetSettings(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		out := fleetSettingsJSON{
-			Thresholds: []fleetSettingsThresholdJSON{},
-			Consent:    []fleetSettingsConsentJSON{},
-			PriceList:  []fleetSettingsPriceJSON{},
-		}
+		var out fleetSettingsJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := requireCapability(a, auth.ManageConfig); err != nil {
 				return err

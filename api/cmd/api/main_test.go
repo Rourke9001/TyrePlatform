@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -315,37 +317,33 @@ func TestAzureStoreConfig(t *testing.T) {
 	}
 }
 
-type fakeProber struct {
-	status int
-	code   string
-	err    error
-}
+type fakeProber struct{ err error }
 
-func (f fakeProber) Probe(context.Context) (int, string, error) { return f.status, f.code, f.err }
+func (f fakeProber) Probe(context.Context) error { return f.err }
 
-func TestProbePhotoStoreReadsTheErrorCode(t *testing.T) {
+func TestProbePhotoStoreLogsTheResultTheStatusAndTheCode(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		probe  fakeProber
-		result string
+		name  string
+		probe error
+		want  map[string]any
 	}{
-		{"the blob is not there", fakeProber{status: http.StatusNotFound, code: "BlobNotFound"}, "answered"},
-		{"the container is not there", fakeProber{status: http.StatusNotFound, code: "ContainerNotFound"}, "refused"},
-		{"a 404 with no code", fakeProber{status: http.StatusNotFound}, "refused"},
-		{"the role is missing", fakeProber{status: http.StatusForbidden, code: "AuthorizationPermissionMismatch"}, "refused"},
-		{"a name that exists", fakeProber{status: http.StatusOK}, "refused"},
-		{"no answer", fakeProber{err: errors.New("dial tcp: no route")}, "unreachable"},
+		{"a healthy store", nil, map[string]any{"level": "INFO", "result": "answered", "status": 404.0}},
+		{"a refusal", fmt.Errorf("probing: %w", &azcore.ResponseError{StatusCode: http.StatusForbidden, ErrorCode: "AuthorizationPermissionMismatch"}),
+			map[string]any{"level": "WARN", "result": "refused", "status": 403.0, "code": "AuthorizationPermissionMismatch"}},
+		{"a refusal with no code", &azcore.ResponseError{StatusCode: http.StatusNotFound},
+			map[string]any{"level": "WARN", "result": "refused", "status": 404.0, "code": ""}},
+		{"no answer", errors.New("dial tcp: no route"),
+			map[string]any{"level": "WARN", "result": "unreachable", "err": "dial tcp: no route"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			probePhotoStore(context.Background(), tc.probe, slog.New(slog.NewJSONHandler(&buf, nil)))
+			probePhotoStore(context.Background(), fakeProber{tc.probe}, slog.New(slog.NewJSONHandler(&buf, nil)))
 			var line map[string]any
 			require.NoError(t, json.Unmarshal(buf.Bytes(), &line), buf.String())
 			require.Equal(t, "photo store probe", line["msg"])
-			require.Equal(t, tc.result, line["result"], buf.String())
-			if tc.result == "refused" {
-				require.Contains(t, line, "code", "a refusal names its code")
-			}
+			delete(line, "msg")
+			delete(line, "time")
+			require.Equal(t, tc.want, line)
 		})
 	}
 }
@@ -357,7 +355,7 @@ func TestDevPhotoStoreFallsBackToTemp(t *testing.T) {
 	_, ok := ps.(*photostore.Dir)
 	require.True(t, ok, "%T", ps)
 	name := "test/" + uuid.NewString() + ".jpg"
-	_, _, err = ps.Put(context.Background(), name, []byte{1})
+	_, _, err = ps.PutIfAbsent(context.Background(), name, []byte{1})
 	require.NoError(t, err)
 	where := filepath.Join(os.TempDir(), "tyre-photos", filepath.FromSlash(name))
 	t.Cleanup(func() { _ = os.Remove(where) })
