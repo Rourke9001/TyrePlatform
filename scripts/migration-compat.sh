@@ -13,8 +13,7 @@ fail() {
   exit 1
 }
 
-PROD_API_JOB="Deploy production / API to Container Apps"
-ROLLBACK_API_JOB="API to Container Apps"
+API_JOB="API to Container Apps"
 
 cmd_added() {
   [ "$#" -eq 2 ] || usage
@@ -32,56 +31,65 @@ cmd_added() {
 }
 
 api_deploy_ended() {
-  local repo=$1 run=$2 job=$3
+  local repo=$1 run=$2 job=$3 environment=$4
   gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all&per_page=100" \
     --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .completed_at" \
     | tr -d '\r' | LC_ALL=C sort | tail -n 1 \
-    || fail "cannot read the jobs of run $run, so production's image is unknown"
+    || fail "cannot read the jobs of run $run, so $environment's image is unknown"
 }
 
-cmd_old_shas() {
-  [ "$#" -eq 2 ] || usage
-  local repo=$1 base=$2
-  [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
-  [[ "$base" =~ ^[0-9a-f]{40}$ ]] || usage
-
-  # A merge migrates staging while the base commit's image still serves, so the
-  # base commit is staging's old image.
-  local runs rollbacks run sha title ended deployed="" rolled_back="" rollback_run rollback_title prod=""
-  runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
+serving_commit() {
+  local repo=$1 environment=$2 branch=$3 target=$4 unknown="so $2's image is unknown"
+  local runs rollbacks run sha title ended deployed="" rolled_back="" rollback_run rollback_title serving=""
+  runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=$branch&event=push&per_page=100" \
     --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' | tr -d '\r') \
-    || fail "cannot read the main runs of ci.yml, so production's image is unknown"
-  rollbacks=$(gh api "repos/$repo/actions/workflows/deploy.yml/runs?branch=main&event=workflow_dispatch&per_page=100" \
+    || fail "cannot read the $branch runs of ci.yml, $unknown"
+  rollbacks=$(gh api "repos/$repo/actions/workflows/deploy.yml/runs?branch=$branch&event=workflow_dispatch&per_page=100" \
     --jq '.workflow_runs[] | "\(.id) \(.display_title)"' | tr -d '\r') \
-    || fail "cannot read the rollbacks from main, so production's image is unknown"
+    || fail "cannot read the rollbacks from $branch, $unknown"
   while read -r run sha; do
     [ -n "$run" ] || continue
-    deployed=$(api_deploy_ended "$repo" "$run" "$PROD_API_JOB") || exit 1
+    deployed=$(api_deploy_ended "$repo" "$run" "Deploy $environment / $API_JOB" "$environment") || exit 1
     [ -n "$deployed" ] || continue
-    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "main run $run reports head sha '$sha', which is not a full commit SHA"
-    prod=$sha
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "$branch run $run reports head sha '$sha', which is not a full commit SHA"
+    serving=$sha
     break
   done <<<"$runs"
   # A rollback that is run again keeps its place in GitHub's list, so the newest
   # one there need not be the one that serves.
   while read -r run title; do
     [ -n "$run" ] || continue
-    ended=$(api_deploy_ended "$repo" "$run" "$ROLLBACK_API_JOB") || exit 1
+    ended=$(api_deploy_ended "$repo" "$run" "$API_JOB" "$environment") || exit 1
     [[ "$ended" > "$rolled_back" ]] || continue
     rolled_back=$ended rollback_run=$run rollback_title=$title
   done <<<"$rollbacks"
   if [[ "$rolled_back" > "$deployed" ]]; then
-    [[ "$rollback_title" =~ ^Roll\ back\ prod\ to\ ([0-9a-f]{40})$ ]] \
-      || fail "rollback run $rollback_run is titled '$rollback_title', which names no commit, so production's image is unknown"
-    prod=${BASH_REMATCH[1]}
+    [[ "$rollback_title" =~ ^Roll\ back\ $target\ to\ ([0-9a-f]{40})$ ]] \
+      || fail "rollback run $rollback_run is titled '$rollback_title', which names no commit for $target, $unknown"
+    serving=${BASH_REMATCH[1]}
   fi
+  [ -n "$serving" ] || fail "no run deployed the API to $environment, $unknown"
+  echo "$serving"
+}
 
-  [ -n "$prod" ] || fail "no run deployed the API to production, so production's image is unknown"
-  if [ "$prod" = "$base" ]; then
-    echo "$base staging and production"
+cmd_old_shas() {
+  [ "$#" -eq 2 ] || usage
+  local repo=$1 base=$2 staging production
+  [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage
+  [[ "$base" =~ ^[0-9a-f]{40}$ ]] || usage
+  staging=$(serving_commit "$repo" staging develop staging) || exit 1
+  production=$(serving_commit "$repo" production main prod) || exit 1
+
+  if [ "$staging" = "$production" ]; then
+    echo "$staging staging and production"
   else
-    echo "$base staging"
-    echo "$prod production"
+    echo "$staging staging"
+    echo "$production production"
+  fi
+  # The base commit's own deploy may still be running, so it can serve by the
+  # time this pull request's migration runs.
+  if [ "$base" != "$staging" ] && [ "$base" != "$production" ]; then
+    echo "$base base commit"
   fi
 }
 

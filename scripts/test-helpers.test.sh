@@ -31,9 +31,9 @@ clock_reads() {
   if [ "$got" = "$want" ]; then echo "ok: $label"; else
     echo "FAIL: $label (read '$got', wanted '$want')"; fails=$((fails + 1)); fi
 }
-clock_reads "the clock starts at 0" 0
+clock_reads "the clock starts far from 0, so a wait that leaves out the time it began fails its test" 1000000
 echo 3 >"$work/answers"
-clock_reads "the clock reads the number in its file" 3
+clock_reads "the clock moves on by the number in its file" 1000003
 if "$work/bin/date" -u 2>/dev/null; then
   echo "FAIL: the clock answered a call that is not date +%s"; fails=$((fails + 1))
 else

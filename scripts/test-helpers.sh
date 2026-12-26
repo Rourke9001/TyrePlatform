@@ -14,15 +14,15 @@ require_stubs_on_path() {
   done
 }
 
-# Puts a date in the folder whose clock is the number in the file, such as how
-# many answers a wait has had. A timeout then never depends on how fast this
-# machine starts programs.
+# Puts a date in the folder whose clock is 1000000 and the number in the file,
+# such as how many answers a wait has had. A timeout then never depends on how
+# fast this machine starts programs.
 stub_clock() {
   local folder=$1 file=$2
   cat >"$folder/date" <<EOF
 #!/usr/bin/env bash
 [ "\$*" = +%s ] || { echo "unexpected date call: \$*" >&2; exit 2; }
-cat "$file" 2>/dev/null || echo 0
+echo \$((1000000 + \$(cat "$file" 2>/dev/null || echo 0)))
 EOF
   chmod +x "$folder/date"
 }

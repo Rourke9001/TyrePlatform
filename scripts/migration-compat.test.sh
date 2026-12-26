@@ -77,6 +77,7 @@ run_case "added: one argument is usage" 2 "*" "" in_repo "$added_repo" added "$b
 run_case "an unknown subcommand is usage" 2 "*" "" in_repo "$added_repo" promote
 
 s1=$(printf '1%.0s' $(seq 40))
+s2=$(printf '2%.0s' $(seq 40))
 p1=$(printf 'a%.0s' $(seq 40))
 p2=$(printf 'b%.0s' $(seq 40))
 p3=$(printf 'c%.0s' $(seq 40))
@@ -87,8 +88,8 @@ rollback_jobs() {
   printf '{"jobs":[{"name":"API to Container Apps","conclusion":"%s","completed_at":"%s"}]}' "$conclusion" "$ended"
 }
 one_rollback() {
-  local title=$1 conclusion=$2 ended=$3
-  gh_answer "$rollbacks_path" "{\"workflow_runs\":[{\"id\":31,\"display_title\":\"$title\"}]}"
+  local title=$1 conclusion=$2 ended=$3 path=${4:-$rollbacks_path}
+  gh_answer "$path" "{\"workflow_runs\":[{\"id\":31,\"display_title\":\"$title\"}]}"
   gh_answer "$(jobs_path 31)" "$(rollback_jobs "$conclusion" "$ended")"
 }
 two_rollbacks() {
@@ -103,15 +104,13 @@ old_shas_fixture() {
   gh_answer "$(jobs_path 13)" "$(production_jobs skipped)"
   gh_answer "$(jobs_path 12)" "$(production_jobs success failure)"
   gh_answer "$(jobs_path 11)" "$(production_jobs success)"
+  gh_answer "$staging_runs_path" "{\"workflow_runs\":[{\"id\":22,\"head_sha\":\"$s1\"},{\"id\":21,\"head_sha\":\"$s2\"}]}"
+  gh_answer "$(jobs_path 22)" "$(staging_jobs success)"
+  gh_answer "$(jobs_path 21)" "$(staging_jobs success)"
 }
 
 old_shas_fixture
 run_case "old-shas: production is the newest main run whose API deploy job passed, whatever the run's own result" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
-if grep -q develop "$work/gh-calls" 2>/dev/null; then
-  echo "FAIL: old-shas: staging took a lookup, so it is not the base commit"; fails=$((fails + 1))
-else
-  echo "ok: old-shas: staging takes no lookup"
-fi
 old_shas_fixture
 gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":12,\"head_sha\":\"$s1\"}]}"
 run_case "old-shas: production on the base commit is checked once" 0 "$s1 staging and production" "" bash "$script" old-shas o/r "$s1"
@@ -154,18 +153,34 @@ old_shas_fixture; one_rollback Deploy success 2026-12-01T09:59:59Z
 run_case "old-shas: an older rollback's title is not needed" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
 old_shas_fixture; gh_drop "$rollbacks_path"
 run_case "old-shas: a failed read of the rollbacks is red" 1 "*" "cannot read the rollbacks" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; one_rollback "Roll back staging to $s2" success 2026-12-01T10:00:01Z "$staging_rollbacks_path"
+run_case "old-shas: after a rollback staging is the commit it went back to, and the base commit is tested too" 0 "$s2 staging"$'\n'"$p2 production"$'\n'"$s1 base commit" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; one_rollback "Roll back staging to $s2" success 2026-12-01T09:59:59Z "$staging_rollbacks_path"
+run_case "old-shas: a staging deploy after the rollback serves again" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; one_rollback "Roll back staging to $p2" success 2026-12-01T10:00:01Z "$staging_rollbacks_path"
+run_case "old-shas: staging and production on one commit that is not the base commit" 0 "$p2 staging and production"$'\n'"$s1 base commit" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; one_rollback "Roll back prod to $s2" success 2026-12-01T10:00:01Z "$staging_rollbacks_path"
+run_case "old-shas: a rollback on develop that names production is red" 1 "*" "staging's image is unknown" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; gh_answer "$(jobs_path 22)" "$(staging_jobs null)"
+run_case "old-shas: while the base commit is not deployed, what staging serves and the base commit are both tested" 0 "$s2 staging"$'\n'"$p2 production"$'\n'"$s1 base commit" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; for run in 21 22; do gh_answer "$(jobs_path $run)" "$(staging_jobs failure)"; done
+run_case "old-shas: no staging deploy found is red" 1 "*" "no run deployed the API to staging" bash "$script" old-shas o/r "$s1"
+for path in "$staging_runs_path" "$staging_rollbacks_path"; do
+  old_shas_fixture; gh_drop "$path"
+  run_case "old-shas: a failed read of ${path#*workflows/} is red" 1 "*" "staging's image is unknown" bash "$script" old-shas o/r "$s1"
+done
 run_case "old-shas: a base that is not 40 hex is usage" 2 "*" "" bash "$script" old-shas o/r abc
 run_case "old-shas: a repo that is not owner/name is usage" 2 "*" "" bash "$script" old-shas 'o/r;x' "$s1"
 
 static_ok=1
-grep -qF "$api_job" "$script" || static_ok=0
-grep -qF '"API to Container Apps"' "$script" || static_ok=0
-[ "$(tr -d '\r' <"$here/../.github/workflows/ci.yml" | grep -c '^    name: Deploy production$')" -eq 1 ] || static_ok=0
+for environment in staging production; do
+  [ "$(tr -d '\r' <"$here/../.github/workflows/ci.yml" | grep -c "^    name: Deploy $environment\$")" -eq 1 ] || static_ok=0
+done
 [ "$(tr -d '\r' <"$here/../.github/workflows/deploy.yml" | grep -c '^    name: API to Container Apps$')" -eq 1 ] || static_ok=0
 if [ "$static_ok" -eq 1 ]; then
-  echo "ok: old-shas: the job name it reads is the workflows' own"
+  echo "ok: old-shas: the job names in these cases are the workflows' own"
 else
-  echo "FAIL: old-shas: the job name it reads is the workflows' own"; fails=$((fails + 1))
+  echo "FAIL: old-shas: the job names in these cases are the workflows' own"; fails=$((fails + 1))
 fi
 if grep -qxF 'run-name: Roll back ${{ inputs.target }} to ${{ inputs.image_sha }}' <(tr -d '\r' <"$here/../.github/workflows/deploy.yml"); then
   echo "ok: old-shas: the title it reads is the one that a rollback run gets"

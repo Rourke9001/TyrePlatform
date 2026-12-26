@@ -93,21 +93,27 @@ gh_file() { local path=$1; echo "$work/gh/${path//[\/?&=.]/_}.json"; }
 gh_answer() { local path=$1 json=$2; printf '%s' "$json" >"$(gh_file "$path")"; }
 gh_drop() { local path=$1; rm -f "$(gh_file "$path")"; }
 
-runs_path='repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100'
-rollbacks_path='repos/o/r/actions/workflows/deploy.yml/runs?branch=main&event=workflow_dispatch&per_page=100'
+deploys_path() { local branch=$1; echo "repos/o/r/actions/workflows/ci.yml/runs?branch=$branch&event=push&per_page=100"; }
+dispatches_path() { local branch=$1; echo "repos/o/r/actions/workflows/deploy.yml/runs?branch=$branch&event=workflow_dispatch&per_page=100"; }
+runs_path=$(deploys_path main)
+rollbacks_path=$(dispatches_path main)
+staging_runs_path=$(deploys_path develop)
+staging_rollbacks_path=$(dispatches_path develop)
 jobs_path() { local run=$1; echo "repos/o/r/actions/runs/$run/jobs?filter=all&per_page=100"; }
 
-api_job="Deploy production / API to Container Apps"
-production_jobs() {
-  local api=$1 web=${2:-skipped}
-  printf '{"jobs":[{"name":"Deploy production / Web to Static Web Apps","conclusion":"%s"},{"name":"%s","conclusion":"%s","completed_at":"2026-12-01T10:00:00Z"}]}' \
-    "$web" "$api_job" "$api"
+deploy_jobs() {
+  local environment=$1 api=$2 web=${3:-skipped}
+  printf '{"jobs":[{"name":"Deploy %s / Web to Static Web Apps","conclusion":"%s"},{"name":"Deploy %s / API to Container Apps","conclusion":"%s","completed_at":"2026-12-01T10:00:00Z"}]}' \
+    "$environment" "$web" "$environment" "$api"
 }
+production_jobs() { deploy_jobs production "$@"; }
+staging_jobs() { deploy_jobs staging "$@"; }
 
 gh_reset() {
   rm -rf "$work/gh" "$work/gh-calls" "$work/bad-call"
   mkdir "$work/gh"
   gh_answer "$rollbacks_path" '{"workflow_runs":[]}'
+  gh_answer "$staging_rollbacks_path" '{"workflow_runs":[]}'
 }
 
 go_event() {

@@ -101,10 +101,13 @@ check_reset() {
   gh_reset
   gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":21,\"head_sha\":\"$c2\"}]}"
   gh_answer "$(jobs_path 21)" "$(production_jobs success)"
+  gh_answer "$staging_runs_path" "{\"workflow_runs\":[{\"id\":31,\"head_sha\":\"$c2\"}]}"
+  gh_answer "$(jobs_path 31)" "$(staging_jobs success)"
   gh_answer repos/o/r/pulls/7 '{"body":"Some prose."}'
   { go_event pass p TestA; go_event pass p TestB; go_event pass p; } | tee "$work/go-1.json" "$work/go-2.json" >"$work/go-3.json"
 }
 serve_in_production() { local sha=$1; gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":21,\"head_sha\":\"$sha\"}]}"; }
+serve_on_staging() { local sha=$1; gh_answer "$staging_runs_path" "{\"workflow_runs\":[{\"id\":31,\"head_sha\":\"$sha\"}]}"; }
 name_two_release_change() { gh_answer repos/o/r/pulls/7 '{"body":"Two-release change: 000003"}'; }
 go_fails() {
   local run=$1 events=$2
@@ -195,6 +198,11 @@ expect "the base commit's own label is staging" out_has "(staging)"
 expect "order is one pass for the base commit, a baseline and a merge pass for production" passes_ran "reset old merge reset old base reset old merge"
 expect "production's image is built from its own head" calls_have docker-calls "BUILD_SHA=$c1" "SCHEMA_HEAD=1"
 expect "the PR body was not read" body_not_read
+
+check_reset; serve_in_production "$c1"; serve_on_staging "$c1"
+check_case "check: an image that staging and production serve is tested once, and the base commit's after it" 0 "(staging and production)"
+expect "the base commit's label says so" out_has "(base commit)"
+expect "order is a baseline and a merge pass for the served image, then one pass for the base commit" passes_ran "reset old base reset old merge reset old merge"
 
 check_reset; test_b_fails 1
 check_case "check: a test failing on the base commit's image fails the PR" 1 "::error::"

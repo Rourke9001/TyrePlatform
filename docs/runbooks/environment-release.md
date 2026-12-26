@@ -202,10 +202,11 @@ and a database that is not at the image's head.
 **What this order rests on.** Every migration leaves the schema usable by the image that is
 already running, because the job migrates before the new revision serves. A change that cannot,
 such as dropping a column the running code reads, ships in two releases. CI's
-`Migration against the serving image` job tests each new migration against the pull request's
-base commit and against production's. One corrected in place meets production's only: the base's
-database already has its number, so `up` skips it there. A pull request that names its
-migrations on a `Two-release change:` line passes that job with a warning.
+`Migration against the serving image` job tests each new migration against the commits that
+staging and production serve, a rollback included, and against the pull request's base commit,
+which may still be deploying. One corrected in place is tested only against a commit from before
+it: the database of any later one already has its number, so `up` skips it there. A pull request
+that names its migrations on a `Two-release change:` line passes that job with a warning.
 
 ## Roll back
 
