@@ -3828,7 +3828,10 @@ BEGIN
     RAISE NOTICE 'PASS  39o a future received_date is refused';
   END;
 
+  -- In this zone midnight today is always still to come, so only the clamp keeps the event out of the future.
+  PERFORM set_config('TimeZone', 'XXX24', true);
   SELECT tyre_id INTO e FROM app.receive_tyres(pg_temp.at_depot(cat2 || '{"display_code":"CLAMP-1"}'::jsonb));
+  PERFORM set_config('TimeZone', 'UTC', true);
   IF EXISTS (SELECT 1 FROM app.tyre_event ev WHERE ev.tyre_id = e AND ev.occurred_at > now()) THEN
     RAISE EXCEPTION 'FAIL 39p: a tyre received today carries an event later than now';
   END IF;
