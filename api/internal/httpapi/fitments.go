@@ -183,7 +183,7 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		if len(body.Reason) > maxTextLen {
+		if tooLong(body.Reason) {
 			refuseInvalid(w, r, invalid("reason", "is too long"))
 			return
 		}

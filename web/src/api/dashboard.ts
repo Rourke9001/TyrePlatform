@@ -23,6 +23,7 @@ export interface ValueAtRisk {
 }
 
 export interface EstateRow {
+  judgedAt: string;
   level: string;
   keyName: string | null;
   locationClass: string;
@@ -88,6 +89,7 @@ export interface InflationBand {
 }
 
 export interface InflationCompliance {
+  judgedAt: string;
   from: string | null;
   to: string | null;
   windowDays: number | null;
@@ -115,6 +117,7 @@ export interface ForecastSummary {
 
 interface IrregularWearSummary {
   judgedAt: string;
+  ruleCode: string;
   spreadWarnMm: number | null;
   running: number;
   spare: number;
@@ -133,6 +136,7 @@ export interface DashboardBody {
   pendingCompositionReports: number;
   inflationCompliance: InflationCompliance;
   treadDistribution: TreadBand[];
+  treadJudgedAt: string;
   removalForecast: ForecastSummary;
   irregularWear: IrregularWearSummary;
 }

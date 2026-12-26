@@ -80,13 +80,9 @@ var unitKinds = map[string]bool{"HORSE": true, "TRAILER": true, "RIGID": true, "
 
 func (b createVehicleRequest) validate() (vehicleInsert, error) {
 	var v vehicleInsert
-
-	v.fleetNumber = strings.TrimSpace(b.FleetNumber)
-	if v.fleetNumber == "" {
-		return v, invalid("fleetNumber", "is required")
-	}
-	if len(v.fleetNumber) > maxTextLen {
-		return v, invalid("fleetNumber", "is too long")
+	var err error
+	if v.fleetNumber, err = requiredText("fleetNumber", b.FleetNumber); err != nil {
+		return v, err
 	}
 
 	if b.UnitKind == "" {
@@ -200,21 +196,12 @@ var tenantRoles = map[string]bool{
 
 func (b createUserRequest) validate() (userInsert, error) {
 	var u userInsert
-
-	u.email = strings.TrimSpace(b.Email)
-	if u.email == "" {
-		return u, invalid("email", "is required")
+	var err error
+	if u.email, err = requiredText("email", b.Email); err != nil {
+		return u, err
 	}
-	if len(u.email) > maxTextLen {
-		return u, invalid("email", "is too long")
-	}
-
-	u.displayName = strings.TrimSpace(b.DisplayName)
-	if u.displayName == "" {
-		return u, invalid("displayName", "is required")
-	}
-	if len(u.displayName) > maxTextLen {
-		return u, invalid("displayName", "is too long")
+	if u.displayName, err = requiredText("displayName", b.DisplayName); err != nil {
+		return u, err
 	}
 
 	if b.Role == "" {
@@ -225,7 +212,6 @@ func (b createUserRequest) validate() (userInsert, error) {
 	}
 	u.role = b.Role
 
-	var err error
 	if u.staffNumber, err = text("staffNumber", b.StaffNumber); err != nil {
 		return u, err
 	}

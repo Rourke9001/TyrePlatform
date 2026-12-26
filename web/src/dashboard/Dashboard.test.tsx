@@ -61,7 +61,14 @@ function wireBody(overrides: Parameters<typeof dashboardBody>[0], tenantOnly: bo
   return {
     ...body,
     inflationCompliance: tenantOnly
-      ? { from: null, to: null, windowDays: null, unavailable: "TENANT_ONLY", bands: [] }
+      ? {
+          judgedAt: "PERIOD",
+          from: null,
+          to: null,
+          windowDays: null,
+          unavailable: "TENANT_ONLY",
+          bands: [],
+        }
       : body.inflationCompliance,
     ...(body.moneyVisible
       ? {}

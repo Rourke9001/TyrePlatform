@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -25,15 +26,24 @@ func TestWriteJSONWarnsWhenTheClientHasGone(t *testing.T) {
 	require.Equal(t, "writing response", lines[0]["msg"])
 }
 
-func TestWriteJSONErrsWhenTheValueCannotBeEncoded(t *testing.T) {
-	buf := captureLog(t)
-	rec := httptest.NewRecorder()
-	writeJSON(context.Background(), rec, math.Inf(1))
-	lines := decodeLines(t, buf.String())
-	require.Len(t, lines, 1, buf.String())
-	require.Equal(t, "ERROR", lines[0]["level"])
-	require.Equal(t, "encoding response", lines[0]["msg"])
-	require.Empty(t, rec.Body.String())
+func TestAValueThatCannotBeEncodedAnswersInternal(t *testing.T) {
+	for name, write := range map[string]func(http.ResponseWriter){
+		"writeJSON":   func(w http.ResponseWriter) { writeJSON(context.Background(), w, math.Inf(1)) },
+		"writeStatus": func(w http.ResponseWriter) { writeStatus(context.Background(), w, http.StatusCreated, math.Inf(1)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			buf := captureLog(t)
+			rec := httptest.NewRecorder()
+			write(rec)
+			lines := decodeLines(t, buf.String())
+			require.Len(t, lines, 1, buf.String())
+			require.Equal(t, "ERROR", lines[0]["level"])
+			require.Equal(t, "encoding response", lines[0]["msg"])
+			require.Equal(t, http.StatusInternalServerError, rec.Code)
+			require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+			require.JSONEq(t, `{"code":"internal","message":"internal error"}`, rec.Body.String())
+		})
+	}
 }
 
 func TestWriteJSONWritesWhatTheEncoderWrote(t *testing.T) {

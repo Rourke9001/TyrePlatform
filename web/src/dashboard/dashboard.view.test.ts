@@ -242,6 +242,22 @@ describe("tilesView", () => {
 });
 
 describe("panelsView", () => {
+  it("prints when each panel was judged, and its rule, as the server sent them", () => {
+    const base = dashboardBody();
+    const body = dashboardBody({
+      estate: { ...base.estate, judgedAt: "AS_AT" },
+      treadJudgedAt: "LATEST_READING",
+      inflationCompliance: { ...base.inflationCompliance, judgedAt: "TENANT_TODAY" },
+      irregularWear: { ...base.irregularWear, judgedAt: "TODAY", ruleCode: "FR-EXC-999" },
+    });
+    const panels = panelsView(body, undefined, false, date);
+    expect(tilesView(body).estate.judged).toBe("as at the chosen date");
+    expect(panels.tread.judged).toBe("at the latest reading");
+    expect(panels.inflation.judged).toBe("on the tenant's calendar day");
+    expect(panels.wear.judged).toBe("today");
+    expect(panels.wear.link.to).toBe("/exceptions?rule=FR-EXC-999");
+  });
+
   it("names the configured window, or a chosen period by its dates", () => {
     expect(panelsView(dashboardBody(), undefined, false, date).inflation).toMatchObject({
       judged: "for the period",
@@ -260,6 +276,7 @@ describe("panelsView", () => {
   it("words an unavailable panel by whether the reader filtered", () => {
     const body = dashboardBody({
       inflationCompliance: {
+        judgedAt: "PERIOD",
         from: null,
         to: null,
         windowDays: null,
@@ -374,7 +391,7 @@ describe("panelsView", () => {
       link: { to: "/exceptions?rule=FR-EXC-035&depot=d1", label: "See the list" },
     });
     const unset = dashboardBody({
-      irregularWear: { judgedAt: "LATEST_READING", spreadWarnMm: null, running: 0, spare: 0 },
+      irregularWear: { ...dashboardBody().irregularWear, spreadWarnMm: null, running: 0, spare: 0 },
     });
     expect(panelsView(unset, undefined, false, date).wear).toMatchObject({
       value: "No width spread is configured for this tenant.",

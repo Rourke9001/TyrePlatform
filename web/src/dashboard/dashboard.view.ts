@@ -128,7 +128,7 @@ function estateView(estate: EstateRow, moneyVisible: boolean): EstateView {
       ? `; tread ${of(estate.unvaluedCount)}, casing ${of(estate.casingUnvaluedCount)}`
       : "";
   return {
-    judged: judgedAtLabel("TODAY"),
+    judged: judgedAtLabel(estate.judgedAt),
     tread: {
       value: money(estate.treadValue),
       unvalued: of(estate.unvaluedCount),
@@ -293,8 +293,6 @@ function forecastValue(forecast: ForecastSummary): string {
   return unavailableLabel(forecast.unavailable, false);
 }
 
-const IRREGULAR_WEAR_RULE = "FR-EXC-035";
-
 export function panelsView(
   body: DashboardBody,
   depot: string | undefined,
@@ -304,14 +302,17 @@ export function panelsView(
   const { inflationCompliance: inflation, removalForecast, irregularWear } = body;
   return {
     inflation: {
-      judged: judgedAtLabel("PERIOD"),
+      judged: judgedAtLabel(inflation.judgedAt),
       unavailable: inflation.unavailable
         ? unavailableLabel(inflation.unavailable, depotFiltered)
         : undefined,
       window: inflation.unavailable ? undefined : windowLine(inflation, formatDate),
       rows: inflation.bands.map(inflationRow),
     },
-    tread: { judged: judgedAtLabel("TODAY"), bands: treadBands(body.treadDistribution) },
+    tread: {
+      judged: judgedAtLabel(body.treadJudgedAt),
+      bands: treadBands(body.treadDistribution),
+    },
     forecast: {
       value: forecastValue(removalForecast),
       detail:
@@ -331,7 +332,7 @@ export function panelsView(
           : `${pluralWord(irregularWear.running, "running position", "running positions")} with a spread of ${formatMm(irregularWear.spreadWarnMm)} or more; ${plural(irregularWear.spare, "spare", "spares")} disclosed separately`,
       judged: judgedAtLabel(irregularWear.judgedAt),
       link: {
-        to: withDepot(`/exceptions?rule=${IRREGULAR_WEAR_RULE}`, depot),
+        to: withDepot(`/exceptions?rule=${encodeURIComponent(irregularWear.ruleCode)}`, depot),
         label: "See the list",
       },
     },

@@ -538,10 +538,13 @@ func TestWriteActorTxErrorAlertsOnAFaultTheClientsLeavingDidNotCause(t *testing.
 
 func TestWriteActorTxErrorLogsADeadlock(t *testing.T) {
 	buf := captureLog(t)
-	err := fmt.Errorf("applying composition report: %w", &pgconn.PgError{Code: "40P01", Message: "deadlock detected"})
+	cycle := "Process 11 waits for ShareLock on transaction 22; blocked by process 33."
+	err := fmt.Errorf("applying composition report: %w",
+		&pgconn.PgError{Code: "40P01", Message: "deadlock detected", Detail: cycle})
 	writeActorTxError(context.Background(), httptest.NewRecorder(), Identity{TenantID: uuid.New(), UserID: uuid.New()}, err)
 	require.Contains(t, buf.String(), `"level":"WARN"`)
 	require.Contains(t, buf.String(), `"sqlstate":"40P01"`)
+	require.Contains(t, buf.String(), cycle)
 }
 
 func TestConflictConstraintsTranslateToTheirOwnCode(t *testing.T) {

@@ -115,6 +115,7 @@ describe("DashboardPanels", () => {
   it("tells a depot-filtered reader to clear the filter and a depot actor it is not there yet", () => {
     const body = dashboardBody({
       inflationCompliance: {
+        judgedAt: "PERIOD",
         from: null,
         to: null,
         windowDays: null,
@@ -214,7 +215,12 @@ describe("DashboardPanels", () => {
             judgedAt: "TODAY",
             dueCount: null,
           },
-          irregularWear: { judgedAt: "LATEST_READING", spreadWarnMm: null, running: 0, spare: 0 },
+          irregularWear: {
+            ...dashboardBody().irregularWear,
+            spreadWarnMm: null,
+            running: 0,
+            spare: 0,
+          },
         })}
         depotFiltered={false}
       />,

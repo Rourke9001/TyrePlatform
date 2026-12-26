@@ -592,7 +592,7 @@ func (b patchUnitRequest) validate() (patchUnitArgs, error) {
 		if fleetNumber == "" {
 			return a, invalid("fleetNumber", "may not be blank")
 		}
-		if len(fleetNumber) > maxTextLen {
+		if tooLong(fleetNumber) {
 			return a, invalid("fleetNumber", "is too long")
 		}
 		a.fleetNumber = &fleetNumber

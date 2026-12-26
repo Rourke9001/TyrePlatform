@@ -62,7 +62,9 @@ Its split by operating group is true for today only, because a unit holds only i
 `api/internal/store` runs each request in one transaction. `InActorTx` binds `app.tenant_id`, finds
 the user by the token's subject under row security, and binds `app.actor_id`. Role, depots and
 whether the user is active come from the database, never from the caller. `InTenantTx` binds the
-tenant alone, for the daily job and the pass that follows an event.
+tenant alone, for the daily job and the pass that follows an event. `InActorSnapshot` is the
+read-only form of `InActorTx` for a page of figures that must agree: every query in it reads the
+same instant.
 
 Both settings last for the transaction only, so a pooled connection cannot carry one tenant's
 context into the next request. When they are unset they read as NULL, which matches no row: a

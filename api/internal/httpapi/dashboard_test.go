@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -23,7 +24,10 @@ type dashboard struct {
 		Running  atRiskClass `json:"running"`
 		Spare    atRiskClass `json:"spare"`
 	} `json:"valueAtRisk"`
-	Estate     estateRow `json:"estate"`
+	Estate struct {
+		estateRow
+		JudgedAt string `json:"judgedAt"`
+	} `json:"estate"`
 	Exceptions struct {
 		JudgedAt   string           `json:"judgedAt"`
 		Open       int64            `json:"open"`
@@ -53,11 +57,13 @@ type dashboard struct {
 	OverdueTasks              int64 `json:"overdueTasks"`
 	PendingCompositionReports int64 `json:"pendingCompositionReports"`
 	InflationCompliance       struct {
+		JudgedAt    string  `json:"judgedAt"`
 		WindowDays  *int    `json:"windowDays"`
 		Unavailable *string `json:"unavailable"`
 		Bands       []any   `json:"bands"`
 	} `json:"inflationCompliance"`
 	TreadDistribution []bandRow `json:"treadDistribution"`
+	TreadJudgedAt     string    `json:"treadJudgedAt"`
 	RemovalForecast   struct {
 		HorizonDays *int    `json:"horizonDays"`
 		From        string  `json:"from"`
@@ -65,6 +71,8 @@ type dashboard struct {
 		DueCount    *int64  `json:"dueCount"`
 	} `json:"removalForecast"`
 	IrregularWear struct {
+		JudgedAt     string   `json:"judgedAt"`
+		RuleCode     string   `json:"ruleCode"`
 		SpreadWarnMm *float64 `json:"spreadWarnMm"`
 		Running      int64    `json:"running"`
 		Spare        int64    `json:"spare"`
@@ -171,6 +179,21 @@ func TestDashboardRelaysEveryPinnedFigure(t *testing.T) {
 	require.Equal(t, int64(19), d.Exceptions.Open)
 }
 
+func TestDashboardSaysWhenEachPanelWasJudged(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "dashboard-judged")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+
+	d := readDashboard(t, h, "/api/dashboard", f.Tenant.String(), controller.String())
+	require.Equal(t, "TODAY", d.Estate.JudgedAt)
+	require.Equal(t, "TODAY", d.TreadJudgedAt)
+	require.Equal(t, "PERIOD", d.InflationCompliance.JudgedAt)
+	require.Equal(t, "LATEST_READING", d.IrregularWear.JudgedAt)
+	require.Equal(t, "FR-EXC-035", d.IrregularWear.RuleCode)
+}
+
 func TestDashboardDepotActorsSeeTheirDepotsAndNoMoneyWithoutViewValuation(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -268,4 +291,44 @@ func TestDashboardCountsReportedDifferences(t *testing.T) {
 	rec := post(t, h, "/api/tyre-differences/"+warning.String()+"/dismiss", tn, ctl, `{"note":"checked"}`)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	require.Equal(t, int64(1), readDashboard(t, h, "/api/dashboard", tn, ctl).PendingCompositionReports)
+}
+
+func TestDashboardReadsEveryTileAtOneInstant(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "dashboard-instant")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	read := func() dashboard {
+		return readDashboard(t, h, "/api/dashboard", f.Tenant.String(), controller.String())
+	}
+
+	between, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = between.Rollback(context.Background()) })
+	_, err = between.Exec(ctx, `LOCK TABLE app.inspection_task IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	_, err = between.Exec(ctx,
+		`INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, state, created_at)
+		 VALUES ($1, $2, now() - interval '1 day', 'OPEN', now() - interval '2 days')`, f.Tenant, f.VehicleA)
+	require.NoError(t, err)
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- get(t, h, "/api/dashboard", f.Tenant.String(), controller.String()) }()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := between.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))
+			                   AND l.relation = 'app.inspection_task'::regclass)`).Scan(&waiting)
+		return err == nil && waiting
+	}, 10*time.Second, 20*time.Millisecond, "the dashboard never reached the task tile")
+	require.NoError(t, between.Commit(ctx))
+
+	rec := <-done
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var d dashboard
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &d))
+	require.Equal(t, int64(2), d.Units.Total)
+	require.Equal(t, int64(0), d.OverdueTasks, "a tile showed a write that landed after the first tile was read")
+	require.Equal(t, int64(1), read().OverdueTasks, "the control: the next dashboard shows the write")
 }

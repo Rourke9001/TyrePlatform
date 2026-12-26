@@ -275,6 +275,7 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       },
     },
     estate: {
+      judgedAt: "TODAY",
       level: "TENANT",
       keyName: null,
       locationClass: "ALL",
@@ -355,6 +356,7 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
     overdueTasks: 0,
     pendingCompositionReports: 0,
     inflationCompliance: {
+      judgedAt: "PERIOD",
       from: "2026-08-24",
       to: "2026-09-23",
       windowDays: 30,
@@ -481,7 +483,14 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       judgedAt: "TODAY",
       dueCount: 10,
     },
-    irregularWear: { judgedAt: "LATEST_READING", spreadWarnMm: 4, running: 5, spare: 1 },
+    treadJudgedAt: "TODAY",
+    irregularWear: {
+      judgedAt: "LATEST_READING",
+      ruleCode: "FR-EXC-035",
+      spreadWarnMm: 4,
+      running: 5,
+      spare: 1,
+    },
     ...overrides,
   };
 }

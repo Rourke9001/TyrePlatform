@@ -9,9 +9,11 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -603,6 +605,64 @@ func TestARolledBackRequestNeitherRecordsNorRemembersItsSession(t *testing.T) {
 	require.Zero(t, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
 
 	require.NoError(t, s.InActorTx(ctx, key, noop))
+	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
+}
+
+func TestInActorSnapshotReadsOneInstantAndCannotWrite(t *testing.T) {
+	ctx := context.Background()
+	s, admin, a, _ := openFixtures(t, ctx)
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleController, true)
+	key := store.ActorKey{TenantID: a.id, UserID: userID}
+	rename := `UPDATE app.vehicle SET fleet_number = $2 WHERE tenant_id = $1`
+
+	err := s.InActorSnapshot(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
+		before, err := listFleetNumbers(ctx, tx)
+		require.NoError(t, err)
+		require.Equal(t, []string{a.fleetNumber}, before)
+		_, err = admin.Exec(ctx, rename, a.id, "renamed-"+a.fleetNumber)
+		require.NoError(t, err)
+		after, err := listFleetNumbers(ctx, tx)
+		require.NoError(t, err)
+		require.Equal(t, before, after, "a write committed during the snapshot showed in it")
+		_, err = tx.Exec(ctx, rename, a.id, "written-in-the-snapshot")
+		return err
+	})
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "25006", pgErr.Code)
+}
+
+func TestInActorSnapshotRecordsASessionStartOnce(t *testing.T) {
+	ctx := context.Background()
+	s, admin, a, _ := openFixtures(t, ctx)
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
+	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+
+	require.NoError(t, s.InActorSnapshot(ctx, key, noop))
+	require.NoError(t, s.InActorSnapshot(ctx, key, noop))
+	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
+}
+
+func TestInActorSnapshotSurvivesAnotherRequestRecordingTheSameSession(t *testing.T) {
+	ctx := context.Background()
+	s, admin, a, _ := openFixtures(t, ctx)
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
+	key := store.ActorKey{TenantID: a.id, Subject: linkSubject(t, ctx, admin, userID), SessionID: "sid:" + uuid.NewString()}
+
+	snapshot := make(chan error, 1)
+	require.NoError(t, s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
+		var pid int
+		require.NoError(t, tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid))
+		go func() { snapshot <- s.InActorSnapshot(ctx, key, noop) }()
+		require.Eventually(t, func() bool {
+			var waiting bool
+			err := admin.QueryRow(ctx,
+				`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid)))`, pid).Scan(&waiting)
+			return err == nil && waiting
+		}, 10*time.Second, 20*time.Millisecond, "the snapshot never waited for the first request's session start")
+		return nil
+	}))
+	require.NoError(t, <-snapshot)
 	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
 }
 

@@ -31,10 +31,6 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		if len(reason) > maxTextLen {
-			refuseInvalid(w, r, invalid("reason", "is too long"))
-			return
-		}
 		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := requireCapability(a, auth.VoidInspection); err != nil {

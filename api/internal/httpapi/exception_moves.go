@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -57,10 +56,6 @@ func closeException(s *store.Store) http.HandlerFunc {
 		}
 		note, err := requiredText("note", raw)
 		if refuseInvalid(w, r, err) {
-			return "", nil, false
-		}
-		if utf8.RuneCountInString(note) > maxTextLen {
-			refuseInvalid(w, r, invalid("note", "is too long"))
 			return "", nil, false
 		}
 		return `SELECT app.close_exception($1, $2)`, []any{note}, true

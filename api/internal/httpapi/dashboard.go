@@ -18,16 +18,27 @@ type dashboardBody struct {
 	MoneyVisible              bool                     `json:"moneyVisible"`
 	Scope                     scopeJSON                `json:"scope"`
 	ValueAtRisk               valueAtRiskJSON          `json:"valueAtRisk"`
-	Estate                    estateRowJSON            `json:"estate"`
+	Estate                    estateSummaryJSON        `json:"estate"`
 	Exceptions                exceptionSummaryJSON     `json:"exceptions"`
 	BelowThreshold            belowThresholdJSON       `json:"belowThreshold"`
 	Units                     unitStatusSummaryJSON    `json:"units"`
 	OverdueTasks              int64                    `json:"overdueTasks"`
 	PendingCompositionReports int64                    `json:"pendingCompositionReports"`
-	InflationCompliance       inflationComplianceJSON  `json:"inflationCompliance"`
+	InflationCompliance       inflationSummaryJSON     `json:"inflationCompliance"`
 	TreadDistribution         []treadBandJSON          `json:"treadDistribution"`
+	TreadJudgedAt             string                   `json:"treadJudgedAt"`
 	RemovalForecast           forecastSummaryJSON      `json:"removalForecast"`
 	IrregularWear             irregularWearSummaryJSON `json:"irregularWear"`
+}
+
+type estateSummaryJSON struct {
+	estateRowJSON
+	JudgedAt string `json:"judgedAt"`
+}
+
+type inflationSummaryJSON struct {
+	inflationComplianceJSON
+	JudgedAt string `json:"judgedAt"`
 }
 
 type exceptionSummaryJSON struct {
@@ -72,6 +83,7 @@ type forecastSummaryJSON struct {
 
 type irregularWearSummaryJSON struct {
 	JudgedAt     string   `json:"judgedAt"`
+	RuleCode     string   `json:"ruleCode"`
 	SpreadWarnMm *float64 `json:"spreadWarnMm"`
 	Running      int64    `json:"running"`
 	Spare        int64    `json:"spare"`
@@ -99,7 +111,7 @@ func dashboard(s *store.Store) http.HandlerFunc {
 			return
 		}
 		var body dashboardBody
-		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
+		ok := withActorSnapshot(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
@@ -128,9 +140,10 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 	if err != nil {
 		return err
 	}
+	out.Estate.JudgedAt = "TODAY"
 	for _, row := range estate {
 		if row.LocationClass == "ALL" {
-			out.Estate = row
+			out.Estate.estateRowJSON = row
 			break
 		}
 	}
@@ -178,10 +191,12 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 		return fmt.Errorf("counting pending reported differences: %w", err)
 	}
 
-	if out.InflationCompliance, err = loadInflationCompliance(ctx, tx, a, depot, from, to); err != nil {
+	out.InflationCompliance.JudgedAt = "PERIOD"
+	if out.InflationCompliance.inflationComplianceJSON, err = loadInflationCompliance(ctx, tx, a, depot, from, to); err != nil {
 		return err
 	}
 
+	out.TreadJudgedAt = "TODAY"
 	if out.TreadDistribution, err = loadTreadDistribution(ctx, tx, a, depot, "TENANT", defaultPositionClass); err != nil {
 		return err
 	}
@@ -202,6 +217,7 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 	}
 
 	out.IrregularWear.JudgedAt = "LATEST_READING"
+	out.IrregularWear.RuleCode = "FR-EXC-035"
 	if err := tx.QueryRow(ctx,
 		`SELECT (app.config_for($1, 'width_spread_warn_mm', now()) #>> '{}')::float8`, a.TenantID).Scan(&out.IrregularWear.SpreadWarnMm); err != nil {
 		return fmt.Errorf("resolving width_spread_warn_mm: %w", err)

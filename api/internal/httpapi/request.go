@@ -29,15 +29,7 @@ func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, boo
 }
 
 func writeJSON(ctx context.Context, w http.ResponseWriter, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	b, err := json.Marshal(body)
-	if err != nil {
-		slog.ErrorContext(ctx, "encoding response", "err", err)
-		return
-	}
-	if _, err := w.Write(append(b, '\n')); err != nil {
-		slog.WarnContext(ctx, "writing response", "err", err)
-	}
+	writeStatus(ctx, w, http.StatusOK, body)
 }
 
 type errorBody struct {
@@ -50,9 +42,17 @@ func writeError(ctx context.Context, w http.ResponseWriter, status int, code, me
 }
 
 func writeStatus(ctx context.Context, w http.ResponseWriter, status int, body any) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		slog.ErrorContext(ctx, "encoding response", "err", err)
+		writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	writeJSON(ctx, w, body)
+	if _, err := w.Write(append(b, '\n')); err != nil {
+		slog.WarnContext(ctx, "writing response", "err", err)
+	}
 }
 
 const maxWriteBytes = 16 << 10
@@ -139,6 +139,10 @@ func refuseInvalid(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
+func tooLong(s string) bool {
+	return utf8.RuneCountInString(s) > maxTextLen
+}
+
 func text(field string, in *string) (*string, error) {
 	if in == nil {
 		return nil, nil
@@ -147,7 +151,7 @@ func text(field string, in *string) (*string, error) {
 	if trimmed == "" {
 		return nil, nil
 	}
-	if utf8.RuneCountInString(trimmed) > maxTextLen {
+	if tooLong(trimmed) {
 		return nil, invalid(field, "is too long")
 	}
 	return &trimmed, nil
@@ -191,6 +195,9 @@ func requiredText(field, raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", invalid(field, "is required")
+	}
+	if tooLong(trimmed) {
+		return "", invalid(field, "is too long")
 	}
 	return trimmed, nil
 }
@@ -271,7 +278,7 @@ func cleanTags(in []string) ([]string, error) {
 		if name == "" {
 			return nil, invalid("tags", "may not contain a blank name")
 		}
-		if len(name) > maxTextLen {
+		if tooLong(name) {
 			return nil, invalid("tags", "contains a name that is too long")
 		}
 		if seen[name] {

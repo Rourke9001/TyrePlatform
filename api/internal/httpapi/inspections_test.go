@@ -137,7 +137,7 @@ func TestVoidInspection(t *testing.T) {
 
 	t.Run("reason at exactly maxTextLen reaches the gate and lands", func(t *testing.T) {
 		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
-		atCap := strings.Repeat("x", 200)
+		atCap := strings.Repeat("é", 200)
 		rec := post(t, h, voidPath(inspID.String()), tenantID.String(), controller.String(),
 			fmt.Sprintf(`{"reason":%q}`, atCap))
 		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())

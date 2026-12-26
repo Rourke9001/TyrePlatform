@@ -106,10 +106,6 @@ func logRetreadReturn(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		if len(reportReference) > maxTextLen {
-			refuseInvalid(w, r, invalid("reportReference", "is too long"))
-			return
-		}
 		rawReturnedOn, err := requiredText("returnedOn", body.ReturnedOn)
 		if refuseInvalid(w, r, err) {
 			return

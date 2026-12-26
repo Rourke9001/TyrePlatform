@@ -182,19 +182,21 @@ describe("the void dialog", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it("sends a reason the form allows and shows the server's refusal of its length", async () => {
+  it("sends the whole of the longest accented reason the form allows, and shows a refusal", async () => {
     vi.mocked(fetch).mockImplementation(() =>
-      Promise.resolve(respond(422, { code: "invalid_submission", message: "reason is too long" })),
+      Promise.resolve(
+        respond(422, { code: "TY019", message: "this inspection is already voided" }),
+      ),
     );
     const user = userEvent.setup();
     renderDialog();
 
-    const reason = "é".repeat(150);
+    const reason = "é".repeat(200);
     await user.click(screen.getByRole("textbox", { name: "Reason" }));
     await user.paste(reason);
     await user.click(screen.getByRole("button", { name: "Void inspection" }));
 
-    expect(await screen.findByText("reason is too long")).toBeInTheDocument();
+    expect(await screen.findByText("this inspection is already voided")).toBeInTheDocument();
     expect(sentBody(0)).toEqual({ reason });
   });
 

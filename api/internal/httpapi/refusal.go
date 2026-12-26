@@ -189,14 +189,24 @@ func isDataException(code string) bool {
 	return strings.HasPrefix(code, "22")
 }
 
+type actorTx func(context.Context, store.ActorKey, func(pgx.Tx, auth.Actor) error) error
+
 func withActor(w http.ResponseWriter, r *http.Request, s *store.Store, fn func(pgx.Tx, auth.Actor) error) bool {
+	return runAsActor(w, r, s.InActorTx, fn)
+}
+
+func withActorSnapshot(w http.ResponseWriter, r *http.Request, s *store.Store, fn func(pgx.Tx, auth.Actor) error) bool {
+	return runAsActor(w, r, s.InActorSnapshot, fn)
+}
+
+func runAsActor(w http.ResponseWriter, r *http.Request, run actorTx, fn func(pgx.Tx, auth.Actor) error) bool {
 	ctx := r.Context()
 	id, ok := identityFrom(ctx)
 	if !ok {
 		writeError(ctx, w, http.StatusUnauthorized, codeUnauthorized, msgUnauthorized)
 		return false
 	}
-	err := s.InActorTx(ctx, store.ActorKey(id), fn)
+	err := run(ctx, store.ActorKey(id), fn)
 	if err == nil {
 		return true
 	}
@@ -234,7 +244,7 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, id Identity, 
 		}
 		if errors.As(err, &pgErr) && pgErr.Code == "40P01" {
 			slog.WarnContext(ctx, "refusing a deadlock as a concurrent change",
-				append(actorAttrs(ctx, id), "sqlstate", pgErr.Code, "err", err)...)
+				append(actorAttrs(ctx, id), "sqlstate", pgErr.Code, "err", err, "detail", pgErr.Detail)...)
 		}
 		writeError(ctx, w, pgRef.status, pgRef.code, pgRef.message)
 	default:
