@@ -121,6 +121,15 @@ db-test: ## Run the verification suite as a NON-SUPERUSER (the only valid way)
 db-test-privileged: ## Negative controls that need a superuser to STAGE (db/tests/005_privileged.sql)
 	set -o pipefail; cat db/tests/helpers.sql db/tests/005_privileged.sql | $(PSQL_SUPER) -v ON_ERROR_STOP=1
 
+.PHONY: db-routines-check
+db-routines-check: ## Compare db/routines with the migrated database, and test that comparison
+	PSQL="$(PSQL_SUPER)" node scripts/routines.test.mjs
+	PSQL="$(PSQL_SUPER)" node scripts/routines.mjs check
+
+.PHONY: db-migration
+db-migration: ## Write what changed in db/routines into a new migration: make db-migration N=short_name [F="routine ..."]
+	@set -f; PSQL="$(PSQL_SUPER)" node scripts/routines.mjs migration "$$N" $$F
+
 ifeq ($(CLOUD_SWITCH),)
 PROVISION_PSQL = docker exec -i $(PG_CONTAINER) psql -U postgres
 PROVISION_MIGRATE = docker compose run --rm $(CHECK_LABEL) migrate -path=/migrations
@@ -441,7 +450,7 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and 
 	$(MAKE) web-bundle
 
 .PHONY: test
-test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production ## Run the product's tests: database, Go and web
+test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db-provision-test api-test web-test web-production ## Run the product's tests: database, Go and web
 
 # The longest come first, so that none is left to run alone at the end. Windows
 # starts programs no faster past six at a time.

@@ -137,6 +137,17 @@ for job in $slow; do
   fi
 done
 
+calls() {
+  if tr -d '\r' <"$ci" | awk -v j="  $1:" '$0 == j {on=1; next} on && /^  [a-z0-9_-]+:$/{on=0} on' | grep -qxE -- " +(run: )?$2"; then
+    echo "ok: ci.yml's $1 job runs $2"
+  else
+    echo "FAIL: ci.yml's $1 job does not run $2"
+    fails=$((fails + 1))
+  fi
+}
+calls database 'node scripts/routines.test.mjs'
+calls database 'node scripts/routines.mjs check'
+
 if [ "$fails" -gt 0 ]; then
   echo "$fails case(s) failed"
   exit 1

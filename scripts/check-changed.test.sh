@@ -68,7 +68,7 @@ repo="$work/repo"
 git init -q -b develop "$repo"
 cd "$repo" || exit 1
 mkdir -p docs db api web .claude scripts infra .github
-for f in docs/a.md README.md db/a.sql api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
+for f in docs/a.md README.md db/a.sql api/a.go api/go.mod web/a.ts web/CLAUDE.md .claude/a.md scripts/a.sh scripts/provision-tenant.test.sh scripts/routines.mjs scripts/write-web-config.mjs scripts/read-env.mjs infra/a.bicep .github/a.yml Makefile docker-compose.yml; do
   echo one >"$f"
 done
 git add -A && git commit -q -m base
@@ -100,6 +100,7 @@ check() {
 lint=lint
 db="db-test
 db-test-privileged
+db-routines-check
 db-provision-test"
 everything="lint
 web-production
@@ -137,11 +138,13 @@ db-reset
 api-test
 tools-test"
 
-echo two >>scripts/provision-tenant.test.sh
-check "the provisioning suite runs the database suites" 0 "$lint
+for f in scripts/provision-tenant.test.sh scripts/routines.mjs; do
+  echo two >>"$f"
+  check "$f runs the database suites" 0 "$lint
 db-reset
 $db
 tools-test"
+done
 
 for f in scripts/write-web-config.mjs scripts/read-env.mjs; do
   echo two >>"$f"
@@ -214,6 +217,7 @@ tools-test" all
 reports "a failing db-reset is named, and each database test did not run" "FAILED: db-reset
 DID NOT RUN: db-test
 DID NOT RUN: db-test-privileged
+DID NOT RUN: db-routines-check
 DID NOT RUN: db-provision-test
 DID NOT RUN: api-test"
 for t in web-production db-test-privileged api-test web-test tools-test; do
@@ -221,6 +225,7 @@ for t in web-production db-test-privileged api-test web-test tools-test; do
   [ "$?" -eq 1 ] || fail "a failing $t left the run's exit code at 0"
   case $t in
     db-test-privileged) reports "a failing $t is named" "FAILED: $t
+DID NOT RUN: db-routines-check
 DID NOT RUN: db-provision-test
 DID NOT RUN: api-test" ;;
     tools-test) reports "a failing $t is named, with the suites that failed in it" "FAILED: $t, in hooks-test ci-changes-test" ;;
@@ -247,7 +252,7 @@ STUB_CPUS=8 STUB_MEET="lint db-reset web-test tools-test" bash "$script" all >"$
   || fail "8 processors: $(cat "$work/out")"
 if grep -q 'never met' "$work/out"; then fail "8 processors run the four groups at the same time"; else
   echo "ok: 8 processors run the four groups at the same time"; fi
-follows "the database targets keep their order beside other groups" db-reset db-test db-test-privileged db-provision-test api-test
+follows "the database targets keep their order beside other groups" db-reset db-test db-test-privileged db-routines-check db-provision-test api-test
 follows "web/dist has one writer at a time" lint web-production
 whole=ok
 for t in $everything; do

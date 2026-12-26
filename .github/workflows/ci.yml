@@ -103,6 +103,13 @@ jobs:
         run: |
           psql "postgres://postgres:postgres@localhost:5433/tyre" -v ON_ERROR_STOP=1 -f db/tests/helpers.sql -f db/tests/005_privileged.sql
 
+      - name: Routine files match the migrated database
+        env:
+          PSQL: psql postgres://postgres:postgres@localhost:5433/tyre
+        run: |
+          node scripts/routines.test.mjs
+          node scripts/routines.mjs check
+
       - name: Tenant provisioning and the demonstration load (TYRE-374)
         env:
           PGPASSWORD: postgres

@@ -22,7 +22,7 @@ while IFS= read -r file; do
   file=${file%$'\r'}
   case $file in
     '') ;;
-    scripts/provision-tenant.test.sh) db=1 tools=1 ;;
+    scripts/provision-tenant.test.sh | scripts/routines*.mjs) db=1 tools=1 ;;
     scripts/write-web-config.mjs | scripts/read-env.mjs) web=1 tools=1 ;;
     .claude/* | .githooks/* | .github/* | infra/* | scripts/* | Makefile) tools=1 ;;
     docs/* | *.md) ;;
@@ -40,7 +40,7 @@ done <<<"$files"
 # lint and web-production both write web/dist, so they share a group.
 groups=("lint${web:+ web-production}")
 if [ -n "$db$api" ]; then
-  groups+=("${CHECK_CLOUD:+cloud-env-check }db-reset${db:+ db-test db-test-privileged db-provision-test}${api:+ api-test}")
+  groups+=("${CHECK_CLOUD:+cloud-env-check }db-reset${db:+ db-test db-test-privileged db-routines-check db-provision-test}${api:+ api-test}")
 fi
 if [ -n "$web" ]; then groups+=(web-test); fi
 if [ -n "$tools" ]; then groups+=(tools-test); fi
