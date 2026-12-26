@@ -124,15 +124,21 @@ p4=$(printf 'd%.0s' $(seq 40))
 floor=f5c1b9c5f2288d430d735b5d84e37a959673d823
 api_job="Deploy production / API to Container Apps"
 runs_path='repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100'
+rollbacks_path='repos/o/r/actions/workflows/deploy.yml/runs?branch=main&event=workflow_dispatch&per_page=100'
 jobs_path() { echo "repos/o/r/actions/runs/$1/jobs?filter=latest&per_page=100"; }
 job_json() {
-  printf '{"jobs":[{"name":"Deploy production / Web to Static Web Apps","conclusion":"%s"},{"name":"%s","conclusion":"%s"}]}' "${2:-skipped}" "$api_job" "$1"
+  printf '{"jobs":[{"name":"Deploy production / Web to Static Web Apps","conclusion":"%s"},{"name":"%s","conclusion":"%s","completed_at":"%s"}]}' "${2:-skipped}" "$api_job" "$1" "${3:-2026-12-01T10:00:00Z}"
+}
+rollback_answer() {
+  gh_answer "$rollbacks_path" "{\"workflow_runs\":[{\"id\":31,\"display_title\":\"$1\"}]}"
+  gh_answer "$(jobs_path 31)" "{\"jobs\":[{\"name\":\"API to Container Apps\",\"conclusion\":\"$2\",\"completed_at\":\"$3\"}]}"
 }
 
 old_shas_fixture() {
   rm -rf "$work/gh" "$work/gh-calls" "$work/bad-call"
   mkdir "$work/gh"
   gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":14,\"head_sha\":\"$p4\"},{\"id\":13,\"head_sha\":\"$p3\"},{\"id\":12,\"head_sha\":\"$p2\"},{\"id\":11,\"head_sha\":\"$p1\"}]}"
+  gh_answer "$rollbacks_path" '{"workflow_runs":[]}'
   gh_answer "$(jobs_path 14)" "$(job_json failure)"
   gh_answer "$(jobs_path 13)" "$(job_json skipped)"
   gh_answer "$(jobs_path 12)" "$(job_json success failure)"
@@ -174,17 +180,38 @@ run_case "old-shas: a failed compare is red" 1 "*" "::error::" bash "$script" ol
 old_shas_fixture
 gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":12,\"head_sha\":\"abc\"}]}"
 run_case "old-shas: a run sha that is not 40 hex is red" 1 "*" "::error::" bash "$script" old-shas o/r "$s1"
+past_both() { for sha in "$p1" "$p2"; do gh_answer "repos/o/r/compare/$floor...$sha" '{"status":"ahead"}'; done; }
+old_shas_fixture; past_both; rollback_answer "Roll back prod to $p1" success 2026-12-01T10:00:01Z
+run_case "old-shas: after a rollback production is the commit it went back to" 0 "$s1 staging"$'\n'"$p1 production" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; past_both; rollback_answer "Roll back prod to $p1" success 2026-12-01T09:59:59Z
+run_case "old-shas: a deploy after the rollback serves again" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; past_both; rollback_answer "Roll back prod to $p1" failure 2026-12-01T10:00:01Z
+run_case "old-shas: a rollback whose API job failed changed nothing" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
+for title in Deploy "Roll back staging to $p1" "Roll back prod to abc" "Roll back prod to $p1 now"; do
+  old_shas_fixture; past_both; rollback_answer "$title" success 2026-12-01T10:00:01Z
+  run_case "old-shas: a newer rollback titled '$title' is red" 1 "*" "is titled '$title'" bash "$script" old-shas o/r "$s1"
+done
+old_shas_fixture; past_both; rollback_answer Deploy success 2026-12-01T09:59:59Z
+run_case "old-shas: an older rollback's title is not needed" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
+old_shas_fixture; gh_drop "$rollbacks_path"
+run_case "old-shas: a failed read of the rollbacks is red" 1 "*" "cannot read the rollbacks" bash "$script" old-shas o/r "$s1"
 run_case "old-shas: a base that is not 40 hex is usage" 2 "*" "" bash "$script" old-shas o/r abc
 run_case "old-shas: a repo that is not owner/name is usage" 2 "*" "" bash "$script" old-shas 'o/r;x' "$s1"
 
 static_ok=1
 grep -qF "$api_job" "$script" || static_ok=0
+grep -qF '"API to Container Apps"' "$script" || static_ok=0
 [ "$(tr -d '\r' <"$here/../.github/workflows/ci.yml" | grep -c '^    name: Deploy production$')" -eq 1 ] || static_ok=0
 [ "$(tr -d '\r' <"$here/../.github/workflows/deploy.yml" | grep -c '^    name: API to Container Apps$')" -eq 1 ] || static_ok=0
 if [ "$static_ok" -eq 1 ]; then
   echo "ok: old-shas: the job name it reads is the workflows' own"
 else
   echo "FAIL: old-shas: the job name it reads is the workflows' own"; fails=$((fails + 1))
+fi
+if grep -qxF "run-name: Roll back ${{ inputs.target }} to ${{ inputs.image_sha }}" <(tr -d '\r' <"$here/../.github/workflows/deploy.yml"); then
+  echo "ok: old-shas: the title it reads is the one that a rollback run gets"
+else
+  echo "FAIL: old-shas: the title it reads is the one that a rollback run gets"; fails=$((fails + 1))
 fi
 
 cat >"$work/bin/curl" <<'EOF'
@@ -243,6 +270,8 @@ readyz_reset; readyz code 200; readyz body "$(ready_body 80 false 80 "$p1")"
 run_case "ready: another sha" 1 "*" "did not answer ready" bash "$script" ready "$rdy" "$s1" 1
 readyz_reset; readyz code 200; readyz body "{\"status\":\"ready\",\"sha\":\"$s1\"}"
 run_case "ready: no schema fields" 1 "*" "did not answer ready" bash "$script" ready "$rdy" "$s1" 1
+readyz_reset; readyz code 200; readyz body "serving $(ready_body 80 false 80)"
+run_case "ready: a body that is not JSON" 1 "*" "sha=none" bash "$script" ready "$rdy" "$s1" 1
 readyz_reset; readyz 1.code 503; readyz 1.body '{"status":"unready"}'; readyz code 200; readyz body "$(ready_body 80 false 80)"
 run_case "ready: unready, then ready" 0 "*" "" bash "$script" ready "$rdy" "$s1" 5
 readyz_reset; readyz 1.code 000; readyz 1.exit 7; readyz code 200; readyz body "$(ready_body 80 false 80)"

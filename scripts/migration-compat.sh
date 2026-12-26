@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/readyz.sh"
 
 usage() {
   echo "usage: $0 added BASE_SHA HEAD_SHA | old-shas REPO BASE_SHA | ready BASE_URL SHA SECONDS | failures GO_JSON_FILE | escape BODY_FILE NUMBER... | check" >&2
@@ -14,6 +16,7 @@ fail() {
 FLOOR=f5c1b9c5f2288d430d735b5d84e37a959673d823
 
 PROD_API_JOB="Deploy production / API to Container Apps"
+ROLLBACK_API_JOB="API to Container Apps"
 
 cmd_added() {
   [ "$#" -eq 2 ] || usage
@@ -37,6 +40,22 @@ past_floor() {
   [ "$status" = ahead ] || [ "$status" = identical ]
 }
 
+# Prints when the API job of the newest run that passed it ended, then that run's
+# line in the list.
+last_api_deploy() {
+  local repo=$1 runs=$2 job=$3 id rest ended
+  while read -r id rest; do
+    [ -n "$id" ] || continue
+    ended=$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" \
+      --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .completed_at" | tr -d '\r') \
+      || fail "cannot read the jobs of run $id, so production's image is unknown"
+    if [ -n "$ended" ]; then
+      echo "$ended $id $rest"
+      return
+    fi
+  done <<<"$runs"
+}
+
 cmd_old_shas() {
   [ "$#" -eq 2 ] || usage
   local repo=$1 base=$2
@@ -45,27 +64,30 @@ cmd_old_shas() {
 
   # A merge migrates staging while the base commit's image still serves, so the
   # base commit is staging's old image.
-  local runs id sha jobs prod=""
+  local runs rollbacks deployed rolled_back id title prod=""
   runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
     --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' | tr -d '\r') \
     || fail "cannot read the main runs of ci.yml, so production's image is unknown"
-  while read -r id sha; do
-    [ -n "$id" ] || continue
-    jobs=$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" \
-      --jq ".jobs[] | select(.name == \"$PROD_API_JOB\") | .conclusion" | tr -d '\r') \
-      || fail "cannot read the jobs of main run $id, so production's image is unknown"
-    if [[ $'\n'"$jobs"$'\n' == *$'\nsuccess\n'* ]]; then
-      [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "main run $id reports head sha '$sha', which is not a full commit SHA"
-      prod=$sha
-      break
-    fi
-  done <<<"$runs"
+  rollbacks=$(gh api "repos/$repo/actions/workflows/deploy.yml/runs?branch=main&event=workflow_dispatch&per_page=100" \
+    --jq '.workflow_runs[] | "\(.id) \(.display_title)"' | tr -d '\r') \
+    || fail "cannot read the rollbacks from main, so production's image is unknown"
+  deployed=$(last_api_deploy "$repo" "$runs" "$PROD_API_JOB") || exit 1
+  rolled_back=$(last_api_deploy "$repo" "$rollbacks" "$ROLLBACK_API_JOB") || exit 1
+  if [[ "$rolled_back" > "$deployed" ]]; then
+    read -r _ id title <<<"$rolled_back"
+    [[ "$title" =~ ^Roll\ back\ prod\ to\ ([0-9a-f]{40})$ ]] \
+      || fail "rollback run $id is titled '$title', which names no commit, so production's image is unknown"
+    prod=${BASH_REMATCH[1]}
+  elif [ -n "$deployed" ]; then
+    read -r _ id prod <<<"$deployed"
+    [[ "$prod" =~ ^[0-9a-f]{40}$ ]] || fail "main run $id reports head sha '$prod', which is not a full commit SHA"
+  fi
 
   local checked=""
   if [ -n "$prod" ]; then
     past_floor "$repo" "$prod" && checked=$prod
   elif past_floor "$repo" main; then
-    fail "main is past TYRE-434 but no main run deployed the API to production, so production's image is unknown"
+    fail "main is past TYRE-434 but no run deployed the API to production, so production's image is unknown"
   fi
   if [ -z "$checked" ]; then
     echo "::notice::production predates TYRE-434, so only the base commit's image is checked" >&2
@@ -80,17 +102,14 @@ cmd_old_shas() {
 
 wait_ready() {
   local url=$1 want=$2 timeout=$3 poll=${MC_POLL_SECONDS:-2} body deadline
-  local code="" got_sha="" sv="" sd="" sh=""
+  local code=""
   body=$(mktemp)
   deadline=$((SECONDS + timeout))
-  field() { tr -d '\r' <"$body" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\([0-9a-z]*\).*/\1/p"; }
   while :; do
     : >"$body"
     code=$(curl -s --max-time 5 -o "$body" -w '%{http_code}' "$url/readyz") || true
-    got_sha=$(tr -d '\r' <"$body" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-zA-Z]*\)".*/\1/p')
-    sv=$(field schemaVersion) sd=$(field schemaDirty) sh=$(field schemaHead)
-    if [ "$code" = 200 ] && [ "$got_sha" = "$want" ] && [ "$sd" = false ] \
-      && [[ "$sv" =~ ^[0-9]+$ ]] && [[ "$sh" =~ ^[0-9]+$ ]] && [ "$sv" -ge "$sh" ]; then
+    read_readyz "$body"
+    if [ "$code" = 200 ] && [ "$ready_sha" = "$want" ] && [ "$(schema_verdict rollback)" = yes ]; then
       rm -f "$body"
       return 0
     fi
@@ -98,7 +117,7 @@ wait_ready() {
     sleep "$poll"
   done
   rm -f "$body"
-  echo "::error::$want did not answer ready within ${timeout}s on this schema (/readyz status=${code:-none} sha=${got_sha:-none} schemaVersion=${sv:-none} schemaDirty=${sd:-none} schemaHead=${sh:-none})" >&2
+  echo "::error::$want did not answer ready within ${timeout}s on this schema (/readyz status=${code:-none} sha=${ready_sha:-none} schemaVersion=${schema_version:-none} schemaDirty=${schema_dirty:-none} schemaHead=${schema_head:-none})" >&2
   return 1
 }
 
@@ -269,16 +288,6 @@ run_pass() {
   echo "timing: $pass pass for $sha7 in $((SECONDS - started))s"
 }
 
-migration_head() {
-  local out
-  if out=$(bash "$here/migration-head.sh" "$1"); then
-    printf '%s\n' "$out"
-  else
-    printf '%s\n' "${out:-::error::migration-head.sh could not read $1}" >&2
-    return 1
-  fi
-}
-
 migrate_up() {
   docker run --rm --network host -v "$1:/migrations:ro" "$MIGRATE_IMAGE" \
     -path=/migrations -database "$DB_ADMIN/tyre?sslmode=disable" up
@@ -324,15 +333,13 @@ cmd_check() {
   [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ] && git rev-parse -q --verify HEAD^2 >/dev/null \
     || fail "the checkout is not a merge of $BASE_SHA, so the migrations on this PR's schema are unknown: the event's merge commit was not made on its own base sha. A new push to the branch starts a new event that clears it"
   WORK=$RUNNER_TEMP/migration-compat
-  local here
-  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   mkdir -p "$WORK/base" "$WORK/results"
   trap 'docker rm -f mc-api >/dev/null 2>&1 || true' EXIT
 
   local shas sha label old old_head base_head sha7 started pass res
   shas=$(cmd_old_shas "$REPO" "$BASE_SHA") || exit 1
   git archive "$BASE_SHA" db/migrations | tar -x -C "$WORK/base" || fail "cannot read the migrations of $BASE_SHA"
-  base_head=$(migration_head "$WORK/base/db/migrations") || exit 1
+  base_head=$(bash "$here/migration-head.sh" "$WORK/base/db/migrations") || exit 1
 
   local fails_found=() warns_found=() line
   while read -r sha label; do
@@ -342,7 +349,7 @@ cmd_check() {
     old=$WORK/old-$sha
     mkdir -p "$old"
     git archive "$sha" api db | tar -x -C "$old" || fail "cannot read $sha, so its image cannot be built"
-    old_head=$(migration_head "$old/db/migrations") || exit 1
+    old_head=$(bash "$here/migration-head.sh" "$old/db/migrations") || exit 1
     if [ "$old_head" -gt "$base_head" ]; then
       fail "$sha7 ($label) has migrations up to $old_head, above the base's $base_head: update the branch onto develop, since the merge ref lacks a migration the database already has"
     fi

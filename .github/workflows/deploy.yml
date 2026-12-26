@@ -1,4 +1,5 @@
 name: Deploy
+run-name: Roll back ${{ inputs.target }} to ${{ inputs.image_sha }}
 
 on:
   workflow_call:
