@@ -9619,7 +9619,7 @@ BEGIN
   SELECT pg_get_triggerdef(t.oid) INTO def FROM pg_trigger t
    WHERE t.tgrelid = 'app.threshold_policy'::regclass
      AND t.tgname = 'threshold_policy_written_once' AND t.tgenabled = 'O';
-  IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %threshold_policy_is_written_once()' THEN
+  IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %refuse_update()' THEN
     RAISE EXCEPTION 'FAIL 70a: the written-once trigger reads as [%]', COALESCE(def, 'absent');
   END IF;
   RAISE NOTICE 'PASS  70a an UPDATE is refused for privilege, and threshold_policy_written_once stands behind the grant';
@@ -11474,7 +11474,7 @@ BEGIN
                   WHERE tg.tgrelid = 'app.tenant_consent'::regclass
                     AND tg.tgname = 'tenant_consent_written_once'
                     AND tg.tgenabled = 'O'
-                    AND tg.tgfoid = 'app.tenant_consent_is_written_once()'::regprocedure) THEN
+                    AND tg.tgfoid = 'app.refuse_update()'::regprocedure) THEN
     RAISE EXCEPTION 'FAIL 75a: tenant_consent_written_once is missing, disabled or calls another function';
   END IF;
   RAISE NOTICE 'PASS  75a the writer records one row with no actor, refuses each bad input as TY027, and the app role cannot edit or delete it, and a raw row dated in the future is refused';
@@ -17322,7 +17322,7 @@ DO $$
 DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
         t2     constant uuid := '22222222-2222-2222-2222-222222222222';
         sz1    constant uuid := md5('sz1')::uuid;
-        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051, U268)';
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051)';
         ins    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, %L, 800, %L)';
         r record;
 BEGIN
@@ -17397,7 +17397,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['configuration', 'target_pressure'] LOOP
     SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
      WHERE g.tgrelid = ('app.' || t)::regclass AND g.tgname = t || '_written_once' AND g.tgenabled = 'O';
-    IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %' || t || '_is_written_once()' THEN
+    IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %refuse_update()' THEN
       RAISE EXCEPTION 'FAIL 85g: %_written_once read %, not an enabled BEFORE UPDATE row trigger', t, COALESCE(def, 'absent');
     END IF;
     SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
@@ -17407,8 +17407,7 @@ BEGIN
     END IF;
   END LOOP;
   SELECT string_agg(f, ', ') INTO bad
-    FROM unnest(ARRAY['configuration_is_written_once', 'target_pressure_is_written_once',
-                      'configuration_is_not_backdated', 'target_pressure_is_not_backdated']) f
+    FROM unnest(ARRAY['refuse_update', 'configuration_is_not_backdated', 'target_pressure_is_not_backdated']) f
    WHERE NOT EXISTS (SELECT 1 FROM pg_proc p
                       WHERE p.pronamespace = 'app'::regnamespace AND p.proname = f
                         AND NOT p.prosecdef
@@ -17465,11 +17464,11 @@ BEGIN
   END IF;
   SELECT pg_get_triggerdef(g.oid) INTO def FROM pg_trigger g
    WHERE g.tgrelid = 'app.photo'::regclass AND g.tgname = 'photo_written_once' AND g.tgenabled = 'O';
-  IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %photo_is_written_once()' THEN
+  IF def IS NULL OR def NOT LIKE '%BEFORE UPDATE ON % FOR EACH ROW EXECUTE FUNCTION %refuse_update()' THEN
     RAISE EXCEPTION 'FAIL 86a: photo_written_once read %, not an enabled BEFORE UPDATE row trigger', COALESCE(def, 'absent');
   END IF;
   SELECT string_agg(f, ', ') INTO bad
-    FROM unnest(ARRAY['photo_is_held_to_its_reading', 'photo_is_written_once', 'record_photo', 'photo_settings']) f
+    FROM unnest(ARRAY['photo_is_held_to_its_reading', 'refuse_update', 'record_photo', 'photo_settings']) f
    WHERE NOT EXISTS (SELECT 1 FROM pg_proc p
                       WHERE p.pronamespace = 'app'::regnamespace AND p.proname = f
                         AND NOT p.prosecdef

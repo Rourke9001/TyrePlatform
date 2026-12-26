@@ -7,7 +7,7 @@ BEGIN
   IF OLD.returned_at IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY036',
       MESSAGE = 'a returned retread job cannot be changed',
-      HINT    = 'a retread job is final once its return is logged (rule 3, U275)';
+      HINT    = 'a retread job is final once its return is logged (rule 3)';
   END IF;
   -- The whole row is compared, so a column added later is frozen by default.
   IF (to_jsonb(NEW) - 'returned_at' - 'casing_accepted' - 'report_reference' - 'retread_cost'
@@ -19,7 +19,7 @@ BEGIN
                     - 'updated_at' - 'updated_by') THEN
     RAISE EXCEPTION USING ERRCODE = 'TY036',
       MESSAGE = 'an open retread job''s dispatch cannot be changed',
-      HINT    = 'an open job changes only in its return''s columns (rule 3, U276)';
+      HINT    = 'an open job changes only in its return''s columns (rule 3)';
   END IF;
   IF NEW.returned_at IS NOT NULL AND (
        NOT EXISTS (

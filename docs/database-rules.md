@@ -6,6 +6,9 @@ one you change, then its functions, triggers and grants. A change to one updates
 
 The app writes these tables through their functions. Never add another way in (ADR-0024).
 
+`app.refuse_update()` refuses an edit of a `threshold_policy`, `configuration`, `target_pressure`,
+`tenant_consent` or `photo` row from every role, the owner's too.
+
 ## The capture
 
 `inspection.vehicle_id` is the unit the inspection was opened for. Each reading names its own

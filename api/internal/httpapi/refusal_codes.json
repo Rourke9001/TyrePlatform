@@ -337,14 +337,11 @@
   "TY023": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a threshold policy, configuration or target_pressure row edited, or dated before the transaction that writes it; the one earlier instant allowed is a first row at -infinity under its table's rule (FR-CFG-051)",
+    "meaning": "a threshold policy, configuration or target_pressure row dated before the transaction that writes it; the one earlier instant allowed is a first row at -infinity under its table's rule (FR-CFG-051)",
     "note": "no route writes app.threshold_policy, app.configuration or app.target_pressure",
     "raisedBy": [
-      "app.threshold_policy_is_written_once",
       "app.threshold_policy_is_not_backdated",
-      "app.configuration_is_written_once",
       "app.configuration_is_not_backdated",
-      "app.target_pressure_is_written_once",
       "app.target_pressure_is_not_backdated"
     ]
   },
@@ -384,12 +381,11 @@
   "TY027": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a consent record refused: by app.record_consent for no tenant bound or one that does not exist, a purpose outside SERVICE_DELIVERY and ANONYMISED_BENCHMARKING, no granted or withdrawn, a notice version missing or blank, no time given, a time after now, or a time not after the purpose's latest record; or by the written-once trigger for any UPDATE of a recorded row, from any role (FR-TEN-022, OR-LEG-005, TYRE-283); or by tenant_consent_not_future_dated for a row dated after now, from any role (TYRE-99)",
+    "meaning": "a consent record refused: by app.record_consent for no tenant bound or one that does not exist, a purpose outside SERVICE_DELIVERY and ANONYMISED_BENCHMARKING, no granted or withdrawn, a notice version missing or blank, no time given, a time after now, or a time not after the purpose's latest record (FR-TEN-022, OR-LEG-005, TYRE-283); or by tenant_consent_not_future_dated for a row dated after now, from any role (TYRE-99)",
     "note": "no route writes consent; make record-consent, provision_tenant.py and docs/runbooks/provision-a-tenant.md do",
     "raisedBy": [
       "app.record_consent",
-      "app.tenant_consent_is_not_future_dated",
-      "app.tenant_consent_is_written_once"
+      "app.tenant_consent_is_not_future_dated"
     ]
   },
   "TY028": {
@@ -444,9 +440,9 @@
   "TY035": {
     "source": "db",
     "httpStatus": null,
-    "meaning": "a photograph's record edited, from any role; it is written once (DR-011, TYRE-152)",
-    "note": "the app role holds no UPDATE on app.photo and no route edits one",
-    "raisedBy": ["app.photo_is_written_once"]
+    "meaning": "a threshold_policy, configuration, target_pressure, tenant_consent or photo row edited, from any role; each is written once (FR-CFG-051, FR-TEN-022, DR-011)",
+    "note": "the app role holds no UPDATE on these tables and no route edits a row of one",
+    "raisedBy": ["app.refuse_update"]
   },
   "TY036": {
     "source": "db",

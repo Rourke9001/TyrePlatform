@@ -276,11 +276,11 @@ BEGIN
   msg := NULL;
   BEGIN
     UPDATE app.threshold_policy SET max_retreads = max_retreads WHERE id = base;
-  EXCEPTION WHEN sqlstate 'TY023' THEN msg := SQLERRM;
+  EXCEPTION WHEN sqlstate 'TY035' THEN msg := SQLERRM;
   END;
-  IF msg IS DISTINCT FROM 'a threshold policy row is history and is never edited; a change is a new row with a later effective_from (FR-CFG-051)' THEN
+  IF msg IS DISTINCT FROM 'a threshold_policy row is never edited; a change is a new row' THEN
     RAISE EXCEPTION 'FAIL P7: a superuser UPDATE of a policy row was answered %',
-      COALESCE('TY023 "' || msg || '"', 'by an edit');
+      COALESCE('TY035 "' || msg || '"', 'by an edit');
   END IF;
   msg := NULL;
   BEGIN
@@ -727,11 +727,11 @@ BEGIN
   msg := NULL;
   BEGIN
     UPDATE app.tenant_consent SET granted = false WHERE id = cid;
-  EXCEPTION WHEN sqlstate 'TY027' THEN msg := SQLERRM;
+  EXCEPTION WHEN sqlstate 'TY035' THEN msg := SQLERRM;
   END;
-  IF msg IS DISTINCT FROM 'a consent record is written once; a change of consent is a new record' THEN
+  IF msg IS DISTINCT FROM 'a tenant_consent row is never edited; a change is a new row' THEN
     RAISE EXCEPTION 'FAIL P14: a superuser UPDATE of a consent row was answered %',
-      COALESCE('TY027 "' || msg || '"', 'by an edit');
+      COALESCE('TY035 "' || msg || '"', 'by an edit');
   END IF;
   SELECT c.granted || ':' || c.notice_version INTO got FROM app.tenant_consent c WHERE c.id = cid;
   IF got IS DISTINCT FROM 'true:P14 MSA v1' THEN
@@ -2325,8 +2325,8 @@ BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
         tp  constant uuid := md5('11111111-1111-1111-1111-111111111111tgtp-STEER')::uuid;
-        c_edit constant text := 'a configuration row is never edited; a change is a new row dated now or later (FR-CFG-051)';
-        p_edit constant text := 'a target_pressure row is never edited; a change is a new row dated now or later (FR-CFG-051)';
+        c_edit constant text := 'a configuration row is never edited; a change is a new row';
+        p_edit constant text := 'a target_pressure row is never edited; a change is a new row';
         c_past constant text := 'a configuration row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
         p_past constant text := 'a target_pressure row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
         got text;
@@ -2342,19 +2342,19 @@ BEGIN
   got := NULL;
   BEGIN
     UPDATE app.configuration SET value = value WHERE tenant_id = bac AND key = 'tread_bands';
-  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  EXCEPTION WHEN sqlstate 'TY035' THEN got := SQLERRM;
   END;
   IF got IS DISTINCT FROM c_edit THEN
-    RAISE EXCEPTION 'FAIL P34: a superuser configuration UPDATE read %, not TY023 %', COALESCE(got, 'accepted'), c_edit;
+    RAISE EXCEPTION 'FAIL P34: a superuser configuration UPDATE read %, not TY035 %', COALESCE(got, 'accepted'), c_edit;
   END IF;
 
   got := NULL;
   BEGIN
     UPDATE app.target_pressure SET target_kpa = target_kpa WHERE id = tp;
-  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  EXCEPTION WHEN sqlstate 'TY035' THEN got := SQLERRM;
   END;
   IF got IS DISTINCT FROM p_edit THEN
-    RAISE EXCEPTION 'FAIL P34: a superuser target_pressure UPDATE read %, not TY023 %', COALESCE(got, 'accepted'), p_edit;
+    RAISE EXCEPTION 'FAIL P34: a superuser target_pressure UPDATE read %, not TY035 %', COALESCE(got, 'accepted'), p_edit;
   END IF;
 
   INSERT INTO app.configuration (tenant_id, key, value, effective_from)
@@ -2364,10 +2364,10 @@ BEGIN
     INSERT INTO app.configuration (tenant_id, key, value, effective_from)
     VALUES (bac, 'p34_probe', '"two"', now() + interval '1 day')
     ON CONFLICT ON CONSTRAINT configuration_one_row_per_instant DO UPDATE SET value = EXCLUDED.value;
-  EXCEPTION WHEN sqlstate 'TY023' THEN got := SQLERRM;
+  EXCEPTION WHEN sqlstate 'TY035' THEN got := SQLERRM;
   END;
   IF got IS DISTINCT FROM c_edit THEN
-    RAISE EXCEPTION 'FAIL P34: a superuser upsert read %, not TY023 %', COALESCE(got, 'accepted'), c_edit;
+    RAISE EXCEPTION 'FAIL P34: a superuser upsert read %, not TY035 %', COALESCE(got, 'accepted'), c_edit;
   END IF;
 
   got := NULL;
@@ -2426,7 +2426,7 @@ DECLARE p36    constant uuid := md5('p36')::uuid;
         a      constant uuid := md5('p36-a')::uuid;
         b      constant uuid := md5('p36-b')::uuid;
         c      constant uuid := md5('p36-c')::uuid;
-        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051, U268)';
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051)';
         ins    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, %L, 800, %L)';
         got text; n int; r record;
 BEGIN
@@ -2489,7 +2489,7 @@ DO $$
 DECLARE x      constant uuid := md5('p37x')::uuid;
         y      constant uuid := md5('p37y')::uuid;
         c_base constant text := 'TY023 this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later (FR-CFG-051, SRS 5.1 errata E1)';
-        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051, U268)';
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051)';
         cfg    constant text := 'INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, %L)';
         tgt    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, NULL, %L, 800, %L)';
         got text;
@@ -2856,7 +2856,7 @@ DO $$
 DECLARE got text;
 BEGIN
   got := pg_temp.t76_try(format('UPDATE app.photo SET size_bytes = 2 WHERE client_uuid = %L', md5('p44-photo')::uuid));
-  IF left(got, 5) IS DISTINCT FROM 'TY035' THEN
+  IF got IS DISTINCT FROM 'TY035 a photo row is never edited; a change is a new row' THEN
     RAISE EXCEPTION 'FAIL P44: postgres''s UPDATE read %, not TY035', got;
   END IF;
   RAISE NOTICE 'PASS  P44 photo_written_once refuses postgres, which no grant binds';

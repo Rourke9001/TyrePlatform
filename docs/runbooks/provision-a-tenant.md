@@ -346,7 +346,7 @@ A change to a threshold, a configuration key or a pressure target after
 provisioning is a new row. It takes `DEFAULT now()` or a later date, in a
 transaction that writes it and nothing else and commits at once.
 It is never an `UPDATE`: a trigger refuses one from every role, this one
-included (`TY023`, 000054 and 000069). It is never dated `-infinity`,
+included (`TY035`). It is never dated `-infinity`,
 which is a key's first-row date: provisioning writes those, and so does a
 migration that ships a new key, as 000067 does for `removal_reason_labels`.
 It is never earlier than the transaction that writes it. A later pressure
