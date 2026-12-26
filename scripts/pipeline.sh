@@ -6,7 +6,9 @@ if [ "$#" -ne 1 ] || [[ ! "$1" =~ ^TYRE-[1-9][0-9]*(\ TYRE-[1-9][0-9]*)*$ ]]; th
   exit 2
 fi
 read -ra keys <<<"$1"
-if [ -n "$(printf '%s\n' "${keys[@]}" | sort | uniq -d)" ]; then
+repeated=$(printf '%s\n' "${keys[@]}" | sort | uniq -d | paste -sd' ' -)
+if [ -n "$repeated" ]; then
+  echo "A ticket key is given twice: $repeated" >&2
   echo "$usage" >&2
   exit 2
 fi

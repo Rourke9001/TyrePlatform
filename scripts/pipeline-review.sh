@@ -49,13 +49,15 @@ MSYS2_ARG_CONV_EXCL='/code-review' timeout -k 60 "$bound" \
   "/code-review high --max-findings default --include-pre-existing $from...$head" \
   >"$out" 2>"$err" </dev/null || rc=$?
 
+# jq ends its lines with CR LF on Windows.
+jq_text() { jq -r "$@" 2>/dev/null | tr -d '\r'; }
 one_object() { jq -se 'length == 1 and (.[0] | type) == "object"' "$out" >/dev/null 2>&1; }
 status_detail() {
   local v
-  v=$(jq -r '"type \(.type), subtype \(.subtype), is_error \(.is_error), result \(
+  v=$(jq_text '"type \(.type), subtype \(.subtype), is_error \(.is_error), result \(
     if (.result | type) == "string" and .result != "" then (.result | split("\n")[0]) else "none" end)"' \
-    "$out" 2>/dev/null) || v="unreadable"
-  echo "${v//$'\r'/}"
+    "$out") || v="unreadable"
+  echo "$v"
 }
 
 if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - start)) -ge "$bound" ]; then
@@ -74,26 +76,24 @@ if ! jq -e '.type == "result" and .subtype == "success" and .is_error == false' 
   fail status "$(status_detail)"
 fi
 if ! jq -e '.permission_denials == []' "$out" >/dev/null 2>&1; then
-  v=$(jq -r 'if (.permission_denials | type) == "array"
+  v=$(jq_text 'if (.permission_denials | type) == "array"
     then [.permission_denials[] | (.tool_name? // "unknown") | tostring] | join(", ")
-    else (.permission_denials | tojson) end' "$out" 2>/dev/null) || v="unreadable"
-  fail denials "${v//$'\r'/}"
+    else (.permission_denials | tojson) end' "$out") || v="unreadable"
+  fail denials "$v"
 fi
-keys=$(jq -r 'if (.modelUsage | type) == "object" then (.modelUsage | keys | join(" ")) else "" end' "$out" 2>/dev/null) || keys=""
-keys=${keys//$'\r'/}
+keys=$(jq_text 'if (.modelUsage | type) == "object" then (.modelUsage | keys | join(" ")) else "" end' "$out") || keys=""
 if ! jq -e '(.modelUsage | type) == "object"
   and (.modelUsage | keys | any(startswith("claude-opus")))
   and (.modelUsage | keys | all(startswith("claude-opus") or startswith("claude-haiku")))' "$out" >/dev/null 2>&1; then
   fail model "modelUsage keys ${keys:-none}"
 fi
 
-text=$(jq -r 'if (.result | type) == "string" then .result else "" end' "$out" 2>/dev/null) || text=""
-text=${text//$'\r'/}
+text=$(jq_text 'if (.result | type) == "string" then .result else "" end' "$out") || text=""
 open=$'^```json[ \t]*$'
 shut=$'^```[ \t]*$'
 mark=$'^([ \t>]|[-+*][ \t]|[0-9]{1,9}[.)][ \t])*(`{3,}|~{3,})'
 marker="starts with a code fence marker after any indent, quote or list markers"
-st=0
+position=before
 ln=0
 at=0
 to=0
@@ -101,32 +101,30 @@ block=""
 while IFS= read -r line; do
   ln=$((ln + 1))
   if [[ "$line" =~ $mark ]]; then
-    if [ "$st" -eq 0 ] && [[ "$line" =~ $open ]]; then
-      st=1
+    if [ "$position" = before ] && [[ "$line" =~ $open ]]; then
+      position=inside
       at=$ln
       continue
     fi
-    if [ "$st" -eq 1 ] && [[ "$line" =~ $shut ]]; then
-      st=2
+    if [ "$position" = inside ] && [[ "$line" =~ $shut ]]; then
+      position=after
       to=$ln
       continue
     fi
-    [ "$st" -ne 0 ] || fail findings "line $ln of the result $marker, and is not a \`\`\`json line at the margin"
-    [ "$st" -ne 1 ] || fail findings "line $ln of the result $marker, and is not a \`\`\` line at the margin to close the \`\`\`json block that opens at line $at"
+    [ "$position" != before ] || fail findings "line $ln of the result $marker, and is not a \`\`\`json line at the margin"
+    [ "$position" != inside ] || fail findings "line $ln of the result $marker, and is not a \`\`\` line at the margin to close the \`\`\`json block that opens at line $at"
     fail findings "line $ln of the result $marker, and follows the \`\`\`json block at lines $at to $to"
   fi
-  if [ "$st" -eq 1 ]; then block+="$line"$'\n'; fi
+  if [ "$position" = inside ]; then block+="$line"$'\n'; fi
 done <<<"$text"
-[ "$st" -ne 0 ] || fail findings "no line of the result is \`\`\`json at the margin"
-[ "$st" -eq 2 ] || fail findings "no \`\`\` line at the margin closes the \`\`\`json block that opens at line $at"
+[ "$position" != before ] || fail findings "no line of the result is \`\`\`json at the margin"
+[ "$position" = after ] || fail findings "no \`\`\` line at the margin closes the \`\`\`json block that opens at line $at"
 jq -se 'length == 1 and (.[0] | type) == "array"' <<<"$block" >/dev/null 2>&1 ||
   fail findings "the fenced block is not a JSON array"
-bad=$(jq -r 'to_entries | map(select(.value
-  | (type != "object") or ((.file | type) != "string") or .file == "")) | .[0].key // empty' <<<"$block" 2>/dev/null) || bad=""
-bad=${bad//$'\r'/}
+bad=$(jq_text 'to_entries | map(select(.value
+  | (type != "object") or ((.file | type) != "string") or .file == "")) | .[0].key // empty' <<<"$block") || bad=""
 [ -z "$bad" ] || fail findings "element $bad has no file"
-count=$(jq -r 'length' <<<"$block" 2>/dev/null) || count=0
-count=${count//$'\r'/}
+count=$(jq_text 'length' <<<"$block") || count=0
 
 printf '%s\n' "$text" >"$md"
 echo "REVIEW: ok, $md, models $keys, findings $count"

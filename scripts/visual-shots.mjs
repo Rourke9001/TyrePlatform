@@ -9,8 +9,10 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
+
+import { isEntryPoint } from './entry-point.mjs';
 
 // Claude Code's Read shrinks a picture that is taller than about 2,500 pixels, and small words are lost.
 const PART_HEIGHT = 2400;
@@ -393,4 +395,4 @@ async function main([side, runFolder, id, walkFile, from]) {
   process.exit();
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));
+if (isEntryPoint(import.meta.url)) await main(process.argv.slice(2));

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 launcher="$here/pipeline.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -8,12 +9,14 @@ mkdir -p "$work/bin"
 
 cat >"$work/bin/claude" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$#" "$@" "${CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS:-unset}" \
-  "${MSYS2_ARG_CONV_EXCL:-unset}" "${CLAUDE_CODE_SUBAGENT_MODEL-unset}" \
-  "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE-unset}" "${CLAUDE_CODE_EFFORT_LEVEL-unset}" \
-  "${CLAUDE_CODE_DISABLE_ADVISOR_TOOL-unset}" "${CLAUDE_CODE_SUBAGENT_EFFORT-unset}" \
-  "${MAKEFLAGS-unset}" "${MFLAGS-unset}" "${MAKELEVEL-unset}" \
-  "${CLAUDE_CODE_AUTO_COMPACT_WINDOW-unset}" "${PG_DB-unset}" >"$STUB_DIR/called"
+{
+  printf 'argument=%s\n' "$@"
+  for name in CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS MSYS2_ARG_CONV_EXCL CLAUDE_CODE_SUBAGENT_MODEL \
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_DISABLE_ADVISOR_TOOL \
+    CLAUDE_CODE_SUBAGENT_EFFORT MAKEFLAGS MFLAGS MAKELEVEL CLAUDE_CODE_AUTO_COMPACT_WINDOW PG_DB; do
+    printf '%s=%s\n' "$name" "${!name-unset}"
+  done
+} >"$STUB_DIR/called"
 EOF
 chmod +x "$work/bin/claude"
 
@@ -21,7 +24,7 @@ export STUB_DIR="$work" PATH="$work/bin:$PATH"
 # make pipeline installs the push hook, and this keeps it out of the repo's own config.
 export GIT_CONFIG="$work/gitconfig"
 unset CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS MSYS2_ARG_CONV_EXCL CLAUDE_CODE_AUTO_COMPACT_WINDOW
-[ "$(command -v claude)" = "$work/bin/claude" ] || { echo "FAIL: the stub claude is not first on PATH"; exit 1; }
+require_stubs_on_path "$work/bin" claude
 export CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 CLAUDE_CODE_EFFORT_LEVEL=low \
   CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
 export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0 CLAUDE_CODE_SUBAGENT_EFFORT=low
@@ -31,7 +34,7 @@ fails=0
 refused() {
   local label=$1 rc; shift
   rm -f "$work/called"
-  bash "$launcher" "$@" 2>/dev/null
+  bash "$launcher" "$@" 2>"$work/refusal"
   rc=$?
   if [ -e "$work/called" ]; then
     echo "FAIL: $label reached claude"; fails=$((fails + 1))
@@ -49,8 +52,14 @@ refused "a key with no number" "TYRE-"
 refused "a key with a trailing word" "TYRE-12 extra"
 refused "a key with a shell suffix" "TYRE-12;true"
 refused "two arguments" "TYRE-12" "TYRE-13"
-refused "an adjacent repeat" "TYRE-12 TYRE-12"
-refused "a non-adjacent repeat" "TYRE-12 TYRE-13 TYRE-12"
+refused_as_repeated() {
+  local label=$1 keys=$2 said="A ticket key is given twice: TYRE-12"
+  refused "$label" "$keys"
+  if grep -qxF "$said" "$work/refusal"; then echo "PASS: $label is told why"; else
+    echo "FAIL: $label was told: $(cat "$work/refusal")"; fails=$((fails + 1)); fi
+}
+refused_as_repeated "an adjacent repeat" "TYRE-12 TYRE-12"
+refused_as_repeated "a non-adjacent repeat" "TYRE-12 TYRE-13 TYRE-12"
 refused "two spaces" "TYRE-12  TYRE-13"
 refused "a trailing space" "TYRE-12 "
 refused "a leading space" " TYRE-12"
@@ -58,8 +67,13 @@ refused "a comma list" "TYRE-12,TYRE-13"
 refused "a leading zero" "TYRE-012"
 
 shape() {
-  local first=${1%% *}
-  printf '%s\n' 8 --disallowedTools 'Bash(az:*)' 'Bash(terraform:*)' --model opus --effort high "/pipeline $1" unset '/pipeline ' opus unset unset 1 high unset unset unset unset "tyre_${first#TYRE-}"
+  local keys=$1
+  local first=${keys%% *}
+  printf 'argument=%s\n' --disallowedTools 'Bash(az:*)' 'Bash(terraform:*)' --model opus --effort high "/pipeline $keys"
+  printf '%s\n' CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=unset 'MSYS2_ARG_CONV_EXCL=/pipeline ' \
+    CLAUDE_CODE_SUBAGENT_MODEL=opus CLAUDE_CODE_SUBAGENT_MODEL_FORCE=unset CLAUDE_CODE_EFFORT_LEVEL=unset \
+    CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 CLAUDE_CODE_SUBAGENT_EFFORT=high MAKEFLAGS=unset MFLAGS=unset MAKELEVEL=unset \
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW=unset "PG_DB=tyre_${first#TYRE-}"
 }
 want=$(shape TYRE-412)
 rm -f "$work/called"

@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import {
   LIBRARY_MARKER,
@@ -416,5 +421,21 @@ for (const args of [
     ...args,
     "a ceiling is raised by hand",
   );
+
+const folder = mkdtempSync(join(tmpdir(), "capture-bundle-"));
+const linked = join(folder, "scripts");
+symlinkSync(fileURLToPath(new URL(".", import.meta.url)), linked, "junction");
+const throughLink = spawnSync(
+  process.execPath,
+  [join(linked, "check-capture-bundle.mjs"), "extra"],
+  { encoding: "utf8" },
+);
+rmSync(folder, { recursive: true, force: true });
+same("started through a linked folder: exit", throughLink.status, 2);
+includes(
+  "started through a linked folder",
+  throughLink.stderr,
+  "unknown arguments",
+);
 
 console.log("capture bundle test: all cases pass");

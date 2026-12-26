@@ -2,7 +2,8 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+
+import { isEntryPoint } from './entry-point.mjs';
 
 import { SIZES, THEMES, playwright } from './visual-shots.mjs';
 
@@ -81,7 +82,7 @@ async function main(runFolder, id) {
   console.log(`${look}.html`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+if (isEntryPoint(import.meta.url))
   await main(...process.argv.slice(2)).catch((error) => {
     console.error(`visual-page: ${error.message}`);
     process.exitCode = 1;
