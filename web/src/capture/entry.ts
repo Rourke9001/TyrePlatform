@@ -1,5 +1,5 @@
-const TREAD_CEILING_MM = 35;
-const PRESSURE_CEILING_KPA = 1200;
+export const TREAD_CEILING_MM = 35;
+export const PRESSURE_CEILING_KPA = 1200;
 
 export interface EntryOptions {
   treadReadingCount: number;
