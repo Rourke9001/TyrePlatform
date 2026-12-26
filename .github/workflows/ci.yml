@@ -68,15 +68,8 @@ jobs:
           ruff format --check db/seeds
           ruff check db/seeds
 
-      - name: Regenerate seeds
-        run: cd db/seeds && python3 gen_seed_configurations.py && python3 gen_seed_fixture.py && python3 gen_seed_volume.py && python3 gen_seed_demo.py
-
       - name: Seeds are deterministic
-        run: |
-          sha_a=$(sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql)
-          cd db/seeds && python3 gen_seed_configurations.py && python3 gen_seed_fixture.py && python3 gen_seed_volume.py && python3 gen_seed_demo.py && cd ../..
-          sha_b=$(sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql)
-          [ "$sha_a" = "$sha_b" ] || { echo "::error::seed generation is not deterministic"; exit 1; }
+        run: make db-seeds-check
 
       - name: Run migrations
         run: |
@@ -183,32 +176,14 @@ jobs:
           go-version: '1.27'
           cache-dependency-path: api/go.sum
       - name: Migrate and seed
-        run: |
-          cd db/seeds && python3 gen_seed_configurations.py && python3 gen_seed_fixture.py && cd ../..
-          docker run --rm --network host \
-            -v "$PWD/db/migrations:/migrations:ro" \
-            migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7 \
-            -path=/migrations \
-            -database "postgres://postgres:postgres@localhost:5433/tyre?sslmode=disable" up
-          PGURL="postgres://postgres:postgres@localhost:5433/tyre"
-          psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/002_seed_configurations.sql
-          psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/003_seed_fixture.sql
-          psql "$PGURL" -q -c "ALTER ROLE app_login PASSWORD 'ci'"
-          psql "$PGURL" -q -c "ALTER ROLE app_job PASSWORD 'ci'"
+        uses: ./.github/actions/seeded-db
       - name: Build, vet, staticcheck, test
         env:
           TEST_DATABASE_URL: postgres://app_login:ci@localhost:5433/tyre?sslmode=disable
           TEST_ADMIN_DATABASE_URL: postgres://postgres:postgres@localhost:5433/tyre?sslmode=disable
           TEST_JOB_DATABASE_URL: postgres://app_job:ci@localhost:5433/tyre?sslmode=disable
         run: |
-          node scripts/check-go-pins.mjs --self-test
-          node scripts/check-go-pins.mjs
-          node scripts/check-money-types.mjs --self-test
-          node scripts/check-money-types.mjs
-          node scripts/check-job-log-contract.mjs --self-test
-          node scripts/check-job-log-contract.mjs
-          node scripts/check-api-alert-contract.mjs --self-test
-          node scripts/check-api-alert-contract.mjs
+          make source-check
           cd api
           gofmt -l . | tee /tmp/fmt && [ ! -s /tmp/fmt ] || { echo "::error::run gofmt"; exit 1; }
           go vet -tags devheader ./...
@@ -230,35 +205,22 @@ jobs:
         with: { node-version-file: web/.nvmrc, cache: npm, cache-dependency-path: web/package-lock.json }
 
       - name: Release-age gate is active
-        run: |
-          cd web
-          age=$(npm config get min-release-age)
-          [ "$age" = "14" ] || { echo "::error::min-release-age is '$age', expected 14. web/.npmrc not read"; exit 1; }
-          have=$(npm -v); need=11.10.0
-          [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | head -1)" = "$need" ] \
-            || { echo "::error::npm $have ignores min-release-age; need >= $need"; exit 1; }
-          echo "min-release-age=$age enforced by npm $have"
+        run: make npm-release-age-check
 
       - name: Locked packages are old enough
-        run: node scripts/check-release-age.mjs
+        run: make deps-age
 
-      - name: Format, lint, typecheck, test, bundle
-        run: |
-          cd web
-          npm ci --ignore-scripts
-          npm run format:check
-          npm run lint
-          npm run lint:css
-          npm run typecheck
-          npm test
-          npm run build
-          npm run bundle:check -- --self-test
-          npm run bundle:check
-          node ../scripts/check-dist-dev-strings.mjs --self-test
-          node ../scripts/check-dist-dev-strings.mjs
-          node ../scripts/check-dist-sign-in.mjs --self-test
-          node ../scripts/check-dist-sign-in.mjs
-          node ../scripts/write-web-config.mjs --self-test
+      - name: Install the web packages
+        run: cd web && npm ci --ignore-scripts
+
+      - name: Format, lint, typecheck
+        run: make web-lint
+
+      - name: Test
+        run: make web-test
+
+      - name: Bundle
+        run: make web-bundle
 
   migration-changes:
     name: Migration files
@@ -355,17 +317,7 @@ jobs:
         with: { node-version-file: web/.nvmrc, cache: npm, cache-dependency-path: web/package-lock.json }
 
       - name: Migrate and seed
-        run: |
-          cd db/seeds && python3 gen_seed_configurations.py && python3 gen_seed_fixture.py && cd ../..
-          docker run --rm --network host \
-            -v "$PWD/db/migrations:/migrations:ro" \
-            migrate/migrate:v4.20.1@sha256:76cc2074cb6642631f34a898ced71e6aeaa6b1a4d78c4daa743275a22e0c5be7 \
-            -path=/migrations \
-            -database "postgres://postgres:postgres@localhost:5433/tyre?sslmode=disable" up
-          PGURL="postgres://postgres:postgres@localhost:5433/tyre"
-          psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/002_seed_configurations.sql
-          psql "$PGURL" -v ON_ERROR_STOP=1 -q -f db/seeds/003_seed_fixture.sql
-          psql "$PGURL" -q -c "ALTER ROLE app_login PASSWORD 'ci'"
+        uses: ./.github/actions/seeded-db
 
       - name: Start the API
         env:
@@ -458,9 +410,6 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    concurrency:
-      group: deploy-staging
-      cancel-in-progress: false
     uses: ./.github/workflows/deploy.yml
     with:
       target: staging
@@ -472,9 +421,6 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    concurrency:
-      group: deploy-prod
-      cancel-in-progress: false
     uses: ./.github/workflows/deploy.yml
     with:
       target: prod

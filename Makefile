@@ -90,7 +90,7 @@ db-seeds: ## Regenerate the machine-generated seed SQL
 	cd db/seeds && $(PYTHON) gen_seed_configurations.py && $(PYTHON) gen_seed_fixture.py && $(PYTHON) gen_seed_demo.py
 
 .PHONY: db-seeds-check
-db-seeds-check: ## Assert every seed generator is deterministic (mirrors the CI-only gate)
+db-seeds-check: ## Assert every seed generator is deterministic
 	@tmp_a=$$(mktemp) && tmp_b=$$(mktemp) && trap 'rm -f "$$tmp_a" "$$tmp_b"' EXIT && \
 	cd db/seeds && $(PYTHON) gen_seed_configurations.py && $(PYTHON) gen_seed_fixture.py && $(PYTHON) gen_seed_volume.py && $(PYTHON) gen_seed_demo.py && cd ../.. && \
 	sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql > "$$tmp_a" && \
@@ -313,6 +313,21 @@ endif
 	node scripts/check-workflows.mjs --self-test
 	node scripts/check-workflows.mjs
 
+.PHONY: source-check
+source-check: ## Check the tool versions, the money types, and the names that Azure's alerts wait for
+	node scripts/check-go-pins.mjs --self-test
+	node scripts/check-go-pins.mjs
+	node scripts/check-money-types.mjs --self-test
+	node scripts/check-money-types.mjs
+	node scripts/check-job-log-contract.mjs --self-test
+	node scripts/check-job-log-contract.mjs
+	node scripts/check-api-alert-contract.mjs --self-test
+	node scripts/check-api-alert-contract.mjs
+
+.PHONY: web-lint
+web-lint: ## Check the format, the lint and the types of web/
+	cd web && npm run format:check && npm run lint && npm run lint:css && npm run typecheck
+
 .PHONY: web-test
 web-test: ## Frontend tests
 	cd web && npm test
@@ -518,23 +533,16 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and 
 	$(GO_API) go tool staticcheck -tags devheader ./...
 	$(MAKE) api-release-check
 	$(MAKE) infra-lint
-	cd web && npm run format:check && npm run lint && npm run lint:css && npm run typecheck
+	$(MAKE) web-lint
 	$(RUFF) format --check db/seeds
 	$(RUFF) check db/seeds
 	node scripts/check-comment-style.test.mjs
 	node scripts/check-comment-style.mjs --since origin/develop
 	node scripts/check-ruling-numbers.mjs --self-test
 	node scripts/check-ruling-numbers.mjs
-	node scripts/check-go-pins.mjs --self-test
-	node scripts/check-go-pins.mjs
-	node scripts/check-money-types.mjs --self-test
-	node scripts/check-money-types.mjs
+	$(MAKE) source-check
 	node scripts/check-migrations.mjs --self-test
 	node scripts/check-migrations.mjs --base "$$(git merge-base origin/develop HEAD)"
-	node scripts/check-job-log-contract.mjs --self-test
-	node scripts/check-job-log-contract.mjs
-	node scripts/check-api-alert-contract.mjs --self-test
-	node scripts/check-api-alert-contract.mjs
 	$(MAKE) web-bundle
 
 .PHONY: test

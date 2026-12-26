@@ -25,7 +25,7 @@
       "enabled": false
     },
     {
-      "description": "The migrate/migrate pin in docker-compose.yml, ci.yml, db/migrate.Dockerfile and the release runbook moves in one PR, so the image the deploy runs never differs from the one CI and local runs prove.",
+      "description": "The migrate/migrate pin in docker-compose.yml, ci.yml, the seeded-db action, db/migrate.Dockerfile and the release runbook moves in one PR, so the image the deploy runs never differs from the one CI and local runs prove.",
       "matchPackageNames": ["migrate/migrate"],
       "groupName": "migrate/migrate"
     }
@@ -43,7 +43,7 @@
     {
       "customType": "regex",
       "description": "The migrate/migrate image also appears inside `run:` shell steps, invisible to the workflow-services manager that covers ci.yml's postgres service images, and in the release runbook's hand commands.",
-      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/", "/^docs/runbooks/environment-release\\.md$/"],
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/", "/^\\.github/actions/seeded-db/action\\.yml$/", "/^docs/runbooks/environment-release\\.md$/"],
       "matchStrings": [
         "(?<depName>migrate/migrate):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]+)"
       ],
