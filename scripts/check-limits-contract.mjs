@@ -16,6 +16,7 @@ const number = (text) => {
   return digits.split('*').reduce((product, part) => product * Number(part), 1);
 };
 const seconds = (text) => number(text) * 1000;
+const minutes = (text) => number(text) * 60_000;
 const duration = (text) => {
   const parts = text.match(/^(\d+)\s*\*\s*time\.(\w+)$/);
   return parts ? Number(parts[1]) * (UNIT_MS[parts[2]] ?? NaN) : NaN;
@@ -54,6 +55,14 @@ const LIMITS = {
   probe: bicep('app.bicep', "the Readiness probe's timeoutSeconds", seconds, /type: 'Readiness'(?:(?!type: ')[^])*?timeoutSeconds: (\d+)/g),
   replicas: bicep('app.bicep', 'maxReplicas', number, /maxReplicas: (\d+)/g),
   jobTimeout: bicep('app.bicep', 'replicaTimeout', seconds, /replicaTimeout: (\d+)/g),
+  migrateTimeout: bicep('migrate.bicep', "the migration job's replicaTimeout", seconds, /replicaTimeout: (\d+)/g),
+  migrateWait: { file: 'scripts/deploy-migrate.sh', name: 'bound', parse: seconds, re: /\bbound=\$\{2:-([^}]*)\}/g },
+  deployTimeout: {
+    file: '.github/workflows/deploy.yml',
+    name: "the api job's timeout-minutes",
+    parse: minutes,
+    re: /^  api:\n(?:(?: {4}.*)?\n)*? {4}timeout-minutes: (\d+)$/gm,
+  },
   connections: bicep('platform.bicep', 'metadata pgUserConnections', number, /^metadata pgUserConnections = (\d+)/gm),
 };
 
@@ -79,6 +88,8 @@ const RULES = [
   equal('apiBrand', 'webBrand', 'a tenant with no colour of its own gets one colour on both sides'),
   below('apiReady', 'probe', 'the readiness check answers before Azure gives up on it'),
   below('jobRun', 'jobTimeout', 'the daily job stops itself before Azure kills it'),
+  below('migrateTimeout', 'migrateWait', 'Azure ends a migration before the deploy stops watching it'),
+  below('migrateWait', 'deployTimeout', 'the deploy says what became of a migration before GitHub ends the job'),
   {
     why: 'a rolling deploy runs twice maxReplicas, beside the daily job',
     uses: ['apiPool', 'jobPool', 'replicas', 'connections'],
@@ -128,6 +139,10 @@ function selfTest() {
       'replicaTimeout: 600',
       '',
     ].join('\n'),
+    'infra/migrate.bicep': 'replicaRetryLimit: 0\nreplicaTimeout: 1800\n',
+    'scripts/deploy-migrate.sh': 'target=$1 bound=${2:-2100} poll=${MIGRATE_POLL_SECONDS:-10}\n',
+    '.github/workflows/deploy.yml':
+      'jobs:\n  api:\n    name: API\n\n    timeout-minutes: 80\n    steps:\n  web:\n    timeout-minutes: 30\n',
     'infra/platform.bicep': 'metadata pgUserConnections = 35\n',
   };
   const cases = [
@@ -140,6 +155,9 @@ function selfTest() {
     ['another colour', 'httpapi/tenant.go', '#14586E', '#14586F', 'defaultPrimaryColor must equal'],
     ['a readiness check as long as its probe', 'httpapi/readyz.go', '2 *', '3 *', 'readyTimeout must be below'],
     ['a job timeout of 500 s', 'app.bicep', '600', '500', 'must be below replicaTimeout'],
+    ['a migration that outlives the wait for it', 'migrate.bicep', '1800', '2100', 'must be below bound'],
+    ['a deploy job of 35 minutes', 'deploy.yml', '80', '35', "must be below the api job's timeout-minutes"],
+    ['a deploy job with no limit', 'deploy.yml', '    timeout-minutes: 80\n', '', "the api job's timeout-minutes 0 times"],
     ['three replicas', 'app.bicep', 'maxReplicas: 2', 'maxReplicas: 3', 'must leave 4'],
     ['a pool of 8', 'store/store.go', '7', '8', 'must leave 4'],
     ['a smaller server', 'platform.bicep', '35', '33', 'must leave 4'],
@@ -177,5 +195,5 @@ if (process.argv.includes('--self-test')) {
     for (const problem of problems) console.error(problem);
     process.exit(1);
   }
-  console.log(`limits: ${RULES.length} rules hold between the web app, the API, the daily job and Azure`);
+  console.log(`limits: ${RULES.length} rules hold between the web app, the API, the jobs, the deploy and Azure`);
 }

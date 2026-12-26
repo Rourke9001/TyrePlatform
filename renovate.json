@@ -25,6 +25,12 @@
       "enabled": false
     },
     {
+      "description": "Azure runs Postgres 16 (infra/platform.bicep). A new major moves there, in docker-compose.yml and in CI in one hand-made PR, so the tests never pass on a version that production does not run.",
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "The migrate/migrate pin in docker-compose.yml, ci.yml, the seeded-db action, db/migrate.Dockerfile and the release runbook moves in one PR, so the image the deploy runs never differs from the one CI and local runs prove.",
       "matchPackageNames": ["migrate/migrate"],
       "groupName": "migrate/migrate"
