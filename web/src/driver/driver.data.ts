@@ -35,6 +35,12 @@ export const myTripQuery = () => ({
   queryFn: () => apiGet<MyTrip>("/api/my/trip"),
 });
 
+export function takeTaskOff(client: QueryClient, taskId: string | null): void {
+  client.setQueryData<MyTask[]>(myTasksQuery().queryKey, (tasks) =>
+    tasks?.filter((t) => t.id !== taskId),
+  );
+}
+
 export async function refreshDriverHome(client: QueryClient): Promise<void> {
   await Promise.all([fetchNow(client, myTasksQuery()), fetchNow(client, myTripQuery())]);
 }

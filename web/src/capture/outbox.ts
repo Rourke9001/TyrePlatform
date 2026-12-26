@@ -159,6 +159,13 @@ async function recordFailure(entry: OutboxEntry, error: unknown): Promise<void> 
   });
 }
 
+const sentListeners = new Set<(sent: SubmitPayload) => void>();
+
+export function onInspectionSent(listener: (sent: SubmitPayload) => void): () => void {
+  sentListeners.add(listener);
+  return () => void sentListeners.delete(listener);
+}
+
 const inFlight = new Map<string, Promise<void>>();
 
 export async function attemptSend(
@@ -199,7 +206,9 @@ async function sendEntry(entry: OutboxEntry, credential: () => Promise<Sender>):
     });
   } catch (error) {
     await recordFailure(entry, error);
+    return;
   }
+  for (const listener of sentListeners) listener(entry.payload);
 }
 
 export async function flushOutbox(opts: SendOptions = {}): Promise<void> {

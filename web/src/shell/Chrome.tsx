@@ -5,6 +5,7 @@ import { useActor, useActorSettled, useCan } from "../auth/actorContext";
 import { roleLabel } from "../domain/roles";
 import { SignInLine } from "../auth/SignInLine";
 import { SignOutButton } from "../auth/SignOutButton";
+import { useReadAgainAfterSend } from "../capture/afterSend";
 import { OutboxIndicator } from "../capture/OutboxIndicator";
 import { useBranding } from "../theme/themeContext";
 import { AppShell } from "../ui/AppShell";
@@ -17,6 +18,7 @@ import "./shell.css";
 const PLATFORM = "Fleet tyre platform";
 
 export function Chrome({ children }: { children: ReactNode }) {
+  useReadAgainAfterSend();
   const settled = useActorSettled();
   const manager = useCan("ViewFleet");
   const actor = useActor();

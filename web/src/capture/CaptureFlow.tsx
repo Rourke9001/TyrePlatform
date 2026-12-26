@@ -8,6 +8,7 @@ import { bearerMode, stampSubject } from "../api/token";
 import { ACCESS_COPY, failureOf, useActor } from "../auth/actorContext";
 import { SignInButton } from "../auth/SignInButton";
 import { Button } from "../ui/Button";
+import { takeTaskOff } from "../driver/driver.data";
 import { inertOutside } from "../ui/inertOutside";
 
 import { CaptureDiagram } from "./CaptureDiagram";
@@ -17,7 +18,7 @@ import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { CellKey, RecordedWarning } from "./draft";
 import { draftPath, InspectionEnded, saveHeader } from "./draft";
-import { markCaptureContextsStale, useCaptureContext } from "./captureContext";
+import { useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -344,7 +345,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         );
         inspectionEnded();
         queued = entry.clientUuid;
-        markCaptureContextsStale(client);
+        takeTaskOff(client, entry.payload.task_id);
         await attemptSend(entry.clientUuid);
         void flushPhotos();
         setOutcome(await queueOutcome(entry.clientUuid));

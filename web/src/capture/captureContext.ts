@@ -141,12 +141,11 @@ export async function refreshCaptureContexts(client: QueryClient, timeZone: stri
   await Promise.all(fetches);
 }
 
-export function markCaptureContextsStale(client: QueryClient): void {
-  void client.invalidateQueries({
-    queryKey: ["capture-context", tenantPart()],
-    refetchType: "none",
-  });
-}
+export const captureContextsOf = (vehicleId: string) => [
+  "capture-context",
+  tenantPart(),
+  vehicleId,
+];
 
 export function useCaptureContext(vehicleId: string, startedAt?: string, enabled = true) {
   const client = useQueryClient();

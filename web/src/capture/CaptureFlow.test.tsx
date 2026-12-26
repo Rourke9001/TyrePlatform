@@ -7,6 +7,7 @@ import Dexie from "dexie";
 import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router";
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
+import { DriverHome } from "../driver/DriverHome";
 import { myTasksQuery, type MyTask } from "../driver/driver.data";
 import {
   captureContext,
@@ -18,6 +19,7 @@ import {
 } from "../test/fixtures";
 import { markSpareAbsent, savePosition } from "../test/draftStore";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
+import { Chrome } from "../shell/Chrome";
 import { RouteTitle } from "../shell/RouteTitle";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
@@ -35,11 +37,13 @@ import {
   type Draft,
   type DraftPosition,
 } from "./draft";
-import { listOutbox } from "./outbox";
+import { flushOutbox, listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
 
 const DRIVER = "oid-driver-1";
+const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
+const sandboxTheme = { branding, theme: deriveBrandTheme(branding.primaryColor) };
 
 function renderFlow(options: Parameters<typeof renderWithActor>[1] = {}) {
   return renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
@@ -2421,9 +2425,8 @@ describe("the task gate (TYRE-319)", () => {
     const ownTask: MyTask = { ...k3, id: "k4", captureVehicleId: "v2" };
     const coupled: CaptureContext = { ...trailer, combination: rigMotive.combination };
     stubApi(201, [rigMotive, coupled], null, [ownTask]);
-    const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
     renderWithActor(
-      <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
+      <ThemeContext value={sandboxTheme}>
         <RouteTitle page="Inspection">
           <Routes>
             <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
@@ -3166,32 +3169,6 @@ describe("the cited task at Start (TYRE-319, the owner's answer 3)", () => {
     );
   });
 
-  it("reads the vehicle again when it is opened after an inspection was sent", async () => {
-    const user = newUser();
-    stubApi(201);
-    renderWithActor(
-      <Routes>
-        <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
-        <Route path="/my" element={<Link to="/capture/v1">Open it again</Link>} />
-      </Routes>,
-      {
-        capabilities: ["CaptureInspection"],
-        withRouter: true,
-        initialEntries: ["/capture/v1"],
-      },
-    );
-    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
-    await capturePosition(user);
-    await user.click(screen.getByRole("button", { name: /review and submit/i }));
-    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
-    await screen.findByRole("heading", { name: "Inspection sent" });
-
-    stubApi(201, [{ ...context, lastOdometerKm: 412999 }]);
-    await user.click(screen.getByRole("link", { name: "My inspections" }));
-    await user.click(screen.getByRole("link", { name: "Open it again" }));
-    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
-  }, 15000);
-
   it("the other vehicle's Go to it opens that draft inside the app, with no page load", async () => {
     const user = newUser();
     await startDraft({
@@ -3331,5 +3308,155 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
       expect((await loadDraft())?.positions[cellKey("v1", "p1")]?.treads).toEqual([12, 12, 12]),
     );
     expect(await stored()).toEqual([]);
+  }, 15000);
+});
+
+describe("after an inspection is submitted", () => {
+  const sendsOnce = (api: ReturnType<typeof stubApi>) =>
+    api.mock.calls.filter(([, init]) => init?.method === "POST").length;
+
+  function renderApp(tasks: MyTask[] | undefined, client = testQueryClient()) {
+    if (tasks) client.setQueryData(myTasksQuery().queryKey, tasks);
+    renderWithActor(
+      <ThemeContext value={sandboxTheme}>
+        <Chrome>
+          <Routes>
+            <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
+            <Route
+              path="/my"
+              element={
+                <>
+                  <DriverHome />
+                  <Link to="/capture/v1?taskId=k2">Open it again</Link>
+                </>
+              }
+            />
+          </Routes>
+        </Chrome>
+      </ThemeContext>,
+      {
+        capabilities: ["CaptureInspection"],
+        withRouter: true,
+        initialEntries: ["/capture/v1?taskId=k1"],
+        actor: { role: "DRIVER", scope: "DEPOT" },
+        client,
+      },
+    );
+    return client;
+  }
+
+  async function submitIt(user: UserEvent) {
+    await user.click(await startButton());
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+  }
+
+  const backToMine = (user: UserEvent) =>
+    user.click(within(screen.getByRole("main")).getByRole("link", { name: "My inspections" }));
+
+  const goOffline = () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    onlineManager.setOnline(false);
+  };
+
+  const later = { ...context, lastOdometerKm: 412999 };
+
+  afterEach(() => onlineManager.setOnline(true));
+
+  it("My inspections no longer offers the task, before the list has been read again", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, "pending");
+    renderApp([k1, k2]);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    await backToMine(user);
+    const links = await screen.findAllByRole("link", { name: /^BAC039SP, due / });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
+  it("My inspections no longer offers the task with no signal", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, k2]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    await backToMine(user);
+    const links = await screen.findAllByRole("link", { name: /^BAC039SP, due / });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/capture/v1?taskId=k2"]);
+  }, 15000);
+
+  it("the next Start reads the vehicle again once the inspection was sent", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, k2]);
+    renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    stubApi(201, [later], null, [k2]);
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+  }, 15000);
+
+  it("the next Start reads the vehicle again when the inspection was sent after the signal returned", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, k2]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+
+    const before = stubApi(201, [context], null, [k2]);
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(before)).toBe(1);
+
+    stubApi(201, [later], null, [k2]);
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+  }, 15000);
+
+  it("the next Start reads the vehicle again when an earlier read lands after the send", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, k2]);
+    const client = renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+
+    let land: () => void = () => undefined;
+    const api = stubApi(201, [context], null, [k2]);
+    const answer = api.getMockImplementation()!;
+    api.mockImplementation(async (url, init) => {
+      if (url.startsWith("/api/capture/vehicles/")) {
+        await new Promise<void>((resolve) => (land = resolve));
+      }
+      return answer(url, init);
+    });
+    act(() => onlineManager.setOnline(true));
+    void client.refetchQueries({ queryKey: captureContextQuery("v1").queryKey, type: "all" });
+    await inFlight(client, "v1");
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    land();
+    await waitFor(() =>
+      expect(client.getQueryState(captureContextQuery("v1").queryKey)?.fetchStatus).toBe("idle"),
+    );
+
+    stubApi(201, [later], null, [k2]);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
   }, 15000);
 });
