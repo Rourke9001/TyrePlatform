@@ -123,7 +123,7 @@ func valueAtRisk(s *store.Store) http.HandlerFunc {
 			Tyres    []tyreAtRiskJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewValuation); err != nil {
+			if err := requireCapability(a, auth.ViewValuation); err != nil {
 				return err
 			}
 			body.Scope = scopeFor(a, depot)
@@ -218,7 +218,7 @@ func estateValuation(s *store.Store) http.HandlerFunc {
 			Rows     []estateRowJSON `json:"rows"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewValuation); err != nil {
+			if err := requireCapability(a, auth.ViewValuation); err != nil {
 				return err
 			}
 			body.Scope = scopeFor(a, depot)

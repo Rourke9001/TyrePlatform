@@ -24,7 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/reqlog"
 	"tyreplatform/api/internal/store"
@@ -35,16 +35,16 @@ func TestWriteErrorEnvelope(t *testing.T) {
 
 	writeError(context.Background(), rec, http.StatusConflict, "TY003", "a unit in this submit was already inspected within 6 hours")
 
-	req.Equal(t, http.StatusConflict, rec.Code)
-	req.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	require.Equal(t, http.StatusConflict, rec.Code)
+	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 
 	var body struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
-	req.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
-	req.Equal(t, "TY003", body.Code)
-	req.Equal(t, "a unit in this submit was already inspected within 6 hours", body.Message)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), rec.Body.String())
+	require.Equal(t, "TY003", body.Code)
+	require.Equal(t, "a unit in this submit was already inspected within 6 hours", body.Message)
 }
 
 func TestWriteStatusKeepsContentTypeAcrossTheStatus(t *testing.T) {
@@ -52,9 +52,9 @@ func TestWriteStatusKeepsContentTypeAcrossTheStatus(t *testing.T) {
 
 	writeStatus(context.Background(), rec, http.StatusCreated, map[string]string{"id": "x"})
 
-	req.Equal(t, http.StatusCreated, rec.Code)
-	req.Equal(t, "application/json", rec.Header().Get("Content-Type"))
-	req.JSONEq(t, `{"id":"x"}`, rec.Body.String())
+	require.Equal(t, http.StatusCreated, rec.Code)
+	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	require.JSONEq(t, `{"id":"x"}`, rec.Body.String())
 }
 
 func TestRefusalForPgError(t *testing.T) {
@@ -287,15 +287,15 @@ func TestRefusalForPgError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, isClient := refusalForPgError(fmt.Errorf("wrapped: %w", tt.sqlErr))
-			req.Equal(t, tt.isClient, isClient)
+			require.Equal(t, tt.isClient, isClient)
 			if !tt.isClient {
 				return
 			}
-			req.Equal(t, tt.want, got)
-			req.NotContains(t, got.message, "reading_tyre_id_fkey")
-			req.NotContains(t, got.message, "constraint")
+			require.Equal(t, tt.want, got)
+			require.NotContains(t, got.message, "reading_tyre_id_fkey")
+			require.NotContains(t, got.message, "constraint")
 			if !strings.HasPrefix(tt.sqlErr.Code, "TY") {
-				req.NotEqual(t, tt.sqlErr.Code, got.code)
+				require.NotEqual(t, tt.sqlErr.Code, got.code)
 			}
 		})
 	}
@@ -305,38 +305,38 @@ func TestRefusalForPgError(t *testing.T) {
 var idInASentence = regexp.MustCompile(`[^'"]\b(?:FR|NFR|BR|DR|CR|ADR|TYRE)-[A-Z0-9]|\bD[0-9]+\b|\bSRS\b|\bAppendix\b`)
 
 func TestNoMessageNamesARequirement(t *testing.T) {
-	req.Regexp(t, idInASentence, "remove it first (FR-FIT-004)")
-	req.Regexp(t, idInASentence, "remove it first (D14)")
-	req.NotRegexp(t, idInASentence, "w.warning_code = 'FR-INS-063'")
+	require.Regexp(t, idInASentence, "remove it first (FR-FIT-004)")
+	require.Regexp(t, idInASentence, "remove it first (D14)")
+	require.NotRegexp(t, idInASentence, "w.warning_code = 'FR-INS-063'")
 
 	entries, err := os.ReadDir(".")
-	req.NoError(t, err)
+	require.NoError(t, err)
 	read := 0
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
 		file, err := parser.ParseFile(token.NewFileSet(), entry.Name(), nil, 0)
-		req.NoError(t, err)
+		require.NoError(t, err)
 		ast.Inspect(file, func(n ast.Node) bool {
 			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
 				text, err := strconv.Unquote(lit.Value)
-				req.NoError(t, err)
-				req.NotRegexp(t, idInASentence, text, entry.Name())
+				require.NoError(t, err)
+				require.NotRegexp(t, idInASentence, text, entry.Name())
 				read++
 			}
 			return true
 		})
 	}
-	req.Greater(t, read, 100)
+	require.Greater(t, read, 100)
 }
 
 func TestRefusalForPgErrorIgnoresNonPgErrors(t *testing.T) {
 	_, isClient := refusalForPgError(errors.New("a plain error"))
-	req.False(t, isClient)
+	require.False(t, isClient)
 
 	_, isClient = refusalForPgError(nil)
-	req.False(t, isClient)
+	require.False(t, isClient)
 }
 
 func TestWriteActorTxErrorAnswersASetupFaultWith500(t *testing.T) {
@@ -369,8 +369,8 @@ func TestWriteActorTxErrorAnswersASetupFaultWith500(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			writeActorTxError(context.Background(), rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
-			req.Equal(t, tc.status, rec.Code, rec.Body.String())
-			req.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
+			require.Equal(t, tc.status, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), `"code":"`+tc.code+`"`)
 		})
 	}
 }
@@ -412,8 +412,8 @@ func TestWriteActorTxErrorNamesA500ByItsFailureNotItsText(t *testing.T) {
 			buf := captureLog(t)
 			rec := httptest.NewRecorder()
 			writeActorTxError(ctx, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
-			req.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
-			req.Contains(t, rec.Body.String(), `"code":"internal"`)
+			require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), `"code":"internal"`)
 
 			var named []map[string]any
 			for _, l := range decodeLines(t, buf.String()) {
@@ -421,17 +421,17 @@ func TestWriteActorTxErrorNamesA500ByItsFailureNotItsText(t *testing.T) {
 					named = append(named, l)
 				}
 			}
-			req.Len(t, named, 1, buf.String())
+			require.Len(t, named, 1, buf.String())
 			line := named[0]
-			req.Equal(t, "ERROR", line["level"])
-			req.Equal(t, "rid-507", line["request_id"])
-			req.Equal(t, "/api/vehicles/{vehicleID}", line["route"])
-			req.Equal(t, tc.wantIn, line[tc.attr])
+			require.Equal(t, "ERROR", line["level"])
+			require.Equal(t, "rid-507", line["request_id"])
+			require.Equal(t, "/api/vehicles/{vehicleID}", line["route"])
+			require.Equal(t, tc.wantIn, line[tc.attr])
 			for k, v := range tc.also {
-				req.Equal(t, v, line[k])
+				require.Equal(t, v, line[k])
 			}
-			req.NotContains(t, line, "err")
-			req.NotContains(t, buf.String(), "Mk507")
+			require.NotContains(t, line, "err")
+			require.NotContains(t, buf.String(), "Mk507")
 		})
 	}
 }
@@ -458,13 +458,13 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 			buf := captureLog(t)
 			rec := httptest.NewRecorder()
 			writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
-			req.Equal(t, statusClientClosedRequest, rec.Code, rec.Body.String())
-			req.Contains(t, rec.Body.String(), `"code":"client_closed_request"`)
-			req.Equal(t, slog.LevelInfo, requestLevel(rec.Code))
+			require.Equal(t, statusClientClosedRequest, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), `"code":"client_closed_request"`)
+			require.Equal(t, slog.LevelInfo, requestLevel(rec.Code))
 
 			lines := decodeLines(t, buf.String())
 			for _, l := range lines {
-				req.NotEqual(t, "ERROR", l["level"], buf.String())
+				require.NotEqual(t, "ERROR", l["level"], buf.String())
 			}
 			var named []map[string]any
 			for _, l := range lines {
@@ -472,12 +472,12 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 					named = append(named, l)
 				}
 			}
-			req.Len(t, named, 1, buf.String())
-			req.Equal(t, "WARN", named[0]["level"])
-			req.Equal(t, true, named[0]["client_left"])
-			req.Equal(t, "rid-left", named[0]["request_id"])
-			req.Equal(t, "/api/inspections", named[0]["route"])
-			req.NotContains(t, named[0], "err")
+			require.Len(t, named, 1, buf.String())
+			require.Equal(t, "WARN", named[0]["level"])
+			require.Equal(t, true, named[0]["client_left"])
+			require.Equal(t, "rid-left", named[0]["request_id"])
+			require.Equal(t, "/api/inspections", named[0]["route"])
+			require.NotContains(t, named[0], "err")
 		})
 	}
 
@@ -488,23 +488,23 @@ func TestWriteActorTxErrorAnswersAClientThatLeftWithNoErrorLine(t *testing.T) {
 		rec := httptest.NewRecorder()
 		writeActorTxError(late, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
 			fmt.Errorf("listing units: %w", context.DeadlineExceeded))
-		req.Equal(t, http.StatusInternalServerError, rec.Code)
-		req.Contains(t, buf.String(), `"level":"ERROR"`)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Contains(t, buf.String(), `"level":"ERROR"`)
 	})
 	t.Run("a cancel on a live request still alerts", func(t *testing.T) {
 		buf := captureLog(t)
 		rec := httptest.NewRecorder()
 		writeActorTxError(base, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
 			&store.ActorSetupError{Err: context.Canceled})
-		req.Equal(t, http.StatusInternalServerError, rec.Code)
-		req.Contains(t, buf.String(), `"level":"ERROR"`)
+		require.Equal(t, http.StatusInternalServerError, rec.Code)
+		require.Contains(t, buf.String(), `"level":"ERROR"`)
 	})
 	t.Run("a refusal keeps its status", func(t *testing.T) {
 		captureLog(t)
 		rec := httptest.NewRecorder()
 		writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()},
 			&pgconn.PgError{Code: "23505", ConstraintName: "vehicle_tenant_id_fleet_number_key"})
-		req.Equal(t, http.StatusConflict, rec.Code)
+		require.Equal(t, http.StatusConflict, rec.Code)
 	})
 }
 
@@ -526,12 +526,12 @@ func TestWriteActorTxErrorAlertsOnAFaultTheClientsLeavingDidNotCause(t *testing.
 			buf := captureLog(t)
 			rec := httptest.NewRecorder()
 			writeActorTxError(gone, rec, Identity{TenantID: uuid.New(), UserID: uuid.New()}, tc.err)
-			req.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+			require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
 			lines := decodeLines(t, buf.String())
-			req.Len(t, lines, 1, buf.String())
-			req.Equal(t, tc.msg, lines[0]["msg"])
-			req.Equal(t, "ERROR", lines[0]["level"])
-			req.NotContains(t, lines[0], "client_left")
+			require.Len(t, lines, 1, buf.String())
+			require.Equal(t, tc.msg, lines[0]["msg"])
+			require.Equal(t, "ERROR", lines[0]["level"])
+			require.NotContains(t, lines[0], "client_left")
 		})
 	}
 }
@@ -540,8 +540,8 @@ func TestWriteActorTxErrorLogsADeadlock(t *testing.T) {
 	buf := captureLog(t)
 	err := fmt.Errorf("applying composition report: %w", &pgconn.PgError{Code: "40P01", Message: "deadlock detected"})
 	writeActorTxError(context.Background(), httptest.NewRecorder(), Identity{TenantID: uuid.New(), UserID: uuid.New()}, err)
-	req.Contains(t, buf.String(), `"level":"WARN"`)
-	req.Contains(t, buf.String(), `"sqlstate":"40P01"`)
+	require.Contains(t, buf.String(), `"level":"WARN"`)
+	require.Contains(t, buf.String(), `"sqlstate":"40P01"`)
 }
 
 func TestConflictConstraintsTranslateToTheirOwnCode(t *testing.T) {
@@ -566,10 +566,10 @@ func TestConflictConstraintsTranslateToTheirOwnCode(t *testing.T) {
 				ConstraintName: tt.constraint,
 				Message:        "duplicate key value violates unique constraint \"" + tt.constraint + "\"",
 			})
-			req.True(t, isClient)
-			req.Equal(t, tt.wantStatus, ref.status)
-			req.Equal(t, tt.wantCode, ref.code)
-			req.NotContains(t, ref.message, tt.constraint,
+			require.True(t, isClient)
+			require.Equal(t, tt.wantStatus, ref.status)
+			require.Equal(t, tt.wantCode, ref.code)
+			require.NotContains(t, ref.message, tt.constraint,
 				"a constraint name reached the wire")
 		})
 	}
@@ -582,16 +582,16 @@ func TestConflictCodesNameLiveSchemaObjects(t *testing.T) {
 		t.Skip("TEST_ADMIN_DATABASE_URL not set; this check needs a migrated Postgres")
 	}
 	conn, err := pgx.Connect(ctx, adminURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	for name := range conflictCodes {
 		var exists bool
-		req.NoError(t, conn.QueryRow(ctx,
+		require.NoError(t, conn.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = $1)
 			     OR EXISTS (SELECT 1 FROM pg_class WHERE relname = $1 AND relkind = 'i')`,
 			name).Scan(&exists))
-		req.True(t, exists,
+		require.True(t, exists,
 			"conflictCodes names %q, which no constraint or index in the schema carries; its refusal can never fire", name)
 	}
 }
@@ -605,12 +605,12 @@ type registryEntry struct {
 func loadRefusalRegistry(t *testing.T) map[string]registryEntry {
 	t.Helper()
 	var entries map[string]json.RawMessage
-	req.NoError(t, json.Unmarshal(refusalCodes, &entries))
+	require.NoError(t, json.Unmarshal(refusalCodes, &entries))
 	delete(entries, "_comment")
 	registry := make(map[string]registryEntry, len(entries))
 	for code, body := range entries {
 		var e registryEntry
-		req.NoError(t, json.Unmarshal(body, &e), "decoding registry entry %q", code)
+		require.NoError(t, json.Unmarshal(body, &e), "decoding registry entry %q", code)
 		registry[code] = e
 	}
 	return registry
@@ -640,7 +640,7 @@ func codeConstantValues(t *testing.T, f *ast.File) map[string]bool {
 					continue
 				}
 				v, err := strconv.Unquote(lit.Value)
-				req.NoError(t, err, "unquoting %s", name.Name)
+				require.NoError(t, err, "unquoting %s", name.Name)
 				values[v] = true
 			}
 		}
@@ -652,7 +652,7 @@ func codeConstantValues(t *testing.T, f *ast.File) map[string]bool {
 func discoverGoCodeConstants(t *testing.T) map[string]bool {
 	t.Helper()
 	entries, err := os.ReadDir(".")
-	req.NoError(t, err)
+	require.NoError(t, err)
 	fset := token.NewFileSet()
 	values := map[string]bool{}
 	for _, e := range entries {
@@ -661,7 +661,7 @@ func discoverGoCodeConstants(t *testing.T) map[string]bool {
 			continue
 		}
 		f, err := parser.ParseFile(fset, name, nil, 0)
-		req.NoError(t, err)
+		require.NoError(t, err)
 		maps.Copy(values, codeConstantValues(t, f))
 	}
 	return values
@@ -693,8 +693,8 @@ func f() {
 const msgProbe = "not_a_code"
 `
 	f, err := parser.ParseFile(token.NewFileSet(), "plants.go", src, 0)
-	req.NoError(t, err)
-	req.Equal(t, map[string]bool{
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{
 		"block": true, "one_line": true, "typed": true, "var": true,
 		"pair_a": true, "pair_b": true, "raw": true, "local": true,
 	}, codeConstantValues(t, f))
@@ -711,8 +711,8 @@ func TestRefusalCodesRegistryCoversGoWireVocabulary(t *testing.T) {
 			continue
 		}
 		entry, named := registry[v]
-		req.True(t, named, "Go declares code %q, which refusal_codes.json does not name", v)
-		req.NotNil(t, entry.HTTPStatus,
+		require.True(t, named, "Go declares code %q, which refusal_codes.json does not name", v)
+		require.NotNil(t, entry.HTTPStatus,
 			"Go declares code %q and writes it to the wire, but refusal_codes.json records it as unreachable (null httpStatus)", v)
 	}
 	registryNonTY := map[string]bool{}
@@ -723,10 +723,10 @@ func TestRefusalCodesRegistryCoversGoWireVocabulary(t *testing.T) {
 	}
 
 	for code := range goNonTY {
-		req.True(t, registryNonTY[code], "Go declares code %q, which refusal_codes.json does not name", code)
+		require.True(t, registryNonTY[code], "Go declares code %q, which refusal_codes.json does not name", code)
 	}
 	for code := range registryNonTY {
-		req.True(t, goNonTY[code], "refusal_codes.json names %q, which no codeXxx constant in this package declares any more", code)
+		require.True(t, goNonTY[code], "refusal_codes.json names %q, which no codeXxx constant in this package declares any more", code)
 	}
 }
 
@@ -751,7 +751,7 @@ func TestTYCodeRaiseMatchesRaiseSitesOnly(t *testing.T) {
 			for _, m := range tyCodeRaise.FindAllStringSubmatch(tt.src, -1) {
 				got = append(got, m[1])
 			}
-			req.Equal(t, tt.want, got)
+			require.Equal(t, tt.want, got)
 		})
 	}
 }
@@ -763,35 +763,35 @@ func TestEveryTYCodeRaisedInSchemaIsRegistered(t *testing.T) {
 		t.Skip("TEST_ADMIN_DATABASE_URL not set; this check needs a migrated Postgres")
 	}
 	conn, err := pgx.Connect(ctx, adminURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	rows, err := conn.Query(ctx,
 		`SELECT pg_get_functiondef(p.oid)
 		   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 		  WHERE n.nspname = 'app' AND p.prokind <> 'a'`)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	defer rows.Close()
 
 	raised := map[string]bool{}
 	for rows.Next() {
 		var def string
-		req.NoError(t, rows.Scan(&def))
+		require.NoError(t, rows.Scan(&def))
 		for _, m := range tyCodeRaise.FindAllStringSubmatch(def, -1) {
 			raised[m[1]] = true
 		}
 	}
-	req.NoError(t, rows.Err())
-	req.NotEmpty(t, raised, "the sweep found no TY code at all; the query itself is probably broken")
+	require.NoError(t, rows.Err())
+	require.NotEmpty(t, raised, "the sweep found no TY code at all; the query itself is probably broken")
 
 	registry := loadRefusalRegistry(t)
 	for code := range raised {
-		req.Contains(t, registry, code, "the live schema raises %q, which refusal_codes.json does not name", code)
+		require.Contains(t, registry, code, "the live schema raises %q, which refusal_codes.json does not name", code)
 	}
 	for code, entry := range registry {
 		if tyCodeShape.MatchString(code) {
-			req.NotNil(t, entry.RaisedBy, "refusal_codes.json does not say what raises %q", code)
-			req.Equal(t, len(entry.RaisedBy) > 0, raised[code],
+			require.NotNil(t, entry.RaisedBy, "refusal_codes.json does not say what raises %q", code)
+			require.Equal(t, len(entry.RaisedBy) > 0, raised[code],
 				"refusal_codes.json says %q is raised by %v, and the live app schema disagrees", code, entry.RaisedBy)
 		}
 	}

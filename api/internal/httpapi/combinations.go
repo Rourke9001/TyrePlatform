@@ -144,7 +144,7 @@ func listCombinations(s *store.Store) http.HandlerFunc {
 		openOnly := r.URL.Query().Get("open") == "true"
 		rigs := []combinationJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			loaded, err := loadCombinations(ctx, tx, a, nil, openOnly)
@@ -211,7 +211,7 @@ func createCombination(s *store.Store) http.HandlerFunc {
 
 		var rig combinationJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			const notFound = "no such unit in this fleet"
@@ -263,7 +263,7 @@ func endCombination(s *store.Store) http.HandlerFunc {
 
 		var rig combinationJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			if err := scopeRigEnd(ctx, tx, a, rigID); err != nil {

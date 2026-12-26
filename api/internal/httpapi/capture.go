@@ -91,7 +91,7 @@ func captureContext(s *store.Store) http.HandlerFunc {
 		}
 		var body captureContextBody
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			return loadCaptureContext(r.Context(), tx, a, vehicleID, startedAt, &body)
@@ -286,7 +286,7 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 		var id, tenant uuid.UUID
 		var created bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			tenant = a.TenantID

@@ -41,7 +41,7 @@ func listTyreDifferences(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		out := []tyreDifferenceJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -93,7 +93,7 @@ func dismissTyreDifference(s *store.Store) http.HandlerFunc {
 		}
 
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if err := reachableTyreDifference(ctx, tx, a, warningID); err != nil {

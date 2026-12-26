@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 var (
@@ -22,14 +22,14 @@ func discoverSchemaReferences(t *testing.T) (functions map[string]bool, views ma
 	functions = map[string]bool{}
 	views = map[string]bool{}
 	entries, err := os.ReadDir(".")
-	req.NoError(t, err)
+	require.NoError(t, err)
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		src, err := os.ReadFile(name)
-		req.NoError(t, err)
+		require.NoError(t, err)
 		text := string(src)
 		for _, m := range schemaFunctionRef.FindAllStringSubmatch(text, -1) {
 			functions[m[1]] = true
@@ -48,26 +48,26 @@ func TestSchemaFunctionsAndViewsExistLive(t *testing.T) {
 		t.Skip("TEST_ADMIN_DATABASE_URL not set; this check needs a migrated Postgres")
 	}
 	conn, err := pgx.Connect(ctx, adminURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	functions, views := discoverSchemaReferences(t)
 
 	for name := range functions {
 		var exists bool
-		req.NoError(t, conn.QueryRow(ctx,
+		require.NoError(t, conn.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 			                 WHERE n.nspname = 'app' AND p.proname = $1)`,
 			name).Scan(&exists))
-		req.True(t, exists, "this package calls app.%s(), which no live function carries", name)
+		require.True(t, exists, "this package calls app.%s(), which no live function carries", name)
 	}
 
 	for name := range views {
 		var exists bool
-		req.NoError(t, conn.QueryRow(ctx,
+		require.NoError(t, conn.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 			                 WHERE n.nspname = 'app' AND c.relname = $1 AND c.relkind = 'v')`,
 			name).Scan(&exists))
-		req.True(t, exists, "this package names app.%s, which no live view carries", name)
+		require.True(t, exists, "this package names app.%s, which no live view carries", name)
 	}
 }

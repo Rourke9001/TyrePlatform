@@ -37,7 +37,7 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 		}
 		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.VoidInspection); err != nil {
+			if err := requireCapability(a, auth.VoidInspection); err != nil {
 				return err
 			}
 			tenant = a.TenantID

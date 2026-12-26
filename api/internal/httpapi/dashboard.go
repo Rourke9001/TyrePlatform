@@ -100,7 +100,7 @@ func dashboard(s *store.Store) http.HandlerFunc {
 		}
 		var body dashboardBody
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			return loadDashboard(ctx, tx, a, depot, from, to, &body)

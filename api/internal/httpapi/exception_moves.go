@@ -107,7 +107,7 @@ func moveException(s *store.Store, parse exceptionMove) http.HandlerFunc {
 		}
 		var out exceptionRecordJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageExceptions); err != nil {
+			if err := requireCapability(a, auth.ManageExceptions); err != nil {
 				return err
 			}
 			if err := lockExceptionInScope(ctx, tx, a, id); err != nil {

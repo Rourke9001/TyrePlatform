@@ -266,7 +266,7 @@ func (e refusalError) Error() string { return e.code + ": " + e.message }
 
 var errVehicleNotVisible = errors.New("vehicle not visible")
 
-func require(a auth.Actor, c auth.Capability) error {
+func requireCapability(a auth.Actor, c auth.Capability) error {
 	if !a.Can(c) {
 		return fmt.Errorf("%w: %s lacks %s", errForbidden, a.Role, c)
 	}

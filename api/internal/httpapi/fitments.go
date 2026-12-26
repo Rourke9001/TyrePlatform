@@ -106,7 +106,7 @@ func fitTyre(s *store.Store) http.HandlerFunc {
 		var fitmentID uuid.UUID
 		warnings := []fitWarningJSON{}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			// FOR SHARE keeps the unit in the actor's depots until the fit
@@ -193,7 +193,7 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		}
 		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			tenant = a.TenantID
@@ -341,7 +341,7 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		moves := []rotateMoveResult{}
 		var tenant uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			tenant = a.TenantID

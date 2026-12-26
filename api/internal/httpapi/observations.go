@@ -51,7 +51,7 @@ func listObservations(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		out := []observationJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -184,7 +184,7 @@ func applyObservation(s *store.Store) http.HandlerFunc {
 
 		var out applyObservationResponse
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			if a.Scope() == auth.ScopeTenant {
@@ -231,7 +231,7 @@ func dismissObservation(s *store.Store) http.HandlerFunc {
 		}
 
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			if err := reachableObservation(ctx, tx, a, warningID); err != nil {

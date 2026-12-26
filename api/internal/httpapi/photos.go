@@ -128,7 +128,7 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 		var id uuid.UUID
 		var created bool
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			var name string
@@ -180,7 +180,7 @@ func readPhoto(s *store.Store, ps PhotoStore) http.HandlerFunc {
 		defer cancel()
 		var name string
 		ok = withActor(w, r.WithContext(txCtx), s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			err := tx.QueryRow(txCtx, `

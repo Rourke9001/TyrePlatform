@@ -32,7 +32,7 @@ func listRetreadJobs(s *store.Store) http.HandlerFunc {
 		}
 		out := []retreadJobJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.LogRetread); err != nil {
+			if err := requireCapability(a, auth.LogRetread); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -128,7 +128,7 @@ func logRetreadReturn(s *store.Store) http.HandlerFunc {
 		}
 
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.LogRetread); err != nil {
+			if err := requireCapability(a, auth.LogRetread); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,

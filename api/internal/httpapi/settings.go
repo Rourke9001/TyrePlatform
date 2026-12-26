@@ -69,7 +69,7 @@ func fleetSettings(s *store.Store) http.HandlerFunc {
 			PriceList:  []fleetSettingsPriceJSON{},
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageConfig); err != nil {
+			if err := requireCapability(a, auth.ManageConfig); err != nil {
 				return err
 			}
 			out.MoneyVisible = a.Can(auth.ViewValuation)

@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRateLimiterAllowsUpToTheLimitThenRefuses(t *testing.T) {
@@ -22,16 +22,16 @@ func TestRateLimiterAllowsUpToTheLimitThenRefuses(t *testing.T) {
 		l.allow("acct-1", now),
 		l.allow("acct-1", now),
 	}
-	req.Equal(t, []bool{true, true, false, false}, got)
+	require.Equal(t, []bool{true, true, false, false}, got)
 }
 
 func TestRateLimiterWindowTurnsOver(t *testing.T) {
 	l := newRateLimiter(1)
 	now := time.Now()
 
-	req.True(t, l.allow("acct-1", now))
-	req.False(t, l.allow("acct-1", now), "second request in the same minute is over the limit of 1")
-	req.True(t, l.allow("acct-1", now.Add(61*time.Second)),
+	require.True(t, l.allow("acct-1", now))
+	require.False(t, l.allow("acct-1", now), "second request in the same minute is over the limit of 1")
+	require.True(t, l.allow("acct-1", now.Add(61*time.Second)),
 		"a new minute must not still be refusing on the previous one's overflow")
 }
 
@@ -39,18 +39,18 @@ func TestSubmitRateLimitTracksTwoIndependentAxes(t *testing.T) {
 	t.Run("one account from two addresses shares the account counter", func(t *testing.T) {
 		account := newRateLimiter(2)
 		now := time.Now()
-		req.True(t, account.allow("user-1", now), "request from address A")
-		req.True(t, account.allow("user-1", now), "request from address B")
-		req.False(t, account.allow("user-1", now),
+		require.True(t, account.allow("user-1", now), "request from address A")
+		require.True(t, account.allow("user-1", now), "request from address B")
+		require.False(t, account.allow("user-1", now),
 			"a third request from yet another address still exceeds the account's own limit")
 	})
 
 	t.Run("one address from two accounts shares the address counter", func(t *testing.T) {
 		address := newRateLimiter(2)
 		now := time.Now()
-		req.True(t, address.allow("10.0.0.1", now), "request from account 1")
-		req.True(t, address.allow("10.0.0.1", now), "request from account 2")
-		req.False(t, address.allow("10.0.0.1", now),
+		require.True(t, address.allow("10.0.0.1", now), "request from account 1")
+		require.True(t, address.allow("10.0.0.1", now), "request from account 2")
+		require.False(t, address.allow("10.0.0.1", now),
 			"a third account sharing this NAT address still exceeds the address's own limit")
 	})
 }
@@ -120,7 +120,7 @@ func TestClientAddressUsesRightmostForwardedForHop(t *testing.T) {
 			for _, line := range tt.xff {
 				hreq.Header.Add("X-Forwarded-For", line)
 			}
-			req.Equal(t, tt.want, clientAddress(hreq, tt.trustedHops))
+			require.Equal(t, tt.want, clientAddress(hreq, tt.trustedHops))
 		})
 	}
 }
@@ -144,12 +144,12 @@ func TestSubmitRateLimitKeysAddressOnRightmostForwardedForHop(t *testing.T) {
 		return rec.Code
 	}
 
-	req.Equal(t, http.StatusOK, send("9.9.9.9, 203.0.113.9:1"))
-	req.Equal(t, http.StatusOK, send("8.8.8.8, 203.0.113.9:2"),
+	require.Equal(t, http.StatusOK, send("9.9.9.9, 203.0.113.9:1"))
+	require.Equal(t, http.StatusOK, send("8.8.8.8, 203.0.113.9:2"),
 		"a different forged leftmost entry shares the same rightmost hop, and so the same address bucket")
-	req.Equal(t, http.StatusTooManyRequests, send("7.7.7.7, 203.0.113.9:3"),
+	require.Equal(t, http.StatusTooManyRequests, send("7.7.7.7, 203.0.113.9:3"),
 		"the third request against the unchanged rightmost hop exceeds the two-per-minute address limit")
-	req.Equal(t, http.StatusOK, send("203.0.113.50:1"),
+	require.Equal(t, http.StatusOK, send("203.0.113.50:1"),
 		"a genuinely different rightmost hop is a fresh address bucket")
 }
 
@@ -170,10 +170,10 @@ func TestSubmitRateLimitKeysAddressOnTheBoundClient(t *testing.T) {
 		return rec.Code
 	}
 
-	req.Equal(t, http.StatusOK, send("203.0.113.1", "10.0.0.4:443"))
-	req.Equal(t, http.StatusOK, send("203.0.113.2", "10.0.0.4:443"),
+	require.Equal(t, http.StatusOK, send("203.0.113.1", "10.0.0.4:443"))
+	require.Equal(t, http.StatusOK, send("203.0.113.2", "10.0.0.4:443"),
 		"a different bound client is a different bucket, over the same socket")
-	req.Equal(t, http.StatusTooManyRequests, send("203.0.113.1", "10.0.0.5:443"),
+	require.Equal(t, http.StatusTooManyRequests, send("203.0.113.1", "10.0.0.5:443"),
 		"the same bound client is the same bucket, over a different socket")
 }
 
@@ -194,10 +194,10 @@ func TestSubmitRateLimitMiddlewareRefusesOverLimit(t *testing.T) {
 		codes = append(codes, rec.Code)
 		lastRec = rec
 	}
-	req.Equal(t,
+	require.Equal(t,
 		[]int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests, http.StatusTooManyRequests},
 		codes)
-	req.Equal(t, "60", lastRec.Header().Get("Retry-After"),
+	require.Equal(t, "60", lastRec.Header().Get("Retry-After"),
 		"Retry-After must derive from the window constant, not repeat a literal")
 }
 
@@ -211,7 +211,7 @@ func TestSubmitRateLimitRefusesWithoutIdentity(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, hreq)
 
-	req.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
 func TestRequireActorRunsBeforeInlineRateLimitMiddleware(t *testing.T) {
@@ -230,7 +230,7 @@ func TestRequireActorRunsBeforeInlineRateLimitMiddleware(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, hreq)
 
-	req.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
 func TestSubmitRateLimitGivesEachBearerAccountItsOwnBucket(t *testing.T) {
@@ -264,7 +264,7 @@ func TestSubmitRateLimitGivesEachBearerAccountItsOwnBucket(t *testing.T) {
 				codes = append(codes, rec.Code)
 				want = append(want, http.StatusOK)
 			}
-			req.Equal(t, want, codes)
+			require.Equal(t, want, codes)
 		})
 	}
 }

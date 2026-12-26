@@ -119,7 +119,7 @@ func listTyres(s *store.Store) http.HandlerFunc {
 		var codesToMark int
 		var moneyVisible bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			moneyVisible = a.Can(auth.ViewValuation)
@@ -296,7 +296,7 @@ func receiveTyres(s *store.Store) http.HandlerFunc {
 
 		received := []receivedTyreJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx,
@@ -339,7 +339,7 @@ func setTyreCost(s *store.Store) http.HandlerFunc {
 			return
 		}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,
@@ -378,7 +378,7 @@ func disposeTyre(s *store.Store) http.HandlerFunc {
 			return
 		}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,
@@ -431,7 +431,7 @@ func dispatchTyre(s *store.Store) http.HandlerFunc {
 
 		var jobID *uuid.UUID
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if err := tx.QueryRow(ctx,
@@ -488,7 +488,7 @@ func returnTyreToStock(s *store.Store) http.HandlerFunc {
 			return
 		}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,
@@ -535,7 +535,7 @@ func transferTyre(s *store.Store) http.HandlerFunc {
 			return
 		}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,

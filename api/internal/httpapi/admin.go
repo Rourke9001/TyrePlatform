@@ -28,7 +28,7 @@ func listAxleConfigurations(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		configs := []axleConfigurationJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx,
@@ -134,7 +134,7 @@ func createVehicle(s *store.Store) http.HandlerFunc {
 
 		var created fleetUnitJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if a.Scope() != auth.ScopeTenant {

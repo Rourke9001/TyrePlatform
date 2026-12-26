@@ -175,7 +175,7 @@ func listUnitInspections(s *store.Store) http.HandlerFunc {
 		}
 		body := unitInspectionPageJSON{Inspections: []unitInspectionJSON{}}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			if err := requireUnitInScope(ctx, tx, a, vehicleID); err != nil {
@@ -263,7 +263,7 @@ func getUnitInspection(s *store.Store) http.HandlerFunc {
 			Warnings:     []inspectionWarningJSON{},
 		}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			if err := requireUnitInScope(ctx, tx, a, vehicleID); err != nil {

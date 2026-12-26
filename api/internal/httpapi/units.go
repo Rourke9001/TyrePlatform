@@ -346,7 +346,7 @@ func getUnit(s *store.Store) http.HandlerFunc {
 		}
 		var body unitJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			u, err := unitByID(ctx, tx, unitSource(a), vehicleID)
@@ -379,7 +379,7 @@ func listUnitFitments(s *store.Store) http.HandlerFunc {
 		}
 		out := []fitmentHistoryJSON{}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -451,7 +451,7 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 		}
 		out := []fleetFitmentJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `
@@ -502,7 +502,7 @@ func listDepots(s *store.Store) http.HandlerFunc {
 		depotType := r.URL.Query().Get("type")
 		out := []depotJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			sql := `SELECT id, name, type::text FROM app.depot WHERE active = true`
@@ -542,7 +542,7 @@ func listOperatingGroups(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		out := []operatingGroupJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, `SELECT id, name FROM app.operating_group WHERE active ORDER BY name`)
@@ -647,7 +647,7 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 
 		var out unitJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			if a.Scope() != auth.ScopeTenant && body.HomeDepotID != nil {
@@ -757,7 +757,7 @@ func setUnitStatus(s *store.Store) http.HandlerFunc {
 		}
 
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			// FOR UPDATE, because app.set_vehicle_status takes that lock on this
@@ -870,7 +870,7 @@ func listVehicles(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		units := []unitListRowJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			source := unitSource(a)
@@ -906,7 +906,7 @@ func listMyVehicles(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		vehicles := []vehicleJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			var err error

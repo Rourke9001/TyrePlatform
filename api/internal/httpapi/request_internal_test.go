@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 type probeBody struct {
@@ -35,11 +35,11 @@ func TestDecodingRefusesAValueItCannotStoreAndNamesNoField(t *testing.T) {
 				rec := httptest.NewRecorder()
 				r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 				var into probeBody
-				req.False(t, decode(rec, r, &into))
-				req.Equal(t, http.StatusBadRequest, rec.Code)
+				require.False(t, decode(rec, r, &into))
+				require.Equal(t, http.StatusBadRequest, rec.Code)
 				var refusal errorBody
-				req.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
-				req.Equal(t, errorBody{Code: "malformed_json", Message: "malformed json"}, refusal)
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
+				require.Equal(t, errorBody{Code: "malformed_json", Message: "malformed json"}, refusal)
 			})
 		}
 	}
@@ -52,7 +52,7 @@ func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, appURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	const id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
@@ -90,13 +90,13 @@ func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 	}
 
 	rows, err := conn.Query(ctx, `SELECT s, pg_input_is_valid(s, 'uuid') FROM unnest($1::text[]) AS s`, accepted)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	var checked, read int
 	var disagree []string
 	for rows.Next() {
 		var s string
 		var valid bool
-		req.NoError(t, rows.Scan(&s, &valid))
+		require.NoError(t, rows.Scan(&s, &valid))
 		checked++
 		if valid {
 			read++
@@ -105,12 +105,12 @@ func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 			disagree = append(disagree, s)
 		}
 	}
-	req.NoError(t, rows.Err())
+	require.NoError(t, rows.Err())
 	t.Logf("%d of %d texts parse as a uuid, and the cast reads %d of them", checked, len(texts), read)
-	req.Equal(t, len(accepted), checked)
-	req.Empty(t, disagree, "texts where postgresReadsUUID and the cast disagree")
-	req.NotZero(t, read, "a control: the cast reads some of these texts")
-	req.Less(t, read, checked, "a control: the cast refuses some of these texts")
+	require.Equal(t, len(accepted), checked)
+	require.Empty(t, disagree, "texts where postgresReadsUUID and the cast disagree")
+	require.NotZero(t, read, "a control: the cast reads some of these texts")
+	require.Less(t, read, checked, "a control: the cast refuses some of these texts")
 }
 
 func TestDateChecksAgreeWithTheCast(t *testing.T) {
@@ -120,7 +120,7 @@ func TestDateChecksAgreeWithTheCast(t *testing.T) {
 	}
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, appURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	var texts []string
@@ -132,13 +132,13 @@ func TestDateChecksAgreeWithTheCast(t *testing.T) {
 		}
 	}
 	rows, err := conn.Query(ctx, `SELECT s, pg_input_is_valid(s, 'date') FROM unnest($1::text[]) AS s`, texts)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	var checked, read int
 	var disagree []string
 	for rows.Next() {
 		var s string
 		var valid bool
-		req.NoError(t, rows.Scan(&s, &valid))
+		require.NoError(t, rows.Scan(&s, &valid))
 		checked++
 		if valid {
 			read++
@@ -149,9 +149,9 @@ func TestDateChecksAgreeWithTheCast(t *testing.T) {
 			disagree = append(disagree, s)
 		}
 	}
-	req.NoError(t, rows.Err())
-	req.Equal(t, len(texts), checked)
-	req.Empty(t, disagree, "texts where a date check and the cast disagree")
-	req.NotZero(t, read, "a control: the cast reads some of these texts")
-	req.Less(t, read, checked, "a control: the cast refuses some of these texts")
+	require.NoError(t, rows.Err())
+	require.Equal(t, len(texts), checked)
+	require.Empty(t, disagree, "texts where a date check and the cast disagree")
+	require.NotZero(t, read, "a control: the cast reads some of these texts")
+	require.Less(t, read, checked, "a control: the cast refuses some of these texts")
 }

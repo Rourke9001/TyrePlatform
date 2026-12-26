@@ -111,7 +111,7 @@ func treadDistribution(s *store.Store) http.HandlerFunc {
 			Bands         []treadBandJSON `json:"bands"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt, body.Level, body.PositionClass = scopeFor(a, depot), "TODAY", *level, *class
@@ -157,7 +157,7 @@ func irregularWear(s *store.Store) http.HandlerFunc {
 			Tyres        []irregularWearJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt, body.RankScope = scopeFor(a, depot), "LATEST_READING", "TENANT"
@@ -232,7 +232,7 @@ func wearRate(s *store.Store) http.HandlerFunc {
 			Tyres    []wearRateJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "TODAY"
@@ -333,7 +333,7 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 			Tyres []removalForecastJSON `json:"tyres"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "TODAY"
@@ -472,7 +472,7 @@ func inflationCompliance(s *store.Store) http.HandlerFunc {
 			inflationComplianceJSON
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "PERIOD"
@@ -513,7 +513,7 @@ func listSpares(s *store.Store) http.HandlerFunc {
 			Spares   []spareJSON `json:"spares"`
 		}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			body.Scope, body.JudgedAt = scopeFor(a, depot), "TENANT_TODAY"

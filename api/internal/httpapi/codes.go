@@ -42,7 +42,7 @@ func markCodes(s *store.Store, param, sql string) http.HandlerFunc {
 
 		out := []receivedTyreJSON{}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, sql, id, markedOn)

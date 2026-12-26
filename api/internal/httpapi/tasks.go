@@ -90,7 +90,7 @@ func listUnitTasks(s *store.Store) http.HandlerFunc {
 		}
 		out := []unitTaskJSON{}
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			var visible bool
@@ -120,7 +120,7 @@ func listMyTasks(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		tasks := []myTaskJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.CaptureInspection); err != nil {
+			if err := requireCapability(a, auth.CaptureInspection); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx,
@@ -182,7 +182,7 @@ func scheduleInspectionTask(s *store.Store) http.HandlerFunc {
 		}
 		var task unitTaskJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			if err := lockUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
@@ -235,7 +235,7 @@ func nominateForTask(s *store.Store) http.HandlerFunc {
 		const notFound = "no such inspection task in this fleet"
 		var task unitTaskJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssignments); err != nil {
+			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
 			if a.Scope() != auth.ScopeTenant {

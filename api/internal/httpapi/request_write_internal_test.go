@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 type brokenWriter struct{ *httptest.ResponseRecorder }
@@ -20,9 +20,9 @@ func TestWriteJSONWarnsWhenTheClientHasGone(t *testing.T) {
 	buf := captureLog(t)
 	writeJSON(context.Background(), brokenWriter{httptest.NewRecorder()}, map[string]string{"a": "b"})
 	lines := decodeLines(t, buf.String())
-	req.Len(t, lines, 1, buf.String())
-	req.Equal(t, "WARN", lines[0]["level"])
-	req.Equal(t, "writing response", lines[0]["msg"])
+	require.Len(t, lines, 1, buf.String())
+	require.Equal(t, "WARN", lines[0]["level"])
+	require.Equal(t, "writing response", lines[0]["msg"])
 }
 
 func TestWriteJSONErrsWhenTheValueCannotBeEncoded(t *testing.T) {
@@ -30,19 +30,19 @@ func TestWriteJSONErrsWhenTheValueCannotBeEncoded(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeJSON(context.Background(), rec, math.Inf(1))
 	lines := decodeLines(t, buf.String())
-	req.Len(t, lines, 1, buf.String())
-	req.Equal(t, "ERROR", lines[0]["level"])
-	req.Equal(t, "encoding response", lines[0]["msg"])
-	req.Empty(t, rec.Body.String())
+	require.Len(t, lines, 1, buf.String())
+	require.Equal(t, "ERROR", lines[0]["level"])
+	require.Equal(t, "encoding response", lines[0]["msg"])
+	require.Empty(t, rec.Body.String())
 }
 
 func TestWriteJSONWritesWhatTheEncoderWrote(t *testing.T) {
 	captureLog(t)
 	body := map[string]any{"html": "<a&b>", "text": "naïve", "n": 1}
 	var want bytes.Buffer
-	req.NoError(t, json.NewEncoder(&want).Encode(body))
+	require.NoError(t, json.NewEncoder(&want).Encode(body))
 
 	rec := httptest.NewRecorder()
 	writeJSON(context.Background(), rec, body)
-	req.Equal(t, want.Bytes(), rec.Body.Bytes())
+	require.Equal(t, want.Bytes(), rec.Body.Bytes())
 }

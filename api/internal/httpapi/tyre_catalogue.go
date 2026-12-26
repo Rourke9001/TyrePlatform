@@ -37,7 +37,7 @@ func listTyreCatalogue(s *store.Store) http.HandlerFunc {
 		ctx := r.Context()
 		var out tyreCatalogueJSON
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ViewFleet); err != nil {
+			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			var err error

@@ -6,17 +6,17 @@ import (
 
 	"github.com/google/uuid"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEstimateJSONForHidesMoney(t *testing.T) {
 	row := &priceEstimateRow{typicalPrice: "4319.91", effectiveFrom: "2026-06-01", brandSpecific: true}
 
 	shown := estimateJSONFor(row, true)
-	req.NotNil(t, shown)
-	req.Equal(t, priceEstimateJSON{TypicalPrice: "4319.91", EffectiveFrom: "2026-06-01", BrandSpecific: true}, *shown)
-	req.Nil(t, estimateJSONFor(row, false), "an estimate is money, so a hidden one is no estimate")
-	req.Nil(t, estimateJSONFor(nil, true), "no list entry is no estimate")
+	require.NotNil(t, shown)
+	require.Equal(t, priceEstimateJSON{TypicalPrice: "4319.91", EffectiveFrom: "2026-06-01", BrandSpecific: true}, *shown)
+	require.Nil(t, estimateJSONFor(row, false), "an estimate is money, so a hidden one is no estimate")
+	require.Nil(t, estimateJSONFor(nil, true), "no list entry is no estimate")
 }
 
 func TestOpenReceiptJSONForHidesTheUnitPrice(t *testing.T) {
@@ -25,12 +25,12 @@ func TestOpenReceiptJSONForHidesTheUnitPrice(t *testing.T) {
 		displayCodes: []string{"A-1", "A-2"}, unitPrice: &price}
 
 	shown := openReceiptJSONFor(row, true)
-	req.NotNil(t, shown.UnitPrice)
-	req.Equal(t, price, *shown.UnitPrice)
+	require.NotNil(t, shown.UnitPrice)
+	require.Equal(t, price, *shown.UnitPrice)
 	hidden := openReceiptJSONFor(row, false)
-	req.Nil(t, hidden.UnitPrice)
+	require.Nil(t, hidden.UnitPrice)
 	wire, err := json.Marshal(hidden)
-	req.NoError(t, err)
-	req.Contains(t, string(wire), `"unitPrice":null`)
-	req.Equal(t, row.displayCodes, hidden.DisplayCodes, "the projection hides money only")
+	require.NoError(t, err)
+	require.Contains(t, string(wire), `"unitPrice":null`)
+	require.Equal(t, row.displayCodes, hidden.DisplayCodes, "the projection hides money only")
 }

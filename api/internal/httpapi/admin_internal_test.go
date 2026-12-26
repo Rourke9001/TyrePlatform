@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEnumMirrorsMatchTheLiveSchema(t *testing.T) {
@@ -17,7 +17,7 @@ func TestEnumMirrorsMatchTheLiveSchema(t *testing.T) {
 		t.Skip("TEST_ADMIN_DATABASE_URL not set; this check needs a migrated Postgres")
 	}
 	conn, err := pgx.Connect(ctx, adminURL)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 
 	cases := []struct {
@@ -32,19 +32,19 @@ func TestEnumMirrorsMatchTheLiveSchema(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rows, err := conn.Query(ctx, `SELECT unnest(enum_range(NULL::`+c.enum+`))::text`)
-			req.NoError(t, err)
+			require.NoError(t, err)
 			want := map[string]bool{}
 			for rows.Next() {
 				var v string
-				req.NoError(t, rows.Scan(&v))
+				require.NoError(t, rows.Scan(&v))
 				want[v] = true
 			}
-			req.NoError(t, rows.Err())
+			require.NoError(t, rows.Err())
 			for _, v := range c.omitted {
-				req.True(t, want[v], "%s no longer carries %q; drop it from omitted", c.enum, v)
+				require.True(t, want[v], "%s no longer carries %q; drop it from omitted", c.enum, v)
 				delete(want, v)
 			}
-			req.Equal(t, want, c.mirror, "%s must equal %s minus %v", c.name, c.enum, c.omitted)
+			require.Equal(t, want, c.mirror, "%s must equal %s minus %v", c.name, c.enum, c.omitted)
 		})
 	}
 }

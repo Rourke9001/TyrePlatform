@@ -109,7 +109,7 @@ func tyreHistory(s *store.Store) http.HandlerFunc {
 		}
 		var out tyreHistoryJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			if err := require(a, auth.ManageAssets); err != nil {
+			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
 			tyre, err := loadHistoryTyre(ctx, tx, id)

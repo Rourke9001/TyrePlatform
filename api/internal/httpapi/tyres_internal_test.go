@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	req "github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/require"
 )
 
 func TestTyreJSONForProjectsMoneyByCapability(t *testing.T) {
@@ -30,37 +30,37 @@ func TestTyreJSONForProjectsMoneyByCapability(t *testing.T) {
 	}
 
 	withMoney := tyreJSONFor(row, true)
-	req.NotNil(t, withMoney.PurchasePrice)
-	req.Equal(t, price, *withMoney.PurchasePrice)
-	req.NotNil(t, withMoney.RandPerMm)
-	req.Equal(t, rate, *withMoney.RandPerMm)
-	req.NotNil(t, withMoney.CasingValue)
-	req.Equal(t, casing, *withMoney.CasingValue)
-	req.NotNil(t, withMoney.CostSource)
-	req.Equal(t, source, *withMoney.CostSource)
-	req.NotNil(t, withMoney.RateBasis)
-	req.Equal(t, rateBasis, *withMoney.RateBasis)
-	req.NotNil(t, withMoney.CasingBasis)
-	req.Equal(t, basis, *withMoney.CasingBasis)
+	require.NotNil(t, withMoney.PurchasePrice)
+	require.Equal(t, price, *withMoney.PurchasePrice)
+	require.NotNil(t, withMoney.RandPerMm)
+	require.Equal(t, rate, *withMoney.RandPerMm)
+	require.NotNil(t, withMoney.CasingValue)
+	require.Equal(t, casing, *withMoney.CasingValue)
+	require.NotNil(t, withMoney.CostSource)
+	require.Equal(t, source, *withMoney.CostSource)
+	require.NotNil(t, withMoney.RateBasis)
+	require.Equal(t, rateBasis, *withMoney.RateBasis)
+	require.NotNil(t, withMoney.CasingBasis)
+	require.Equal(t, basis, *withMoney.CasingBasis)
 
 	withoutMoney := tyreJSONFor(row, false)
 	wire, err := json.Marshal(withoutMoney)
-	req.NoError(t, err)
+	require.NoError(t, err)
 	for _, field := range []string{"purchasePrice", "randPerMm", "casingValue", "costSource", "rateBasis", "casingBasis"} {
-		req.Contains(t, string(wire), `"`+field+`":null`)
+		require.Contains(t, string(wire), `"`+field+`":null`)
 	}
-	req.Nil(t, withoutMoney.PurchasePrice)
-	req.Nil(t, withoutMoney.RandPerMm)
-	req.Nil(t, withoutMoney.CasingValue)
-	req.Nil(t, withoutMoney.CostSource)
-	req.Nil(t, withoutMoney.RateBasis)
-	req.Nil(t, withoutMoney.CasingBasis)
-	req.Equal(t, row.displayCode, withoutMoney.DisplayCode)
-	req.Equal(t, row.id.String(), withoutMoney.ID)
-	req.Equal(t, row.state, withoutMoney.State)
-	req.Equal(t, row.status, withoutMoney.Status)
-	req.Equal(t, row.depotID, withoutMoney.DepotID)
-	req.Equal(t, row.depotName, withoutMoney.DepotName)
-	req.Equal(t, row.depotID, withMoney.DepotID)
-	req.Equal(t, row.depotName, withMoney.DepotName)
+	require.Nil(t, withoutMoney.PurchasePrice)
+	require.Nil(t, withoutMoney.RandPerMm)
+	require.Nil(t, withoutMoney.CasingValue)
+	require.Nil(t, withoutMoney.CostSource)
+	require.Nil(t, withoutMoney.RateBasis)
+	require.Nil(t, withoutMoney.CasingBasis)
+	require.Equal(t, row.displayCode, withoutMoney.DisplayCode)
+	require.Equal(t, row.id.String(), withoutMoney.ID)
+	require.Equal(t, row.state, withoutMoney.State)
+	require.Equal(t, row.status, withoutMoney.Status)
+	require.Equal(t, row.depotID, withoutMoney.DepotID)
+	require.Equal(t, row.depotName, withoutMoney.DepotName)
+	require.Equal(t, row.depotID, withMoney.DepotID)
+	require.Equal(t, row.depotName, withMoney.DepotName)
 }
