@@ -3,7 +3,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -12,32 +12,41 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
+// Claude Code's Read shrinks a picture that is taller than about 2,500 pixels, and small words are lost.
+const PART_HEIGHT = 2400;
+const PARTS = 3;
 const HELP = `make visual-shots RUN=<run folder> ID=<id> WALK=<file> SIDE=before [FROM=<commit>]
 make visual-shots RUN=<run folder> ID=<id> WALK=<file> SIDE=after
 
 SIDE=before runs FROM, or the merge base with origin/develop, and clears the look. SIDE=after runs
-your last commit. Each starts an app of its own on Sandbox Fleet's data and takes it away again, in
-under a minute, or 5 minutes when db/ is new. A walk is your own file, and runs once for each side:
+your last commit. Both delete visual-<id>.md, so write the report last. Each starts an app of its own
+and takes it away again, in about a minute. A walk is your own file, and runs once for each side:
 
   export default async ({ open, shot, side }) => {
     const page = await open("controller");
     await page.goto("/fleet");
-    await page.getByText("SBX-H01").waitFor();
+    await page.getByText("SBX-H01").first().waitFor();
     await shot(page, "units");
   };
 
 open(role, { phone })  a signed-in Playwright page for a "controller", "org admin", "depot manager",
                        "technician" or "driver". A driver has a phone with touch, the others a desk.
-shot(page, "name")     the page from top to bottom, 390 and 1440 wide, each in daylight and night shift.
-                       First wait for what you want to see. A long page gives several pictures, so
-                       search or filter a long list before you take it.
+shot(page, "name")     the screen 390 and 1440 wide, each in daylight and night shift. Wait first for what
+                       you want to see. It is the whole page from the top, in up to ${PARTS} pictures, so filter
+                       a long list first. With a dialog, sheet or drawer open, or the page scrolled, it is
+                       the window as it stands. In a whole page, a bar that stays in place is drawn where the
+                       first window has it. If one stays at the bottom, scroll to the end and take another:
+                       a page left at its end is at its end in each width.
 side                   "before" or "after". Every name needs both. Where the base has no such step, take
                        its nearest screen under that name. Only a page that the base lacks needs no before.
 
+Sandbox Fleet has 4 rigs, SBX-H01 to SBX-H04 with two trailers each, looked at every two weeks until
+yesterday. Two tyres are worn to the removal threshold, with their exceptions and value at risk.
+One receipt has no price yet. The driver has SBX-H01 to inspect today. No other tenant may be used.
+
 error    await page.route("/api/vehicles*", (route) => route.fulfill({ status: 500, json: {} })), then
          page.reload(). Begin with /api/: **/api/ also stops the app's own source files.
-empty    the same with json: [], or whatever that call sends when there is nothing
-loading  await page.route("/api/vehicles*", () => {})
+empty    the same with json: [], or whatever that call sends. loading: (route) => {} in its place
 refused  ask the real server, as a role that may not, or with a value it refuses
 upload   setInputFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: await page.screenshot({ type: "jpeg" }) })`;
 
@@ -54,9 +63,6 @@ export const SIZES = [
   { form: 'desk', width: 1440, height: 900 },
 ];
 export const THEMES = { light: 'daylight', dark: 'night shift' };
-// Claude Code's Read shrinks a picture that is taller than about 2,500 pixels, and small words are lost.
-const PART_HEIGHT = 2400;
-const PARTS = 3;
 const WINDOWS = process.platform === 'win32';
 const CLOUD = process.env.CLAUDE_CODE_REMOTE === 'true' || process.env.CLOUD === '1';
 const TOP = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
@@ -70,14 +76,15 @@ export function pictureName(side, name, form, theme, part = 1) {
   return `${side}-${name}-${form}-${theme}${part > 1 ? `-${part}` : ''}.png`;
 }
 
-export function watchTenants(context) {
+export const OTHERS = '/other-tenants';
+export function onlySandbox() {
   const others = new Set();
-  context.on('request', (request) => {
-    const tenant = request.headers()['x-tenant-id'];
-    if (new URL(request.url()).pathname.startsWith('/api/') && tenant && tenant !== SANDBOX) others.add(tenant);
-  });
-  return () => {
-    if (others.size > 0) throw new Error(`the walk asked for the data of another tenant, ${[...others]}, so no picture was saved`);
+  return (request, response, next) => {
+    const tenant = request.headers['x-tenant-id'];
+    if (request.url === OTHERS) return response.end([...others].join());
+    if (!tenant || tenant === SANDBOX) return next();
+    others.add(tenant);
+    response.writeHead(403).end();
   };
 }
 
@@ -172,20 +179,12 @@ async function freePort() {
   return port;
 }
 
-async function loadData(tree, sha, database) {
-  const saved = join(tmpdir(), `tyre-visual-${git('rev-parse', `${sha}:db`)}.sql.gz`);
-  if (existsSync(saved)) return run('make', ['visual-data-load', database], { env: { VISUAL_DATA: saved } });
-  console.log("Loading Sandbox Fleet's data, which takes 4 minutes the first time that db/ is as it is now.");
-  await run('make', ['db-reset', database], { cwd: tree });
-  await run('make', ['db-volume', database], { cwd: tree });
-  await run('make', ['visual-data-save', database], { env: { VISUAL_DATA: `${saved}.part` } });
-  renameSync(`${saved}.part`, saved);
-}
-
 const WEB_SERVER = `
 import { createServer } from 'vite';
-const { API, WEB_PORT } = process.env;
-const server = await createServer({ server: { host: '127.0.0.1', port: Number(WEB_PORT), strictPort: true, proxy: { '/api': API } } });
+const { API, WEB_PORT, TOOL } = process.env;
+const { onlySandbox } = await import(TOOL);
+const door = { name: 'only-sandbox', configureServer: ({ middlewares }) => void middlewares.use(onlySandbox()) };
+const server = await createServer({ plugins: [door], server: { host: '127.0.0.1', port: Number(WEB_PORT), strictPort: true, proxy: { '/api': API } } });
 await server.listen();
 process.stdin.resume().on('end', () => process.exit());`;
 
@@ -221,7 +220,8 @@ async function startApp(side, sha, name) {
     await run('git', ['worktree', 'add', '--detach', tree, sha]);
     await run('npm', ['ci', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: join(tree, 'web') });
   }
-  await loadData(tree, sha, database);
+  await run('make', ['db-reset', database], { cwd: tree });
+  await run('make', ['db-volume', 'SIZE=small', database]);
 
   const apiPort = await freePort();
   const api = `http://127.0.0.1:${apiPort}`;
@@ -230,7 +230,7 @@ async function startApp(side, sha, name) {
   const app = `http://127.0.0.1:${webPort}`;
   await serve(app, process.execPath, ['--input-type=module', '-e', WEB_SERVER], {
     cwd: join(tree, 'web'),
-    env: { API: api, WEB_PORT: String(webPort) },
+    env: { API: api, WEB_PORT: String(webPort), TOOL: import.meta.url },
   });
   return app;
 }
@@ -239,7 +239,6 @@ async function takeWalk(walk, side, app, isNew, look) {
   const { chromium, devices } = playwright();
   const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
   undo.push(() => browser.close());
-  const checks = [];
   const errors = new WeakMap();
   const taken = new Map();
 
@@ -251,7 +250,6 @@ async function takeWalk(walk, side, app, isNew, look) {
     const device = phone ? devices['Pixel 7'] : { viewport: { width: 1440, height: 900 } };
     const context = await browser.newContext({ baseURL: app, ...device });
     context.setDefaultTimeout(15_000);
-    checks.push(watchTenants(context));
     await context.addInitScript(
       (who) => {
         localStorage.setItem('tyre.dev.user-id', who.user);
@@ -272,21 +270,33 @@ async function takeWalk(walk, side, app, isNew, look) {
   const take = async (page, name, { form, width }, theme) => {
     const drawn = await page.evaluate(async () => {
       await document.fonts.ready;
+      for (const motion of document.getAnimations()) if (motion.effect.getComputedTiming().endTime < Infinity) motion.finish();
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       const { scrollWidth, clientWidth, scrollHeight } = document.documentElement;
-      return { width: scrollWidth, height: scrollHeight, sideways: scrollWidth > clientWidth };
+      const inside = new Set();
+      let laidOver = false;
+      for (const element of document.querySelectorAll('body *')) {
+        const { position, overflowX, textOverflow } = getComputedStyle(element);
+        if (element.clientWidth < 2 || !element.checkVisibility({ visibilityProperty: true })) continue;
+        laidOver ||= position === 'fixed';
+        if (overflowX === 'visible' || element.scrollWidth <= element.clientWidth) continue;
+        const how = textOverflow === 'ellipsis' ? 'shortened with dots' : /auto|scroll/.test(overflowX) ? 'scrolls sideways' : 'cut off';
+        inside.add(`${how}: ${element.classList.length ? `.${[...element.classList].join('.')}` : element.localName}`);
+      }
+      const whole = scrollY === 0 && !laidOver;
+      return { whole, width: scrollWidth, height: whole ? scrollHeight : innerHeight, sideways: scrollWidth > clientWidth, inside: [...inside] };
     });
     for (let part = 1, y = 0; part <= PARTS && y < drawn.height; part++, y += PART_HEIGHT) {
       const file = pictureName(side, name, form, theme, part);
       if (taken.has(file)) throw new Error(`two shots have the name "${name}"`);
       const clip = { x: 0, y, width: drawn.width, height: Math.min(PART_HEIGHT, drawn.height - y) };
-      const png = await page.screenshot({ fullPage: true, clip, animations: 'disabled', scale: 'css' });
+      const png = await page.screenshot({ ...(drawn.whole && { fullPage: true, clip }), animations: 'disabled', scale: 'css' });
       const twin = join(look, file.replace(/^after/, 'before'));
       const same = side === 'after' && existsSync(twin) && png.equals(readFileSync(twin));
-      const facts = { file, side, name, width, theme, new: isNew(page), same, sideways: drawn.sideways, errors: errors.get(page)?.splice(0) ?? [] };
+      const facts = { ...drawn, file, side, name, width, theme, new: isNew(page), same, errors: errors.get(page)?.splice(0) ?? [] };
       taken.set(file, { png, facts });
-      const words = [file, ...(same ? ['same as before'] : []), ...(facts.sideways ? ['scrolls sideways'] : []), ...facts.errors.map((error) => `console error: ${error}`)];
-      console.log(words.join('\n  '));
+      const words = [`${file}, ${drawn.whole ? 'the whole page' : 'the window'}`, ...(same ? ['same as before'] : []), ...(drawn.sideways ? ['the page scrolls sideways'] : [])];
+      console.log([...words, ...drawn.inside, ...facts.errors.map((error) => `console error: ${error}`)].join('\n  '));
     }
     if (drawn.height > PARTS * PART_HEIGHT)
       console.log(`  the page is ${drawn.height} high, and only the first ${PARTS * PART_HEIGHT} were taken`);
@@ -294,8 +304,10 @@ async function takeWalk(walk, side, app, isNew, look) {
 
   const shot = async (page, name) => {
     const viewport = page.viewportSize();
+    const atEnd = await page.evaluate(() => scrollY > 0 && scrollY + innerHeight > document.documentElement.scrollHeight - 2);
     for (const size of SIZES) {
       await page.setViewportSize({ width: size.width, height: size.height });
+      if (atEnd) await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
       for (const theme of Object.keys(THEMES)) {
         await page.emulateMedia({ colorScheme: theme });
         await take(page, name, size, theme);
@@ -306,7 +318,8 @@ async function takeWalk(walk, side, app, isNew, look) {
   };
 
   const failure = await Promise.resolve({ open, shot, side }).then(walk).then(() => null, (error) => error);
-  for (const check of checks) check();
+  const others = await (await fetch(app + OTHERS)).text();
+  if (others) throw new Error(`the walk asked for the data of another tenant, ${others}, so no picture was saved`);
   if (failure) throw new Error(`the walk failed, so no picture was saved: ${stripVTControlCharacters(String(failure.stack ?? failure))}`);
   return [...taken.values()];
 }
@@ -337,6 +350,7 @@ async function takeSide(side, runFolder, id, walkFile, from) {
   const name = `visual_${side}_${md5(TOP).slice(0, 8)}`;
   lock(join(tmpdir(), `${name}.pid`));
   mkdirSync(look, { recursive: true });
+  rmSync(`${look}.md`, { force: true });
   if (side === 'before') rmSync(shotsFile, { force: true });
   else save({ pictures: kept });
   const stale = side === 'before' ? /^(before|after)-.*\.png$/ : /^after-.*\.png$/;

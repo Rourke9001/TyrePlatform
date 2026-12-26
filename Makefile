@@ -277,19 +277,6 @@ else
 	cd api && DATABASE_URL="$$TEST_DATABASE_URL" APP_DEV_TENANT_HEADER=1 PORT=$(VISUAL_PORT) sh -c '$(VISUAL_API)'
 endif
 
-.PHONY: visual-data-save
-visual-data-save:
-	set -o pipefail; $(subst psql,pg_dump,$(PSQL_SERVER)) -d $(PG_DB) | gzip > "$$VISUAL_DATA"
-
-.PHONY: visual-data-load
-visual-data-load: db-up
-ifeq ($(CLOUD_SWITCH),)
-	PSQL="$(PSQL_SERVER)" bash scripts/database.sh create "$(PG_DB)"
-endif
-	echo "$(DB_EMPTY)" | $(PSQL_SUPER) -v ON_ERROR_STOP=1 -q
-	set -o pipefail; gunzip -c "$$VISUAL_DATA" | $(PSQL_SUPER) -v ON_ERROR_STOP=1 -q
-	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -qc "ANALYZE;"
-
 .PHONY: api-release-check
 api-release-check: ## Check that the release binary names no dev header
 ifeq ($(CLOUD_SWITCH),)

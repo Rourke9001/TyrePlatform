@@ -22,7 +22,7 @@ run_make() {
 
 names_tyre='(-d |/|dbname=|PG_DB="|create "|drop "|database )tyre([^a-z0-9_-]|$)'
 for target in db-reset db-drop db-volume db-explain db-test db-test-privileged db-routines-check db-provision-test db-shell api-test api-run \
-  visual-api visual-data-load visual-data-save e2e; do
+  visual-api e2e; do
   plain=$(run_make -n "$target") || fail "make -n $target: $plain"
   named=$(run_make -n "$target" PG_DB=run_a) || fail "make -n $target PG_DB=run_a: $named"
   grep -qE "$names_tyre" <<<"$plain" || fail "$target names no database, so the next line proves nothing"

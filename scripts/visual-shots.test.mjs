@@ -1,26 +1,30 @@
 #!/usr/bin/env node
 
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 
 import { pageHtml } from './visual-page.mjs';
-import { lacksRoute, pictureName, watchTenants } from './visual-shots.mjs';
+import { OTHERS, lacksRoute, onlySandbox, pictureName, playwright } from './visual-shots.mjs';
 
-const request = (path, headers = {}) => ({ url: () => `http://127.0.0.1:5000${path}`, headers: () => headers });
-const as = (tenant) => ({ 'x-tenant-id': tenant });
-
-test('a walk may ask for the data of Sandbox Fleet only', () => {
-  const context = new EventEmitter();
-  const check = watchTenants(context);
-  context.emit('request', request('/api/me', as('33333333-3333-3333-3333-333333333333')));
-  context.emit('request', request('/src/main.tsx', as('11111111-1111-1111-1111-111111111111')));
-  context.emit('request', request('/api/me'));
-  check();
-  context.emit('request', request('/api/vehicles?x=1', as('11111111-1111-1111-1111-111111111111')));
-  assert.throws(check, /another tenant, 11111111-1111-1111-1111-111111111111/);
-  context.emit('request', request('/api/me', as('33333333-3333-3333-3333-333333333333')));
-  assert.throws(check, /another tenant/);
+test('the app answers nobody who asks for the data of another tenant', async (t) => {
+  const guard = onlySandbox();
+  const app = createServer((request, response) => guard(request, response, () => response.end('data'))).listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const asked = await playwright().request.newContext({ baseURL: `http://127.0.0.1:${app.address().port}` });
+  t.after(async () => {
+    await asked.dispose();
+    app.close();
+  });
+  const get = async (path, tenant) => (await asked.get(path, { headers: tenant ? { 'X-Tenant-ID': tenant } : {} })).status();
+  const others = async () => (await asked.get(OTHERS)).text();
+  assert.equal(await get('/api/me', '33333333-3333-3333-3333-333333333333'), 200);
+  assert.equal(await get('/src/main.tsx'), 200);
+  assert.equal(await others(), '');
+  assert.equal(await get('/api/vehicles?x=1', '11111111-1111-1111-1111-111111111111'), 403);
+  assert.equal(await get('/api/me', '33333333-3333-3333-3333-333333333333'), 200);
+  assert.equal(await others(), '11111111-1111-1111-1111-111111111111');
 });
 
 test('a picture is named after its side, shot, width and theme', () => {
