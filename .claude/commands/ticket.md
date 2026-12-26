@@ -35,12 +35,15 @@ which does the same with one subagent at a time.
    Push, and open a draft from `.github/pull_request_template.md`:
    `gh pr create --draft --title "feat(capture): TYRE-123 what changed" --body-file <file>`.
    Write `Closes` for a ticket this finishes and `Refs` for one with work left. In a cloud
-   session, open it after step 9 and not as a draft: a draft cannot be made ready there.
+   session, read `.claude/commands/pipeline.md`, In a cloud session: `gh pr` is refused there, and
+   the pull request opens after step 9.
 
 8. **Visual check.** Keep this job's reports in `.superpowers/sdd/<date>-<key>/` of the main checkout,
    called `<run>` here. Run `make visual-needed`. If its last line says `needed`, give a fresh
-   `visual-checker` agent the key, the spec, the approved design, `<run>`, an id and the merge base.
-   After each fix round run `make visual-gate RUN=<run>`, and check again if it refuses.
+   `visual-checker` agent the key, the spec, the approved design, `<run>`, the merge base and an id:
+   that of the review that follows, `0`, `1`, `2` or `minor`. After each fix round run
+   `make visual-gate RUN=<run>`, and check again if it refuses. After a round of words alone, a
+   verifier grades what it finds.
 
 9. **Review.** You wrote the code, so you do not judge it. Do steps 2 to 4 of
    `.claude/commands/review-pr.md` in this checkout, without the worktree, and change

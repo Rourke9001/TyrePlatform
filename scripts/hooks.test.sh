@@ -128,23 +128,23 @@ gate_case() {
   if [ "$rc" -eq "$want" ] && [ "$judged" = "$want_judged" ]; then echo "PASS: visual hook: $label"; else
     echo "FAIL: visual hook: $label: exit $rc, wanted $want; judged '$judged', wanted '$want_judged'; $(cat "$work/gate/err")"; fails=$((fails + 1)); fi
 }
-for cmd in 'gh pr ready 12' 'git push && gh pr ready 12 -R o/r' 'gh -R o/r pr ready 12' 'gh pr ready https://github.com/o/r/pull/12'; do
+for cmd in 'gh pr ready 12' 'git push && gh pr ready 12 -R o/r' 'gh -R o/r pr ready 12' 'gh pr ready 12; echo done'; do
   gate_case "refuses, on the pull request's own commit: $cmd" 2 "gate  $gate_head" "$cmd"
 done
-for cmd in 'gh pr create --title x' $'gh pr create \\\n --title x' 'gh api repos/o/r/pulls -f title=x' 'gh api -X POST repos/o/r/pulls --input f.json' \
-  $'gh api repos/o/r/pulls \\\n -f title=x' 'gh api graphql -f query="mutation { markPullRequestReadyForReview }"'; do
+gate_case "judges the branch that ready names" 2 "gate  $gate_head" 'gh pr ready other' PR=other
+gate_case "judges the pull request at an address" 2 "gate  $gate_head" 'gh pr ready https://github.com/o/r/pull/12' PR=https://github.com/o/r/pull/12
+for cmd in $'gh api repos/o/r/pulls \\\n -f title=x' 'gh api repos/o/r/pulls -f title=x' 'gh api -X POST repos/o/r/pulls --input f.json' \
+  'git push origin b && gh api repos/o/r/pulls -f head=b' 'gh api graphql -f query="mutation { markPullRequestReadyForReview }"'; do
   gate_case "refuses, on the branch: ${cmd//$'\n'/ }" 2 "gate  HEAD" "$cmd"
 done
-git -C "$work/gate/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m b
-git -C "$work/gate/repo" branch other "$gate_head"
-for cmd in 'gh pr create --head other --title x' 'gh pr new -H o:other' 'gh api repos/o/r/pulls -f head=other -f title=x' 'gh api repos/o/r/pulls -f "head=o:other"'; do
-  gate_case "refuses, on the branch it names: $cmd" 2 "gate  $gate_head" "$cmd"
+for cmd in 'gh pr create --title x' 'gh pr new' $'gh pr create \\\n --title x' 'gh pr create --title x && git branch -d old' 'gh pr create --title x --body "no --draft here"' \
+  'gh pr create --draft=false' 'gh pr create --title x --draft' 'gh pr ready' 'gh pr ready -R o/r 12' 'gh pr ready "$n"'; do
+  gate_case "asks for the one form: ${cmd//$'\n'/ }" 2 "" "$cmd" GATE_RC=0
 done
-gate_case "refuses a branch that is not here" 2 "" 'gh pr create --head gone --title x'
 gate_case "allows a pull request that passes" 0 "gate  $gate_head" 'gh pr ready 12' GATE_RC=0
 gate_case "refuses when the pull request cannot be read" 2 "" 'gh pr ready 12' PR=13
 gate_case "refuses a commit that is not here" 2 "" 'gh pr ready 12' PR_HEAD=0123456789012345678901234567890123456789
-for cmd in 'gh pr ready 12 --undo' 'gh pr create --draft --title x' 'gh pr create --title "A & B; c" --draft' $'gh pr create --body "one\ntwo" --draft' $'gh pr create \\\n --draft' 'gh pr view 12' 'gh api repos/o/r/pulls' \
+for cmd in 'gh pr ready 12 --undo' 'gh pr ready --undo 12' 'gh pr create --draft --title "A & B; c"' $'gh pr create \\\n --draft --body "one\ntwo"' 'gh pr view 12' 'gh api repos/o/r/pulls' \
   'gh api "repos/o/r/pulls?state=open"' 'gh api repos/o/r/pulls/12 -X PATCH -f body=x' 'gh api repos/o/r/pulls/12/comments -f body=x'; do
   gate_case "leaves alone: ${cmd//$'\n'/ }" 0 "" "$cmd"
 done
