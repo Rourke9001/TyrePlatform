@@ -11,7 +11,7 @@ fail() {
   exit 1
 }
 
-ALWAYS="changes comments infra"
+ALWAYS="changes comments infra migration-changes"
 SLOW="database api web e2e"
 
 is_doc() {

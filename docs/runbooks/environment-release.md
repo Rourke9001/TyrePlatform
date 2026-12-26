@@ -267,7 +267,9 @@ Nothing retries by itself. **Do not force a version until you know what the fail
 
 3. **Put it right.**
    - **On staging**, no environment has applied the file. One pull request deletes it and adds
-     the corrected one, with the same number and a new name.
+     the corrected one, with the same number and a new name. Its description has a line
+     `Failed migration: <number>`, without which CI refuses the change. CI allows it only for the
+     highest migration on `develop`.
    - **On production**, staging holds the file, so it is never edited, and the cause is data that
      only production has. The migrations before it are applied and stay. Promote nothing more.
      Work out the data repair with a session, test it on a restored copy, get the owner's yes,

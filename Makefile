@@ -316,6 +316,10 @@ deploy-migrate-test: ## Test the deploy's migration job, with stub az and migrat
 migration-compat-test: ## Test the check that the serving release still works on the new schema, with stubs
 	bash scripts/migration-compat.test.sh
 
+.PHONY: migration-files-test
+migration-files-test: ## Test the checks on a new migration's number and on merged ones, on real git history
+	bash scripts/migration-files.test.sh
+
 .PHONY: migrate-failure-test
 migrate-failure-test: ## Test that a migration which fails at its end leaves nothing, in a Postgres of its own
 ifeq ($(CLOUD_SWITCH),)
@@ -466,7 +470,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 
 # The longest come first, so that none is left to run alone at the end. Windows
 # starts programs no faster past six at a time.
-TOOLS_TESTS := migration-compat-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
+TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test deploy-migrate-test deploy-guard-test ci-changes-test \
   migrate-failure-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
 

@@ -95,23 +95,23 @@ needs() {
   echo "$work/needs.json"
 }
 
-all_pass="comments=success infra=success database=success api=success web=success e2e=success"
+all_pass="comments=success infra=success migration-changes=success database=success api=success web=success e2e=success"
 run_case "every job passed" 0 "CI passed" "" \
-  bash "$script" result "$(needs false $all_pass migration-changes=success migration-compat=skipped)"
-run_case "a push run skips the pull-request-only jobs" 0 "CI passed" "" \
-  bash "$script" result "$(needs false $all_pass migration-changes=skipped migration-compat=skipped)"
+  bash "$script" result "$(needs false $all_pass migration-compat=skipped)"
+run_case "the check of the migration files skipped fails, documents or not" 1 "" "migration-changes skipped" \
+  bash "$script" result "$(needs true comments=success infra=success migration-changes=skipped)"
 run_case "documents only: the slow jobs skipped" 0 "*" "slow jobs were skipped" \
-  bash "$script" result "$(needs true comments=success infra=success database=skipped api=skipped web=skipped e2e=skipped)"
+  bash "$script" result "$(needs true comments=success infra=success migration-changes=success database=skipped api=skipped web=skipped e2e=skipped)"
 run_case "a slow job skipped when code changed fails" 1 "" "database skipped" \
-  bash "$script" result "$(needs false comments=success infra=success database=skipped api=success web=success e2e=success)"
+  bash "$script" result "$(needs false comments=success infra=success migration-changes=success database=skipped api=success web=success e2e=success)"
 run_case "the comment check skipped fails, documents or not" 1 "" "comments skipped" \
-  bash "$script" result "$(needs true comments=skipped infra=success database=skipped api=skipped web=skipped e2e=skipped)"
+  bash "$script" result "$(needs true comments=skipped infra=success migration-changes=success database=skipped api=skipped web=skipped e2e=skipped)"
 run_case "a failed job fails" 1 "" "web failure" \
-  bash "$script" result "$(needs false comments=success infra=success database=success api=success web=failure e2e=success)"
+  bash "$script" result "$(needs false comments=success infra=success migration-changes=success database=success api=success web=failure e2e=success)"
 run_case "a cancelled job fails, even one that may skip" 1 "" "migration-compat cancelled" \
   bash "$script" result "$(needs false $all_pass migration-compat=cancelled)"
 run_case "a job missing from needs fails" 1 "" "e2e missing" \
-  bash "$script" result "$(needs false comments=success infra=success database=success api=success web=success)"
+  bash "$script" result "$(needs false comments=success infra=success migration-changes=success database=success api=success web=success)"
 printf '%s' '{"changes":{"result":"failure","outputs":{}},"comments":{"result":"success"},"infra":{"result":"success"},"database":{"result":"skipped"},"api":{"result":"skipped"},"web":{"result":"skipped"},"e2e":{"result":"skipped"}}' >"$work/needs.json"
 run_case "a failed changes job fails, and its skipped jobs with it" 1 "" "changes failure" \
   bash "$script" result "$work/needs.json"
