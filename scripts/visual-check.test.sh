@@ -199,9 +199,9 @@ answers "develop's screens on this branch's other files are a good before side" 
 git checkout -q -b TYRE-4 origin/develop
 save api/internal/httpapi/units.go
 look && edit ".before = .after"
-answers "a before side that shows the same as the after side is refused" 1 "*shows the same as its after side" gate "$run"
+answers "a before side that is the after side is refused" 1 "*began from: api/internal/httpapi/units.go differs" gate "$run"
 half=$(git rev-parse HEAD)
-save db/routines/a.sql
+save web/src/App.tsx
 look && edit ".before = \"$half\""
 answers "a before side that has half of the change is refused" 1 "*began from: api/internal/httpapi/units.go differs" gate "$run"
 

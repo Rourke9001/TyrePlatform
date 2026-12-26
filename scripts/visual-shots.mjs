@@ -287,7 +287,10 @@ async function takeWalk(walk, side, app, isNew, look) {
       return { whole, width: scrollWidth, height: whole ? scrollHeight : innerHeight, sideways: scrollWidth > clientWidth, inside: [...inside] };
     });
     // As high as the page, so that a bar that stays at the bottom is at the bottom of the picture.
-    if (drawn.whole) await page.setViewportSize({ width, height: Math.min(drawn.height, PARTS * PART_HEIGHT) });
+    if (drawn.whole) {
+      await page.setViewportSize({ width, height: Math.min(drawn.height, PARTS * PART_HEIGHT) });
+      drawn.height = await page.evaluate(() => document.documentElement.scrollHeight);
+    }
     for (let part = 1, y = 0; part <= PARTS && y < drawn.height; part++, y += PART_HEIGHT) {
       const file = pictureName(side, name, form, theme, part);
       if (taken.has(file)) throw new Error(`two shots have the name "${name}"`);

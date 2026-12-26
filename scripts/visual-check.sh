@@ -65,7 +65,7 @@ shots_facts='.pictures as $all
         | "alone \(.file)"))'
 
 fault() {
-  local look=${1%/shots.json} head=$2 facts sha before after base changed others kind file report last looked=''
+  local look=${1%/shots.json} head=$2 facts sha before after base changed kind file report last looked=''
   report=$look.md
   facts=$(jq -r "$shots_facts" "$1" 2>/dev/null | tr -d '\r') || { echo "shots.json cannot be read"; return; }
   read -r before after <<<"$facts"
@@ -76,10 +76,9 @@ fault() {
   done
   base=$(merge_base "$after")
   changed=$(screen_files "$base" "$before")
-  others=$(screen_files "$before" "$after" | sed '/^web\//d')
-  [ -n "$others" ] || changed=$(sed -n '/^web\//p' <<<"$changed")
+  # A base that cannot run is looked at as a commit made of its web/ and this branch's other files.
+  git merge-base --is-ancestor "$before" "$after" || changed=$(sed -n '/^web\//p' <<<"$changed")
   [ -z "$changed" ] || { echo "its before side $before is not the screens that this branch began from: ${changed%%$'\n'*} differs"; return; }
-  [ -n "$(screen_files "$before" "$after")" ] || { echo "its before side $before shows the same as its after side"; return; }
   changed=$(screen_files "$after" "$head")
   [ -z "$changed" ] || { echo "${changed%%$'\n'*} changed after the look at $after"; return; }
   [ -f "$report" ] || { echo "its report ${report##*/} is missing"; return; }
