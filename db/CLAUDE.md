@@ -8,10 +8,9 @@ against known figures. `make db-reset && make db-test` must pass.
 A change is one new file, `migrations/NNNNNN_name.up.sql`, with no down file. Never edit one
 that is on `develop`: it has already run somewhere.
 
-- **To change a function or view, start from its newest version, which the migrated
-  database shows, and change only what you need.** Leave its old comments behind, unless one
-  still helps a reader who has never seen the old version. Keep its volatility, which no check
-  holds.
+- **To change a function or view, edit its file in `routines/`**, then run `make db-reset` and
+  `make db-migration N=short_name`, which writes the next migration. Where that stops, write the
+  `DROP` by hand first. CI compares the files with the database.
 - Before you drop a trigger, constraint, policy or revoke, say what holds its rule instead. Drop
   any other object nothing uses in the migration that makes it unused. Ask the owner only when
   that would lose stored data, and make the migration raise if there is any.

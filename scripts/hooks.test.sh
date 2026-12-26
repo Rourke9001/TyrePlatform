@@ -338,6 +338,7 @@ mig_case() {
     echo "FAIL: $label: exit $rc, wanted $want: $(cat "$work/mig.err")"; fails=$((fails + 1)); fi
 }
 mig_case "migration hook refuses an edit to a merged migration, and names the next number" 2 "$mig/db/migrations/000001_a.up.sql" 000003
+mig_case "migration hook names the file to edit for a function or view" 2 "$mig/db/migrations/000001_a.up.sql" "edit db/routines/<name>.sql"
 mig_case "migration hook leaves the branch's own migration alone" 0 "$mig/db/migrations/000002_b.up.sql" ""
 mig_case "migration hook leaves a new migration alone" 0 "$mig/db/migrations/000003_c.up.sql" ""
 

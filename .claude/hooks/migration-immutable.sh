@@ -20,7 +20,8 @@ cat >&2 <<EOF
 Blocked: $rel is already on $ref, which means it has been applied. golang-migrate
 will not re-run it, so this edit would only reach databases built from scratch.
 
-Write a new migration instead, also to undo something. The next free number is
-${next:-<check db/migrations>}. db/CLAUDE.md, A migration.
+To change a function or view, edit db/routines/<name>.sql and run
+make db-migration N=short_name. For anything else, also to undo something, write a new
+migration. The next free number is ${next:-<check db/migrations>}. db/CLAUDE.md, A migration.
 EOF
 exit 2
