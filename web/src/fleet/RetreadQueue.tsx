@@ -18,6 +18,8 @@ import { PageHeader } from "../ui/PageHeader";
 import { Select } from "../ui/Select";
 import { TextInput } from "../ui/TextInput";
 import { TableScroll } from "../ui/DataTable";
+import { useFocusInvalid } from "../ui/useFocusInvalid";
+import { priceMisshapen, priceShapeError, treadMisshapen, TREAD_SHAPE_ERROR } from "./figureShapes";
 import { RefusalAlert } from "./RefusalAlert";
 import { byNaturalCode } from "./unit/naturalOrder";
 import { retreadJobsKey, tyreCatalogueKey, tyresKey } from "./unit/queryKeys";
@@ -66,6 +68,10 @@ function RetreadReturnRow({
   const [postTreadMm, setPostTreadMm] = useState("");
   const [casingValue, setCasingValue] = useState("");
   const [refused, setRefused] = useState("");
+  const focusInvalid = useFocusInvalid();
+  const costBad = priceMisshapen(retreadCost);
+  const treadBad = treadMisshapen(postTreadMm);
+  const casingBad = priceMisshapen(casingValue);
 
   const logReturn = useFormMutation<RetreadReturn, void>({
     mutate: (vars) => logRetreadReturn(job.id, vars),
@@ -103,6 +109,10 @@ function RetreadReturnRow({
     setRefused("");
 
     if (outcome === "accepted") {
+      if (costBad || treadBad || casingBad) {
+        focusInvalid(e.currentTarget);
+        return;
+      }
       logReturn.submit({
         returnedOn,
         casingAccepted: true,
@@ -183,7 +193,10 @@ function RetreadReturnRow({
 
           {outcome === "accepted" && (
             <>
-              <Field label={`Retread cost for ${job.displayCode}`}>
+              <Field
+                label={`Retread cost for ${job.displayCode}`}
+                error={costBad ? priceShapeError("cost") : undefined}
+              >
                 <TextInput
                   id={`retread-cost-${job.id}`}
                   mono
@@ -193,7 +206,10 @@ function RetreadReturnRow({
                   required
                 />
               </Field>
-              <Field label={`Post-tread for ${job.displayCode}`}>
+              <Field
+                label={`Post-tread for ${job.displayCode}`}
+                error={treadBad ? TREAD_SHAPE_ERROR : undefined}
+              >
                 <TextInput
                   id={`retread-tread-${job.id}`}
                   mono
@@ -203,7 +219,10 @@ function RetreadReturnRow({
                   required
                 />
               </Field>
-              <Field label={`Casing value for ${job.displayCode}`}>
+              <Field
+                label={`Casing value for ${job.displayCode}`}
+                error={casingBad ? priceShapeError("casing value") : undefined}
+              >
                 <TextInput
                   id={`retread-casing-${job.id}`}
                   mono

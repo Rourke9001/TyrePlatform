@@ -223,7 +223,7 @@ describe("tilesView", () => {
     expect(units.overdue).toEqual({ value: "5", tone: "warning" });
     expect(units.stale).toEqual({
       value: "2",
-      detail: "1 unknown, never inspected",
+      detail: "1 unknown, no staleness limit set",
       tone: "warning",
     });
     expect(units.rigs).toEqual({

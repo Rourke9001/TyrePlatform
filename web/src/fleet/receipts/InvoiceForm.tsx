@@ -5,7 +5,7 @@ import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { TextInput } from "../../ui/TextInput";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
-import { priceMisshapen, PRICE_SHAPE_ERROR } from "../priceShape";
+import { priceMisshapen, priceShapeError } from "../figureShapes";
 import { RefusalAlert } from "../RefusalAlert";
 import { openReceiptsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
@@ -60,7 +60,7 @@ export function InvoiceForm({
   const id = (field: string) => `${field}-${receipt.id}`;
   return (
     <form onSubmit={submit} className="fleet-row-form fleet-invoice">
-      <Field label="Unit price" error={priceBad ? PRICE_SHAPE_ERROR : undefined}>
+      <Field label="Unit price" error={priceBad ? priceShapeError("price") : undefined}>
         <TextInput
           id={id("invoicePrice")}
           name="price"

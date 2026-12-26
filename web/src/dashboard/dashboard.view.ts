@@ -226,7 +226,7 @@ export function tilesView(body: DashboardBody, depot?: string): TilesView {
         value: formatCount(units.stale),
         detail:
           units.staleUnknown > 0
-            ? `${formatCount(units.staleUnknown)} unknown, never inspected`
+            ? `${formatCount(units.staleUnknown)} unknown, no staleness limit set`
             : undefined,
         tone: units.stale > 0 ? "warning" : "default",
       },

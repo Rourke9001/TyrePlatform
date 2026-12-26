@@ -16,10 +16,7 @@ it("is enabled again once the start resolves", async () => {
   render(<SignInButton label="Sign in" />);
   await userEvent.setup().click(screen.getByRole("button", { name: "Sign in" }));
   await vi.waitFor(() =>
-    expect(screen.getByRole("button", { name: "Sign in" })).toHaveAttribute(
-      "aria-disabled",
-      "false",
-    ),
+    expect(screen.getByRole("button", { name: "Sign in" })).not.toHaveAttribute("aria-disabled"),
   );
 });
 

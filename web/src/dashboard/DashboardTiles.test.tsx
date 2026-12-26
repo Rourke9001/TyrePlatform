@@ -278,7 +278,7 @@ describe("DashboardTiles", () => {
     expect(within(overdue).getByText("5")).toBeInTheDocument();
     const stale = screen.getByRole("article", { name: "Stale units" });
     expect(within(stale).getByText("2")).toBeInTheDocument();
-    expect(within(stale).getByText("1 unknown, never inspected")).toBeInTheDocument();
+    expect(within(stale).getByText("1 unknown, no staleness limit set")).toBeInTheDocument();
     const rigs = screen.getByRole("article", { name: "Reported differences" });
     expect(within(rigs).getByText("6")).toBeInTheDocument();
     expect(within(rigs).getByRole("link", { name: "See the rigs" })).toHaveAttribute(

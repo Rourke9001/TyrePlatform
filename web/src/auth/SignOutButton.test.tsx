@@ -228,10 +228,7 @@ describe("SignOutButton (PD-S3)", () => {
     const oidc = await import("./oidc");
     await vi.waitFor(() => expect(oidc.signOut).toHaveBeenCalledTimes(1));
     await vi.waitFor(() =>
-      expect(screen.getByRole("button", { name: "Sign out" })).toHaveAttribute(
-        "aria-disabled",
-        "false",
-      ),
+      expect(screen.getByRole("button", { name: "Sign out" })).not.toHaveAttribute("aria-disabled"),
     );
   });
 

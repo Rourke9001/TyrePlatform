@@ -18,7 +18,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { Select } from "../ui/Select";
 import { TextInput } from "../ui/TextInput";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
-import { priceMisshapen, PRICE_SHAPE_ERROR } from "./priceShape";
+import { priceMisshapen, priceShapeError, treadMisshapen, TREAD_SHAPE_ERROR } from "./figureShapes";
 import { byNaturalCode } from "./unit/naturalOrder";
 import { depotsKey, priceEstimateKey, tyreCatalogueKey } from "./unit/queryKeys";
 import "./fleet.css";
@@ -28,8 +28,6 @@ const RECEIVE_WORDING = {
   forbidden: "You do not have permission to receive tyres.",
   fallback: "The tyres could not be received. Try again, or call support if it keeps happening.",
 };
-
-const TREAD_SHAPE = /^\d{1,3}(\.\d)?$/;
 
 function newTyrePatterns(catalogue: TyreCatalogue, brandId: string): TyrePattern[] {
   return catalogue.patterns
@@ -118,9 +116,7 @@ export function ReceiveTyre() {
   const ownDepots = depots.filter((d) => actor?.depots.includes(d.id) === true);
   const depotId = depotChoice ?? (ownDepots.length === 1 ? (ownDepots[0]?.id ?? "") : "");
 
-  const treadEntered = newTread !== "";
-  const treadShaped = TREAD_SHAPE.test(newTread.trim());
-  const treadMisshapen = treadEntered && !treadShaped;
+  const treadBad = treadMisshapen(newTread);
 
   const listed = estimateWanted ? (estimate.data ?? null) : null;
   const estimateReading = estimateWanted && estimate.isFetching;
@@ -182,7 +178,7 @@ export function ReceiveTyre() {
     if (isFree && displayCode.trim() === "") return;
     if (!isFree && quantity.trim() === "") return;
     if (sizeId === "" || patternId === "" || priceUnsettled) return;
-    if (!treadShaped || priceBad) {
+    if (newTread === "" || treadBad || priceBad) {
       focusInvalid(e.currentTarget);
       return;
     }
@@ -314,14 +310,7 @@ export function ReceiveTyre() {
               </>
             )}
 
-            <Field
-              label="New tread (mm)"
-              error={
-                treadMisshapen
-                  ? "Enter the depth in millimetres, for example 25.0. Use at most three digits and one decimal place."
-                  : undefined
-              }
-            >
+            <Field label="New tread (mm)" error={treadBad ? TREAD_SHAPE_ERROR : undefined}>
               <TextInput
                 id="newTreadMm"
                 name="newTreadMm"
@@ -331,7 +320,7 @@ export function ReceiveTyre() {
                 value={newTread}
                 onChange={(e) => setNewTread(e.target.value)}
                 required
-                aria-invalid={treadMisshapen}
+                aria-invalid={treadBad}
               />
             </Field>
 
@@ -375,7 +364,7 @@ export function ReceiveTyre() {
         <Card>
           <div className="fleet-fields">
             <div className="fleet-field-group">
-              <Field label="Unit price" error={priceBad ? PRICE_SHAPE_ERROR : undefined}>
+              <Field label="Unit price" error={priceBad ? priceShapeError("price") : undefined}>
                 <TextInput
                   id="purchasePrice"
                   name="purchasePrice"

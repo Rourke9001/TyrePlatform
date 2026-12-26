@@ -4,7 +4,7 @@ import { COST_SOURCES, setTyreCost, type CostSource, type Tyre } from "../../api
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
-import { priceMisshapen, PRICE_SHAPE_ERROR } from "../priceShape";
+import { priceMisshapen, priceShapeError } from "../figureShapes";
 import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
@@ -61,7 +61,7 @@ export function CostForm({
       />
       {priceBad && (
         <p className="fleet-hint" id={priceErrorId}>
-          {PRICE_SHAPE_ERROR}
+          {priceShapeError("price")}
         </p>
       )}
 

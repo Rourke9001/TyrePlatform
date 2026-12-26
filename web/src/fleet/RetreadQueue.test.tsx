@@ -163,7 +163,7 @@ describe("the retread queue", () => {
     fireEvent.change(screen.getByLabelText(/returned on for pos1/i), {
       target: { value: "2026-08-20" },
     });
-    await user.type(screen.getByLabelText(/retread cost for pos1/i), "2500.005");
+    await user.type(screen.getByLabelText(/retread cost for pos1/i), "2500.05");
     await user.type(screen.getByLabelText(/post-tread for pos1/i), "16");
     await user.type(screen.getByLabelText(/casing value for pos1/i), "800");
     await user.click(screen.getByRole("button", { name: /log return/i }));
@@ -175,11 +175,48 @@ describe("the retread queue", () => {
         returnedOn: "2026-08-20",
         casingAccepted: true,
         reportReference: "RPT-1",
-        retreadCost: "2500.005",
+        retreadCost: "2500.05",
         postTreadMm: "16",
         casingValue: "800",
       },
     });
+  });
+
+  it.each([
+    { field: "Retread cost for POS1", fault: "Enter the cost as digits with a point" },
+    { field: "Post-tread for POS1", fault: "Enter the depth in millimetres" },
+    { field: "Casing value for POS1", fault: "Enter the casing value as digits with a point" },
+  ])("sends nothing while $field is not a figure, and moves focus to it", async (bad) => {
+    mockApi({ jobs: [[job({ id: "j1" })], []], returns: [noContent] });
+    const user = userEvent.setup();
+    renderScreen();
+    await screen.findByRole("rowheader", { name: "POS1" });
+    await user.click(screen.getByRole("radio", { name: "Accepted" }));
+    await screen.findByLabelText("Pattern for POS1");
+    await user.type(screen.getByLabelText("Report reference for POS1"), "RPT-1");
+    fireEvent.change(screen.getByLabelText("Returned on for POS1"), {
+      target: { value: "2026-08-20" },
+    });
+    await user.type(screen.getByLabelText("Retread cost for POS1"), "2500");
+    await user.type(screen.getByLabelText("Post-tread for POS1"), "16");
+    await user.type(screen.getByLabelText("Casing value for POS1"), "800");
+    const control = screen.getByLabelText(bad.field);
+    await user.clear(control);
+    await user.type(control, "abc");
+    await user.click(screen.getByRole("button", { name: "Log return" }));
+
+    await waitFor(() => expect(control).toHaveFocus());
+    expect(control).toHaveAttribute("aria-invalid", "true");
+    expect(control).toHaveAccessibleDescription(new RegExp(bad.fault));
+    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+    expect(posts()).toHaveLength(0);
+
+    await user.clear(control);
+    await user.type(control, "12.5");
+    await user.click(screen.getByRole("button", { name: "Log return" }));
+    expect(await screen.findByText("The return for POS1 was logged.")).toBeInTheDocument();
+    expect(posts()).toHaveLength(1);
+    expect(Object.values(posts()[0]?.body as object)).toContain("12.5");
   });
 
   it("omits a money field typed as whitespace rather than sending an empty string", async () => {

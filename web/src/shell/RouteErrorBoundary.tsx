@@ -84,7 +84,6 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
       this.props.reload();
       return;
     }
-    if (this.state.busy) return;
     if (this.state.retries === 0) {
       this.recover(1);
       return;
@@ -118,7 +117,7 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
           variant={escalated ? "primary" : "secondary"}
           size={route !== null ? "glove" : "md"}
           block={escalated}
-          aria-disabled={this.state.busy}
+          loading={this.state.busy}
           onClick={this.retry}
         >
           {this.state.busy ? "Trying again…" : "Try again"}

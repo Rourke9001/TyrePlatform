@@ -16,9 +16,8 @@ export function SignInButton({ label }: { label: string }) {
       <Button
         variant="primary"
         size="glove"
-        aria-disabled={pending}
+        loading={pending}
         onClick={() => {
-          if (pending) return;
           setFailed(false);
           setPending(true);
           startSignIn().then(

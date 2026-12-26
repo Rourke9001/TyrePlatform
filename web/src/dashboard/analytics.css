@@ -112,13 +112,6 @@
   min-width: 12rem;
 }
 
-.list-filters .tr-btn.tr-btn--secondary[aria-disabled="true"] {
-  border-style: dashed;
-  background: var(--surface-muted);
-  color: var(--ink-secondary);
-  cursor: default;
-}
-
 .cell-rule {
   display: block;
   min-width: 15rem;

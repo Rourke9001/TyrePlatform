@@ -35,15 +35,6 @@ describe("the unit search", () => {
 });
 
 describe("the overview's sheet", () => {
-  it("draws a busy Refresh as disabled", () => {
-    const body = ruleBody(
-      analyticsCss,
-      '.list-filters .tr-btn.tr-btn--secondary[aria-disabled="true"]',
-    );
-    expect(body).toMatch(/border-style:\s*dashed/);
-    expect(body).toMatch(/background:\s*var\(--surface-muted\)/);
-  });
-
   it("gives each severity link the 44px floor", () => {
     const body = ruleBody(analyticsCss, ".severity-lines a");
     expect(body).toMatch(/display:\s*inline-flex/);

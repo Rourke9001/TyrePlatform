@@ -45,14 +45,6 @@ main[tabindex="-1"]:focus {
   outline: none;
 }
 
-.route-error .tr-btn.tr-btn--secondary[aria-disabled="true"],
-.route-error .tr-btn.tr-btn--primary[aria-disabled="true"] {
-  background: var(--surface-muted);
-  color: var(--ink-secondary);
-  border-color: var(--line);
-  cursor: not-allowed;
-}
-
 .dev-bar {
   margin-top: var(--space-6);
   padding: 0 var(--space-4) var(--space-4);

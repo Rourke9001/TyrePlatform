@@ -65,7 +65,6 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
   if (!bearerMode() || lastKnownSubject() === null) return null;
 
   async function onClick() {
-    if (phase !== "idle") return;
     setPhase("checking");
     setHeld(null);
     try {
@@ -91,7 +90,7 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
       <Button
         variant="secondary"
         size={size}
-        aria-disabled={phase !== "idle"}
+        loading={phase !== "idle"}
         onClick={() => void onClick()}
       >
         {phase === "signing-out" ? "Signing out…" : "Sign out"}
