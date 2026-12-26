@@ -20372,9 +20372,11 @@ BEGIN
     END IF;
   END LOOP;
 
-  SELECT count(*)::text INTO got FROM app.estate_valuation(today, 'TENANT', NULL, true);
-  IF got <> '0' THEN
-    RAISE EXCEPTION 'FAIL 98a: an actor with no depot reads % rows of the estate', got;
+  SELECT string_agg(format('%s/%s/%s/%s/%s', e.tenant_id = bac, e.level, e.location_class, e.tyre_count,
+                           COALESCE(e.total_value::text, 'null')), ',') INTO got
+    FROM app.estate_valuation(today, NULL, NULL, true) e;
+  IF got IS DISTINCT FROM 't/TENANT/ALL/0/null' THEN
+    RAISE EXCEPTION 'FAIL 98a: an actor with no depot reads %, not one total of no tyres', got;
   END IF;
   INSERT INTO app.user_depot (tenant_id, user_id, depot_id) VALUES (bac, md5('controller1')::uuid, dp);
   SELECT e.tyre_count || '/' || e.total_value INTO got
@@ -20382,7 +20384,7 @@ BEGIN
   IF got IS DISTINCT FROM '3/1284.26' THEN
     RAISE EXCEPTION 'FAIL 98a: an actor assigned to the depot reads %, not 3/1284.26', got;
   END IF;
-  RAISE NOTICE 'PASS  98a the estate answers one level, one depot, own depots and a past date, and a total of nothing known is unknown';
+  RAISE NOTICE 'PASS  98a the estate answers one level, one depot, own depots and a past date, an estate of no tyres is one total of zero, and a total of nothing known is unknown';
 END $$;
 ROLLBACK;
 

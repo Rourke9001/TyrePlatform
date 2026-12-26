@@ -2,10 +2,8 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -143,11 +141,9 @@ func loadDashboard(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUI
 		return err
 	}
 	out.Estate.JudgedAt = "TODAY"
-	whole := slices.IndexFunc(estate, func(row estateRowJSON) bool { return row.LocationClass == "ALL" })
-	if whole < 0 {
-		return errors.New("the estate query returned no ALL row")
+	if out.Estate.estateRowJSON, err = estateTotal(estate); err != nil {
+		return err
 	}
-	out.Estate.estateRowJSON = estate[whole]
 
 	if err := loadExceptionSummary(ctx, tx, a, depot, &out.Exceptions); err != nil {
 		return err

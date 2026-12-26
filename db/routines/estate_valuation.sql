@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION app.estate_valuation(p_as_at date, p_level text DEFAU
 AS $function$
   SELECT e.*
     FROM (
-      SELECT t.tenant_id,
+      SELECT app.current_tenant_id() AS tenant_id,
              CASE WHEN GROUPING(t.fleet_number) = 0 THEN 'VEHICLE'
                   WHEN GROUPING(t.depot_name) = 0 THEN 'DEPOT'
                   WHEN GROUPING(t.size_name) = 0 THEN 'SIZE'
@@ -30,11 +30,11 @@ AS $function$
         FROM app.tyre_valuation_asof(p_as_at) t
         LEFT JOIN app.vehicle v         ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
         LEFT JOIN app.operating_group g ON g.tenant_id = v.tenant_id AND g.id = v.operating_group_id
-       WHERE t.state NOT IN ('SCRAPPED', 'LOST', 'SOLD')
+       WHERE t.tenant_id = app.current_tenant_id()
+         AND t.state NOT IN ('SCRAPPED', 'LOST', 'SOLD')
          AND (p_depot IS NULL OR t.depot_id = p_depot)
          AND (NOT p_own_depots OR t.depot_id IN (SELECT a.depot_id FROM app.v_actor_depot a))
-       GROUP BY t.tenant_id,
-                GROUPING SETS ((t.fleet_number), (t.depot_name), (t.size_name), (t.brand_name), (t.pattern_name),
+       GROUP BY GROUPING SETS ((t.fleet_number), (t.depot_name), (t.size_name), (t.brand_name), (t.pattern_name),
                                (v.operating_group_id, g.name), ()),
                 ROLLUP(t.state)) e
    WHERE p_level IS NULL OR e.level = p_level

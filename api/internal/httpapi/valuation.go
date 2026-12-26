@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -186,10 +187,16 @@ func loadEstate(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, 
 		}
 		out = append(out, e)
 	}
-	if len(out) == 0 && level == "TENANT" {
-		out = append(out, estateRowJSON{Level: level, LocationClass: "ALL"})
-	}
 	return out, rows.Err()
+}
+
+func estateTotal(rows []estateRowJSON) (estateRowJSON, error) {
+	for _, row := range rows {
+		if row.LocationClass == "ALL" {
+			return row, nil
+		}
+	}
+	return estateRowJSON{}, errors.New("the estate query returned no total row")
 }
 
 func estateValuation(s *store.Store) http.HandlerFunc {
