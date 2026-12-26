@@ -250,6 +250,9 @@ resource deployRoleForDeployer 'Microsoft.Authorization/roleAssignments@2022-04-
   }
 }
 
+// Azure gives Standard_B1ms 50 connections and keeps 15 of them.
+metadata pgUserConnections = 35
+
 resource pg 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   name: 'psql-tyre-${env}'
   location: location

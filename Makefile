@@ -286,13 +286,15 @@ endif
 	node scripts/check-workflows.mjs
 
 .PHONY: source-check
-source-check: ## Check the tool versions, the money types, and the names that Azure's alerts wait for
+source-check: ## Check the tool versions, the money types, and the names and limits shared with Azure
 	node scripts/check-go-pins.mjs --self-test
 	node scripts/check-go-pins.mjs
 	node scripts/check-money-types.mjs --self-test
 	node scripts/check-money-types.mjs
 	node scripts/check-infra-contract.mjs --self-test
 	node scripts/check-infra-contract.mjs
+	node scripts/check-limits-contract.mjs --self-test
+	node scripts/check-limits-contract.mjs
 
 .PHONY: web-lint
 web-lint: ## Check the format, the lint and the types of web/

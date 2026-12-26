@@ -36,8 +36,8 @@
 - **Connections.** The API's pool is 7 per replica and the daily job's is 2. Azure gives this
   server size 50 connections and keeps 15. A rolling deploy runs four replicas, so the peak
   is 4 x 7 + 2 = 30 of 35, or 32 if two runs of the job overlap. The rest are for the
-  migration and an admin session. Read the server's own limits before raising a pool or a
-  replica count.
+  migration and an admin session. `scripts/check-limits-contract.mjs` refuses a pool or a
+  replica count past that. Read the server's own limits before you change its size.
 
 ## Why
 
