@@ -288,7 +288,7 @@ BEGIN
     VALUES (t1, 5.0, 2, now() - interval '1 day');
   EXCEPTION WHEN sqlstate 'TY023' THEN msg := SQLERRM;
   END;
-  IF msg IS DISTINCT FROM 'a threshold policy row takes effect when it is written or later, never earlier (FR-CFG-051)' THEN
+  IF msg IS DISTINCT FROM 'a threshold policy row takes effect when it is written or later, never earlier' THEN
     RAISE EXCEPTION 'FAIL P7: a superuser back-dated insert was answered %',
       COALESCE('TY023 "' || msg || '"', 'by an accepted row');
   END IF;
@@ -371,7 +371,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P9. TYRE-98: a tenant whose unit carries a tag closes, because the audit trigger files nothing for a row its own tenant''s deletion removes (DR-014, ADR-0014)'
+\echo '== P9. TYRE-98: a tenant whose unit carries a tag and that has issued codes closes, because the audit trigger files nothing for a row its own tenant''s deletion removes (DR-014, ADR-0014)'
 BEGIN;
 DO $$
 DECLARE t uuid; n int;
@@ -379,6 +379,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[md5('p9-closed')::uuid, md5('p9-control')::uuid] LOOP
     INSERT INTO app.tenant (id, name, subdomain, state)
     VALUES (t, 'P9 ' || t, 'p9-' || left(t::text, 8), 'ACTIVE');
+    INSERT INTO app.display_code_counter (tenant_id, prefix) VALUES (t, 'PN');
     INSERT INTO app.axle_configuration (id, tenant_id, code, name, axle_count)
     VALUES (md5('p9cfg' || t)::uuid, t, 'P9RIG', 'P9 rig', 2);
     INSERT INTO app.vehicle (id, tenant_id, fleet_number, configuration_id, unit_kind)
@@ -431,7 +432,7 @@ BEGIN
     DELETE FROM app.tenant WHERE id = t;
   EXCEPTION WHEN foreign_key_violation THEN
     GET STACKED DIAGNOSTICS got = CONSTRAINT_NAME;
-    RAISE EXCEPTION 'FAIL P9: closing a tenant with a tagged unit was refused by %', got;
+    RAISE EXCEPTION 'FAIL P9: closing a tenant with a tagged unit and a code counter was refused by %', got;
   END;
   IF EXISTS (SELECT 1 FROM app.tenant WHERE id = t) THEN
     RAISE EXCEPTION 'FAIL P9: the tenant survived its deletion';
@@ -441,7 +442,7 @@ BEGIN
   IF n <> 0 THEN
     RAISE EXCEPTION 'FAIL P9: % entries for the closed tenant or its unit survived the closure', n;
   END IF;
-  RAISE NOTICE 'PASS  P9 a tenant with a tagged unit closes and takes its entries with it; an entry written during the closure would have refused it';
+  RAISE NOTICE 'PASS  P9 a tenant with a tagged unit and a code counter closes and takes its entries with it; an entry written during the closure would have refused it';
 END $$;
 ROLLBACK;
 
@@ -2327,8 +2328,8 @@ DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
         tp  constant uuid := md5('11111111-1111-1111-1111-111111111111tgtp-STEER')::uuid;
         c_edit constant text := 'a configuration row is never edited; a change is a new row';
         p_edit constant text := 'a target_pressure row is never edited; a change is a new row';
-        c_past constant text := 'a configuration row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
-        p_past constant text := 'a target_pressure row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
+        c_past constant text := 'a configuration row is never dated before the transaction that writes it; date it now or later';
+        p_past constant text := 'a target_pressure row is never dated before the transaction that writes it; date it now or later';
         got text;
 BEGIN
   IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
@@ -2426,7 +2427,7 @@ DECLARE p36    constant uuid := md5('p36')::uuid;
         a      constant uuid := md5('p36-a')::uuid;
         b      constant uuid := md5('p36-b')::uuid;
         c      constant uuid := md5('p36-c')::uuid;
-        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051)';
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later';
         ins    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, %L, 800, %L)';
         got text; n int; r record;
 BEGIN
@@ -2488,8 +2489,8 @@ BEGIN;
 DO $$
 DECLARE x      constant uuid := md5('p37x')::uuid;
         y      constant uuid := md5('p37y')::uuid;
-        c_base constant text := 'TY023 this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later (FR-CFG-051, SRS 5.1 errata E1)';
-        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051)';
+        c_base constant text := 'TY023 this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later';
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later';
         cfg    constant text := 'INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, %L)';
         tgt    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, NULL, %L, 800, %L)';
         got text;
@@ -3553,6 +3554,41 @@ BEGIN
     RAISE EXCEPTION 'FAIL P55: under a ceiling of -100 the last, maximum and projection read %', got;
   END IF;
   RAISE NOTICE 'PASS  P55 a ceiling of -100 serves no projection below the last reading';
+END $$;
+ROLLBACK;
+
+\echo '== P56. TYRE-556: a fleet that lacks a setting is told which one before a capture is judged or a trip starts (rule 5; as BAC, rolled back) (staged here: configured keys removed)'
+BEGIN;
+DELETE FROM app.configuration
+ WHERE tenant_id = '11111111-1111-1111-1111-111111111111'
+   AND key IN ('submitted_at_future_skew_minutes', 'duplicate_inspection_min_hours', 'inspection_max_duration_hours',
+               'due_inspection_blocks_trip');
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  words constant text := 'TY005 the setting %s has no value for this fleet; call support to have it set';
+  k text;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P56: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  PERFORM pg_temp.expect_answer('P56 a capture window',
+    'SELECT app.capture_window_between(now() - interval ''1 hour'', now())', format(words, 'inspection_max_duration_hours'));
+  PERFORM pg_temp.expect_answer('P56 the start of a trip',
+    format('SELECT app.trip_start_blockers(%L)', md5('veh1')::uuid), format(words, 'due_inspection_blocks_trip'));
+  FOREACH k IN ARRAY ARRAY['submitted_at_future_skew_minutes', 'inspection_max_duration_hours', 'duplicate_inspection_min_hours'] LOOP
+    PERFORM pg_temp.expect_answer('P56 a submit with no ' || k,
+      format('SELECT app.submit_inspection(%L::jsonb)',
+             pg_temp.t76_capture(ARRAY[md5('veh1')::uuid], now() - interval '5 minutes', now())), format(words, k));
+    INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (bac, k, '4', '-infinity');
+  END LOOP;
+  PERFORM pg_temp.expect_answer('P56 a submit once each setting is there',
+    format('SELECT app.submit_inspection(%L::jsonb)',
+           pg_temp.t76_capture(ARRAY[md5('veh1')::uuid], now() - interval '5 minutes', now())), 'ok');
+  RAISE NOTICE 'PASS  P56 a missing setting is refused by name';
 END $$;
 ROLLBACK;
 

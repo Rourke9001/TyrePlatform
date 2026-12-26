@@ -401,11 +401,6 @@ func plantGeneratedPolicyTenant(t *testing.T, ctx context.Context, admin *pgx.Co
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.display_code_counter (tenant_id, prefix) VALUES ($1, $2)`, tenantID, prefix)
 	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := admin.Exec(context.Background(),
-			`DELETE FROM app.display_code_counter WHERE tenant_id = $1`, tenantID)
-		require.NoError(t, err)
-	})
 	return tenantID
 }
 
@@ -1039,7 +1034,7 @@ func TestDisposeTyreSaleFromInStockIsRefused(t *testing.T) {
 	var ref refusalBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, "TY012", ref.Code)
-	require.Equal(t, "a tyre is sold from REMOVED only; this one is IN_STOCK (Appendix C)", ref.Message)
+	require.Equal(t, "a tyre is sold from REMOVED only; this one is IN_STOCK", ref.Message)
 }
 
 func TestDisposeTyreReasonIsLengthCapped(t *testing.T) {

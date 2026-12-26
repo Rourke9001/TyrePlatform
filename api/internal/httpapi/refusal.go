@@ -72,16 +72,16 @@ const (
 	msgNothingToReactivate = "no deactivated user holds that email address any more; refresh and add them as a new user if that is still the intent"
 	msgTripOverlaps        = "that unit or driver went on another trip at the same moment; refresh and try again"
 	msgStaffNumberTaken    = "another active user already has that staff number; give this one a different number"
-	msgDisplayCodeTaken    = "an active tyre already carries that display code; two active tyres may never share one (FR-TYR-004/DR-002)"
-	msgPositionOccupied    = "that position already carries a tyre; remove it first (FR-FIT-004)"
-	msgTyreAlreadyFitted   = "that tyre is already fitted elsewhere; remove it first (D14)"
+	msgDisplayCodeTaken    = "an active tyre already carries that display code; two active tyres may never share one"
+	msgPositionOccupied    = "that position already carries a tyre; remove it first"
+	msgTyreAlreadyFitted   = "that tyre is already fitted elsewhere; remove it first"
 	msgObservationResolved = "someone has already applied or dismissed that report; refresh the list"
 	msgConcurrentChange    = "another change to the same records landed at the same moment; try again"
 
 	msgPhotoTooLarge         = "the photograph is larger than 1 MiB"
 	msgPhotoNotJPEG          = "the body is not a JPEG"
 	msgPhotoStoreUnavailable = "photographs cannot be stored or read right now; try again shortly"
-	msgPhotoTaken            = "this photograph's id is already stored with different bytes (FR-OFF-011)"
+	msgPhotoTaken            = "this photograph's id is already stored with different bytes"
 )
 
 var sqlStateStatus = map[string]int{

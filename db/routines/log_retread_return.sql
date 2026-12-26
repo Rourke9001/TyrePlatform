@@ -81,7 +81,7 @@ BEGIN
     tread := p_post_tread_mm;
     IF cval <= 0 THEN
       RAISE EXCEPTION USING ERRCODE = 'TY014',
-        MESSAGE = 'an accepted casing carries a value above zero; a zero belongs to a rejection (FR-TYR-009)';
+        MESSAGE = 'an accepted casing carries a value above zero; a zero belongs to a rejection';
     END IF;
 
     -- One read serves the threshold and the cap, so a policy committed between the two

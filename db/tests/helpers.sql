@@ -348,3 +348,29 @@ SET search_path = app, pg_temp AS $fn$
     FROM app.v_exception e
    WHERE e.vehicle_id = p_unit;
 $fn$;
+
+CREATE FUNCTION pg_temp.sans_comments(body text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $fn$
+  SELECT regexp_replace(regexp_replace(body, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g')
+$fn$;
+
+CREATE FUNCTION pg_temp.expect_answer(p_case text, p_sql text, p_want text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text := pg_temp.t76_try(p_sql);
+BEGIN
+  IF got IS DISTINCT FROM p_want THEN
+    RAISE EXCEPTION 'FAIL %: answered "%", not "%"', p_case, got, p_want;
+  END IF;
+END $fn$;
+
+-- One row for each RAISE EXCEPTION in schema app, up to the semicolon that ends it.
+CREATE FUNCTION pg_temp.raises() RETURNS TABLE(routine text, statement text)
+LANGUAGE sql STABLE
+SET search_path = app, pg_temp AS $fn$
+  SELECT p.proname::text, m.hit[1]
+    FROM pg_proc p
+   CROSS JOIN LATERAL regexp_matches(pg_temp.sans_comments(p.prosrc),
+                                     '(\mRAISE\s+EXCEPTION\M(?:[^'';]|''[^'']*'')*;)', 'gi') m(hit)
+   WHERE p.pronamespace = 'app'::regnamespace
+$fn$;

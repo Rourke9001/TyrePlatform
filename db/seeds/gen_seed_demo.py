@@ -61,7 +61,6 @@ def demo_sql():
         "SET search_path = app, public;",
         "BEGIN;",
         f"SELECT set_config('app.tenant_id', '{T}', true);",
-        f"DELETE FROM app.display_code_counter c USING app.tenant t WHERE c.tenant_id = t.id AND t.id = '{T}' AND t.name = 'Demonstration Fleet';",
         f"DELETE FROM app.tenant WHERE id = '{T}' AND name = 'Demonstration Fleet';",
         f"INSERT INTO app.tenant (id,name,subdomain,state,display_code_policy) VALUES ('{T}','Demonstration Fleet','demo','ACTIVE','GENERATED');",
         f"UPDATE app.tenant SET history_horizon = app.tenant_today(timezone) WHERE id = '{T}';",

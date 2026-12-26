@@ -17,7 +17,7 @@ BEGIN
      AND r.position_id = p_position_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION USING ERRCODE = 'TY032',
-      MESSAGE = 'no reading of an inspection you captured matches this photograph (FR-INS-023, ADR-0026)';
+      MESSAGE = 'no reading of an inspection you captured matches this photograph';
   END IF;
 
   SELECT p.id, p.storage_key, p.reading_id INTO prior
@@ -26,7 +26,7 @@ BEGIN
   IF FOUND THEN
     IF prior.reading_id <> rd THEN
       RAISE EXCEPTION USING ERRCODE = 'TY033',
-        MESSAGE = 'this photograph''s id is already recorded on another reading (FR-OFF-011)';
+        MESSAGE = 'this photograph''s id is already recorded on another reading';
     END IF;
     RETURN QUERY SELECT prior.id, prior.storage_key, false;
     RETURN;

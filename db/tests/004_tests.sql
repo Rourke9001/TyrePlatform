@@ -109,10 +109,10 @@ BEGIN
    WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
      AND has_any_column_privilege(current_user, c.oid, 'UPDATE')
      AND c.relname NOT IN (
-       'app_user', 'axle_configuration', 'combination',
+       'app_user', 'combination',
        'depot', 'display_code_counter',
        'exception_rule', 'fitment', 'inspection_schedule',
-       'notification', 'operating_group', 'position',
+       'notification', 'operating_group',
        'tyre_brand', 'tyre_pattern',
        'tyre_size', 'user_depot', 'valuation_snapshot',
        'vehicle', 'vehicle_tag', 'vehicle_tag_map',
@@ -3901,6 +3901,21 @@ BEGIN
     END IF;
   END LOOP;
   RAISE NOTICE 'PASS  39u a tyre at a breakdown supplier, at a retreader or fitted is not marked lost until it is back';
+
+  INSERT INTO app.tyre (tenant_id, display_code, status, state)
+  VALUES (app.current_tenant_id(), 'T39-SALE', 'NEW', 'REMOVED')
+  RETURNING id INTO d;
+  PERFORM pg_temp.expect_answer('39v a sale for ' || x.paid,
+            format('SELECT app.dispose_tyre(%L, ''SOLD'', NULL, %L)', d, x.paid),
+            'TY012 the proceeds of a sale are an amount from 0 to 9999999999.99')
+     FROM unnest(ARRAY['NaN', '-0.01', '10000000000', 'Infinity']) x(paid);
+  PERFORM pg_temp.expect_answer('39v a sale with no proceeds',
+            format('SELECT app.dispose_tyre(%L, ''SOLD'', NULL, NULL)', d), 'TY012 a sale records its proceeds');
+  PERFORM app.dispose_tyre(d, 'SOLD', NULL, 100.005);
+  IF (SELECT e.proceeds::text FROM app.tyre_event e WHERE e.tyre_id = d) IS DISTINCT FROM '100.01' THEN
+    RAISE EXCEPTION 'FAIL 39v: a sale at 100.005 did not record 100.01';
+  END IF;
+  RAISE NOTICE 'PASS  39v a sale records an amount to the cent, never NaN, below zero or past the register';
 END $$;
 ROLLBACK;
 
@@ -8750,10 +8765,6 @@ END $$;
 ROLLBACK;
 
 \echo '== 65. The governing-tread definer chain names its tenant in the MIN(), the latest-reading lookup and the fitment join (TYRE-259, rule 1)'
-CREATE FUNCTION pg_temp.sans_comments(body text) RETURNS text
-LANGUAGE sql IMMUTABLE AS $fn$
-  SELECT regexp_replace(regexp_replace(body, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g')
-$fn$;
 CREATE FUNCTION pg_temp.names_tenant(body text, lhs text, rhs text) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $fn$
   SELECT pg_temp.sans_comments(body)
@@ -8998,7 +9009,6 @@ BEGIN
   RAISE NOTICE 'PASS  67c % is refused app.active_tenant_ids() with 42501, and app_job may execute it', current_user;
 END $$;
 DROP FUNCTION pg_temp.names_tenant(text, text, text);
-DROP FUNCTION pg_temp.sans_comments(text);
 
 \echo '== 68. A sign-in subject links one app_user row, only the owning role writes it, and a session start is recorded once (TYRE-317, ADR-0016, FR-AUD-004)'
 
@@ -9666,8 +9676,8 @@ BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
         t2  constant uuid := '22222222-2222-2222-2222-222222222222';
-        m2  constant text := 'a threshold policy row takes effect when it is written or later, never earlier (FR-CFG-051)';
-        m3  constant text := 'this scope already has a threshold policy; only its first row may be the -infinity baseline (SRS 5.1, errata E1)';
+        m2  constant text := 'a threshold policy row takes effect when it is written or later, never earlier';
+        m3  constant text := 'this scope already has a threshold policy; only its first row may be the -infinity baseline';
         m4  constant text := '42501 new row violates row-level security policy for table "threshold_policy"';
         c app.axle_class; got text;
 BEGIN
@@ -11862,7 +11872,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 75j. applying the list price prices every tyre on an unpriced receipt at the match for the receipt''s own size, brand and date, keeps a retreaded tyre''s rate, files each write in the audit log, and is refused with no row in force, a NaN entry or a rate past the register (FR-CFG-041, FR-TYR-019, FR-AUD-001; as BAC, rolled back)'
+\echo '== 75j. applying the list price prices every tyre on an unpriced receipt at the match for the receipt''s own size, brand and date, keeps a retreaded tyre''s rate, files each write in the audit log, and is refused with no row in force or a rate past the register (FR-CFG-041, FR-TYR-019, FR-AUD-001; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
@@ -11942,14 +11952,7 @@ BEGIN
       (SELECT c.price_state FROM app.tyre_receipt c WHERE c.id = rc);
   END IF;
 
-  INSERT INTO app.tyre_price_list (tenant_id, size_id, brand_id, typical_price, effective_from)
-  VALUES (bac, md5('sz1')::uuid, md5('br1')::uuid, 'NaN', '2026-10-02');
-  rc := pg_temp.t75_receive(base || jsonb_build_object('received_date', '2026-10-02'));
-  got := pg_temp.t75_try(format('SELECT app.apply_receipt_list_price(%L)', rc));
-  IF got IS DISTINCT FROM 'TY026 the price list entry in force for this size and brand on 2026-10-02 is not an amount; correct the price list, or record the invoice price instead' THEN
-    RAISE EXCEPTION 'FAIL 75j: the list price at a NaN list entry was answered %', got;
-  END IF;
-  RAISE NOTICE 'PASS  75j the list price follows the receipt''s own match, keeps a retread''s rate, is audited per row, and is refused with no row in force, a NaN entry or a rate past the register';
+  RAISE NOTICE 'PASS  75j the list price follows the receipt''s own match, keeps a retread''s rate, is audited per row, and is refused with no row in force or a rate past the register';
 END $$;
 ROLLBACK;
 
@@ -17254,8 +17257,8 @@ BEGIN;
 DO $$
 DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
         sz1    constant uuid := md5('sz1')::uuid;
-        c_past constant text := 'TY023 a configuration row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
-        p_past constant text := 'TY023 a target_pressure row is never dated before the transaction that writes it; date it now or later (FR-CFG-051)';
+        c_past constant text := 'TY023 a configuration row is never dated before the transaction that writes it; date it now or later';
+        p_past constant text := 'TY023 a target_pressure row is never dated before the transaction that writes it; date it now or later';
         k text; r record;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
@@ -17290,7 +17293,7 @@ BEGIN;
 DO $$
 DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
         t2     constant uuid := '22222222-2222-2222-2222-222222222222';
-        c_base constant text := 'TY023 this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later (FR-CFG-051, SRS 5.1 errata E1)';
+        c_base constant text := 'TY023 this fleet already has a configuration row for this key; only a key''s first row may be dated -infinity, so date this one now or later';
         ins    constant text := 'INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (%L, %L, %L, %L)';
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
@@ -17322,7 +17325,7 @@ DO $$
 DECLARE bac    constant uuid := '11111111-1111-1111-1111-111111111111';
         t2     constant uuid := '22222222-2222-2222-2222-222222222222';
         sz1    constant uuid := md5('sz1')::uuid;
-        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later (FR-CFG-051)';
+        p_base constant text := 'TY023 a target_pressure row of this fleet already covers part of this scope; only a row no other overlaps may be dated -infinity, so date this one now or later';
         ins    constant text := 'INSERT INTO app.target_pressure (tenant_id, size_id, axle_class, target_kpa, effective_from) VALUES (%L, %L, %L, 800, %L)';
         r record;
 BEGIN
@@ -17758,7 +17761,6 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'PASS  86z no fixture tenant holds a photograph';
 END $$;
-DROP FUNCTION pg_temp.t86_fk(text);
 
 \echo '== 87. TYRE-287: one tyre''s history is every entry recorded about it, once each, in a total order, from the view TYRE-320 will read (FR-TYR-015, FR-RPT-030, FR-FIT-009, FR-FIT-016, FR-FIT-022, FR-INS-012, FR-OFF-016; as BAC, staged cases rolled back)'
 
@@ -20906,6 +20908,98 @@ DROP FUNCTION pg_temp.t96_capture(uuid, date, boolean);
 DROP FUNCTION pg_temp.t96_bounds(uuid, date);
 DROP FUNCTION pg_temp.t96_unit(text);
 
+\echo '== 97. TYRE-556: what a table refuses by itself, and the words a refusal is given'
+
+\echo '== 97a. no money column takes NaN, which passes a check of zero or more (FR-VAL-006)'
+DO $$
+DECLARE c record; got text; n int := 0;
+BEGIN
+  FOR c IN SELECT k.relname AS tbl, a.attname AS col
+             FROM pg_attribute a JOIN pg_class k ON k.oid = a.attrelid
+            WHERE k.relnamespace = 'app'::regnamespace AND k.relkind IN ('r', 'p') AND a.attnum > 0
+              AND format_type(a.atttypid, a.atttypmod) LIKE 'numeric(12,%' LOOP
+    n := n + 1;
+    EXECUTE format('CREATE TEMP TABLE t97 (LIKE app.%I INCLUDING CONSTRAINTS)', c.tbl);
+    EXECUTE (SELECT format('ALTER TABLE t97 %s', string_agg(format('ALTER COLUMN %I DROP NOT NULL', a.attname), ', '))
+               FROM pg_attribute a WHERE a.attrelid = 't97'::regclass AND a.attnum > 0 AND a.attnotnull);
+    got := pg_temp.t86_fk(format('INSERT INTO t97 (%I) VALUES (''NaN'')', c.col));
+    IF got IS DISTINCT FROM format('23514 %s_%s_not_nan', c.tbl, c.col) THEN
+      RAISE EXCEPTION 'FAIL 97a: NaN in %.% was answered %', c.tbl, c.col, got;
+    END IF;
+    DROP TABLE t97;
+  END LOOP;
+  IF n < 12 THEN
+    RAISE EXCEPTION 'FAIL 97a: only % money columns were found', n;
+  END IF;
+  RAISE NOTICE 'PASS  97a % money columns each refuse NaN', n;
+END $$;
+
+\echo '== 97b. a fitment has no distance exactly when its source is UNAVAILABLE (FR-FIT-014; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE unit uuid := md5('t97unit')::uuid; ty uuid := md5('t97tyre')::uuid; cols text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  unit := pg_temp.planted_unit('T97-H');
+  INSERT INTO app.tyre (id, tenant_id, display_code, status, state)
+  VALUES (ty, app.current_tenant_id(), 'T97-TYRE', 'NEW', 'IN_STOCK');
+  cols := format('INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer, removed_at,
+                                           removed_odometer, removal_reason, distance_source, distance_km)
+                  SELECT v.tenant_id, %L, v.id, p.id, now() - interval ''1 day'', 1000, now(), 1500, ''damage'', %%L, %%L
+                    FROM app.vehicle v JOIN app.position p ON p.configuration_id = v.configuration_id
+                   WHERE v.id = %L AND p.code = ''1''', ty, unit);
+  IF pg_temp.t86_fk(format(cols, 'MEASURED', NULL)) IS DISTINCT FROM '23514 distance_is_null_only_when_unavailable' THEN
+    RAISE EXCEPTION 'FAIL 97b: a measured distance of nothing was answered %', pg_temp.t86_fk(format(cols, 'MEASURED', NULL));
+  END IF;
+  IF pg_temp.t86_fk(format(cols, 'UNAVAILABLE', 500)) IS DISTINCT FROM '23514 distance_is_null_only_when_unavailable' THEN
+    RAISE EXCEPTION 'FAIL 97b: an unavailable distance of 500 was answered %', pg_temp.t86_fk(format(cols, 'UNAVAILABLE', 500));
+  END IF;
+  IF pg_temp.t86_fk(format(cols, 'MEASURED', 500)) IS DISTINCT FROM 'ok' THEN
+    RAISE EXCEPTION 'FAIL 97b: a measured distance of 500 was answered %', pg_temp.t86_fk(format(cols, 'MEASURED', 500));
+  END IF;
+  RAISE NOTICE 'PASS  97b a distance and its source agree on every row';
+END $$;
+ROLLBACK;
+
+\echo '== 97c. no refusal''s message names a requirement, a decision or a document'
+DO $$
+DECLARE bad text; n int;
+BEGIN
+  SELECT string_agg(r.routine || ': ' || r.statement, E'\n') FILTER (WHERE m.message ~
+           '\m(FR|NFR|BR|DR|CR|INV|ADR|TYRE|SRS|CHG)-?[A-Z]*-?[0-9]|\mD[0-9]+\M|\m(SRS|Appendix|errata)\M'), count(*)
+    INTO bad, n
+    FROM pg_temp.raises() r
+   CROSS JOIN LATERAL (SELECT regexp_replace(r.statement, '\m(HINT|DETAIL)\s*=.*$', '', 'i') AS message) m;
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION E'FAIL 97c: a message holds an id:\n%', bad;
+  END IF;
+  IF n < 200 THEN
+    RAISE EXCEPTION 'FAIL 97c: only % messages were read', n;
+  END IF;
+  RAISE NOTICE 'PASS  97c % messages hold no id', n;
+END $$;
+
+\echo '== 97d. an inspection stores the completeness the phone sent, and nothing when it sent none (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE got text; sent text; insp uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  FOREACH sent IN ARRAY ARRAY['', '40'] LOOP
+    SELECT x.inspection_id INTO insp
+      FROM app.submit_inspection(
+             pg_temp.t76_capture(ARRAY[pg_temp.planted_unit('T97-D' || sent)], now() - interval '5 minutes', now())
+             || CASE sent WHEN '' THEN '{}' ELSE jsonb_build_object('completeness_pct', sent::int) END) x;
+    SELECT i.completeness_pct::text INTO STRICT got FROM app.inspection i WHERE i.id = insp;
+    IF got IS DISTINCT FROM NULLIF(sent, '') || '.00' THEN
+      RAISE EXCEPTION 'FAIL 97d: a completeness of "%" was stored as %', sent, got;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  97d a missing completeness is stored as unknown, never as complete';
+END $$;
+ROLLBACK;
+
 DROP FUNCTION pg_temp.t76_due(uuid, timestamptz);
 DROP FUNCTION pg_temp.t76_try(text);
 DROP FUNCTION pg_temp.t76_could(jsonb, uuid);
@@ -20913,6 +21007,7 @@ DROP FUNCTION pg_temp.t76_capture(uuid[], timestamptz, timestamptz);
 DROP FUNCTION pg_temp.t76_expect(text, uuid, timestamptz, text);
 DROP FUNCTION pg_temp.t76_who(uuid, timestamptz);
 DROP FUNCTION pg_temp.t76_units();
+DROP FUNCTION pg_temp.t86_fk(text);
 
 \echo ''
 \echo '================  ALL CHECKS PASSED  ================'

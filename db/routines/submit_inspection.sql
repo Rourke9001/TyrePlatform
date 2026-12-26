@@ -42,8 +42,7 @@ BEGIN
   IF (p_payload ->> 'submitted_at') IS NULL THEN
     RAISE EXCEPTION 'the payload carries no submitted_at' USING ERRCODE = 'TY005';
   END IF;
-  v_skew := COALESCE(
-    (app.config_for(v_tenant, 'submitted_at_future_skew_minutes', now()) #>> '{}')::int, 5);
+  v_skew := (app.required_setting(v_tenant, 'submitted_at_future_skew_minutes', now()) #>> '{}')::int;
   IF (p_payload ->> 'submitted_at')::timestamptz > now() + make_interval(mins => v_skew) THEN
     RAISE EXCEPTION 'submitted_at % is more than % minutes ahead of the server clock; check the device time and resubmit',
       p_payload ->> 'submitted_at', v_skew USING ERRCODE = 'TY021';
@@ -60,8 +59,7 @@ BEGIN
     inspection_id := v_found; created := false; RETURN NEXT; RETURN;
   END IF;
   PERFORM app.capture_window(p_payload);
-  v_hours := COALESCE(
-    (app.config_for(v_tenant, 'duplicate_inspection_min_hours', now()) #>> '{}')::int, 4);
+  v_hours := (app.required_setting(v_tenant, 'duplicate_inspection_min_hours', now()) #>> '{}')::int;
   -- Both times come from the phone, because a capture can wait there for days. Captures
   -- can also arrive out of order, so the window looks both ways.
   IF EXISTS (
@@ -96,7 +94,7 @@ BEGIN
       (p_payload ->> 'odometer_km')::bigint, (p_payload ->> 'duration_seconds')::int,
       p_payload ->> 'comment', p_payload ->> 'defect_report',
       p_payload ->> 'device_id', p_payload ->> 'app_version',
-      COALESCE((p_payload ->> 'completeness_pct')::numeric, 100), 'SYNCED')
+      (p_payload ->> 'completeness_pct')::numeric, 'SYNCED')
     RETURNING id INTO v_insp;
   EXCEPTION WHEN unique_violation THEN
     GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;

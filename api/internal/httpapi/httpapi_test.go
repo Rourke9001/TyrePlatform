@@ -56,7 +56,25 @@ func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, label strin
 		_, err := admin.Exec(context.Background(), `DELETE FROM app.tenant WHERE id = $1`, tenantID)
 		require.NoError(t, err)
 	})
+	plantSettings(t, ctx, admin, tenantID, map[string]string{
+		"submitted_at_future_skew_minutes": "5",
+		"duplicate_inspection_min_hours":   "4",
+		"inspection_max_duration_hours":    "12",
+		"due_inspection_blocks_trip":       "true",
+	})
 	return tenantID, name
+}
+
+func plantSettings(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, settings map[string]string) {
+	t.Helper()
+	for key, value := range settings {
+		_, err := admin.Exec(ctx, `DELETE FROM app.configuration WHERE tenant_id = $1 AND key = $2`, tenantID, key)
+		require.NoError(t, err)
+		_, err = admin.Exec(ctx,
+			`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
+			tenantID, key, value)
+		require.NoError(t, err)
+	}
 }
 
 func plantTenantWithVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) (uuid.UUID, string) {
@@ -197,23 +215,15 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 		tenantID, combinationID, motiveID, trailerID)
 	require.NoError(t, err)
 
-	for _, cfg := range []struct{ key, value string }{
-		{"tread_reading_count", "3"},
-		{"width_spread_warn_mm", "2.0"},
-		{"odometer_max_daily_km", "1000"},
-		{"wear_rate_alert_multiple", "1.5"},
-		{"tread_capture_granularity_mm", "1.0"},
-		{"duplicate_inspection_min_hours", "4"},
-		{"submitted_at_future_skew_minutes", "5"},
-		{"capture_spares", "true"},
-		{"odometer_rate_window_days", "90"},
-	} {
-		_, err = admin.Exec(ctx,
-			`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-			 VALUES ($1, $2, $3::jsonb, '-infinity')`,
-			tenantID, cfg.key, cfg.value)
-		require.NoError(t, err)
-	}
+	plantSettings(t, ctx, admin, tenantID, map[string]string{
+		"tread_reading_count":          "3",
+		"width_spread_warn_mm":         "2.0",
+		"odometer_max_daily_km":        "1000",
+		"wear_rate_alert_multiple":     "1.5",
+		"tread_capture_granularity_mm": "1.0",
+		"capture_spares":               "true",
+		"odometer_rate_window_days":    "90",
+	})
 
 	_, err = admin.Exec(ctx,
 		`INSERT INTO app.threshold_policy (tenant_id, retread_threshold_mm, max_retreads, effective_from)

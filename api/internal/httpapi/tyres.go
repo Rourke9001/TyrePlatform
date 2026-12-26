@@ -102,7 +102,7 @@ func listTyres(s *store.Store) http.HandlerFunc {
 		codesOnly := q.Get("codesToMark") == "true"
 		if (code == "") != (on == "") {
 			writeError(ctx, w, http.StatusBadRequest, codeBadRequest,
-				"a code lookup names both code and on (FR-TYR-042 resolves by date)")
+				"a code lookup names both code and on")
 			return
 		}
 		if on != "" {

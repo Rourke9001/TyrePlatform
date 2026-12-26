@@ -23,14 +23,14 @@ BEGIN
   NEW.storage_key := format('%s/%s/%s.jpg', NEW.tenant_id, insp_id, NEW.client_uuid);
   IF app.current_actor_id() IS DISTINCT FROM capturer THEN
     RAISE EXCEPTION USING ERRCODE = 'TY032',
-      MESSAGE = 'a photograph is attached only by the user who captured its inspection (ADR-0026)';
+      MESSAGE = 'a photograph is attached only by the user who captured its inspection';
   END IF;
   NEW.slot := (SELECT count(*) FROM app.photo p
                 WHERE p.tenant_id = NEW.tenant_id AND p.reading_id = NEW.reading_id) + 1;
   lim := (app.photo_settings(NEW.tenant_id, now()) ->> 'maxPerPosition')::int;
   IF NEW.slot > lim THEN
     RAISE EXCEPTION USING ERRCODE = 'TY034',
-      MESSAGE = 'this reading already carries as many photographs as the fleet allows on one tyre (NFR-CST-006)';
+      MESSAGE = 'this reading already carries as many photographs as the fleet allows on one tyre';
   END IF;
   RETURN NEW;
 END $function$;

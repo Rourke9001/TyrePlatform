@@ -125,11 +125,6 @@ its `ROLLBACK;`, as `app_login`.
 A test date the tenant must call future is a fixed far-future literal, never
 arithmetic on the browser or CI clock.
 
-## 2026-09-01 - `app.display_code_counter` does not cascade a tenant delete (TYRE-91)
-
-Delete a planted counter row before its tenant: register its `t.Cleanup`
-after the tenant's.
-
 ## 2026-08-27 - A requirement declared unbuildable was never re-read (TYRE-4)
 
 Before you call a requirement contradictory or unbuildable, fetch its current

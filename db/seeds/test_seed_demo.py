@@ -195,9 +195,6 @@ class DemoTenant(unittest.TestCase):
         self.assertEqual(
             [self.lines[i] for i in deletes],
             [
-                "DELETE FROM app.display_code_counter c USING app.tenant t"
-                f" WHERE c.tenant_id = t.id AND t.id = '{T}'"
-                " AND t.name = 'Demonstration Fleet';",
                 f"DELETE FROM app.tenant WHERE id = '{T}' AND name = 'Demonstration Fleet';",
             ],
         )

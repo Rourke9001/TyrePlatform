@@ -301,6 +301,36 @@ func TestRefusalForPgError(t *testing.T) {
 	}
 }
 
+// A code stands alone or in quotes in an SQL literal. In a sentence it is a reference.
+var idInASentence = regexp.MustCompile(`[^'"]\b(?:FR|NFR|BR|DR|CR|ADR|TYRE)-[A-Z0-9]|\bD[0-9]+\b|\bSRS\b|\bAppendix\b`)
+
+func TestNoMessageNamesARequirement(t *testing.T) {
+	req.Regexp(t, idInASentence, "remove it first (FR-FIT-004)")
+	req.Regexp(t, idInASentence, "remove it first (D14)")
+	req.NotRegexp(t, idInASentence, "w.warning_code = 'FR-INS-063'")
+
+	entries, err := os.ReadDir(".")
+	req.NoError(t, err)
+	read := 0
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), entry.Name(), nil, 0)
+		req.NoError(t, err)
+		ast.Inspect(file, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				text, err := strconv.Unquote(lit.Value)
+				req.NoError(t, err)
+				req.NotRegexp(t, idInASentence, text, entry.Name())
+				read++
+			}
+			return true
+		})
+	}
+	req.Greater(t, read, 100)
+}
+
 func TestRefusalForPgErrorIgnoresNonPgErrors(t *testing.T) {
 	_, isClient := refusalForPgError(errors.New("a plain error"))
 	req.False(t, isClient)

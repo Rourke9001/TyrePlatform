@@ -436,17 +436,14 @@ func TestStartTripIsBlockedByADueInspection(t *testing.T) {
 	require.Equal(t, horseTask.String(), got[0].TaskID, "the motive first, in walk order")
 	require.Equal(t, trailerTask.String(), got[1].TaskID)
 
-	_, err := admin.Exec(ctx,
-		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
-		 VALUES ($1, 'due_inspection_blocks_trip', 'false'::jsonb, '-infinity')`, tenantID)
-	require.NoError(t, err)
+	plantSettings(t, ctx, admin, tenantID, map[string]string{"due_inspection_blocks_trip": "false"})
 	require.Empty(t, blockers(path+"?addTrailers="+trailer.String()))
 	rec = post(t, h, "/api/trips", tenantID.String(), controller.String(), startTripBody(horse, driver))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
 	other := plantRigUnit(t, ctx, admin, tenantID, "HORSE")
 	plantDue(other, startOfTomorrow)
-	_, err = admin.Exec(ctx,
+	_, err := admin.Exec(ctx,
 		`INSERT INTO app.configuration (tenant_id, key, value, effective_from)
 		 VALUES ($1, 'due_inspection_blocks_trip', 'true'::jsonb, now())`, tenantID)
 	require.NoError(t, err)
