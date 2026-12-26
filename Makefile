@@ -328,6 +328,10 @@ deploy-smoke-test: ## Test the smoke check after a deploy, with a stub curl
 deploy-roles-test: ## Test the deploy's check of its Azure roles, with a stub az
 	bash scripts/deploy-roles.test.sh
 
+.PHONY: infra-identities-test
+infra-identities-test: ## Test what the deploy role may do, and which identity each template names
+	bash scripts/infra-identities.test.sh
+
 .PHONY: deploy-migrate-test
 deploy-migrate-test: ## Test the deploy's Bicep and its migration job, with stub az and migrate
 	bash scripts/deploy-bicep.test.sh
@@ -375,7 +379,7 @@ visual-check-test: ## Test when a change needs a look, what the gate refuses, an
 
 .PHONY: web-bundle
 web-bundle: ## Check the driver's first download: its size budget, its sign-in code and its build values
-	node scripts/check-capture-bundle.mjs --self-test
+	node scripts/check-capture-bundle.test.mjs
 	cd web && npm run build && npm run bundle:check
 	node scripts/check-dist-dev-strings.mjs --self-test
 	node scripts/check-dist-dev-strings.mjs
@@ -454,6 +458,8 @@ hooks-test: ## Test the hooks, with real pushes through pre-push
 
 .PHONY: cloud-path-test
 cloud-path-test: ## Test how the targets behave in a cloud session, by dry runs and stubs
+	bash scripts/cloud-preflight.test.sh
+	bash scripts/cloud-db-up.test.sh
 	bash scripts/cloud-path.test.sh
 
 .PHONY: load-tenant-file-test
@@ -529,7 +535,8 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 # starts programs no faster past six at a time.
 TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
-  migrate-failure-test run-database-test load-tenant-file-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
+  migrate-failure-test run-database-test load-tenant-file-test pipeline-wait-test pipeline-launch-test pipeline-usage-test \
+  infra-identities-test
 
 .PHONY: tools-test
 tools-test: ## Run the tests of our own scripts, hooks and workflows, side by side
