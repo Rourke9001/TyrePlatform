@@ -56,7 +56,7 @@ check_commit() {
       refuse "cannot read origin/$branch, so this re-run cannot be judged"
     fi
     [ "$run_sha" = "$head" ] \
-      || refuse "TYRE-403: attempt $attempt re-runs $run_sha, but origin/$branch is now $head. A re-run never moves an environment back: roll back by dispatch (runbook, Roll back)"
+      || refuse "attempt $attempt re-runs $run_sha, but origin/$branch is now $head. A re-run never moves an environment back: roll back by dispatch (runbook, Roll back)"
   fi
 
   if [ "$target" = prod ]; then

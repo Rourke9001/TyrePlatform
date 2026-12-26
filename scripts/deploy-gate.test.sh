@@ -76,8 +76,8 @@ case_run() {
     echo "FAIL: $name (the case names no text, so a crash would pass as the refusal)"; fails=$((fails + 1))
     return
   fi
-  if [ "$want" -eq 0 ] || [ "${GATE_CASE_SETTLE:-0}" -gt 0 ]; then limit=20; fi
-  out=$(GATE_SETTLE_SECONDS=${GATE_CASE_SETTLE:-0} \
+  if [ "$want" -eq 0 ] || [ "${GATE_CASE_CACHE_SECONDS:-0}" -gt 0 ]; then limit=20; fi
+  out=$(GATE_READYZ_CACHE_SECONDS=${GATE_CASE_CACHE_SECONDS:-0} \
     bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" "${GATE_CASE_MODE:-deploy}" "$limit" 2>&1)
   got=$?
   if [ "$got" -ne "$want" ]; then
@@ -156,7 +156,7 @@ case_run "no schema fields fails a normal deploy" 1 "schemaVersion=none"
 first_answer "$ok" 200 "$(new_body null false 74)"; later_answer 200 "$ok_body"
 case_run "a null schemaVersion, then the head, passes" 0
 first_answer "$ok" 200 "$(new_body 73 false 74)"; later_answer 200 "$ok_body"
-GATE_CASE_SETTLE=20 case_run "behind, then at head, passes" 0
+GATE_CASE_CACHE_SECONDS=20 case_run "behind, then at head, passes" 0
 first_answer "$ok" 200 "$(old_body 75 false 74)"; later_answer 200 "$(new_body 75 false 75)"
 case_run "the old revision reports the database ahead, then the new revision at head passes" 0
 first_answer "$ok" 200 "$(old_body 75 true 75)"
@@ -164,7 +164,7 @@ case_run "an old revision's dirty answer alone rides to the timeout" 1 "before t
 first_answer "$ok" 200 "$(old_body 73 false 74)"
 case_run "an old revision's behind answer alone rides to the timeout" 1 "before the timeout"
 first_answer "$ok" 200 "$(new_body 73 false 74)"
-GATE_CASE_SETTLE=1 case_run "behind on every answer fails once the settle has passed" 1 "at 73 (dirty false)"
+GATE_CASE_CACHE_SECONDS=1 case_run "behind on every answer fails once /readyz has had time to read again" 1 "at 73 (dirty false)"
 
 export GATE_CASE_MODE=rollback
 first_answer "$ok" 200 "$(new_body 75 false 74)"
@@ -172,7 +172,7 @@ case_run "rollback: the database ahead passes" 0
 first_answer "$ok" 200 "$ok_body"
 case_run "rollback: at head passes" 0
 first_answer "$ok" 200 "$no_fields"
-case_run "rollback: no schema fields passes with a notice" 0 "predates TYRE-434"
+case_run "rollback: no schema fields passes with a notice" 0 "its image is older than those fields"
 first_answer "$ok" 200 "$(new_body 75 true 74)"
 case_run "rollback: dirty fails" 1 "(dirty true)"
 first_answer "$ok" 200 "$(new_body 73 false 74)"

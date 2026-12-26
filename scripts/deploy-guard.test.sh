@@ -46,13 +46,13 @@ git init -q --bare -b develop "$work/origin.git"
 git init -q -b develop "$work/seed"
 git -C "$work/seed" remote add origin "$work/origin.git"
 commit() { git -C "$work/seed" commit -q --allow-empty -m "$1" && git -C "$work/seed" rev-parse HEAD; }
-c1=$(commit c1)
-c2=$(commit c2)
+old_commit=$(commit old_commit)
+promoted_commit=$(commit promoted_commit)
 git -C "$work/seed" push -q origin HEAD:refs/heads/develop HEAD:refs/heads/main
-c3=$(commit c3)
+develop_head=$(commit develop_head)
 git -C "$work/seed" push -q origin HEAD:refs/heads/develop
-git -C "$work/seed" checkout -q --detach "$c2"
-x=$(commit x)
+git -C "$work/seed" checkout -q --detach "$promoted_commit"
+main_only_commit=$(commit main_only_commit)
 set_main() { git -C "$work/seed" push -q --force origin "$1:refs/heads/main"; }
 
 git clone -q "$work/origin.git" "$work/full"
@@ -102,41 +102,41 @@ case_run() { case_in "$work/full" "$@"; }
 unknown=0123456789abcdef0123456789abcdef01234567
 upper=ABCDE01234ABCDE01234ABCDE01234ABCDE01234
 
-set_main "$c2"
-case_run "staging deploys from develop" 0 - commit staging refs/heads/develop "$c3" 1
-case_run "staging refuses main" 1 "deploys only from" commit staging refs/heads/main "$c2" 1
-case_run "production refuses develop" 1 "deploys only from" commit prod refs/heads/develop "$c3" 1
-case_run "an unknown target is refused" 1 "unknown target" commit qa refs/heads/develop "$c3" 1
-case_run "a tag named main is refused" 1 "deploys only from branch" commit prod refs/tags/main "$c2" 1
+set_main "$promoted_commit"
+case_run "staging deploys from develop" 0 - commit staging refs/heads/develop "$develop_head" 1
+case_run "staging refuses main" 1 "deploys only from" commit staging refs/heads/main "$promoted_commit" 1
+case_run "production refuses develop" 1 "deploys only from" commit prod refs/heads/develop "$develop_head" 1
+case_run "an unknown target is refused" 1 "unknown target" commit qa refs/heads/develop "$develop_head" 1
+case_run "a tag named main is refused" 1 "deploys only from branch" commit prod refs/tags/main "$promoted_commit" 1
 
-case_run "production deploys a develop commit" 0 - commit prod refs/heads/main "$c2" 1
-set_main "$x"
-case_run "production refuses a commit authored on main" 1 "not an ancestor of origin/develop" commit prod refs/heads/main "$x" 1
-case_run "production refuses a rollback dispatched from a commit authored on main" 1 "not an ancestor of origin/develop" commit prod refs/heads/main "$x" 1 "$c1"
+case_run "production deploys a develop commit" 0 - commit prod refs/heads/main "$promoted_commit" 1
+set_main "$main_only_commit"
+case_run "production refuses a commit authored on main" 1 "not an ancestor of origin/develop" commit prod refs/heads/main "$main_only_commit" 1
+case_run "production refuses a rollback dispatched from a commit authored on main" 1 "not an ancestor of origin/develop" commit prod refs/heads/main "$main_only_commit" 1 "$old_commit"
 
-set_main "$c2"
-case_run "a re-run of a commit no longer at develop's head is refused" 1 TYRE-403 commit staging refs/heads/develop "$c2" 2
-case_run "a first attempt of that same commit deploys" 0 - commit staging refs/heads/develop "$c2" 1
-case_run "a re-run at the head deploys" 0 - commit staging refs/heads/develop "$c3" 2
-case_run "a production re-run at main's head deploys" 0 - commit prod refs/heads/main "$c2" 2
-set_main "$c3"
-case_run "a production re-run behind main is refused" 1 TYRE-403 commit prod refs/heads/main "$c2" 2
-case_run "a re-run of a rollback dispatch at main's head deploys" 0 - commit prod refs/heads/main "$c3" 2 "$c1"
-case_run "a re-run of a rollback dispatch behind main is refused" 1 TYRE-403 commit prod refs/heads/main "$c2" 2 "$c1"
+set_main "$promoted_commit"
+case_run "a re-run of a commit no longer at develop's head is refused" 1 "A re-run never moves an environment back" commit staging refs/heads/develop "$promoted_commit" 2
+case_run "a first attempt of that same commit deploys" 0 - commit staging refs/heads/develop "$promoted_commit" 1
+case_run "a re-run at the head deploys" 0 - commit staging refs/heads/develop "$develop_head" 2
+case_run "a production re-run at main's head deploys" 0 - commit prod refs/heads/main "$promoted_commit" 2
+set_main "$develop_head"
+case_run "a production re-run behind main is refused" 1 "A re-run never moves an environment back" commit prod refs/heads/main "$promoted_commit" 2
+case_run "a re-run of a rollback dispatch at main's head deploys" 0 - commit prod refs/heads/main "$develop_head" 2 "$old_commit"
+case_run "a re-run of a rollback dispatch behind main is refused" 1 "A re-run never moves an environment back" commit prod refs/heads/main "$promoted_commit" 2 "$old_commit"
 
-set_main "$c3"
-case_run "production rolls back to a commit on main" 0 - commit prod refs/heads/main "$c3" 1 "$c1"
-set_main "$c2"
-case_run "production refuses a rollback main never had" 1 "not an ancestor of origin/main" commit prod refs/heads/main "$c2" 1 "$c3"
-case_run "production refuses a rollback to an unknown commit" 1 "not an ancestor of origin/main" commit prod refs/heads/main "$c2" 1 "$unknown"
-case_run "a short rollback sha is refused" 1 "full 40-character lower-case commit SHA" commit staging refs/heads/develop "$c3" 1 "${c1:0:7}"
-case_run "an upper-case rollback sha is refused" 1 "full 40-character lower-case commit SHA" commit staging refs/heads/develop "$c3" 1 "$upper"
-case_run "staging rolls back to any well-formed commit" 0 - commit staging refs/heads/develop "$c3" 1 "$c1"
+set_main "$develop_head"
+case_run "production rolls back to a commit on main" 0 - commit prod refs/heads/main "$develop_head" 1 "$old_commit"
+set_main "$promoted_commit"
+case_run "production refuses a rollback main never had" 1 "not an ancestor of origin/main" commit prod refs/heads/main "$promoted_commit" 1 "$develop_head"
+case_run "production refuses a rollback to an unknown commit" 1 "not an ancestor of origin/main" commit prod refs/heads/main "$promoted_commit" 1 "$unknown"
+case_run "a short rollback sha is refused" 1 "full 40-character lower-case commit SHA" commit staging refs/heads/develop "$develop_head" 1 "${old_commit:0:7}"
+case_run "an upper-case rollback sha is refused" 1 "full 40-character lower-case commit SHA" commit staging refs/heads/develop "$develop_head" 1 "$upper"
+case_run "staging rolls back to any well-formed commit" 0 - commit staging refs/heads/develop "$develop_head" 1 "$old_commit"
 
-set_main "$c2"
-case_in "$work/shallow" "a shallow checkout is refused" 1 "fetch-depth: 0" commit staging refs/heads/develop "$c3" 1
-case_in "$work/cut" "an unreachable origin is refused" 1 "cannot read origin" commit staging refs/heads/develop "$c3" 1
-case_run "a missing argument is usage" 2 - commit staging refs/heads/develop "$c3"
+set_main "$promoted_commit"
+case_in "$work/shallow" "a shallow checkout is refused" 1 "fetch-depth: 0" commit staging refs/heads/develop "$develop_head" 1
+case_in "$work/cut" "an unreachable origin is refused" 1 "cannot read origin" commit staging refs/heads/develop "$develop_head" 1
+case_run "a missing argument is usage" 2 - commit staging refs/heads/develop "$develop_head"
 case_run "no subcommand is usage" 2 -
 
 img=$unknown
@@ -180,7 +180,7 @@ case_run "an unknown repository is refused" 1 "unknown repository" image cr.exam
 serve() { rm -f "$work/serving"; [ "$#" -eq 0 ] || printf '%s\n' "$1" >"$work/serving"; }
 serve "cr.example.test/tyre-api:$img"
 case_run "staging running the image records it" 0 - serving rg-test ca-test cr.example.test "$img"
-serve "cr.example.test/tyre-api:$c1"
+serve "cr.example.test/tyre-api:$old_commit"
 case_run "staging rolled back since the api job is refused" 1 "the smoke proved nothing" serving rg-test ca-test cr.example.test "$img"
 serve "cr.example.test/tyre-api:$img-staging-passed"
 case_run "an image that only starts with the tag is refused" 1 "the smoke proved nothing" serving rg-test ca-test cr.example.test "$img"

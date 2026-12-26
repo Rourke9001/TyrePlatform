@@ -6,7 +6,7 @@ rg=$1 app=$2 suffix=$3 want=$4 mode=$5 timeout=${6:-600}
 case "$mode" in deploy | rollback) ;; *) usage ;; esac
 [[ "$timeout" =~ ^[0-9]+$ ]] || usage
 poll=${GATE_POLL_SECONDS:-10}
-settle=${GATE_SETTLE_SECONDS:-5}
+readyz_cache_seconds=${GATE_READYZ_CACHE_SECONDS:-5}
 deadline=$(( $(date +%s) + timeout ))
 rev="$app--$suffix"
 . "$(dirname "$0")/readyz.sh"
@@ -37,12 +37,12 @@ while :; do
     serves=$(schema_verdict "$mode")
     if [ "$serves" = unreported ] && [ "$mode" = rollback ]; then
       serves=yes
-      notice="::notice::$rev reports no schema fields: its image predates TYRE-434, so the rollback floor is the owner's to hold (runbook, Roll back)"
+      notice="::notice::$rev reports no schema fields: its image is older than those fields, so the rollback floor is the owner's to hold (runbook, Roll back)"
     fi
   fi
   if [ "$serves" = no_match ]; then
     [ -n "$first_wrong" ] || first_wrong=$(date +%s)
-    if [ $(( $(date +%s) - first_wrong )) -ge "$settle" ]; then
+    if [ $(( $(date +%s) - first_wrong )) -ge "$readyz_cache_seconds" ]; then
       need="the two equal and clean"
       [ "$mode" = deploy ] || need="the database at or above the head and clean"
       echo "::error::$rev serves $want, but the database is at $schema_version (dirty $schema_dirty) and the image's head is $schema_head: a $mode needs $need, and waiting cannot change that (runbook: docs/runbooks/environment-release.md, When a migrate fails)"

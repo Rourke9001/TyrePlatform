@@ -103,7 +103,7 @@ jobs:
           node scripts/routines.test.mjs
           node scripts/routines.mjs check
 
-      - name: Tenant provisioning and the demonstration load (TYRE-374)
+      - name: Tenant provisioning and the demonstration load
         env:
           PGPASSWORD: postgres
           PSQL: psql -h localhost -p 5433 -U postgres

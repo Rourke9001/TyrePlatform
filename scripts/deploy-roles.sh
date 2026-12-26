@@ -18,20 +18,24 @@ flag() {
   echo "::error::deploy-roles rule $1: $2 $pointer"
   failed=1
 }
-refuse() {
-  flag "$1" "$2"
+cannot_read() {
+  flag 5 "$1"
   exit 1
 }
 
-if ! work=$(mktemp -d); then refuse 5 "cannot make a work folder"; fi
+ACR_PULL=7f951dda-4ed3-4680-a7ca-43fe172d538d
+KV_SECRETS_USER=4633458b-17de-408a-b874-0445c86b69e6
+BLOB_CONTRIBUTOR=ba92f5b4-2d11-453d-a403-e96b0029c9fe
+
+if ! work=$(mktemp -d); then cannot_read "cannot make a work folder"; fi
 trap 'rm -rf "$work"' EXIT
 
 read_value() {
   local var=$1 what=$2 v
   shift 2
-  if ! v=$("$@"); then refuse 5 "cannot read $what (az's error is above)"; fi
+  if ! v=$("$@"); then cannot_read "cannot read $what (az's error is above)"; fi
   v=${v//$'\r'/}
-  [ -n "$v" ] || refuse 5 "$what came back empty"
+  [ -n "$v" ] || cannot_read "$what came back empty"
   printf -v "$var" '%s' "$v"
 }
 
@@ -41,7 +45,7 @@ read_value api "$api_name's principal id" \
 read_value deployer "id-tyre-deploy-$target's principal id" \
   az identity show -g "$rg" -n "id-tyre-deploy-$target" --query principalId -o tsv
 if ! mode=$(az keyvault show -g "$rg" -n "kv-tyre-$target" --query properties.enableRbacAuthorization -o tsv); then
-  refuse 5 "cannot read kv-tyre-$target's authorization mode (az's error is above)"
+  cannot_read "cannot read kv-tyre-$target's authorization mode (az's error is above)"
 fi
 mode=${mode//$'\r'/}
 
@@ -50,16 +54,16 @@ vault="$group/providers/Microsoft.KeyVault/vaults/kv-tyre-$target"
 
 expected_rows() {
   printf '%s\t%s\n' \
-    7f951dda-4ed3-4680-a7ca-43fe172d538d "/subscriptions/$sub/resourceGroups/rg-tyre-staging/providers/Microsoft.ContainerRegistry/registries/crtyrestaging" \
-    4633458b-17de-408a-b874-0445c86b69e6 "$group/providers/Microsoft.KeyVault/vaults/kv-tyre-api-$target" \
-    ba92f5b4-2d11-453d-a403-e96b0029c9fe "$group/providers/Microsoft.Storage/storageAccounts/sttyre$target/blobServices/default/containers/photos"
+    "$ACR_PULL" "/subscriptions/$sub/resourceGroups/rg-tyre-staging/providers/Microsoft.ContainerRegistry/registries/crtyrestaging" \
+    "$KV_SECRETS_USER" "$group/providers/Microsoft.KeyVault/vaults/kv-tyre-api-$target" \
+    "$BLOB_CONTRIBUTOR" "$group/providers/Microsoft.Storage/storageAccounts/sttyre$target/blobServices/default/containers/photos"
 }
 
 role_name() {
   case "${1,,}" in
-    7f951dda-4ed3-4680-a7ca-43fe172d538d) echo AcrPull ;;
-    4633458b-17de-408a-b874-0445c86b69e6) echo "Key Vault Secrets User" ;;
-    ba92f5b4-2d11-453d-a403-e96b0029c9fe) echo "Storage Blob Data Contributor" ;;
+    "$ACR_PULL") echo AcrPull ;;
+    "$KV_SECRETS_USER") echo "Key Vault Secrets User" ;;
+    "$BLOB_CONTRIBUTOR") echo "Storage Blob Data Contributor" ;;
     b86a8fe4-44ce-4948-aee5-eccb2c155cd7) echo "Key Vault Secrets Officer" ;;
     8e3af657-a8ff-443c-a75c-2fe8c4bcb635) echo Owner ;;
     b24988ac-6180-42a0-ab88-20f7382dd24c) echo Contributor ;;
@@ -83,29 +87,29 @@ list_assignments() {
   local scope=$1 filter=$2 out=$3 what=$4 url next docs pages=0
   url="$scope/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01"
   [ -z "$filter" ] || url="$url&\$filter=$filter"
-  if ! : >"$out"; then refuse 5 "cannot write the $what listing to $out"; fi
+  if ! : >"$out"; then cannot_read "cannot write the $what listing to $out"; fi
   while :; do
     pages=$((pages + 1))
-    [ "$pages" -le 20 ] || refuse 5 "the $what listing runs past 20 pages, and rows not read cannot be proven clean"
+    [ "$pages" -le 20 ] || cannot_read "the $what listing runs past 20 pages, and rows not read cannot be proven clean"
     if ! az rest --method get --url "$url" >"$work/body"; then
-      refuse 5 "cannot read the $what listing (az's error is above)"
+      cannot_read "cannot read the $what listing (az's error is above)"
     fi
     if ! docs=$(jq -n '[inputs] | length' <"$work/body"); then
-      refuse 5 "the $what listing is not JSON (jq's error is above)"
+      cannot_read "the $what listing is not JSON (jq's error is above)"
     fi
     docs=${docs//$'\r'/}
-    [ "$docs" = 1 ] || refuse 5 "the $what listing came back as $docs JSON documents, not one, so its rows cannot be proven read"
+    [ "$docs" = 1 ] || cannot_read "the $what listing came back as $docs JSON documents, not one, so its rows cannot be proven read"
     if ! jq -r "$rows_jq" <"$work/body" | tr -d '\r' >>"$out"; then
-      refuse 5 "the $what listing is not a list of role assignments (jq's error is above)"
+      cannot_read "the $what listing is not a list of role assignments (jq's error is above)"
     fi
     if ! next=$(jq -r '.nextLink // empty' <"$work/body"); then
-      refuse 5 "cannot read the $what listing's next page"
+      cannot_read "cannot read the $what listing's next page"
     fi
     next=${next//$'\r'/}
     [ -n "$next" ] || return 0
     case "$next" in
       https://management.azure.com/*) url=$next ;;
-      *) refuse 5 "the $what listing's next page is off ARM ($next), so it is not followed" ;;
+      *) cannot_read "the $what listing's next page is off ARM ($next), so it is not followed" ;;
     esac
   done
 }

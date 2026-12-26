@@ -282,7 +282,7 @@ jobs:
           if [ -f scripts/write-web-config.mjs ]; then
             node scripts/write-web-config.mjs --api-origin "https://$api" --dist web/dist
           else
-            echo "::warning::$IMAGE_SHA predates config.json (TYRE-51): its web calls a relative /api, and the smoke fails"
+            echo "::warning::$IMAGE_SHA predates config.json: its web calls a relative /api, and the smoke fails"
           fi
 
       - name: Get deployment token
