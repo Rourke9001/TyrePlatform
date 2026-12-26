@@ -3469,10 +3469,11 @@ describe("after an inspection is submitted", () => {
 
   afterEach(() => onlineManager.setOnline(true));
 
-  it("My inspections no longer offers the task, before the list has been read again", async () => {
+  it("My inspections no longer offers the task or another due on the same unit, before the list has been read again", async () => {
     const user = newUser();
+    const alsoDue: MyTask = { ...k1, id: "k0", dueAt: "2020-01-01T21:59:59Z" };
     stubApi(201, [context], null, "pending");
-    renderApp([k1, notYetDue]);
+    renderApp([alsoDue, k1, notYetDue]);
     await submitIt(user);
     await screen.findByRole("heading", { name: "Inspection sent" });
 

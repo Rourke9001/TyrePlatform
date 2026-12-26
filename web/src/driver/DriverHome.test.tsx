@@ -257,6 +257,49 @@ describe("a task whose inspection is on this phone", () => {
       );
     },
   );
+
+  it("is not offered when it is due by the end of the tenant's day of the inspection, and is from the next day", async () => {
+    await db.open();
+    await db.table("outbox").put(
+      heldInspection("held-1", {
+        payload: {
+          submitted_at: "2026-12-06T22:30:00Z",
+          readings: [
+            {
+              vehicle_id: "t1",
+              position_id: "p1",
+              tyre_id: null,
+              pressure_kpa: null,
+              pressure_temperature: "UNKNOWN",
+              damage_flag: false,
+              damage_type: null,
+              note: null,
+              tyre_differs: false,
+              treads: [9, 9, 9],
+              granularity_mm: 1,
+              seconds: 5,
+              warnings: [],
+            },
+          ],
+        },
+      }),
+    );
+    stub(
+      ok([
+        task({ id: "same-day", ...T1, dueAt: "2026-12-07T21:59:59Z" }),
+        task({ id: "next-day", ...T1, dueAt: "2026-12-08T21:59:59Z" }),
+      ]),
+      ok({ trip: null }),
+    );
+    renderHome();
+
+    await screen.findAllByRole("link", { name: /^T1,/ });
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("link", { name: /^T1,/ }).map((link) => link.getAttribute("href")),
+      ).toEqual(["/capture/t1?taskId=next-day"]),
+    );
+  });
 });
 
 describe("a refresh that fails with the list in hand", () => {
