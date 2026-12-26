@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsOrgAdmin, openPageAs } from "./admin";
-import { apiPost, uniqueRunSuffix } from "./sandbox";
+import { actAsOrgAdmin, openPageAs } from "../admin";
+import { apiPost, uniqueRunSuffix } from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const FLEET = `E2E-${RUN}`;

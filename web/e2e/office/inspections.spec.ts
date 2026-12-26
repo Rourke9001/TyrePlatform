@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser } from "../admin";
 import {
   apiGet,
   configFor,
@@ -12,12 +12,7 @@ import {
   DRIVER_ACTOR,
   type AxleConfiguration,
   uniqueRunSuffix,
-} from "./sandbox";
-
-test.skip(
-  ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
-  "a writing spec runs on one project; this is the fleet screen, judged at desktop size",
-);
+} from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const FLEET = `T325-${RUN}`;

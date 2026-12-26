@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsOrgAdmin } from "./admin";
-import { cellUnder, posted, SANDBOX_DEPOT, SANDBOX_PATTERN, SANDBOX_SIZE } from "./sandbox";
+import { actAsOrgAdmin } from "../admin";
+import { cellUnder, posted, SANDBOX_DEPOT, SANDBOX_PATTERN, SANDBOX_SIZE } from "../sandbox";
 
 test.beforeEach(async ({ page }) => {
   await actAsOrgAdmin(page);

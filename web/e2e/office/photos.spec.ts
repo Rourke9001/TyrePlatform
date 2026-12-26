@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type Locator } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser } from "../admin";
 import {
   apiGet,
   apiPost,
@@ -17,12 +17,7 @@ import {
   type AxleConfiguration,
   uniqueRunSuffix,
   jpegFromPage,
-} from "./sandbox";
-
-test.skip(
-  ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
-  "a writing spec runs on one project; these are the office's screens, judged at desktop size",
-);
+} from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const FLEET = `T152-${RUN}`;

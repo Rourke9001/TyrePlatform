@@ -20,21 +20,19 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["bac-setup"],
-      testIgnore: /capture\.spec|captureLink\.spec|auth\.spec|production\.spec/,
+      testMatch: ["**/e2e/office/*.spec.ts", "**/e2e/shared/*.spec.ts"],
     },
     {
       name: "android",
       use: { ...devices["Pixel 7"] },
       dependencies: ["bac-setup"],
-      testIgnore:
-        /admin\.spec|tyres\.spec|fitments\.spec|rotation\.spec|dashboard\.spec|auth\.spec|production\.spec/,
+      testMatch: ["**/e2e/android/*.spec.ts", "**/e2e/phone/*.spec.ts", "**/e2e/shared/*.spec.ts"],
     },
     {
       name: "ios",
       use: { ...devices["iPhone 14"] },
       dependencies: ["bac-setup"],
-      testIgnore:
-        /admin\.spec|tyres\.spec|fitments\.spec|rotation\.spec|dashboard\.spec|auth\.spec|production\.spec/,
+      testMatch: ["**/e2e/phone/*.spec.ts", "**/e2e/shared/*.spec.ts"],
     },
     {
       name: "auth",

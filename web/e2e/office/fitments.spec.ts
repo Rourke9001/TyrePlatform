@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser } from "../admin";
 import {
   apiGet,
   cellUnder,
@@ -17,7 +17,7 @@ import {
   tileName,
   uniqueRunSuffix,
   type AxleConfiguration,
-} from "./sandbox";
+} from "../sandbox";
 
 test.describe.configure({ mode: "serial" });
 

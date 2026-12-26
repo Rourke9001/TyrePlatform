@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser } from "../admin";
 import {
   captureAll,
   done,
@@ -9,8 +9,8 @@ import {
   startInspection,
   submit,
   GLOVE_PX,
-} from "./captureSteps";
-import { FAR_FUTURE_DUE_ON } from "./driver";
+} from "../captureSteps";
+import { FAR_FUTURE_DUE_ON } from "../driver";
 import {
   apiGet,
   apiPost,
@@ -22,7 +22,7 @@ import {
   TENANT,
   type AxleConfiguration,
   uniqueRunSuffix,
-} from "./sandbox";
+} from "../sandbox";
 
 test.describe.configure({ mode: "default" });
 

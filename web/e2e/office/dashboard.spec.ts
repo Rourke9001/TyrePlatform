@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsPieter } from "./bac";
+import { actAsPieter } from "../bac";
 
 test("the dashboard renders the Appendix J figures the suite pins", async ({ page }) => {
   await actAsPieter(page);

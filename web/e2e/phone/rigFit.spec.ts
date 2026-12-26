@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { startInspection, GLOVE_PX } from "./captureSteps";
-import { actAsDriver, assignedVehicle, standingTask } from "./driver";
+import { startInspection, GLOVE_PX } from "../captureSteps";
+import { actAsDriver, assignedVehicle, standingTask } from "../driver";
 
 test.skip(({ isMobile }) => !isMobile, "the rig is judged at phone width");
 

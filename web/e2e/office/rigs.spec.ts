@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser, openPageAs } from "./admin";
+import { actAsUser, openPageAs } from "../admin";
 import {
   apiGet,
   cellUnder,
@@ -13,12 +13,7 @@ import {
   SANDBOX_DRIVER,
   type AxleConfiguration,
   uniqueRunSuffix,
-} from "./sandbox";
-
-test.skip(
-  ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
-  "a writing spec runs on one project; this is the fleet screen, judged at desktop size",
-);
+} from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `R6H-${RUN}`;

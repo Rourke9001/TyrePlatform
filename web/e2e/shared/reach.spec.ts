@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
 
-import { GLOVE_PX } from "./captureSteps";
-import { actAsDriver, assignedVehicle, standingTask } from "./driver";
+import { GLOVE_PX } from "../captureSteps";
+import { actAsDriver, assignedVehicle, standingTask } from "../driver";
 
 test.beforeEach(async ({ page }) => {
   await actAsDriver(page);

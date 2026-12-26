@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser } from "../admin";
 import {
   apiGet,
   apiPost,
@@ -16,12 +16,7 @@ import {
   type AxleConfiguration,
   type CaptureContext,
   uniqueRunSuffix,
-} from "./sandbox";
-
-test.skip(
-  ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
-  "a writing spec runs on one project; this is the fleet screen, judged at desktop size",
-);
+} from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `O6H-${RUN}`;

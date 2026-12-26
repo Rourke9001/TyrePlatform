@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser } from "../admin";
 import {
   captureAll,
   capturePosition,
@@ -9,7 +9,7 @@ import {
   startHere,
   startInspection,
   submit,
-} from "./captureSteps";
+} from "../captureSteps";
 import {
   apiGet,
   apiPost,
@@ -22,7 +22,7 @@ import {
   DRIVER_ACTOR,
   SANDBOX_DRIVER,
   type AxleConfiguration,
-} from "./sandbox";
+} from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const WALK_TIMEOUT_MS = 120_000;

@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { GLOVE_PX, openMyInspections } from "./captureSteps";
+import { actAsUser } from "../admin";
+import { GLOVE_PX, openMyInspections } from "../captureSteps";
+import { SANDBOX_DRIVER } from "../sandbox";
 
 const KEY = "tyre.install-hint";
 const STEPS = "Add this app to your Home Screen";

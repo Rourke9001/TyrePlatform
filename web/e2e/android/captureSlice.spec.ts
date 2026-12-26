@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "./admin";
-import { done, PRESSURE, startInspection, TREADS } from "./captureSteps";
+import { actAsUser } from "../admin";
+import { done, PRESSURE, startInspection, TREADS } from "../captureSteps";
 import {
   apiGet,
   apiPost,
@@ -17,12 +17,7 @@ import {
   type AxleConfiguration,
   uniqueRunSuffix,
   jpegFromPage,
-} from "./sandbox";
-
-test.skip(
-  ({ isMobile, browserName }) => !isMobile || browserName !== "chromium",
-  "a writing spec runs on one project; capture is judged on the Pixel 7",
-);
+} from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const FLEET = `T448-${RUN}`;

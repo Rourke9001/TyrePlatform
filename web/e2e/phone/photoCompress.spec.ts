@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { exifSegment, spliceAfterSoi } from "./exifJpeg";
-
-test.skip(({ isMobile }) => !isMobile, "the compression path is the phone's");
+import { exifSegment, spliceAfterSoi } from "../exifJpeg";
 
 const SEGMENT = exifSegment({ orientation: 6, gpsLatitude: [33, 55, 0] });
 

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { actAs } from "./admin";
-import { MELUSI_DRIVER, NOMSA_CONTROLLER, TENANT_BAC } from "./bac";
+import { actAs } from "../admin";
+import { MELUSI_DRIVER, NOMSA_CONTROLLER, TENANT_BAC } from "../bac";
 
 test("a controller lands on the dashboard and reaches the units from it", async ({ page }) => {
   await actAs(page, NOMSA_CONTROLLER, TENANT_BAC);

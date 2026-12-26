@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser } from "../admin";
 import {
   apiGet,
   apiPost,
@@ -15,7 +15,7 @@ import {
   type AxleConfiguration,
   type Position,
   uniqueRunSuffix,
-} from "./sandbox";
+} from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `R3H-${RUN}`;

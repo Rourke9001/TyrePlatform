@@ -157,7 +157,6 @@ const rawAnchorBan = {
     "A raw anchor loads the page again, and without signal the app is gone. Use Link, or Button with a to prop.",
 };
 
-
 const dexieBan = {
   group: ["dexie"],
   allowTypeImports: true,
