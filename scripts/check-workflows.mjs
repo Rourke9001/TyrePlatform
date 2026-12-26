@@ -41,7 +41,7 @@ const NAMES_AN_IMAGE = [
 const IMAGE_CHOSEN = /^\[ -n "\$\{(API|MIGRATE)_IMAGE:-\}" \] \|\| \{ echo "::error::[\w $]*"; exit 1; \}$/;
 const IMAGE_NAME = /\b(API|MIGRATE)_IMAGE\b|\btyre-(api|migrate)[:@]/;
 const AZ_USED =
-  'acr login|config set|bicep install|deployment group create|containerapp show|postgres flexible-server (show|start)|staticwebapp (show|secrets list)';
+  'acr login|deployment group create|containerapp show|postgres flexible-server (show|start)|staticwebapp (show|secrets list)';
 const IMAGE_SET = new RegExp(`\\b(api|migrate)Image\\b|--image\\b|\\baz\\s+(?!\\s|(${AZ_USED})\\b)`);
 const STATUS_FN = /\b(always|failure|cancelled|success)\s*\(/;
 const PACKAGE_MANAGER = /\b(npm|npx|pnpm|yarn|corepack|make)\b/;
@@ -253,6 +253,7 @@ if (process.argv.includes('--self-test')) {
       'az containerapp update --yaml x.yml',
       'az \\\n  containerapp update --yaml x.yml',
       'az resource update --ids "$X"',
+      'az bicep install --version v1.2.3',
       '"$cmd" \\\n  --image "$X"',
     ].map((command) => [`a later step runs ${JSON.stringify(command)}`, DEPLOY, also(command), past]),
   ];

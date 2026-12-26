@@ -159,9 +159,7 @@ jobs:
           fi
 
       - name: Bicep
-        run: |
-          az config set bicep.use_binary_from_path=false
-          az bicep install --version v0.47.16
+        run: bash scripts/deploy-bicep.sh infra/bicep.Dockerfile
 
       - name: Apply the migrate template
         if: inputs.image_sha == ''

@@ -257,7 +257,7 @@ else
 	@echo "$(call cloud_skip,api-release-check,the check is the image's own build stage,Go,Release binary names no dev header)"
 endif
 
-BICEP_IMAGE ?= tyre-bicep:0.47.16
+BICEP_IMAGE ?= tyre-bicep
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 BICEP_RUN = $(DOCKER_RUN) -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
@@ -265,7 +265,7 @@ BICEP_RUN = $(DOCKER_RUN) -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 infra-lint: ## Lint the Bicep templates, and check the workflows' limits, token and deploy order
 ifeq ($(CLOUD_SWITCH),)
 	docker build -q -t $(BICEP_IMAGE) -f infra/bicep.Dockerfile infra
-	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep; do \
+	@for f in platform.bicep app.bicep acr-pull.bicep migrate.bicep signIn.bicep; do \
 	  out=$$($(BICEP_RUN) lint $$f 2>&1); st=$$?; echo "$$out"; \
 	  [ $$st -eq 0 ] || { echo "bicep lint $$f exited $$st"; exit 1; }; \
 	  if grep -q "Warning" <<<"$$out"; then echo "bicep lint $$f: a warning fails the gate"; exit 1; fi; \
@@ -291,10 +291,8 @@ source-check: ## Check the tool versions, the money types, and the names that Az
 	node scripts/check-go-pins.mjs
 	node scripts/check-money-types.mjs --self-test
 	node scripts/check-money-types.mjs
-	node scripts/check-job-log-contract.mjs --self-test
-	node scripts/check-job-log-contract.mjs
-	node scripts/check-api-alert-contract.mjs --self-test
-	node scripts/check-api-alert-contract.mjs
+	node scripts/check-infra-contract.mjs --self-test
+	node scripts/check-infra-contract.mjs
 
 .PHONY: web-lint
 web-lint: ## Check the format, the lint and the types of web/
@@ -329,7 +327,8 @@ deploy-roles-test: ## Test the deploy's check of its Azure roles, with a stub az
 	bash scripts/deploy-roles.test.sh
 
 .PHONY: deploy-migrate-test
-deploy-migrate-test: ## Test the deploy's migration job, with stub az and migrate
+deploy-migrate-test: ## Test the deploy's Bicep and its migration job, with stub az and migrate
+	bash scripts/deploy-bicep.test.sh
 	bash scripts/deploy-migrate.test.sh
 	bash scripts/migration-head.test.sh
 	bash scripts/migrate-entry.test.sh
