@@ -1,0 +1,372 @@
+#!/usr/bin/env node
+
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
+
+const HELP = `make visual-shots RUN=<run folder> ID=<id> WALK=<file> SIDE=before [FROM=<commit>]
+make visual-shots RUN=<run folder> ID=<id> WALK=<file> SIDE=after
+
+SIDE=before runs FROM, or the merge base with origin/develop, and clears the look. SIDE=after runs
+your last commit. Each starts an app of its own on Sandbox Fleet's data and takes it away again, in
+under a minute, or 5 minutes when db/ is new. A walk is your own file, and runs once for each side:
+
+  export default async ({ open, shot, side }) => {
+    const page = await open("controller");
+    await page.goto("/fleet");
+    await page.getByText("SBX-H01").waitFor();
+    await shot(page, "units");
+  };
+
+open(role, { phone })  a signed-in Playwright page for a "controller", "org admin", "depot manager",
+                       "technician" or "driver". A driver has a phone with touch, the others a desk.
+shot(page, "name")     the page from top to bottom, 390 and 1440 wide, each in daylight and night shift.
+                       First wait for what you want to see. A long page gives several pictures, so
+                       search or filter a long list before you take it.
+side                   "before" or "after". Every name needs both. Where the base has no such step, take
+                       its nearest screen under that name. Only a page that the base lacks needs no before.
+
+error    await page.route("/api/vehicles*", (route) => route.fulfill({ status: 500, json: {} })), then
+         page.reload(). Begin with /api/: **/api/ also stops the app's own source files.
+empty    the same with json: [], or whatever that call sends when there is nothing
+loading  await page.route("/api/vehicles*", () => {})
+refused  ask the real server, as a role that may not, or with a value it refuses
+upload   setInputFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: await page.screenshot({ type: "jpeg" }) })`;
+
+const SANDBOX = '33333333-3333-3333-3333-333333333333';
+const SEED_KEYS = {
+  controller: 'sbcontroller1',
+  driver: 'sbdriver1',
+  'org admin': 'sbadmin1',
+  'depot manager': 'sbmanager1',
+  technician: 'sbtechnician1',
+};
+export const SIZES = [
+  { form: 'phone', width: 390, height: 844 },
+  { form: 'desk', width: 1440, height: 900 },
+];
+export const THEMES = { light: 'daylight', dark: 'night shift' };
+// Claude Code's Read shrinks a picture that is taller than about 2,500 pixels, and small words are lost.
+const PART_HEIGHT = 2400;
+const PARTS = 3;
+const WINDOWS = process.platform === 'win32';
+const CLOUD = process.env.CLAUDE_CODE_REMOTE === 'true' || process.env.CLOUD === '1';
+const TOP = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+const git = (...args) => execFileSync('git', args, { cwd: TOP, encoding: 'utf8' }).trim();
+const md5 = (text) => createHash('md5').update(text).digest('hex');
+
+export const playwright = () => createRequire(join(TOP, 'web', 'package.json'))('@playwright/test');
+
+export function pictureName(side, name, form, theme, part = 1) {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) throw new Error(`"${name}" is no name for a shot: small letters, digits and -`);
+  return `${side}-${name}-${form}-${theme}${part > 1 ? `-${part}` : ''}.png`;
+}
+
+export function watchTenants(context) {
+  const others = new Set();
+  context.on('request', (request) => {
+    const tenant = request.headers()['x-tenant-id'];
+    if (new URL(request.url()).pathname.startsWith('/api/') && tenant && tenant !== SANDBOX) others.add(tenant);
+  });
+  return () => {
+    if (others.size > 0) throw new Error(`the walk asked for the data of another tenant, ${[...others]}, so no picture was saved`);
+  };
+}
+
+export function lacksRoute(routesFile, path) {
+  const routes = [...routesFile.matchAll(/\bpath="(\/[^"]*)"/g)].map(([, route]) => route.replace(/:[^/]+/g, '[^/]+'));
+  return routes.length > 0 && !routes.some((route) => new RegExp(`^${route}/?$`).test(path));
+}
+
+const undo = [];
+let stopping;
+function stop() {
+  stopping ??= (async () => {
+    while (undo.length > 0) {
+      await undo
+        .pop()()
+        .catch((error) => {
+          console.error(`visual-shots: could not clean up: ${error.message}`);
+          process.exitCode = 1;
+        });
+    }
+  })();
+  return stopping;
+}
+
+function start(command, args, { cwd = TOP, env = {} } = {}) {
+  const childEnv = { COMPOSE_PROJECT_NAME: 'tyreplatform', ...process.env, ...env };
+  for (const name of ['MAKEFLAGS', 'MFLAGS', 'MAKELEVEL']) delete childEnv[name];
+  const child = spawn(command, args, { cwd, env: childEnv, detached: !WINDOWS, shell: WINDOWS && command === 'npm' });
+  const started = { child, over: false };
+  let log = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (log = (log + data).slice(-4000)));
+  child.stdin.on('error', () => {});
+  started.ended = new Promise((done) => {
+    child.on('error', done).on('close', done);
+  }).then((result) => {
+    started.over = true;
+    if (result !== 0) started.fault = new Error(`${command} ${args.join(' ').slice(0, 200)} ended with ${result}\n${log}`);
+  });
+  const exited = new Promise((done) => child.on('error', done).on('exit', done));
+  // A program that taskkill misses keeps the pipes open until its database is dropped, so this waits for no output.
+  started.kill = async () => {
+    if (started.over) return;
+    try {
+      if (WINDOWS) execFileSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore' });
+      else process.kill(-child.pid, 'SIGTERM');
+    } catch {
+      // It ended by itself.
+    }
+    await exited;
+  };
+  return started;
+}
+
+async function finish(started) {
+  await started.ended;
+  if (started.fault) throw started.fault;
+}
+
+function goOn() {
+  if (stopping) throw new Error('stopped');
+}
+
+async function run(command, args, options) {
+  goOn();
+  const started = start(command, args, options);
+  undo.push(started.kill);
+  await finish(started);
+  goOn();
+  undo.splice(undo.indexOf(started.kill), 1);
+}
+
+async function serve(address, command, args, options) {
+  const server = start(command, args, options);
+  undo.push(async () => {
+    server.child.stdin.end();
+    await Promise.race([server.ended, sleep(20_000, undefined, { ref: false })]);
+    await server.kill();
+  });
+  for (const deadline = Date.now() + 300_000; Date.now() < deadline; await sleep(100)) {
+    goOn();
+    if (server.over) throw server.fault ?? new Error(`${command} ended early`);
+    if (await fetch(address).then((response) => response.ok, () => false)) return;
+  }
+  throw new Error(`nothing answered at ${address} in 5 minutes`);
+}
+
+async function freePort() {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  probe.close();
+  return port;
+}
+
+async function loadData(tree, sha, database) {
+  const saved = join(tmpdir(), `tyre-visual-${git('rev-parse', `${sha}:db`)}.sql.gz`);
+  if (existsSync(saved)) return run('make', ['visual-data-load', database], { env: { VISUAL_DATA: saved } });
+  console.log("Loading Sandbox Fleet's data, which takes 4 minutes the first time that db/ is as it is now.");
+  await run('make', ['db-reset', database], { cwd: tree });
+  await run('make', ['db-volume', database], { cwd: tree });
+  await run('make', ['visual-data-save', database], { env: { VISUAL_DATA: `${saved}.part` } });
+  renameSync(`${saved}.part`, saved);
+}
+
+const WEB_SERVER = `
+import { createServer } from 'vite';
+const { API, WEB_PORT } = process.env;
+const server = await createServer({ server: { host: '127.0.0.1', port: Number(WEB_PORT), strictPort: true, proxy: { '/api': API } } });
+await server.listen();
+process.stdin.resume().on('end', () => process.exit());`;
+
+function lock(file) {
+  try {
+    const pid = Number(readFileSync(file, 'utf8'));
+    process.kill(pid, 0);
+    throw new Error(`process ${pid} is taking these pictures now. Wait for it, or delete ${file} if it is something else`);
+  } catch (error) {
+    if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error;
+  }
+  writeFileSync(file, String(process.pid));
+  undo.push(async () => rmSync(file));
+}
+
+async function startApp(side, sha, name) {
+  const tree = side === 'after' ? TOP : join(tmpdir(), name);
+  // A cloud session's own commands name its only database, so that one is borrowed and put back.
+  const database = `PG_DB=${CLOUD ? 'tyre' : name}`;
+  const dropData = () => finish(start('make', [CLOUD ? 'db-reset' : 'db-drop', database]));
+  const removeTree = async () => {
+    if (tree === TOP || !existsSync(tree)) return;
+    const removed = start('git', ['worktree', 'remove', tree]);
+    await removed.ended;
+    if (existsSync(join(tree, '.git'))) throw removed.fault;
+    rmSync(tree, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  };
+  await run('make', ['db-up']);
+  if (!CLOUD) await dropData();
+  await removeTree();
+  undo.push(removeTree, dropData);
+  if (tree !== TOP) {
+    await run('git', ['worktree', 'add', '--detach', tree, sha]);
+    await run('npm', ['ci', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: join(tree, 'web') });
+  }
+  await loadData(tree, sha, database);
+
+  const apiPort = await freePort();
+  const api = `http://127.0.0.1:${apiPort}`;
+  await serve(`${api}/readyz`, 'make', ['-f', join(TOP, 'Makefile'), 'visual-api', database, `VISUAL_PORT=${apiPort}`], { cwd: tree });
+  const webPort = await freePort();
+  const app = `http://127.0.0.1:${webPort}`;
+  await serve(app, process.execPath, ['--input-type=module', '-e', WEB_SERVER], {
+    cwd: join(tree, 'web'),
+    env: { API: api, WEB_PORT: String(webPort) },
+  });
+  return app;
+}
+
+async function takeWalk(walk, side, app, isNew) {
+  const { chromium, devices } = playwright();
+  const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  undo.push(() => browser.close());
+  const checks = [];
+  const errors = new WeakMap();
+  const taken = new Map();
+
+  const open = async (role, { phone = role === 'driver' } = {}) => {
+    if (!SEED_KEYS[role]) throw new Error(`there is no role "${role}": use ${Object.keys(SEED_KEYS).join(', ')}`);
+    const user = md5(SEED_KEYS[role]).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+    const { status } = await fetch(`${app}/api/me`, { headers: { 'X-Tenant-ID': SANDBOX, 'X-User-ID': user } });
+    if (status !== 200) throw new Error(`the ${side} side's data has no ${role}: /api/me answered ${status}`);
+    const device = phone ? devices['Pixel 7'] : { viewport: { width: 1440, height: 900 } };
+    const context = await browser.newContext({ baseURL: app, ...device });
+    context.setDefaultTimeout(15_000);
+    checks.push(watchTenants(context));
+    await context.addInitScript(
+      (who) => {
+        localStorage.setItem('tyre.dev.user-id', who.user);
+        localStorage.setItem('tyre.dev.tenant-id', who.tenant);
+        const style = Object.assign(document.createElement('style'), { textContent: '.dev-bar{display:none!important}' });
+        addEventListener('DOMContentLoaded', () => document.head.append(style));
+      },
+      { user, tenant: SANDBOX },
+    );
+    const page = await context.newPage();
+    const heard = [];
+    errors.set(page, heard);
+    page.on('console', (message) => message.type() === 'error' && heard.push(message.text()));
+    page.on('pageerror', (error) => heard.push(String(error)));
+    return page;
+  };
+
+  const take = async (page, name, { form, width }, theme) => {
+    const drawn = await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const { scrollWidth, clientWidth, scrollHeight } = document.documentElement;
+      return { width: scrollWidth, height: scrollHeight, sideways: scrollWidth > clientWidth };
+    });
+    for (let part = 1, y = 0; part <= PARTS && y < drawn.height; part++, y += PART_HEIGHT) {
+      const file = pictureName(side, name, form, theme, part);
+      if (taken.has(file)) throw new Error(`two shots have the name "${name}"`);
+      const clip = { x: 0, y, width: drawn.width, height: Math.min(PART_HEIGHT, drawn.height - y) };
+      const png = await page.screenshot({ fullPage: true, clip, animations: 'disabled', scale: 'css' });
+      const facts = { file, side, name, width, theme, new: isNew(page), sideways: drawn.sideways, errors: errors.get(page)?.splice(0) ?? [] };
+      taken.set(file, { png, facts });
+      const words = [file, ...(facts.sideways ? ['scrolls sideways'] : []), ...facts.errors.map((error) => `console error: ${error}`)];
+      console.log(words.join('\n  '));
+    }
+    if (drawn.height > PARTS * PART_HEIGHT)
+      console.log(`  the page is ${drawn.height} high, and only the first ${PARTS * PART_HEIGHT} were taken`);
+  };
+
+  const shot = async (page, name) => {
+    const viewport = page.viewportSize();
+    for (const size of SIZES) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      for (const theme of Object.keys(THEMES)) {
+        await page.emulateMedia({ colorScheme: theme });
+        await take(page, name, size, theme);
+      }
+    }
+    await page.emulateMedia({ colorScheme: null });
+    await page.setViewportSize(viewport);
+  };
+
+  const failure = await Promise.resolve({ open, shot, side }).then(walk).then(() => null, (error) => error);
+  for (const check of checks) check();
+  if (failure) throw new Error(`the walk failed, so no picture was saved: ${stripVTControlCharacters(String(failure.stack ?? failure))}`);
+  return [...taken.values()];
+}
+
+function lastCommit() {
+  const open = git('status', '--porcelain', '--', 'web', 'api', 'db');
+  if (open) throw new Error(`commit these first:\n${open}`);
+  return git('rev-parse', 'HEAD');
+}
+
+function baseCommit(from) {
+  const sha = git('rev-parse', '--verify', `${from || git('merge-base', 'origin/develop', 'HEAD')}^{commit}`);
+  if (git('show', `${sha}:Makefile`).includes('PG_DB')) return sha;
+  throw new Error(`${sha} cannot run beside another app, because its Makefile has no PG_DB. Name a later commit in FROM`);
+}
+
+async function takeSide(side, runFolder, id, walkFile, from) {
+  const look = join(resolve(runFolder), `visual-${id}`);
+  const shotsFile = join(look, 'shots.json');
+  const { default: walk } = await import(pathToFileURL(resolve(walkFile)));
+  const sha = side === 'before' ? baseCommit(from) : lastCommit();
+  if (side === 'after' && !existsSync(shotsFile)) throw new Error('run SIDE=before first');
+  const last = side === 'before' ? { before: sha, pictures: [] } : JSON.parse(readFileSync(shotsFile, 'utf8'));
+  const kept = last.pictures.filter((picture) => picture.side === 'before');
+  const routes = git('show', `${last.before}:web/src/routes.tsx`);
+  const save = (facts) => writeFileSync(shotsFile, JSON.stringify({ before: last.before, ...facts }, null, 1));
+
+  const name = `visual_${side}_${md5(TOP).slice(0, 8)}`;
+  lock(join(tmpdir(), `${name}.pid`));
+  mkdirSync(look, { recursive: true });
+  if (side === 'before') rmSync(shotsFile, { force: true });
+  else save({ pictures: kept });
+  const stale = side === 'before' ? /^(before|after)-.*\.png$/ : /^after-.*\.png$/;
+  for (const file of readdirSync(look)) if (stale.test(file)) rmSync(join(look, file));
+
+  const app = await startApp(side, sha, name);
+  const taken = await takeWalk(walk, side, app, (page) => lacksRoute(routes, new URL(page.url()).pathname));
+  if (side === 'after' && lastCommit() !== sha) throw new Error('the checkout moved to another commit during the walk');
+  for (const { png, facts } of taken) writeFileSync(join(look, facts.file), png);
+  save({ [side]: sha, pictures: [...kept, ...taken.map(({ facts }) => facts)] });
+  console.log(`${taken.length} pictures of ${side}, ${sha}, in ${look}`);
+}
+
+async function main([side, runFolder, id, walkFile, from]) {
+  if (side === '--help') return console.log(HELP);
+  if (!['before', 'after'].includes(side) || !runFolder || !/^[\w.-]+$/.test(id ?? '') || !walkFile) {
+    console.error(HELP);
+    process.exit(2);
+  }
+  const halt = (words) => {
+    if (stopping) return;
+    console.error(`visual-shots: ${words}`);
+    stop().then(() => process.exit(1));
+  };
+  process.on('uncaughtException', (error) => halt(error.stack));
+  for (const signal of ['SIGINT', 'SIGBREAK', 'SIGTERM', 'SIGHUP']) process.on(signal, () => halt(`${signal}, so it takes the app away and stops`));
+  await takeSide(side, runFolder, id, walkFile, from).catch((error) => {
+    if (!stopping) console.error(`visual-shots: ${error.message}`);
+    process.exitCode = 1;
+  });
+  await stop();
+  process.exit();
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

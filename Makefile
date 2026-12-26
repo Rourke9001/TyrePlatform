@@ -12,7 +12,7 @@ else
 unexport $(1)
 endif
 endef
-$(foreach name,T S A F COMMIT P G N ON FROM RUN,$(eval $(call typed_only,$(name))))
+$(foreach name,T S A F COMMIT P G N ON FROM RUN ID SIDE WALK,$(eval $(call typed_only,$(name))))
 
 override CLOUD_SWITCH :=
 ifeq ($(CLOUD),1)
@@ -98,12 +98,14 @@ db-seeds-check: ## Assert every seed generator is deterministic (mirrors the CI-
 	sha256sum db/seeds/002_seed_configurations.sql db/seeds/003_seed_fixture.sql db/seeds/006_seed_volume.sql db/seeds/demo_tenant.sql > "$$tmp_b" && \
 	diff "$$tmp_a" "$$tmp_b" && echo "seed generation is deterministic"
 
+DB_EMPTY = DROP SCHEMA IF EXISTS app CASCADE; DROP TABLE IF EXISTS public.schema_migrations;
+
 .PHONY: db-reset
 db-reset: db-up db-seeds ## Drop everything, re-run all migrations, load seeds; PG_DB=name does it to a database of that name
 ifeq ($(CLOUD_SWITCH),)
 	PSQL="$(PSQL_SERVER)" bash scripts/database.sh create "$(PG_DB)"
 endif
-	echo "DROP SCHEMA IF EXISTS app CASCADE; DROP TABLE IF EXISTS public.schema_migrations;" | $(PSQL_SUPER) -v ON_ERROR_STOP=1 -q
+	echo "$(DB_EMPTY)" | $(PSQL_SUPER) -v ON_ERROR_STOP=1 -q
 	$(ROLE_LOCK) $(MIGRATE) up
 	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -q < db/seeds/002_seed_configurations.sql
 	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -q < db/seeds/003_seed_fixture.sql
@@ -258,6 +260,32 @@ api-run: ## Run the API locally on :8080 (needs db-up and a .env file)
 	$(GO_RUN) --network tyreplatform_default --env-file .env -e DATABASE_URL="$(API_DATABASE_URL)" -p 8080:8080 \
 	  $(GO_IMAGE) go run -tags devheader ./cmd/api
 
+VISUAL_API = go build -tags devheader -o /tmp/visual-api ./cmd/api && { /tmp/visual-api & cat >/dev/null; kill $$!; }
+
+# It ends when its input closes, so it cannot outlive the script that started it.
+.PHONY: visual-api
+visual-api: $(CLOUD_API_PRE)
+	echo "ALTER ROLE app_login PASSWORD 'dev';" | $(ROLE_LOCK) $(PSQL_SUPER) -q
+ifeq ($(CLOUD_SWITCH),)
+	$(GO_RUN) -i --name $(PG_DB) --network tyreplatform_default -e DATABASE_URL="$(API_DATABASE_URL)" -e APP_DEV_TENANT_HEADER=1 \
+	  -p 127.0.0.1:$(VISUAL_PORT):8080 $(GO_IMAGE) sh -c '$(VISUAL_API)'
+else
+	cd api && DATABASE_URL="$$TEST_DATABASE_URL" APP_DEV_TENANT_HEADER=1 PORT=$(VISUAL_PORT) sh -c '$(VISUAL_API)'
+endif
+
+.PHONY: visual-data-save
+visual-data-save:
+	set -o pipefail; $(subst psql,pg_dump,$(PSQL_SERVER)) -d $(PG_DB) | gzip > "$$VISUAL_DATA"
+
+.PHONY: visual-data-load
+visual-data-load: db-up
+ifeq ($(CLOUD_SWITCH),)
+	PSQL="$(PSQL_SERVER)" bash scripts/database.sh create "$(PG_DB)"
+endif
+	echo "$(DB_EMPTY)" | $(PSQL_SUPER) -v ON_ERROR_STOP=1 -q
+	set -o pipefail; gunzip -c "$$VISUAL_DATA" | $(PSQL_SUPER) -v ON_ERROR_STOP=1 -q
+	$(PSQL_SUPER) -v ON_ERROR_STOP=1 -qc "ANALYZE;"
+
 .PHONY: api-release-check
 api-release-check: ## Check that the release binary names no dev header
 ifeq ($(CLOUD_SWITCH),)
@@ -352,9 +380,19 @@ visual-needed: ## Say whether this branch changes what somebody sees: make visua
 visual-gate: ## Check that somebody looked at the last screen change: make visual-gate [RUN=<run folder>]
 	@bash scripts/visual-check.sh gate "$$RUN"
 
+.PHONY: visual-shots
+visual-shots: ## Take pictures of one side of a change; node scripts/visual-shots.mjs --help says how
+	@cd web && npx playwright install chromium
+	@node scripts/visual-shots.mjs "$$SIDE" "$$RUN" "$$ID" "$$WALK" "$$FROM"
+
+.PHONY: visual-page
+visual-page: ## Make one page of a look's report and pictures: make visual-page RUN=<run folder> ID=<id>
+	@node scripts/visual-page.mjs "$$RUN" "$$ID"
+
 .PHONY: visual-check-test
-visual-check-test: ## Test when a change needs a look and what the gate refuses
+visual-check-test: ## Test when a change needs a look, what the gate refuses, and the page of pictures
 	bash scripts/visual-check.test.sh
+	node scripts/visual-shots.test.mjs
 
 .PHONY: web-bundle
 web-bundle: ## Check the driver's first download: its size budget, its sign-in code and its build values
