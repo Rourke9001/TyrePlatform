@@ -24,7 +24,6 @@ export interface DraftPosition {
   treads: (number | null)[];
   pressureKpa: number | null;
   pressureTemperature: "HOT" | "COLD" | "UNKNOWN";
-  damageFlag: boolean;
   damageType: string | null;
   tyreDiffers: boolean;
   note: string | null;
@@ -96,35 +95,84 @@ database.version(3).stores({
     "clientUuid, inspectionClientUuid, [inspectionClientUuid+vehicleId+positionId], [state+addedAt], driverSubject, lastStatus",
 });
 
-export const db = database;
+type LaterMarks = "damageType" | "tyreDiffers";
 
-function byCell(positions: Record<string, DraftPosition>): Record<string, DraftPosition> {
-  const out: Record<string, DraftPosition> = {};
-  for (const p of Object.values(positions)) out[cellKey(p.vehicleId, p.positionId)] = withDamage(p);
-  return out;
+type StoredPosition = Omit<DraftPosition, LaterMarks> &
+  Partial<Pick<DraftPosition, LaterMarks>> & { damageFlag?: boolean };
+
+type LaterFields = "fleetNumber" | "absentSpares" | "driverSubject" | "legacy" | "units";
+
+type StoredDraft = Omit<Draft, LaterFields | "positions"> &
+  Partial<Pick<Draft, LaterFields>> & { positions?: Record<string, StoredPosition> };
+
+type StoredEntry = Partial<{
+  fleetNumber: string | null;
+  driverSubject: string | null;
+  legacy: boolean;
+  lastCode: string | null;
+}>;
+
+function listOr<T>(value: T[] | null | undefined): T[] {
+  return Array.isArray(value) ? value : [];
 }
 
-function withDamage(p: DraftPosition): DraftPosition {
-  const damageType = p.damageType ?? null;
-  return { ...p, damageType, damageFlag: damageType !== null, tyreDiffers: p.tyreDiffers ?? false };
+function upgradedPosition(stored: StoredPosition): DraftPosition {
+  const position = {
+    ...stored,
+    damageType: stored.damageType ?? null,
+    tyreDiffers: stored.tyreDiffers ?? false,
+  };
+  delete position.damageFlag;
+  return position;
 }
 
-function normalise(draft: Draft): Draft {
+function upgradedDraft(stored: StoredDraft): Draft {
+  const observed = listOr(stored.observedMemberVehicleIds);
   return {
-    ...draft,
-    fleetNumber: draft.fleetNumber ?? null,
-    positions: byCell(draft.positions),
-    absentSpares: draft.absentSpares ?? [],
-    driverSubject: draft.driverSubject ?? null,
-    legacy: draft.legacy ?? false,
-    units: draft.units ?? null,
+    ...stored,
+    fleetNumber: stored.fleetNumber ?? null,
+    observedMemberVehicleIds:
+      observed.length === 0 || observed.includes(stored.vehicleId)
+        ? observed
+        : [stored.vehicleId, ...observed],
+    positions: Object.fromEntries(
+      Object.values(stored.positions ?? {}).map((p) => [
+        cellKey(p.vehicleId, p.positionId),
+        upgradedPosition(p),
+      ]),
+    ),
+    absentSpares: listOr(stored.absentSpares),
+    driverSubject: stored.driverSubject ?? null,
+    legacy: stored.legacy ?? false,
+    units: Array.isArray(stored.units) ? stored.units : null,
   };
 }
 
+database
+  .version(4)
+  .stores({})
+  .upgrade(async (tx) => {
+    await tx
+      .table<{ draft: StoredDraft }, string>("drafts")
+      .toCollection()
+      .modify((row) => {
+        row.draft = upgradedDraft(row.draft);
+      });
+    await tx
+      .table<StoredEntry, string>("outbox")
+      .toCollection()
+      .modify((entry) => {
+        entry.fleetNumber ??= null;
+        entry.driverSubject ??= null;
+        entry.legacy ??= false;
+        entry.lastCode ??= null;
+      });
+  });
+
+export const db = database;
+
 export async function loadDraft(): Promise<Draft | undefined> {
-  const row = await db.drafts.get(DRAFT_KEY);
-  if (!row) return undefined;
-  return normalise(row.draft);
+  return (await db.drafts.get(DRAFT_KEY))?.draft;
 }
 
 export async function startDraft(init: {
@@ -176,7 +224,7 @@ async function mutate(clientUuid: string, fn: (draft: Draft) => Draft): Promise<
   await db.transaction("rw", db.drafts, async () => {
     const row = await db.drafts.get(DRAFT_KEY);
     if (row?.draft.clientUuid !== clientUuid) throw new InspectionEnded();
-    await db.drafts.put({ key: DRAFT_KEY, draft: fn(normalise(row.draft)) });
+    await db.drafts.put({ key: DRAFT_KEY, draft: fn(row.draft) });
   });
 }
 

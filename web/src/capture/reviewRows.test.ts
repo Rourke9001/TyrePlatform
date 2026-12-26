@@ -29,7 +29,6 @@ function pos(positionId: string, over: Partial<DraftPosition> = {}): DraftPositi
     treads: [9, 9, 9],
     pressureKpa: 800,
     pressureTemperature: "UNKNOWN",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,

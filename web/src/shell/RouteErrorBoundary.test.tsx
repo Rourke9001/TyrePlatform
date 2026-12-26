@@ -496,7 +496,6 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
       treads: [13, 13, 14],
       pressureKpa: 800,
       pressureTemperature: "COLD",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,

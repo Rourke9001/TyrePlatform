@@ -133,11 +133,7 @@ export function toSubmitPayload(draft: Draft, meta: SubmitMeta): SubmitPayload {
     client_uuid: draft.clientUuid,
     vehicle_id: draft.vehicleId,
     combination_id: draft.combinationId,
-    observed_member_vehicle_ids:
-      draft.observedMemberVehicleIds.length === 0 ||
-      draft.observedMemberVehicleIds.includes(draft.vehicleId)
-        ? draft.observedMemberVehicleIds
-        : [draft.vehicleId, ...draft.observedMemberVehicleIds],
+    observed_member_vehicle_ids: draft.observedMemberVehicleIds,
     task_id: draft.taskId,
     started_at: draft.startedAt,
     submitted_at: meta.submittedAt,

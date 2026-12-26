@@ -73,7 +73,6 @@ async function holdEntryStampedFor(
     treads: [9, 9, 9],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,

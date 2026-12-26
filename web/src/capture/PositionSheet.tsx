@@ -136,7 +136,6 @@ export function PositionSheet({
       treads: from.treads,
       pressureKpa: from.pressureKpa,
       pressureTemperature: "UNKNOWN",
-      damageFlag: marks.damageType !== null,
       damageType: marks.damageType,
       tyreDiffers: marks.tyreDiffers,
       note: marks.damageType !== null && marks.note !== "" ? marks.note : null,

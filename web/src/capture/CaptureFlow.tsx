@@ -53,7 +53,7 @@ async function queueOutcome(clientUuid: string): Promise<Outcome> {
     ? { state: "sent", lastCode: null, lastStatus: null, stampHeld: false }
     : {
         state: still.state === "failed" ? "failed" : "queued",
-        lastCode: still.lastCode ?? null,
+        lastCode: still.lastCode,
         lastStatus: still.lastStatus,
         stampHeld: !mayCarry(still, stampSubject()),
       };

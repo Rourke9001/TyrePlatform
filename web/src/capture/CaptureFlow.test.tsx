@@ -573,39 +573,6 @@ describe("CaptureFlow", () => {
     expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
   });
 
-  it.each([
-    { served: "the draft's rig", motive: rigMotive },
-    { served: "no rig", motive: { ...rigMotive, combination: null } },
-  ])(
-    "walks and submits the draft's own unit when its list left it out, $served",
-    async ({ motive }) => {
-      const user = newUser();
-      const api = stubApi(201, [motive, trailer]);
-      await startDraft({
-        driverSubject: DRIVER,
-        vehicleId: "v1",
-        taskId: null,
-        startedAt: "2026-10-22T06:00:00.000Z",
-        fleetNumber: "BAC039SP",
-        combinationId: "c1",
-        observedMemberVehicleIds: ["v2"],
-      });
-      renderFlow();
-
-      expect(await screen.findByRole("heading", { name: /done$/ })).toHaveTextContent(
-        "0 of 3 done",
-      );
-      expect(screen.getByRole("button", { name: /^Position 1, BAC039SP,/ })).toBeInTheDocument();
-      await capturePosition(user);
-      await user.click(screen.getByRole("button", { name: /review and submit/i }));
-      await user.click(screen.getByRole("button", { name: /submit inspection/i }));
-      expect(await screen.findByText("Inspection sent")).toBeInTheDocument();
-      const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
-      const body = JSON.parse(String(posted?.body)) as { observed_member_vehicle_ids: string[] };
-      expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
-    },
-  );
-
   it("opens the next outstanding position on the next unit rather than stepping over it", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer]);
@@ -1574,6 +1541,15 @@ describe("a cold reload of a rig draft after the office changed the rig", () => 
     expect(screen.getByRole("heading", { name: /done$/ })).toHaveTextContent("0 of 3 done");
     expect(screen.getAllByRole("button", { name: /, BAC711TR, / })).toHaveLength(2);
     expect(unitsRead(api)).toEqual(["v1", "v2"]);
+  });
+
+  it("walks its own unit when the draft observed none and the read serves another rig", async () => {
+    await stamped([]);
+    stubApi(201, [{ ...rigMotive, combination: { ...rigMotive.combination!, id: "c2" } }, trailer]);
+    renderFlow();
+
+    await settled();
+    expect(screen.getByRole("heading", { name: /done$/ })).toHaveTextContent("0 of 1 done");
   });
 
   it("walks the draft's units in the draft's order when the read serves another rig", async () => {
@@ -2628,7 +2604,6 @@ describe("the choice screen (TYRE-323)", () => {
       treads: [13, 13, 14],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -2709,7 +2684,6 @@ describe("a reading whose save failed (TYRE-543)", () => {
     treads: [13, 13, 14],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -3313,7 +3287,6 @@ describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () =
       treads: [3, 3, 3],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,

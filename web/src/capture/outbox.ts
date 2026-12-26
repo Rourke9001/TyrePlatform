@@ -87,13 +87,7 @@ export function isStale(entry: { queuedAt: number }, now: number = Date.now()): 
 }
 
 export async function listOutbox(): Promise<OutboxEntry[]> {
-  const entries = await table().toArray();
-  return entries.map((e) => ({
-    ...e,
-    fleetNumber: e.fleetNumber ?? null,
-    driverSubject: e.driverSubject ?? null,
-    legacy: e.legacy ?? false,
-  }));
+  return table().toArray();
 }
 
 export async function discardEntry(clientUuid: string): Promise<void> {
@@ -130,7 +124,7 @@ export async function queueDraft(meta: SubmitMeta): Promise<OutboxEntry> {
       lastStatus: null,
       lastCode: null,
       lastError: null,
-      fleetNumber: draft.fleetNumber ?? null,
+      fleetNumber: draft.fleetNumber,
       driverSubject: draft.driverSubject,
       legacy: draft.legacy,
     };
@@ -193,8 +187,7 @@ async function sendEntry(entry: OutboxEntry, credential: () => Promise<Sender>):
     await recordFailure(entry, error);
     return;
   }
-  const stamp = { driverSubject: entry.driverSubject ?? null, legacy: entry.legacy ?? false };
-  if (!mayCarry(stamp, who.subject)) return;
+  if (!mayCarry(entry, who.subject)) return;
 
   if ((await table().update(clientUuid, { state: "sending" })) === 0) return;
   try {

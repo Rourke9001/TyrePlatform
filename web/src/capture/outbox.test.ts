@@ -8,7 +8,7 @@ import { bearerSession } from "../test/bearerSession";
 import { savePosition } from "../test/draftStore";
 import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, InspectionEnded, loadDraft, startDraft, type Draft } from "./draft";
+import { clearDraft, db, InspectionEnded, loadDraft, startDraft } from "./draft";
 import {
   attemptSend,
   classify,
@@ -62,7 +62,6 @@ async function queueOne(opts: { fleetNumber?: string | null } = {}) {
     treads: [13, 13, 14],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -302,7 +301,6 @@ describe("the outbox", () => {
       treads: [12, null, null],
       pressureKpa: null,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -647,25 +645,6 @@ describe("readHeldWork (TYRE-154)", () => {
       },
       entries: 1,
       photos: 0,
-    });
-  });
-
-  it("reads a malformed draft's tally as none rather than rejecting", async () => {
-    await startDraft({
-      driverSubject: "oid-someone-else",
-      vehicleId: "v9",
-      taskId: null,
-      startedAt: "2026-11-19T06:00:00Z",
-    });
-    const row = await db.drafts.get("current");
-    await db.drafts.put({
-      key: "current",
-      draft: { ...row!.draft, units: {}, absentSpares: {} } as unknown as Draft,
-    });
-    expect((await readHeldWork()).draft?.tally).toEqual({
-      kind: "count",
-      fleetNumber: null,
-      read: 0,
     });
   });
 

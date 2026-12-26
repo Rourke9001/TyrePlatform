@@ -88,7 +88,6 @@ const acknowledged: DraftPosition = {
   treads: [3, 3, 4],
   pressureKpa: 800,
   pressureTemperature: "UNKNOWN",
-  damageFlag: false,
   damageType: null,
   tyreDiffers: false,
   note: null,
@@ -389,7 +388,6 @@ describe("PositionSheet", () => {
           treads: [13, 13, 14],
           pressureKpa: 800,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -596,7 +594,6 @@ describe("PositionSheet", () => {
           treads: [13, 13, 14],
           pressureKpa: 800,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -641,7 +638,6 @@ describe("PositionSheet", () => {
           treads: [12, 13, null],
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -665,7 +661,6 @@ describe("PositionSheet", () => {
           treads: [12, 13, 14],
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -688,7 +683,6 @@ describe("PositionSheet", () => {
           treads: [12, 13, 14],
           pressureKpa: 800,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -1033,7 +1027,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     render(sheet(sheetCtx(), { onChange, onDone }));
     await user.click(screen.getByRole("button", { name: "Damage" }));
     await user.click(screen.getByRole("radio", { name: "Cut" }));
-    expect(onChange.mock.lastCall?.[0]).toMatchObject({ damageType: "Cut", damageFlag: true });
+    expect(onChange.mock.lastCall?.[0]).toMatchObject({ damageType: "Cut" });
     expect(screen.getByRole("button", { name: "Damage: Cut" })).toBeInTheDocument();
     const calls = onChange.mock.calls.length;
     await user.type(screen.getByRole("textbox", { name: "Note (optional)" }), "deep");
@@ -1042,7 +1036,6 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     await user.click(screen.getByRole("radio", { name: "Cut" }));
     expect(onChange.mock.lastCall?.[0]).toMatchObject({
       damageType: null,
-      damageFlag: false,
       note: null,
     });
     expect(screen.queryByRole("textbox", { name: "Note (optional)" })).toBeNull();
@@ -1229,7 +1222,6 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
       treads: [9, 9, 9],
       pressureKpa: 800,
       pressureTemperature: "UNKNOWN",
-      damageFlag: true,
       damageType: "Bulge",
       tyreDiffers: true,
       note: null,

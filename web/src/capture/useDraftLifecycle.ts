@@ -40,11 +40,7 @@ export function useDraftLifecycle(
         } else if (existing?.vehicleId === vehicleId) {
           setResumedStartedAt(existing.startedAt);
           setDraft(existing);
-          setAttachedIds(
-            existing.observedMemberVehicleIds.includes(vehicleId)
-              ? existing.observedMemberVehicleIds
-              : [vehicleId, ...existing.observedMemberVehicleIds],
-          );
+          setAttachedIds(existing.observedMemberVehicleIds);
           setScreen("capture");
           setActiveKey(halfEnteredCell(existing));
         } else if (existing) {

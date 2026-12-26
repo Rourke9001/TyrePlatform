@@ -25,7 +25,6 @@ function draftWith(
           ...p,
           tyreId: null,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -69,7 +68,6 @@ const draft: Draft = {
       treads: [13, 11, 14],
       pressureKpa: 800,
       pressureTemperature: "COLD",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -83,7 +81,6 @@ const draft: Draft = {
       treads: [9, 9, 10],
       pressureKpa: 750,
       pressureTemperature: "UNKNOWN",
-      damageFlag: true,
       damageType: "Cut",
       tyreDiffers: false,
       note: "sidewall scuff",
@@ -176,15 +173,6 @@ describe("toSubmitPayload", () => {
     ]);
   });
 
-  it.each([
-    { listed: ["v-link6"], sent: ["v-horse", "v-link6"] },
-    { listed: ["v-link6", "v-horse"], sent: ["v-link6", "v-horse"] },
-    { listed: [], sent: [] },
-  ])("sends its own unit in an observed list of $listed", ({ listed, sent }) => {
-    const payload = toSubmitPayload({ ...draft, observedMemberVehicleIds: listed }, meta);
-    expect(payload.observed_member_vehicle_ids).toEqual(sent);
-  });
-
   it("omits the odometer where there is none", () => {
     const trailerOnly = { ...draft, odometerKm: null };
     expect(toSubmitPayload(trailerOnly, meta).odometer_km).toBeNull();
@@ -202,7 +190,6 @@ describe("toSubmitPayload", () => {
           treads: [12, null, null],
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -250,7 +237,6 @@ describe("toSubmitPayload", () => {
       treads: [10, 10, 11],
       pressureKpa: 750,
       pressureTemperature: "UNKNOWN",
-      damageFlag: false,
       damageType: null,
       tyreDiffers: false,
       note: null,
@@ -283,7 +269,6 @@ describe("toSubmitPayload", () => {
           treads: [10, 10, 11],
           pressureKpa: null,
           pressureTemperature: "UNKNOWN",
-          damageFlag: false,
           damageType: null,
           tyreDiffers: false,
           note: null,
@@ -341,7 +326,7 @@ describe("deviceId", () => {
 });
 
 describe("halfEnteredCell", () => {
-  it("finds the one position a driver was interrupted in", () => {
+  it("finds the position a driver was interrupted in, and counts a tyre with no pressure as finished", () => {
     const d = draftWith([
       { positionId: "p1", vehicleId: "v1", treads: [12, 13, 14], pressureKpa: null },
       { positionId: "p2", vehicleId: "v1", treads: [9, null, null], pressureKpa: null },
@@ -376,7 +361,7 @@ describe("damage and the tyre flag on the wire", () => {
   }
 
   it("sends the type, the note and the flag", () => {
-    const r = one({ damageType: "Cut", damageFlag: true, note: "deep", tyreDiffers: true });
+    const r = one({ damageType: "Cut", note: "deep", tyreDiffers: true });
     expect(r).toMatchObject({
       damage_flag: true,
       damage_type: "Cut",
@@ -386,7 +371,7 @@ describe("damage and the tyre flag on the wire", () => {
   });
 
   it("sends no damage and drops a note left without a type", () => {
-    const r = one({ damageType: null, damageFlag: true, note: "x", tyreDiffers: false });
+    const r = one({ damageType: null, note: "x", tyreDiffers: false });
     expect(r).toMatchObject({
       damage_flag: false,
       damage_type: null,

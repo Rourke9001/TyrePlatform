@@ -53,7 +53,6 @@ function position(vehicleId: string, positionId: string): DraftPosition {
     treads: [13, 13, 14],
     pressureKpa: 800,
     pressureTemperature: "COLD",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,

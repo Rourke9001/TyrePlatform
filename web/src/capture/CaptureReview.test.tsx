@@ -68,7 +68,6 @@ function flaggedSpare(vehicleId: string): DraftPosition {
     treads: [3, 3, 3],
     pressureKpa: null,
     pressureTemperature: "UNKNOWN",
-    damageFlag: false,
     damageType: null,
     tyreDiffers: false,
     note: null,
@@ -175,7 +174,7 @@ describe("CaptureReview", () => {
     const user = userEvent.setup();
     const onOpen = vi.fn<(cell: string) => void>();
     const contexts = [unit("v1", "BAC039SP")];
-    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut", damageFlag: true };
+    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut" };
     const positions = { [cellKey("v1", "spare")]: damaged };
     const draft: Draft = {
       clientUuid: "c1",
@@ -220,7 +219,7 @@ describe("CaptureReview", () => {
     const onOpen = vi.fn<(cell: string) => void>();
     const onBack = vi.fn();
     const contexts = [unit("v1", "BAC039SP")];
-    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut", damageFlag: true };
+    const damaged: DraftPosition = { ...flaggedSpare("v1"), damageType: "Cut" };
     const positions = { [cellKey("v1", "spare")]: damaged };
     const draft: Draft = {
       clientUuid: "c1",

@@ -123,6 +123,7 @@ function memberOrder(
   draftRig: string | null | undefined,
 ): string[] {
   if (attachedIds === null) return [];
+  if (attachedIds.length === 0) return [vehicleId];
   if (draftRig !== undefined && motive && (motive.combination?.id ?? null) !== draftRig) {
     return attachedIds;
   }
