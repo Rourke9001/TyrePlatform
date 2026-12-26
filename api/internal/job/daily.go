@@ -21,7 +21,8 @@ type Step struct {
 
 var DailySteps = []Step{{
 	Name: "generate_inspection_tasks",
-	SQL:  `SELECT app.generate_inspection_tasks(app.tenant_today((SELECT timezone FROM app.tenant)))`,
+	SQL: `SELECT app.generate_inspection_tasks(app.tenant_today(
+		(SELECT timezone FROM app.tenant WHERE id = app.current_tenant_id())))`,
 }, {
 	Name: "evaluate_exceptions",
 	SQL:  `SELECT app.evaluate_exceptions()`,

@@ -158,7 +158,7 @@ func loadPriceListInForce(ctx context.Context, tx pgx.Tx, canSeeMoney bool) ([]f
 	rows, err := tx.Query(ctx, `
 		SELECT v.size_name, v.brand_name, v.typical_price::text, v.effective_from::text
 		  FROM app.v_tyre_price_list_in_force v
-		 ORDER BY length(v.size_name), v.size_name, v.brand_name NULLS FIRST`)
+		 ORDER BY v.size_name, v.brand_name NULLS FIRST`)
 	if err != nil {
 		return nil, fmt.Errorf("listing the price list in force: %w", err)
 	}

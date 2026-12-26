@@ -279,7 +279,7 @@ func resolveForecastWindow(ctx context.Context, tx pgx.Tx, a auth.Actor, horizon
 	var w forecastWindowJSON
 	err := tx.QueryRow(ctx, `
 		SELECT COALESCE($2::int, (app.config_for($1, 'forecast_horizon_days', now()) #>> '{}')::int),
-		       COALESCE($3::date, app.tenant_today((SELECT timezone FROM app.tenant)))::text`,
+		       COALESCE($3::date, app.tenant_today((SELECT timezone FROM app.tenant WHERE id = app.current_tenant_id())))::text`,
 		a.TenantID, horizon, from).Scan(&w.HorizonDays, &w.From)
 	if err != nil {
 		return w, fmt.Errorf("resolving the forecast window: %w", err)
@@ -417,7 +417,8 @@ func loadInflationCompliance(ctx context.Context, tx pgx.Tx, a auth.Actor, depot
 			       (t.today + 1 - w.days)::text,
 			       (t.today + 1)::text
 			  FROM (SELECT (app.config_for($1, 'inflation_compliance_window_days', now()) #>> '{}')::int AS days) w,
-			       (SELECT app.tenant_today(timezone) AS today FROM app.tenant) t`,
+			       (SELECT app.tenant_today(timezone) AS today
+			          FROM app.tenant WHERE id = app.current_tenant_id()) t`,
 			a.TenantID).Scan(&out.WindowDays, &out.From, &out.To)
 		if err != nil {
 			return out, fmt.Errorf("resolving the inflation window: %w", err)

@@ -1,3 +1,4 @@
+import { byNaturalCode } from "../format/naturalOrder";
 import { inNaturalOrder, type TyreCatalogue } from "./catalogue";
 import { apiGet } from "./client";
 import type { Money } from "./money";
@@ -49,7 +50,17 @@ interface FleetSettingsPhotos {
   maxPerPosition: number | null;
 }
 
+function bySizeThenBrand(a: PriceInForce, b: PriceInForce): number {
+  return (
+    byNaturalCode(a.sizeName, b.sizeName) || byNaturalCode(a.brandName ?? "", b.brandName ?? "")
+  );
+}
+
 export async function fetchFleetSettings(): Promise<FleetSettingsBody> {
   const body = await apiGet<FleetSettingsBody>("/api/fleet-settings");
-  return { ...body, catalogue: inNaturalOrder(body.catalogue) };
+  return {
+    ...body,
+    priceList: [...body.priceList].sort(bySizeThenBrand),
+    catalogue: inNaturalOrder(body.catalogue),
+  };
 }
