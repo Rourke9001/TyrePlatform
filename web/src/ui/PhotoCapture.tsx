@@ -21,14 +21,14 @@ export interface Photo {
 
 export interface PhotoCaptureProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
   photos: readonly Photo[];
-  onAdd: (files: File[]) => void;
+  onAdd: (file: File) => void;
   onRemove?: (id: string) => void;
   required?: boolean;
   reason?: ReactNode;
   subject: string;
   max?: number;
   storageLow?: boolean;
-  onOpen?: () => void;
+  onBeforeCameraOpen?: () => void;
 }
 
 const PHOTO_STATE: Record<PhotoState, { glyph: IconGlyph; label: string }> = {
@@ -46,7 +46,7 @@ export function PhotoInput({
 }: {
   inputRef?: Ref<HTMLInputElement>;
   room: number;
-  onAdd: (files: File[]) => void;
+  onAdd: (file: File) => void;
 }) {
   return (
     <input
@@ -58,8 +58,8 @@ export function PhotoInput({
       tabIndex={-1}
       aria-hidden="true"
       onChange={(e) => {
-        const files = Array.from(e.currentTarget.files ?? []);
-        if (room > 0 && files.length > 0) onAdd(files.slice(0, room));
+        const file = e.currentTarget.files?.[0];
+        if (room > 0 && file !== undefined) onAdd(file);
         e.currentTarget.value = "";
       }}
     />
@@ -75,13 +75,13 @@ export function PhotoCapture({
   subject,
   max,
   storageLow,
-  onOpen,
+  onBeforeCameraOpen,
   className,
   ...rest
 }: PhotoCaptureProps) {
   const input = useRef<HTMLInputElement>(null);
   const open = () => {
-    onOpen?.();
+    onBeforeCameraOpen?.();
     input.current?.click();
   };
   const room = max === undefined ? Infinity : Math.max(0, max - photos.length);

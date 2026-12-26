@@ -10,7 +10,7 @@
   animation: tr-dialog-fade var(--motion-medium) var(--motion-ease);
 }
 
-.tr-dialog__scrim--inline {
+.tr-dialog__scrim--contained {
   position: absolute;
 }
 

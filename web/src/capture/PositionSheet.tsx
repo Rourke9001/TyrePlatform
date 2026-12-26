@@ -297,7 +297,7 @@ export function PositionSheet({
         </>
       }
       onClose={close}
-      trailing={
+      afterClose={
         rig.position.isSpare && onAbsent ? (
           <Button
             variant="secondary"
@@ -433,7 +433,7 @@ export function PositionSheet({
           subject={subject}
           max={settings?.maxPerPosition}
           storageLow={cell.storageLow}
-          onOpen={cameraOpening}
+          onBeforeCameraOpen={cameraOpening}
         />
       )}
       {damagePanel}

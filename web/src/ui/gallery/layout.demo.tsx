@@ -69,7 +69,7 @@ function OverlaySamples() {
         </button>
       </div>
       <Sheet
-        inline
+        contained
         open={sheet !== null}
         side={sheet ?? "bottom"}
         onClose={() => setSheet(null)}
@@ -85,7 +85,7 @@ function OverlaySamples() {
         <p>Tab stays inside the sheet; Escape closes it and focus goes back.</p>
       </Sheet>
       <Dialog
-        inline
+        contained
         open={dialog}
         onClose={() => setDialog(false)}
         tone="danger"

@@ -9,7 +9,7 @@
   animation: tr-sheet-fade var(--motion-medium) var(--motion-ease);
 }
 
-.tr-overlay--inline {
+.tr-overlay--contained {
   position: absolute;
 }
 

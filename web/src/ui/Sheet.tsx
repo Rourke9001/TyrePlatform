@@ -14,7 +14,7 @@ interface SheetOwnProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
   description?: ReactNode;
   side?: "bottom" | "right";
   actions?: ReactNode;
-  trailing?: ReactNode;
+  afterClose?: ReactNode;
   footer?: ReactNode;
   titleAs?: "h2" | "h3" | "p";
   closeLabel?: string;
@@ -24,14 +24,14 @@ interface SheetOwnProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
 interface ModalSheetProps extends SheetOwnProps {
   modal?: true;
   onClose: () => void;
-  inline?: boolean;
+  contained?: boolean;
   returnTo?: RefObject<HTMLElement | SVGElement | null>;
 }
 
 interface DockedSheetProps extends SheetOwnProps {
   modal: false;
   onClose?: () => void;
-  inline?: never;
+  contained?: never;
   returnTo?: never;
 }
 
@@ -46,12 +46,12 @@ export function Sheet({
   description,
   side = "bottom",
   actions,
-  trailing,
+  afterClose,
   footer,
   titleAs: Title = "h2",
   closeLabel = "Close",
   modal = true,
-  inline,
+  contained,
   returnTo,
   className,
   children,
@@ -86,7 +86,7 @@ export function Sheet({
             <Icon icon={CloseIcon} size={22} className="tr-sheet__glyph" />
           </button>
         ) : null}
-        {trailing}
+        {afterClose}
       </div>
       <div className="tr-sheet__body">{children}</div>
       {footer ? <div className="tr-sheet__foot">{footer}</div> : null}
@@ -102,7 +102,7 @@ export function Sheet({
   }
   return (
     <div
-      className={cx("tr-overlay", `tr-overlay--${side}`, inline && "tr-overlay--inline")}
+      className={cx("tr-overlay", `tr-overlay--${side}`, contained && "tr-overlay--contained")}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose?.();
       }}

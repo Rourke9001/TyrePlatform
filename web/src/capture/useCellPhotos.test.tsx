@@ -49,7 +49,7 @@ describe("useCellPhotos", () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
     const { result } = renderHook(() => useP1Photos());
-    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    act(() => result.current.add(new File(["x"], "a.jpg")));
     await waitFor(() => expect(result.current.storageLow).toBe(true));
     expect(result.current.refusal).toBeNull();
   });
@@ -58,7 +58,7 @@ describe("useCellPhotos", () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_draft" });
     const { result } = renderHook(() => useP1Photos());
-    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    act(() => result.current.add(new File(["x"], "a.jpg")));
     await waitFor(() => expect(ended).toHaveBeenCalledOnce());
     expect(result.current.refusal).toBeNull();
   });
@@ -68,14 +68,14 @@ describe("useCellPhotos", () => {
     vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();
     const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
     const { result } = renderHook(() => useP1Photos());
-    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    act(() => result.current.add(new File(["x"], "a.jpg")));
     await waitFor(() => expect(result.current.storageLow).toBe(true));
     add.mockResolvedValue({ ok: true, clientUuid: "ph-1" });
-    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    act(() => result.current.add(new File(["x"], "b.jpg")));
     await waitFor(() => expect(result.current.storageLow).toBe(false));
 
     add.mockResolvedValue({ ok: false, reason: "no_room" });
-    act(() => result.current.add([new File(["x"], "c.jpg")]));
+    act(() => result.current.add(new File(["x"], "c.jpg")));
     await waitFor(() => expect(result.current.storageLow).toBe(true));
     act(() => result.current.remove("ph-1"));
     await waitFor(() => expect(result.current.storageLow).toBe(false));
@@ -85,22 +85,22 @@ describe("useCellPhotos", () => {
     vi.spyOn(queue, "heldPhotosAt").mockResolvedValue([]);
     const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "no_room" });
     const { result } = renderHook(() => useP1Photos());
-    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    act(() => result.current.add(new File(["x"], "a.jpg")));
     await waitFor(() => expect(result.current.storageLow).toBe(true));
 
     add.mockResolvedValue({ ok: false, reason: "undecodable" });
-    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    act(() => result.current.add(new File(["x"], "b.jpg")));
     await waitFor(() => expect(result.current.refusal).not.toBeNull());
     expect(result.current.storageLow).toBe(false);
 
     add.mockResolvedValue({ ok: false, reason: "no_room" });
-    act(() => result.current.add([new File(["x"], "c.jpg")]));
+    act(() => result.current.add(new File(["x"], "c.jpg")));
     await waitFor(() => expect(result.current.storageLow).toBe(true));
     expect(result.current.refusal).toBeNull();
 
     add.mockRejectedValue(new Error("estimate refused"));
     try {
-      act(() => result.current.add([new File(["x"], "d.jpg")]));
+      act(() => result.current.add(new File(["x"], "d.jpg")));
       await waitFor(() => expect(result.current.refusal).not.toBeNull());
       expect(result.current.storageLow).toBe(false);
     } finally {
@@ -115,8 +115,8 @@ describe("useCellPhotos", () => {
       () => new Promise((resolve) => settles.push(resolve)),
     );
     const { result } = renderHook(() => useP1Photos());
-    act(() => result.current.add([new File(["x"], "a.jpg")]));
-    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    act(() => result.current.add(new File(["x"], "a.jpg")));
+    act(() => result.current.add(new File(["x"], "b.jpg")));
     expect(settles).toHaveLength(2);
     await act(async () => {
       settles[1]({ ok: false, reason: "limit" });
@@ -137,8 +137,8 @@ describe("useCellPhotos", () => {
       () => new Promise((resolve) => settles.push(resolve)),
     );
     const { result } = renderHook(() => useP1Photos());
-    act(() => result.current.add([new File(["x"], "a.jpg")]));
-    act(() => result.current.add([new File(["x"], "b.jpg")]));
+    act(() => result.current.add(new File(["x"], "a.jpg")));
+    act(() => result.current.add(new File(["x"], "b.jpg")));
     reads.mockResolvedValue(held(1));
     await act(async () => {
       settles[1]({ ok: true, clientUuid: "ph-1" });
@@ -159,7 +159,7 @@ describe("useCellPhotos", () => {
     vi.spyOn(queue, "addPhoto").mockRejectedValue(new Error("estimate refused"));
     const { result } = renderHook(() => useP1Photos());
     try {
-      act(() => result.current.add([new File(["x"], "a.jpg")]));
+      act(() => result.current.add(new File(["x"], "a.jpg")));
       await waitFor(() =>
         expect(result.current.refusal).toBe("Could not keep that photo. Take it again."),
       );
@@ -175,7 +175,7 @@ describe("useCellPhotos", () => {
     vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "write_failed" });
     const { result } = renderHook(() => useP1Photos());
     try {
-      act(() => result.current.add([new File(["x"], "a.jpg")]));
+      act(() => result.current.add(new File(["x"], "a.jpg")));
       await waitFor(() =>
         expect(result.current.refusal).toBe("Could not keep that photo. Take it again."),
       );
@@ -190,7 +190,7 @@ describe("useCellPhotos", () => {
     const add = vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });
     const { result } = renderHook(() => useP1Photos());
     const file = new File(["x"], "a.jpg");
-    act(() => result.current.add([file]));
+    act(() => result.current.add(file));
     await waitFor(() =>
       expect(result.current.refusal).toBe("This tyre has all the photos it can take."),
     );
@@ -208,7 +208,7 @@ describe("useCellPhotos", () => {
     vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: false, reason: "limit" });
     const { result } = renderHook(() => useP1Photos());
     await waitFor(() => expect(result.current.photos).toHaveLength(2));
-    act(() => result.current.add([new File(["x"], "a.jpg")]));
+    act(() => result.current.add(new File(["x"], "a.jpg")));
     await waitFor(() =>
       expect(result.current.refusal).toBe("This tyre has all the photos it can take."),
     );

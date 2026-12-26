@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { ruleBody } from "../test/cssRules";
 import { PhotoCapture, PhotoInput, type Photo } from "./PhotoCapture";
 import css from "./PhotoCapture.css?raw";
 
@@ -43,39 +44,36 @@ describe("PhotoCapture", () => {
     expect(click).toHaveBeenCalledOnce();
   });
 
-  // user-event's upload keeps one file on an input without multiple, so only
-  // fireEvent can offer more files than there is room for.
-  it("hands onAdd only the files there is room for, and nothing once max is reached", () => {
-    const onAdd = vi.fn<(files: File[]) => void>();
-    const { container, rerender } = render(
+  it("hands on one photo, and none once the tyre has its maximum", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn<(file: File) => void>();
+    const withPhotos = (count: number) => (
       <PhotoCapture
-        photos={photos.slice(0, 2)}
+        photos={photos.slice(0, count)}
         onAdd={onAdd}
         subject="LINK-A position 3"
         max={3}
-      />,
+      />
     );
-    fireEvent.change(picker(container), { target: { files: [file("a.jpg"), file("b.jpg")] } });
-    expect(onAdd).toHaveBeenCalledOnce();
-    expect(onAdd.mock.calls[0][0].map((f) => f.name)).toEqual(["a.jpg"]);
+    const { container, rerender } = render(withPhotos(2));
+    const taken = file("a.jpg");
+    await user.upload(picker(container), taken);
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith(taken);
 
     onAdd.mockClear();
-    rerender(
-      <PhotoCapture
-        photos={photos.slice(0, 3)}
-        onAdd={onAdd}
-        subject="LINK-A position 3"
-        max={3}
-      />,
-    );
-    fireEvent.change(picker(container), { target: { files: [file("c.jpg")] } });
+    rerender(withPhotos(3));
+    await user.upload(picker(container), file("c.jpg"));
     expect(onAdd).not.toHaveBeenCalled();
+  });
 
-    rerender(
+  it("still asks for a required photo when max is 0", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn<(file: File) => void>();
+    const { container } = render(
       <PhotoCapture photos={[]} onAdd={onAdd} required subject="LINK-A position 3" max={0} />,
     );
     expect(screen.getByRole("button", { name: "Take photo" })).toBeInTheDocument();
-    fireEvent.change(picker(container), { target: { files: [file("d.jpg")] } });
+    await user.upload(picker(container), file("d.jpg"));
     expect(onAdd).not.toHaveBeenCalled();
   });
 
@@ -164,34 +162,28 @@ describe("PhotoCapture", () => {
   });
 
   it("sizes every control for gloves", () => {
-    const sheet = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(sheet).not.toContain("--target-min");
-    const rule = (selector: string) => {
-      const at = sheet.indexOf(`${selector} {`);
-      expect(at, selector).toBeGreaterThan(-1);
-      return sheet.slice(at, sheet.indexOf("}", at));
-    };
-    expect(rule(".tr-photos__take")).toContain("min-height: var(--target-glove)");
-    expect(rule(".tr-photo__remove")).toContain("width: var(--target-glove)");
-    expect(rule(".tr-photo__remove")).toContain("height: var(--target-glove)");
+    expect(css).not.toContain("--target-min");
+    expect(ruleBody(css, ".tr-photos__take")).toContain("min-height: var(--target-glove)");
+    expect(ruleBody(css, ".tr-photo__remove")).toContain("width: var(--target-glove)");
+    expect(ruleBody(css, ".tr-photo__remove")).toContain("height: var(--target-glove)");
   });
 });
 
 describe("PhotoInput", () => {
-  it("opens the rear camera for one file and hands on what there is room for", () => {
-    const onAdd = vi.fn<(files: File[]) => void>();
+  it("opens the rear camera for one photo and hands it on", async () => {
+    const onAdd = vi.fn<(file: File) => void>();
     const { container } = render(<PhotoInput room={2} onAdd={onAdd} />);
     const input = picker(container);
     expect(input).toHaveAttribute("accept", "image/*");
     expect(input).toHaveAttribute("capture", "environment");
     expect(input).not.toHaveAttribute("multiple");
-    const [a, b, c] = [file("a.jpg"), file("b.jpg"), file("c.jpg")];
-    fireEvent.change(input, { target: { files: [a, b, c] } });
-    expect(onAdd).toHaveBeenCalledExactlyOnceWith([a, b]);
+    const taken = file("a.jpg");
+    await userEvent.upload(input, taken);
+    expect(onAdd).toHaveBeenCalledExactlyOnceWith(taken);
   });
 
   it("hands on nothing when the camera is cancelled", () => {
-    const onAdd = vi.fn<(files: File[]) => void>();
+    const onAdd = vi.fn<(file: File) => void>();
     const { container } = render(<PhotoInput room={2} onAdd={onAdd} />);
     fireEvent.change(picker(container), { target: { files: [] } });
     expect(onAdd).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { ruleBody } from "../test/cssRules";
 import { DamageNote } from "./DamageNote";
 import chipsCss from "./ChoiceChips.css?raw";
 import css from "./DamageNote.css?raw";
@@ -143,16 +144,10 @@ describe("DamageNote", () => {
     expect(screen.getByRole("textbox", { name: "Note (optional)" }).parentElement).toHaveClass(
       "tr-input--glove",
     );
-    const rule = (sheet: string, selector: string) => {
-      const bare = sheet.replace(/\/\*[\s\S]*?\*\//g, "");
-      const at = bare.indexOf(`${selector} {`);
-      expect(at, selector).toBeGreaterThan(-1);
-      return bare.slice(at, bare.indexOf("}", at));
-    };
-    expect(rule(chipsCss, ".tr-chips--glove .tr-chip")).toContain(
+    expect(ruleBody(chipsCss, ".tr-chips--glove .tr-chip")).toContain(
       "min-height: var(--target-glove)",
     );
-    expect(rule(inputCss, ".tr-input--glove")).toContain("min-height: var(--target-glove)");
+    expect(ruleBody(inputCss, ".tr-input--glove")).toContain("min-height: var(--target-glove)");
     expect(css).not.toContain("--target-min");
   });
 });

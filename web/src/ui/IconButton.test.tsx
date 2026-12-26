@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { ruleBody } from "../test/cssRules";
 import { IconButton } from "./IconButton";
 import iconCss from "./IconButton.css?raw";
 import { CloseIcon } from "./icons/Close";
@@ -53,9 +54,11 @@ describe("IconButton", () => {
 
   it("keeps a disabled on-brand glyph in the on-brand colour", () => {
     const bare = iconCss.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = /\.tr-iconbtn--on-brand:disabled \{([^}]*)\}/.exec(bare);
-    expect(rule?.[1]).toMatch(/color: var\(--on-brand\);/);
-    expect(rule?.[1]).toMatch(/opacity: 0\.55;/);
-    expect(rule?.index).toBeGreaterThan(bare.indexOf(".tr-iconbtn:disabled {"));
+    const body = ruleBody(iconCss, ".tr-iconbtn--on-brand:disabled");
+    expect(body).toMatch(/color: var\(--on-brand\);/);
+    expect(body).toMatch(/opacity: 0\.55;/);
+    expect(bare.indexOf(".tr-iconbtn--on-brand:disabled {")).toBeGreaterThan(
+      bare.indexOf(".tr-iconbtn:disabled {"),
+    );
   });
 });

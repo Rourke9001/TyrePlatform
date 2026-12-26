@@ -10,7 +10,7 @@ const everySheet = import.meta.glob<string>("/src/**/*.css", {
   eager: true,
 });
 
-const NOT_READ: Record<string, string> = {
+const SHEETS_WITHOUT_DRIVER_COLOUR: Record<string, string> = {
   "/src/ui/AppShell.css": "a manager's shell; Chrome.tsx gives a driver DriverShell",
   "/src/theme/fonts.css": "font faces, no colour",
 };
@@ -58,7 +58,7 @@ function driverSheets(): string[] {
 
 const sheets = Object.fromEntries(
   driverSheets()
-    .filter((file) => !(file in NOT_READ))
+    .filter((file) => !(file in SHEETS_WITHOUT_DRIVER_COLOUR))
     .map((file) => [file, everySheet[file]]),
 );
 
@@ -87,18 +87,18 @@ const TEXT: ColorToken[] = [
   "interactive-hover",
 ];
 
-const ON_FILL: [ColorToken, ColorToken, number][] = [
-  ["surface", "ink-secondary", 7],
-  ["ok", "on-ok", 7],
-  ["on-ok", "ok", 7],
-  ["on-warn", "warn", 7],
-  ["on-critical", "critical", 7],
-  ["on-interactive", "interactive", 7],
-  ["on-interactive", "interactive-hover", 7],
-  ["on-inverse", "surface-inverse", 7],
-  ["on-brand", "brand", 4.5],
-  ["on-brand", "brand-hover", 4.5],
-  ["on-brand", "brand-pressed", 4.5],
+const ON_FILL: { text: ColorToken; fill: ColorToken; floor: number }[] = [
+  { text: "surface", fill: "ink-secondary", floor: 7 },
+  { text: "ok", fill: "on-ok", floor: 7 },
+  { text: "on-ok", fill: "ok", floor: 7 },
+  { text: "on-warn", fill: "warn", floor: 7 },
+  { text: "on-critical", fill: "critical", floor: 7 },
+  { text: "on-interactive", fill: "interactive", floor: 7 },
+  { text: "on-interactive", fill: "interactive-hover", floor: 7 },
+  { text: "on-inverse", fill: "surface-inverse", floor: 7 },
+  { text: "on-brand", fill: "brand", floor: 4.5 },
+  { text: "on-brand", fill: "brand-hover", floor: 4.5 },
+  { text: "on-brand", fill: "brand-pressed", floor: 4.5 },
 ];
 
 const MARKS: ColorToken[] = [
@@ -116,7 +116,7 @@ const EDGES: ColorToken[] = ["line", "line-strong"];
 
 const SCRIM: ColorToken = "scrim";
 
-const FILLS = ON_FILL.map(([, fill]) => fill);
+const FILLS = ON_FILL.map(({ fill }) => fill);
 
 const isBackground = (property: string) =>
   property === "background" || property === "background-color";
@@ -143,7 +143,7 @@ function mixHex(a: string, b: string, share: number): string {
     .join("")}`;
 }
 
-const restyled = (selector: string) =>
+const withoutStatePseudoClasses = (selector: string) =>
   selector.replace(/:(?:hover|active|focus-visible|focus)|:not\([^)]*\)/g, "");
 
 function fillPairs(files: Record<string, string> = sheets): string[] {
@@ -153,7 +153,7 @@ function fillPairs(files: Record<string, string> = sheets): string[] {
       .map((rule) => ({ file, selectors: rule.selectors, decls: declarations(rule.body) })),
   );
   const textOf = (selector: string): ColorToken | undefined => {
-    for (const wanted of [selector, restyled(selector)]) {
+    for (const wanted of [selector, withoutStatePseudoClasses(selector)]) {
       for (const rule of all) {
         if (!rule.selectors.includes(wanted)) continue;
         const color = rule.decls.find((d) => d.property === "color");
@@ -169,13 +169,13 @@ function fillPairs(files: Record<string, string> = sheets): string[] {
       if (!isBackground(property)) continue;
       const mix = MIX.exec(value);
       const [fill] = tokensIn(value);
-      const pair = mix ? undefined : ON_FILL.find(([, f]) => f === fill);
+      const pair = mix ? undefined : ON_FILL.find((on) => on.fill === fill);
       if (!mix && !pair) continue;
       for (const selector of rule.selectors) {
         const text = textOf(selector);
         const where = `${rule.file}: ${selector}`;
         if (pair) {
-          if (text !== pair[0]) out.push(`${where} sets --${fill} under ${text ?? "no text"}`);
+          if (text !== pair.text) out.push(`${where} sets --${fill} under ${text ?? "no text"}`);
           continue;
         }
         const [, a, share, b] = mix ?? [];
@@ -193,7 +193,20 @@ function fillPairs(files: Record<string, string> = sheets): string[] {
   return out;
 }
 
-function unchecked(files: Record<string, string> = sheets): string[] {
+function allowedTokens(
+  property: string,
+  rule: { own: ColorToken[]; ownText: ColorToken[]; halo: boolean },
+): ColorToken[] {
+  if (property === "color") return [...TEXT, ...rule.ownText];
+  if (isBackground(property)) return [...GROUNDS, ...FILLS, ...EDGES, SCRIM];
+  if (isMark(property)) {
+    const halo = rule.halo && property === "box-shadow" ? GROUNDS : [];
+    return [...MARKS, ...EDGES, ...rule.own, ...rule.ownText, ...halo];
+  }
+  return property === "accent-color" ? MARKS : [];
+}
+
+function uncheckedColours(files: Record<string, string> = sheets): string[] {
   const out: string[] = [];
   for (const [file, css] of Object.entries(files)) {
     const rules = cssRules(css);
@@ -213,7 +226,7 @@ function unchecked(files: Record<string, string> = sheets): string[] {
           return block === s ? [] : fillsOf(block);
         }),
       ];
-      const ownText = ON_FILL.filter(([, fill]) => own.includes(fill)).map(([text]) => text);
+      const ownText = ON_FILL.filter(({ fill }) => own.includes(fill)).map(({ text }) => text);
       const solid = decls
         .filter(
           (d) =>
@@ -223,11 +236,11 @@ function unchecked(files: Record<string, string> = sheets): string[] {
       const halo =
         rule.selectors.every((s) => s.includes(":focus-visible")) ||
         solid.some((t) => MARKS.includes(t));
-      const step = rule.selectors.every((s) => /^(?:from|to|\d+(?:\.\d+)?%)$/.test(s));
+      const isKeyframeStep = rule.selectors.every((s) => /^(?:from|to|\d+(?:\.\d+)?%)$/.test(s));
       for (const { property, value } of decls) {
         if (/-(?:radius|width|style)$/.test(property)) continue;
         const alpha = value.endsWith("%") ? parseFloat(value) / 100 : parseFloat(value);
-        if (property === "opacity" && (step || alpha === 0)) continue;
+        if (property === "opacity" && (isKeyframeStep || alpha === 0)) continue;
         if ((property === "opacity" && alpha < 1) || property === "filter") {
           out.push(`${file}: ${rule.selectors.join(", ")} { ${property}: ${value} }`);
           continue;
@@ -242,23 +255,8 @@ function unchecked(files: Record<string, string> = sheets): string[] {
           }
           continue;
         }
+        const allowed = allowedTokens(property, { own, ownText, halo });
         for (const token of tokensIn(value)) {
-          const allowed =
-            property === "color"
-              ? [...TEXT, ...ownText]
-              : isBackground(property)
-                ? [...GROUNDS, ...FILLS, ...EDGES, SCRIM]
-                : isMark(property)
-                  ? [
-                      ...MARKS,
-                      ...EDGES,
-                      ...own,
-                      ...ownText,
-                      ...(halo && property === "box-shadow" ? GROUNDS : []),
-                    ]
-                  : property === "accent-color"
-                    ? MARKS
-                    : [];
           if (!allowed.includes(token)) {
             out.push(`${file}: ${rule.selectors.join(", ")} { ${property}: --${token} }`);
           }
@@ -292,7 +290,9 @@ describe("capture contrast (IR-UI-005)", () => {
   });
 
   it("leaves out only the two sheets named, and both are still imported", () => {
-    expect(driverSheets()).toEqual(expect.arrayContaining(Object.keys(NOT_READ)));
+    expect(driverSheets()).toEqual(
+      expect.arrayContaining(Object.keys(SHEETS_WITHOUT_DRIVER_COLOUR)),
+    );
   });
 
   it("puts each fill's own text on it, pressed fills included", () => {
@@ -300,7 +300,7 @@ describe("capture contrast (IR-UI-005)", () => {
   });
 
   it("sets only the colours this file checks", () => {
-    expect(unchecked()).toEqual([]);
+    expect(uncheckedColours()).toEqual([]);
   });
 
   it("holds text at 7:1 on every capture ground", () => {
@@ -312,7 +312,7 @@ describe("capture contrast (IR-UI-005)", () => {
           if (ratio < 7) short.push(`${theme}: ${text} on ${ground} is ${ratio.toFixed(2)}`);
         }
       }
-      for (const [text, fill, floor] of ON_FILL) {
+      for (const { text, fill, floor } of ON_FILL) {
         const ratio = contrastRatio(themes[theme][text], themes[theme][fill]);
         if (ratio < floor) short.push(`${theme}: ${text} on ${fill} is ${ratio.toFixed(2)}`);
       }
@@ -390,7 +390,7 @@ describe("the capture contrast check catches each planted case", () => {
       ".y { background: var(--ok); color: var(--on-ok); }\n.y--m { box-shadow: inset 0 0 0 2px var(--on-brand); }",
     ],
   ])("%s", (_, css) => {
-    expect(unchecked({ [planted]: css })).not.toEqual([]);
+    expect(uncheckedColours({ [planted]: css })).not.toEqual([]);
   });
 
   it.each([
@@ -405,13 +405,13 @@ describe("the capture contrast check catches each planted case", () => {
     ["an entrance animation's see-through first step", "@keyframes k { from { opacity: 0; } }"],
     ["a native input hidden over its drawn box", ".x input { opacity: 0; }"],
   ])("lets %s pass", (_, css) => {
-    expect(unchecked({ [planted]: css })).toEqual([]);
+    expect(uncheckedColours({ [planted]: css })).toEqual([]);
   });
 
   it("lets a see-through ring echo its rule's own fill", () => {
     const css =
       ".x { background: var(--warn); color: var(--on-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 25%, transparent); }";
-    expect(unchecked({ [planted]: css })).toEqual([]);
+    expect(uncheckedColours({ [planted]: css })).toEqual([]);
   });
 
   it.each([

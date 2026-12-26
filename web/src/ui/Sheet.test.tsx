@@ -224,7 +224,7 @@ describe("Sheet", () => {
         ariaLabel="Spare, TRL-02"
         onClose={() => undefined}
         actions={<button type="button">Tread guide</button>}
-        trailing={<button type="button">No spare</button>}
+        afterClose={<button type="button">No spare</button>}
       >
         <p>body</p>
       </Sheet>,
