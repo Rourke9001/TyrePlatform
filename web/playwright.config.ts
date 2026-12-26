@@ -16,24 +16,16 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
       testMatch: /bacTasks\.setup\.ts/,
     },
-    // capture.spec.ts writes the rows whose totals dashboard.spec.ts asserts, so
-    // android waits for this project.
-    {
-      name: "bac-readonly",
-      use: { ...devices["Desktop Chrome"] },
-      testMatch: /dashboard\.spec/,
-      dependencies: ["bac-setup"],
-    },
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["bac-setup"],
-      testIgnore: /capture\.spec|captureLink\.spec|dashboard\.spec|auth\.spec|production\.spec/,
+      testIgnore: /capture\.spec|captureLink\.spec|auth\.spec|production\.spec/,
     },
     {
       name: "android",
       use: { ...devices["Pixel 7"] },
-      dependencies: ["bac-readonly"],
+      dependencies: ["bac-setup"],
       testIgnore:
         /admin\.spec|tyres\.spec|fitments\.spec|rotation\.spec|dashboard\.spec|auth\.spec|production\.spec/,
     },
@@ -42,7 +34,7 @@ export default defineConfig({
       use: { ...devices["iPhone 14"] },
       dependencies: ["bac-setup"],
       testIgnore:
-        /capture\.spec|admin\.spec|tyres\.spec|fitments\.spec|rotation\.spec|dashboard\.spec|auth\.spec|production\.spec/,
+        /admin\.spec|tyres\.spec|fitments\.spec|rotation\.spec|dashboard\.spec|auth\.spec|production\.spec/,
     },
     {
       name: "auth",

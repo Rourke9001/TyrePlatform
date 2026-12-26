@@ -1,21 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { actAsUser } from "./admin";
-import { SANDBOX_DRIVER } from "./sandbox";
+import { GLOVE_PX, openMyInspections } from "./captureSteps";
 
 const KEY = "tyre.install-hint";
-const GLOVE_PX = 56;
 const STEPS = "Add this app to your Home Screen";
 const BUTTON = "Install this app";
-
-async function openMyInspections(page: Page) {
-  await actAsUser(page, SANDBOX_DRIVER);
-  await page.goto("/my");
-  await expect(
-    page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
-  ).toBeVisible();
-  await expect(page.getByText("Loading…")).toHaveCount(0);
-}
 
 async function expectGloveHigh(page: Page, name: string) {
   const box = await page.getByRole("button", { name, exact: true }).boundingBox();

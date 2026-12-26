@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 import { actAsUser } from "./admin";
 import {
@@ -15,16 +15,16 @@ import {
   CONTROLLER,
   DRIVER_ACTOR,
   type AxleConfiguration,
+  uniqueRunSuffix,
+  jpegFromPage,
 } from "./sandbox";
-
-test.describe.configure({ mode: "serial" });
 
 test.skip(
   ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
   "a writing spec runs on one project; these are the office's screens, judged at desktop size",
 );
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const FLEET = `T152-${RUN}`;
 
 interface Context {
@@ -35,22 +35,6 @@ interface Context {
 test.beforeEach(async ({ page }) => {
   await actAsUser(page, CONTROLLER);
 });
-
-async function jpegFromPage(page: Page): Promise<Buffer> {
-  const bytes = await page.evaluate(async () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 48;
-    canvas.height = 32;
-    const ctx = canvas.getContext("2d");
-    if (ctx === null) throw new Error("no 2d context");
-    ctx.fillStyle = "#336699";
-    ctx.fillRect(0, 0, 48, 32);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.7));
-    if (blob === null) throw new Error("no JPEG from the canvas");
-    return [...new Uint8Array(await blob.arrayBuffer())];
-  });
-  return Buffer.from(bytes);
-}
 
 async function expectLoaded(image: Locator): Promise<void> {
   await expect

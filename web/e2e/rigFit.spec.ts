@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { startInspection } from "./captureSteps";
+import { startInspection, GLOVE_PX } from "./captureSteps";
 import { actAsDriver, assignedVehicle, standingTask } from "./driver";
 
 test.skip(({ isMobile }) => !isMobile, "the rig is judged at phone width");
@@ -11,8 +11,6 @@ test.beforeEach(async ({ page }) => {
 
 const PHONE = { width: 360, height: 780 };
 
-const GLOVE_PX = 56;
-
 test("every tile of the whole HORSE rig is glove-sized on a 360px phone", async ({
   page,
   request,
@@ -20,7 +18,7 @@ test("every tile of the whole HORSE rig is glove-sized on a 360px phone", async 
   await page.setViewportSize(PHONE);
   const horse = await assignedVehicle(request, "HORSE");
   const task = await standingTask(request);
-  await startInspection(page, { vehicleId: horse.id, taskId: task.id, rig: "whole" });
+  await startInspection(page, { vehicleId: horse.id, taskId: task.id, rig: "all-units" });
   const tiles = page.locator("[data-position-id]");
   await expect(tiles.first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);

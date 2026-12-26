@@ -1,7 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { actAsUser } from "./admin";
-import { captureAll, done, onScreen, startHere, startInspection, submit } from "./captureSteps";
+import {
+  captureAll,
+  done,
+  expectWhollyInViewport,
+  startHere,
+  startInspection,
+  submit,
+  GLOVE_PX,
+} from "./captureSteps";
+import { FAR_FUTURE_DUE_ON } from "./driver";
 import {
   apiGet,
   apiPost,
@@ -12,15 +21,15 @@ import {
   SANDBOX_DRIVER,
   TENANT,
   type AxleConfiguration,
+  uniqueRunSuffix,
 } from "./sandbox";
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: "default" });
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const NOTHING_DUE =
   "Nothing is due on this vehicle for you. An inspection starts from a task on My inspections.";
 const PICK = "More than one inspection is due on this vehicle. Choose the one to start.";
-const LATER = "2099-12-30";
 
 interface Unit {
   id: string;
@@ -34,7 +43,7 @@ async function unitWithTasks(
   dueOns: (string | undefined)[],
 ): Promise<Unit> {
   const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
-  const fleet = `CL${label}-${test.info().project.name[0].toUpperCase()}${RUN}`;
+  const fleet = `CL${label}-${RUN}`;
   const id = await createUnit(page, fleet, "HORSE", configFor(configs, "HORSE_6X4"));
   const taskIds: string[] = [];
   for (const dueOn of dueOns) taskIds.push((await nominateSandboxDriver(page, id, dueOn)).id);
@@ -70,7 +79,7 @@ test.describe("a capture link with no task", () => {
   test("two open tasks: the pick screen lists both, earliest due first, and a row leads to Start and back", async ({
     page,
   }) => {
-    const unit = await unitWithTasks(page, "P", [undefined, LATER]);
+    const unit = await unitWithTasks(page, "P", [undefined, FAR_FUTURE_DUE_ON]);
     await actAsUser(page, SANDBOX_DRIVER);
     await page.goto(`/capture/${unit.id}`);
 
@@ -126,7 +135,7 @@ test.describe("a capture link with no task", () => {
 
 test("the choice screen keeps both controls on screen at glove size", async ({ page }) => {
   test.setTimeout(120_000);
-  const unit = await unitWithTasks(page, "C", [undefined, LATER]);
+  const unit = await unitWithTasks(page, "C", [undefined, FAR_FUTURE_DUE_ON]);
   await actAsUser(page, SANDBOX_DRIVER);
   await startInspection(page, { vehicleId: unit.id, taskId: unit.taskIds[0] });
   await expect(page.getByRole("heading", { name: /^0 of \d+ done$/ })).toBeVisible();
@@ -134,8 +143,8 @@ test("the choice screen keeps both controls on screen at glove size", async ({ p
   await page.goto(`/capture/${unit.id}?taskId=${unit.taskIds[1]}`);
   await expect(page.getByText(/The task you opened is a different one\./)).toBeVisible();
   for (const name of ["Carry on for this task", "Start again"]) {
-    const box = await onScreen(page, page.getByRole("button", { name }), name);
-    expect(box.height, `${name} is too short for a glove`).toBeGreaterThanOrEqual(56);
-    expect(box.width, `${name} is too narrow for a glove`).toBeGreaterThanOrEqual(56);
+    const box = await expectWhollyInViewport(page, page.getByRole("button", { name }), name);
+    expect(box.height, `${name} is too short for a glove`).toBeGreaterThanOrEqual(GLOVE_PX);
+    expect(box.width, `${name} is too narrow for a glove`).toBeGreaterThanOrEqual(GLOVE_PX);
   }
 });

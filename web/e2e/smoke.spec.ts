@@ -27,11 +27,9 @@ test("a driver lands on their own work, never the fleet", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
   ).toBeVisible();
   const trip = page.getByRole("region", { name: "Your trip" });
-  for (const unit of ["HORSE", "LINK6", "LINK12"]) {
-    await expect(trip).toContainText(unit);
-  }
-  await expect(trip.getByRole("listitem").filter({ hasText: /^LINK6$/ })).toBeVisible();
-  await expect(trip.getByRole("link", { name: /^LINK6/ })).toHaveCount(0);
+  await expect(trip.getByRole("listitem")).toHaveText([/^HORSE/, "LINK6", "LINK12"]);
+  await expect(trip.getByRole("link")).toHaveCount(1);
+  await expect(trip.getByRole("link", { name: /^HORSE, due / })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 

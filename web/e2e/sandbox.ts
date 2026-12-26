@@ -9,6 +9,10 @@ export const SANDBOX_DRIVER = "40f019ce-192e-92d1-5b15-2eb7b65369df";
 export const ACTOR = { "X-Tenant-ID": TENANT, "X-User-ID": CONTROLLER };
 export const DRIVER_ACTOR = { "X-Tenant-ID": TENANT, "X-User-ID": SANDBOX_DRIVER };
 
+export function uniqueRunSuffix(): string {
+  return randomUUID().slice(0, 8).toUpperCase();
+}
+
 export function postedResponse(page: Page, path: RegExp): Promise<Response> {
   return page.waitForResponse(
     (res) => path.test(new URL(res.url()).pathname) && res.request().method() === "POST",
@@ -162,4 +166,20 @@ export function submitMinimalInspection(
       ...overrides,
     },
   });
+}
+
+export async function jpegFromPage(page: Page): Promise<Buffer> {
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 48;
+    canvas.height = 32;
+    const ctx = canvas.getContext("2d");
+    if (ctx === null) throw new Error("no 2d context");
+    ctx.fillStyle = "#336699";
+    ctx.fillRect(0, 0, 48, 32);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.7));
+    if (blob === null) throw new Error("no JPEG from the canvas");
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  return Buffer.from(bytes);
 }

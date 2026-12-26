@@ -14,8 +14,6 @@ import {
   tileName,
 } from "./sandbox";
 
-test.describe.configure({ mode: "serial" });
-
 const HORSE = "e66c342e-9472-65ce-752d-78b4035c4ec0";
 const TRAILER = "a8f398e2-2ede-a028-986b-22b86f1d36d5";
 

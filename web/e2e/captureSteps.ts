@@ -1,5 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { actAsUser } from "./admin";
+import { SANDBOX_DRIVER } from "./sandbox";
+
+export const GLOVE_PX = 56;
+
 export const TREADS = [
   ["1", "3"],
   ["1", "3"],
@@ -7,7 +12,16 @@ export const TREADS = [
 ];
 export const PRESSURE = ["8", "0", "0"];
 
-export type Rig = "solo" | "whole" | { keep: string };
+export type Rig = "motive-only" | "all-units" | { keepOnlyTrailer: string };
+
+export async function openMyInspections(page: Page) {
+  await actAsUser(page, SANDBOX_DRIVER);
+  await page.goto("/my");
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+  ).toBeVisible();
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+}
 
 export async function startInspection(
   page: Page,
@@ -17,13 +31,13 @@ export async function startInspection(
   await startHere(page, at.rig);
 }
 
-export async function startHere(page: Page, rig: Rig = "solo") {
+export async function startHere(page: Page, rig: Rig = "motive-only") {
   const start = page.getByRole("button", { name: /start inspection/i });
   // Playwright's all() does not wait. Called before the page loads, it finds no
   // checkboxes and the whole rig starts.
   await expect(start).toBeVisible();
-  if (rig !== "whole") {
-    const keep = rig === "solo" ? null : rig.keep;
+  if (rig !== "all-units") {
+    const keep = rig === "motive-only" ? null : rig.keepOnlyTrailer;
     for (const box of await page.getByRole("checkbox", { disabled: false }).all()) {
       const kept = keep !== null && (await box.locator("..").innerText()).includes(keep);
       if (!kept && (await box.isChecked())) await box.uncheck();
@@ -35,7 +49,7 @@ export async function startHere(page: Page, rig: Rig = "solo") {
   await start.click();
 }
 
-async function advanceTo(page: Page, next: Locator) {
+async function waitForAutoAdvanceOrPressNext(page: Page, next: Locator) {
   try {
     await expect(next).toHaveAttribute("aria-current", "true", { timeout: 500 });
   } catch {
@@ -48,7 +62,7 @@ async function enterField(page: Page, digits: string[], next: Locator) {
   for (const d of digits) {
     await page.getByRole("button", { name: d, exact: true }).click();
   }
-  await advanceTo(page, next);
+  await waitForAutoAdvanceOrPressNext(page, next);
 }
 
 const openSheet = (page: Page, named: string) => page.getByRole("region", { name: named });
@@ -103,7 +117,7 @@ export async function captureUnit(page: Page, fleetNumber: string): Promise<numb
   }
 }
 
-export async function onScreen(page: Page, target: Locator, what: string) {
+export async function expectWhollyInViewport(page: Page, target: Locator, what: string) {
   await expect(target, what).toBeVisible();
   const box = await target.boundingBox();
   const view = page.viewportSize();

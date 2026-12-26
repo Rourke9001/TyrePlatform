@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 
+import { GLOVE_PX } from "./captureSteps";
 import { actAsDriver, assignedVehicle, standingTask } from "./driver";
 
 test.beforeEach(async ({ page }) => {
@@ -7,8 +8,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 const FLOOR_PX = 44;
-const GLOVE_PX = 56;
-
 async function expectAtLeast(target: Locator, px: number, what: string) {
   const box = await target.boundingBox();
   if (box === null) throw new Error(`${what} has no box on screen`);

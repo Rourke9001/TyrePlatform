@@ -14,9 +14,10 @@ import {
   CONTROLLER,
   type AxleConfiguration,
   type Position,
+  uniqueRunSuffix,
 } from "./sandbox";
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `R3H-${RUN}`;
 const TRAILER_FLEET = `R3T-${RUN}`;
 

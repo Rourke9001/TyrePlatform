@@ -14,16 +14,15 @@ import {
   DRIVER_ACTOR,
   type AxleConfiguration,
   type CaptureContext,
+  uniqueRunSuffix,
 } from "./sandbox";
-
-test.describe.configure({ mode: "serial" });
 
 test.skip(
   ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
   "a writing spec runs on one project; this is the fleet screen, judged at desktop size",
 );
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `O6H-${RUN}`;
 const KEPT_FLEET = `O6A-${RUN}`;
 const DROPPED_FLEET = `O6B-${RUN}`;

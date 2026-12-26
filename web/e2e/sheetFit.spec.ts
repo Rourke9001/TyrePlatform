@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 
+import { GLOVE_PX } from "./captureSteps";
 import { actAsDriver, assignedVehicle, standingTask } from "./driver";
 
 test.beforeEach(async ({ page }) => {
@@ -10,8 +11,6 @@ const PHONES = [
   { width: 390, height: 844 },
   { width: 360, height: 780 },
 ];
-
-const GLOVE_PX = 56;
 
 async function boxOf(target: Locator, what: string) {
   const box = await target.boundingBox();

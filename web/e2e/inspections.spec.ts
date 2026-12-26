@@ -11,16 +11,15 @@ import {
   CONTROLLER,
   DRIVER_ACTOR,
   type AxleConfiguration,
+  uniqueRunSuffix,
 } from "./sandbox";
-
-test.describe.configure({ mode: "serial" });
 
 test.skip(
   ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
   "a writing spec runs on one project; this is the fleet screen, judged at desktop size",
 );
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const FLEET = `T325-${RUN}`;
 
 interface Context {

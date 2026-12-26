@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { actAsUser } from "./admin";
 import { done, PRESSURE, startInspection, TREADS } from "./captureSteps";
@@ -15,36 +15,20 @@ import {
   DRIVER_ACTOR,
   SANDBOX_DRIVER,
   type AxleConfiguration,
+  uniqueRunSuffix,
+  jpegFromPage,
 } from "./sandbox";
-
-test.describe.configure({ mode: "serial" });
 
 test.skip(
   ({ isMobile, browserName }) => !isMobile || browserName !== "chromium",
   "a writing spec runs on one project; capture is judged on the Pixel 7",
 );
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const FLEET = `T448-${RUN}`;
 
 interface Context {
   positions: { id: string; code: string; isSpare: boolean }[];
-}
-
-async function jpegFromPage(page: Page): Promise<Buffer> {
-  const bytes = await page.evaluate(async () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 48;
-    canvas.height = 32;
-    const ctx = canvas.getContext("2d");
-    if (ctx === null) throw new Error("no 2d context");
-    ctx.fillStyle = "#336699";
-    ctx.fillRect(0, 0, 48, 32);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.7));
-    if (blob === null) throw new Error("no JPEG from the canvas");
-    return [...new Uint8Array(await blob.arrayBuffer())];
-  });
-  return Buffer.from(bytes);
 }
 
 test("a driver flags the tyre, notes damage and takes a photograph; the office sees all three", async ({
@@ -137,8 +121,8 @@ test("a driver flags the tyre, notes damage and takes a photograph; the office s
         page,
         `/api/vehicles/${unitId}/inspections/${inspectionId}`,
         ACTOR,
-      )) as { readings: { photos?: unknown[] }[] };
-      return detail.readings.reduce((n, r) => n + (r.photos ?? []).length, 0);
+      )) as { readings: { photos: unknown[] }[] };
+      return detail.readings.reduce((n, r) => n + r.photos.length, 0);
     })
     .toBe(1);
   await page.goto(`/fleet/units/${unitId}/inspections/${inspectionId}`);

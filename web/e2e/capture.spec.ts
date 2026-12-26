@@ -1,13 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  actAsDriver,
-  assignedVehicle,
-  HEADERS,
-  scheduleTask,
-  standingTask,
-  STANDING_DUE_ON,
-} from "./driver";
+import { actAsUser } from "./admin";
 import {
   captureAll,
   capturePosition,
@@ -17,14 +10,31 @@ import {
   startInspection,
   submit,
 } from "./captureSteps";
+import {
+  apiGet,
+  apiPost,
+  configFor,
+  createUnit,
+  nominateSandboxDriver,
+  submitMinimalInspection,
+  uniqueRunSuffix,
+  ACTOR,
+  DRIVER_ACTOR,
+  SANDBOX_DRIVER,
+  type AxleConfiguration,
+} from "./sandbox";
 
-test.describe.configure({ mode: "serial" });
+const RUN = uniqueRunSuffix();
+const WALK_TIMEOUT_MS = 120_000;
+const BELOW_THRESHOLD_TREADS = [["3"], ["3"], ["4"]];
+const RUNNING_POSITIONS = 26;
+const SPARES = 3;
 
 test.beforeEach(async ({ page }) => {
-  await actAsDriver(page);
+  await actAsUser(page, SANDBOX_DRIVER);
 });
 
-const failed = (page: Page) =>
+const failedSubmitBanner = (page: Page) =>
   page
     .locator("main")
     .getByRole("alert")
@@ -32,25 +42,51 @@ const failed = (page: Page) =>
 
 interface CaptureContextBody {
   combination: { members: { vehicleId: string }[] } | null;
-  positions: { previousGoverningMm: number | null }[];
-  config: { removalThresholdMm: number };
+  positions: { id: string; previousGoverningMm: number | null }[];
+  config: { removalThresholdMm: number; treadReadingCount: number };
+}
+
+interface Unit {
+  id: string;
+  fleet: string;
+}
+
+async function captureContextOf(page: Page, unit: Unit): Promise<CaptureContextBody> {
+  return (await apiGet(page, `/api/capture/vehicles/${unit.id}`, ACTOR)) as CaptureContextBody;
+}
+
+async function unitOf(page: Page, label: string, kind: "HORSE" | "TRAILER"): Promise<Unit> {
+  const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
+  const fleet = `CP${label}-${RUN}`;
+  const code = kind === "HORSE" ? "HORSE_6X4" : "TRAILER_2AXLE";
+  return { id: await createUnit(page, fleet, kind, configFor(configs, code)), fleet };
+}
+
+async function rigOf(page: Page, label: string): Promise<{ horse: Unit; trailers: Unit[] }> {
+  const horse = await unitOf(page, `${label}H`, "HORSE");
+  const trailers = [
+    await unitOf(page, `${label}A`, "TRAILER"),
+    await unitOf(page, `${label}B`, "TRAILER"),
+  ];
+  await apiPost(page, "/api/combinations", {
+    motiveVehicleId: horse.id,
+    towed: trailers.map((t) => ({ vehicleId: t.id })),
+  });
+  return { horse, trailers };
 }
 
 test("a driver starts from My inspections, captures a whole vehicle, sees it confirmed, and agrees with the database", async ({
   page,
-  request,
 }) => {
-  const horse = await assignedVehicle(request, "HORSE");
-  const task = await scheduleTask(request, horse.id);
+  test.setTimeout(WALK_TIMEOUT_MS);
+  const horse = await unitOf(page, "S", "HORSE");
+  const task = await nominateSandboxDriver(page, horse.id);
   await page.goto("/my");
-  await page
-    .getByRole("link", { name: /^HORSE, due / })
-    .filter({ hasNotText: STANDING_DUE_ON.slice(0, 4) })
-    .click();
+  await page.getByRole("link", { name: new RegExp(`^${horse.fleet}, due `) }).click();
   await expect(page).toHaveURL(new RegExp(`/capture/${horse.id}\\?taskId=${task.id}$`));
-  await startHere(page, "solo");
+  await startHere(page);
 
-  const total = await captureAll(page, [["3"], ["3"], ["4"]]);
+  const total = await captureAll(page, BELOW_THRESHOLD_TREADS);
 
   await page.getByRole("button", { name: /review and submit/i }).click();
   const flagged = await page.locator("[data-warning-code='FR-INS-036']").count();
@@ -59,8 +95,7 @@ test("a driver starts from My inspections, captures a whole vehicle, sees it con
 
   await expect(done(page)).toContainText(/sent|recorded/i);
 
-  const res = await request.get(`/api/capture/vehicles/${horse.id}`, { headers: HEADERS });
-  const ctx = (await res.json()) as CaptureContextBody;
+  const ctx = await captureContextOf(page, horse);
   const below = ctx.positions.filter(
     (p) => p.previousGoverningMm !== null && p.previousGoverningMm <= ctx.config.removalThresholdMm,
   ).length;
@@ -69,21 +104,23 @@ test("a driver starts from My inspections, captures a whole vehicle, sees it con
   expect(total).toBe(ctx.positions.length);
 });
 
-test("capture continues with the network cut and syncs on reconnect", async ({
-  page,
-  context,
-  request,
-}) => {
-  const horse = await assignedVehicle(request, "HORSE");
-  const link = await assignedVehicle(request, "LINK12");
-  const task = await scheduleTask(request, link.id);
-  await startInspection(page, { vehicleId: horse.id, taskId: task.id, rig: { keep: "LINK12" } });
+test("capture continues with the network cut and syncs on reconnect", async ({ page, context }) => {
+  test.setTimeout(WALK_TIMEOUT_MS);
+  const { horse, trailers } = await rigOf(page, "O");
+  const trailer = trailers[1];
+  await nominateSandboxDriver(page, horse.id);
+  const task = await nominateSandboxDriver(page, trailer.id);
+  await startInspection(page, {
+    vehicleId: horse.id,
+    taskId: task.id,
+    rig: { keepOnlyTrailer: trailer.fleet },
+  });
 
   await context.setOffline(true);
-  expect(await captureUnit(page, "LINK12")).toBeGreaterThan(0);
+  expect(await captureUnit(page, trailer.fleet)).toBeGreaterThan(0);
   const tally = (fleet: string) => page.getByRole("listitem").filter({ hasText: fleet });
-  await expect(tally("LINK12")).toContainText("all done");
-  await expect(tally("HORSE")).not.toContainText("all done");
+  await expect(tally(trailer.fleet)).toContainText("all done");
+  await expect(tally(horse.fleet)).not.toContainText("all done");
   await submit(page);
 
   await expect(done(page)).toContainText(/saved|will send/i);
@@ -95,9 +132,9 @@ test("capture continues with the network cut and syncs on reconnect", async ({
   await expect(page.getByText(/needs the office/i)).toBeHidden();
 });
 
-test("an inspection survives a browser restart mid-capture", async ({ page, request }) => {
-  const horse = await assignedVehicle(request, "HORSE");
-  const task = await standingTask(request);
+test("an inspection survives a browser restart mid-capture", async ({ page }) => {
+  const horse = await unitOf(page, "R", "HORSE");
+  const task = await nominateSandboxDriver(page, horse.id);
   await startInspection(page, { vehicleId: horse.id, taskId: task.id });
   await page.locator("[data-position-id]").first().click();
   await capturePosition(page);
@@ -114,17 +151,17 @@ test("an inspection survives a browser restart mid-capture", async ({ page, requ
   await expect(page.getByText(/^Started /)).toBeVisible();
 });
 
-test("a held inspection is one tap from Today", async ({ page, request }) => {
-  const horse = await assignedVehicle(request, "HORSE");
-  const task = await standingTask(request);
+test("a held inspection is one tap from Today", async ({ page }) => {
+  const horse = await unitOf(page, "T", "HORSE");
+  const task = await nominateSandboxDriver(page, horse.id);
   await startInspection(page, { vehicleId: horse.id, taskId: task.id });
   await page.locator("[data-position-id]").first().click();
   await capturePosition(page);
 
   await page.goto("/my");
   const open = page.getByRole("region", { name: "Open on this phone" });
-  await expect(open.getByText("HORSE", { exact: true })).toBeVisible();
-  const go = page.getByRole("link", { name: /^Continue HORSE/ });
+  await expect(open.getByText(horse.fleet, { exact: true })).toBeVisible();
+  const go = page.getByRole("link", { name: `Continue ${horse.fleet}` });
   await expect(open.getByRole("link", { name: /^Continue/ })).toHaveCount(0);
   await go.click();
 
@@ -136,23 +173,24 @@ test("a held inspection is one tap from Today", async ({ page, request }) => {
 test("a rig walks as one sequence and attributes every reading to its own unit", async ({
   page,
   context,
-  request,
 }) => {
   test.setTimeout(180_000);
 
-  const horse = await assignedVehicle(request, "HORSE");
-  const task = await standingTask(request);
-  await startInspection(page, { vehicleId: horse.id, taskId: task.id, rig: "whole" });
+  const { horse, trailers } = await rigOf(page, "W");
+  const task = await nominateSandboxDriver(page, horse.id);
+  await startInspection(page, { vehicleId: horse.id, taskId: task.id, rig: "all-units" });
 
-  const res = await request.get(`/api/capture/vehicles/${horse.id}`, { headers: HEADERS });
-  const combination = ((await res.json()) as CaptureContextBody).combination;
-  expect(combination?.members).toHaveLength(3);
+  const { combination } = await captureContextOf(page, horse);
+  expect(combination?.members.map((m) => m.vehicleId)).toEqual([
+    horse.id,
+    ...trailers.map((t) => t.id),
+  ]);
 
   const total = await captureAll(page);
-  expect(total).toBe(29);
+  expect(total).toBe(RUNNING_POSITIONS + SPARES);
 
   const running = await page.getByRole("button", { name: /^Position \d+,/ }).count();
-  expect(running).toBe(26);
+  expect(running).toBe(RUNNING_POSITIONS);
   await expect(page.getByRole("button", { name: /^Position 1,/ })).toBeVisible();
   await expect(
     page.getByRole("button", { name: new RegExp(`^Position ${running},`) }),
@@ -199,15 +237,25 @@ test("a rig walks as one sequence and attributes every reading to its own unit",
   ]);
 });
 
-test("a second inspection inside the window is refused permanently", async ({ page, request }) => {
-  const horse = await assignedVehicle(request, "HORSE");
-  const task = await standingTask(request);
+test("a second inspection inside the window is refused permanently", async ({ page }) => {
+  test.setTimeout(WALK_TIMEOUT_MS);
+  const horse = await unitOf(page, "D", "HORSE");
+  const first = await nominateSandboxDriver(page, horse.id);
+  const { positions, config } = await captureContextOf(page, horse);
+  const earlier = await submitMinimalInspection(page, DRIVER_ACTOR, {
+    vehicleId: horse.id,
+    positionId: positions[0].id,
+    treadCount: config.treadReadingCount,
+    task_id: first.id,
+  });
+  expect(earlier.status(), await earlier.text()).toBe(201);
+  const task = await nominateSandboxDriver(page, horse.id);
   await startInspection(page, { vehicleId: horse.id, taskId: task.id });
   await captureAll(page);
   await submit(page);
 
-  await expect(failed(page)).toContainText(/already inspected/i);
-  await expect(failed(page)).toContainText(/saved/i);
+  await expect(failedSubmitBanner(page)).toContainText(/already inspected/i);
+  await expect(failedSubmitBanner(page)).toContainText(/saved/i);
 
   await expect(page.getByText(/waiting to send/i)).toBeHidden();
   await expect(page.getByRole("status").getByText(/needs the office/i)).toBeVisible();

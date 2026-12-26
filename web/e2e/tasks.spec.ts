@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { actAsUser } from "./admin";
+import { openMyInspections } from "./captureSteps";
 import {
   apiGet,
   configFor,
@@ -12,16 +13,15 @@ import {
   SANDBOX_DRIVER,
   type AxleConfiguration,
   type CaptureContext,
+  uniqueRunSuffix,
 } from "./sandbox";
-
-test.describe.configure({ mode: "serial" });
 
 test.skip(
   ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
   "a writing spec runs on one project; this is the fleet screen, judged at desktop size",
 );
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const HORSE_FLEET = `T6H-${RUN}`;
 
 test.beforeEach(async ({ page }) => {
@@ -86,12 +86,9 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   });
   expect(submitted.status(), await submitted.text()).toBe(201);
 
-  await driverPage.goto("/my");
+  await openMyInspections(driverPage);
   const mine = (await apiGet(driverPage, "/api/my/tasks", DRIVER_ACTOR)) as { id: string }[];
   expect(mine.map((t) => t.id)).not.toContain(task.id);
-  await expect(
-    driverPage.getByText("Nothing due.").or(driverPage.getByRole("listitem").first()).first(),
-  ).toBeVisible();
   await expect(
     driverPage.getByRole("link", { name: new RegExp(`^${HORSE_FLEET}, due `) }),
   ).toHaveCount(0);

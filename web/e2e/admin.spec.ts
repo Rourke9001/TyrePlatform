@@ -1,11 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 import { actAsOrgAdmin, actAsUser } from "./admin";
-import { apiPost } from "./sandbox";
+import { apiPost, uniqueRunSuffix } from "./sandbox";
 
-test.describe.configure({ mode: "serial" });
-
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const FLEET = `E2E-${RUN}`;
 const EMAIL = `e2e-driver-${RUN}@example.invalid`;
 

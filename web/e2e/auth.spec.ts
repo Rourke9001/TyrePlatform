@@ -4,9 +4,10 @@ import {
   captureAll,
   capturePosition,
   done,
-  onScreen,
+  expectWhollyInViewport,
   startInspection,
   submit,
+  GLOVE_PX,
 } from "./captureSteps";
 import { lapseSession, storedUser, stubIdentityProvider, type IdpStub } from "./idp";
 import {
@@ -15,11 +16,12 @@ import {
   createUnit,
   nominateSandboxDriver,
   type AxleConfiguration,
+  uniqueRunSuffix,
 } from "./sandbox";
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: "default" });
 
-const RUN = Date.now().toString().slice(-6);
+const RUN = uniqueRunSuffix();
 const SIGNED_IN_AS = "Sandbox Driver · Driver";
 let stub: IdpStub;
 
@@ -239,8 +241,16 @@ test("the sign-out refusal shows Go to it and Sign out on screen, apart, at phon
     page.getByRole("status").filter({ hasText: /still open on this phone/ }),
   ).toBeVisible();
 
-  const out = await onScreen(page, page.getByRole("button", { name: "Sign out" }), "Sign out");
-  const go = await onScreen(page, page.getByRole("link", { name: "Go to it" }), "Go to it");
+  const out = await expectWhollyInViewport(
+    page,
+    page.getByRole("button", { name: "Sign out" }),
+    "Sign out",
+  );
+  const go = await expectWhollyInViewport(
+    page,
+    page.getByRole("link", { name: "Go to it" }),
+    "Go to it",
+  );
   const apart =
     go.x >= out.x + out.width ||
     out.x >= go.x + go.width ||
@@ -256,14 +266,14 @@ test("the sign-in controls are at least 56px tall at a 390px viewport", async ({
   await page.goto("/");
   const signInButton = page.getByRole("button", { name: "Email me a sign-in code" });
   await expect(signInButton).toBeVisible();
-  expect((await signInButton.boundingBox())?.height).toBeGreaterThanOrEqual(56);
+  expect((await signInButton.boundingBox())?.height).toBeGreaterThanOrEqual(GLOVE_PX);
 
   await signIn(page);
   await holdOneSubmit(page, unit);
   await expect(page.getByText("Sign in to send 1 inspection")).toBeVisible();
   const outboxSignIn = outboxBand(page).getByRole("button", { name: "Sign in" });
   await expect(outboxSignIn).toBeVisible();
-  expect((await outboxSignIn.boundingBox())?.height).toBeGreaterThanOrEqual(56);
+  expect((await outboxSignIn.boundingBox())?.height).toBeGreaterThanOrEqual(GLOVE_PX);
 });
 
 test("the outbox band does not overflow a 360px viewport with the sign-in failure line showing", async ({
