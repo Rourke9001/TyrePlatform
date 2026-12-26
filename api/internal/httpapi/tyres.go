@@ -192,45 +192,50 @@ type receiveTyresRequest struct {
 	InvoiceNumber *string `json:"invoiceNumber"`
 }
 
-func (b receiveTyresRequest) payload() map[string]any {
-	p := map[string]any{}
-	if b.Quantity != nil {
-		p["quantity"] = *b.Quantity
+type receiveTyresPayload struct {
+	Quantity      *int32  `json:"quantity,omitempty"`
+	DisplayCode   *string `json:"display_code,omitempty"`
+	SizeID        *string `json:"size_id,omitempty"`
+	BrandID       *string `json:"brand_id,omitempty"`
+	PatternID     *string `json:"pattern_id,omitempty"`
+	PurchaseDate  *string `json:"purchase_date,omitempty"`
+	PurchasePrice *string `json:"purchase_price,omitempty"`
+	CostSource    *string `json:"cost_source,omitempty"`
+	NewTreadMm    *string `json:"new_tread_mm,omitempty"`
+	ReceivedDate  *string `json:"received_date,omitempty"`
+	DepotID       *string `json:"depot_id,omitempty"`
+	InvoiceNumber *string `json:"invoice_number,omitempty"`
+}
+
+func (b receiveTyresRequest) validate() (receiveTyresPayload, error) {
+	p := receiveTyresPayload{
+		Quantity:      b.Quantity,
+		PurchasePrice: b.PurchasePrice,
+		CostSource:    b.CostSource,
+		NewTreadMm:    b.NewTreadMm,
 	}
-	if b.DisplayCode != nil {
-		p["display_code"] = *b.DisplayCode
+	for _, f := range []struct {
+		into  **string
+		check func(string, *string) (*string, error)
+		field string
+		raw   *string
+	}{
+		{&p.SizeID, optionalID, "sizeId", b.SizeID},
+		{&p.PatternID, optionalID, "patternId", b.PatternID},
+		{&p.BrandID, optionalID, "brandId", b.BrandID},
+		{&p.DepotID, optionalID, "depotId", b.DepotID},
+		{&p.PurchaseDate, dateField, "purchaseDate", b.PurchaseDate},
+		{&p.ReceivedDate, dateField, "receivedDate", b.ReceivedDate},
+		{&p.DisplayCode, text, "displayCode", b.DisplayCode},
+		{&p.InvoiceNumber, text, "invoiceNumber", b.InvoiceNumber},
+	} {
+		checked, err := f.check(f.field, f.raw)
+		if err != nil {
+			return receiveTyresPayload{}, err
+		}
+		*f.into = checked
 	}
-	if b.SizeID != nil {
-		p["size_id"] = *b.SizeID
-	}
-	if b.BrandID != nil {
-		p["brand_id"] = *b.BrandID
-	}
-	if b.PatternID != nil {
-		p["pattern_id"] = *b.PatternID
-	}
-	if b.PurchaseDate != nil {
-		p["purchase_date"] = *b.PurchaseDate
-	}
-	if b.PurchasePrice != nil {
-		p["purchase_price"] = *b.PurchasePrice
-	}
-	if b.CostSource != nil {
-		p["cost_source"] = *b.CostSource
-	}
-	if b.NewTreadMm != nil {
-		p["new_tread_mm"] = *b.NewTreadMm
-	}
-	if b.ReceivedDate != nil {
-		p["received_date"] = *b.ReceivedDate
-	}
-	if b.DepotID != nil {
-		p["depot_id"] = *b.DepotID
-	}
-	if b.InvoiceNumber != nil {
-		p["invoice_number"] = *b.InvoiceNumber
-	}
-	return p
+	return p, nil
 }
 
 type receivedTyreJSON struct {
@@ -245,49 +250,11 @@ func receiveTyres(s *store.Store) http.HandlerFunc {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-
-		sizeID, err := optionalID("sizeId", body.SizeID)
+		payload, err := body.validate()
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		body.SizeID = sizeID
-		patternID, err := optionalID("patternId", body.PatternID)
-		if refuseInvalid(w, r, err) {
-			return
-		}
-		body.PatternID = patternID
-		brandID, err := optionalID("brandId", body.BrandID)
-		if refuseInvalid(w, r, err) {
-			return
-		}
-		body.BrandID = brandID
-		depotID, err := optionalID("depotId", body.DepotID)
-		if refuseInvalid(w, r, err) {
-			return
-		}
-		body.DepotID = depotID
-		purchaseDate, err := dateField("purchaseDate", body.PurchaseDate)
-		if refuseInvalid(w, r, err) {
-			return
-		}
-		body.PurchaseDate = purchaseDate
-		receivedDate, err := dateField("receivedDate", body.ReceivedDate)
-		if refuseInvalid(w, r, err) {
-			return
-		}
-		body.ReceivedDate = receivedDate
-		displayCode, err := text("displayCode", body.DisplayCode)
-		if refuseInvalid(w, r, err) {
-			return
-		}
-		body.DisplayCode = displayCode
-		invoiceNumber, err := text("invoiceNumber", body.InvoiceNumber)
-		if refuseInvalid(w, r, err) {
-			return
-		}
-		body.InvoiceNumber = invoiceNumber
-
-		raw, err := json.Marshal(body.payload())
+		raw, err := json.Marshal(payload)
 		if err != nil {
 			slog.ErrorContext(ctx, "marshalling receive payload", "err", err)
 			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)

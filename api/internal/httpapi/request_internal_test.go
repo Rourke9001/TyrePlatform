@@ -7,13 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/testdb"
 )
 
 type probeBody struct {
@@ -46,10 +47,7 @@ func TestDecodingRefusesAValueItCannotStoreAndNamesNoField(t *testing.T) {
 }
 
 func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
-	appURL := os.Getenv("TEST_DATABASE_URL")
-	if appURL == "" {
-		t.Skip("TEST_DATABASE_URL not set; this check needs Postgres")
-	}
+	appURL := testdb.App(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, appURL)
 	require.NoError(t, err)
@@ -114,10 +112,7 @@ func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 }
 
 func TestDateChecksAgreeWithTheCast(t *testing.T) {
-	appURL := os.Getenv("TEST_DATABASE_URL")
-	if appURL == "" {
-		t.Skip("TEST_DATABASE_URL not set; this check needs Postgres")
-	}
+	appURL := testdb.App(t)
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, appURL)
 	require.NoError(t, err)

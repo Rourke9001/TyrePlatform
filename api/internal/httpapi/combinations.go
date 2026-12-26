@@ -214,22 +214,16 @@ func createCombination(s *store.Store) http.HandlerFunc {
 			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			const notFound = "no such unit in this fleet"
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
-					return err
-				}
-			}
 			var rigID uuid.UUID
-			if err := tx.QueryRow(ctx,
-				`SELECT app.create_combination($1, $2::jsonb, $3::date)`,
-				motive, raw, effectiveOn).Scan(&rigID); err != nil {
-				return fmt.Errorf("creating rig headed by unit %s: %w", motive, err)
-			}
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
-					return err
+			if err := withUnitInScope(ctx, tx, a, motive, "no such unit in this fleet", func() error {
+				if err := tx.QueryRow(ctx,
+					`SELECT app.create_combination($1, $2::jsonb, $3::date)`,
+					motive, raw, effectiveOn).Scan(&rigID); err != nil {
+					return fmt.Errorf("creating rig headed by unit %s: %w", motive, err)
 				}
+				return nil
+			}); err != nil {
+				return err
 			}
 			created, err := combinationByID(ctx, tx, a, rigID)
 			if err != nil {

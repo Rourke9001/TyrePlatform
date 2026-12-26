@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,9 +38,7 @@ func New(ctx context.Context, dsn string, opts ...Option) (*Store, error) {
 		cfg.ConnConfig.RuntimeParams = map[string]string{}
 	}
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
-	if !strings.Contains(dsn, "pool_max_conns") {
-		cfg.MaxConns = defaultMaxConns
-	}
+	cfg.MaxConns = defaultMaxConns
 	for _, opt := range opts {
 		opt(cfg)
 	}
@@ -80,10 +77,16 @@ func (s *Store) MaxConns() int32 {
 	return s.pool.Config().MaxConns
 }
 
-// No tenant is bound here, so row-level security returns no rows from tenant
-// tables.
-func (s *Store) Pool() *pgxpool.Pool {
-	return s.pool
+func (s *Store) ActiveTenantIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM app.active_tenant_ids() AS id`)
+	if err != nil {
+		return nil, fmt.Errorf("listing active tenants: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("listing active tenants: %w", err)
+	}
+	return ids, nil
 }
 
 // Binds a tenant but no actor, so nothing checks what a person may do. Requests

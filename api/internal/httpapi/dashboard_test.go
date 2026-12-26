@@ -315,13 +315,7 @@ func TestDashboardReadsEveryTileAtOneInstant(t *testing.T) {
 
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- get(t, h, "/api/dashboard", f.Tenant.String(), controller.String()) }()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := between.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))
-			                   AND l.relation = 'app.inspection_task'::regclass)`).Scan(&waiting)
-		return err == nil && waiting
-	}, 10*time.Second, 20*time.Millisecond, "the dashboard never reached the task tile")
+	awaitWaiterOn(t, ctx, between)
 	require.NoError(t, between.Commit(ctx))
 
 	rec := <-done

@@ -310,27 +310,23 @@ func startTrip(s *store.Store) http.HandlerFunc {
 			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			const notFound = "no such unit in this fleet"
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
-					return err
-				}
-			}
-			if err := refuseDriverTripOutOfScope(ctx, tx, a, driver); err != nil {
-				return err
-			}
-			if err := refuseNonCapturer(ctx, tx, "driverUserId", driver); err != nil {
-				return err
-			}
 			var tripID uuid.UUID
-			if err := tx.QueryRow(ctx, `SELECT app.start_trip($1, $2, $3::uuid[])`,
-				motive, driver, trailers).Scan(&tripID); err != nil {
-				return fmt.Errorf("starting a trip on unit %s: %w", motive, err)
-			}
-			if a.Scope() != auth.ScopeTenant {
-				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
+			if err := withUnitInScope(ctx, tx, a, motive, "no such unit in this fleet", func() error {
+				if err := refuseDriverTripOutOfScope(ctx, tx, a, driver); err != nil {
 					return err
 				}
+				if err := refuseNonCapturer(ctx, tx, "driverUserId", driver); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, `SELECT app.start_trip($1, $2, $3::uuid[])`,
+					motive, driver, trailers).Scan(&tripID); err != nil {
+					return fmt.Errorf("starting a trip on unit %s: %w", motive, err)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if a.Scope() != auth.ScopeTenant {
 				if err := refuseEndedTripsOutOfScope(ctx, tx, a); err != nil {
 					return err
 				}

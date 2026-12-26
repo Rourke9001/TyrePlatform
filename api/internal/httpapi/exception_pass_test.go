@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +21,7 @@ import (
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func submitOnUnitA(t *testing.T, ctx context.Context, admin *pgx.Conn, h http.Handler, f depotFixture, user uuid.UUID, damage bool) *httptest.ResponseRecorder {
@@ -473,7 +473,7 @@ func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
 	tenant, _ := plantTenant(t, ctx, admin, "blocks-another")
 	connect := func() *pgx.Conn {
 		t.Helper()
-		conn, err := pgx.Connect(ctx, os.Getenv("TEST_ADMIN_DATABASE_URL"))
+		conn, err := pgx.Connect(ctx, testdb.Admin(t))
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = conn.Close(context.Background()) })
 		return conn

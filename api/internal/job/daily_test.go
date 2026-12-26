@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,15 +18,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func jobFixtures(t *testing.T, ctx context.Context) (*store.Store, *pgx.Conn) {
 	t.Helper()
-	jobURL := os.Getenv("TEST_JOB_DATABASE_URL")
-	adminURL := os.Getenv("TEST_ADMIN_DATABASE_URL")
-	if jobURL == "" || adminURL == "" {
-		t.Skip("TEST_JOB_DATABASE_URL / TEST_ADMIN_DATABASE_URL not set; the job's tests need a migrated Postgres")
-	}
+	jobURL := testdb.Job(t)
+	adminURL := testdb.Admin(t)
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
@@ -105,7 +102,7 @@ func taskCount(t *testing.T, ctx context.Context, admin *pgx.Conn, tenant uuid.U
 	return n
 }
 
-func TestListActiveTenantsListsOnlyActiveTenants(t *testing.T) {
+func TestTheJobsTenantsAreTheActiveOnes(t *testing.T) {
 	ctx := context.Background()
 	s, admin := jobFixtures(t, ctx)
 	active := plantTenant(t, ctx, admin, "Africa/Johannesburg")
@@ -113,17 +110,16 @@ func TestListActiveTenantsListsOnlyActiveTenants(t *testing.T) {
 	_, err := admin.Exec(ctx, `UPDATE app.tenant SET state = 'SUSPENDED' WHERE id = $1`, suspended)
 	require.NoError(t, err)
 
-	ids, err := ListActiveTenants(s)(ctx)
+	ids, err := s.ActiveTenantIDs(ctx)
 	require.NoError(t, err)
 	require.Contains(t, ids, active)
 	require.NotContains(t, ids, suspended)
 
-	appURL := os.Getenv("TEST_DATABASE_URL")
-	require.NotEmpty(t, appURL)
+	appURL := testdb.App(t)
 	api, err := store.New(ctx, appURL)
 	require.NoError(t, err)
 	t.Cleanup(api.Close)
-	_, err = ListActiveTenants(api)(ctx)
+	_, err = api.ActiveTenantIDs(ctx)
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	require.Equal(t, "42501", pgErr.Code)

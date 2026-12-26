@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/testdb"
 )
 
 func TestMainHelper(t *testing.T) {
@@ -52,7 +54,7 @@ func TestMainRefusesAnythingButJobDaily(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			cmd := runMain(t, []string{"PORT=" + freePort(t), "DATABASE_URL=" + os.Getenv("TEST_DATABASE_URL")}, args...)
+			cmd := runMain(t, []string{"PORT=" + freePort(t), "DATABASE_URL=" + testdb.App(t)}, args...)
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			var exit *exec.ExitError
 			require.ErrorAs(t, cmd.Run(), &exit)
@@ -76,10 +78,7 @@ func TestMainJobDailyNeedsItsDatabaseURL(t *testing.T) {
 }
 
 func TestMainWithNoArgumentsServes(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
+	dsn := testdb.App(t)
 	port := freePort(t)
 	cmd := runMain(t, []string{"PORT=" + port, "DATABASE_URL=" + dsn})
 	require.NoError(t, cmd.Start())

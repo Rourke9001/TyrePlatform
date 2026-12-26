@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"testing"
 
@@ -309,6 +310,57 @@ func TestTripWritesAreDepotScoped(t *testing.T) {
 	require.Equal(t, http.StatusOK,
 		post(t, h, "/api/trips/"+awayTrip.String()+"/end", tenantID.String(), controller.String(), ``).Code,
 		"the control: a controller ends the same trip")
+}
+
+func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	for _, tt := range []struct {
+		name  string
+		path  string
+		table string
+		body  func(horse, trailer, driver uuid.UUID) string
+	}{
+		{"starting a trip", "/api/trips", "app.trip", func(horse, _, driver uuid.UUID) string {
+			return startTripBody(horse, driver)
+		}},
+		{"creating a rig", "/api/combinations", "app.combination", func(horse, trailer, _ uuid.UUID) string {
+			return fmt.Sprintf(`{"motiveVehicleId":%q,"towed":[{"vehicleId":%q}]}`, horse, trailer)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tenantID, _ := plantTenant(t, ctx, admin, "scope-race")
+			mine, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+			elsewhere, _ := plantDepotWithVehicle(t, ctx, admin, tenantID)
+			manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+			joinDepot(t, ctx, admin, tenantID, manager, mine)
+			driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
+			horse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mine)
+			trailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &mine)
+
+			move, err := admin.Begin(ctx)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = move.Rollback(context.Background()) })
+			_, err = move.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1`, horse, elsewhere)
+			require.NoError(t, err)
+
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				done <- post(t, h, tt.path, tenantID.String(), manager.String(), tt.body(horse, trailer, driver))
+			}()
+			awaitWaiterOn(t, ctx, move)
+			require.NoError(t, move.Commit(ctx))
+
+			rec := <-done
+			require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+			require.Equal(t, "no such unit in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
+			var rows int
+			require.NoError(t, admin.QueryRow(ctx,
+				`SELECT count(*) FROM `+tt.table+` WHERE tenant_id = $1`, tenantID).Scan(&rows))
+			require.Zero(t, rows)
+		})
+	}
 }
 
 func TestDriversListsCapturersAndTheirTrips(t *testing.T) {

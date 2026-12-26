@@ -118,7 +118,6 @@ When a migrate fails.
      dsn=$(az keyvault secret show --vault-name $KVAPI -n $s --query value -o tsv)
      docker run --rm -e DSN="$dsn" postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea sh -c \
        'psql "$DSN" -At -F " " -c "SELECT current_user, rolsuper, rolbypassrls, pg_has_role(current_user, '"'tyreadmin'"', '"'MEMBER'"'), pg_has_role(current_user, '"'azure_pg_admin'"', '"'MEMBER'"') FROM pg_roles WHERE rolname = current_user;"'
-     case "$dsn" in *pool_max_conns*) echo "$s names pool_max_conns" ;; *) echo "$s names no pool_max_conns" ;; esac
      case "$dsn" in *"@$PG.postgres.database.azure.com"[:/]*) echo "$s names $PG" ;; *) echo "$s does not name $PG" ;; esac
    done
    docker run --rm -e DSN="$dsn" postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea sh -c \
@@ -131,12 +130,11 @@ When a migrate fails.
    - `vaults match <env>`;
    - `pg-app-job-password`, `pg-app-login-password` and `psql-admin-password` in the owner's
      vault, and `database-url` and `job-database-url` in the API's, each with nothing else;
-   - `app_login f f f f`, `names no pool_max_conns` and `names psql-tyre-<env>`;
-   - `app_job f f f f` and the same two lines;
+   - `app_login f f f f` and `names psql-tyre-<env>`;
+   - `app_job f f f f` and the same line;
    - `app_job|<n>`, the `<n>` of step 2.
 
-   Anything else stops the release. A connection string must not set `pool_max_conns`, because
-   it would override the pool that the code sets (ADR-0017).
+   Anything else stops the release.
 
 4. **Record it** in the release table on Confluence page 10682399: date, environment, image,
    schema version, dirty flag and who ran it. The version is on the last line of the deploy's

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -18,16 +17,19 @@ import (
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func testURLs(t *testing.T) (appURL, adminURL string) {
 	t.Helper()
-	appURL = os.Getenv("TEST_DATABASE_URL")
-	adminURL = os.Getenv("TEST_ADMIN_DATABASE_URL")
-	if appURL == "" || adminURL == "" {
-		t.Skip("TEST_DATABASE_URL / TEST_ADMIN_DATABASE_URL not set; integration test needs a migrated Postgres")
+	return testdb.App(t), testdb.Admin(t)
+}
+
+func withParam(dsn, param string) string {
+	if strings.Contains(dsn, "?") {
+		return dsn + "&" + param
 	}
-	return appURL, adminURL
+	return dsn + "?" + param
 }
 
 type tenantFixture struct {
@@ -157,20 +159,14 @@ func TestQueryWithoutTenantContextSeesNoRows(t *testing.T) {
 
 func TestTenantContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	ctx := context.Background()
-	appURL, adminURL := testURLs(t)
+	_, adminURL := testURLs(t)
 
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 	a := plantTenant(t, ctx, admin, "leak")
 
-	sep := "?"
-	if strings.Contains(appURL, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, appURL+sep+"pool_max_conns=1")
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	s := singleConnStore(t, ctx)
 
 	require.NoError(t, s.InTenantTx(ctx, a.id, func(tx pgx.Tx) error { return nil }))
 
@@ -215,11 +211,7 @@ func plantDepotFor(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID,
 func singleConnStore(t *testing.T, ctx context.Context) *store.Store {
 	t.Helper()
 	appURL, _ := testURLs(t)
-	sep := "?"
-	if strings.Contains(appURL, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, appURL+sep+"pool_max_conns=1")
+	s, err := store.New(ctx, appURL, store.WithMaxConns(1))
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 	return s
@@ -418,15 +410,7 @@ func TestActorContextDoesNotLeakAcrossTransactions(t *testing.T) {
 
 func TestPoolPinsSessionTimeZoneToUTC(t *testing.T) {
 	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, dsn+sep+"timezone=Africa/Johannesburg")
+	s, err := store.New(ctx, withParam(testdb.App(t), "timezone=Africa/Johannesburg"))
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 
@@ -435,64 +419,34 @@ func TestPoolPinsSessionTimeZoneToUTC(t *testing.T) {
 	require.Equal(t, "UTC", tz, "the pool must override any zone the DSN or the server supplies")
 }
 
-func TestMaxConnsDefaultsWhenDSNNamesNone(t *testing.T) {
+func TestThePoolSizeIsNeverTheDSNs(t *testing.T) {
 	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
+	for _, tt := range []struct {
+		name string
+		opts []store.Option
+		want int32
+	}{
+		{"the default", nil, 7},
+		{"an option", []store.Option{store.WithMaxConns(2)}, 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := store.New(ctx, withParam(testdb.App(t), "pool_max_conns=3"), tt.opts...)
+			require.NoError(t, err)
+			t.Cleanup(s.Close)
+			require.Equal(t, tt.want, s.MaxConns())
+		})
 	}
-	s, err := store.New(ctx, dsn)
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
-
-	require.EqualValues(t, 7, s.MaxConns())
 }
 
-func TestMaxConnsHonoursDSNOverride(t *testing.T) {
-	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, dsn+sep+"pool_max_conns=3")
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
-
-	require.EqualValues(t, 3, s.MaxConns())
-}
-
-func TestWithMaxConnsWinsOverTheDSN(t *testing.T) {
-	ctx := context.Background()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	sep := "?"
-	if strings.Contains(dsn, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, dsn+sep+"pool_max_conns=5", store.WithMaxConns(2))
-	require.NoError(t, err)
-	t.Cleanup(s.Close)
-	require.EqualValues(t, 2, s.MaxConns())
-}
-
-func TestInTenantTxRunsReadCommittedWhateverTheSessionDefault(t *testing.T) {
+func TestTransactionsRunReadCommittedWhateverTheSessionDefault(t *testing.T) {
 	ctx := context.Background()
 	appURL, adminURL := testURLs(t)
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 	a := plantTenant(t, ctx, admin, "isolation")
-	sep := "?"
-	if strings.Contains(appURL, "?") {
-		sep = "&"
-	}
-	s, err := store.New(ctx, appURL+sep+"default_transaction_isolation=repeatable%20read")
+	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
+	s, err := store.New(ctx, withParam(appURL, "default_transaction_isolation=repeatable%20read"))
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 
@@ -500,11 +454,21 @@ func TestInTenantTxRunsReadCommittedWhateverTheSessionDefault(t *testing.T) {
 	require.NoError(t, s.Pool().QueryRow(ctx, `SHOW default_transaction_isolation`).Scan(&def))
 	require.Equal(t, "repeatable read", def, "control: the DSN's default took effect")
 
-	var level string
-	require.NoError(t, s.InTenantTx(ctx, a.id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SHOW transaction_isolation`).Scan(&level)
-	}))
-	require.Equal(t, "read committed", level)
+	for name, run := range map[string]func(func(pgx.Tx) error) error{
+		"InTenantTx": func(fn func(pgx.Tx) error) error { return s.InTenantTx(ctx, a.id, fn) },
+		"InActorTx": func(fn func(pgx.Tx) error) error {
+			return s.InActorTx(ctx, store.ActorKey{TenantID: a.id, UserID: userID},
+				func(tx pgx.Tx, _ auth.Actor) error { return fn(tx) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var level string
+			require.NoError(t, run(func(tx pgx.Tx) error {
+				return tx.QueryRow(ctx, `SHOW transaction_isolation`).Scan(&level)
+			}))
+			require.Equal(t, "read committed", level)
+		})
+	}
 }
 
 func setTenantState(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, state string) {

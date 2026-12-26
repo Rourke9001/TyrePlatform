@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
+	"tyreplatform/api/internal/testdb"
 )
 
 type observationRow struct {
@@ -496,7 +496,7 @@ func resolveBehindAHeldTrailer(t *testing.T, ctx context.Context, h http.Handler
 
 	connect := func() *pgx.Conn {
 		t.Helper()
-		conn, err := pgx.Connect(ctx, os.Getenv("TEST_ADMIN_DATABASE_URL"))
+		conn, err := pgx.Connect(ctx, testdb.Admin(t))
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = conn.Close(context.Background()) })
 		return conn
@@ -610,7 +610,7 @@ func TestObservationOutOfDepotResolutionLocksNothing(t *testing.T) {
 			warning, rig, _ := plantReport(t, ctx, admin, tenantID, motive, driver,
 				[]uuid.UUID{motive}, trailer)
 
-			holder, err := pgx.Connect(ctx, os.Getenv("TEST_ADMIN_DATABASE_URL"))
+			holder, err := pgx.Connect(ctx, testdb.Admin(t))
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = holder.Close(context.Background()) })
 			hold, err := holder.Begin(ctx)

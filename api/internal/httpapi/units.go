@@ -843,8 +843,22 @@ func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uui
 // A route that writes a rig locks its units in id order, and only then the rig
 // row. Any other order could deadlock with another rig write.
 
-// Takes no lock, because locking one unit before a function that locks several
-// in id order could deadlock. Check again after such a write.
+// For a write that locks several units in id order, where locking one of them
+// first could deadlock. The second check runs under the write's own locks, so a
+// unit that left the actor's depots after the first is refused.
+func withUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string, write func() error) error {
+	if a.Scope() == auth.ScopeTenant {
+		return write()
+	}
+	if err := checkUnitInScope(ctx, tx, a, vehicleID, notFound); err != nil {
+		return err
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	return checkUnitInScope(ctx, tx, a, vehicleID, notFound)
+}
+
 func checkUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
 	in, err := unitInScope(ctx, tx, a, vehicleID)
 	if err != nil {

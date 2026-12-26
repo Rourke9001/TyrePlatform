@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func tenantDay(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, days int) (iso, words string) {
@@ -389,7 +389,7 @@ func TestOdometerWritersOnOneUnitRunOneAtATime(t *testing.T) {
 			}
 		}, func(t *testing.T, err error) { requireCode(t, err, "TY001") }},
 		{"a raw insert as the owner", func(t *testing.T, tenantID, unit uuid.UUID, _ store.ActorKey, d5 string) func() error {
-			owner, err := pgx.Connect(ctx, os.Getenv("TEST_ADMIN_DATABASE_URL"))
+			owner, err := pgx.Connect(ctx, testdb.Admin(t))
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = owner.Close(context.Background()) })
 			return func() error { return insertAs(owner.Exec, tenantID, unit, d5) }

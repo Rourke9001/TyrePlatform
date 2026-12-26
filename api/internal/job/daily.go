@@ -144,17 +144,3 @@ func runStep(ctx context.Context, tx pgx.Tx, s Step, count *int, stepErr *error)
 	}
 	return nil
 }
-
-func ListActiveTenants(s *store.Store) func(context.Context) ([]uuid.UUID, error) {
-	return func(ctx context.Context) ([]uuid.UUID, error) {
-		rows, err := s.Pool().Query(ctx, `SELECT id FROM app.active_tenant_ids() AS id`)
-		if err != nil {
-			return nil, fmt.Errorf("listing active tenants: %w", err)
-		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-		if err != nil {
-			return nil, fmt.Errorf("listing active tenants: %w", err)
-		}
-		return ids, nil
-	}
-}

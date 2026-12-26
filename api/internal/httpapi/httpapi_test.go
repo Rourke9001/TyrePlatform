@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -21,15 +20,13 @@ import (
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/httpapi"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 func testStore(t *testing.T, ctx context.Context) (*store.Store, *pgx.Conn) {
 	t.Helper()
-	appURL := os.Getenv("TEST_DATABASE_URL")
-	adminURL := os.Getenv("TEST_ADMIN_DATABASE_URL")
-	if appURL == "" || adminURL == "" {
-		t.Skip("TEST_DATABASE_URL / TEST_ADMIN_DATABASE_URL not set; integration test needs a migrated Postgres")
-	}
+	appURL := testdb.App(t)
+	adminURL := testdb.Admin(t)
 
 	admin, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
@@ -304,6 +301,17 @@ func plantNomination(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantI
 		 VALUES ($1, $2, $3, now() - interval '1 hour') RETURNING id`,
 		tenantID, taskID, userID).Scan(&id))
 	return id
+}
+
+// Returns once another session waits for a lock that tx holds.
+func awaitWaiterOn(t *testing.T, ctx context.Context, tx pgx.Tx) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := tx.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`).Scan(&waiting)
+		return err == nil && waiting
+	}, 10*time.Second, 20*time.Millisecond, "nothing waited for the held lock")
 }
 
 func TestVehiclesScopedToHeaderTenant(t *testing.T) {

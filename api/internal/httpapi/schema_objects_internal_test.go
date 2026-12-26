@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/stretchr/testify/require"
+
+	"tyreplatform/api/internal/testdb"
 )
 
 var (
@@ -43,10 +45,7 @@ func discoverSchemaReferences(t *testing.T) (functions map[string]bool, views ma
 
 func TestSchemaFunctionsAndViewsExistLive(t *testing.T) {
 	ctx := context.Background()
-	adminURL := os.Getenv("TEST_ADMIN_DATABASE_URL")
-	if adminURL == "" {
-		t.Skip("TEST_ADMIN_DATABASE_URL not set; this check needs a migrated Postgres")
-	}
+	adminURL := testdb.Admin(t)
 	conn, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
