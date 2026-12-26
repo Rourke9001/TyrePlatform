@@ -260,16 +260,18 @@ Nothing retries by itself. **Do not force a version until you know what the fail
 
 2. **Find what the failed file left.** A cancelled deploy does not stop the job, so wait until it
    ends, 30 minutes at most. A file runs as one transaction and leaves all of its work or none.
-   - **The log shows the file's own SQL error:** it left nothing. Force the version back by one.
+   Where it left nothing, force to the number of the migration before it in `db/migrations`, which
+   is not always one lower: `up` cannot start from a number that has no file.
+   - **The log shows the file's own SQL error:** it left nothing.
    - **The run was killed, timed out or lost its connection, or the log shows no error, as on
      production:** look in the database for something the file makes or changes. If it is not
-     there, force the version back by one. If it is, force to the file's own number.
+     there, the file left nothing. If it is, force to the file's own number.
 
 3. **Put it right.**
    - **On staging**, no environment has applied the file. One pull request deletes it and adds
-     the corrected one, with the same number and a new name. Its description has a line
-     `Failed migration: <number>`, without which CI refuses the change. CI allows it only for the
-     highest migration on `develop`.
+     the corrected one, with the same number and a new name, whatever has merged above it. Its
+     description has a line `Failed migration: <number>`, without which CI refuses the change. CI
+     refuses it too once a deploy to staging has got past that number.
    - **On production**, staging holds the file, so it is never edited, and the cause is data that
      only production has. The migrations before it are applied and stay. Promote nothing more.
      Work out the data repair with a session, test it on a restored copy, get the owner's yes,

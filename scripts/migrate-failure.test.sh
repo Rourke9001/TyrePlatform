@@ -97,6 +97,16 @@ out=$(migrate whole whole up) || fail "the corrected file did not apply: $out"
 [ "$(sql -d whole -c "SELECT version, dirty FROM schema_migrations")" = "2|f" ] || fail "the corrected file did not leave version 2, clean"
 ok "after the version goes back by one, the corrected file applies"
 
+echo "SELECT 1 / 0;" >"$work/whole/000004_fourth.up.sql"
+if out=$(migrate whole whole up); then fail "a gap: the failing file applied"; fi
+echo "SELECT 1;" >"$work/whole/000004_fourth.up.sql"
+out=$(migrate whole whole force 3) || fail "a gap: the version did not go to 3: $out"
+if out=$(migrate whole whole up); then fail "up started from a number that has no file"; fi
+[[ "$out" == *"no migration found for version 3"* ]] || fail "a gap: up failed for another reason: $out"
+out=$(migrate whole whole force 2) || fail "a gap: the version did not go to 2: $out"
+out=$(migrate whole whole up) || fail "a gap: the corrected file did not apply: $out"
+ok "where numbers skip, up starts from the migration before the failed one, and not from one lower"
+
 sql -d whole -c "DROP OWNED BY planted" -c "DROP ROLE planted" >/dev/null
 fails_at_its_end split split
 for kind in relation column constraint function trigger policy comment role row; do

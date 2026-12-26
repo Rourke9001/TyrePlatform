@@ -70,11 +70,23 @@ sql 000003_c.up "select 3;"
 m2=$(save m2)
 
 runs_of() { echo "repos/o/r/actions/workflows/ci.yml/runs?branch=$1&event=push&per_page=100"; }
+jobs_of() { echo "repos/o/r/actions/runs/$1/jobs?filter=all&per_page=100"; }
+# The push runs of a branch, newest first, each <commit> or <commit>:<how its Migrate step ended>.
 ran() {
-  local branch=$1 sha out=""
+  local branch=$1 run id=0 out="" where="Deploy staging"
   shift
-  for sha in "$@"; do out+="${out:+,}{\"head_sha\":\"$sha\"}"; done
+  [ "$branch" = develop ] || where="Deploy production"
+  for run in "$@"; do
+    id=$((id + 1))
+    out+="${out:+,}{\"id\":$id,\"head_sha\":\"${run%%:*}\"}"
+    [[ "$run" == *:* ]] || run+=:success
+    gh_answer "$(jobs_of $id)" "{\"jobs\":[{\"name\":\"Go\",\"steps\":[{\"name\":\"Migrate\",\"conclusion\":\"success\"}]},
+      {\"name\":\"$where / API to Container Apps\",\"steps\":[{\"name\":\"Guard\",\"conclusion\":\"success\"},{\"name\":\"Migrate\",\"conclusion\":\"${run##*:}\"}]}]}"
+  done
   gh_answer "$(runs_of "$branch")" "{\"workflow_runs\":[$out]}"
+}
+merged_with() {
+  gh_answer "repos/o/r/commits/$1/pulls" "$(printf '%s' "$2" | jq -Rs '[{body: ., merged_at: "2026-01-01T00:00:00Z", base: {ref: "develop"}}, {body: "Failed migration: 3, 4", merged_at: null, base: {ref: "develop"}}]')"
 }
 body() { gh_answer repos/o/r/pulls/7 "$(printf '%s' "$1" | jq -Rs '{body: .}')"; }
 
@@ -92,7 +104,7 @@ pr_from() {
 pull_request() { (cd "$m" && REPO=o/r PR_NUMBER=7 bash "$script" pull-request); }
 pushed() { mg checkout -q --detach "$1" && (cd "$m" && REPO=o/r bash "$script" push develop "$2"); }
 
-ran develop "$m1" "$m2"
+ran develop "$m2:failure" "$m1"
 body "Prose."
 
 next_two() { sql 000004_d.up; sql 000005_e.up; }
@@ -121,15 +133,15 @@ done
 body $'Prose.\r\nFailed migration: 000003\r\n'
 for change in change_c delete_c replace_c; do
   pr_from "$m2" "$m2" "$change"
-  run_case "pull-request: $change passes when the body says that the highest failed" 0 "*" "000003_c.up.sql failed on staging" pull_request
+  run_case "pull-request: $change passes when the body says that it failed" 0 "*" "000003_c.up.sql failed on staging" pull_request
 done
 both() { change_b; change_c; }
 pr_from "$m2" "$m2" both
-run_case "pull-request: the line for the highest does not free another file" 1 "*" "000002_b.up.sql is already on develop" pull_request
+run_case "pull-request: the line for the failed one does not free another file" 1 "*" "000002_b.up.sql is already on develop" pull_request
 body "Failed migration: 000002, 000003"
 for change in change_b delete_b; do
   pr_from "$m2" "$m2" "$change"
-  run_case "pull-request: $change is refused when the line names it, as it is not the highest" 1 "*" "000002_b.up.sql is already on develop" pull_request
+  run_case "pull-request: $change is refused when the line names it, as staging has run it" 1 "*" "000002_b.up.sql is already on develop" pull_request
 done
 pr_from "$m2" "$m2" change_c
 for line in "Failed migration: 000002" "Failed migration: the third" "Failed migration:" "Not a Failed migration: 000003" "Two-release change: 000003"; do
@@ -137,12 +149,48 @@ for line in "Failed migration: 000002" "Failed migration: the third" "Failed mig
   run_case "pull-request: the line '$line' does not free 000003" 1 "*" "000003_c.up.sql is already on develop" pull_request
 done
 body "$(tr -d '\r' <"$here/../.github/pull_request_template.md")"
-run_case "pull-request: the template's own words do not free the highest" 1 "*" "000003_c.up.sql is already on develop" pull_request
+run_case "pull-request: the template's own words do not free the failed one" 1 "*" "000003_c.up.sql is already on develop" pull_request
 gh_drop repos/o/r/pulls/7
 run_case "pull-request: a body that cannot be read is red" 1 "*" "cannot read the body" pull_request
 body "Prose."; gh_drop "$(runs_of develop)"
 run_case "pull-request: push runs that cannot be read are red" 1 "*" "cannot read the push runs" pull_request
-ran develop "$m1" "$m2"
+body "Failed migration: 000003"
+ran develop "$m2" "$m1"
+run_case "pull-request: the line does not free the highest once staging has run it" 1 "*" "staging has run it" pull_request
+ran develop "$m2:failure" "$m1:cancelled"
+run_case "pull-request: the line frees nothing when no deploy is known to have migrated" 1 "*" "000003_c.up.sql is already on develop" pull_request
+ran develop "$m2:failure" "$m1"
+gh_drop "$(jobs_of 2)"
+run_case "pull-request: a deploy that cannot be read is red" 1 "*" "cannot read the jobs" pull_request
+
+mg checkout -q --detach "$m2"
+sql 000004_d.up "select 4;"
+above=$(save above)
+ran develop "$above:failure" "$m2:failure" "$m1"
+move_c() { drop 000003_c.up; sql 000005_fixed.up "select 33;"; }
+for change in change_c delete_c replace_c move_c; do
+  body "Failed migration: 000003"
+  pr_from "$above" "$above" "$change"
+  repaired=$(mg rev-parse HEAD)
+  run_case "pull-request: $change passes when another migration merged above the failed one" 0 "*" "000003_c.up.sql failed on staging" pull_request
+  merged_with "$repaired" "Failed migration: 000003"
+  run_case "push: $change passes above it too" 0 "*" "" pushed "$repaired" "$above"
+  mg checkout -q --detach "$repaired"
+  after=$(save after)
+  run_case "push: the push after $change passes, while no deploy has worked" 0 "*" "" pushed "$after" "$repaired"
+  ran develop "$repaired" "$above:failure" "$m2:failure" "$m1"
+  run_case "push: the push after $change passes, once staging has run it" 0 "*" "" pushed "$after" "$repaired"
+  ran develop "$above:failure" "$m2:failure" "$m1"
+  merged_with "$repaired" "Prose."
+  run_case "push: $change is refused when its pull request had no line" 1 "*" "000003_c.up.sql changed after it merged" pushed "$repaired" "$above"
+done
+gh_drop "repos/o/r/commits/$repaired/pulls"
+run_case "push: a pull request that cannot be read is red" 1 "*" "cannot read the pull request of" pushed "$repaired" "$above"
+body "Failed migration: 000003"
+pr_from "$above" "$above" below
+run_case "pull-request: the line frees no number while the failed file stays" 1 "*" "000003_x.up.sql is numbered at or below 4," pull_request
+ran develop "$m2:failure" "$m1"
+body "Prose."
 
 mg checkout -q --detach "$m2"
 sql 000004_d.up "select 4;"
@@ -161,13 +209,14 @@ mg checkout -q --detach "$empty"; set_develop "$empty"
 run_case "pull-request: a base with no migration is red" 1 "*" "holds no up migration" pull_request
 
 run_case "push: the next number passes" 0 "*" "" pushed "$m2" "$m1"
+ran develop "$m2" "$m1"
 mg checkout -q --detach "$m2"
 sql 000003_late.up "select 9;"
 late=$(save late)
 run_case "push: a number below the last push's head is refused, with the file and the head" 1 "*" "000003_late.up.sql merged after 3," pushed "$late" "$m2"
 sql later.notes
 after=$(save after)
-ran develop "$m1" "$m2" "$late" "$after"
+ran develop "$after:skipped" "$late:skipped" "$m2" "$m1"
 run_case "push: it is still refused on the next push, when its own run was cancelled" 1 "*" "000003_late.up.sql merged after 3," pushed "$after" "$late"
 move_late() { rename 000003_late.up 000004_late.up; }
 pr_from "$after" "$after" move_late
@@ -178,10 +227,38 @@ change_late() { sql 000003_late.up "select 99;"; }
 pr_from "$after" "$after" change_late
 run_case "pull-request: a file that merged too low may not change where it is" 1 "*" "000003_late.up.sql is already on develop" pull_request
 
+restore_c() { drop 000003_other.up 2>/dev/null; sql 000003_c.up "select 3;"; }
+rename_c() { rename 000003_c.up 000003_other.up; }
+body "Prose."
+for change in change_c rename_c delete_c; do
+  ran develop "$m2" "$m1"
+  pr_from "$m2" "$m2" "$change"
+  stale=$(mg rev-parse HEAD)
+  run_case "push: $change, merged on a check from before the migration did, is refused" 1 "*" "000003_c.up.sql changed after it merged, and the database of develop has run it" pushed "$stale" "$m2"
+  mg checkout -q --detach "$stale"
+  sql 000004_d.up "select 4;"
+  after=$(save after)
+  ran develop "$after:skipped" "$stale:skipped" "$m2" "$m1"
+  run_case "push: $change is still refused on the next push" 1 "*" "000003_c.up.sql changed after it merged" pushed "$after" "$stale"
+  merged_with "$stale" "Failed migration: 000003"
+  run_case "push: the line does not excuse $change once staging has run the file" 1 "*" "000003_c.up.sql changed after it merged" pushed "$stale" "$m2"
+  pr_from "$after" "$after" restore_c
+  restored=$(mg rev-parse HEAD)
+  run_case "pull-request: a pull request may put back what $change did" 0 "*" "" pull_request
+  run_case "push: once $change is put back, the push passes" 0 "*" "" pushed "$restored" "$after"
+done
+mg branch -qf main "$m2"
+ran main "$m2" "$m1"
+pr_from "$m2" "$m2" change_c
+run_case "push: production's own deploys count on main" 1 "*" "the database of main has run it" \
+  env -C "$m" REPO=o/r bash "$script" push main "$m2"
+run_case "push: a branch that nothing deploys is red" 1 "*" "no deploy follows" env -C "$m" REPO=o/r bash "$script" push other "$m2"
+
 body "Failed migration: 000003"
-ran develop "$m1" "$m2"
+ran develop "$m2:failure" "$m1"
 pr_from "$m2" "$m2" replace_c
 replaced=$(mg rev-parse HEAD)
+merged_with "$replaced" "Failed migration: 000003"
 run_case "push: a failed migration replaced under its own number passes" 0 "*" "" pushed "$replaced" "$m2"
 zeros=0000000000000000000000000000000000000000
 run_case "push: a commit before the push that is not here is red" 1 "*" "is not in this checkout's history" pushed "$m2" "$zeros"
@@ -205,6 +282,9 @@ expect_ci "the statement lint runs" "$(holds "$job" '          node scripts/chec
 expect_ci "the job has no condition of its own and cannot pass on a failure" "$(! grep -qE '^    if:|continue-on-error' <<<"$job"; echo $?)"
 expect_ci "each event has its one condition" "$([ "$(grep -cxF "        if: github.event_name == 'push'" <<<"$job")" -eq 1 ] \
   && [ "$(grep -cxF "        if: github.event_name == 'pull_request'" <<<"$job")" -eq 2 ] && [ "$(grep -c '^        if:' <<<"$job")" -eq 3 ]; echo $?)"
+deploy_yml=$(tr -d '\r' <"$here/../.github/workflows/deploy.yml")
+expect_ci "the deploys have the names that the push check looks for" "$([ "$(holds "$(ci_job deploy-staging)" '    name: Deploy staging')$(holds "$(ci_job deploy-prod)" '    name: Deploy production')$(
+  holds "$deploy_yml" '    name: API to Container Apps')$(holds "$deploy_yml" '      - name: Migrate')" = 0000 ]; echo $?)"
 for deploy in deploy-staging deploy-prod; do
   expect_ci "$deploy waits for it" "$(ci_job "$deploy" | grep -qE '^    needs: \[.*\bmigration-changes\b'; echo $?)"
 done
