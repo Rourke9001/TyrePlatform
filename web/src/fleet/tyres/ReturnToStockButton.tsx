@@ -10,7 +10,7 @@ import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
 const RETURN_WORDING = {
-  speakable: ["TY012", "TY014"],
+  speakable: ["TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to return a tyre to stock.",
   fallback:
     "The tyre could not be returned to stock. Try again, or call support if it keeps happening.",

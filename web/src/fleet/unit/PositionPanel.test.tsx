@@ -944,19 +944,17 @@ describe("a fit or a removal recorded for an earlier day", () => {
     });
   });
 
-  it("opens the reason field after the database asks why", async () => {
+  it.each([
+    ["TY014", "a movement recorded for an earlier day records why"],
+    ["TY040", "say why"],
+  ])("opens the reason field after the database asks why with %s", async (code, message) => {
     let call = 0;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
       const url = requestedUrl(input);
       if (url.endsWith("/remove")) {
         call += 1;
         return Promise.resolve(
-          call === 1
-            ? respond(422, {
-                code: "TY014",
-                message: "a movement recorded for an earlier day records why",
-              })
-            : new Response(null, { status: 204 }),
+          call === 1 ? respond(422, { code, message }) : new Response(null, { status: 204 }),
         );
       }
       throw new Error(`unstubbed ${url}`);
@@ -983,6 +981,23 @@ describe("a fit or a removal recorded for an earlier day", () => {
       occurredOn: "2026-11-25",
       backdateReason: "office was shut",
     });
+  });
+
+  it("says that a fitment is already closed", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      respond(422, { code: "TY041", message: "this fitment is already closed" }),
+    );
+    const user = userEvent.setup();
+    renderPanel(
+      unitPosition({ id: "p2", code: "POS2", fitment: openFitment({ fitmentId: "f4" }) }),
+      { hasOdometer: false, removalReasons: ["Worn out"] },
+    );
+
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Reason" }), "Worn out");
+    await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "4.5");
+    await user.click(screen.getByRole("button", { name: "Remove tyre" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("this fitment is already closed");
   });
 
   it("reads today in the tenant's zone, not the browser's", async () => {

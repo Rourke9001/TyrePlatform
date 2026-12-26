@@ -597,8 +597,9 @@ func TestConflictCodesNameLiveSchemaObjects(t *testing.T) {
 }
 
 type registryEntry struct {
-	Source     string `json:"source"`
-	HTTPStatus *int   `json:"httpStatus"`
+	Source     string   `json:"source"`
+	HTTPStatus *int     `json:"httpStatus"`
+	RaisedBy   []string `json:"raisedBy"`
 }
 
 func loadRefusalRegistry(t *testing.T) map[string]registryEntry {
@@ -784,17 +785,14 @@ func TestEveryTYCodeRaisedInSchemaIsRegistered(t *testing.T) {
 	req.NotEmpty(t, raised, "the sweep found no TY code at all; the query itself is probably broken")
 
 	registry := loadRefusalRegistry(t)
-	registryTY := map[string]bool{}
-	for code := range registry {
-		if tyCodeShape.MatchString(code) {
-			registryTY[code] = true
-		}
-	}
-
 	for code := range raised {
-		req.True(t, registryTY[code], "the live schema raises %q, which refusal_codes.json does not name", code)
+		req.Contains(t, registry, code, "the live schema raises %q, which refusal_codes.json does not name", code)
 	}
-	for code := range registryTY {
-		req.True(t, raised[code], "refusal_codes.json names %q as a TY code, but no live app-schema function raises it any more", code)
+	for code, entry := range registry {
+		if tyCodeShape.MatchString(code) {
+			req.NotNil(t, entry.RaisedBy, "refusal_codes.json does not say what raises %q", code)
+			req.Equal(t, len(entry.RaisedBy) > 0, raised[code],
+				"refusal_codes.json says %q is raised by %v, and the live app schema disagrees", code, entry.RaisedBy)
+		}
 	}
 }

@@ -22,7 +22,7 @@ import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from
 import { MOUNT_ORIENTATIONS, ORIENTATION_UNKNOWN } from "./vocabulary";
 
 const FIT_WORDING = {
-  speakable: ["TY009", "TY012", "TY014", "position_occupied", "tyre_already_fitted"],
+  speakable: ["TY009", "TY012", "TY014", "TY040", "position_occupied", "tyre_already_fitted"],
   forbidden: "You do not have permission to fit a tyre.",
   fallback: "The tyre could not be fitted. Try again, or call support if it keeps happening.",
 };

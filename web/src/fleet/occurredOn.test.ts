@@ -50,6 +50,12 @@ describe("askWhy", () => {
     expect(askWhy("", today, late)).toBe(false);
   });
 
+  it("asks after the code of its own, with any message", () => {
+    const coded = new ApiError(422, "say why", "TY040");
+    expect(askWhy("2026-11-25", today, coded)).toBe(true);
+    expect(askWhy("", today, coded)).toBe(false);
+  });
+
   it("does not ask after any other TY014", () => {
     const tread = new ApiError(
       422,

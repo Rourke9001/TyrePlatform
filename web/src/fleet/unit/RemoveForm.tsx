@@ -19,7 +19,7 @@ import { formatCount } from "../../format/numbers";
 import { removalReasonLabel } from "../../domain/vocabulary";
 
 const REMOVE_WORDING = {
-  speakable: ["TY009", "TY012", "TY014"],
+  speakable: ["TY009", "TY012", "TY014", "TY040", "TY041"],
   forbidden: "You do not have permission to remove a tyre.",
   fallback: "The tyre could not be removed. Try again, or call support if it keeps happening.",
 };

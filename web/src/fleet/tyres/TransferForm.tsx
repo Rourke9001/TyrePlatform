@@ -15,7 +15,7 @@ import { depotsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
 const TRANSFER_WORDING = {
-  speakable: ["TY012", "TY014"],
+  speakable: ["TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to transfer a tyre.",
   fallback: "The tyre could not be transferred. Try again, or call support if it keeps happening.",
 };

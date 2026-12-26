@@ -24,7 +24,6 @@ export function askWhy(day: string, today: string, error: unknown): boolean {
     isEarlierDay(day, today) ||
     (day !== "" &&
       error instanceof ApiError &&
-      error.code === "TY014" &&
-      error.message === LATE_WITHOUT_WHY)
+      (error.code === "TY040" || (error.code === "TY014" && error.message === LATE_WITHOUT_WHY)))
   );
 }

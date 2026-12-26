@@ -27,7 +27,7 @@ import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 
 const ROTATE_WORDING = {
-  speakable: ["TY009", "TY012", "TY014"],
+  speakable: ["TY009", "TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to rotate tyres.",
   fallback: "The rotation could not be applied. Try again, or call support if it keeps happening.",
 };
