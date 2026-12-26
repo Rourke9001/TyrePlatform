@@ -337,7 +337,7 @@ describe("the second failure in a row (TYRE-340)", () => {
     const user = userEvent.setup();
     const { api, fail } = holdReads();
     const client = clientWithoutPositions();
-    renderAt("/capture/v1", capturePage(), { client });
+    const { onCaughtError } = renderAt("/capture/v1", capturePage(), { client });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
 
@@ -347,6 +347,7 @@ describe("the second failure in a row (TYRE-340)", () => {
     fail();
 
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(onCaughtError).toHaveBeenCalledTimes(3);
     expect(client.getQueryData(atNow)).toBe(contextWithoutPositions);
     expect(await errorScreen()).toHaveTextContent("This page still cannot be shown.");
   });
@@ -354,13 +355,16 @@ describe("the second failure in a row (TYRE-340)", () => {
   it("does not hold the retry on a fetch that pauses offline", async () => {
     const user = userEvent.setup();
     const api = serveReads({ [vehicle]: captureContext() });
-    renderAt("/capture/v1", capturePage(), { client: clientWithoutPositions() });
+    const { onCaughtError } = renderAt("/capture/v1", capturePage(), {
+      client: clientWithoutPositions(),
+    });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
     onlineManager.setOnline(false);
     try {
       await tryAgain(user);
       expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(onCaughtError).toHaveBeenCalledTimes(3);
       expect(readsOf(api)).toEqual([]);
     } finally {
       onlineManager.setOnline(true);

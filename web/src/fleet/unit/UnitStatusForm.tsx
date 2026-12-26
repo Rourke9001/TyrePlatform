@@ -18,35 +18,37 @@ const STATUS_WORDING: RefusalWording = {
   fallback: "The status could not be changed. Try again, or call support if it keeps happening.",
 };
 
-export function UnitStatusForm({ unit }: { unit: Unit }) {
+export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number }) {
   const tenantKey = getDevTenantId() ?? "default";
   const [chosen, setChosen] = useState<VehicleStatus | null>(null);
   const [reason, setReason] = useState("");
-  const [readStatus, setReadStatus] = useState(unit.status);
-  const [current, setCurrent] = useState(unit.status);
-  if (unit.status !== readStatus) {
-    setReadStatus(unit.status);
-    setCurrent(unit.status);
+  const [savedSinceRead, setSavedSinceRead] = useState<VehicleStatus | null>(null);
+  const [lastReadAt, setLastReadAt] = useState(readAt);
+  if (readAt !== lastReadAt) {
+    setLastReadAt(readAt);
+    setSavedSinceRead(null);
     if (chosen === unit.status) setChosen(null);
   }
+  const current = savedSinceRead ?? unit.status;
   const status = chosen ?? current;
 
-  const change = useFormMutation({
-    mutate: (sent: StatusChange) => setUnitStatus(unit.id, sent).then(() => sent),
+  const save = useFormMutation({
+    mutate: ({ change, typedReason }: { change: StatusChange; typedReason: string }) =>
+      setUnitStatus(unit.id, change).then(() => ({ status: change.status, typedReason })),
     invalidate: [unitKey(unit.id), vehiclesKey(tenantKey)],
     onSuccess: (sent) => {
-      setCurrent(sent.status);
+      setSavedSinceRead(sent.status);
       setChosen((choice) => (choice === sent.status ? null : choice));
-      setReason((typed) => (typed === sent.reason ? "" : typed));
+      setReason((typed) => (typed === sent.typedReason ? "" : typed));
     },
   });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (chosen === null) return;
-    change.submit({
-      status: chosen,
-      reason: chosen === "DISPOSED" ? reason : undefined,
+    save.submit({
+      change: { status: chosen, reason: chosen === "DISPOSED" ? reason : undefined },
+      typedReason: reason,
     });
   }
 
@@ -75,13 +77,13 @@ export function UnitStatusForm({ unit }: { unit: Unit }) {
           </Field>
         )}
 
-        <Button variant="primary" type="submit" disabled={change.isPending || status === current}>
-          {change.isPending ? "Setting…" : "Set status"}
+        <Button variant="primary" type="submit" disabled={save.isPending || status === current}>
+          {save.isPending ? "Setting…" : "Set status"}
         </Button>
       </form>
 
-      {change.isSuccess && <p role="status">The status was changed.</p>}
-      {change.error !== null && <p role="alert">{refusalMessage(change.error, STATUS_WORDING)}</p>}
+      {save.isSuccess && <p role="status">The status was changed.</p>}
+      {save.error !== null && <p role="alert">{refusalMessage(save.error, STATUS_WORDING)}</p>}
     </Card>
   );
 }

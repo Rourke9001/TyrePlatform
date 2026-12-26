@@ -23,6 +23,7 @@ import {
   openFitment,
   requestedUrl,
   respond,
+  respondNoContent,
   signedInAs,
   testQueryClient,
   unit,
@@ -411,6 +412,67 @@ describe("the unit screen", () => {
     act(() => {
       focusManager.setFocused(undefined);
     });
+  });
+
+  it("keeps the condition on the plan when it cannot be read again, and says it may be old", async () => {
+    let failing = false;
+    const row = exceptionRow({
+      subjectId: "t1",
+      vehicleId: "u9",
+      positionCode: "POS2",
+      severity: "CRITICAL",
+      inspectionId: "i1",
+    });
+    stubFetch([], {
+      ...readAtPos2([row]),
+      exceptions: () =>
+        Promise.resolve(failing ? respond(500, {}) : respond(200, exceptionsBody([row]))),
+    });
+    renderScreen(["ViewFleet"]);
+    await screen.findByRole("button", { name: "Position POS2: TY100, Critical" });
+
+    failing = true;
+    act(() => {
+      focusManager.setFocused(false);
+    });
+    act(() => {
+      focusManager.setFocused(true);
+    });
+
+    expect(
+      await screen.findByText("Could not refresh the condition. It may be out of date."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Position POS2: TY100, Critical" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry the condition" })).toBeInTheDocument();
+    expect(screen.queryByText("Condition could not be loaded.")).toBeNull();
+    act(() => {
+      focusManager.setFocused(undefined);
+    });
+  });
+
+  it("offers a status again when the unit is read back without it", async () => {
+    const user = userEvent.setup();
+    const { client } = renderScreen();
+    const status = () => screen.getByRole("combobox", { name: "Status" });
+    const button = () => screen.getByRole("button", { name: "Set status" });
+    await screen.findByRole("heading", { name: "HORSE-1" });
+    const reads = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (requestedUrl(input) === "/api/vehicles/u9/status")
+        return Promise.resolve(respondNoContent());
+      return reads?.(input, init) ?? Promise.reject(new Error("no reads"));
+    });
+
+    await user.selectOptions(status(), "PARKED");
+    await user.click(button());
+    await screen.findByText("The status was changed.");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    expect(status()).toHaveValue("ACTIVE");
+    await user.selectOptions(status(), "PARKED");
+    expect(button()).toBeEnabled();
   });
 
   describe("the Inspections card", () => {

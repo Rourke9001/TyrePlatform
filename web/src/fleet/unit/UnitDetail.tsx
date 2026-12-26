@@ -65,8 +65,8 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   }
 
   const selected = unit.data.positions.find((p) => p.id === selectedPositionId) ?? null;
-  const states = condition.isSuccess ? positionStates(unit.data, condition.data) : undefined;
-  const unitRules = condition.isSuccess ? unitLevelExceptions(condition.data) : [];
+  const states = condition.data && positionStates(unit.data, condition.data);
+  const unitRules = condition.data ? unitLevelExceptions(condition.data) : [];
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.data.id),
   );
@@ -109,7 +109,11 @@ export function UnitDetail({ unitId }: { unitId: string }) {
           )}
           {condition.isError && (
             <p className="unit-plan-condition">
-              <span>Condition could not be loaded.</span>{" "}
+              <span>
+                {condition.data
+                  ? "Could not refresh the condition. It may be out of date."
+                  : "Condition could not be loaded."}
+              </span>{" "}
               <Button
                 variant="secondary"
                 aria-label="Retry the condition"
@@ -145,7 +149,9 @@ export function UnitDetail({ unitId }: { unitId: string }) {
 
       {canManage && <RotateForm unit={unit.data} />}
       {canManage && <UnitEditForm unit={unit.data} />}
-      {canManage && <UnitStatusForm key={unit.data.id} unit={unit.data} />}
+      {canManage && (
+        <UnitStatusForm key={unit.data.id} unit={unit.data} readAt={unit.dataUpdatedAt} />
+      )}
 
       {canAssign && <ScheduleInspectionForm unit={unit.data} />}
       <UnitTaskList unitId={unitId} />

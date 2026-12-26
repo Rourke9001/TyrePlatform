@@ -19,11 +19,13 @@ import {
 
 const TY016_MESSAGE = "Unit HORSE-1 still carries 6 fitted tyres and cannot be disposed of.";
 
+let readsLanded = 0;
+
 function tree(u: Unit, client = testQueryClient()) {
   return (
     <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
       <QueryClientProvider client={client}>
-        <UnitStatusForm unit={u} />
+        <UnitStatusForm unit={u} readAt={++readsLanded} />
       </QueryClientProvider>
     </ActorContext.Provider>
   );
@@ -185,6 +187,23 @@ describe("setting a unit's status", () => {
       await waitFor(() => expect(vi.mocked(fetch).mock.calls).toHaveLength(2));
       expect(sentBody(1)).toEqual({ status: "ACTIVE" });
     });
+  });
+
+  it("clears the reason of a disposal that was given up, once another status is saved", async () => {
+    vi.mocked(fetch).mockResolvedValue(respondNoContent());
+    const user = userEvent.setup();
+    renderForm({ status: "ACTIVE" });
+    const picker = screen.getByRole("combobox", { name: "Status" });
+
+    await user.selectOptions(picker, "DISPOSED");
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), "Sold at auction");
+    await user.selectOptions(picker, "PARKED");
+    await user.click(screen.getByRole("button", { name: "Set status" }));
+    await screen.findByText("The status was changed.");
+    expect(sentBody(0)).toEqual({ status: "PARKED" });
+    await user.selectOptions(picker, "DISPOSED");
+
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
   });
 
   it("keeps a choice and a reason entered while the save before them runs", async () => {
