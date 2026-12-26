@@ -39,7 +39,13 @@ BEGIN
   IF read_in = 0 THEN RAISE EXCEPTION 'FAIL: the sweep found no table or view to read'; END IF;
   SELECT count(*) INTO n FROM app.tenant;
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL: % tenants visible with no tenant context', n; END IF;
-  RAISE NOTICE 'PASS  unset tenant context sees nothing in % tables and views', read_in;
+  FOREACH rel IN ARRAY ARRAY['estate_valuation(current_date)', 'inflation_compliance(current_date - 30, current_date)',
+                             'removal_forecast_within(current_date, 365)', 'tyre_valuation_asof(current_date)',
+                             'unit_inspection_status(current_date)'] LOOP
+    EXECUTE format('SELECT count(*) FROM app.%s', rel) INTO n;
+    IF n <> 0 THEN RAISE EXCEPTION 'FAIL: app.% gives % rows with no tenant context', rel, n; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  unset tenant context sees nothing in % tables and views, or in a report', read_in;
 END $$;
 
 \echo '== 2. Cross-tenant isolation (FR-TEN-003, NFR-SEC-004)'

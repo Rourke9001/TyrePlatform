@@ -59,6 +59,7 @@ AS $function$
                        (4,'over'),(5,'dangerously_over')) AS bands(ordinal, key)
     CROSS JOIN totals t
     LEFT JOIN banded bd ON bd.ordinal = bands.ordinal
+   WHERE b.tid IS NOT NULL
    GROUP BY b.tid, bands.ordinal, bands.key,
             t.total_readings, t.total_tyres, t.unclassified
 $function$;
