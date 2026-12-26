@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsOrgAdmin, actAsUser } from "./admin";
+import { actAsOrgAdmin, openPageAs } from "./admin";
 import { apiPost, uniqueRunSuffix } from "./sandbox";
 
 const RUN = uniqueRunSuffix();
@@ -51,10 +51,8 @@ test("an org admin can build a tenant from nothing", async ({ page, browser }) =
     id: string;
   };
 
-  const driverContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
-  const driverPage = await driverContext.newPage();
-  await actAsUser(driverPage, userId);
+  const driverPage = await openPageAs(browser, userId);
   await driverPage.goto(`/capture/${vehicleId}?taskId=${task.id}`);
   await expect(driverPage.getByRole("heading", { name: FLEET })).toBeVisible();
-  await driverContext.close();
+  await driverPage.close();
 });

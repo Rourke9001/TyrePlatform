@@ -12,7 +12,7 @@ async function expectGloveHigh(page: Page, name: string) {
   expect(box.height, `"${name}" height`).toBeGreaterThanOrEqual(GLOVE_PX);
 }
 
-function offerInstall(page: Page): Promise<boolean> {
+function dispatchInstallPromptAndReportCancelled(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const event = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), {
       prompt: () => Promise.resolve(),
@@ -69,7 +69,7 @@ test.describe("on Android", () => {
     page,
   }) => {
     await openMyInspections(page);
-    expect(await offerInstall(page)).toBe(true);
+    expect(await dispatchInstallPromptAndReportCancelled(page)).toBe(true);
 
     const region = page.getByRole("status", { name: BUTTON });
     await expect(region).toBeVisible();
@@ -88,11 +88,14 @@ test.describe("on Android", () => {
       page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
     ).toBeVisible();
     await expect(page.getByText("Loading…")).toHaveCount(0);
-    expect(await offerInstall(page)).toBe(true);
+    expect(await dispatchInstallPromptAndReportCancelled(page)).toBe(true);
     expect(await page.evaluate((k) => window.localStorage.getItem(k), KEY)).toBe("dismissed");
     await expect(page.getByRole("status", { name: BUTTON })).toHaveCount(0);
+  });
 
+  test("keeps Chrome's own dialog off the capture page", async ({ page }) => {
+    await actAsUser(page, SANDBOX_DRIVER);
     await page.goto("/capture/00000000-0000-4000-8000-000000000000");
-    expect(await offerInstall(page)).toBe(true);
+    expect(await dispatchInstallPromptAndReportCancelled(page)).toBe(true);
   });
 });

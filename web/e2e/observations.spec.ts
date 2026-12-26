@@ -4,6 +4,7 @@ import { actAsUser } from "./admin";
 import {
   apiGet,
   apiPost,
+  cellUnder,
   configFor,
   createUnit,
   nominateSandboxDriver,
@@ -85,7 +86,9 @@ test("a controller applies the difference a driver reported", async ({ page }) =
   const untilHeader = page.getByRole("columnheader", { name: "Until", exact: true });
   const openTable = page.getByRole("table").filter({ hasNot: untilHeader });
   const openRow = openTable.getByRole("row").filter({ hasText: HORSE_FLEET });
-  await expect(openRow.getByRole("cell").first()).toHaveText(`${HORSE_FLEET} › ${KEPT_FLEET}`);
+  await expect(await cellUnder(openTable, openRow, "Rig")).toHaveText(
+    `${HORSE_FLEET} › ${KEPT_FLEET}`,
+  );
 
   const freed = await page.request.post("/api/combinations", {
     headers: ACTOR,

@@ -9,7 +9,7 @@ import {
   submit,
   GLOVE_PX,
 } from "./captureSteps";
-import { lapseSession, storedUser, stubIdentityProvider, type IdpStub } from "./idp";
+import { FIRST_DRIVER, lapseSession, storedUser, stubIdentityProvider, type IdpStub } from "./idp";
 import {
   apiGet,
   configFor,
@@ -22,6 +22,7 @@ import {
 test.describe.configure({ mode: "default" });
 
 const RUN = uniqueRunSuffix();
+const OTHER_DRIVER = "e2e-oid-b";
 const SIGNED_IN_AS = "Sandbox Driver · Driver";
 let stub: IdpStub;
 
@@ -53,12 +54,13 @@ async function signIn(page: Page) {
 }
 
 const WALK_TIMEOUT_MS = 120_000;
+const LONGEST_BACKOFF_MS = 30 * 60_000;
 
 function outboxBand(page: Page) {
   return page.getByRole("status").filter({ hasText: "Sign in to send 1 inspection" }).locator("..");
 }
 
-async function holdOneSubmit(page: Page, unit: DriverUnit) {
+async function submitAndHoldOn401(page: Page, unit: DriverUnit) {
   await startInspection(page, { vehicleId: unit.id, taskId: unit.taskId });
   await captureAll(page);
   const before = await storedUser(page);
@@ -70,7 +72,7 @@ async function holdOneSubmit(page: Page, unit: DriverUnit) {
   await expect.poll(() => storedUser(page)).not.toBe(before);
 }
 
-async function backOffHeld(page: Page): Promise<number> {
+async function postponeHeldEntries(page: Page): Promise<number> {
   return page.evaluate(async (ms) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open("tyre-capture");
@@ -96,7 +98,7 @@ async function backOffHeld(page: Page): Promise<number> {
     } finally {
       db.close();
     }
-  }, 30 * 60_000);
+  }, LONGEST_BACKOFF_MS);
 }
 
 test("signed out, the app shows the sign-in screen and asks for a code with PKCE", async ({
@@ -121,7 +123,7 @@ test("the callback completes and /api/me carries the bearer", async ({ page }) =
   await page.goto("/");
   await signIn(page);
   expect(new URL(page.url()).searchParams.has("code")).toBe(false);
-  expect(stub.apiBearers).toContain("/api/me Bearer e2e-at-e2e-oid-a");
+  expect(stub.bearerCalls).toContainEqual({ method: "GET", path: "/api/me", oid: FIRST_DRIVER });
 });
 
 test("a sign-in started from a capture returns there with the draft restored", async ({ page }) => {
@@ -156,9 +158,9 @@ test("a submit refused with 401 is held, asks for a sign-in, and sends after it"
   const unit = await unitForDriver(page, "H");
   await page.goto("/");
   await signIn(page);
-  await holdOneSubmit(page, unit);
+  await submitAndHoldOn401(page, unit);
   await expect(page.getByText("Sign in to send 1 inspection")).toBeVisible();
-  expect(await backOffHeld(page)).toBe(1);
+  expect(await postponeHeldEntries(page)).toBe(1);
 
   stub.refuseSubmits = false;
   await lapseSession(page);
@@ -177,11 +179,11 @@ test("a sign-in by another driver while an entry is held is undone, and the entr
   const unit = await unitForDriver(page, "U");
   await page.goto("/");
   await signIn(page);
-  await holdOneSubmit(page, unit);
+  await submitAndHoldOn401(page, unit);
 
   await lapseSession(page);
   stub.refuseSubmits = false;
-  stub.subject = "e2e-oid-b";
+  stub.nextTokenOid = OTHER_DRIVER;
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByText(/1 inspection waiting to send/)).toBeVisible();
@@ -193,8 +195,10 @@ test("a sign-in by another driver while an entry is held is undone, and the entr
     page.getByRole("alert").filter({ hasText: /captured by another driver/ }),
   ).toBeVisible();
   await expect(page.getByText(/1 inspection waiting to send/)).toBeVisible();
-  expect(stub.apiBearers.filter((b) => b.includes("e2e-oid-b"))).toEqual([]);
-  expect(stub.submitBearers.filter((b) => b.includes("e2e-oid-b"))).toEqual([]);
+  expect(
+    stub.bearerCalls.filter((call) => call.oid === OTHER_DRIVER),
+    "the other driver's token reached the API, by a submit or any other call",
+  ).toEqual([]);
 });
 
 test("sign-out is refused while an entry is held, and goes ahead once the outbox is empty", async ({
@@ -204,7 +208,7 @@ test("sign-out is refused while an entry is held, and goes ahead once the outbox
   const unit = await unitForDriver(page, "S");
   await page.goto("/");
   await signIn(page);
-  await holdOneSubmit(page, unit);
+  await submitAndHoldOn401(page, unit);
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("status").filter({ hasText: /still on this phone/ })).toBeVisible();
@@ -269,7 +273,7 @@ test("the sign-in controls are at least 56px tall at a 390px viewport", async ({
   expect((await signInButton.boundingBox())?.height).toBeGreaterThanOrEqual(GLOVE_PX);
 
   await signIn(page);
-  await holdOneSubmit(page, unit);
+  await submitAndHoldOn401(page, unit);
   await expect(page.getByText("Sign in to send 1 inspection")).toBeVisible();
   const outboxSignIn = outboxBand(page).getByRole("button", { name: "Sign in" });
   await expect(outboxSignIn).toBeVisible();
@@ -284,7 +288,7 @@ test("the outbox band does not overflow a 360px viewport with the sign-in failur
   const unit = await unitForDriver(page, "N");
   await page.goto("/");
   await signIn(page);
-  await holdOneSubmit(page, unit);
+  await submitAndHoldOn401(page, unit);
 
   await page.route("https://idp.test/.well-known/openid-configuration", (route) => route.abort());
   await page.reload();

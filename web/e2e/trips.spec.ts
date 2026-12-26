@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser, openPageAs } from "./admin";
 import {
   apiGet,
   apiPost,
@@ -59,9 +59,7 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
   await expect(panel.getByText(`Driver: ${DRIVER_NAME}`)).toBeVisible();
   await expect(panel.getByText(`Towing ${TRAILER_FLEET}`)).toBeVisible();
 
-  const driverContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
-  const driverPage = await driverContext.newPage();
-  await actAsUser(driverPage, driver.id);
+  const driverPage = await openPageAs(browser, driver.id);
   await driverPage.goto("/my");
   const yourTrip = driverPage.getByRole("region", { name: "Your trip" });
   await expect(yourTrip.getByRole("listitem")).toHaveText([HORSE_FLEET, TRAILER_FLEET]);
@@ -85,5 +83,5 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
   await driverPage.reload();
   await expect(driverPage.getByText("You are not on a trip.")).toBeVisible();
   expect(await apiGet(driverPage, "/api/my/vehicles", driverHeaders)).toEqual([]);
-  await driverContext.close();
+  await driverPage.close();
 });

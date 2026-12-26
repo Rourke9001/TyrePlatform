@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { actAsUser } from "./admin";
+import { actAsUser, openPageAs } from "./admin";
 import { openMyInspections } from "./captureSteps";
 import {
   apiGet,
@@ -38,7 +38,10 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   await page.goto(`/fleet/units/${horseId}`);
   const schedule = page.getByRole("region", { name: "Schedule an inspection" });
   await schedule.getByLabel("Driver", { exact: true }).selectOption(SANDBOX_DRIVER);
-  await expect(schedule.getByLabel("Due", { exact: true })).toHaveValue("");
+  await expect(
+    schedule.getByLabel("Due", { exact: true }),
+    "a blank date leaves the server to take the tenant's day",
+  ).toHaveValue("");
   const [scheduled] = await Promise.all([
     postedResponse(page, /^\/api\/vehicles\/[^/]+\/inspection-tasks$/),
     schedule.getByRole("button", { name: "Schedule inspection", exact: true }).click(),
@@ -56,9 +59,7 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   const taskRow = taskTable.getByRole("row").filter({ hasText: "Sandbox Driver" });
   await expect(taskRow).toContainText("Open");
 
-  const driverContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
-  const driverPage = await driverContext.newPage();
-  await actAsUser(driverPage, SANDBOX_DRIVER);
+  const driverPage = await openPageAs(browser, SANDBOX_DRIVER);
   await driverPage.goto("/my");
   const link = driverPage.getByRole("link", { name: new RegExp(`^${HORSE_FLEET}, due `) });
   await expect(link).toBeVisible();
@@ -92,7 +93,7 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   await expect(
     driverPage.getByRole("link", { name: new RegExp(`^${HORSE_FLEET}, due `) }),
   ).toHaveCount(0);
-  await driverContext.close();
+  await driverPage.close();
 
   await page.reload();
   await expect(page.getByText("No open inspections.")).toBeVisible();

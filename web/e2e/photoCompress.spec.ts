@@ -32,13 +32,13 @@ test("a sideways photograph comes out upright, scaled, under the cap and with no
     async ({ bytes, path }) => {
       const file = new Blob([new Uint8Array(bytes)], { type: "image/jpeg" });
 
-      async function decoded(blob: Blob): Promise<HTMLImageElement> {
+      async function decodeWithImgElement(blob: Blob): Promise<HTMLImageElement> {
         const img = new Image();
         img.src = URL.createObjectURL(blob);
         await img.decode();
         return img;
       }
-      const control = await decoded(file);
+      const control = await decodeWithImgElement(file);
 
       type Compress = (
         file: Blob,
@@ -53,7 +53,7 @@ test("a sideways photograph comes out upright, scaled, under the cap and with no
       if (!out.ok)
         return { control: [control.naturalWidth, control.naturalHeight], out: out.reason };
       const outBytes = new Uint8Array(out.bytes);
-      const img = await decoded(new Blob([outBytes], { type: "image/jpeg" }));
+      const img = await decodeWithImgElement(new Blob([outBytes], { type: "image/jpeg" }));
       const canvas = document.createElement("canvas");
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
@@ -61,7 +61,7 @@ test("a sideways photograph comes out upright, scaled, under the cap and with no
       if (ctx === null) throw new Error("no 2d context");
       ctx.drawImage(img, 0, 0);
       const at = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data.slice(0, 3)];
-      const exif = [0x45, 0x78, 0x69, 0x66, 0, 0];
+      const exif = [...new TextEncoder().encode("Exif\0\0")];
       const hasExif = outBytes.some((_, i) => exif.every((b, j) => outBytes[i + j] === b));
 
       const tooLarge = await compressPhoto(file, { maxDimensionPx: 40, qualityPct: 70 }, 1);
@@ -83,7 +83,10 @@ test("a sideways photograph comes out upright, scaled, under the cap and with no
     { bytes: input, path: modulePath },
   );
 
-  expect(got.control).toEqual([32, 64]);
+  expect(
+    got.control,
+    "this browser turns the 64 by 32 original by its EXIF, so an upright result is not luck",
+  ).toEqual([32, 64]);
   expect(got).toMatchObject({
     size: [20, 40],
     hasExif: false,

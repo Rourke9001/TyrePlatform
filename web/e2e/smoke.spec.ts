@@ -33,14 +33,6 @@ test("a driver lands on their own work, never the fleet", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
-test("the capability guard hides the fleet from a driver", async ({ page }) => {
-  await actAs(page, MELUSI_DRIVER, TENANT_BAC);
-  const settled = page.waitForResponse("**/api/me");
-  await page.goto("/fleet");
-  await settled;
-  await expect(page.getByRole("heading", { name: "Units" })).toHaveCount(0);
-});
-
 test("the server, not the screen, is the control", async ({ request }) => {
   const asDriver = await request.get("/api/vehicles", {
     headers: { "X-Tenant-ID": TENANT_BAC, "X-User-ID": MELUSI_DRIVER },

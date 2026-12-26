@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, type APIResponse, type Page, type Response } from "@playwright/test";
+import { expect, type APIResponse, type Locator, type Page, type Response } from "@playwright/test";
 
 export const TENANT = "33333333-3333-3333-3333-333333333333";
 export const CONTROLLER = "c8b320df-8f90-ce76-e180-9d35ea293a9c";
@@ -112,6 +112,13 @@ export interface Position {
 export function tileName(code: string, occupant: string): RegExp {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`^Position ${escape(code)}: ${escape(occupant)}(, .+)?$`);
+}
+
+export async function cellUnder(table: Locator, row: Locator, heading: string): Promise<Locator> {
+  const column = table.getByRole("columnheader", { name: heading, exact: true });
+  await expect(column, `the table has no "${heading}" column`).toBeVisible();
+  const index = await column.evaluate((th: HTMLTableCellElement) => th.cellIndex);
+  return row.getByRole("rowheader").or(row.getByRole("cell")).nth(index);
 }
 
 export function configFor(configs: AxleConfiguration[], code: string): string {

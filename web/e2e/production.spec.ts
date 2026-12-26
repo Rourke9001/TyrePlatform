@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { loadEnv } from "vite";
 
 import config from "../playwright.production.config";
@@ -43,14 +43,20 @@ function isWebConfig(url: URL): boolean {
   return url.origin === webOrigin && url.pathname === "/config.json";
 }
 
-test("the production bundle runs under its CSP, signed in, with a list filtered", async ({
-  page,
-}) => {
-  await stubIdentityProvider(page, PROD, { swapApi: false });
-  const api = await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
+async function expectCspListenerCatchesBlockedFetch(page: Page) {
   await page.route("https://csp-control.test/", (route) =>
     route.fulfill({ status: 200, body: "ok" }),
   );
+  await page.evaluate(() => fetch("https://csp-control.test/").catch(() => undefined));
+  await expect.poll(() => violations.some((v) => v.includes("csp-control.test"))).toBe(true);
+  violations = [];
+}
+
+test("the production bundle runs under its CSP, signed in, with a list filtered", async ({
+  page,
+}) => {
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
+  const api = await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
   let configRequests = 0;
   page.on("request", (r) => {
     if (isWebConfig(new URL(r.url()))) configRequests++;
@@ -61,9 +67,7 @@ test("the production bundle runs under its CSP, signed in, with a list filtered"
     `connect-src 'self' ${TEST_API_ORIGIN} ${CIAM_ORIGIN}`,
   );
 
-  await page.evaluate(() => fetch("https://csp-control.test/").catch(() => undefined));
-  await expect.poll(() => violations.some((v) => v.includes("csp-control.test"))).toBe(true);
-  violations = [];
+  await expectCspListenerCatchesBlockedFetch(page);
 
   await page.getByRole("button", { name: "Email me a sign-in code" }).click();
   await expect(page.getByText("Production Check · Controller")).toBeVisible();
@@ -71,16 +75,16 @@ test("the production bundle runs under its CSP, signed in, with a list filtered"
   configRequests = 0;
   await page.goto("/exceptions");
   await expect(page.getByRole("heading", { name: "Exceptions", exact: true })).toBeVisible();
-  expect(configRequests).toBe(1);
+  expect(configRequests, "the app reads config.json once, from the preload in the page").toBe(1);
   await page.getByRole("combobox", { name: "Severity" }).selectOption({ label: "Critical" });
   await expect(page).toHaveURL(/severity=CRITICAL/);
 
-  expect(api.calls).toContain("GET /api/me bearer");
+  expect(api.calls).toContainEqual({ method: "GET", path: "/api/me", bearer: true });
   expect(violations).toEqual([]);
 });
 
 test("a driver's capture runs under its CSP, from the task list to a reading", async ({ page }) => {
-  await stubIdentityProvider(page, PROD, { swapApi: false });
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
   const api = await stubProductionApi(page, TEST_API_ORIGIN, webOrigin, "driver");
 
   await page.goto("/");
@@ -95,14 +99,16 @@ test("a driver's capture runs under its CSP, from the task list to a reading", a
   await page.getByRole("button", { name: "1", exact: true }).click();
   await expect(page.getByLabel("Tread reading 1 of 3")).toContainText("1");
 
-  expect(api.calls.filter((c) => c.startsWith("GET /api/capture/vehicles/"))).toEqual([
-    expect.stringMatching(/ bearer$/),
-  ]);
+  expect(
+    api.calls
+      .filter((c) => c.method === "GET" && c.path.startsWith("/api/capture/vehicles/"))
+      .map((c) => c.bearer),
+  ).toEqual([true]);
   expect(violations).toEqual([]);
 });
 
 test("an API origin the CSP does not list is blocked", async ({ page }) => {
-  await stubIdentityProvider(page, PROD, { swapApi: false });
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
   await page.route(isWebConfig, (route) =>
     route.fulfill({ json: { apiOrigin: UNLISTED_API_ORIGIN } }),
   );
@@ -121,7 +127,7 @@ test("an API origin the CSP does not list is blocked", async ({ page }) => {
 test("a production bundle without config.json says so, calls no API and keeps its target size", async ({
   page,
 }) => {
-  await stubIdentityProvider(page, PROD, { swapApi: false });
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
   const api = await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
   await page.route(isWebConfig, (route) => route.fulfill({ status: 404, body: "" }));
   const webApi: string[] = [];
@@ -173,14 +179,14 @@ test("the web-app manifest and every icon are served as files, not as the app", 
 test("an image from a blob: URL renders under the CSP, and an unlisted image origin is blocked", async ({
   page,
 }) => {
-  await stubIdentityProvider(page, PROD, { swapApi: false });
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
   await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
-  const png = Buffer.from(
+  const validOnePixelPng = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
     "base64",
   );
   await page.route("https://img-unlisted.test/x.png", (route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: png }),
+    route.fulfill({ status: 200, contentType: "image/png", body: validOnePixelPng }),
   );
   await page.goto("/");
 

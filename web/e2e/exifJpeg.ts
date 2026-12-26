@@ -23,7 +23,7 @@ export function exifSegment(opts: {
   const gpsAt = ifd0At + 2 + 2 * 12 + 4;
   const latitudeAt = gpsAt + 2 + 2 * 12 + 4;
   const tiff = [
-    ...[0x4d, 0x4d],
+    ...Buffer.from("MM"),
     ...u16(42),
     ...u32(ifd0At),
     ...u16(2),
@@ -31,12 +31,12 @@ export function exifSegment(opts: {
     ...entry(0x8825, LONG, 1, u32(gpsAt)),
     ...u32(0),
     ...u16(2),
-    ...entry(0x0001, ASCII, 2, [0x53, 0, 0, 0]),
+    ...entry(0x0001, ASCII, 2, [...Buffer.from("S\0\0\0")]),
     ...entry(0x0002, RATIONAL, 3, u32(latitudeAt)),
     ...u32(0),
     ...opts.gpsLatitude.flatMap((n) => [...u32(n), ...u32(1)]),
   ];
-  const payload = [...[0x45, 0x78, 0x69, 0x66, 0, 0], ...tiff];
+  const payload = [...Buffer.from("Exif\0\0"), ...tiff];
   return [0xff, 0xe1, ...u16(payload.length + 2), ...payload];
 }
 

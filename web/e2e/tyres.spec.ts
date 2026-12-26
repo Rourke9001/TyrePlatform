@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { actAsOrgAdmin } from "./admin";
-import { posted, SANDBOX_DEPOT, SANDBOX_PATTERN, SANDBOX_SIZE } from "./sandbox";
+import { cellUnder, posted, SANDBOX_DEPOT, SANDBOX_PATTERN, SANDBOX_SIZE } from "./sandbox";
 
 test.beforeEach(async ({ page }) => {
   await actAsOrgAdmin(page);
@@ -82,12 +82,9 @@ test("a priced receive through the pickers is rated on the register", async ({ p
   const displayCode = ((await issuedCode.textContent()) ?? "").trim();
 
   await page.goto("/fleet/tyres");
-  await expect(page.getByRole("columnheader", { name: "Cost per mm", exact: true })).toBeVisible();
-  const columns = await page.getByRole("columnheader").allTextContents();
-  const rateColumn = columns.indexOf("Cost per mm");
-  expect(rateColumn).toBeGreaterThan(0);
   const row = page.getByRole("row", { name: new RegExp(displayCode) });
-  await expect(row.getByRole("cell").nth(rateColumn - 1)).toHaveText("R205.7100 actual cost");
+  const rate = await cellUnder(page.getByRole("table"), row, "Cost per mm");
+  await expect(rate).toHaveText("R205.7100 actual cost");
 });
 
 test("a received tyre waits in Codes to mark until its marking is recorded", async ({ page }) => {
