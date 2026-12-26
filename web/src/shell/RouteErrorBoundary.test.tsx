@@ -16,6 +16,7 @@ import {
 import { DriverHome } from "../driver/DriverHome";
 import { myTasksQuery, myTripQuery } from "../driver/driver.data";
 import { clearDraft, db, loadDraft, startDraft } from "../capture/draft";
+import { deferred } from "../test/deferred";
 import { savePosition } from "../test/draftStore";
 import type { OutboxEntry } from "../capture/outbox";
 import type { SubmitPayload } from "../capture/payload";
@@ -121,6 +122,9 @@ afterEach(async () => {
   await clearDraft();
   await outbox().clear();
 });
+
+const WARNINGS_NOT_A_LIST = { warnings: {} };
+const ABSENT_SPARES_NOT_A_LIST = { absentSpares: {} };
 
 const capturePage = () => (
   <Route path="/capture/:vehicleId" element={<CaptureFlow vehicleId="v1" taskId={null} />} />
@@ -276,7 +280,7 @@ describe("the capture error screen and the storage faults (TYRE-339)", () => {
   it("does not say readings are kept after a failed write, and keeps the banner through Try again", async () => {
     const user = userEvent.setup();
     serveReads({ "/api/capture/vehicles/v1": captureContext() });
-    await seedDraft({ patch: { warnings: {} } });
+    await seedDraft({ patch: WARNINGS_NOT_A_LIST });
     renderAt("/capture/v1", capturePage());
     await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
     vi.spyOn(db.drafts, "put").mockRejectedValue(new Error("storage blocked"));
@@ -297,31 +301,35 @@ describe("the capture error screen and the storage faults (TYRE-339)", () => {
 const readsOf = (api: ReturnType<typeof serveReads>) =>
   api.mock.calls.map(([input]) => requestedUrl(input));
 
-const throwingContext = { ...captureContext(), positions: null } as unknown as CaptureContext;
+const contextWithoutPositions = {
+  ...captureContext(),
+  positions: null,
+} as unknown as CaptureContext;
 const atNow = captureContextKey("v1");
 const vehicle = "/api/capture/vehicles/v1";
 
-function cachedThrowing(): QueryClient {
+function clientWithoutPositions(): QueryClient {
   const client = testQueryClient();
-  client.setQueryData(atNow, throwingContext);
+  client.setQueryData(atNow, contextWithoutPositions);
   return client;
 }
 
 function holdReads() {
-  let release: (body: unknown) => void = () => undefined;
-  const held = new Promise<Response>((resolve) => {
-    release = (body) => resolve(respond(200, body));
-  });
-  const api = vi.fn(() => held);
+  const held = deferred<Response>();
+  const api = vi.fn(() => held.promise);
   vi.stubGlobal("fetch", api);
-  return { api, answer: (body: unknown) => release(body) };
+  return {
+    api,
+    answer: (body: unknown) => held.resolve(respond(200, body)),
+    fail: () => held.reject(new TypeError("Failed to fetch")),
+  };
 }
 
 describe("the second failure in a row (TYRE-340)", () => {
   it("tries again at once on the first failure, and fetches the vehicle before the second", async () => {
     const user = userEvent.setup();
     const api = serveReads({ [vehicle]: captureContext() });
-    renderAt("/capture/v1", capturePage(), { client: cachedThrowing() });
+    renderAt("/capture/v1", capturePage(), { client: clientWithoutPositions() });
 
     const first = await errorScreen();
     expect(first).toHaveTextContent("This page could not be shown.");
@@ -343,41 +351,43 @@ describe("the second failure in a row (TYRE-340)", () => {
 
   it("keeps the copy when the fetch fails, and the page reads it again", async () => {
     const user = userEvent.setup();
-    serveReads({});
-    const client = cachedThrowing();
-    const { onCaughtError } = renderAt("/capture/v1", capturePage(), { client });
+    const { api, fail } = holdReads();
+    const client = clientWithoutPositions();
+    renderAt("/capture/v1", capturePage(), { client });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
 
     await tryAgain(user);
+    await screen.findByRole("button", { name: "Trying again…" });
+    expect(api).toHaveBeenCalledTimes(1);
+    fail();
 
-    await waitFor(() => expect(onCaughtError).toHaveBeenCalledTimes(3));
-    expect(client.getQueryData(atNow)).toBe(throwingContext);
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(client.getQueryData(atNow)).toBe(contextWithoutPositions);
     expect(await errorScreen()).toHaveTextContent("This page still cannot be shown.");
   });
 
   it("does not hold the retry on a fetch that pauses offline", async () => {
     const user = userEvent.setup();
-    serveReads({ [vehicle]: captureContext() });
-    const { onCaughtError } = renderAt("/capture/v1", capturePage(), {
-      client: cachedThrowing(),
-    });
+    const api = serveReads({ [vehicle]: captureContext() });
+    renderAt("/capture/v1", capturePage(), { client: clientWithoutPositions() });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
     onlineManager.setOnline(false);
     try {
       await tryAgain(user);
-      await waitFor(() => expect(onCaughtError).toHaveBeenCalledTimes(3));
+      expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(readsOf(api)).toEqual([]);
     } finally {
       onlineManager.setOnline(true);
     }
   });
 
-  it("holds Try again busy while the fetch is open, and recovers once when it lands", async () => {
+  it("holds Try again busy while the fetch is open, sends no second one, and recovers once when it lands", async () => {
     const user = userEvent.setup();
-    const { answer } = holdReads();
+    const { api, answer } = holdReads();
     const { onCaughtError } = renderAt("/capture/v1", capturePage(), {
-      client: cachedThrowing(),
+      client: clientWithoutPositions(),
     });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
@@ -386,10 +396,7 @@ describe("the second failure in a row (TYRE-340)", () => {
     const busy = await screen.findByRole("button", { name: "Trying again…" });
     expect(busy).toHaveAttribute("aria-disabled", "true");
     await user.click(busy);
-    expect(screen.getByRole("button", { name: "Trying again…" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    expect(api).toHaveBeenCalledTimes(1);
     answer(captureContext());
 
     expect(await screen.findByRole("button", { name: /start inspection/i })).toBeInTheDocument();
@@ -399,7 +406,7 @@ describe("the second failure in a row (TYRE-340)", () => {
   it("lets a navigation during the wait win, so the late fetch remounts nothing", async () => {
     const user = userEvent.setup();
     const { answer } = holdReads();
-    const client = cachedThrowing();
+    const client = clientWithoutPositions();
     renderAt(
       "/capture/v1",
       <>
@@ -417,7 +424,7 @@ describe("the second failure in a row (TYRE-340)", () => {
     await screen.findByText("This page could not be shown.");
     pageBroken = false;
     answer(captureContext());
-    await waitFor(() => expect(client.getQueryData(atNow)).not.toBe(throwingContext));
+    await waitFor(() => expect(client.getQueryData(atNow)).not.toBe(contextWithoutPositions));
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
     expect(screen.getByText("This page could not be shown.")).toBeInTheDocument();
@@ -430,7 +437,7 @@ describe("the second failure in a row (TYRE-340)", () => {
     await seedDraft({ startedAt });
     const client = testQueryClient();
     const windowed = draftContextQuery(client, "v1", startedAt);
-    await client.ensureQueryData({ ...windowed, initialData: throwingContext });
+    await client.ensureQueryData({ ...windowed, initialData: contextWithoutPositions });
     expect(client.getQueryState(windowed.queryKey)?.dataUpdateCount).toBe(0);
     const api = serveReads({ [vehicle]: captureContext() });
     renderAt("/capture/v1", capturePage(), { client });
@@ -447,9 +454,10 @@ describe("the second failure in a row (TYRE-340)", () => {
     const user = userEvent.setup();
     const client = testQueryClient();
     client.setQueryData(myTasksQuery().queryKey, []);
-    client.setQueryData(myTripQuery().queryKey, {
+    const tripWithoutTrailerList = {
       trip: { motive: { vehicleId: "h1", fleetNumber: "H1" }, trailers: null },
-    });
+    };
+    client.setQueryData(myTripQuery().queryKey, tripWithoutTrailerList);
     const api = serveReads({
       "/api/my/tasks": [],
       "/api/my/trip": { trip: { motive: { vehicleId: "h1", fleetNumber: "H1" }, trailers: [] } },
@@ -472,7 +480,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
   it("offers the discard from the second failure, and lands on the start screen with the outbox untouched", async () => {
     const user = userEvent.setup();
     serveReads({ [vehicle]: captureContext() });
-    await seedDraft({ patch: { absentSpares: {} } });
+    await seedDraft({ patch: ABSENT_SPARES_NOT_A_LIST });
     writeFailed();
     const read = vi.spyOn(db.drafts, "get");
     renderAt("/capture/v1", capturePage());
@@ -518,7 +526,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
       warnings: [],
     });
     const client = testQueryClient();
-    client.setQueryData(captureContextKey("v1", startedAt), throwingContext);
+    client.setQueryData(captureContextKey("v1", startedAt), contextWithoutPositions);
     renderAt("/capture/v1", capturePage(), { client });
     await tryAgain(user);
 
@@ -533,7 +541,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     const startedAt = new Date(Date.now() - 3_600_000).toISOString();
     await seedDraft({ startedAt, patch: { fleetNumber: null } });
     const client = testQueryClient();
-    client.setQueryData(captureContextKey("v1", startedAt), throwingContext);
+    client.setQueryData(captureContextKey("v1", startedAt), contextWithoutPositions);
     renderAt("/capture/v1", capturePage(), { client });
     await tryAgain(user);
 
@@ -548,7 +556,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     const user = userEvent.setup();
     await seed();
     const read = vi.spyOn(db.drafts, "get");
-    renderAt("/capture/v1", capturePage(), { client: cachedThrowing() });
+    renderAt("/capture/v1", capturePage(), { client: clientWithoutPositions() });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
     await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
@@ -562,7 +570,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
   it("says so when the discard fails, and keeps the error screen", async () => {
     const user = userEvent.setup();
     serveReads({ [vehicle]: captureContext() });
-    await seedDraft({ patch: { absentSpares: {} } });
+    await seedDraft({ patch: ABSENT_SPARES_NOT_A_LIST });
     renderAt("/capture/v1", capturePage());
     await tryAgain(user);
     await user.click(await screen.findByRole("button", { name: "Discard this inspection" }));

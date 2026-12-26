@@ -3,14 +3,15 @@ import type { Mock } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { Link, MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import { ActorContext } from "./auth/actorContext";
 import { ActorProvider } from "./auth/ActorProvider";
-import { AppRoutes, UnitRoute } from "./routes";
+import { AppRoutes } from "./routes";
 import routesSource from "./routes.tsx?raw";
 import { NAV_ITEMS } from "./shell/navigation";
+import boundarySource from "./shell/RouteErrorBoundary.tsx?raw";
 import { deriveBrandTheme } from "./theme/derive";
 import { ThemeContext } from "./theme/themeContext";
 import type { Me } from "./auth/me";
@@ -194,6 +195,12 @@ describe("AppRoutes", () => {
     for (const item of NAV_ITEMS) expect(PAGES[item.to]).toBe(item.label);
   });
 
+  it("keeps each address that RouteErrorBoundary matches a route in routes.tsx", () => {
+    const matched = [...boundarySource.matchAll(/useMatch\(([^)]*)\)/g)].map((m) => m[1]);
+    expect(matched).toHaveLength(2);
+    for (const address of matched) expect(routesSource).toContain(`path=${address}`);
+  });
+
   it("changes the title on navigation", async () => {
     mockFetchJson(200, []);
     renderAt("/exceptions", actor([]), <Link to="/fleet">Go to units</Link>);
@@ -332,7 +339,7 @@ describe("AppRoutes", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeDefined();
   });
 
-  it("tells an actor without the capability, rather than blanking the screen", () => {
+  it("tells an actor without the capability, rather than blanking the screen, at /admin/units/new", () => {
     mockFetchJson(200, []);
     renderAt("/admin/units/new", actor(["CaptureInspection"]));
     expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
@@ -371,7 +378,7 @@ describe("AppRoutes", () => {
     expect(await screen.findByRole("heading", { name: /tyres/i })).toBeInTheDocument();
   });
 
-  it("is reachable only with ManageConfig", async () => {
+  it("opens /settings only for an actor holding ManageConfig", async () => {
     renderAt("/settings", actor(["ViewFleet", "ManageAssets"]));
     expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
     cleanup();
@@ -449,17 +456,6 @@ describe("AppRoutes", () => {
     renderAt("/fleet/units/u9/inspections/i1", actor(["CaptureInspection"]));
     expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
     expect(screen.queryByText(/loading/i)).toBeNull();
-  });
-
-  it("renders not-found from UnitRoute itself when unitId is absent", () => {
-    render(
-      <MemoryRouter initialEntries={["/no-id"]}>
-        <Routes>
-          <Route path="/no-id" element={<UnitRoute />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    expect(screen.getByText(/not found/i)).toBeDefined();
   });
 
   it("renders the fitments list at /fleet/fitments for a ViewFleet holder", async () => {

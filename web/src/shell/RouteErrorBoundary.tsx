@@ -14,7 +14,7 @@ import "./shell.css";
 
 interface BoundaryProps {
   resetKey: string;
-  route: "capture" | "home" | null;
+  route: "capture" | "home" | "lazy";
   storage: StorageFaults;
   refresh: () => Promise<void>;
   reload: () => void;
@@ -80,7 +80,7 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   private readonly discarded = (): void => this.recover(0);
 
   private readonly retry = (): void => {
-    if (this.props.route === null) {
+    if (this.props.route === "lazy") {
       this.props.reload();
       return;
     }
@@ -104,7 +104,7 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     const { route, storage } = this.props;
-    const escalated = route !== null && this.state.retries > 0;
+    const escalated = route !== "lazy" && this.state.retries > 0;
     const readings = route === "capture" ? readingsLine(storage) : null;
     return (
       <div ref={this.frame} className="route-error">
@@ -117,7 +117,7 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
         </div>
         <Button
           variant={escalated ? "primary" : "secondary"}
-          size={route !== null ? "glove" : "md"}
+          size={route !== "lazy" ? "glove" : "md"}
           block={escalated}
           loading={this.state.busy}
           onClick={this.retry}
@@ -140,7 +140,7 @@ export function RouteErrorBoundary({
   const { key } = useLocation();
   const onCapture = useMatch("/capture/:vehicleId") !== null;
   const onDriverHome = useMatch("/my") !== null;
-  const route = onCapture ? "capture" : onDriverHome ? "home" : null;
+  const route = onCapture ? "capture" : onDriverHome ? "home" : "lazy";
   const storage = useStorageFaults();
   const client = useQueryClient();
   const timeZone = useActor()?.timezone ?? "UTC";
