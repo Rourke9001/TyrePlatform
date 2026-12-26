@@ -185,7 +185,7 @@ func loadCapturePositions(ctx context.Context, tx pgx.Tx, vehicleID uuid.UUID, s
 		         JOIN app.inspection i ON i.id = r.inspection_id
 		        WHERE r.position_id = p.id AND r.vehicle_id = v.id AND i.state <> 'VOIDED'
 		          AND ($2::timestamptz IS NULL OR i.submitted_at <= d.at)
-		        ORDER BY i.submitted_at DESC LIMIT 1) prev ON true
+		        ORDER BY i.submitted_at DESC, i.received_at DESC, i.id LIMIT 1) prev ON true
 		  LEFT JOIN LATERAL (
 		       SELECT tgt.target_kpa, tgt.warn_under_pct, tgt.critical_under_pct,
 		              tgt.warn_over_pct, tgt.critical_over_pct

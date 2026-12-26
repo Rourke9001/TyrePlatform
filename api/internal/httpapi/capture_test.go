@@ -1,12 +1,14 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1292,6 +1294,66 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 				require.NotNil(t, got.LastOdometerKm)
 				require.Equal(t, row.lastKm, *got.LastOdometerKm, "started %v", row.startedAt)
 			}
+		})
+	}
+}
+
+func TestCaptureContextReadsTheSheetReceivedLastOfTwoAtOneInstant(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	type sheet struct {
+		receivedAfter string
+		mm            float64
+	}
+	first, last := sheet{"10 minutes", 7.0}, sheet{"20 minutes", 5.0}
+	for name, byID := range map[string][]sheet{
+		"the later one has the higher id": {first, last},
+		"the later one has the lower id":  {last, first},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := plantCaptureFixture(t, ctx, admin, "tied-sheets")
+			controllerID := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+			positionID, tyreID := capturePositionAndTyre(t, ctx, admin, f.Horse)
+			at := time.Now().Add(-time.Hour)
+			ids := []uuid.UUID{uuid.New(), uuid.New()}
+			slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+			for i, sh := range byID {
+				tx, err := admin.Begin(ctx)
+				require.NoError(t, err)
+				defer tx.Rollback(ctx)
+				_, err = tx.Exec(ctx,
+					`INSERT INTO app.inspection (id, tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, received_at)
+					 VALUES ($1, $2, $3, $4, $5, $6, $6, $6::timestamptz + $7::interval)`,
+					ids[i], f.Tenant, f.Horse, controllerID, uuid.New(), at, sh.receivedAfter)
+				require.NoError(t, err)
+				var reading uuid.UUID
+				require.NoError(t, tx.QueryRow(ctx,
+					`INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id)
+					 VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+					f.Tenant, ids[i], f.Horse, positionID, tyreID).Scan(&reading))
+				_, err = tx.Exec(ctx,
+					`INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, orientation_known)
+					 VALUES ($1, $2, 1, $3::numeric, 'CENTRE'::app.tread_position, true)`,
+					f.Tenant, reading, sh.mm)
+				require.NoError(t, err)
+				require.NoError(t, tx.Commit(ctx))
+			}
+
+			rec := get(t, h, contextPath(f.Horse, nil), f.Tenant.String(), controllerID.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body struct {
+				Positions []struct {
+					Code                string   `json:"code"`
+					PreviousGoverningMm *float64 `json:"previousGoverningMm"`
+				} `json:"positions"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.NotEmpty(t, body.Positions)
+			require.Equal(t, "1L", body.Positions[0].Code)
+			require.NotNil(t, body.Positions[0].PreviousGoverningMm)
+			require.InDelta(t, last.mm, *body.Positions[0].PreviousGoverningMm, 0.0001)
 		})
 	}
 }
