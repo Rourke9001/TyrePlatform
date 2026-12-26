@@ -32,7 +32,7 @@ TID = "0f0e0d0c-0b0a-4908-8706-050403020100"
 TEMPLATE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "provision_template.json"
 )
-DEPOT_SUD = "D" + chr(233) + "p" + chr(244) + "t Sud"
+DEPOT_SUD = "D\u00e9p\u00f4t Sud"
 
 
 def minimal():
@@ -639,17 +639,18 @@ class Merge(unittest.TestCase):
         p = validate(config("forecast_band_slack", band)(minimal()))
         self.assertEqual(dict(p["configuration"])["forecast_band_slack"], band)
 
-    def test_forecast_band_slack_edges_accepted(self):
-        for band in (
-            [{"min_readings": 2, "slack_pct": 100}],
-            [
-                {"min_readings": 4, "slack_pct": 30},
-                {"min_readings": 2, "slack_pct": 30},
-            ],
-        ):
-            with self.subTest(band):
-                p = validate(config("forecast_band_slack", band)(minimal()))
-                self.assertEqual(dict(p["configuration"])["forecast_band_slack"], band)
+    def test_a_forecast_band_may_have_a_slack_of_100(self):
+        band = [{"min_readings": 2, "slack_pct": 100}]
+        p = validate(config("forecast_band_slack", band)(minimal()))
+        self.assertEqual(dict(p["configuration"])["forecast_band_slack"], band)
+
+    def test_two_forecast_bands_may_have_the_same_slack(self):
+        band = [
+            {"min_readings": 4, "slack_pct": 30},
+            {"min_readings": 2, "slack_pct": 30},
+        ]
+        p = validate(config("forecast_band_slack", band)(minimal()))
+        self.assertEqual(dict(p["configuration"])["forecast_band_slack"], band)
 
     def test_configuration_override(self):
         p = validate(config("reading_staleness_days", 21)(minimal()))

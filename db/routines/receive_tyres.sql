@@ -47,8 +47,7 @@ BEGIN
   END IF;
   IF pol = 'GENERATED' AND hand IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',
-      MESSAGE = 'this fleet''s display codes are issued by the platform; leave the code blank and the next one is assigned',
-      HINT    = 'D12: under a generated scheme a hand-typed code is refused, never merely warned about';
+      MESSAGE = 'this fleet''s display codes are issued by the platform; leave the code blank and the next one is assigned';
   END IF;
   IF pol = 'FREE' AND hand IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',

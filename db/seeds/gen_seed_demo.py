@@ -2,6 +2,7 @@ from typing import NamedTuple
 
 from gen_seed_configurations import baseline_lines
 from gen_seed_fixture import LATEST_SHEET_AT, T, FleetDetails, fixture_body
+from seed_policy import INSPECTION_INTERVAL_DAYS
 
 LATEST_SHEET_DAYS_AGO = 2
 
@@ -23,7 +24,6 @@ DEPOTS = (
     ("demo-store", "Demo Tyre Store", "STORE"),
     ("demo-retreaders", "Demo Retreaders", "RETREADER"),
 )
-SCHEDULE_INTERVAL_DAYS = 7
 TASK_DUE_IN_DAYS = {1: 0, 2: -3, 3: 4}
 SIGN_IN_VARIABLES = [
     f"demo_{person.stem}_{field}"
@@ -119,7 +119,7 @@ def demo_sql():
     L.append(
         "INSERT INTO app.inspection_schedule (id,tenant_id,vehicle_id,interval_days) VALUES "
         + ",".join(
-            f"(md5('demo-schedule{seq}')::uuid,'{T}',md5('veh{seq}')::uuid,{SCHEDULE_INTERVAL_DAYS})"
+            f"(md5('demo-schedule{seq}')::uuid,'{T}',md5('veh{seq}')::uuid,{INSPECTION_INTERVAL_DAYS})"
             for seq in TASK_DUE_IN_DAYS
         )
         + ";"

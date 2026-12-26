@@ -14,6 +14,8 @@ PRESSURE_TOLERANCE_PCT = {
     "critical_over_pct": 20.0,
 }
 
+INSPECTION_INTERVAL_DAYS = 7
+
 CONFIG_DEFAULTS = [
     ("tread_reading_count", 3),
     ("capture_spares", True),
@@ -48,7 +50,7 @@ CONFIG_DEFAULTS = [
         },
     ),
     ("damage_types", ["Cut", "Bulge", "Puncture", "Uneven wear", "Other"]),
-    ("reading_staleness_days", 28),
+    ("reading_staleness_days", 4 * INSPECTION_INTERVAL_DAYS),
     ("wear_rate_min_distance_km", 1000),
     ("odometer_max_daily_km", 1600),
     ("odometer_rate_window_days", 90),
