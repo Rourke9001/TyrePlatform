@@ -38,13 +38,13 @@ type Init = Parameters<typeof CaptureStart>[0]["onStart"];
 function renderStart(
   onStart: Init,
   over: Partial<CaptureContext> = {},
-  startBlockedFor: string | null = null,
+  untickedTaskUnit: string | null = null,
 ) {
   return render(
     <CaptureStart
       motive={{ ...motive, ...over }}
       storageBlocked={false}
-      startBlockedFor={startBlockedFor}
+      untickedTaskUnit={untickedTaskUnit}
       attachedIds={["v1"]}
       onToggleAttached={vi.fn()}
       onStart={onStart}
@@ -169,7 +169,7 @@ describe("CaptureStart's odometer", () => {
     expect(onStart.mock.calls[0][0].odometerKm).toBe(413507);
   });
 
-  it("offers a projection its own check passes, late on the day after", async () => {
+  it("asks for no plausibility tick on a confirmed projection under the served ceiling", async () => {
     vi.setSystemTime(new Date("2026-08-24T20:00:00Z"));
     renderStart(vi.fn(), {
       lastOdometerAt: "2026-08-23",
@@ -187,12 +187,6 @@ describe("CaptureStart's odometer", () => {
 
   it("starts empty when the server offers no projection", () => {
     renderStart(vi.fn(), { odometerProjectedKm: null });
-    expect(screen.getByText(/000,000/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
-  });
-
-  it("starts empty when the last reading was taken today", () => {
-    renderStart(vi.fn(), { lastOdometerAgeDays: 0, odometerProjectedKm: null });
     expect(screen.getByText(/000,000/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
   });
@@ -283,7 +277,7 @@ describe("CaptureStart's odometer unit", () => {
         <CaptureStart
           motive={motive}
           storageBlocked={false}
-          startBlockedFor={null}
+          untickedTaskUnit={null}
           attachedIds={["v1"]}
           onToggleAttached={vi.fn()}
           onStart={vi.fn()}

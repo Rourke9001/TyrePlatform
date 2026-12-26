@@ -6,12 +6,11 @@ import { renderWithActor } from "../test/fixtures";
 import { CaptureFlow } from "./CaptureFlow";
 import { clearDraft, db } from "./draft";
 
-const who = vi.hoisted(() => ({ subject: null as string | null }));
 vi.mock("../api/token", async (original) => ({
   ...(await original<typeof import("../api/token")>()),
   bearerMode: () => true,
-  stampSubject: () => who.subject,
-  sender: () => Promise.resolve({ accessToken: "t", subject: who.subject }),
+  stampSubject: () => null,
+  sender: () => Promise.resolve({ accessToken: "t", subject: null }),
   refused: () => false,
 }));
 
@@ -30,7 +29,6 @@ const unit = {
 beforeEach(async () => {
   await db.open();
   await clearDraft();
-  who.subject = null;
 });
 
 afterEach(async () => {

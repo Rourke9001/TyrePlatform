@@ -96,7 +96,7 @@ function answerOf(error: unknown, refused: string): Answer {
   return { kind: failure === "signed-out" ? "signed-out" : "signal" };
 }
 
-function memberNoticeError(stale: readonly { error: unknown }[]): unknown {
+function memberErrorReloadWontClear(stale: readonly { error: unknown }[]): unknown {
   const first = (kind: Answer["kind"]) =>
     stale.find((m) => answerOf(m.error, "a unit on this rig").kind === kind);
   return (first("refused") ?? first("unavailable") ?? stale[0])?.error;
@@ -233,23 +233,23 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   const client = useQueryClient();
   const lifecycle = useDraftLifecycle(vehicleId, setActiveKey, setAttachedIds);
   const tenantInstant = useTenantInstant();
-  const { draft, setDraft, resumed, held, screen, setScreen } = lifecycle;
-  const scoped = useActor()?.scope !== "TENANT";
+  const { draft, setDraft, draftLoaded, held, screen, setScreen } = lifecycle;
+  const needsTask = useActor()?.scope !== "TENANT";
   const resumedDraft = lifecycle.resumedStartedAt !== null ? draft : null;
-  const { gate, tasks, linkTask, tasksError, reload, settle } = useTaskGate({
+  const { gate, tasks, preferredTask, tasksError, reload, settle } = useTaskGate({
     vehicleId,
     linkTaskId: taskId,
-    scoped,
+    needsTask,
     resumedDraft,
   });
   const faults = useStorageFaults();
   const startedAt = lifecycle.resumedStartedAt ?? undefined;
-  const motive = useCaptureContext(vehicleId, startedAt, resumed);
+  const motive = useCaptureContext(vehicleId, startedAt, draftLoaded);
 
   const rigComp = useRigComposition(
     motive.data,
     vehicleId,
-    resumed,
+    draftLoaded,
     attachedIds,
     setAttachedIds,
     startedAt,
@@ -276,6 +276,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     (resumedDraft === null || gate.kind === "resume");
   useUnitSummary(working ? (contexts ?? null) : null, draft, setDraft);
   const vehicleStale = motive.isError && motive.data !== undefined;
+  const vehicleRefused = vehicleStale && answerOf(motive.error, "this vehicle").kind === "refused";
 
   const labels = useUnitLabels();
   const progress = deriveProgress(contexts, draft, openedAt, labels);
@@ -295,11 +296,11 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     onEnded: lifecycle.leaveEnded,
   });
 
-  const cited = scoped
-    ? citedTask({ linkTask, tasks, unit: vehicleId, ticked: confirmedIds ?? [vehicleId] })
+  const cited = needsTask
+    ? citedTask({ preferredTask, tasks, unit: vehicleId, ticked: confirmedIds ?? [vehicleId] })
     : undefined;
-  const startBlockedFor =
-    scoped && cited === undefined ? (linkTask?.fleetNumber ?? "this vehicle") : null;
+  const untickedTaskUnit =
+    needsTask && cited === undefined ? (preferredTask?.fleetNumber ?? "this vehicle") : null;
 
   function handleStart(init: {
     odometerKm: number | null;
@@ -309,7 +310,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     const ctx = motive.data;
     if (!ctx) return;
     let startTaskId = taskId;
-    if (scoped) {
+    if (needsTask) {
       if (cited === undefined) return;
       startTaskId = cited.id;
     }
@@ -377,7 +378,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
       />
     );
   } else if (
-    !resumed ||
+    !draftLoaded ||
     (heldMotive === undefined && motive.isPending) ||
     (screen === "start" &&
       ((motive.data !== undefined && motive.isStale && motive.isFetching) || membersRefreshing))
@@ -455,22 +456,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         wayBack
       />
     );
-  } else if (!shownMotive) {
-    body = (
-      <LoadFailure
-        error={motive.error}
-        refused="this vehicle"
-        loading="this vehicle"
-        saved={false}
-        reloadLabel="Reload vehicle"
-        onReload={() => void motive.refetch()}
-      />
-    );
-  } else if (
-    screen === "start" &&
-    vehicleStale &&
-    answerOf(motive.error, "this vehicle").kind === "refused"
-  ) {
+  } else if (!shownMotive || (screen === "start" && vehicleRefused)) {
     body = (
       <LoadFailure
         error={motive.error}
@@ -490,7 +476,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
       <>
         {failedAt.length > 0 && (
           <RefreshNotice
-            error={vehicleStale ? motive.error : memberNoticeError(staleMembers)}
+            error={vehicleStale ? motive.error : memberErrorReloadWontClear(staleMembers)}
             refused={vehicleStale ? "this vehicle" : "a unit on this rig"}
             subject={vehicleStale ? "this vehicle" : "the rest of the rig"}
             copyAt={Math.min(...failedAt)}
@@ -504,7 +490,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         <CaptureStart
           motive={shownMotive}
           storageBlocked={faults.unavailable}
-          startBlockedFor={startBlockedFor}
+          untickedTaskUnit={untickedTaskUnit}
           attachedIds={confirmedIds ?? [vehicleId]}
           onToggleAttached={toggleAttached}
           onStart={handleStart}

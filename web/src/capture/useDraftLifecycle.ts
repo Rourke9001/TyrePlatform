@@ -18,7 +18,7 @@ export function useDraftLifecycle(
   setAttachedIds: Dispatch<SetStateAction<string[] | null>>,
 ) {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [resumed, setResumed] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [resumedStartedAt, setResumedStartedAt] = useState<string | null>(null);
   const [held, setHeld] = useState<Draft | null>(null);
   const [screen, setScreen] = useState<Screen>("start");
@@ -46,12 +46,12 @@ export function useDraftLifecycle(
         } else if (existing) {
           setHeld(existing);
         }
-        setResumed(true);
+        setDraftLoaded(true);
       },
       () => {
         if (dropped) return;
         storageRefused();
-        setResumed(true);
+        setDraftLoaded(true);
       },
     );
     return () => {
@@ -107,7 +107,7 @@ export function useDraftLifecycle(
   }
 
   function retryStorage() {
-    setResumed(false);
+    setDraftLoaded(false);
     setStorageAttempt((n) => n + 1);
   }
 
@@ -160,7 +160,7 @@ export function useDraftLifecycle(
   return {
     draft,
     setDraft,
-    resumed,
+    draftLoaded,
     resumedStartedAt,
     held,
     screen,

@@ -9,7 +9,7 @@ import { captureContextQuery, draftContextQuery } from "./captureContext";
 export function useRigComposition(
   motive: CaptureContext | undefined,
   vehicleId: string,
-  resumed: boolean,
+  draftLoaded: boolean,
   attachedIds: string[] | null,
   setAttachedIds: Dispatch<SetStateAction<string[] | null>>,
   startedAt: string | undefined,
@@ -24,7 +24,7 @@ export function useRigComposition(
   const seededIds = shownMotive
     ? (shownMotive.combination?.members.map((m) => m.vehicleId) ?? [shownMotive.vehicleId])
     : null;
-  const confirmedIds = attachedIds ?? (resumed ? seededIds : null);
+  const confirmedIds = attachedIds ?? (draftLoaded ? seededIds : null);
 
   const memberIds = memberOrder(
     shownMotive,

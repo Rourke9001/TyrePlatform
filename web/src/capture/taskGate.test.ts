@@ -185,7 +185,7 @@ describe("citedTask", () => {
 
   it("the link's task when its own unit is ticked", () => {
     expect(
-      citedTask({ linkTask: towed, tasks: [k1, towed], unit: "v1", ticked: ["v1", "v2"] }),
+      citedTask({ preferredTask: towed, tasks: [k1, towed], unit: "v1", ticked: ["v1", "v2"] }),
     ).toBe(towed);
   });
 
@@ -193,7 +193,7 @@ describe("citedTask", () => {
     const later = task({ id: "later", dueAt: "2026-12-02T21:59:59Z" });
     const earlier = task({ id: "earlier", dueAt: "2026-11-21T21:59:59Z" });
     expect(
-      citedTask({ linkTask: later, tasks: [earlier, later], unit: "v1", ticked: ["v1"] }),
+      citedTask({ preferredTask: later, tasks: [earlier, later], unit: "v1", ticked: ["v1"] }),
     ).toBe(later);
   });
 
@@ -213,7 +213,7 @@ describe("citedTask", () => {
     });
     expect(
       citedTask({
-        linkTask: towed,
+        preferredTask: towed,
         tasks: [first, second, unticked, elsewhere, towed],
         unit: "v1",
         ticked: ["v1"],
@@ -224,12 +224,12 @@ describe("citedTask", () => {
   it("the first in list order on a tie", () => {
     const a = task({ id: "a" });
     const b = task({ id: "b" });
-    expect(citedTask({ linkTask: towed, tasks: [a, b], unit: "v1", ticked: ["v1"] })).toBe(a);
+    expect(citedTask({ preferredTask: towed, tasks: [a, b], unit: "v1", ticked: ["v1"] })).toBe(a);
   });
 
   it("cites none when nothing ticked carries a task", () => {
     expect(
-      citedTask({ linkTask: towed, tasks: [towed], unit: "v1", ticked: ["v1"] }),
+      citedTask({ preferredTask: towed, tasks: [towed], unit: "v1", ticked: ["v1"] }),
     ).toBeUndefined();
   });
 });

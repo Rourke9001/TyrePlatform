@@ -68,13 +68,13 @@ export function gateFor(input: {
 }
 
 export function citedTask(input: {
-  linkTask: MyTask | undefined;
+  preferredTask: MyTask | undefined;
   tasks: readonly MyTask[];
   unit: string;
   ticked: readonly string[];
 }): MyTask | undefined {
-  const { linkTask, tasks, unit, ticked } = input;
-  if (linkTask !== undefined && ticked.includes(linkTask.vehicleId)) return linkTask;
+  const { preferredTask, tasks, unit, ticked } = input;
+  if (preferredTask !== undefined && ticked.includes(preferredTask.vehicleId)) return preferredTask;
   let best: MyTask | undefined;
   for (const t of tasks) {
     if (!ticked.includes(t.vehicleId) || t.captureVehicleId !== unit) continue;

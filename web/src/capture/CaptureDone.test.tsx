@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 
@@ -83,6 +83,14 @@ describe("CaptureDone", () => {
   ])("says a %s %s hold sends while the app is open", (status, code) => {
     render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
     expect(screen.getByText(/You can close the app\.$/)).toHaveTextContent(/while the app is open/);
+  });
+
+  it("reads as a status, never an alert, while the inspection is queued", () => {
+    render(<CaptureDone state="queued" lastCode={null} lastStatus={null} />);
+    expect(within(screen.getByRole("status")).getByRole("heading")).toHaveTextContent(
+      "Inspection saved",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("names the capturing driver's sign-in when the stamp holds it", () => {

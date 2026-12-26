@@ -63,7 +63,7 @@ describe("useTaskGate", () => {
     );
     const { result, rerender } = renderHook(
       ({ linkTaskId }: { linkTaskId: string }) =>
-        useTaskGate({ vehicleId: "v1", linkTaskId, scoped: true, resumedDraft: held }),
+        useTaskGate({ vehicleId: "v1", linkTaskId, needsTask: true, resumedDraft: held }),
       { wrapper, initialProps: { linkTaskId: "k2" } },
     );
 
@@ -80,11 +80,11 @@ describe("useTaskGate", () => {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
     const { result } = renderHook(
-      () => useTaskGate({ vehicleId: "v1", linkTaskId: null, scoped: true, resumedDraft: null }),
+      () => useTaskGate({ vehicleId: "v1", linkTaskId: null, needsTask: true, resumedDraft: null }),
       { wrapper },
     );
 
     expect(result.current.gate).toEqual({ kind: "start", task: k2 });
-    expect(result.current.linkTask).toBe(k2);
+    expect(result.current.preferredTask).toBe(k2);
   });
 });

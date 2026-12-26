@@ -11,16 +11,12 @@ import {
   CONTROLLER,
   DRIVER_ACTOR,
   type AxleConfiguration,
+  type CaptureContext,
   uniqueRunSuffix,
 } from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const FLEET = `T325-${RUN}`;
-
-interface Context {
-  positions: { id: string; code: string; isSpare: boolean }[];
-  config: { treadReadingCount: number };
-}
 
 test.beforeEach(async ({ page }) => {
   await actAsUser(page, CONTROLLER);
@@ -30,7 +26,11 @@ test("a controller reads a submitted inspection and voids it", async ({ page }) 
   const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
   const unitId = await createUnit(page, FLEET, "HORSE", configFor(configs, "HORSE_6X4"));
   const task = await nominateSandboxDriver(page, unitId);
-  const context = (await apiGet(page, `/api/capture/vehicles/${unitId}`, DRIVER_ACTOR)) as Context;
+  const context = (await apiGet(
+    page,
+    `/api/capture/vehicles/${unitId}`,
+    DRIVER_ACTOR,
+  )) as CaptureContext;
   const running = context.positions.filter((p) => !p.isSpare);
   expect(running, `no running position on ${FLEET}`).not.toHaveLength(0);
   const submitted = await submitMinimalInspection(page, DRIVER_ACTOR, {

@@ -5,7 +5,7 @@ import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { TreadGlyph } from "./TreadGlyph";
 
 describe("TreadGlyph", () => {
-  it("draws a left-side tyre and a right-side tyre as mirror images", () => {
+  it("moves the centreline between sides and leaves the reading digits in place", () => {
     const { container, rerender } = render(<TreadGlyph side="LEFT" count={3} />);
     const left = screen.getByRole("img", { name: /left side of the vehicle/i });
     expect(left).toHaveAttribute("data-side", "LEFT");

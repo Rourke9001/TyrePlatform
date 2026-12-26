@@ -98,15 +98,15 @@ export interface AxleConfiguration {
   code: string;
 }
 
-export interface CaptureContext {
-  positions: { id: string; isSpare: boolean }[];
-  config: { treadReadingCount: number };
-}
-
 export interface Position {
   id: string;
   code: string;
   isSpare: boolean;
+}
+
+export interface CaptureContext {
+  positions: Position[];
+  config: { treadReadingCount: number };
 }
 
 export function tileName(code: string, occupant: string): RegExp {

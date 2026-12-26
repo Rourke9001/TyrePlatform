@@ -15,17 +15,13 @@ import {
   CONTROLLER,
   DRIVER_ACTOR,
   type AxleConfiguration,
+  type CaptureContext,
   uniqueRunSuffix,
   jpegFromPage,
 } from "../sandbox";
 
 const RUN = uniqueRunSuffix();
 const FLEET = `T152-${RUN}`;
-
-interface Context {
-  positions: { id: string; code: string; isSpare: boolean }[];
-  config: { treadReadingCount: number };
-}
 
 test.beforeEach(async ({ page }) => {
   await actAsUser(page, CONTROLLER);
@@ -51,7 +47,11 @@ test("a driver's photograph reaches the office, once", async ({ page }) => {
   const [tyre] = stock.tyres;
 
   const task = await nominateSandboxDriver(page, unitId);
-  const context = (await apiGet(page, `/api/capture/vehicles/${unitId}`, DRIVER_ACTOR)) as Context;
+  const context = (await apiGet(
+    page,
+    `/api/capture/vehicles/${unitId}`,
+    DRIVER_ACTOR,
+  )) as CaptureContext;
   const running = context.positions.filter((p) => !p.isSpare);
   expect(running, `no running position on ${FLEET}`).not.toHaveLength(0);
   const position = running[0];

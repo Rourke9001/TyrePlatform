@@ -10,18 +10,18 @@ const NO_TASKS: readonly MyTask[] = [];
 export function useTaskGate(args: {
   vehicleId: string;
   linkTaskId: string | null;
-  scoped: boolean;
+  needsTask: boolean;
   resumedDraft: Draft | null;
 }): {
   gate: Gate;
   tasks: readonly MyTask[];
-  linkTask: MyTask | undefined;
+  preferredTask: MyTask | undefined;
   tasksError: unknown;
   reload: () => void;
   settle: () => void;
 } {
-  const { vehicleId, linkTaskId, scoped, resumedDraft } = args;
-  const query = useQuery({ ...myTasksQuery(), enabled: scoped });
+  const { vehicleId, linkTaskId, needsTask, resumedDraft } = args;
+  const query = useQuery({ ...myTasksQuery(), enabled: needsTask });
 
   let read: TasksRead;
   if (query.data !== undefined) read = query.data;
@@ -31,7 +31,7 @@ export function useTaskGate(args: {
   } else read = "pending";
   const tasks = typeof read === "string" ? NO_TASKS : read;
 
-  const computed: Gate = scoped
+  const computed: Gate = needsTask
     ? gateFor({ unit: vehicleId, linkTaskId, draft: resumedDraft, tasks: read })
     : { kind: "resume" };
 
@@ -49,7 +49,7 @@ export function useTaskGate(args: {
   return {
     gate,
     tasks,
-    linkTask: gate.kind === "start" ? gate.task : openForUnit(tasks, linkTaskId, vehicleId),
+    preferredTask: gate.kind === "start" ? gate.task : openForUnit(tasks, linkTaskId, vehicleId),
     tasksError: query.error,
     reload: () => void query.refetch(),
     settle: () => setLatch({ key, gate: { kind: "resume" } }),

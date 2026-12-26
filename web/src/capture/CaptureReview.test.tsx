@@ -316,37 +316,28 @@ describe("CaptureReview", () => {
     expectNothingForbiddenSpoken(container, /replacement point/);
   });
 
-  it("groups the figure each flag carries", () => {
-    const flagged: DraftPosition = {
-      ...flaggedSpare("v1"),
-      warnings: [
-        { code: "FR-INS-031a", enteredValue: "1100", response: "CONFIRMED" },
-        { code: "FR-INS-041", enteredValue: "3.3000000000000007", response: "ACKNOWLEDGED" },
-      ],
-    };
-    const draft: Draft = {
-      clientUuid: "c1",
-      vehicleId: "v1",
-      fleetNumber: "BAC039SP",
-      combinationId: null,
-      observedMemberVehicleIds: ["v1"],
-      taskId: null,
-      startedAt: new Date().toISOString(),
-      odometerKm: 999999,
-      comment: null,
-      defectReport: null,
-      positions: { [cellKey("v1", "spare")]: flagged },
-      warnings: [{ code: "FR-INS-033", enteredValue: "999999", response: "CONFIRMED" }],
-      absentSpares: [],
-      driverSubject: "oid-driver-1",
-      legacy: false,
-      units: null,
-    };
-
+  function figuresOf(cell: Draft["warnings"], vehicle: Draft["warnings"] = []) {
     const { container } = render(
       <CaptureReview
         contexts={[unit("v1", "BAC039SP")]}
-        draft={draft}
+        draft={{
+          clientUuid: "c1",
+          vehicleId: "v1",
+          fleetNumber: "BAC039SP",
+          combinationId: null,
+          observedMemberVehicleIds: ["v1"],
+          taskId: null,
+          startedAt: new Date().toISOString(),
+          odometerKm: 999999,
+          comment: null,
+          defectReport: null,
+          positions: { [cellKey("v1", "spare")]: { ...flaggedSpare("v1"), warnings: cell } },
+          warnings: vehicle,
+          absentSpares: [],
+          driverSubject: "oid-driver-1",
+          legacy: false,
+          units: null,
+        }}
         doneCells={new Set([cellKey("v1", "spare")])}
         absentCells={new Set()}
         resumedStartedAt={null}
@@ -356,12 +347,24 @@ describe("CaptureReview", () => {
         onSubmit={vi.fn()}
       />,
     );
-
-    const figure = (code: string) =>
+    return (code: string) =>
       container.querySelector(`[data-warning-code="${code}"] .cap-flag-val`)?.textContent;
+  }
+
+  it("groups the figure each flag carries", () => {
+    const figure = figuresOf(
+      [{ code: "FR-INS-031a", enteredValue: "1100", response: "CONFIRMED" }],
+      [{ code: "FR-INS-033", enteredValue: "999999", response: "CONFIRMED" }],
+    );
     expect(figure("FR-INS-031a")).toBe("1,100");
-    expect(figure("FR-INS-041")).toBe("3.3000000000000007");
     expect(figure("FR-INS-033")).toBe("999,999");
+  });
+
+  it("shows a fractional figure as stored", () => {
+    const figure = figuresOf([
+      { code: "FR-INS-041", enteredValue: "3.3000000000000007", response: "ACKNOWLEDGED" },
+    ]);
+    expect(figure("FR-INS-041")).toBe("3.3000000000000007");
   });
 });
 
