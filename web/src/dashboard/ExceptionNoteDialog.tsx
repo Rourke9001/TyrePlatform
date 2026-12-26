@@ -6,6 +6,7 @@ import { Field } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
 import { CloseIcon } from "../ui/icons/Close";
 import type { RefusalWording } from "../api/refusal";
+import { MAX_NOTE_LENGTH } from "../api/textLimits";
 import { RefusalAlert } from "../fleet/RefusalAlert";
 import { TextArea } from "../ui/TextArea";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
@@ -75,7 +76,7 @@ export function ExceptionNoteDialog({
           name="note"
           autoComplete="off"
           value={note}
-          maxLength={200}
+          maxLength={MAX_NOTE_LENGTH}
           onChange={(e) => {
             setNote(e.target.value);
           }}

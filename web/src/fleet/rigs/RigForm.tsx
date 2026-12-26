@@ -14,6 +14,7 @@ import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { useFormMutation } from "../useFormMutation";
 import { rigsKey, vehiclesKey } from "../unit/queryKeys";
+import { isRetired } from "../unit/vocabulary";
 import "../fleet.css";
 
 const CREATE_WORDING: RefusalWording = {
@@ -21,8 +22,6 @@ const CREATE_WORDING: RefusalWording = {
   forbidden: "You do not have permission to set a rig.",
   fallback: "The rig could not be set. Retry.",
 };
-
-const RETIRED = new Set(["DISPOSED", "INACTIVE"]);
 
 interface TowedRow {
   vehicleId: string;
@@ -58,14 +57,14 @@ export function RigForm() {
   );
 
   const motiveOptions = (vehicles.data ?? []).filter(
-    (v) => v.unitKind !== "TRAILER" && !RETIRED.has(v.status) && !inOpenRig.has(v.id),
+    (v) => v.unitKind !== "TRAILER" && !isRetired(v.status) && !inOpenRig.has(v.id),
   );
 
   const towedIds = new Set(towed.map((t) => t.vehicleId));
   const trailerOptions = (vehicles.data ?? []).filter(
     (v) =>
       v.unitKind === "TRAILER" &&
-      !RETIRED.has(v.status) &&
+      !isRetired(v.status) &&
       !inOpenRig.has(v.id) &&
       !towedIds.has(v.id),
   );
@@ -136,7 +135,7 @@ export function RigForm() {
             Towed, in walk order
           </p>
           {towed.length > 0 && (
-            <ul className="unit-rotate-rows fleet-towed" aria-labelledby="rig-towed-heading">
+            <ul className="fleet-towed" aria-labelledby="rig-towed-heading">
               {towed.map((row, index) => {
                 const fleetNumber = fleetNumberOf(row.vehicleId);
                 const atStart = index === 0;

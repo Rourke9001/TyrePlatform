@@ -12,7 +12,7 @@ describe("atRiskClassView", () => {
       value: {
         value: "16537.50",
         visible: true,
-        set: { tyreCount: 9, empty: "None at risk" },
+        summedOver: { tyreCount: 9, empty: "None at risk" },
       },
       detail: "9 tyres: 0 at actual cost, 9 estimated or audit, of which 9 audit; 0 unvalued",
     });

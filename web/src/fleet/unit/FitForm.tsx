@@ -25,7 +25,7 @@ import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import type { ActedSummary } from "./PositionPanel";
 import { byNaturalCode } from "./naturalOrder";
-import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
+import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { MOUNT_ORIENTATIONS } from "./vocabulary";
@@ -104,17 +104,15 @@ export function FitForm({
       focusInvalid(e.currentTarget);
       return;
     }
-    if (unit.hasOdometer && fitOdometer.trim() === "") {
-      onRefused(ODOMETER_REQUIRED);
-      return;
-    }
-    const odometer = readOdometer(unit.hasOdometer ? fitOdometer : "");
-    if (!odometer.ok) {
-      onRefused(odometerRefusal(labels));
+    const odometer = unit.hasOdometer
+      ? readRequiredOdometer(fitOdometer, labels)
+      : { km: undefined };
+    if ("refusal" in odometer) {
+      onRefused(odometer.refusal);
       return;
     }
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       onRefused(WHY_REQUIRED);
       return;
     }
@@ -125,9 +123,9 @@ export function FitForm({
       positionId: position.id,
       treadMm: fitTread.trim(),
       mountOrientation: orientation,
-      odometer: odometer.value,
-      occurredOn: occurred.occurredOn,
-      reason: occurred.why,
+      odometer: odometer.km,
+      occurredOn: occurred.body.occurredOn,
+      reason: occurred.body.backdateReason,
     });
   }
 

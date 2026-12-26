@@ -4,7 +4,11 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { FitmentList } from "./FitmentList";
 import type { FleetFitment } from "../api/units";
-import { renderWithActor, respond } from "../test/fixtures";
+import {
+  LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG,
+  renderWithActor,
+  respond,
+} from "../test/fixtures";
 
 function fitment(overrides: Partial<FleetFitment> & { fitmentId: string }): FleetFitment {
   return {
@@ -13,7 +17,7 @@ function fitment(overrides: Partial<FleetFitment> & { fitmentId: string }): Flee
     positionCode: "POS1",
     tyreId: "t1",
     displayCode: "TY001",
-    fittedAt: "2026-08-01T22:30:00Z",
+    fittedAt: "2026-08-01T06:00:00Z",
     daysFitted: 10,
     sequence: 1,
     ...overrides,
@@ -64,15 +68,16 @@ describe("the fitments list", () => {
     expect(within(row).getByText("1,234")).toBeInTheDocument();
   });
 
-  it("renders fitted on through useTenantDate", async () => {
+  it("shows fitted on as the tenant's day, not the UTC day", async () => {
+    const { instant, tenantDay } = LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG;
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, [fitment({ fitmentId: "f1", fittedAt: "2026-08-01T22:30:00Z" })]),
+      respond(200, [fitment({ fitmentId: "f1", fittedAt: instant })]),
     );
     renderScreen();
 
     const row = (await screen.findByRole("link", { name: "HORSE-1" })).closest("tr");
     if (!row) throw new Error("row not found");
-    expect(within(row).getByText("02 Aug 2026")).toBeInTheDocument();
+    expect(within(row).getByText(tenantDay)).toBeInTheDocument();
   });
 
   it("shows a note card when no positions are fitted", async () => {

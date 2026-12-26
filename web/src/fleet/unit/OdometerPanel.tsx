@@ -58,7 +58,7 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
       setChecked((c) => (c?.reading === reading ? null : c));
       setKm((typed) => {
         const now = readOdometer(typed);
-        return now.ok && now.value === reading.odometerKm && day === reading.readingDate
+        return now.kind === "km" && now.km === reading.odometerKm && day === reading.readingDate
           ? ""
           : typed;
       });
@@ -78,13 +78,14 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const parsed = readOdometer(km);
-    const kmError = !parsed.ok
-      ? odometerRefusal(labels)
-      : parsed.value === undefined
-        ? "Enter the odometer."
-        : Number.isSafeInteger(parsed.value)
-          ? null
-          : "That odometer has too many digits to be a reading.";
+    const kmError =
+      parsed.kind === "invalid"
+        ? odometerRefusal(labels)
+        : parsed.kind === "blank"
+          ? "Enter the odometer."
+          : Number.isSafeInteger(parsed.km)
+            ? null
+            : "That odometer has too many digits to be a reading.";
     const dayError = day === "" ? "Enter the date of the reading." : null;
     setLocalError(kmError);
     setDateError(dayError);
@@ -94,9 +95,9 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
       );
       if (field instanceof HTMLElement) field.focus();
     }
-    if (kmError !== null || dayError !== null || !parsed.ok || parsed.value === undefined) return;
+    if (kmError !== null || dayError !== null || parsed.kind !== "km") return;
     record.reset();
-    check.submit({ readingDate: day, odometerKm: parsed.value });
+    check.submit({ readingDate: day, odometerKm: parsed.km });
   }
 
   const error = record.error ?? check.error;
@@ -104,8 +105,8 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   const confirm =
     checked !== null &&
     checked.reading.readingDate === day &&
-    current.ok &&
-    current.value === checked.reading.odometerKm
+    current.kind === "km" &&
+    current.km === checked.reading.odometerKm
       ? checked
       : null;
 

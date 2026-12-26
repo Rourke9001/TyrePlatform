@@ -204,24 +204,6 @@
   font-weight: 700;
 }
 
-.unit-rotate-rows {
-  list-style: none;
-  margin: 0 0 var(--space-2);
-  padding: 0;
-  width: 100%;
-}
-
-.unit-rotate-rows li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0;
-  font-family: var(--font-sans);
-  font-size: var(--type-small-size);
-  color: var(--ink);
-}
-
 .tyres-row-actions {
   display: flex;
   flex-direction: column;
@@ -256,6 +238,24 @@
 
 .fleet-field-narrow {
   width: min(100%, 20rem);
+}
+
+.fleet-towed {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  width: 100%;
+}
+
+.fleet-towed li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-small-size);
+  color: var(--ink);
 }
 
 .fleet-towed__seq {

@@ -324,7 +324,7 @@ describe("receiving tyres into the fleet", () => {
     await screen.findByLabelText(/^size$/i);
   });
 
-  it("the price list estimate pre-fills and is labelled", async () => {
+  it("the price list estimate pre-fills, is labelled, and is sent as an estimate", async () => {
     mockApi({ estimates: [listed("4319.91")], receives: [minted("TYRE1")] });
     renderScreen("FREE");
     await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
@@ -551,7 +551,7 @@ describe("receiving tyres into the fleet", () => {
     expect(estimateUrls()).toHaveLength(2);
   });
 
-  it("purchase and received dates are sent when given", async () => {
+  it("purchase and received dates are sent when given, and left out when blank", async () => {
     mockApi({ receives: [minted("TYRE1"), minted("TYRE2")] });
     renderScreen("FREE");
     await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
@@ -620,8 +620,8 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()[0]).toMatchObject({ purchasePrice: typed, costSource: "INVOICE" });
   });
 
-  it("sends a typed price as an invoice price, and nothing while the price is blank", async () => {
-    mockApi({ receives: [minted("TYRE1"), minted("TYRE2")] });
+  it("sends a typed price as an invoice price", async () => {
+    mockApi({ receives: [minted("TYRE1")] });
     renderScreen("FREE");
     await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
     await chooseEntries();
@@ -633,6 +633,18 @@ describe("receiving tyres into the fleet", () => {
       purchasePrice: "500.00",
       costSource: "INVOICE",
     });
+  });
+
+  it("clears the typed code and price on success, and sends no price while it is blank", async () => {
+    mockApi({ receives: [minted("TYRE1"), minted("TYRE2")] });
+    renderScreen("FREE");
+    await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
+    await chooseEntries();
+    await userEvent.type(screen.getByLabelText(/unit price/i), "500.00");
+    await submit();
+    await screen.findByRole("status");
+    expect(screen.getByLabelText(/display code/i)).toHaveValue("");
+    expect(screen.getByLabelText(/unit price/i)).toHaveValue("");
 
     await userEvent.type(screen.getByLabelText(/display code/i), "TYRE2");
     await chooseEntries();

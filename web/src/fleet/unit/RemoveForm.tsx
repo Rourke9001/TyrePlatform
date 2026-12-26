@@ -15,7 +15,7 @@ import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import type { ActedSummary } from "./PositionPanel";
-import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
+import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { formatCount } from "../../format/numbers";
@@ -88,25 +88,23 @@ export function RemoveForm({
       focusInvalid(e.currentTarget);
       return;
     }
-    if (unit.hasOdometer && removeOdometer.trim() === "") {
-      onRefused(ODOMETER_REQUIRED);
-      return;
-    }
-    const odometer = readOdometer(unit.hasOdometer ? removeOdometer : "");
-    if (!odometer.ok) {
-      onRefused(odometerRefusal(labels));
+    const odometer = unit.hasOdometer
+      ? readRequiredOdometer(removeOdometer, labels)
+      : { km: undefined };
+    if ("refusal" in odometer) {
+      onRefused(odometer.refusal);
       return;
     }
     if (
-      odometer.value !== undefined &&
+      odometer.km !== undefined &&
       open.fittedOdometer !== null &&
-      odometer.value < open.fittedOdometer
+      odometer.km < open.fittedOdometer
     ) {
       onRefused(belowFittedOdometer(open.fittedOdometer));
       return;
     }
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       onRefused(WHY_REQUIRED);
       return;
     }
@@ -117,9 +115,8 @@ export function RemoveForm({
       body: {
         reason,
         treadMm: removeTread.trim(),
-        odometer: odometer.value,
-        occurredOn: occurred.occurredOn,
-        backdateReason: occurred.why,
+        odometer: odometer.km,
+        ...occurred.body,
       },
     });
   }

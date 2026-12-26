@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
 import { DESTINATIONS, dispatchTyre, type Destination, type Tyre } from "../../api/tyres";
@@ -18,12 +18,6 @@ const DISPATCH_WORDING: RefusalWording = {
   fallback: "The tyre could not be dispatched. Try again, or call support if it keeps happening.",
 };
 
-function depotTypeFor(destination: Destination | ""): string {
-  if (destination === "AT_RETREADER") return "RETREADER";
-  if (destination === "AT_BREAKDOWN_SUPPLIER") return "BREAKDOWN_SUPPLIER";
-  return "";
-}
-
 export function DispatchForm({
   tyre,
   tenantKey,
@@ -37,14 +31,14 @@ export function DispatchForm({
   const [depotId, setDepotId] = useState("");
   const [sentOn, setSentOn] = useState("");
 
+  const depotType = DESTINATIONS.find((d) => d.value === destination)?.depotType;
   const depots = useQuery({
     queryKey: [...depotsKey(tenantKey), destination],
-    queryFn: () => fetchDepots(depotTypeFor(destination)),
-    enabled: destination !== "",
+    queryFn: depotType === undefined ? skipToken : () => fetchDepots(depotType),
   });
 
   const dispatch = useFormMutation({
-    mutate: (vars: { destination: string; depotId: string; sentOn?: string }) =>
+    mutate: (vars: { destination: Destination; depotId: string; sentOn?: string }) =>
       dispatchTyre(tyre.id, vars),
     invalidate: [tyresKey(tenantKey), retreadJobsKey(tenantKey)],
     onSuccess: () => {

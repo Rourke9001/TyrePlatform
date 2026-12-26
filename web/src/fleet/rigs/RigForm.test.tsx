@@ -47,24 +47,24 @@ describe("setting a rig", () => {
     vi.unstubAllGlobals();
   });
 
-  it("offers only HORSE/RIGID/LIGHT units not already coupled as motive, and only free trailers as towed", async () => {
+  it("offers uncoupled units in use: anything but a trailer as motive, and only trailers as towed", async () => {
     mockLists(
       [
         rig({
           id: "r1",
           motiveVehicleId: "u9",
-          motiveFleetNumber: "HORSE-9",
+          motiveFleetNumber: "COUPLED-HORSE-9",
           members: [
             {
               vehicleId: "u9",
-              fleetNumber: "HORSE-9",
+              fleetNumber: "COUPLED-HORSE-9",
               sequence: 1,
               descriptor: null,
               unitKind: "HORSE",
             },
             {
               vehicleId: "u5",
-              fleetNumber: "LINK-5",
+              fleetNumber: "COUPLED-LINK-5",
               sequence: 2,
               descriptor: null,
               unitKind: "TRAILER",
@@ -74,12 +74,21 @@ describe("setting a rig", () => {
       ],
       [
         vehicle({ id: "u1", fleetNumber: "HORSE-1", unitKind: "HORSE", status: "ACTIVE" }),
-        vehicle({ id: "u9", fleetNumber: "HORSE-9", unitKind: "HORSE", status: "ACTIVE" }),
+        vehicle({ id: "u9", fleetNumber: "COUPLED-HORSE-9", unitKind: "HORSE", status: "ACTIVE" }),
         vehicle({ id: "u2", fleetNumber: "TRAILER-2", unitKind: "TRAILER", status: "ACTIVE" }),
-        vehicle({ id: "u5", fleetNumber: "LINK-5", unitKind: "TRAILER", status: "ACTIVE" }),
+        vehicle({ id: "u5", fleetNumber: "COUPLED-LINK-5", unitKind: "TRAILER", status: "ACTIVE" }),
         vehicle({ id: "u3", fleetNumber: "DISPOSED-3", unitKind: "TRAILER", status: "DISPOSED" }),
         vehicle({ id: "u6", fleetNumber: "PARKED-6", unitKind: "TRAILER", status: "PARKED" }),
         vehicle({ id: "u7", fleetNumber: "WORKSHOP-7", unitKind: "HORSE", status: "WORKSHOP" }),
+        vehicle({ id: "u10", fleetNumber: "INACTIVE-10", unitKind: "HORSE", status: "INACTIVE" }),
+        vehicle({ id: "u11", fleetNumber: "INACTIVE-11", unitKind: "TRAILER", status: "INACTIVE" }),
+        vehicle({ id: "u12", fleetNumber: "OUT-12", unitKind: "HORSE", status: "OUT_OF_SERVICE" }),
+        vehicle({
+          id: "u13",
+          fleetNumber: "OUT-13",
+          unitKind: "TRAILER",
+          status: "OUT_OF_SERVICE",
+        }),
       ],
     );
     renderForm();
@@ -90,19 +99,23 @@ describe("setting a rig", () => {
       .getAllByRole("option")
       .map((o) => o.textContent);
     expect(motiveOptions).toContain("HORSE-1");
-    expect(motiveOptions).not.toContain("HORSE-9");
+    expect(motiveOptions).not.toContain("COUPLED-HORSE-9");
     expect(motiveOptions).not.toContain("TRAILER-2");
     expect(motiveOptions).toContain("WORKSHOP-7");
+    expect(motiveOptions).toContain("OUT-12");
+    expect(motiveOptions).not.toContain("INACTIVE-10");
 
     const trailer = screen.getByLabelText(/^trailer$/i);
     const trailerOptions = within(trailer)
       .getAllByRole("option")
       .map((o) => o.textContent);
     expect(trailerOptions).toContain("TRAILER-2");
-    expect(trailerOptions).not.toContain("LINK-5");
+    expect(trailerOptions).not.toContain("COUPLED-LINK-5");
     expect(trailerOptions).not.toContain("DISPOSED-3");
     expect(trailerOptions).not.toContain("HORSE-1");
     expect(trailerOptions).toContain("PARKED-6");
+    expect(trailerOptions).toContain("OUT-13");
+    expect(trailerOptions).not.toContain("INACTIVE-11");
   });
 
   it("adds a towed row, reorders it, and removes it", async () => {

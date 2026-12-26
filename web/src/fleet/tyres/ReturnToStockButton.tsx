@@ -45,15 +45,12 @@ export function ReturnToStockButton({
   function submit(e: FormEvent) {
     e.preventDefault();
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       setRefused(WHY_REQUIRED);
       return;
     }
     setRefused("");
-    const body: { occurredOn?: string; backdateReason?: string } = {};
-    if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
-    if (occurred.why !== undefined) body.backdateReason = occurred.why;
-    ret.submit(body);
+    ret.submit(occurred.body);
   }
 
   return (

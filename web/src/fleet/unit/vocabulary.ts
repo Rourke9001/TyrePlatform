@@ -15,6 +15,10 @@ export const UNIT_STATUSES: readonly { value: VehicleStatus; label: string }[] =
   { value: "OUT_OF_SERVICE", label: "Out of service" },
 ];
 
+export function isRetired(status: string): boolean {
+  return status === "DISPOSED" || status === "INACTIVE";
+}
+
 export function orientationLabel(value: string): string {
   return MOUNT_ORIENTATIONS.find((o) => o.value === value)?.label ?? value;
 }

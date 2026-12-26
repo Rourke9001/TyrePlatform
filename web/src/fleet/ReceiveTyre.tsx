@@ -55,7 +55,7 @@ export function ReceiveTyre() {
   const [brandFromPattern, setBrandFromPattern] = useState(false);
   const [patternId, setPatternId] = useState("");
   const [newTread, setNewTread] = useState("");
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typedInvoicePrice, setTypedInvoicePrice] = useState<string | null>(null);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [purchaseDate, setPurchaseDate] = useState("");
   const [receivedDate, setReceivedDate] = useState("");
@@ -91,7 +91,7 @@ export function ReceiveTyre() {
       setBrandFromPattern(false);
       setPatternId("");
       setNewTread("");
-      setTyped(null);
+      setTypedInvoicePrice(null);
       setInvoiceNumber("");
       setPurchaseDate("");
       setReceivedDate("");
@@ -121,10 +121,10 @@ export function ReceiveTyre() {
   const listed = estimateWanted ? (estimate.data ?? null) : null;
   const estimateReading = estimateWanted && estimate.isFetching;
   const estimateFailed = estimateWanted && estimate.isError && !estimate.isFetching;
-  const shownPrice = typed ?? listed?.typicalPrice ?? "";
-  const invoicePrice = typed !== null && typed.trim() !== "";
-  const priceBad = typed !== null && priceMisshapen(typed);
-  const listPrice = typed === null && listed !== null;
+  const shownPrice = typedInvoicePrice ?? listed?.typicalPrice ?? "";
+  const invoicePrice = typedInvoicePrice !== null && typedInvoicePrice.trim() !== "";
+  const priceBad = typedInvoicePrice !== null && priceMisshapen(typedInvoicePrice);
+  const listPrice = typedInvoicePrice === null && listed !== null;
   const priceUnsettled = estimateReading || (estimateFailed && !invoicePrice);
 
   function brandOf(id: string): string | null {
@@ -133,12 +133,12 @@ export function ReceiveTyre() {
 
   function chooseSize(id: string) {
     setSizeId(id);
-    setTyped(null);
+    setTypedInvoicePrice(null);
   }
 
   function choosePattern(id: string) {
     setPatternId(id);
-    setTyped(null);
+    setTypedInvoicePrice(null);
     const brand = brandOf(id);
     if (brand !== null) {
       if (brand !== brandId) {
@@ -154,7 +154,7 @@ export function ReceiveTyre() {
   function chooseBrand(id: string) {
     setBrandId(id);
     setBrandFromPattern(false);
-    setTyped(null);
+    setTypedInvoicePrice(null);
     const brand = brandOf(patternId);
     if (brand !== null && brand !== id) setPatternId("");
   }
@@ -190,7 +190,7 @@ export function ReceiveTyre() {
       ...(invoicePrice
         ? {
             costSource: "INVOICE",
-            purchasePrice: typed,
+            purchasePrice: typedInvoicePrice,
             ...(invoice === "" ? {} : { invoiceNumber: invoice }),
           }
         : listPrice
@@ -374,7 +374,7 @@ export function ReceiveTyre() {
                   inputMode="decimal"
                   autoComplete="off"
                   value={shownPrice}
-                  onChange={(e) => setTyped(e.target.value)}
+                  onChange={(e) => setTypedInvoicePrice(e.target.value)}
                   aria-describedby="purchasePrice-source"
                 />
               </Field>

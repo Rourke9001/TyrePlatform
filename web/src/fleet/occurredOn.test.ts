@@ -7,28 +7,27 @@ const today = "2026-11-25";
 
 describe("occurredOnBody", () => {
   it("sends nothing for an empty day, whatever the reason says", () => {
-    expect(occurredOnBody("", "", today)).toEqual({});
-    expect(occurredOnBody("", " late ", today)).toEqual({});
+    expect(occurredOnBody("", "", today)).toEqual({ body: {} });
+    expect(occurredOnBody("", " late ", today)).toEqual({ body: {} });
   });
 
   it("sends a filled day, today included", () => {
-    expect(occurredOnBody("2026-11-25", "", today)).toEqual({ occurredOn: "2026-11-25" });
+    expect(occurredOnBody("2026-11-25", "", today)).toEqual({ body: { occurredOn: "2026-11-25" } });
     expect(occurredOnBody("2026-11-25", " late ", today)).toEqual({
-      occurredOn: "2026-11-25",
-      why: "late",
+      body: { occurredOn: "2026-11-25", backdateReason: "late" },
     });
   });
 
-  it("holds back an earlier day with no reason, and trims one that has a reason", () => {
-    expect(occurredOnBody("2026-11-20", "  ", today)).toBeNull();
+  it("says the reason is missing for an earlier day with a blank one, and trims one it has", () => {
+    expect(occurredOnBody("2026-11-20", "", today)).toEqual({ missingReason: true });
+    expect(occurredOnBody("2026-11-20", "  ", today)).toEqual({ missingReason: true });
     expect(occurredOnBody("2026-11-20", " job card ", today)).toEqual({
-      occurredOn: "2026-11-20",
-      why: "job card",
+      body: { occurredOn: "2026-11-20", backdateReason: "job card" },
     });
   });
 
   it("sends a typed future day for the database to refuse", () => {
-    expect(occurredOnBody("2999-01-01", "", today)).toEqual({ occurredOn: "2999-01-01" });
+    expect(occurredOnBody("2999-01-01", "", today)).toEqual({ body: { occurredOn: "2999-01-01" } });
   });
 });
 

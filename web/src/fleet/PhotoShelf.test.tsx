@@ -89,8 +89,8 @@ describe("usePhotoSources", () => {
     const ids = ["a", "b"];
     const { result, unmount } = renderHook(() => usePhotoSources(ids, true), { wrapper });
 
-    await waitFor(() => expect(result.current.sources.size).toBe(2));
-    const made = [...result.current.sources.values()];
+    await waitFor(() => expect(result.current.urlByPhotoId.size).toBe(2));
+    const made = [...result.current.urlByPhotoId.values()];
     expect(made.every((u) => u.startsWith("blob:test/"))).toBe(true);
     for (const u of made) expect(urls.revoke).not.toHaveBeenCalledWith(u);
 
@@ -104,7 +104,7 @@ describe("usePhotoSources", () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(fetch).not.toHaveBeenCalled();
     expect(result.current).toMatchObject({ loading: 0, failed: 0 });
-    expect(result.current.sources.size).toBe(0);
+    expect(result.current.urlByPhotoId.size).toBe(0);
     expect(urls.create).not.toHaveBeenCalled();
   });
 });

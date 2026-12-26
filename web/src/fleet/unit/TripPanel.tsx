@@ -36,6 +36,7 @@ import {
   vehiclesKey,
 } from "./queryKeys";
 import { tripSummary } from "./unit.view";
+import { isRetired } from "./vocabulary";
 
 const TRIP_WORDING: RefusalWording = {
   speakable: ["TY028", "TY017", "TY012", "TY005", "trip_overlaps"],
@@ -49,8 +50,6 @@ const CHECK_WORDING: RefusalWording = {
   forbidden: CHECK_FAILED,
   fallback: CHECK_FAILED,
 };
-
-const RETIRED = new Set(["DISPOSED", "INACTIVE"]);
 
 function tripWriteKeys(tenantKey: string): QueryKey[] {
   return [
@@ -164,7 +163,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
     .filter(
       (v) =>
         v.unitKind === "TRAILER" &&
-        !RETIRED.has(v.status) &&
+        !isRetired(v.status) &&
         !coupledIds.has(v.id) &&
         !added.includes(v.id),
     )

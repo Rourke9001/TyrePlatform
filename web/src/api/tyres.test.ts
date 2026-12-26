@@ -235,22 +235,21 @@ describe("the tyre register API module", () => {
   });
 
   describe("dispatchTyre", () => {
-    it("posts the dispatch under the tyre it moves and unwraps the opened job id", async () => {
+    it("posts the dispatch under the tyre it moves", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(201, { retreadJobId: "rj1" }));
 
-      const result = await dispatchTyre("t1", { destination: "AT_RETREADER", depotId: "d1" });
+      await dispatchTyre("t1", { destination: "AT_RETREADER", depotId: "d1" });
 
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/tyres/t1/dispatch");
       expect(init?.method).toBe("POST");
       expect(sentBody(0)).toEqual({ destination: "AT_RETREADER", depotId: "d1" });
-      expect(result).toEqual({ retreadJobId: "rj1" });
     });
 
-    it("omits retreadJobId when the destination opens no job", async () => {
+    it("sends the day the tyre left when one is given", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(201, {}));
 
-      const result = await dispatchTyre("t1", {
+      await dispatchTyre("t1", {
         destination: "AT_BREAKDOWN_SUPPLIER",
         depotId: "d2",
         sentOn: "2026-02-01",
@@ -261,7 +260,6 @@ describe("the tyre register API module", () => {
         depotId: "d2",
         sentOn: "2026-02-01",
       });
-      expect(result.retreadJobId).toBeUndefined();
     });
 
     it("carries TY015's message and code", async () => {

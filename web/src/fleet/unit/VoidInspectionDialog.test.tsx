@@ -33,11 +33,10 @@ function renderDialog(client = testQueryClient()) {
   const onVoided = vi.fn();
   const view = renderWithActor(
     <VoidInspectionDialog
-      open
       onClose={onClose}
       inspection={INSPECTION}
       units={UNITS}
-      when="20 Nov 2026 10:03"
+      inspectedAtText="20 Nov 2026 10:03"
       onVoided={onVoided}
     />,
     { capabilities: ["ViewFleet", "VoidInspection"], client },

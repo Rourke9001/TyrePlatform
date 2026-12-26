@@ -72,6 +72,14 @@ describe("one tyre's history", () => {
       "/fleet/tyres",
     );
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the page's own title for a tyre the fleet does not hold", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      respond(404, { code: "not_found", message: "no such tyre in this fleet" }),
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: "No such tyre in this fleet." });
     await waitFor(() => expect(document.title).toBe(`Tyre, ${TEST_TENANT}`));
   });
 

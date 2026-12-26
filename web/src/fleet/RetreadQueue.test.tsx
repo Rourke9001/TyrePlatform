@@ -90,7 +90,7 @@ describe("the retread queue", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders sent on through useTenantDate and days out from the server", async () => {
+  it("shows a date-only sent on without shifting the day, and days out as the server gives it", async () => {
     mockApi({ jobs: [[job({ id: "j1", sentAt: "2026-08-01", daysOut: 12 })]] });
     renderScreen();
 

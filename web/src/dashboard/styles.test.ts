@@ -20,6 +20,10 @@ describe("the unit list's sheet", () => {
     expect(ruleBody(unitListCss, ".vehicle-rows > li:last-child > .tr-row")).toMatch(
       /border-radius:\s*0\s+0\s+var\(--radius-lg\)\s+var\(--radius-lg\)/,
     );
+  });
+
+  it("rounds all four corners of a lone row, over the first and last row's rules", () => {
+    const code = unitListCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(ruleBody(unitListCss, ".vehicle-rows > li:only-child > .tr-row")).toMatch(
       /border-radius:\s*var\(--radius-lg\);/,
     );

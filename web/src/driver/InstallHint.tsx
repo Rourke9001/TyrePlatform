@@ -24,7 +24,7 @@ function useHeldWork(enabled: boolean): HeldState {
           setHeld(work.draft !== null || work.entries > 0 || work.photos > 0 ? "some" : "none");
       },
       () => {
-        if (live) setHeld("some");
+        if (live) setHeld("unreadable");
       },
     );
     return () => {

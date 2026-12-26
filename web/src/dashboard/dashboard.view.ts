@@ -1,4 +1,5 @@
 import type {
+  AtRiskClass,
   DashboardBody,
   EstateRow,
   ForecastSummary,
@@ -27,7 +28,7 @@ import { withDepot } from "./dashboardParams";
 export interface MoneyFigure {
   value: Money | null;
   visible: boolean;
-  set?: { tyreCount: number; empty: string };
+  summedOver?: { tyreCount: number; empty: string };
 }
 
 export type MoneyLine = { text: string } | { before: string; money: MoneyFigure; after: string };
@@ -54,6 +55,21 @@ export function dashboardLede(
   return parts.join(", ");
 }
 
+export function provenanceText(
+  counts: Pick<
+    AtRiskClass,
+    "actualCount" | "estimatedOrAuditCount" | "auditCount" | "unvaluedCount"
+  >,
+): string {
+  return `${formatCount(counts.actualCount)} at actual cost, ${formatCount(counts.estimatedOrAuditCount)} estimated or audit, of which ${formatCount(counts.auditCount)} audit; ${formatCount(counts.unvaluedCount)} unvalued`;
+}
+
+function atRiskLink(moneyVisible: boolean, depot: string | undefined): TileLink | undefined {
+  return moneyVisible
+    ? { to: withDepot("/at-risk", depot), label: "See the at-risk list" }
+    : undefined;
+}
+
 export interface HeroView {
   figure: MoneyFigure;
   tone: "default" | "critical";
@@ -75,14 +91,14 @@ export function heroView(
     figure: {
       value: running.casingValueAtRisk,
       visible: moneyVisible,
-      set: { tyreCount: running.tyreCount, empty: absenceLabel("noneAtRisk") },
+      summedOver: { tyreCount: running.tyreCount, empty: absenceLabel("noneAtRisk") },
     },
     tone:
       moneyVisible && running.tyreCount > 0 && running.casingValueAtRisk !== null
         ? "critical"
         : "default",
     qualifier: `from ${plural(belowThreshold.running, "running tyre", "running tyres")} at or below the removal threshold ${judgedAtLabel(belowThreshold.judgedAt)}`,
-    footnote: `${formatCount(running.actualCount)} at actual cost, ${formatCount(running.estimatedOrAuditCount)} estimated or audit, of which ${formatCount(running.auditCount)} audit; ${formatCount(running.unvaluedCount)} unvalued`,
+    footnote: provenanceText(running),
     segments: [
       { key: "actual", label: "Actual", count: running.actualCount },
       { key: "estimated", label: "Estimated or audit", count: running.estimatedOrAuditCount },
@@ -96,9 +112,7 @@ export function heroView(
             money: { value: spare.casingValueAtRisk, visible: moneyVisible },
             after: ` from ${plural(spare.tyreCount, "tyre", "tyres")}${spareTail}`,
           },
-    link: moneyVisible
-      ? { to: withDepot("/at-risk", depot), label: "See the at-risk list" }
-      : undefined,
+    link: atRiskLink(moneyVisible, depot),
   };
 }
 
@@ -119,7 +133,7 @@ function estateView(estate: EstateRow, moneyVisible: boolean): EstateView {
   const money = (value: Money | null): MoneyFigure => ({
     value,
     visible: moneyVisible,
-    set: { tyreCount: estate.tyreCount, empty: absenceLabel("noTyres") },
+    summedOver: { tyreCount: estate.tyreCount, empty: absenceLabel("noTyres") },
   });
   const of = (count: number) =>
     `${formatCount(count)} of ${formatCount(estate.tyreCount)} unvalued`;
@@ -208,9 +222,7 @@ export function tilesView(body: DashboardBody, depot?: string): TilesView {
       tone: belowThreshold.running > 0 ? "critical" : "default",
       detail: `${pluralWord(belowThreshold.running, "running position", "running positions")}; ${plural(belowThreshold.spare, "spare", "spares")} disclosed separately`,
       judged: judgedAtLabel(belowThreshold.judgedAt),
-      link: moneyVisible
-        ? { to: withDepot("/at-risk", depot), label: "See the at-risk list" }
-        : undefined,
+      link: atRiskLink(moneyVisible, depot),
     },
     units: {
       judged: judgedAtLabel(units.judgedAt),
@@ -296,7 +308,7 @@ function forecastValue(forecast: ForecastSummary): string {
 export function panelsView(
   body: DashboardBody,
   depot: string | undefined,
-  depotFiltered: boolean,
+  canClearDepotFilter: boolean,
   formatDate: Formatter,
 ): PanelsView {
   const { inflationCompliance: inflation, removalForecast, irregularWear } = body;
@@ -306,7 +318,7 @@ export function panelsView(
       unavailable:
         inflation.unavailable === null
           ? undefined
-          : unavailableLabel(inflation.unavailable, depotFiltered),
+          : unavailableLabel(inflation.unavailable, canClearDepotFilter),
       window: windowLine(inflation, formatDate),
       rows: inflation.bands.map(inflationRow),
     },

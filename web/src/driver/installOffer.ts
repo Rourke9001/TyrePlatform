@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 export type InstallForm = "steps" | "button";
 
-export type HeldState = "unknown" | "none" | "some";
+export type HeldState = "unknown" | "none" | "some" | "unreadable";
 
 export interface InstallDevice {
   standalone: boolean | undefined;

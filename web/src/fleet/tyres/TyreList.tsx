@@ -13,7 +13,7 @@ import {
 } from "../../api/tyres";
 import { useCan } from "../../auth/actorContext";
 import {
-  basisLabel,
+  casingBasisLabel,
   costSourceLabel,
   rateBasisLabel,
   tyreStateLabel,
@@ -97,6 +97,8 @@ function actedMessage(acted: ActedOn): string {
   }
 }
 
+const FITTED_TEXT = "Fitted, see the unit";
+
 function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => void) {
   if (isDisposed(t.state)) return "—";
   switch (t.state) {
@@ -148,14 +150,14 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
     case "AT_RETREADER":
       return "At the retreader, log the return under Retreads";
     case "FITTED":
-      return "Fitted, see the unit";
+      return FITTED_TEXT;
     default:
       return "—";
   }
 }
 
 function locationText(t: Tyre): string {
-  if (t.state === "FITTED") return "Fitted, see the unit";
+  if (t.state === "FITTED") return FITTED_TEXT;
   return t.depotName ?? "—";
 }
 
@@ -385,7 +387,7 @@ export function TyreList() {
                     {moneyVisible && (
                       <MoneyCell
                         value={t.casingValue}
-                        basis={basisLabel(t.casingBasis ?? "UNVALUED")}
+                        basis={casingBasisLabel(t.casingBasis ?? "UNVALUED")}
                         currency={currency}
                       />
                     )}

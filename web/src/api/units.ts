@@ -106,10 +106,12 @@ export interface FleetFitment {
   sequence: number;
 }
 
+export type DepotType = "DEPOT" | "STORE" | "RETREADER" | "BREAKDOWN_SUPPLIER";
+
 export interface Depot {
   id: string;
   name: string;
-  type: string;
+  type: DepotType;
 }
 
 export function fetchUnit(id: string): Promise<Unit> {
@@ -124,8 +126,8 @@ export function fetchOpenFitments(): Promise<FleetFitment[]> {
   return apiGet<FleetFitment[]>("/api/fitments?open=true");
 }
 
-export function fetchDepots(type?: string): Promise<Depot[]> {
-  const qs = type ? `?type=${encodeURIComponent(type)}` : "";
+export function fetchDepots(type?: DepotType): Promise<Depot[]> {
+  const qs = type ? `?type=${type}` : "";
   return apiGet<Depot[]>(`/api/depots${qs}`);
 }
 

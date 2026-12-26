@@ -131,7 +131,7 @@ describe("the driver's home", () => {
     expectNothingForbiddenSpoken(container, /nominated inspections/);
   });
 
-  it("links each task to the unit it is captured through", async () => {
+  it("opens a trailer's task on the unit that pulls it, and any other task on its own unit", async () => {
     stub(
       ok([
         task({ id: "kt1", vehicleId: "t1", fleetNumber: "T1", captureVehicleId: "h1" }),
@@ -335,7 +335,7 @@ describe("the install hint (TYRE-154)", () => {
     expect(screen.queryByRole("status", { name: BUTTON })).toBeNull();
   };
 
-  async function settle() {
+  async function waitForHintToMount() {
     await screen.findByRole("link", { name: /^H1,/ });
     await act(() => Promise.resolve());
   }
@@ -348,7 +348,7 @@ describe("the install hint (TYRE-154)", () => {
     await act(() => Promise.resolve());
   }
 
-  function hintKey(method: "getItem" | "setItem") {
+  function blockHintStorage(method: "getItem" | "setItem") {
     const real: unknown = Reflect.get(Storage.prototype, method);
     vi.spyOn(Storage.prototype, method).mockImplementation(function (
       this: Storage,
@@ -418,14 +418,14 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     expect(read).not.toHaveBeenCalled();
     noHint();
   });
 
   it("keeps a dismissal through a remount when the store cannot be written", async () => {
-    hintKey("setItem");
+    blockHintStorage("setItem");
     lists();
     asIPhone();
     const first = renderHome();
@@ -435,7 +435,7 @@ describe("the install hint (TYRE-154)", () => {
     read.mockClear();
 
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     expect(read).not.toHaveBeenCalled();
     noHint();
@@ -451,7 +451,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -462,7 +462,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -473,7 +473,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -485,7 +485,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await vi.waitFor(() => {
       expect(read).toHaveBeenCalled();
     });
@@ -499,7 +499,7 @@ describe("the install hint (TYRE-154)", () => {
     lists();
     asIPhone();
     renderHome();
-    await settle();
+    await waitForHintToMount();
     await readAnswered();
 
     noHint();
@@ -549,7 +549,7 @@ describe("the install hint (TYRE-154)", () => {
   it("shows the button when Chrome's event arrives after the screen mounted", async () => {
     lists();
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     offerInstall();
 
@@ -559,7 +559,7 @@ describe("the install hint (TYRE-154)", () => {
   it("shows nothing on Android with no event", async () => {
     lists();
     renderHome();
-    await settle();
+    await waitForHintToMount();
 
     expect(read).not.toHaveBeenCalled();
     noHint();
@@ -579,7 +579,7 @@ describe("the install hint (TYRE-154)", () => {
   });
 
   it("shows the steps when the store cannot be read", async () => {
-    hintKey("getItem");
+    blockHintStorage("getItem");
     lists();
     asIPhone();
     renderHome();

@@ -28,9 +28,9 @@ export function voidedLocally(row: UnitInspection, reason: string): UnitInspecti
   return { ...row, state: "VOIDED", latest: false, voidReason: reason.trim() };
 }
 
-export function voidedText(row: UnitInspection, when: string | null): string {
+export function voidedText(row: UnitInspection, voidedAtText: string | null): string {
   const who = row.voidedBy === null ? "" : ` by ${row.voidedBy}`;
-  const at = when === null ? "" : ` on ${when}`;
+  const at = voidedAtText === null ? "" : ` on ${voidedAtText}`;
   const why = row.voidReason === null ? "" : ` Reason: ${row.voidReason}.`;
   return `Voided${who}${at}.${why}`;
 }

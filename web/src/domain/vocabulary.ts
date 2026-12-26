@@ -57,10 +57,10 @@ export function judgedAtLabel(code: string): string {
   return JUDGED_AT_LABELS[code] ?? code;
 }
 
-export function unavailableLabel(code: string, depotFiltered: boolean): string {
+export function unavailableLabel(code: string, canClearDepotFilter: boolean): string {
   switch (code) {
     case "TENANT_ONLY":
-      return depotFiltered
+      return canClearDepotFilter
         ? "Tenant-wide only. Clear the depot filter to see it."
         : "Not available for a depot view yet.";
     case "NO_WINDOW":
@@ -163,15 +163,15 @@ export function odometerSourceLabel(code: string): string {
   return ODOMETER_SOURCE_LABELS[code] ?? code;
 }
 
-const BASIS_LABELS: Record<string, string> = {
+const CASING_BASIS_LABELS: Record<string, string> = {
   ACTUAL: "actual cost",
   ESTIMATED: "estimated",
   AUDIT: "audit valuation",
   UNVALUED: "not valued",
 };
 
-export function basisLabel(code: string): string {
-  return BASIS_LABELS[code] ?? code;
+export function casingBasisLabel(code: string): string {
+  return CASING_BASIS_LABELS[code] ?? code;
 }
 
 const COST_SOURCE_LABELS: Record<string, string> = {

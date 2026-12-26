@@ -482,6 +482,32 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
   });
 
+  it("opens the dialog without the reason or the refusal of the time before", async () => {
+    vi.mocked(fetch).mockImplementation((input) => {
+      const url = requestedUrl(input);
+      if (url === "/api/inspections/i1/void") {
+        return Promise.resolve(respond(403, { code: "forbidden", message: "forbidden" }));
+      }
+      if (url === PATH) return Promise.resolve(respond(200, DETAIL));
+      throw new Error(`unstubbed ${url}`);
+    });
+    const user = userEvent.setup();
+    renderPage(["ViewFleet", "VoidInspection"]);
+
+    const button = await screen.findByRole("button", { name: "Void inspection" });
+    await user.click(button);
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "wrong rig");
+    await user.click(within(dialog).getByRole("button", { name: "Void inspection" }));
+    await within(dialog).findByRole("alert");
+    await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    await user.click(button);
+
+    const again = screen.getByRole("dialog");
+    expect(within(again).getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
   it("keeps focus in the dialog when the void is refused", async () => {
     vi.mocked(fetch).mockImplementation((input) => {
       const url = requestedUrl(input);
@@ -557,7 +583,7 @@ describe("the inspection page", () => {
     expect(client.getQueryState(["unit-inspections", "u9"])?.isInvalidated).toBe(true);
   });
 
-  it("puts focus on the page heading when a refused void's read-back removes the button", async () => {
+  it("puts focus on the page heading when a refused void's read-back removes the button while the dialog is open", async () => {
     let refused = false;
     let release: () => void = () => undefined;
     vi.mocked(fetch).mockImplementation((input) => {

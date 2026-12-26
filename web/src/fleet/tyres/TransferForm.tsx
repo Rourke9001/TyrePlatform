@@ -113,14 +113,12 @@ export function TransferForm({
     e.preventDefault();
     if (chosen === undefined || transfer.isPending) return;
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       setRefused(WHY_REQUIRED);
       return;
     }
     setRefused("");
-    const body: TransferBody = { toDepotId: chosen.id };
-    if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
-    if (occurred.why !== undefined) body.backdateReason = occurred.why;
+    const body: TransferBody = { toDepotId: chosen.id, ...occurred.body };
     setSentIn(opening);
     transfer.submit({ body, depotName: chosen.name });
   }

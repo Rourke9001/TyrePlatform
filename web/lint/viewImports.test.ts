@@ -38,10 +38,10 @@ describe("a view model's import bans", { timeout: 60_000 }, () => {
     const probe = [
       'import type { TyreAtRisk } from "../api/dashboard";',
       'import type { Band } from "../ui/BandChart";',
-      'import { basisLabel } from "../domain/vocabulary";',
+      'import { casingBasisLabel } from "../domain/vocabulary";',
       'import { formatMm } from "../format/numbers";',
       "export type Row = [TyreAtRisk, Band];",
-      "export const all = [basisLabel, formatMm];",
+      "export const all = [casingBasisLabel, formatMm];",
       "",
     ].join("\n");
     expect(await restricted(probe)).toBe(0);

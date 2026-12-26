@@ -31,7 +31,7 @@ describe("returning a tyre to stock", () => {
     vi.unstubAllGlobals();
   });
 
-  it("posts an empty body and calls onSuccess", async () => {
+  it("posts an empty object and calls onSuccess", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respondNoContent());
     const onSuccess = vi.fn();
     const user = userEvent.setup();

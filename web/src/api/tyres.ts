@@ -1,5 +1,6 @@
 import { apiGet, apiPost } from "./client";
 import type { Money } from "./money";
+import type { DepotType } from "./units";
 
 export interface Tyre {
   id: string;
@@ -61,9 +62,13 @@ export function isDisposed(state: string): boolean {
 
 export type Destination = "AT_RETREADER" | "AT_BREAKDOWN_SUPPLIER";
 
-export const DESTINATIONS: { value: Destination; label: string }[] = [
-  { value: "AT_RETREADER", label: "Retreader" },
-  { value: "AT_BREAKDOWN_SUPPLIER", label: "Breakdown supplier" },
+export const DESTINATIONS: { value: Destination; label: string; depotType: DepotType }[] = [
+  { value: "AT_RETREADER", label: "Retreader", depotType: "RETREADER" },
+  {
+    value: "AT_BREAKDOWN_SUPPLIER",
+    label: "Breakdown supplier",
+    depotType: "BREAKDOWN_SUPPLIER",
+  },
 ];
 
 export type ChosenCostSource = "INVOICE" | "PRICE_LIST_ESTIMATE";
@@ -134,15 +139,11 @@ export function disposeTyre(
   return apiPost<void>(`/api/tyres/${tyreId}/dispose`, body);
 }
 
-export interface DispatchResult {
-  retreadJobId?: string;
-}
-
 export function dispatchTyre(
   tyreId: string,
-  body: { destination: string; depotId: string; sentOn?: string },
-): Promise<DispatchResult> {
-  return apiPost<DispatchResult>(`/api/tyres/${tyreId}/dispatch`, body);
+  body: { destination: Destination; depotId: string; sentOn?: string },
+): Promise<void> {
+  return apiPost<void>(`/api/tyres/${tyreId}/dispatch`, body);
 }
 
 export function returnTyreToStock(

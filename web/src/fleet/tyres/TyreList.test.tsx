@@ -18,14 +18,13 @@ function renderScreen(capabilities: string[] = ["ManageAssets"]) {
   return renderWithActor(<TyreList />, { capabilities, withRouter: true });
 }
 
-function cellUnder(row: HTMLElement, header: string): HTMLElement {
+function cellUnder(row: HTMLTableRowElement, header: string): HTMLElement {
   const column = screen.getAllByRole("columnheader").findIndex((h) => h.textContent === header);
-  const cell = within(row).getAllByRole("cell")[column - 1];
-  if (column < 1 || cell === undefined) throw new Error(`no ${header} cell`);
-  return cell;
+  if (column < 0) throw new Error(`no ${header} column`);
+  return row.cells[column];
 }
 
-function rowOf(code: string): HTMLElement {
+function rowOf(code: string): HTMLTableRowElement {
   const row = screen.getByRole("rowheader", { name: code }).closest("tr");
   if (row === null) throw new Error(`no row for ${code}`);
   return row;
@@ -182,8 +181,8 @@ describe("the tyre register", () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
         tyres: [
-          registerTyre({ id: "t1", displayCode: "POS1", state: "SCRAPPED", awaitingCost: true }),
-          registerTyre({ id: "t2", displayCode: "POS2", state: "IN_STOCK", awaitingCost: true }),
+          registerTyre({ id: "t1", displayCode: "POS1", state: "SCRAPPED" }),
+          registerTyre({ id: "t2", displayCode: "POS2", state: "IN_STOCK" }),
         ],
       }),
     );
@@ -654,36 +653,57 @@ describe("the tyre register", () => {
       respond(200, {
         tyres: [
           registerTyre({ id: "a1", displayCode: "A1", depotId: "d1", depotName: "Johannesburg" }),
-          registerTyre({ id: "a2", displayCode: "A2" }),
           registerTyre({
-            id: "a3",
-            displayCode: "A3",
+            id: "a2",
+            displayCode: "A2",
             state: "AT_RETREADER",
             depotId: "r1",
             depotName: "Retread Co",
           }),
-          registerTyre({
-            id: "a4",
-            displayCode: "A4",
-            state: "FITTED",
-            depotId: "d1",
-            depotName: "Johannesburg",
-          }),
-          registerTyre({ id: "a5", displayCode: "A5", state: "SOLD" }),
         ],
       }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
 
-    const location = (code: string) => cellUnder(rowOf(code), "Location").textContent;
-    expect(["A1", "A2", "A3", "A4", "A5"].map(location)).toEqual([
-      "Johannesburg",
-      "—",
-      "Retread Co",
-      "Fitted, see the unit",
-      "—",
-    ]);
+    expect(cellUnder(rowOf("A1"), "Location")).toHaveTextContent("Johannesburg");
+    expect(cellUnder(rowOf("A2"), "Location")).toHaveTextContent("Retread Co");
+  });
+
+  it("points a fitted tyre's location to its unit, not to a depot", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, {
+        tyres: [
+          registerTyre({
+            id: "a1",
+            displayCode: "A1",
+            state: "FITTED",
+            depotId: "d1",
+            depotName: "Johannesburg",
+          }),
+        ],
+      }),
+    );
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+
+    expect(cellUnder(rowOf("A1"), "Location").textContent).toBe("Fitted, see the unit");
+  });
+
+  it("shows a dash for the location of a tyre with no depot, in stock or sold", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, {
+        tyres: [
+          registerTyre({ id: "a1", displayCode: "A1" }),
+          registerTyre({ id: "a2", displayCode: "A2", state: "SOLD" }),
+        ],
+      }),
+    );
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+
+    expect(cellUnder(rowOf("A1"), "Location").textContent).toBe("—");
+    expect(cellUnder(rowOf("A2"), "Location").textContent).toBe("—");
   });
 
   it("shows the confirmation and moves the location once a transfer's refetch reports it", async () => {

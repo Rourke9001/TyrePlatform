@@ -46,6 +46,11 @@ export function me(overrides: Partial<Me> = {}): Me {
   };
 }
 
+export const LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG = {
+  instant: "2026-08-01T22:30:00Z",
+  tenantDay: "02 Aug 2026",
+};
+
 export const LOADING_ACTOR: ActorState = { status: "loading" };
 
 export function signedInAs(overrides: Partial<Me> = {}): ActorState {

@@ -42,7 +42,7 @@ describe("heroView", () => {
     const hero = heroView(dashboardBody());
     expect(hero.figure.value).toBe("16537.50");
     expect(hero.figure.visible).toBe(true);
-    expect(hero.figure.set).toEqual({ tyreCount: 9, empty: "None at risk" });
+    expect(hero.figure.summedOver).toEqual({ tyreCount: 9, empty: "None at risk" });
     expect(hero.qualifier).toBe("from 9 running tyres at or below the removal threshold today");
     expect(hero.footnote).toBe(
       "0 at actual cost, 9 estimated or audit, of which 9 audit; 0 unvalued",
@@ -117,7 +117,7 @@ describe("tilesView", () => {
     expect(estate.tread.value).toEqual({
       value: "20571.00",
       visible: true,
-      set: { tyreCount: 27, empty: "No tyres in this view" },
+      summedOver: { tyreCount: 27, empty: "No tyres in this view" },
     });
     expect(estate.tread.unvalued).toBe("0 of 27 unvalued");
     expect(estate.tread.segments.map((s) => s.key)).toEqual(["actual", "estimated", "unvalued"]);
@@ -133,7 +133,7 @@ describe("tilesView", () => {
       money: {
         value: "70183.50",
         visible: true,
-        set: { tyreCount: 27, empty: "No tyres in this view" },
+        summedOver: { tyreCount: 27, empty: "No tyres in this view" },
       },
       after: " across 27 tyres in total.",
     });

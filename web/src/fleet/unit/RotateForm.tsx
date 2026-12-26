@@ -24,7 +24,7 @@ import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
-import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
+import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 
@@ -159,28 +159,22 @@ export function RotateForm({ unit }: { unit: Unit }) {
     }
     const readings: Record<string, number> = {};
     for (const u of needReadings) {
-      const typed = odometers[u.id] ?? "";
-      if (typed.trim() === "") {
-        setRefused(ODOMETER_REQUIRED);
+      const reading = readRequiredOdometer(odometers[u.id] ?? "", labels);
+      if ("refusal" in reading) {
+        setRefused(reading.refusal);
         return;
       }
-      const reading = readOdometer(typed);
-      if (!reading.ok || reading.value === undefined) {
-        setRefused(odometerRefusal(labels));
-        return;
-      }
-      readings[u.id] = reading.value;
+      readings[u.id] = reading.km;
     }
     const occurred = occurredOnBody(day, why, today);
-    if (occurred === null) {
+    if ("missingReason" in occurred) {
       setRefused(WHY_REQUIRED);
       return;
     }
+    const moved = { moves, ...occurred.body };
     const body: Rotation = perUnit
-      ? { moves, odometers: needReadings.length > 0 ? readings : undefined }
-      : { moves, odometer: readings[unit.id] };
-    if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
-    if (occurred.why !== undefined) body.backdateReason = occurred.why;
+      ? { ...moved, odometers: needReadings.length > 0 ? readings : undefined }
+      : { ...moved, odometer: readings[unit.id] };
     setRefused("");
     rotate.submit(body);
   }

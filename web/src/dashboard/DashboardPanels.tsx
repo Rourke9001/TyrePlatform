@@ -15,7 +15,7 @@ import { panelsView, spareRows, type InflationRow, type SpareRowView } from "./d
 interface DashboardPanelsProps {
   body: DashboardBody;
   depot?: string;
-  depotFiltered: boolean;
+  canClearDepotFilter: boolean;
 }
 
 const inflationColumns: Column<InflationRow>[] = [
@@ -43,9 +43,14 @@ const spareColumns: Column<SpareRowView>[] = [
   { key: "age", header: "Age (days)", align: "right", mono: true, render: (s) => s.age },
 ];
 
-export function DashboardPanels({ body, depot, depotFiltered }: DashboardPanelsProps) {
+export function DashboardPanels({ body, depot, canClearDepotFilter }: DashboardPanelsProps) {
   const formatDate = useTenantDate();
-  const { inflation, tread, forecast, wear } = panelsView(body, depot, depotFiltered, formatDate);
+  const { inflation, tread, forecast, wear } = panelsView(
+    body,
+    depot,
+    canClearDepotFilter,
+    formatDate,
+  );
   const spares = useSpares(depot);
 
   return (

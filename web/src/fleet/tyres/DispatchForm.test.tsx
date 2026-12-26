@@ -52,6 +52,7 @@ describe("dispatching a tyre", () => {
     renderForm();
 
     expect(screen.queryByRole("combobox", { name: /depot for pos1/i })).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("offers the retreader depots once Retreader is picked", async () => {

@@ -109,7 +109,6 @@ function InspectionBody({
 }) {
   const canVoid = useCan("VoidInspection");
   const [voiding, setVoiding] = useState(false);
-  const [openings, setOpenings] = useState(0);
   const asInstant = useTenantInstant();
   const units = useUnitLabels();
   const row = detail.inspection;
@@ -127,19 +126,19 @@ function InspectionBody({
     const active = document.activeElement;
     if (active === null || active === document.body) heading.current?.focus();
   }, [voiding, mark]);
-  const when = asInstant(row.submittedAt);
+  const inspectedAtText = asInstant(row.submittedAt);
   const others = detail.units.filter((u) => u.fleetNumber !== row.fleetNumber);
-  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const [openPhotoReadingIds, setOpenPhotoReadingIds] = useState<ReadonlySet<string>>(new Set());
   const photosId = useId();
   const toggle = (readingId: string) => {
-    setShown((was) => {
+    setOpenPhotoReadingIds((was) => {
       const next = new Set(was);
       if (!next.delete(readingId)) next.add(readingId);
       return next;
     });
   };
   const shelf = detail.readings.flatMap((r) =>
-    shown.has(r.readingId)
+    openPhotoReadingIds.has(r.readingId)
       ? r.photos.map((p) => ({
           id: p.id,
           caption: `Position ${r.positionCode}`,
@@ -231,7 +230,7 @@ function InspectionBody({
           return photoNotReceivedLabel(null);
         }
         if (r.kind !== "reading" || count === 0) return "None";
-        const open = shown.has(r.reading.readingId);
+        const open = openPhotoReadingIds.has(r.reading.readingId);
         const readingId = r.reading.readingId;
         return (
           <Button
@@ -275,7 +274,6 @@ function InspectionBody({
               }}
               onClick={() => {
                 offered.current = true;
-                setOpenings((n) => n + 1);
                 setVoiding(true);
               }}
             >
@@ -302,21 +300,21 @@ function InspectionBody({
           What&apos;s shown may be out of date. Check your connection, then retry.
         </Banner>
       )}
-      <VoidInspectionDialog
-        key={openings}
-        open={voiding}
-        onClose={() => {
-          if (mark !== "voided") offered.current = false;
-          setVoiding(false);
-        }}
-        inspection={row}
-        units={detail.units}
-        when={when}
-        onVoided={() => {
-          setVoiding(false);
-          onVoided();
-        }}
-      />
+      {voiding && (
+        <VoidInspectionDialog
+          onClose={() => {
+            if (mark !== "voided") offered.current = false;
+            setVoiding(false);
+          }}
+          inspection={row}
+          units={detail.units}
+          inspectedAtText={inspectedAtText}
+          onVoided={() => {
+            setVoiding(false);
+            onVoided();
+          }}
+        />
+      )}
 
       {mark === "voided" && (
         <Banner tone="info" title="Voided">
@@ -328,7 +326,7 @@ function InspectionBody({
         <KeyValue
           columns={3}
           items={[
-            { label: "When", value: when },
+            { label: "When", value: inspectedAtText },
             { label: "Driver", value: row.driver.displayName },
             { label: "Odometer", value: odometerCell(row, units.distance) },
             { label: "Status", value: standing },

@@ -467,7 +467,7 @@ describe("transferring a tyre for an earlier day", () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks why for an earlier day and sends the day with the reason", async () => {
+  it("refuses a reason of only spaces for an earlier day, and sends nothing", async () => {
     stub();
     const user = userEvent.setup();
     renderForm();
@@ -483,9 +483,18 @@ describe("transferring a tyre for an earlier day", () => {
       "Say why this movement is recorded for an earlier day.",
     );
     expect(calls(TRANSFER_URL)).toHaveLength(0);
+  });
 
-    await user.clear(why);
-    await user.type(why, "yard book");
+  it("sends an earlier day with its reason", async () => {
+    stub();
+    const user = userEvent.setup();
+    renderForm();
+
+    const picker = await open(user);
+    await offered(picker);
+    await user.selectOptions(picker, "d2");
+    fireEvent.change(screen.getByLabelText("Occurred on"), { target: { value: "2026-11-20" } });
+    await user.type(screen.getByRole("textbox", { name: "Why it is recorded late" }), "yard book");
     await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
     await waitFor(() => expect(calls(TRANSFER_URL)).toHaveLength(1));
     expect(sentBody(calls(TRANSFER_URL)[0] ?? -1)).toStrictEqual({
