@@ -38,9 +38,16 @@ import {
 import { tripSummary } from "./unit.view";
 
 const TRIP_WORDING: RefusalWording = {
-  speakable: ["TY028", "TY017", "TY012", "trip_overlaps"],
+  speakable: ["TY028", "TY017", "TY012", "TY005", "trip_overlaps"],
   forbidden: "You do not have permission to start or end a trip.",
   fallback: "The trip could not be changed. Retry.",
+};
+
+const CHECK_FAILED = "The due inspections could not be checked.";
+const CHECK_WORDING: RefusalWording = {
+  speakable: ["TY005"],
+  forbidden: CHECK_FAILED,
+  fallback: CHECK_FAILED,
 };
 
 const RETIRED = new Set(["DISPOSED", "INACTIVE"]);
@@ -270,7 +277,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
       {blockers.isPending && <p className="unit-hint">Checking due inspections…</p>}
       {blockers.isError && (
         <>
-          <p role="alert">The due inspections could not be checked.</p>
+          <p role="alert">{refusalMessage(blockers.error, CHECK_WORDING)}</p>
           <Button
             aria-label="Retry checking due inspections"
             onClick={() => void blockers.refetch()}

@@ -397,7 +397,27 @@ describe("the trip panel", () => {
     expect(screen.queryByText("The due inspections could not be checked.")).toBeNull();
   });
 
+  it("says which setting stops the check, and keeps the start closed", async () => {
+    const words =
+      "the setting due_inspection_blocks_trip has no value for this fleet; call support to have it set";
+    stub({
+      trip: () => ({ trip: null, pulledBy: null }),
+      blockers: () => respond(422, { code: "TY005", message: words }),
+    });
+    renderPanel();
+    await within(await screen.findByLabelText("Driver")).findByRole("option", { name: "Melusi" });
+    await userEvent.selectOptions(screen.getByLabelText("Driver"), "d1");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(screen.getByRole("button", { name: "Start trip" })).toBeDisabled();
+  });
+
   it.each([
+    [
+      "TY005",
+      "the setting due_inspection_blocks_trip has no value for this fleet; call support to have it set",
+      "the setting due_inspection_blocks_trip has no value for this fleet; call support to have it set",
+    ],
     [
       "TY028",
       "a trip cannot start before its due inspections are done: HORSE-1 due 2026-09-04",
