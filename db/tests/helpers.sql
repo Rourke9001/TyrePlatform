@@ -85,7 +85,7 @@ BEGIN
   RETURN app.actor_could_capture(p_payload);
 END $fn$;
 
-CREATE FUNCTION pg_temp.t76_try(p_sql text) RETURNS text
+CREATE FUNCTION pg_temp.try_sql(p_sql text) RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
 DECLARE st text; msg text;
@@ -96,6 +96,36 @@ EXCEPTION WHEN OTHERS THEN
   GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, msg = MESSAGE_TEXT;
   RETURN st || ' ' || msg;
 END $fn$;
+
+CREATE FUNCTION pg_temp.try_constraint(p_sql text) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE st text; con text;
+BEGIN
+  EXECUTE p_sql;
+  RETURN 'ok';
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, con = CONSTRAINT_NAME;
+  RETURN st || ' ' || con;
+END $fn$;
+
+CREATE FUNCTION pg_temp.expect_answer(p_case text, p_sql text, p_want text) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text := pg_temp.try_sql(p_sql);
+BEGIN
+  IF got IS DISTINCT FROM p_want THEN
+    RAISE EXCEPTION 'FAIL %: answered "%", not "%"', p_case, got, p_want;
+  END IF;
+END $fn$;
+
+CREATE FUNCTION pg_temp.horse_position(p_code text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT p.id FROM app.position p
+    JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+   WHERE v.id = md5('veh1')::uuid AND p.code = p_code;
+$fn$;
 
 CREATE FUNCTION pg_temp.t76_due(p_unit uuid, p_due timestamptz) RETURNS uuid
 LANGUAGE sql
@@ -287,14 +317,16 @@ BEGIN
     '; '), '');
 END $fn$;
 
-CREATE FUNCTION pg_temp.planted_unit(p_fleet_number text) RETURNS uuid
+CREATE FUNCTION pg_temp.planted_unit(p_fleet_number text, p_kind app.unit_kind DEFAULT 'HORSE',
+                                     p_status app.vehicle_status DEFAULT 'ACTIVE') RETURNS uuid
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
   INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind,
                            home_depot_id, status)
-  SELECT app.current_tenant_id(), p_fleet_number, replace(p_fleet_number, '-', '') || ' GP',
-         v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
-    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid
+  SELECT t.id, p_fleet_number, replace(p_fleet_number, '-', '') || ' GP',
+         md5(t.id || 'HORSE_6X4')::uuid, p_kind,
+         (SELECT d.id FROM app.depot d WHERE d.tenant_id = t.id AND d.id IN (md5('depot1')::uuid, md5('depot2')::uuid)), p_status
+    FROM app.tenant t WHERE t.id = app.current_tenant_id()
   RETURNING id;
 $fn$;
 
@@ -354,16 +386,6 @@ LANGUAGE sql IMMUTABLE AS $fn$
   SELECT regexp_replace(regexp_replace(body, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g')
 $fn$;
 
-CREATE FUNCTION pg_temp.expect_answer(p_case text, p_sql text, p_want text) RETURNS void
-LANGUAGE plpgsql
-SET search_path = app, pg_temp AS $fn$
-DECLARE got text := pg_temp.t76_try(p_sql);
-BEGIN
-  IF got IS DISTINCT FROM p_want THEN
-    RAISE EXCEPTION 'FAIL %: answered "%", not "%"', p_case, got, p_want;
-  END IF;
-END $fn$;
-
 -- One row for each RAISE EXCEPTION in schema app, up to the semicolon that ends it.
 CREATE FUNCTION pg_temp.raises() RETURNS TABLE(routine text, statement text)
 LANGUAGE sql STABLE
@@ -373,4 +395,45 @@ SET search_path = app, pg_temp AS $fn$
    CROSS JOIN LATERAL regexp_matches(pg_temp.sans_comments(p.prosrc),
                                      '(\mRAISE\s+EXCEPTION\M(?:[^'';]|''[^'']*'')*;)', 'gi') m(hit)
    WHERE p.pronamespace = 'app'::regnamespace
+$fn$;
+
+CREATE FUNCTION pg_temp.plant_tyre_without_receipt(p_code text, p_received_date date,
+                                                   p_new_tread_mm numeric DEFAULT 25.0,
+                                                   p_size uuid DEFAULT md5('sz1')::uuid,
+                                                   p_brand uuid DEFAULT md5('br1')::uuid,
+                                                   p_pattern uuid DEFAULT md5('pt1')::uuid) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  INSERT INTO app.tyre (tenant_id, display_code, size_id, brand_id, pattern_id, status, retread_count,
+                        new_tread_mm, state, received_date)
+  VALUES (app.current_tenant_id(), p_code, p_size, p_brand, p_pattern, 'NEW', 0, p_new_tread_mm,
+          'IN_STOCK', p_received_date)
+  RETURNING id;
+$fn$;
+
+-- A refusal that a caller can meet carries a code. These six are faults in the schema itself.
+CREATE FUNCTION pg_temp.uncoded_refusals() RETURNS text
+LANGUAGE sql STABLE
+SET search_path = app, pg_temp AS $fn$
+  SELECT string_agg(r.routine || ': ' || r.statement, E'\n' ORDER BY r.routine, r.statement)
+    FROM pg_temp.raises() r
+   WHERE r.statement !~* '\mERRCODE\M'
+     AND NOT EXISTS (SELECT 1 FROM (VALUES
+           ('audit_row_change', 'app.audit_row_change: %.% has no tenant_id column'),
+           ('audit_row_change', 'app.audit_row_change: %.% row has no value in %, the column its entries are filed under'),
+           ('check_measurement_ordinals', 'reading % has non-contiguous measurement ordinals (n=%, lo=%, hi=%)'),
+           ('receive_tyres', 'display_code_counter has no row for this tenant; seed one before receiving under GENERATED'),
+           ('record_session_start', 'app.record_session_start needs app.tenant_id, app.session_id and app.actor_id bound'),
+           ('reconcile_valuation_snapshots', 'unknown snapshot creation mode %')) known(routine, message)
+          WHERE known.routine = r.routine AND strpos(r.statement, quote_literal(known.message)) > 0);
+$fn$;
+
+CREATE FUNCTION pg_temp.typed_tread_ceilings() RETURNS text
+LANGUAGE sql STABLE
+SET search_path = app, pg_temp AS $fn$
+  SELECT string_agg(p.proname, ', ' ORDER BY p.proname)
+    FROM pg_proc p
+   WHERE p.pronamespace = 'app'::regnamespace AND p.proname <> 'max_tread_mm'
+     AND pg_temp.sans_comments(p.prosrc)
+         ~ ('(?<![0-9.:-])' || trunc(app.max_tread_mm())::bigint::text || '(\.0+)?(?![0-9.])');
 $fn$;
