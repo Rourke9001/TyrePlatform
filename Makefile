@@ -170,48 +170,20 @@ endif
 db-shell: ## Interactive psql as the application role
 	docker exec -it $(PG_CONTAINER) psql -U app_login -d $(PG_DB)
 
-# psql does not substitute variables inside -c, so T goes into the SQL as text.
-# The uuid check is what keeps it safe.
 .PHONY: provision-catalogue
 provision-catalogue: db-up ## Load a tenant's catalogue file locally (T=<tenant uuid> F=<file>)
-	@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make provision-catalogue T=<tenant uuid> F=<catalogue file>"; exit 2; }
-	@[ -f "$$F" ] || { echo "no catalogue file at $$F"; exit 2; }
-	$(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
-	  -c "CREATE TEMP TABLE catalogue_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
-	  -c "\copy catalogue_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
-	  -c "SELECT set_config('app.tenant_id', '$$T', true) AS tenant" \
-	  -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
-	  -c "SELECT * FROM app.provision_catalogue((SELECT app.catalogue_file_parse(string_agg(line, E'\n' ORDER BY n)) FROM catalogue_file))" \
-	  < "$$F"
-
-# psql does not substitute variables inside -c, so T goes into the SQL as text.
-# The uuid check in sheet_import is what keeps it safe.
-sheet_psql = $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 \
-  -c "CREATE TEMP TABLE sheet_file (n bigint GENERATED ALWAYS AS IDENTITY, line text)" \
-  -c "\copy sheet_file (line) FROM pstdin WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
-  -c "CREATE TEMP VIEW sheet_text AS SELECT COALESCE(string_agg(COALESCE(line, ''), E'\n' ORDER BY n), '') AS doc FROM sheet_file" \
-  -c "SELECT set_config('app.tenant_id', '$$T', true) AS tenant" \
-  -c "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id()" \
-  $(SHEET_SHOW)
-
-define sheet_import
-@[[ "$$T" =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$$ ]] || { echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
-@[ -f "$$F" ] || { echo "no file at $$F"; echo "usage: make $@ T=<tenant uuid> F=<file> [COMMIT=1]"; exit 2; }
-@if [ "$${COMMIT-}" = 1 ]; then \
-  $(sheet_psql) $(SHEET_COMMIT) < "$$F"; \
-else \
-  $(sheet_psql) -c "SELECT 'nothing was written: this was a dry run, and COMMIT=1 loads the file' AS dry_run" < "$$F"; \
-fi
-endef
+	@COMMIT=1 bash scripts/load-tenant-file.sh "make $@ T=<tenant uuid> F=<catalogue file>" "$$T" "$$F" "" \
+	  "SELECT * FROM app.provision_catalogue((SELECT app.catalogue_file_parse(NULLIF(doc, '')) FROM file_text))" \
+	  $(PSQL_APP)
 
 .PHONY: import-odometer
-import-odometer: SHEET_SHOW = \
-  -c "SELECT * FROM app.odometer_import_problems((SELECT doc FROM sheet_text))" \
-  -c "SELECT * FROM app.odometer_import_preview((SELECT doc FROM sheet_text))" \
-  -c "SELECT sum(to_load) AS readings_to_load, sum(on_record) AS already_on_record, sum(rows_without_reading) AS rows_without_reading FROM app.odometer_import_preview((SELECT doc FROM sheet_text))"
-import-odometer: SHEET_COMMIT = -c "SELECT app.odometer_import_commit((SELECT doc FROM sheet_text)) AS readings_loaded"
 import-odometer: db-up ## Load a tenant's odometer history, a dry run unless COMMIT=1 (T=<tenant uuid> F=<file>)
-	$(sheet_import)
+	@bash scripts/load-tenant-file.sh "make $@ T=<tenant uuid> F=<file> [COMMIT=1]" "$$T" "$$F" \
+	  "SELECT * FROM app.odometer_import_problems((SELECT doc FROM file_text)); \
+	   SELECT * FROM app.odometer_import_preview((SELECT doc FROM file_text)); \
+	   SELECT sum(to_load) AS readings_to_load, sum(on_record) AS already_on_record, sum(rows_without_reading) AS rows_without_reading FROM app.odometer_import_preview((SELECT doc FROM file_text))" \
+	  "SELECT app.odometer_import_commit((SELECT doc FROM file_text)) AS readings_loaded" \
+	  $(PSQL_APP)
 
 .PHONY: record-consent
 record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenant uuid> P=<purpose> G=<true|false> N=<notice version> [ON=<YYYY-MM-DD>])
@@ -483,6 +455,10 @@ hooks-test: ## Test the hooks, with real pushes through pre-push
 cloud-path-test: ## Test how the targets behave in a cloud session, by dry runs and stubs
 	bash scripts/cloud-path.test.sh
 
+.PHONY: load-tenant-file-test
+load-tenant-file-test: ## Test what a tenant's file load refuses, shows and commits, with a stub psql
+	bash scripts/load-tenant-file.test.sh
+
 .PHONY: ci-changes-test
 ci-changes-test: ## Test which CI jobs a pull request's files need, and the CI result job's verdict
 	bash scripts/ci-changes.test.sh
@@ -552,7 +528,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 # starts programs no faster past six at a time.
 TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
-  migrate-failure-test run-database-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
+  migrate-failure-test run-database-test load-tenant-file-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
 
 .PHONY: tools-test
 tools-test: ## Run the tests of our own scripts, hooks and workflows, side by side
