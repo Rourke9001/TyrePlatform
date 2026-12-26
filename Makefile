@@ -12,7 +12,7 @@ else
 unexport $(1)
 endif
 endef
-$(foreach name,T S A F COMMIT P G N ON,$(eval $(call typed_only,$(name))))
+$(foreach name,T S A F COMMIT P G N ON FROM RUN,$(eval $(call typed_only,$(name))))
 
 override CLOUD_SWITCH :=
 ifeq ($(CLOUD),1)
@@ -344,6 +344,18 @@ else
 	@echo "$(call cloud_skip,migrate-failure-test,it starts Postgres and migrate from Docker images,Infrastructure and workflows,Script and hook cases)"
 endif
 
+.PHONY: visual-needed
+visual-needed: ## Say whether this branch changes what somebody sees: make visual-needed [FROM=<commit>]
+	@bash scripts/visual-check.sh needed "$$FROM"
+
+.PHONY: visual-gate
+visual-gate: ## Check that somebody looked at the last screen change: make visual-gate [RUN=<run folder>]
+	@bash scripts/visual-check.sh gate "$$RUN"
+
+.PHONY: visual-check-test
+visual-check-test: ## Test when a change needs a look and what the gate refuses
+	bash scripts/visual-check.test.sh
+
 .PHONY: web-bundle
 web-bundle: ## Check the driver's first download: its size budget, its sign-in code and its build values
 	node scripts/check-capture-bundle.mjs --self-test
@@ -501,7 +513,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 # The longest come first, so that none is left to run alone at the end. Windows
 # starts programs no faster past six at a time.
 TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
-  hooks-test deploy-smoke-test check-changed-test cloud-path-test deploy-migrate-test deploy-guard-test ci-changes-test \
+  hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
   migrate-failure-test run-database-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
 
 .PHONY: tools-test
