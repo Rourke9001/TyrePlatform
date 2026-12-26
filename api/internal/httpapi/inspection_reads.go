@@ -329,7 +329,7 @@ func loadInspectionReadings(ctx context.Context, tx pgx.Tx, vehicleID, inspectio
 		       COALESCE(ir.anatomy::text[], '{}'),
 		       ir.orientation_known, ir.governing_ordinal - 1, ir.pressure_kpa, ir.pressure_temperature::text,
 		       ir.target_kpa, ir.damage_flag, ir.damage_type, ir.wear_pattern, ir.note,
-		       `+photoAskedSQL("ir.inspection_id", "ir.reading_id")+`
+		       app.photo_asked(ir.inspection_id, ir.reading_id)
 		  FROM app.v_inspection_reading ir
 		 WHERE ir.inspection_id = $2 AND ir.vehicle_id = $1
 		 ORDER BY length(ir.position_code), ir.position_code`, vehicleID, inspectionID)

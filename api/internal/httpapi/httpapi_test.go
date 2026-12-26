@@ -58,6 +58,7 @@ func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, label strin
 		"duplicate_inspection_min_hours":   "4",
 		"inspection_max_duration_hours":    "12",
 		"due_inspection_blocks_trip":       "true",
+		"capture_spares":                   "true",
 	})
 	return tenantID, name
 }
@@ -221,7 +222,6 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 		"odometer_max_daily_km":        "1000",
 		"wear_rate_alert_multiple":     "1.5",
 		"tread_capture_granularity_mm": "1.0",
-		"capture_spares":               "true",
 		"odometer_rate_window_days":    "90",
 	})
 
@@ -241,8 +241,8 @@ func plantCaptureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, lab
 
 	var tyreID uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.tyre (tenant_id, display_code, purchase_price, new_tread_mm, rand_per_mm, casing_value, state)
-		 VALUES ($1, $2, 3000.00, 14.0, 250.0000, 800.00, 'FITTED') RETURNING id`,
+		`INSERT INTO app.tyre (tenant_id, display_code, purchase_price, cost_source, new_tread_mm, rand_per_mm, casing_value, state)
+		 VALUES ($1, $2, 3000.00, 'INVOICE', 14.0, 250.0000, 800.00, 'FITTED') RETURNING id`,
 		tenantID, "CAPTURE-TYRE-"+suffix,
 	).Scan(&tyreID))
 	_, err = admin.Exec(ctx,

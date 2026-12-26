@@ -51,8 +51,9 @@ func plantTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid
 	t.Helper()
 	var tyreID uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.tyre (tenant_id, display_code, purchase_price, new_tread_mm, rand_per_mm)
-		 VALUES ($1, $2, $3::numeric, 14.0, 250.0000) RETURNING id`,
+		`INSERT INTO app.tyre (tenant_id, display_code, purchase_price, cost_source, new_tread_mm, rand_per_mm)
+		 VALUES ($1, $2, $3::numeric, (CASE WHEN $3 IS NULL THEN 'UNKNOWN' ELSE 'INVOICE' END)::app.cost_source, 14.0, 250.0000)
+		 RETURNING id`,
 		tenantID, code, purchasePrice,
 	).Scan(&tyreID))
 	return tyreID
@@ -304,7 +305,7 @@ func TestListTyresCarriesTheBasisAndTheValuationsCasing(t *testing.T) {
 	price := "2000.00"
 	retreaded := plantTyre(t, ctx, admin, tenantID, "BASIS-A-"+suffix, &price)
 	_, err := admin.Exec(ctx,
-		`UPDATE app.tyre SET cost_source = 'INVOICE', casing_value = 800.00 WHERE id = $1`, retreaded)
+		`UPDATE app.tyre SET casing_value = 800.00 WHERE id = $1`, retreaded)
 	require.NoError(t, err)
 	retreader, _ := plantDepotOfType(t, ctx, admin, tenantID, "RETREADER")
 	var job uuid.UUID
@@ -356,7 +357,11 @@ func TestListTyresRatesARetreadedCasingOnItsRetreadCost(t *testing.T) {
 	suffix := uuid.NewString()[:8]
 	price := "2000.00"
 	plant := func(code, source, status string, retreads int) uuid.UUID {
-		id := plantTyre(t, ctx, admin, tenantID, code+"-"+suffix, &price)
+		paid := &price
+		if source == "UNKNOWN" {
+			paid = nil
+		}
+		id := plantTyre(t, ctx, admin, tenantID, code+"-"+suffix, paid)
 		_, err := admin.Exec(ctx,
 			`UPDATE app.tyre SET cost_source = $2::app.cost_source, status = $3::app.tyre_status,
 			        retread_count = $4 WHERE id = $1`,
@@ -1579,7 +1584,7 @@ func TestListTyresCarriesTheLocation(t *testing.T) {
 	plantTyreAt(t, ctx, admin, tenantID, "LOC-SOLD-"+suffix, "SOLD", &storeDepot)
 	plantTyreAt(t, ctx, admin, tenantID, "LOC-SCRAP-"+suffix, "SCRAPPED", &storeDepot)
 	plantTyreAt(t, ctx, admin, tenantID, "LOC-LOST-"+suffix, "LOST", &storeDepot)
-	plantTyreAt(t, ctx, admin, tenantID, "LOC-FIT-"+suffix, "FITTED", &storeDepot)
+	plantTyreAt(t, ctx, admin, tenantID, "LOC-FIT-"+suffix, "FITTED", nil)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
 	rec := get(t, h, "/api/tyres", tenantID.String(), controller.String())

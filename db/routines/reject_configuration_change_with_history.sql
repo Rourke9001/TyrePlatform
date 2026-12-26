@@ -9,9 +9,7 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF EXISTS (SELECT 1 FROM app.fitment    f WHERE f.vehicle_id = OLD.id)
-     OR EXISTS (SELECT 1 FROM app.inspection i WHERE i.vehicle_id = OLD.id)
-     OR EXISTS (SELECT 1 FROM app.reading    r WHERE r.vehicle_id = OLD.id) THEN
+  IF app.unit_has_history(OLD.id) THEN
     IF NEW.configuration_id IS DISTINCT FROM OLD.configuration_id THEN
       RAISE EXCEPTION USING
         ERRCODE  = 'TY008',

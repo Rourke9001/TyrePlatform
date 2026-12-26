@@ -98,7 +98,7 @@ BEGIN
         MESSAGE = format('post-retread tread must exceed the removal threshold of %s mm', thr);
     END IF;
     rate := app.rand_per_mm(cost, tread, thr);
-    IF rate >= 100000000 THEN
+    IF NOT app.rate_fits_register(rate) THEN
       RAISE EXCEPTION USING ERRCODE = 'TY014',
         MESSAGE = format('a retread cost of %s over %s mm of usable tread is a rate above what the register carries',
                          cost, tread - thr);
@@ -156,10 +156,8 @@ BEGIN
            rand_per_mm      = rate,
            state            = 'IN_STOCK',
            current_depot_id = NULL,
-           last_tread_mm    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                   THEN tread ELSE t.last_tread_mm END,
-           last_tread_at    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                   THEN stamp ELSE t.last_tread_at END
+           (last_tread_mm, last_tread_at) =
+             (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, tread, stamp) n)
      WHERE t.id = ty.id AND t.tenant_id = app.current_tenant_id();
     INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source,
                                       retread_job_id, effective_from)

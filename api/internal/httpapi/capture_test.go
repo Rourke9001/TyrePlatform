@@ -1460,6 +1460,23 @@ func TestCaptureContextServesADraftTheRigOpenAtItsStart(t *testing.T) {
 	}
 }
 
+func TestCaptureContextNamesTheSettingAFleetLacks(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantCaptureFixture(t, ctx, admin, "no-spare-setting")
+	_, err := admin.Exec(ctx, `DELETE FROM app.configuration WHERE tenant_id = $1 AND key = 'capture_spares'`, f.Tenant)
+	require.NoError(t, err)
+	user := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	rec := get(t, h, "/api/capture/vehicles/"+f.Horse.String(), f.Tenant.String(), user.String())
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	var ref refusalBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+	require.Equal(t, refusalBody{Code: "TY005",
+		Message: "the setting capture_spares has no value for this fleet; call support to have it set"}, ref)
+}
+
 func TestCaptureContextServesDamageTypes(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

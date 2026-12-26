@@ -726,8 +726,8 @@ DO $$
 DECLARE got text; n int; v numeric; c numeric; tot numeric;
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state,last_tread_mm)
-  VALUES (md5('valprobe1')::uuid,'11111111-1111-1111-1111-111111111111','PROBE1','NEW','2024-03-01',4320.00,25.0,205.7100,100.00,'IN_STOCK',10.0);
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state,last_tread_mm)
+  VALUES (md5('valprobe1')::uuid,'11111111-1111-1111-1111-111111111111','PROBE1','NEW','2024-03-01',4320.00,'INVOICE',25.0,205.7100,100.00,'IN_STOCK',10.0);
   INSERT INTO app.tyre (id,tenant_id,display_code,status,casing_value,state)
   VALUES (md5('valprobe2')::uuid,'11111111-1111-1111-1111-111111111111','PROBE2','NEW',50.00,'IN_STOCK');
 
@@ -759,12 +759,12 @@ DECLARE v1 numeric; v2 numeric;
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
   INSERT INTO app.tyre (id, tenant_id, display_code, pattern_id, status, purchase_date,
-                        purchase_price, new_tread_mm, rand_per_mm, casing_value, state, last_tread_mm)
+                        purchase_price, cost_source, new_tread_mm, rand_per_mm, casing_value, state, last_tread_mm)
   VALUES
     (md5('rateprobe1')::uuid, '11111111-1111-1111-1111-111111111111', 'RATEPROBE1',
-     md5('pt1')::uuid, 'NEW', '2021-02-01', 4319.91, 25.0, 205.7100, 100.00, 'IN_STOCK', 12.0),
+     md5('pt1')::uuid, 'NEW', '2021-02-01', 4319.91, 'INVOICE', 25.0, 205.7100, 100.00, 'IN_STOCK', 12.0),
     (md5('rateprobe2')::uuid, '11111111-1111-1111-1111-111111111111', 'RATEPROBE2',
-     md5('pt1')::uuid, 'NEW', '2021-07-01', 5972.00, 25.0, 284.3800, 100.00, 'IN_STOCK', 12.0);
+     md5('pt1')::uuid, 'NEW', '2021-07-01', 5972.00, 'INVOICE', 25.0, 284.3800, 100.00, 'IN_STOCK', 12.0);
   SELECT tread_value INTO v1 FROM app.v_tyre_valuation WHERE display_code = 'RATEPROBE1';
   SELECT tread_value INTO v2 FROM app.v_tyre_valuation WHERE display_code = 'RATEPROBE2';
   IF v1 IS DISTINCT FROM 1645.68 OR v2 IS DISTINCT FROM 2275.04 THEN
@@ -894,8 +894,8 @@ DO $$
 DECLARE n int; v numeric; posid uuid;
 BEGIN
   PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', false);
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state)
-  VALUES (md5('t2probetyre')::uuid,'22222222-2222-2222-2222-222222222222','T2PROBE1','NEW','2024-03-01',2100.00,25.0,100.0000,500.00,'IN_STOCK');
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)
+  VALUES (md5('t2probetyre')::uuid,'22222222-2222-2222-2222-222222222222','T2PROBE1','NEW','2024-03-01',2100.00,'INVOICE',25.0,100.0000,500.00,'IN_STOCK');
   SELECT pos.id INTO posid
     FROM app.position pos JOIN app.vehicle vh ON vh.configuration_id = pos.configuration_id
    WHERE vh.id = md5('t2veh1')::uuid AND pos.code = '1';
@@ -1176,8 +1176,8 @@ DO $$
 DECLARE mm numeric; v numeric; posid uuid;
 BEGIN
   PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', false);
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state)
-  VALUES (md5('t2snap1')::uuid,'22222222-2222-2222-2222-222222222222','T2SNAP1','NEW','2024-03-01',2100.00,25.0,100.0000,500.00,'IN_STOCK');
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)
+  VALUES (md5('t2snap1')::uuid,'22222222-2222-2222-2222-222222222222','T2SNAP1','NEW','2024-03-01',2100.00,'INVOICE',25.0,100.0000,500.00,'IN_STOCK');
   SELECT pos.id INTO posid
     FROM app.position pos JOIN app.vehicle vh ON vh.configuration_id = pos.configuration_id
    WHERE vh.id = md5('t2veh1')::uuid AND pos.code = '2';
@@ -1235,8 +1235,8 @@ DO $$
 DECLARE n int; v numeric; w numeric; posid uuid;
 BEGIN
   PERFORM set_config('app.tenant_id', '22222222-2222-2222-2222-222222222222', false);
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state)
-  VALUES (md5('t2snap2')::uuid,'22222222-2222-2222-2222-222222222222','T2SNAP2','NEW','2024-03-01',2100.00,25.0,100.0000,500.00,'IN_STOCK');
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)
+  VALUES (md5('t2snap2')::uuid,'22222222-2222-2222-2222-222222222222','T2SNAP2','NEW','2024-03-01',2100.00,'INVOICE',25.0,100.0000,500.00,'IN_STOCK');
   SELECT pos.id INTO posid
     FROM app.position pos JOIN app.vehicle vh ON vh.configuration_id = pos.configuration_id
    WHERE vh.id = md5('t2veh1')::uuid AND pos.code = '3';
@@ -2414,13 +2414,44 @@ BEGIN
     ('cancellation_is_explained', 'a CANCELLED task with no reason', $q$
       INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, state, cancelled_reason)
       SELECT app.current_tenant_id(), v.id, now(), 'CANCELLED', NULL
-        FROM app.vehicle v WHERE v.tenant_id = app.current_tenant_id() LIMIT 1;$q$)) v(rule, what, sql) LOOP
+        FROM app.vehicle v WHERE v.tenant_id = app.current_tenant_id() LIMIT 1;$q$),
+    ('tyre_fitted_is_at_no_depot', 'a fitted tyre given a depot', $q$
+      UPDATE app.tyre SET current_depot_id = md5('depot1')::uuid WHERE id = md5('tyre1')::uuid;$q$),
+    ('tyre_price_has_its_source', 'a price with no source', $q$
+      INSERT INTO app.tyre (tenant_id, display_code, purchase_price)
+      VALUES (app.current_tenant_id(), 'CHK556PRICE', 1000.00);$q$),
+    ('tyre_price_has_its_source', 'a source with no price', $q$
+      INSERT INTO app.tyre (tenant_id, display_code, cost_source)
+      VALUES (app.current_tenant_id(), 'CHK556SOURCE', 'INVOICE');$q$),
+    ('accepted_casing_has_a_value', 'an accepted casing with no value', $q$
+      INSERT INTO app.retread_job (tenant_id, tyre_id, sent_at, returned_at, casing_accepted)
+      VALUES (app.current_tenant_id(), md5('tyre1')::uuid, '2026-07-01', '2026-07-15', true);$q$),
+    ('accepted_casing_has_a_value', 'an accepted casing valued at nothing', $q$
+      INSERT INTO app.retread_job (tenant_id, tyre_id, sent_at, returned_at, casing_accepted, casing_value)
+      VALUES (app.current_tenant_id(), md5('tyre1')::uuid, '2026-07-01', '2026-07-15', true, 0);$q$),
+    ('exception_subject_type_check', 'an exception about another kind of thing', $q$
+      INSERT INTO app.exception (tenant_id, rule_id, subject_type, subject_id, severity, vehicle_id,
+                                 position_code, is_spare, axle_class, tyre_id, raised_inspection_id,
+                                 inspection_id, observed_at)
+      SELECT r.tenant_id, er.id, 'AXLE', r.tyre_id, er.severity, r.vehicle_id,
+             p.code, p.is_spare, p.axle_class, r.tyre_id, r.inspection_id, r.inspection_id, i.submitted_at
+        FROM app.reading r
+        JOIN app.position p ON p.tenant_id = r.tenant_id AND p.id = r.position_id
+        JOIN app.inspection i ON i.tenant_id = r.tenant_id AND i.id = r.inspection_id
+        JOIN app.exception_rule er ON er.tenant_id = r.tenant_id AND er.code = 'FR-EXC-028'
+       WHERE r.id = md5('rd1')::uuid;$q$),
+    ('combination_member_descriptor_check', 'a descriptor of 201 characters', $q$
+      INSERT INTO app.combination (id, tenant_id, motive_vehicle_id, effective_from)
+      SELECT md5('chk556rig')::uuid, app.current_tenant_id(), pg_temp.planted_unit('CHK556'), now();
+      INSERT INTO app.combination_member (tenant_id, combination_id, vehicle_id, sequence, descriptor)
+      SELECT c.tenant_id, c.id, c.motive_vehicle_id, 1, repeat('x', 201)
+        FROM app.combination c WHERE c.id = md5('chk556rig')::uuid;$q$)) v(rule, what, sql) LOOP
     got := pg_temp.try_constraint(c.sql);
     IF got IS DISTINCT FROM '23514 ' || c.rule THEN
       RAISE EXCEPTION 'FAIL: %, which % refuses, was answered %', c.what, c.rule, got;
     END IF;
   END LOOP;
-  RAISE NOTICE 'PASS  seven named CHECK constraints reject the row their own predicate names, and the spare and retread rules reject both sides';
+  RAISE NOTICE 'PASS  each named CHECK constraint rejects the row its own predicate names';
 END $$;
 ROLLBACK;
 
@@ -2945,9 +2976,7 @@ BEGIN
   END;
   IF NOT ok THEN RAISE EXCEPTION 'FAIL: a unit with history accepted a configuration change'; END IF;
 
-  INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
-       VALUES (t_id, 'TY82-CLEAN', cfg, 'HORSE')
-    RETURNING id INTO clean;
+  clean := pg_temp.planted_unit('TY82-CLEAN');
   UPDATE app.vehicle SET configuration_id = other_cfg WHERE id = clean;
   SELECT count(*) INTO n FROM app.vehicle WHERE id = clean AND configuration_id = other_cfg;
   IF n <> 1 THEN RAISE EXCEPTION 'FAIL: a unit with no history was refused a configuration change'; END IF;
@@ -2973,13 +3002,8 @@ DECLARE
 BEGIN
   PERFORM set_config('app.tenant_id', t_id::text, true);
 
-  SELECT v.configuration_id INTO cfg
-    FROM app.vehicle v WHERE v.unit_kind = 'HORSE' ORDER BY v.fleet_number LIMIT 1;
-  IF cfg IS NULL THEN RAISE EXCEPTION 'FAIL: fixture has no HORSE to test with'; END IF;
-
-  SELECT p.id INTO pos FROM app.position p
-   WHERE p.configuration_id = cfg AND NOT p.is_spare ORDER BY p.sequence LIMIT 1;
-  IF pos IS NULL THEN RAISE EXCEPTION 'FAIL: the HORSE configuration has no running position'; END IF;
+  SELECT p.id, p.configuration_id INTO STRICT pos, cfg
+    FROM app.position p WHERE p.id = pg_temp.horse_position('1');
 
   WITH made AS (
     INSERT INTO app.tyre (tenant_id, display_code)
@@ -2987,10 +3011,8 @@ BEGIN
     RETURNING id)
   SELECT array_agg(id) INTO spare FROM made;
 
-  INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
-       VALUES (t_id, 'TY85-HORSE', cfg, 'HORSE') RETURNING id INTO horse;
-  INSERT INTO app.vehicle (tenant_id, fleet_number, configuration_id, unit_kind)
-       VALUES (t_id, 'TY85-TRAILER', cfg, 'TRAILER') RETURNING id INTO trailer;
+  horse := pg_temp.planted_unit('TY85-HORSE');
+  trailer := pg_temp.planted_unit('TY85-TRAILER', 'TRAILER');
 
   BEGIN
     INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer)
@@ -4390,8 +4412,8 @@ BEGIN
   RAISE NOTICE 'PASS  42l an accepted return moves the tread the register prices: % mm / %',
     reg.current_tread_mm, reg.tread_value;
 
-  INSERT INTO app.retread_job (id, tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted)
-  VALUES (md5('t42jm0')::uuid, bac, tm, d_rt, app.tenant_today(tz) - 3, app.tenant_today(tz) - 1, true);
+  INSERT INTO app.retread_job (id, tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted, casing_value)
+  VALUES (md5('t42jm0')::uuid, bac, tm, d_rt, app.tenant_today(tz) - 3, app.tenant_today(tz) - 1, true, 500.00);
   BEGIN
     INSERT INTO app.retread_job (id, tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted)
     VALUES (md5('t42jm1')::uuid, bac, tm, d_rt, app.tenant_today(tz) - 3, app.tenant_today(tz) - 1, NULL);
@@ -4404,8 +4426,8 @@ BEGIN
   END;
   RAISE NOTICE 'PASS  42m a return without a casing verdict is refused at the constraint';
   BEGIN
-    INSERT INTO app.retread_job (id, tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted)
-    VALUES (md5('t42jn1')::uuid, bac, tm, d_rt, app.tenant_today(tz) - 3, app.tenant_today(tz) - 5, true);
+    INSERT INTO app.retread_job (id, tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted, casing_value)
+    VALUES (md5('t42jn1')::uuid, bac, tm, d_rt, app.tenant_today(tz) - 3, app.tenant_today(tz) - 5, true, 500.00);
     RAISE EXCEPTION 'FAIL 42n: a return dated before its own dispatch was accepted';
   EXCEPTION WHEN check_violation THEN
     GET STACKED DIAGNOSTICS cname = CONSTRAINT_NAME;
@@ -4782,10 +4804,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   SELECT app.tenant_today(t.timezone) INTO today FROM app.tenant t WHERE t.id = bac;
-  INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind, status)
-  SELECT bac, 'T44-E', 'T44E GP', v.configuration_id, 'TRAILER', 'ACTIVE'
-    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid
-  RETURNING id INTO unit;
+  unit := pg_temp.planted_unit('T44-E', 'TRAILER');
   SELECT max(p.id::text) FILTER (WHERE p.code = '1'), max(p.id::text) FILTER (WHERE p.code = '2') INTO p1, p2
     FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id WHERE v.id = unit;
   INSERT INTO app.depot (id, tenant_id, name, type) VALUES (d_rt, bac, 'T44 Retreaders', 'RETREADER');
@@ -6499,8 +6518,8 @@ BEGIN
   SELECT pos.id INTO posid
     FROM app.position pos JOIN app.vehicle vh ON vh.configuration_id = pos.configuration_id
    WHERE vh.id = md5('t2veh1')::uuid AND pos.code = '1';
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state)
-  VALUES (md5('t52tyre')::uuid,'22222222-2222-2222-2222-222222222222','T52TYRE','NEW','2024-03-01',2100.00,25.0,100.0000,500.00,'IN_STOCK');
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)
+  VALUES (md5('t52tyre')::uuid,'22222222-2222-2222-2222-222222222222','T52TYRE','NEW','2024-03-01',2100.00,'INVOICE',25.0,100.0000,500.00,'IN_STOCK');
   INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at, fitted_odometer, fitted_tread_mm)
   VALUES ('22222222-2222-2222-2222-222222222222', md5('t52tyre')::uuid, md5('t2veh1')::uuid, posid, '2026-08-01T00:00:00Z', 90000, 10.0);
 
@@ -8216,8 +8235,8 @@ DO $$
 DECLARE v numeric; c numeric; tot numeric;
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,state,last_tread_mm)
-  VALUES (md5('estnull64b')::uuid,'11111111-1111-1111-1111-111111111111','PROBE64B','NEW','2024-03-01',4320.00,25.0,205.7100,'IN_STOCK',10.0);
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,state,last_tread_mm)
+  VALUES (md5('estnull64b')::uuid,'11111111-1111-1111-1111-111111111111','PROBE64B','NEW','2024-03-01',4320.00,'INVOICE',25.0,205.7100,'IN_STOCK',10.0);
 
   SELECT tread_value, casing_value, total_value INTO STRICT v, c, tot
     FROM app.v_estate_valuation WHERE level = 'TENANT' AND location_class = 'IN_STOCK';
@@ -10920,7 +10939,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 75b. the current-consent view gives the latest row per fleet and purpose by when consent was given, then when it was recorded, a recorded NULL last, for rows a direct insert can leave out of order; a purpose never recorded is absent, and another fleet sees none of it (FR-TEN-022; as Second Fleet, rolled back)'
+\echo '== 75b. the current-consent view gives the latest row per fleet and purpose by when consent was given, for rows a direct insert can leave out of order; no two rows share an instant; a purpose never recorded is absent, and another fleet sees none of it (FR-TEN-022; as Second Fleet, rolled back)'
 BEGIN;
 DO $$
 DECLARE t2  constant uuid := '22222222-2222-2222-2222-222222222222';
@@ -10939,14 +10958,11 @@ BEGIN
     RAISE EXCEPTION 'FAIL 75b: after a grant, a withdrawal and a back-dated grant the view reads %', got;
   END IF;
 
-  INSERT INTO app.tenant_consent (tenant_id, purpose_code, granted, notice_version, occurred_at, created_at) VALUES
-    (t2, 'ANONYMISED_BENCHMARKING', true,  'T75 tie later',   '2026-10-05T00:00:00Z', '2026-10-03T00:00:00Z'),
-    (t2, 'ANONYMISED_BENCHMARKING', false, 'T75 tie earlier', '2026-10-05T00:00:00Z', '2026-10-02T00:00:00Z'),
-    (t2, 'ANONYMISED_BENCHMARKING', false, 'T75 tie undated', '2026-10-05T00:00:00Z', NULL);
-  SELECT string_agg(v.purpose_code || ':' || v.granted || ':' || v.notice_version, ' ' ORDER BY v.purpose_code)
-    INTO got FROM app.v_tenant_consent_current v WHERE v.tenant_id = t2;
-  IF got IS DISTINCT FROM 'ANONYMISED_BENCHMARKING:true:T75 tie later' THEN
-    RAISE EXCEPTION 'FAIL 75b: three rows given at one instant resolve to %, not the latest recorded', got;
+  got := pg_temp.try_constraint(format(
+    'INSERT INTO app.tenant_consent (tenant_id, purpose_code, granted, notice_version, occurred_at) VALUES (%L, %L, true, %L, %L)',
+    t2, 'ANONYMISED_BENCHMARKING', 'T75 tie', '2026-10-01T00:00:00Z'));
+  IF got IS DISTINCT FROM '23505 tenant_consent_one_per_instant' THEN
+    RAISE EXCEPTION 'FAIL 75b: a second row for one purpose at one instant was answered %', got;
   END IF;
 
   PERFORM set_config('app.tenant_id', bac::text, true);
@@ -10954,7 +10970,7 @@ BEGIN
      OR EXISTS (SELECT 1 FROM app.tenant_consent) THEN
     RAISE EXCEPTION 'FAIL 75b: bound to BAC, the view or the ledger shows a consent row';
   END IF;
-  RAISE NOTICE 'PASS  75b the view gives the latest row by given then recorded time, omits an unrecorded purpose, and another fleet sees none of it';
+  RAISE NOTICE 'PASS  75b the view gives the latest row by when it was given, refuses a tie, omits an unrecorded purpose, and another fleet sees none of it';
 END $$;
 ROLLBACK;
 
@@ -16866,7 +16882,6 @@ BEGIN
   FOR c, def IN VALUES
       ('photo_client_uuid_once', 'UNIQUE (tenant_id, client_uuid)'),
       ('photo_one_per_slot', 'UNIQUE (tenant_id, reading_id, slot)'),
-      ('photo_stored_is_uploaded', 'CHECK ((upload_state = ''UPLOADED''::text))'),
       ('photo_captured_at_is_finite', 'CHECK (isfinite(captured_at))') LOOP
     IF (SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
          WHERE k.conrelid = 'app.photo'::regclass AND k.conname = c) IS DISTINCT FROM def THEN
@@ -16880,10 +16895,6 @@ BEGIN
   IF bad IS NOT NULL OR (SELECT count(*) FROM pg_attribute a
                           WHERE a.attrelid = 'app.photo'::regclass AND a.attname IN ('client_uuid', 'slot', 'size_bytes')) <> 3 THEN
     RAISE EXCEPTION 'FAIL 86a: client_uuid, slot and size_bytes are not all present and NOT NULL (% nullable)', COALESCE(bad, 'one missing');
-  END IF;
-  IF (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
-       WHERE d.adrelid = 'app.photo'::regclass AND a.attname = 'upload_state') IS DISTINCT FROM '''UPLOADED''::text' THEN
-    RAISE EXCEPTION 'FAIL 86a: upload_state''s default is not ''UPLOADED''';
   END IF;
   SELECT p.proacl INTO acl FROM pg_proc p WHERE p.oid = 'app.record_photo(uuid, uuid, uuid, uuid, timestamptz, int)'::regprocedure;
   IF acl IS NULL
@@ -17009,48 +17020,42 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 86d. a raw insert as the app role meets the table''s own rules: the name, the slot, the state, the capturer, the limit and the reading'
+\echo '== 86d. a raw insert as the app role meets the table''s own rules: the name, the slot, the capturer, the limit and the reading'
 BEGIN;
 DO $$
 DECLARE bac constant uuid := '11111111-1111-1111-1111-111111111111';
         t2  constant uuid := '22222222-2222-2222-2222-222222222222';
         rd2 constant uuid := md5('rd2')::uuid;
-        ins constant text := 'INSERT INTO app.photo (tenant_id, reading_id, client_uuid, storage_key, captured_at, size_bytes, slot, upload_state)
-                              VALUES (%L, %L, %L, %L, now(), 1000, %s, %L) RETURNING storage_key, slot';
+        ins constant text := 'INSERT INTO app.photo (tenant_id, reading_id, client_uuid, storage_key, captured_at, size_bytes, slot)
+                              VALUES (%L, %L, %L, %L, now(), 1000, %s) RETURNING storage_key, slot';
         t2insp constant uuid := md5('t86d-t2insp')::uuid;
         t2rd   constant uuid := md5('t86d-t2rd')::uuid;
         cteinsp constant uuid := md5('t86d-insp')::uuid;
         ph uuid := gen_random_uuid();
-        key text; sl int; pos uuid; v uuid; st text; got text;
+        key text; sl int; pos uuid; v uuid; got text;
 BEGIN
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('driver1')::text, true);
-  EXECUTE format(ins, bac, rd2, ph, '22222222-2222-2222-2222-222222222222/x/y.jpg', 1, 'UPLOADED') INTO key, sl;
+  EXECUTE format(ins, bac, rd2, ph, '22222222-2222-2222-2222-222222222222/x/y.jpg', 1) INTO key, sl;
   IF key IS DISTINCT FROM format('%s/%s/%s.jpg', bac, md5('insp1')::uuid, ph) THEN
     RAISE EXCEPTION 'FAIL 86d: a supplied name was stored as %, not BAC''s own', key;
   END IF;
-  FOREACH st IN ARRAY ARRAY['PENDING', 'FAILED'] LOOP
-    got := pg_temp.try_sql(format(ins, bac, rd2, gen_random_uuid(), 'k', 1, st));
-    IF left(got, 5) IS DISTINCT FROM '23514' THEN
-      RAISE EXCEPTION 'FAIL 86d: a state other than UPLOADED read %, not 23514', got;
-    END IF;
-  END LOOP;
   PERFORM set_config('app.actor_id', md5('controller1')::text, true);
-  got := pg_temp.try_sql(format(ins, bac, rd2, gen_random_uuid(), 'k', 1, 'UPLOADED'));
+  got := pg_temp.try_sql(format(ins, bac, rd2, gen_random_uuid(), 'k', 1));
   IF left(got, 5) IS DISTINCT FROM 'TY032' THEN
     RAISE EXCEPTION 'FAIL 86d: an insert by a user who did not capture the inspection read %, not TY032', got;
   END IF;
   PERFORM set_config('app.actor_id', '', true);
-  got := pg_temp.try_sql(format(ins, bac, rd2, gen_random_uuid(), 'k', 1, 'UPLOADED'));
+  got := pg_temp.try_sql(format(ins, bac, rd2, gen_random_uuid(), 'k', 1));
   IF left(got, 5) IS DISTINCT FROM 'TY032' THEN
     RAISE EXCEPTION 'FAIL 86d: an insert with no actor bound read %, not TY032', got;
   END IF;
   PERFORM set_config('app.actor_id', md5('driver1')::text, true);
-  EXECUTE format(ins, bac, rd2, gen_random_uuid(), 'k', 99, 'UPLOADED') INTO key, sl;
+  EXECUTE format(ins, bac, rd2, gen_random_uuid(), 'k', 99) INTO key, sl;
   IF sl IS DISTINCT FROM 2 THEN
     RAISE EXCEPTION 'FAIL 86d: a supplied slot of 99 was stored as %, not 2', sl;
   END IF;
-  got := pg_temp.try_sql(format(ins, bac, rd2, gen_random_uuid(), 'k', 3, 'UPLOADED'));
+  got := pg_temp.try_sql(format(ins, bac, rd2, gen_random_uuid(), 'k', 3));
   IF left(got, 5) IS DISTINCT FROM 'TY034' THEN
     RAISE EXCEPTION 'FAIL 86d: a third raw insert at the limit read %, not TY034', got;
   END IF;
@@ -17065,7 +17070,7 @@ BEGIN
   VALUES (t2rd, t2, t2insp, md5('t2veh1')::uuid, pos, 750);
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('driver1')::text, true);
-  got := pg_temp.try_constraint(format(ins, bac, t2rd, gen_random_uuid(), 'k', 1, 'UPLOADED'));
+  got := pg_temp.try_constraint(format(ins, bac, t2rd, gen_random_uuid(), 'k', 1));
   IF got IS DISTINCT FROM '23503 photo_reading_id_fkey' THEN
     RAISE EXCEPTION 'FAIL 86d: BAC''s row naming Second Fleet''s reading read %, not 23503 photo_reading_id_fkey', got;
   END IF;
@@ -17262,7 +17267,7 @@ BEGIN;
 DO $$
 DECLARE
   bac  constant uuid := '11111111-1111-1111-1111-111111111111';
-  t87h constant uuid := md5('t87h')::uuid;
+  t87h uuid;
   tz text; today date; jhb text; pt1_name text; rt uuid; rt_name text; d_rt uuid; d_rs uuid;
   ty uuid; code text; other uuid; x uuid; rej uuid; old uuid; brk uuid;
   job uuid; rjob uuid; ojob uuid; fx uuid; i1 uuid; r1 uuid; i2 uuid; r2 uuid; i3 uuid; r3 uuid;
@@ -17279,9 +17284,7 @@ BEGIN
   SELECT p.name INTO rt_name FROM app.tyre_pattern p WHERE p.id = rt;
   INSERT INTO app.depot (tenant_id, name, type) VALUES (bac, 'T87 Retreaders', 'RETREADER') RETURNING id INTO d_rt;
   INSERT INTO app.depot (tenant_id, name, type) VALUES (bac, 'T87 Roadside', 'BREAKDOWN_SUPPLIER') RETURNING id INTO d_rs;
-  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
-  SELECT t87h, bac, 'T87-H', 'T87H GP', v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
-    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+  t87h := pg_temp.planted_unit('T87-H');
 
   SELECT q.tyre_id, q.display_code INTO ty, code
     FROM app.receive_tyres(jsonb_build_object(
@@ -17641,7 +17644,7 @@ BEGIN
          WHERE id = k3job;
       ELSE
         UPDATE app.retread_job SET returned_at = today - 1, casing_accepted = true, retread_cost = 1,
-                                   post_tread_mm = 20.0
+                                   post_tread_mm = 20.0, casing_value = 900.00
          WHERE id = k3job;
       END IF;
       GET DIAGNOSTICS n = ROW_COUNT;
@@ -17846,9 +17849,7 @@ BEGIN
   PERFORM set_config('app.actor_id', md5('controller1')::text, true);
 
   FOREACH s IN ARRAY ARRAY['WORKSHOP', 'PARKED', 'OUT_OF_SERVICE', 'INACTIVE', 'DISPOSED'] LOOP
-    INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
-    SELECT bac, 'T88-' || s, 'T88 ' || s, v.configuration_id, 'HORSE', md5('depot1')::uuid, s::app.vehicle_status
-      FROM app.vehicle v WHERE v.id = md5('veh1')::uuid;
+    PERFORM pg_temp.planted_unit('T88-' || s, 'HORSE', s::app.vehicle_status);
   END LOOP;
   got := pg_temp.t88_line('T88-%');
   IF got IS DISTINCT FROM 'T88-OUT_OF_SERVICE:0/11=0,T88-PARKED:0/11=0,T88-WORKSHOP:0/11=0' THEN
@@ -18028,8 +18029,8 @@ BEGIN
   INSERT INTO app.operating_group (tenant_id, name, created_by) VALUES (bac, 'T89 Empty', NULL);
   UPDATE app.vehicle SET operating_group_id = g1 WHERE id = md5('veh1')::uuid;
   UPDATE app.vehicle SET operating_group_id = g2 WHERE id = md5('veh3')::uuid;
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state,last_tread_mm)
-  VALUES (md5('t89stock')::uuid, bac, 'T89STOCK', 'NEW', '2024-03-01', 4320.00, 25.0, 205.7100, 100.00, 'IN_STOCK', 10.0);
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state,last_tread_mm)
+  VALUES (md5('t89stock')::uuid, bac, 'T89STOCK', 'NEW', '2024-03-01', 4320.00, 'INVOICE', 25.0, 205.7100, 100.00, 'IN_STOCK', 10.0);
   INSERT INTO app.tyre (id,tenant_id,display_code,status,casing_value,state)
   VALUES (md5('t89retread')::uuid, bac, 'T89RETREAD', 'NEW', 50.00, 'AT_RETREADER');
 
@@ -19397,10 +19398,7 @@ BEGIN
   INSERT INTO app.vehicle_odometer_reading (tenant_id, vehicle_id, reading_date, odometer_km, source)
   VALUES (bac, veh, today - 30, 100000, 'LOGBOOK'), (bac, veh, today - 20, 110000, 'LOGBOOK'),
          (bac, veh, today - 20, 110400, 'FUEL_RECORD'), (bac, veh, today - 10, 120000, 'LOGBOOK');
-  INSERT INTO app.vehicle (id, tenant_id, fleet_number, registration, configuration_id, unit_kind, home_depot_id, status)
-  SELECT md5('t94n')::uuid, bac, 'T94-N', 'T94N GP', v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
-    FROM app.vehicle v WHERE v.id = veh
-  RETURNING id INTO v_n;
+  v_n := pg_temp.planted_unit('T94-N');
 
   SELECT format('%s|%s|%s|%s', c.previous_day, c.previous_km, c.previous_source, c.km_per_day) INTO got
     FROM app.check_odometer_reading(veh, today - 15, 115000) c;
@@ -19503,28 +19501,24 @@ DROP FUNCTION pg_temp.t94_csv(text);
 
 \echo '== 95. TYRE-322 R1: every write to a unit''s odometer history writes the unit''s row before its order is checked, so two writers on one unit queue (BR-INS-002, DR-018, TYRE-505; the two-session proof is TestOdometerWritersOnOneUnitRunOneAtATime)'
 
-\echo '== 95a. the queue is an enabled invoker trigger that fires before odometer_plausibility, for every insert and update'
+\echo '== 95a. the check that queues the writers is an enabled invoker trigger, fires for every insert and update, and fires last'
 DO $$
 DECLARE n int; got text;
 BEGIN
   SELECT count(*) INTO n FROM pg_proc p
-   WHERE p.oid = to_regprocedure('app.queue_odometer_writers()')
+   WHERE p.oid = to_regprocedure('app.check_odometer_plausible()')
      AND NOT p.prosecdef
      AND coalesce(p.proconfig @> ARRAY['search_path=app, pg_temp'], false)
      AND p.prorettype = 'trigger'::regtype;
   IF n <> 1 THEN
-    RAISE EXCEPTION 'FAIL 95a: app.queue_odometer_writers() is missing, a definer, unpinned or not a trigger function';
+    RAISE EXCEPTION 'FAIL 95a: app.check_odometer_plausible() is missing, a definer, unpinned or not a trigger function';
   END IF;
-  SELECT string_agg(w.trigger_name, ', ') INTO got
-    FROM (VALUES ('odometer_history_queued', 'app.queue_odometer_writers()'),
-                 ('odometer_plausibility', 'app.check_odometer_plausible()')) w(trigger_name, function_name)
-   WHERE NOT EXISTS (
+  IF NOT EXISTS (
      SELECT 1 FROM pg_trigger t
-      WHERE t.tgrelid = 'app.vehicle_odometer_reading'::regclass AND t.tgname = w.trigger_name
-        AND t.tgfoid = to_regprocedure(w.function_name) AND t.tgenabled IN ('O', 'A')
-        AND (t.tgtype & 23) = 23 AND t.tgqual IS NULL AND t.tgattr::text = '');
-  IF got IS NOT NULL THEN
-    RAISE EXCEPTION 'FAIL 95a: on app.vehicle_odometer_reading, % is missing, is disabled, calls another function or does not fire before every row inserted or updated', got;
+      WHERE t.tgrelid = 'app.vehicle_odometer_reading'::regclass AND t.tgname = 'odometer_plausibility'
+        AND t.tgfoid = to_regprocedure('app.check_odometer_plausible()') AND t.tgenabled IN ('O', 'A')
+        AND (t.tgtype & 23) = 23 AND t.tgqual IS NULL AND t.tgattr::text = '') THEN
+    RAISE EXCEPTION 'FAIL 95a: on app.vehicle_odometer_reading, odometer_plausibility is missing, is disabled, calls another function or does not fire before every row inserted or updated';
   END IF;
   SELECT string_agg(t.tgname, ', ') INTO got
     FROM pg_trigger t
@@ -19533,7 +19527,7 @@ BEGIN
   IF got IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL 95a: % fires after odometer_plausibility, so it could write a reading nothing checked; name it to sort before', got;
   END IF;
-  RAISE NOTICE 'PASS  95a odometer_history_queued is an enabled invoker trigger that fires before odometer_plausibility, which fires last';
+  RAISE NOTICE 'PASS  95a odometer_plausibility is an enabled invoker trigger that fires last, for every insert and update';
 END $$;
 
 \echo '== 95b. an odometer reading writes its unit''s row and leaves it as it was but for the stamps, and files no audit entry (as BAC, rolled back)'
@@ -20308,8 +20302,6 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 98. TYRE-556: the rules that the pages read are answered once, in SQL'
-
 \echo '== 97e. every refusal in schema app carries a code, but for six faults in the schema itself'
 DO $$
 DECLARE bad text := pg_temp.uncoded_refusals();
@@ -20319,6 +20311,8 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS  97e every refusal a caller can meet carries a code';
 END $$;
+
+\echo '== 98. TYRE-556: the rules that the pages read are answered once, in SQL'
 
 \echo '== 98a. the estate at a date, for a level, a depot and an actor''s own depots (FR-VAL-009, FR-VAL-012; as BAC, rolled back)'
 BEGIN;
@@ -20339,12 +20333,12 @@ BEGIN
   END LOOP;
 
   INSERT INTO app.depot (id, tenant_id, name, type) VALUES (dp, bac, 'T98 Depot', 'DEPOT');
-  INSERT INTO app.tyre (tenant_id, display_code, status, purchase_price, new_tread_mm, rand_per_mm, casing_value,
+  INSERT INTO app.tyre (tenant_id, display_code, status, purchase_price, cost_source, new_tread_mm, rand_per_mm, casing_value,
                         state, last_tread_mm, current_depot_id)
-  VALUES (bac, 'T98-NEITHER', 'NEW', NULL, NULL, NULL, NULL, 'IN_STOCK', NULL, dp),
-         (bac, 'T98-CASING', 'NEW', NULL, NULL, NULL, 50.00, 'AT_RETREADER', NULL, dp),
-         (bac, 'T98-TREAD', 'NEW', 4320.00, 25.0, 205.7100, NULL, 'AT_BREAKDOWN_SUPPLIER', 10.0, dp),
-         (bac, 'T98-GONE', 'NEW', NULL, NULL, NULL, 900.00, 'LOST', NULL, dp);
+  VALUES (bac, 'T98-NEITHER', 'NEW', NULL, 'UNKNOWN', NULL, NULL, NULL, 'IN_STOCK', NULL, dp),
+         (bac, 'T98-CASING', 'NEW', NULL, 'UNKNOWN', NULL, NULL, 50.00, 'AT_RETREADER', NULL, dp),
+         (bac, 'T98-TREAD', 'NEW', 4320.00, 'INVOICE', 25.0, 205.7100, NULL, 'AT_BREAKDOWN_SUPPLIER', 10.0, dp),
+         (bac, 'T98-GONE', 'NEW', NULL, 'UNKNOWN', NULL, NULL, 900.00, 'LOST', NULL, dp);
   FOREACH day IN ARRAY ARRAY[today, today - 1] LOOP
     SELECT string_agg(format('%s=%s/%s/%s/%s', e.location_class, e.tyre_count, COALESCE(e.tread_value::text, 'null'),
                              COALESCE(e.casing_value::text, 'null'), COALESCE(e.total_value::text, 'null')), ','
@@ -20425,7 +20419,7 @@ BEGIN
   VALUES (yard, bac, 'T98 Yard', 'STORE'), (bench, bac, 'T98 Bench', 'BREAKDOWN_SUPPLIER');
   FOR r IN SELECT * FROM (VALUES
       ('IN_STOCK', yard, 'T98 Yard'), ('IN_STOCK', bench, NULL), ('REMOVED', yard, 'T98 Yard'),
-      ('AT_BREAKDOWN_SUPPLIER', bench, 'T98 Bench'), ('FITTED', yard, NULL), ('SCRAPPED', yard, NULL),
+      ('AT_BREAKDOWN_SUPPLIER', bench, 'T98 Bench'), ('FITTED', NULL, NULL), ('SCRAPPED', yard, NULL),
       ('SOLD', yard, NULL), ('LOST', yard, NULL)) c(st, held_at, want) LOOP
     INSERT INTO app.tyre (tenant_id, display_code, status, state, current_depot_id)
     VALUES (bac, 'T98-REG', 'NEW', r.st::app.tyre_state, r.held_at);
@@ -20441,8 +20435,8 @@ BEGIN
   END LOOP;
 
   FOR r IN SELECT * FROM (VALUES (true, 'RETREAD_COST'), (false, 'INVOICE'), (NULL, 'INVOICE')) c(accepted, want) LOOP
-    INSERT INTO app.tyre (tenant_id, display_code, status, state, cost_source)
-    VALUES (bac, 'T98-RATE', 'NEW', 'IN_STOCK', 'INVOICE') RETURNING id INTO ty;
+    INSERT INTO app.tyre (tenant_id, display_code, status, state, purchase_price, cost_source)
+    VALUES (bac, 'T98-RATE', 'NEW', 'IN_STOCK', 1000.00, 'INVOICE') RETURNING id INTO ty;
     INSERT INTO app.retread_job (tenant_id, tyre_id, retreader_depot_id, sent_at, returned_at, casing_accepted,
                                  retread_cost, post_tread_mm, casing_value)
     VALUES (bac, ty, bench, current_date - 9, CASE WHEN r.accepted IS NOT NULL THEN current_date - 2 END, r.accepted,
@@ -20468,6 +20462,153 @@ BEGIN
 END $$;
 ROLLBACK;
 
+
+\echo '== 99. TYRE-556: one rule in one place, for a photograph, a unit''s history, a depot''s treads and a dual mate'
+
+\echo '== 99a. a photograph is asked for on the reading its warning names, and not on the next one (FR-INS-039; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE insp uuid; asked uuid; other uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  asked := pg_temp.planted_unit('T99-A');
+  insp := pg_temp.planted_sheet(asked, now(), jsonb_build_array(
+            jsonb_build_object('unit', asked, 'code', '1'), jsonb_build_object('unit', asked, 'code', '2')));
+  SELECT max(r.id::text) FILTER (WHERE r.position_id = pg_temp.horse_position('1')),
+         max(r.id::text) FILTER (WHERE r.position_id = pg_temp.horse_position('2')) INTO asked, other
+    FROM app.reading r WHERE r.inspection_id = insp;
+  INSERT INTO app.inspection_warning (tenant_id, inspection_id, reading_id, warning_code, source)
+  VALUES (app.current_tenant_id(), insp, asked, 'FR-INS-039', 'CLIENT'),
+         (app.current_tenant_id(), insp, other, 'FR-INS-031', 'CLIENT');
+  IF (app.photo_asked(insp, asked), app.photo_asked(insp, other), app.photo_asked(md5('insp1')::uuid, asked))
+     IS DISTINCT FROM (true, false, false) THEN
+    RAISE EXCEPTION 'FAIL 99a: asked on the reading %, on its neighbour %, on another inspection %',
+      app.photo_asked(insp, asked), app.photo_asked(insp, other), app.photo_asked(md5('insp1')::uuid, asked);
+  END IF;
+  RAISE NOTICE 'PASS  99a a photograph is asked for on one reading, not on its inspection';
+END $$;
+ROLLBACK;
+
+\echo '== 99b. a fitting, an inspection or a reading is each history, and only a unit with none may change its axle configuration (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE r record; unit uuid; motive uuid; other uuid; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  SELECT c.id INTO STRICT other FROM app.axle_configuration c
+   WHERE c.id <> (SELECT v.configuration_id FROM app.vehicle v WHERE v.id = md5('veh1')::uuid) ORDER BY c.id LIMIT 1;
+  motive := pg_temp.planted_unit('T99-B');
+  FOR r IN SELECT * FROM (VALUES ('NONE', false), ('FITTED', true), ('INSPECTED', true), ('READ', true)) c(kind, history) LOOP
+    unit := pg_temp.planted_unit('T99-' || r.kind, 'TRAILER');
+    IF r.kind = 'FITTED' THEN
+      WITH ty AS (INSERT INTO app.tyre (tenant_id, display_code, state)
+                  VALUES (app.current_tenant_id(), 'T99-FIT', 'FITTED') RETURNING id)
+      INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at)
+      SELECT app.current_tenant_id(), ty.id, unit, pg_temp.horse_position('1'), now() FROM ty;
+    ELSIF r.kind = 'INSPECTED' THEN
+      PERFORM pg_temp.planted_sheet(unit, now(), '[]');
+    ELSIF r.kind = 'READ' THEN
+      PERFORM pg_temp.planted_sheet(motive, now(), jsonb_build_array(jsonb_build_object('unit', unit, 'code', '1')));
+    END IF;
+    IF app.unit_has_history(unit) IS DISTINCT FROM r.history THEN
+      RAISE EXCEPTION 'FAIL 99b: a unit of kind % has history %', r.kind, app.unit_has_history(unit);
+    END IF;
+    got := pg_temp.try_sql(format('UPDATE app.vehicle SET configuration_id = %L WHERE id = %L', other, unit));
+    IF got IS DISTINCT FROM (CASE WHEN r.history THEN 'TY008 axle configuration cannot change once the unit has history'
+                                  ELSE 'ok' END) THEN
+      RAISE EXCEPTION 'FAIL 99b: a change of configuration on a unit of kind % was answered %', r.kind, got;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  99b the flag the page shows is the rule the change is refused by';
+END $$;
+ROLLBACK;
+
+\echo '== 99c. a depot''s treads are found by the depot, so a new name moves no figure (FR-DSH-012; as BAC, rolled back)'
+CREATE FUNCTION pg_temp.t99_treads(p_depot uuid) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT (SELECT string_agg(concat_ws(' ', s.level, s.position_class, s.tyre_count, s.total_tread_mm), ', ' ORDER BY s.position_class)
+            FROM app.v_tread_summary s WHERE s.depot_id = p_depot)
+      || ' | ' ||
+         (SELECT string_agg(concat_ws(' ', d.position_class, d.band_ordinal, d.tyre_count, d.pct_of_group), ', '
+                            ORDER BY d.position_class, d.band_ordinal)
+            FROM app.v_tread_distribution d WHERE d.depot_id = p_depot);
+$fn$;
+BEGIN;
+DO $$
+DECLARE
+  yard constant uuid := md5('t99yard')::uuid;
+  jhb  constant uuid := md5('depot1')::uuid;
+  unit uuid; jhb_was text; got text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  INSERT INTO app.depot (id, tenant_id, name, type) VALUES (yard, app.current_tenant_id(), 'T99 Yard', 'DEPOT');
+  UPDATE app.vehicle SET home_depot_id = yard WHERE id = md5('veh1')::uuid;
+  jhb_was := pg_temp.t99_treads(jhb);
+  got := pg_temp.t99_treads(yard);
+  IF got IS NULL OR jhb_was IS NULL OR got = jhb_was THEN
+    RAISE EXCEPTION 'FAIL 99c: the yard reads "%" and the depot "%"', got, jhb_was;
+  END IF;
+  SELECT string_agg(concat_ws(' ', s.level, s.key_name, s.depot_id), ', ') INTO got FROM app.v_tread_summary s
+   WHERE (s.level = 'DEPOT') <> (s.depot_id IS NOT NULL)
+      OR s.key_name IS DISTINCT FROM (SELECT d.name FROM app.depot d WHERE d.id = s.depot_id) AND s.level = 'DEPOT';
+  IF got IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 99c: rows that name the wrong depot: %', got;
+  END IF;
+  got := pg_temp.t99_treads(yard);
+  UPDATE app.depot SET name = 'T99 Renamed' WHERE id = yard;
+  IF (pg_temp.t99_treads(yard), pg_temp.t99_treads(jhb)) IS DISTINCT FROM (got, jhb_was) THEN
+    RAISE EXCEPTION 'FAIL 99c: after a new name the yard reads "%" and the depot "%"', pg_temp.t99_treads(yard), pg_temp.t99_treads(jhb);
+  END IF;
+  RAISE NOTICE 'PASS  99c each depot''s treads follow the depot';
+END $$;
+ROLLBACK;
+
+\echo '== 99d. a fit is compared with the dual mate''s tread as it was known then, and one of two readings at an instant is always the later received (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  gap constant text := '[{"code": "DUAL_MATE_TREAD_GAP", "message": "its dual mate reads 2.0mm against this 12.0mm, over the 3mm this fleet allows"}]';
+  unit uuid; mate uuid; fresh uuid; insp uuid; p record; sheet record; r record;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  unit := pg_temp.planted_unit('T99-D');
+  FOR p IN SELECT * FROM (VALUES
+      ('3', '4', 'measured after the fit',              '[]',                              '[]'),
+      ('5', '6', 'read at 12 and then received at 2',   '[[12, 30], [2, 20]]',             gap),
+      ('7', '8', 'read at 2 first, received after 12',  '[[2, 20], [12, 30]]',             gap)) c(held, open, kind, sheets, want) LOOP
+    INSERT INTO app.tyre (tenant_id, display_code, size_id, state)
+    VALUES (bac, 'T99-MATE' || p.held, md5('sz1')::uuid, 'IN_STOCK') RETURNING id INTO mate;
+    INSERT INTO app.tyre (tenant_id, display_code, size_id, state)
+    VALUES (bac, 'T99-FRESH' || p.open, md5('sz1')::uuid, 'IN_STOCK') RETURNING id INTO fresh;
+    PERFORM app.fit_tyre(mate, unit, pg_temp.horse_position(p.held), 12.0, 'MARK_OUTBOARD', 100000, now() - interval '2 hours');
+    IF p.sheets = '[]' THEN
+      UPDATE app.tyre SET last_tread_mm = 2.0, last_tread_at = now() WHERE id = mate;
+    END IF;
+    FOR sheet IN SELECT (e.value ->> 0)::numeric AS tread, (e.value ->> 1)::int AS minutes_ago
+                   FROM jsonb_array_elements(p.sheets::jsonb) WITH ORDINALITY e(value, n) ORDER BY e.n LOOP
+      INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, received_at, odometer)
+      VALUES (bac, unit, md5('driver1')::uuid, gen_random_uuid(), now() - interval '95 minutes', now() - interval '90 minutes',
+              now() - make_interval(mins => sheet.minutes_ago), 100000) RETURNING id INTO insp;
+      WITH rd AS (INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+                  VALUES (bac, insp, unit, pg_temp.horse_position(p.held), mate, 800) RETURNING id)
+      INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known)
+      SELECT bac, rd.id, o.n, o.band::app.tread_position, sheet.tread, true
+        FROM rd, (VALUES (1, 'OUTER'), (2, 'CENTRE'), (3, 'INNER')) o(n, band);
+    END LOOP;
+    SELECT * INTO r FROM app.fit_tyre(fresh, unit, pg_temp.horse_position(p.open), 12.0, 'MARK_OUTBOARD', 100000,
+                                      now() - interval '1 hour');
+    IF r.warnings IS DISTINCT FROM p.want::jsonb THEN
+      RAISE EXCEPTION 'FAIL 99d: beside a mate %, the fit was answered %, not %', p.kind, r.warnings, p.want;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  99d the mate is read as at the fit, and a tie has one answer';
+END $$;
+ROLLBACK;
 
 \echo ''
 \echo '================  ALL CHECKS PASSED  ================'

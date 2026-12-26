@@ -340,14 +340,26 @@ data_step 000081
 standin_migrate goto 82
 must_run 17 "$standin" postgres db/tests/migration/000083_before.sql
 if $MIGRATE -database "postgres://$S:standin@$PG_HOSTPORT/$standin?sslmode=disable" goto 83 >"$work/migrate-83.log" 2>&1; then
-  fail 17 "000083 ran over a price of NaN"
+  fail 17 "000083 ran over rows that break its rules"
 fi
-grep -qF '1 rows of app.tyre_price_list hold NaN in typical_price' "$work/migrate-83.log" || {
-  cat "$work/migrate-83.log" >&2
-  fail 17 "000083 failed, but not on its guard"
-}
+for broken in \
+  '1 rows of app.tyre_price_list hold NaN in typical_price' \
+  '1 rows of app.tyre are fitted and also held at a depot' \
+  '2 rows of app.tyre hold a price with no source, or a source with no price' \
+  '1 rows of app.retread_job are an accepted casing with no value' \
+  '1 rows of app.exception_rule hold a threshold' \
+  '1 rows of app.tyre_event hold an actor_id' \
+  '1 rows of app.combination_member hold a descriptor over 200 characters' \
+  '1 rows of app.app_user hold a sign-in subject and no fleet' \
+  '2 rows of app.tenant_consent share their fleet, purpose and instant with another'; do
+  grep -qF "$broken" "$work/migrate-83.log" || {
+    cat "$work/migrate-83.log" >&2
+    fail 17 "000083 did not count: $broken"
+  }
+done
 standin_migrate force 82
-$PSQL -d "$standin" -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tyre_price_list WHERE typical_price = 'NaN'"
+$PSQL -d "$standin" -v ON_ERROR_STOP=1 -q \
+  -c "DELETE FROM app.tenant WHERE id = md5('m83-broken')::uuid" -c "DELETE FROM app.app_user WHERE subject = md5('m83-subject')::uuid"
 standin_migrate goto 83
 must_run 17 "$standin" postgres db/tests/migration/000083_after.sql
 standin_migrate up
@@ -357,7 +369,7 @@ cat db/tests/helpers.sql db/tests/migration/000061_standin.sql >"$work/standin.s
 must_run 17 "$standin" postgres "$work/standin.sql"
 cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
 must_run 17 "$standin" postgres "$work/standin63.sql"
-ok 17 "every migration up as $S, the data steps of 000067, 000070, 000076, 000078, 000081 and 000083, 000072 refused over a held count and a raced one, 000083 over a price of NaN, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
+ok 17 "every migration up as $S, the data steps of 000067, 000070, 000076, 000078, 000081 and 000083, 000072 refused over a held count and a raced one, 000083 over rows that break each new rule, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - t17))s"
 
 for db in "$provision" "$demo" "$trip" "$standin"; do
   super -c "DROP DATABASE $db WITH (FORCE)"

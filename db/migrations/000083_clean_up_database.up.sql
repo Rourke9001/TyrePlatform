@@ -6,28 +6,41 @@ DECLARE
 BEGIN
   PERFORM set_config('row_security', 'off', true);
   FOR rule IN SELECT * FROM (VALUES
-      ('casing_estimate_by_size', 'estimated_value'),
-      ('casing_valuation',        'value'),
-      ('retread_job',             'casing_value'),
-      ('retread_job',             'retread_cost'),
-      ('tyre',                    'casing_value'),
-      ('tyre',                    'purchase_price'),
-      ('tyre',                    'rand_per_mm'),
-      ('tyre_event',              'proceeds'),
-      ('tyre_price_list',         'typical_price'),
-      ('valuation_snapshot',      'casing_value'),
-      ('valuation_snapshot',      'total_value'),
-      ('valuation_snapshot',      'tread_value')) r(tbl, col) LOOP
-    EXECUTE format('SELECT count(*) FROM app.%I WHERE %I = ''NaN''', rule.tbl, rule.col) INTO n;
+      ('casing_estimate_by_size', $q$estimated_value = 'NaN'$q$, 'hold NaN in estimated_value'),
+      ('casing_valuation',        $q$value = 'NaN'$q$,           'hold NaN in value'),
+      ('retread_job',             $q$casing_value = 'NaN'$q$,    'hold NaN in casing_value'),
+      ('retread_job',             $q$retread_cost = 'NaN'$q$,    'hold NaN in retread_cost'),
+      ('tyre',                    $q$casing_value = 'NaN'$q$,    'hold NaN in casing_value'),
+      ('tyre',                    $q$purchase_price = 'NaN'$q$,  'hold NaN in purchase_price'),
+      ('tyre',                    $q$rand_per_mm = 'NaN'$q$,     'hold NaN in rand_per_mm'),
+      ('tyre_event',              $q$proceeds = 'NaN'$q$,        'hold NaN in proceeds'),
+      ('tyre_price_list',         $q$typical_price = 'NaN'$q$,   'hold NaN in typical_price'),
+      ('valuation_snapshot',      $q$casing_value = 'NaN'$q$,    'hold NaN in casing_value'),
+      ('valuation_snapshot',      $q$total_value = 'NaN'$q$,     'hold NaN in total_value'),
+      ('valuation_snapshot',      $q$tread_value = 'NaN'$q$,     'hold NaN in tread_value'),
+      ('fitment',            $q$(distance_source = 'UNAVAILABLE') <> (distance_km IS NULL)$q$,
+                             'hold a distance and a source that disagree'),
+      ('tyre',               $q$state = 'FITTED' AND current_depot_id IS NOT NULL$q$,
+                             'are fitted and also held at a depot'),
+      ('tyre',               $q$(purchase_price IS NULL) <> (cost_source = 'UNKNOWN')$q$,
+                             'hold a price with no source, or a source with no price'),
+      ('retread_job',        $q$returned_at IS NOT NULL AND casing_accepted AND COALESCE(casing_value, 0) <= 0$q$,
+                             'are an accepted casing with no value'),
+      ('exception',          $q$subject_type NOT IN ('TYRE', 'POSITION_PAIR', 'VEHICLE')$q$,
+                             'name another kind of subject'),
+      ('exception_rule',     $q$threshold IS NOT NULL$q$, 'hold a threshold, in a column this migration drops'),
+      ('tyre_event',         $q$actor_id IS NOT NULL$q$,  'hold an actor_id, in a column this migration drops'),
+      ('combination_member', $q$length(descriptor) > 200$q$, 'hold a descriptor over 200 characters'),
+      ('app_user',           $q$tenant_id IS NULL AND subject IS NOT NULL$q$, 'hold a sign-in subject and no fleet'),
+      ('tenant_consent',     $q$EXISTS (SELECT 1 FROM app.tenant_consent o
+                                         WHERE o.tenant_id = x.tenant_id AND o.purpose_code = x.purpose_code
+                                           AND o.occurred_at = x.occurred_at AND o.id <> x.id)$q$,
+                             'share their fleet, purpose and instant with another')) r(tbl, breaks, words) LOOP
+    EXECUTE format('SELECT count(*) FROM app.%I x WHERE %s', rule.tbl, rule.breaks) INTO n;
     IF n > 0 THEN
-      broken := broken || format('%s rows of app.%s hold NaN in %s', n, rule.tbl, rule.col);
+      broken := broken || format('%s rows of app.%s %s', n, rule.tbl, rule.words);
     END IF;
   END LOOP;
-  SELECT count(*) INTO n FROM app.fitment
-   WHERE (distance_source = 'UNAVAILABLE') <> (distance_km IS NULL);
-  IF n > 0 THEN
-    broken := broken || format('%s rows of app.fitment hold a distance and a source that disagree', n);
-  END IF;
   IF broken <> '{}' THEN
     RAISE EXCEPTION 'nothing was changed, because rows break a rule this migration adds: %', array_to_string(broken, '; ');
   END IF;
@@ -43,13 +56,14 @@ BEGIN
       ('photo_requirement',                '"optional"'),
       ('photo_max_per_position',           '2'),
       ('photo_max_dimension_px',           '1600'),
-      ('photo_jpeg_quality_pct',           '70')) k(key, value)
+      ('photo_jpeg_quality_pct',           '70'),
+      ('capture_spares',                   'true')) k(key, value)
    WHERE NOT EXISTS (SELECT 1 FROM app.configuration c WHERE c.tenant_id = t.id AND c.key = k.key);
   SELECT count(*) INTO n
     FROM (SELECT c.tenant_id, c.key FROM app.configuration c
            WHERE c.key IN ('submitted_at_future_skew_minutes', 'duplicate_inspection_min_hours',
                            'inspection_max_duration_hours', 'due_inspection_blocks_trip', 'photo_requirement',
-                           'photo_max_per_position', 'photo_max_dimension_px', 'photo_jpeg_quality_pct')
+                           'photo_max_per_position', 'photo_max_dimension_px', 'photo_jpeg_quality_pct', 'capture_spares')
            GROUP BY c.tenant_id, c.key
           HAVING min(c.effective_from) >= now()) later;
   IF n > 0 THEN
@@ -82,6 +96,33 @@ ALTER TABLE app.fitment
   ADD CONSTRAINT distance_is_null_only_when_unavailable
   CHECK ((distance_source = 'UNAVAILABLE') = (distance_km IS NULL));
 
+ALTER TABLE app.tyre
+  ADD CONSTRAINT tyre_fitted_is_at_no_depot CHECK (state <> 'FITTED' OR current_depot_id IS NULL),
+  ADD CONSTRAINT tyre_price_has_its_source CHECK ((purchase_price IS NULL) = (cost_source = 'UNKNOWN'));
+
+ALTER TABLE app.retread_job
+  ADD CONSTRAINT accepted_casing_has_a_value
+  CHECK (returned_at IS NULL OR casing_accepted IS NOT TRUE OR COALESCE(casing_value, 0) > 0);
+
+ALTER TABLE app.exception
+  ADD CONSTRAINT exception_subject_type_check CHECK (subject_type IN ('TYRE', 'POSITION_PAIR', 'VEHICLE'));
+COMMENT ON COLUMN app.exception.subject_type IS
+  'What subject_id names: the tyre at the position, the outer tyre of a dual pair, or the unit.';
+
+ALTER TABLE app.combination_member
+  ADD CONSTRAINT combination_member_descriptor_check CHECK (length(descriptor) <= 200);
+
+ALTER TABLE app.app_user
+  ADD CONSTRAINT app_user_subject_has_a_fleet CHECK (tenant_id IS NOT NULL OR subject IS NULL);
+
+ALTER TABLE app.tenant_consent
+  ADD CONSTRAINT tenant_consent_one_per_instant UNIQUE (tenant_id, purpose_code, occurred_at);
+DROP INDEX app.tenant_consent_current;
+
+ALTER TABLE app.exception_rule DROP COLUMN threshold;
+ALTER TABLE app.tyre_event DROP COLUMN actor_id;
+ALTER TABLE app.photo DROP COLUMN upload_state;
+
 ALTER TABLE app.display_code_counter
   DROP CONSTRAINT display_code_counter_tenant_id_fkey,
   ADD CONSTRAINT display_code_counter_tenant_id_fkey
@@ -94,6 +135,9 @@ ALTER TABLE app.inspection
   ALTER COLUMN completeness_pct DROP NOT NULL;
 
 DROP FUNCTION app.removal_forecast_within(date, integer);
+
+DROP TRIGGER odometer_history_queued ON app.vehicle_odometer_reading;
+DROP FUNCTION app.queue_odometer_writers();
 
 CREATE OR REPLACE FUNCTION app.apply_receipt_list_price(p_receipt uuid)
  RETURNS TABLE(priced integer, left_fleet integer)
@@ -147,6 +191,95 @@ BEGIN
   RETURN NEXT;
 END $function$;
 
+CREATE OR REPLACE FUNCTION app.audit_row_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  old_row jsonb := to_jsonb(OLD);
+  new_row jsonb := to_jsonb(NEW);
+  audited jsonb := COALESCE(new_row, old_row);
+  entity_column text := COALESCE(TG_ARGV[0], 'id');
+  row_tenant uuid;
+  entity uuid;
+  actor uuid;
+  addr inet;
+  sess text;
+  failed_key text;
+BEGIN
+  IF NOT (audited ? 'tenant_id') THEN
+    RAISE EXCEPTION 'app.audit_row_change: %.% has no tenant_id column',
+      TG_TABLE_SCHEMA, TG_TABLE_NAME;
+  END IF;
+  IF audited ->> entity_column IS NULL THEN
+    RAISE EXCEPTION 'app.audit_row_change: %.% row has no value in %, the column its entries are filed under',
+      TG_TABLE_SCHEMA, TG_TABLE_NAME, entity_column;
+  END IF;
+  IF TG_OP = 'UPDATE'
+     AND (old_row - 'updated_at' - 'updated_by')
+         IS NOT DISTINCT FROM (new_row - 'updated_at' - 'updated_by') THEN
+    RETURN NULL;
+  END IF;
+  row_tenant := (audited ->> 'tenant_id')::uuid;
+  entity := (audited ->> entity_column)::uuid;
+  actor := app.current_actor_id();
+  addr := app.current_source_ip();
+  sess := app.current_session_id();
+  IF TG_OP = 'DELETE' THEN
+    BEGIN
+      INSERT INTO app.audit_log (tenant_id, actor_id, action, entity_type, entity_id,
+                                 before, after, source_ip, session_id)
+      VALUES (row_tenant, actor, TG_OP, TG_TABLE_NAME, entity, old_row, new_row, addr, sess);
+    EXCEPTION WHEN foreign_key_violation THEN
+      GET STACKED DIAGNOSTICS failed_key = CONSTRAINT_NAME;
+      IF failed_key IS DISTINCT FROM 'audit_log_tenant_id_fkey' THEN
+        RAISE;
+      END IF;
+    END;
+  ELSE
+    INSERT INTO app.audit_log (tenant_id, actor_id, action, entity_type, entity_id,
+                               before, after, source_ip, session_id)
+    VALUES (row_tenant, actor, TG_OP, TG_TABLE_NAME, entity, old_row, new_row, addr, sess);
+  END IF;
+  RETURN NULL;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.check_odometer_plausible()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  f record;
+BEGIN
+  UPDATE app.vehicle v SET current_odometer = v.current_odometer WHERE v.id = NEW.vehicle_id;
+  SELECT * INTO f FROM app.odometer_fit(NEW.tenant_id, NEW.vehicle_id, NEW.reading_date, NEW.odometer_km);
+  CASE f.clash
+    WHEN 'BELOW' THEN
+      RAISE EXCEPTION 'odometer went backwards for vehicle % (% km on %, % km on %)',
+        NEW.vehicle_id, f.other_km, f.other_day, NEW.odometer_km, NEW.reading_date
+        USING ERRCODE = 'TY001';
+    WHEN 'ABOVE' THEN
+      RAISE EXCEPTION 'odometer reading % km on % for vehicle % exceeds later reading % km on %',
+        NEW.odometer_km, NEW.reading_date, NEW.vehicle_id, f.other_km, f.other_day
+        USING ERRCODE = 'TY001';
+    WHEN 'CLIMB' THEN
+      RAISE EXCEPTION 'implausible distance for vehicle %: % km on % is % km in % day(s) from % km on %; the ceiling is % km a day',
+        NEW.vehicle_id, NEW.odometer_km, NEW.reading_date, NEW.odometer_km - f.other_km,
+        NEW.reading_date - f.other_day, f.other_km, f.other_day, f.ceiling_km
+        USING ERRCODE = 'TY002';
+    WHEN 'NEXT_CLIMB' THEN
+      RAISE EXCEPTION 'implausible distance for vehicle %: % km on % leaves % km in % day(s) to % km on %; the ceiling is % km a day',
+        NEW.vehicle_id, NEW.odometer_km, NEW.reading_date, f.other_km - NEW.odometer_km::numeric,
+        f.other_day - NEW.reading_date, f.other_km, f.other_day, f.ceiling_km
+        USING ERRCODE = 'TY002';
+    ELSE
+      NULL;
+  END CASE;
+  RETURN NEW;
+END $function$;
+
 CREATE OR REPLACE FUNCTION app.configuration_is_not_backdated()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -165,6 +298,95 @@ BEGIN
   END IF;
   RETURN NEW;
 END $function$;
+
+CREATE OR REPLACE FUNCTION app.costed_rand_per_mm(p_retread_count integer, p_new_tread_mm numeric, p_current_rate numeric, p_price numeric, p_subject text)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  price numeric(12,2) := p_price;
+  thr   numeric;
+  rate  numeric;
+BEGIN
+  IF p_retread_count <> 0 THEN
+    RETURN p_current_rate;
+  END IF;
+  thr := app.current_removal_threshold_mm();
+  IF thr IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY013',
+      MESSAGE = format('this fleet has no removal threshold configured, so %s''s cost cannot be rated; configure the removal threshold first, then record the cost',
+                       p_subject);
+  END IF;
+  IF p_new_tread_mm IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY013',
+      MESSAGE = format('%s has no new tread recorded, so its cost cannot be rated; leave it awaiting its cost until its new tread is recorded',
+                       p_subject);
+  END IF;
+  IF p_new_tread_mm <= thr THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY013',
+      MESSAGE = format('%s''s new tread of %s mm does not exceed the removal threshold of %s mm, so its cost cannot be rated; check the removal threshold configured',
+                       p_subject, p_new_tread_mm, thr);
+  END IF;
+  rate := app.rand_per_mm(price, p_new_tread_mm, thr);
+  IF NOT app.rate_fits_register(rate) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY013',
+      MESSAGE = format('%s''s price of %s over %s mm of usable tread is a rate above what the register carries; check the price and the new tread recorded for it',
+                       p_subject, price, p_new_tread_mm - thr);
+  END IF;
+  RETURN rate;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.create_inspection_task(p_vehicle uuid, p_due_on date DEFAULT NULL::date, p_nominee uuid DEFAULT NULL::uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  v_tenant uuid := app.current_tenant_id();
+  veh      app.vehicle;
+  tz       text;
+  today    date;
+  due_on   date;
+  due_at   timestamptz;
+  task     uuid;
+BEGIN
+  SELECT * INTO veh FROM app.vehicle v WHERE v.tenant_id = v_tenant AND v.id = p_vehicle;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such unit in this fleet';
+  END IF;
+  IF veh.status IN ('DISPOSED', 'INACTIVE') THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY018',
+      MESSAGE = format('%s is %s; a retired unit is not inspected', veh.fleet_number, lower(veh.status::text));
+  END IF;
+
+  SELECT t.timezone INTO tz FROM app.tenant t WHERE t.id = v_tenant;
+  today  := app.tenant_today(tz);
+  due_on := COALESCE(p_due_on, today);
+  IF due_on < today THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY018',
+      MESSAGE = 'a task is due today or later, never in the past';
+  END IF;
+  due_at := app.tenant_day_end(tz, due_on);
+
+  INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, requested_by, state, created_by)
+  VALUES (v_tenant, p_vehicle, due_at, app.current_actor_id(), 'OPEN', app.current_actor_id())
+  RETURNING id INTO task;
+  IF p_nominee IS NOT NULL THEN
+    PERFORM app.nominate_for_task(task, p_nominee);
+  END IF;
+  RETURN task;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.current_session_id()
+ RETURNS text
+ LANGUAGE sql
+ STABLE
+AS $function$
+  SELECT nullif(current_setting('app.session_id', true), '')
+$function$;
+
+GRANT EXECUTE ON FUNCTION app.current_session_id TO app_rw;
 
 CREATE OR REPLACE FUNCTION app.disposals_allowed(p_state app.tyre_state)
  RETURNS app.tyre_state[]
@@ -275,6 +497,225 @@ AS $function$
    WHERE p_level IS NULL OR e.level = p_level
 $function$;
 
+CREATE OR REPLACE FUNCTION app.fit_tyre(p_tyre uuid, p_vehicle uuid, p_position uuid, p_tread_mm numeric, p_mount_orientation app.mount_orientation, p_odometer bigint DEFAULT NULL::bigint, p_occurred_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_reason text DEFAULT NULL::text, p_occurred_on date DEFAULT NULL::date)
+ RETURNS TABLE(fitment_id uuid, warnings jsonb)
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  stamp     timestamptz;
+  ty        app.tyre;
+  veh       app.vehicle;
+  pos       app.position;
+  warn      jsonb := '[]'::jsonb;
+  permitted boolean;
+  band      numeric;
+  mate      numeric;
+  prior     boolean;
+  new_fit   uuid;
+  at_unit   text;
+  at_pos    text;
+BEGIN
+  SELECT * INTO ty FROM app.tyre t WHERE t.id = p_tyre FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such tyre in this fleet';
+  END IF;
+  IF p_occurred_at IS NOT NULL AND p_occurred_on IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = 'a movement names a day or an instant, not both';
+  END IF;
+  IF ty.state = 'FITTED' THEN
+    SELECT v.fleet_number, p.code INTO at_unit, at_pos
+      FROM app.fitment f
+      JOIN app.vehicle v  ON v.id = f.vehicle_id
+      JOIN app.position p ON p.id = f.position_id
+     WHERE f.tyre_id = p_tyre AND f.removed_at IS NULL;
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = format('this tyre is FITTED on %s position %s; remove it before fitting it again',
+                       at_unit, at_pos);
+  END IF;
+  IF ty.state <> 'IN_STOCK' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = format('this tyre is %s; a tyre is fitted from IN_STOCK only', ty.state),
+      HINT    = 'return it to stock first (Appendix C, FR-FIT-003)';
+  END IF;
+
+  SELECT * INTO veh FROM app.vehicle v WHERE v.id = p_vehicle FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such unit in this fleet';
+  END IF;
+  IF veh.status = 'DISPOSED' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = 'this unit is disposed; nothing is fitted to it';
+  END IF;
+  SELECT * INTO pos FROM app.position p
+   WHERE p.id = p_position AND p.configuration_id = veh.configuration_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014', MESSAGE = 'no such position on this unit';
+  END IF;
+  IF p_tread_mm IS NULL OR p_tread_mm <= 0 OR p_tread_mm > app.max_tread_mm() THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = format('a fitment records its tread in millimetres, above 0 and at most %s',
+                       app.max_tread_mm());
+  END IF;
+  PERFORM app.lock_position_pairs(ARRAY[p_vehicle], ARRAY[p_position]);
+  PERFORM 1 FROM app.fitment f
+   WHERE f.vehicle_id = p_vehicle AND f.position_id = p_position AND f.removed_at IS NULL
+     FOR UPDATE;
+  IF p_occurred_on IS NULL THEN
+    stamp := COALESCE(p_occurred_at, now());
+    PERFORM app.fitment_instant_ok(p_tyre, stamp, p_reason);
+  ELSE
+    PERFORM app.backdate_reason_ok(p_occurred_on, p_reason);
+    stamp := app.place_movement(p_occurred_on, ARRAY[p_tyre], ARRAY[p_vehicle], ARRAY[p_position]);
+  END IF;
+  PERFORM app.positions_free_at(stamp, ARRAY[p_vehicle], ARRAY[p_position]);
+  IF ty.size_id IS NOT NULL AND pos.axle_number IS NOT NULL
+     AND EXISTS (SELECT 1
+                   FROM app.fitment f
+                   JOIN app.position p ON p.id = f.position_id
+                   JOIN app.tyre o     ON o.id = f.tyre_id
+                  WHERE f.vehicle_id = p_vehicle AND f.removed_at IS NULL
+                    AND p.axle_number = pos.axle_number
+                    AND o.size_id IS NOT NULL AND o.size_id <> ty.size_id) THEN
+    warn := warn || jsonb_build_object(
+      'code', 'SIZE_DIFFERS_ON_AXLE',
+      'message', format('another tyre on axle %s is a different size', pos.axle_number));
+  END IF;
+  IF ty.status = 'RETREAD' THEN
+    permitted := (app.threshold_policy_in_force(app.current_tenant_id(), NULL,
+                                                pos.axle_class)).retreads_permitted;
+    IF permitted IS FALSE THEN
+      warn := warn || jsonb_build_object(
+        'code', 'RETREAD_ON_NON_PERMITTED_AXLE',
+        'message', format('this fleet does not run retreads on %s axles', pos.axle_class));
+    END IF;
+  END IF;
+  IF pos.slot IN ('INNER', 'OUTER') THEN
+    SELECT (c.value #>> '{}')::numeric INTO band
+      FROM app.configuration c
+     WHERE c.tenant_id = app.current_tenant_id()
+       AND c.key = 'dual_mate_warn_mm'
+       AND c.effective_from <= now()
+     ORDER BY c.effective_from DESC
+     LIMIT 1;
+    IF band IS NOT NULL THEN
+      SELECT COALESCE(lr.governing_tread_mm,
+                      CASE WHEN o.last_tread_at IS NULL OR o.last_tread_at <= stamp THEN o.last_tread_mm END) INTO mate
+        FROM app.fitment f
+        JOIN app.position p ON p.id = f.position_id
+        JOIN app.tyre o     ON o.id = f.tyre_id
+        LEFT JOIN LATERAL (
+             SELECT r.governing_tread_mm
+               FROM app.reading r
+               JOIN app.inspection i ON i.id = r.inspection_id
+              WHERE r.tyre_id = o.id
+                AND i.state <> 'VOIDED'
+                AND r.governing_tread_mm IS NOT NULL
+                AND i.submitted_at <= stamp
+              ORDER BY i.submitted_at DESC, i.received_at DESC, i.id
+              LIMIT 1) lr ON true
+       WHERE f.vehicle_id = p_vehicle AND f.removed_at IS NULL
+         AND p.axle_number = pos.axle_number AND p.side = pos.side
+         AND p.slot <> pos.slot AND p.slot IN ('INNER', 'OUTER');
+      IF mate IS NOT NULL AND abs(mate - p_tread_mm) > band THEN
+        warn := warn || jsonb_build_object(
+          'code', 'DUAL_MATE_TREAD_GAP',
+          'message', format('its dual mate reads %smm against this %smm, over the %smm this fleet allows',
+                            mate, p_tread_mm, band));
+      END IF;
+    END IF;
+  END IF;
+  prior := EXISTS (SELECT 1 FROM app.fitment f WHERE f.tyre_id = p_tyre);
+  INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at,
+                           fitted_odometer, fitted_tread_mm, mount_orientation)
+  VALUES (app.current_tenant_id(), p_tyre, p_vehicle, p_position, stamp,
+          p_odometer, p_tread_mm, p_mount_orientation)
+  RETURNING id INTO new_fit;
+  UPDATE app.tyre t
+     SET state            = 'FITTED',
+         current_depot_id = NULL,
+         (last_tread_mm, last_tread_at) =
+           (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, p_tread_mm, stamp) n)
+   WHERE t.id = p_tyre;
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,
+                              from_state, to_state, reason, payload)
+  VALUES (app.current_tenant_id(), p_tyre,
+          CASE WHEN prior THEN 'REFITTED' ELSE 'FITTED' END,
+          stamp, ty.state, 'FITTED',
+          NULLIF(btrim(COALESCE(p_reason, '')), ''),
+          jsonb_build_object('fitment_id', new_fit,
+                             'position_code', pos.code,
+                             'vehicle_id', p_vehicle));
+
+  fitment_id := new_fit;
+  warnings   := warn;
+  RETURN NEXT;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.import_csv_records(p_text text)
+ RETURNS TABLE(line_no integer, fields text[], fault text)
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  doc   text := replace(ltrim(COALESCE(p_text, ''), chr(65279)), E'\r\n', E'\n');
+  ch    text;
+  state text := 'FIELD_START';
+  buf   text[] := '{}';
+  flds  text[] := '{}';
+  ln    int := 1;
+  start int := 1;
+  flt   text;
+BEGIN
+  FOR ch IN SELECT s.c FROM string_to_table(doc, NULL) WITH ORDINALITY AS s(c, n) ORDER BY s.n LOOP
+    IF ch = E'\n' AND state <> 'QUOTED' THEN
+      flds := flds || array_to_string(buf, '');
+      IF flt IS NOT NULL OR EXISTS (SELECT 1 FROM unnest(flds) f WHERE f <> '') THEN
+        line_no := start; fields := flds; fault := flt;
+        RETURN NEXT;
+      END IF;
+      ln := ln + 1; start := ln; state := 'FIELD_START'; buf := '{}'; flds := '{}'; flt := NULL;
+    ELSIF state = 'FAULTY_LINE' THEN
+      NULL;
+    ELSIF state = 'QUOTED' THEN
+      IF ch = '"' THEN
+        state := 'QUOTE_IN_QUOTED';
+      ELSE
+        IF ch = E'\n' THEN ln := ln + 1; END IF;
+        buf := buf || ch;
+      END IF;
+    ELSIF ch = ',' AND state <> 'QUOTED' THEN
+      flds := flds || array_to_string(buf, '');
+      buf := '{}'; state := 'FIELD_START';
+    ELSIF state = 'FIELD_START' AND ch = '"' THEN
+      state := 'QUOTED';
+    ELSIF state = 'QUOTE_IN_QUOTED' AND ch = '"' THEN
+      buf := buf || ch; state := 'QUOTED';
+    ELSIF state = 'QUOTE_IN_QUOTED' THEN
+      flt := 'a closing quote is followed by more of the value; put the whole value inside the quotes';
+      state := 'FAULTY_LINE';
+    ELSIF ch = '"' THEN
+      flt := 'a value that does not start with a quote holds one; quote the whole value and double each quote inside it';
+      state := 'FAULTY_LINE';
+    ELSE
+      buf := buf || ch; state := 'UNQUOTED';
+    END IF;
+  END LOOP;
+  IF state = 'QUOTED' THEN
+    flt := 'a quote opened on this line is never closed, so the rest of the file reads as one value';
+  END IF;
+  flds := flds || array_to_string(buf, '');
+  IF flt IS NOT NULL OR EXISTS (SELECT 1 FROM unnest(flds) f WHERE f <> '') THEN
+    line_no := start; fields := flds; fault := flt;
+    RETURN NEXT;
+  END IF;
+END $function$;
+
+REVOKE ALL ON FUNCTION app.import_csv_records FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.import_csv_records TO app_rw;
+
 CREATE OR REPLACE FUNCTION app.log_retread_return(p_job uuid, p_returned_on date, p_casing_accepted boolean, p_report_reference text, p_retread_cost numeric DEFAULT NULL::numeric, p_post_tread_mm numeric DEFAULT NULL::numeric, p_casing_value numeric DEFAULT NULL::numeric, p_new_pattern_id uuid DEFAULT NULL::uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -370,7 +811,7 @@ BEGIN
         MESSAGE = format('post-retread tread must exceed the removal threshold of %s mm', thr);
     END IF;
     rate := app.rand_per_mm(cost, tread, thr);
-    IF rate >= 100000000 THEN
+    IF NOT app.rate_fits_register(rate) THEN
       RAISE EXCEPTION USING ERRCODE = 'TY014',
         MESSAGE = format('a retread cost of %s over %s mm of usable tread is a rate above what the register carries',
                          cost, tread - thr);
@@ -428,10 +869,8 @@ BEGIN
            rand_per_mm      = rate,
            state            = 'IN_STOCK',
            current_depot_id = NULL,
-           last_tread_mm    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                   THEN tread ELSE t.last_tread_mm END,
-           last_tread_at    = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                   THEN stamp ELSE t.last_tread_at END
+           (last_tread_mm, last_tread_at) =
+             (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, tread, stamp) n)
      WHERE t.id = ty.id AND t.tenant_id = app.current_tenant_id();
     INSERT INTO app.casing_valuation (tenant_id, tyre_id, value, source,
                                       retread_job_id, effective_from)
@@ -471,6 +910,26 @@ BEGIN
    WHERE j.id = p_job AND j.tenant_id = app.current_tenant_id();
 END $function$;
 
+CREATE OR REPLACE FUNCTION app.newer_tread(p_held_mm numeric, p_held_at timestamp with time zone, p_mm numeric, p_at timestamp with time zone)
+ RETURNS TABLE(mm numeric, at timestamp with time zone)
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  SELECT CASE WHEN n.newer THEN p_mm ELSE p_held_mm END, CASE WHEN n.newer THEN p_at ELSE p_held_at END
+    FROM (SELECT p_held_at IS NULL OR p_held_at < p_at AS newer) n
+$function$;
+
+CREATE OR REPLACE FUNCTION app.photo_asked(p_inspection uuid, p_reading uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM app.inspection_warning w
+                  WHERE w.inspection_id = p_inspection AND w.reading_id = p_reading
+                    AND w.warning_code = 'FR-INS-039')
+$function$;
+
 CREATE OR REPLACE FUNCTION app.photo_is_held_to_its_reading()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -506,6 +965,226 @@ BEGIN
       MESSAGE = 'this reading already carries as many photographs as the fleet allows on one tyre';
   END IF;
   RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.rate_fits_register(p_rand_per_mm numeric)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  SELECT p_rand_per_mm < 100000000
+$function$;
+
+CREATE OR REPLACE FUNCTION app.receive_tyres(payload jsonb)
+ RETURNS TABLE(tyre_id uuid, display_code text)
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  pol   app.display_code_policy;
+  tz    text;
+  qty   int  := COALESCE((payload->>'quantity')::int, 1);
+  hand  text := NULLIF(btrim(COALESCE(payload->>'display_code','')), '');
+  raw   numeric := (payload->>'purchase_price')::numeric;
+  price numeric(12,2);
+  tread numeric(4,1)  := (payload->>'new_tread_mm')::numeric;
+  src   app.cost_source := COALESCE(payload->>'cost_source', 'UNKNOWN')::app.cost_source;
+  inv   text := NULLIF(btrim(COALESCE(payload->>'invoice_number','')), '');
+  est   numeric;
+  rcpt  uuid;
+  sz       uuid;
+  br       uuid;
+  pt       uuid;
+  pt_brand uuid;
+  pt_use   text;
+  dp       uuid := (payload->>'depot_id')::uuid;
+  thr      numeric;
+  rate     numeric;
+  rcv   date;
+  stamp timestamptz;
+  code  text;
+  new_id uuid;
+BEGIN
+  SELECT t.timezone, t.display_code_policy INTO tz, pol
+    FROM app.tenant t WHERE t.id = app.current_tenant_id();
+  rcv := COALESCE((payload->>'received_date')::date, app.tenant_today(tz));
+  IF rcv > app.tenant_today(tz) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a tyre is received on or before today, never on a future date';
+  END IF;
+  stamp := least(rcv::timestamptz, now());
+
+  IF qty < 1 OR qty > 200 THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a receive is between 1 and 200 tyres';
+  END IF;
+  IF pol = 'GENERATED' AND hand IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'this fleet''s display codes are issued by the platform; leave the code blank and the next one is assigned',
+      HINT    = 'D12: under a generated scheme a hand-typed code is refused, never merely warned about';
+  END IF;
+  IF pol = 'FREE' AND hand IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'this fleet brands its own tyres; enter the code branded on the sidewall';
+  END IF;
+  IF hand IS NOT NULL AND qty > 1 THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a hand-typed display code names one tyre; bulk receives use issued codes';
+  END IF;
+  IF payload->>'size_id' IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a received tyre needs its size; choose one from the catalogue';
+  END IF;
+  IF payload->>'pattern_id' IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a received tyre needs its pattern; choose one from the catalogue';
+  END IF;
+  IF tread IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a received tyre needs its new tread depth in millimetres';
+  END IF;
+  IF tread <= 0 OR tread > app.max_tread_mm() THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = format('a new tread is in millimetres, above 0 and at most %s; check the depth entered',
+                       app.max_tread_mm());
+  END IF;
+  sz := (payload->>'size_id')::uuid;
+  IF NOT EXISTS (SELECT 1 FROM app.tyre_size s
+                  WHERE s.id = sz AND s.tenant_id = app.current_tenant_id() AND s.active) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'that size is not in this fleet''s active catalogue; choose another, or ask an administrator to add it';
+  END IF;
+  pt := (payload->>'pattern_id')::uuid;
+  SELECT p.brand_id, p.applies_to INTO pt_brand, pt_use
+    FROM app.tyre_pattern p
+   WHERE p.id = pt AND p.tenant_id = app.current_tenant_id() AND p.active;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'that pattern is not in this fleet''s active catalogue; choose another, or ask an administrator to add it';
+  END IF;
+  IF pt_brand IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM app.tyre_brand b
+                      WHERE b.id = pt_brand AND b.tenant_id = app.current_tenant_id() AND b.active) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'that pattern''s brand is not in this fleet''s active catalogue; choose another pattern, or ask an administrator to restore the brand';
+  END IF;
+  br := (payload->>'brand_id')::uuid;
+  IF br IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM app.tyre_brand b
+                      WHERE b.id = br AND b.tenant_id = app.current_tenant_id() AND b.active) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'that brand is not in this fleet''s active catalogue; choose another, leave it blank, or ask an administrator to add it';
+  END IF;
+  IF pt_use NOT IN ('NEW', 'BOTH') THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'that pattern is for retreads only; a received tyre takes a new-tyre pattern';
+  END IF;
+  IF pt_brand IS NOT NULL THEN
+    IF br IS NOT NULL AND br <> pt_brand THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY011',
+        MESSAGE = 'that pattern belongs to a different brand; choose its own brand or leave the brand blank';
+    END IF;
+    br := pt_brand;
+  END IF;
+  IF dp IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM app.depot d
+                    WHERE d.id = dp AND d.tenant_id = app.current_tenant_id() AND d.active
+                      AND d.type IN ('DEPOT', 'STORE')) THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY011',
+        MESSAGE = 'no such active depot or store in this fleet; choose the depot or store that takes the stock';
+    END IF;
+  ELSIF EXISTS (SELECT 1 FROM app.depot d
+                 WHERE d.tenant_id = app.current_tenant_id() AND d.active
+                   AND d.type IN ('DEPOT', 'STORE')) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a receive names the depot or store that takes the stock; choose one';
+  END IF;
+  thr := app.current_removal_threshold_mm();
+  IF thr IS NOT NULL AND tread <= thr THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = format('new tread must exceed the removal threshold of %s mm; check the depth entered', thr);
+  END IF;
+  IF raw = 'NaN' OR raw < 0 THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = format('a purchase price is an amount of zero or more, not %s', raw);
+  END IF;
+  price := raw;
+  IF price IS NOT NULL AND payload->>'cost_source' IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a purchase price needs a cost source; choose invoice or price list estimate';
+  END IF;
+  IF price IS NOT NULL AND src = 'UNKNOWN' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a purchase price needs a known cost source; choose invoice or price list estimate';
+  END IF;
+  IF price IS NULL AND src <> 'UNKNOWN' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'a cost source is recorded with its purchase price; enter the price, or leave the source out until it is known';
+  END IF;
+  IF inv IS NOT NULL AND src <> 'INVOICE' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'an invoice number is recorded with an invoice price; enter the price from the invoice, or leave the invoice number blank';
+  END IF;
+  IF src = 'PRICE_LIST_ESTIMATE' THEN
+    SELECT e.typical_price INTO est FROM app.price_list_estimate(sz, br, rcv, pt) e;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY011',
+        MESSAGE = format('this size and brand have no price list entry in force on %s, so the tyres cannot be received at a price list estimate; enter the invoice price, or leave the price blank',
+                         rcv);
+    END IF;
+    IF price <> est THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY011',
+        MESSAGE = format('the price list estimate for this size and brand on %s is %s; a price list estimate is received at that figure, and any other figure is an invoice price',
+                         rcv, est);
+    END IF;
+  END IF;
+  IF price IS NOT NULL AND thr IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = 'this fleet has no removal threshold configured, so a priced tyre cannot be rated; configure the removal threshold first, or receive the tyre without its price';
+  END IF;
+  rate := app.rand_per_mm(price, tread, thr);
+  IF NOT app.rate_fits_register(rate) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY011',
+      MESSAGE = format('a purchase price of %s over %s mm of usable tread is a rate above what the register carries; check the price and the new tread entered',
+                       price, tread - thr);
+  END IF;
+  INSERT INTO app.tyre_receipt (tenant_id, size_id, brand_id, pattern_id, received_date, depot_id,
+                                invoice_number, price_state)
+  VALUES (app.current_tenant_id(), sz, br, pt, rcv, dp, inv,
+          CASE src WHEN 'INVOICE' THEN 'INVOICED'
+                   WHEN 'PRICE_LIST_ESTIMATE' THEN 'ESTIMATED'
+                   ELSE 'UNPRICED' END::app.receipt_price_state)
+  RETURNING id INTO rcpt;
+
+  FOR i IN 1..qty LOOP
+    IF pol = 'GENERATED' THEN
+      UPDATE app.display_code_counter c
+         SET next_number = c.next_number + 1
+       WHERE c.tenant_id = app.current_tenant_id()
+       RETURNING c.prefix || '-' || lpad((c.next_number - 1)::text, 5, '0') INTO code;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'display_code_counter has no row for this tenant; seed one before receiving under GENERATED';
+      END IF;
+    ELSE
+      code := hand;
+    END IF;
+    INSERT INTO app.tyre (tenant_id, display_code, size_id, brand_id, pattern_id,
+                          status, retread_count, purchase_date, purchase_price,
+                          cost_source, new_tread_mm, rand_per_mm, state,
+                          current_depot_id, received_date, receipt_id, brand_pending)
+    VALUES (app.current_tenant_id(), code, sz, br, pt, 'NEW', 0,
+            (payload->>'purchase_date')::date, price, src, tread, rate,
+            'IN_STOCK', dp, rcv, rcpt, pol = 'GENERATED')
+    RETURNING id INTO new_id;
+    INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, to_state)
+    VALUES (app.current_tenant_id(), new_id, 'RECEIVED', stamp, 'IN_STOCK');
+    INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at, payload)
+    VALUES (app.current_tenant_id(), new_id, 'BRANDED', stamp,
+            jsonb_build_object('display_code', code));
+
+    tyre_id := new_id; display_code := code;
+    RETURN NEXT;
+  END LOOP;
 END $function$;
 
 CREATE OR REPLACE FUNCTION app.record_photo(p_inspection_client_uuid uuid, p_vehicle_id uuid, p_position_id uuid, p_photo_client_uuid uuid, p_captured_at timestamp with time zone, p_size_bytes integer)
@@ -551,6 +1230,52 @@ END $function$;
 REVOKE ALL ON FUNCTION app.record_photo FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.record_photo TO app_rw;
 
+CREATE OR REPLACE FUNCTION app.record_session_start()
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  bound_session text := app.current_session_id();
+  bound_actor   uuid := app.current_actor_id();
+BEGIN
+  IF bound_session IS NULL OR bound_actor IS NULL OR app.current_tenant_id() IS NULL THEN
+    RAISE EXCEPTION 'app.record_session_start needs app.tenant_id, app.session_id and app.actor_id bound';
+  END IF;
+  INSERT INTO app.audit_log (tenant_id, actor_id, action, entity_type, entity_id,
+                             session_id, source_ip)
+  VALUES (app.current_tenant_id(), bound_actor, 'SESSION_START', 'app_user', bound_actor,
+          bound_session, app.current_source_ip())
+  ON CONFLICT (tenant_id, session_id) WHERE action = 'SESSION_START' DO NOTHING;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.reject_configuration_change_with_history()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.configuration_id IS NOT DISTINCT FROM OLD.configuration_id
+     AND (OLD.unit_kind IS NULL OR NEW.unit_kind IS NOT DISTINCT FROM OLD.unit_kind) THEN
+    RETURN NEW;
+  END IF;
+
+  IF app.unit_has_history(OLD.id) THEN
+    IF NEW.configuration_id IS DISTINCT FROM OLD.configuration_id THEN
+      RAISE EXCEPTION USING
+        ERRCODE  = 'TY008',
+        MESSAGE  = 'axle configuration cannot change once the unit has history',
+        HINT     = 'correct a wrong configuration by retiring the unit and re-adding it, or by a dated migration that moves the history with it, never by an edit';
+    END IF;
+    RAISE EXCEPTION USING
+      ERRCODE  = 'TY008',
+      MESSAGE  = 'unit kind cannot change once the unit has history',
+      HINT     = 'a NULL kind may be backfilled once; correcting a known kind is a retire-and-re-add (D11(ii))';
+  END IF;
+
+  RETURN NEW;
+END $function$;
+
 CREATE OR REPLACE FUNCTION app.removal_forecast_within(p_from date, p_horizon_days integer, p_include_spares boolean DEFAULT true, p_include_due boolean DEFAULT true)
  RETURNS SETOF app.v_removal_forecast
  LANGUAGE sql
@@ -562,6 +1287,107 @@ AS $function$
      AND (p_include_due OR forecast_status = 'FORECAST')
 $function$;
 
+CREATE OR REPLACE FUNCTION app.remove_tyre(p_fitment uuid, p_reason text, p_tread_mm numeric, p_odometer bigint DEFAULT NULL::bigint, p_occurred_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_backdate_reason text DEFAULT NULL::text, p_occurred_on date DEFAULT NULL::date)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  stamp   timestamptz;
+  fit     app.fitment;
+  ty      app.tyre;
+  home    uuid;
+  reasons jsonb;
+  km      bigint;
+  src     app.distance_provenance;
+BEGIN
+  SELECT * INTO fit FROM app.fitment f WHERE f.id = p_fitment;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such fitment in this fleet';
+  END IF;
+  IF p_occurred_at IS NOT NULL AND p_occurred_on IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = 'a movement names a day or an instant, not both';
+  END IF;
+  SELECT * INTO ty  FROM app.tyre t    WHERE t.id = fit.tyre_id FOR UPDATE;
+  PERFORM app.lock_position_pairs(ARRAY[fit.vehicle_id], ARRAY[fit.position_id]);
+  SELECT * INTO fit FROM app.fitment f WHERE f.id = p_fitment   FOR UPDATE;
+  IF fit.removed_at IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = 'this fitment is already closed',
+      HINT    = 'record a compensating event instead (FR-FIT-015)';
+  END IF;
+  SELECT c.value INTO reasons
+    FROM app.configuration c
+   WHERE c.tenant_id = app.current_tenant_id()
+     AND c.key = 'removal_reasons'
+     AND c.effective_from <= now()
+   ORDER BY c.effective_from DESC
+   LIMIT 1;
+  IF reasons IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = 'no removal reasons are configured for this fleet',
+      HINT    = 'configure removal_reasons before recording a removal (FR-FIT-008)';
+  END IF;
+  IF p_reason IS NULL OR NOT (reasons ? p_reason) THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = format('%L is not one of this fleet''s removal reasons', COALESCE(p_reason, '')),
+      HINT    = 'the list is tenant configuration (FR-FIT-008)';
+  END IF;
+  IF p_tread_mm IS NULL OR p_tread_mm <= 0 OR p_tread_mm > app.max_tread_mm() THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = format('a removal records its tread in millimetres, above 0 and at most %s',
+                       app.max_tread_mm());
+  END IF;
+  IF p_occurred_on IS NULL THEN
+    stamp := COALESCE(p_occurred_at, now());
+    IF stamp < fit.fitted_at THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY012',
+        MESSAGE = format('this tyre was fitted at %s; a removal cannot predate its own fitment',
+                         app.tenant_ts_text(fit.fitted_at, true));
+    END IF;
+    PERFORM app.fitment_instant_ok(fit.tyre_id, stamp, p_backdate_reason);
+  ELSE
+    PERFORM app.backdate_reason_ok(p_occurred_on, p_backdate_reason);
+    stamp := app.place_movement(p_occurred_on, ARRAY[fit.tyre_id]);
+  END IF;
+  IF p_odometer IS NOT NULL AND fit.fitted_odometer IS NOT NULL THEN
+    IF p_odometer < fit.fitted_odometer THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014',
+        MESSAGE = format('this unit read %s at fitment and %s at removal; a distance cannot run backwards',
+                         fit.fitted_odometer, p_odometer);
+    END IF;
+    km  := p_odometer - fit.fitted_odometer;
+    src := 'MEASURED';
+  ELSE
+    km  := NULL;
+    src := 'UNAVAILABLE';
+  END IF;
+  UPDATE app.fitment f
+     SET removed_at       = stamp,
+         removed_odometer = p_odometer,
+         removed_tread_mm = p_tread_mm,
+         removal_reason   = p_reason,
+         distance_km      = km,
+         distance_source  = src
+   WHERE f.id = p_fitment;
+  SELECT v.home_depot_id INTO home FROM app.vehicle v WHERE v.id = fit.vehicle_id;
+  UPDATE app.tyre t
+     SET state            = 'REMOVED',
+         current_depot_id = home,
+         (last_tread_mm, last_tread_at) =
+           (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, p_tread_mm, stamp) n)
+   WHERE t.id = fit.tyre_id;
+  INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,
+                              from_state, to_state, reason, payload)
+  VALUES (app.current_tenant_id(), fit.tyre_id, 'REMOVED', stamp,
+          ty.state, 'REMOVED', p_reason,
+          jsonb_build_object('fitment_id', p_fitment,
+                             'distance_km', km,
+                             'distance_source', src,
+                             'backdate_reason', NULLIF(btrim(COALESCE(p_backdate_reason, '')), '')));
+END $function$;
+
 CREATE OR REPLACE FUNCTION app.required_setting(p_tenant uuid, p_key text, p_before timestamp with time zone)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -570,11 +1396,296 @@ CREATE OR REPLACE FUNCTION app.required_setting(p_tenant uuid, p_key text, p_bef
 AS $function$
 DECLARE setting jsonb := app.config_for(p_tenant, p_key, p_before);
 BEGIN
-  IF setting IS NULL THEN
+  IF COALESCE(jsonb_typeof(setting), 'null') = 'null' THEN
     RAISE EXCEPTION USING ERRCODE = 'TY005',
       MESSAGE = format('the setting %s has no value for this fleet; call support to have it set', p_key);
   END IF;
   RETURN setting;
+END $function$;
+
+CREATE OR REPLACE FUNCTION app.rotate_tyres(p_vehicle uuid, p_moves jsonb, p_odometers jsonb DEFAULT NULL::jsonb, p_occurred_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_backdate_reason text DEFAULT NULL::text, p_occurred_on date DEFAULT NULL::date)
+ RETURNS TABLE(tyre_id uuid, fitment_id uuid)
+ LANGUAGE plpgsql
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+DECLARE
+  stamp      timestamptz;
+  to_vids    uuid[];
+  to_pids    uuid[];
+  from_vids  uuid[];
+  from_pids  uuid[];
+  veh        app.vehicle;
+  dest       app.vehicle;
+  m          jsonb;
+  mv         record;
+  un         record;
+  kv         record;
+  befores    jsonb;
+  moved      uuid[];
+  rig_units  uuid[];
+  allowed    uuid[];
+  named      uuid[];
+  touched    uuid[];
+  to_vehicle uuid;
+  to_cfg     uuid;
+  src_unit   uuid;
+  odo        bigint;
+  n_moves    int;
+  n_uniq     int;
+  n_closed   int;
+  new_fit    uuid;
+  to_code    text;
+  to_fleet   text;
+  bad        text;
+  fit_at     timestamptz;
+BEGIN
+  SELECT * INTO veh FROM app.vehicle v WHERE v.id = p_vehicle FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such unit in this fleet';
+  END IF;
+  IF veh.status = 'DISPOSED' THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = 'this unit is disposed; nothing is fitted to it';
+  END IF;
+  IF p_occurred_at IS NOT NULL AND p_occurred_on IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = 'a movement names a day or an instant, not both';
+  END IF;
+  IF p_moves IS NULL OR jsonb_typeof(p_moves) <> 'array' OR jsonb_array_length(p_moves) < 2 THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014',
+      MESSAGE = 'a rotation is two or more moves',
+      HINT    = 'one tyre changing position is a remove and a fit (FR-FIT-010)';
+  END IF;
+
+  SELECT array_agg((e.value->>'tyre_id')::uuid) INTO moved
+    FROM jsonb_array_elements(p_moves) e;
+  PERFORM 1 FROM app.tyre t WHERE t.id = ANY (moved) ORDER BY t.id FOR UPDATE;
+  to_vids := ARRAY(SELECT COALESCE((e.value->>'to_vehicle_id')::uuid, p_vehicle)
+                     FROM jsonb_array_elements(p_moves) WITH ORDINALITY e(value, n) ORDER BY e.n);
+  to_pids := ARRAY(SELECT (e.value->>'to_position_id')::uuid
+                     FROM jsonb_array_elements(p_moves) WITH ORDINALITY e(value, n) ORDER BY e.n);
+  SELECT array_agg(f.vehicle_id ORDER BY f.id), array_agg(f.position_id ORDER BY f.id)
+    INTO from_vids, from_pids
+    FROM app.fitment f
+   WHERE f.tyre_id = ANY (moved) AND f.removed_at IS NULL;
+  PERFORM app.lock_position_pairs(to_vids || from_vids, to_pids || from_pids);
+  IF p_occurred_on IS NULL THEN
+    stamp := COALESCE(p_occurred_at, now());
+  ELSE
+    PERFORM app.backdate_reason_ok(p_occurred_on, p_backdate_reason);
+    stamp := app.place_movement(p_occurred_on, moved, to_vids, to_pids);
+  END IF;
+  PERFORM 1
+     FROM app.combination c
+     JOIN app.combination_member cm ON cm.combination_id = c.id
+    WHERE cm.vehicle_id = p_vehicle
+      AND c.effective_from <= stamp
+      AND (c.effective_to IS NULL OR stamp < c.effective_to)
+      FOR SHARE OF c;
+
+  SELECT COALESCE(array_agg(DISTINCT cm2.vehicle_id), ARRAY[]::uuid[])
+    INTO rig_units
+    FROM app.combination c
+    JOIN app.combination_member cm  ON cm.combination_id = c.id
+                                   AND cm.vehicle_id = p_vehicle
+    JOIN app.combination_member cm2 ON cm2.combination_id = c.id
+   WHERE c.effective_from <= stamp
+     AND (c.effective_to IS NULL OR stamp < c.effective_to);
+  allowed := ARRAY(SELECT DISTINCT u FROM unnest(rig_units || p_vehicle) u);
+  named   := ARRAY(SELECT DISTINCT COALESCE((e.value->>'to_vehicle_id')::uuid, p_vehicle)
+                     FROM jsonb_array_elements(p_moves) e);
+  PERFORM 1 FROM app.vehicle v
+   WHERE v.id = ANY (named) AND v.id = ANY (allowed)
+   ORDER BY v.id FOR SHARE;
+  SELECT v.fleet_number INTO bad FROM app.vehicle v
+   WHERE v.id = ANY (named) AND v.id = ANY (allowed) AND v.status = 'DISPOSED'
+   ORDER BY v.id LIMIT 1;
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = format('%s is disposed; nothing is fitted to it', bad);
+  END IF;
+  FOR m IN SELECT e.value FROM jsonb_array_elements(p_moves) e LOOP
+    to_vehicle := COALESCE((m->>'to_vehicle_id')::uuid, p_vehicle);
+    SELECT * INTO dest FROM app.vehicle v WHERE v.id = to_vehicle FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such unit in this fleet';
+    END IF;
+    IF to_vehicle <> ALL (allowed) THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014',
+        MESSAGE = format('%s is not in this unit''s rig at that time', dest.fleet_number),
+        HINT    = 'a rotation moves casings within one rig (FR-VEH-031, BR-FIT-005)';
+    END IF;
+    SELECT f.vehicle_id INTO src_unit FROM app.fitment f
+     WHERE f.tyre_id = (m->>'tyre_id')::uuid AND f.removed_at IS NULL;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY012',
+        MESSAGE = format('tyre %s is not on this unit or its rig', m->>'tyre_id');
+    END IF;
+    IF src_unit <> ALL (allowed) THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014',
+        MESSAGE = format('tyre %s is on %s, which is not in this unit''s rig at that time',
+                         m->>'tyre_id',
+                         (SELECT v.fleet_number FROM app.vehicle v WHERE v.id = src_unit));
+    END IF;
+  END LOOP;
+
+  FOR m IN SELECT e.value FROM jsonb_array_elements(p_moves) e LOOP
+    to_vehicle := COALESCE((m->>'to_vehicle_id')::uuid, p_vehicle);
+    SELECT v.configuration_id INTO to_cfg FROM app.vehicle v WHERE v.id = to_vehicle;
+    IF NOT EXISTS (SELECT 1 FROM app.position p
+                    WHERE p.id = (m->>'to_position_id')::uuid
+                      AND p.configuration_id = to_cfg) THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014', MESSAGE = 'no such position on this unit';
+    END IF;
+    IF (m->>'tread_mm')::numeric IS NULL
+       OR (m->>'tread_mm')::numeric <= 0
+       OR (m->>'tread_mm')::numeric > app.max_tread_mm() THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014',
+        MESSAGE = format('every move records its tread in millimetres, above 0 and at most %s',
+                         app.max_tread_mm());
+    END IF;
+    IF EXISTS (SELECT 1 FROM app.fitment f
+                WHERE f.vehicle_id = to_vehicle AND f.removed_at IS NULL
+                  AND f.position_id = (m->>'to_position_id')::uuid
+                  AND NOT (f.tyre_id = ANY (moved))) THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014',
+        MESSAGE = format('position %s carries a tyre this rotation does not move',
+                         (SELECT p.code FROM app.position p WHERE p.id = (m->>'to_position_id')::uuid));
+    END IF;
+    SELECT f.fitted_at INTO fit_at FROM app.fitment f
+     WHERE f.tyre_id = (m->>'tyre_id')::uuid AND f.removed_at IS NULL;
+    IF stamp < fit_at THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY012',
+        MESSAGE = format('tyre %s was fitted at %s; a rotation cannot predate its own fitment',
+                         m->>'tyre_id', app.tenant_ts_text(fit_at, true));
+    END IF;
+    IF p_occurred_on IS NULL THEN
+      PERFORM app.fitment_instant_ok((m->>'tyre_id')::uuid, stamp, p_backdate_reason);
+    END IF;
+  END LOOP;
+  SELECT count(DISTINCT (COALESCE((e.value->>'to_vehicle_id')::uuid, p_vehicle),
+                         (e.value->>'to_position_id')::uuid)),
+         count(*)
+    INTO n_uniq, n_moves
+    FROM jsonb_array_elements(p_moves) e;
+  IF n_uniq <> n_moves THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014', MESSAGE = 'two moves cannot target the same position';
+  END IF;
+  IF array_length(ARRAY(SELECT DISTINCT unnest(moved)), 1) <> n_moves THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY014', MESSAGE = 'a tyre appears twice in this rotation';
+  END IF;
+  PERFORM app.positions_free_at(stamp, to_vids, to_pids);
+  IF p_odometers IS NOT NULL THEN
+    IF jsonb_typeof(p_odometers) <> 'object' THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014',
+        MESSAGE = 'odometer readings are given per unit, as an object of unit id to reading';
+    END IF;
+    touched := ARRAY(SELECT DISTINCT s.u FROM (
+                       SELECT COALESCE((e.value->>'to_vehicle_id')::uuid, p_vehicle) AS u
+                         FROM jsonb_array_elements(p_moves) e
+                       UNION ALL
+                       SELECT f.vehicle_id
+                         FROM app.fitment f
+                        WHERE f.removed_at IS NULL AND f.tyre_id = ANY (moved)
+                          AND f.vehicle_id = ANY (allowed)) s);
+    FOR kv IN SELECT j.key AS k, j.value AS v FROM jsonb_each(p_odometers) j LOOP
+      IF kv.k <> ALL (SELECT u::text FROM unnest(touched) u) THEN
+        RAISE EXCEPTION USING ERRCODE = 'TY014',
+          MESSAGE = format('%s is not a unit this rotation touches', kv.k);
+      END IF;
+      IF jsonb_typeof(kv.v) <> 'number' OR (kv.v #>> '{}') !~ '^[0-9]+$' THEN
+        RAISE EXCEPTION USING ERRCODE = 'TY014',
+          MESSAGE = format('%s reads %s; an odometer is a whole number of kilometres',
+                           kv.k, kv.v #>> '{}');
+      END IF;
+    END LOOP;
+  END IF;
+  FOR un IN SELECT DISTINCT f.vehicle_id AS vid
+              FROM app.fitment f
+             WHERE f.removed_at IS NULL AND f.tyre_id = ANY (moved)
+               AND f.vehicle_id = ANY (allowed)
+             ORDER BY f.vehicle_id LOOP
+    odo := (p_odometers ->> un.vid::text)::bigint;
+    IF odo IS NOT NULL AND EXISTS (
+         SELECT 1 FROM app.fitment f
+          WHERE f.vehicle_id = un.vid AND f.removed_at IS NULL
+            AND f.tyre_id = ANY (moved)
+            AND f.fitted_odometer IS NOT NULL AND f.fitted_odometer > odo) THEN
+      RAISE EXCEPTION USING ERRCODE = 'TY014',
+        MESSAGE = format('%s reads %s, below the odometer of a fitment being rotated out',
+                         (SELECT v.fleet_number FROM app.vehicle v WHERE v.id = un.vid), odo);
+    END IF;
+  END LOOP;
+  SELECT jsonb_object_agg(f.tyre_id::text,
+                          jsonb_build_object('code', p.code,
+                                             'orientation', f.mount_orientation::text,
+                                             'vehicle_id', f.vehicle_id,
+                                             'fleet_number', v.fleet_number))
+    INTO befores
+    FROM app.fitment f
+    JOIN app.position p ON p.id = f.position_id
+    JOIN app.vehicle v  ON v.id = f.vehicle_id
+   WHERE f.removed_at IS NULL AND f.tyre_id = ANY (moved) AND f.vehicle_id = ANY (allowed);
+  UPDATE app.fitment f
+     SET removed_at       = stamp,
+         removed_odometer = (p_odometers ->> f.vehicle_id::text)::bigint,
+         removed_tread_mm = (SELECT (e.value->>'tread_mm')::numeric
+                               FROM jsonb_array_elements(p_moves) e
+                              WHERE (e.value->>'tyre_id')::uuid = f.tyre_id),
+         removal_reason   = 'rotation',
+         distance_km      = CASE WHEN (p_odometers ->> f.vehicle_id::text) IS NOT NULL
+                                  AND f.fitted_odometer IS NOT NULL
+                                 THEN (p_odometers ->> f.vehicle_id::text)::bigint
+                                      - f.fitted_odometer END,
+         distance_source  = CASE WHEN (p_odometers ->> f.vehicle_id::text) IS NOT NULL
+                                  AND f.fitted_odometer IS NOT NULL
+                                 THEN 'MEASURED'::app.distance_provenance
+                                 ELSE 'UNAVAILABLE'::app.distance_provenance END
+   WHERE f.removed_at IS NULL AND f.tyre_id = ANY (moved)
+     AND f.vehicle_id = ANY (allowed);
+  GET DIAGNOSTICS n_closed = ROW_COUNT;
+  IF n_closed <> n_moves THEN
+    RAISE EXCEPTION USING ERRCODE = 'TY012',
+      MESSAGE = 'a fitment in this rotation was changed by another action; reload the unit and try again';
+  END IF;
+
+  FOR mv IN SELECT (e.value->>'tyre_id')::uuid                            AS tid,
+                   (e.value->>'to_position_id')::uuid                     AS pid,
+                   (e.value->>'tread_mm')::numeric                        AS tread,
+                   COALESCE((e.value->>'to_vehicle_id')::uuid, p_vehicle) AS vid
+              FROM jsonb_array_elements(p_moves) e LOOP
+    INSERT INTO app.fitment (tenant_id, tyre_id, vehicle_id, position_id, fitted_at,
+                             fitted_odometer, fitted_tread_mm, mount_orientation)
+    VALUES (app.current_tenant_id(), mv.tid, mv.vid, mv.pid, stamp,
+            (p_odometers ->> mv.vid::text)::bigint, mv.tread,
+            (befores->(mv.tid::text)->>'orientation')::app.mount_orientation)
+    RETURNING id INTO new_fit;
+
+    UPDATE app.tyre t
+       SET (last_tread_mm, last_tread_at) =
+             (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, mv.tread, stamp) n)
+     WHERE t.id = mv.tid;
+
+    SELECT p.code INTO to_code FROM app.position p WHERE p.id = mv.pid;
+    SELECT v.fleet_number INTO to_fleet FROM app.vehicle v WHERE v.id = mv.vid;
+    INSERT INTO app.tyre_event (tenant_id, tyre_id, type, occurred_at,
+                                from_state, to_state, reason, payload)
+    VALUES (app.current_tenant_id(), mv.tid, 'ROTATED', stamp,
+            'FITTED', 'FITTED', 'rotation',
+            jsonb_build_object('from_position_code', befores->(mv.tid::text)->>'code',
+                               'to_position_code', to_code,
+                               'from_vehicle_id', befores->(mv.tid::text)->>'vehicle_id',
+                               'to_vehicle_id', mv.vid,
+                               'from_fleet_number', befores->(mv.tid::text)->>'fleet_number',
+                               'to_fleet_number', to_fleet,
+                               'fitment_id', new_fit,
+                               'backdate_reason',
+                               NULLIF(btrim(COALESCE(p_backdate_reason, '')), '')));
+
+    tyre_id    := mv.tid;
+    fitment_id := new_fit;
+    RETURN NEXT;
+  END LOOP;
 END $function$;
 
 CREATE OR REPLACE FUNCTION app.submit_inspection(p_payload jsonb)
@@ -903,6 +2014,14 @@ BEGIN
   RETURN NEW;
 END $function$;
 
+CREATE OR REPLACE FUNCTION app.tenant_day_end(p_timezone text, p_on date)
+ RETURNS timestamp with time zone
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  SELECT ((p_on + 1)::timestamp AT TIME ZONE p_timezone) - interval '1 microsecond'
+$function$;
+
 CREATE OR REPLACE FUNCTION app.threshold_policy_is_not_backdated()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -965,6 +2084,17 @@ AS $function$
    ORDER BY u.walk_order, k.due_at, k.id
 $function$;
 
+CREATE OR REPLACE FUNCTION app.unit_has_history(p_vehicle uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'app', 'pg_temp'
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM app.fitment    f WHERE f.vehicle_id = p_vehicle)
+      OR EXISTS (SELECT 1 FROM app.inspection i WHERE i.vehicle_id = p_vehicle)
+      OR EXISTS (SELECT 1 FROM app.reading    r WHERE r.vehicle_id = p_vehicle)
+$function$;
+
 CREATE OR REPLACE VIEW app.v_estate_valuation WITH (security_invoker = true) AS
 SELECT tenant_id,
     level,
@@ -982,6 +2112,38 @@ SELECT tenant_id,
     casing_estimated_count,
     casing_audit_count
    FROM app.estate_valuation((now() AT TIME ZONE 'UTC'::text)::date) e;
+
+CREATE OR REPLACE VIEW app.v_tenant_consent_current WITH (security_invoker = true) AS
+SELECT DISTINCT ON (tenant_id, purpose_code) tenant_id,
+    purpose_code,
+    granted,
+    notice_version,
+    actor_id,
+    occurred_at,
+    created_at
+   FROM app.tenant_consent c
+  ORDER BY tenant_id, purpose_code, occurred_at DESC;
+
+CREATE OR REPLACE VIEW app.v_tread_summary WITH (security_invoker = true) AS
+SELECT tenant_id,
+        CASE
+            WHEN GROUPING(fleet_number) = 0 THEN 'VEHICLE'::text
+            WHEN GROUPING(depot_name) = 0 THEN 'DEPOT'::text
+            ELSE 'TENANT'::text
+        END AS level,
+    COALESCE(fleet_number, depot_name) AS key_name,
+        CASE
+            WHEN GROUPING(is_spare) = 1 THEN 'ALL'::text
+            WHEN is_spare THEN 'SPARE'::text
+            ELSE 'RUNNING'::text
+        END AS position_class,
+    count(*)::integer AS tyre_count,
+    sum(current_tread_mm) AS total_tread_mm,
+    round(avg(current_tread_mm), 2) AS avg_tread_mm,
+    depot_id
+   FROM app.v_fitted_tread
+  WHERE current_tread_mm IS NOT NULL
+  GROUP BY tenant_id, GROUPING SETS ((fleet_number), (depot_id, depot_name), ()), ROLLUP(is_spare);
 
 CREATE OR REPLACE VIEW app.v_tyre_register WITH (security_invoker = true) AS
 SELECT t.tenant_id,
@@ -1018,7 +2180,7 @@ SELECT t.tenant_id,
      LEFT JOIN app.v_tyre_awaiting_cost aw ON aw.tyre_id = t.id
      LEFT JOIN app.v_tyre_code_to_mark m ON m.tyre_id = t.id
      LEFT JOIN app.v_tyre_valuation tv ON tv.tyre_id = t.id
-     LEFT JOIN app.depot d ON d.id = t.current_depot_id AND (t.state <> ALL (ARRAY['FITTED'::app.tyre_state, 'SCRAPPED'::app.tyre_state, 'SOLD'::app.tyre_state, 'LOST'::app.tyre_state])) AND (t.state <> 'IN_STOCK'::app.tyre_state OR (d.type = ANY (ARRAY['DEPOT'::app.depot_type, 'STORE'::app.depot_type])));
+     LEFT JOIN app.depot d ON d.id = t.current_depot_id AND (t.state <> ALL (ARRAY['SCRAPPED'::app.tyre_state, 'SOLD'::app.tyre_state, 'LOST'::app.tyre_state])) AND (t.state <> 'IN_STOCK'::app.tyre_state OR (d.type = ANY (ARRAY['DEPOT'::app.depot_type, 'STORE'::app.depot_type])));
 
 CREATE OR REPLACE FUNCTION app.capture_window_between(p_started timestamp with time zone, p_until timestamp with time zone)
  RETURNS tstzrange
@@ -1031,3 +2193,39 @@ AS $function$
     FROM (SELECT (app.required_setting(app.current_tenant_id(), 'inspection_max_duration_hours', now())
                   #>> '{}')::int AS hours) h
 $function$;
+
+CREATE OR REPLACE VIEW app.v_tread_distribution WITH (security_invoker = true) AS
+WITH counted AS (
+         SELECT f.tenant_id,
+                CASE
+                    WHEN GROUPING(f.fleet_number) = 0 THEN 'VEHICLE'::text
+                    WHEN GROUPING(f.depot_name) = 0 THEN 'DEPOT'::text
+                    ELSE 'TENANT'::text
+                END AS level,
+            COALESCE(f.fleet_number, f.depot_name) AS key_name,
+                CASE
+                    WHEN GROUPING(f.is_spare) = 1 THEN 'ALL'::text
+                    WHEN f.is_spare THEN 'SPARE'::text
+                    ELSE 'RUNNING'::text
+                END AS position_class,
+            bnd_1.ordinal AS band_ordinal,
+            count(*)::integer AS tyre_count
+           FROM app.v_fitted_tread f
+             CROSS JOIN LATERAL app.tread_band_list(app.config_for(f.tenant_id, 'tread_bands'::text, (((now() AT TIME ZONE 'UTC'::text)::date + 1)::timestamp without time zone AT TIME ZONE 'UTC'::text))) bnd_1(ordinal, lower_mm, upper_exclusive_mm, label)
+          WHERE f.current_tread_mm IS NOT NULL AND f.current_tread_mm >= bnd_1.lower_mm AND (bnd_1.upper_exclusive_mm IS NULL OR f.current_tread_mm < bnd_1.upper_exclusive_mm)
+          GROUP BY f.tenant_id, GROUPING SETS ((f.fleet_number), (f.depot_id, f.depot_name), ()), ROLLUP(f.is_spare), bnd_1.ordinal
+        )
+ SELECT s.tenant_id,
+    s.level,
+    s.key_name,
+    s.position_class,
+    bnd.ordinal AS band_ordinal,
+    bnd.label AS band_label,
+    bnd.lower_mm,
+    bnd.upper_exclusive_mm,
+    COALESCE(c.tyre_count, 0) AS tyre_count,
+    round(COALESCE(c.tyre_count, 0)::numeric * 100.0 / s.tyre_count::numeric, 2) AS pct_of_group,
+    s.depot_id
+   FROM app.v_tread_summary s
+     CROSS JOIN LATERAL app.tread_band_list(app.config_for(s.tenant_id, 'tread_bands'::text, (((now() AT TIME ZONE 'UTC'::text)::date + 1)::timestamp without time zone AT TIME ZONE 'UTC'::text))) bnd(ordinal, lower_mm, upper_exclusive_mm, label)
+     LEFT JOIN counted c ON c.tenant_id = s.tenant_id AND c.level = s.level AND NOT c.key_name IS DISTINCT FROM s.key_name AND c.position_class = s.position_class AND c.band_ordinal = bnd.ordinal;

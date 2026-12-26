@@ -134,10 +134,7 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		SELECT v.id, v.fleet_number, v.registration, v.description, v.body_type, v.unit_descriptor,
 		       v.unit_kind::text, v.status::text, v.configuration_id, ac.name,
 		       v.home_depot_id, v.operating_group_id, og.name, t.tyres_fitted, t.positions_expected,
-		       EXISTS (SELECT 1 FROM app.fitment f WHERE f.vehicle_id = v.id)
-		         OR EXISTS (SELECT 1 FROM app.inspection i WHERE i.vehicle_id = v.id)
-		         OR EXISTS (SELECT 1 FROM app.reading r WHERE r.vehicle_id = v.id),
-		       app.unit_has_odometer(v.unit_kind),
+		       app.unit_has_history(v.id), app.unit_has_odometer(v.unit_kind),
 		       o.reading_date::text, o.odometer_km, o.source::text
 		  FROM `+source+` v
 		  JOIN app.axle_configuration ac ON ac.id = v.configuration_id

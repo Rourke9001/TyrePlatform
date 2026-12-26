@@ -349,7 +349,7 @@ func loadExceptionPhotoOwed(ctx context.Context, tx pgx.Tx, e exceptionJSON) ([]
 		  JOIN app.position pos ON pos.id = r.position_id
 		 WHERE r.vehicle_id = $1 AND r.inspection_id = $2
 		   AND pos.code IN ($3, $4)
-		   AND `+photoAskedSQL("r.inspection_id", "r.id")+`
+		   AND app.photo_asked(r.inspection_id, r.id)
 		   AND NOT EXISTS (SELECT 1 FROM app.photo ph WHERE ph.reading_id = r.id)
 		 ORDER BY length(pos.code), pos.code`,
 		e.VehicleID, e.InspectionID, e.PositionCode, e.PositionCode2)

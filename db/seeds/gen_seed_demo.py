@@ -112,12 +112,11 @@ def demo_sql():
         + ";"
     )
     for seq, days in TASK_DUE_IN_DAYS.items():
-        after = days + 1
-        sign = "+" if after >= 0 else "-"
+        sign = "+" if days >= 0 else "-"
         L.append(
             "INSERT INTO app.inspection_task (id,tenant_id,schedule_id,vehicle_id,due_at,state)"
             f" SELECT md5('demo-task{seq}')::uuid,'{T}',md5('demo-schedule{seq}')::uuid,md5('veh{seq}')::uuid,"
-            f"((app.tenant_today(t.timezone) {sign} {abs(after)})::timestamp AT TIME ZONE t.timezone) - interval '1 microsecond','OPEN'"
+            f"app.tenant_day_end(t.timezone, app.tenant_today(t.timezone) {sign} {abs(days)}),'OPEN'"
             f" FROM app.tenant t WHERE t.id = '{T}';"
         )
     L.append("DO $$ BEGIN PERFORM app.evaluate_exceptions(); END $$;")

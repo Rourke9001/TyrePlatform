@@ -251,7 +251,7 @@ func loadCaptureContext(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 		         'odometerMaxDailyKm',    app.config_for($1, 'odometer_max_daily_km',    now()),
 		         'wearRateAlertMultiple', app.config_for($1, 'wear_rate_alert_multiple', now()),
 		         'removalThresholdMm',    app.removal_threshold_mm_for($1, now()),
-		         'captureSpares',         COALESCE(app.config_for($1, 'capture_spares', now()), 'true'::jsonb),
+		         'captureSpares',         app.required_setting($1, 'capture_spares', now()),
 		         'photoRequirement',      ps -> 'requirement',
 		         'photoMaxPerPosition',   ps -> 'maxPerPosition',
 		         'photoMaxDimensionPx',   ps -> 'maxDimensionPx',

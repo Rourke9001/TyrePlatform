@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION app.record_session_start()
  SET search_path TO 'app', 'pg_temp'
 AS $function$
 DECLARE
-  bound_session text := nullif(current_setting('app.session_id', true), '');
+  bound_session text := app.current_session_id();
   bound_actor   uuid := app.current_actor_id();
 BEGIN
   IF bound_session IS NULL OR bound_actor IS NULL OR app.current_tenant_id() IS NULL THEN

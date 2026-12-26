@@ -11,24 +11,13 @@ func unitScope(a auth.Actor, vehicleCol string) string {
 		` AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM app.vehicle dv WHERE dv.id = ` + vehicleCol + ` AND dv.home_depot_id = $1))`
 }
 
-type depotKey int
+const ownDepotRows = `v.depot_id IN (SELECT depot_id FROM app.v_actor_depot)`
 
-const (
-	depotByID depotKey = iota
-	depotByName
-)
-
-func aggregateScope(a auth.Actor, k depotKey) string {
-	col, own, named := "v.depot_id", "(SELECT depot_id FROM app.v_actor_depot)", "$1::uuid"
-	if k == depotByName {
-		col = "v.key_name"
-		own = "(SELECT d.name FROM app.depot d JOIN app.v_actor_depot ad ON ad.depot_id = d.id)"
-		named = "(SELECT name FROM app.depot WHERE id = $1)"
-	}
+func aggregateScope(a auth.Actor) string {
 	if a.Scope() == auth.ScopeTenant {
-		return ` AND (($1::uuid IS NULL AND v.level = 'TENANT') OR ($1::uuid IS NOT NULL AND v.level = 'DEPOT' AND ` + col + ` = ` + named + `))`
+		return ` AND (($1::uuid IS NULL AND v.level = 'TENANT') OR ($1::uuid IS NOT NULL AND v.level = 'DEPOT' AND v.depot_id = $1))`
 	}
-	return ` AND v.level = 'DEPOT' AND ` + col + ` IN ` + own + ` AND ($1::uuid IS NULL OR ` + col + ` = ` + named + `)`
+	return ` AND v.level = 'DEPOT' AND ` + ownDepotRows + ` AND ($1::uuid IS NULL OR v.depot_id = $1)`
 }
 
 type scopeJSON struct {
@@ -48,16 +37,10 @@ func scopeFor(a auth.Actor, depot *uuid.UUID) scopeJSON {
 	}
 }
 
-func depotRowsScope(a auth.Actor, k depotKey) string {
-	col, own, named := "v.depot_id", "(SELECT depot_id FROM app.v_actor_depot)", "$1::uuid"
-	if k == depotByName {
-		col = "v.key_name"
-		own = "(SELECT d.name FROM app.depot d JOIN app.v_actor_depot ad ON ad.depot_id = d.id)"
-		named = "(SELECT name FROM app.depot WHERE id = $1)"
-	}
-	sql := ` AND v.level = 'DEPOT' AND ($1::uuid IS NULL OR ` + col + ` = ` + named + `)`
+func depotRowsScope(a auth.Actor) string {
+	sql := ` AND v.level = 'DEPOT' AND ($1::uuid IS NULL OR v.depot_id = $1)`
 	if a.Scope() != auth.ScopeTenant {
-		sql += ` AND ` + col + ` IN ` + own
+		sql += ` AND ` + ownDepotRows
 	}
 	return sql
 }

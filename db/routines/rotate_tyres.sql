@@ -268,10 +268,8 @@ BEGIN
     RETURNING id INTO new_fit;
 
     UPDATE app.tyre t
-       SET last_tread_mm = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                THEN mv.tread ELSE t.last_tread_mm END,
-           last_tread_at = CASE WHEN t.last_tread_at IS NULL OR t.last_tread_at < stamp
-                                THEN stamp ELSE t.last_tread_at END
+       SET (last_tread_mm, last_tread_at) =
+             (SELECT n.mm, n.at FROM app.newer_tread(t.last_tread_mm, t.last_tread_at, mv.tread, stamp) n)
      WHERE t.id = mv.tid;
 
     SELECT p.code INTO to_code FROM app.position p WHERE p.id = mv.pid;

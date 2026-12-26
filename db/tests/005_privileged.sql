@@ -307,8 +307,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL P8: the staging runs as %, so RLS is not on trial', current_user;
   END IF;
   PERFORM set_config('app.tenant_id', t2::text, true);
-  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,new_tread_mm,rand_per_mm,casing_value,state)
-  VALUES (md5('p8tyre')::uuid,t2,'P8PROBE1','NEW','2024-03-01',2100.00,25.0,100.0000,500.00,'IN_STOCK');
+  INSERT INTO app.tyre (id,tenant_id,display_code,status,purchase_date,purchase_price,cost_source,new_tread_mm,rand_per_mm,casing_value,state)
+  VALUES (md5('p8tyre')::uuid,t2,'P8PROBE1','NEW','2024-03-01',2100.00,'INVOICE',25.0,100.0000,500.00,'IN_STOCK');
   SELECT pos.id INTO posid
     FROM app.position pos JOIN app.vehicle vh ON vh.configuration_id = pos.configuration_id
    WHERE vh.id = md5('t2veh1')::uuid AND pos.code = '1';
@@ -3561,6 +3561,8 @@ BEGIN
   END IF;
   PERFORM set_config('app.tenant_id', bac::text, true);
   PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  -- app.configuration rows never change, so a setting is taken back with a null.
+  INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES (bac, 'due_inspection_blocks_trip', 'null', '-infinity');
   PERFORM pg_temp.expect_answer('P56 a capture window',
     'SELECT app.capture_window_between(now() - interval ''1 hour'', now())', format(words, 'inspection_max_duration_hours'));
   PERFORM pg_temp.expect_answer('P56 the start of a trip',
@@ -3599,6 +3601,40 @@ BEGIN
     RAISE EXCEPTION 'FAIL P57: the sweep for a ceiling of % typed as a number found %', app.max_tread_mm(), got;
   END IF;
   RAISE NOTICE 'PASS  P57 a refusal with no code and a typed tread ceiling are each found';
+END $$;
+ROLLBACK;
+
+\echo '== P58. TYRE-556: a sign-in subject belongs to a fleet, and a task due on a day falls due at the last instant of that day where the fleet is (as postgres and app_login, rolled back) (staged here: the fleet moved to New York)'
+BEGIN;
+UPDATE app.tenant SET timezone = 'America/New_York' WHERE id = '11111111-1111-1111-1111-111111111111';
+DO $$
+DECLARE got text;
+BEGIN
+  got := pg_temp.try_constraint($q$INSERT INTO app.app_user (tenant_id, email, display_name, role, subject)
+    VALUES (NULL, 'p58@example.invalid', 'P58', 'PLATFORM_ADMIN', md5('p58')::uuid)$q$);
+  IF got IS DISTINCT FROM '23514 app_user_subject_has_a_fleet' THEN
+    RAISE EXCEPTION 'FAIL P58: a subject with no fleet was answered %', got;
+  END IF;
+END $$;
+SET LOCAL ROLE app_login;
+DO $$
+DECLARE day date; task uuid; due timestamptz;
+BEGIN
+  IF current_user <> 'app_login' THEN
+    RAISE EXCEPTION 'FAIL P58: the probe runs as %, so RLS is not on trial', current_user;
+  END IF;
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  day := app.tenant_today('America/New_York');
+  task := app.create_inspection_task(pg_temp.planted_unit('P58-1'));
+  SELECT k.due_at INTO STRICT due FROM app.inspection_task k WHERE k.id = task;
+  IF (due AT TIME ZONE 'America/New_York')::text IS DISTINCT FROM day || ' 23:59:59.999999' THEN
+    RAISE EXCEPTION 'FAIL P58: a task due on % falls due at % there', day, due AT TIME ZONE 'America/New_York';
+  END IF;
+  IF app.tenant_day_end('America/New_York', '2026-11-01') IS DISTINCT FROM '2026-11-02T04:59:59.999999Z'::timestamptz THEN
+    RAISE EXCEPTION 'FAIL P58: the day the clocks go back ends at %', app.tenant_day_end('America/New_York', '2026-11-01');
+  END IF;
+  RAISE NOTICE 'PASS  P58 a subject has a fleet, and a task falls due as the fleet''s day ends';
 END $$;
 ROLLBACK;
 

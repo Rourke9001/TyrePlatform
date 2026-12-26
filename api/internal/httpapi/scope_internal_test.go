@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -23,17 +22,13 @@ func TestAggregateScopeReadsTenantRowOrOwnDepotRows(t *testing.T) {
 	controller := auth.Actor{Role: auth.RoleController}
 	manager := auth.Actor{Role: auth.RoleDepotManager}
 
-	byID := aggregateScope(controller, depotByID)
-	require.Contains(t, byID, "v.level = 'TENANT'")
-	require.Contains(t, byID, "v.depot_id = $1::uuid")
+	all := aggregateScope(controller)
+	require.Contains(t, all, "v.level = 'TENANT'")
+	require.Contains(t, all, "v.depot_id = $1")
 
-	own := aggregateScope(manager, depotByID)
+	own := aggregateScope(manager)
 	require.NotContains(t, own, "'TENANT'")
 	require.Contains(t, own, "v.depot_id IN (SELECT depot_id FROM app.v_actor_depot)")
-
-	named := aggregateScope(manager, depotByName)
-	require.Contains(t, named, "v.key_name IN (SELECT d.name FROM app.depot d JOIN app.v_actor_depot ad ON ad.depot_id = d.id)")
-	require.True(t, strings.Contains(aggregateScope(controller, depotByName), "(SELECT name FROM app.depot WHERE id = $1)"))
 }
 
 func TestScopeForLabelsWhatWasSummed(t *testing.T) {
@@ -86,9 +81,9 @@ func TestQueryParamsRefuseWhatTheyCannotBind(t *testing.T) {
 func TestDepotRowsScopeListsOnlyReachableDepots(t *testing.T) {
 	controller := auth.Actor{Role: auth.RoleController}
 	technician := auth.Actor{Role: auth.RoleTechnician}
-	require.Contains(t, depotRowsScope(controller, depotByName), "v.level = 'DEPOT'")
-	require.NotContains(t, depotRowsScope(controller, depotByName), "v_actor_depot")
-	require.Contains(t, depotRowsScope(technician, depotByName), "v.key_name IN (SELECT d.name FROM app.depot d JOIN app.v_actor_depot ad ON ad.depot_id = d.id)")
+	require.Contains(t, depotRowsScope(controller), "v.level = 'DEPOT'")
+	require.NotContains(t, depotRowsScope(controller), "v_actor_depot")
+	require.Contains(t, depotRowsScope(technician), "v.depot_id IN (SELECT depot_id FROM app.v_actor_depot)")
 }
 
 func TestScopeNameIsTheWireWordForBreadth(t *testing.T) {

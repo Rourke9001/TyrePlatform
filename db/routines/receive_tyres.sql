@@ -170,7 +170,7 @@ BEGIN
       MESSAGE = 'this fleet has no removal threshold configured, so a priced tyre cannot be rated; configure the removal threshold first, or receive the tyre without its price';
   END IF;
   rate := app.rand_per_mm(price, tread, thr);
-  IF rate >= 100000000 THEN
+  IF NOT app.rate_fits_register(rate) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',
       MESSAGE = format('a purchase price of %s over %s mm of usable tread is a rate above what the register carries; check the price and the new tread entered',
                        price, tread - thr);

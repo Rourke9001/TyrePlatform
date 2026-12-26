@@ -28,7 +28,7 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'TY018',
       MESSAGE = 'a task is due today or later, never in the past';
   END IF;
-  due_at := ((due_on + 1)::timestamp AT TIME ZONE tz) - interval '1 microsecond';
+  due_at := app.tenant_day_end(tz, due_on);
 
   INSERT INTO app.inspection_task (tenant_id, vehicle_id, due_at, requested_by, state, created_by)
   VALUES (v_tenant, p_vehicle, due_at, app.current_actor_id(), 'OPEN', app.current_actor_id())

@@ -6,6 +6,8 @@ AS $function$
 DECLARE
   f record;
 BEGIN
+  -- Two writers on one unit take turns here, so the later one is judged against the earlier.
+  UPDATE app.vehicle v SET current_odometer = v.current_odometer WHERE v.id = NEW.vehicle_id;
   SELECT * INTO f FROM app.odometer_fit(NEW.tenant_id, NEW.vehicle_id, NEW.reading_date, NEW.odometer_km);
   CASE f.clash
     WHEN 'BELOW' THEN

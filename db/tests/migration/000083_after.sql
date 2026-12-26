@@ -2,7 +2,8 @@ DO $$
 DECLARE
   shipped constant jsonb := '{"submitted_at_future_skew_minutes": 5, "duplicate_inspection_min_hours": 4,
     "inspection_max_duration_hours": 12, "due_inspection_blocks_trip": true, "photo_requirement": "optional",
-    "photo_max_per_position": 2, "photo_max_dimension_px": 1600, "photo_jpeg_quality_pct": 70}';
+    "photo_max_per_position": 2, "photo_max_dimension_px": 1600, "photo_jpeg_quality_pct": 70,
+    "capture_spares": true}';
   got text;
 BEGIN
   SELECT string_agg(t.name || ' ' || k.key, ', ') INTO got

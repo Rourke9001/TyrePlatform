@@ -40,7 +40,7 @@ func loadValueAtRisk(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.U
 		       COALESCE(sum(v.unvalued_count), 0)::bigint,
 		       sum(v.casing_value_at_risk)::text
 		  FROM app.v_casing_value_at_risk v
-		 WHERE true`+aggregateScope(a, depotByID)+`
+		 WHERE true`+aggregateScope(a)+`
 		 GROUP BY v.position_class`, depot)
 	if err != nil {
 		return out, fmt.Errorf("loading value at risk: %w", err)

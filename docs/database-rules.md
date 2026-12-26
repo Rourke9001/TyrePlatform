@@ -114,8 +114,8 @@ Its writers are `app.submit_inspection`, `app.odometer_import_commit` and
 `app.record_odometer_reading`. All of them, the capture read included, ask `app.odometer_bounds`.
 
 - Every writer on one unit waits for the one before it to commit, and then checks against its
-  reading. For that `odometer_history_queued` writes the unit's row, which moves `updated_at` and
-  `updated_by` and files no audit entry.
+  reading. For that `app.check_odometer_plausible` first writes the unit's row, which moves
+  `updated_at` and `updated_by` and files no audit entry.
 - One reading for each source a day. A typed reading is refused on a day that holds any. An
   inspection can still add a second, never below the day's highest. The next day's climb runs from
   the day's highest.

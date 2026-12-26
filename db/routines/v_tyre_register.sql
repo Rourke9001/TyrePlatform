@@ -33,4 +33,4 @@ SELECT t.tenant_id,
      LEFT JOIN app.v_tyre_awaiting_cost aw ON aw.tyre_id = t.id
      LEFT JOIN app.v_tyre_code_to_mark m ON m.tyre_id = t.id
      LEFT JOIN app.v_tyre_valuation tv ON tv.tyre_id = t.id
-     LEFT JOIN app.depot d ON d.id = t.current_depot_id AND (t.state <> ALL (ARRAY['FITTED'::app.tyre_state, 'SCRAPPED'::app.tyre_state, 'SOLD'::app.tyre_state, 'LOST'::app.tyre_state])) AND (t.state <> 'IN_STOCK'::app.tyre_state OR (d.type = ANY (ARRAY['DEPOT'::app.depot_type, 'STORE'::app.depot_type])));
+     LEFT JOIN app.depot d ON d.id = t.current_depot_id AND (t.state <> ALL (ARRAY['SCRAPPED'::app.tyre_state, 'SOLD'::app.tyre_state, 'LOST'::app.tyre_state])) AND (t.state <> 'IN_STOCK'::app.tyre_state OR (d.type = ANY (ARRAY['DEPOT'::app.depot_type, 'STORE'::app.depot_type])));

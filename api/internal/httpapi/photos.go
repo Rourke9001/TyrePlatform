@@ -225,8 +225,3 @@ func readPhoto(s *store.Store, ps PhotoStore) http.HandlerFunc {
 		}
 	}
 }
-
-func photoAskedSQL(inspectionCol, readingCol string) string {
-	return `EXISTS (SELECT 1 FROM app.inspection_warning pw WHERE pw.inspection_id = ` + inspectionCol +
-		` AND pw.reading_id = ` + readingCol + ` AND pw.warning_code = 'FR-INS-039')`
-}

@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION app.required_setting(p_tenant uuid, p_key text, p_bef
 AS $function$
 DECLARE setting jsonb := app.config_for(p_tenant, p_key, p_before);
 BEGIN
-  IF setting IS NULL THEN
+  IF COALESCE(jsonb_typeof(setting), 'null') = 'null' THEN
     RAISE EXCEPTION USING ERRCODE = 'TY005',
       MESSAGE = format('the setting %s has no value for this fleet; call support to have it set', p_key);
   END IF;

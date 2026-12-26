@@ -42,9 +42,9 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 		  JOIN app.v_tread_summary s
 		    ON s.tenant_id = v.tenant_id
 		   AND s.level = v.level
-		   AND s.key_name IS NOT DISTINCT FROM v.key_name
+		   AND s.depot_id IS NOT DISTINCT FROM v.depot_id
 		   AND s.position_class = v.position_class
-		 WHERE v.position_class = $2` + aggregateScope(a, depotByName) + `
+		 WHERE v.position_class = $2` + aggregateScope(a) + `
 		 GROUP BY v.band_ordinal, v.band_label, v.lower_mm, v.upper_exclusive_mm
 		 ORDER BY v.band_ordinal`
 	case "DEPOT":
@@ -52,7 +52,7 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 		SELECT v.key_name, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       v.tyre_count::bigint, v.pct_of_group::float8
 		  FROM app.v_tread_distribution v
-		 WHERE v.position_class = $2` + depotRowsScope(a, depotByName) + `
+		 WHERE v.position_class = $2` + depotRowsScope(a) + `
 		 ORDER BY v.key_name, v.band_ordinal`
 	default:
 		sql = `
