@@ -40,20 +40,11 @@ past_floor() {
   [ "$status" = ahead ] || [ "$status" = identical ]
 }
 
-# Prints when the API job of the newest run that passed it ended, then that run's
-# line in the list.
-last_api_deploy() {
-  local repo=$1 runs=$2 job=$3 id rest ended
-  while read -r id rest; do
-    [ -n "$id" ] || continue
-    ended=$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" \
-      --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .completed_at" | tr -d '\r') \
-      || fail "cannot read the jobs of run $id, so production's image is unknown"
-    if [ -n "$ended" ]; then
-      echo "$ended $id $rest"
-      return
-    fi
-  done <<<"$runs"
+api_deploy_ended() {
+  local repo=$1 run=$2 job=$3
+  gh api "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
+    --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .completed_at" | tr -d '\r' \
+    || fail "cannot read the jobs of run $run, so production's image is unknown"
 }
 
 cmd_old_shas() {
@@ -64,23 +55,33 @@ cmd_old_shas() {
 
   # A merge migrates staging while the base commit's image still serves, so the
   # base commit is staging's old image.
-  local runs rollbacks deployed rolled_back id title prod=""
+  local runs rollbacks run sha title ended deployed="" rolled_back="" rollback_run rollback_title prod=""
   runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
     --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' | tr -d '\r') \
     || fail "cannot read the main runs of ci.yml, so production's image is unknown"
   rollbacks=$(gh api "repos/$repo/actions/workflows/deploy.yml/runs?branch=main&event=workflow_dispatch&per_page=100" \
     --jq '.workflow_runs[] | "\(.id) \(.display_title)"' | tr -d '\r') \
     || fail "cannot read the rollbacks from main, so production's image is unknown"
-  deployed=$(last_api_deploy "$repo" "$runs" "$PROD_API_JOB") || exit 1
-  rolled_back=$(last_api_deploy "$repo" "$rollbacks" "$ROLLBACK_API_JOB") || exit 1
+  while read -r run sha; do
+    [ -n "$run" ] || continue
+    deployed=$(api_deploy_ended "$repo" "$run" "$PROD_API_JOB") || exit 1
+    [ -n "$deployed" ] || continue
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "main run $run reports head sha '$sha', which is not a full commit SHA"
+    prod=$sha
+    break
+  done <<<"$runs"
+  # A rollback that is run again keeps its place in GitHub's list, so the newest
+  # one there need not be the one that serves.
+  while read -r run title; do
+    [ -n "$run" ] || continue
+    ended=$(api_deploy_ended "$repo" "$run" "$ROLLBACK_API_JOB") || exit 1
+    [[ "$ended" > "$rolled_back" ]] || continue
+    rolled_back=$ended rollback_run=$run rollback_title=$title
+  done <<<"$rollbacks"
   if [[ "$rolled_back" > "$deployed" ]]; then
-    read -r _ id title <<<"$rolled_back"
-    [[ "$title" =~ ^Roll\ back\ prod\ to\ ([0-9a-f]{40})$ ]] \
-      || fail "rollback run $id is titled '$title', which names no commit, so production's image is unknown"
+    [[ "$rollback_title" =~ ^Roll\ back\ prod\ to\ ([0-9a-f]{40})$ ]] \
+      || fail "rollback run $rollback_run is titled '$rollback_title', which names no commit, so production's image is unknown"
     prod=${BASH_REMATCH[1]}
-  elif [ -n "$deployed" ]; then
-    read -r _ id prod <<<"$deployed"
-    [[ "$prod" =~ ^[0-9a-f]{40}$ ]] || fail "main run $id reports head sha '$prod', which is not a full commit SHA"
   fi
 
   local checked=""
@@ -236,7 +237,7 @@ run_pass() {
   psql "$DB_ADMIN/tyre" -v ON_ERROR_STOP=1 -q -f "$old/db/seeds/003_seed_fixture.sql" \
     || fail "the fixture seed of $sha7 did not load ($pass pass)"
   if [ "$pass" = base ]; then target="$WORK/base/db/migrations"; else target="$PWD/db/migrations"; fi
-  migrate_up "$target" || fail "the $pass migrations failed on the database seeded from $sha7 (D3: no two-release line excuses a migration that does not apply)"
+  migrate_up "$target" || fail "the $pass migrations failed on the database seeded from $sha7 (no two-release line excuses a migration that does not apply)"
   psql "$DB_ADMIN/tyre" -v ON_ERROR_STOP=1 -q -c "ALTER ROLE app_login PASSWORD 'ci'" -c "ALTER ROLE app_job PASSWORD 'ci'" \
     || fail "the role passwords could not be set before the $pass pass for $sha7"
   echo "::endgroup::"

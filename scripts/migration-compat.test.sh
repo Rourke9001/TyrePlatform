@@ -129,9 +129,12 @@ jobs_path() { echo "repos/o/r/actions/runs/$1/jobs?filter=latest&per_page=100"; 
 job_json() {
   printf '{"jobs":[{"name":"Deploy production / Web to Static Web Apps","conclusion":"%s"},{"name":"%s","conclusion":"%s","completed_at":"%s"}]}' "${2:-skipped}" "$api_job" "$1" "${3:-2026-12-01T10:00:00Z}"
 }
+rollback_job() {
+  gh_answer "$(jobs_path "$1")" "{\"jobs\":[{\"name\":\"API to Container Apps\",\"conclusion\":\"$2\",\"completed_at\":\"$3\"}]}"
+}
 rollback_answer() {
   gh_answer "$rollbacks_path" "{\"workflow_runs\":[{\"id\":31,\"display_title\":\"$1\"}]}"
-  gh_answer "$(jobs_path 31)" "{\"jobs\":[{\"name\":\"API to Container Apps\",\"conclusion\":\"$2\",\"completed_at\":\"$3\"}]}"
+  rollback_job 31 "$2" "$3"
 }
 
 old_shas_fixture() {
@@ -191,6 +194,15 @@ for title in Deploy "Roll back staging to $p1" "Roll back prod to abc" "Roll bac
   old_shas_fixture; past_both; rollback_answer "$title" success 2026-12-01T10:00:01Z
   run_case "old-shas: a newer rollback titled '$title' is red" 1 "*" "is titled '$title'" bash "$script" old-shas o/r "$s1"
 done
+old_shas_fixture; past_both
+two_rollbacks() { gh_answer "$rollbacks_path" "{\"workflow_runs\":[{\"id\":32,\"display_title\":\"Roll back prod to $1\"},{\"id\":31,\"display_title\":\"Roll back prod to $2\"}]}"; }
+two_rollbacks "$p2" "$p1"
+rollback_job 32 success 2026-12-02T10:00:00Z
+rollback_job 31 success 2026-12-03T10:00:00Z
+run_case "old-shas: an older rollback that was run again last is the one that serves" 0 "$s1 staging"$'\n'"$p1 production" "" bash "$script" old-shas o/r "$s1"
+two_rollbacks "$p1" "$p2"
+rollback_job 31 success 2026-12-01T10:00:01Z
+run_case "old-shas: of two rollbacks, the newer one serves when it also ended last" 0 "$s1 staging"$'\n'"$p1 production" "" bash "$script" old-shas o/r "$s1"
 old_shas_fixture; past_both; rollback_answer Deploy success 2026-12-01T09:59:59Z
 run_case "old-shas: an older rollback's title is not needed" 0 "$s1 staging"$'\n'"$p2 production" "" bash "$script" old-shas o/r "$s1"
 old_shas_fixture; gh_drop "$rollbacks_path"
