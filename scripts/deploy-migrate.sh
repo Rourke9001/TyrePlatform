@@ -36,7 +36,7 @@ exec_name=${exec_name//$'\r'/}
   || refuse "$job was started but az returned no execution name this script can follow, so the job may be running: read its executions with az containerapp job execution list -g $rg -n $job, and its log in $ws $runbook"
 
 echo "deploy-migrate: $job execution $exec_name started"
-started=$SECONDS last=unread
+deadline=$(($(date +%s) + bound)) last=unread
 while :; do
   if ! status=$(az containerapp job execution show -g "$rg" -n "$job" --job-execution-name "$exec_name" --query properties.status -o tsv); then
     status=""
@@ -57,7 +57,7 @@ while :; do
     echo "deploy-migrate: $job execution $exec_name is $status"
     last=$status
   fi
-  if [ $((SECONDS - started)) -ge "$bound" ]; then
+  if [ "$(date +%s)" -ge "$deadline" ]; then
     refuse "$job execution $exec_name is still $last after ${bound}s and may still be running: $(where "$exec_name")"
   fi
   sleep "$poll"

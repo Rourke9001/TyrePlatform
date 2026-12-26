@@ -19,6 +19,7 @@ case "$args" in
   "containerapp job execution show -g rg-tyre-$T -n caj-migrate-$T --job-execution-name $STUB_EXEC --query properties.status -o tsv")
     echo show >>"$STUB_DIR/calls"
     k=$(grep -c '^show$' "$STUB_DIR/calls")
+    echo "$k" >"$STUB_DIR/status-reads"
     mapfile -t statuses <<<"$STUB_STATUSES"
     i=$(( k <= ${#statuses[@]} ? k - 1 : ${#statuses[@]} - 1 ))
     s=${statuses[$i]}
@@ -34,9 +35,10 @@ case "$args" in
 esac
 EOF
 chmod +x "$work/bin/az"
+stub_clock "$work/bin" "$work/status-reads"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH"
-require_stubs_on_path "$work/bin" az
+require_stubs_on_path "$work/bin" az date
 
 export STUB_TARGET=staging STUB_EXEC=caj-migrate-staging-abc1234
 export STUB_START=caj-migrate-staging-abc1234 STUB_START_EXIT=0 STUB_STATUSES=Succeeded
@@ -45,11 +47,10 @@ fails=0
 count() { grep -c "^$1\$" "$work/calls" 2>/dev/null || true; }
 
 case_run() {
-  local name=$1 want=$2 got out errs starts shows bad="" bound=20
+  local name=$1 want=$2 got out errs starts shows bad=""
   shift 2
-  [[ "$*" != *"after 2s"* ]] || bound=2
-  rm -f "$work/calls" "$work/bad-call"
-  out=$(MIGRATE_POLL_SECONDS=0 bash "$script" "$STUB_TARGET" "$bound" 2>&1); got=$?
+  rm -f "$work/calls" "$work/bad-call" "$work/status-reads"
+  out=$(MIGRATE_POLL_SECONDS=0 bash "$script" "$STUB_TARGET" 5 2>&1); got=$?
   errs=$(grep -c '^::error::' <<<"$out" || true)
   starts=$(count start) shows=$(count show)
   [ ! -s "$work/bad-call" ] || bad="a call the script must never make: $(tr '\n' ';' <"$work/bad-call")"
@@ -115,11 +116,11 @@ STUB_STATUSES=$'Unknown\nSucceeded' WANT_STATUS_READS=2 \
 STUB_STATUSES=$'Running\nUnknown\nRunning\nSucceeded' WANT_STATUS_READS=4 \
   case_run "Unknown between Running reads is read again" 0
 STUB_STATUSES=Unknown \
-  case_run "Unknown on every poll fails at the bound" 1 "is still Unknown after 2s" "may still be running" "${where[@]}"
+  case_run "Unknown on every poll fails at the bound" 1 "is still Unknown after 5s" "may still be running" "${where[@]}"
 STUB_STATUSES=$'Unknown\nFailed' WANT_STATUS_READS=2 \
   case_run "Unknown, then Failed fails" 1 "ended Failed" "${where[@]}"
 STUB_STATUSES=Running \
-  case_run "never terminal fails at the bound" 1 "is still Running after 2s" "may still be running" "${where[@]}"
+  case_run "never terminal fails at the bound" 1 "is still Running after 5s" "may still be running" "${where[@]}"
 STUB_START='' WANT_STATUS_READS=0 \
   case_run "a start that returns no name" 1 "no execution name" "may be running" log-tyre-staging "When a migrate fails"
 STUB_START=caj-daily-staging-29944695 WANT_STATUS_READS=0 \
@@ -131,7 +132,7 @@ STUB_START_EXIT=1 WANT_STATUS_READS=0 \
 STUB_STATUSES=$'!fail\nSucceeded' WANT_STATUS_READS=2 \
   case_run "an az failure while polling is read again" 0
 STUB_STATUSES='!fail' \
-  case_run "az failing on every poll fails at the bound" 1 "is still unread after 2s" "may still be running" "${where[@]}"
+  case_run "az failing on every poll fails at the bound" 1 "is still unread after 5s" "may still be running" "${where[@]}"
 STUB_STATUSES=$'!empty\nSucceeded' WANT_STATUS_READS=2 \
   case_run "an empty status is read again" 0
 STUB_START=$'caj-migrate-staging-abc1234\r' STUB_STATUSES=$'Succeeded\r' \

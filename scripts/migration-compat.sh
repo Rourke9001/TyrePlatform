@@ -89,7 +89,7 @@ wait_ready() {
   local url=$1 want=$2 timeout=$3 poll=${MC_POLL_SECONDS:-2} body deadline
   local code=""
   body=$(mktemp)
-  deadline=$((SECONDS + timeout))
+  deadline=$(($(date +%s) + timeout))
   while :; do
     : >"$body"
     code=$(curl -s --max-time 5 -o "$body" -w '%{http_code}' "$url/readyz") || true
@@ -98,7 +98,7 @@ wait_ready() {
       rm -f "$body"
       return 0
     fi
-    [ "$SECONDS" -lt "$deadline" ] || break
+    [ "$(date +%s)" -lt "$deadline" ] || break
     sleep "$poll"
   done
   rm -f "$body"

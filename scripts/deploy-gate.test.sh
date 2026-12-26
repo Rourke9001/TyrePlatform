@@ -44,14 +44,8 @@ fi
 cat "$STUB_DIR/code"
 exit "$(cat "$STUB_DIR/exit")"
 EOF
-# The gate's clock is the number of answers it has had, so the timeout never
-# depends on how fast this machine starts programs.
-cat >"$work/bin/date" <<'EOF'
-#!/usr/bin/env bash
-[ "$*" = +%s ] || { echo "unexpected date call: $*" >&2; exit 2; }
-cat "$STUB_DIR/calls" 2>/dev/null || echo 0
-EOF
-chmod +x "$work/bin/az" "$work/bin/curl" "$work/bin/date"
+chmod +x "$work/bin/az" "$work/bin/curl"
+stub_clock "$work/bin" "$work/calls"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH" GATE_POLL_SECONDS=0
 require_stubs_on_path "$work/bin" az curl date

@@ -86,7 +86,8 @@ exit "${picked:-0}"
 EOF
 export STUB_DIR="$work" PATH="$work/bin:$PATH" MC_POLL_SECONDS=0
 chmod +x "$work/bin/gh" "$work/bin/curl"
-require_stubs_on_path "$work/bin" gh curl
+stub_clock "$work/bin" "$work/curl-calls"
+require_stubs_on_path "$work/bin" gh curl date
 
 gh_file() { local path=$1; echo "$work/gh/${path//[\/?&=.]/_}.json"; }
 gh_answer() { local path=$1 json=$2; printf '%s' "$json" >"$(gh_file "$path")"; }

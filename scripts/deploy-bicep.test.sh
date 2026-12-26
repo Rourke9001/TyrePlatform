@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/test-helpers.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 printf '#!/usr/bin/env bash\necho "$*" >>"%s/calls"\n' "$work" >"$work/bin/az"
 chmod +x "$work/bin/az"
 export PATH="$work/bin:$PATH"
-[ "$(command -v az)" = "$work/bin/az" ] || { echo "FAIL: az on PATH is '$(command -v az)', not the stub"; exit 1; }
+require_stubs_on_path "$work/bin" az
 fails=0
 
 case_run() {
