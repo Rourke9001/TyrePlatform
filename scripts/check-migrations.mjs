@@ -178,12 +178,24 @@ A migration is named NNNNNN_short_name.up.sql, in small letters, and the folder 
   return new Map(names.map((f, i) => [f, ids[i]]));
 }
 
+function crlfProblems() {
+  const run = git(['ls-files', '--eol', '-z', '--', FOLDER], { cwd: top });
+  if (run.status !== 0) stop(`git cannot list the migrations: ${run.stderr}`);
+  const committed = run.stdout.split('\0').filter((entry) => /^i\/(crlf|mixed)/.test(entry));
+  return committed.map((entry) => `${entry.split('\t')[1]} is in git with Windows line endings. Run git add --renormalize ${FOLDER}`);
+}
+
+function readMarks(ref) {
+  const lines = git(['show', `${ref}:${LIST}`]).stdout.split(/\r?\n/).map((text) => LINE.exec(text));
+  return new Map(lines.filter(Boolean).map(([, , name, replaces]) => [name, replaces]));
+}
+
 function readList() {
   if (!existsSync(listPath)) return [];
   const lines = readFileSync(listPath, 'utf8').split(/\r?\n/).filter(Boolean);
   return lines.map((text) => {
     const [, id, name, replaces] = LINE.exec(text) ?? stop(`${LIST}: cannot read the line "${text}"
-After a merge, keep the lines of both sides, give your migration the next free number, and run make fmt.`);
+After a merge, keep the lines of both sides, take out git's markers, and run make fmt. A new migration of yours takes the next free number first.`);
     return { id, name, replaces };
   });
 }
@@ -197,25 +209,33 @@ function writeList(lines) {
 function write() {
   const files = readFolder();
   const merged = readTree('origin/develop');
-  const lines = readList().flatMap((line) => {
-    const mergedId = merged?.get(line.name);
-    const mayChange = merged && (!mergedId || line.replaces === mergedId);
-    if (!mayChange) return [line];
-    return files.has(line.name) ? [{ ...line, id: files.get(line.name) }] : [];
+  const old = readList();
+  const names = new Set([...files.keys(), ...old.map((line) => line.name)]);
+  const lines = [...names].flatMap((name) => {
+    const listed = old.filter((line) => line.name === name);
+    if (!merged && listed.length > 0) return listed;
+    const id = files.get(name);
+    const mergedId = merged?.get(name);
+    if (!mergedId) return id ? [{ id, name }] : [];
+    const mine = listed.find((line) => line.replaces === mergedId);
+    if (mine) return [{ ...mine, id: id ?? mine.id }];
+    return [listed.find((line) => line.id === mergedId) ?? listed[0] ?? { id: mergedId, name }];
   });
-  const listed = new Set(lines.map((line) => line.name));
-  for (const [name, id] of files) if (!listed.has(name)) lines.push({ id: merged?.get(name) ?? id, name });
   writeList(lines);
 }
 
 function replace(number) {
   const files = readFolder();
-  const [name, id] = [...needTree('origin/develop')].find(([f]) => numberOf(f) === number)
+  const merged = [...needTree('origin/develop')];
+  const [name, id] = merged.find(([f]) => numberOf(f) === number)
     ?? stop(`develop holds no migration ${number}, so there is none to replace. A migration of your own branch may just change.`);
   if (needTree('origin/main').has(name)) stop(`${FOLDER}${name} is on main, so production has run it. Write a new migration.`);
   if (!files.has(name)) stop(`${FOLDER}${name} is not here. Put it back, and correct it under the same name.`);
   writeList([...readList().filter((line) => line.name !== name), { id: files.get(name), name, replaces: id }]);
-  console.log(`Correct ${FOLDER}${name} in place, then run make fmt.`);
+  const above = merged.map(([f]) => numberOf(f)).filter((n) => n > number);
+  console.log(`Staging must have failed on ${number} itself, and no check can see that. If staging has run it, take this back and write a new migration.
+Merged above it: ${above.join(', ') || 'none'}.
+Correct ${FOLDER}${name} in place, then run make fmt.`);
 }
 
 function listProblems(files, lines) {
@@ -238,20 +258,24 @@ function listProblems(files, lines) {
 function baseProblems(files, lines, base) {
   const merged = needTree(base);
   const marks = new Map(lines.map((line) => [line.name, line.replaces]));
+  const baseMarks = readMarks(base);
   const highest = Math.max(...[...merged.keys()].map(numberOf));
   const problems = [];
   const replaced = [];
   for (const [name, id] of merged) {
     if (!files.has(name)) problems.push(`${FOLDER}${name} is merged, and is not here. Put it back, or take in the branch you merge into`);
-    else if (files.get(name) === id) continue;
-    else if (marks.get(name) === id) replaced.push(name);
+    else if (files.get(name) === id) {
+      if (![undefined, id, baseMarks.get(name)].includes(marks.get(name))) problems.push(`${LIST} says that ${name} is replaced, and it is as it merged. Take the mark out`);
+    } else if (marks.get(name) === id) replaced.push(name);
     else problems.push(`${FOLDER}${name} changed after it merged. Put it back, and write a new migration. If it failed on staging: ${RUNBOOK}`);
   }
   if (replaced.length > 1) problems.push(`${replaced.join(' and ')} are both replaced. Only one can have failed, and those below it have run`);
   const main = replaced.length > 0 ? needTree('origin/main') : new Map();
   for (const name of replaced) if (main.has(name)) problems.push(`${FOLDER}${name} is on main, so production has run it. Put it back, and write a new migration`);
   for (const name of files.keys()) {
-    if (!merged.has(name) && numberOf(name) <= highest) problems.push(`${FOLDER}${name} is numbered at or below ${highest}, the highest that is merged, so staging would never run it. Give it the next free number`);
+    if (merged.has(name)) continue;
+    if (marks.get(name) && !needTree('origin/develop').has(name)) problems.push(`${LIST} says that ${name} is replaced, and develop does not have it. Run make fmt`);
+    if (numberOf(name) <= highest) problems.push(`${FOLDER}${name} is numbered at or below ${highest}, the highest that is merged, so staging would never run it. Give it the next free number`);
   }
   return problems;
 }
@@ -265,7 +289,7 @@ function check(base) {
     ending.push('A migration runs whole or not at all, so it holds no COMMIT, ROLLBACK, VACUUM or CONCURRENTLY. Quote the body of a DO with $$, so that it can be read here.');
   }
   const lines = readList();
-  const problems = [...ending, ...listProblems(files, lines), ...(base ? baseProblems(files, lines, base) : [])];
+  const problems = [...ending, ...crlfProblems(), ...listProblems(files, lines), ...(base ? baseProblems(files, lines, base) : [])];
   if (problems.length > 0) stop(problems.join('\n'));
   console.log(`migrations: ${files.size} files match ${LIST}${base ? ` and follow ${base}` : ''}, and none ends its own transaction`);
 }

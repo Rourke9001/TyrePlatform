@@ -89,7 +89,7 @@ put db/migrations/notes.md "notes"
 g add -A && g commit -q -m notes
 notes=$(g rev-parse HEAD)
 
-run_case "added: an added migration is named; the base's own and a modified file are not" 0 "000003" "" in_repo "$r" added "$base" "$head"
+run_case "added: an added migration and one corrected in place are named; the base's own is not" 0 "000001 000003" "" in_repo "$r" added "$base" "$head"
 run_case "added: two added migrations, sorted" 0 "000003 000004" "" in_repo "$r" added "$base" "$two"
 run_case "added: a migration renamed onto a new number counts as added" 0 "000005" "" in_repo "$r" added "$base" "$renamed"
 run_case "added: nothing added prints an empty line" 0 "" "" in_repo "$r" added "$base" "$none"

@@ -18,8 +18,8 @@ PROD_API_JOB="Deploy production / API to Container Apps"
 cmd_added() {
   [ "$#" -eq 2 ] || usage
   local base=$1 head=$2 names
-  names=$(git diff --name-only --no-renames --diff-filter=A "$base...$head" -- db/migrations) \
-    || fail "git could not diff $base...$head, so the migrations the PR adds are unknown"
+  names=$(git diff --name-only --no-renames --diff-filter=AM "$base...$head" -- db/migrations) \
+    || fail "git could not diff $base...$head, so the migrations the PR adds or corrects are unknown"
   local re='^db/migrations/([0-9]+)_[^/]+\.up\.sql$' line out=""
   while IFS= read -r line; do
     line=${line%$'\r'}

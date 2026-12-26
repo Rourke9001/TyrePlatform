@@ -273,11 +273,13 @@ jobs:
           persist-credentials: false
       - name: Merged migrations stay as they are, and new ones come after them
         env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           node scripts/check-migrations.mjs --self-test
           node scripts/check-migrations.mjs --base "$BASE"
-      - name: List the migrations this PR adds
+          # A pull request into another branch can be turned to develop later, with no new run.
+          [ "$GITHUB_EVENT_NAME" != pull_request ] || node scripts/check-migrations.mjs --base "$(git merge-base origin/develop HEAD)"
+      - name: List the migrations this PR adds or corrects
         id: added
         if: github.event_name == 'pull_request'
         env:

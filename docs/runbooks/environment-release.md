@@ -205,8 +205,9 @@ and a database that is not at the image's head.
 already running, because the job migrates before the new revision serves. A change that cannot,
 such as dropping a column the running code reads, ships in two releases. CI's
 `Migration against the serving image` job tests each new migration against the pull request's
-base commit and against production's. A pull request that names its migrations on a
-`Two-release change:` line passes that job with a warning.
+base commit and against production's. One corrected in place meets production's only: the base's
+database already has its number, so `up` skips it there. A pull request that names its
+migrations on a `Two-release change:` line passes that job with a warning.
 
 ## Roll back
 
@@ -255,8 +256,10 @@ Nothing retries by itself. **Do not force a version until you know what the fail
    curl -s --max-time 30 "https://$fqdn/readyz"; echo
    ```
 
-   If the version is clean, no file failed. The job could not start, or could not take the lock
-   because another execution held it. Re-run the failed jobs once that one has ended.
+   If the version is dirty, write it down before you force anything: a force clears it.
+
+   If it is clean and nobody has forced it, no file failed. The job could not start, or could not
+   take the lock because another execution held it. Re-run the failed jobs once that one has ended.
 
 2. **Find what the failed file left.** A cancelled deploy does not stop the job, so wait until it
    ends, 30 minutes at most. A file runs as one transaction and leaves all of its work or none.
@@ -265,13 +268,17 @@ Nothing retries by itself. **Do not force a version until you know what the fail
    - **The log shows the file's own SQL error:** it left nothing.
    - **The run was killed, timed out or lost its connection, or the log shows no error, as on
      production:** look in the database for something the file makes or changes. If it is not
-     there, the file left nothing. If it is, force to the file's own number.
+     there, the file left nothing. If it is, the file has run: force to its own number, re-run the
+     failed jobs, and never replace it.
 
 3. **Put it right.**
-   - **On staging**, run `make db-migration-replace N=<the dirty version from /readyz>`, correct the
-     file in place, and open a pull request. Every migration below that number has run and stays
-     as it is. If the file makes a function or view, correct that in `db/routines` too, by hand:
-     `make db-migration` would write a new migration, which cannot run before this one.
+   - **On staging**, and only if step 2 found that the file left nothing, run
+     `make db-migration-replace N=<the dirty version from step 1>`, correct the file in place, and
+     open a pull request. Name the migration first under Decisions, and say how you know that it
+     failed and left nothing: no check can see what staging has run. Every migration below that
+     number has run and stays as it is. If the file makes a function or view, correct that in
+     `db/routines` too, by hand: `make db-migration` would write a new migration, which cannot run
+     before this one.
    - **On production**, staging holds the file, so it is never edited, and the cause is data that
      only production has. The migrations before it are applied and stay. Promote nothing more.
      Work out the data repair with a session, test it on a restored copy, get the owner's yes,

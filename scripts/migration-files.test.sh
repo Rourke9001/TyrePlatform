@@ -127,9 +127,12 @@ expect_stop "two branches that add the same number clash on the list" "$(second_
 expect_stop "two branches that add different numbers clash on the list" "$(second_merge "$d" "$other")" db/migrations.sum
 second_merge "$d" "$same" >/dev/null
 develop_is HEAD
-run_case "a list with both sides of a merge is refused" 1 "keep the lines of both sides" migrations --write
+run_case "a list with both sides of a merge is refused" 1 "keep the lines of both sides, take out git's markers" migrations --write
 sed -i '/^[<=>]/d' db/migrations.sum; rename 000004_e 000005_e; write
 run_case "the second passes once it has the next number" 0 "5 files match" migrations --base origin/develop
+sql 000005_e "select 55;"
+echo "$(git hash-object db/migrations/000005_e.up.sql)  000005_e.up.sql" >>db/migrations.sum; write
+run_case "--write keeps one line for a file of the branch's own that is listed twice" 0 "5 files match" migrations --base origin/develop
 develop_is "$three"
 at "$d"; sql 000004_d "select 44;"; write
 changed=$(save changed)
@@ -139,7 +142,18 @@ at "$d"; rename 000004_d 000004_e; sql 000004_e "select 'e';"; write
 swapped=$(save swapped)
 expect_stop "a branch cut from another that swaps its migration clashes on the list alone" "$(second_merge "$d" "$swapped")" db/migrations.sum
 
+at "$three"; git checkout -q -b note; echo note >note.txt; note=$(save note)
+at "$three"; git merge -q --no-ff -m merge "$note"
+develop_is "$d"
+run_case "a pull request's merge commit passes against the base it was made on, once another migration merged" 0 "3 files match" migrations --base HEAD^1
+develop_is "$three"
+at "$three"; sql 000003_c "select 33;"
+sed -i "s/^.*  000003_c/$(git hash-object db/migrations/000003_c.up.sql)  000003_c/" db/migrations.sum
+save edited >/dev/null
+run_case "a changed merged migration is refused against the branch's own start on develop" 1 "000003_c.up.sql changed after it merged" migrations --base "$(git merge-base origin/develop HEAD)"
+
 mark() { migrations --replace "$1" >/dev/null || echo "setup: --replace $1 failed" >&2; }
+correct() { mark 3; sql 000003_c "select 33;"; }
 at "$three"; mark 000003
 run_case "a mark on a migration that has not changed is refused" 1 "000003_c.up.sql is replaced, and it has not changed" migrations
 sql 000003_c "select 33;"; write
@@ -148,6 +162,13 @@ sql 000003_c "select 333;"; write; sql 000004_d "select 4;"; write
 run_case "a replaced migration, corrected again, passes with a new one above it" 0 "4 files match" migrations --base origin/develop
 fixed=$(save fixed)
 run_case "a branch that first reaches main may hold a replaced migration" 0 "4 files match" migrations --base origin/main
+second_merge "$d" "$(topic "$three" correct)" >/dev/null
+develop_is HEAD
+sed -i '/^[<=>]/d' db/migrations.sum
+both=$(grep -c '  000003_c' db/migrations.sum); write
+expect_stop "a correction that meets a migration merged above it lists the corrected file twice" "$both" 2
+run_case "--write then keeps the line with the mark" 0 "4 files match" migrations --base origin/develop
+develop_is "$three"; at "$fixed"
 main_is "$three"
 run_case "a replaced migration that main has is refused" 1 "000003_c.up.sql is on main" migrations --base origin/develop
 run_case "--replace refuses a migration that main has" 1 "000003_c.up.sql is on main" migrations --replace 3
@@ -166,6 +187,19 @@ sed -i "s/^.*  000003_c/$(git hash-object db/migrations/000003_c.up.sql)  000003
 run_case "nor with its line changed by hand" 1 "000003_c.up.sql changed after it merged" migrations --base origin/develop
 git checkout -q db/migrations.sum; mark 3
 run_case "the same number may be replaced a second time" 0 "4 files match" migrations --base origin/develop
+at "$fixed"
+sed -i "1i $(git rev-parse "$three:db/migrations/000003_c.up.sql")  000003_c.up.sql" db/migrations.sum; write
+run_case "--write keeps the line of a merged correction, not the one before it" 0 "4 files match" migrations --base origin/develop
+old=1111111111111111111111111111111111111111
+sed -i "/000002_b/s/$/  replaces $old/" db/migrations.sum
+run_case "a new mark on a merged migration that did not change is refused" 1 "000002_b.up.sql is replaced, and it is as it merged" migrations --base origin/develop
+git checkout -q db/migrations.sum; sql 000005_e "select 5;"; write
+sed -i "/000005_e/s/$/  replaces $old/" db/migrations.sum
+run_case "a mark on a new migration is refused" 1 "000005_e.up.sql is replaced, and develop does not have it" migrations --base origin/develop
+write
+run_case "--write takes a mark off a new migration" 0 "5 files match" migrations --base origin/develop
+at "$fixed"; mark 3; sql 000003_c "select 3333;"
+run_case "--replace says which migrations merged above" 0 "Merged above it: 4." migrations --replace 3
 mark 4; sql 000004_d "select 44;"; write
 run_case "two replaced migrations are refused" 1 "Only one can have failed" migrations --base origin/develop
 develop_is "$three"
@@ -185,6 +219,11 @@ sql 000004_d $'select 4;\r'; write
 at_crlf=$(git hash-object --no-filters db/migrations.sum)
 sed -i 's/\r$//' db/migrations/*; write
 expect_stop "--write gives the same list for both line endings" "$(git hash-object --no-filters db/migrations.sum)" "$at_crlf"
+at "$three"; printf 'select 4;\r\n' >db/migrations/000004_d.up.sql; write
+git update-index --add --cacheinfo "100644,$(git hash-object -w --no-filters db/migrations/000004_d.up.sql),db/migrations/000004_d.up.sql"
+run_case "a migration in git with Windows line endings is refused" 1 "000004_d.up.sql is in git with Windows line endings" migrations
+git add --renormalize db/migrations
+run_case "and passes once git holds it with its own" 0 "4 files match" migrations
 run_case "--base with no ref is usage" 2 "usage" migrations --base ""
 run_case "--replace with no number is usage" 2 "usage" migrations --replace x
 
@@ -195,8 +234,10 @@ holds() { grep -qxF -- "$2" <<<"$1" && echo 0 || echo 1; }
 expect_ci() { if [ "$2" -eq 0 ]; then pass "ci.yml: $1"; else miss "ci.yml: $1" "not so"; fi; }
 expect_ci "the check tests itself" "$(holds "$job" '          node scripts/check-migrations.mjs --self-test')"
 expect_ci "the check runs against the base" "$(holds "$job" '          node scripts/check-migrations.mjs --base "$BASE"')"
-expect_ci "the base is the target branch, or the commit before the push" \
-  "$(holds "$job" "          BASE: \${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}")"
+expect_ci "the base is the one the merge commit was made on, or the commit before the push" \
+  "$(holds "$job" "          BASE: \${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}")"
+expect_ci "a pull request is held to its own start on develop too, whatever its target" \
+  "$(holds "$job" '          [ "$GITHUB_EVENT_NAME" != pull_request ] || node scripts/check-migrations.mjs --base "$(git merge-base origin/develop HEAD)"')"
 expect_ci "the job has no condition of its own and cannot pass on a failure" "$(! grep -qE '^    if:|continue-on-error' <<<"$job"; echo $?)"
 expect_ci "only the list of added migrations has a condition" "$([ "$(grep -c '^        if:' <<<"$job")" -eq 1 ]; echo $?)"
 for deploy in deploy-staging deploy-prod; do
