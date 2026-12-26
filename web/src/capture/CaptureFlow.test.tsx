@@ -37,6 +37,7 @@ import {
   type Draft,
   type DraftPosition,
 } from "./draft";
+import { PRESSURE_HOLD_MS } from "./keypadHolds";
 import { flushOutbox, listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
@@ -2928,7 +2929,7 @@ describe("a reading whose save failed (TYRE-543)", () => {
       await enterTreads(user);
       for (const d of ["8", "0", "0"]) await user.click(screen.getByRole("button", { name: d }));
       await user.click(screen.getByRole("button", { name: /no spare on this unit/i }));
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await new Promise((resolve) => setTimeout(resolve, PRESSURE_HOLD_MS + 150));
     });
 
     const body = await submitted(user, api);

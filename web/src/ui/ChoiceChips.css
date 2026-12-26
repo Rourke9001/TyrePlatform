@@ -15,8 +15,8 @@
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
   cursor: pointer;
 }
 

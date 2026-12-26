@@ -7,8 +7,8 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--type-detail-size);
+  line-height: var(--type-detail-line);
 }
 
 .tr-table caption {
@@ -200,8 +200,8 @@
   display: grid;
   grid-template-columns: 6.5rem minmax(0, 1fr);
   gap: var(--space-3);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--type-detail-size);
+  line-height: var(--type-detail-line);
 }
 
 .tr-tcards__item dt {

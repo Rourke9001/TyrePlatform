@@ -5,9 +5,9 @@
 }
 
 .tr-field__label {
-  font-weight: 700;
-  font-size: 15px;
-  line-height: 20px;
+  font-weight: var(--type-label-weight);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
   color: var(--ink);
 }
 

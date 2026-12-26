@@ -22,6 +22,7 @@ import {
   type Warning,
 } from "./warnings";
 import { historyWarnings } from "./history";
+import { PRESSURE_HOLD_MS, TREAD_HOLD_MS } from "./keypadHolds";
 import { entryKey } from "./keypadKey";
 import { PHOTO_REASON, photoAsked, recordWarnings } from "./photoAsk";
 import { photoSettings } from "./photoQueue";
@@ -31,9 +32,6 @@ import { TreadGlyph } from "./TreadGlyph";
 import { groupThousands } from "../format/groupThousands";
 import { useUnitLabels } from "../units/units";
 import "./capture.css";
-
-const HOLD_MS = 200;
-const PRESSURE_HOLD_MS = 450;
 
 type Reading = Pick<EntryState, "treads" | "pressureKpa">;
 
@@ -115,6 +113,8 @@ export function PositionSheet({
     onEnded,
   );
   const photoDue = complete && asked;
+  const photoStatus = cell.adding ? "Keeping the photo…" : cell.refusal;
+  const saysNoRoom = !cell.adding && cell.storageLow && cell.photos.length === 0;
 
   function edited(from: EntryState): boolean {
     const was = answeredRef.current;
@@ -186,7 +186,7 @@ export function PositionSheet({
     const expected = atField >= count ? from.pressureKpa : from.treads[atField];
     timer.current = window.setTimeout(
       () => onHold.current?.(atField, expected),
-      atField >= count ? PRESSURE_HOLD_MS : HOLD_MS,
+      atField >= count ? PRESSURE_HOLD_MS : TREAD_HOLD_MS,
     );
   }
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -405,11 +405,9 @@ export function PositionSheet({
           )}
         </div>
       )}
-      <p role="status" className="cap-hint cap-tools-status">
-        {cell.adding ? "Keeping the photo…" : cell.refusal}
-        {!cell.adding && cell.storageLow && cell.photos.length === 0 ? (
-          <span className="tr-vh">Not enough space for photos</span>
-        ) : null}
+      <p role="status" className={photoStatus || saysNoRoom ? "cap-hint" : "tr-vh"}>
+        {photoStatus}
+        {saysNoRoom && <span className="tr-vh">Not enough space for photos</span>}
       </p>
 
       {(stepShown || cell.photos.length > 0 || cell.storageLow) && (

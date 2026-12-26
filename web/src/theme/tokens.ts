@@ -130,9 +130,13 @@ export type TypeStyle =
   | "title-1"
   | "title-2"
   | "title-3"
+  | "card-title"
   | "eyebrow"
   | "body-lg"
   | "body"
+  | "detail"
+  | "label"
+  | "affix"
   | "small"
   | "caption"
   | "readout"
@@ -153,9 +157,13 @@ export const treadType: Record<TypeStyle, TypeSpec> = {
   "title-1": { size: "28px", line: "34px", weight: 700, tracking: "-0.01em", family: "sans" },
   "title-2": { size: "22px", line: "28px", weight: 700, family: "sans" },
   "title-3": { size: "18px", line: "24px", weight: 700, family: "sans" },
+  "card-title": { size: "20px", line: "26px", weight: 700, family: "sans" },
   eyebrow: { size: "12px", line: "16px", weight: 700, tracking: "0.08em", family: "sans" },
   "body-lg": { size: "18px", line: "26px", weight: 400, family: "sans" },
   body: { size: "16px", line: "24px", weight: 400, family: "sans" },
+  detail: { size: "15px", line: "22px", weight: 400, family: "sans" },
+  label: { size: "15px", line: "20px", weight: 700, family: "sans" },
+  affix: { size: "15px", line: "22px", weight: 500, family: "sans" },
   small: { size: "14px", line: "20px", weight: 400, family: "sans" },
   caption: { size: "13px", line: "18px", weight: 500, family: "sans" },
   readout: { size: "44px", line: "48px", weight: 700, family: "mono" },

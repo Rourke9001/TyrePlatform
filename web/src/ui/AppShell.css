@@ -165,8 +165,8 @@
   border-radius: var(--radius-md);
   color: var(--ink-secondary);
   text-decoration: none;
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: var(--type-label-weight);
+  font-size: var(--type-label-size);
 }
 
 .tr-nav:hover {

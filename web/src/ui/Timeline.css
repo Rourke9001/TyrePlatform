@@ -71,7 +71,7 @@
 }
 
 .tr-timeline__detail {
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--type-detail-size);
+  line-height: var(--type-detail-line);
   color: var(--ink-secondary);
 }

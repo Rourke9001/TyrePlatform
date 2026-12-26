@@ -170,8 +170,8 @@ function RefreshNotice({
     sentence = `Could not refresh ${subject}. ${shows} Find signal, then reload.`;
   }
   return (
-    <div role="status" className="cap-alert cap-alert--caution cap-refresh">
-      <p className="cap-refresh-msg">{sentence}</p>
+    <div role="status" className="cap-alert cap-alert--caution cap-banner">
+      <p className="cap-banner-msg">{sentence}</p>
       <AnswerControls
         answer={answer}
         reloadLabel={reloadLabel}
@@ -615,8 +615,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   return (
     <>
       {(faults.unavailable || faults.degraded) && (
-        <div role="alert" className="cap-alert cap-alert--stop cap-storage">
-          <p className="cap-storage-msg">
+        <div role="alert" className="cap-alert cap-alert--stop cap-banner">
+          <p className="cap-banner-msg">
             {faults.unavailable
               ? "This phone is not letting the app save anything, so an inspection cannot be started. Private browsing or a work-phone setting usually causes this."
               : "This phone is not saving reliably. Keep the app open until this inspection has been sent."}
@@ -635,8 +635,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         </p>
       )}
       {lifecycle.signInNeeded && (
-        <div className="cap-alert cap-alert--stop cap-signin">
-          <p role="alert" className="cap-signin-msg">
+        <div className="cap-alert cap-alert--stop cap-banner cap-signin">
+          <p role="alert" className="cap-banner-msg">
             Sign in before you start an inspection.
           </p>
           {bearerMode() && <SignInButton label="Sign in" />}

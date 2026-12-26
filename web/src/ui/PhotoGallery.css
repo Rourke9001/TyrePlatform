@@ -34,8 +34,8 @@
 
 .tr-photo-gallery__cap {
   margin-top: var(--space-1);
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: var(--type-label-weight);
+  font-size: var(--type-label-size);
 }
 
 .tr-photo-gallery__meta,
@@ -81,7 +81,7 @@
   padding: var(--space-3) var(--space-4);
   background: var(--viewer);
   color: var(--on-viewer);
-  font-size: 15px;
+  font-size: var(--type-detail-size);
 }
 
 .tr-viewer__tools {
