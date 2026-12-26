@@ -13,8 +13,6 @@ fail() {
   exit 1
 }
 
-FLOOR=f5c1b9c5f2288d430d735b5d84e37a959673d823
-
 PROD_API_JOB="Deploy production / API to Container Apps"
 ROLLBACK_API_JOB="API to Container Apps"
 
@@ -23,27 +21,21 @@ cmd_added() {
   local base=$1 head=$2 names
   names=$(git diff --name-only --no-renames --diff-filter=AM "$base...$head" -- db/migrations) \
     || fail "git could not diff $base...$head, so the migrations the PR adds or corrects are unknown"
-  local re='^db/migrations/([0-9]+)_[^/]+\.up\.sql$' line out=""
+  local migration_file_name='^db/migrations/([0-9]+)_[^/]+\.up\.sql$' line out=""
   while IFS= read -r line; do
     line=${line%$'\r'}
-    if [[ "$line" =~ $re ]]; then
+    if [[ "$line" =~ $migration_file_name ]]; then
       out+="${BASH_REMATCH[1]}"$'\n'
     fi
   done <<<"$names"
   printf '%s' "$out" | LC_ALL=C sort -u | paste -sd' ' -
 }
 
-past_floor() {
-  local status
-  status=$(gh api "repos/$1/compare/$FLOOR...$2" --jq .status | tr -d '\r') \
-    || fail "cannot compare $2 with TYRE-434's merge commit, so whether it is past the floor is unknown"
-  [ "$status" = ahead ] || [ "$status" = identical ]
-}
-
 api_deploy_ended() {
   local repo=$1 run=$2 job=$3
-  gh api "repos/$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
-    --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .completed_at" | tr -d '\r' \
+  gh api --paginate "repos/$repo/actions/runs/$run/jobs?filter=all&per_page=100" \
+    --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .completed_at" \
+    | tr -d '\r' | LC_ALL=C sort | tail -n 1 \
     || fail "cannot read the jobs of run $run, so production's image is unknown"
 }
 
@@ -84,20 +76,12 @@ cmd_old_shas() {
     prod=${BASH_REMATCH[1]}
   fi
 
-  local checked=""
-  if [ -n "$prod" ]; then
-    past_floor "$repo" "$prod" && checked=$prod
-  elif past_floor "$repo" main; then
-    fail "main is past TYRE-434 but no run deployed the API to production, so production's image is unknown"
-  fi
-  if [ -z "$checked" ]; then
-    echo "::notice::production predates TYRE-434, so only the base commit's image is checked" >&2
-    echo "$base staging"
-  elif [ "$checked" = "$base" ]; then
+  [ -n "$prod" ] || fail "no run deployed the API to production, so production's image is unknown"
+  if [ "$prod" = "$base" ]; then
     echo "$base staging and production"
   else
     echo "$base staging"
-    echo "$checked production"
+    echo "$prod production"
   fi
 }
 
@@ -172,7 +156,7 @@ plain_number() {
   printf '%s' "$n"
 }
 
-named_two_release() {
+numbers_not_named() {
   local file=$1 line want tok missing="" named=" "
   local s=$'[ \t]'
   local list="^$s*[0-9]+(($s*,$s*|$s+)[0-9]+)*\\.?$s*\$"
@@ -191,20 +175,21 @@ named_two_release() {
   for want in "$@"; do
     [[ "$named" == *" $(plain_number "$want") "* ]] || missing+="${missing:+ }$want"
   done
-  [ -z "$missing" ] || { printf '%s\n' "$missing"; return 1; }
+  printf '%s' "$missing"
 }
 
 cmd_escape() {
   [ "$#" -ge 2 ] || usage
   [ -f "$1" ] || usage
   local missing
-  missing=$(named_two_release "$@") || { echo "not named: $missing"; return 1; }
+  missing=$(numbers_not_named "$@")
+  [ -z "$missing" ] || { echo "not named: $missing"; return 1; }
 }
 
 DB_ADMIN=postgres://postgres:postgres@localhost:5433
 DB_ORIGIN="postgres://app_login:ci@localhost:5433/tyre?sslmode=disable"
 
-SKIP_TESTS=(
+FAIL_ON_ANY_ADDITIVE_MIGRATION=(
   TestEveryTYCodeRaisedInSchemaIsRegistered
   TestEnumMirrorsMatchTheLiveSchema
 )
@@ -220,9 +205,8 @@ migrations_above() {
   printf '%s' "$out" | LC_ALL=C sort -u | paste -sd, - | sed 's/,/, /g'
 }
 
-run_pass() {
-  local sha7=$1 sha=$2 old=$3 old_head=$4 pass=$5 res=$6 started=$SECONDS rc=0 target
-  mkdir -p "$res"
+load_schema() {
+  local sha7=$1 old=$2 pass=$3 target
   echo "::group::$sha7 $pass pass: database"
   # Roles belong to the cluster, not the database, so dropping the database
   # leaves them for the next pass.
@@ -241,14 +225,16 @@ run_pass() {
   psql "$DB_ADMIN/tyre" -v ON_ERROR_STOP=1 -q -c "ALTER ROLE app_login PASSWORD 'ci'" -c "ALTER ROLE app_job PASSWORD 'ci'" \
     || fail "the role passwords could not be set before the $pass pass for $sha7"
   echo "::endgroup::"
+}
 
+ask_ready() {
+  local sha7=$1 sha=$2 pass=$3 res=$4 msg rc=0
   echo "::group::$sha7 $pass pass: /readyz"
   docker run -d --name mc-api --network host \
     -e DATABASE_URL="$DB_ORIGIN" -e PORT=18080 \
     -e PHOTO_STORE_URL=https://photos.migration-check.invalid/photos \
     -e AZURE_CLIENT_ID=00000000-0000-0000-0000-000000000000 \
     "mc-api:$sha" >/dev/null || fail "the API image of $sha7 did not start ($pass pass)"
-  local msg
   msg=$(wait_ready http://localhost:18080 "$sha" "${MC_READY_TIMEOUT:-60}" 2>&1 >/dev/null) || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "${msg//::error::/}"
@@ -263,11 +249,12 @@ run_pass() {
   fi
   docker rm -f mc-api >/dev/null 2>&1 || true
   echo "::endgroup::"
+}
 
+run_go_tests() {
+  local sha7=$1 sha=$2 pass=$3 res=$4 skip rc=0
   echo "::group::$sha7 $pass pass: go test"
-  local skip
-  skip="^($(IFS='|'; echo "${SKIP_TESTS[*]}"))\$"
-  rc=0
+  skip="^($(IFS='|'; echo "${FAIL_ON_ANY_ADDITIVE_MIGRATION[*]}"))\$"
   docker run --rm --network host \
     -e TEST_DATABASE_URL="$DB_ORIGIN" \
     -e TEST_ADMIN_DATABASE_URL="$DB_ADMIN/tyre?sslmode=disable" \
@@ -282,6 +269,14 @@ run_pass() {
     tail -n 20 "$res/go.stderr" >&2 || true
     fail "go test failed with no failing test named for $sha7 ($pass pass), exit $rc"
   fi
+}
+
+run_pass() {
+  local sha7=$1 sha=$2 old=$3 old_head=$4 pass=$5 res=$6 started=$SECONDS
+  mkdir -p "$res"
+  load_schema "$sha7" "$old" "$pass"
+  ask_ready "$sha7" "$sha" "$pass" "$res"
+  run_go_tests "$sha7" "$sha" "$pass" "$res"
   if [ "$pass" = base ]; then
     migrations_above "$WORK/base/db/migrations" "$old_head" >"$res/above" \
       || fail "cannot list the base's migrations above $old_head"
@@ -367,7 +362,7 @@ cmd_check() {
     echo "::endgroup::"
 
     local passes=(merge)
-    if [ "$label" = production ] && [ "$base_head" -gt "$old_head" ]; then passes=(base merge); fi
+    if [ "$base_head" -gt "$old_head" ]; then passes=(base merge); fi
     res=$WORK/results/$sha
     mkdir -p "$res"
     printf '%s|%s|%s\n' "$sha7" "$label" "$old_head" >"$res/meta"
@@ -389,8 +384,9 @@ cmd_check() {
 
   gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""' >"$WORK/body" \
     || fail "cannot read the body of pull request $PR_NUMBER, so a two-release line cannot be looked for"
-  local f
-  if named_two_release "$WORK/body" $ADDED >/dev/null; then
+  local f unnamed
+  unnamed=$(numbers_not_named "$WORK/body" $ADDED)
+  if [ -z "$unnamed" ]; then
     for f in "${fails_found[@]}"; do echo "::warning::$f: named a two-release change in this PR's body"; done
     return 0
   fi

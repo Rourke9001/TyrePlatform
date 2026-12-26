@@ -340,8 +340,12 @@ deploy-migrate-test: ## Test the deploy's Bicep and its migration job, with stub
 	bash scripts/migrate-entry.test.sh
 
 .PHONY: migration-compat-test
-migration-compat-test: ## Test the check that the serving release still works on the new schema, with stubs
+migration-compat-test: ## Test the parts of the check that the serving release still works on the new schema
 	bash scripts/migration-compat.test.sh
+
+.PHONY: migration-compat-check-test
+migration-compat-check-test: ## Test that whole check, with stubs
+	bash scripts/migration-compat-check.test.sh
 
 .PHONY: test-helpers-test
 test-helpers-test: ## Test the helper that keeps a script's test away from the real tools
@@ -538,7 +542,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 
 # The longest come first, so that none is left to run alone at the end. Windows
 # starts programs no faster past six at a time.
-TOOLS_TESTS := migration-compat-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
+TOOLS_TESTS := migration-compat-test migration-compat-check-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
   migrate-failure-test run-database-test load-tenant-file-test pipeline-wait-test pipeline-launch-test pipeline-usage-test \
   infra-identities-test test-helpers-test
