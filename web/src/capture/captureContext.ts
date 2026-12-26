@@ -92,6 +92,13 @@ export interface CaptureContext {
   cohortWearRateMmPerMonth: Partial<Record<AxleClassAndType, number>>;
 }
 
+export class TreadStepUnknown extends Error {
+  constructor(stepMm: number) {
+    super(`The keypad has no tread step of ${stepMm} mm`);
+    this.name = "TreadStepUnknown";
+  }
+}
+
 export async function fetchCaptureContext(
   vehicleId: string,
   draftStartedAt?: string,
@@ -100,7 +107,7 @@ export async function fetchCaptureContext(
     draftStartedAt === undefined ? "" : `?startedAt=${encodeURIComponent(draftStartedAt)}`;
   const context = await apiGet<CaptureContext>(`/api/capture/vehicles/${vehicleId}${query}`);
   if (!TREAD_GRANULARITIES_MM.includes(context.config.treadGranularityMm)) {
-    throw new Error(`The keypad has no tread step of ${context.config.treadGranularityMm} mm`);
+    throw new TreadStepUnknown(context.config.treadGranularityMm);
   }
   return context;
 }

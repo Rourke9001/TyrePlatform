@@ -9,19 +9,17 @@ import { onInspectionSent } from "./outbox";
 import type { SubmitPayload } from "./payload";
 
 function readAgain(client: QueryClient, sent: SubmitPayload): void {
-  const units = [sent.vehicle_id, ...sent.observed_member_vehicle_ids];
-  const changed = [
-    ...units.map(captureContextsOf),
-    ...dashboardRefreshKeys(getDevTenantId() ?? "default"),
-    myTasksQuery().queryKey,
-  ];
+  const contexts = [sent.vehicle_id, ...sent.observed_member_vehicle_ids].map(captureContextsOf);
+  const lists = [...dashboardRefreshKeys(getDevTenantId() ?? "default"), myTasksQuery().queryKey];
   const markStale = () => {
-    for (const queryKey of changed) {
+    for (const queryKey of contexts) {
       void client.invalidateQueries({ queryKey, refetchType: "none" });
     }
-    void client.refetchQueries({ queryKey: myTasksQuery().queryKey, type: "active" });
+    for (const queryKey of lists) {
+      void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    }
   };
-  const begunBeforeTheSend = changed.flatMap((queryKey) =>
+  const begunBeforeTheSend = [...contexts, ...lists].flatMap((queryKey) =>
     client.getQueryCache().findAll({ queryKey, fetchStatus: "fetching" }),
   );
   markStale();

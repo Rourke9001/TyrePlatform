@@ -25,6 +25,7 @@ const UNIT_WORD: Record<UnitKind, string> = {
 export function CaptureStart({
   motive,
   storageBlocked,
+  readingAgain,
   untickedTaskUnit,
   attachedIds,
   onToggleAttached,
@@ -32,6 +33,7 @@ export function CaptureStart({
 }: {
   motive: CaptureContext;
   storageBlocked: boolean;
+  readingAgain: boolean;
   untickedTaskUnit: string | null;
   attachedIds: string[];
   onToggleAttached: (vehicleId: string) => void;
@@ -42,20 +44,28 @@ export function CaptureStart({
   }) => void;
 }) {
   const [typed, setTyped] = useState("");
-  const [projectionConfirmed, setProjectionConfirmed] = useState(false);
-  const [jumpConfirmed, setJumpConfirmed] = useState(false);
+  const [confirmedKm, setConfirmedKm] = useState<number | null>(null);
+  const [confirmedWarnings, setConfirmedWarnings] = useState<string | null>(null);
   const labels = useUnitLabels();
 
   const projected = projectedOdometerKm(motive);
-  const recordedKm = typed !== "" ? parseInt(typed, 10) : projectionConfirmed ? projected : null;
+  const recordedKm =
+    typed !== "" ? parseInt(typed, 10) : confirmedKm === projected ? projected : null;
   const rejection = odometerRejection(recordedKm, motive, labels);
   const warnings = odometerWarnings(recordedKm, motive, labels);
   const shown = typed !== "" ? typed : projected !== null ? String(projected) : "";
   const wantsOdometer = motive.unitKind !== "TRAILER";
-  const held = warnings.length > 0 && !jumpConfirmed;
+  const warned = warnings.map((w) => w.message).join(" ");
+  const warningsConfirmed = confirmedWarnings === warned;
+  const held = warnings.length > 0 && !warningsConfirmed;
+
+  function clearConfirmed() {
+    setConfirmedKm(null);
+    setConfirmedWarnings(null);
+  }
 
   function start() {
-    if (untickedTaskUnit !== null) return;
+    if (readingAgain || untickedTaskUnit !== null) return;
     if (rejection) return;
     if (held) return;
     onStart({
@@ -127,7 +137,7 @@ export function CaptureStart({
               variant="secondary"
               size="glove"
               block
-              onClick={() => setProjectionConfirmed(true)}
+              onClick={() => setConfirmedKm(projected)}
             >
               Confirm {groupThousands(String(projected))} {labels.distance}
             </Button>
@@ -144,13 +154,11 @@ export function CaptureStart({
             onKey={(key) => {
               const k = entryKey(key);
               if (k.type === "digit" && typed.length < ODOMETER_MAX_DIGITS) {
-                setProjectionConfirmed(false);
-                setJumpConfirmed(false);
+                clearConfirmed();
                 setTyped((o) => (o.length >= ODOMETER_MAX_DIGITS ? o : o + k.digit));
               }
               if (k.type === "delete") {
-                setProjectionConfirmed(false);
-                setJumpConfirmed(false);
+                clearConfirmed();
                 setTyped((t) => t.slice(0, -1));
               }
               if (k.type === "next") start();
@@ -166,8 +174,8 @@ export function CaptureStart({
               key={w.code}
               variant="card"
               className="cap-confirm"
-              checked={jumpConfirmed}
-              onChange={(e) => setJumpConfirmed(e.target.checked)}
+              checked={warningsConfirmed}
+              onChange={(e) => setConfirmedWarnings(e.target.checked ? warned : null)}
               label={
                 <>
                   <span className="cap-confirm-msg">{w.message}</span>
@@ -195,6 +203,7 @@ export function CaptureStart({
           size="glove"
           block
           onClick={start}
+          loading={readingAgain}
           disabled={storageBlocked || rejection !== null || held}
         >
           Start inspection

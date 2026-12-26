@@ -18,7 +18,7 @@ import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { CellKey, RecordedWarning } from "./draft";
 import { draftPath, InspectionEnded, saveHeader } from "./draft";
-import { useCaptureContext } from "./captureContext";
+import { TreadStepUnknown, useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -84,11 +84,24 @@ function refusalWords(error: unknown, what: string): string | null {
   return `You do not have permission to inspect ${what}. Ask your fleet office to check you are assigned to it.`;
 }
 
-type Answer = { kind: "refused" | "unavailable"; said: string } | { kind: "signed-out" | "signal" };
+function settingWords(error: unknown): string | null {
+  if (error instanceof TreadStepUnknown) {
+    return "This app cannot enter treads in the step your fleet has set. Ask your fleet office to change it.";
+  }
+  if (error instanceof ApiError && error.code === "TY005") {
+    return "Your fleet is missing a setting that inspections need. Ask your fleet office to call support.";
+  }
+  return null;
+}
+
+type Answer =
+  { kind: "refused" | "setting" | "unavailable"; said: string } | { kind: "signed-out" | "signal" };
 
 function answerOf(error: unknown, refused: string): Answer {
   const refusal = refusalWords(error, refused);
   if (refusal !== null) return { kind: "refused", said: refusal };
+  const setting = settingWords(error);
+  if (setting !== null) return { kind: "setting", said: setting };
   const failure = failureOf(error);
   if (failure === "unavailable") {
     return { kind: "unavailable", said: ACCESS_COPY.unavailable.body };
@@ -99,7 +112,7 @@ function answerOf(error: unknown, refused: string): Answer {
 function memberErrorReloadWontClear(stale: readonly { error: unknown }[]): unknown {
   const first = (kind: Answer["kind"]) =>
     stale.find((m) => answerOf(m.error, "a unit on this rig").kind === kind);
-  return (first("refused") ?? first("unavailable") ?? stale[0])?.error;
+  return (first("refused") ?? first("setting") ?? first("unavailable") ?? stale[0])?.error;
 }
 
 function AnswerControls({
@@ -162,7 +175,7 @@ function RefreshNotice({
   const answer = answerOf(error, refused);
   const shows = `Showing the copy from ${tenantDate(new Date(copyAt))}.`;
   let sentence: string;
-  if (answer.kind === "refused" || answer.kind === "unavailable") {
+  if ("said" in answer) {
     sentence = `${answer.said} ${shows}`;
   } else if (answer.kind === "signed-out") {
     sentence = `Sign in to refresh ${subject}. ${shows}`;
@@ -201,7 +214,7 @@ function LoadFailure({
 }) {
   const answer = answerOf(error, refused);
   const reason =
-    answer.kind === "refused" || answer.kind === "unavailable"
+    "said" in answer
       ? answer.said
       : answer.kind === "signed-out"
         ? `Sign in to load ${loading}.`
@@ -377,12 +390,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         afterFault={outcome.afterFault}
       />
     );
-  } else if (
-    !draftLoaded ||
-    (heldMotive === undefined && motive.isPending) ||
-    (screen === "start" &&
-      ((motive.data !== undefined && motive.isStale && motive.isFetching) || membersRefreshing))
-  ) {
+  } else if (!draftLoaded || (heldMotive === undefined && motive.isPending)) {
     body = <p className="cap-wait">Loading…</p>;
   } else if (lifecycle.otherDriverHeld) {
     body = (
@@ -490,6 +498,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         <CaptureStart
           motive={shownMotive}
           storageBlocked={faults.unavailable}
+          readingAgain={(motive.isStale && motive.isFetching) || membersRefreshing}
           untickedTaskUnit={untickedTaskUnit}
           attachedIds={confirmedIds ?? [vehicleId]}
           onToggleAttached={toggleAttached}

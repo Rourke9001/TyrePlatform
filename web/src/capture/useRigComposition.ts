@@ -4,7 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import { useActor } from "../auth/actorContext";
 import type { CaptureContext } from "./captureContext";
-import { captureContextQuery, draftContextQuery } from "./captureContext";
+import { captureContextKey, captureContextQuery, draftContextQuery } from "./captureContext";
 
 export function useRigComposition(
   motive: CaptureContext | undefined,
@@ -64,6 +64,25 @@ export function useRigComposition(
         .catch(() => undefined);
     }
   }, [units, draftStartedAt, client]);
+
+  const staleOnStart =
+    holding || startedAt !== undefined
+      ? ""
+      : memberIds
+          .filter((_, i) => {
+            const { data, isStale, isError } = memberQueries[i];
+            return data !== undefined && isStale && !isError;
+          })
+          .join(" ");
+  useEffect(() => {
+    if (staleOnStart === "") return;
+    for (const id of staleOnStart.split(" ")) {
+      void client.refetchQueries(
+        { queryKey: captureContextKey(id), exact: true },
+        { cancelRefetch: false },
+      );
+    }
+  }, [staleOnStart, client]);
 
   const loaded = memberIds
     .map((id, i) => units?.get(id) ?? memberQueries[i].data)

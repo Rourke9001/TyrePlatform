@@ -17,6 +17,7 @@ import {
   stubObjectUrls,
   testQueryClient,
 } from "../test/fixtures";
+import { dashboardRefreshKeys } from "../fleet/unit/queryKeys";
 import { markSpareAbsent, savePosition } from "../test/draftStore";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { Chrome } from "../shell/Chrome";
@@ -976,6 +977,11 @@ describe("sign-in inside capture", () => {
   });
 });
 
+const SETTING_MISSING =
+  "Your fleet is missing a setting that inspections need. Ask your fleet office to call support.";
+const NO_SUCH_STEP =
+  "This app cannot enter treads in the step your fleet has set. Ask your fleet office to change it.";
+
 describe("a vehicle that does not load", () => {
   const failEveryRead = (status: number, code: string) =>
     vi.stubGlobal(
@@ -1023,6 +1029,27 @@ describe("a vehicle that does not load", () => {
 
     expect(await screen.findByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe(NO_SUCH_STEP);
+  });
+
+  it("says a setting is missing, not to find signal, when the fleet has no value for one", async () => {
+    failEveryRead(422, "TY005");
+    renderFlow();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(SETTING_MISSING);
+    expect(screen.getByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
+  });
+
+  it("says the same for a rig member's missing setting", async () => {
+    failMemberReads(422, "TY005");
+    renderFlow();
+
+    await newUser().click(await screen.findByRole("button", { name: /start inspection/i }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `${SETTING_MISSING} Your readings are saved.`,
+    );
+    expect(screen.getByRole("button", { name: "Reload rig" })).toBeInTheDocument();
   });
 
   it("says why a rig member's 403 refuses it, not signal", async () => {
@@ -1273,6 +1300,36 @@ describe("a vehicle loaded on an earlier day", () => {
       return (method === undefined || method === "GET") && String(url).includes("/vehicles/v1");
     }).length;
 
+  it("keeps the start form and its digits while it is loaded again, and starts only once it has landed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const user = newUser();
+      stubApi();
+      const client = cachedAt(Date.now());
+      renderFlow({ client });
+      await startButton();
+      for (const d of "412500") await user.click(screen.getByRole("button", { name: d }));
+      const answer = serveHoldingReplyFor("v1");
+
+      vi.setSystemTime(Date.now() + 86_400_000);
+      focus();
+      await inFlight(client, "v1");
+      expect(screen.getByText("412,500", { selector: "p" })).toBeInTheDocument();
+      await user.click(await startButton());
+      await user.click(screen.getByRole("button", { name: "Done ›" }));
+      expect(await loadDraft()).toBeUndefined();
+
+      answer({ ...context, lastOdometerKm: 412400 });
+      expect(await screen.findByText("Last reading 412,400 km")).toBeInTheDocument();
+      await user.click(await startButton());
+      await walkAround();
+      expect((await loadDraft())?.odometerKm).toBe(412500);
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps a fresh capture's walk-around through a focus once the day has turned", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -1312,9 +1369,9 @@ describe("a vehicle loaded on an earlier day", () => {
       vi.stubGlobal("fetch", api);
       const client = cachedAt(dayAgo());
       renderFlow({ client });
-      const start = await screen.findByRole("button", { name: /start inspection/i });
+      await screen.findByText(/^Could not refresh this vehicle/);
       expect(reads(api)).toBeGreaterThan(0);
-      await user.click(start);
+      await user.click(await startButton());
       await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
       await user.click(screen.getByRole("button", { name: "1" }));
       const answer = serveHoldingReplyFor("v1");
@@ -2106,6 +2163,12 @@ describe("a refresh that fails with a copy in hand", () => {
       refusedWords,
     ],
     [
+      "an earlier member's latched store, for a missing setting",
+      answer(503, "auth_unavailable"),
+      answer(422, "TY005"),
+      (d: string) => `${SETTING_MISSING} Showing the copy from ${d}.`,
+    ],
+    [
       "an earlier member's lost signal, for a latched store",
       offline,
       answer(503, "auth_unavailable"),
@@ -2180,6 +2243,12 @@ describe("a refresh that fails with a copy in hand", () => {
       "a 401",
       answer(401, "unauthorized"),
       (d: string) => `Sign in to refresh this vehicle. Showing the copy from ${d}.`,
+      "Reload vehicle",
+    ],
+    [
+      "a missing setting",
+      answer(422, "TY005"),
+      (d: string) => `${SETTING_MISSING} Showing the copy from ${d}.`,
       "Reload vehicle",
     ],
     [
@@ -3489,5 +3558,86 @@ describe("after an inspection is submitted", () => {
     stubApi(201, [later], null, [k2]);
     await user.click(screen.getByRole("link", { name: "Open it again" }));
     expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+  }, 15000);
+
+  async function sendTheQueued() {
+    act(() => onlineManager.setOnline(true));
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+  }
+
+  it("a Start already open reads the vehicle again once the queued inspection is sent, and keeps the typed digits", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, k2]);
+    renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    await startButton();
+    for (const d of "412500") await user.click(screen.getByRole("button", { name: d }));
+
+    const api = stubApi(201, [later], null, [k2]);
+    await sendTheQueued();
+    expect(sendsOnce(api)).toBe(1);
+
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+    expect(screen.getByText("412,500", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("Lower than the last recorded 412,999 km.")).toBeInTheDocument();
+    expect(await startButton()).toBeDisabled();
+  }, 15000);
+
+  it("a rig's sent inspection has the next Start read every unit on it again", async () => {
+    const user = newUser();
+    stubApi(201, [rigMotive, trailer], null, [k1, k2]);
+    renderApp(undefined);
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    const api = stubApi(201, [rigMotive, trailer], null, [k2]);
+    await backToMine(user);
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    await startButton();
+    await waitFor(() =>
+      expect(contextReads(api).sort()).toEqual([
+        "/api/capture/vehicles/v1",
+        "/api/capture/vehicles/v2",
+      ]),
+    );
+  }, 15000);
+
+  it("My inspections reads its list again when a queued inspection is sent while it is open", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, k2]);
+    const client = renderApp(undefined);
+    await startButton();
+    goOffline();
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection saved" });
+    await backToMine(user);
+    stubApi(201, [context], null, "failed");
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() =>
+      expect(client.getQueryState(myTasksQuery().queryKey)?.fetchStatus).toBe("idle"),
+    );
+
+    const api = stubApi(201, [context], null, [k9]);
+    await act(() => flushOutbox({ ignoreBackoff: true }));
+    expect(sendsOnce(api)).toBe(1);
+    expect(await screen.findByRole("link", { name: /^BAC100SP, due / })).toBeInTheDocument();
+  }, 15000);
+
+  it("the dashboard's figures are read again after a send", async () => {
+    const user = newUser();
+    stubApi(201, [context], null, [k1, k2]);
+    const client = renderApp(undefined);
+    const keys = dashboardRefreshKeys("default");
+    for (const key of keys) client.setQueryData(key, {});
+    await submitIt(user);
+    await screen.findByRole("heading", { name: "Inspection sent" });
+    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(
+      keys.map(() => true),
+    );
   }, 15000);
 });

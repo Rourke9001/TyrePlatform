@@ -35,22 +35,25 @@ const motive: CaptureContext = {
 
 type Init = Parameters<typeof CaptureStart>[0]["onStart"];
 
-function renderStart(
+function start(
   onStart: Init,
   over: Partial<CaptureContext> = {},
   untickedTaskUnit: string | null = null,
 ) {
-  return render(
+  return (
     <CaptureStart
       motive={{ ...motive, ...over }}
       storageBlocked={false}
+      readingAgain={false}
       untickedTaskUnit={untickedTaskUnit}
       attachedIds={["v1"]}
       onToggleAttached={vi.fn()}
       onStart={onStart}
-    />,
+    />
   );
 }
+
+const renderStart = (...args: Parameters<typeof start>) => render(start(...args));
 
 const setup = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
@@ -139,6 +142,30 @@ describe("CaptureStart's odometer", () => {
     await user.click(screen.getByRole("button", { name: /start inspection/i }));
 
     expect(onStart.mock.calls[0][0].odometerKm).toBe(416180);
+  });
+
+  it("asks again when a new read changes the projection the driver confirmed", async () => {
+    const onStart = vi.fn<Init>();
+    const { rerender } = renderStart(onStart);
+    const user = setup();
+    await user.click(screen.getByRole("button", { name: /confirm 416,180 km/i }));
+
+    rerender(start(onStart, { odometerProjectedKm: 417000 }));
+
+    expect(screen.getByRole("button", { name: /confirm 417,000 km/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /start inspection/i }));
+    expect(onStart.mock.calls[0][0].odometerKm).toBeNull();
+  });
+
+  it("asks for a new tick when a new read changes the warning", async () => {
+    const { rerender } = renderStart(vi.fn());
+    const user = await type("512180");
+    await user.click(screen.getByRole("checkbox", { name: /tick to confirm/i }));
+
+    rerender(start(vi.fn(), { odometerBaseKm: 420000, odometerBaseAgeDays: 1 }));
+
+    expect(screen.getByRole("checkbox", { name: /tick to confirm/i })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /start inspection/i })).toBeDisabled();
   });
 
   it("lets the inspection start with the odometer left alone", () => {
@@ -277,6 +304,7 @@ describe("CaptureStart's odometer unit", () => {
         <CaptureStart
           motive={motive}
           storageBlocked={false}
+          readingAgain={false}
           untickedTaskUnit={null}
           attachedIds={["v1"]}
           onToggleAttached={vi.fn()}
