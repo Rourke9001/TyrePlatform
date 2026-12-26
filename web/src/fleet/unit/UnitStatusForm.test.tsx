@@ -206,6 +206,26 @@ describe("setting a unit's status", () => {
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
   });
 
+  it("keeps a reason typed before the save, when Disposed is chosen again while it runs", async () => {
+    const answer = deferred<Response>();
+    vi.mocked(fetch).mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    renderForm({ status: "ACTIVE" });
+    const picker = screen.getByRole("combobox", { name: "Status" });
+
+    await user.selectOptions(picker, "DISPOSED");
+    await user.type(screen.getByRole("textbox", { name: "Reason" }), "Sold at auction");
+    await user.selectOptions(picker, "PARKED");
+    await user.click(screen.getByRole("button", { name: "Set status" }));
+    await user.selectOptions(picker, "DISPOSED");
+    answer.resolve(respondNoContent());
+
+    await screen.findByText("The status was changed.");
+    expect(sentBody(0)).toEqual({ status: "PARKED" });
+    expect(picker).toHaveValue("DISPOSED");
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("Sold at auction");
+  });
+
   it("keeps a choice and a reason entered while the save before them runs", async () => {
     const answer = deferred<Response>();
     vi.mocked(fetch).mockReturnValue(answer.promise);

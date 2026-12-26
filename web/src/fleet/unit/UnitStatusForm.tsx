@@ -18,16 +18,21 @@ const STATUS_WORDING: RefusalWording = {
   fallback: "The status could not be changed. Try again, or call support if it keeps happening.",
 };
 
+interface Entry {
+  chosen: VehicleStatus | null;
+  reason: string;
+}
+
 export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number }) {
   const tenantKey = getDevTenantId() ?? "default";
-  const [chosen, setChosen] = useState<VehicleStatus | null>(null);
-  const [reason, setReason] = useState("");
+  const [entry, setEntry] = useState<Entry>({ chosen: null, reason: "" });
+  const { chosen, reason } = entry;
   const [savedSinceRead, setSavedSinceRead] = useState<VehicleStatus | null>(null);
   const [lastReadAt, setLastReadAt] = useState(readAt);
   if (readAt !== lastReadAt) {
     setLastReadAt(readAt);
     setSavedSinceRead(null);
-    if (chosen === unit.status) setChosen(null);
+    if (chosen === unit.status) setEntry({ chosen: null, reason });
   }
   const current = savedSinceRead ?? unit.status;
   const status = chosen ?? current;
@@ -38,8 +43,13 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
     invalidate: [unitKey(unit.id), vehiclesKey(tenantKey)],
     onSuccess: (sent) => {
       setSavedSinceRead(sent.status);
-      setChosen((choice) => (choice === sent.status ? null : choice));
-      setReason((typed) => (typed === sent.typedReason ? "" : typed));
+      setEntry((now) => {
+        const reasonIsDone = sent.status === "DISPOSED" || now.chosen !== "DISPOSED";
+        return {
+          chosen: now.chosen === sent.status ? null : now.chosen,
+          reason: reasonIsDone && now.reason === sent.typedReason ? "" : now.reason,
+        };
+      });
     },
   });
 
@@ -60,7 +70,10 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
             id={`unit-status-${unit.id}`}
             value={status}
             onChange={(e) =>
-              setChosen(UNIT_STATUSES.find((s) => s.value === e.target.value)?.value ?? null)
+              setEntry({
+                chosen: UNIT_STATUSES.find((s) => s.value === e.target.value)?.value ?? null,
+                reason,
+              })
             }
             options={UNIT_STATUSES}
           />
@@ -71,7 +84,7 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
             <TextInput
               id={`unit-status-reason-${unit.id}`}
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => setEntry({ chosen, reason: e.target.value })}
               required
             />
           </Field>
