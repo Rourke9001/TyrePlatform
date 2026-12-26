@@ -75,7 +75,8 @@ not look for `manager`, so read the list yourself.
 
 Create a fine-grained token named `tyre-claude-local`: repository access only
 `Rourke9001/TyrePlatform`; Contents read; Pull requests, Issues and Actions
-read and write; Metadata read (GitHub adds it); expiry one year.
+read and write; Metadata read (GitHub adds it); expiry one year. With Contents read it can neither
+merge a pull request nor take one out of draft: the owner presses both buttons.
 
 Put it in `.claude/settings.local.json`, beside any keys the file already has:
 

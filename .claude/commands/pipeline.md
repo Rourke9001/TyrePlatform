@@ -256,7 +256,8 @@ to fix a finding that blocks or red CI.
 3. If the job had a visual check, run `make visual-page RUN=<run> ID=<id>` for the last one. Publish
    the file it prints as a private page with the `claude-artifacts` tools, or send it with
    `SendUserFile` where there are none. Record the link. It goes to the owner only.
-4. `gh pr ready <n>`. Move the tickets to In Review and comment the link on each. If `PG_DB` is
+4. `gh pr ready <n>`. On the PC the token may not do this, so ask the owner to press
+   **Ready for review**. Move the tickets to In Review and comment the link on each. If `PG_DB` is
    set, run `make db-drop`, which drops only a database that `make db-reset` made. Record
    `handed over`.
 5. Tell the owner, for a reader who has not seen the run: what changed, the visual check's page,

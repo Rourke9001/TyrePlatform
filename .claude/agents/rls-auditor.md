@@ -21,7 +21,7 @@ CI's database suite already fails on a table without forced row security, a view
 3. **Who connects.** The API, the job and the isolation tests never connect as a superuser, a
    role with `BYPASSRLS`, or the owner of the tables. Check connection strings, workflows and
    `infra/`.
-4. **Queries outside the bound transaction.** Look for `Pool()`, a plain `SET`, work after the
+4. **Queries outside the bound transaction.** Look for `s.pool` in `api/internal/store`, a plain `SET`, work after the
    transaction ends, and `InTenantTx` where a person is acting.
 5. **Admin SQL.** Migrations, provisioning and runbooks skip row security, so each statement
    must match rows on `tenant_id`.
