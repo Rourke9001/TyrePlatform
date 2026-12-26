@@ -330,9 +330,13 @@ endif
 web-test: ## Frontend tests
 	cd web && npm test
 
+install_browsers = @cd web && npx --no-install playwright install $(if $(CLOUD_SWITCH),--with-deps )$(1) || \
+  { [ -d node_modules/@playwright/test ] || echo "Playwright is not installed: run npm ci in web/ first" >&2; exit 1; }
+
 .PHONY: web-production
 web-production: ## Test the production bundle in Chromium, under its CSP and config.json
-	cd web && npx playwright install chromium && npm run e2e:production
+	$(call install_browsers,chromium)
+	cd web && npm run e2e:production
 
 .PHONY: deploy-gate-test
 deploy-gate-test: ## Test the deploy gate, with stub az and curl
@@ -382,7 +386,7 @@ visual-gate: ## Check that somebody looked at the last screen change: make visua
 
 .PHONY: visual-shots
 visual-shots: ## Take pictures of one side of a change; node scripts/visual-shots.mjs --help says how
-	@cd web && npx playwright install chromium
+	$(call install_browsers,chromium)
 	@node scripts/visual-shots.mjs "$$SIDE" "$$RUN" "$$ID" "$$WALK" "$$FROM"
 
 .PHONY: visual-page
@@ -414,7 +418,8 @@ ifeq ($(CLOUD_SWITCH),)
 	  || { echo "The API on :8080 does not use the database $(PG_DB), which this resets. Run 'make api-run' with the same PG_DB"; exit 1; }
 endif
 	$(MAKE) db-reset
-	cd web && npx playwright install chromium webkit && npm run e2e
+	$(call install_browsers,chromium webkit)
+	cd web && npm run e2e
 
 .PHONY: deps-age
 deps-age: ## Assert nothing in the web lockfile is younger than the .npmrc window

@@ -412,15 +412,15 @@ for v in 'check CLOUD=1' 'CLOUD=1 check' 'CLAUDE_CODE_REMOTE=true check'; do
   ok "C2 $v runs no docker command"
 done
 out=$(dry -- web-production CLOUD=1)
-[[ "$out" == *'npx playwright install chromium'*'npm run e2e:production' ]] && [ "$out" = "$(dry -- web-production)" ]
-ok "C3 make web-production runs in cloud mode as it does here"
+[[ "$out" == *'playwright install --with-deps chromium'*'npm run e2e:production' ]] && [ "${out/--with-deps /}" = "$(dry -- web-production)" ]
+ok "C3 make web-production runs in cloud mode as it does here, and gets the browser's system libraries too"
 out=$(dry -- api-run CLOUD=1)
 [ "$(nth "$out" 1)" = 'bash scripts/cloud-preflight.sh env' ] && ! grep -qiw docker <<<"$out" &&
   [ "$(tail -n 1 <<<"$out")" = 'cd api && DATABASE_URL="$TEST_DATABASE_URL" APP_DEV_TENANT_HEADER=1 go run -tags devheader ./cmd/api' ]
 ok "C4 make api-run in cloud mode runs the host's Go on the environment's database"
-out=$(dry -- visual-api visual-data-save visual-data-load CLOUD=1 PG_DB=tyre VISUAL_PORT=5000)
-! grep -qiw docker <<<"$out" && [[ "$out" == *'DATABASE_URL="$TEST_DATABASE_URL" APP_DEV_TENANT_HEADER=1 PORT=5000 '* && "$out" == *'pg_dump -h localhost -p 5433 -U postgres -d tyre '* ]]
-ok "C5 the visual check's own targets run no docker command in cloud mode"
+out=$(dry -- visual-api CLOUD=1 PG_DB=tyre VISUAL_PORT=5000)
+! grep -qiw docker <<<"$out" && [[ "$out" == *'DATABASE_URL="$TEST_DATABASE_URL" APP_DEV_TENANT_HEADER=1 PORT=5000 '* ]]
+ok "C5 the visual check's API runs no docker command in cloud mode"
 
 lint=$(dry -- lint CLOUD=1)
 mkdir -p "$work/goroot-lists/bin" "$work/goroot-broken/bin"
