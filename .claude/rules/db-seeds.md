@@ -21,7 +21,8 @@ never use one in Python.
 - **`gen_seed_demo.py`** writes the demonstration tenant for staging. It uses the pinned
   tenant's IDs, so never load it into the `tyre` database. It moves its dates to the load day
   in SQL, and it never names the real fleet.
-- **`gen_seed_volume.py`** is for measuring speed. Load it with `make db-volume` straight after
+- **`gen_seed_volume.py`** fills Sandbox Fleet, for measuring speed and for the pictures of the
+  visual check, which loads it into a database of its own. By hand, load it with `make db-volume` straight after
   `make db-reset`, run nothing else until it ends, and reset again afterwards.
 
 `make db-provision-test` tests provisioning and the demonstration load on databases of its own.

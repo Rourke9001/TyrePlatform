@@ -8,8 +8,6 @@ import {
   withSpareAbsent,
 } from "../capture/draft";
 
-// One change to the stored inspection, as a screen that has just read it
-// makes it.
 async function change(vehicleId: string, positionId: string, make: (draft: Draft) => Draft) {
   const draft = await loadDraft();
   if (!draft) throw new Error("The test has no inspection in progress.");

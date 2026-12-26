@@ -25,9 +25,9 @@ change for what those examples do not reach:
 7. **Missing is not zero.** An amount that is unknown, or hidden from this person, stays
    `NULL` and is never added in as `0`. A total says what it leaves out.
 
-To try a value, run `docker exec -i tyre-pg psql -U app_login -d tyre` with a script that starts
-with `BEGIN;` and ends with `ROLLBACK;`. Never reset or load that shared database. If it does
-not hold this branch's schema, say so and argue from the code.
+To try a value, run `docker exec -i tyre-pg psql -U app_login -d "${PG_DB:-tyre}"` with a
+script that starts with `BEGIN;` and ends with `ROLLBACK;`. Never reset or load that database.
+If it does not hold this branch's schema, say so and argue from the code.
 
 Report one line for each item, `PASS` or `FAIL` with `file:line`, the input, and the expected
 and actual amounts. One wrong cent is a `FAIL`. Say what you could not check. End with a

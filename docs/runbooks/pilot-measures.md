@@ -6,8 +6,8 @@ How to read the pilot's exception figure from the stored exception records
 ## Critical exceptions actioned within 48 hours
 
 The figure the pilot agreement (section 11.2) asks for, as the owner set it
-(U264 item 4): of the CRITICAL exceptions raised in a period, how many were
-marked actioned or closed within 48 hours.
+(TYRE-243 comment 14455): of the CRITICAL exceptions raised in a period, how
+many were marked actioned or closed within 48 hours.
 
 Read it with three things in mind:
 

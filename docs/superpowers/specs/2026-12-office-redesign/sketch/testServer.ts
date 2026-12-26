@@ -18,8 +18,6 @@ export const refuse =
 export const dropped = (): Promise<Response> =>
   Promise.reject(new TypeError("Failed to fetch"));
 
-// A made-up server under web/src/api/client.ts. An address keeps its answer
-// until it is told another.
 export function server(replies: Record<string, Reply>) {
   const lines: string[] = [];
   const bodies: Record<string, unknown> = {};
@@ -43,7 +41,6 @@ export function server(replies: Record<string, Reply>) {
   };
 }
 
-// An answer that waits until the test lets it go.
 export function held() {
   let settle: (response: Response) => void = () => undefined;
   let fail: (error: Error) => void = () => undefined;
@@ -54,7 +51,6 @@ export function held() {
   return { reply: () => waiting, settle, fail };
 }
 
-// The client main.tsx would build, with no pause between tries.
 export function officeClient(): QueryClient {
   return new QueryClient({
     defaultOptions: { queries: { retry: askAgain, retryDelay: 0 } },

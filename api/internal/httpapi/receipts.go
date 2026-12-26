@@ -12,12 +12,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// Every rule here is migration 000059's: the price list match, which moves
-// a receipt allows, and what each refuses. This file shapes the requests
-// and reads the results back (ADR-0013 decision 5). Every route is gated as
-// Receive tyres is (ManageAssets), and money leaves only for a holder of
-// ViewValuation (FR-AUT-005a).
-
 type priceEstimateRow struct {
 	typicalPrice  string
 	effectiveFrom string
@@ -30,10 +24,8 @@ type priceEstimateJSON struct {
 	BrandSpecific bool   `json:"brandSpecific"`
 }
 
-// estimateJSONFor answers no estimate for no list entry, and for an actor
-// who may not see money, since an estimate is a price.
-func estimateJSONFor(row *priceEstimateRow, canSeeMoney bool) *priceEstimateJSON {
-	if row == nil || !canSeeMoney {
+func estimateJSONFor(row *priceEstimateRow, moneyVisible bool) *priceEstimateJSON {
+	if row == nil || !moneyVisible {
 		return nil
 	}
 	return &priceEstimateJSON{
@@ -43,10 +35,6 @@ func estimateJSONFor(row *priceEstimateRow, canSeeMoney bool) *priceEstimateJSON
 	}
 }
 
-// priceEstimate relays app.price_list_estimate to the receive form, asked
-// with the size, pattern, brand and received date the receive will send,
-// so the figure shown is the figure the receive accepts (FR-CFG-041). A
-// blank date is the tenant's today, decided in SQL (rule 6).
 func priceEstimate(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -113,8 +101,6 @@ type openReceiptRow struct {
 	unitPrice    *string
 }
 
-// openReceiptJSON's unitPrice carries omitempty for the reason tyreJSON's
-// money fields do (tyres.go).
 type openReceiptJSON struct {
 	ID           string   `json:"id"`
 	PriceState   string   `json:"priceState"`
@@ -126,10 +112,10 @@ type openReceiptJSON struct {
 	Quantity     int      `json:"quantity"`
 	InFleet      int      `json:"inFleet"`
 	DisplayCodes []string `json:"displayCodes"`
-	UnitPrice    *string  `json:"unitPrice,omitempty"`
+	UnitPrice    *string  `json:"unitPrice"`
 }
 
-func openReceiptJSONFor(row openReceiptRow, canSeeMoney bool) openReceiptJSON {
+func openReceiptJSONFor(row openReceiptRow, moneyVisible bool) openReceiptJSON {
 	j := openReceiptJSON{
 		ID:           row.id.String(),
 		PriceState:   row.priceState,
@@ -143,23 +129,22 @@ func openReceiptJSONFor(row openReceiptRow, canSeeMoney bool) openReceiptJSON {
 		DisplayCodes: row.displayCodes,
 		UnitPrice:    row.unitPrice,
 	}
-	if !canSeeMoney {
+	if !moneyVisible {
 		j.UnitPrice = nil
 	}
 	return j
 }
 
-// listOpenReceipts serves the receipts still waiting for their price,
-// newest received first.
 func listOpenReceipts(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		out := []openReceiptJSON{}
+		var moneyVisible bool
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			canSeeMoney := a.Can(auth.ViewValuation)
+			moneyVisible = a.Can(auth.ViewValuation)
 			rows, err := tx.Query(ctx,
 				`SELECT v.receipt_id, v.price_state::text, v.received_date::text, v.depot_name,
 				        v.size_name, v.brand_name, v.pattern_name, v.quantity, v.in_fleet,
@@ -177,34 +162,28 @@ func listOpenReceipts(s *store.Store) http.HandlerFunc {
 					&row.displayCodes, &row.unitPrice); err != nil {
 					return fmt.Errorf("scanning open receipt: %w", err)
 				}
-				out = append(out, openReceiptJSONFor(row, canSeeMoney))
+				out = append(out, openReceiptJSONFor(row, moneyVisible))
 			}
 			return rows.Err()
 		})
 		if !ok {
 			return
 		}
-		writeJSON(ctx, w, map[string]any{"receipts": out})
+		writeJSON(ctx, w, map[string]any{"receipts": out, "moneyVisible": moneyVisible})
 	}
 }
 
-// moveResultJSON says what a move did to the set: how many tyres it priced
-// and how many had left the fleet and kept what they had.
 type moveResultJSON struct {
 	Priced    int `json:"priced"`
 	LeftFleet int `json:"leftFleet"`
 }
 
-// recordReceiptInvoiceRequest is the invoice's body, so a test can name
-// the request shape (D6).
 type recordReceiptInvoiceRequest struct {
-	Price         string  `json:"price"` // money stays a string; the DB casts and refuses
+	Price         string  `json:"price"`
 	InvoiceNumber *string `json:"invoiceNumber"`
 	InvoiceDate   *string `json:"invoiceDate"`
 }
 
-// recordReceiptInvoice prices the whole set from its invoice, once
-// (FR-CFG-041, spec D2 and D3).
 func recordReceiptInvoice(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -248,8 +227,6 @@ func recordReceiptInvoice(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// applyReceiptListPrice prices an unpriced set from the price list in
-// force on the day it was received.
 func applyReceiptListPrice(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -276,8 +253,6 @@ func applyReceiptListPrice(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// keepReceiptEstimate records that no invoice will come, so the estimate
-// is final.
 func keepReceiptEstimate(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

@@ -16,17 +16,12 @@ import { useFormMutation } from "../useFormMutation";
 import { rigsKey, vehiclesKey } from "../unit/queryKeys";
 import "../fleet.css";
 
-// Refusals a controller can still hit after the client narrows the option
-// lists (D2's kind/retirement/duplicate checks), plus the not-visible read,
-// in case a second controller wins the race.
 const CREATE_WORDING = {
   speakable: ["TY017", "TY012"],
   forbidden: "You do not have permission to set a rig.",
   fallback: "The rig could not be set. Retry.",
 };
 
-// U9: DISPOSED and INACTIVE are retired states; PARKED, WORKSHOP and
-// OUT_OF_SERVICE only pause a unit's schedule and still couple.
 const RETIRED = new Set(["DISPOSED", "INACTIVE"]);
 
 interface TowedRow {
@@ -34,9 +29,6 @@ interface TowedRow {
   descriptor: string;
 }
 
-// D5: a motive select, an ordered towed list with Add/Up/Down/Remove, and
-// an effective-from date the browser never supplies (rule 6). What may
-// actually couple is app.create_combination's alone (D2).
 export function RigForm() {
   const tenantKey = getDevTenantId() ?? "default";
 
@@ -59,9 +51,6 @@ export function RigForm() {
     },
   });
 
-  // U5/INV-4: a unit already in an open rig cannot join another until that
-  // one ends (D1.2), narrowed here so the option lists never offer a choice
-  // the server would refuse.
   const inOpenRig = new Set(
     (rigs.data ?? [])
       .filter((r) => r.effectiveTo === null)
@@ -118,9 +107,6 @@ export function RigForm() {
           : { vehicleId: t.vehicleId, descriptor: t.descriptor.trim() },
       ),
     };
-    // Never the browser's "today" (rule 6, lessons 2026-09-03): an empty
-    // date omits effectiveOn entirely so the server resolves it in the
-    // tenant's own zone (U8).
     if (effectiveOn.trim() !== "") {
       body.effectiveOn = effectiveOn;
     }
@@ -173,9 +159,6 @@ export function RigForm() {
                         setTowed(next);
                       }}
                     />
-                    {/* aria-disabled, not disabled: a boundary row stays in the
-                        tab order so focus survives a reorder that lands it
-                        there. move() already no-ops past either end. */}
                     <Button
                       variant="ghost"
                       aria-label={`Move ${fleetNumber} up`}

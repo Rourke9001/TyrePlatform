@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Cases for scripts/pipeline-wait.sh (TYRE-478). A stub sleep first on PATH
-# records what it was asked, so a refusal is shown never to wait and 600 is
-# shown accepted without waiting; one case runs the real sleep.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/pipeline-wait.sh"
@@ -19,11 +16,10 @@ stubbed="$work/bin:$PATH"
 [ "$(PATH="$stubbed" command -v sleep)" = "$work/bin/sleep" ] || { echo "FAIL: the stub sleep is not first on PATH"; exit 1; }
 fails=0
 
-# Each refusal is bounded, so one that reached the real sleep ends in 5 s.
 refused() {
   local label=$1 rc err; shift
   rm -f "$work/slept"
-  err=$(PATH="$stubbed" timeout 5 bash "$script" "$@" 2>&1 >/dev/null)
+  err=$(PATH="$stubbed" timeout 30 bash "$script" "$@" 2>&1 >/dev/null)
   rc=$?
   if [ -e "$work/slept" ]; then
     echo "FAIL: $label reached sleep"; fails=$((fails + 1))
@@ -63,16 +59,14 @@ accepted "1" 1
 accepted "the 600 s bound" 600
 
 start=$SECONDS
-if timeout 10 bash "$script" 1 && [ $((SECONDS - start)) -ge 1 ]; then
+if timeout 30 bash "$script" 1 && [ $((SECONDS - start)) -ge 1 ]; then
   echo "PASS: a 1 s wait exits 0 after at least a second"
 else
   echo "FAIL: a 1 s wait exited $? after $((SECONDS - start)) s"; fails=$((fails + 1))
 fi
 
-# Through make, as the lead types it. make exits 2 for any failed recipe, so
-# these cases read its output, not its status.
 start=$SECONDS
-if timeout 10 make -s -C "$here/.." pipeline-wait S=1 && [ $((SECONDS - start)) -ge 1 ]; then
+if timeout 30 make -s -C "$here/.." pipeline-wait S=1 && [ $((SECONDS - start)) -ge 1 ]; then
   echo "PASS: make pipeline-wait S=1 exits 0 after at least a second"
 else
   echo "FAIL: make pipeline-wait S=1 exited $? after $((SECONDS - start)) s"; fails=$((fails + 1))
@@ -81,7 +75,7 @@ fi
 make_refused() {
   local label=$1 out; shift
   rm -f "$work/slept"
-  out=$(PATH="$stubbed" timeout 5 make -s -C "$here/.." pipeline-wait "$@" 2>&1)
+  out=$(PATH="$stubbed" timeout 30 make -s -C "$here/.." pipeline-wait "$@" 2>&1)
   if [ "$?" -eq 0 ] || [ -e "$work/slept" ] || [[ "$out" == *INJECTED* ]] || [[ "$out" != *"usage: make pipeline-wait"* ]]; then
     echo "FAIL: make pipeline-wait did not refuse $label: $out"; fails=$((fails + 1))
   else

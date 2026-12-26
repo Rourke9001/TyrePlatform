@@ -29,7 +29,6 @@ function useHarness(initial: Draft) {
   return { draft, setDraft };
 }
 
-// Spec D7: Today's per-unit totals, written once capture holds the rig.
 describe("useUnitSummary", () => {
   it("writes each unit's position count once", async () => {
     const draft = await startDraft({
@@ -54,8 +53,6 @@ describe("useUnitSummary", () => {
     expect((await loadDraft())?.units).toEqual(want);
   });
 
-  // CR-5: a discard and a new start on the same rig is a new draft, with no
-  // summary yet.
   it("writes the summary again for a new draft after a discard", async () => {
     const start = () =>
       startDraft({
@@ -77,7 +74,6 @@ describe("useUnitSummary", () => {
     expect((await loadDraft())?.units).toEqual(result.current.draft?.units);
   });
 
-  // Red team M11: a position saved while the write is pending is kept.
   it("keeps a position saved while the summary was being written", async () => {
     const draft = await startDraft({
       driverSubject: "oid-driver-1",

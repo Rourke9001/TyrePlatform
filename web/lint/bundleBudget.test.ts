@@ -3,23 +3,17 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-// U200: a ceiling is its measured figure plus 10%, rounded down, so none is
-// more than 10% above the figure its reason names
-// (docs/superpowers/specs/2026-11-12-capture-bundle-ceilings-design.md).
 const budget = JSON.parse(
   readFileSync(resolve(import.meta.dirname, "../bundle-budget.json"), "utf8"),
 ) as Record<string, { ceiling: number; reason: string }>;
 
 describe("the bundle budget", () => {
   it.each(["entryClosureGzipBytes", "entryCssGzipBytes", "entryFontBytes"])(
-    "each ceiling is its reason's figure plus 10%, rounded down (U200): %s",
+    "each ceiling has a dated figure and a reason, and is that figure plus 10%, rounded down: %s",
     (key) => {
       const entry = budget[key];
-      const match = /^(\d+) on \d{1,2} [A-Z][a-z]{2} \d{4} plus 10% \(U200\)/.exec(
-        entry?.reason ?? "",
-      );
+      const match = /^(\d+) on \d{1,2} [A-Z][a-z]{2} \d{4} plus 10%: \S/.exec(entry?.reason ?? "");
       expect(match, key).not.toBeNull();
-      // Integer arithmetic, so no float rounding decides the floor.
       expect(entry?.ceiling, key).toBe(Math.floor((Number(match?.[1]) * 11) / 10));
     },
   );

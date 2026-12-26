@@ -21,18 +21,12 @@ import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { MOUNT_ORIENTATIONS, ORIENTATION_UNKNOWN } from "./vocabulary";
 
-// What app.fit_tyre can answer this form: TY009, TY012 and TY014, and the
-// two occupancy conflicts the unique indexes raise (fitments.go).
 const FIT_WORDING = {
   speakable: ["TY009", "TY012", "TY014", "position_occupied", "tyre_already_fitted"],
   forbidden: "You do not have permission to fit a tyre.",
   fallback: "The tyre could not be fitted. Try again, or call support if it keeps happening.",
 };
 
-// The empty-position form. Rendered only while position.fitment is null
-// (D7); a successful fit turns the position occupied and PositionPanel
-// swaps this out for RemoveForm, so the confirmation and any warnings this
-// write raised are handed up rather than kept here.
 export function FitForm({
   unit,
   position,
@@ -49,23 +43,13 @@ export function FitForm({
 
   const [tyreId, setTyreId] = useState("");
   const [fitTread, setFitTread] = useState("");
-  // D13: an unasserted orientation is recorded UNKNOWN, never guessed.
-  // mountOrientation is required on the wire and written to an immutable
-  // row (rule 3), so defaulting to MARK_OUTBOARD would record a fact
-  // nobody asserted.
   const [orientation, setOrientation] = useState<string>(ORIENTATION_UNKNOWN);
   const [fitOdometer, setFitOdometer] = useState("");
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
   const today = useTenantToday();
-  // The display code chosen at submit, read again in onSuccess: the picker
-  // clears before the fitment id this produced is known, so the code has
-  // to survive in something other than the field it came from.
   const submittedCode = useRef("");
 
-  // GET /api/tyres takes no state parameter, so the register is read whole
-  // and narrowed to stock below; the key segment names what is actually
-  // cached.
   const stock = useQuery({
     queryKey: [...tyresKey(tenantKey), "register"],
     queryFn: () => fetchTyres(),
@@ -149,8 +133,6 @@ export function FitForm({
         </Banner>
       ) : (
         <Field label="Tyre">
-          {/* Pending, the one option says so and cannot be chosen; loaded,
-              "Choose…" is an ordinary option again. */}
           <Select
             id={`fit-tyre-${position.id}`}
             value={tyreId}
@@ -194,10 +176,6 @@ export function FitForm({
         ))}
       </div>
 
-      {/* FR-FIT-002: a unit that has an odometer needs the reading, and
-          the trigger that enforces it (000025) refuses the whole write.
-          Asking for it here costs a tap; leaving it optional costs a
-          refusal the controller has to read and retry. */}
       {unit.hasOdometer && (
         <Field label="Odometer">
           <TextInput

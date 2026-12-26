@@ -12,7 +12,6 @@ import (
 	req "github.com/stretchr/testify/require"
 )
 
-// brokenWriter fails every body write, as a connection the client closed does.
 type brokenWriter struct{ *httptest.ResponseRecorder }
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("write: broken pipe") }
@@ -37,8 +36,6 @@ func TestWriteJSONErrsWhenTheValueCannotBeEncoded(t *testing.T) {
 	req.Empty(t, rec.Body.String())
 }
 
-// Holds the change to the wire as it is. Go 1.27 builds encoding/json from
-// its v2_*.go files, so decode.go and encode.go are not what runs.
 func TestWriteJSONWritesWhatTheEncoderWrote(t *testing.T) {
 	captureLog(t)
 	body := map[string]any{"html": "<a&b>", "text": "naïve", "n": 1}

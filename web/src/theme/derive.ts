@@ -1,7 +1,3 @@
-// Derives a full brand theme from the tenant's one colour (TYRE-27): the
-// tenant controls hue, the system computes on-brand text and, where
-// needed, tone so WCAG 2.1 AA (NFR-USE-007) holds for any input.
-
 import { PLATFORM_BRAND, themes } from "./tokens";
 
 export interface BrandTheme {
@@ -11,8 +7,6 @@ export interface BrandTheme {
   onBrand: string;
 }
 
-// Text on brand is Daylight's ink or its white surface, so the only colours
-// in play remain the tokens' own.
 const INK_HEX = themes.light.ink;
 const WHITE = themes.light.surface;
 const AA_NORMAL_TEXT = 4.5;
@@ -35,7 +29,6 @@ function toHex([r, g, b]: Rgb): string {
   return `#${h(r)}${h(g)}${h(b)}`;
 }
 
-// WCAG 2.1 relative luminance of sRGB.
 function luminance([r, g, b]: Rgb): number {
   const lin = (c: number) => {
     const s = c / 255;
@@ -55,9 +48,6 @@ function mix(a: Rgb, b: Rgb, t: number): Rgb {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-// A theme token is ours, not a tenant's; an unparseable one fails at
-// import rather than letting undefined reach a contrast calculation and
-// derive a theme from NaN (TYRE-27, TYRE-49).
 function requireHex(token: string): Rgb {
   const rgb = parseHex(token);
   if (!rgb) {
@@ -72,9 +62,6 @@ const WHITE_RGB: Rgb = requireHex(WHITE);
 export function deriveBrandTheme(tenantColour: string): BrandTheme {
   let rgb = parseHex(tenantColour) ?? requireHex(PLATFORM_BRAND);
 
-  // A mid-tone brand clears at best about 4.3:1 against BOTH white and
-  // ink, so picking a text colour is not enough: nudge the tone (hue
-  // untouched) away from whichever text colour reads better until AA holds.
   for (let i = 0; i < 20; i++) {
     const cWhite = contrastRatio(toHex(rgb), WHITE);
     const cInk = contrastRatio(toHex(rgb), INK_HEX);
@@ -85,8 +72,6 @@ export function deriveBrandTheme(tenantColour: string): BrandTheme {
   const brand = toHex(rgb);
   const onBrand = contrastRatio(brand, WHITE) >= contrastRatio(brand, INK_HEX) ? WHITE : INK_HEX;
 
-  // Hover/pressed step toward ink; a near-black brand has no darker to go,
-  // so its states step toward white instead. The shift stays visible.
   const towardsLight = luminance(rgb) < 0.03;
   const target = towardsLight ? WHITE_RGB : INK;
   const [hoverT, pressedT] = towardsLight ? [0.14, 0.26] : [0.12, 0.22];

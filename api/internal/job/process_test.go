@@ -21,8 +21,6 @@ func TestRunDailyWithoutDatabaseURLExitsOne(t *testing.T) {
 	require.Empty(t, withEvent(got, EventSucceeded))
 }
 
-// The pool is set in code, so a DSN in the vault that names its own size
-// cannot raise it past ADR-0005's arithmetic.
 func TestOpenStoreCapsThePoolAtTwo(t *testing.T) {
 	dsn := os.Getenv("TEST_JOB_DATABASE_URL")
 	if dsn == "" {

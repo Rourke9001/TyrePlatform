@@ -1,18 +1,3 @@
-// The API error alert and the API that feeds it name the same two values
-// (TYRE-507, NFR-OBS-003). api/internal/reqlog/reqlog.go declares the level
-// the alert counts as AlertLevel; infra/app.bicep names the API's container
-// app; infra/platform.bicep's apiErrorAlert counts rows of that app whose
-// parsed level field equals AlertLevel. A drift between them leaves the alert
-// watching nothing, or counting another app's lines, with every deploy green.
-//
-// A lint and not a Go test, because make api-test mounts only api/ into its
-// container (Makefile, GO_RUN), so a Go test cannot read infra/. The Go side
-// of the level is held to what slog writes by reqlog_test.go, which a Node
-// lint cannot read.
-// It reads the Go source by line and not by parsing: AlertLevel must sit on a
-// line of its own. Text it cannot place is refused. The alert's values are
-// read from its own resource block alone, so another rule's filter is never
-// mistaken for it.
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,8 +7,6 @@ const goPath = 'api/internal/reqlog/reqlog.go';
 const appPath = 'infra/app.bicep';
 const platformPath = 'infra/platform.bicep';
 
-// One value from every match of re in text; a count other than one is a
-// problem, never a guess at which match was meant.
 function single(text, re, missing, many) {
   const found = [...text.matchAll(re)].map((m) => m[1]);
   if (found.length === 0) return { problem: missing };
@@ -33,8 +16,6 @@ function single(text, re, missing, many) {
 
 const lf = (s) => s.replace(/\r\n/g, '\n');
 
-// From the line starting `resource apiErrorAlert ` to the next line that is
-// exactly `}`, or null when the resource is not there.
 function alertBlock(platform) {
   const lines = platform.split('\n');
   const start = lines.findIndex((l) => l.startsWith('resource apiErrorAlert '));

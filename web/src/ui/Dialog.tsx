@@ -15,27 +15,17 @@ import "./Dialog.css";
 
 export interface DialogProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
   open: boolean;
-  // Called on Escape, and on a backdrop click when dismissOnBackdrop is set.
-  // The caller owns the open state, so a form can refuse to close while a
-  // write is pending.
   onClose: () => void;
   title: ReactNode;
   description?: ReactNode;
-  // What happens if they go ahead, when there is no description.
   children?: ReactNode;
-  // A secondary "keep it" and the action.
   actions: ReactNode;
   tone?: "default" | "danger";
   inline?: boolean;
-  // A click on the scrim outside the panel calls onClose, as Escape does.
-  // Off by default: a confirmation is answered by one of its actions.
   dismissOnBackdrop?: boolean;
-  // Takes focus back on close; see useFocusTrap for when a caller needs it.
   returnTo?: RefObject<HTMLElement | SVGElement | null>;
 }
 
-// role="dialog", not the artifact's alertdialog, so the screens' tests that
-// find a dialog by role hold (TYRE-443, spec non-goals).
 export function Dialog({
   open,
   onClose,
@@ -51,17 +41,12 @@ export function Dialog({
   ...rest
 }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null);
-  // A click closes only when the press and the release both landed on the
-  // scrim: a drag across the panel's edge, out or in, clicks the scrim,
-  // their common ancestor.
   const pressedScrim = useRef(false);
   const releasedScrim = useRef(false);
   const titleId = useId();
   const describedId = useId();
   useFocusTrap(panel, open, onClose, returnTo);
   if (!open) return null;
-  // false, null, undefined and "" render nothing, so they draw no element
-  // and describe nothing. toArray drops the first three, not "".
   const drawn = (node: ReactNode) => Children.toArray(node).some((child) => child !== "");
   const hasDescription = drawn(description);
   const hasBody = drawn(children);

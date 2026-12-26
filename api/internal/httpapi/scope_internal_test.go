@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	// Aliased: this file shares package httpapi with the capability-check
-	// function named require, so the unaliased import would shadow it.
 	req "github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -18,7 +16,6 @@ func TestUnitScopeChoosesTheRelationByScopeNotRole(t *testing.T) {
 	technician := auth.Actor{Role: auth.RoleTechnician}
 	req.Contains(t, unitScope(controller, "e.vehicle_id"), "FROM app.vehicle sv")
 	req.Contains(t, unitScope(technician, "e.vehicle_id"), "FROM app.v_depot_vehicle sv")
-	// Pins the always-$1 depot filter unitScope's doc comment states.
 	req.Contains(t, unitScope(technician, "e.vehicle_id"), "$1::uuid IS NULL OR")
 }
 
@@ -94,8 +91,6 @@ func TestDepotRowsScopeListsOnlyReachableDepots(t *testing.T) {
 	req.Contains(t, depotRowsScope(technician, depotByName), "v.key_name IN (SELECT d.name FROM app.depot d JOIN app.v_actor_depot ad ON ad.depot_id = d.id)")
 }
 
-// U87: a role missing from auth.go's scope table reads as DEPOT, the
-// narrower breadth, matching auth.Scope's zero value.
 func TestScopeNameIsTheWireWordForBreadth(t *testing.T) {
 	for role, want := range map[auth.Role]string{
 		auth.RoleOrgAdmin:     "TENANT",

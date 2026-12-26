@@ -3,16 +3,14 @@ import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import { cx } from "./cx";
 import "./KeyValue.css";
 
-export interface KeyValueItem {
+interface KeyValueItem {
   label: string;
   value: ReactNode;
-  // Figures, codes and sizes in the mono face.
   mono?: boolean;
 }
 
 export interface KeyValueProps extends HTMLAttributes<HTMLDListElement> {
   items: KeyValueItem[];
-  // A maximum: the grid reflows below each column's minimum width.
   columns?: 1 | 2 | 3 | 4;
 }
 

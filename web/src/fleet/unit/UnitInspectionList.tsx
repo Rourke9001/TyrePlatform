@@ -14,9 +14,6 @@ import { useUnitLabels } from "../../units/units";
 import { inspectionMark, odometerCell, voidedText } from "./inspection.view";
 import { useUnitInspections } from "./inspections.data";
 
-// A unit's inspections, newest first, voided ones marked with who, when and
-// why (TYRE-325 spec section 3, U248). Each row's date is the link to the
-// inspection's page and its only control, so a row is one tab stop.
 export function UnitInspectionList({ unitId }: { unitId: string }) {
   const asInstant = useTenantInstant();
   const units = useUnitLabels();
@@ -73,8 +70,6 @@ export function UnitInspectionList({ unitId }: { unitId: string }) {
     <Card title="Inspections" padding="md">
       {list.isPending && <p className="unit-note">Loading…</p>}
 
-      {/* An older page's failure sets isError too, and is said beside its
-          button below, so the rows already loaded stay. */}
       {list.isError && !list.isFetchNextPageError && (
         <Banner
           tone="critical"
@@ -90,8 +85,6 @@ export function UnitInspectionList({ unitId }: { unitId: string }) {
       {list.data !== undefined && (
         <>
           <DataTable
-            // Not the card's title: a table that scrolls is a region named
-            // by its caption, and two regions named alike read twice.
             caption="Inspections, newest first"
             columns={columns}
             rows={list.data.pages.flatMap((page) => page.inspections)}

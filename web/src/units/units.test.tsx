@@ -13,8 +13,6 @@ describe("unitLabels", () => {
   it("labels the tenant's metric codes", () => {
     expect(unitLabels("KPA", "KM")).toEqual(metric);
   });
-  // A code the module does not know is shown as itself, never relabelled
-  // as kPa or km, so a figure is never captioned with a unit it is not.
   it("echoes a code it does not know", () => {
     expect(unitLabels("XKPA", "XKM")).toEqual({
       pressure: "XKPA",
@@ -22,9 +20,6 @@ describe("unitLabels", () => {
       distanceWord: "XKM",
     });
   });
-  // An API older than the web sends no codes, and the database admits only
-  // metric (tenant_metric_units), so absent reads as metric, never as
-  // "undefined".
   it("reads absent codes as metric", () => {
     expect(unitLabels(undefined, undefined)).toEqual(metric);
   });

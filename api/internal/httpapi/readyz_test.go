@@ -32,8 +32,6 @@ func TestReadyz(t *testing.T) {
 		wantRevision string
 		wantHead     *int64
 	}{
-		// TYRE-79: the deploy gate tells this build from the one it replaces
-		// by the sha /readyz names, so the field is pinned, not merely present.
 		{
 			name:         "names the build and the revision",
 			opts:         []httpapi.Option{httpapi.WithBuildSHA("abc1234"), httpapi.WithRevision("ca-api-staging--c7-1-abc1234")},
@@ -48,7 +46,6 @@ func TestReadyz(t *testing.T) {
 			wantStatus: "ready",
 			wantSHA:    "dev",
 		},
-		// TYRE-434: the image's head rides beside the database's version.
 		{
 			name:       "names the image's schema head",
 			opts:       []httpapi.Option{httpapi.WithBuildSHA("abc1234"), httpapi.WithSchemaHead(74)},
@@ -57,8 +54,6 @@ func TestReadyz(t *testing.T) {
 			wantSHA:    "abc1234",
 			wantHead:   &head,
 		},
-		// NFR-OBS-005: a replica whose database is gone reports unready, and
-		// the body never carries the ping error.
 		{
 			name:       "unready when the database is gone",
 			opts:       []httpapi.Option{httpapi.WithBuildSHA("abc1234"), httpapi.WithSchemaHead(74)},

@@ -64,8 +64,6 @@ describe("ActorProvider failure", () => {
     expect(fetchMeMock).toHaveBeenCalledTimes(1);
   });
 
-  // The unavailable screen's Try again reloads, so a retry only keeps the
-  // main area blank while credential() or the API answers the same.
   it("does not retry an unavailable sign-in", async () => {
     fetchMeMock.mockRejectedValue(new ApiError(503, "x", "auth_unavailable"));
     mount();
@@ -73,7 +71,6 @@ describe("ActorProvider failure", () => {
     expect(fetchMeMock).toHaveBeenCalledTimes(1);
   });
 
-  // Spec section 4: the screen holds until /api/me answers with data.
   it("keeps the sign-in screen when a later refetch fails with a network error", async () => {
     fetchMeMock.mockRejectedValueOnce(new ApiError(401, "x", "unauthorized"));
     const { client } = mount();
@@ -82,15 +79,12 @@ describe("ActorProvider failure", () => {
     vi.useFakeTimers();
     fetchMeMock.mockRejectedValue(new TypeError("Failed to fetch"));
     void client.refetchQueries({ queryKey: ["me"] });
-    // Mid-refetch the query reads pending again, with no error. The call
-    // count proves the refetch has started before the screen is judged.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(fetchMeMock).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByText("the routes")).toBeNull();
-    // Three retries back off for 1, 2 and 4 seconds, then the query settles.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });

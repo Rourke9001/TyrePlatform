@@ -1,6 +1,3 @@
-// What the review says of each tyre's damage, flag and photographs (spec
-// D5, TYRE-448), named as the review names positions and opened from there.
-
 import { cellKey, type Draft, type DraftPosition } from "./draft";
 import type { RigPosition } from "./rig";
 import { PHOTO_ASKED, treadsRead } from "./warnings";
@@ -12,7 +9,6 @@ export interface ReviewRow {
   words: string;
 }
 
-// "a", "a and b", "a, b and c".
 function listed(items: string[]): string {
   if (items.length < 2) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -25,9 +21,6 @@ function rowsAt(
   where: string,
 ): ReviewRow[] {
   const row = (kind: string, words: string) => ({ key: `${cell}-${kind}`, cell, where, words });
-  // Only a tyre with its treads in is sent (payload.ts), and queueing drops
-  // a photograph whose tyre is not (Lead's call 14), so the driver hears it
-  // before Send.
   if (p === undefined || !treadsRead(p.treads)) {
     const items = [
       ...(p?.damageType != null ? ["damage note"] : []),
@@ -47,8 +40,6 @@ function rowsAt(
   ];
 }
 
-// In the rig's order, then any cell outside the rig, in key order
-// (red team M12).
 export function reviewRows(
   rig: readonly RigPosition[],
   draft: Draft,

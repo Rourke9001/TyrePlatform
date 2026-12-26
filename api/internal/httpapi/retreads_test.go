@@ -16,29 +16,16 @@ import (
 )
 
 type retreadJobBody struct {
-	ID          string `json:"id"`
-	TyreID      string `json:"tyreId"`
-	DisplayCode string `json:"displayCode"`
-	DepotName   string `json:"depotName"`
-	SentAt      string `json:"sentAt"`
-	DaysOut     int    `json:"daysOut"`
-	// The tyre's current pattern, which the return form pre-selects (B23).
+	ID          string  `json:"id"`
+	TyreID      string  `json:"tyreId"`
+	DisplayCode string  `json:"displayCode"`
+	DepotName   string  `json:"depotName"`
+	SentAt      string  `json:"sentAt"`
+	DaysOut     int     `json:"daysOut"`
 	PatternID   *string `json:"patternId"`
 	PatternName *string `json:"patternName"`
 }
 
-// plantOpenRetreadJob plants a retreader depot, a tyre AT_RETREADER, and the
-// open retread_job row (returned_at NULL) that put it there, the fixture
-// shape app.dispatch_tyre's own INSERT produces (000033), planted directly
-// since dispatching a casing (TYRE-93) is a separate write surface.
-//
-// sent_at is computed from app.tenant_today(tn.timezone), never from the
-// session's wall clock: `now()::date` is the container's UTC calendar, which
-// agrees with a South African tenant's civil date for most of the day but
-// disagrees with it, and with an extreme-zone tenant's for a much wider
-// window, for the hours either side of the tenant's own midnight, so a
-// daysOut assertion built on it would pass by coincidence rather than by the
-// tenant-zone rule actually holding.
 func plantOpenRetreadJob(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, sentDaysAgo int) (jobID, tyreID uuid.UUID, depotName string) {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
@@ -49,8 +36,6 @@ func plantOpenRetreadJob(t *testing.T, ctx context.Context, admin *pgx.Conn, ten
 		tenantID, depotName,
 	).Scan(&depotID))
 
-	// U225: an accepted return leaves the casing on an active retread
-	// pattern, so the casing goes out on one and a return may keep it.
 	var patternID uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
 		`INSERT INTO app.tyre_pattern (tenant_id, name, applies_to) VALUES ($1, $2, 'RETREAD') RETURNING id`,
@@ -74,9 +59,6 @@ func plantOpenRetreadJob(t *testing.T, ctx context.Context, admin *pgx.Conn, ten
 	return jobID, tyreID, depotName
 }
 
-// The retread queue is gated on LogRetread (D6): a TECHNICIAN reads the
-// fleet but does not act on the retread queue, refused exactly like the tyre
-// register (tyres.go's listTyres); CONTROLLER holds LogRetread and reads it.
 func TestRetreadJobsRequireLogRetread(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -101,26 +83,17 @@ func TestRetreadJobsRequireLogRetread(t *testing.T) {
 	require.Equal(t, depotName, jobs[0].DepotName)
 	require.Equal(t, 3, jobs[0].DaysOut, "daysOut is computed in the tenant's own civil calendar")
 
-	// open=true is required, like /api/fitments, refused before a
-	// transaction opens rather than answering an unfiltered "every job ever
-	// sent" list this slice does not build.
 	require.Equal(t, http.StatusBadRequest,
 		get(t, h, "/api/retread-jobs", tenantID.String(), controller.String()).Code)
 }
 
-// Two tenants 25 hours apart cannot share a civil date at any instant
-// (admin_test.go's TestAssignmentDefaultsToTheTenantDay uses the same pair
-// for the same reason), so this holds whatever time CI runs at. A daysOut
-// computed from the session's own wall clock would answer 2 or 4 for
-// whichever tenant's local midnight the run straddles; both must read
-// exactly 3.
 func TestRetreadJobDaysOutIsTenantLocal(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	east, _ := plantTenantInZone(t, ctx, admin, "retread-tz-east", "Pacific/Kiritimati") // UTC+14
-	west, _ := plantTenantInZone(t, ctx, admin, "retread-tz-west", "Pacific/Midway")     // UTC-11
+	east, _ := plantTenantInZone(t, ctx, admin, "retread-tz-east", "Pacific/Kiritimati")
+	west, _ := plantTenantInZone(t, ctx, admin, "retread-tz-west", "Pacific/Midway")
 
 	for _, tenantID := range []uuid.UUID{east, west} {
 		_, _, _ = plantOpenRetreadJob(t, ctx, admin, tenantID, 3)
@@ -136,9 +109,6 @@ func TestRetreadJobDaysOutIsTenantLocal(t *testing.T) {
 	}
 }
 
-// retreadReturnBody is the Log Retread request every test below sends, so a
-// wire field changing name breaks in one place. Money is a string end to end
-// (rule 2): nothing in Go or in a test parses one.
 func retreadReturnBody(returnedOn, reportReference, retreadCost, postTreadMm, casingValue string) string {
 	return fmt.Sprintf(
 		`{"returnedOn":%q,"casingAccepted":true,"reportReference":%q,`+
@@ -146,13 +116,8 @@ func retreadReturnBody(returnedOn, reportReference, retreadCost, postTreadMm, ca
 		returnedOn, reportReference, retreadCost, postTreadMm, casingValue)
 }
 
-// The one test that watches a retread's money reach the wire. The expected
-// rate comes from app.rand_per_mm on the stored figures, and the cost has
-// three decimals, so a rate divided before the numeric(12,2) rounding differs.
-//
-// The policy's threshold is 5.0, not the column default, and the expected
-// rate names that 5.0 rather than asking the resolver, so a return rated
-// from any other threshold source fails here (rule 5, TYRE-308).
+// The cost has three decimals so that a rate divided before the cost is rounded
+// to cents differs from the expected one.
 func TestLogRetreadReturnPropagates(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -170,9 +135,6 @@ func TestLogRetreadReturnPropagates(t *testing.T) {
 			retreadCost, postTreadMm, casingValue))
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	// The same function on the same inputs, never arithmetic here.
-	// app.rand_per_mm is IMMUTABLE and reads no tenant state, so the admin
-	// connection is enough.
 	var expectedRate string
 	require.NoError(t, admin.QueryRow(ctx,
 		`SELECT app.rand_per_mm($1::numeric(12,2), $2::numeric(4,1), $3::numeric)::text`,
@@ -196,8 +158,6 @@ func TestLogRetreadReturnPropagates(t *testing.T) {
 	require.Equal(t, expectedRate, *casing.RandPerMm,
 		"the rate on the wire is app.rand_per_mm's own, at the precision it stored")
 
-	// FR-FIT-021/022: the job is closed with its turnaround and the
-	// retreader's figure is a casing valuation citing it.
 	var turnaround int
 	var reportReference string
 	require.NoError(t, admin.QueryRow(ctx,
@@ -214,8 +174,6 @@ func TestLogRetreadReturnPropagates(t *testing.T) {
 	require.Equal(t, 1, valuations)
 }
 
-// B23 (TYRE-102): the return form pre-selects the casing's own pattern, so
-// the queue carries it, and null for a casing with none.
 func TestRetreadJobsCarryTheTyresPattern(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -251,8 +209,6 @@ func TestRetreadJobsCarryTheTyresPattern(t *testing.T) {
 	require.Nil(t, job.PatternName)
 }
 
-// B23, U225: a return names the retread pattern the casing came back on,
-// and the tyre carries it from then on.
 func TestLogRetreadReturnStoresTheNamedPattern(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -278,14 +234,6 @@ func TestLogRetreadReturnStoresTheNamedPattern(t *testing.T) {
 	require.Equal(t, named, stored)
 }
 
-// D6: Log Retread is the capability's first write, and it is the one thing
-// on this surface a ManageAssets holder alone may not do. TECHNICIAN is the
-// probe because it is the only role that holds neither (it holds ViewFleet
-// alone), which means this 403 proves a gate exists, not which capability
-// it names: no tenant role today holds ManageAssets without LogRetread, so
-// the two cannot be told apart by driving a handler (ADR-0011). The body is
-// well formed throughout, so the refusal is provably the gate and not the
-// shape validation that runs ahead of it.
 func TestLogRetreadRequiresLogRetread(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -305,9 +253,6 @@ func TestLogRetreadRequiresLogRetread(t *testing.T) {
 	require.Nil(t, returnedAt, "the refused request closed nothing")
 }
 
-// The invisibility probe for the one write that names a retread job. Tenant
-// A's job is open and tenant B has its own cap and threshold, so a leak would
-// succeed outright, not merely change which refusal answers.
 func TestRetreadReturnCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -341,25 +286,14 @@ func TestRetreadReturnCrossTenantIsInvisible(t *testing.T) {
 	require.Zero(t, retreadCount)
 }
 
-// TYRE-208 F6: logRetreadReturn's two shape refusals, one row each. Both are
-// shape refusals ADR-0013 decision 5 puts in Go before a transaction opens,
-// so each case carries the request body it needs; the job stays open in
-// either case, and the absent-decision case additionally pins the tyre's
-// state, since an absent decision must never reach the bare bool's false,
-// which is the rejection that scraps the casing.
 func TestLogRetreadReturnShapeRefusals(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		// body builds the request from the job's fixture, so a case that
-		// needs tenantToday can read it.
+		name            string
 		body            func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) string
 		wantMessagePart string
 		checkTyreState  bool
 	}{
 		{
-			// returnedOn is parsed in Go before the transaction opens, like
-			// the dispatch's sentOn, for the reason instantField's note
-			// gives (fitments.go).
 			name: "malformed returnedOn",
 			body: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) string {
 				return retreadReturnBody("31-12-2026", "RPT-BAD", "1000.00", "12.0", "500.00")
@@ -408,12 +342,6 @@ func TestLogRetreadReturnShapeRefusals(t *testing.T) {
 	}
 }
 
-// U9, FR-TYR-009, BR-VAL-004: the rejection is the other half of D3 and the
-// destructive one. A rejected casing carries no cost and no value, is
-// scrapped rather than restocked, and gets a zero RETREADER valuation citing
-// the job, an absent figure would read as UNVALUED, which is a different
-// claim from a casing the retreader inspected and found worthless. The
-// retread count does not move: a rejection is not a retread.
 func TestLogRetreadReturnRejectedCasingIsScrapped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -443,11 +371,6 @@ func TestLogRetreadReturnRejectedCasingIsScrapped(t *testing.T) {
 	require.Equal(t, 1, zeroValuations, "the rejection is recorded as a valuation, not as an absence")
 }
 
-// U70, TYRE-310: a return resolves its policy at its own day, so a casing
-// returned before the fleet's first policy row has no threshold to be priced
-// against. The refusal names that day, because the fleet does have a policy
-// today and a reader checking today's would see no gap. The first row is
-// dated now(), which an empty scope accepts (000054).
 func TestLogRetreadReturnBeforeTheFirstPolicyRowNamesTheDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

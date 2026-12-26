@@ -1,7 +1,3 @@
-// Package reqlog gives every log line a request writes the request's id
-// (NFR-OBS-001). It wraps the slog handler in the way the Go team's logging
-// guidance describes: the id rides in the context, and the handler reads it,
-// so no call site has to pass it.
 package reqlog
 
 import (
@@ -10,9 +6,6 @@ import (
 	"log/slog"
 )
 
-// AlertLevel is the level infra/platform.bicep's apiErrorAlert counts
-// (NFR-OBS-003). scripts/check-api-alert-contract.mjs holds the query to this
-// value.
 const AlertLevel = "ERROR"
 
 type idKey struct{}
@@ -28,13 +21,8 @@ func ID(ctx context.Context) (string, bool) {
 
 type handler struct{ inner slog.Handler }
 
-// NewHandler wraps inner so a record logged with a context that carries a
-// request id gains a request_id attribute. Every other record passes through
-// unchanged.
 func NewHandler(inner slog.Handler) slog.Handler { return handler{inner: inner} }
 
-// NewJSONLogger is the logger serve() installs: slog's JSON handler on w,
-// wrapped by NewHandler.
 func NewJSONLogger(w io.Writer) *slog.Logger {
 	return slog.New(NewHandler(slog.NewJSONHandler(w, nil)))
 }
@@ -45,7 +33,8 @@ func (h handler) Enabled(ctx context.Context, l slog.Level) bool {
 
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	if id, ok := ID(ctx); ok {
-		// A record passed on after a change is cloned first (slog.Record docs).
+		// Copies of a slog.Record share state, so clone before adding
+		// attributes.
 		r = r.Clone()
 		r.AddAttrs(slog.String("request_id", id))
 	}

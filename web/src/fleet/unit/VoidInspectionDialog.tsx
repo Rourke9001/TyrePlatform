@@ -11,18 +11,12 @@ import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { RefusalAlert } from "../RefusalAlert";
 import { useVoidInspection } from "./inspections.data";
 
-// The server's own refusals, each shown as it reads: TY019 (already voided,
-// or no reason), TY012 and not_found (gone, or outside the actor's depots).
 const VOID_WORDING = {
   speakable: ["TY019", "TY012", "not_found"],
   forbidden: "Only a controller, depot manager or org admin can void an inspection.",
   fallback: "The void did not go through. Check your connection and try again.",
 };
 
-// FR-INS-012 and IR-UI-009: a void is confirmed with a reason, and the
-// confirmation names the inspection and every unit it read. The form stops
-// at 200 characters; the server's 200-byte cap stays the authority
-// (inspections.go) and its refusal shows here.
 export function VoidInspectionDialog({
   open,
   onClose,
@@ -35,7 +29,6 @@ export function VoidInspectionDialog({
   onClose: () => void;
   inspection: UnitInspection;
   units: InspectionUnit[];
-  // The caller's tenant-time text for the inspection (rule 6).
   when: string;
   onVoided: () => void;
 }) {
@@ -44,7 +37,6 @@ export function VoidInspectionDialog({
   const focusInvalid = useFocusInvalid();
   const write = useVoidInspection(inspection.inspectionId, onVoided);
 
-  // Escape, Close and the backdrop leave it open while the write is pending.
   const close = () => {
     if (!write.isPending) onClose();
   };

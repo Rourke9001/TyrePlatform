@@ -14,14 +14,10 @@ export interface SelectOption {
 
 export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "size"> {
   options: readonly SelectOption[];
-  // A first option that names the choice and cannot be chosen back.
   placeholder?: string;
   size?: "md" | "glove";
 }
 
-// Native, not Radix: capture carries no Radix (ADR-0015, TYRE-443), and a
-// phone's own picker suits a glove. className and the other props split as
-// TextInput's do.
 export function Select({ options, placeholder, size = "md", className, ...rest }: SelectProps) {
   const invalid = rest["aria-invalid"] !== undefined && String(rest["aria-invalid"]) !== "false";
   return (

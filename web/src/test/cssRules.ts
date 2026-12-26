@@ -1,7 +1,3 @@
-// A stylesheet's rules read from its source, for the tests that hold a
-// property across every sheet. jsdom applies no stylesheet, so they read
-// the text.
-
 export interface CssRule {
   selectors: string[];
   body: string;
@@ -12,7 +8,6 @@ export interface CssDeclaration {
   value: string;
 }
 
-// A selector list splits on top-level commas only: `:not(a, b)` is one.
 function splitSelectors(list: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -30,9 +25,6 @@ function splitSelectors(list: string): string[] {
   return out.map((s) => s.trim().replace(/\s+/g, " ")).filter((s) => s !== "");
 }
 
-// Every block is its own rule, so a rule inside @media or @supports, or
-// nested in another rule, is read with the declarations it holds; a parent
-// keeps only its own (TYRE-343).
 export function cssRules(css: string): CssRule[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const out: CssRule[] = [];

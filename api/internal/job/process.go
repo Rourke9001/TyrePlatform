@@ -9,21 +9,14 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// poolSize keeps the job inside the server's connection budget beside the
-// API's replicas; the arithmetic is ADR-0005's 2026-11-18 amendment.
 const poolSize int32 = 2
 
-// runDeadline is below infra/app.bicep's replicaTimeout of 600 s, so the run
-// ends by its own exit code and its own failure line, never by Azure killing
-// it (spec section 4).
 const runDeadline = 9 * time.Minute
 
 func openStore(ctx context.Context, dsn string) (*store.Store, error) {
 	return store.New(ctx, dsn, store.WithMaxConns(poolSize))
 }
 
-// RunDaily is the process entry for `api job daily`: it reads DATABASE_URL
-// and nothing else, and returns the exit code. The DSN is app_job's.
 func RunDaily(ctx context.Context, getenv func(string) string, out io.Writer) int {
 	logger := slog.New(slog.NewJSONHandler(out, nil))
 	log := logger.With("job", Name)

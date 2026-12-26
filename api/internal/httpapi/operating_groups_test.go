@@ -13,8 +13,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// ViewFleet, as the depot and catalogue reads are: the unit screen, open to
-// ViewFleet, names a unit's group (TYRE-109, spec lead's call 1).
 func TestOperatingGroupsAreCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -40,8 +38,6 @@ func TestOperatingGroupsAreCapabilityGated(t *testing.T) {
 	}
 }
 
-// Active groups of one tenant, by name; a retired group is not offered
-// (DR-014), another tenant's never is (rule 1), and none is [] on the wire.
 func TestOperatingGroupsOfferOneTenantsActiveGroupsByName(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -68,8 +64,6 @@ func TestOperatingGroupsOfferOneTenantsActiveGroupsByName(t *testing.T) {
 	require.Equal(t, "[]", strings.TrimSpace(rec.Body.String()))
 }
 
-// The unit read names whatever group the unit holds, active or not, so a
-// retired group still shows (TYRE-109 D2).
 func TestUnitReadNamesItsOperatingGroup(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -98,7 +92,6 @@ func TestUnitReadNamesItsOperatingGroup(t *testing.T) {
 	require.Nil(t, cleared.OperatingGroupName)
 }
 
-// unitRead reads one unit and answers its body, the 200 asserted here.
 func unitRead(t *testing.T, h http.Handler, vehicleID, tenant, user string) unitBody {
 	t.Helper()
 	rec := get(t, h, "/api/vehicles/"+vehicleID, tenant, user)

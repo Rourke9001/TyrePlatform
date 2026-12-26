@@ -23,8 +23,6 @@ export interface FieldProps extends Omit<HTMLAttributes<HTMLDivElement>, "childr
   hint?: ReactNode;
   error?: ReactNode;
   optional?: boolean;
-  // One control. Field gives it an id unless it has one, and adds the hint
-  // and the error to whatever description it already carries.
   children: ReactElement<ControlProps>;
 }
 

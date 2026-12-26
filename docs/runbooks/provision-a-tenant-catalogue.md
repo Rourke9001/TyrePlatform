@@ -1,11 +1,10 @@
 # Provision a tenant's tyre catalogue
 
-The owner's procedure for staging and the pilot, from the TYRE-369 design
-(`docs/superpowers/specs/2026-10-15-tenant-catalogue-provisioning-design.md`).
-It gives a tenant the platform catalogue of sizes, brands and patterns, then
-loads the tenant's own file of sizes, brands, patterns, per-size casing
-estimates and price list. No route or screen writes these rows yet
-(TYRE-417 adds editing in the app), so every step here is an owner action.
+The owner's procedure for staging and the pilot (TYRE-369). It gives a tenant
+the platform catalogue of sizes, brands and patterns, then loads the tenant's
+own file of sizes, brands, patterns, per-size casing estimates and price list.
+No route or screen writes these rows yet (TYRE-417 adds editing in the app), so
+every step here is an owner action.
 
 It starts once the tenant row exists. Creating the tenant, and the rest of
 what a new tenant needs, is `provision-a-tenant.md`, which runs this
@@ -38,7 +37,7 @@ platform catalogue, so step 2 below inserts 0 for it.
   ```
 
   Expect `app_login | f`. Anything else: quit, and check `database-url` as
-  `environment-release.md` bring-up step 2 does.
+  `environment-release.md`, Each release, step 3 does.
 - Locally, `make db-shell` opens psql as `app_login` for steps 1 and 2, and
   `make provision-catalogue T=<tenant id> F=<file>` runs step 3 from a file
   on your machine, in one transaction, printing the fleet's name and the
@@ -101,7 +100,7 @@ Each copy records the platform entry it came from in
 A refusal that starts `this fleet already has its own` names rows the
 fleet added under a platform entry's name before it was seeded. The seed
 never adopts such a row and never merges two by name: `ROLLBACK;` and take
-the names to the owner, who decides what happens to them (spec D4).
+the names to the owner, who decides what happens to them.
 
 ## 3. Load the tenant's file
 
@@ -157,8 +156,8 @@ One JSON object. Every section is optional:
   `BOTH`. Receipt offers a pattern for a new tyre only when it applies to
   `NEW` or `BOTH`. `brand` is optional. A fleet that retreads lists its
   retreader's patterns as `RETREAD` or `BOTH`: an accepted retread return
-  leaves the casing on one, and is refused while the fleet has none (U225,
-  TYRE-102).
+  leaves the casing on one, and is refused while the fleet has none
+  (TYRE-102).
 - **Casing estimates** need a `size`, an `estimated_value` and an
   `effective_from`.
 - **Price list** rows need a `size`, a `typical_price` and an
@@ -176,7 +175,7 @@ One JSON object. Every section is optional:
   that already has one, or a price for a size, brand and date that already
   has one. A changed figure is a new row with a later `effective_from`, and
   the row it supersedes stays.
-- **Estimates are never dated back over a valuation** (FR-CFG-051, U135).
+- **Estimates are never dated back over a valuation** (FR-CFG-051).
   A size's first estimate may carry a past date while the fleet holds no
   tyre of that size, which is how a new tenant's file is loaded. Once the
   size has an estimate, or the fleet holds a tyre of it, an estimate is

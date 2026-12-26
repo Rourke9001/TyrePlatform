@@ -14,9 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMainHelper is main itself when the tests below start this binary as a
-// child, so they read main's real exit code and output. Run directly, it
-// does nothing.
 func TestMainHelper(t *testing.T) {
 	if os.Getenv("API_MAIN_HELPER") != "1" {
 		return
@@ -31,8 +28,6 @@ func TestMainHelper(t *testing.T) {
 	os.Exit(0)
 }
 
-// runMain starts main in a child with only the given environment, killed
-// after 30 s so a dispatch that starts a server fails instead of hanging.
 func runMain(t *testing.T, env []string, args ...string) *exec.Cmd {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -52,12 +47,10 @@ func freePort(t *testing.T) string {
 	return port
 }
 
-// A typing mistake in a template must never start a server inside a job
-// (spec section 2).
 func TestMainRefusesAnythingButJobDaily(t *testing.T) {
 	for _, args := range [][]string{{"bogus"}, {"job"}, {"job", "weekly"}, {"job", "daily", "extra"}, {"Job", "daily"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			t.Parallel() // each on its own port, so the red run waits one 30 s kill, not five
+			t.Parallel()
 			var stdout, stderr bytes.Buffer
 			cmd := runMain(t, []string{"PORT=" + freePort(t), "DATABASE_URL=" + os.Getenv("TEST_DATABASE_URL")}, args...)
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr

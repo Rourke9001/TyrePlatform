@@ -1,7 +1,3 @@
-/* The tenant's mark in the app bar. The monogram tile is chrome, so it
-   reads the brand; its letters are --on-brand, derived to clear 4.5:1 on
-   any brand (U53, TYRE-27). */
-
 .tr-brandmark {
   display: inline-flex;
   align-items: center;
@@ -33,7 +29,6 @@
   border-radius: var(--radius-sm);
 }
 
-/* A served logo sits on the surface, so its own colours stay true. */
 .tr-brandmark__tile--logo {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);

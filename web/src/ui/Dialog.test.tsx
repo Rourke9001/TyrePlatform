@@ -58,8 +58,6 @@ describe("Dialog", () => {
     expect(dialog).toHaveAccessibleDescription("The tyre leaves the register.");
   });
 
-  // A caller's `{pending && <p>...</p>}` passes false; nothing renders, so
-  // nothing may describe the dialog.
   it("draws no body and no description for children that render nothing", () => {
     const pending = false;
     render(
@@ -79,8 +77,6 @@ describe("Dialog", () => {
     expect(dialog.querySelector(".tr-dialog__body, .tr-dialog__desc")).toBeNull();
   });
 
-  // React keeps "" as a child, so an empty description must be dropped by
-  // hand or it draws an empty paragraph and describes the dialog by it.
   it("draws no description for an empty string", () => {
     expect(Children.toArray("")).toEqual([""]);
     render(
@@ -99,8 +95,6 @@ describe("Dialog", () => {
     expect(dialog.querySelector(".tr-dialog__body, .tr-dialog__desc")).toBeNull();
   });
 
-  // jsdom lays nothing out, so the panel's fit is read from the source: it
-  // never grows past the viewport, and its body scrolls inside it.
   it("keeps the panel inside the viewport and scrolls its body", () => {
     expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*max-height: 100%;/);
     expect(dialogCss).toMatch(/\.tr-dialog__body \{[^}]*overflow-y: auto;/);
@@ -151,8 +145,6 @@ describe("Dialog", () => {
     expect(opener).toHaveFocus();
   });
 
-  // TYRE-275 item 1: a field that takes focus as the dialog mounts keeps it,
-  // and the opener still gets focus back.
   it("leaves focus on a body field that takes it on open, and returns focus to the opener", async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -186,8 +178,6 @@ describe("Dialog", () => {
     expect(opener).toHaveFocus();
   });
 
-  // Safari does not focus a button on click, so focus is on the body when
-  // the dialog opens; the caller names the opener instead.
   it("returns focus to returnTo when nothing held focus on open", async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -218,8 +208,6 @@ describe("Dialog", () => {
     expect(opener).toHaveFocus();
   });
 
-  // One update closes the sheet and opens the dialog, so the sheet's action
-  // that held focus is gone before the dialog's trap reads its opener.
   it("returns focus to the sheet's opener when a sheet hands on to a dialog", async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -254,8 +242,6 @@ describe("Dialog", () => {
     expect(opener).toHaveFocus();
   });
 
-  // A confirmation is answered by one of its actions; a stray press outside
-  // it is not an answer.
   it("stays open when the scrim is pressed", () => {
     const onClose = vi.fn();
     render(
@@ -320,8 +306,6 @@ describe("Dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  // A drag that starts or ends in the panel is targeted at the scrim, their
-  // common ancestor, so the click alone cannot tell it from a scrim click.
   it.each([
     ["press on the scrim, release on the panel", "scrim", "panel"],
     ["press on the panel, release on the scrim", "panel", "scrim"],

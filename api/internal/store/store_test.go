@@ -18,11 +18,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// The suite needs a real Postgres with the migrations applied: a mocked
-// database cannot fail an RLS policy, and the policy is the thing under test.
-// TEST_DATABASE_URL must connect as app_login; TEST_ADMIN_DATABASE_URL is a
-// superuser used only to plant fixtures across tenants, which RLS would
-// (correctly) prevent app_login from doing.
 func testURLs(t *testing.T) (appURL, adminURL string) {
 	t.Helper()
 	appURL = os.Getenv("TEST_DATABASE_URL")
@@ -38,7 +33,6 @@ type tenantFixture struct {
 	fleetNumber string
 }
 
-// plantTenant creates a tenant with one vehicle and removes both on cleanup.
 func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, label string) tenantFixture {
 	t.Helper()
 
@@ -168,9 +162,6 @@ func TestTenantContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 	a := plantTenant(t, ctx, admin, "leak")
 
-	// pool_max_conns=1 forces the follow-up query onto the same physical
-	// connection the transaction used; zero rows proves the tenant binding
-	// died with the transaction rather than lingering on the connection.
 	sep := "?"
 	if strings.Contains(appURL, "?") {
 		sep = "&"
@@ -187,9 +178,6 @@ func TestTenantContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	require.Zero(t, count, "tenant context must not survive the transaction on a pooled connection")
 }
 
-// plantUser adds a user to a planted tenant via the admin connection. The
-// role is bound like any other parameter; the cast is what tells Postgres the
-// text is a user_role.
 func plantUser(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, role auth.Role, active bool) uuid.UUID {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
@@ -222,8 +210,6 @@ func plantDepotFor(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID,
 	return depotID
 }
 
-// singleConnStore pins the pool to one connection so a follow-up transaction
-// runs where the previous one did, which is what a leak test needs.
 func singleConnStore(t *testing.T, ctx context.Context) *store.Store {
 	t.Helper()
 	appURL, _ := testURLs(t)
@@ -237,9 +223,6 @@ func singleConnStore(t *testing.T, ctx context.Context) *store.Store {
 	return s
 }
 
-// linkSubject gives a planted user an Entra subject the way the provisioning
-// runbook does, through the admin connection: the app role cannot write the
-// column (000052).
 func linkSubject(t *testing.T, ctx context.Context, admin *pgx.Conn, userID uuid.UUID) uuid.UUID {
 	t.Helper()
 	subject := uuid.New()
@@ -248,8 +231,6 @@ func linkSubject(t *testing.T, ctx context.Context, admin *pgx.Conn, userID uuid
 	return subject
 }
 
-// ADR-0016: a bearer request names a subject, and the user and role come
-// from the database under RLS.
 func TestInActorTxResolvesASubjectToItsUser(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -269,9 +250,6 @@ func TestInActorTxResolvesASubjectToItsUser(t *testing.T) {
 	require.Equal(t, auth.RoleDriver, got.Role)
 }
 
-// A tenant claim naming the wrong tenant finds no row (ADR-0016 decision 5).
-// The control resolves the same subject in its own tenant, so the refusal is
-// the tenant and not the subject.
 func TestInActorTxRefusesASubjectClaimedForAnotherTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, b := openFixtures(t, ctx)
@@ -309,16 +287,12 @@ func TestInActorTxRefusesAKeyWithBothOrNeitherIdentity(t *testing.T) {
 	}
 }
 
-// app.session_id is bound per transaction (FR-AUD-002, FR-AUD-004): the
-// binding must die with its transaction, not ride the pooled connection.
 func TestInActorTxSessionIDDoesNotLeakIntoTheNextTransaction(t *testing.T) {
 	ctx := context.Background()
 	_, admin, a, _ := openFixtures(t, ctx)
 	userID := plantUser(t, ctx, admin, a.id, auth.RoleDriver, true)
 	subject := linkSubject(t, ctx, admin, userID)
 
-	// One connection, so the second transaction runs where the first bound a
-	// session: the Nil below then proves the binding died with it.
 	s := singleConnStore(t, ctx)
 
 	var bound *string
@@ -334,11 +308,6 @@ func TestInActorTxSessionIDDoesNotLeakIntoTheNextTransaction(t *testing.T) {
 	require.Nil(t, bound)
 }
 
-// app.source_ip is bound only from a valid address, as app.session_id is
-// bound only from a session, and the binding dies with its transaction: one
-// connection serves both requests, so a zero Source reading NULL proves a
-// pooled connection never lends one request's address to the next audit row
-// (FR-AUD-002, rule 1).
 func TestInActorTxBindsTheSourceAddressOnlyWhenValid(t *testing.T) {
 	ctx := context.Background()
 	_, admin, a, _ := openFixtures(t, ctx)
@@ -360,8 +329,6 @@ func TestInActorTxBindsTheSourceAddressOnlyWhenValid(t *testing.T) {
 	}
 }
 
-// The role is read from app.app_user, never supplied by the caller
-// (ADR-0011), so planting a role and reading it back is the whole contract.
 func TestInActorTxResolvesRoleAndDepotsFromTheDatabase(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -384,8 +351,6 @@ func TestInActorTxResolvesRoleAndDepotsFromTheDatabase(t *testing.T) {
 	require.True(t, got.Can(auth.ManageAssets))
 }
 
-// FR-AUT-011: deactivation is the only way a user goes away, and it must bite
-// on the next request rather than at token expiry.
 func TestInActorTxRefusesDeactivatedUser(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -398,8 +363,6 @@ func TestInActorTxRefusesDeactivatedUser(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrNoSuchActor)
 }
 
-// A tenant claimed wrongly, or forged, needs no special case: RLS hides the
-// user row and the resolution simply finds nothing.
 func TestInActorTxRefusesUserFromAnotherTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, b := openFixtures(t, ctx)
@@ -424,9 +387,6 @@ func TestInActorTxRefusesUnknownUser(t *testing.T) {
 	require.True(t, errors.Is(err, store.ErrNoSuchActor))
 }
 
-// The actor binding must die with the transaction for exactly the reason the
-// tenant binding does: a pooled connection must not carry one user's scope
-// into the next request.
 func TestActorContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	ctx := context.Background()
 	_, adminURL := testURLs(t)
@@ -445,11 +405,8 @@ func TestActorContextDoesNotLeakAcrossTransactions(t *testing.T) {
 		return nil
 	}))
 
-	// Tenant bound, actor deliberately not, on the same physical connection.
-	// v_actor_depot keys on app.actor_id, so a binding that outlived its
-	// transaction would still show the previous actor's depot here. Querying
-	// app.user_depot instead could not tell the two bindings apart: its policy
-	// references only the tenant.
+	// Query the view, not app.user_depot: that table's row policy checks only
+	// the tenant, so it could not show a leaked actor.
 	var count int
 	require.NoError(t, s.InTenantTx(ctx, a.id, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM app.v_actor_depot`).Scan(&count)
@@ -457,11 +414,6 @@ func TestActorContextDoesNotLeakAcrossTransactions(t *testing.T) {
 	require.Zero(t, count, "actor context must not survive the transaction on a pooled connection")
 }
 
-// Rule 6 (TYRE-170): five predicates in the schema read current_date or cast
-// a timestamptz to a date, and every one of them follows the session
-// TimeZone. Nothing in the deployment pins that value, so the pool pins it.
-// The DSN below asks for another zone on purpose: against a UTC server a
-// bare "reads UTC" assertion passes with or without the pin.
 func TestPoolPinsSessionTimeZoneToUTC(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -481,8 +433,6 @@ func TestPoolPinsSessionTimeZoneToUTC(t *testing.T) {
 	require.Equal(t, "UTC", tz, "the pool must override any zone the DSN or the server supplies")
 }
 
-// TestMaxConnsDefaultsWhenDSNNamesNone proves store.New's recorded default
-// (TYRE-184 F8, ADR-0005) actually takes effect, not only that New succeeds.
 func TestMaxConnsDefaultsWhenDSNNamesNone(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -496,9 +446,6 @@ func TestMaxConnsDefaultsWhenDSNNamesNone(t *testing.T) {
 	require.EqualValues(t, 7, s.MaxConns())
 }
 
-// TestMaxConnsHonoursDSNOverride is TestTenantContextDoesNotLeakAcrossTransactions's
-// pool_max_conns=1 read from the other side: a DSN's own value must win over
-// the recorded default, not just happen to also be small enough to work.
 func TestMaxConnsHonoursDSNOverride(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -516,8 +463,6 @@ func TestMaxConnsHonoursDSNOverride(t *testing.T) {
 	require.EqualValues(t, 3, s.MaxConns())
 }
 
-// The job's pool size is set in code (ADR-0025), so a DSN typed into a vault
-// cannot raise it.
 func TestWithMaxConnsWinsOverTheDSN(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -534,8 +479,6 @@ func TestWithMaxConnsWinsOverTheDSN(t *testing.T) {
 	require.EqualValues(t, 2, s.MaxConns())
 }
 
-// The daily job's per-tenant lock works only if the statement after it sees
-// what the last holder committed, which READ COMMITTED gives (ADR-0025).
 func TestInTenantTxRunsReadCommittedWhateverTheSessionDefault(t *testing.T) {
 	ctx := context.Background()
 	appURL, adminURL := testURLs(t)
@@ -568,8 +511,6 @@ func setTenantState(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID
 	require.NoError(t, err)
 }
 
-// FR-TEN-009 (TYRE-376): a user of a tenant that is not ACTIVE is refused,
-// PROVISIONING included, and an ACTIVE tenant still resolves.
 func TestInActorTxRefusesATenantThatIsNotActive(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -590,8 +531,6 @@ func TestInActorTxRefusesATenantThatIsNotActive(t *testing.T) {
 	}
 }
 
-// Only a linked user learns the tenant's state: anyone else gets the
-// ordinary refusal (TYRE-376).
 func TestInActorTxHidesTheTenantStateFromAnUnknownUser(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -603,9 +542,6 @@ func TestInActorTxHidesTheTenantStateFromAnUnknownUser(t *testing.T) {
 	require.NotErrorIs(t, err, store.ErrTenantInactive)
 }
 
-// countSessionStarts names the tenant in its WHERE on the admin connection,
-// so the count cannot read empty for want of a binding (docs/lessons.md,
-// 2026-09-19).
 func countSessionStarts(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, session string) int {
 	t.Helper()
 	var n int
@@ -618,9 +554,6 @@ func countSessionStarts(t *testing.T, ctx context.Context, admin *pgx.Conn, tena
 
 func noop(pgx.Tx, auth.Actor) error { return nil }
 
-// FR-AUD-004: a session's first use is recorded once. With the row removed
-// behind the store's back, a second request writes nothing, which shows the
-// store remembered the session instead of calling the function again.
 func TestASessionStartIsWrittenOncePerSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -636,9 +569,6 @@ func TestASessionStartIsWrittenOncePerSession(t *testing.T) {
 	require.Zero(t, countSessionStarts(t, ctx, admin, a.id, key.SessionID))
 }
 
-// A second replica has not seen the session, so it calls the function; the
-// unique index makes that a no-op (000052). The deleted row shows the call
-// happened, since only that third store could have written it back.
 func TestASecondReplicaDoesNotDuplicateASessionStart(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -662,8 +592,6 @@ func TestASecondReplicaDoesNotDuplicateASessionStart(t *testing.T) {
 	require.Equal(t, 1, countSessionStarts(t, ctx, admin, a.id, key.SessionID), "a replica that has not seen the session records it")
 }
 
-// A request that rolls back loses its session start with it, and must not
-// mark the session recorded, or the event would never be written.
 func TestARolledBackRequestNeitherRecordsNorRemembersItsSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -690,10 +618,6 @@ func TestADevKeyRecordsNoSessionStart(t *testing.T) {
 	require.Zero(t, n)
 }
 
-// TYRE-383: a fault in InActorTx's own steps comes back marked, so withActor
-// answers 500 whatever SQLSTATE it carries. A cancelled context fails the
-// BEGIN, and a session id holding a NUL byte fails the binding statement,
-// because Postgres stores no NUL in text.
 func TestInActorTxMarksAFaultInItsOwnSteps(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)
@@ -724,10 +648,6 @@ func TestInActorTxMarksAFaultInItsOwnSteps(t *testing.T) {
 	}
 }
 
-// The two refusals and an error from fn come back unmarked: the refusals keep
-// their 403s, and fn's error is the handler's own work on what the client
-// sent, which keeps today's mapping (TYRE-383). ErrorIs alone would pass
-// through a wrapper, so each case also checks the error is not marked.
 func TestInActorTxLeavesRefusalsAndHandlerErrorsUnmarked(t *testing.T) {
 	ctx := context.Background()
 	s, admin, a, _ := openFixtures(t, ctx)

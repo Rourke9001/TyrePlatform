@@ -15,10 +15,6 @@ import {
   type AxleConfiguration,
 } from "./sandbox";
 
-// TYRE-243: a controller works one exception from raise to close
-// (FR-EXC-009, FR-EXC-011). Sandbox Fleet, never BAC (TYRE-80), on a unit
-// this run creates. Serial, and Chromium desktop only (rigs.spec.ts says
-// why).
 test.describe.configure({ mode: "serial" });
 
 test.skip(
@@ -26,7 +22,6 @@ test.skip(
   "a writing spec runs on one project; this is the fleet screen, judged at desktop size",
 );
 
-// Unique per run: DR-003 refuses a reused fleet number.
 const RUN = Date.now().toString().slice(-6);
 const FLEET = `T243-${RUN}`;
 
@@ -39,7 +34,6 @@ test.beforeEach(async ({ page }) => {
   await actAsUser(page, CONTROLLER);
 });
 
-// The list's row for this run's unit, by its fleet number.
 function unitRow(page: Page) {
   return page
     .getByRole("row")
@@ -47,7 +41,6 @@ function unitRow(page: Page) {
 }
 
 test("a controller works a damage exception from raise to close", async ({ page }) => {
-  // Setup through the API: the capture walk is capture.spec.ts's.
   const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
   const unitId = await createUnit(page, FLEET, "HORSE", configFor(configs, "HORSE_6X4"));
   const { sizeId, patternId } = await sandboxCatalogue(page);
@@ -72,8 +65,6 @@ test("a controller works a damage exception from raise to close", async ({ page 
     odometer: 900,
   });
 
-  // FR-EXC-028 is raised only for a reading that names its tyre and flags
-  // damage (000045), so no threshold is typed here. Red team round 2 M2.
   const submitted = await submitMinimalInspection(page, DRIVER_ACTOR, {
     vehicleId: unitId,
     positionId: running[0].id,
@@ -138,8 +129,6 @@ test("a controller works a damage exception from raise to close", async ({ page 
   await expect(page.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
   await expect(timeline.getByRole("listitem")).toHaveCount(5);
 
-  // An absence is asserted only once the list has loaded: the table names
-  // its loading in a status line from the page's first render.
   await page.goto("/exceptions");
   await expect(page.getByRole("heading", { level: 1, name: "Exceptions" })).toBeVisible();
   await expect(page.getByText("Loading Exceptions")).toHaveCount(0);

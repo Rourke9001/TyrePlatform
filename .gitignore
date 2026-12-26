@@ -1,46 +1,20 @@
-# ---------------------------------------------------------------------------
-# Project documentation is NOT committed.
-#
-# The SRS, POC scope and agreement, project brief, axle reference and capture
-# sheet analysis are the specification. They live in Confluence, which is where
-# the sponsor reads and comments on them, and they change on a different clock
-# from the code. A copy in git would immediately become a stale second
-# authority, the exact failure the project brief exists to prevent.
-#
-# `docs/spec/` may hold a local untracked mirror for offline work and for
-# grepping. It is a cache, never the source. A session reads Confluence through
-# the account's Atlassian connector.
-#
-# What IS committed: ADRs, architecture, runbooks, CONTRIBUTING, which is
-# documentation ABOUT the repository and belongs beside the code it describes.
-# ---------------------------------------------------------------------------
 docs/spec/
 docs/prototypes/
 
-# Machine-generated seeds. Regenerate with `make db-seeds`. The generators are
-# the single source of truth for the axle configuration library, and committing
-# 184KB of near-identical INSERTs helps nobody.
 db/seeds/002_seed_configurations.sql
 db/seeds/003_seed_fixture.sql
 db/seeds/006_seed_volume.sql
 db/seeds/demo_tenant.sql
 
-# A real tenant's provisioning file and its generated SQL carry the client's
-# policy and consent, and never belong in the repository
-# (docs/runbooks/provision-a-tenant.md, TYRE-374).
 *.tenant.json
 *.tenant.sql
 
-# The generators import seed_policy.py, so running one leaves bytecode behind.
 __pycache__/
 
 node_modules/
 dist/
-# tsc -b writes this beside a tsconfig; a dirty tree stops a pipeline run (TYRE-512).
 *.tsbuildinfo
 
-# Playwright run artefacts: traces and reports are per-run diagnostics (CI
-# uploads them on failure), never source.
 web/test-results/
 web/playwright-report/
 
@@ -52,33 +26,19 @@ web/playwright-report/
 *.log
 .DS_Store
 api/bin/
-# `go build ./...` drops the main-package binary here
 /api/api
 /api/api.exe
 coverage/
 .vite/
 
-# Process artefacts, not documentation ABOUT the code (TYRE-128 decision 4,
-# 3 Sep 2026). Implementation plans and session handoff prompts describe how a
-# batch was executed, not how the code works; they go stale the moment the
-# batch lands. Design specs stay tracked under docs/superpowers/specs/ because
-# code comments cite them.
 docs/superpowers/plans/
 docs/HANDOFF_*.md
 
-# A personal register of wins, not documentation about the code, and the
-# repo is public (owner, 9 Dec 2026).
 docs/achievements.md
 
-# Run state for skills and the pipeline lead (TYRE-412): per-session and
-# per-machine, never documentation.
 .superpowers/
+.impeccable/
 
-# The usage test's make cases, whose transcripts sit in the repo while they
-# run, since make splits A at whitespace and a temp path can hold a space
-# (TYRE-498). Ignored so a wake's snapshot of the tree never sees them.
 /.pipeline-usage-*/
 
-# A person's Claude Code settings, the gh token among them
-# (docs/runbooks/github-access.md, TYRE-473).
 .claude/settings.local.json

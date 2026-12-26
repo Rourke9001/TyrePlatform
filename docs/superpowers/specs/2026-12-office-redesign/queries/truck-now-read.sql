@@ -1,10 +1,6 @@
--- How long would the truck page's one read take on a fleet with two years of history? (slice 10, GET /api/vehicles/{id}/now)
--- Today the same page sends 18 requests for a truck with two trailers. Same copy and same rules as today-read.sql.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < truck-now-read.sql
 \pset footer off
 \set ON_ERROR_STOP on
 BEGIN;
--- A first draft of app.v_wheel_now. The reading comes from where today's page finds it (api/internal/httpapi/units.go:307-321).
 CREATE VIEW app.v_trial_wheel_now WITH (security_invoker = true) AS
 SELECT v.tenant_id, v.id AS vehicle_id, p.id AS position_id, p.code, p.sequence, p.is_spare, p.axle_number, p.side, p.slot,
        f.id AS fitment_id, f.tyre_id, t.display_code, s.name AS size, f.fitted_at,

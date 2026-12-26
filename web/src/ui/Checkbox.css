@@ -1,8 +1,5 @@
-/* The whole label is the target: the 44px floor, or 56px as a card
-   (NFR-USE-004). */
-
-/* Positioned, so the hidden input stays inside the label and focusing it
-   never scrolls the page. */
+/* Contains the absolutely positioned input; otherwise focusing it can scroll the
+   page. */
 .tr-check {
   position: relative;
   display: flex;
@@ -27,7 +24,6 @@
   background: var(--interactive-soft);
 }
 
-/* Transparent, not clipped: the native input stays the click target. */
 .tr-check input {
   position: absolute;
   opacity: 0;
@@ -57,15 +53,11 @@
   color: var(--on-interactive);
 }
 
-/* The input is invisible, so its focus ring is drawn on the box. */
 .tr-check input:focus-visible + .tr-check__box {
   outline: 3px solid var(--interactive);
   outline-offset: 2px;
 }
 
-/* A disabled box says so in tokens, not by dimming (IR-UI-005): empty, it
-   goes flat; ticked, as the motive unit a driver cannot untick is, it is
-   drawn in ink, not the interactive colour. */
 .tr-check input:disabled + .tr-check__box {
   border-color: var(--line);
   background: var(--surface-muted);

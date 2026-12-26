@@ -27,8 +27,6 @@ const rows: Row[] = [
 
 const base = { caption: "Tyres at risk", columns, rowKey: (r: Row) => r.id };
 
-// A cell with its own link and button, like a tyre row's "Price it on its
-// receipt" (fleet/tyres/TyreList.tsx).
 function withControls(onHold: (id: string) => void): Column<Row>[] {
   return [
     ...columns,
@@ -87,7 +85,6 @@ describe("DataTable", () => {
       "true",
     );
     expect(screen.getByTestId("at-risk")).toContainElement(table);
-    // The caption names the table and is not drawn: the page titles it.
     expect(table.querySelector("caption")).toHaveClass("tr-vh");
     expect(screen.queryByRole("list")).toBeNull();
     unmount();
@@ -189,15 +186,12 @@ describe("DataTable", () => {
     }
   });
 
-  // A row header in the last column is a th, and the chevron sits in it.
   it("anchors the chevron in the last cell, td or th", () => {
     expect(tableCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
       /\.tr-table tbody tr\[data-clickable="true"\] :is\(td, th\):last-child \{[^}]*position: relative;/,
     );
   });
 
-  // WCAG 2.1.1: a wide table scrolls in its box, which a keyboard reaches
-  // only if the box takes focus. The phone's cards do not scroll.
   it("puts a desktop table in a named region the keyboard can focus", () => {
     const { unmount } = render(<DataTable {...base} rows={rows} />);
     const region = screen.getByRole("region", { name: "Tyres at risk" });
@@ -256,9 +250,6 @@ describe("DataTable", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  // WCAG 4.1.3: a live region mounted with its text already in it is often
-  // not announced, so the line keeps its node when an empty list starts
-  // loading and when a load ends empty.
   it("keeps its status line's node across the switch to and from empty", () => {
     const empty = <p>No tyres at risk</p>;
     const { rerender } = render(<DataTable {...base} rows={[]} loading={false} empty={empty} />);
@@ -300,9 +291,6 @@ describe("DataTable", () => {
       expect(onRowClick).not.toHaveBeenCalled();
     });
 
-    // A control in the first column is the title's, not the card button's:
-    // interactive content inside a button is invalid, and its click would
-    // open the row as well.
     it("leaves a link in the card's title to its own action, outside the card's button", async () => {
       const user = userEvent.setup();
       const onRowClick = vi.fn();
@@ -337,10 +325,6 @@ describe("DataTable", () => {
       expect(onRowClick).toHaveBeenCalledTimes(1);
     });
 
-    // jsdom lays nothing out, so the card's tap target is read from the
-    // source: the button lies over the whole card, chevron included, as a
-    // desk row opens from any cell, and every control in the card sits
-    // above it. The list scrolls inside its wrapper, so the ring is inset.
     it("makes the whole card its target, with the card's controls above it", () => {
       const bare = tableCss.replace(/\/\*[\s\S]*?\*\//g, "");
       expect(bare).toMatch(/\.tr-tcards__card \{[^}]*position: relative;/);

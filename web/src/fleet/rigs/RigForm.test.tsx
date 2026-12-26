@@ -33,8 +33,6 @@ function renderForm() {
   return renderWithActor(<RigForm />, { capabilities: ["ViewFleet", "ManageAssignments"] });
 }
 
-// The two reads RigForm makes on mount, in the order it issues them
-// (rigsKey before vehiclesKey, matching D5's own useQuery order).
 function mockLists(rigs: Rig[], vehicles: FleetUnit[]) {
   vi.mocked(fetch)
     .mockResolvedValueOnce(respond(200, rigs))
@@ -81,36 +79,32 @@ describe("setting a rig", () => {
         vehicle({ id: "u5", fleetNumber: "LINK-5", unitKind: "TRAILER", status: "ACTIVE" }),
         vehicle({ id: "u3", fleetNumber: "DISPOSED-3", unitKind: "TRAILER", status: "DISPOSED" }),
         vehicle({ id: "u4", fleetNumber: "DRIVER-4", unitKind: null, status: "ACTIVE" }),
-        // U9 positive control: PARKED and WORKSHOP only pause a unit's
-        // schedule, so a rig still couples them. RETIRED holds neither.
         vehicle({ id: "u6", fleetNumber: "PARKED-6", unitKind: "TRAILER", status: "PARKED" }),
         vehicle({ id: "u7", fleetNumber: "WORKSHOP-7", unitKind: "HORSE", status: "WORKSHOP" }),
       ],
     );
     renderForm();
 
-    // The select mounts immediately with only "Choose…"; wait for the
-    // vehicles read to resolve and populate it before reading its options.
     await screen.findByRole("option", { name: "HORSE-1" });
     const motive = screen.getByLabelText(/motive unit/i);
     const motiveOptions = within(motive)
       .getAllByRole("option")
       .map((o) => o.textContent);
     expect(motiveOptions).toContain("HORSE-1");
-    expect(motiveOptions).not.toContain("HORSE-9"); // already coupled in an open rig
-    expect(motiveOptions).not.toContain("TRAILER-2"); // a trailer, not a motive kind
-    expect(motiveOptions).not.toContain("DRIVER-4"); // no unit kind recorded
-    expect(motiveOptions).toContain("WORKSHOP-7"); // paused schedule, still couples (U9)
+    expect(motiveOptions).not.toContain("HORSE-9");
+    expect(motiveOptions).not.toContain("TRAILER-2");
+    expect(motiveOptions).not.toContain("DRIVER-4");
+    expect(motiveOptions).toContain("WORKSHOP-7");
 
     const trailer = screen.getByLabelText(/^trailer$/i);
     const trailerOptions = within(trailer)
       .getAllByRole("option")
       .map((o) => o.textContent);
     expect(trailerOptions).toContain("TRAILER-2");
-    expect(trailerOptions).not.toContain("LINK-5"); // already coupled in an open rig
-    expect(trailerOptions).not.toContain("DISPOSED-3"); // retired
-    expect(trailerOptions).not.toContain("HORSE-1"); // not a trailer
-    expect(trailerOptions).toContain("PARKED-6"); // paused schedule, still couples (U9)
+    expect(trailerOptions).not.toContain("LINK-5");
+    expect(trailerOptions).not.toContain("DISPOSED-3");
+    expect(trailerOptions).not.toContain("HORSE-1");
+    expect(trailerOptions).toContain("PARKED-6");
   });
 
   it("adds a towed row, reorders it, and removes it", async () => {
@@ -139,13 +133,10 @@ describe("setting a rig", () => {
     expect(within(rowsBefore[1]).getByText("2")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Move LINK-B up" }));
-    // After the swap LINK-B leads, so its own Up control is aria-disabled,
-    // not `disabled`, so it stays focusable at the boundary (RigForm.tsx).
     expect(screen.getByRole("button", { name: "Move LINK-B up" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
-    // The ordinals read 1..n in the new order, not the old row positions.
     const rowsAfter = within(towedList).getAllByRole("listitem");
     expect(within(rowsAfter[0]).getByText("LINK-B")).toBeInTheDocument();
     expect(within(rowsAfter[0]).getByText("1")).toBeInTheDocument();
@@ -153,9 +144,6 @@ describe("setting a rig", () => {
     expect(within(rowsAfter[1]).getByText("2")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Remove LINK-A" }));
-    // Removing it from the towed list makes it a free trailer again, so it
-    // reappears in the Trailer select's own options. Scope to the towed
-    // list itself rather than the whole document.
     expect(within(screen.getByRole("list")).queryByText("LINK-A")).not.toBeInTheDocument();
   });
 
@@ -237,8 +225,6 @@ describe("setting a rig", () => {
       motiveVehicleId: "u1",
       towed: [{ vehicleId: "u2", descriptor: "front" }],
     });
-    // The form clears once the write succeeds. towed is empty, so the
-    // list unmounts rather than sitting empty in the DOM (RigForm.tsx).
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 

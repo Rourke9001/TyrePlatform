@@ -10,7 +10,6 @@ import {
   writeFailed,
 } from "./storageFaults";
 
-// setup.ts resets the store after every test, to the state a fresh tab starts in.
 describe("the storage faults (TYRE-339)", () => {
   it("holds both faults at once", () => {
     storageRefused();

@@ -16,8 +16,6 @@ import { FilterBar } from "./FilterBar";
 import { useMoneyText } from "./useMoneyText";
 import "./analytics.css";
 
-// FR-DSH-017, U47: every tyre at or below the removal threshold today
-// (atRisk.view.ts says what each figure holds).
 export default function AtRisk() {
   const [search] = useSearchParams();
   const depot = readDashboardParams(search).depot;
@@ -64,8 +62,6 @@ export default function AtRisk() {
         title="Value at risk"
         description={list.data ? atRiskLede(list.data.judgedAt, depot, depotName) : undefined}
       />
-      {/* FR-DSH-013: the list's one refetch, as on /exceptions; it has no
-          filters of its own. */}
       <FilterBar onRefresh={() => void list.refetch()} refreshing={list.isFetching} />
       {running && spare && (
         <div className="tile-grid">
@@ -103,8 +99,6 @@ export default function AtRisk() {
           />
         </Card>
       )}
-      {/* Rule 6: every time above is the tenant's, named once, here, as
-          /exceptions names it. */}
       <p className="clock-note">Times are {actor?.timezone ?? "UTC"}.</p>
     </div>
   );

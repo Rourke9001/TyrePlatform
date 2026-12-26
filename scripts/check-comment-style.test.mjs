@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Each rule gets a text it must refuse and a near miss it must pass.
-// Fixtures live in a temp folder, and refused words are built from parts,
-// so this file passes its own check.
 
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 
 const SCRIPT = join(fileURLToPath(new URL('.', import.meta.url)), 'check-comment-style.mjs');
 const SLASH = '/';
-const C = SLASH + SLASH; // a real line comment marker, kept out of literal form
+const C = SLASH + SLASH;
 
 const CASES = [
   {
@@ -74,9 +71,6 @@ const CASES = [
     expectFail: false,
   },
   {
-    // Every alternative must sit inside the group the trailing \b closes; one
-    // placed outside it loses its own boundary check and can match a prefix
-    // of a longer word.
     name: 'trailing-boundary-not-lost-for-earlier-alternatives',
     file: 'versioning.go',
     content: `${C} the new ${'versioning'} scheme adds a monotonic column\nfunc f() {}\n`,
@@ -103,7 +97,6 @@ const CASES = [
     expectFail: true,
   },
   {
-    // A URL in a param value reads as a line comment; its text must not trip a rule.
     name: 'bicepparam-url-value-is-clean',
     file: 'clean.bicepparam',
     content: `using './app.bicep'\nparam authIssuer = 'https:${C}login.example.test/v2.0'\n`,
@@ -123,7 +116,6 @@ const CASES = [
     expectFail: false,
   },
   {
-    // A git hook has no extension, so it is known by its directory (TYRE-482).
     name: 'git-hook-is-checked',
     file: '.githooks/pre-commit',
     content: `#!/bin/sh\n# ${'Task'} ${'4'} refuses the push\nexit 0\n`,
@@ -195,7 +187,7 @@ const many = (n) => Array(n).fill('word').join(' ');
 
 const TOUCHED = [
   ['a.go', `${C} Readings are write-once (${'FR-INS'}-012)`, 'id-in-comment'],
-  ['b.sql', `-- ${'U2'}80: every deploy migrates first`, 'id-in-comment'],
+  ['b.sql', `-- ${'U'}42: every deploy migrates first`, 'id-in-comment'],
   ['c.ts', `{/* ${'D'}7: refuses out loud */}`, 'id-in-comment'],
   ['d.go', `${C} raises '${'FR-EXC'}-020' when the rig has no spare`, null],
   ['e.go', `${C} dates are ISO-8601, text is UTF-8`, null],
@@ -243,8 +235,6 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-// A comment the branch touched: --since judges only comments on added lines,
-// and --list prints them for the review.
 const fail = (text) => {
   failures++;
   console.error(text);

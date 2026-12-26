@@ -1,7 +1,3 @@
-/* Tread's band chart (ADR-0020). Every colour is a token from
-   src/theme/tokens.ts; a bar's fill is a --data-N ramp step, never a
-   tenant colour (U53). */
-
 .tr-bands {
   display: grid;
   gap: var(--space-3);
@@ -26,8 +22,6 @@
   line-height: var(--type-small-line);
 }
 
-/* The phone form: the label on its own line, the bar and its figures
-   under it, so no label is cut to fit. */
 .tr-bands[data-form="rows"] .tr-bands__row {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-1) var(--space-3);
@@ -53,8 +47,6 @@
   height: 24px;
 }
 
-/* U56: the nearest stop unless the blend can be drawn; src/ui/bandFill.ts
-   holds why. */
 .tr-bands__bar {
   display: block;
   height: 100%;

@@ -9,9 +9,6 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-// vitest runs with import.meta.env.DEV true, so the bar renders; the
-// production case is the build, where the import.meta.env.DEV branch is
-// dead code and eliminated.
 describe("DevBar", () => {
   it("is collapsed by default with every switcher inside", () => {
     render(<DevBar />);

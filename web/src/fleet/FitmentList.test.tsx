@@ -13,9 +13,6 @@ function fitment(overrides: Partial<FleetFitment> & { fitmentId: string }): Flee
     positionCode: "POS1",
     tyreId: "t1",
     displayCode: "TY001",
-    // Wire-shaped (units.go's listOpenFitments handler, whose own
-    // fittedAt.UTC().Format(time.RFC3339) writes this field), not a bare
-    // date: an instant, not a calendar date, is what carries over the wire.
     fittedAt: "2026-08-01T22:30:00Z",
     daysFitted: 10,
     sequence: 1,
@@ -45,8 +42,6 @@ describe("the fitments list", () => {
     expect(link).toHaveAttribute("href", "/fleet/units/u9");
   });
 
-  // daysFitted comes from the API's own tenant-time arithmetic (rule 6) and
-  // is rendered as given, never recomputed here.
   it("renders days fitted from the server", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [fitment({ fitmentId: "f1", daysFitted: 42 })]),
@@ -58,7 +53,6 @@ describe("the fitments list", () => {
     expect(within(row).getByText("42")).toBeInTheDocument();
   });
 
-  // U55 (TYRE-342): a long fitment's day count groups thousands.
   it("groups a four-digit days fitted with a comma", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [fitment({ fitmentId: "f1", daysFitted: 1234 })]),
@@ -70,8 +64,6 @@ describe("the fitments list", () => {
     expect(within(row).getByText("1,234")).toBeInTheDocument();
   });
 
-  // rule 6: an instant renders in the tenant's own zone, not the browser's.
-  // 22:30Z is 00:30 the next day in Africa/Johannesburg (me()'s own zone).
   it("renders fitted on through useTenantDate", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [fitment({ fitmentId: "f1", fittedAt: "2026-08-01T22:30:00Z" })]),
@@ -106,9 +98,6 @@ describe("the fitments list", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  // NFR-USE-012, TYRE-327: fleet numbers in natural order, and a unit's rows
-  // in its configuration's order. A sort by position code, text or natural,
-  // would put 2 before 3 before 10 and fail this.
   it("orders units naturally and each unit's rows by position sequence", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [

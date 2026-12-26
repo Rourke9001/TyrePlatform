@@ -13,18 +13,8 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// The analytics list routes (B7 spec B7.2, routes 5 to 10). Each relays one
-// view or function under ViewFleet with depot scope composed in SQL, and
-// names the clock its rows are judged on (U18). Millimetres, percentages,
-// kilometres and days are float64 or ints, the house types for a
-// measurement (capture.go); money does not appear on these routes.
-
-// treadBandJSON is one band of app.v_tread_distribution. A summed reading (a
-// ScopeDepot actor's set of depots) divides by app.v_tread_summary, the same
-// population the view divides by (FR-ANL-024, 000011). A tenant's lowest
-// band need not start at zero, so a tyre worn under it counts toward the
-// group and toward no band, and summing the band counts would report a
-// share of the banded tyres as a share of the fleet.
+// PctOfGroup divides by every tyre in the group. A tyre worn below the lowest
+// band is in no band, so the bands may not add up to 100.
 type treadBandJSON struct {
 	KeyName          *string  `json:"keyName"`
 	BandOrdinal      int      `json:"bandOrdinal"`
@@ -38,9 +28,6 @@ type treadBandJSON struct {
 var treadLevels = []string{"TENANT", "DEPOT", "VEHICLE"}
 var positionClasses = []string{"RUNNING", "SPARE", "ALL"}
 
-// Named apart from the allow-list order: ALL is the rollup BR-RPT-001 makes
-// the default for composition reporting, and RUNNING and SPARE are the
-// FR-RPT-005 disclosure beside it (000007).
 const defaultPositionClass = "ALL"
 
 func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, level, class string) ([]treadBandJSON, error) {
@@ -68,8 +55,6 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 		 WHERE v.position_class = $2` + depotRowsScope(a, depotByName) + `
 		 ORDER BY v.key_name, v.band_ordinal`
 	default:
-		// VEHICLE rows are keyed by fleet number; the unit must be in the
-		// actor's source relation, as every vehicle-keyed read composes.
 		sql = `
 		SELECT v.key_name, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       v.tyre_count::bigint, v.pct_of_group::float8
@@ -140,10 +125,6 @@ func treadDistribution(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// irregularWearJSON is one app.v_irregular_wear_ranking row at or over the
-// configured spread (FR-EXC-035's own threshold, width_spread_warn_mm).
-// rank is the view's, over the whole tenant, so a depot-scoped list shows
-// where its tyres stand fleet-wide; rankScope says so.
 type irregularWearJSON struct {
 	TyreID           uuid.UUID `json:"tyreId"`
 	DisplayCode      string    `json:"displayCode"`
@@ -180,9 +161,6 @@ func irregularWear(s *store.Store) http.HandlerFunc {
 				return err
 			}
 			body.Scope, body.JudgedAt, body.RankScope = scopeFor(a, depot), "LATEST_READING", "TENANT"
-			// The spread is read on its own so an unconfigured tenant gets
-			// null and an empty list rather than a list judged against
-			// nothing (rule 5).
 			if err := tx.QueryRow(ctx,
 				`SELECT (app.config_for($1, 'width_spread_warn_mm', now()) #>> '{}')::float8`, a.TenantID).Scan(&body.SpreadWarnMm); err != nil {
 				return fmt.Errorf("resolving width_spread_warn_mm: %w", err)
@@ -220,9 +198,6 @@ func irregularWear(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// wearRateJSON is one app.v_tyre_wear_rate row. The status says why a rate
-// is absent (BR-ANL-006 and the min-distance policy), so an absent rate is
-// never read as zero wear.
 type wearRateJSON struct {
 	TyreID              uuid.UUID  `json:"tyreId"`
 	DisplayCode         string     `json:"displayCode"`
@@ -292,10 +267,6 @@ func wearRate(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// forecastWindowJSON is the horizon and start date the forecast was judged
-// on. horizonDays comes from ?horizonDays= or forecast_horizon_days; null
-// with unavailable NO_HORIZON when neither exists (rule 5). from defaults to
-// the tenant's today (U34), echoed so the client never guesses the day.
 type forecastWindowJSON struct {
 	HorizonDays *int    `json:"horizonDays"`
 	From        string  `json:"from"`
@@ -318,8 +289,6 @@ func resolveForecastWindow(ctx context.Context, tx pgx.Tx, a auth.Actor, horizon
 	return w, nil
 }
 
-// removalForecastJSON is one app.v_removal_forecast row. Dates are ranges,
-// never a point (CHG-113, CHG-115), and basis says what produced them.
 type removalForecastJSON struct {
 	TyreID              uuid.UUID  `json:"tyreId"`
 	DisplayCode         string     `json:"displayCode"`
@@ -340,14 +309,6 @@ type removalForecastJSON struct {
 	ForecastStatus      string     `json:"forecastStatus"`
 }
 
-// forecastWithinWhere is the predicate suite section 59e pins the count
-// with, in difference form, and the one app.removal_forecast_within does
-// not carry: FORECAST rows only, since a tyre already at the threshold is
-// the register's, not the forecast's. $1 depot, $2 horizon, $3 from, $4
-// includeSpares. It
-// compares the gap in days with the horizon rather than adding the horizon
-// to a date: the same test wherever the sum is a date, and no 22008 for a
-// horizon up to int4's limit (TYRE-379).
 const forecastWithinWhere = `f.forecast_status = 'FORECAST'
 		   AND f.earliest_removal_date - $3::date <= $2::int
 		   AND ($4::boolean OR NOT f.is_spare)`
@@ -419,11 +380,6 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// inflationBandJSON is one of app.inflation_compliance's five rows, always
-// present and zero-filled (BR-RPT-004: readings are the denominator).
-// pctOfClassified is null, never 0, when the period classified nothing: a
-// share of no readings is undefined, and rendering it as zero would read as
-// "none of them were in band" (NFR-PRO-002).
 type inflationBandJSON struct {
 	BandOrdinal       int      `json:"bandOrdinal"`
 	BandKey           string   `json:"bandKey"`
@@ -438,12 +394,7 @@ type inflationBandJSON struct {
 	UnclassifiedCount int64    `json:"unclassifiedCount"`
 }
 
-// inflationComplianceJSON is FR-DSH-007's period, half-open on submitted_at
-// (from inclusive, to exclusive, both UTC, as the function reads them).
-// unavailable names why there are no bands: NO_WINDOW when the tenant has
-// no inflation_compliance_window_days and the request named no period
-// (rule 5, U28); TENANT_ONLY for a depot-scoped actor, since the function
-// has no depot dimension and B7.2 carries no migration to add one (U32).
+// The period includes From and excludes To.
 type inflationComplianceJSON struct {
 	From        *string             `json:"from"`
 	To          *string             `json:"to"`
@@ -454,18 +405,12 @@ type inflationComplianceJSON struct {
 
 func loadInflationCompliance(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, from, to *string) (inflationComplianceJSON, error) {
 	out := inflationComplianceJSON{Bands: []inflationBandJSON{}}
-	// A depot-narrowed request is refused the same way a depot-scoped actor
-	// is: the function counts the tenant's readings, so answering one under
-	// a body whose scope says DEPOT would state a tenant figure as a depot's
-	// (NFR-PRO-002).
 	if depot != nil || a.Scope() != auth.ScopeTenant {
 		reason := "TENANT_ONLY"
 		out.Unavailable = &reason
 		return out, nil
 	}
 	if from == nil {
-		// The window ends tomorrow on the tenant's calendar, exclusive, so
-		// today's readings are inside it.
 		err := tx.QueryRow(ctx, `
 			SELECT w.days,
 			       (t.today + 1 - w.days)::text,
@@ -545,9 +490,6 @@ func inflationCompliance(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// spareJSON is one app.v_spare_tyre_age row: a spare is judged on age, on
-// the tenant's calendar (FR-RPT-041, Q21); the depth rides along and never
-// ranks, which is why this list is its own route and never a tread panel.
 type spareJSON struct {
 	TyreID            uuid.UUID  `json:"tyreId"`
 	DisplayCode       string     `json:"displayCode"`

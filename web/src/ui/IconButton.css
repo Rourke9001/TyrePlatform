@@ -1,6 +1,3 @@
-/* A square target with one glyph: the 44px floor, or 56px for gloves
-   (NFR-USE-004). Only the on-brand look reads the tenant's brand (U53). */
-
 .tr-iconbtn {
   display: inline-grid;
   place-items: center;
@@ -36,8 +33,6 @@
   color: var(--ink-muted);
 }
 
-/* --ink-muted all but vanishes on the brand, so a disabled glyph keeps
-   --on-brand and fades. */
 .tr-iconbtn--on-brand:disabled {
   color: var(--on-brand);
   opacity: 0.55;

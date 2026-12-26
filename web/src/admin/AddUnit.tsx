@@ -14,9 +14,6 @@ import { Select } from "../ui/Select";
 import { TextInput } from "../ui/TextInput";
 import "./admin.css";
 
-// The kinds a unit can be, in the order a fleet thinks of them. The values are
-// app.unit_kind's and the labels are not: a screen says "horse", the enum says
-// HORSE, and neither should have to become the other.
 const KINDS: { value: UnitKind; label: string }[] = [
   { value: "HORSE", label: "Horse" },
   { value: "TRAILER", label: "Trailer" },
@@ -30,9 +27,6 @@ const CREATE_WORDING = {
   fallback: "The unit could not be added. Try again, or call support if it keeps happening.",
 };
 
-// FR-VEH-001..005, gated on ManageAssets (D8). Authoring an axle configuration
-// is not here and is ORG_ADMIN's alone through ManageTemplates (TYRE-84). This
-// screen picks from the library and never adds to it.
 export function AddUnit() {
   const tenantKey = getDevTenantId() ?? "default";
   const configs = useQuery({
@@ -69,7 +63,6 @@ export function AddUnit() {
 
   return (
     <section aria-labelledby="add-unit-heading" className="adm-page tr-stack">
-      {/* Heading id: see PageHeader's title prop. */}
       <PageHeader title={<span id="add-unit-heading">Add a unit</span>} />
 
       {configs.isPending && <p>Loading…</p>}
@@ -83,9 +76,6 @@ export function AddUnit() {
       {configs.isSuccess && (
         <Card>
           <form className="tr-stack" onSubmit={submit}>
-            {/* FR-VEH-003: alphanumeric, never assumed numeric, so this is a
-                text input with no pattern, and the server checks only that
-                there is one. */}
             <Field label="Fleet number">
               <TextInput
                 id="fleetNumber"

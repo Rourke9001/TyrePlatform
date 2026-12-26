@@ -14,8 +14,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// receiveSet posts one GENERATED receive of quantity tyres and answers the
-// tyres it minted and their receipt.
 func (f receiptFixture) receiveSet(t *testing.T, ctx context.Context, admin *pgx.Conn, quantity int) (receivedTyresBody, uuid.UUID) {
 	t.Helper()
 	rec := post(t, f.h, "/api/tyres", f.tenantID.String(), f.controller.String(),
@@ -30,7 +28,6 @@ func (f receiptFixture) receiveSet(t *testing.T, ctx context.Context, admin *pgx
 	return out, receipt
 }
 
-// register reads GET /api/tyres with query as the fixture's controller.
 func (f receiptFixture) register(t *testing.T, query string) tyresListBody {
 	t.Helper()
 	rec := get(t, f.h, "/api/tyres"+query, f.tenantID.String(), f.controller.String())
@@ -40,8 +37,6 @@ func (f receiptFixture) register(t *testing.T, query string) tyresListBody {
 	return body
 }
 
-// codePending is each listed tyre's flag by id; a tyre the response carries
-// no flag for fails the test.
 func codePending(t *testing.T, body tyresListBody) map[string]bool {
 	t.Helper()
 	out := map[string]bool{}
@@ -52,8 +47,6 @@ func codePending(t *testing.T, body tyresListBody) map[string]bool {
 	return out
 }
 
-// codesToMarkOf is the response's count; a response that carries none
-// fails the test.
 func codesToMarkOf(t *testing.T, body tyresListBody) int {
 	t.Helper()
 	require.NotNil(t, body.CodesToMark, "the register carries no codesToMark")
@@ -71,8 +64,6 @@ func markedIDs(t *testing.T, rec []byte) []string {
 	return ids
 }
 
-// U224: who records a marking is ManageAssets, which a driver and a
-// technician do not hold (DoD 3).
 func TestMarkCodeRoutesRefuseADriverAndATechnician(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -94,8 +85,6 @@ func TestMarkCodeRoutesRefuseADriverAndATechnician(t *testing.T) {
 	require.Equal(t, 1, codesToMarkOf(t, f.register(t, "")), "a refused marking marks nothing")
 }
 
-// U224 names the depot manager beside the controller and the administrator:
-// marking follows the capability, not a role.
 func TestMarkCodeAsADepotManager(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -172,8 +161,6 @@ func TestMarkCodeRefusalIsTY012(t *testing.T) {
 	require.Equal(t, tyres.Tyres[0].DisplayCode+" has no code waiting to be marked on its sidewall", ref.Message)
 }
 
-// Rule 1: another fleet's tyre and receipt read as no such row, the words a
-// missing id gets.
 func TestMarkCodeCrossTenantIsInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -197,8 +184,6 @@ func TestMarkCodeCrossTenantIsInvisible(t *testing.T) {
 	require.Equal(t, 1, codesToMarkOf(t, a.register(t, "")), "the other fleet's attempts marked nothing")
 }
 
-// The register reads app.v_tyre_code_to_mark for the flag, the filter and
-// the count, so none is a second copy of the rule (spec, Anti-goals).
 func TestListTyresFiltersCodesToMark(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -226,7 +211,6 @@ func TestListTyresFiltersCodesToMark(t *testing.T) {
 	require.ElementsMatch(t, []string{unpriced.Tyres[0].ID}, ids(both))
 	require.Equal(t, 2, codesToMarkOf(t, both), "the count is the queue's, whatever the filter")
 
-	// Under FREE the code was read off the sidewall, so nothing waits.
 	freeTenant, _ := plantTenant(t, ctx, admin, "codes-free")
 	cat := plantReceiveCatalogue(t, ctx, admin, freeTenant)
 	controller := plantUser(t, ctx, admin, freeTenant, auth.RoleController)

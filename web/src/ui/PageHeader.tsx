@@ -7,17 +7,11 @@ import { ChevronLeftIcon } from "./icons/ChevronLeft";
 import "./PageHeader.css";
 
 export interface PageHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
-  // The h1's content. PageHeader draws the h1, so a screen whose section is
-  // named by its heading puts the id on a span inside it.
   title: ReactNode;
   eyebrow?: ReactNode;
-  // One sentence: what this page answers.
   description?: ReactNode;
   back?: { label: string; to: string };
   actions?: ReactNode;
-  // For a screen that sends focus to its heading when an action removes the
-  // control that held it (WCAG 2.4.3). The h1 then takes focus from script,
-  // never from Tab.
   headingRef?: RefObject<HTMLHeadingElement | null>;
 }
 
@@ -32,8 +26,6 @@ export function PageHeader({
   ...rest
 }: PageHeaderProps) {
   return (
-    // A div, not a header element: inside a shell a header reads as a
-    // second banner beside the shell's own.
     <div className={cx("tr-pagehead", className)} {...rest}>
       <div className="tr-pagehead__text">
         {back ? (

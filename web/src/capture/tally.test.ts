@@ -49,8 +49,6 @@ const positions = [
   pos("h", "4", [9, null, null]),
 ];
 
-// Spec D7 and Lead's call 15: Today's counts come from the draft, the capture
-// screen's tally, with a unit's absent spares out of its total.
 describe("draftTally", () => {
   it("counts each summary unit's read tyres against its total less its absent spares", () => {
     const draft = draftOf(positions, {
@@ -73,8 +71,6 @@ describe("draftTally", () => {
     expect(draftTally(draftOf(positions))).toEqual({ kind: "count", fleetNumber: "H14", read: 3 });
   });
 
-  // Red team M10: a malformed row reads as none rather than rejecting the
-  // held-draft read every screen leans on.
   it("reads a units or absentSpares that is not a list as none", () => {
     const draft = draftOf(positions, {
       units: {} as unknown as Draft["units"],

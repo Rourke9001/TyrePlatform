@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Editing an applied migration diverges new databases from existing ones
-# silently; Appendix E's pins are cent-exact against the old definition
-# (TYRE-250).
-#
-# The line is origin/develop, not HEAD: a migration on a feature branch
-# stays editable until it merges.
 set -uo pipefail
 file=$(jq -r '.tool_input.file_path // empty' 2>/dev/null) || exit 0
 [[ -z "$file" ]] && exit 0
@@ -17,19 +11,20 @@ root="${root//\\//}"
 rel="${norm#"$root"/}"
 [[ "$rel" == db/migrations/* ]] || exit 0
 
-# No network: the fetched ref is enough, and a stale ref errs towards allowing.
 ref=origin/develop
 git -C "$root" rev-parse --verify --quiet "$ref" >/dev/null 2>&1 || ref=HEAD
-git -C "$root" cat-file -e "$ref:$rel" 2>/dev/null || exit 0
+merged=$(git -C "$root" rev-parse --verify --quiet "$ref:$rel") || exit 0
+grep -qE "^[0-9a-f]+  ${rel##*/}  replaces $merged"$'\r?$' "$root/db/migrations.sum" 2>/dev/null && exit 0
 
 next=$(printf '%06d' "$(( 10#$(ls "$root"/db/migrations/*.up.sql 2>/dev/null | sed -E 's#.*/([0-9]+)_.*#\1#' | sort -n | tail -1) + 1 ))" 2>/dev/null)
 cat >&2 <<EOF
 Blocked: $rel is already on $ref, which means it has been applied. golang-migrate
 will not re-run it, so this edit would only reach databases built from scratch.
 
-Write a new pair instead, up and down. The next free number is ${next:-<check db/migrations>}.
+To change a function or view, edit db/routines/<name>.sql and run
+make db-migration N=short_name. For anything else, also to undo something, write a new
+migration. The next free number is ${next:-<check db/migrations>}. db/CLAUDE.md, A migration.
 
-To reverse something, the new pair's up file undoes it. Never edit the pair that
-added it. db/CLAUDE.md, A migration: never edit one that is on develop.
+If this one failed on staging: docs/runbooks/environment-release.md, When a migrate fails.
 EOF
 exit 2

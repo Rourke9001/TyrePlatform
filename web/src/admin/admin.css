@@ -1,16 +1,7 @@
-/* The admin forms. Layout only; the look is Tread's components'
-   (TYRE-240). */
-
-/* Stacked, never side by side: these screens are reachable from the same
-   phone the capture app runs on, and a two-column form at 360px is a
-   horizontal scroll. */
 .adm-page {
   max-width: 32rem;
 }
 
-/* The reactivate button names the address, which can be wider than that
-   column, so its words wrap. Two classes, so this beats Button.css's
-   nowrap by specificity. */
 .adm-page .adm-reactivate {
   padding-block: var(--space-2);
   white-space: normal;

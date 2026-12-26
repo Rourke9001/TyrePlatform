@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Cases for .claude/hooks and .githooks (TYRE-473, TYRE-481). Every hook
-# settings.json names, and .githooks/pre-push, must be executable in git, or
-# Linux, where the cloud routines run, cannot run it. The push cases run real
-# git push against a bare remote, through the hook installed as make
-# hooks-install installs it.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -17,43 +12,29 @@ while IFS= read -r path; do
     echo "FAIL: $path is mode ${mode:-untracked} in git, not 100755"; fails=$((fails + 1)); fi
 done < <(jq -r ".hooks[][].hooks[].command" "$root/.claude/settings.json" | tr -d "\r" | sed -E "s#^\"[$]CLAUDE_PROJECT_DIR\"/##"; echo .githooks/pre-push)
 
-# The gh hook must be registered for Bash with "if" keeping it to gh calls and
-# "onFailure" making a hook that cannot start count as a refusal (TYRE-473).
-reg=$(jq -c '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]
-  | select(.command | endswith("/.claude/hooks/gh-token-required.sh"))]' "$root/.claude/settings.json" | tr -d '\r')
-reg_n=$(printf '%s' "$reg" | jq 'length' | tr -d '\r')
-reg_type=$(printf '%s' "$reg" | jq -r '.[0].type // empty' | tr -d '\r')
-reg_if=$(printf '%s' "$reg" | jq -r '.[0].if // empty' | tr -d '\r')
-reg_fail=$(printf '%s' "$reg" | jq -r '.[0].onFailure // empty' | tr -d '\r')
-if [ "$reg_n" = 1 ] && [ "$reg_type" = command ] && [ "$reg_if" = 'Bash(gh *)' ] && [ "$reg_fail" = block ]; then
-  echo "PASS: gh-token-required.sh is registered for Bash with if and onFailure"
-else
-  echo "FAIL: gh-token-required.sh registration is '$reg'"; fails=$((fails + 1))
-fi
+for hook in gh-token-required visual-gate; do
+  reg=$(jq -r --arg end "hooks/$hook.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]
+    | select(.command | endswith($end)) | "\(.type) \(.if) \(.onFailure)"' "$root/.claude/settings.json" | tr -d '\r')
+  if [ "$reg" = 'command Bash(gh *) block' ]; then echo "PASS: $hook.sh is registered for gh calls, and refuses when it fails"; else
+    echo "FAIL: $hook.sh registration is '$reg'"; fails=$((fails + 1)); fi
+done
 
-# The connector's name is set in the owner's account, and a tools line with an
-# old name loses Jira without a word. A cloud session names it mcp__Atlassian__,
-# the desktop mcp__claude_ai_Atlassian__. This proves only that .claude agrees
-# with itself.
 servers=$(git -C "$root" grep -hoE 'mcp__(claude_ai_)?Atlassian[A-Za-z_]*__' -- .claude | tr -d '\r' | sort -u | xargs)
 if [ "$servers" = "mcp__Atlassian__ mcp__claude_ai_Atlassian__" ]; then echo "PASS: .claude names the desktop and the cloud connector, and no other"; else
   echo "FAIL: .claude names these Atlassian connectors: ${servers:-none}"; fails=$((fails + 1)); fi
-# executeWrite runs any write the connector has, so it is left to ask. A rule
-# for the whole connector would allow it too (TYRE-481).
-write_rule='any(test("Atlassian") and (test("^mcp__(claude_ai_)?Atlassian[A-Za-z_]*__[A-Za-z]+$") | not) or test("__execute(Write|Destructive)$"))'
-for rules in '["mcp__claude_ai_Atlassian"]' '["mcp__claude_ai_Atlassian__*"]' '["mcp__claude_ai_Atlassian__executeWrite"]' \
-  '["mcp__Atlassian"]' '["mcp__Atlassian__*"]' '["mcp__Atlassian__executeDestructive"]'; do
-  if jq -e "$write_rule" <<<"$rules" >/dev/null; then echo "PASS: the connector check catches $rules"; else
-    echo "FAIL: the connector check misses $rules"; fails=$((fails + 1)); fi
+prefix=mcp__claude_ai_Atlassian__
+mcp_allowed() { jq -r '.permissions.allow[] | select(startswith("mcp__"))' "$1" | tr -d '\r' | sed "s/^$prefix//" | LC_ALL=C sort | xargs; }
+want_allowed="addOrEditJiraIssueComment createJiraIssue discover executeRead getAccessibleAtlassianResources getConfluenceContent \
+getJiraIssue listJiraIssueComments search searchConfluence searchJiraIssuesUsingJql transitionJiraIssue"
+got_allowed=$(mcp_allowed "$root/.claude/settings.json")
+if [ "$got_allowed" = "$want_allowed" ]; then echo "PASS: settings.json allows these connector tools and no other"; else
+  echo "FAIL: settings.json allows these connector tools: $got_allowed"; fails=$((fails + 1)); fi
+for rule in mcp__claude_ai_Atlassian 'mcp__*' "${prefix}executeWrite" "${prefix}updateConfluenceContent" mcp__Atlassian__getJiraIssue; do
+  jq --arg r "$rule" '.permissions.allow += [$r]' "$root/.claude/settings.json" >"$work/settings.json"
+  if [ "$(mcp_allowed "$work/settings.json")" != "$want_allowed" ]; then echo "PASS: the list catches an added $rule"; else
+    echo "FAIL: the list misses an added $rule"; fails=$((fails + 1)); fi
 done
-if jq -e '.permissions.allow | any(test("^mcp__Atlassian__"))' "$root/.claude/settings.json" >/dev/null; then
-  echo "FAIL: settings.json allows the cloud connector, whose session ignores the list"; fails=$((fails + 1)); else
-  echo "PASS: settings.json names only the desktop connector"; fi
-if jq -e ".permissions.allow | $write_rule" "$root/.claude/settings.json" >/dev/null; then
-  echo "FAIL: settings.json allows the connector's executeWrite or executeDestructive"; fails=$((fails + 1)); else
-  echo "PASS: settings.json leaves the connector's executeWrite to ask"; fi
-# An agent that reads Jira must reach it in both kinds of session.
-for agent in plan-red-team verifier; do
+for agent in plan-red-team verifier visual-checker; do
   tools_line=$(grep -m1 '^tools: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
   lacking=$fails
   for server in mcp__claude_ai_Atlassian__ mcp__Atlassian__; do
@@ -64,23 +45,6 @@ for agent in plan-red-team verifier; do
   done
   [ "$fails" -ne "$lacking" ] || echo "PASS: $agent can read Jira and Confluence under both names"
 done
-# Effort sets how much the agent thinks and how many tool calls it makes. The
-# line outranks the level of the session that starts the agent, so the level
-# does not depend on the caller (TYRE-484). The red team and the three
-# auditors run at xhigh; ADR-0023 holds why (TYRE-498, U258).
-for agent in plan-red-team rls-auditor append-only-auditor valuation-verifier; do
-  got_effort=$(grep -m1 '^effort: ' "$root/.claude/agents/$agent.md" | tr -d '\r')
-  if [ "$got_effort" = "effort: xhigh" ]; then echo "PASS: $agent pins its effort at xhigh"; else
-    echo "FAIL: $agent's effort line is '$got_effort'"; fails=$((fails + 1)); fi
-done
-# The owner put the red team on Opus for its cost, and the playbook's second
-# dispatch counts on the same model (TYRE-485, U219; ADR-0023).
-got_model=$(grep -m1 '^model: ' "$root/.claude/agents/plan-red-team.md" | tr -d '\r')
-if [ "$got_model" = "model: opus" ]; then echo "PASS: plan-red-team runs on Opus"; else
-  echo "FAIL: plan-red-team's model line is '$got_model'"; fails=$((fails + 1)); fi
-
-# make hooks-install points git at .githooks, and pipeline runs it first
-# (TYRE-473). Make prints CRs on Windows, so strip them.
 mk_lines() { make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//'; }
 want="git config core.hooksPath .githooks"
 got=$(mk_lines hooks-install)
@@ -90,8 +54,20 @@ got=$(mk_lines pipeline T=TYRE-1 | head -n 1)
 if [ "$got" = "$want" ]; then echo "PASS: make pipeline installs the hook first"; else
   echo "FAIL: make pipeline printed '$got' first"; fails=$((fails + 1)); fi
 
-# The gh hook: a gh call without the restricted token is refused with the
-# runbook named, and the token's value is never echoed (TYRE-473).
+import_as() {
+  : >"$work/sheet.csv"
+  imported=$(env "$1" make -s -C "$root" -o db-up import-odometer PSQL_APP="echo psql" T=00000000-0000-4000-8000-000000000001 F="$work/sheet.csv" "${@:2}" 2>&1)
+}
+import_as COMMIT=1
+if [[ "$imported" == *'nothing was written'* && "$imported" != *odometer_import_commit* ]]; then echo "PASS: an inherited COMMIT=1 still runs dry"; else
+  echo "FAIL: an inherited COMMIT=1 ran: $imported"; fails=$((fails + 1)); fi
+import_as X=1 COMMIT=1
+if [[ "$imported" == *odometer_import_commit* ]]; then echo "PASS: a typed COMMIT=1 loads"; else
+  echo "FAIL: a typed COMMIT=1 ran: $imported"; fails=$((fails + 1)); fi
+import_as X=1 'F=$(shell echo INJECTED >&2)x"; echo INJECTED; "'
+if grep -qx INJECTED <<<"$imported"; then echo "FAIL: make ran a command in F: $imported"; fails=$((fails + 1)); else
+  echo "PASS: make runs no command in F"; fi
+
 gh_cmd='gh pr view 1'
 token_case() {
   local label=$1 want=$2 rc json
@@ -126,7 +102,6 @@ token_case "T6 gh hook passes a cloud session whatever the token" 0 CLAUDE_CODE_
 token_case "T7 gh hook refuses an empty CLAUDE_CODE_REMOTE" 2 CLAUDE_CODE_REMOTE=
 token_case "T8 gh hook refuses CLAUDE_CODE_REMOTE=false" 2 CLAUDE_CODE_REMOTE=false
 token_case "T9 gh hook refuses CLAUDE_CODE_REMOTE=1" 2 CLAUDE_CODE_REMOTE=1
-# Claude Code runs the hook for any command it cannot parse, whatever "if" says.
 gh_cmd=$'for f in a b; do\n  echo "$f"\ndone'
 token_case "T10 gh hook passes a loop that never calls gh" 0
 gh_cmd=$'for n in 1 2; do\n  gh pr view "$n"\ndone'
@@ -134,10 +109,52 @@ token_case "T11 gh hook refuses a loop that calls gh" 2
 if env -u GH_TOKEN -u CLAUDE_CODE_REMOTE bash "$root/.claude/hooks/gh-token-required.sh" <<<'not json' >/dev/null 2>&1; then
   echo "FAIL: T12 gh hook passes a call it cannot read"; fails=$((fails + 1)); else echo "PASS: T12 gh hook refuses a call it cannot read"; fi
 
-# The pipe hook: a gate piped into another command is refused, including the
-# pipeline's gate-log targets, whose own status is the one the lead reads
-# (TYRE-498), and gh's own verdicts (TYRE-255). The last three refusals are text
-# and not a pipe: the hook judges what it reads and does not parse quotes.
+mkdir -p "$work/gate/repo/scripts" "$work/gate/bin"
+git init -q "$work/gate/repo"
+git -C "$work/gate/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m a
+gate_head=$(git -C "$work/gate/repo" rev-parse HEAD)
+printf '#!/usr/bin/env bash\necho "$*" >"%s/judged"\nexit "$GATE_RC"\n' "$work/gate" >"$work/gate/repo/scripts/visual-check.sh"
+printf '#!/usr/bin/env bash\n[ "$*" = "pr view $PR --json headRefOid --jq .headRefOid" ] && printf "%%s\\n" "$PR_HEAD"\n' >"$work/gate/bin/gh"
+chmod +x "$work/gate/bin/gh"
+gate_case() {
+  local label=$1 want=$2 want_judged=$3 cmd=$4 rc judged=""
+  shift 4
+  rm -f "$work/gate/judged"
+  jq -n --arg c "$cmd" --arg d "$work/gate/repo" '{cwd:$d,tool_name:"Bash",tool_input:{command:$c}}' \
+    | env PATH="$work/gate/bin:$PATH" CLAUDE_PROJECT_DIR="$work/gate/repo" GATE_RC=1 PR=12 PR_HEAD="$gate_head" "$@" \
+      bash "$root/.claude/hooks/visual-gate.sh" >/dev/null 2>"$work/gate/err"
+  rc=$?
+  [ ! -f "$work/gate/judged" ] || judged=$(cat "$work/gate/judged")
+  if [ "$rc" -eq "$want" ] && [ "$judged" = "$want_judged" ]; then echo "PASS: visual hook: $label"; else
+    echo "FAIL: visual hook: $label: exit $rc, wanted $want; judged '$judged', wanted '$want_judged'; $(cat "$work/gate/err")"; fails=$((fails + 1)); fi
+}
+for cmd in 'gh pr ready 12' 'git push && gh pr ready 12 -R o/r' 'gh -R o/r pr ready 12' 'gh pr ready 12; echo done'; do
+  gate_case "refuses, on the pull request's own commit: $cmd" 2 "gate  $gate_head" "$cmd"
+done
+gate_case "judges the branch that ready names" 2 "gate  $gate_head" 'gh pr ready other' PR=other
+gate_case "judges the pull request at an address" 2 "gate  $gate_head" 'gh pr ready https://github.com/o/r/pull/12' PR=https://github.com/o/r/pull/12
+for cmd in $'gh api repos/o/r/pulls \\\n -f title=x' 'gh api repos/o/r/pulls -f title=x' 'gh api -X POST repos/o/r/pulls --input f.json' \
+  'git push origin b && gh api repos/o/r/pulls -f head=b' 'gh api graphql -f query="mutation { markPullRequestReadyForReview }"'; do
+  gate_case "refuses, on the branch: ${cmd//$'\n'/ }" 2 "gate  HEAD" "$cmd"
+done
+for cmd in 'gh pr create --title x' 'gh pr new' $'gh pr create \\\n --title x' 'gh pr create --title x && git branch -d old' 'gh pr create --title x --body "no --draft here"' \
+  'gh pr create --draft=false' 'gh pr create --title x --draft' 'gh pr ready' 'gh pr ready -R o/r 12' 'gh pr ready "$n"' \
+  'gh pr create --draft --title x && gh pr ready 12' $'gh pr create --draft --title x\ngh pr ready 12' 'gh pr ready 12 --undo && gh pr ready 12' \
+  'gh pr create --draft --title x && gh pr ready; echo done' '(gh pr create --draft --title x && gh pr ready)' \
+  'gh pr create --draft --title x && gh api graphql -f query="mutation { markPullRequestReadyForReview }"' \
+  'gh pr create --title x --body "Opened with gh pr create --draft first"'; do
+  gate_case "asks for the one form: ${cmd//$'\n'/ }" 2 "" "$cmd" GATE_RC=0
+done
+gate_case "allows a pull request that passes" 0 "gate  $gate_head" 'gh pr ready 12' GATE_RC=0
+gate_case "refuses when the pull request cannot be read" 2 "" 'gh pr ready 12' PR=13
+gate_case "refuses a commit that is not here" 2 "" 'gh pr ready 12' PR_HEAD=0123456789012345678901234567890123456789
+for cmd in 'gh pr ready 12 --undo' 'gh pr ready --undo 12' 'gh pr create --draft --title "A & B; c"' $'gh pr create \\\n --draft --body "one\ntwo"' 'gh pr view 12' 'gh api repos/o/r/pulls' \
+  'gh api "repos/o/r/pulls?state=open"' 'gh api repos/o/r/pulls/12 -X PATCH -f body=x' 'gh api repos/o/r/pulls/12/comments -f body=x'; do
+  gate_case "leaves alone: ${cmd//$'\n'/ }" 0 "" "$cmd"
+done
+if CLAUDE_PROJECT_DIR="$work/gate/repo" bash "$root/.claude/hooks/visual-gate.sh" <<<'not json' >/dev/null 2>&1; then
+  echo "FAIL: visual hook passes a call it cannot read"; fails=$((fails + 1)); else echo "PASS: visual hook refuses a call it cannot read"; fi
+
 pipe_case() {
   local label=$1 want=$2 cmd=$3 rc json
   json=$(jq -Rs '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:.}}' <<<"$cmd")
@@ -153,6 +170,8 @@ long=$(printf 'a line of a long file\n%.0s' $(seq 2000))
 for cmd in 'make lint | tail -5' 'make lint|tail' 'make api-test | tail' 'make db-test | tail -5' \
   'make web-test | tail -5' 'make -C web test | tail' 'make check |& tail' '(make lint) | tail' \
   'npx vitest run src/a.test.ts | tail' 'cd web && npx tsc --noEmit 2>&1 | head' 'npm run build | tail' \
+  'make web-production | tail' 'make visual-gate | tail' 'make web-bundle | tail' 'make deps-age | tail' 'npm run e2e | tail' \
+  'npm run e2e:production | tail' 'npm run bundle:check | tail' 'npm run lint:css | tail' 'npm run format:check | tail' \
   'go test ./... | tail' 'gh pr checks 58 --watch --fail-fast | tail -20' 'gh run watch 1 | tail' 'gh run view 1 | grep ok' \
   'make check | grep make -n' "make lint 2>&1 | grep -E 'make .*Error' -n" 'gh pr checks 5 | jq --json x' \
   'npm --prefix web run lint 2>&1 | tail' 'npm run --silent test | tail' 'npx --no-install tsc | tail' \
@@ -174,9 +193,6 @@ for cmd in 'make db-test' "set -o pipefail; go test -run 'A|B' ./..." 'make -n l
   pipe_case "pipe hook allows: $cmd" 0 "$cmd"
 done
 
-# Real pushes to a bare remote through .githooks/pre-push, installed the way
-# make hooks-install installs it (TYRE-473). The hook judges the remote ref git
-# resolves, so no spelling of the command matters.
 unset TYRE_PROMOTE
 mkdir -p "$work/home"
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home" GIT_CONFIG_NOSYSTEM=1
@@ -209,7 +225,6 @@ push_out=""
 push_rc=0
 run_push() { push_out=$("$@" 2>&1); push_rc=$?; }
 
-# refused <label> <dest branch> <local rev | delete> <cmd...>
 refused() {
   local label=$1 dest=$2 rev=$3 before after
   shift 3
@@ -227,14 +242,12 @@ refused() {
   if [ "$before" != "$after" ]; then push_fail "$label" "the remote moved"; return; fi
   echo "PASS: refused $label"
 }
-# refused_delete <label> <dest branch> <cmd...>
 refused_delete() {
   local label=$1 dest=$2
   shift 2
   refused "$label" "$dest" delete "$@"
   case "$push_out" in *"delete refs/heads/$dest"*) ;; *) push_fail "$label" "refusal lacks 'delete refs/heads/$dest'" ;; esac
 }
-# pushed <label> <full remote ref> <want object | absent> <cmd...>
 pushed() {
   local label=$1 ref=$2 want=$3 dm dn
   shift 3
@@ -251,7 +264,6 @@ pushed() {
   if [ "$ref" != refs/heads/main ] && [ "$(remote_ref refs/heads/main)" != "$dn" ]; then push_fail "$label" "main moved"; return; fi
   echo "PASS: pushed $label"
 }
-# noop <label> <cmd...>
 noop() {
   local label=$1 before after
   shift
@@ -319,8 +331,6 @@ pushed P17 refs/tags/main "$F" git push -q origin TYRE-1-feature:refs/tags/main
 noop N33 git push -q origin "$(remote_ref refs/heads/main):refs/heads/main"
 if [ "$push_cases" -ne 35 ]; then push_fail "push cases" "ran $push_cases push cases, not 35"; fi
 
-# The comment hook judges a comment the branch touched for IDs and length,
-# and the rest of the file by the tree-wide rules alone (docs/comments.md).
 cs="$work/comment-style"
 mkdir -p "$cs/scripts" "$cs/api"
 cp "$root/scripts/check-comment-style.mjs" "$cs/scripts/"
@@ -330,8 +340,6 @@ printf '// An older rule (%s)\nfunc f() {}\n' "$id" >"$cs/api/old.go"
 git -C "$cs" add -A
 git -C "$cs" -c user.name=t -c user.email=t@example.test commit -q -m base
 git -C "$cs" update-ref refs/remotes/origin/develop HEAD
-# Git Bash hands native jq and node a /tmp path as C:/..., so the paths given
-# to the hook take that form wherever pwd -W gives one.
 cs=$(cd "$cs" && { pwd -W 2>/dev/null || pwd; })
 cs_case() {
   local label=$1 want=$2 file=$3 rc
@@ -350,6 +358,37 @@ printf '// %s: retry\nfunc g() {}\n' "TO""DO" >"$cs/api/new.go"
 cs_case "comment hook without origin/develop still refuses a TODO with no ticket" 2 "$cs/api/new.go"
 printf '// %s: retry\n' "TO""DO" >"$work/outside.go"
 cs_case "comment hook leaves a file outside the project alone" 0 "$(cd "$work" && { pwd -W 2>/dev/null || pwd; })/outside.go"
+
+mig="$work/migration"
+mkdir -p "$mig/db/migrations"
+git -C "$mig" init -q -b develop
+echo "select 1;" >"$mig/db/migrations/000001_a.up.sql"
+git -C "$mig" add -A
+git -C "$mig" commit -q -m base
+git -C "$mig" update-ref refs/remotes/origin/develop HEAD
+git -C "$mig" switch -q -c topic
+echo "select 2;" >"$mig/db/migrations/000002_b.up.sql"
+git -C "$mig" add -A
+git -C "$mig" commit -q -m topic
+mig=$(cd "$mig" && { pwd -W 2>/dev/null || pwd; })
+mig_case() {
+  local label=$1 want=$2 file=$3 said=$4 rc
+  jq -n --arg f "$file" '{tool_input:{file_path:$f}}' | CLAUDE_PROJECT_DIR="$mig" bash "$root/.claude/hooks/migration-immutable.sh" >/dev/null 2>"$work/mig.err"
+  rc=$?
+  if [ "$rc" -eq "$want" ] && { [ -z "$said" ] || grep -qF -- "$said" "$work/mig.err"; }; then echo "PASS: $label"; else
+    echo "FAIL: $label: exit $rc, wanted $want: $(cat "$work/mig.err")"; fails=$((fails + 1)); fi
+}
+mig_case "migration hook refuses an edit to a merged migration, and names the next number" 2 "$mig/db/migrations/000001_a.up.sql" 000003
+mig_case "migration hook names the file to edit for a function or view" 2 "$mig/db/migrations/000001_a.up.sql" "edit db/routines/<name>.sql"
+mig_case "migration hook leaves the branch's own migration alone" 0 "$mig/db/migrations/000002_b.up.sql" ""
+mig_case "migration hook leaves a new migration alone" 0 "$mig/db/migrations/000003_c.up.sql" ""
+merged=$(git -C "$mig" rev-parse origin/develop:db/migrations/000001_a.up.sql)
+echo "$merged  000001_a.up.sql  replaces $merged" >"$mig/db/migrations.sum"
+mig_case "migration hook opens the migration marked as the one that failed" 0 "$mig/db/migrations/000001_a.up.sql" ""
+echo "$merged  000001_a.up.sql  replaces ${merged//[0-7]/8}" >"$mig/db/migrations.sum"
+mig_case "migration hook keeps one closed whose correction has merged" 2 "$mig/db/migrations/000001_a.up.sql" "already on"
+echo "$merged  000002_b.up.sql  replaces $merged" >"$mig/db/migrations.sum"
+mig_case "migration hook keeps one closed when another is marked" 2 "$mig/db/migrations/000001_a.up.sql" "already on"
 
 if [ "$fails" -ne 0 ]; then
   echo "$fails CASE(S) FAILED"

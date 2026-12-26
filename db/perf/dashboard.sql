@@ -1,25 +1,8 @@
--- GET /api/dashboard's read path (B7 spec B7.2), run as app_login bound to
--- Sandbox Fleet so RLS is in the plan (spec S3, U26). Not a test: db-explain
--- prints this for TYRE-247; dates anchor to gen_seed_volume.py so the window
--- reads the same rows on any day.
---
--- Three figures here are floors, not measurements: the generator writes
--- inspections directly, so the volume tenant has no tyre_event,
--- inspection_warning, composition_observation or inspection_task rows.
--- The overdue-task and pending-composition-report counts plan on empty
--- relations and say nothing about cost on a tenant that has them
--- (accepted risk, TYRE-258).
---
--- Nothing else may touch the database while this runs (docs/lessons.md, 2026-09-16).
 \set ON_ERROR_STOP on
 \timing on
 SET search_path = app, public;
 SET app.tenant_id = '33333333-3333-3333-3333-333333333333';
 
--- Refuse to measure an unloaded tenant: an empty Sandbox Fleet plans every
--- statement in microseconds and would print as comfortably inside U26's
--- budget (docs/lessons.md, 2026-09-16). The count runs under the same RLS
--- predicate as the plans below.
 DO $$
 DECLARE n bigint;
 BEGIN
@@ -37,11 +20,6 @@ EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM app.v_casing_value_at_risk;
 EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM app.v_estate_valuation;
 \echo '== exceptions'
 EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM app.v_exception;
--- GET /api/exceptions reads the stored records (TYRE-243, ADR-0027): the
--- list's own statement, open records, for a tenant-wide actor with no
--- filter (exceptions.go, loadExceptions). It reads records only once a pass
--- has committed on the volume tenant; on a fresh `make db-volume` it plans
--- an empty table.
 \echo '== exception records (the open list)'
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT e.id, e.rule_code, e.rule_name, e.severity::text, e.urgent, e.state::text, e.open,

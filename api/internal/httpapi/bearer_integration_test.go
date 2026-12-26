@@ -36,8 +36,6 @@ func getWithToken(t *testing.T, h http.Handler, path, token string) *httptest.Re
 	return rec
 }
 
-// The app role cannot write app_user.subject (000052), so the subject is
-// linked through the admin connection the way the provisioning runbook does.
 func linkSubject(t *testing.T, ctx context.Context, admin *pgx.Conn, userID uuid.UUID) uuid.UUID {
 	t.Helper()
 	subject := uuid.New()
@@ -83,8 +81,6 @@ func TestBearerAnUnlinkedOrInactiveUserIsForbidden(t *testing.T) {
 	require.Equal(t, "forbidden", errorCode(t, rec))
 }
 
-// ADR-0016 decision 5, end to end: a tenant claim naming another tenant finds
-// no row under RLS. The control is the same person with the right claim.
 func TestBearerATenantClaimNamingAnotherTenantIsForbidden(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -151,13 +147,6 @@ func TestBearerASessionStartIsRecordedOnce(t *testing.T) {
 	require.Equal(t, 1, n)
 }
 
-// FR-AUD-002, FR-AUD-004: through the API, a bearer request's session start
-// and its audited write both carry the address requireActor resolved, and the
-// write carries the token's session. One trusted hop is the default, so the
-// rightmost forwarded entry is the ingress's observation and the forged
-// leftmost one is ignored. Each read names the tenant on the admin
-// connection, so it cannot come back empty for want of a binding
-// (docs/lessons.md, 2026-09-19).
 func TestBearerAuditRowsCarryTheClientAddressAndTheSession(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

@@ -26,10 +26,6 @@ import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 
-// app.rotate_tyres refuses the whole set or none, reaching TY009/TY012/
-// TY014, no occupancy code since targets are freed in the same statement.
-// TY009 arrives from the rows the write closes (FR-FIT-002), which is why
-// odometers are asked for rather than offered.
 const ROTATE_WORDING = {
   speakable: ["TY009", "TY012", "TY014"],
   forbidden: "You do not have permission to rotate tyres.",
@@ -40,16 +36,10 @@ const TOO_FEW =
   "Pick at least two positions: a rotation moves tyres between positions of this unit or its rig.";
 const INCOMPLETE = "Every picked position needs a target and a tread reading.";
 
-// BR-VEH-003/cellKey pattern: see cellKey in capture/draft.ts. Every occupancy
-// answer here is on the pair, which is also the pair app.rotate_tyres
-// checks (U18).
 function pairKey(unitId: string, positionId: string): string {
   return `${unitId} ${positionId}`;
 }
 
-// FR-FIT-010: one set of moves across one open rig, all or nothing. A
-// tread per tyre (measured where it comes off), an odometer per unit
-// (U20), never the same value twice (NFR-USE-006).
 export function RotateForm({ unit }: { unit: Unit }) {
   const tenantKey = getDevTenantId() ?? "default";
   const labels = useUnitLabels();
@@ -65,18 +55,12 @@ export function RotateForm({ unit }: { unit: Unit }) {
   const [refused, setRefused] = useState("");
   const today = useTenantToday();
 
-  // rigsKey is already paired with fetchRigs() by RigForm/RigList; one key
-  // answered by two fetchers would hand whichever screen mounts second a
-  // list it did not ask for.
   const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.id),
   );
   const siblings = openRig?.members.filter((m) => m.vehicleId !== unit.id) ?? [];
 
-  // useQueries, not a useQuery per member (rules of hooks), under the same
-  // key UnitDetail already reads, so this picker and that screen never
-  // disagree about what is fitted where.
   const siblingReads = useQueries({
     queries: siblings.map((m) => ({
       queryKey: unitKey(m.vehicleId),
@@ -91,8 +75,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
     if (read !== undefined) loadedSiblings.set(m.vehicleId, read);
   });
 
-  // In the rig's own member order (U7), so the picker reads down the vehicle
-  // the way a controller walks it.
   const rigUnits: Unit[] =
     openRig === undefined
       ? [unit]
@@ -104,9 +86,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
 
   const rotate = useFormMutation({
     mutate: (vars: Rotation) => rotateTyres(unit.id, vars),
-    // Every unit of the rig, not only this one: a move lands a fitment on
-    // whichever unit it names, and membership, unlike the picked set, is
-    // still true at the moment onSuccess clears the form.
     invalidate: [
       ...rigUnits.flatMap((u) => [unitKey(u.id), unitFitmentsKey(u.id)]),
       openFitmentsKey(tenantKey),
@@ -129,9 +108,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
     return destinations[positionId] ?? unit.id;
   }
 
-  // TYRE-127: a target is offerable when empty, or emptied by this same
-  // set of moves, since app.rotate_tyres closes every row before opening
-  // any.
   const vacated = new Set(chosen.map((p) => pairKey(unit.id, p.id)));
 
   function targetsFor(unitId: string): UnitPosition[] {
@@ -148,9 +124,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    // D7 makes this form the two-or-more case. One position moving is a
-    // removal and a fit, which the position panel already does and which
-    // records a different pair of events.
     if (chosen.length < 2) {
       setRefused(TOO_FEW);
       return;
@@ -159,11 +132,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
     for (const position of chosen) {
       const target = targets[position.id] ?? "";
       const tread = (treads[position.id] ?? "").trim();
-      // The target is re-read from the picker rather than trusted: what is
-      // offerable depends on the whole picked set, so unchecking one row can
-      // take a position back out of another row's list while that row's state
-      // still names it. Enforcing it here covers every path that can shrink
-      // the set, not only the two events that clear a selection.
       const offerable = targetsFor(destinationOf(position.id)).some((p) => p.id === target);
       if (target === "" || tread === "" || position.fitment === null || !offerable) {
         setRefused(INCOMPLETE);
@@ -202,9 +170,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
     if (occurred.occurredOn !== undefined) body.occurredOn = occurred.occurredOn;
     if (occurred.why !== undefined) body.backdateReason = occurred.why;
     if (perUnit) {
-      // Omitted rather than sent empty when no unit involved has an odometer:
-      // two trailers give no readings at all, which is not the same request as
-      // one naming units with none.
       if (needReadings.length > 0) body.odometers = readings;
     } else if (unit.hasOdometer) {
       body.odometer = readings[unit.id];
@@ -233,9 +198,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
                 checked={picked[p.id] ?? false}
                 onChange={(e) => {
                   setPicked({ ...picked, [p.id]: e.target.checked });
-                  // Dropped with the row, like the destination select drops
-                  // it: a target chosen against one picked set is not a
-                  // target the next one has to offer.
                   if (!e.target.checked) setTargets({ ...targets, [p.id]: "" });
                 }}
               />
@@ -249,9 +211,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
                         value={destinationOf(p.id)}
                         onChange={(e) => {
                           setDestinations({ ...destinations, [p.id]: e.target.value });
-                          // Cleared with the unit: the same position id is legal
-                          // on both links of a superlink, so a carried selection
-                          // names a position this picker does not offer.
                           setTargets({ ...targets, [p.id]: "" });
                         }}
                         options={rigUnits.map((u) => ({ value: u.id, label: u.fleetNumber }))}
@@ -327,9 +286,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
         </Button>
       </form>
 
-      {/* useFormMutation keeps isSuccess for the life of the form, so a guard
-          that stops the next attempt would otherwise leave "The rotation was
-          applied" standing beside the sentence saying nothing was sent. */}
       {rotate.isSuccess && refused === "" && <p role="status">The rotation was applied.</p>}
       {refused !== "" && <p role="alert">{refused}</p>}
       {rotate.error !== null && <p role="alert">{refusalMessage(rotate.error, ROTATE_WORDING)}</p>}

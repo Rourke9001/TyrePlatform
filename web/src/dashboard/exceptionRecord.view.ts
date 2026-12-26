@@ -8,17 +8,12 @@ import {
 } from "../domain/vocabulary";
 import { measureText } from "./exceptions.view";
 
-// One exception record as its page shows it (ADR-0022, TYRE-243 D9). The
-// server decides which moves the state allows and orders the timeline; this
-// only words them.
-
 type Instant = (at: string) => string;
 
 export function recordHeading(r: ExceptionRecord): string {
   return `${r.exception.ruleName} (${r.exception.ruleCode})`;
 }
 
-// Where the subject was when the record was raised (D1).
 export function recordSubject(r: ExceptionRecord): string {
   const e = r.exception;
   const where =
@@ -30,12 +25,8 @@ export function recordSubject(r: ExceptionRecord): string {
   return parts.join(", ");
 }
 
-// The list's column header and cell words, one wording (red team round 2
-// M1); FR-EXC-015's last seen beside when the platform raised it.
 export function recordMeasureLine(r: ExceptionRecord, formatInstant: Instant): string {
   const e = r.exception;
-  // FR-EXC-028 measures nothing; its record says what the driver saw (U287
-  // item 4(f)).
   const what =
     e.ruleCode === "FR-EXC-028"
       ? damageDetailText(e.detail)
@@ -56,9 +47,6 @@ function inspectionPath(r: ExceptionRecord, inspectionId: string): string {
   return `${unitPath(r)}/inspections/${inspectionId}`;
 }
 
-// How a closed record closed, from closed_because (D9). A move between two
-// rules of one family closes as cleared, so the words say the rule no
-// longer fired, not that the tyre is fine (spec D2).
 export function closureText(r: ExceptionRecord, formatInstant: Instant): Worded | null {
   if (r.exception.open) return null;
   const at = (t: string | null) => (t === null ? absenceLabel("undated") : formatInstant(t));
@@ -100,9 +88,6 @@ export interface TimelineRow {
   link?: string;
 }
 
-// In the server's order, never re-sorted: entries of one transaction share
-// their instant, and only the server knows their write order (red team
-// round 2 M11).
 export function timelineRows(r: ExceptionRecord, formatInstant: Instant): TimelineRow[] {
   return r.timeline.map((t, i) => {
     const row = {

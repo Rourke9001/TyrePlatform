@@ -14,7 +14,6 @@ const SETTINGS = {
   clientId: "pwa",
   apiScope: SCOPE,
   origin: ORIGIN,
-  // Supplied so no discovery request is made; the e2e project covers that.
   metadata: {
     issuer: `${IDP}/`,
     authorization_endpoint: `${IDP}/authorize`,
@@ -63,8 +62,6 @@ function storeUser(fields: { id_token?: string; refresh_token?: string }): void 
   });
 }
 
-// Captures where the library would navigate. The promise never settles, as a
-// real redirect never returns to the page that started it.
 function capturing(onNavigate: () => void = () => undefined) {
   const urls: string[] = [];
   const navigator: INavigator = {
@@ -94,7 +91,6 @@ afterEach(() => {
 });
 
 describe("storedSession", () => {
-  // A live token never waits on discovery (TYRE-471 spec, The session).
   it("reads the stored user with no request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
@@ -121,8 +117,6 @@ describe("storedSession", () => {
 });
 
 describe("discardUser", () => {
-  // A late settle must not remove a session that a later renewal or sign-in
-  // stored (TYRE-471 spec, Renewal).
   it("removes the stored user only while it holds the given access token", async () => {
     plantSession({ accessToken: "at-new", subject: "oid-a" });
     const auth = createAuth(SETTINGS);
@@ -135,10 +129,6 @@ describe("discardUser", () => {
 });
 
 describe("the module's storedSession", () => {
-  // Blocked site data makes the localStorage getter itself throw, so the
-  // managers cannot be built. That is no session, and the store answers
-  // signed out (TYRE-471 spec, The session).
-  // This file does not mock oidc.ts, so resetModules gives a fresh singleton.
   it("reads a localStorage getter that throws as no session", async () => {
     bearerSession();
     vi.resetModules();
@@ -191,14 +181,10 @@ describe("completeSignIn", () => {
     expect(signedIn.accessToken).toBe("at-new");
     expect(signedIn.returnTo).toBe("/capture/v1");
     expect(signedIn.expiresAt).toBeGreaterThan(Date.now());
-    // U102: the library's default is sessionStorage, which dies with the browser.
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).not.toBeNull();
     expect(window.sessionStorage.length).toBe(0);
   });
 
-  // ADR-0016: an Entra configuration slip that drops oid must not
-  // produce a session with no subject to stamp or compare, and must not leave
-  // the library's user behind for the next load to renew.
   it("refuses a sign-in whose ID token carries no oid, and removes the stored user", async () => {
     await expect(callbackFor(idToken(null))).rejects.toThrow(/oid/);
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
@@ -206,9 +192,6 @@ describe("completeSignIn", () => {
 });
 
 describe("renew", () => {
-  // A stored value that does not parse is no session. It goes, so the
-  // renewal is a lapse and the driver signs in, rather than every call
-  // failing as offline.
   it("removes a stored value that does not parse, and returns null with no request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
@@ -219,8 +202,6 @@ describe("renew", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  // Another renewal or a sign-in stored a different refresh token while
-  // this one was refused (TYRE-471 spec, The four late settles).
   it("leaves a stored user that holds another refresh token when its own is refused", async () => {
     storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
     vi.stubGlobal(
@@ -240,7 +221,6 @@ describe("renew", () => {
     expect(storedAccessToken()).toBe("at-other");
   });
 
-  // With no refresh token the library would open a hidden iframe on "/".
   it("returns null without any request when no refresh token is stored", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
@@ -250,8 +230,6 @@ describe("renew", () => {
     await expect(createAuth(SETTINGS).renew()).resolves.toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(document.body.querySelectorAll("iframe")).toHaveLength(before);
-    // Spec section 6: the ID token carries a name and an email address, and
-    // a session that cannot renew is over.
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
   });
 
@@ -268,9 +246,6 @@ describe("renew", () => {
     expect(tokens?.subject).toBe("oid-a");
   });
 
-  // oidc-client-ts sets no request timeout of its own, so without one a
-  // stalled discovery or code-exchange request leaves the callback page blank
-  // (ADR-0016). Discovery is the request this test can observe.
   it("bounds its discovery request with an abort signal", async () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve(
@@ -290,9 +265,6 @@ describe("renew", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  // The settings' timeout does not reach the refresh request, so renew()
-  // passes its own. Unbounded, one stalled
-  // refresh holds every caller of the shared renewal.
   it("bounds its refresh request with an abort signal", async () => {
     const id = idToken("oid-a");
     storeUser({ id_token: id, refresh_token: "rt-old" });
@@ -306,7 +278,6 @@ describe("renew", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  // U102: the 24-hour refresh token has lapsed. Nothing outlives the session.
   it("removes the stored user and returns null on invalid_grant", async () => {
     storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
     vi.stubGlobal(
@@ -336,8 +307,6 @@ describe("renew", () => {
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).not.toBeNull();
   });
 
-  // Spec section 4 "Renewal": a refused refresh token ends the session; only
-  // the provider's own transient codes keep it.
   function refusal(error: string, status: number): void {
     vi.stubGlobal(
       "fetch",
@@ -374,7 +343,6 @@ describe("renew", () => {
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).not.toBeNull();
   });
 
-  // ErrorResponse.form is the refresh POST body, refresh_token included.
   it("rethrows a transient refusal without the request form", async () => {
     storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
     refusal("server_error", 500);
@@ -394,7 +362,6 @@ describe("renew", () => {
     start.mockRestore();
   });
 
-  // ADR-0016 again, on the refresh path.
   it("treats a refreshed session with no oid as a lapse and removes the stored user", async () => {
     const withoutOid = idToken(null);
     storeUser({ id_token: withoutOid, refresh_token: "rt-old" });
@@ -409,8 +376,6 @@ describe("renew", () => {
 });
 
 describe("signOut", () => {
-  // The stored user goes before the first request that can fail, even one
-  // whose stored value does not parse (TYRE-471 spec, Signing out).
   it("removes a stored value that does not parse", async () => {
     window.localStorage.setItem(LIBRARY_USER_KEY, "{not json");
     const { navigator, urls } = capturing();
@@ -423,7 +388,6 @@ describe("signOut", () => {
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
   });
 
-  // The e2e identity stub cannot see the id_token_hint, so this unit test does.
   it("clears the entry's keys first, then sends id_token_hint and lets the library remove its user", async () => {
     const id = idToken("oid-a");
     storeUser({ id_token: id, refresh_token: "rt-old" });
@@ -459,9 +423,6 @@ describe("signOut", () => {
     expect(window.localStorage.getItem("tyre.dev.tenant-id")).toBe("kept");
   });
 
-  // A page that a rejected sign-out or a back-forward restore leaves in
-  // place must not answer with the signed-out driver's token (TYRE-471 spec,
-  // Signing out).
   it("leaves this page signed out", async () => {
     bearerSession();
     storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
@@ -488,7 +449,6 @@ describe("discovery", () => {
       }),
     );
 
-  // Discovery answers as `discovery` says; the token endpoint renews.
   function provider(discovery: () => Promise<Response>) {
     const calls = { discovery: 0, token: 0 };
     vi.stubGlobal(
@@ -505,8 +465,6 @@ describe("discovery", () => {
     return calls;
   }
 
-  // U199: a failed discovery is not kept, or only a reload could sign in
-  // or renew again (TYRE-471 spec, Discovery).
   it("fetches discovery once per page, and again after one that failed", async () => {
     storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
     let first = true;

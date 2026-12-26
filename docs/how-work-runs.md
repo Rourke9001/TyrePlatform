@@ -4,9 +4,9 @@
 
 | Size | When | Steps |
 | --- | --- | --- |
-| **Small** | One clear fault or change, already decided. No new route or screen | Fix, test, review |
-| **Medium** | A ticket or an approved design already decides what the user gets | Short plan, build, review |
-| **Large** | Anything else | Spec, plan, red team, build, review |
+| **Small** | One clear fault or change, already decided. No new route or screen | Fix, test, visual check, review |
+| **Medium** | A ticket or an approved design already decides what the user gets | Short plan, build, visual check, review |
+| **Large** | Anything else | Spec, plan, red team, build, visual check, review |
 
 It is always large if it has a migration, or changes tenant isolation, money, records that
 never change, sign-in, the phone's outbox, or a gate that holds a merge, a push or a
@@ -18,38 +18,46 @@ that turns out not to be small drops out, with a comment on its ticket, and the 
 go on. Its fault then stays with that ticket, unless the branch makes it worse or the
 work that is left runs through it.
 
-`make pipeline T=TYRE-123` runs a job from start to a reviewed pull request.
-`/ticket` does the same by hand.
+`make pipeline T=TYRE-123` runs a job to a reviewed pull request. `/ticket` does it by hand.
 
 **First, check that the ticket is still true.** Read it, its comments and the requirements
 it names. Find the screen, file or data it starts from. If another ticket blocks it, stop
 there and say so.
 
 **Spec.** One page in `docs/superpowers/specs/`: why, what a user sees, what is out, the
-constraints, the real choices, and how we will know it works. Where an approved design
-draws the screen, write only what differs. Where none does, give the way in, each field,
-what saving does, and the empty, failed and refused states. Ask the owner every product
-question in one message, with any choice that accepts wrong behaviour or leaves something
-out. The spec covers every line of the ticket's definition of done. Before you ask to
-leave one out, try it, and judge each one by itself: an easy part is not left out because
-it sits beside a hard one. Settle engineering questions yourself, from a source you
-opened. Commit the spec. In these pages an approved spec is one the owner approved. One
-that went on with a summary can be changed when a finding shows it is wrong: say so there.
-After the merge it is history: add nothing but one dated line above a section that code
-cites and that is no longer true.
+constraints, the real choices, and how we will know it works. Where an approved design draws
+the screen, write only what differs. Where none does, give the way in, each field, what
+saving does, and the empty, failed and refused states. Ask the owner every product question
+in one message. The spec covers every line of the ticket's definition of done. Before you
+ask to leave one out, try that one by itself. A spec that rests on the live state of Azure
+lists the exact reads it needs, and never takes a ticket's word for them. Settle engineering
+questions yourself, from a source you opened. Commit the spec. In these pages an approved
+spec is one the owner approved. One that went on with a summary can be changed when a
+finding shows it is wrong: say so there. The build puts each fact that must last in its
+home: a SQL test, an ADR, a `CLAUDE.md` or a runbook. At the hand-over, delete the spec: the
+pull request keeps it. A design that open tickets still build from stays until the last of
+them is done.
 
 **Plan.** For the builder and the red team. Each task builds, passes the tests of what
-it changes, and needs nothing from a later task. It is not committed.
+it changes, and needs nothing from a later task. It is not committed. A check asks the tool that
+owns the format, such as git or a ruleset, before anyone writes a parser. It is proved with one
+planted case for each rule and each form that could get past it, and one valid sample that must pass.
 
 **Red team.** A fresh agent attacks the plan before any code exists. Every bug it finds in
 the plan is fixed in the plan, small ones included. A ticket, a known gap or a softer
 sentence never closes one. If the fix of a Minor would do harm, or the approved spec rules
-it out, pass it to the review with that reason. A Critical or Important one is a stop. After a Critical or Important finding it
-reads the whole plan once more. Two rounds at most.
+it out, pass it to the review with that reason. A Critical or Important one like that is a stop.
+After a Critical or Important finding a fresh agent reads the whole plan once more. Two rounds
+at most.
 
 **Build.** One writer in the checkout at a time. Before the push, the builder reads the
 whole diff once against the spec. Then open a draft pull request. CI on the last commit
 pushed is the gate, and the pull request leaves draft only when that is green.
+
+**Visual check.** When `make visual-needed` says that the change can alter what somebody sees, a
+fresh `visual-checker` uses the running app in a real browser, before the code review. The script
+decides, never the author. What it finds are raw findings of that review. `make visual-gate` refuses
+a hand-over with no report, or with one older than the last screen change.
 
 **Review.** Nothing that wrote the code reviews it. The reviewer reads the ticket, the spec
 and the Decisions in the pull request first. Documents need no review, except a
@@ -64,9 +72,8 @@ A bug is behaviour that is wrong for an input or state the system can reach, or 
 that sends its reader to a wrong action. What the app's own database role can run by hand
 counts as reachable. On a table whose writes are not yet behind a function, a fault that only
 such a command reaches is Minor, and its fix is to move the writes, never another guard.
-That does not cover rules 1 to 3, a grant or row security. A false or needless comment is not a bug: the
-verifier lists it, and it is corrected or deleted before the merge, above all in a
-migration, which can never be edited.
+That does not cover rules 1 to 3, a grant or row security. A false or needless comment is not a
+bug: the verifier lists it, and it is corrected or deleted before the merge.
 
 | Class | Meaning | What happens |
 | --- | --- | --- |
@@ -76,11 +83,14 @@ migration, which can never be edited.
 | **unrelated** | Older, and neither | Its own ticket if Critical or Important. A Minor one goes on the standing Minors ticket. One against rules 1 to 3 is fixed here |
 | **not a bug** | Everything else | Do it now if it is worth doing. Otherwise drop it. No ticket, no list |
 
+Where only a picture shows a fault, the picture stands for the failed test, and the next visual
+check proves the fix.
+
 Four things are always findings: a test or gate that cannot fail, a missing test for
 rules 1 to 3, a gap a user can see, and a way for stored data to go wrong. Grade each by the
-fault it lets through. What an
-approved spec decides in words is settled, unless you can show a result it did not
-foresee.
+fault it lets through. Before you rely on a control, new or old, run it and see it refuse
+something: reading its setting back is no proof. What an approved spec decides in words is
+settled, unless you can show a result it did not foresee.
 
 | Severity | Meaning |
 | --- | --- |
@@ -88,7 +98,9 @@ foresee.
 | **Important** | A user or operator meets wrong behaviour in normal use |
 | **Minor** | Wrong only at an edge that fails safe |
 
-If you cannot choose between Minor and Important, it is Important.
+If you cannot choose between Minor and Important, it is Important. On a screen, words or a control
+that somebody needs and that are cut off, covered or unreadable are Important, and a difference from
+the approved design is a `spec` finding.
 
 Look for the same fault everywhere in the code the branch touches, and fix every place
 in one commit. If older code has it too, list the places on one line under Bugs left open,
@@ -143,18 +155,14 @@ recommend, and what happens if nobody answers.
    twice. Writing to a live environment, or destroying work that is not this run's own.
 5. **The merge.** Always the owner's.
 
-For everything else, take the option you would recommend, go on, and list it under
-Decisions in the pull request. Give the limits you know of on what you chose, with the
-figures, and not only on what you rejected. An answer counts only when the owner gives it. Record it
-as a comment on the ticket the same day, with its items numbered, and cite it as
-`TYRE-123 comment 14726 item 3`. If it changes a requirement, put the full new SRS row in
-that comment. The run that asked then adds that row to the errata table at the top of SRS
-Part 3 itself, checks that nothing else on the page changed, and links the new page version
-on the ticket. The first such edit waits until the owner can watch it (U352).
+For everything else, take the option you would recommend, go on, and list it under Decisions
+in the pull request, with the limits you know of on what you chose. An answer counts only when
+the owner gives it. Record it as a comment on the ticket the same day, with its items numbered,
+and cite it as `TYRE-123 comment 14726 item 3`. If it changes a requirement, put the full new SRS
+row in that comment. The run that asked then adds that row to the errata table at the top of SRS
+Part 3 itself, checks that nothing else on the page changed, and links the new page version.
 
 ## After the merge
 
 A routine runs close-out. Run `/close-out <n>` yourself only when that did not finish, or
-something it waited for is done. Once CI on `develop` is green it checks each ticket against
-its definition of done. A requirement that changed has its SRS row in before the ticket
-closes.
+something it waited for is done.

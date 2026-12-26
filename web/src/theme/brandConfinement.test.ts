@@ -3,33 +3,22 @@ import { describe, expect, it } from "vitest";
 import { cssRules, declarations } from "../test/cssRules";
 import { BRAND_SLOT } from "./tokens";
 
-// U53 (TYRE-276): the tenant's brand colours chrome and filled controls only.
-// jsdom never applies a stylesheet, so this reads the CSS and component
-// source and fails on any brand read outside the list below.
 const sheets = import.meta.glob<string>("/src/**/*.css", {
   query: "?raw",
   import: "default",
   eager: true,
 });
 
-// The source files, to find who reads or writes a brand property.
 const sources = import.meta.glob<string>(
   ["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}", "!/src/test/**"],
   { query: "?raw", import: "default", eager: true },
 );
 
-// Chrome and filled controls, whose text is --on-brand, derived to clear
-// 4.5:1 on the brand (TYRE-27). Keyed by file, selector and property, so an
-// allowed rule that gains a brand outline or an alias still fails (TYRE-343).
 const BRAND_ALLOWED: Record<string, Record<string, string[]>> = {
-  // Capture's "Go to it" anchor, a filled control (CaptureFlow.tsx).
   "/src/capture/capture.css": {
     ".cap-primary": ["background", "color"],
     ".cap-primary:active": ["background"],
   },
-  // Tread's chrome, as its component source writes it: the logo tile, the
-  // primary button, an icon button on the brand band, the keypad's go key,
-  // the active nav marker, and the driver and phone app bars.
   "/src/ui/AppShell.css": {
     '.tr-nav[aria-current="page"]::before': ["background"],
     ".tr-shell__top": ["background", "color"],
@@ -72,19 +61,14 @@ const ALLOWED = new Set(
   ),
 );
 
-// The names come from tokens.ts's brand slot, so a slot token added there is
-// checked here unedited.
 const names = (slot: readonly string[]) => `(?:${slot.map((n) => `--${n}`).join("|")})`;
 const BRAND = names(BRAND_SLOT);
-// Reads with a fallback, var(--brand, x), and with spaces count (TYRE-336).
 const BRAND_READ = new RegExp(String.raw`var\(\s*${BRAND}\s*[,)]`);
 const BRAND_LITERAL = new RegExp(String.raw`["'\`]${BRAND}["'\`]`);
 const BRAND_FILL_READ = new RegExp(
   String.raw`var\(\s*${names(BRAND_SLOT.filter((n) => !n.startsWith("on-")))}\s*[,)]`,
 );
 
-// themeCss writes the platform default and brandVars the tenant's, which
-// ThemeProvider applies to the root; both live in tokens.ts.
 const BRAND_WRITERS = new Set(["/src/theme/tokens.ts"]);
 
 function brandReads(css: Files) {
@@ -97,26 +81,18 @@ function brandReads(css: Files) {
   );
 }
 
-// An alias, `--x: var(--brand)`, is a property the list never names, so it
-// fails here wherever it is declared.
 function outsideChrome(css: Files): string[] {
   return brandReads(css)
     .map((r) => show(r.file, r.selector, r.property))
     .filter((read) => !ALLOWED.has(read));
 }
 
-// Text in a brand colour fails on some ground for some tenant: the platform
-// brand is 2.21:1 on Night shift's surface, a light one fails on white.
-// Text on a brand fill is --on-brand (U53).
 function brandText(css: Files): string[] {
   return brandReads(css)
     .filter((r) => r.property === "color" && BRAND_FILL_READ.test(r.value))
     .map((r) => show(r.file, r.selector, r.property));
 }
 
-// A stylesheet or component that set --brand itself could put the tenant
-// colour, or a stale one, under a subtree ThemeProvider does not govern;
-// one that read it inline would escape the list above.
 function writersAndInlineReads(css: Files, source: Files): string[] {
   const slot = new Set(BRAND_SLOT.map((n) => `--${n}`));
   const inCss = Object.entries(css).flatMap(([file, text]) =>
@@ -135,8 +111,7 @@ function writersAndInlineReads(css: Files, source: Files): string[] {
   return [...inCss, ...inSource];
 }
 
-describe("the tenant brand stays in chrome (U53)", () => {
-  // Without this, a glob or parser that found nothing would pass the rest.
+describe("the tenant brand stays in chrome", () => {
   it("sees the stylesheets and the chrome rules in them", () => {
     expect(Object.keys(sheets).length).toBeGreaterThanOrEqual(6);
     const selectors = brandReads(sheets).map((r) => r.selector);
@@ -159,8 +134,6 @@ describe("the tenant brand stays in chrome (U53)", () => {
   });
 });
 
-// TYRE-343 (f): each hole the checks above close, planted here rather than
-// in a stylesheet, must fail them.
 describe("the brand checks catch each planted read", () => {
   const capture = "/src/capture/capture.css";
   const elsewhere = "/src/fleet/fleet.css";
@@ -201,7 +174,6 @@ describe("the brand checks catch each planted read", () => {
     expect(outsideChrome(css)).not.toEqual([]);
   });
 
-  // (d): every name in tokens.ts's slot is a brand read.
   it.each(BRAND_SLOT)("(d) a read of --%s", (name) => {
     expect(outsideChrome({ [elsewhere]: `.x { fill: var(--${name}); }` })).not.toEqual([]);
   });

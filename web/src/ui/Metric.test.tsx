@@ -19,7 +19,6 @@ describe("Metric", () => {
     );
     const tile = screen.getByRole("article", { name: "Open exceptions" });
     expect(tile).toHaveAttribute("data-requirement", "FR-DSH-003");
-    // The figure stands alone in its element, so a page can find it exactly.
     expect(within(tile).getByText("19")).toBeInTheDocument();
     expect(tile).toHaveTextContent("11 urgent; 9 rules configured");
     expect(tile).toHaveTextContent("as inspected");
@@ -45,7 +44,6 @@ describe("Metric", () => {
     expect(within(tile).queryByRole("heading", { level: 3 })).toBeNull();
     expect(within(tile).getByText("9")).toBeInTheDocument();
     expect(tile).toHaveTextContent("tyres");
-    // The link is the caller's words and nothing else; the tile is no anchor.
     const link = within(tile).getByRole("link", { name: "See the at-risk list" });
     expect(link).toHaveAttribute("href", "/at-risk");
     expect(tile.tagName).toBe("ARTICLE");

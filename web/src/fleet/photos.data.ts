@@ -1,15 +1,11 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
-import { getDevTenantId } from "../api/devTenant";
 import { fetchPhoto } from "../api/photos";
 
-// Keyed by the tenant too, so one tenant's photograph is never served from
-// another's cache entry.
-const photoKey = (id: string) => ["photo", getDevTenantId() ?? "default", id] as const;
+const photoKey = (id: string) => ["photo", id] as const;
 
 export interface PhotoSources {
-  // Object URLs by photograph id, for the photographs loaded so far.
   sources: ReadonlyMap<string, string>;
   loading: number;
   failed: number;
@@ -18,9 +14,6 @@ export interface PhotoSources {
 
 const NONE: ReadonlyMap<string, string> = new Map();
 
-// Module-level, so useQueries keeps its result while no query changes, and
-// the URLs below are made again only when a blob arrives (TanStack's
-// combine).
 function combine(results: UseQueryResult<Blob>[]) {
   return {
     blobs: results.map((r) => r.data),
@@ -29,11 +22,8 @@ function combine(results: UseQueryResult<Blob>[]) {
   };
 }
 
-// The office's read of photographs (TYRE-152, spec D8). A photograph never
-// changes, so a fetched one is never refetched, and a failure waits for
-// Retry. An object URL is a resource the page holds, not React state: it is
-// made when the component subscribes and revoked when it unsubscribes, so a
-// StrictMode remount makes fresh ones rather than reusing revoked ones.
+// StrictMode subscribes, unsubscribes and subscribes again. URLs are made in
+// subscribe so the second run never reuses revoked ones.
 export function usePhotoSources(ids: readonly string[], enabled: boolean): PhotoSources {
   const queryClient = useQueryClient();
   const { blobs, loading, failedAt } = useQueries({
@@ -47,7 +37,6 @@ export function usePhotoSources(ids: readonly string[], enabled: boolean): Photo
     combine,
   });
 
-  // Photograph ids are UUIDs, so a space never appears in one.
   const idKey = ids.join(" ");
   const held = useRef<ReadonlyMap<string, string>>(NONE);
   const subscribe = useCallback(

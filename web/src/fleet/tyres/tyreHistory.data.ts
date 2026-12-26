@@ -5,8 +5,6 @@ import { getDevTenantId } from "../../api/devTenant";
 import { fetchTyreHistory } from "../../api/tyres";
 import { tyreHistoryKey } from "../unit/queryKeys";
 
-// A 404 and a 400 answer the same next time: no such tyre, or an id that is
-// not one (apiError.ts would retry the 400).
 export function useTyreHistory(tyreId: string) {
   return useQuery({
     queryKey: tyreHistoryKey(getDevTenantId() ?? "default", tyreId),

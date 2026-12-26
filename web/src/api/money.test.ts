@@ -21,9 +21,6 @@ describe("formatMoney", () => {
     expect(formatMoney(rand("1234.567"), "ZAR")).toBe("R1,234.567");
     expect(formatMoney(rand("205.7100"), "ZAR")).toBe("R205.7100");
   });
-  // FR-CFG-022: the symbol follows the tenant's currency code through a
-  // platform map; a code the map does not hold prints as itself, and no
-  // code at all prints the bare figure rather than a wrong symbol.
   it("takes its symbol from the currency code, falling back to the code", () => {
     expect(formatMoney(rand("1234.00"), "USD")).toBe("USD 1,234.00");
     expect(formatMoney(rand("-1234.00"), "USD")).toBe("-USD 1,234.00");
@@ -31,8 +28,6 @@ describe("formatMoney", () => {
   });
 });
 
-// U36: null with moneyVisible false is a projection, null with it true is
-// "every member unvalued"; neither is ever 0 (NFR-PRO-002/003).
 describe("moneyText", () => {
   it("formats a figure, names a hidden one and names an unvalued one", () => {
     expect(moneyText("16537.50" as Money, true, "ZAR")).toBe("R16,537.50");
@@ -42,8 +37,6 @@ describe("moneyText", () => {
   });
 });
 
-// U36, U44: a set with no tyre also sends null, and that null is the empty
-// set, not "every member unvalued"; Hidden still wins over it.
 describe("moneyOrEmpty", () => {
   it("names an empty set, keeps Hidden ahead of it and Not valued for a set of unvalued tyres", () => {
     expect(moneyOrEmpty(null, true, 0, "None at risk", "ZAR")).toBe("None at risk");

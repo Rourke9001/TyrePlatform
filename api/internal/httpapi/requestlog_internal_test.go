@@ -36,7 +36,6 @@ func TestRequestLevelSplitsTheFiveHundreds(t *testing.T) {
 	}
 }
 
-// net/http sends 200 when a handler writes nothing.
 func TestAHandlerThatWritesNothingIsLoggedAs200(t *testing.T) {
 	buf := captureLog(t)
 	h := logRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -48,9 +47,6 @@ func TestAHandlerThatWritesNothingIsLoggedAs200(t *testing.T) {
 	req.Equal(t, float64(200), lines[0]["status"])
 }
 
-// The method is the caller's text, bounded only by the header limit, so one
-// net/http does not name is logged as OTHER: a caller does not choose what
-// lands in the log, or how long its line is (NFR-PRV-007).
 func TestAMethodNetHTTPDoesNotNameIsLoggedAsOther(t *testing.T) {
 	h := logRequests(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	for _, tc := range []struct{ sent, logged string }{
@@ -73,8 +69,6 @@ func TestAMethodNetHTTPDoesNotNameIsLoggedAsOther(t *testing.T) {
 	}
 }
 
-// uploadPhoto ignores http.ErrNotSupported by design (photos.go), so a wrapper
-// that hid the real writer would drop its read deadline in silence.
 func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rc := http.NewResponseController(w)
@@ -93,7 +87,6 @@ func TestTheWrappedWriterKeepsTheResponseController(t *testing.T) {
 	req.Equal(t, "<nil> <nil>", string(body))
 }
 
-// Check 4: a panic after the handler committed its status cannot change it.
 func TestAPanicAfterTheStatusIsWrittenWritesNothingMore(t *testing.T) {
 	buf := captureLog(t)
 	h := logRequests(recoverPanics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -122,7 +115,6 @@ func TestAPanicAfterTheStatusIsWrittenWritesNothingMore(t *testing.T) {
 	req.Equal(t, float64(http.StatusAccepted), requests[0]["status"])
 }
 
-// With no wrapped writer ahead of it, recoverPanics wraps the writer itself.
 func TestRecoverPanicsAloneAnswersTheEnvelope(t *testing.T) {
 	captureLog(t)
 	h := recoverPanics(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("alone") }))

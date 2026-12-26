@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { compressPhoto } from "./photoCompress";
 
-// jsdom has no image decoder or canvas, so each is stood in for here; the
-// browser test (e2e/photoCompress.spec.ts) runs the real ones.
 function decodes(): void {
   vi.stubGlobal(
     "createImageBitmap",
@@ -25,8 +23,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// TYRE-448: an encode that throws is a photograph not kept, never a store
-// fault, so it answers as a null blob does.
 describe("compressPhoto", () => {
   it("answers encode_failed when drawing the picture throws", async () => {
     decodes();

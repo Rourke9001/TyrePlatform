@@ -8,11 +8,6 @@ import { useUnitLabels } from "../../units/units";
 import { distanceCell, treadCell } from "./unit.view";
 import { orientationLabel } from "./vocabulary";
 
-// FR-FIT's history read, in the server's own order: most recent first is
-// units.go's ORDER BY, and a second sort here would be a second opinion
-// about which fitment is the latest.
-// A reason reads in the tenant's words, the code where it has none
-// (FR-FIT-008).
 export function FitmentHistory({
   rows,
   reasonLabels,

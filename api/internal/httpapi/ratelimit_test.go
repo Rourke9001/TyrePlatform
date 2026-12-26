@@ -9,15 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	// Aliased: this file shares package httpapi (deliberately, for
-	// newRateLimiter access) with httpapi.go's own capability-check function
-	// named require, so the unaliased import would shadow it.
 	req "github.com/stretchr/testify/require"
 )
 
-// TestRateLimiterAllowsUpToTheLimitThenRefuses pins the whole sequence, not
-// only the last call: asserting merely that the fourth of four calls is
-// refused would also pass if the first had been wrongly refused.
 func TestRateLimiterAllowsUpToTheLimitThenRefuses(t *testing.T) {
 	l := newRateLimiter(2)
 	now := time.Now()
@@ -31,9 +25,6 @@ func TestRateLimiterAllowsUpToTheLimitThenRefuses(t *testing.T) {
 	req.Equal(t, []bool{true, true, false, false}, got)
 }
 
-// TestRateLimiterWindowTurnsOver drives the clock forward through the `now`
-// parameter rather than a real sleep or a fake timer, since allow() already
-// takes it as an argument.
 func TestRateLimiterWindowTurnsOver(t *testing.T) {
 	l := newRateLimiter(1)
 	now := time.Now()
@@ -44,11 +35,6 @@ func TestRateLimiterWindowTurnsOver(t *testing.T) {
 		"a new minute must not still be refusing on the previous one's overflow")
 }
 
-// TestSubmitRateLimitTracksTwoIndependentAxes pins NFR-SEC-007's "per account
-// and per source address": one account rotating source addresses must not
-// multiply its own limit, and one address rotating accounts must not
-// multiply the address limit either, each axis is a separate counter,
-// never a combined key.
 func TestSubmitRateLimitTracksTwoIndependentAxes(t *testing.T) {
 	t.Run("one account from two addresses shares the account counter", func(t *testing.T) {
 		account := newRateLimiter(2)
@@ -69,16 +55,9 @@ func TestSubmitRateLimitTracksTwoIndependentAxes(t *testing.T) {
 	})
 }
 
-// TestClientAddressUsesRightmostForwardedForHop pins clientAddress's address
-// derivation case by case; clientAddress's own doc comment carries why the
-// Nth-from-right entry is the only one the caller cannot forge.
 func TestClientAddressUsesRightmostForwardedForHop(t *testing.T) {
 	tests := []struct {
-		name string
-		// Each entry is added as its own X-Forwarded-For header LINE (via
-		// Header.Add, in order), not comma-joined here, clientAddress says
-		// why both header forms must read the same. A nil/empty slice means
-		// the header is not sent at all.
+		name        string
 		xff         []string
 		trustedHops int
 		remote      string
@@ -99,9 +78,7 @@ func TestClientAddressUsesRightmostForwardedForHop(t *testing.T) {
 			want:        "203.0.113.9",
 		},
 		{
-			name: "a forged entry on its own EARLIER header line is ignored in favour of the real LAST line",
-			// The separate-line form: the caller's forged line arrives first,
-			// the trusted ingress line last (clientAddress).
+			name:        "a forged entry on its own EARLIER header line is ignored in favour of the real LAST line",
 			xff:         []string{"9.9.9.9", "203.0.113.9:51712"},
 			trustedHops: 1,
 			remote:      "10.0.0.4:443",
@@ -122,19 +99,14 @@ func TestClientAddressUsesRightmostForwardedForHop(t *testing.T) {
 			want:        "192.0.2.7",
 		},
 		{
-			name: "two trusted hops (an L7 hop in front of the ingress) picks second-from-right",
-			// What the counter should key on is one entry further in than the
-			// outer hop's own rightmost entry (clientAddress).
+			name:        "two trusted hops (an L7 hop in front of the ingress) picks second-from-right",
 			xff:         []string{"9.9.9.9, 203.0.113.9:51712, 10.10.10.5:443"},
 			trustedHops: 2,
 			remote:      "10.0.0.4:443",
 			want:        "203.0.113.9",
 		},
 		{
-			name: "fewer entries than the configured trusted-hop count falls back to RemoteAddr",
-			// The topology says two trusted hops appended entries; one hop's
-			// worth is present. clientAddress says why a mismatch must not be
-			// resolved by indexing into caller-supplied territory.
+			name:        "fewer entries than the configured trusted-hop count falls back to RemoteAddr",
 			xff:         []string{"203.0.113.9:51712"},
 			trustedHops: 2,
 			remote:      "192.0.2.7:1234",
@@ -153,12 +125,6 @@ func TestClientAddressUsesRightmostForwardedForHop(t *testing.T) {
 	}
 }
 
-// TestSubmitRateLimitKeysAddressOnRightmostForwardedForHop drives the same
-// scenario through requireActor and submitRateLimit's actual address
-// counter, as New wires them, not just clientAddress in isolation: a forged
-// leftmost entry must not buy a fresh address bucket, and a genuinely
-// different rightmost hop must land in a different one. The account limiter
-// is set high enough that only the address axis can trip in this test.
 func TestSubmitRateLimitKeysAddressOnRightmostForwardedForHop(t *testing.T) {
 	limiter := submitRateLimit(newRateLimiter(100), newRateLimiter(2))
 	h := requireActor(HeaderActorResolver{}, 1)(limiter(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -167,7 +133,7 @@ func TestSubmitRateLimitKeysAddressOnRightmostForwardedForHop(t *testing.T) {
 
 	send := func(forwardedFor string) int {
 		hreq := httptest.NewRequest(http.MethodPost, "/api/inspections", nil)
-		hreq.RemoteAddr = "10.0.0.4:443" // the ingress hop: identical on every call
+		hreq.RemoteAddr = "10.0.0.4:443"
 		if forwardedFor != "" {
 			hreq.Header.Set("X-Forwarded-For", forwardedFor)
 		}
@@ -187,8 +153,6 @@ func TestSubmitRateLimitKeysAddressOnRightmostForwardedForHop(t *testing.T) {
 		"a genuinely different rightmost hop is a fresh address bucket")
 }
 
-// The address counter keys on the client requireActor bound, so the limiter
-// and the refusal log (FR-AUD-004) name one address, derived once.
 func TestSubmitRateLimitKeysAddressOnTheBoundClient(t *testing.T) {
 	limiter := submitRateLimit(newRateLimiter(100), newRateLimiter(1))
 	h := limiter(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -213,10 +177,6 @@ func TestSubmitRateLimitKeysAddressOnTheBoundClient(t *testing.T) {
 		"the same bound client is the same bucket, over a different socket")
 }
 
-// TestSubmitRateLimitMiddlewareRefusesOverLimit exercises submitRateLimit
-// itself (not just the underlying counters), asserting the full sequence of
-// four requests rather than only the last: asserting only the last would
-// also pass if the first had been wrongly refused.
 func TestSubmitRateLimitMiddlewareRefusesOverLimit(t *testing.T) {
 	limiter := submitRateLimit(newRateLimiter(2), newRateLimiter(100))
 	h := limiter(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -241,9 +201,6 @@ func TestSubmitRateLimitMiddlewareRefusesOverLimit(t *testing.T) {
 		"Retry-After must derive from the window constant, not repeat a literal")
 }
 
-// TestSubmitRateLimitRefusesWithoutIdentity: arriving at the limiter with no
-// identity bound is TY010's invariant breach, not a client mistake, so the
-// honest answer is 500 rather than 401 or 429.
 func TestSubmitRateLimitRefusesWithoutIdentity(t *testing.T) {
 	limiter := submitRateLimit(newRateLimiter(10), newRateLimiter(10))
 	h := limiter(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -257,14 +214,6 @@ func TestSubmitRateLimitRefusesWithoutIdentity(t *testing.T) {
 	req.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
-// TestRequireActorRunsBeforeInlineRateLimitMiddleware is empirical proof that
-// the identity submitRateLimit depends on is genuinely present: it builds
-// the same shape New() wires: requireActor registered with r.Use on the
-// /api group, the rate limiter attached with an inline r.With() on one
-// route. It shows the identity requireActor resolves is visible inside
-// the inline middleware. Were chi's ordering the other way round,
-// submitRateLimit would find no identity and refuse with 500 before the
-// no-op handler below ever ran.
 func TestRequireActorRunsBeforeInlineRateLimitMiddleware(t *testing.T) {
 	router := chi.NewRouter()
 	limiter := submitRateLimit(newRateLimiter(10), newRateLimiter(10))
@@ -284,22 +233,16 @@ func TestRequireActorRunsBeforeInlineRateLimitMiddleware(t *testing.T) {
 	req.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
-// Each case is a set of accounts at a one-per-minute account limit, so a
-// second request landing in an earlier account's bucket would be refused.
 func TestSubmitRateLimitGivesEachBearerAccountItsOwnBucket(t *testing.T) {
 	tenant, subject := uuid.New(), uuid.New()
 	tests := []struct {
 		name string
 		ids  []Identity
 	}{
-		// Bearer identities carry no user id, so keying on UserID alone would
-		// put every signed-in person in one bucket (spec section 1, Rate limit).
 		{"each subject in one tenant", []Identity{
 			{TenantID: tenant, Subject: uuid.New(), SessionID: "sid:a"},
 			{TenantID: tenant, Subject: uuid.New(), SessionID: "sid:b"},
 		}},
-		// A subject is unique only within a tenant (000052), so the same
-		// subject under a second tenant is a different account.
 		{"one subject in each tenant", []Identity{
 			{TenantID: uuid.New(), Subject: subject, SessionID: "sid:a"},
 			{TenantID: uuid.New(), Subject: subject, SessionID: "sid:b"},

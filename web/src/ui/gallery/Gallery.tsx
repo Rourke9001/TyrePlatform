@@ -3,8 +3,6 @@ import { useId } from "react";
 import type { GallerySection } from "./types";
 import "./gallery.css";
 
-// Adding src/ui/gallery/<group>.gallery.tsx registers its section, so adding
-// one edits no shared file (TYRE-447).
 const registered = Object.values(
   import.meta.glob<{ section: GallerySection }>("./*.gallery.tsx", { eager: true }),
 ).map((module) => module.section);
@@ -49,8 +47,6 @@ function Column({
   );
 }
 
-// Each section renders in a Daylight and a Night shift column at once, so
-// a component is reviewed in both themes side by side (ADR-0020).
 export function GalleryView({ sections }: { sections: readonly GallerySection[] }) {
   const sorted = [...sections].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
   return (
@@ -65,7 +61,6 @@ export function GalleryView({ sections }: { sections: readonly GallerySection[] 
   );
 }
 
-// Dev only: routes.tsx folds the route away in a production build.
 export default function Gallery() {
   return <GalleryView sections={registered} />;
 }

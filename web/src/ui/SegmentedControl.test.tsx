@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { SegmentedControl } from "./SegmentedControl";
 import segmentedCss from "./SegmentedControl.css?raw";
 
-// jsdom lays nothing out, so a target's size is read from its rule.
 function ruleBody(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -57,8 +56,6 @@ describe("SegmentedControl", () => {
     expect(tabStops()).toEqual(["Week"]);
   });
 
-  // Alt+Left is the browser's back, and Ctrl, Cmd and Shift arrows belong to
-  // the browser and the screen reader, so the group lets them through.
   it("leaves an arrow with a modifier to the browser", () => {
     const onChange = vi.fn();
     render(<SegmentedControl label="Period" options={options} value="week" onChange={onChange} />);
@@ -81,8 +78,6 @@ describe("SegmentedControl", () => {
     for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
   });
 
-  // NFR-USE-004: each option is a target in its own right, so the floor
-  // holds without the group's inset.
   it("makes each option a 44px target, or 56px for gloves", () => {
     expect(ruleBody(segmentedCss, ".tr-seg__opt")).toMatch(/min-height:\s*var\(--target-min\)/);
     expect(ruleBody(segmentedCss, ".tr-seg--glove .tr-seg__opt")).toMatch(

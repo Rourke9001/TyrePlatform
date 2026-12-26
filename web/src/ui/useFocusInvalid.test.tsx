@@ -7,8 +7,6 @@ import { Field } from "./Field";
 import { TextInput } from "./TextInput";
 import { useFocusInvalid } from "./useFocusInvalid";
 
-// The second and third fields carry errors after a submit when `bad` is
-// set, so the first invalid field is the second one.
 function TestForm({ bad = true }: { bad?: boolean }) {
   const [failed, setFailed] = useState(false);
   const focusInvalid = useFocusInvalid();
@@ -34,8 +32,6 @@ function TestForm({ bad = true }: { bad?: boolean }) {
   );
 }
 
-// WCAG 3.3.1, NFR-USE-007: the person who pressed Send hears which field
-// refused, with its error.
 describe("useFocusInvalid", () => {
   it("focuses the first invalid field after the failed submit renders its error", async () => {
     render(<TestForm />);

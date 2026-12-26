@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Cases for scripts/migration-head.sh (TYRE-434, ADR-0028; spec 5.6 of
-# docs/superpowers/specs/2026-12-08-migrate-first-deploy-design.md). The
-# head is baked into the API image and the gate holds the database to it, so
-# a wrong number fails every deploy, and an empty one must stop the build.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/migration-head.sh"
@@ -10,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fails=0
 
-case_run() { # name want-exit want-output dir-or-empty [file...]
+case_run() {
   local name=$1 want_exit=$2 want_out=$3 dir=$4 got out
   shift 4
   if [ -n "$dir" ] && [ "$dir" != "$work/missing" ]; then
@@ -32,9 +28,9 @@ case_run() { # name want-exit want-output dir-or-empty [file...]
 }
 
 case_run "the highest up file" 0 73 "$work/d1" \
-  000072_a.up.sql 000072_a.down.sql 000073_b.up.sql 000073_b.down.sql
+  000072_a.up.sql 000073_b.up.sql
 case_run "numeric, not lexical" 0 10 "$work/d2" 9_a.up.sql 10_b.up.sql
-case_run "a down file alone does not count" 0 5 "$work/d3" 000005_a.up.sql 000006_b.down.sql
+case_run "a file that is not a migration does not count" 0 5 "$work/d3" 000005_a.up.sql 000006_b.sql
 case_run "an empty directory" 1 "" "$work/d4"
 case_run "a missing directory" 1 "" "$work/missing"
 case_run "no argument" 2 "" ""

@@ -13,8 +13,6 @@ function renderTiles(overrides: Parameters<typeof dashboardBody>[0] = {}, depot?
 const follows = (a: Node, b: Node) =>
   (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-// What loadEstate sends over no tyre: the ROLLUP's total row, every count 0
-// and every sum null.
 const emptyEstate = {
   ...dashboardBody().estate,
   tyreCount: 0,
@@ -31,7 +29,6 @@ const emptyEstate = {
 };
 
 describe("DashboardTiles", () => {
-  // The accepted mockup's order: estate, then exceptions, then units.
   it("lays the panels out in the accepted mockup's order", () => {
     renderTiles();
     const estate = screen.getByRole("region", { name: "Estate value" });
@@ -41,7 +38,6 @@ describe("DashboardTiles", () => {
     expect(follows(exceptions, units)).toBe(true);
   });
 
-  // The three-way agreement's rendered half: 19 open, 11 urgent, 9 below.
   it("renders the exception counts as inspected and the threshold count today, and says so", () => {
     renderTiles();
     const open = screen.getByRole("article", { name: "Open exceptions" });
@@ -65,8 +61,6 @@ describe("DashboardTiles", () => {
     expect(screen.getByText(/judged at each unit's latest inspection/)).toBeInTheDocument();
   });
 
-  // FR-DSH-003: open and total differ once a fitment resolves a row, so
-  // the tile reads open; its clock label is the wire's own code (U48).
   it("reads the open count, not the total, and names the clock the wire sends", () => {
     renderTiles({
       exceptions: {
@@ -84,7 +78,6 @@ describe("DashboardTiles", () => {
     expect(within(open).getByText("as at the chosen date")).toBeInTheDocument();
   });
 
-  // U17: a tile and the list it opens count the same units.
   it("carries the chosen depot onto every list link", () => {
     renderTiles({}, "d1");
     expect(screen.getByRole("link", { name: "Critical 11" })).toHaveAttribute(
@@ -102,7 +95,6 @@ describe("DashboardTiles", () => {
     );
   });
 
-  // FR-DSH-002 and U27: two disjoint splits, four casing segments.
   it("renders the estate's tread and casing values with their own splits", () => {
     renderTiles();
     const estate = screen.getByRole("region", { name: "Estate value" });
@@ -121,8 +113,6 @@ describe("DashboardTiles", () => {
     ).toBeInTheDocument();
   });
 
-  // U44, 000049: an estate with no valued member reads null, rendered
-  // through the Money rule beside its count, never 0.
   it("says Not valued beside the count for an estate with no valued member", () => {
     const estate = dashboardBody().estate;
     renderTiles({
@@ -145,8 +135,6 @@ describe("DashboardTiles", () => {
     expect(region).not.toHaveTextContent("R0.00");
   });
 
-  // FR-DSH-002, U27, U44: counts that share no value, so each tile's
-  // qualifier and split read their own fields.
   it("discloses each side's own unvalued count and split beside its figure", () => {
     const estate = dashboardBody().estate;
     renderTiles({
@@ -183,8 +171,6 @@ describe("DashboardTiles", () => {
     );
   });
 
-  // U36: hidden is a projection, not a zero, and a reader without
-  // ViewValuation is offered no link to /at-risk (D7).
   it("says Hidden for every estate figure and offers no at-risk link when money is hidden", () => {
     const estate = dashboardBody().estate;
     renderTiles({
@@ -203,7 +189,6 @@ describe("DashboardTiles", () => {
     expect(screen.queryByRole("link", { name: "See the at-risk list" })).toBeNull();
   });
 
-  // 000049: one side wholly unvalued leaves a partial total, which says so.
   it("says which side a partial total is missing", () => {
     const estate = dashboardBody().estate;
     renderTiles({
@@ -220,8 +205,6 @@ describe("DashboardTiles", () => {
     );
   });
 
-  // U36, U44: an estate with no tyre sends null values too. That is the
-  // empty set, never "Not valued".
   it("says there are no tyres, not that they are unvalued, for an empty estate", () => {
     renderTiles({ estate: emptyEstate });
     const tread = screen.getByRole("article", { name: "Tread value" });
@@ -233,7 +216,6 @@ describe("DashboardTiles", () => {
     expect(region).not.toHaveTextContent("Not valued");
   });
 
-  // U36: the projection wins over the empty set.
   it("says Hidden for an empty estate when the actor may not see money", () => {
     renderTiles({ moneyVisible: false, estate: emptyEstate });
     const region = screen.getByRole("region", { name: "Estate value" });
@@ -242,7 +224,6 @@ describe("DashboardTiles", () => {
     expect(region).not.toHaveTextContent("No tyres in this view");
   });
 
-  // U55: one of a thing is singular.
   it("says one tyre, one rule and one running position in the singular", () => {
     const estate = dashboardBody().estate;
     renderTiles({
@@ -262,8 +243,6 @@ describe("DashboardTiles", () => {
     ).toBeInTheDocument();
   });
 
-  // U17: /fleet/rigs cannot narrow to a depot, so a depot view offers no
-  // link to a list that would count every depot's reports.
   it("offers the rigs link only when no depot is chosen", () => {
     const { unmount } = renderTiles({}, "d1");
     const tile = screen.getByRole("article", { name: "Reported differences" });
@@ -276,8 +255,6 @@ describe("DashboardTiles", () => {
     );
   });
 
-  // FR-DSH-005, 006; FR-EXC-027, 029: no two fields share a value, so
-  // each tile reads its own, and the panel names its clock from the wire.
   it("renders coverage, overdue, stale and unreconciled as four tiles on the tenant's day", () => {
     renderTiles({
       units: {

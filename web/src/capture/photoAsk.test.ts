@@ -22,8 +22,6 @@ const w031a: Warning = {
   enteredValue: "600",
 };
 
-// Spec D4's table: the tenant's setting and the position's standing warnings
-// decide whether a photograph is asked for (U287 item 3).
 describe("photoAsked", () => {
   it("never asks under optional, or where an older API served no setting", () => {
     expect(photoAsked("optional", [w036], true)).toBe(false);
@@ -50,8 +48,6 @@ describe("photoAsked", () => {
   });
 });
 
-// FR-INS-040 and DR-021: what the phone showed and what the driver did,
-// with the ask as one more entry (spec D4, The record).
 describe("recordWarnings", () => {
   it("records each warning's response and the ask when answered", () => {
     expect(recordWarnings([w036, w031a], true, true)).toEqual([

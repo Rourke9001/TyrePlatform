@@ -1,7 +1,3 @@
-/* The design gallery's layout (/dev/design, TYRE-447). Gallery.tsx imports
-   it, so it ships only in the gallery's lazy chunk, which a production
-   build does not emit. */
-
 .tr-gallery {
   display: flex;
   flex-direction: column;
@@ -21,8 +17,6 @@
   gap: var(--space-4);
 }
 
-/* color is set here, not inherited: the body's color resolved --ink in the
-   root's theme, and this column's theme may be the other one. */
 .tr-gallery__column {
   display: flex;
   flex-direction: column;

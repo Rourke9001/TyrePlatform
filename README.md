@@ -1,41 +1,33 @@
 # Tyre Platform
 
 Multi-tenant tyre management for road transport operators. Drivers capture
-tread and pressure per tyre position during a walk-around; fleet managers get a
-live view of condition, estate value and cost-per-kilometre.
+tread and pressure per tyre position during a walk-around. Fleet managers get a
+live view of condition, estate value and cost per kilometre.
 
 ## Quick start
 
 ```bash
-make db-up        # Postgres 16 in docker on :5433
-make db-reset     # schema + regenerated seeds
-make db-test      # the verification suite — start here
+make db-up        # Postgres 16 in Docker, on port 5433
+make db-reset     # schema and regenerated seeds
+make db-test      # the verification suite: start here
 ```
 
-`make db-test` should end with `ALL CHECKS PASSED`. It asserts tenant
-isolation, append-only grants, `security_invoker` on every view, all fifteen
-reference valuations to the cent, and the golden fixture's exceptions through
-`app.v_exception`: **19 exceptions, 11 urgent, 9 running positions below the
-removal threshold** (check 59), with the position sets per rule in check 8.
-`make db-test-privileged` then runs one file that stages as `postgres` what
-`app_login` cannot reach, such as a definer-chain backstop refusing a
-cross-tenant row. It is not the suite: what runs as `postgres` proves nothing
-about RLS, and its probes after `SET LOCAL ROLE` to `app_login`,
-`app_writer` or `app_job` do (`db/CLAUDE.md`).
+`make db-test` should end with `ALL CHECKS PASSED`. `CLAUDE.md` says which figures it pins.
+`make db-test-privileged` runs the checks that need the database's admin to stage them.
 
-If it passes as `postgres` rather than `app_login`, it has proved nothing —
-superusers bypass row-level security. Check 0 inside the suite catches this.
+Every `make` target uses the database that `PG_DB` names, `tyre` by default. With
+`export PG_DB=another`, `make db-reset` makes it and `make db-drop` removes it.
 
 ## Layout
 
 ```
-db/          PostgreSQL 16. The business rules live here, deliberately.
-  migrations/  schema, RLS policies, roles, valuation functions, views
-  seeds/       generators — the source of truth for the axle configuration library
-  tests/       the verification suite, run in CI on every build
-api/         Go. Thin: auth, tenant context and transport.
-web/         React + Vite. Driver capture PWA and manager dashboard.
-infra/       Bicep. Azure.
+db/          PostgreSQL 16. The business rules live here.
+  migrations/  schema, row security, roles, valuation functions, views
+  seeds/       generators, the source of truth for the axle configuration library
+  tests/       the verification suite
+api/         Go: sign-in, tenant context and transport.
+web/         React and Vite: the driver's capture app and the office's screens.
+infra/       Bicep, for Azure.
 docs/adr/    Architecture decision records.
 ```
 
@@ -43,15 +35,9 @@ docs/adr/    Architecture decision records.
 
 | | |
 |---|---|
-| Tracker | Jira `TYRE` — https://rourke9001.atlassian.net/jira/software/projects/TYRE |
-| Specification | Confluence space `TYRE` — SRS v1.3, POC scope, project brief |
+| Tracker | Jira `TYRE`: https://rourke9001.atlassian.net/jira/software/projects/TYRE |
+| Specification | Confluence space `TYRE`: the SRS, POC scope and project brief. It is kept out of this repository on purpose |
 | Architecture | `docs/architecture.md` and `docs/adr/` |
-| Working agreement | Confluence → Specification → POC Scope & Working Agreement |
+| Working agreement | Confluence, Specification, POC Scope & Working Agreement |
 
-The specification is not in this repository on purpose. See `.gitignore`.
-
-## Read first
-
-`CLAUDE.md` — the constraints, the commands, and the eight rules that are not
-negotiable. It is written for an agent but it is the fastest orientation for a
-human too.
+Read `CLAUDE.md` first: the rules that always hold, and the commands.

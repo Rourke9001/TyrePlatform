@@ -1,15 +1,9 @@
-// A picked photograph made into a JPEG the server takes (FR-OFF-017,
-// TYRE-152 spec D7). A canvas holds only pixels, so the phone's location and
-// every other EXIF field are gone from what is stored and sent; the browser
-// test pins that (Lead's call 13).
-
 import { PHOTO_MAX_BYTES } from "../api/photos";
 
 export type CompressResult =
   | { ok: true; bytes: ArrayBuffer }
   | { ok: false; reason: "undecodable" | "encode_failed" | "too_large" };
 
-// The steps down in quality when the first encoding passes the cap.
 const STEP_DOWN_PCT = [0, 15, 30];
 
 function encode(canvas: HTMLCanvasElement, qualityPct: number): Promise<Blob | null> {
@@ -23,7 +17,6 @@ export async function compressPhoto(
 ): Promise<CompressResult> {
   let bitmap: ImageBitmap;
   try {
-    // from-image turns the picture upright by its EXIF orientation.
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
     return { ok: false, reason: "undecodable" };
@@ -45,8 +38,6 @@ export async function compressPhoto(
     }
     return { ok: false, reason: "too_large" };
   } catch {
-    // A canvas or blob that throws kept nothing, as a null blob does, and is
-    // no store fault (TYRE-448).
     return { ok: false, reason: "encode_failed" };
   } finally {
     bitmap.close();

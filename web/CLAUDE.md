@@ -9,8 +9,7 @@ React, TypeScript and Vite. One app: drivers capture on a phone, managers work a
 - **The office design** is in `docs/superpowers/specs/2026-12-office-redesign/`. It is
   approved. `08-tread-rules.md` there says how screens look and speak, and it wins where
   another file in the folder differs. The server's own refusals stand.
-- **`/dev/design`** shows every shared part. Look at a change there and in the running app,
-  in both themes, before you call it done.
+- **`/dev/design`** shows every shared part.
 - **`src/ui/`** has the shared parts. If one nearly fits, extend it. Do not write a second.
 
 ## Data
@@ -38,7 +37,7 @@ React, TypeScript and Vite. One app: drivers capture on a phone, managers work a
 - Money stays a string. Only `formatMoney` prints it. Money that is absent reads "Hidden" or
   "Not valued", never 0.
 - Dates print through `src/time/tenantTime.ts`, numbers through `src/format/`, tread through
-  `formatMm`.
+  `formatMm`, always in mm. Pressure and distance labels come from `useUnitLabels()`.
 - Sort fleet numbers naturally: `POS2` before `POS10`.
 - Sentence case. Never "roadworthy", except in the notice that the SRS asks for on the
   managers' tread reports.
@@ -85,8 +84,8 @@ A new image source, camera or location use needs a change in `staticwebapp.confi
 - Test what a person sees and does: roles and visible text, not CSS or internals.
 - See a new test fail before you trust it. Count a save's calls only after its success text
   shows.
-- Prove a new lint ban or check, here or in `scripts/`, with one planted case per form the
-  language allows: a call, a destructure, an alias, bracket access, each folder depth.
+- Prove a new lint ban with one planted case for each form the language allows, and one valid
+  sample that must pass.
 - Break the network, press twice, and change a field while a save is running. Most of our
   faults were in one of those three.
 - `make e2e` drives the real stack in a browser.

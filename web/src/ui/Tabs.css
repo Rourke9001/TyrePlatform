@@ -1,6 +1,3 @@
-/* Tread's tabs (ADR-0020). Every colour is a token from
-   src/theme/tokens.ts. */
-
 .tr-tabs {
   display: flex;
   gap: var(--space-1);
@@ -25,8 +22,6 @@
   white-space: nowrap;
 }
 
-/* The list scrolls, which clips an outline drawn outside a tab, so the
-   ring is drawn inside it. */
 .tr-tab:focus-visible {
   outline-offset: -3px;
 }

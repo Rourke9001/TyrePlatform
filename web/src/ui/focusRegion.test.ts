@@ -11,7 +11,6 @@ it("keeps the region focusable while its window is away, and only until focus mo
   document.body.append(region);
   focusRegion(region);
 
-  // Leaving the window sends blur, but document.activeElement stays.
   region.dispatchEvent(new FocusEvent("blur"));
   expect(region).toHaveFocus();
   expect(region).toHaveAttribute("tabindex", "-1");

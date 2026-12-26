@@ -128,8 +128,6 @@ function show(ui: ReactNode) {
 
 const button = (name = "Save the note") => screen.getByRole("button", { name });
 const press = (name?: string) => userEvent.click(button(name));
-// The answer lines are on the page before the answer, so a find by role
-// returns at once: these wait for the words.
 const says = (role: "status" | "alert", words: string) =>
   waitFor(() => expect(screen.getByRole(role).textContent).toBe(words));
 const holds = (role: "status" | "alert", words: string) =>
@@ -233,7 +231,6 @@ describe("Save", () => {
     );
   });
 
-  // The server gives up on its own save after two seconds and answers 500.
   it("a 500 from the server may be saved too", async () => {
     server({ [SEND]: refuse(500, "internal", "internal error") });
     show(<NotePage text="flat" />);
@@ -322,8 +319,6 @@ describe("Save", () => {
     expect(screen.getByLabelText("Note")).toHaveValue("flat and worn");
   });
 
-  // A screen reader reads out words put into a region already on the page,
-  // and may say nothing for a region that arrives with its words in it.
   describe("the answer line", () => {
     it("is on the page, empty, before the press, and the yes is put into it", async () => {
       server({ [SEND]: ok({ number: 7 }) });
@@ -380,7 +375,6 @@ describe("Save", () => {
       show(<NotePage job={closeNote} text="flat" />);
       const line = screen.getByRole("status");
       await press();
-      // The words must come after the question has gone, not in the same draw.
       let whenGone: string | null = null;
       const watch = new MutationObserver(() => {
         if (whenGone === null && screen.queryByRole("dialog") === null)
@@ -481,7 +475,6 @@ describe("Save", () => {
   });
 
   describe("after a save", () => {
-    // The app's own readers, so a key renamed in web/ fails here.
     function KeptReads() {
       useMyTasks();
       useMyTrip();
@@ -714,8 +707,6 @@ describe("Save", () => {
   });
 
   describe("when the button goes away with its form", () => {
-    // The form is there only while the note is open, as a take-off form is
-    // there only while a tyre is fitted.
     const listPage = (
       <Load of={{ ...openNotes, what: "the page", queryKey: ["page"] }}>
         {() => (
@@ -753,7 +744,6 @@ describe("Save", () => {
       );
       expect(document.activeElement).not.toBe(document.body);
       expect(document.activeElement).toContainElement(said[0]);
-      // Read out at the button already, so the second place is quiet.
       expect(document.activeElement).toHaveAttribute("aria-live", "off");
     });
 
@@ -790,7 +780,6 @@ describe("Save", () => {
       ).toBeVisible();
     });
 
-    // A form the person can close, as the transfer form is today.
     function Closable({ done }: { done?: () => void }) {
       const [open, setOpen] = useState(true);
       return (
@@ -803,7 +792,6 @@ describe("Save", () => {
       );
     }
 
-    // TransferForm.test.tsx holds today's form to this (rule 3).
     it("a form closed and opened again sends nothing more until the first answer is in", async () => {
       const answer = held();
       const office = server({ [LIST]: ok(["flat"]), [SEND]: answer.reply });

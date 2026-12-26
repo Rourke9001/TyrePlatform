@@ -1,6 +1,3 @@
--- One line per table and fixture tenant, for every app table with a
--- tenant_id, so scripts/provision-tenant.test.sh can show provisioning
--- touched none of the fixture's rows (TYRE-374). Runs as postgres.
 \set ON_ERROR_STOP on
 \pset tuples_only on
 \pset format unaligned

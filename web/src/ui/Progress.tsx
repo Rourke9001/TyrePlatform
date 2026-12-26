@@ -4,16 +4,14 @@ import { formatCount } from "../format/numbers";
 import { cx } from "./cx";
 import "./Progress.css";
 
-export interface ProgressSegment {
+interface ProgressSegment {
   label: string;
   done: number;
   total: number;
 }
 
 export interface ProgressProps extends HTMLAttributes<HTMLDivElement> {
-  // Names the bar.
   label: ReactNode;
-  // One per unit in the rig; a single unit is one segment.
   segments: ProgressSegment[];
 }
 

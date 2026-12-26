@@ -5,41 +5,18 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { TyreList } from "./TyreList";
 import type { Money } from "../../api/money";
 import type { Tyre } from "../../api/tyres";
-import { renderWithActor, requestedUrl, respond, sentBody } from "../../test/fixtures";
+import {
+  registerTyre,
+  renderWithActor,
+  requestedUrl,
+  respond,
+  sentBody,
+} from "../../test/fixtures";
 
-// TyreList links to ReceiveTyre (/fleet/tyres/new); react-router's Link
-// throws outside a Router, hence withRouter.
-function renderScreen(capabilities: string[] = ["ManageAssets", "ViewValuation"]) {
+function renderScreen(capabilities: string[] = ["ManageAssets"]) {
   return renderWithActor(<TyreList />, { capabilities, withRouter: true });
 }
 
-function tyre(overrides: Partial<Tyre> & { id: string }): Tyre {
-  return {
-    displayCode: "POS1",
-    state: "IN_STOCK",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    purchasePrice: "1200.00" as Money,
-    randPerMm: "150.25" as Money,
-    casingValue: "800.00" as Money,
-    costSource: "INVOICE",
-    rateBasis: "INVOICE",
-    casingBasis: "ACTUAL",
-    receiptId: null,
-    codePending: false,
-    depotId: null,
-    depotName: null,
-    ...overrides,
-  };
-}
-
-// The cell of row under the column headed header: the row header is a th,
-// so cells start at the second column.
 function cellUnder(row: HTMLElement, header: string): HTMLElement {
   const column = screen.getAllByRole("columnheader").findIndex((h) => h.textContent === header);
   const cell = within(row).getAllByRole("cell")[column - 1];
@@ -61,12 +38,13 @@ describe("the tyre register", () => {
     vi.unstubAllGlobals();
   });
 
-  // NFR-USE-012: natural order, not the order the server happened to send
-  // (received_date DESC, then display_code, tyres.go's own ORDER BY).
   it("lists tyres in natural display-code order regardless of server order", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t10", displayCode: "POS10" }), tyre({ id: "t2", displayCode: "POS2" })],
+        tyres: [
+          registerTyre({ id: "t10", displayCode: "POS10" }),
+          registerTyre({ id: "t2", displayCode: "POS2" }),
+        ],
       }),
     );
 
@@ -76,13 +54,12 @@ describe("the tyre register", () => {
     expect(rowHeaders.map((el) => el.textContent)).toEqual(["POS2", "POS10"]);
   });
 
-  // FR-CFG-022: money renders through the one formatter in the tenant's
-  // currency, grouped, and the rate column names what it is, not a currency.
   it("formats money in the tenant's currency under a cost per mm column", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             purchasePrice: "4319.91" as Money,
             randPerMm: "205.7100" as Money,
@@ -102,8 +79,10 @@ describe("the tyre register", () => {
 
   it("filters to the awaiting-cost backlog when the toggle is switched on", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", awaitingCost: true })] }));
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", awaitingCost: true })] }),
+      );
 
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -114,17 +93,14 @@ describe("the tyre register", () => {
     expect(vi.mocked(fetch).mock.calls[1][0]).toBe("/api/tyres?awaitingCost=true");
   });
 
-  // FR-TYR-042/043: a code resolves only against a date, and when more than
-  // one tyre carried it the screen must show every match and say so. Never
-  // pick one for the user.
   it("shows every match for a code+date lookup and the resolve-by-eye note when more than one carried it", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }))
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }))
       .mockResolvedValueOnce(
         respond(200, {
           tyres: [
-            tyre({ id: "dup-a", displayCode: "DUP1" }),
-            tyre({ id: "dup-b", displayCode: "DUP1" }),
+            registerTyre({ id: "dup-a", displayCode: "DUP1" }),
+            registerTyre({ id: "dup-b", displayCode: "DUP1" }),
           ],
         }),
       );
@@ -146,8 +122,10 @@ describe("the tyre register", () => {
 
   it("does not show the resolve-by-eye note for a lookup with a single match", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "SOLO1" })] }));
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "SOLO1" })] }),
+      );
 
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -160,12 +138,9 @@ describe("the tyre register", () => {
     expect(screen.queryByText(/resolve by eye/i)).not.toBeInTheDocument();
   });
 
-  // REMOVED, not the fixture's default IN_STOCK: app.dispose_tyre (000031)
-  // sells from REMOVED alone, so it is the only state whose row offers Sold
-  // at all. The test below pins the other half of that mapping.
   it("shows the reason field only for a scrap and the proceeds field only for a sale", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -183,13 +158,9 @@ describe("the tyre register", () => {
     expect(screen.getByLabelText(/proceeds for pos1/i)).toBeInTheDocument();
   });
 
-  // The other half of app.dispose_tyre's mapping: a sale from IN_STOCK is
-  // refused every single time (TY012), so offering it is a menu entry that
-  // can only ever produce a refusal. Scrapped and Lost stay on offer, or
-  // this would pass on a form that had lost its select altogether.
   it("offers no sale on an IN_STOCK tyre, only the disposals the write accepts", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -202,17 +173,12 @@ describe("the tyre register", () => {
     ).toStrictEqual(["Choose…", "Scrapped", "Lost"]);
   });
 
-  // A disposed row has no active-only filter to leave it behind (the e2e
-  // spec's own comment says so): DisposeForm must not stay on offer once a
-  // tyre is terminal, or its refusal reads as advice for a tyre that is not
-  // scrapped. Both rows are awaiting cost so CostForm, not a dash, owns the
-  // Set-cost cell.
   it("shows a dash, never a dispose form, for a terminal tyre, while a non-terminal row keeps the form", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
         tyres: [
-          tyre({ id: "t1", displayCode: "POS1", state: "SCRAPPED", awaitingCost: true }),
-          tyre({ id: "t2", displayCode: "POS2", state: "IN_STOCK", awaitingCost: true }),
+          registerTyre({ id: "t1", displayCode: "POS1", state: "SCRAPPED", awaitingCost: true }),
+          registerTyre({ id: "t2", displayCode: "POS2", state: "IN_STOCK", awaitingCost: true }),
         ],
       }),
     );
@@ -236,7 +202,9 @@ describe("the tyre register", () => {
 
   it("renders the server's own refusal for a disposal it will not allow", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(
         respond(422, { code: "TY012", message: "no such tyre in this fleet" }),
       );
@@ -256,15 +224,12 @@ describe("the tyre register", () => {
     expect(sentBody(1)).toStrictEqual({ disposal: "SCRAPPED", reason: "casing failure" });
   });
 
-  // SOLD's field is only checked for visibility above; a screen that showed
-  // the proceeds input but dropped it from the POST would pass that test and
-  // still fail app.dispose_tyre's requirement that a sale record proceeds.
   it("posts proceeds and no reason when disposing as a sale, then refreshes the register", async () => {
     const removed = { id: "t1", displayCode: "POS1", state: "REMOVED" };
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre(removed)] }))
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre(removed)] }))
       .mockResolvedValueOnce(respond(204, undefined))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre(removed)] }));
+      .mockResolvedValueOnce(respond(200, { tyres: [registerTyre(removed)] }));
 
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -281,13 +246,9 @@ describe("the tyre register", () => {
     expect(sentBody(1)).toStrictEqual({ disposal: "SOLD", proceeds: "450.00" });
   });
 
-  // Whitespace satisfies the input's `required` attribute, so a space-only
-  // proceeds would otherwise reach app.dispose_tyre's numeric cast and come
-  // back as 22P02, a code this screen cannot speak. Refused locally instead,
-  // and no request is sent at all.
   it("refuses locally, without sending a request, when proceeds is whitespace only", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -307,7 +268,9 @@ describe("the tyre register", () => {
 
   it("falls back to a generic message for a disposal refusal with an unrecognised code", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(respond(500, { code: "boom", message: "unrecognised" }));
 
     renderScreen();
@@ -324,10 +287,9 @@ describe("the tyre register", () => {
     expect(alert).toHaveTextContent(/could not be disposed/i);
   });
 
-  // TYRE-287: the code opens the tyre's history, named exactly the code.
   it("links each code to its tyre's history", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t7", displayCode: "POS7" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t7", displayCode: "POS7" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -338,12 +300,12 @@ describe("the tyre register", () => {
     );
   });
 
-  // FR-TYR-041: the cost control discharges CFL-002's awaiting-cost backlog.
-  // FR-CFG-041: a received tyre is priced with its set, on its receipt.
   it("a receipted tyre points to its receipt", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true, receiptId: "r1" })],
+        tyres: [
+          registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true, receiptId: "r1" }),
+        ],
       }),
     );
     renderScreen();
@@ -359,7 +321,7 @@ describe("the tyre register", () => {
   it("offers a price input, a cost-source select, and submit for a tyre still awaiting cost", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
       }),
     );
     renderScreen();
@@ -370,13 +332,10 @@ describe("the tyre register", () => {
     expect(screen.getByRole("button", { name: /set cost/i })).toBeInTheDocument();
   });
 
-  // POST /api/tyres/{id}/cost requires only ManageAssets, not ViewValuation;
-  // the cost control must render for that actor the same way DisposeForm
-  // already does, never behind an invented ViewValuation gate.
-  it("offers the cost form to an actor without ViewValuation, same as DisposeForm", async () => {
+  it("offers the cost form when the server hides the money, same as DisposeForm", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
       }),
     );
     renderScreen(["ManageAssets"]);
@@ -387,13 +346,10 @@ describe("the tyre register", () => {
     expect(screen.getByRole("button", { name: /set cost/i })).toBeInTheDocument();
   });
 
-  // D5/TY013: a correction later is a decision this surface does not take,
-  // so an already-costed row must never offer a second submission: not a
-  // form, not a disabled form, nothing that invites one.
   it("shows a dash, never a cost form, for a tyre that already has a cost recorded", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
       }),
     );
     renderScreen(["ManageAssets"]);
@@ -410,13 +366,13 @@ describe("the tyre register", () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
         }),
       )
       .mockResolvedValueOnce(respond(204, undefined))
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: false })],
         }),
       );
 
@@ -435,15 +391,11 @@ describe("the tyre register", () => {
     expect(sentBody(1)).toStrictEqual({ price: "925.50", source: "PRICE_LIST_ESTIMATE" });
   });
 
-  // The two forms on this screen share one helper, so this is the assertion
-  // that keeps their wording apart: a cost that fails for a reason the client
-  // cannot speak must not tell the operator the tyre "could not be disposed
-  // of," an action they did not take.
   it("falls back to a cost-specific message for a refusal with an unrecognised code", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
         }),
       )
       .mockResolvedValueOnce(respond(500, { code: "boom", message: "unrecognised" }));
@@ -466,7 +418,7 @@ describe("the tyre register", () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: true })],
         }),
       )
       .mockResolvedValueOnce(
@@ -486,19 +438,28 @@ describe("the tyre register", () => {
     );
   });
 
-  it("hides the money columns from an actor without ViewValuation", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }));
-    renderScreen(["ManageAssets"]);
+  it("shows no money column when the server hides the money", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, {
+        moneyVisible: false,
+        tyres: [
+          registerTyre({ id: "t1", purchasePrice: null, randPerMm: null, casingValue: null }),
+        ],
+      }),
+    );
+    renderScreen();
 
     await screen.findAllByRole("rowheader");
-    expect(screen.queryByRole("columnheader", { name: /purchase price/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: /cost per mm/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: /casing value/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/1,200\.00/)).not.toBeInTheDocument();
+    for (const name of [/purchase price/i, /cost per mm/i, /casing value/i]) {
+      expect(screen.queryByRole("columnheader", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(/not valued/i)).not.toBeInTheDocument();
   });
 
-  it("shows the money columns to an actor with ViewValuation", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }));
+  it("shows the money columns when the server shows the money", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      respond(200, { moneyVisible: true, tyres: [registerTyre({ id: "t1" })] }),
+    );
     renderScreen(["ManageAssets", "ViewValuation"]);
 
     await screen.findAllByRole("rowheader");
@@ -506,10 +467,6 @@ describe("the tyre register", () => {
     expect(screen.getByText("R1,200.00")).toBeInTheDocument();
   });
 
-  // ReceiveTyre (/fleet/tyres/new) is otherwise reachable by URL alone; the
-  // register is its one discoverable entry point. Every actor here already
-  // holds ManageAssets (AdminRoute), so the link needs no capability check
-  // of its own.
   it("links to the receive-tyres screen", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [] }));
     renderScreen();
@@ -518,11 +475,9 @@ describe("the tyre register", () => {
     expect(link).toHaveAttribute("href", "/fleet/tyres/new");
   });
 
-  // U1/U2: dispatch is offered on REMOVED only, never on IN_STOCK; U286
-  // answer 1: an in-stock tyre transfers from its row.
   it("offers Transfer and Dispose for a tyre IN_STOCK, never dispatch or return", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "IN_STOCK" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -535,7 +490,7 @@ describe("the tyre register", () => {
 
   it("offers return to stock, dispatch and dispose for a REMOVED tyre", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "REMOVED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -545,13 +500,10 @@ describe("the tyre register", () => {
     expect(screen.getByRole("combobox", { name: /disposal for pos1/i })).toBeInTheDocument();
   });
 
-  // app.dispose_tyre's own SCRAPPED/LOST guard (000031) refuses both unless
-  // the tyre is IN_STOCK or REMOVED, so no disposal reaches
-  // AT_BREAKDOWN_SUPPLIER directly. Only Return to stock is offered here.
   it("offers only return to stock, no dispose control, for a tyre AT_BREAKDOWN_SUPPLIER", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
-        tyres: [tyre({ id: "t1", displayCode: "POS1", state: "AT_BREAKDOWN_SUPPLIER" })],
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "AT_BREAKDOWN_SUPPLIER" })],
       }),
     );
     renderScreen();
@@ -564,7 +516,9 @@ describe("the tyre register", () => {
 
   it("tells the operator to log the return under Retreads for a tyre AT_RETREADER, and offers no form", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "AT_RETREADER" })] }),
+      respond(200, {
+        tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "AT_RETREADER" })],
+      }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -578,7 +532,7 @@ describe("the tyre register", () => {
 
   it("shows a see-the-unit note for a FITTED tyre, and offers no form", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1", state: "FITTED" })] }),
+      respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1", state: "FITTED" })] }),
     );
     renderScreen();
     await screen.findAllByRole("rowheader");
@@ -588,9 +542,6 @@ describe("the tyre register", () => {
     expect(screen.queryByRole("combobox", { name: /disposal for pos1/i })).not.toBeInTheDocument();
   });
 
-  // A dispatch's invalidation swaps this row's cell on the same refetch
-  // that would carry a row-level confirmation away with it; proven by
-  // mocking the server's real post-dispatch answer.
   it("shows the confirmation and swaps the row once a dispatch's refetch reports the new state", async () => {
     let dispatched = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -605,7 +556,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               state: dispatched ? "AT_RETREADER" : "REMOVED",
@@ -631,13 +582,9 @@ describe("the tyre register", () => {
       await screen.findByText(/at the retreader.*log the return under retreads/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: /destination/i })).not.toBeInTheDocument();
-    // Still there once the row has settled on its new state: this
-    // distinguishes surviving the refetch from a flash that already faded.
     expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1 was sent to the retreader/i);
   });
 
-  // The return-to-stock path, proven the same way: REMOVED's controls give
-  // way to IN_STOCK's Dispose control on the refetch.
   it("shows the confirmation and swaps the row once a return's refetch reports the new state", async () => {
     let returned = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -649,7 +596,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               state: returned ? "IN_STOCK" : "REMOVED",
@@ -669,34 +616,30 @@ describe("the tyre register", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/tyre pos1 was returned to stock/i);
     expect(await screen.findByRole("combobox", { name: /disposal for pos1/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /return to stock/i })).not.toBeInTheDocument();
-    // Still there once the row has settled on its new state: this
-    // distinguishes surviving the refetch from a flash that already faded.
     expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1 was returned to stock/i);
   });
 
-  // FR-TYR-012: where each tyre is held. A fitted tyre is on a unit whatever
-  // depot its row names, and an absence reads as the register's dash.
   it("names where each tyre is held", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
         tyres: [
-          tyre({ id: "a1", displayCode: "A1", depotId: "d1", depotName: "Johannesburg" }),
-          tyre({ id: "a2", displayCode: "A2" }),
-          tyre({
+          registerTyre({ id: "a1", displayCode: "A1", depotId: "d1", depotName: "Johannesburg" }),
+          registerTyre({ id: "a2", displayCode: "A2" }),
+          registerTyre({
             id: "a3",
             displayCode: "A3",
             state: "AT_RETREADER",
             depotId: "r1",
             depotName: "Retread Co",
           }),
-          tyre({
+          registerTyre({
             id: "a4",
             displayCode: "A4",
             state: "FITTED",
             depotId: "d1",
             depotName: "Johannesburg",
           }),
-          tyre({ id: "a5", displayCode: "A5", state: "SOLD" }),
+          registerTyre({ id: "a5", displayCode: "A5", state: "SOLD" }),
         ],
       }),
     );
@@ -713,8 +656,6 @@ describe("the tyre register", () => {
     ]);
   });
 
-  // The transfer path, proven as the return's is: the confirmation names the
-  // destination and the Location cell moves on the refetch (TYRE-100).
   it("shows the confirmation and moves the location once a transfer's refetch reports it", async () => {
     let transferred = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -734,7 +675,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               depotId: transferred ? "s1" : "d1",
@@ -765,15 +706,11 @@ describe("the tyre register", () => {
       .mocked(fetch)
       .mock.calls.findIndex(([input]) => requestedUrl(input) === "/api/tyres/t1/transfer");
     expect(sentBody(post)).toStrictEqual({ toDepotId: "s1" });
-    // Still there once the row has settled on its new location.
     expect(screen.getByRole("status")).toHaveTextContent(
       "Tyre POS1 was transferred to Main Store.",
     );
   });
 
-  // A tyre fitted since the register loaded is refused TY012. Reading the
-  // register at once would swap the row's cell and its refusal with it, so
-  // the row catches up when the form is closed.
   it("keeps a refusal for a tyre no longer in stock until the form is closed", async () => {
     let refused = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -798,7 +735,7 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({
+            registerTyre({
               id: "t1",
               displayCode: "POS1",
               state: refused ? "FITTED" : "IN_STOCK",
@@ -834,9 +771,6 @@ describe("the tyre register", () => {
     );
   });
 
-  // A disposal is the third write whose own cell cannot hold its
-  // confirmation: rowActions replaces the whole Actions cell with a dash
-  // once terminal, so the form that succeeded is gone by the refetch.
   it("shows the confirmation and swaps the row once a disposal's refetch reports the terminal state", async () => {
     let disposed = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -848,7 +782,11 @@ describe("the tyre register", () => {
       return Promise.resolve(
         respond(200, {
           tyres: [
-            tyre({ id: "t1", displayCode: "POS1", state: disposed ? "SCRAPPED" : "IN_STOCK" }),
+            registerTyre({
+              id: "t1",
+              displayCode: "POS1",
+              state: disposed ? "SCRAPPED" : "IN_STOCK",
+            }),
           ],
         }),
       );
@@ -871,20 +809,21 @@ describe("the tyre register", () => {
         screen.queryByRole("combobox", { name: /disposal for pos1/i }),
       ).not.toBeInTheDocument(),
     );
-    // Still there once the row has settled on its terminal state: this
-    // distinguishes surviving the refetch from a flash that already faded.
     expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1 was disposed of/i);
   });
 
-  // A confirmation names one past write; it must not sit above a register a
-  // lookup has since replaced (NFR-USE-010). The previous test proves it
-  // survives its own refetch, this one proves it does not survive a lookup.
   it("clears the confirmation once a lookup is submitted", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }));
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      );
 
     const user = userEvent.setup();
     renderScreen();
@@ -905,12 +844,15 @@ describe("the tyre register", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  // The awaiting-cost toggle swaps the row set the same way a lookup does.
   it("clears the confirmation once the awaiting-cost filter changes", async () => {
     vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1", displayCode: "POS1" })] }))
+      .mockResolvedValueOnce(
+        respond(200, { tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
+      )
       .mockResolvedValueOnce(respond(200, { tyres: [] }));
 
     const user = userEvent.setup();
@@ -930,9 +872,6 @@ describe("the tyre register", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  // The costing path, for the same reason: the Set-cost cell holds a form
-  // only while awaitingCost is true, and the write that succeeds is what
-  // clears the flag (D5 forbids a second submission on that row).
   it("shows the confirmation and swaps the cell once a costing's refetch clears the backlog flag", async () => {
     let costed = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -943,7 +882,7 @@ describe("the tyre register", () => {
       }
       return Promise.resolve(
         respond(200, {
-          tyres: [tyre({ id: "t1", displayCode: "POS1", awaitingCost: !costed })],
+          tyres: [registerTyre({ id: "t1", displayCode: "POS1", awaitingCost: !costed })],
         }),
       );
     });
@@ -961,21 +900,15 @@ describe("the tyre register", () => {
     await waitFor(() =>
       expect(screen.queryByLabelText(/purchase price for pos1/i)).not.toBeInTheDocument(),
     );
-    // Still there once the row has settled without its form: this
-    // distinguishes surviving the refetch from a flash that already faded.
     expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1's cost was recorded/i);
   });
 
-  // TYRE-99, B22: a code the platform issued waits until someone records
-  // that it is on the sidewall.
   describe("codes to mark", () => {
     const PENDING = [
-      tyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
-      tyre({ id: "t2", displayCode: "BAC-00002" }),
+      registerTyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
+      registerTyre({ id: "t2", displayCode: "BAC-00002" }),
     ];
 
-    // The register answers `rows` and `count` until a marking succeeds, then
-    // `after` and `afterCount`; each POST takes `reply`.
     function mockRegister({
       rows = PENDING,
       count = 1,
@@ -1085,9 +1018,9 @@ describe("the tyre register", () => {
     it("offers the whole receipt when another loaded row waits on it, and confirms every code", async () => {
       mockRegister({
         rows: [
-          tyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
-          tyre({ id: "t2", displayCode: "BAC-00002", codePending: true, receiptId: "r1" }),
-          tyre({ id: "t3", displayCode: "BAC-00003", codePending: true, receiptId: "r2" }),
+          registerTyre({ id: "t1", displayCode: "BAC-00001", codePending: true, receiptId: "r1" }),
+          registerTyre({ id: "t2", displayCode: "BAC-00002", codePending: true, receiptId: "r1" }),
+          registerTyre({ id: "t3", displayCode: "BAC-00003", codePending: true, receiptId: "r2" }),
         ],
         count: 3,
         afterCount: 1,
@@ -1177,7 +1110,7 @@ describe("the tyre register", () => {
     const alert = await screen.findByRole("alert");
     const retry = within(alert).getByRole("button", { name: /retry/i });
 
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [tyre({ id: "t1" })] }));
+    vi.mocked(fetch).mockResolvedValueOnce(respond(200, { tyres: [registerTyre({ id: "t1" })] }));
     await userEvent.click(retry);
 
     await screen.findAllByRole("rowheader");
@@ -1185,8 +1118,6 @@ describe("the tyre register", () => {
   });
 });
 
-// NFR-PRO-001, NFR-PRO-002: each figure carries what it rests on, and an
-// absent one reads as absent, never as a dash or a zero.
 describe("the register's money bases and absences", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -1198,14 +1129,15 @@ describe("the register's money bases and absences", () => {
   it("names an estimate, an unknown source and an audit casing value", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             displayCode: "EST1",
             costSource: "PRICE_LIST_ESTIMATE",
             rateBasis: "PRICE_LIST_ESTIMATE",
           }),
-          tyre({
+          registerTyre({
             id: "t2",
             displayCode: "UNK1",
             costSource: "UNKNOWN",
@@ -1224,13 +1156,12 @@ describe("the register's money bases and absences", () => {
     expect(cellUnder(unknown, "Casing value").textContent).toBe("R800.00 audit valuation");
   });
 
-  // BR-VAL-006 (TYRE-240 F3): the server names the rate's basis apart from
-  // the price's, since a retread return re-rates the casing.
   it("names a retreaded casing's rate the retread cost, and keeps its price's basis", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             displayCode: "RET1",
             costSource: "PRICE_LIST_ESTIMATE",
@@ -1250,13 +1181,14 @@ describe("the register's money bases and absences", () => {
   it("reads an absent figure as not valued, never as a dash", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({
+          registerTyre({
             id: "t1",
             displayCode: "BARE1",
-            purchasePrice: undefined,
-            randPerMm: undefined,
-            casingValue: undefined,
+            purchasePrice: null,
+            randPerMm: null,
+            casingValue: null,
           }),
         ],
       }),
@@ -1273,9 +1205,10 @@ describe("the register's money bases and absences", () => {
   it("names the state in words and shows the retread count of an unfitted casing", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, {
+        moneyVisible: true,
         tyres: [
-          tyre({ id: "t1", displayCode: "STK1", state: "IN_STOCK", retreadCount: 2 }),
-          tyre({ id: "t2", displayCode: "BRK1", state: "AT_BREAKDOWN_SUPPLIER" }),
+          registerTyre({ id: "t1", displayCode: "STK1", state: "IN_STOCK", retreadCount: 2 }),
+          registerTyre({ id: "t2", displayCode: "BRK1", state: "AT_BREAKDOWN_SUPPLIER" }),
         ],
       }),
     );

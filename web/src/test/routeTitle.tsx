@@ -6,8 +6,6 @@ import { ThemeContext } from "../theme/themeContext";
 
 export const TEST_TENANT = "Sandbox Fleet";
 
-// A screen under the route's title, as AppRoutes mounts it (TYRE-457), for
-// the tests that pin what the title says about a record.
 export function withTitle(page: string, ui: ReactElement): ReactElement {
   const branding = { displayName: TEST_TENANT, primaryColor: "#E2202A", logoUrl: null };
   return (

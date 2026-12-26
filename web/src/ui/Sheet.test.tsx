@@ -47,7 +47,6 @@ describe("Sheet", () => {
     expect(screen.getByRole("button", { name: "Fit a tyre" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
-    // The last stop wraps to the first, and back again, never to the page.
     await user.tab();
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
     await user.tab({ shift: true });
@@ -59,8 +58,6 @@ describe("Sheet", () => {
     expect(opener).toHaveFocus();
   });
 
-  // As Dialog's test of the same name: a field that takes focus as the sheet
-  // mounts keeps it, and the opener still gets focus back.
   it("leaves focus on a body field that takes it on open, and returns focus to the opener", async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -89,7 +86,6 @@ describe("Sheet", () => {
     expect(opener).toHaveFocus();
   });
 
-  // Safari does not focus a button on click; the caller names the opener.
   it("returns focus to returnTo when nothing held focus on open", async () => {
     const user = userEvent.setup();
     function Harness() {
@@ -218,8 +214,6 @@ describe("Sheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  // Capture's spare sheet puts its no-spare toggle after Close
-  // (capture/PositionSheet.tsx).
   it("puts its actions before Close and its trailing control after it", async () => {
     const user = userEvent.setup();
     render(

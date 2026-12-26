@@ -69,9 +69,6 @@ type tyreHistoryFixture struct {
 	EarlyInspected, LateInspected                         uuid.UUID
 }
 
-// plantTyreHistory plants one tyre's whole record by raw insert, each row
-// stamped by its own instant, so the order the read answers is the view's
-// four keys and nothing the handler could invent.
 func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHistoryFixture {
 	t.Helper()
 	tenantID, horse, _, leftPos, _, _ := plantUnitFixture(t, ctx, admin, "tyre-history")
@@ -125,9 +122,6 @@ func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHi
 		tenantID, f.Tyre, horse, leftPos, day(1), day(2), f.Controller)
 	require.NoError(t, err)
 
-	// One transaction: a reading is sealed to its inspection's (TY020). The
-	// reading has no measurement, as an imported or pre-capture row may not
-	// (Review Focus 1).
 	tx, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	var inspection uuid.UUID
@@ -141,8 +135,6 @@ func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHi
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
-	// One transaction: the history reads a job's figures only on the event
-	// stamped in the transaction that returned it (000071, the job join).
 	tx, err = admin.Begin(ctx)
 	require.NoError(t, err)
 	var job uuid.UUID
@@ -178,9 +170,6 @@ func plantTyreHistory(t *testing.T, ctx context.Context, admin *pgx.Conn) tyreHi
 		tenantID, f.Tyre, day(6), f.Controller)
 	require.NoError(t, err)
 
-	// Two entries sharing an occurred_at, the later recorded one given the
-	// smaller id, so entry_id alone would order them the other way and only
-	// recorded_at puts LateInspected first (red team M4).
 	a, b := uuid.New(), uuid.New()
 	if a.String() > b.String() {
 		a, b = b, a
@@ -213,8 +202,6 @@ func TestTyreHistoryIsManageAssetsGated(t *testing.T) {
 	}
 	rec := get(t, h, historyPath(f.Tyre.String()), f.Tenant.String(), "")
 	require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
-	// No depot scope: a depot manager of no depot reads the tenant's tyre
-	// (spec section 2).
 	rec = get(t, h, historyPath(f.Tyre.String()), f.Tenant.String(), f.Manager.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
@@ -270,8 +257,6 @@ func TestTyreHistoryRelaysThePlantedRecordNewestFirst(t *testing.T) {
 	require.Equal(t, "event:"+f.LateInspected.String(), ids[0])
 	require.Equal(t, "event:"+f.EarlyInspected.String(), ids[1])
 
-	// The order is the view's, read back on the admin connection; the count
-	// first, so an empty read cannot agree with an empty response.
 	var want []string
 	rows, err := admin.Query(ctx, `SELECT entry_id FROM app.v_tyre_history WHERE tyre_id = $1
 		ORDER BY occurred_at DESC, recorded_at DESC, kind_rank DESC, entry_id DESC`, f.Tyre)
@@ -331,8 +316,6 @@ func TestTyreHistoryOfATyreWithNothingRecorded(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `"entries":[]`)
 }
 
-// FR-FIT-011, FR-TYR-015: a transfer reads from its origin to its
-// destination, its back-date reason apart from a reason of its own.
 func TestTyreHistoryRelaysATransfer(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

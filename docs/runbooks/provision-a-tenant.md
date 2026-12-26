@@ -1,19 +1,17 @@
 # Provision a tenant
 
-The owner's procedure for a new fleet, from the TYRE-374 design
-(`docs/superpowers/specs/2026-10-17-tenant-provisioning-design.md`). It takes
-a platform admin from an empty provisioning file to an ACTIVE tenant whose
-first ORG_ADMIN can be linked through `provision-a-user.md`. A tenant is
-provisioned from configuration only, under a fresh id (U92), and a platform
-admin makes it ACTIVE by hand once its reference data and configuration are
-in place, before its first ORG_ADMIN is linked (TYRE-387, option A). No
-route or screen creates a tenant (Appendix H.1), so every step here is an
-owner action.
+The owner's procedure for a new fleet (TYRE-374). It takes a platform admin
+from an empty provisioning file to an ACTIVE tenant whose first ORG_ADMIN can
+be linked through `provision-a-user.md`. A tenant is provisioned from
+configuration only, under a fresh id, and a platform admin makes it
+ACTIVE by hand once its reference data and configuration are in place, before
+its first ORG_ADMIN is linked (TYRE-387, option A). No route or screen creates
+a tenant (Appendix H.1), so every step here is an owner action.
 
-Staging holds Sandbox Fleet and the demonstration tenant only (U116). The
-pilot tenant is provisioned in production (TYRE-397), never on staging. The
-verification suite (`db/tests/004_tests.sql`) never runs against a deployed
-environment.
+Staging holds Sandbox Fleet and the demonstration tenant only. A real fleet,
+the pilot's included, is provisioned in production, because every merge deploys
+to staging and real people's data stays out of it. The verification suite
+(`db/tests/004_tests.sql`) never runs against a deployed environment.
 
 ## Before any SQL
 
@@ -58,15 +56,22 @@ environment.
   before `COMMIT`.
 - Nothing here binds an app user, so the rows written carry no
   `created_by`, and the consent rows no `actor_id`.
-- **Production only:** TYRE-397's backup gate is met before step 2.
 
 ## 1. Fill in the provisioning file
 
+**Settle two things with the client first:**
+
+- **The policy figures.** The client has confirmed them. They judge all history
+  and cannot be back-dated later.
+- **The unit types the fleet runs.** Three layouts are unconfirmed: trailer
+  3-axle, rigid 4x2 and light vehicle 4x2. If the fleet runs one, check its wheel
+  positions with the client before you go on.
+
 Copy `db/seeds/provision_template.json` and fill it in with the policy the
-client confirmed against the platform's defaults (onboarding step 1 of the
-design) and the consent records from the agreement the client signed. For
-Sandbox Fleet, state `"platform_owned": true` and leave `consent` out
-(U138). **The file** below says what each field takes.
+client confirmed against the platform's defaults and the consent records from
+the agreement the client signed. For Sandbox Fleet, state
+`"platform_owned": true` and leave `consent` out. **The file** below
+says what each field takes.
 
 Name it `<subdomain>.tenant.json` and keep it in a folder outside the
 repository. The repository ignores that name as a second guard, but the
@@ -84,12 +89,13 @@ python db/seeds/provision_tenant.py <folder>/<subdomain>.tenant.json <folder>/<s
 ```
 
 Expect the tenant id on the first line, then the file written, then one
-count per table:
+count per table. The counts depend on the file. These are the template's, with
+its consent filled in:
 
 ```
 tenant id: 6f0b3c2e-...
 wrote <folder>/<subdomain>.tenant.sql
-configuration 16
+configuration 26
 threshold_policy 2
 target_pressure 4
 axle_configuration 6
@@ -97,6 +103,7 @@ position 52
 exception_rule 9
 display_code_counter 1
 depot 1
+operating_group 0
 tenant_consent 2
 ```
 
@@ -132,6 +139,7 @@ UNION ALL SELECT 'position', count(*) FROM app.position WHERE tenant_id = app.cu
 UNION ALL SELECT 'exception_rule', count(*) FROM app.exception_rule WHERE tenant_id = app.current_tenant_id()
 UNION ALL SELECT 'display_code_counter', count(*) FROM app.display_code_counter WHERE tenant_id = app.current_tenant_id()
 UNION ALL SELECT 'depot', count(*) FROM app.depot WHERE tenant_id = app.current_tenant_id()
+UNION ALL SELECT 'operating_group', count(*) FROM app.operating_group WHERE tenant_id = app.current_tenant_id()
 UNION ALL SELECT 'tenant_consent', count(*) FROM app.tenant_consent WHERE tenant_id = app.current_tenant_id();
 ROLLBACK;
 ```
@@ -145,8 +153,7 @@ ends in `ROLLBACK;` either way. Anything else: stop.
 `provision-a-tenant-catalogue.md` steps 1 and 3. Its step 2 is already done:
 step 2 above seeded the platform catalogue, and running it again inserts 0.
 Load the file before step 5 and before any tyre, because a size's casing
-estimate may be dated back only while the tenant holds no tyre of that size
-(U135).
+estimate may be dated back only while the tenant holds no tyre of that size.
 
 ## 5. Activate
 
@@ -185,7 +192,7 @@ does every later import.
 ## Record or withdraw consent
 
 The tech team records consent at onboarding, from the agreement the client
-signed, and again whenever the contract records a change (U143 item 4).
+signed, and again whenever the contract records a change.
 Provisioning writes the file's records itself; this is for any record
 after that. A withdrawal is a new record with `false`. The ledger is never
 edited: a trigger refuses an `UPDATE` from every role, this one included,
@@ -214,7 +221,7 @@ The purpose is `SERVICE_DELIVERY` or `ANONYMISED_BENCHMARKING`. The date is
 the agreement's, a day in the fleet's own calendar, recorded as that day's
 first instant in the fleet's timezone whatever the session's TimeZone. A
 date after today is refused, and so is one not after the purpose's latest
-record (U144): a second change on the same day is recorded without the
+record: a second change on the same day is recorded without the
 date, as `now()`. The read names the tenant because the admin
 role may bypass RLS. Expect the purpose with the state just recorded, then
 `COMMIT;`.
@@ -270,7 +277,7 @@ platform's defaults.
 - **Operating groups.** Optional. Each has a `name`, unique within the
   file. Left out or empty, the tenant has none and the unit form shows no
   group field (FR-VEH-040). Nothing in the app creates, renames or retires
-  a group (U278): a later one is added as "Add an operating group to a
+  a group: a later one is added as "Add an operating group to a
   tenant that exists" says.
 - **Policy.** Three optional sections. A value given replaces the
   platform's default as the tenant's baseline row, dated `-infinity` like
@@ -314,13 +321,14 @@ platform's defaults.
   | `photo_max_dimension_px` | a whole number from 1 to 4096 |
   | `photo_jpeg_quality_pct` | a whole number from 1 to 100 |
 
-- **Consent** (U138, OR-LEG-005). A client tenant's file carries the
+- **Consent** (OR-LEG-005). A client tenant's file carries the
   consent records from the agreement that client signed, at least one. Each
   has a `purpose` (`SERVICE_DELIVERY` or `ANONYMISED_BENCHMARKING`, each at
   most once; a new purpose is a code change), `granted` true or false, and
-  `notice_version`, which names the document the client signed. Only the
-  owner can fill it in, so the template's are blank and it is refused until
-  they are. A platform-owned tenant such as Sandbox Fleet states
+  `notice_version`, which names the document the client signed. Copy both from
+  the signed agreement. Without it, stop and ask the owner: a consent record
+  can never be edited. The template leaves both blank, and the file is refused
+  until they are filled in. A platform-owned tenant such as Sandbox Fleet states
   `"platform_owned": true` and carries no consent record, because no client
   signed anything for it.
 - **Refused before any SQL is written:** an `id` field (the generator mints
@@ -336,9 +344,9 @@ platform's defaults.
 
 A change to a threshold, a configuration key or a pressure target after
 provisioning is a new row. It takes `DEFAULT now()` or a later date, in a
-transaction that writes it and nothing else and commits at once (U131).
+transaction that writes it and nothing else and commits at once.
 It is never an `UPDATE`: a trigger refuses one from every role, this one
-included (`TY023`, 000054 and 000069). It is never dated `-infinity`,
+included (`TY035`). It is never dated `-infinity`,
 which is a key's first-row date: provisioning writes those, and so does a
 migration that ships a new key, as 000067 does for `removal_reason_labels`.
 It is never earlier than the transaction that writes it. A later pressure
@@ -367,7 +375,7 @@ COMMIT;
 ## Add an operating group to a tenant that exists
 
 A tenant provisioned without a group, or one that needs another, gets it
-here (U277). Connect as **Before any SQL** says, then:
+here. Connect as **Before any SQL** says, then:
 
 ```sql
 BEGIN;
@@ -387,9 +395,9 @@ its form, until someone clears it.
 
 The fixture's Appendix E and J data under the name Demonstration Fleet, with
 every number kept and every string that names BAC or its vehicles replaced
-(OR-TRN-003, U92). Never on production: it holds specification data under
+(OR-TRN-003). Never on production: it holds specification data under
 the fixture's ids. Anyone with a demo sign-in tries what is built there, and
-typing into it is fine (U298).
+typing into it is fine.
 
 **What it loads.** Every row is dated from the day it loads, so the latest
 sheet is two days old. It adds:
@@ -471,12 +479,12 @@ a reset, so nothing in the app can show them again (ADR-0026).
 
    Then have each demo sign-in sign in once (`provision-a-user.md` step 6).
    There is no separate link step. It carries no consent record, as a
-   platform-owned tenant (U138). Record it on page 10682399 as step 6 does.
+   platform-owned tenant. Record it on page 10682399 as step 6 does.
 
 ## Not covered here
 
 - Vehicles: TYRE-322.
-- The baseline round, which builds the tyre register at first inspection
-  (U93).
+- Receiving and fitting the tyres, by which a controller builds the tyre
+  register.
 - Importing historical inspections: TYRE-430.
 - Users: `provision-a-user.md`.

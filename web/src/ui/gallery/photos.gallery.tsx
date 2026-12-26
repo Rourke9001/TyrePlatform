@@ -3,8 +3,6 @@ import { PhotoCapture, type Photo, type PhotoState } from "../PhotoCapture";
 import { PhotoGallery, type GalleryPhoto } from "../PhotoGallery";
 import type { GallerySection } from "./types";
 
-// A placeholder picture: shapes in the default fill at partial opacity, so
-// the sample needs no colour of its own (TYRE-445's colour gate).
 const SAMPLE =
   "data:image/svg+xml," +
   encodeURIComponent(
@@ -17,7 +15,6 @@ const SAMPLE =
 
 const ignore = () => undefined;
 
-// Gallery samples, not a fleet: the subject and captions are made up.
 const SUBJECT = "LINK-A position 3";
 const REASON = "Show the cut on the sidewall.";
 
@@ -30,8 +27,6 @@ const GALLERY: GalleryPhoto[] = [
   { id: "c", src: SAMPLE, caption: "LINK-B spare" },
 ];
 
-// FR-INS-024: a tenant's damage types arrive as configuration; these are
-// the sample's own.
 const DAMAGE = [
   { value: "CUT", label: "Cut" },
   { value: "BULGE", label: "Bulge" },
@@ -39,8 +34,6 @@ const DAMAGE = [
   { value: "OTHER", label: "Something else" },
 ];
 
-// Static on purpose; see GallerySection. PhotoGallery keeps its own state,
-// so its viewer opens here.
 export const section: GallerySection = {
   id: "photos",
   title: "Photos and damage",

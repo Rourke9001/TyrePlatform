@@ -1,8 +1,3 @@
--- A trial of slice 8's answer to N4: a problem goes with its tyre when the tyre is moved.
--- moved-tyre.sql shows the fault. This one adds the missing step in its shortest form and runs the same move again.
--- Run on the review copy only. It is one transaction and it is rolled back, so it leaves nothing behind.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < moved-tyre-fixed.sql
--- SBX-H16 with SBX-T31 and SBX-T32. The worn tyre is SBVOL-TY852 on wheel 10, read at 2.0 mm.
 \pset footer off
 \set ON_ERROR_STOP on
 \set fleet '33333333-3333-3333-3333-333333333333'
@@ -19,8 +14,6 @@
 \set ontrailer2 'bff5c123-0977-ef45-f55e-1fe3e48f4e16'
 BEGIN;
 
--- The missing step. In the product it stands inside app.evaluate_exceptions, before the pass closes anything, and
--- belongs to app_writer (U281). Here the app's own role gets the right for this one transaction.
 GRANT UPDATE (vehicle_id, position_code, is_spare, axle_class) ON app.exception TO app_rw;
 CREATE FUNCTION app.trial_follow_the_tyre() RETURNS bigint LANGUAGE sql SET search_path = app, pg_temp AS $$
   WITH followed AS (
@@ -28,10 +21,9 @@ CREATE FUNCTION app.trial_follow_the_tyre() RETURNS bigint LANGUAGE sql SET sear
        SET vehicle_id = f.vehicle_id, position_code = p.code, is_spare = p.is_spare, axle_class = p.axle_class
       FROM app.fitment f JOIN app.position p ON p.id = f.position_id
      WHERE e.tenant_id = app.current_tenant_id() AND e.state IN ('RAISED', 'ACKNOWLEDGED', 'ACTIONED')
-       AND e.tyre_id IS NOT NULL AND e.position_code_2 IS NULL          -- one tyre, and not a pair
+       AND e.tyre_id IS NOT NULL AND e.position_code_2 IS NULL
        AND f.tenant_id = e.tenant_id AND f.tyre_id = e.tyre_id AND f.removed_at IS NULL
        AND NOT app.tyre_holds_position(e.tenant_id, e.tyre_id, e.vehicle_id, e.position_code)
-       -- Moved, and not taken off and fitted again later: the tyre's newest event is the rotation.
        AND 'ROTATED' = (SELECT te.type::text FROM app.tyre_event te
                          WHERE te.tenant_id = e.tenant_id AND te.tyre_id = e.tyre_id
                          ORDER BY te.occurred_at DESC, te.recorded_at DESC LIMIT 1)
@@ -40,14 +32,14 @@ CREATE FUNCTION app.trial_follow_the_tyre() RETURNS bigint LANGUAGE sql SET sear
 $$;
 GRANT EXECUTE ON FUNCTION app.trial_follow_the_tyre() TO app_rw;
 
--- An inspection comes hours after a move. Inside one transaction the clock stands still, so the move is dated back.
+-- Postgres now() stands still inside a transaction, so the move is dated back an
+-- hour to put it before the inspection.
 CREATE FUNCTION pg_temp.an_hour_ago() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   SET LOCAL session_replication_role = replica;
   UPDATE app.tyre_event SET recorded_at = recorded_at - interval '1 hour' WHERE recorded_at = now();
   SET LOCAL session_replication_role = origin;
 END $$;
--- One reading each: [unit, position, tyre, tread].
 CREATE FUNCTION pg_temp.inspect(p_truck uuid, p_rig uuid, p_members jsonb, p_readings jsonb) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_object(
     'client_uuid', gen_random_uuid(), 'vehicle_id', p_truck, 'combination_id', p_rig,
@@ -65,7 +57,6 @@ SELECT set_config('app.tenant_id', :'fleet', true) IS NOT NULL AS fleet_bound,
        set_config('app.actor_id', 'c8b320df-8f90-ce76-e180-9d35ea293a9c', true) IS NOT NULL AS person_bound;
 SELECT c.id AS rig FROM app.combination c JOIN app.combination_member m ON m.combination_id = c.id
  WHERE m.vehicle_id = :'truck' AND c.effective_to IS NULL \gset
--- Somebody has it, so that the trial shows whether that survives the move.
 SET LOCAL ROLE app_rw;
 SELECT app.assign_exception(id, 'c8b320df-8f90-ce76-e180-9d35ea293a9c') IS NOT NULL AS given_to_the_controller
   FROM app.exception WHERE tyre_id = :'worn' AND state <> 'CLOSED' AND position_code_2 IS NULL;

@@ -13,17 +13,12 @@ import type { PhotoRow } from "../capture/photoQueue";
 import type { InspectionDetail, InspectionReading, UnitInspection } from "../api/inspections";
 import type { Money } from "../api/money";
 import type { CaptureContext } from "../capture/captureContext";
-import type { TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
+import type { Tyre, TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
 
-// The default retries a failed request three times with backoff, which
-// would schedule timers that outlive the test body. A query that sets its own
-// retry (captureContextQuery) still retries, so its delay is zero here.
 export function testQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
 }
 
-// The one construction site for a test actor: when Me gains a field, tsc
-// fails here, not silently in every test file.
 export function me(overrides: Partial<Me> = {}): Me {
   return {
     userId: "u0",
@@ -42,9 +37,6 @@ export function me(overrides: Partial<Me> = {}): Me {
   };
 }
 
-// The shared shape behind the per-screen render helpers this replaces:
-// ActorContext + QueryClientProvider, with a Router only when the component
-// under test needs one (TYRE-260 dedup).
 export function renderWithActor(
   ui: ReactElement,
   options: {
@@ -79,9 +71,6 @@ export function respond(status: number, body: unknown): Response {
   });
 }
 
-// The narrowing throws rather than casts: RequestInit.body is BodyInit, and
-// String() on a Blob or FormData yields "[object Object]", which would make
-// a JSON assertion pass while testing nothing.
 export function sentBody(call: number): unknown {
   const init = vi.mocked(fetch).mock.calls[call][1];
   if (typeof init?.body !== "string") {
@@ -90,9 +79,6 @@ export function sentBody(call: number): unknown {
   return JSON.parse(init.body);
 }
 
-// The unit surface's construction sites, for the reason me() is one: a
-// field the server adds must fail tsc in one place, not pass silently in
-// half a dozen.
 export function openFitment(overrides: Partial<OpenFitment> = {}): OpenFitment {
   return {
     fitmentId: "f1",
@@ -155,8 +141,6 @@ export function unit(overrides: Partial<Unit> = {}): Unit {
   };
 }
 
-// A unit's inspections (TYRE-325): the one construction site per wire type,
-// for the reason me() is one.
 export function unitInspection(
   overrides: Partial<UnitInspection> & { inspectionId: string },
 ): UnitInspection {
@@ -249,9 +233,6 @@ export function fitmentRow(
   };
 }
 
-// fetch takes RequestInfo | URL; String() on a Request/URL yields text a
-// path assertion could match by accident, so the shape is checked, not
-// coerced.
 export function requestedUrl(input: RequestInfo | URL): string {
   if (typeof input !== "string") {
     throw new Error("fetch was called with something other than a path string");
@@ -259,9 +240,6 @@ export function requestedUrl(input: RequestInfo | URL): string {
   return input;
 }
 
-// U40: for whole and half millimetre bounds the wire's bandLabel equals the
-// bounds' words (app.tread_band_list, 000073), so a test that proves
-// bandLabel is not rendered needs one that differs.
 export function withSentinelBandLabels(body: DashboardBody): DashboardBody {
   return {
     ...body,
@@ -272,10 +250,6 @@ export function withSentinelBandLabels(body: DashboardBody): DashboardBody {
   };
 }
 
-// The dashboard's one construction site.
-// Every default is the BAC fixture's own answer, the figures
-// dashboard_test.go pins, so a test that passes here passes on the wire's
-// shape.
 export function dashboardBody(overrides: Partial<DashboardBody> = {}): DashboardBody {
   return {
     asAt: "2026-09-22T07:10:45.563568Z",
@@ -516,7 +490,6 @@ export function exceptionRow(
   overrides: Partial<ExceptionRow> & { subjectId: string },
 ): ExceptionRow {
   return {
-    // One record per subject unless a test names another id (TYRE-243 D7).
     id: `x-${overrides.subjectId}`,
     ruleCode: "FR-EXC-020",
     ruleName: "Tread below removal threshold",
@@ -528,7 +501,6 @@ export function exceptionRow(
     vehicleId: "v1",
     fleetNumber: "HORSE",
     unitLabel: "Truck tractor 6x4",
-    // Every row in the BAC response carries a depot.
     depotId: "d1",
     axleClass: "DRIVE",
     positionCode: "7",
@@ -554,8 +526,6 @@ export function exceptionRow(
   };
 }
 
-// Every default follows the BAC at-risk response, where each tyre carries
-// a READING source and a depot.
 export function atRiskTyre(overrides: Partial<TyreAtRisk> & { tyreId: string }): TyreAtRisk {
   return {
     displayCode: "2102BAC7",
@@ -591,9 +561,6 @@ export function spareRow(overrides: Partial<SpareRow> & { tyreId: string }): Spa
   };
 }
 
-// The one construction site for a capture context, for the reason me() is one:
-// a field the wire gains must fail tsc here. One position, so a flow reaches
-// review in a handful of clicks.
 export function captureContext(overrides: Partial<CaptureContext> = {}): CaptureContext {
   return {
     vehicleId: "v1",
@@ -642,8 +609,6 @@ export function captureContext(overrides: Partial<CaptureContext> = {}): Capture
   };
 }
 
-// One exception record as GET /api/exceptions/{id} answers it (TYRE-243 D7):
-// open, raised by the system from the sheet it was last seen on.
 export function exceptionRecord(
   overrides: Omit<Partial<ExceptionRecord>, "exception"> & {
     exception?: Partial<ExceptionRow>;
@@ -687,8 +652,6 @@ export function exceptionRecord(
   };
 }
 
-// A photograph row as the phone's queue holds one (TYRE-152), not yet due,
-// so a mount flush leaves it where the test put it.
 export function heldPhoto(over: Partial<PhotoRow> = {}): PhotoRow {
   return {
     clientUuid: crypto.randomUUID(),
@@ -712,8 +675,6 @@ export function heldPhoto(over: Partial<PhotoRow> = {}): PhotoRow {
   };
 }
 
-// jsdom has no object URLs. Each call makes a distinct one, so a test can
-// tell which blob a source came from and which were revoked.
 export function stubObjectUrls(): {
   create: ReturnType<typeof vi.fn<(blob: Blob) => string>>;
   revoke: ReturnType<typeof vi.fn<(url: string) => void>>;
@@ -734,7 +695,6 @@ export function stubObjectUrls(): {
   return { create, revoke };
 }
 
-// A photograph's bytes as GET /api/photos/{id} streams them.
 export function jpegResponse(): Response {
   return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
     status: 200,
@@ -742,8 +702,6 @@ export function jpegResponse(): Response {
   });
 }
 
-// One history entry as GET /api/tyres/{id}/history answers it (TYRE-287):
-// every fact absent unless the test names it.
 export function tyreHistoryEntry(
   o: Partial<TyreHistoryEntry> & { entryId: string; kind: string },
 ): TyreHistoryEntry {
@@ -796,7 +754,32 @@ export function tyreHistoryEntry(
   };
 }
 
-// A new tyre in stock with money shown and nothing recorded yet.
+export function registerTyre(o: Partial<Tyre> = {}): Tyre {
+  return {
+    id: "t1",
+    displayCode: "POS1",
+    state: "IN_STOCK",
+    status: "OK",
+    retreadCount: 0,
+    sizeName: "295/80R22.5",
+    brandName: "Bridgestone",
+    patternName: "R150",
+    receivedDate: "2026-01-05",
+    awaitingCost: false,
+    purchasePrice: "1200.00" as Money,
+    randPerMm: "150.25" as Money,
+    casingValue: "800.00" as Money,
+    costSource: "INVOICE",
+    rateBasis: "INVOICE",
+    casingBasis: "ACTUAL",
+    receiptId: null,
+    codePending: false,
+    depotId: null,
+    depotName: null,
+    ...o,
+  };
+}
+
 export function tyreHistoryRecord(o: Partial<TyreHistoryRecord> = {}): TyreHistoryRecord {
   return {
     tyre: {

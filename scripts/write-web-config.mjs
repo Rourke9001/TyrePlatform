@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-// TYRE-51. The one writer of both deployed web files: the web origin's
-// staticwebapp.config.json, with the API origin filled into its CSP, and the
-// config.json the app reads that origin from (ADR-0019; section 4 of
-// docs/superpowers/specs/2026-10-16-platform-readiness-design.md). The
-// deploy calls it, and so does the production browser check, so both run
-// the headers this writes.
-//
-//   node scripts/write-web-config.mjs --api-origin <origin> --dist <dir>
-//   node scripts/write-web-config.mjs --self-test
-//
-// Exit 0 written, 1 refused (each problem on stderr), 2 usage or a missing
-// input.
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,9 +12,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = resolve(root, "web/staticwebapp.config.json");
 const ENV_FILE = resolve(root, "web/.env.production");
 
-// The app's parseApiOrigin takes any origin; the deployed one is https, with
-// a host of letters, digits, dots and hyphens alone. new URL also takes ;, *
-// and ' in a host, and each changes what the CSP it is filled into says.
 function isHttpsOrigin(o) {
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(o)) return false;
   try {
@@ -57,8 +42,6 @@ function prepare({ source, envFile, dist, apiOrigin }) {
     problems.push(`${source} does not carry ${PLACEHOLDER}, so its CSP cannot name the API origin`);
     return { problems };
   }
-  // split and join, never String.replace, whose replacement string reads $
-  // patterns (docs/lessons.md, 2026-09-30).
   const filled = text.split(PLACEHOLDER).join(apiOrigin);
   let config;
   try {
@@ -70,8 +53,6 @@ function prepare({ source, envFile, dist, apiOrigin }) {
   for (const key of ["globalHeaders", "navigationFallback"]) {
     if (typeof config[key] !== "object" || config[key] === null) problems.push(`${source} has no ${key}`);
   }
-  // The CIAM host in the CSP must be the one the bundle signs in against,
-  // or sign-in is blocked on the web origin and nowhere else.
   const authority = readEnv(envFile).VITE_AUTH_AUTHORITY;
   let ciam = null;
   try {
@@ -92,7 +73,6 @@ function write(prepared, dist) {
   writeFileSync(join(dist, "config.json"), prepared.config);
 }
 
-// A gate that finds nothing has to be shown able to find something (TYRE-49).
 function selfTest() {
   const dir = mkdtempSync(join(tmpdir(), "write-web-config-"));
   const source = join(dir, "staticwebapp.config.json");
@@ -136,8 +116,6 @@ function selfTest() {
     for (const bad of [`${origin}/`, `${origin}/api`, "http://api.test", ""]) {
       count(`the origin ${JSON.stringify(bad)}`, 1, prepare({ ...input, apiOrigin: bad }));
     }
-    // Each is its own URL's origin. The first also ends connect-src early,
-    // so the CIAM origin goes missing too and the count is not fixed.
     for (const bad of [`${origin};img-src`, "https://*.test", `${origin}'x`]) {
       const got = prepare({ ...input, apiOrigin: bad });
       if (!got.problems.some((p) => p.startsWith("--api-origin"))) {
@@ -185,22 +163,16 @@ function selfTest() {
   process.exit(0);
 }
 
-// The argument loop, pure so the self-test can drive it: the options, the
-// self-test flag or the usage message that names what was wrong (TYRE-480).
 function parseArgs(args) {
   if (args.length === 1 && args[0] === "--self-test") return { selfTest: true };
   const flags = ["--api-origin", "--dist"];
   const opts = {};
-  // Read in order, so a flag left without its value is named before a
-  // --self-test that stands where the value should (TYRE-487 R7a).
   for (let i = 0; i < args.length; i += 2) {
     if (args[i] === "--self-test") return { usage: "--self-test takes nothing" };
     if (!flags.includes(args[i])) return { usage: `unexpected ${args[i]}` };
     if (args[i + 1] === undefined || flags.includes(args[i + 1]) || args[i + 1] === "--self-test") {
       return { usage: `${args[i]} needs a value` };
     }
-    // A second value would win unseen, so the deploy would write for an
-    // origin or folder its first one did not name (TYRE-487 R7b).
     if (Object.hasOwn(opts, args[i])) return { usage: `${args[i]} is given twice` };
     opts[args[i]] = args[i + 1];
   }

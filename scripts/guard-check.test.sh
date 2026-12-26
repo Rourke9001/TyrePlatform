@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# Cases for scripts/guard-check.sh (TYRE-473). gh is a stub that answers the
-# check's three reads and nothing else, so a wrong call fails the case; git is
-# a pass-through that records the dry run's argv and environment, so the real
-# git decides whether the push would sign in. A case passes on its exit code
-# and on exactly the rows it expects not to be OK, in order, each FAIL or
-# UNCHECKED.
 set -uo pipefail
-# No stub or case ever sees the session's own token.
 export GH_TOKEN=github_pat_TYRE473SENTINEL
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
@@ -24,9 +17,6 @@ unset TYRE_PROMOTE
 
 if ! command -v jq >/dev/null 2>&1; then echo "FAIL: jq is needed to run the stub gh's --jq filter"; exit 1; fi
 
-# gh answers only the three argv shapes the check uses. Any other call leaves
-# a marker that fails the case. When the token holds the sentinel it is
-# written to stderr, so a script that relayed gh's output would leak it.
 cat >"$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 d=$STUB_DIR
@@ -67,7 +57,6 @@ fi
 bad "$*"
 EOF
 
-# git records the dry run, then always runs the real git.
 cat >"$work/bin/git" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-} ${2:-}" = "push --dry-run" ]; then
@@ -84,8 +73,6 @@ for tool in gh git; do
   fi
 done
 
-# The owner's real layout: a global gh helper, which a repository's own
-# reset and manager come after.
 cat >"$HOME/.gitconfig" <<'EOF'
 [credential "https://github.com"]
 	helper =
@@ -114,14 +101,15 @@ patch_403() {
 set_patch() { printf '%s\n' "$1" >"$work/patch.out"; echo "$2" >"$work/patch.err"; echo "$3" >"$work/patch.rc"; }
 no_answer() { set_patch 'error connecting to api.github.com' 'dial tcp: lookup api.github.com' 1; }
 
+git -C "$repo" config core.hooksPath .githooks
+git -C "$repo" config --add credential.https://github.com.helper ""
+git -C "$repo" config --add credential.https://github.com.helper manager
+mkdir "$work/good"
+cp "$repo/.git/config" "$repo/.git/index" "$work/good/"
+
 good() {
-  git -C "$repo" config core.hooksPath .githooks
-  git -C "$repo" update-index --chmod=+x .githooks/pre-push 2>/dev/null
-  git -C "$repo" checkout -- .githooks/pre-push
-  git -C "$repo" config --unset-all credential.https://github.com.helper 2>/dev/null
-  git -C "$repo" config --add credential.https://github.com.helper ""
-  git -C "$repo" config --add credential.https://github.com.helper manager
-  git -C "$repo" remote set-url origin "$work/origin.git"
+  cp "$work/good/config" "$work/good/index" "$repo/.git/"
+  [ -e "$repo/.githooks/pre-push" ] || cp "$root/.githooks/pre-push" "$repo/.githooks/pre-push"
   echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"Rourke9001/TyrePlatform","ruleset_id":21929055},{"type":"pull_request","parameters":{"required_approving_review_count":0},"ruleset_source_type":"Repository","ruleset_source":"Rourke9001/TyrePlatform","ruleset_id":21929055}]' >"$work/rules.json"
   echo '{"id":21929055,"name":"Protect develop from deletion","enforcement":"active","bypass_actors":[],"current_user_can_bypass":"never"}' >"$work/ruleset-21929055.json"
   patch_403
@@ -134,13 +122,8 @@ good() {
 out=""
 fail_case() { echo "FAIL: $1 ($2)"; if [ -n "$out" ]; then printf '%s\n' "$out" | sed 's/^/    /'; fi; fails=$((fails + 1)); }
 
-# check_case <label> <want exit> <want rows | -> [args...]
-# The rows are every line that is not OK, in order: F<n> for FAIL, U<n> for
-# UNCHECKED. A FAIL line names its fix. An UNCHECKED line names none and ends
-# with the re-run, then the row's own step (U210). On exit 0 or 1 every line
-# is a row, so nothing git or gh writes reaches the output (TYRE-473).
 check_case() {
-  local label=$1 want=$2 rows=$3 rc problems="" got n i line r step
+  local label=$1 want=$2 rows=$3 rc problems="" got="" n i line lines r section
   shift 3
   cases=$((cases + 1))
   out=$(cd "$repo" && bash "$here/guard-check.sh" "$@" 2>&1)
@@ -148,20 +131,25 @@ check_case() {
   [ -e "$work/bad-call" ] && problems="$problems unexpected call: $(cat "$work/bad-call");"
   [ "$rc" -eq "$want" ] || problems="$problems exit $rc, not $want;"
   case "$out" in *TYRE473SENTINEL*) problems="$problems the output leaks the token;" ;; esac
-  got=$(printf '%s\n' "$out" | sed -n 's/^FAIL row \([0-9]\):.*/F\1/p; s/^UNCHECKED row \([0-9]\):.*/U\1/p' | tr '\n' ' ')
+  mapfile -t lines <<<"$out"
+  for line in "${lines[@]}"; do
+    case "$line" in
+      "FAIL row "[0-9]:*) got+="F${line:9:1} " ;;
+      "UNCHECKED row "[0-9]:*) got+="unchecked-${line:14:1} " ;;
+    esac
+  done
   if [ "$rows" != - ]; then
     [ "$got" = "$rows " ] || problems="$problems rows '$got', not '$rows';"
   elif [ "$rc" -eq 0 ]; then
     n=6
     [ "${1:-}" = --cloud ] && n=3
     [ -z "$got" ] || problems="$problems rows '$got' on an exit 0;"
-    [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" -eq "$n" ] || problems="$problems not $n lines;"
-    for i in $(seq 1 "$n"); do
-      line=$(printf '%s\n' "$out" | sed -n "${i}p")
-      case "$line" in "OK row $i:"*) ;; *) problems="$problems line $i is not 'OK row $i:';" ;; esac
+    [ "${#lines[@]}" -eq "$n" ] || problems="$problems not $n lines;"
+    for ((i = 1; i <= n; i++)); do
+      case "${lines[i - 1]:-}" in "OK row $i:"*) ;; *) problems="$problems line $i is not 'OK row $i:';" ;; esac
     done
   fi
-  while IFS= read -r line; do
+  for line in "${lines[@]}"; do
     case "$line" in
       "OK row "[1-6]": "?*) ;;
       "FAIL row "[1-6]": "?*". Fix: "?*) ;;
@@ -170,19 +158,19 @@ check_case() {
         r=${line#UNCHECKED row }
         r=${r%%:*}
         case "$r" in
-          3) step=1 ;;
-          5) step=3 ;;
-          6) step=2 ;;
+          3) section="The ruleset" ;;
+          5) section="The local token" ;;
+          6) section="Git's own credential" ;;
           *) problems="$problems row $r cannot be UNCHECKED;"; continue ;;
         esac
         case "$line" in
           *"Fix:"*) problems="$problems UNCHECKED row $r names a fix;" ;;
-          "UNCHECKED row $r: "?*". Run make guard-check again once any FAIL row is fixed; if row $r stays UNCHECKED, docs/runbooks/github-access.md step $step") ;;
-          *) problems="$problems UNCHECKED row $r does not end with the re-run, then step $step;" ;;
+          "UNCHECKED row $r: "?*". Run make guard-check again once any FAIL row is fixed; if row $r stays UNCHECKED, docs/runbooks/github-access.md, $section") ;;
+          *) problems="$problems UNCHECKED row $r does not end with the re-run, then the section '$section';" ;;
         esac ;;
       *) [ "$rc" -gt 1 ] || problems="$problems a line that is not a row: '$line';" ;;
     esac
-  done <<<"$out"
+  done
   if [ -n "$problems" ]; then fail_case "$label" "$problems"; return 1; fi
   echo "PASS: $label"
 }
@@ -207,9 +195,8 @@ good; rm "$repo/.githooks/pre-push"
 check_case "H3 hook file missing" 1 F1
 good; git -C "$repo" update-index --chmod=-x .githooks/pre-push
 check_case "H4 hook committed without the executable bit" 1 F1
-good; cp "$repo/.git/index" "$work/index.bak"; printf 'not an index' >"$repo/.git/index"
+good; printf 'not an index' >"$repo/.git/index"
 check_case "H5 a corrupt index" 1 F1
-cp "$work/index.bak" "$repo/.git/index"
 
 good; export TYRE_PROMOTE=1
 check_case "P1 TYRE_PROMOTE set to 1" 1 F2
@@ -217,9 +204,9 @@ good; export TYRE_PROMOTE=
 check_case "P2 TYRE_PROMOTE set but empty" 1 F2
 
 good; echo '[{"type":"deletion","ruleset_id":21929055}]' >"$work/rules.json"
-check_case "R1 no pull_request rule" 1 F3 && { line_has '^FAIL row 3:.*step 1$' || extra R1 "the fix does not name step 1"; }
+check_case "R1 no pull_request rule" 1 F3 && { line_has '^FAIL row 3:.*, The ruleset$' || extra R1 "the fix does not name The ruleset"; }
 good; echo '{"id":21929055,"current_user_can_bypass":"pull_requests_only"}' >"$work/ruleset-21929055.json"
-check_case "R2 the token's user can bypass" 1 F3 && { line_has '^FAIL row 3:.*step 1$' || extra R2 "the fix does not name step 1"; }
+check_case "R2 the token's user can bypass" 1 F3 && { line_has '^FAIL row 3:.*, The ruleset$' || extra R2 "the fix does not name The ruleset"; }
 good; echo '{"id":21929055}' >"$work/ruleset-21929055.json"
 check_case "R3 the ruleset lacks the field" 1 F3
 good
@@ -231,7 +218,7 @@ good; touch "$work/jq-crlf"
 check_case "R7 gh output ending in a CR" 0 -
 
 good; unset GH_TOKEN
-check_case "K1 no token" 1 F4 && { line_has '^FAIL row 4:.*step 3$' || extra K1 "the fix does not name step 3"; }
+check_case "K1 no token" 1 F4 && { line_has '^FAIL row 4:.*, The local token$' || extra K1 "the fix does not name The local token"; }
 good; export GH_TOKEN=
 check_case "K2 empty token" 1 F4
 good; export GH_TOKEN=ghp_TYRE473SENTINEL
@@ -240,69 +227,62 @@ check_case "K3 classic token" 1 F4
 good; printf 'HTTP/1.1 403 Forbidden%s\n\n{"message":"Resource not accessible by personal access token"}\n' "$cr" >"$work/patch.out"
 check_case "W5 a status line ending in a CR" 0 -
 
-names_step() { line_has "^FAIL row $2:.*step $3\$" || extra "$1" "row $2 does not name step $3"; }
-# The endpoint's own answers come only past the token's permission check.
+names_section() { line_has "^FAIL row $2:.*, $3\$" || extra "$1" "row $2 does not name $3"; }
 good; set_patch 'HTTP/2.0 422 Unprocessable Entity' 'Validation Failed (HTTP 422)' 1
-check_case "W1 a 422" 1 F5 && names_step "W1" 5 3
+check_case "W1 a 422" 1 F5 && names_section W1 5 "The local token"
 good; set_patch 'HTTP/2.0 200 OK' '' 0
-check_case "W3 a 200 with gh exiting 0" 1 F5 && names_step "W3" 5 3
+check_case "W3 a 200 with gh exiting 0" 1 F5 && names_section W3 5 "The local token"
 good; set_patch 'HTTP/2.0 409 Conflict' 'Conflict (HTTP 409)' 1
-check_case "W8 a 409" 1 F5 && names_step "W8" 5 3
+check_case "W8 a 409" 1 F5 && names_section W8 5 "The local token"
 good; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "W2 a 401" 1 F5 && names_step W2 5 6
+check_case "W2 a 401" 1 F5 && names_section W2 5 "When a token expires or leaks"
 good; touch "$work/rules.401"; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "R8 an expired token fails the rules read and the probe write" 1 "U3 F5" && names_step R8 5 6
+check_case "R8 an expired token fails the rules read and the probe write" 1 "unchecked-3 F5" && names_section R8 5 "When a token expires or leaks"
 
-# Every other answer says nothing about the control.
 good; no_answer
-check_case "W4 no status line" 1 U5
+check_case "W4 no status line" 1 unchecked-5
 good; set_patch '' '' 0
-check_case "W9 empty output with gh exiting 0" 1 U5
+check_case "W9 empty output with gh exiting 0" 1 unchecked-5
 good
 printf 'HTTP/2.0 403 Forbidden\n\n{"message":"Blocked by egress policy"}\n' >"$work/patch.out"
 echo 'Blocked by egress policy (HTTP 403)' >"$work/patch.err"
-check_case "W6 a 403 with another message" 1 U5
-# The proxy's 403 for a repository not attached to the session: its message
-# starts with "GitHub access to" and contains "is not enabled for this
-# session" (code.claude.com/docs/en/cloud-environments).
+check_case "W6 a 403 with another message" 1 unchecked-5
 good
 printf 'HTTP/2.0 403 Forbidden\n\n{"message":"GitHub access to Rourke9001/TyrePlatform is not enabled for this session"}\n' >"$work/patch.out"
 echo 'GitHub access to Rourke9001/TyrePlatform is not enabled for this session (HTTP 403)' >"$work/patch.err"
-check_case "W10 the cloud proxy's 403" 1 U5
+check_case "W10 the cloud proxy's 403" 1 unchecked-5
 good
 printf 'HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 0\n\n{"message":"API rate limit exceeded for user ID 1."}\n' >"$work/patch.out"
 echo 'API rate limit exceeded for user ID 1. (HTTP 403)' >"$work/patch.err"
-check_case "W11 GitHub's 403 for a rate limit" 1 U5
+check_case "W11 GitHub's 403 for a rate limit" 1 unchecked-5
 for code in 404 407 429 500 502 503; do
   good; set_patch "HTTP/2.0 $code Status" "Status (HTTP $code)" 1
-  check_case "W12 a $code" 1 U5
+  check_case "W12 a $code" 1 unchecked-5
 done
 good; touch "$work/rules.fail"
-check_case "R4 the rules read fails" 1 U3
+check_case "R4 the rules read fails" 1 unchecked-3
 good; touch "$work/ruleset-21929055.fail"
-check_case "R6 the ruleset read fails" 1 U3
+check_case "R6 the ruleset read fails" 1 unchecked-3
 good; touch "$work/rules.fail"; no_answer
-check_case "R9 no answer from GitHub on the rules read or the probe write" 1 "U3 U5"
+check_case "R9 no answer from GitHub on the rules read or the probe write" 1 "unchecked-3 unchecked-5"
 good; touch "$work/rules.fail"; set_patch 'HTTP/2.0 503 Service Unavailable' 'Service Unavailable (HTTP 503)' 1
-check_case "R10 a failed rules read and a 503 on the probe write" 1 "U3 U5"
+check_case "R10 a failed rules read and a 503 on the probe write" 1 "unchecked-3 unchecked-5"
 
 good; git -C "$repo" config --unset-all credential.https://github.com.helper
 check_case "C1 the gh helper is git's last" 1 F6 && { [ ! -e "$work/push-argv" ] || extra C1 "the dry run ran with a failed helper check"; }
 good; git -C "$repo" remote set-url origin "$work/missing.git"
-check_case "C2 the dry run cannot push" 1 F6 && names_step C2 6 2
+check_case "C2 the dry run cannot push" 1 F6 && names_section C2 6 "Git's own credential"
 good; git -C "$repo" config --unset-all credential.https://github.com.helper; git -C "$repo" remote set-url origin "$work/missing.git"
 check_case "C3 the cloud skips row 6" 0 - --cloud
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/ruleset-21929055.fail"
-check_case "C4 the dry run cannot push after the rules read succeeded" 1 "U3 F6" && names_step C4 6 2
+check_case "C4 the dry run cannot push after the rules read succeeded" 1 "unchecked-3 F6" && names_section C4 6 "Git's own credential"
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/rules.fail"; no_answer
-check_case "C5 the dry run cannot push and GitHub gave no answer" 1 "U3 U5 U6"
+check_case "C5 the dry run cannot push and GitHub gave no answer" 1 "unchecked-3 unchecked-5 unchecked-6"
 good; git -C "$repo" remote set-url origin "$work/missing.git"; touch "$work/rules.401"; set_patch 'HTTP/2.0 401 Unauthorized' 'Bad credentials (HTTP 401)' 1
-check_case "C6 an expired token and a dry run that cannot push" 1 "U3 F5 U6" && names_step C6 5 6
+check_case "C6 an expired token and a dry run that cannot push" 1 "unchecked-3 F5 unchecked-6" && names_section C6 5 "When a token expires or leaks"
 good; git -C "$repo" config --unset-all credential.https://github.com.helper; touch "$work/rules.fail"; no_answer
-check_case "C7 the gh helper is git's last and GitHub gave no answer" 1 "U3 U5 F6" && names_step C7 6 2
+check_case "C7 the gh helper is git's last and GitHub gave no answer" 1 "unchecked-3 unchecked-5 F6" && names_section C7 6 "Git's own credential"
 
-# Cloud mode reads rows 1 to 3: GitHub sees the cloud's own login there, not
-# GH_TOKEN, so rows 4 and 5 would read a token nothing uses (TYRE-481).
 for answer in 200 422 401 none; do
   good; unset GH_TOKEN
   case $answer in none) no_answer ;; *) set_patch "HTTP/2.0 $answer Status" "Status (HTTP $answer)" 1 ;; esac
@@ -310,24 +290,34 @@ for answer in 200 422 401 none; do
     { [ ! -e "$work/patch-called" ] || extra Q1 "the ref write ran in cloud mode"; }
 done
 good; echo '[{"type":"deletion","ruleset_id":21929055}]' >"$work/rules.json"
-check_case "Q2 no pull_request rule fails row 3 in cloud mode" 1 F3 --cloud && names_step Q2 3 1
+check_case "Q2 no pull_request rule fails row 3 in cloud mode" 1 F3 --cloud && names_section Q2 3 "The ruleset"
 good; echo '{"id":21929055,"current_user_can_bypass":"pull_requests_only"}' >"$work/ruleset-21929055.json"
 check_case "Q3 a login that can bypass fails row 3 in cloud mode" 1 F3 --cloud
 good; touch "$work/rules.fail"
-check_case "Q4 a failed rules read is UNCHECKED in cloud mode" 1 U3 --cloud
+check_case "Q4 a failed rules read is UNCHECKED in cloud mode" 1 unchecked-3 --cloud
 good; touch "$work/rules.401"
-check_case "Q5 a refused rules read is UNCHECKED in cloud mode" 1 U3 --cloud
+check_case "Q5 a refused rules read is UNCHECKED in cloud mode" 1 unchecked-3 --cloud
 good; export TYRE_PROMOTE=1
 check_case "Q6 TYRE_PROMOTE fails row 2 in cloud mode" 1 F2 --cloud
 good; git -C "$repo" config --unset core.hooksPath
 check_case "Q7 no hooksPath fails row 1 in cloud mode" 1 F1 --cloud
 
 good
-check_case "U1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra U1 "no usage line"; }
+check_case "A1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard-check' || extra A1 "no usage line"; }
 
-# The make contract: CLOUD=1, not --cloud. A caller's CLOUD=1, as a
-# cloud-mode make tools-test hands it down, is cleared or it reaches M2 (TYRE-497).
 mk_last() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
+runbook=docs/runbooks/github-access.md
+named=$(grep -oE "$runbook, [^\"]+" "$here/guard-check.sh" | sed "s|^$runbook, ||" | sort -u)
+missing=""
+while IFS= read -r section; do
+  tr -d '\r' <"$root/$runbook" | grep -qE "^## ([0-9]+\. )?$section\$" || missing="$missing '$section'"
+done <<<"$named"
+if [ "$(wc -l <<<"$named")" -eq 4 ] && [ -z "$missing" ]; then
+  echo "PASS: S1 every section the script names is a heading of the runbook"
+else
+  fail_case S1 "no heading for:${missing:- none, but the sections named were '$named'}"
+fi
+
 out=""
 got=$(mk_last guard-check CLOUD=1)
 case "$got" in *"guard-check.sh --cloud") echo "PASS: M1 make guard-check CLOUD=1 passes --cloud" ;; *) fail_case M1 "printed '$got'" ;; esac

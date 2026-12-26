@@ -1,8 +1,3 @@
-// TYRE-79: a production build carries its sign-in configuration. Without the
-// three VITE_AUTH_* values in web/.env.production, authConfigured() folds to
-// false (web/src/api/token.ts) and the PWA ships unable to sign anyone in,
-// a smaller bundle the budget passes. This reads the built artefact for each
-// value and never prints one.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -27,7 +22,6 @@ function problems(envFile, dir) {
   return out;
 }
 
-// A gate that finds nothing has to be shown able to find something (TYRE-49).
 if (process.argv.includes("--self-test")) {
   const dir = mkdtempSync(join(tmpdir(), "dist-sign-in-"));
   try {

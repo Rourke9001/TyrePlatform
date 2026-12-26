@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// TYRE-498. Cases for pipeline-usage.mjs on transcripts planted in a temp
-// folder, and in a folder in the repo for the make cases. Each expected number
-// is worked out by hand in a comment beside it, never read back from the
-// script, so a wrong sum cannot agree with itself.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const SCRIPT = join(fileURLToPath(new URL('.', import.meta.url)), 'pipeline-usage.mjs');
-// The space stands for a temp path that holds one, on every host (TYRE-498).
 const root = mkdtempSync(join(tmpdir(), 'pipeline usage-'));
 const dir = join(root, 'transcripts');
 
@@ -55,8 +50,6 @@ const write = (path, lines) =>
 
 mkdirSync(join(dir, LEAD, 'subagents'), { recursive: true });
 
-// The lead. m1 is on three lines, as a reply with three content blocks is,
-// and the first line carries the streamed partial's smaller output count.
 write(join(dir, `${LEAD}.jsonl`), [
   user(
     LEAD,
@@ -88,8 +81,6 @@ write(join(dir, `${LEAD}.jsonl`), [
   ),
 ]);
 
-// A fixer. s3 follows a 7 minute wait and s4 a 30 second one, and both find
-// nothing in the cache.
 write(join(dir, LEAD, 'subagents', 'agent-x1.jsonl'), [
   user(LEAD, 119, 'You fix review findings for TYRE-1'),
   assistant(LEAD, 120, 's1', 'claude-opus-5-5', 'medium', usage(5, 2000, 0, 0, 50)),
@@ -102,7 +93,6 @@ writeFileSync(
   JSON.stringify({ agentType: 'general-purpose', description: 'Fix round 1' }),
 );
 
-// A session on a model the price table does not hold, opened by a prompt.
 write(join(dir, `${PLANNER}.jsonl`), [
   user(
     PLANNER,
@@ -112,22 +102,16 @@ write(join(dir, `${PLANNER}.jsonl`), [
   assistant(PLANNER, 210, 'p1', 'claude-haiku-5-5', 'low', usage(4, 400, 0, 0, 40)),
 ]);
 
-// Another session in the window, for the --session filter to leave out.
 write(join(dir, `${OTHER}.jsonl`), [
   user(OTHER, 300, 'an unrelated question'),
   assistant(OTHER, 310, 'o1', 'claude-opus-5-5', 'high', usage(9, 0, 900, 0, 90)),
 ]);
 
-// Session labels, in their own folder so the sums above stay as worked out.
-// Each session opens as Claude Code writes one: a meta caveat before a
-// command Claude Code ran itself, a local command's output, a skill's
-// expanded text marked meta.
 const labels = join(root, 'labels');
 mkdirSync(labels, { recursive: true });
 const meta = (entry) => ({ ...entry, isMeta: true });
 const CAVEAT =
   '<local-command-caveat>Caveat: the command below ran in Claude Code.</local-command-caveat>';
-// A command Claude Code ran itself, as it writes one.
 const local = (name) =>
   `<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n` +
   '<command-args></command-args>';
@@ -160,7 +144,6 @@ write(join(labels, `${LEAD2}.jsonl`), [
   meta(user(LEAD2, 1, 'You are the lead for TYRE-2.')),
   assistant(LEAD2, 10, 'l1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
 ]);
-// A local command, then a prompt that is an image with no text.
 const PICTURE = '56565656-0000-4000-8000-000000000010';
 const IMAGE = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBO' } };
 write(join(labels, `${PICTURE}.jsonl`), [
@@ -170,7 +153,6 @@ write(join(labels, `${PICTURE}.jsonl`), [
   user(PICTURE, 3, [IMAGE]),
   assistant(PICTURE, 10, 'i1', 'claude-opus-5-5', 'high', usage(1, 0, 0, 0, 1)),
 ]);
-// Line breaks and a tab in a command's arguments and a subagent's description.
 const BROKEN = '12121212-0000-4000-8000-000000000008';
 write(join(labels, `${BROKEN}.jsonl`), [
   user(
@@ -189,9 +171,6 @@ writeFileSync(
   join(labels, BROKEN, 'subagents', 'agent-y.meta.json'),
   JSON.stringify({ agentType: 'general-purpose', description: 'Fix\r\nround\t2 |gate|' }),
 );
-// A continued session: a reply, its tool's result and the reply after it
-// before any prompt, then the prompt and the compaction summary Claude Code
-// writes, which is not marked meta.
 const continued = join(root, 'continued');
 mkdirSync(continued, { recursive: true });
 const GOON = '34343434-0000-4000-8000-000000000009';
@@ -204,7 +183,6 @@ write(join(continued, `${GOON}.jsonl`), [
   assistant(GOON, 10, 'g1', 'claude-fable-5-2', 'high', usage(1, 0, 0, 0, 1)),
 ]);
 
-// Fast mode, which a reply records as `usage.speed`, in its own folder.
 const fast = join(root, 'fast');
 mkdirSync(fast, { recursive: true });
 const FAST = '99999999-0000-4000-8000-000000000007';
@@ -229,11 +207,6 @@ const json = (...args) => {
 };
 const SINCE = ['--since', '2026-11-25T07:00:00Z', '--until', '2026-11-25T09:00:00Z'];
 
-// make pipeline-usage, as the owner types it, under a cleared make
-// environment. Its folder has a $ in its name and forward slashes, so a
-// make or shell expansion of A is the only thing that can change it. The
-// recipe splits A at whitespace, so the folder is named relative to the
-// repo, where make runs the recipe, and never by a temp path (TYRE-498).
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const inRepo = mkdtempSync(join(REPO, '.pipeline-usage-'));
 const dollar = `${basename(inRepo)}/cost$x`;
@@ -271,11 +244,6 @@ try {
   const fixer = all.rows.find((r) => r.model === 'claude-opus-5-5' && r.session === 'aaaaaaaa');
   const planner = all.rows.find((r) => r.session === 'bbbbbbbb');
 
-  // m1 once at its largest output, then m2's two message iterations. m0 is a
-  // day before the window, and the cut-off line and the synthetic one count
-  // for nothing.
-  //   input 10 + 1 + 2, 1 h writes 1000 + 50 + 30, reads 0 + 1000 + 1050,
-  //   output 100 + 20 + 60.
   eq(
     'lead sums, one count per reply',
     pick(lead, ['calls', 'input', 'write5m', 'write1h', 'read', 'output']),
@@ -283,18 +251,12 @@ try {
   );
   eq('lead label is its command', lead?.agent, '/pipeline TYRE-1');
   eq('lead effort', lead?.effort, 'high');
-  // The three prompts are 1010, 1051 and 1082 tokens, and each reads nearly
-  // all of the one before.
   eq('lead peak and cold', pick(lead, ['peak', 'coldCalls']), { peak: 1082, coldCalls: 0 });
   eq(
     'advisor call read from its iteration',
     pick(lead, ['advisorCalls', 'advisorInput', 'advisorOutput']),
     { advisorCalls: 1, advisorInput: 2000, advisorOutput: 300 },
   );
-  // Fable per token in nano-USD: input 8000, 1 h write 16000, read 200,
-  // output 40000. Own: 13*8000 + 1080*16000 + 2050*200 + 180*40000
-  // = 104000 + 17280000 + 410000 + 7200000 = 24994000.
-  // Advisor: 2000*8000 + 300*40000 = 28000000.
   eq('lead cost', lead?.nanoUsd, 52994000);
 
   eq('subagent label from its meta file', fixer?.agent, 'general-purpose: Fix round 1');
@@ -303,19 +265,13 @@ try {
     pick(fixer, ['calls', 'input', 'write5m', 'write1h', 'read', 'output', 'effort']),
     { calls: 4, input: 20, write5m: 6600, write1h: 0, read: 2000, output: 200, effort: 'medium' },
   );
-  // s2 reads 2000 of s1's 2005. s3 and s4 read nothing: cold tokens are
-  // their writes, 2200 + 2300, and only s3 came after more than 5 minutes.
   eq(
     'cold calls and the ones after a wait',
     pick(fixer, ['peak', 'coldCalls', 'coldTokens', 'coldAfterWait']),
     { peak: 2305, coldCalls: 2, coldTokens: 4500, coldAfterWait: 1 },
   );
-  // Opus per token in nano-USD: input 4000, 5 min write 5000, read 200,
-  // output 20000. 20*4000 + 6600*5000 + 2000*200 + 200*20000
-  // = 80000 + 33000000 + 400000 + 4000000 = 37480000.
   eq('subagent cost', fixer?.nanoUsd, 37480000);
 
-  // The first 48 characters, enough to tell a planner from an implementer.
   eq(
     'session label from its first prompt',
     planner?.agent,
@@ -324,8 +280,6 @@ try {
   eq('a model with no price row has no cost', planner?.nanoUsd, null);
   eq('unpriced models are named', all.unpriced, ['claude-haiku-5-5']);
   eq('lines that are not JSON are counted', all.skippedLines, 1);
-  // The other session: 9*4000 + 900*8000 + 90*20000 = 9036000.
-  // Priced total: 52994000 + 37480000 + 9036000.
   eq('total', pick(all.total, ['calls', 'advisorCalls', 'nanoUsd']), {
     calls: 9,
     advisorCalls: 1,
@@ -343,7 +297,6 @@ try {
     one.rows.map((r) => r.agent),
     ['/pipeline TYRE-1', 'general-purpose: Fix round 1'],
   );
-  // With no window, m0 counts too: 4 calls, and 7 more input tokens.
   eq('--session alone takes every time', pick(one.rows[0], ['calls', 'input']), {
     calls: 4,
     input: 20,
@@ -372,10 +325,8 @@ try {
   const empty = run('--dir', dir, '--since', '2027-01-01');
   eq('a window with no call is an error, not an empty table', empty.status, 1);
 
-  // A session is named by the prompt its first reply answered.
   const named = JSON.parse(run('--dir', labels, '--json', ...SINCE).out);
   const agentOf = (s) => named.rows.find((r) => s.startsWith(r.session))?.agent;
-  // The first 48 characters of the command a caveat introduced.
   eq(
     'a caveat, a local command and its output are passed over',
     agentOf(REVIEW),
@@ -404,20 +355,13 @@ try {
     agentOn('claude-sonnet-5-5')?.agent,
     'general-purpose: Fix round 2 |gate|',
   );
-  // Six rows, the header, its rule and the total, each on one line.
   const rowLines = run('--dir', labels, ...SINCE).out.split('\n').filter((l) => l.includes('|'));
   eq('each table row is one line', rowLines.length, 9);
   eq('and every one starts the row', rowLines.every((l) => l.startsWith('| ')), true);
 
-  // Fast mode per token in nano-USD, the cache multipliers on top: Opus
-  // input 8000, 5 min write 10000, read 400, output 40000; Fable input
-  // 16000, 1 h write 32000, read 400, output 80000.
   const fastRun = JSON.parse(run('--dir', fast, '--json', ...SINCE).out);
   const costOf = (model) => fastRun.rows.find((r) => r.model === model)?.nanoUsd;
-  // f1 fast: 10*8000 + 100*10000 + 1000*400 + 20*40000 = 2280000.
-  // f2 standard: 10*4000 + 1000*200 + 20*20000 = 640000.
   eq('a fast reply is priced at the fast rate', costOf('claude-opus-5-5'), 2920000);
-  // 1*16000 + 10*32000 + 100*400 + 2*80000 = 536000.
   eq('fast on Fable', costOf('claude-fable-5-2'), 536000);
   eq('a fast reply with no fast price has no cost', costOf('claude-sonnet-5-5'), null);
   eq('and is named as fast', fastRun.unpriced, ['claude-sonnet-5-5 (fast)']);
@@ -430,7 +374,6 @@ try {
   const suffix = viaMake(['A=--session x;echo INJECTED']);
   eq('a shell suffix in A is an argument, refused', suffix.status !== 0, true);
   eq('and never runs', suffix.out.split('\n').includes('INJECTED'), false);
-  // An A in the caller's environment, with no A= typed, never reaches it.
   const inherited = viaMake([], { A: `--dir ${dollar} --since 2026-11-25` });
   eq('an inherited A is refused', inherited.status !== 0, true);
   eq('with the script refusing no arguments', inherited.err.includes('give --since'), true);

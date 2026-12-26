@@ -1,6 +1,3 @@
-/* Tread's confirmation dialog (ADR-0020). Every colour is a token from
-   src/theme/tokens.ts, motion from the --motion-* tokens. */
-
 .tr-dialog__scrim {
   position: fixed;
   inset: 0;
@@ -30,8 +27,6 @@
   }
 }
 
-/* Never taller than the viewport: the body scrolls first, and the panel
-   itself if the rest is still too tall. */
 .tr-dialog {
   display: flex;
   flex-direction: column;
@@ -47,8 +42,6 @@
   animation: tr-dialog-rise var(--motion-medium) var(--motion-ease);
 }
 
-/* The panel takes focus only by script, when it opens; the ring belongs
-   to the actions. */
 .tr-dialog:focus {
   outline: none;
 }

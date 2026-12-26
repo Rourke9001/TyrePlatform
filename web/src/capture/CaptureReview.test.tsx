@@ -28,8 +28,6 @@ function spare(vehicleId: string): CapturePosition {
     previousGoverningMm: null,
     previousReadingAt: null,
     fitmentSincePrevious: false,
-    // FR-CFG-013 as amended: a spare has no target, so nothing here bands its
-    // pressure. The flags under test come from the treads.
     targetKpa: null,
     warnUnderPct: null,
     criticalUnderPct: null,
@@ -38,9 +36,6 @@ function spare(vehicleId: string): CapturePosition {
   };
 }
 
-// Two links of one superlink share the position id (app.position belongs
-// to an axle configuration, not a vehicle), so a bare "Spare" is ambiguous
-// (draft.cellKey).
 function unit(vehicleId: string, fleetNumber: string): CaptureContext {
   return {
     vehicleId,
@@ -83,9 +78,6 @@ function flaggedSpare(vehicleId: string): DraftPosition {
 }
 
 describe("CaptureReview", () => {
-  // Every configuration carries a spare count, so a rig has one spare per
-  // unit (BR-VEH-003); a spare has no walk-around number, so the owning
-  // unit is the only thing that tells them apart.
   it("names the unit a flagged spare belongs to", () => {
     const contexts = [unit("v1", "BAC039SP"), unit("v2", "LINK6")];
     const positions = {
@@ -129,9 +121,9 @@ describe("CaptureReview", () => {
     expect(rows.map((r) => r.textContent)).toEqual(["Spare, BAC039SP", "Spare, LINK6"]);
   });
 
-  // The recorded ask (FR-INS-039) is not a warning the phone raised, so it
-  // is no flag here; spec D5's own row names it (round 2 I1).
-  it("lists no flag for a recorded photograph ask", async () => {
+  it("lists no flag for a recorded photograph ask, and sends with the photograph still owed", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
     const contexts = [unit("v1", "BAC039SP")];
     const asked: DraftPosition = {
       ...flaggedSpare("v1"),
@@ -166,18 +158,19 @@ describe("CaptureReview", () => {
         onBack={vi.fn()}
         onOpen={vi.fn()}
         onText={vi.fn()}
-        onSubmit={vi.fn()}
+        onSubmit={onSubmit}
       />,
     );
     expect(document.querySelector('[data-warning-code="FR-INS-039"]')).toBeNull();
-    // Spec D5's own row names it instead.
     expect(
       await screen.findByRole("button", { name: /photo asked for, none taken/ }),
     ).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Submit inspection" });
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(onSubmit).toHaveBeenCalledOnce();
   });
 
-  // Spec D5: a row per tyre's damage, flag or owed photograph, each opening
-  // that tyre, and Send is never held.
   it("lists damage as a row that opens its tyre", async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn<(cell: string) => void>();
@@ -222,8 +215,6 @@ describe("CaptureReview", () => {
     expect(screen.getByRole("button", { name: /submit inspection/i })).toBeEnabled();
   });
 
-  // TYRE-448: once Submit is tapped the draft is queued, so no row opens a
-  // tyre whose sheet would write to a draft that is gone.
   it("opens no tyre while a submit is under way", async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn<(cell: string) => void>();
@@ -273,8 +264,6 @@ describe("CaptureReview", () => {
     expect(onBack).not.toHaveBeenCalled();
   });
 
-  // CR-010/OR-LEG-001 (TYRE-207): every name the review gives a flag is
-  // swept, so each warning code is raised once.
   it("names everything it found without a forbidden word", () => {
     const codes: WarningCode[] = [
       "FR-INS-031a",
@@ -325,15 +314,11 @@ describe("CaptureReview", () => {
     expectNothingForbiddenSpoken(container, /replacement point/);
   });
 
-  // U55 (TYRE-342): the figure beside a flag groups as the sheet's warning
-  // and the odometer readout do.
   it("groups the figure each flag carries", () => {
     const flagged: DraftPosition = {
       ...flaggedSpare("v1"),
       warnings: [
         { code: "FR-INS-031a", enteredValue: "1100", response: "CONFIRMED" },
-        // groupThousands takes whole digits, so a fraction passes through as
-        // stored, here as a draft on the phone may hold one.
         { code: "FR-INS-041", enteredValue: "3.3000000000000007", response: "ACKNOWLEDGED" },
       ],
     };
@@ -378,9 +363,6 @@ describe("CaptureReview", () => {
   });
 });
 
-// TYRE-171: a draft held on the phone can be resumed days later (ADR-0009),
-// so the elapsed time reads in hours from the first hour on, never as a
-// count of thousands of minutes.
 describe("CaptureReview's elapsed time", () => {
   const NOW = new Date("2026-08-27T06:00:00Z");
 
@@ -438,8 +420,6 @@ describe("CaptureReview's elapsed time", () => {
   });
 });
 
-// The owner's answer 2 (TYRE-323): a resumed inspection says when it began,
-// in the fleet's time (rule 6); a fresh one says nothing.
 describe("the review screen's start line", () => {
   const AT = "2026-11-20T06:00:00.000Z";
   const draft: Draft = {

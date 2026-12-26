@@ -9,8 +9,7 @@ Find the way a past record could be changed or lost. Report only. A correction i
 record; `app.void_inspection` is the pattern.
 
 Read the section of `docs/database-rules.md` for each table, role or function the change
-touches. It says which tables are written once and what each still allows. If a table has no
-section, read its grants and triggers in `db/migrations/`, and say so.
+touches, and each table's grants and triggers in `db/migrations/`.
 
 CI's database suite already fails when the app role gains `UPDATE` or `DELETE` on a table not
 on its list. Check the rest:
@@ -29,9 +28,9 @@ on its list. Check the rest:
 7. **Migrations.** A data change in a migration runs with full rights. Does it rewrite past
    rows?
 
-To prove one, run `docker exec -i tyre-pg psql -U app_login -d tyre` with a script that starts
-with `BEGIN;` and ends with `ROLLBACK;`. Never reset or load that shared database. If it does
-not hold this branch's schema, say so and argue from the code.
+To prove one, run `docker exec -i tyre-pg psql -U app_login -d "${PG_DB:-tyre}"` with a script
+that starts with `BEGIN;` and ends with `ROLLBACK;`. Never reset or load that database. If it
+does not hold this branch's schema, say so and argue from the code.
 
 Report one line for each item, `PASS` or `FAIL` with `file:line` and the record that could
 change. Say what you could not check, and invent nothing. End with a verdict.

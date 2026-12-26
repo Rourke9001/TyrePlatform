@@ -8,13 +8,13 @@ import { PositionPanel } from "./PositionPanel";
 import { onboardingProgressKey, openFitmentsKey, vehiclesKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
-import type { Tyre } from "../../api/tyres";
 import type { Unit, UnitPosition } from "../../api/units";
 import {
   exceptionRow,
   inspectionReading,
   me,
   openFitment,
+  registerTyre,
   renderWithActor,
   requestedUrl,
   respond,
@@ -25,39 +25,9 @@ import {
   unitPosition,
 } from "../../test/fixtures";
 
-const STOCK: Tyre[] = [
-  {
-    id: "t7",
-    displayCode: "TY007",
-    state: "IN_STOCK",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    receiptId: null,
-    codePending: false,
-    depotId: null,
-    depotName: null,
-  },
-  {
-    id: "t8",
-    displayCode: "TY008",
-    state: "FITTED",
-    status: "OK",
-    retreadCount: 0,
-    sizeName: "295/80R22.5",
-    brandName: "Bridgestone",
-    patternName: "R150",
-    receivedDate: "2026-01-05",
-    awaitingCost: false,
-    receiptId: null,
-    codePending: false,
-    depotId: null,
-    depotName: null,
-  },
+const STOCK = [
+  registerTyre({ id: "t7", displayCode: "TY007" }),
+  registerTyre({ id: "t8", displayCode: "TY008", state: "FITTED" }),
 ];
 
 function renderPanel(
@@ -69,9 +39,6 @@ function renderPanel(
   return renderWithActor(<PositionPanel unit={u} position={position} />, { capabilities });
 }
 
-// Every request the panel makes, answered by path: the tyre read and the
-// write race, and mockResolvedValueOnce would hand whichever landed first
-// the other's body.
 function stubFetch(fitResponse: unknown = { fitmentId: "f9", warnings: [] }) {
   vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
     const url = requestedUrl(input);
@@ -106,14 +73,10 @@ describe("a position panel", () => {
     stubFetch();
     renderPanel(unitPosition({ id: "p1" }));
     const picker = await screen.findByRole("combobox", { name: "Tyre" });
-    // The register read is in flight when the select first renders, so the
-    // option has to be awaited rather than the control that will hold it.
     expect(await within(picker).findByRole("option", { name: "TY007" })).toBeTruthy();
     expect(within(picker).queryByRole("option", { name: "TY008" })).toBeNull();
   });
 
-  // A trailer has no odometer field on either form; and where required,
-  // the write is refused as TY009 without it (FR-FIT-002).
   it("asks for an odometer on a unit that has one and never on a unit that does not", async () => {
     stubFetch();
     const { unmount } = renderPanel(unitPosition({ id: "p1" }), { hasOdometer: true });
@@ -126,8 +89,6 @@ describe("a position panel", () => {
     expect(screen.queryByRole("textbox", { name: "Odometer" })).toBeNull();
   });
 
-  // The remove form carries its own hasOdometer guard, which the fit form's
-  // pair above never renders. Both halves again, on an occupied position.
   it("asks a removal for an odometer on a unit that has one and never otherwise", async () => {
     stubFetch();
     const occupied = unitPosition({ id: "p2", code: "POS2", fitment: openFitment() });
@@ -141,9 +102,6 @@ describe("a position panel", () => {
     expect(screen.queryByRole("textbox", { name: "Odometer" })).toBeNull();
   });
 
-  // CLAUDE.md rule 3: the reading lands on an event nothing can edit, and
-  // CR-012 turns it into a distance. Number.parseInt would have read each of
-  // these as 125 and sent it.
   it.each(["125 000", "125.7", "12a"])(
     "refuses the odometer %s rather than sending a truncated reading",
     async (typed) => {
@@ -158,7 +116,6 @@ describe("a position panel", () => {
       await user.click(screen.getByRole("button", { name: "Fit tyre" }));
 
       expect((await screen.findByRole("alert")).textContent).toContain("digits only");
-      // One call, the register read: no fit was sent.
       expect(vi.mocked(fetch).mock.calls.length).toBe(1);
     },
   );
@@ -183,8 +140,6 @@ describe("a position panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
-  // The removal's own half of the blank-reading guard (TYRE-128): without
-  // it a blank reading round-trips to the TY009 000025's trigger raises.
   it("refuses a removal with a blank odometer on a unit that has one, without sending it", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -195,14 +150,10 @@ describe("a position panel", () => {
 
     await user.selectOptions(await screen.findByRole("combobox", { name: "Reason" }), "Worn out");
     await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "4.5");
-    // Whitespace-only for the reason the fit's pair gives: the field is
-    // `required`, which jsdom fails before the submit handler runs at all.
     await user.type(screen.getByRole("textbox", { name: "Odometer" }), "   ");
     await user.click(screen.getByRole("button", { name: "Remove tyre" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("Enter the odometer");
-    // The stock read is disabled on an occupied position, so any call at all
-    // would be the removal this guard must have stopped.
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
@@ -230,9 +181,6 @@ describe("a position panel", () => {
     });
   });
 
-  // D13: nobody touching the radios is a fit nobody asserted an orientation
-  // for, and the fitment row is immutable. MARK_OUTBOARD must never be the
-  // default the write carries.
   it("sends UNKNOWN orientation when the radios are never touched", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -249,8 +197,6 @@ describe("a position panel", () => {
     expect(sentBody(1)).toMatchObject({ mountOrientation: "UNKNOWN" });
   });
 
-  // Odometer is not guarded like tread is: without this check a blank
-  // field round-trips to a TY009 the server has to speak instead.
   it("refuses a fit with a blank odometer on a unit that has one, without sending it", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -259,21 +205,13 @@ describe("a position panel", () => {
     await screen.findByRole("option", { name: "TY007" });
     await user.selectOptions(screen.getByRole("combobox", { name: "Tyre" }), "t7");
     await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "15.5");
-    // Whitespace-only: the field is `required`, which a blank value fails in
-    // jsdom before the submit handler runs at all, so this is the only way to
-    // reach the guard itself rather than the browser's own validation.
     await user.type(screen.getByRole("textbox", { name: "Odometer" }), "   ");
     await user.click(screen.getByRole("button", { name: "Fit tyre" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("Enter the odometer");
-    // One call, the register read: no fit was sent.
     expect(vi.mocked(fetch).mock.calls.length).toBe(1);
   });
 
-  // A background refetch (window focus, another write's invalidation) can
-  // swap the occupant of a position out from under a half-typed removal.
-  // Readings typed for the old fitment must never survive to close a
-  // different one.
   it("clears the removal form's fields when the occupied fitment changes under it", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -368,8 +306,6 @@ describe("a position panel", () => {
     expect(sentBody(last)).toEqual({ reason: "Sidewall damage", treadMm: "4.5" });
   });
 
-  // FR-FIT-008: the words are the tenant's, the value the code; a code
-  // with no words shows as itself.
   it("offers each removal reason in the tenant's words", async () => {
     stubFetch();
     renderPanel(
@@ -388,10 +324,6 @@ describe("a position panel", () => {
     expect(puncture.getAttribute("value")).toBe("puncture");
   });
 
-  // The panel holds both mutations so a fit's warnings survive the swap to
-  // the remove form; the confirmation names whichever write was actually
-  // last, since two sentences about one tyre (one false) is worse than
-  // none (NFR-USE-010).
   it("replaces the fit's confirmation with the removal's rather than showing both", async () => {
     stubFetch({
       fitmentId: "f4",
@@ -419,8 +351,6 @@ describe("a position panel", () => {
     await screen.findByText("TY007 was fitted to POS1.");
     expect(screen.getByRole("status", { name: "Warnings" })).toBeTruthy();
 
-    // The invalidated read comes back with the position occupied, which is
-    // what swaps the form under the same panel.
     const occupied = unitPosition({
       id: "p1",
       code: "POS1",
@@ -437,17 +367,11 @@ describe("a position panel", () => {
     expect(screen.queryAllByRole("status", { name: "Warnings" })).toHaveLength(0);
   });
 
-  // Nothing on this screen reads the fleet-wide fitments list, so only
-  // this write's own invalidation can mark it stale, or a stale entry
-  // shows the position as empty for as long as gcTime holds it.
   it("invalidates the fleet-wide fitments list its fit makes stale", async () => {
     stubFetch();
     const user = userEvent.setup();
     const client = testQueryClient();
     const key = openFitmentsKey(getDevTenantId() ?? "default");
-    // Seeded first: invalidateQueries on a key with no cache entry is
-    // silently a no-op, and the assertion below would then hold whatever the
-    // invalidation list said.
     client.setQueryData(key, []);
     const position = unitPosition({ id: "p1", code: "POS1" });
 
@@ -474,8 +398,6 @@ describe("a position panel", () => {
     });
   });
 
-  // A fit or a removal moves the list's tyres-fitted figures (TYRE-286),
-  // which no screen here reads, so they are stale only if the write says so.
   it("marks the unit list and its fleet figure stale on a fit and on a removal", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -483,7 +405,6 @@ describe("a position panel", () => {
     const keys = [vehiclesKey(tenantKey), onboardingProgressKey(tenantKey)];
     const seeded = () => {
       const client = testQueryClient();
-      // Seeded first, as above: invalidating an absent key is a no-op.
       for (const key of keys) client.setQueryData(key, []);
       return client;
     };
@@ -526,9 +447,6 @@ describe("a position panel", () => {
     });
   });
 
-  // The removal's closing UPDATE answers to 000025's trigger as the fit's
-  // INSERT does, so a unit read saying "no odometer" while the server
-  // disagrees must refuse here too (TY009 in REMOVE_WORDING, ADR-0012).
   it("speaks TY009 on a removal, not the general sentence", async () => {
     const message = "fitment odometer is required for a unit that has one";
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -549,9 +467,6 @@ describe("a position panel", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(message);
   });
 
-  // CR-012 reads the distance out of the two odometers, and app.fitment's
-  // odometer_does_not_decrease refuses the pair as a 23514 the API can only
-  // report generically.
   it("refuses a removal odometer below the fitted one, naming the reading to beat", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -573,8 +488,6 @@ describe("a position panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
-  // The refusal above shows the reading grouped (U55), but the field takes
-  // digits only, so a manager who copies the grouped form is told why.
   it("refuses a comma-grouped removal odometer and names the comma", async () => {
     stubFetch();
     const user = userEvent.setup();
@@ -596,8 +509,6 @@ describe("a position panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
-  // NFR-USE-012: a controller looks for TY2 where TY2 belongs, and the read
-  // arrives in received-date order.
   it("offers the stock in natural code order, not the order the register returned", async () => {
     vi.mocked(fetch).mockImplementation(() =>
       Promise.resolve(
@@ -635,9 +546,6 @@ describe("a position panel", () => {
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
-  // A rotation elsewhere on the unit puts a different tyre here. The panel
-  // reads the same position it always did, so only the fitment id says the
-  // confirmation is about a vehicle that has since changed (NFR-USE-010).
   it("drops the fit's confirmation once another fitment holds the position", async () => {
     stubFetch({ fitmentId: "f9", warnings: [] });
     const user = userEvent.setup();
@@ -674,17 +582,10 @@ describe("a position panel", () => {
     expect(screen.queryByText("TY007 was fitted to POS1.")).toBeNull();
   });
 
-  // NFR-USE-009 and the gloves: a field named only by an aria-label is a box
-  // with nothing beside it for anyone who can see the screen.
   it("names every field on screen, not only to a screen reader", async () => {
     stubFetch();
-    // Both forms: they are separate JSX, and an empty position renders none of
-    // the removal's three fields, so a fit-only sweep passes while the remove
-    // form names nothing on screen.
     const { unmount } = renderPanel(unitPosition({ id: "p1" }), { hasOdometer: true });
     await screen.findByRole("combobox", { name: "Tyre" });
-    // Reached through each control's own id: a label that names nothing is
-    // not a label, and the accessible name has to survive the change.
     for (const [role, name] of [
       ["combobox", "Tyre"],
       ["textbox", "Tread (mm)"],
@@ -723,8 +624,6 @@ describe("a position panel", () => {
     expect(screen.queryByRole("button", { name: "Remove tyre" })).toBeNull();
   });
 
-  // TYRE-324: pins the depth and the source's words in one cell, as
-  // lastTreadCell (unit.view.ts) renders them.
   it("shows the last tread with the source it came from", () => {
     const lastTread = () =>
       screen.getByText("Last tread", { selector: "dt" }).nextElementSibling?.textContent;
@@ -733,7 +632,6 @@ describe("a position panel", () => {
         unitPosition({
           id: "p2",
           code: "POS2",
-          // The age is null exactly when the tread is, as the wire sends it.
           fitment: openFitment({
             lastTreadMm,
             lastTreadSource,
@@ -757,7 +655,6 @@ describe("a position panel", () => {
   });
 });
 
-// FR-TYR-017: the last tread names its age with its source, in one cell.
 describe("a position panel's tread age", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -774,8 +671,6 @@ describe("a position panel's tread age", () => {
     expect(await screen.findByText("12.0 mm (inspection reading, 3 days ago)")).toBeInTheDocument();
   });
 });
-// TYRE-325: the panel shows the latest inspection's reading of the position,
-// or says why there is none.
 describe("a position panel's latest reading", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -818,8 +713,6 @@ describe("a position panel's latest reading", () => {
     });
 
     expect(await screen.findByText("Lowest")).toBeInTheDocument();
-    // A pressure row judges the position, not the tread, so the
-    // tread mark takes no condition tone (NFR-USE-009).
     expect(container.querySelector(".tr-tread__low--critical")).toBeNull();
     expect(screen.getByText("780 of 800 kPa, cold")).toBeInTheDocument();
     expect(screen.getByText("Read 3 days ago")).toBeInTheDocument();
@@ -829,8 +722,6 @@ describe("a position panel's latest reading", () => {
     );
   });
 
-  // FR-RPT-015, CR-011: the last tread's width-wise set is on the panel,
-  // drawn once when the latest inspection is the reading it came from.
   const LAST = {
     inspectionId: "i0",
     readingId: "r-p2",
@@ -881,8 +772,6 @@ describe("a position panel's latest reading", () => {
     expect(screen.queryAllByText("Lowest")).toHaveLength(0);
   });
 
-  // Cells are named Outer, Centre and Inner only where orientation is known
-  // (CHG-010), as readingCells decides for an inspection's reading.
   it("names the last tread's cells only where orientation is known", async () => {
     const notRead = {
       condition: "unread",
@@ -974,9 +863,6 @@ describe("a position panel's latest reading", () => {
   });
 });
 
-// FR-FIT-016 as amended (U253): the fit and removal forms take the day it
-// happened, and an earlier day says why. The form only shows the reason
-// field early; the database decides.
 describe("a fit or a removal recorded for an earlier day", () => {
   const WHY = "Why it is recorded late";
   const WHY_REQUIRED = "Say why this movement is recorded for an earlier day.";
@@ -1058,9 +944,6 @@ describe("a fit or a removal recorded for an earlier day", () => {
     });
   });
 
-  // A browser clock behind the server's reads the server's yesterday as
-  // today and hides the field; the database's TY014 then opens it, so the
-  // refusal leaves the user something to fill (TYRE-240 spec, section 1).
   it("opens the reason field after the database asks why", async () => {
     let call = 0;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
@@ -1102,8 +985,6 @@ describe("a fit or a removal recorded for an earlier day", () => {
     });
   });
 
-  // Rule 6: 23:30 UTC is already the 25th in Johannesburg, so the
-  // 25th is today and the 24th is earlier, whatever UTC says.
   it("reads today in the tenant's zone, not the browser's", async () => {
     vi.setSystemTime(new Date("2026-11-24T23:30:00Z"));
     stubFetch();

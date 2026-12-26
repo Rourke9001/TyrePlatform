@@ -38,8 +38,6 @@ const follows = (a: Node, b: Node) =>
   (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 describe("DashboardPanels", () => {
-  // The accepted mockup's order: inflation across the width, then the chart
-  // with its two tiles beside it, then the spares.
   it("lays the panels out in the accepted mockup's order", async () => {
     renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
       withRouter: true,
@@ -53,9 +51,6 @@ describe("DashboardPanels", () => {
     expect(follows(forecast, spares)).toBe(true);
   });
 
-  // FR-DSH-007, U86, rule 6: the configured window as the two dates the
-  // server chose, in the tenant's calendar; every band named in words
-  // (TYRE-271) and a null share named, never 0%.
   it("renders the inflation window and its bands in words, with a null share named", () => {
     renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
       withRouter: true,
@@ -73,7 +68,6 @@ describe("DashboardPanels", () => {
     expect(within(panel).queryByText("dangerously_under")).toBeNull();
   });
 
-  // U86: every column of a band reads its own field; no two share a value.
   it("renders each inflation column from its own field", () => {
     const base = dashboardBody().inflationCompliance;
     renderWithActor(
@@ -107,7 +101,6 @@ describe("DashboardPanels", () => {
     ).toEqual(["Critically under target", "40", "12", "63%", "25", "9", "6"]);
   });
 
-  // U52: a chosen period has no configured length, only its two dates.
   it("names a chosen period by its dates", () => {
     const base = dashboardBody().inflationCompliance;
     const body = dashboardBody({
@@ -119,7 +112,6 @@ describe("DashboardPanels", () => {
     ).toBeInTheDocument();
   });
 
-  // U32, U44: TENANT_ONLY has two wordings, by who asked.
   it("tells a depot-filtered reader to clear the filter and a depot actor it is not there yet", () => {
     const body = dashboardBody({
       inflationCompliance: {
@@ -141,7 +133,6 @@ describe("DashboardPanels", () => {
     expect(screen.getByText("Not available for a depot view yet.")).toBeInTheDocument();
   });
 
-  // FR-DSH-008, U40: the chart's words are the bounds; bandLabel never renders.
   it("draws the tread bands from their bounds", () => {
     renderWithActor(
       <DashboardPanels body={withSentinelBandLabels(dashboardBody())} depotFiltered={false} />,
@@ -154,15 +145,12 @@ describe("DashboardPanels", () => {
     expect(within(panel).queryByText(/wire label/)).toBeNull();
   });
 
-  // FR-DSH-009 and 016, beside the chart, each on its own clock.
   it("renders the forecast and irregular-wear tiles with the window's date and the configured spread", () => {
     renderWithActor(<DashboardPanels body={dashboardBody()} depot="d1" depotFiltered={false} />, {
       withRouter: true,
     });
     const forecast = screen.getByRole("article", { name: "Replacement window opens" });
     expect(forecast).toHaveAttribute("data-requirement", "FR-DSH-009");
-    // dueCount 10 and horizonDays 30, running 5 and spare 1: each value is
-    // its own field.
     expect(within(forecast).getByText("10")).toBeInTheDocument();
     expect(forecast).toHaveTextContent(/within 30 days of 22 Sept? 2026/);
     expect(forecast).toHaveTextContent("today");
@@ -178,8 +166,6 @@ describe("DashboardPanels", () => {
     );
   });
 
-  // U55: a one-day window or horizon and one running position are
-  // tenant configuration and a fleet's state, and read in the singular.
   it("says one day and one running position in the singular", () => {
     const base = dashboardBody();
     renderWithActor(
@@ -204,7 +190,6 @@ describe("DashboardPanels", () => {
     );
   });
 
-  // U48: an empty period is an absence with its own words.
   it("names an empty inflation period rather than drawing an empty table", () => {
     const base = dashboardBody().inflationCompliance;
     renderWithActor(
@@ -218,8 +203,6 @@ describe("DashboardPanels", () => {
     expect(within(panel).getByText("No readings in the period")).toBeInTheDocument();
   });
 
-  // Rule 5, U48: an unconfigured horizon or spread is a configuration
-  // absence with its own words, never a 0.
   it("names an unconfigured horizon and spread instead of showing 0", () => {
     renderWithActor(
       <DashboardPanels
@@ -245,7 +228,6 @@ describe("DashboardPanels", () => {
     );
   });
 
-  // FR-DSH-019: the dedicated list, its own query, its own clock.
   it("lists the spares from their own endpoint", async () => {
     renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
       withRouter: true,
@@ -261,7 +243,6 @@ describe("DashboardPanels", () => {
     expect(within(panel).getByRole("cell", { name: "935" })).toBeInTheDocument();
   });
 
-  // Rule 6: 22:30Z is already the next day in the tenant's zone.
   it("dates a spare's last measurement on the tenant's calendar", async () => {
     vi.stubGlobal(
       "fetch",
@@ -308,8 +289,6 @@ describe("DashboardPanels", () => {
   });
 });
 
-// FR-TYR-017: a spare's measurement age, which the server already sends as
-// daysSinceMeasured, sits in its Last measured cell, never a new column.
 describe("DashboardPanels spare age", () => {
   it("a spare's last measured shows its age", async () => {
     vi.stubGlobal(

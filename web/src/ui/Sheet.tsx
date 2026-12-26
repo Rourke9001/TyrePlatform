@@ -9,17 +9,11 @@ import "./Sheet.css";
 interface SheetOwnProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
   open: boolean;
   title: ReactNode;
-  // The accessible name when it differs from the visible title: a spare's
-  // sheet is titled "Spare tyre" and named for its unit.
   ariaLabel?: string;
   eyebrow?: ReactNode;
   description?: ReactNode;
-  // bottom on a phone, right for a row's detail on a desk.
   side?: "bottom" | "right";
-  // Controls in the head, before Close.
   actions?: ReactNode;
-  // A control after Close, last in the head's tab order, where capture's
-  // spare sheet puts its no-spare toggle (TYRE-155).
   trailing?: ReactNode;
   footer?: ReactNode;
   titleAs?: "h2" | "h3" | "p";
@@ -30,15 +24,10 @@ interface SheetOwnProps extends Omit<HTMLAttributes<HTMLElement>, "title"> {
 interface ModalSheetProps extends SheetOwnProps {
   modal?: true;
   onClose: () => void;
-  // Positions the overlay in its nearest positioned ancestor, not the
-  // viewport.
   inline?: boolean;
-  // Takes focus back on close; see useFocusTrap for when a caller needs it.
   returnTo?: RefObject<HTMLElement | SVGElement | null>;
 }
 
-// The capture tyre sheet is not modal (ADR-0020, U145), so this one traps
-// nothing. The caller's layer places it and decides what stays reachable.
 interface DockedSheetProps extends SheetOwnProps {
   modal: false;
   onClose?: () => void;

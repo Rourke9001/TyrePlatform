@@ -12,9 +12,6 @@ import { NominateControl } from "./NominateControl";
 import { unitTasksKey } from "./queryKeys";
 import { taskDriverLabel, taskStatusLabel } from "./vocabulary";
 
-// spec U2: every ViewFleet reader sees this list; the nominate control is
-// ManageAssignments' (spec, Trip screens), offered on a task no trip holds,
-// since one a trip covers already goes to its driver.
 export function UnitTaskList({ unitId }: { unitId: string }) {
   const asDate = useTenantDate();
   const canAssign = useCan("ManageAssignments");
@@ -43,9 +40,6 @@ export function UnitTaskList({ unitId }: { unitId: string }) {
         (tasks.data.length === 0 ? (
           <EmptyState className="unit-empty" title="No open inspections." />
         ) : (
-          // A native table, not DataTable: tasks.spec.ts finds it by its
-          // Driver column on the phone projects too, where DataTable draws
-          // cards instead of a table.
           <TableScroll label="Open inspections table">
             <table className="unit-table">
               <thead>

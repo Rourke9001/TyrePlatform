@@ -45,14 +45,14 @@ function MoneyCell({
   basis,
   currency,
 }: {
-  value: Money | undefined;
+  value: Money | null;
   basis: string;
   currency: string;
 }) {
   return (
     <td data-align="right" data-mono="true">
-      {moneyText(value ?? null, true, currency)}
-      {value !== undefined && (
+      {moneyText(value, true, currency)}
+      {value !== null && (
         <>
           {" "}
           <span className="fleet-basis">{basis}</span>
@@ -62,17 +62,11 @@ function MoneyCell({
   );
 }
 
-// FR-TYR-043: two active tyres carrying one code is a state the register
-// must surface, never resolve on the user's behalf (ADR-0008 rule 3).
 function multiMatchNote(count: number, code: string): string {
   const subject = count === 2 ? "Two tyres" : `${count} tyres`;
   return `${subject} carried code ${code} on that date. Resolve by eye, the system never guesses.`;
 }
 
-// The last write this screen's rows made, held here not in the row: every
-// write moves the tyre off the state that offered the control, and a
-// confirmation left in the swapped-away cell would show for one
-// round-trip and vanish (NFR-USE-010).
 type ActedOn =
   | { kind: "dispatch"; code: string; destination: Destination }
   | { kind: "return"; code: string }
@@ -103,9 +97,6 @@ function actedMessage(acted: ActedOn): string {
   }
 }
 
-// Row actions by tyre.state (TYRE-92/93, D7, U1/U2): which write a row
-// offers is a fact about where the casing sits, not a flag this screen
-// invents. Every transition rule belongs to the write it fronts.
 function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => void) {
   if (isDisposed(t.state)) return "—";
   switch (t.state) {
@@ -147,9 +138,6 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
         </div>
       );
     case "AT_BREAKDOWN_SUPPLIER":
-      // No disposal reaches AT_BREAKDOWN_SUPPLIER directly (app.dispose_tyre,
-      // 000031); the path is return to stock, then dispose from IN_STOCK.
-      // This offers only the write that actually succeeds.
       return (
         <ReturnToStockButton
           tyre={t}
@@ -158,8 +146,6 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
         />
       );
     case "AT_RETREADER":
-      // The Location column names the retreader, so this cell says only what
-      // to do next.
       return "At the retreader, log the return under Retreads";
     case "FITTED":
       return "Fitted, see the unit";
@@ -168,9 +154,6 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
   }
 }
 
-// FR-TYR-012: where the tyre is held. A fitted tyre is on a unit, said in the
-// words its actions cell uses; which states name a depot is tyres.go's
-// listTyres, never this screen's.
 function locationText(t: Tyre): string {
   if (t.state === "FITTED") return "Fitted, see the unit";
   return t.depotName ?? "—";
@@ -178,7 +161,6 @@ function locationText(t: Tyre): string {
 
 export function TyreList() {
   const tenantKey = getDevTenantId() ?? "default";
-  const canSeeMoney = useCan("ViewValuation");
   const currency = useCurrency();
   const canLogRetread = useCan("LogRetread");
   const asOf = useTenantDate();
@@ -190,11 +172,6 @@ export function TyreList() {
   const [lookup, setLookup] = useState<{ code: string; on: string } | null>(null);
   const [acted, setActed] = useState<ActedOn | null>(null);
 
-  // code+on take over from both toggles when a lookup is active
-  // (FR-TYR-042 resolves by date, not by a backlog filter). The same
-  // precedence listTyres itself applies server-side. The query key carries
-  // this object as the third element tyresKey's comment
-  // (unit/queryKeys.ts) describes.
   const filters: TyreRegisterFilters = lookup
     ? { code: lookup.code, on: lookup.on }
     : { awaitingCost, codesToMark };
@@ -208,9 +185,6 @@ export function TyreList() {
     e.preventDefault();
     if (codeInput.trim() === "" || dateInput === "") return;
     setLookup({ code: codeInput.trim(), on: dateInput });
-    // A confirmation names a specific past write, unrelated to whichever
-    // rows a lookup turns up; left standing, it would sit above a register
-    // it does not describe (NFR-USE-010).
     setActed(null);
   }
 
@@ -224,10 +198,8 @@ export function TyreList() {
   const rows = tyres.isSuccess
     ? [...tyres.data.tyres].sort((a, b) => byNaturalCode(a.displayCode, b.displayCode))
     : [];
+  const moneyVisible = tyres.data?.moneyVisible ?? false;
 
-  // A receipt another loaded row still waits on can be marked in one go.
-  // This reads the flags the server sent, so it is no second copy of the
-  // queue's rule (TYRE-99).
   function sharesPendingReceipt(t: Tyre): boolean {
     return (
       t.receiptId !== null &&
@@ -237,19 +209,13 @@ export function TyreList() {
 
   return (
     <section aria-labelledby="tyres-heading" className="fleet-page tr-stack">
-      {/* Heading id: see PageHeader's title prop. */}
       <PageHeader
         title={<span id="tyres-heading">Tyres</span>}
         actions={
           <>
-            {/* The register's only route to intake (FR-TYR-040): ReceiveTyre
-                is otherwise reachable by URL alone, and a screen someone
-                cannot find their way to might as well not exist. */}
             <Button to="/fleet/tyres/new" variant="primary" icon={PlusIcon}>
               Receive tyres
             </Button>
-            {/* Gated on LogRetread, since an actor who cannot log a return
-                has nothing to do on that screen. */}
             {canLogRetread && (
               <Button to="/fleet/tyres/retreads" icon={RefreshIcon}>
                 Retreads
@@ -311,8 +277,6 @@ export function TyreList() {
         <p className="tyres-lookup-note">{multiMatchNote(rows.length, lookup.code)}</p>
       )}
 
-      {/* One confirmation region for every row write. See ActedOn above
-          for why this cannot live inside the row. */}
       {acted !== null && <p role="status">{actedMessage(acted)}</p>}
 
       {tyres.isPending && <p>Loading…</p>}
@@ -346,9 +310,9 @@ export function TyreList() {
                   <th scope="col">Received</th>
                   <th scope="col">Awaiting cost</th>
                   <th scope="col">Set cost</th>
-                  {canSeeMoney && <th scope="col">Purchase price</th>}
-                  {canSeeMoney && <th scope="col">Cost per mm</th>}
-                  {canSeeMoney && <th scope="col">Casing value</th>}
+                  {moneyVisible && <th scope="col">Purchase price</th>}
+                  {moneyVisible && <th scope="col">Cost per mm</th>}
+                  {moneyVisible && <th scope="col">Casing value</th>}
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -393,8 +357,6 @@ export function TyreList() {
                     </td>
                     <td>{t.awaitingCost ? "Yes" : "No"}</td>
                     <td>
-                      {/* FR-CFG-041: a received tyre is priced with its set,
-                          on its receipt; set_tyre_cost refuses it alone. */}
                       {t.awaitingCost && t.receiptId !== null ? (
                         <Link to="/fleet/tyres/receipts">Price it on its receipt</Link>
                       ) : t.awaitingCost ? (
@@ -407,37 +369,27 @@ export function TyreList() {
                         "—"
                       )}
                     </td>
-                    {/* NFR-PRO-001: each figure beside what it rests on; the
-                        price its cost source (BR-VAL-002), the rate the basis
-                        the server names for it, which a retread return moves
-                        to the retread cost (BR-VAL-006), and the casing its
-                        valuation's basis (BR-VAL-004, U253). An absent figure
-                        reads "Not valued" (NFR-PRO-002). */}
-                    {canSeeMoney && (
+                    {moneyVisible && (
                       <MoneyCell
                         value={t.purchasePrice}
                         basis={costSourceLabel(t.costSource ?? "UNKNOWN")}
                         currency={currency}
                       />
                     )}
-                    {canSeeMoney && (
+                    {moneyVisible && (
                       <MoneyCell
                         value={t.randPerMm}
                         basis={rateBasisLabel(t.rateBasis ?? "UNKNOWN")}
                         currency={currency}
                       />
                     )}
-                    {canSeeMoney && (
+                    {moneyVisible && (
                       <MoneyCell
                         value={t.casingValue}
                         basis={basisLabel(t.casingBasis ?? "UNVALUED")}
                         currency={currency}
                       />
                     )}
-                    {/* No active-only filter on this register (TYRE-91): a
-                        disposed row stays visible, so rowActions hides every
-                        form once the state is terminal, matching the Set-cost
-                        column's dash. */}
                     <td>{rowActions(t, tenantKey, setActed)}</td>
                   </tr>
                 ))}

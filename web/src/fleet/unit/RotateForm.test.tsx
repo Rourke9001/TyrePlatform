@@ -39,8 +39,8 @@ function threePositions(): Unit["positions"] {
   ];
 }
 
-// RotateForm.tsx's pairKey comment says why: the sibling below reuses
-// p1/p2/p3 rather than distinct ids.
+// Position ids belong to the axle layout, so two units can share them. This
+// sibling reuses p1, p2 and p3 to cover that.
 function sibling(overrides: Partial<Unit> = {}): Unit {
   return unit({
     id: "u5",
@@ -81,9 +81,6 @@ function rig(overrides: Partial<Rig> = {}): Rig {
   };
 }
 
-// Routed by URL, not call order: the form issues a rig read, a per-sibling
-// read and the rotation POST, any of which may be re-issued by an
-// invalidation, and a Response body can only be read once.
 interface Wiring {
   rigs?: Rig[];
   units?: Unit[];
@@ -139,8 +136,6 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
   };
 }
 
-// "No unit column" is trivially true while the rig read is still in flight,
-// so every assertion about membership waits for the answer to have landed.
 async function rigsSettled(client: QueryClient) {
   await waitFor(() => {
     expect(client.getQueryState(rigsKey(TENANT))?.status).toBe("success");
@@ -168,7 +163,6 @@ function selectValue(name: string): string {
   return element.value;
 }
 
-// jsdom/fireEvent.submit test technique: see the fireEvent.submit comment in ReceiveTyre.test.tsx.
 function submitPastValidation() {
   const form = screen.getByRole("button", { name: "Rotate" }).closest("form");
   if (form === null) {
@@ -217,7 +211,6 @@ describe("rotating tyres across the units of a rig", () => {
     });
   });
 
-  // fitments.go's rotateRequest.payload comment says why (U15, U17).
   it("names no destination unit, and offers no unit column, outside an open rig", async () => {
     wireFetch({ rigs: [rig({ effectiveTo: "2026-08-20T06:00:00Z" })] });
     const user = userEvent.setup();
@@ -257,8 +250,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect(selectValue("Unit for POS1")).toBe("u9");
   });
 
-  // TYRE-127; RotateForm.tsx's pairKey comment says why a freeness check
-  // keys on the pair rather than the position id alone.
   it("offers only the positions free on the chosen unit, per (unit, position) pair", async () => {
     wireFetch({ rigs: [rig()], units: [sibling()] });
     const user = userEvent.setup();
@@ -280,21 +271,14 @@ describe("rotating tyres across the units of a rig", () => {
     await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
     await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
 
-    // POS2 is vacated by the other picked row and offered; POS4 is occupied
-    // and unmoved, so it is not.
     expect(optionNames("Target for POS1")).toEqual(["Choose…", "POS1", "POS2", "POS3"]);
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Unit for POS1" }), "u5");
 
     expect(optionNames("Target for POS1")).toEqual(["Choose…", "POS2", "POS3"]);
-    // Cleared with the unit: p1 is a legal id on both units, so a carried
-    // selection would name a position this picker does not offer.
     expect(selectValue("Target for POS1")).toBe("");
   });
 
-  // A position is offerable because another picked row is leaving it; the
-  // body is built from the same answer the picker gives, so the id is
-  // refused here rather than posted onto a position its tyre never left.
   it("refuses a target that has stopped being offerable since it was picked", async () => {
     const user = userEvent.setup();
     renderForm({
@@ -321,8 +305,6 @@ describe("rotating tyres across the units of a rig", () => {
 
     await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
 
-    // POS2 is occupied again by a tyre that is not moving, so it is gone from
-    // POS1's options and the control shows nothing chosen.
     expect(optionNames("Target for POS1")).toEqual(["Choose…", "POS1", "POS3", "POS4"]);
     expect(selectValue("Target for POS1")).toBe("");
 
@@ -334,8 +316,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect(rotationCalls()).toEqual([]);
   });
 
-  // FR-FIT-002/U20: the reading belongs to the unit, so a rotation across two
-  // of them sends one per unit that has an odometer. A trailer has none.
   it("asks an odometer per unit and sends odometers when the rotation crosses units", async () => {
     wireFetch({ rigs: [rig()], units: [sibling()] });
     const user = userEvent.setup();
@@ -365,9 +345,6 @@ describe("rotating tyres across the units of a rig", () => {
     });
   });
 
-  // Both forms in one body are refused as a wire-shape contradiction (U20),
-  // so a rotation that stays on this unit keeps sending the single reading
-  // even while the unit sits in a rig.
   it("still sends the single odometer when every move stays on this unit", async () => {
     wireFetch({ rigs: [rig()], units: [sibling()] });
     const user = userEvent.setup();
@@ -393,9 +370,6 @@ describe("rotating tyres across the units of a rig", () => {
     });
   });
 
-  // A rotation lands fitments on every unit it names, so a sibling's read
-  // under unitKey is as stale as this unit's and UnitDetail would otherwise
-  // keep showing a position the move has just filled.
   it("invalidates every unit of the rig, not only this one", async () => {
     wireFetch({ rigs: [rig()], units: [sibling()] });
     const user = userEvent.setup();
@@ -418,9 +392,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: unitKey("u9") });
   });
 
-  // useFormMutation keeps isSuccess, so without gating the confirmation the
-  // next refused attempt would read "The rotation was applied" beside "Pick at
-  // least two positions".
   it("drops the standing confirmation when the next attempt is refused", async () => {
     const user = userEvent.setup();
     renderForm({ hasOdometer: false });
@@ -441,8 +412,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect(screen.queryByText("The rotation was applied.")).toBeNull();
   });
 
-  // CLAUDE.md rule 3 / CR-012: a truncated reading lands on an immutable
-  // event, so the form refuses rather than parses what it can.
   it.each(["125 000", "125.7"])(
     "refuses the odometer %s rather than sending a truncated reading",
     async (typed) => {
@@ -463,8 +432,6 @@ describe("rotating tyres across the units of a rig", () => {
     },
   );
 
-  // The reading is parsed per unit, so the refusal has to reach a field that
-  // is not this unit's own (TYRE-128).
   it("refuses a per-unit odometer that is not whole kilometres", async () => {
     wireFetch({ rigs: [rig()], units: [sibling({ hasOdometer: true })] });
     const user = userEvent.setup();
@@ -486,9 +453,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect(rotationCalls()).toEqual([]);
   });
 
-  // FR-FIT-002: 000025's trigger refuses the whole write for a missing
-  // reading, so the blank is refused here, past constraint validation, as
-  // the guard's second layer.
   it("refuses a blank odometer on a unit that has one", async () => {
     const user = userEvent.setup();
     renderForm({ hasOdometer: true });
@@ -529,8 +493,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect(rotationCalls()).toEqual([]);
   });
 
-  // D7: a rotation is two or more positions swapping. One checked position
-  // is a removal and a fit, which this form is not.
   it("refuses to send a rotation of one position", async () => {
     const user = userEvent.setup();
     renderForm({ hasOdometer: false });
@@ -544,11 +506,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect(screen.getByRole("alert").textContent).toContain("two positions");
   });
 
-  // A rotation moves tyres between positions, which changes what the
-  // fleet-wide fitments list holds for every one of them. No screen here reads
-  // that list, so its key is stale only if this write says so.
-  // A rotation moves tyres between units of a rig, so each unit's figure on
-  // the list may change (TYRE-286).
   it("marks the unit list and its fleet figure stale", async () => {
     const user = userEvent.setup();
     const client = testQueryClient();
@@ -573,8 +530,6 @@ describe("rotating tyres across the units of a rig", () => {
     const user = userEvent.setup();
     const client = testQueryClient();
     const key = openFitmentsKey(TENANT);
-    // Seeded first: invalidateQueries on a key with no cache entry is
-    // silently a no-op (PositionPanel.test.tsx holds the same note).
     client.setQueryData(key, []);
     renderForm({ hasOdometer: false }, client);
 
@@ -591,10 +546,6 @@ describe("rotating tyres across the units of a rig", () => {
     });
   });
 
-  // Every move closes a fitment row, and 000025's trigger refuses a
-  // closure without the reading (FR-FIT-002); a stale unit read gets that
-  // refusal, and a general sentence would leave the controller retrying
-  // the same thing (ADR-0012).
   it("speaks TY009 rather than the general sentence", async () => {
     const message = "fitment odometer is required for a unit that has one";
     wireFetch({ rotation: () => respond(422, { code: "TY009", message }) });
@@ -612,8 +563,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(message);
   });
 
-  // The server's sentence names the casing and reaches the controller
-  // verbatim; the form never matches on its wording.
   it("speaks TY014 verbatim rather than the general sentence", async () => {
     const message = "tyre TY001 is not on this unit or its rig";
     wireFetch({
@@ -637,7 +586,6 @@ describe("rotating tyres across the units of a rig", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(message);
   });
 
-  // NFR-USE-007: each control's accessible name is the text on screen.
   it("names every row control by visible text, with no aria-label", async () => {
     wireFetch({ rigs: [rig()], units: [sibling()] });
     const user = userEvent.setup();
@@ -659,7 +607,6 @@ describe("rotating tyres across the units of a rig", () => {
 
   it("never asks a trailer for an odometer and asks a horse for one", () => {
     const { unmount } = renderForm({ hasOdometer: true });
-    // Required, not optional: without it the write is refused as TY009.
     expect(screen.getByRole("textbox", { name: "Odometer" }).hasAttribute("required")).toBe(true);
     unmount();
 
@@ -668,8 +615,6 @@ describe("rotating tyres across the units of a rig", () => {
   });
 });
 
-// FR-FIT-016 as amended (U253): a rotation takes the day it happened, and an
-// earlier day says why.
 describe("a rotation recorded for an earlier day", () => {
   const WHY = "Why it is recorded late";
 
@@ -721,9 +666,6 @@ describe("a rotation recorded for an earlier day", () => {
     });
   });
 
-  // FR-FIT-016 as amended: max does not stop a typed day, so a later one
-  // goes to the database, which refuses it in words; it is never recorded
-  // as today.
   it("sends a typed future day and speaks the database's refusal", async () => {
     const message = "a movement is recorded on or before today, never on a future date";
     wireFetch({ rotation: () => respond(422, { code: "TY014", message }) });

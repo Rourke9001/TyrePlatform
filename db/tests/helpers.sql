@@ -1,19 +1,3 @@
--- pg_temp helpers shared by db/tests/004_tests.sql and
--- db/tests/005_privileged.sql (TYRE-472). Every object here lives in
--- pg_temp, so nothing outlives the session and the database under test
--- stays exactly what the migrations produce.
---
--- It loads first, in the same session as the suite file: make db-test and
--- make db-test-privileged send it ahead of theirs, and CI names it as the
--- first -f of each step. A run of a section cut from 004 or 005 loads it
--- too.
-
--- BAC's T76 units and users, planted in the caller's transaction so each
--- check's rows roll back with it: eight active horses, a retired and a
--- parked one, a rigid, seven trailers and a disposed one, four drivers, an
--- inactive driver and a controller. Every unit is on HORSE's configuration.
--- Users go first: a check that binds the controller as actor before
--- planting stamps every row's created_by with it.
 CREATE FUNCTION pg_temp.t76_units() RETURNS void
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
@@ -43,9 +27,6 @@ SET search_path = app, pg_temp AS $fn$
     ) v(k, f, kind, st);
 $fn$;
 
--- Who a task goes to at an instant, as 'display name/via', or 'nobody/-'
--- when no rule answers. task_driver_at and task_responsibility_at are read
--- separately, so the two names disagreeing fails here.
 CREATE FUNCTION pg_temp.t76_who(p_task uuid, p_at timestamptz) RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -78,9 +59,6 @@ BEGIN
   END IF;
 END $fn$;
 
--- A capture payload with one reading at the first running position of each
--- unit named, the first being the payload's own unit (every T76 unit is on
--- HORSE's configuration), and a fresh client_uuid each call.
 CREATE FUNCTION pg_temp.t76_capture(p_units uuid[], p_started timestamptz, p_submitted timestamptz)
 RETURNS jsonb
 LANGUAGE sql
@@ -99,7 +77,6 @@ SET search_path = app, pg_temp AS $fn$
                       ORDER BY p.sequence LIMIT 1) pos));
 $fn$;
 
--- The own-units answer for a payload, asked as the actor named.
 CREATE FUNCTION pg_temp.t76_could(p_payload jsonb, p_actor uuid) RETURNS boolean
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -108,7 +85,6 @@ BEGIN
   RETURN app.actor_could_capture(p_payload);
 END $fn$;
 
--- One statement, answered 'ok' or 'SQLSTATE message' (t75_try's shape).
 CREATE FUNCTION pg_temp.t76_try(p_sql text) RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -121,7 +97,6 @@ EXCEPTION WHEN OTHERS THEN
   RETURN st || ' ' || msg;
 END $fn$;
 
--- One OPEN task on p_unit due at p_due, created twelve hours back.
 CREATE FUNCTION pg_temp.t76_due(p_unit uuid, p_due timestamptz) RETURNS uuid
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
@@ -130,11 +105,6 @@ SET search_path = app, pg_temp AS $fn$
   RETURNING id;
 $fn$;
 
--- A receive payload at the bound fleet's first active depot or store, unless
--- it names a depot already: a fleet with one refuses a receive without it
--- (B39, 000062). It names the tenant because 005 calls it as postgres, which
--- bypasses RLS. A fleet with none gets a JSON null, which app.receive_tyres
--- reads as no depot. Section 79 calls app.receive_tyres without it.
 CREATE FUNCTION pg_temp.at_depot(p_payload jsonb) RETURNS jsonb
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
@@ -146,12 +116,6 @@ SET search_path = app, pg_temp AS $fn$
                        ORDER BY d.name LIMIT 1)) END
 $fn$;
 
--- The bound fleet's suite retread pattern, planted the first time it is
--- asked for: an accepted retread return leaves the casing on an active
--- retread pattern (U225, 000062). It holds no cache and looks again on every
--- call, since a refused return's EXCEPTION block (section 42f) rolls back a
--- row planted inside it. It names the tenant because 005 calls it as
--- postgres, which bypasses RLS.
 CREATE FUNCTION pg_temp.retread_pattern() RETURNS uuid
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -167,11 +131,6 @@ BEGIN
   RETURN found_id;
 END $fn$;
 
--- Every privilege granted to p_role itself in schema app, as 'kind object
--- privilege', functions it owns aside, with ' WITH GRANT OPTION' after one
--- p_role may grant on, since a role that may re-grant passes its rights on
--- (U239). app_writer_faults and app_job_grant_faults compare it with their
--- lists, and db/tests/migration/000061_catalogue.sql prints app_writer's.
 CREATE FUNCTION pg_temp.role_held(p_role name) RETURNS SETOF text
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
@@ -198,11 +157,6 @@ SET search_path = app, pg_temp AS $fn$
    ORDER BY 1
 $fn$;
 
--- What suite check 8e holds of app_writer, the owner of the four write-list
--- definers (ADR-0024, 000062): NULL when every property holds, else each fault,
--- '; '-joined. P26 in 005 shows each fault can fire. p_login is the app
--- login whose membership is checked. Catalogues only: information_schema
--- hides another role's grants from app_login.
 CREATE FUNCTION pg_temp.app_writer_faults(p_login name) RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -212,8 +166,6 @@ DECLARE
                          'app.nominate_for_task(uuid,uuid)',
                          'app.mark_code_on_sidewall(uuid,uuid,date)'];
   writes oid[];
-  -- The four call trees' needs, each read from the statement that needs
-  -- it (000061, 000062). A lock-only table holds UPDATE on updated_at alone.
   want   text[] := ARRAY[
     'schema app USAGE',
     'table app.trip SELECT',
@@ -251,8 +203,6 @@ BEGIN
   IF w IS NULL THEN
     RETURN 'no role app_writer';
   END IF;
-  -- A write-list function that does not resolve is a fault by name, and is
-  -- left out of every comparison below: a NULL in an ALL list never matches.
   faults := faults || ARRAY(SELECT format('%s does not exist', s) FROM unnest(sigs) s
                              WHERE to_regprocedure(s) IS NULL);
   writes := ARRAY(SELECT to_regprocedure(s)::oid FROM unnest(sigs) s WHERE to_regprocedure(s) IS NOT NULL);
@@ -289,8 +239,6 @@ BEGIN
   IF pg_has_role(p_login, w, 'MEMBER') THEN
     faults := faults || format('%s is a member of app_writer', p_login);
   END IF;
-  -- Membership gives nobody a power they lacked only while every member
-  -- already bypasses row security (spec section 6).
   faults := faults || ARRAY(
     SELECT format('%s is a member of app_writer and bypasses no row security', r.rolname)
       FROM pg_roles r
@@ -308,15 +256,6 @@ BEGIN
   RETURN NULLIF(array_to_string(faults, '; '), '');
 END $fn$;
 
--- What suite section 80 holds of the grants made to app_job itself: NULL
--- when they are EXECUTE on the tenant listing and nothing else in schema app,
--- with no default privilege, role setting or parameter privilege naming
--- app_job, else each fault, '; '-joined. Check 4 runs as the app login, so a
--- grant here can be a rule 3 route it cannot see (TYRE-371). app_job's other
--- rights come through app_rw and PUBLIC: check 4 sweeps their UPDATE,
--- DELETE and TRUNCATE rights on every table in app and reads INSERT on eight
--- named tables only, and nothing sweeps their parameter privileges
--- (TYRE-490). P31 in 005 shows each fault can fire.
 CREATE FUNCTION pg_temp.app_job_grant_faults() RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
@@ -336,9 +275,6 @@ BEGIN
                            a.privilege_type, d.defaclobjtype)
                FROM pg_default_acl d, aclexplode(d.defaclacl) a
               WHERE a.grantee = j ORDER BY 1)
-    -- Any setting, since a role setting applies at login and no suite file
-    -- logs in as app_job; session_replication_role = replica switches off
-    -- the triggers that hold history (U237).
     || ARRAY(SELECT format('a role setting gives app_job %s in %s', c.cfg,
                            COALESCE('database ' || db.datname, 'every database'))
                FROM pg_db_role_setting s
@@ -350,3 +286,65 @@ BEGIN
               WHERE a.grantee = j ORDER BY 1),
     '; '), '');
 END $fn$;
+
+CREATE FUNCTION pg_temp.planted_unit(p_fleet_number text) RETURNS uuid
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  INSERT INTO app.vehicle (tenant_id, fleet_number, registration, configuration_id, unit_kind,
+                           home_depot_id, status)
+  SELECT app.current_tenant_id(), p_fleet_number, replace(p_fleet_number, '-', '') || ' GP',
+         v.configuration_id, 'HORSE', md5('depot1')::uuid, 'ACTIVE'
+    FROM app.vehicle v WHERE v.id = md5('veh1')::uuid
+  RETURNING id;
+$fn$;
+
+-- Each row is {unit, code, tread, tyre}, and may name inner_tread, kpa and damage.
+CREATE FUNCTION pg_temp.planted_sheet(p_motive uuid, p_at timestamptz, p_rows jsonb) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE v_i uuid; v_r uuid; v_t uuid; x record;
+BEGIN
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at,
+                              received_at, state)
+  VALUES (app.current_tenant_id(), p_motive, app.current_actor_id(), gen_random_uuid(),
+          p_at - interval '2 minutes', p_at, p_at, 'SYNCED')
+  RETURNING id INTO v_i;
+  FOR x IN SELECT r.*, v.fleet_number
+             FROM jsonb_to_recordset(p_rows) AS r(unit uuid, code text, tread numeric, inner_tread numeric,
+                                                  kpa int, damage boolean, tyre boolean)
+             JOIN app.vehicle v ON v.id = r.unit LOOP
+    v_t := NULL;
+    IF x.tyre THEN
+      INSERT INTO app.tyre (tenant_id, display_code, size_id, pattern_id, status, retread_count, state,
+                            current_depot_id)
+      VALUES (app.current_tenant_id(), x.fleet_number || '/' || x.code || '/' || v_i,
+              md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid)
+      RETURNING id INTO v_t;
+    END IF;
+    INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa,
+                             pressure_temperature, damage_flag)
+    SELECT app.current_tenant_id(), v_i, x.unit, p.id, v_t, COALESCE(x.kpa, 800), 'COLD',
+           COALESCE(x.damage, false)
+      FROM app.position p
+      JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+     WHERE v.id = md5('veh1')::uuid AND p.code = x.code
+    RETURNING id INTO STRICT v_r;
+    IF x.tread IS NOT NULL THEN
+      INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm,
+                                           orientation_known, granularity_mm)
+      VALUES (app.current_tenant_id(), v_r, 1, 'OUTER', x.tread, true, 1.0),
+             (app.current_tenant_id(), v_r, 2, 'CENTRE', x.tread, true, 1.0),
+             (app.current_tenant_id(), v_r, 3, 'INNER', COALESCE(x.inner_tread, x.tread), true, 1.0);
+    END IF;
+  END LOOP;
+  RETURN v_i;
+END $fn$;
+
+CREATE FUNCTION pg_temp.exceptions_on(p_unit uuid) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT COALESCE(string_agg(concat_ws(' ', e.position_code, e.rule_code, e.severity), ', '
+                             ORDER BY e.position_code, e.rule_code), 'none')
+    FROM app.v_exception e
+   WHERE e.vehicle_id = p_unit;
+$fn$;

@@ -11,7 +11,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// No error text reaches a failure line (NFR-PRV-007).
 func TestFailureAttrsCarryNoErrorText(t *testing.T) {
 	tests := []struct {
 		name string

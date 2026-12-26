@@ -1,18 +1,4 @@
-# The reference data every tenant starts with: the unit-type library and the
-# exception rule catalogue. The fixture generators and the provisioning path
-# both emit it through library_lines, so a real tenant and the fixture
-# tenants cannot drift apart (TYRE-374).
-
-# CHG-070..073: the configuration library describes UNITS, not combinations
-# (CFL-008, ADR-0007). A rig is a dated composition of units; its numbering is
-# a display projection computed at render time (CFL-006), so no combination
-# entry and no position map exist here. Body type is a vehicle attribute
-# (CHG-071), so the tipper/tanker/tautliner entries collapsed into these six.
-#
-# Status per CHG-072: BAC confirmed it runs only what its own sheets show.
-# UNVERIFIED is not "proposed". Nobody proposed anything (CFL-008).
 UNITS = [
-    # code            name                 kind      status        axles: (class, dual?)
     (
         "HORSE_4X2",
         "Truck tractor 4x2",
@@ -78,9 +64,6 @@ def build(axles):
     return rows
 
 
-# The fourth field says what later inspection clears a rule's records
-# (TYRE-243 D1): a damage report clears only when the tyre leaves (U264
-# item 3).
 EXCEPTION_RULES = [
     ("FR-EXC-020", "Tread below removal threshold", "CRITICAL", "TREAD_READING"),
     ("FR-EXC-021", "Tread approaching threshold", "WARNING", "TREAD_READING"),
@@ -96,15 +79,6 @@ EXCEPTION_RULES = [
 
 def library_lines(tid):
     L = []
-    L.append("-- The exception rule catalogue (FR-EXC-004): severity and enabled live")
-    L.append("-- here; every threshold lives in threshold_policy, target_pressure or")
-    L.append("-- configuration, so this table never carries a number (B7 spec U6).")
-    L.append("-- FR-EXC-038 is CRITICAL, not the SRS table's WARNING: it is the only")
-    L.append("-- reading under which Appendix J's 19 exceptions carry 11 urgent, and a")
-    L.append("-- spare at scrap depth fails when it is finally needed (Q21; spec U1,")
-    L.append("-- errata row prepared). FR-EXC-032 has no row on purpose: it is the")
-    L.append("-- money attribute of the 020 and 038 rows, served by v_tyre_at_risk")
-    L.append("-- (spec U19). FR-EXC-037 has none because Appendix H.2 defers it.")
     for code, name, sev, cleared in EXCEPTION_RULES:
         L.append(
             f"INSERT INTO app.exception_rule (id,tenant_id,code,name,enabled,severity,cleared_by) VALUES (md5('{tid}excr-{code}')::uuid,'{tid}','{code}',$${name}$$,true,'{sev}','{cleared}');"
@@ -123,8 +97,6 @@ def library_lines(tid):
             vals.append(
                 f"('{tid}',md5('{tid}{code}')::uuid,'{r['own']}',{r['own']},{r['axle']},'{r['cls']}','{r['side']}','{r['slot']}',false,'FIXED',NULL,$${name}$$)"
             )
-        # CHG-031: the spare position is a default; the real count is whatever
-        # inspections find, so more spare positions may exist per unit in data
         vals.append(
             f"('{tid}',md5('{tid}{code}')::uuid,'S',{len(rows) + 1},NULL,'SPARE',NULL,NULL,true,'FIXED',1,$${name}$$)"
         )

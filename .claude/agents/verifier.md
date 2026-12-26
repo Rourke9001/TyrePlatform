@@ -17,7 +17,8 @@ Atlassian `cloudId` is `rourke9001.atlassian.net`.
 2. **Test what matters**: anything that could be Critical or Important, touches rules 1 to 3,
    concerns the spec, or says a test or gate cannot fail. Try to disprove it, then to
    make it happen: a test, a request, a query in a transaction you roll back. For a library,
-   read its installed source. Never reset the shared database. Say what you did not run.
+   read its installed source. For a finding of the visual check, open its picture. The database is the one `PG_DB` names, or `tyre` if it is
+   unset. Never reset it. Say what you did not run.
 3. **For the rest**, read the code: one line each.
 4. **Class it against the base commit**, not the start of the range.
 5. **Go through the definition of done** and each requirement the ticket or spec names.

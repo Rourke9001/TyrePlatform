@@ -1,7 +1,3 @@
--- The head state a role shaped like tyreadmin leaves, run after
--- db/tests/helpers.sql as postgres (TYRE-472, scripts/provision-tenant.test.sh
--- step 17): app_writer passes suite check 8e's predicate, and the three
--- functions write as app_login, each filing its audit entry under the actor.
 DO $$
 DECLARE f text := pg_temp.app_writer_faults('app_login');
 BEGIN

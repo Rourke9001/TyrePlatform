@@ -30,7 +30,7 @@ Three questions for every route:
    outside the person's depots with a 404, whether it reads or writes. `scope.go` has the
    helpers. Add a test that calls the route as a manager of another depot.
 3. **What does a refusal say?** Use `writeError`, with a code the web can turn into words.
-   A missing row and another tenant's row get the same answer.
+   A missing or inactive row and another tenant's row get the same answer.
 
 Tenant work with no person behind it uses `store.InTenantTx`: the daily job and the pass
 that runs after a write. Never use it to avoid a capability check.
@@ -39,10 +39,11 @@ that runs after a write. Never use it to avoid a capability check.
 
 - Money is read as text into a `string` and sent as a JSON string.
 - Hidden money is `null`, and the body carries `moneyVisible`. Never `0`.
-- A figure comes from a SQL column. If you are adding, dividing or comparing against a
-  threshold in Go, move it to SQL.
-- Limit text by characters (`utf8.RuneCountInString`), the same way the database and the
-  web do, not by `len`.
+- A figure comes from a SQL column. SQL picks the rows and works out the limits and the day they
+  hold for, and the handler passes them on.
+- An open tab or an installed app runs the old web code until it reloads. Add a field, move the
+  web to it, then remove the old one in a later production release.
+- Limit text by characters (`utf8.RuneCountInString`), as the database and web do.
 - Text bound for a SQL cast goes through `castableUUID`, `isISODate` or a parse into a type
   no wider than the cast's (`int32` for `int4`). A new shape joins the agreement tests
   beside `TestDateChecksAgreeWithTheCast`.
@@ -50,8 +51,8 @@ that runs after a write. Never use it to avoid a capability check.
 ## Sign-in on this machine
 
 `-tags devheader` compiles in a resolver that trusts request headers, for local runs and
-tests only. The release image is built without it, and the build fails if it is present.
-Set the tag in your editor.
+tests only. The release image is built without it. Put a new dev-only path behind the tag, and add
+its name to `scripts/check-release-binary.sh`, which finds only the names it lists.
 
 ## Slow work inside a transaction
 
@@ -66,11 +67,10 @@ and never an error's text.
 
 ## Go
 
-- Wrap errors with what was being done: `fmt.Errorf("fetching vehicle %s: %w", id, err)`.
-- Log with the request's context. A failure line carries `store.FailureAttrs(err)`, never the
-  error's own text, which can hold a person's name.
-- Define an interface where it is used.
-- Tests are table-driven with `testify/require`, against a real Postgres. Run them with
-  `make api-test`. A bare `go test` skips every database test and still prints `ok`.
+- Log with the request's context. A failure line carries `store.FailureAttrs(err)`, never
+  the error's own text, which can hold a person's name.
+- Tests use `testify/require` against a real Postgres, and a table when cases differ only in input
+  and answer. Run them with `make api-test`. A bare `go test` skips every database test and still
+  prints `ok`. One test may run on the host with the three `TEST_` URLs set, and `-v` read for SKIP.
 - See a new test fail with the feature removed, and check that a control's own figure is
   not empty before you compare with it.

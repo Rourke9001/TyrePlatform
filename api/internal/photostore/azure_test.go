@@ -21,8 +21,6 @@ func (fakeCredential) GetToken(context.Context, policy.TokenRequestOptions) (azc
 	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }
 
-// testStore runs the store against a TLS fake, since the SDK's bearer policy
-// refuses plain HTTP.
 func testStore(t *testing.T, h http.HandlerFunc) *Azure {
 	t.Helper()
 	srv := httptest.NewTLSServer(h)
@@ -103,8 +101,6 @@ func TestAzureGetStreams(t *testing.T) {
 	require.Equal(t, int64(3), size)
 }
 
-// A response streamed with no length reports none, so the API sends no
-// Content-Length rather than a false 0.
 func TestAzureGetWithNoLengthReportsUnknown(t *testing.T) {
 	az := testStore(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -158,7 +154,6 @@ func TestAzureProbe(t *testing.T) {
 	})
 }
 
-// D4's rider: the phone is the retry, so the store tries once.
 func TestAzureTriesOnce(t *testing.T) {
 	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

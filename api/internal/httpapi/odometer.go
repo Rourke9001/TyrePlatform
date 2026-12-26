@@ -13,17 +13,12 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// odometerReadingJSON is one odometer reading. The day is scanned as text,
-// so Go never builds an instant from it (rule 6).
 type odometerReadingJSON struct {
 	ReadingDate string `json:"readingDate"`
 	OdometerKm  int64  `json:"odometerKm"`
 	Source      string `json:"source"`
 }
 
-// odometerReadingRequest is a fleet manager's reading (FR-IMP-015). The
-// rules a reading must meet are app.check_odometer_reading's (000079); this
-// checks only that the body names a day and a non-negative whole km.
 type odometerReadingRequest struct {
 	ReadingDate *string `json:"readingDate"`
 	OdometerKm  *int64  `json:"odometerKm"`
@@ -46,17 +41,11 @@ func (b odometerReadingRequest) validate() (string, int64, error) {
 	return *day, *b.OdometerKm, nil
 }
 
-// odometerCheckJSON is what the form's confirm step shows: the reading
-// before the typed day, which for a back-dated day is not the latest, and
-// the km a day the new reading implies since it (spec D5). Both are nil
-// when the unit has no earlier reading.
 type odometerCheckJSON struct {
 	Previous *odometerReadingJSON `json:"previous"`
 	KmPerDay *int64               `json:"kmPerDay"`
 }
 
-// checkOdometerReading answers whether a reading would be recorded, with no
-// write. Its refusals are TY037's sentences, the same the record answers.
 func checkOdometerReading(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -100,8 +89,6 @@ func checkOdometerReading(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// recordOdometerReading writes a reading as MANUAL by the actor, through
-// the same check (000079).
 func recordOdometerReading(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -140,13 +127,6 @@ func recordOdometerReading(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// lockUnitForOdometer is lockUnitInScope's depot scope (FR-AUT-008) at the
-// strength the reading's own insert takes: every write to a unit's odometer
-// history writes the unit's row first (000080), so a share lock taken here
-// would be upgraded inside that write, and two requests each holding one
-// would deadlock. A tenant-wide actor takes it too, so the check that
-// follows reads every reading written before it, and a second entry for the
-// day is refused in TY037's words, not by the key's bare 409.
 func lockUnitForOdometer(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID) error {
 	var locked uuid.UUID
 	err := tx.QueryRow(ctx,

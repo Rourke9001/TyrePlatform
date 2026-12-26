@@ -45,8 +45,6 @@ const PROGRESS: OnboardingProgress = {
   pctFitted: 85,
 };
 
-// Each read answered by path, so the list and the fleet figure cannot take
-// each other's body whichever lands first.
 function stubFetch(
   rows: Vehicle[],
   progress: () => Promise<Response> = () => Promise.resolve(respond(200, PROGRESS)),
@@ -67,8 +65,6 @@ describe("the unit list", () => {
     vi.unstubAllGlobals();
   });
 
-  // D7: the list is the way into a unit. A row that is not a link leaves the
-  // unit screen reachable by typed URL alone.
   it("makes every row a link to that unit", async () => {
     stubFetch(ROWS);
     renderList();
@@ -92,9 +88,6 @@ describe("the unit list", () => {
     expect(screen.queryByText(/upcoming release/)).toBeNull();
   });
 
-  // The screen behind the link is AdminRoute'd on ManageAssets, so a reader
-  // who lacks it is invited into a refusal (ADR-0013 decision 4); the empty
-  // state still shows, since what the fleet holds is ViewFleet's.
   it("offers the link only to a reader who can add a unit", async () => {
     stubFetch([]);
     renderList(["ViewFleet"]);
@@ -134,8 +127,6 @@ describe("tyres fitted on the unit list", () => {
     expect(screen.getByText("2 units")).toBeTruthy();
   });
 
-  // D8: the figure is for every unit the viewer sees, so the search narrows
-  // the rows and the count and never the fleet line.
   it("keeps the fleet's figure while the search narrows the rows, and when none match", async () => {
     const user = userEvent.setup();
     stubFetch(ROWS);
@@ -155,7 +146,6 @@ describe("tyres fitted on the unit list", () => {
     expect(screen.getByText("Tyres fitted 17 of 20 (85%)")).toBeTruthy();
   });
 
-  // D8: nothing counted is no line, never "0 of 0 (0%)".
   it("shows no figure at all when no unit is counted", async () => {
     stubFetch(
       [row({ id: "u9", fleetNumber: "HORSE-1" }), row({ id: "u10", fleetNumber: "HORSE-2" })],
@@ -167,7 +157,6 @@ describe("tyres fitted on the unit list", () => {
     const client = testQueryClient();
     renderList(undefined, client);
     await screen.findByText("2 units");
-    // Absence is only worth asserting once the figure's read has answered.
     await waitFor(() => {
       expect(
         client.getQueryState(onboardingProgressKey(getDevTenantId() ?? "default"))?.status,

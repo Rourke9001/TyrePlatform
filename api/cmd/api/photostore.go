@@ -14,9 +14,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// azureStoreConfig reads the photos container and the API identity's client
-// id (spec D3). A malformed value stops startup, as a missing DATABASE_URL
-// does, rather than failing every upload later.
 func azureStoreConfig(getenv func(string) string) (containerURL, clientID string, set bool, err error) {
 	raw := strings.TrimSpace(getenv("PHOTO_STORE_URL"))
 	if raw == "" {
@@ -44,15 +41,10 @@ func azureStoreConfig(getenv func(string) string) (containerURL, clientID string
 	return raw, clientID, true, nil
 }
 
-// photoProber is the store's startup probe (photostore.Azure.Probe).
 type photoProber interface {
 	Probe(ctx context.Context) (status int, code string, err error)
 }
 
-// probePhotoStore logs one line saying whether the store answered with the
-// role in place, for the release step to read (spec D9). It never stops the
-// server: until the role holds, uploads answer 503 and phones keep their
-// photographs.
 func probePhotoStore(ctx context.Context, az photoProber, logger *slog.Logger) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -60,8 +52,6 @@ func probePhotoStore(ctx context.Context, az photoProber, logger *slog.Logger) {
 	switch {
 	case err != nil:
 		logger.Warn("photo store probe", "result", "unreachable", "err", err)
-	// Only the blob's own 404 proves the role; one for the container, or
-	// with no code, does not (spec D9).
 	case status == http.StatusNotFound && code == string(bloberror.BlobNotFound):
 		logger.Info("photo store probe", "result", "answered", "status", status)
 	default:

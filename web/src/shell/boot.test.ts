@@ -54,7 +54,6 @@ describe("boot", () => {
     expect(f.listeners.size).toBe(0);
   });
 
-  // The redirect waits for the configuration (boot.ts says why).
   it("shows the failure and waits for the signal when the configuration fails", async () => {
     const f = fakes(() => Promise.reject(new Error("no config")));
     void boot(f.steps);
@@ -108,7 +107,6 @@ describe("boot", () => {
     expect(f.calls.filter((c) => c === "render")).toHaveLength(1);
   });
 
-  // boot.ts says why a retry shows itself.
   it("shows a retry as busy until it fails again", async () => {
     const f = fakes(() => Promise.reject(new Error("no config")));
     void boot(f.steps);

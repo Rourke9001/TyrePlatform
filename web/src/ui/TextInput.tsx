@@ -7,19 +7,12 @@ export interface TextInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
   "size" | "prefix"
 > {
-  // Text before the value, such as the tenant's currency symbol.
   prefix?: ReactNode;
-  // A unit word after the value, from useUnitLabels() (FR-CFG-021).
   suffix?: ReactNode;
   size?: "md" | "glove";
-  // Figures, codes and registrations line their digits up (TYRE-446).
   mono?: boolean;
 }
 
-// TextInput, Select, SearchInput, TextArea and Checkbox put className on
-// their frame (Checkbox's label) and every other prop on the native
-// control: Field gives the control its id, description and aria-invalid
-// (Field.tsx), and a form reads the control, not the frame.
 export function TextInput({
   prefix,
   suffix,

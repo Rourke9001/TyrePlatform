@@ -13,10 +13,6 @@ import { Progress } from "../Progress";
 import { Timeline } from "../Timeline";
 import { Routed } from "./routed";
 
-// Invented round figures in the Sandbox tenant's voice, none taken from a
-// fixture or a fleet. The money strings are typed as the brand, so the
-// gallery formats them the way a page would.
-
 const rand = (s: string) => s as Money;
 const ZONE = "Africa/Johannesburg";
 
@@ -35,8 +31,6 @@ interface SampleRow {
   basis: string;
 }
 
-// The sample threshold is a labelled prop on a page, never a constant
-// here (rule 5); this row only shows how a below-threshold row reads.
 const rows: SampleRow[] = [
   {
     id: "1",

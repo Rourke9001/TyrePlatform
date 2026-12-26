@@ -2,10 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import { exifSegment, spliceAfterSoi } from "./exifJpeg";
 
-// TYRE-152 (spec D7, Lead's call 13): a photograph a phone took sideways,
-// with its location in it, comes out upright, inside the configured edge,
-// under the cap, and with no EXIF left. On both phones, since WebKit and
-// Chromium decode by different paths; it reads and writes nothing.
 test.skip(({ isMobile }) => !isMobile, "the compression path is the phone's");
 
 const SEGMENT = exifSegment({ orientation: 6, gpsLatitude: [33, 55, 0] });
@@ -14,8 +10,6 @@ test("a sideways photograph comes out upright, scaled, under the cap and with no
   page,
 }) => {
   await page.goto("/");
-  // Held in a variable, so neither tsc nor the test bundler resolves it: the
-  // page imports it from the dev server.
   const modulePath = "/src/capture/photoCompress.ts";
 
   const original = await page.evaluate(async () => {
@@ -38,8 +32,6 @@ test("a sideways photograph comes out upright, scaled, under the cap and with no
     async ({ bytes, path }) => {
       const file = new Blob([new Uint8Array(bytes)], { type: "image/jpeg" });
 
-      // Decoded by an <img>, never createImageBitmap, the path under test:
-      // the control proves the browser reads this EXIF at all.
       async function decoded(blob: Blob): Promise<HTMLImageElement> {
         const img = new Image();
         img.src = URL.createObjectURL(blob);
@@ -91,7 +83,6 @@ test("a sideways photograph comes out upright, scaled, under the cap and with no
     { bytes: input, path: modulePath },
   );
 
-  // The control: without it a browser that ignored the EXIF would pass.
   expect(got.control).toEqual([32, 64]);
   expect(got).toMatchObject({
     size: [20, 40],

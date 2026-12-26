@@ -1,16 +1,14 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
 
-	req "github.com/stretchr/testify/require" // aliased: see ratelimit_test.go
+	req "github.com/stretchr/testify/require"
 )
 
-// Every role that reaches the receipt routes (ManageAssets) also holds
-// ViewValuation, so the hidden branch runs only here, as
-// TestTyreJSONForProjectsMoneyByCapability's does (FR-AUT-005a).
 func TestEstimateJSONForHidesMoney(t *testing.T) {
 	row := &priceEstimateRow{typicalPrice: "4319.91", effectiveFrom: "2026-06-01", brandSpecific: true}
 
@@ -31,5 +29,8 @@ func TestOpenReceiptJSONForHidesTheUnitPrice(t *testing.T) {
 	req.Equal(t, price, *shown.UnitPrice)
 	hidden := openReceiptJSONFor(row, false)
 	req.Nil(t, hidden.UnitPrice)
+	wire, err := json.Marshal(hidden)
+	req.NoError(t, err)
+	req.Contains(t, string(wire), `"unitPrice":null`)
 	req.Equal(t, row.displayCodes, hidden.DisplayCodes, "the projection hides money only")
 }

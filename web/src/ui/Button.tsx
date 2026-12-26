@@ -6,11 +6,7 @@ import { Icon, type IconGlyph } from "./Icon";
 import "./Button.css";
 
 interface ButtonLook {
-  // primary is the one thing the screen is for, in the tenant's brand
-  // (U53); danger destroys data and sits only inside a Dialog.
   variant?: "primary" | "secondary" | "ghost" | "danger";
-  // NFR-USE-004: md is the 44px floor, glove the 56px every driver-route
-  // control takes.
   size?: "md" | "lg" | "glove";
   icon?: IconGlyph;
   iconEnd?: IconGlyph;
@@ -21,18 +17,14 @@ interface ButtonLook {
 
 type LookKey = keyof ButtonLook;
 
-export type ButtonAsButton = ButtonLook &
+type ButtonAsButton = ButtonLook &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, LookKey> & {
     to?: undefined;
     loading?: boolean;
-    // React 19 passes ref as a prop, so it reaches the <button> with the rest.
     ref?: Ref<HTMLButtonElement>;
   };
 
-// An in-app route renders a router Link with the button's look. A link
-// cannot be disabled, so a caller that needs a disabled state renders the
-// button form.
-export type ButtonAsLink = ButtonLook & Omit<LinkProps, LookKey>;
+type ButtonAsLink = ButtonLook & Omit<LinkProps, LookKey>;
 
 export type ButtonProps = ButtonAsButton | ButtonAsLink;
 
@@ -78,8 +70,6 @@ export function Button(props: ButtonProps) {
       </Link>
     );
   }
-  // type="button" by default: a button inside a form submits it unless told
-  // otherwise.
   const {
     variant,
     size,

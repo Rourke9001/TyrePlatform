@@ -33,7 +33,6 @@ describe("odometerCell", () => {
     ).toBe("Not recorded");
   });
 
-  // U249: a towed unit's row names the unit it was read with; never a distance.
   it("names the addressed unit on a towed unit's row, alone when its reading is not given", () => {
     const towed = unitInspection({
       inspectionId: "i1",
@@ -77,7 +76,6 @@ describe("inspectionMark and voidedText", () => {
 });
 
 describe("readingCells", () => {
-  // Two readings at the minimum; the index is the wire's.
   it("names the cells when the stored anatomy is the order the side draws", () => {
     const left = inspectionReading({
       positionId: "p1",
@@ -123,7 +121,6 @@ describe("readingCells", () => {
     ).toBe("numbered");
   });
 
-  // No tread entered draws no cells.
   it("gives no cells and no governing index for a reading with no tread", () => {
     const none = inspectionReading({
       positionId: "p1",
@@ -226,7 +223,6 @@ describe("warningValueText", () => {
     expect(warningValueText(warning("DR-020", "412300"), UNITS)).toBe("412,300 km");
   });
 
-  // Spec section 4: a rig report's value is a list of unit ids.
   it("shows no value it cannot format as a measurement", () => {
     expect(warningValueText(warning("FR-INS-063", '["a","b"]'), UNITS)).toBeNull();
     expect(warningValueText(warning("FR-OFF-016", "t1"), UNITS)).toBeNull();

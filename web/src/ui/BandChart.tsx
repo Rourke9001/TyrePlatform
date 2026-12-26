@@ -7,16 +7,11 @@ import { usePhone } from "./useMediaQuery";
 import "./BandChart.css";
 
 export interface Band {
-  // Written from the band's bounds by the caller in vocabulary.ts, never
-  // from bandLabel (U40). Bands come shallowest first.
   label: string;
   count: number;
-  // The wire's share of the group; this rounds it for display only.
   pctOfGroup: number;
 }
 
-// Rule 5: a limit is tenant configuration, so it is drawn only when the
-// caller passes one, with its own words. The dashboard's wire has none.
 type Limit =
   { limitBefore?: undefined; limitLabel?: undefined } | { limitBefore: number; limitLabel: string };
 
@@ -31,9 +26,6 @@ function describe(band: Band): string {
   return `${band.label}: ${plural(band.count, "tyre", "tyres")}, ${formatPct(band.pctOfGroup)}`;
 }
 
-// FR-DSH-008. One ordinal series, so no legend. The title names it and each
-// row names its band. Each row's aria-label and the table behind the
-// disclosure are the accessible forms.
 export function BandChart({
   title,
   bands,
@@ -58,8 +50,6 @@ export function BandChart({
     <figure
       className={cx("tr-bands", className)}
       aria-labelledby={titleId}
-      // Below breakpoint.phone a label takes its own line over its bar
-      // (TYRE-238 comment 12938).
       data-form={phone ? "rows" : "inline"}
       {...rest}
     >
@@ -69,8 +59,6 @@ export function BandChart({
       <div className="tr-bands__plot">
         {bands.map((band, i) => {
           const atLimit = limitBefore !== undefined && i < limitBefore;
-          // U46 up to five bands and U56 above, with the nearest stop for a
-          // browser without color-mix; the ordinal is the band's place.
           const paint = {
             width: `${(band.count * 100) / max}%`,
             "--tr-band-fill": bandFill(i + 1, bands.length),

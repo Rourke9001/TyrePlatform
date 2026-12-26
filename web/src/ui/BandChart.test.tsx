@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { forceMatchMedia } from "../test/media";
 import { BandChart, type Band } from "./BandChart";
 
-// Labels as the dashboard writes them from each band's bounds (U40).
 const bands: Band[] = [
   { label: "0 to under 5 mm", count: 10, pctOfGroup: 37.04 },
   { label: "5 to under 8 mm", count: 4, pctOfGroup: 14.81 },
@@ -33,15 +32,12 @@ describe("BandChart", () => {
       "11 to under 14 mm: 1 tyre, 4%",
       "14 mm and over: 6 tyres, 22%",
     ]);
-    // No band limit unless the caller passes one: the wire carries none.
     expect(chart.querySelector(".tr-bands__limit")).toBeNull();
   });
 
   it("BandChart keeps a table behind the chart", async () => {
     const user = userEvent.setup();
     render(<BandChart title={TITLE} bands={bands} />);
-    // jsdom keeps a closed disclosure's content in the tree, so the closed
-    // state is read from the element itself.
     const disclosure = screen.getByText("Show as table").closest("details");
     expect(disclosure).not.toHaveAttribute("open");
     await user.click(screen.getByText("Show as table"));
@@ -52,8 +48,6 @@ describe("BandChart", () => {
     expect(within(table).getAllByRole("cell", { name: "22%" })).toHaveLength(2);
   });
 
-  // U46 up to five bands, U56 above: colour reaches a bar only through the
-  // --data-N custom properties, with the nearest stop as the fallback.
   it("fills each bar from the ramp, blending between stops above five bands", () => {
     const { unmount } = render(<BandChart title={TITLE} bands={bands} />);
     expect(bars().map((b) => b.style.getPropertyValue("--tr-band-fill"))).toEqual([

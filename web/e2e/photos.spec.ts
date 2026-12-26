@@ -17,11 +17,6 @@ import {
   type AxleConfiguration,
 } from "./sandbox";
 
-// TYRE-152 (spec D4, D5, D8): a driver's photograph reaches the server, a
-// replay is answered as already there, and the office sees it on the
-// inspection and on the exception it backs. Sandbox Fleet, never BAC
-// (TYRE-80), on a unit this run creates; serial and Chromium desktop only,
-// since a second project would repeat the writes.
 test.describe.configure({ mode: "serial" });
 
 test.skip(
@@ -29,7 +24,6 @@ test.skip(
   "a writing spec runs on one project; these are the office's screens, judged at desktop size",
 );
 
-// Unique per run: DR-003 refuses a reused fleet number.
 const RUN = Date.now().toString().slice(-6);
 const FLEET = `T152-${RUN}`;
 
@@ -42,7 +36,6 @@ test.beforeEach(async ({ page }) => {
   await actAsUser(page, CONTROLLER);
 });
 
-// A photograph as a phone would send one, made by the page's own canvas.
 async function jpegFromPage(page: Page): Promise<Buffer> {
   const bytes = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -91,8 +84,6 @@ test("a driver's photograph reaches the office, once", async ({ page }) => {
     odometer: 900,
   });
 
-  // The damage flag raises FR-EXC-028 (000045), whose record shows the
-  // photographs at its position.
   const inspectionUuid = randomUUID();
   const submitted = await submitMinimalInspection(page, DRIVER_ACTOR, {
     vehicleId: unitId,
@@ -131,7 +122,6 @@ test("a driver's photograph reaches the office, once", async ({ page }) => {
     });
   const first = await upload();
   expect(first.status(), await first.text()).toBe(201);
-  // A replay, as the phone's queue sends after a lost answer.
   const again = await upload();
   expect(again.status(), await again.text()).toBe(200);
 

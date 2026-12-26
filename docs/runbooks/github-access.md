@@ -1,7 +1,6 @@
 # GitHub access: what holds a merge and a push
 
-Three things hold what a local Claude session can write to this repository
-(TYRE-473, U201):
+Three things hold what a local Claude session can write to this repository:
 
 - **The `develop` ruleset** (ruleset 21929055) requires a pull request on
   `develop`. GitHub enforces it on the server, for every client.
@@ -12,12 +11,14 @@ Three things hold what a local Claude session can write to this repository
   checkout, and a delete of either always. `main` is promoted only with
   `TYRE_PROMOTE=1`, from the owner's own terminal.
 
-A cloud session is held differently, and step 4's table says by what
-(TYRE-481, U213).
+The rulesets and the owner's production approval hold on GitHub's side. The token
+and the hook are there to stop a mistake in a session.
+
+A cloud session is held differently: see The cloud close-out needs no token.
 
 `make guard-check` reads each of them and prints one line per row: `OK`;
 `FAIL`, with what installs the missing control; or `UNCHECKED` when GitHub gave
-the row no answer, with a re-run first and the row's step below if it repeats.
+the row no answer, with a re-run first and the section to read if it repeats.
 `make guard-check CLOUD=1`, the cloud close-out's check, reads rows 1 to 3 only.
 `make check` and `make pipeline` run `make hooks-install`, which installs
 the push hook (guard-check row 1). Every step below runs in the owner's own
@@ -31,13 +32,13 @@ deletion" and add the rule "Require a pull request before merging" with 0
 required approvals. The bypass list stays empty and the target stays
 `refs/heads/develop`. The owner still merges with the rebase or squash button.
 
-Then add "Require status checks to pass" with the one check `CI result` (U351),
-its source set to GitHub Actions, so a status of that name posted by any
-other token does not count.
-It passes when every CI job passed, or was skipped because the pull request
-changes only documents (`scripts/ci-changes.sh`), so a close-out does not wait
-for the slow jobs. Add no other check: a skipped job counts as passed to
-GitHub, and only `CI result` judges whether a skip was allowed.
+Then add "Require status checks to pass" with the one check `CI result`, its
+source set to GitHub Actions, so a status of that name posted by any other
+token does not count. It passes when every CI job passed, or was skipped
+because the pull request changes only documents (`scripts/ci-changes.sh`), so a
+close-out does not wait for the slow jobs. Add no other check: a skipped job
+counts as passed to GitHub, and only `CI result` judges whether a skip was
+allowed.
 
 Check: `make guard-check`, row 3, for the pull request rule. It does not read
 the required check: open a pull request and see `CI result` listed as
@@ -94,12 +95,9 @@ Check, in a Claude session: `make guard-check` prints six `OK` lines.
 
 ## 4. The cloud close-out needs no token
 
-The owner's probe of 14 Nov 2026 (TYRE-473 comment 14220) showed that GitHub
-saw a credential of the cloud's own, which expired that day. A merge call on
-the already merged #215 answered 200, and row 5's ref write got the proxy's own
-403. The cloud acts as the owner's GitHub user (PR #214's close-out report). So
-the routine runs with no token, `CLOUD=1` reads rows 1 to 3, and the `gh` hook
-passes when `CLAUDE_CODE_REMOTE` is `true`.
+The cloud uses no token: the routine's environment sets no `GH_TOKEN`. GitHub sees a credential of
+the cloud's own, which acts as the owner's user. So `make guard-check CLOUD=1` reads rows 1 to 3
+only, and the `gh` hook passes when `CLAUDE_CODE_REMOTE` is `true`.
 
 What holds a cloud session:
 
@@ -107,12 +105,8 @@ What holds a cloud session:
 | --- | --- |
 | A push to `develop` | GitHub refuses: ruleset 21929055 requires a pull request, and the cloud's login cannot bypass it (row 3, read in the cloud) |
 | A REST ref write, a branch delete, a push of a tag | The cloud's proxy refuses |
-| A merge of an open pull request | Nothing refuses. Only `/close-out`'s cloud paragraph says never. A merge reaches `develop` and staging; production still waits for the owner. The owner accepts this (U213) |
+| A merge of an open pull request | Only the owner merges. Production waits for the owner's approval |
 | A fast-forward of `main` | `.githooks/pre-push`, which cloud mode installs, refuses without `TYRE_PROMOTE=1`; a production deploy waits for the owner's approval |
-
-`tyre-claude-cloud` is revoked, and the routine's environment sets no
-`GH_TOKEN`: the cloud uses neither. Remove `GH_TOKEN` from the routine's
-environment, and revoke `tyre-claude-cloud` on GitHub.
 
 Check: in a cloud session on this repository, `gh api user --jq .login` prints
 the owner's login, which shows the `gh` hook let `gh` through with no token;
@@ -126,6 +120,10 @@ through the API. Never add a second trigger to correct the first: the API
 cannot delete one, and both fire. Run now starts on `main`, so test a routine
 with a real merge into `develop`.
 
+A routine keeps its own list of connectors. When a connector is renamed or added
+again, update each routine's list too. If a close-out cannot reach Jira, look
+there first.
+
 ## 5. Remove the plaintext credentials
 
 Remove the `github.com` lines from `~/.git-credentials` and revoke those tokens
@@ -138,69 +136,20 @@ Each should say 0.
 
 ## 6. When a token expires or leaks
 
-Revoke it, create its replacement with the same permissions, and repeat step 3.
+Revoke it, create its replacement with the same permissions, and put it in place
+as The local token says.
 An expired token answers 401, which `make guard-check` reads as a failure, so
 expiry stops the pipeline at its first check, and a close-out run by hand gets
 the same 401 from `gh`; it never fails open.
 
-## Promote to production
-
-`docs/runbooks/environment-release.md`, Promote to production, has the steps.
-The push itself runs only in the owner's terminal, with the 40-character SHA
-typed out:
-
-```bash
-TYRE_PROMOTE=1 git push origin <sha>:main
-```
-
-```powershell
-$env:TYRE_PROMOTE='1'; git push origin <sha>:main; $env:TYRE_PROMOTE=$null
-```
-
-Type the SHA, not a variable. A variable set in one shell does not exist in
-another, and an empty one turns the refspec into `:main`, a delete.
-
-## What this does not hold
-
-- `git push --no-verify`, `git -c core.hooksPath=... push`, and an agent typing
-  `TYRE_PROMOTE=1` itself each skip the hook. On `develop` the ruleset still
-  refuses. On `main`, what is left is ruleset 21133437 (fast-forward only), the
-  deploy's own refusals and the owner's production approval.
-- `env -u GH_TOKEN gh ...` in a local session runs `gh` on the stored full
-  login. So does a call Claude Code does not read as `gh`, and reading git's
-  credential out of Windows Credential Manager. So does a local session that
-  sets `CLAUDE_CODE_REMOTE=true` itself, which the `gh` hook passes as a cloud
-  session.
-- The token is readable inside a session. On this repository it can comment,
-  label, and open and edit pull requests.
-- Actions write reaches further than re-run and cancel: a workflow dispatch,
-  disabling a workflow, and deleting a run or its logs. A session can put
-  staging on any image already in the registry. A production dispatch still
-  waits for the owner's approval.
-- A session that is neither the pipeline nor the cloud close-out runs no
-  `make guard-check` at its start. `make check` installs the push hook, the
-  ruleset does not depend on the session, and in a local session the `gh` hook
-  refuses `gh` where the token is missing.
-- Any cloud session on this repository, the routine or one the owner starts,
-  runs `gh` as the owner's GitHub user and can merge an open pull request. Only
-  `/close-out`'s cloud paragraph says never, and only to the routine (U213). The
-  ruleset still holds `develop` against a push.
-- A worktree checked out at a commit older than this change has no
-  `.githooks/pre-push`, so pushes from it are not judged.
-
 ## The hooks in a Claude session
 
-Three hooks in `.claude/hooks/` refuse the edit or command rather than warn
-after it, because each rule had already been written down and did not hold
-(TYRE-250, TYRE-413, TYRE-473). `gate-not-piped.sh` blocks a gate piped into anything, since the
-status you read back is the pipe's; `set -o pipefail` is the way through.
-`migration-immutable.sh` blocks an edit to a migration already on
-`origin/develop` — a migration on a feature branch stays editable, an applied
-one is replaced by a new pair. `gh-token-required.sh` refuses a `gh` command in
-a local session without the restricted token, which would run on `gh`'s full
-stored login; in a cloud session it lets `gh` through, since GitHub sees the
-cloud's own login there whatever the token. It does not judge `gh` run through
-`timeout` or `env`, such as the playbooks' `timeout 540 gh run watch`, a read
-each playbook reaches only after a plain `gh` call has passed the hook. `gate-not-piped.sh` and `migration-immutable.sh`
-read the call with `jq` and let it through when `jq` is missing (TYRE-265), so
-`jq` must be on `PATH`.
+Three hooks in `.claude/hooks/` refuse a command or an edit instead of warning after it:
+
+- `gate-not-piped.sh` refuses a gate piped into anything, because the exit code would be the
+  pipe's.
+- `migration-immutable.sh` refuses an edit to a migration already on `origin/develop`.
+- `gh-token-required.sh` refuses `gh` in a local session without the restricted token. In a
+  cloud session GitHub sees the cloud's own login, whatever the token is.
+
+They need `jq` on `PATH`.

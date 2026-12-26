@@ -24,9 +24,6 @@ import {
 import { formatCount, formatMm } from "../format/numbers";
 import "../fleet/fleet.css";
 
-// Every known purpose in the vocabulary's order, then any purpose the
-// server recorded that this client does not know, under its code, so a
-// recorded consent is never hidden (OR-LEG-005).
 function consentRows(
   recorded: ConsentCurrent[],
 ): { purpose: string; row: ConsentCurrent | null }[] {
@@ -63,8 +60,6 @@ function Fleet({ body }: { body: FleetSettingsBody }) {
   );
 }
 
-// FR-CFG-012 as revised by TYRE-299: the thresholds that exist. There is
-// no scrap threshold (U68).
 function Thresholds({ body }: { body: FleetSettingsBody }) {
   const asDate = useTenantDate();
   return (
@@ -116,9 +111,6 @@ function Thresholds({ body }: { body: FleetSettingsBody }) {
   );
 }
 
-// FR-CFG-020 and NFR-CST-006 (TYRE-152, spec D6): what a reading's
-// photographs must be and how many it may carry. An older API sends
-// neither, and the card is not drawn.
 function Photos({ body }: { body: FleetSettingsBody }) {
   if (body.photos === undefined) return null;
   return (
@@ -134,8 +126,6 @@ function Photos({ body }: { body: FleetSettingsBody }) {
   );
 }
 
-// FR-TEN-022: recorded by the tech team at onboarding, never in the app
-// (U143 item 4).
 function Consent({ body }: { body: FleetSettingsBody }) {
   const asDate = useTenantDate();
   return (
@@ -166,8 +156,6 @@ function Consent({ body }: { body: FleetSettingsBody }) {
   );
 }
 
-// FR-CFG-040, FR-CFG-042: the rows in force today; superseded ones stay in
-// the database and are not shown.
 function PriceList({ body }: { body: FleetSettingsBody }) {
   const asDate = useTenantDate();
   return (
@@ -239,8 +227,6 @@ function CatalogueList({
   );
 }
 
-// FR-CFG-005: each entry from the platform catalogue or added for this
-// fleet. Active entries only, as the receive form offers them.
 function Catalogue({ catalogue }: { catalogue: TyreCatalogue }) {
   const empty = catalogue.sizes.length + catalogue.brands.length + catalogue.patterns.length === 0;
   return (
@@ -258,9 +244,6 @@ function Catalogue({ catalogue }: { catalogue: TyreCatalogue }) {
   );
 }
 
-// FR-TEN-021, FR-CFG-005, FR-CFG-012, FR-CFG-021, FR-CFG-022, FR-TEN-022:
-// a manager's read of what the tech team set at onboarding. Nothing here is
-// editable; an admin surface is post-POC (U143 item 4).
 export function FleetSettings() {
   const tenantKey = getDevTenantId() ?? "default";
   const settings = useQuery({
@@ -270,7 +253,6 @@ export function FleetSettings() {
 
   return (
     <section aria-labelledby="fleet-settings-heading" className="fleet-page tr-stack">
-      {/* Heading id: see PageHeader's title prop. */}
       <PageHeader title={<span id="fleet-settings-heading">Fleet settings</span>} />
 
       {settings.isPending && <p>Loading…</p>}

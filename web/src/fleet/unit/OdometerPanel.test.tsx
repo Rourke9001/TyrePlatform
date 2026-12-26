@@ -32,7 +32,6 @@ describe("the unit's odometer panel", () => {
     vi.unstubAllGlobals();
   });
 
-  // A trailer has no odometer (BR-FIT-004), so the panel has nothing to say.
   it("renders nothing for a unit with no odometer", () => {
     const { container } = renderPanel({ hasOdometer: false });
     expect(container.textContent).toBe("");
@@ -70,8 +69,6 @@ describe("the unit's odometer panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
-  // A field's error is tied to it only by aria-describedby, which is read
-  // when the field takes focus, so focus moves to the first field in error.
   it("moves focus to the first field in error", async () => {
     const user = userEvent.setup();
     renderPanel({ latestOdometer: LATEST });
@@ -86,9 +83,6 @@ describe("the unit's odometer panel", () => {
     expect(document.activeElement).toBe(dateField());
   });
 
-  // A cleared date and an odometer past what a number holds exactly are
-  // refused here in the panel's words, not by the API's field text or the
-  // "call support" fallback.
   it("refuses a cleared date and sends nothing", async () => {
     const user = userEvent.setup();
     renderPanel({ latestOdometer: LATEST });
@@ -108,8 +102,6 @@ describe("the unit's odometer panel", () => {
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
-  // The confirm step reads the reading before the typed day from SQL, since
-  // for a back-dated day it is not the latest one (spec D5).
   it("checks, shows the reading before and the km a day, then records", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(respond(200, { previous: LATEST, kmPerDay: 67 }))
@@ -142,8 +134,6 @@ describe("the unit's odometer panel", () => {
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Odometer" }).value).toBe("");
   });
 
-  // What the manager types while a reading is being recorded is the next
-  // reading; the write's success clears only the one it recorded.
   it("keeps an odometer typed while the reading was being recorded", async () => {
     let recorded: (r: Response) => void = () => undefined;
     vi.mocked(fetch)
@@ -168,8 +158,6 @@ describe("the unit's odometer panel", () => {
     expect(odometer.value).toBe("5200");
   });
 
-  // The km is cleared only when it is still the reading recorded, and a
-  // reading is its day and its km together.
   it("keeps the odometer when only the date changed while the reading was being recorded", async () => {
     let recorded: (r: Response) => void = () => undefined;
     vi.mocked(fetch)
@@ -194,8 +182,6 @@ describe("the unit's odometer panel", () => {
     expect(odometer.value).toBe("5000");
   });
 
-  // A live region is announced when its content changes, not when it is
-  // mounted with it, so the region is there before the check answers.
   it("announces the confirmation through a live region already on the page", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, { previous: LATEST, kmPerDay: 67 }));
     const user = userEvent.setup();
@@ -212,8 +198,6 @@ describe("the unit's odometer panel", () => {
     );
   });
 
-  // The success is announced only if its region is on the page before the
-  // write answers (NFR-USE-010).
   it("announces the recorded reading through a status region already on the page", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(respond(200, { previous: null, kmPerDay: null }))
@@ -246,8 +230,6 @@ describe("the unit's odometer panel", () => {
     });
   });
 
-  // A reading is written once (DR-018): an answer for a value the manager has
-  // since changed must not offer to record the old one.
   it("offers no record when the odometer changed while the check was in flight", async () => {
     let answer: (r: Response) => void = () => undefined;
     vi.mocked(fetch).mockReturnValueOnce(
@@ -267,7 +249,6 @@ describe("the unit's odometer panel", () => {
     expect(screen.queryByRole("button", { name: "Record this reading" })).toBeNull();
   });
 
-  // TY037 names the reading it clashes with; that sentence is the refusal.
   it("shows a refusal in the server's own words", async () => {
     const message = "This unit already has 412,833 km on 21 Oct 2026, from an inspection.";
     vi.mocked(fetch).mockResolvedValueOnce(respond(422, { code: "TY037", message }));

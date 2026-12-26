@@ -11,12 +11,10 @@ describe("unitTyresFitted", () => {
     expect(unitTyresFitted(1234, 1520)).toBe("Tyres fitted 1,234 of 1,520");
   });
 
-  // FR-TYR-034, U277: a unit the view does not count shows nothing.
   it("says nothing for a unit that is not counted", () => {
     expect(unitTyresFitted(null, null)).toBeNull();
   });
 
-  // app.pct_fitted is NULL with no position expected; the row is never "0 of 0".
   it("says nothing for a counted unit whose configuration has no position", () => {
     expect(unitTyresFitted(0, 0)).toBeNull();
   });
@@ -44,7 +42,6 @@ describe("fleetTyresFitted", () => {
     ).toBe("Tyres fitted 1,412 of 1,520 (92%)");
   });
 
-  // D8: nothing counted in scope is no line, never "0 of 0".
   it("says nothing when no position is expected", () => {
     expect(
       fleetTyresFitted({ unitCount: 0, positionsExpected: 0, tyresFitted: 0, pctFitted: null }),

@@ -37,7 +37,6 @@ func varyNamesOrigin(rec *httptest.ResponseRecorder) bool {
 	return false
 }
 
-// The behaviour allowOrigins states (cors.go, ADR-0019), case by case.
 func TestCORS(t *testing.T) {
 	ctx := context.Background()
 	s, _ := testStore(t, ctx)
@@ -75,13 +74,11 @@ func TestCORS(t *testing.T) {
 				require.True(t, varyNamesOrigin(rec), "Vary: %v", hdr.Values("Vary"))
 				require.Empty(t, hdr.Values("Access-Control-Allow-Credentials"), "sign-in is a bearer token, not a cookie (ADR-0016)")
 				require.Empty(t, rec.Body.String())
-				// NFR-SEC-010 reaches the preflight: securityHeaders runs first.
 				require.Equal(t, "max-age=63072000; includeSubDomains", hdr.Get("Strict-Transport-Security"))
 				require.Equal(t, "nosniff", hdr.Get("X-Content-Type-Options"))
 			},
 		},
 		{
-			// NFR-SEC-007: a preflight never reaches the submit's limiters.
 			name:     "a preflight to the rate-limited submit",
 			method:   http.MethodOptions,
 			path:     "/api/inspections",
@@ -173,8 +170,6 @@ func TestCORS(t *testing.T) {
 	}
 }
 
-// Unset, the API sends no CORS headers at all: local dev and e2e stay
-// same-origin through Vite's proxy (ADR-0019).
 func TestCORSUnconfigured(t *testing.T) {
 	ctx := context.Background()
 	s, _ := testStore(t, ctx)
@@ -190,7 +185,6 @@ func TestCORSUnconfigured(t *testing.T) {
 	require.Empty(t, rec.Header().Values("Vary"))
 }
 
-// A 429 is a refusal the web must read too: the outbox backs off on it.
 func TestCORSOnARateLimitRefusal(t *testing.T) {
 	ctx := context.Background()
 	s, _ := testStore(t, ctx)

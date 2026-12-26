@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { contrastRatio, deriveBrandTheme } from "./derive";
 import { PLATFORM_BRAND, themes } from "./tokens";
 
-// WCAG 2.1 AA normal-text contrast (NFR-USE-007). The derivation must clear
-// this for ANY tenant colour. A non-technical admin picks one colour and
-// cannot be allowed to make the app illegible (TYRE-27).
 const AA = 4.5;
 
 describe("contrastRatio", () => {
@@ -32,8 +29,6 @@ describe("deriveBrandTheme", () => {
   });
 
   it("adjusts a mid-tone brand until AA holds", () => {
-    // The mid-tone case deriveBrandTheme's loop comment documents: neither
-    // text colour reaches AA, so the tone itself must move.
     expect(contrastRatio("#7a7a7a", themes.light.surface)).toBeLessThan(AA);
     expect(contrastRatio("#7a7a7a", themes.light.ink)).toBeLessThan(AA);
     const t = deriveBrandTheme("#7a7a7a");
@@ -68,11 +63,8 @@ describe("deriveBrandTheme", () => {
     expect(deriveBrandTheme("#FA0").brand).toBe(deriveBrandTheme("#ffaa00").brand);
   });
 
-  // The rule's outputs for a spread of tenant colours, so a change to the
-  // tokens it reads shows here as a moved pin with a reason (TYRE-445).
   it("pins outputs for seven inputs", () => {
     const pins: [string, string, string, string, string][] = [
-      // input, brand, hover, pressed, on-brand
       ["#14586e", "#14586e", "#145064", "#13495b", "#ffffff"],
       ["#c4271b", "#c4271b", "#af251b", "#9d231a", "#ffffff"],
       ["#f2ab00", "#f2ab00", "#d79903", "#c18a05", "#111417"],

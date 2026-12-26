@@ -5,8 +5,6 @@ import { TreadGlyph } from "../capture/TreadGlyph";
 import { TreadReadings } from "../ui/TreadReadings";
 import { expectNothingForbiddenSpoken } from "./spoken";
 
-// The guard's two scopes (U147, TYRE-207 B10), swept over the real tread
-// components, so the position check cannot lose its target unnoticed.
 function sheet(header: string, naming: "numbered" | "named" = "numbered") {
   return render(
     <section>
@@ -36,10 +34,13 @@ describe("expectNothingForbiddenSpoken", () => {
     );
   });
 
-  it("refuses a compliance word anywhere on a driver screen", () => {
-    const { container } = sheet("Position 3 · below the legal limit");
+  it.each([
+    ["legal", "below the legal limit"],
+    ["unsafe", "this tyre is Unsafe"],
+  ])("refuses a claim that a tyre is or is not %s", (word, said) => {
+    const { container } = sheet(`Position 3 · ${said}`);
     expect(() => expectNothingForbiddenSpoken(container, /tread reading 1 of 3/)).toThrow(
-      /not to contain 'legal'/,
+      new RegExp(`not to contain '${word}'`),
     );
   });
 });

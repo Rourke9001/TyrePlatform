@@ -7,13 +7,10 @@ import { SignInButton } from "./SignInButton";
 const signIn = vi.hoisted(() => vi.fn(() => new Promise<void>(() => undefined)));
 vi.mock("./oidc", () => ({ signIn }));
 
-// A gloved second tap on weak signal must not start a second redirect.
 beforeEach(() => {
   signIn.mockClear();
 });
 
-// Back from the identity provider restores the page from the bfcache and the
-// library's navigation resolves, so the button must not stay dead.
 it("is enabled again once the start resolves", async () => {
   signIn.mockImplementationOnce(() => Promise.resolve());
   render(<SignInButton label="Sign in" />);
@@ -36,8 +33,6 @@ it("starts one sign-in however many times it is tapped", async () => {
   expect(button).toHaveAttribute("aria-disabled", "true");
 });
 
-// Disabling a focused button drops focus to the page; the failure line that
-// may follow is announced with nothing focused.
 it("keeps keyboard focus while the start is in flight", async () => {
   render(<SignInButton label="Sign in" />);
   const button = screen.getByRole("button", { name: "Sign in" });
@@ -48,7 +43,6 @@ it("keeps keyboard focus while the start is in flight", async () => {
   expect(button).toHaveFocus();
 });
 
-// Discovery can take seconds on weak signal; the label says it is working.
 it("names what it is doing while the start is in flight", async () => {
   render(<SignInButton label="Sign in" />);
   const button = screen.getByRole("button", { name: "Sign in" });

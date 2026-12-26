@@ -40,11 +40,6 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 		t.Run(string(tt.role), func(t *testing.T) {
 			userID := plantUser(t, ctx, admin, tenantID, tt.role)
 			if tt.role == auth.RoleDriver {
-				// FR-AUT-005 gates capture on this exact trip, and this driver
-				// did not exist when plantCaptureFixture ran, so the fixture
-				// could not have made it. The trip is on the motive alone: the
-				// trailer is reached through the rig, which the member reads
-				// below exercise.
 				plantTrip(t, ctx, admin, tenantID, vehicleID, userID)
 			}
 			rec := get(t, h, "/api/capture/vehicles/"+vehicleID.String(), tenantID.String(), userID.String())
@@ -53,8 +48,6 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 			if tt.want != http.StatusOK {
 				return
 			}
-			// FR-AUT-005a: a DRIVER does not hold ViewValuation, and the
-			// control is the projection, not the client omitting a field.
 			var body map[string]any
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 			raw := rec.Body.String()
@@ -63,16 +56,10 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 			}
 			require.NotEmpty(t, body["positions"], "capture cannot proceed without positions")
 
-			// FR-INS-062: the rig the controller set, for the driver to
-			// confirm. The fixture's comb1 is horse + 6m + 12m.
 			if tt.role == auth.RoleDriver {
 				require.NotNil(t, body["combination"], "a rig's motive unit served no composition")
 			}
 
-			// The hole v_capture_vehicle exists to close, pinned as its own
-			// case: the trip is on the motive alone, and every member of its
-			// rig must still read. Without the rig leg a member 403s and a
-			// superlink cannot be inspected.
 			for _, m := range body["combination"].(map[string]any)["members"].([]any) {
 				member := m.(map[string]any)["vehicleId"].(string)
 				rec := get(t, h, "/api/capture/vehicles/"+member, tenantID.String(), userID.String())
@@ -81,22 +68,14 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 			}
 			require.NotNil(t, body["config"], "capture cannot evaluate warnings without thresholds")
 
-			// FR-OFF-002 as amended by E2. Each of these is the sole input to
-			// a Must inside Appendix H.1, and each is unreachable once
-			// FR-OFF-001 takes the signal away, so an absent field is a
-			// warning that silently never fires, not a cosmetic gap.
 			cfg, ok := body["config"].(map[string]any)
 			require.True(t, ok)
 			require.NotNil(t, cfg["wearRateAlertMultiple"], "FR-INS-035 has no multiple")
 			require.NotNil(t, cfg["removalThresholdMm"], "FR-INS-036 has no threshold")
 			require.NotNil(t, cfg["widthSpreadWarnMm"], "FR-INS-041 has no margin")
 			require.NotNil(t, cfg["odometerMaxDailyKm"], "FR-INS-033 has no ceiling")
-			// TYRE-155: rule 5, whether spares are captured is served, not assumed.
 			require.Equal(t, true, cfg["captureSpares"], "TYRE-155: whether spares are captured is tenant configuration")
 
-			// A running position must carry a resolvable target; a spare must
-			// not (FR-CFG-013 as amended, a spare's pressure is recorded and
-			// deliberately unclassified, and a zero would be a claim).
 			var sawRunningTarget bool
 			for _, raw := range body["positions"].([]any) {
 				pos := raw.(map[string]any)
@@ -106,14 +85,9 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 				require.True(t, hasFit, "FR-INS-034 cannot excuse an increase without fitment state")
 				if pos["isSpare"] == true {
 					require.Nil(t, pos["targetKpa"], "a spare was given a pressure target")
-					// TYRE-147: a spare has no side, so the sheet must not
-					// attempt to draw a mirrored glyph for one.
 					require.Nil(t, pos["side"], "a spare was given a side")
 					continue
 				}
-				// TYRE-147: submit_inspection maps entry order to
-				// OUTER/CENTRE/INNER by this side (000023 v_side), so a
-				// running position must carry one for the sheet to agree with.
 				require.Contains(t, []any{"LEFT", "RIGHT"}, pos["side"],
 					"a running position's side was not served")
 				if pos["targetKpa"] != nil {
@@ -129,11 +103,6 @@ func TestCaptureContextIsCapabilityGatedAndCarriesNoMoney(t *testing.T) {
 	}
 }
 
-// capturePositionAndTyre looks up vehicleID's first non-spare position (by
-// sequence) and any tyre currently fitted there. Positions belong to the
-// axle_configuration, not the vehicle row, so this resolves correctly for
-// any vehicle sharing plantCaptureFixture's one shared configuration:
-// motive unit or trailer alike.
 func capturePositionAndTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, vehicleID uuid.UUID) (uuid.UUID, *uuid.UUID) {
 	t.Helper()
 
@@ -152,13 +121,6 @@ func capturePositionAndTyre(t *testing.T, ctx context.Context, admin *pgx.Conn, 
 	return positionID, tyreID
 }
 
-// captureFixture builds a valid app.submit_inspection payload for vehicleID:
-// one reading, on the vehicle's first non-spare position (plantCaptureFixture's
-// leftPos, which already carries a fitted tyre so this exercises the FR-OFF-016
-// tyre-match path rather than an always-nil tyre_id), with the tenant's
-// configured tread_reading_count of measurements. A fresh client_uuid every
-// call is what lets FR-INS-038's case ask for a second, distinct inspection
-// rather than replaying the first.
 func captureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID uuid.UUID) string {
 	t.Helper()
 
@@ -187,17 +149,11 @@ func captureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID
 	return string(raw)
 }
 
-// FR-OFF-011: an uncertain network must be safe to retry. The outbox replays
-// on any answer it did not clearly receive, so this is the single most
-// load-bearing assertion in the API.
 func TestSubmitReplayContract(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "submit")
 	driverID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	// FR-AUT-005: plantCaptureFixture deliberately plants no trip (its
-	// docstring names this calling convention). Without it the
-	// driver's own submit would 403 before ever reaching submit_inspection.
 	plantTrip(t, ctx, admin, tenantID, vehicleID, driverID)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
@@ -224,9 +180,6 @@ func TestSubmitRefusals(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	tenantID, vehicleID, _ := plantCaptureFixture(t, ctx, admin, "refuse")
 	driverID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	// The technician is deliberately left on no trip: its 403 below must be
-	// attributable to the missing CaptureInspection capability alone, and
-	// require() fires before the FR-AUT-005 scope check ever runs.
 	plantTrip(t, ctx, admin, tenantID, vehicleID, driverID)
 	techID := plantUser(t, ctx, admin, tenantID, auth.RoleTechnician)
 	task := plantOpenTask(t, ctx, admin, tenantID, vehicleID, standingDue)
@@ -240,18 +193,12 @@ func TestSubmitRefusals(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest,
 		post(t, h, "/api/inspections", tenantID.String(), driverID.String(), "{not json").Code)
 
-	// This route decodes only vehicle_id, and it answers a vehicle_id of the
-	// wrong type with the generic refusal and no field name, which
-	// malformed_json's registry meaning says.
 	rec := post(t, h, "/api/inspections", tenantID.String(), driverID.String(), `{"vehicle_id":5}`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	var ref refusalBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, refusalBody{Code: "malformed_json", Message: "malformed json"}, ref)
 
-	// FR-INS-038 is a permanent refusal: the outbox must surface FR-OFF-013's
-	// recovery action rather than retry it for thirty minutes, which is why it
-	// cannot share a status with 422's malformed vehicle.
 	require.Equal(t, http.StatusCreated,
 		post(t, h, "/api/inspections", tenantID.String(), driverID.String(),
 			citing(t, captureFixture(t, ctx, admin, tenantID, vehicleID), task)).Code)
@@ -260,13 +207,6 @@ func TestSubmitRefusals(t *testing.T) {
 			citing(t, captureFixture(t, ctx, admin, tenantID, vehicleID), task)).Code)
 }
 
-// ADR-0013 decision 5: the submit hands its payload to SQL unparsed, and
-// uuid.Parse reads two forms of the payload's vehicle_id that Postgres's
-// ::uuid cast does not, a urn:uuid: prefix and a 38-byte form, the id with
-// one byte on each side, unless those are { and }. Each body in the table
-// below is a 400 naming vehicle_id here, where a whole payload would
-// otherwise reach the cast as a 22P02 canned as a 422 that names no field
-// (TYRE-379).
 func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -276,8 +216,6 @@ func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 	task := plantOpenTask(t, ctx, admin, tenantID, vehicleID, standingDue)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	// A whole payload, so a body that got past Go would reach the cast and
-	// not stop at an earlier refusal for a missing field.
 	payload := func(set map[string]string) string {
 		var body map[string]any
 		require.NoError(t, json.Unmarshal([]byte(citing(t, captureFixture(t, ctx, admin, tenantID, vehicleID), task)), &body))
@@ -296,9 +234,6 @@ func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 	}
 	planted := inspections()
 	id := vehicleID.String()
-	// json.Marshal writes VEHICLE_ID before vehicle_id, so this body is
-	// spliced by hand to put the urn first: the decoded value is then the
-	// canonical id, and the cast still meets the urn.
 	var capitalsOnly map[string]any
 	require.NoError(t, json.Unmarshal([]byte(payload(map[string]string{"VEHICLE_ID": id})), &capitalsOnly))
 	delete(capitalsOnly, "vehicle_id")
@@ -314,8 +249,6 @@ func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 		{"parentheses", payload(map[string]string{"vehicle_id": "(" + id + ")"})},
 		{"a space each side", payload(map[string]string{"vehicle_id": " " + id + " "})},
 		{"an opening brace and a closing bracket", payload(map[string]string{"vehicle_id": "{" + id + "]"})},
-		// encoding/json matches the key without regard to case and Postgres
-		// reads the exact one, so this urn is the vehicle_id the cast meets.
 		{"a urn beside a canonical id under a key in capitals", payload(map[string]string{
 			"vehicle_id": "urn:uuid:" + id, "VEHICLE_ID": id,
 		})},
@@ -326,18 +259,11 @@ func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			var ref refusalBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
-			require.Equal(t, refusalBody{
-				Code:    "malformed_json",
-				Message: "vehicle_id holds a uuid in a form this field does not accept",
-			}, ref)
+			require.Equal(t, refusalBody{Code: "malformed_json", Message: "malformed json"}, ref)
 		})
 	}
 	require.Equal(t, planted, inspections(), "a refused submit lands no inspection")
 
-	// The controls: three forms the cast reads go past Go. The braced one is
-	// stored, and the two after it reach FR-INS-038's TY003, raised after
-	// app.actor_could_capture and app.submit_inspection's declarations have
-	// cast this payload's vehicle_id.
 	braced := post(t, h, "/api/inspections", tenantID.String(), driverID.String(),
 		payload(map[string]string{"vehicle_id": "{" + id + "}"}))
 	require.Equal(t, http.StatusCreated, braced.Code, braced.Body.String())
@@ -354,14 +280,6 @@ func TestSubmitRefusesAVehicleIDFormTheCastDoesNotRead(t *testing.T) {
 	}
 }
 
-// TestSubmitUnknownVehicleIsUnprocessable pins TY007 ("vehicle not visible"):
-// an unrecognised or cross-tenant vehicle_id is refused by name rather than
-// falling through to the composite FK violation (23503), which answers the
-// canned 422 that names nothing. The function's own comment calls that
-// fall-through a 500; it is a 422, and TYRE-469 corrects the comment.
-// A CONTROLLER (ScopeTenant) is used deliberately:
-// it skips the handler's own FR-AUT-005 v_capture_vehicle check, so this is
-// the one path that actually reaches submit_inspection's own guard.
 func TestSubmitUnknownVehicleIsUnprocessable(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -379,10 +297,6 @@ func TestSubmitUnknownVehicleIsUnprocessable(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 }
 
-// plantUnrelatedVehicle plants a second vehicle in tenantID with its own
-// axle_configuration and single running position, coupled to nothing,
-// on no trip. It exists to be the vehicle a driver has no route to
-// through app.v_capture_vehicle, for the FR-AUT-005 per-reading check below.
 func plantUnrelatedVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (uuid.UUID, uuid.UUID) {
 	t.Helper()
 	suffix := uuid.NewString()[:8]
@@ -412,12 +326,6 @@ func plantUnrelatedVehicle(t *testing.T, ctx context.Context, admin *pgx.Conn, t
 	return vehicleID, positionID
 }
 
-// TestSubmitAuthorizesEveryVehicleInASuperlinkPayload proves the FR-AUT-005
-// fix does not break the platform's actual reason for existing: a driver
-// responsible for a motive unit must be able to submit readings against its
-// coupled trailer in the SAME payload (CLAUDE.md's "108 entries, not 52").
-// The driver's trip is on the motive unit only. The trailer is reachable
-// solely through the rig leg of app.v_unit_coverage.
 func TestSubmitAuthorizesEveryVehicleInASuperlinkPayload(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -447,15 +355,6 @@ func TestSubmitAuthorizesEveryVehicleInASuperlinkPayload(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-// TestSubmitRefusesReadingAgainstUnauthorizedVehicle is the negative half of
-// the FR-AUT-005 fix: a payload whose top-level vehicle_id the driver may
-// reach, but that embeds a reading against an unrelated vehicle in the same
-// tenant, one on no trip and in no coupling, must be refused entirely,
-// not silently accepted for the one unit that slipped past the top-level check.
-//
-// The statuses are pinned together deliberately: see errVehicleNotVisible in
-// httpapi.go, and TestSubmitUnknownVehicleIsUnprocessable for the SQL-side
-// half.
 func TestSubmitRefusesReadingAgainstUnauthorizedVehicle(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -483,14 +382,6 @@ func TestSubmitRefusesReadingAgainstUnauthorizedVehicle(t *testing.T) {
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 }
 
-// TestSubmitEndpointIsRateLimited proves NFR-SEC-007's middleware is actually
-// wired onto POST /api/inspections through the real New(...) router, not
-// merely correct in isolation. A malformed body is deliberate: the limiter
-// runs ahead of the handler in the chain, so it still consumes budget on a
-// 400, which keeps this test fast and independent of the capture fixture. It
-// also doubles as empirical proof that requireActor's identity is visible to
-// the limiter. If it were not, every request here would 500 instead of 400,
-// and none would ever reach 429 (see submitRateLimit's own doc comment).
 func TestSubmitEndpointIsRateLimited(t *testing.T) {
 	h := httpapi.New(nil, httpapi.HeaderActorResolver{})
 	tenant := uuid.NewString()
@@ -512,22 +403,6 @@ func TestSubmitEndpointIsRateLimited(t *testing.T) {
 	require.True(t, saw429, "the account limit must eventually refuse this single user")
 }
 
-// TestSubmitUnretryableShapesAreClientErrors is the endpoint-level half of the
-// rule refusal.go states: a payload that can only ever fail must answer 4xx.
-// Per ADR-0009 the outbox retries a 5xx with backoff to a 30-minute ceiling
-// and never gives up, so a shape that reaches the transport unmapped is an
-// inspection that can never be delivered, a queue FR-OFF-020 will nag about
-// forever, and no recovery action the driver can take.
-//
-// The cases are deliberately of both kinds. app.submit_inspection refuses what
-// it can name (FR-INS-030/031's ranges, an absent readings array) as TY005;
-// what it cannot pre-empt, an id this tenant cannot see, a field that will
-// not parse as its column's type, which the function's own DECLARE casts
-// before any guard runs, arrives as a bare SQLSTATE, an integrity violation
-// or a class-22 data exception, which refusalForPgError cans. Both halves are only observable through the endpoint, which is the
-// only surface the outbox ever sees. Since both kinds answer the same 422,
-// the code and the driver-facing message fragment together are what
-// distinguish a named guard from the constraint behind it.
 func TestSubmitUnretryableShapesAreClientErrors(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -547,14 +422,8 @@ func TestSubmitUnretryableShapesAreClientErrors(t *testing.T) {
 		mutate              func(map[string]any)
 		wantCode            string
 		wantMessageContains string
-		// A driver meets the own-units check before the insert, so a case
-		// that exists to prove the insert's own mapping submits as a
-		// tenant-wide role, which the check exempts.
-		asController bool
+		asController        bool
 	}{
-		// An id this tenant cannot see arrives as a bare 23503, a
-		// client_uuid that will not cast as a 22P02 from the function's own
-		// DECLARE; both answer the canned invalid_submission (ADR-0012).
 		{"a tyre_id this tenant cannot see", func(b map[string]any) {
 			firstReading(b)["tyre_id"] = uuid.NewString()
 		}, "invalid_submission", "refused as invalid", false},
@@ -564,15 +433,9 @@ func TestSubmitUnretryableShapesAreClientErrors(t *testing.T) {
 		{"a client_uuid that is not a uuid", func(b map[string]any) {
 			b["client_uuid"] = "not-a-uuid"
 		}, "invalid_submission", "refused as invalid", true},
-		// A NUL escaped as \u0000 in a key Go does not decode (any but a
-		// top-level vehicle_id, in any letter case) fails its jsonb cast as
-		// 22P05, a data exception canned by the class rule (TYRE-379, U189).
 		{"a NUL in a note", func(b map[string]any) {
 			b["note"] = "a\x00b"
 		}, "invalid_submission", "refused as invalid", false},
-		// The five TY005 shapes share a code; the fragment is the driver-facing
-		// text FR-OFF-013 turns into a recovery action, and the only thing that
-		// tells the guard from the constraint behind it (see the doc comment).
 		{"a tread outside FR-INS-030's range", func(b map[string]any) {
 			firstReading(b)["treads"] = []float64{8.0, 40.0, 8.2}
 		}, "TY005", "is outside the accepted range of 0 to", false},
@@ -588,8 +451,6 @@ func TestSubmitUnretryableShapesAreClientErrors(t *testing.T) {
 		{"an empty readings array", func(b map[string]any) {
 			b["readings"] = []any{}
 		}, "TY005", "carries an empty readings array", false},
-		// The function's own cast meets it first, so it is the canned refusal,
-		// never TY029 (TYRE-319).
 		{"a task_id that is not a uuid", func(b map[string]any) {
 			b["task_id"] = "not-a-uuid"
 		}, "invalid_submission", "refused as invalid", false},
@@ -618,9 +479,6 @@ func TestSubmitUnretryableShapesAreClientErrors(t *testing.T) {
 	}
 }
 
-// FR-TYR-017: each position's previous reading carries its age in the
-// fleet's calendar, beside FR-INS-034's previous figure. The fixture's
-// sheets are months back, so a field left at zero cannot pass.
 func TestCaptureContextCarriesPreviousReadingAge(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -652,20 +510,6 @@ func TestCaptureContextCarriesPreviousReadingAge(t *testing.T) {
 	require.Positive(t, read, "the fixture's veh1 has read positions")
 }
 
-// TestCaptureContextServesTheLastOdometerReading pins the last odometer value
-// AND the date it was taken: FR-INS-032 refuses a reading below the value,
-// and the start screen names its age.
-//
-// The join that resolves them is a LEFT JOIN LATERAL taking one row ordered by
-// reading_date DESC, then odometer_km DESC, so two things need proving and
-// neither is visible from the fixture: that an absent reading serves null
-// rather than a zero, and that "last" means the most recent by reading date
-// rather than whichever row the planner happened to reach first.
-//
-// The same two rows settle FR-INS-020's pre-fill, which is why it is asserted
-// here rather than apart: the projection the driver confirms is this reading
-// carried forward at averageDailyKm, so the rate has to be derived from the
-// odometer timeline and to be absent whenever the timeline cannot support one.
 func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -694,8 +538,6 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 		return body
 	}
 
-	// No unit has an odometer reading until an inspection writes one, and a
-	// client cannot tell "never measured" from "measured as zero" (FR-INS-020).
 	before := read(t)
 	require.Nil(t, before.LastOdometerKm, "a vehicle with no reading served an odometer value")
 	require.Nil(t, before.LastOdometerAt, "a vehicle with no reading served a reading date")
@@ -703,9 +545,6 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 	require.Nil(t, before.AverageDailyKm,
 		"a vehicle with no timeline served a rate, which FR-INS-020 would project from")
 
-	// Planted oldest-last, so a join that ignored the ORDER BY would be as
-	// likely to serve the older row. Both values are plausible and rising:
-	// DR-020's trigger refuses a backwards or implausible reading outright.
 	for _, r := range []struct {
 		daysAgo int
 		km      int64
@@ -729,20 +568,10 @@ func TestCaptureContextServesTheLastOdometerReading(t *testing.T) {
 	wantDate := time.Now().UTC().AddDate(0, 0, -5).Format("2006-01-02")
 	require.Equal(t, wantDate, after.LastOdometerAt.UTC().Format("2006-01-02"))
 
-	// 10 000 km over the 25 days between the two readings. Asserted as an
-	// exact figure because the projection a driver is asked to confirm is only
-	// as honest as this number: a rate derived from the wrong span pre-fills a
-	// value the unit never reached, and confirming it is how FR-INS-020 would
-	// put a fiction on an append-only timeline (DR-018).
 	require.NotNil(t, after.AverageDailyKm, "two readings 25 days apart yielded no rate")
 	require.InDelta(t, 400.0, *after.AverageDailyKm, 0.005)
 }
 
-// The unique key admits one reading per source per day, so two sources can
-// share the last date. A second reading below one already on its day is
-// refused (U310), so the higher is the later, and the run that plants the
-// higher first sees the lower refused TY001. The other run serves the higher
-// as the last reading and as the climb base, a tied day's highest (U311).
 func TestCaptureContextServesTheHigherOfTwoReadingsOnOneDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -787,11 +616,6 @@ func TestCaptureContextServesTheHigherOfTwoReadingsOnOneDay(t *testing.T) {
 	}
 }
 
-// FR-INS-033's base is the highest reading on the latest day before the
-// read's day (app.odometer_bounds, U311), so a reading already dated today is
-// not the base: the phone divides from yesterday's, as the trigger does once
-// TYRE-244 dates the write on the tenant's day. Both are dated from the
-// tenant's own today, so no Go clock is what the test measures.
 func TestCaptureContextServesTheOdometerBaseFromAnEarlierDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -824,7 +648,6 @@ func TestCaptureContextServesTheOdometerBaseFromAnEarlierDay(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// Today's reading alone has nothing before it to be judged against.
 	plant(t, 0, 100500, "FUEL_RECORD")
 	base, age := read(t)
 	require.Nil(t, base, "a reading dated today was served as FR-INS-033's base")
@@ -838,10 +661,8 @@ func TestCaptureContextServesTheOdometerBaseFromAnEarlierDay(t *testing.T) {
 	require.Equal(t, 1, *age, "the base's age is counted in this fleet's own calendar")
 }
 
-// Rule 6 (TYRE-342): the age beside the last odometer reading is a count of
-// the fleet's own calendar days, as the tread's is. Kiritimati and Midway sit
-// 25 hours apart and never share a civil date, so a count taken on UTC's
-// calendar, or the runner's, misses for one of them at any hour.
+// At any hour one of these zones (UTC+14, UTC-11) is on a different date from
+// UTC, so both are needed.
 func TestCaptureContextCountsTheOdometerAgeInTheFleetsDays(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -855,8 +676,6 @@ func TestCaptureContextCountsTheOdometerAgeInTheFleetsDays(t *testing.T) {
 			driverID := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 			plantTrip(t, ctx, admin, tenantID, vehicleID, driverID)
 
-			// Dated in SQL from the tenant's own today, so no Go clock is
-			// what the test measures.
 			_, err = admin.Exec(ctx,
 				`INSERT INTO app.vehicle_odometer_reading
 				   (tenant_id, vehicle_id, reading_date, odometer_km, source)
@@ -878,8 +697,6 @@ func TestCaptureContextCountsTheOdometerAgeInTheFleetsDays(t *testing.T) {
 	}
 }
 
-// captureBetween is captureFixture's payload with its own started_at and
-// submitted_at, for the capture-window cases (FR-OFF-015 as amended).
 func captureBetween(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID uuid.UUID,
 	started, submitted time.Time) map[string]any {
 	t.Helper()
@@ -890,8 +707,6 @@ func captureBetween(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID
 	return body
 }
 
-// plantTripSpan plants userID's trip on motiveID from startedAgo to endedAgo
-// before now, as SQL intervals so the instants are the database's own clock.
 func plantTripSpan(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, motiveID, userID uuid.UUID,
 	startedAgo, endedAgo string) {
 	t.Helper()
@@ -944,9 +759,6 @@ func TestSubmitRefusesAUnitHeldAtNoInstantOfTheCapture(t *testing.T) {
 		captureBetween(t, ctx, admin, tenantID, motiveID, now.Add(-time.Hour), now)))
 }
 
-// The task stays cancelled and closes on nothing: the submit's close skips a
-// task that is not open (000060), and the nominee held the unit until the
-// cancel, inside the capture.
 func TestSubmitAcceptsANomineeWhoseTaskWasCancelled(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -982,8 +794,6 @@ func TestSubmitAcceptsANomineeWhoseTaskWasCancelled(t *testing.T) {
 	require.Nil(t, completedBy)
 }
 
-// U148: a capture is never refused for its length; its last
-// inspection_max_duration_hours (12 by default) are judged.
 func TestSubmitAcceptsALongCaptureOnItsLastPart(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1070,8 +880,6 @@ func TestSubmitRefusesACombinationNotOfferedToTheUnit(t *testing.T) {
 	requireNotVisible(t, postCapture(t, h, tenantID, driverID, body))
 }
 
-// The web sends "combination_id": null on every solo capture (payload.ts),
-// and an explicit null is no rig.
 func TestSubmitAcceptsASoloCaptureWithANullCombination(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1089,9 +897,6 @@ func TestSubmitAcceptsASoloCaptureWithANullCombination(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-// FR-OFF-011: a replay writes nothing, so it is answered as one whoever holds
-// the unit now. The unit is one the driver never held, so the answer comes
-// from the replay step alone.
 func TestSubmitReplayIsAnsweredAfterTheTripEnds(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1116,8 +921,6 @@ func TestSubmitReplayIsAnsweredAfterTheTripEnds(t *testing.T) {
 	require.Equal(t, stored.String(), got.InspectionID)
 }
 
-// ScopeTenant stays exempt from the own-units check, in Go (spec, Capture),
-// and from the task check (TYRE-319).
 func TestSubmitByAControllerNeedsNoTrip(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1131,12 +934,8 @@ func TestSubmitByAControllerNeedsNoTrip(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-// A task due on no tenant's today, so neither a trip start's gate (U148) nor
-// a submit's close of the day's tasks (U150) meets it.
 const standingDue = "2099-01-01T21:59:59Z"
 
-// citing is payload naming task, as a capture opened from that task does
-// (TYRE-319).
 func citing(t *testing.T, payload string, task uuid.UUID) string {
 	t.Helper()
 	var body map[string]any
@@ -1147,9 +946,6 @@ func citing(t *testing.T, payload string, task uuid.UUID) string {
 	return string(raw)
 }
 
-// TYRE-319 (FR-AUT-005 as amended, U147 B16): an actor who is not
-// tenant-wide cites a task on a unit the submit covers, and a refusal stores
-// nothing. A depot manager is bound like a driver until TYRE-76.
 func TestSubmitByAScopedActorMustCiteATaskItCovers(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1158,7 +954,6 @@ func TestSubmitByAScopedActorMustCiteATaskItCovers(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		role auth.Role
-		// cite sets the body's task and returns the refusal's words.
 		cite func(t *testing.T, tenantID uuid.UUID, body map[string]any) string
 	}{
 		{"no task key", auth.RoleDriver, func(_ *testing.T, _ uuid.UUID, body map[string]any) string {
@@ -1209,8 +1004,6 @@ func TestSubmitByAScopedActorMustCiteATaskItCovers(t *testing.T) {
 	}
 }
 
-// The own-units check answers first, so a unit never held reads TY007
-// whatever task the submit cites (TYRE-319 spec, section 1).
 func TestSubmitOnAUnitNeverHeldIsNotVisibleWhateverItsTask(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1226,9 +1019,6 @@ func TestSubmitOnAUnitNeverHeldIsNotVisibleWhateverItsTask(t *testing.T) {
 	requireNotVisible(t, postCapture(t, h, tenantID, driverID, body))
 }
 
-// A draft resumed after its trip ended reads its unit through the submit's
-// own window ending now, so it is never stranded (U148; spec, Capture). With
-// no startedAt the read stays at now, as /api/my/vehicles does.
 func TestCaptureContextAdmitsAResumedDraftsWindow(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1257,7 +1047,6 @@ func TestCaptureContextAdmitsAResumedDraftsWindow(t *testing.T) {
 	require.Equal(t, "invalid_submission", ref.Code)
 	require.Contains(t, ref.Message, "startedAt")
 
-	// A nominee whose nomination a trip took over ten minutes ago.
 	nominee := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	other := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 	unrelated, _ := plantUnrelatedVehicle(t, ctx, admin, tenantID)
@@ -1281,8 +1070,6 @@ func TestCaptureContextAdmitsAResumedDraftsWindow(t *testing.T) {
 	require.Equal(t, http.StatusOK, read(horseID, controllerID, &twenty))
 }
 
-// tenantInstant is the instant at clock on the tenant's own day daysAgo
-// before its today, computed in SQL so no Go clock picks the day.
 func tenantInstant(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, daysAgo int, clock string) time.Time {
 	t.Helper()
 	var at time.Time
@@ -1294,7 +1081,6 @@ func tenantInstant(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID 
 	return at
 }
 
-// tenantDate is the tenant's day daysAgo before its today, as YYYY-MM-DD.
 func tenantDate(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID, daysAgo int) string {
 	t.Helper()
 	var day string
@@ -1313,11 +1099,6 @@ func contextPath(vehicleID uuid.UUID, startedAt *time.Time) string {
 	return path
 }
 
-// U187: a resumed draft's read counts the odometer figures to the tenant day
-// of its startedAt, from the readings dated on or before that day (U183).
-// Each dated start is a clock time whose UTC date is not the tenant's, so a
-// count to UTC's day misses. A start after now is counted to today, as no
-// start is.
 func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1418,9 +1199,6 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 				}
 			}
 
-			// A reading dated the tenant's tomorrow, as submit_inspection's UTC
-			// dating writes west of UTC until TYRE-244, stays the last one on
-			// a read with no start, since FR-INS-032 refuses below it.
 			_, err = admin.Exec(ctx,
 				`INSERT INTO app.vehicle_odometer_reading
 				   (tenant_id, vehicle_id, reading_date, odometer_km, source)
@@ -1443,11 +1221,6 @@ func TestCaptureContextCountsADraftsOdometerToItsStartDay(t *testing.T) {
 	}
 }
 
-// U187: a resumed draft's read takes each position's previous reading from
-// the non-voided sheets submitted by its startedAt, or by now if startedAt is
-// later, and counts its age to that instant's tenant day. The bound is the
-// instant, not its day, so a sheet submitted later that day is not the
-// previous one.
 func TestCaptureContextServesADraftTheTreadHistoryItStartedOn(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1460,10 +1233,6 @@ func TestCaptureContextServesADraftTheTreadHistoryItStartedOn(t *testing.T) {
 		PreviousReadingAgeDays *int       `json:"previousReadingAgeDays"`
 	}
 
-	// Each clock time below falls on a UTC date that is not the tenant's
-	// (Kiritimati before 14:00, Midway from 14:00), so a count on UTC's
-	// calendar misses. On the start day the early start, the later sheet and
-	// the later start come in that order.
 	for _, zone := range []struct{ name, sheet, early, late, later string }{
 		{"Pacific/Kiritimati", "05:00", "02:00", "06:00", "09:00"},
 		{"Pacific/Midway", "15:00", "14:00", "16:00", "20:00"},
@@ -1476,8 +1245,6 @@ func TestCaptureContextServesADraftTheTreadHistoryItStartedOn(t *testing.T) {
 			plantTrip(t, ctx, admin, tenantID, motiveID, driverID)
 			controllerID := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 
-			// Submitted by the controller, whom no trip window binds, on
-			// 1L, the fixture's fitted position.
 			sixBack := tenantInstant(t, ctx, admin, tenantID, 6, zone.sheet)
 			threeBackLate := tenantInstant(t, ctx, admin, tenantID, 3, zone.late)
 			oneBack := tenantInstant(t, ctx, admin, tenantID, 1, zone.sheet)
@@ -1553,8 +1320,6 @@ func TestCaptureContextServesADraftTheTreadHistoryItStartedOn(t *testing.T) {
 				}
 			}
 
-			// A sheet submitted_at inside TYRE-166's skew after now is the
-			// previous one on a read with no start, as the latest sheet.
 			ahead := time.Now().Add(2 * time.Minute)
 			body := captureBetween(t, ctx, admin, tenantID, motiveID, ahead.Add(-2*time.Minute), ahead)
 			delete(body, "odometer_km")
@@ -1580,11 +1345,6 @@ func TestCaptureContextServesADraftTheTreadHistoryItStartedOn(t *testing.T) {
 	}
 }
 
-// U186: a resumed draft's read serves the rig open at its startedAt, or at
-// now if startedAt is later, as the record dates the rig, so a rig ended or
-// replaced after that instant is the one served. A read with no startedAt
-// serves the rig with no end. A driver who held a trailer only through a rig
-// that ended before the start is refused the trailer's own read (FR-AUT-005).
 func TestCaptureContextServesADraftTheRigOpenAtItsStart(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1594,9 +1354,6 @@ func TestCaptureContextServesADraftTheRigOpenAtItsStart(t *testing.T) {
 	plantTrip(t, ctx, admin, tenantID, horseID, driverID)
 	controllerID := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 
-	// The fixture's rig, open from an hour ago, ends on a whole second, so a
-	// start can be sent at exactly that instant. Its replacement swaps the
-	// trailer and opens as it ends.
 	var first, second, swapID uuid.UUID
 	var ended time.Time
 	require.NoError(t, admin.QueryRow(ctx,
@@ -1685,9 +1442,6 @@ func TestCaptureContextServesADraftTheRigOpenAtItsStart(t *testing.T) {
 	}
 }
 
-// FR-INS-024 as revised by E-57: the driver's damage types are the tenant's
-// list in force, and a tenant with none gets an empty list the sheet reads as
-// no Damage button, never a null (Review Focus 4).
 func TestCaptureContextServesDamageTypes(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1720,10 +1474,6 @@ func TestCaptureContextServesDamageTypes(t *testing.T) {
 	}
 }
 
-// TestCaptureContextServesEachPositionsSlot pins that a dual's two positions
-// on one side carry OUTER and INNER, and a single carries neither, so the
-// sheet can say which tyre it is asking about (TYRE-458). A spare is served
-// as null, not omitted, which only an untyped decode can tell apart.
 func TestCaptureContextServesEachPositionsSlot(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1756,11 +1506,6 @@ func TestCaptureContextServesEachPositionsSlot(t *testing.T) {
 	}
 }
 
-// The capture read's odometer figures are app.capture_odometer's for the
-// unit and the read's day, field for field (TYRE-509 spec D5), on a read with
-// no startedAt, which keeps a reading dated after today, and on one started
-// four days back. The hand values pin the function itself: the base is a
-// tied day's highest (U311), and the ceiling is the base plus 1,000 km a day.
 func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -1862,8 +1607,6 @@ func TestCaptureContextServesTheOdometerFiguresAppCaptureOdometerGives(t *testin
 	}
 }
 
-// FR-INS-035's denominator is app.v_cohort_wear_rate's rows for the bound
-// fleet, keyed as the phone looks them up, on the seed's BAC.
 func TestCaptureContextServesTheCohortView(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

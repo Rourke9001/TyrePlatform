@@ -3,8 +3,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { actAsUser } from "./admin";
 import { SANDBOX_DRIVER } from "./sandbox";
 
-// TYRE-154 (U243): the install hint on Today (/my). Sandbox Fleet, never
-// BAC; nothing here writes server-side, so it is safe in parallel.
 const KEY = "tyre.install-hint";
 const GLOVE_PX = 56;
 const STEPS = "Add this app to your Home Screen";
@@ -25,7 +23,6 @@ async function expectGloveHigh(page: Page, name: string) {
   expect(box.height, `"${name}" height`).toBeGreaterThanOrEqual(GLOVE_PX);
 }
 
-// Chrome's own event, as a page receives it; true when the app cancelled it.
 function offerInstall(page: Page): Promise<boolean> {
   return page.evaluate(() => {
     const event = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), {
@@ -40,8 +37,6 @@ test.describe("on an iPhone", () => {
   test.skip(({ browserName }) => browserName !== "webkit", "the steps are for iOS Safari");
 
   test("shows the steps once, and 'Got it' ends them for good", async ({ page }) => {
-    // Playwright's WebKit is not iOS Safari, so the two signals the hint reads
-    // are defined here (spec, Testing).
     await page.addInitScript(() => {
       Object.defineProperty(Navigator.prototype, "standalone", {
         get: () => false,
@@ -108,7 +103,6 @@ test.describe("on Android", () => {
     expect(await page.evaluate((k) => window.localStorage.getItem(k), KEY)).toBe("dismissed");
     await expect(page.getByRole("status", { name: BUTTON })).toHaveCount(0);
 
-    // The listener is the entry's, so it runs on the capture route too.
     await page.goto("/capture/00000000-0000-4000-8000-000000000000");
     expect(await offerInstall(page)).toBe(true);
   });

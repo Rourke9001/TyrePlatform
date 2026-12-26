@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-Tyre management for truck fleets, sold to logistics operators as one multi-tenant
-service. Drivers capture tread and pressure per tyre on a phone. Managers see the
+Tyre Track manages tyres for truck fleets, as one multi-tenant service for logistics
+operators. Drivers capture tread and pressure per tyre on a phone. Managers see the
 condition, value and cost per kilometre of every tyre.
 
 Jira holds the work. Confluence holds what the product must do: the SRS, scope and
@@ -20,18 +20,19 @@ Breaking one is a bug even when every test passes.
    float, no arithmetic on money outside SQL.
 3. **Readings and fitment events never change.** A correction is a new event.
    Never add a route that edits one.
-4. **Tread is an ordered set of readings across the tyre, not one number.** The
-   lowest governs. Positions are outer, centre and inner, seen from the vehicle's
-   centre line.
+4. **A tread reading is an ordered set of measurements across the tyre.** The database derives
+   the lowest, which governs. A view of one reading shows them all with the lowest marked: only
+   a list or a tile may show the lowest alone. Positions are outer, centre and inner, seen from
+   the vehicle's centre line.
 5. **Every threshold, band and rate is the tenant's setting.** Never a constant.
    If you are about to type `4.0`, read it from configuration. If the tenant has not set
-   one, say so. Never fall back to a number.
+   one, say so. Never fall back to a number. A physical or transport limit is a named constant
+   that matches the database's.
 6. **A moment is stored in UTC. A day is the tenant's day.** Use
    `app.tenant_today`, never a UTC date, and show times in the tenant's timezone.
 7. **Online first, with a durable outbox on the phone.** An inspection and its
    photographs are held until the server has them. No sync engine, no background
    sync.
-8. **`rand_per_mm` belongs to the tyre**, never to its pattern or size.
 
 The platform reports the tenant's own thresholds. It never says a vehicle is
 roadworthy or legal. The sample readings in the seeds are test data, never findings
@@ -51,14 +52,15 @@ about real vehicles.
 - **Write no comment by default.** If you need to explain or excuse code, change the
   code. `docs/comments.md` has the few exceptions. New comments carry no IDs; a test
   that proves a requirement starts its name with the ID.
-- **Check a claim before you build on it**: read the code, the running system or the
-  tool's own documentation.
+- **Check a claim before you build on it**, in the code, the running system or the tool's docs.
 - Plain words and straight quotes, in code, docs and anything a user reads.
 
 ## Where things go
 
-- A business rule about tyres goes in SQL, with a test in `db/tests/`.
-- HTTP, sign-in and moving bytes go in Go. Go never repeats a rule about tyres.
+- A rule about tyres goes in SQL, with a test in `db/tests/`. Never work out a valuation figure
+  in Go or in a handler's SQL string: select it.
+- HTTP, sign-in and moving bytes go in Go, and so does what a person's role allows (ADR-0013).
+  The phone warns from its own copy of the thresholds. Nothing else repeats a rule about tyres.
 - `api/`, `db/` and `web/` each have a `CLAUDE.md`, and `.claude/rules/` holds rules
   for smaller parts. They load by themselves.
 - `docs/architecture.md` says how the parts fit, and `docs/adr/` says why. Write an
@@ -97,20 +99,18 @@ request. Never loosen a test about isolation, money or immutable rows.
 - Cut a branch from `develop`, named `TYRE-123-short-description`. Commits look like
   `feat(capture): TYRE-42 add auto-advance`. Work reaches `develop` only through a pull
   request, and the owner merges it. Never push to `main`.
-- Ask the owner when the answer changes what a user sees, a figure, which data is kept or
-  who may see it, or what the product promises. Settle everything else yourself and say
-  what you chose.
+- Ask the owner when the answer changes what a user sees, a figure, which data is kept or who may
+  see it, or what the product promises. Settle everything else yourself and say what you chose.
 - A ruling or document that stands in the way of good work is there to be changed.
   Change an engineering one in your pull request and say so. Ask before you change a
   product one. Never change a rule or a check to close a finding against your own work, or
   to turn a red check green. If a check is wrong, fix it in its own commit, with a case it
   must still refuse, and name it first under Decisions.
-- `docs/lessons.md` holds traps that no check can catch yet. Search it when something
-  fails in a way you did not expect. An entry never makes a failed test all right.
+- Search `docs/lessons.md` when something fails in a way you did not expect.
 - Post nothing outside this repo, Jira and Confluence without the owner's word.
 
 ## Not in scope
 
-The first release is the list in SRS Appendix H, not the whole SRS. Not in it: a tyre
-marketplace, tracking devices and pressure sensors, native apps, reading tread from
-photographs, and purchasing or accounting links.
+The first release is SRS Appendix H, as the errata table in SRS Part 3 amends it. Anything else
+waits, whatever its priority: a tyre marketplace, tracking devices and pressure sensors, native
+apps, reading tread from photographs, and purchasing or accounting links.

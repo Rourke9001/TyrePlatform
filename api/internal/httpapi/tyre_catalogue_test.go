@@ -32,8 +32,6 @@ type tyreCatalogueBody struct {
 	Patterns []cataloguePatternBody `json:"patterns"`
 }
 
-// plantNamed inserts one size or brand row through the admin connection.
-// table is a constant at every call site.
 func plantNamed(t *testing.T, ctx context.Context, admin *pgx.Conn, table string, tenantID uuid.UUID, name string, active bool) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
@@ -53,8 +51,6 @@ func plantPattern(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID u
 	return id
 }
 
-// ViewFleet, not ManageAssets: a TECHNICIAN reads the catalogue and a DRIVER
-// does not (the receive spec's Q2).
 func TestTyreCatalogueIsCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -80,10 +76,6 @@ func TestTyreCatalogueIsCapabilityGated(t *testing.T) {
 	}
 }
 
-// Active rows of one tenant, in order (spec Q4, NFR-USE-012, rule 1).
-// The names are ones where length-then-name and natural order agree and
-// lexicographic order does not: 11R22.5 and 315/80R22.5 sort before 9R22.5
-// as text, B10 before B2, SP43 before SP9.
 func TestTyreCatalogueOffersOneTenantsActiveRowsInOrder(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -129,8 +121,6 @@ func TestTyreCatalogueOffersOneTenantsActiveRowsInOrder(t *testing.T) {
 		{ID: sp431.String(), Name: "SP431", BrandID: &b10ID, AppliesTo: "NEW"},
 	}, body.Patterns, "SP5 is deactivated, and SP6's brand is, so neither is offered")
 
-	// The other tenant reads its own row, and an empty list is [] on the
-	// wire, never null.
 	otherTech := plantUser(t, ctx, admin, otherID, auth.RoleTechnician)
 	rec = get(t, h, "/api/tyre-catalogue", otherID.String(), otherTech.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -139,10 +129,6 @@ func TestTyreCatalogueOffersOneTenantsActiveRowsInOrder(t *testing.T) {
 		rec.Body.String())
 }
 
-// FR-CFG-005: each row says whether it came from the platform catalogue,
-// by the platform entry it was seeded from, or was added for this fleet.
-// The seed runs on the admin connection inside one transaction that binds
-// the tenant, so no later query on that connection inherits the binding.
 func TestTyreCatalogueCarriesPlatformLineage(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

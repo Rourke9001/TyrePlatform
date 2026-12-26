@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 
 import { SignInButton } from "./SignInButton";
 
-// Discovery before the redirect fails without a network (oidc.ts).
 const signIn = vi.hoisted(() => vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))));
 vi.mock("./oidc", () => ({ signIn }));
 

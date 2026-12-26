@@ -6,9 +6,6 @@ import type { Draft } from "./draft";
 import { draftLostWords } from "./lostWords";
 import "./capture.css";
 
-// TYRE-323 (U147 B7): the task the driver opened differs from the one the
-// held inspection was started for. One screen, no modal, and nothing is
-// written until a tap (FR-OFF-014).
 export function TaskChoice({
   draft,
   onCarryOn,

@@ -5,14 +5,9 @@ import { ESLint } from "eslint";
 import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 
-// TYRE-27, TYRE-445, TYRE-49: a gate that finds nothing has to be shown able
-// to find something. Planted text goes through the real stylelint and eslint
-// configs, and each list is compared exactly. Each TS path stands in for an
-// existing file, since the type-aware parser needs a file it can find.
 const WEB = fileURLToPath(new URL("..", import.meta.url));
 const eslint = new ESLint({ cwd: WEB });
 
-// The four colour bans' messages, exactly as web/eslint.config.js writes them.
 const remedy = "Read the token's custom property instead (web/CLAUDE.md, TYRE-27).";
 const TAG: Partial<Record<string, string>> = {
   [`A hex colour outside src/theme/tokens.ts. ${remedy}`]: "hex",
@@ -21,8 +16,6 @@ const TAG: Partial<Record<string, string>> = {
   [`A named colour in a style value. ${remedy}`]: "namedInStyle",
 };
 
-// stylelint groups warnings by rule, not by line, so every list is sorted
-// before it is compared.
 function byLine(a: string, b: string): number {
   return parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b);
 }
@@ -59,9 +52,6 @@ async function tsx(filePath: string, code: string): Promise<string[]> {
 
 const lines = (...l: string[]) => l.join("\n") + "\n";
 
-// CSS's named colours, a third copy: stylelint's own list checks this one,
-// and this one checks the eslint config's. transparent and currentColor name
-// no colour of their own, so they stay allowed.
 const NAMED_COLOURS = `
   aliceblue antiquewhite aqua aquamarine azure beige bisque black
   blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse
@@ -243,7 +233,6 @@ const DISABLED_CSS = lines(
   ".c { color: red; } /* stylelint-disable-line */",
 );
 
-// The regex literal holds "//", which must not open a comment.
 const TICKET_TSX = lines(
   String.raw`const re = /https?:\/\//; const c = { color: "#fff" };`,
   'const t = { color: on ? "red" : "blue" };',

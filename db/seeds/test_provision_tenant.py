@@ -32,7 +32,6 @@ TID = "0f0e0d0c-0b0a-4908-8706-050403020100"
 TEMPLATE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "provision_template.json"
 )
-# The non-ASCII depot name, spelled by code point so the test file stays ASCII.
 DEPOT_SUD = "D" + chr(233) + "p" + chr(244) + "t Sud"
 
 
@@ -641,8 +640,6 @@ class Merge(unittest.TestCase):
         self.assertEqual(dict(p["configuration"])["forecast_band_slack"], band)
 
     def test_forecast_band_slack_edges_accepted(self):
-        # A slack of 100 and a slack equal to the one before it are the edges
-        # the validator's two slack rules allow.
         for band in (
             [{"min_readings": 2, "slack_pct": 100}],
             [
@@ -823,7 +820,6 @@ class Sql(unittest.TestCase):
         lines = provisioning_sql(p, TID).split("\n")
 
         def inserts(table):
-            # Consent goes through its writer (000059), so it is a call.
             if table == "tenant_consent":
                 return sum(
                     1 for ln in lines if ln.startswith("SELECT app.record_consent(")
@@ -915,13 +911,18 @@ class Template(unittest.TestCase):
             },
         )
 
-    def test_template_refused_until_notice_filled(self):
+    def test_template_refused_until_consent_is_copied_in(self):
         doc = self.template()
         with self.assertRaises(Refusal) as caught:
             validate(doc)
         self.assertIn("notice_version", str(caught.exception))
         for rec in doc["consent"]:
             rec["notice_version"] = "signed-2026-10"
+        with self.assertRaises(Refusal) as caught:
+            validate(doc)
+        self.assertIn("granted", str(caught.exception))
+        for rec in doc["consent"]:
+            rec["granted"] = True
         validate(doc)
 
 

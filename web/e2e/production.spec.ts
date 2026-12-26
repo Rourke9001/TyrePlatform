@@ -8,14 +8,7 @@ import config from "../playwright.production.config";
 import { stubIdentityProvider, type IdpSettings } from "./idp";
 import { TEST_API_ORIGIN, stubProductionApi } from "./productionApi";
 
-// The production bundle under the CSP the deploy writes (ADR-0019; section 4
-// of docs/superpowers/specs/2026-10-16-platform-readiness-design.md). The
-// only run of the production boot path before staging: under vite dev
-// neither the headers nor config.json exist.
-
 const webOrigin = new URL(config.use?.baseURL ?? "").origin;
-// The production sign-in values, read as vite build reads them, never
-// copied, so the CIAM origin here cannot drift from the bundle's.
 const env = loadEnv("production", resolve(dirname(fileURLToPath(import.meta.url)), ".."), "VITE_");
 const PROD: IdpSettings = {
   authority: env.VITE_AUTH_AUTHORITY ?? "",
@@ -30,8 +23,6 @@ let violations: string[];
 
 test.beforeEach(async ({ page }) => {
   violations = [];
-  // The binding first: the init script calls it, and a violation before the
-  // first navigation's script runs would otherwise be lost.
   await page.exposeFunction("cspViolation", (v: string) => {
     violations.push(v);
   });
@@ -52,7 +43,7 @@ function isWebConfig(url: URL): boolean {
   return url.origin === webOrigin && url.pathname === "/config.json";
 }
 
-test("the production bundle runs under its CSP, signed in, with a Radix Select open", async ({
+test("the production bundle runs under its CSP, signed in, with a list filtered", async ({
   page,
 }) => {
   await stubIdentityProvider(page, PROD, { swapApi: false });
@@ -66,13 +57,10 @@ test("the production bundle runs under its CSP, signed in, with a Radix Select o
   });
 
   const response = await page.goto("/");
-  // Without this the check would pass vacuously on a preview with no headers.
   expect(response?.headers()["content-security-policy"]).toContain(
     `connect-src 'self' ${TEST_API_ORIGIN} ${CIAM_ORIGIN}`,
   );
 
-  // The control: the listener sees a blocked request, even one page.route
-  // would have fulfilled.
   await page.evaluate(() => fetch("https://csp-control.test/").catch(() => undefined));
   await expect.poll(() => violations.some((v) => v.includes("csp-control.test"))).toBe(true);
   violations = [];
@@ -83,18 +71,14 @@ test("the production bundle runs under its CSP, signed in, with a Radix Select o
   configRequests = 0;
   await page.goto("/exceptions");
   await expect(page.getByRole("heading", { name: "Exceptions", exact: true })).toBeVisible();
-  // One request per load: the fetch consumed the preload in index.html
-  // rather than fetching a second time.
   expect(configRequests).toBe(1);
-  await page.getByRole("combobox", { name: "Severity" }).click();
-  await expect(page.getByRole("option", { name: "All severities" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Severity" }).selectOption({ label: "Critical" });
+  await expect(page).toHaveURL(/severity=CRITICAL/);
 
   expect(api.calls).toContain("GET /api/me bearer");
   expect(violations).toEqual([]);
 });
 
-// Capture is the route held to the three-minute target, and this is its
-// only run under the production CSP before staging.
 test("a driver's capture runs under its CSP, from the task list to a reading", async ({ page }) => {
   await stubIdentityProvider(page, PROD, { swapApi: false });
   const api = await stubProductionApi(page, TEST_API_ORIGIN, webOrigin, "driver");
@@ -117,9 +101,6 @@ test("a driver's capture runs under its CSP, from the task list to a reading", a
   expect(violations).toEqual([]);
 });
 
-// The permanent proof that connect-src binds the API origin. Taking the
-// placeholder out of the source cannot prove it: the writer refuses such a
-// source and the preview never starts.
 test("an API origin the CSP does not list is blocked", async ({ page }) => {
   await stubIdentityProvider(page, PROD, { swapApi: false });
   await page.route(isWebConfig, (route) =>
@@ -137,8 +118,6 @@ test("an API origin the CSP does not list is blocked", async ({ page }) => {
   expect(unlisted.calls).toEqual([]);
 });
 
-// The spec's anti-goal: no silent fall back to a relative /api on the web
-// origin, which 404s.
 test("a production bundle without config.json says so, calls no API and keeps its target size", async ({
   page,
 }) => {
@@ -158,15 +137,11 @@ test("a production bundle without config.json says so, calls no API and keeps it
   await expect(page.getByRole("alert")).toContainText("The app could not load its settings.");
   expect(api.calls).toEqual([]);
   expect(webApi).toEqual([]);
-  // NFR-USE-004's floor: ui/Button.css's .tr-btn rule, on the token
-  // stylesheet main.tsx installs before boot.
   const box = await page.getByRole("button", { name: "Try again" }).boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(violations).toEqual([]);
 });
 
-// TYRE-154: a missing file falls back to index.html on the deploy, which an
-// icon or a manifest would read as garbage, so each is fetched as a file.
 test("the web-app manifest and every icon are served as files, not as the app", async ({
   page,
   request,
@@ -195,14 +170,11 @@ test("the web-app manifest and every icon are served as files, not as the app", 
   }
 });
 
-// TYRE-152 (spec D8): the office shows a photograph from an object URL made
-// from its fetched bytes, so img-src lists blob: and nothing else new.
 test("an image from a blob: URL renders under the CSP, and an unlisted image origin is blocked", async ({
   page,
 }) => {
   await stubIdentityProvider(page, PROD, { swapApi: false });
   await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
-  // A 1x1 PNG, so a request that got through would load.
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
     "base64",
@@ -230,8 +202,6 @@ test("an image from a blob: URL renders under the CSP, and an unlisted image ori
   expect(width).toBeGreaterThan(0);
   expect(violations).toEqual([]);
 
-  // The control: an origin img-src does not list is blocked, even one
-  // page.route would have fulfilled.
   await page.evaluate(() => {
     const img = new Image();
     img.src = "https://img-unlisted.test/x.png";

@@ -16,11 +16,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// onboardingFixture is plantUnitFixture's tenant with a third unit on the
-// same three-position configuration, two tyres on mine and other retired.
-// Three units on one configuration share position ids (lessons
-// 2026-08-26), so a fit on mine counting on third would show. A second
-// tenant with one fit is planted beside it as the cross-tenant control.
 type onboardingFixture struct {
 	tenantID, mine, other, third, configID uuid.UUID
 }
@@ -51,8 +46,6 @@ func plantOnboardingFixture(t *testing.T, ctx context.Context, s *store.Store, a
 	return f
 }
 
-// listRows reads GET /api/vehicles as raw rows, so a null is told apart
-// from an absent key.
 func listRows(t *testing.T, h http.Handler, tenant, user string) map[string]map[string]json.RawMessage {
 	t.Helper()
 	rec := get(t, h, "/api/vehicles", tenant, user)
@@ -68,8 +61,6 @@ func listRows(t *testing.T, h http.Handler, tenant, user string) map[string]map[
 	return out
 }
 
-// sumRows is the test's own sum of the list's non-null figures, the figure
-// the fleet read must equal (owner's answer 2, U277).
 func sumRows(t *testing.T, rows map[string]map[string]json.RawMessage) (units int, expected, fitted int64) {
 	t.Helper()
 	for _, row := range rows {
@@ -112,8 +103,6 @@ func TestTyresFittedOnTheUnitListAndRead(t *testing.T) {
 	require.Nil(t, other.TyresFitted)
 	require.Nil(t, other.PositionsExpected)
 
-	// The create keeps its own answer; only the list's rows gain the figures
-	// (spec D7).
 	orgAdmin := plantUser(t, ctx, admin, f.tenantID, auth.RoleOrgAdmin)
 	rec := post(t, h, "/api/vehicles", f.tenantID.String(), orgAdmin.String(),
 		`{"fleetNumber":"ONB-NEW","registration":"CA 1","configurationId":"`+f.configID.String()+`","unitKind":"HORSE"}`)
@@ -134,8 +123,6 @@ func TestOnboardingProgressSumsTheUnitsTheViewerSees(t *testing.T) {
 	f := plantOnboardingFixture(t, ctx, s, admin, "onboarding")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	// Homed at a depot each, never NULL: a NULL home is outside every depot
-	// join, so it cannot tell a working predicate from a broken one.
 	depotD, _ := plantDepotOfType(t, ctx, admin, f.tenantID, "DEPOT")
 	depotE, _ := plantDepotOfType(t, ctx, admin, f.tenantID, "DEPOT")
 	depotEmpty, _ := plantDepotOfType(t, ctx, admin, f.tenantID, "DEPOT")

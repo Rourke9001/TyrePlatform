@@ -11,9 +11,6 @@ import (
 	"tyreplatform/api/internal/photostore"
 )
 
-// photoStore in a devheader build takes the Azure container when one is
-// named, else a directory, so make api-run and the tests need no new
-// setting (spec D3).
 func photoStore(getenv func(string) string, logger *slog.Logger) (httpapi.PhotoStore, *photostore.Azure, error) {
 	containerURL, clientID, set, err := azureStoreConfig(getenv)
 	if err != nil {

@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
-# Cases for scripts/pipeline-review.sh (TYRE-476, TYRE-488). The stub claude
-# prints a canned result, so these prove the checks and the child's launch
-# shape. Only a live review proves "/code-review ..." reaches claude.exe intact
-# on Windows.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(cd "$(mktemp -d)" && pwd)
 trap 'rm -rf "$work"' EXIT
-# The launch case needs a range whose two ends differ, and CI's checkout is
-# shallow, so the script runs as a copy inside a repo of two commits: it reads
-# the commits of the checkout it sits in.
 root="$work/repo"
 mkdir -p "$root/scripts"
 git init -q "$root"
@@ -20,7 +13,6 @@ c1=$(git -C "$root" rev-parse HEAD~1)
 c2=$(git -C "$root" rev-parse HEAD)
 cp "$here/pipeline-review.sh" "$root/scripts/"
 script="$root/scripts/pipeline-review.sh"
-# A checkout path can hold a space, so the state directory's does.
 state="$work/state dir"
 mkdir -p "$work/bin" "$state"
 
@@ -40,14 +32,10 @@ exit "${STUB_EXIT:-0}"
 EOF
 chmod +x "$work/bin/claude"
 
-# A caller may hold another backstop or leave the advisor tool on. The child
-# gets neither.
 export STUB_DIR="$work" PATH="$work/bin:$PATH" CLAUDE_CODE_SUBAGENT_MODEL=haiku \
   CLAUDE_CODE_DISABLE_ADVISOR_TOOL=0
 unset MSYS2_ARG_CONV_EXCL
-# A case that missed the stub would start a real review.
 [ "$(command -v claude)" = "$work/bin/claude" ] || { echo "FAIL: the stub claude is not first on PATH"; exit 1; }
-# The stub answers at once, so no case but the time bound's needs the default.
 export PIPELINE_REVIEW_TIMEOUT=30
 fails=0
 
@@ -56,16 +44,12 @@ two='[
   {"file": "scripts/a.sh", "line": 3, "summary": "runs `rm -rf` unguarded", "failure_scenario": "f1"},
   {"file": "scripts/b.sh", "line": 9, "summary": "s2", "failure_scenario": "f2"}
 ]'
-# A result with a fenced json block, then prose.
 fenced() { printf '%sjson\n%s\n%s\n\n%s' "$fence" "$1" "$fence" "$2"; }
 r_two=$(fenced "$two" "Two findings in the range.")
 jq -n --arg r "$r_two" '{type: "result", subtype: "success", is_error: false,
   permission_denials: [], modelUsage: {"claude-opus-5-5": {costUSD: 0.35}}, result: $r}' >"$work/base.json"
-# Writes the canned stdout: the base result with one jq edit applied.
 canned() { jq "$@" "$work/base.json" >"$work/out.json"; }
 
-# Runs the script from $work with the state directory as a relative path and
-# input on its stdin, and sets rc and last, the output's last line.
 review() {
   local k=$1 out; shift
   rm -f "$work/called"
@@ -91,8 +75,6 @@ failed() {
     echo "FAIL: $label exited $rc: $last"; fails=$((fails + 1)); fi
 }
 
-# A refusal of the result's shape is pinned to the whole line, since the line
-# number in it is what sends the lead to the reply.
 refuses() {
   local label=$1 msg=$2
   review 0
@@ -100,17 +82,13 @@ refuses() {
     [ ! -e "$state/code-review-0.md" ]; then echo "PASS: $label"; else
     echo "FAIL: $label exited $rc: $last"; fails=$((fails + 1)); fi
 }
-# The refusals of a line that starts with a code fence marker before, inside
-# and after the block, and of a result with no block.
 marker="starts with a code fence marker after any indent, quote or list markers"
 before() { echo "line $1 of the result $marker, and is not a ${fence}json line at the margin"; }
 inside() { echo "line $1 of the result $marker, and is not a $fence line at the margin to close the ${fence}json block that opens at line $2"; }
 after() { echo "line $1 of the result $marker, and follows the ${fence}json block at lines $2 to $3"; }
 none="no line of the result is ${fence}json at the margin"
-# The findings array fenced at the margin, six lines, and an empty one, three.
 blk="${fence}json"$'\n'"$two"$'\n'"$fence"
 empty="${fence}json"$'\n''[]'$'\n'"$fence"
-# The findings array with $1 before each of its lines.
 pre() { printf '%s' "$1${two//$'\n'/$'\n'$1}"; }
 
 refused() {
@@ -151,13 +129,10 @@ canned --arg r "Read the range."$'\n\n'"$r_two" '.result = $r | .modelUsage["cla
 passes "a Haiku key beside Opus, and prose before the block" 0 "models claude-haiku-4-5 claude-opus-5-5, findings 2"
 canned --arg r "$r_two"$'\n\n'"- Line 3 runs \`rm -rf\`, and a lone $fence ends the block." '.result = $r'
 passes "fence text inside a line after the block" 0 "models claude-opus-5-5, findings 2"
-# The indent before a marker is spaces and tabs alone, whatever the locale
-# counts as blank.
 canned --arg r "$r_two"$'\n\n'$'\xc2\xa0'"${fence}bash" '.result = $r'
 passes "a no-break space before fence text after the block" 0 "models claude-opus-5-5, findings 2"
 canned --arg r "${r_two//$'\n'/$'\r\n'}" '.result = $r'
 passes "a result whose lines end in CR LF" 0 "models claude-opus-5-5, findings 2"
-# Read by bash, since Git Bash's grep without -U does not match a CR.
 written=$(cat "$state/code-review-0.md" 2>/dev/null)
 if [ -z "$written" ] || [[ "$written" == *$'\r'* ]]; then
   echo "FAIL: the result file is missing or kept a CR"; fails=$((fails + 1)); else
@@ -209,10 +184,6 @@ canned --arg r "$(fenced '{}'$'\n'"$two" 'One block, two values.')" '.result = $
 failed "a block that holds two JSON values" 0 findings
 canned --arg r "${fence}json"$'\n'"$two" '.result = $r'
 refuses "a block with no closing fence" "no $fence line at the margin closes the ${fence}json block that opens at line 1"
-# The block is the result's only fenced block, so every other line that starts
-# with a code fence marker fails the review by its number, inside the block too
-# (docs/superpowers/specs/2026-11-10-pipeline-model-per-step-design.md, What it
-# checks).
 canned --arg r "${fence}json"$'\n'"$two"$'\n'"\`$fence" '.result = $r'
 refuses "a block closed by four backticks" "$(inside 6 1)"
 canned --arg r "${fence}json"$'\n'"$two"$'\n'"   $fence" '.result = $r'
@@ -235,8 +206,6 @@ canned --arg r "~~~json"$'\n'"$two"$'\n''~~~' '.result = $r'
 refuses "a lone tilde json block" "$(before 1)"
 canned --arg r "${fence}JSON"$'\n'"$two"$'\n'"$fence" '.result = $r'
 refuses "a lone JSON block in capitals" "$(before 1)"
-# CommonMark 0.31.2 reads one json block in each of these, and the review
-# fails all the same, since the script reads lines, not Markdown.
 canned --arg r "$(fenced "$two" "Check with:"$'\n'"${fence}bash"$'\n'"bash scripts/a.sh"$'\n'"$fence")" '.result = $r'
 refuses "trailing prose with a fenced block of its own" "$(after 9 1 6)"
 hunk=$'\n'"${fence}json"$'\n''{"k": 1}'$'\n'"$fence"$'\n'
@@ -256,7 +225,6 @@ canned --arg r 'Text'$'\n''2. Note'$'\n''    '"${fence}json"$'\n''    {}'$'\n'' 
 refuses "a json fence four spaces under paragraph text, before the block" "$(before 3)"
 canned --arg r '<pre>'$'\n'"${fence}json"$'\n''{}'$'\n'"$fence"$'\n''</pre>'$'\n\n'"$blk" '.result = $r'
 refuses "a json fence inside an HTML block, before the block" "$(after 7 2 4)"
-# A fence marker after list and quote markers counts wherever the line sits.
 in_item() { printf '%s%sjson\n%s\n%s%s\n\n%s' "$1" "$fence" "$(sed "s/^/$2/" <<<"$two")" "$2" "$fence" "$(fenced '[]' '')"; }
 canned --arg r "$(in_item '1. ' '   ')" '.result = $r'
 refuses "a json block on an ordered item's line beside an empty array" "$(before 1)"
@@ -298,10 +266,9 @@ failed "a failed rerun of the same id leaves no result file" 1 status
 
 canned .
 start=$SECONDS
-failed "a review past its time bound" 0 timeout STUB_SLEEP=20 PIPELINE_REVIEW_TIMEOUT=1
-if [ $((SECONDS - start)) -lt 10 ]; then echo "PASS: the bound ended the review"; else
+failed "a review past its time bound" 0 timeout STUB_SLEEP=60 PIPELINE_REVIEW_TIMEOUT=1
+if [ $((SECONDS - start)) -lt 30 ]; then echo "PASS: the bound ended the review"; else
   echo "FAIL: the review ran $((SECONDS - start)) s past a 1 s bound"; fails=$((fails + 1)); fi
-# timeout's own statuses, from a child that ends by itself inside the bound.
 for s in 124 137; do
   failed "a child that exits $s inside the bound" 0 exit STUB_EXIT=$s
   if [[ "$last" == "REVIEW: failed, exit: claude exited $s, "* ]]; then

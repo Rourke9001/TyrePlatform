@@ -11,19 +11,14 @@ import { Icon } from "./Icon";
 import { MenuIcon } from "./icons/Menu";
 import "./AppShell.css";
 
-// The width below which the side nav is a drawer; AppShell.css's @media
-// rule writes the same 1023px.
 const DRAWER_QUERY = "(max-width: 1023px)";
 
-export interface NavItem {
+interface NavItem {
   label: string;
   to: string;
   icon?: ReactNode;
-  // Beside the label: open exceptions, retreads due back.
   count?: number;
   critical?: boolean;
-  // NavLink's exact match, on by default: the paths nest, and a prefix
-  // match would mark every ancestor current at once (NFR-USE-005).
   end?: boolean;
 }
 
@@ -33,21 +28,14 @@ export interface NavGroup {
 }
 
 export interface AppShellProps extends HTMLAttributes<HTMLDivElement> {
-  // Filtered by the actor's capabilities before it gets here; hiding an
-  // item is a courtesy, never the boundary (NFR-SEC-006).
   nav: NavGroup[];
   brand?: ReactNode;
-  // Beside the brand: the depot scope.
   scope?: ReactNode;
-  // Who the app thinks is asking, as one string, so it reads as one line.
   actor?: string;
   signOut?: ReactNode;
-  // Right of the top bar, before the actor.
   topbar?: ReactNode;
-  // The outbox (ADR-0009): under the bar, ahead of everything a screen draws.
   status?: ReactNode;
   signIn?: ReactNode;
-  // TYRE-242: after the content, never in the header.
   devBar?: ReactNode;
   menuLabel?: string;
   children?: ReactNode;
@@ -78,11 +66,7 @@ export function AppShell({
   const mainId = useId();
   const groupId = useId();
   const groups = nav.filter((g) => g.items.length > 0);
-  // Open over a scrim, the drawer is modal: Tab stays in it, Escape closes
-  // it, and focus goes back to Menu. On a desk the side nav is no overlay.
   const narrow = useMediaQuery(DRAWER_QUERY);
-  // A widen to the desk layout closes the drawer, so turning a tablet to
-  // landscape and back does not bring it back open over its scrim.
   if (open && !narrow) setOpen(false);
   useFocusTrap(drawer, open && narrow, () => setOpen(false), menu);
 

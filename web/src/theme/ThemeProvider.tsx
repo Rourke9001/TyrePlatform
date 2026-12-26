@@ -9,21 +9,12 @@ import { useActor } from "../auth/actorContext";
 import { ThemeContext } from "./themeContext";
 import "./fonts";
 
-// What renders when no tenant branding is known yet. The API serves the
-// platform colour for a tenant with no branding key, and the tenant's
-// registered name in place of this one, so an unbranded tenant sees the
-// product's name only until GET /api/org/branding answers (TYRE-154).
 const PLATFORM_BRANDING: Branding = {
   displayName: "Tyre Track",
   primaryColor: PLATFORM_BRAND,
   logoUrl: null,
 };
 
-// The cache key is the tenant GET /api/me last proved, kept in its own key
-// (token.ts, ADR-0016). A key shared by every tenant would paint one
-// company's brand for the next person on the phone; unknown means no cache,
-// only the fetch.
-// Under the DEV header path the dev tenant stays the key (TYRE-28).
 function brandingTenantKey(actorTenant: string | null): string | null {
   if (devHeaderPath()) return getDevTenantId() ?? "default";
   return brandingTenant() ?? actorTenant;
@@ -56,19 +47,13 @@ function writeCachedBranding(tenantKey: string, branding: Branding): void {
   try {
     window.localStorage.setItem(cacheKey(tenantKey), JSON.stringify(branding));
   } catch {
-    // A full or unavailable store only costs the next reload its instant
-    // brand; the fetch still themes this session.
+    // Only the cached brand is lost.
   }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  // Read through the actor so this re-renders when GET /api/me answers and
-  // the key moves from unknown to the tenant (ADR-0016).
   const tenantKey = brandingTenantKey(useActor()?.tenantId ?? null);
 
-  // Last-known branding paints the first frame so a reload or offline start
-  // shows the right brand with no flash-of-default; the fetch then confirms
-  // or corrects it.
   const cached = useMemo(
     () => (tenantKey === null ? null : readCachedBranding(tenantKey)),
     [tenantKey],
@@ -83,8 +68,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const branding = query.data ?? cached ?? PLATFORM_BRANDING;
   const theme = useMemo(() => deriveBrandTheme(branding.primaryColor), [branding.primaryColor]);
 
-  // A layout effect, so the four brand tokens (BRAND_SLOT, tokens.ts) are on
-  // the root before the browser paints the frame that uses them.
   useLayoutEffect(() => {
     applyCssVars(document.documentElement, brandVars(theme));
   }, [theme]);

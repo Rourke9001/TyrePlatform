@@ -1,5 +1,3 @@
-// The Radix depot picker's look; the rest of the page is Tread's.
-import "../ui/legacy/ui.css";
 import { useSearchParams } from "react-router";
 
 import { useActor } from "../auth/actorContext";
@@ -18,7 +16,6 @@ import { readDashboardParams, writeDashboardParams } from "./dashboardParams";
 import { ValueAtRiskHero } from "./ValueAtRiskHero";
 import "./analytics.css";
 
-// FR-DSH-001: the landing page for any ViewFleet actor.
 export default function Dashboard() {
   const [search, setSearch] = useSearchParams();
   const params = readDashboardParams(search);
@@ -48,8 +45,6 @@ export default function Dashboard() {
         </p>
       )}
 
-      {/* A failed fetch is this page's to explain. A render error belongs
-          to RouteErrorBoundary around every route (U54). */}
       {dashboard.isError && (
         <Banner
           tone="warning"
@@ -69,8 +64,6 @@ export default function Dashboard() {
             depot={params.depot}
           />
           <DashboardTiles body={dashboard.data} depot={params.depot} />
-          {/* U44, U87: "clear the depot filter" is true only for a
-              tenant-wide actor who chose a depot. */}
           <DashboardPanels
             body={dashboard.data}
             depot={params.depot}

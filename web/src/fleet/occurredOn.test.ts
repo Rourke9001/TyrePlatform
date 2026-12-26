@@ -27,8 +27,6 @@ describe("occurredOnBody", () => {
     });
   });
 
-  // FR-FIT-016 as amended: the max attribute does not stop typing, so a
-  // later day goes to the database, which refuses it in words.
   it("sends a typed future day for the database to refuse", () => {
     expect(occurredOnBody("2999-01-01", "", today)).toEqual({ occurredOn: "2999-01-01" });
   });
@@ -52,8 +50,6 @@ describe("askWhy", () => {
     expect(askWhy("", today, late)).toBe(false);
   });
 
-  // TYRE-240 M2: TY014 is also a tread, position, reason code or future
-  // day refusal, none of which a reason answers.
   it("does not ask after any other TY014", () => {
     const tread = new ApiError(
       422,

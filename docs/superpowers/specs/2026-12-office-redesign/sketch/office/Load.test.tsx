@@ -143,7 +143,6 @@ describe("Load", () => {
       expect(screen.queryByRole("heading")).toBeNull();
       expect(screen.queryByLabelText("Note")).toBeNull();
       expect(screen.queryByRole("button")).toBeNull();
-      // The first read, and the refresh.
       expect(office.times(TRUCK)).toBe(2);
     });
   });
@@ -208,7 +207,6 @@ describe("Load", () => {
     ).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
 
-    // Beside: the wheels stay, and what they were coloured by goes.
     office.now(CONDITION, refuse(403, "forbidden"));
     await refresh(client);
     expect(
@@ -230,7 +228,6 @@ describe("Load", () => {
     turnTo(truckPage("1"));
     await userEvent.type(await screen.findByLabelText("Note"), "for H01");
 
-    // Truck 2 is already held, so nothing but the record tells the pages apart.
     turnTo(truckPage("2"));
     expect(screen.getByRole("heading", { name: "SBX-H02" })).toBeVisible();
     expect(screen.getByLabelText("Note")).toHaveValue("");
@@ -331,7 +328,6 @@ describe("Load", () => {
 
   it("a first load with no signal says so and loads when it is back", async () => {
     const office = server({ [TRUCK]: ok({ name: "SBX-H01" }) });
-    // The library follows the signal only once a page is watching it.
     const { turnTo } = show(<p>a page with no read</p>);
     act(() => signal(false));
     turnTo(truckPage());

@@ -18,13 +18,10 @@ import { PageContext, type Page, type Said, type Trouble } from "./page";
 const MINUTE = 60_000;
 
 export type Loadable<T> = Omit<UseQueryOptions<T>, "enabled"> & {
-  // "this truck". Every sentence about a failed read is built from it.
   what: string;
 };
 
 type LoadProps<T> =
-  // `beside?: undefined` is what lets TypeScript tell the two apart. Without it
-  // `value` has no type in either form.
   | { of: Loadable<T>; beside?: undefined; children: (value: T) => ReactNode }
   | { of: Loadable<T>; beside: true; children: (value: T | null) => ReactNode };
 
@@ -38,7 +35,6 @@ export function Load<T>(props: LoadProps<T>) {
     new Map(),
   );
 
-  // Words about one record do not stand over the next one.
   const [drawn, setDrawn] = useState(record);
   if (drawn !== record) {
     setDrawn(record);
@@ -52,7 +48,6 @@ export function Load<T>(props: LoadProps<T>) {
     };
   }, []);
 
-  // The button that was pressed took the focus with it when it went.
   useLayoutEffect(() => {
     if (said !== null && nothingHasFocus()) voice.current?.focus();
   }, [said]);
@@ -81,8 +76,6 @@ export function Load<T>(props: LoadProps<T>) {
   return (
     <PageContext value={page}>
       {above === null ? <Notice troubles={troubles} /> : null}
-      {/* No role: an empty status line would be found by every test, and by
-          every screen reader, that looks for the one with words in it. */}
       <div ref={voice} tabIndex={-1} aria-live={said?.heard ? "off" : "polite"}>
         {said === null ? null : (
           <Banner
@@ -97,15 +90,12 @@ export function Load<T>(props: LoadProps<T>) {
   );
 }
 
-// Keyed by the record, so nothing typed for one is still there for the next.
 function Read<T>({ page, ...props }: LoadProps<T> & { page: Page }) {
   const { what, ...asked } = props.of;
   const { depth, report } = page;
   const id = useId();
   const read = useQuery({ staleTime: MINUTE, ...asked });
 
-  // The library forgets a failure with no older answer behind it as soon as it
-  // asks again. Held, or "Try again" would go from under the finger on it.
   const [held, setHeld] = useState<Error | null>(null);
   if (read.data !== undefined) {
     if (held !== null) setHeld(null);
@@ -128,7 +118,6 @@ function Read<T>({ page, ...props }: LoadProps<T> & { page: Page }) {
     return () => report(id, null);
   }, [troubled, report, id, what, depth, shown, signedOut, again]);
 
-  // The outermost Load's own trouble is said by the notice above it.
   const words = barred || depth > 0 ? wordsFor(what, answer) : null;
 
   if (props.beside) {
@@ -172,7 +161,6 @@ function wordsFor(
 
 const inWords = new Intl.ListFormat("en-ZA");
 
-// One notice for every read on the page that did not work, not one each.
 function Notice({ troubles }: { troubles: ReadonlyMap<string, Trouble> }) {
   const [asking, setAsking] = useState(false);
   if (troubles.size === 0) return null;
@@ -196,7 +184,6 @@ function Notice({ troubles }: { troubles: ReadonlyMap<string, Trouble> }) {
       tone={shown ? "warning" : "critical"}
       title={title}
       action={
-        // aria-disabled, not disabled, so the keyboard keeps its place.
         <Button
           aria-disabled={asking || undefined}
           onClick={() => void again()}

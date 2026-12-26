@@ -10,9 +10,6 @@ vi.mock("./oidc", () => ({
   discardUser: vi.fn(() => Promise.resolve()),
 }));
 
-// The callback reads the held stamps before the exchange. A real read is
-// IndexedDB's, which the fake clock below does not drive, so the bound could
-// start after the clock has moved. This one answers at once.
 vi.mock("../capture/outbox", () => ({
   heldStamps: vi.fn(() => Promise.resolve([])),
   flushOutbox: vi.fn(() => Promise.resolve()),
@@ -36,8 +33,6 @@ async function fresh() {
 
 const PENDING = "pending" as const;
 
-// Past the bound on the fake clock, then whether the work has settled. A red
-// run fails on its assertion instead of hanging to the test timeout.
 async function afterTheBound<T>(work: Promise<T>, extraMs = 0): Promise<T | typeof PENDING> {
   const { REQUEST_TIMEOUT_SECONDS } = await import("../api/deadline");
   const settled = work.then((v) => v);
@@ -51,8 +46,6 @@ beforeEach(() => {
   bearerSession();
   window.history.replaceState(null, "", "/?code=c1&state=s1");
   vi.stubGlobal("fetch", vi.fn());
-  // Only the timers the bound uses. With the stamp read stubbed, nothing on
-  // these paths touches IndexedDB.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 });
 
@@ -63,9 +56,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-// TYRE-388: the library's request timeout ends at the token response's
-// headers, and the first render waits on the callback, so the callback's own
-// bound is what lets the app render.
 it("renders the app, signed out, once the bound passes on a code exchange that never finishes", async () => {
   const { callback, oidc, token, boot } = await fresh();
   vi.mocked(oidc.completeSignIn).mockReturnValue(new Promise(() => undefined));
@@ -86,8 +76,6 @@ it("renders the app, signed out, once the bound passes on a code exchange that n
   expect(token.lastKnownSubject()).toBeNull();
 });
 
-// U104: only the callback compares a new driver against the work held, so a
-// session it never saw must not be left for a renewal to find.
 it("discards a code exchange that finishes after the bound, and records nothing", async () => {
   const { callback, oidc, token } = await fresh();
   vi.mocked(oidc.completeSignIn).mockReturnValue(
@@ -96,7 +84,6 @@ it("discards a code exchange that finishes after the bound, and records nothing"
 
   const outcome = callback.completeRedirect();
   expect(await afterTheBound(outcome)).toBe("failed");
-  // The exchange finishes a second after the bound.
   await vi.advanceTimersByTimeAsync(1000);
 
   expect(oidc.discardUser).toHaveBeenCalledTimes(1);

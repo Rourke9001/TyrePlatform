@@ -107,10 +107,10 @@
   },
   "platform_owned": false,
   "consent": [
-    { "purpose": "SERVICE_DELIVERY", "granted": true, "notice_version": "" },
+    { "purpose": "SERVICE_DELIVERY", "granted": null, "notice_version": "" },
     {
       "purpose": "ANONYMISED_BENCHMARKING",
-      "granted": false,
+      "granted": null,
       "notice_version": ""
     }
   ]

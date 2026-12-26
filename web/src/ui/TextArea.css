@@ -1,5 +1,3 @@
-/* A multi-line field in the shared frame, which grows with its rows. */
-
 .tr-input--area {
   align-items: stretch;
 }

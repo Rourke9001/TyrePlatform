@@ -1,11 +1,3 @@
-// The fitment surface (TYRE-92): the three writes that move a casing on and
-// off a unit, over the functions in migration 000033. What a fitment means is
-// app.fit_tyre's, app.remove_tyre's and app.rotate_tyres' alone: which states
-// a casing may be fitted from, whether the position belongs to the unit, the
-// retread and dual-mate warnings, the removal vocabulary, and that a rotation
-// is all of its moves or none of them. What follows validates the shape of a
-// request and reads back a result (ADR-0013 decision 5); it decides nothing
-// about tyres.
 package httpapi
 
 import (
@@ -24,17 +16,10 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// fitTyreRequest is app.fit_tyre's body. Odometer is *int64 so a unit with
-// none sends nothing rather than a zero reading (000025 exempts a trailer).
-// OccurredAt and OccurredOn are *string so that, with neither sent, the
-// function reads a NULL instant as its own now() rather than a Go clock's
-// idea of the same moment (000067).
 type fitTyreRequest struct {
-	TyreID     string `json:"tyreId"`
-	PositionID string `json:"positionId"`
-	TreadMm    string `json:"treadMm"`
-	// D13: which sidewall carries the mark, distinct from the position's
-	// left/right and from reading orientation; 000030 holds the rationale.
+	TyreID           string  `json:"tyreId"`
+	PositionID       string  `json:"positionId"`
+	TreadMm          string  `json:"treadMm"`
 	MountOrientation string  `json:"mountOrientation"`
 	Odometer         *int64  `json:"odometer"`
 	OccurredAt       *string `json:"occurredAt"`
@@ -42,9 +27,6 @@ type fitTyreRequest struct {
 	Reason           *string `json:"reason"`
 }
 
-// fitTyreArgs is the validated request. Nothing here narrows a value. The
-// mount orientation is checked by the enum cast, and the tread's range by
-// app.fit_tyre.
 type fitTyreArgs struct {
 	tyreID           uuid.UUID
 	positionID       uuid.UUID
@@ -81,10 +63,6 @@ func (b fitTyreRequest) validate() (fitTyreArgs, error) {
 	return a, nil
 }
 
-// fitWarningJSON is one entry of app.fit_tyre's warnings array, forwarded
-// verbatim. A warning is advice the fleet's own configuration produced
-// (FR-FIT-006, FR-FIT-020, U11). It is never a refusal, and the fit that
-// carried it has already landed by the time the client reads one.
 type fitWarningJSON struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -95,14 +73,6 @@ type fitTyreResponse struct {
 	Warnings  []fitWarningJSON `json:"warnings"`
 }
 
-// decodeFitWarnings reads app.fit_tyre's warnings column into the wire shape,
-// answering an empty list, never a nil one, for every way the column can say
-// "no warnings". app.fit_tyre answers '[]'::jsonb today, so the other two arms
-// guard a contract rather than a case seen in practice: a SQL NULL scans as a
-// nil []byte that json.Unmarshal refuses outright, and a jsonb `null` literal
-// decodes into a nil slice. Either would reach the capture and fitment
-// screens, which branch on the list's length, as an absent list rather than an
-// empty one, and the first would have answered 500 for a fit that landed.
 func decodeFitWarnings(raw []byte) ([]fitWarningJSON, error) {
 	if len(raw) == 0 {
 		return []fitWarningJSON{}, nil
@@ -117,12 +87,6 @@ func decodeFitWarnings(raw []byte) ([]fitWarningJSON, error) {
 	return out, nil
 }
 
-// fitTyre is FR-FIT-001's write. The unit id is the URL's; the casing, the
-// position and the reading are the body's. Occupancy is deliberately not
-// pre-checked anywhere: one_open_fitment_per_position and
-// one_open_fitment_per_tyre (000001) are the only implementation, their
-// 23505 reaches conflictCodes, and a check here would be a second one that a
-// raw INSERT walks past (FR-FIT-004).
 func fitTyre(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -145,16 +109,9 @@ func fitTyre(s *store.Store) http.HandlerFunc {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			// Depot scope for the write (FR-AUT-008, TYRE-162/226): a
-			// ScopeTenant actor skips it and meets the function's own TY012
-			// for an invisible id. The check locks the vehicle row because
-			// the write runs in a separate statement, so the scope
-			// authorised is the scope it lands in. FOR SHARE, not FOR
-			// UPDATE: app.fit_tyre takes the tyre FOR UPDATE and only then
-			// the unit FOR SHARE (000039), and app.rotate_tyres takes its
-			// units FOR SHARE in the order units.go records as its departure
-			// from the rig lock order, so an exclusive lock here would
-			// invert those orders and risk 40P01.
+			// FOR SHARE keeps the unit in the actor's depots until the fit
+			// commits. FOR UPDATE could deadlock with another fit, because
+			// app.fit_tyre locks the tyre before the unit.
 			if a.Scope() != auth.ScopeTenant {
 				var locked uuid.UUID
 				err := tx.QueryRow(ctx,
@@ -173,8 +130,6 @@ func fitTyre(s *store.Store) http.HandlerFunc {
 					return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
 				}
 			}
-			// TY009, TY012 and TY014 arrive via refusalForPgError with their
-			// messages intact; the two occupancy indexes arrive as 23505.
 			var raw []byte
 			if err := tx.QueryRow(ctx,
 				`SELECT fitment_id, warnings
@@ -200,10 +155,6 @@ func fitTyre(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// removeFitmentRequest is app.remove_tyre's body. Reason is not checked for
-// presence here: the vocabulary is tenant configuration (rule 5,
-// FR-FIT-008), so the only place that can say what a valid reason is, and
-// name the fleet's own list in the refusal, is the function.
 type removeFitmentRequest struct {
 	Reason         string  `json:"reason"`
 	TreadMm        string  `json:"treadMm"`
@@ -213,13 +164,6 @@ type removeFitmentRequest struct {
 	BackdateReason *string `json:"backdateReason"`
 }
 
-// removeFitment is FR-FIT-007's write. It answers 204: a removal produces no
-// projection a caller cannot already read from the unit, and the fitment id
-// it closed is the one in the URL. A second removal, a reason outside the
-// fleet's list, a distance running backwards and a cross-tenant fitment are
-// all app.remove_tyre's refusals (ADR-0013 decision 5). A cross-tenant id
-// meets the same "no such fitment in this fleet" a genuinely missing one
-// does, because RLS makes the two indistinguishable by construction.
 func removeFitment(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -239,10 +183,6 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		// Length only, and no trim: which reasons a fleet accepts is
-		// app.remove_tyre's list to check (rule 5), and trimming here would
-		// hand the function a token the caller did not send. The bound is
-		// maxTextLen, checked before a transaction opens.
 		if len(body.Reason) > maxTextLen {
 			refuseInvalid(w, r, invalid("reason", "is too long"))
 			return
@@ -273,12 +213,6 @@ func removeFitment(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// rotateMove is one casing changing position within a rig. The destination
-// unit is optional because a move that names none belongs to the unit the
-// request was addressed to (U15, U17), and only a move crossing units has to
-// say so. The wire is camelCase like every other body here; payload below
-// translates it to the snake_case keys app.rotate_tyres reads out of its
-// jsonb argument.
 type rotateMove struct {
 	TyreID       string  `json:"tyreId"`
 	ToVehicleID  *string `json:"toVehicleId"`
@@ -286,9 +220,6 @@ type rotateMove struct {
 	TreadMm      string  `json:"treadMm"`
 }
 
-// rotateRequest carries the odometer two ways because a rig reads one per
-// unit (U20, FR-FIT-002) while a rotation inside one unit has a single
-// reading to give. odometerPayload settles which of the two a body means.
 type rotateRequest struct {
 	Moves          []rotateMove     `json:"moves"`
 	Odometer       *int64           `json:"odometer"`
@@ -298,13 +229,6 @@ type rotateRequest struct {
 	BackdateReason *string          `json:"backdateReason"`
 }
 
-// payload builds app.rotate_tyres' jsonb argument. The list's length is
-// deliberately not checked: "a rotation is two or more moves" is the
-// function's rule (TY014, FR-FIT-010), and an empty list must reach it to be
-// refused there rather than by a second copy of the rule here. The slice is
-// initialised so that an absent moves key is sent as the empty array it
-// means; the function refuses a JSON null with the same TY014, so this is
-// about saying what was asked for, not about reaching a different branch.
 func (b rotateRequest) payload() ([]map[string]any, error) {
 	moves := make([]map[string]any, 0, len(b.Moves))
 	for i, m := range b.Moves {
@@ -325,10 +249,6 @@ func (b rotateRequest) payload() ([]map[string]any, error) {
 			"to_position_id": toPositionID.String(),
 			"tread_mm":       treadMm,
 		}
-		// The key is absent, never a JSON null, when the caller named no
-		// destination: app.rotate_tyres defaults it to the unit the request
-		// was addressed to, and a default filled in here would be a second
-		// answer to the same question (U15, U17).
 		if m.ToVehicleID != nil {
 			toVehicleID, err := uuidField(fmt.Sprintf("moves[%d].toVehicleId", i), *m.ToVehicleID)
 			if err != nil {
@@ -341,18 +261,6 @@ func (b rotateRequest) payload() ([]map[string]any, error) {
 	return moves, nil
 }
 
-// odometerPayload answers the readings app.rotate_tyres looks each unit up
-// in, or nil for a rotation that gives none. A lone odometer is the anchor
-// unit's, that being the only unit a body naming no destination can mean. A
-// body giving both forms is refused rather than reconciled: FR-FIT-002
-// records one reading per unit, and nothing on this side can say which of the
-// two a caller meant.
-//
-// Every key runs through the same parse-and-format the move ids get, because
-// SQL resolves a unit's reading with (p_odometers ->> f.vehicle_id::text),
-// which is Postgres's lowercase, hyphenated, unbraced uuid text. A key
-// spelled any other way matches nothing there, so a unit whose reading the caller did
-// send reads as having sent none and answers TY009 on a horse (U20).
 func (b rotateRequest) odometerPayload(vehicleID string) (map[string]int64, error) {
 	if b.Odometer != nil && b.Odometers != nil {
 		return nil, invalid("odometer", "and odometers cannot both be given; a reading belongs to one unit")
@@ -365,13 +273,6 @@ func (b rotateRequest) odometerPayload(vehicleID string) (map[string]int64, erro
 	}
 	byUnit := make(map[string]int64, len(b.Odometers))
 	for key, reading := range b.Odometers {
-		// This is decodeJSONStrict's byte clip (request.go), applied for the
-		// reason it gives there, since this name is built out of a key the
-		// caller chose and is bounded only by maxWriteBytes. The clip is on the
-		// name the message carries and nothing else. uuidField still parses
-		// the ORIGINAL key, because a truncation that turned a malformed key
-		// into a well-formed one would let a reading through under an id the
-		// caller never sent.
 		name := key
 		if len(name) > maxTextLen {
 			name = strings.ToValidUTF8(name[:maxTextLen], "")
@@ -381,9 +282,6 @@ func (b rotateRequest) odometerPayload(vehicleID string) (map[string]int64, erro
 		if err != nil {
 			return nil, err
 		}
-		// A collision exists only because this side canonicalises, so SQL can
-		// never see one: two spellings of a unit would silently leave the
-		// reading Go's map iteration happened to write last.
 		if _, twice := byUnit[unitID.String()]; twice {
 			return nil, invalid(field, "reads a unit this body already reads")
 		}
@@ -392,9 +290,6 @@ func (b rotateRequest) odometerPayload(vehicleID string) (map[string]int64, erro
 	return byUnit, nil
 }
 
-// rotateMoveResult is one move's outcome: the casing and the fitment now
-// open for it. Named rather than anonymous so a client and a test can build
-// the shape (D6).
 type rotateMoveResult struct {
 	TyreID    string `json:"tyreId"`
 	FitmentID string `json:"fitmentId"`
@@ -404,12 +299,6 @@ type rotateResponse struct {
 	Moves []rotateMoveResult `json:"moves"`
 }
 
-// rotateTyres is FR-FIT-010's write: one set of moves across the units of one
-// rig, applied whole or not at all. Which units are in that rig, and at which
-// instant, is app.rotate_tyres' question (U16, FR-VEH-031); so is the
-// atomicity, since it validates every move before closing any fitment. This
-// handler adds nothing beyond translating the request into that function's
-// jsonb.
 func rotateTyres(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -425,8 +314,6 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		// The path id is what a lone odometer belongs to, and pathID has
-		// already parsed it, so .String() is the canonical text SQL matches.
 		byUnit, err := body.odometerPayload(vehicleID.String())
 		if refuseInvalid(w, r, err) {
 			return
@@ -441,17 +328,11 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 		}
 		raw, err := json.Marshal(validated)
 
-		// A rotation giving no readings sends no bytes at all: a marshalled
-		// nil map is the jsonb literal `null`, which app.rotate_tyres reads
-		// as a payload of the wrong type rather than as no readings (TY014).
 		var odometers []byte
 		if err == nil && byUnit != nil {
 			odometers, err = json.Marshal(byUnit)
 		}
 		if err != nil {
-			// Unreachable in practice, since every value above is a string or
-			// an int64, but a handler never panics (api/CLAUDE.md), so the
-			// failure still answers rather than crashing.
 			slog.ErrorContext(ctx, "marshalling rotation payload", "err", err)
 			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
 			return
@@ -464,8 +345,6 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 				return err
 			}
 			tenant = a.TenantID
-			// Depot scope for the write (FR-AUT-008, TYRE-226); fitments.go's
-			// fitTyre carries why it locks.
 			if a.Scope() != auth.ScopeTenant {
 				var locked uuid.UUID
 				err := tx.QueryRow(ctx,
@@ -500,8 +379,6 @@ func rotateTyres(s *store.Store) http.HandlerFunc {
 				moves = append(moves, rotateMoveResult{
 					TyreID: tyreID.String(), FitmentID: fitmentID.String()})
 			}
-			// A refusal raised inside the function arrives here, not from
-			// Query: the rows are read lazily.
 			return rows.Err()
 		})
 		if !ok {

@@ -17,14 +17,12 @@ const GLYPHS: Record<Tone, IconGlyph> = {
   neutral: ClockIcon,
 };
 
-export interface TimelineItem {
+interface TimelineItem {
   id: string;
-  // Already formatted through src/time/tenantTime.ts (rule 6).
   when: ReactNode;
   title: ReactNode;
   detail?: ReactNode;
   tone?: Tone;
-  // Replaces the tone's glyph in the dot.
   icon?: ReactNode;
 }
 
@@ -32,11 +30,8 @@ export interface TimelineProps extends HTMLAttributes<HTMLOListElement> {
   items: TimelineItem[];
 }
 
-// Each event's words carry its tone; the dot repeats it in shape and
-// colour, so it is hidden (NFR-USE-009).
 export function Timeline({ items, className, ...rest }: TimelineProps) {
   return (
-    // role="list" for WebKit, as DataTable.tsx's card list says.
     <ol role="list" className={cx("tr-timeline", className)} {...rest}>
       {items.map((item) => {
         const tone = item.tone ?? "neutral";

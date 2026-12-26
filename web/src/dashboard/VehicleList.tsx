@@ -26,8 +26,6 @@ export function VehicleList() {
     queryKey: vehiclesKey(tenantKey),
     queryFn: fetchVehicles,
   });
-  // Started beside the list, so neither waits on the other; a failure here
-  // never blocks the rows (D8).
   const progress = useQuery({
     queryKey: onboardingProgressKey(tenantKey),
     queryFn: fetchOnboardingProgress,
@@ -77,9 +75,6 @@ export function VehicleList() {
 
       {vehicles.isSuccess && vehicles.data.length === 0 && (
         <EmptyState icon={TruckIcon} title="No units yet" headingLevel={2}>
-          {/* The screen behind the link is AdminRoute'd on ManageAssets, so
-              offering it to a reader who does not hold the capability sends
-              them to a refusal (ADR-0013 decision 4). */}
           {canManage ? (
             <p>
               Add one from <Link to="/admin/units/new">Add a unit</Link>.
@@ -90,8 +85,6 @@ export function VehicleList() {
         </EmptyState>
       )}
 
-      {/* Here, not in VehicleRows: the figure is for every unit the viewer
-          sees, so the search's "No matches" must not take it away. */}
       {vehicles.isSuccess && vehicles.data.length > 0 && progress.isError && (
         <p className="vehicles-fitted">
           Tyres fitted could not be loaded.{" "}
@@ -143,9 +136,6 @@ function VehicleRows({
         <ul className="tr-list vehicle-rows">
           {rows.map((v) => (
             <li key={v.id}>
-              {/* The whole row is the link, registration and all: D7 makes
-                  the list the way into a unit, and a row-wide link is what a
-                  finger hits. */}
               <ListRow
                 to={`/fleet/units/${v.id}`}
                 title={v.fleetNumber}

@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# The deploy's refusals (TYRE-397; section 4.2 of
-# docs/superpowers/specs/2026-10-19-production-environment-design.md, and
-# ADR-0017's 2026-10-19 amendment). `commit` runs in both deploy jobs
-# before anything touches Azure: the environment matches its branch, a
-# re-run cannot move an environment back (TYRE-403), and production takes
-# only a commit staging has run, or rolls back only to one main has had.
-# `image` runs before production applies the migrate and app templates: the
-# image is the one staging's gate and smoke passed, by the record staging
-# writes after them for each repository, and PIN_FILE gets that image by
-# digest, so production runs the bytes checked here whatever the tag later
-# names (U140). tyre-migrate carries the migrations, so production runs only
-# files staging ran (TYRE-434, ADR-0028). `serving` runs just
-# before staging writes that record: staging's API still runs the image, so
-# a rollback since the api job cannot let the smoke certify an image it
-# never reached.
-#
-# usage: deploy-guard.sh commit TARGET REF RUN_SHA RUN_ATTEMPT [ROLLBACK_SHA]
-#        deploy-guard.sh image REGISTRY_HOST REPOSITORY IMAGE_SHA PIN_FILE
-#          REPOSITORY is tyre-api or tyre-migrate.
-#        deploy-guard.sh serving RESOURCE_GROUP APP REGISTRY_HOST IMAGE_SHA
-# Exit 0 admits, 1 refuses with one ::error:: line, 2 is usage.
 set -euo pipefail
 
 usage() {
@@ -36,12 +15,10 @@ refuse() {
   exit 1
 }
 
-# A list, not a range: under en_US.UTF-8, [a-f] also matches A to E.
+# In locales such as en_US.UTF-8, bash's [a-f] also matches A to E.
 hex='[0123456789abcdef]'
 full_sha() { [[ "$1" =~ ^$hex{40}$ ]]; }
 
-# Every check is written as `if ! cmd`: under set -e a bare git, docker or
-# az failure would end the script before its ::error:: line names the rule.
 check_commit() {
   [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage
   local target=$1 ref=$2 run_sha=$3 attempt=$4 rollback=${5:-} want branch head shallow
@@ -51,7 +28,6 @@ check_commit() {
     prod) want=main ;;
     *) refuse "unknown target '$target': use staging or prod" ;;
   esac
-  # The full ref, because a tag named main has the short name main too.
   [ "$ref" = "refs/heads/$want" ] \
     || refuse "$target deploys only from branch $want, not '$ref': run it from $want"
   branch=$want
@@ -83,8 +59,6 @@ check_commit() {
       || refuse "TYRE-403: attempt $attempt re-runs $run_sha, but origin/$branch is now $head. A re-run never moves an environment back: roll back by dispatch (runbook, Roll back)"
   fi
 
-  # Every production run, a rollback's included, applies the template and
-  # workflow of a commit staging has run.
   if [ "$target" = prod ]; then
     if ! git merge-base --is-ancestor "$run_sha" refs/remotes/origin/develop; then
       refuse "$run_sha is not an ancestor of origin/develop: production deploys only a develop commit (runbook, Promote to production)"
@@ -119,7 +93,6 @@ check_image() {
   if ! out_record=$(digest_of "$record"); then
     refuse "staging never passed $repo:$sha: no $repo:$sha-staging-passed in $host (docker's error is above). Promote a commit staging deployed green (runbook, Promote to production)"
   fi
-  # Two empty reads would compare equal, so a digest must look like one.
   [[ "$out_image" =~ ^sha256:$hex{64}$ ]] && [[ "$out_record" =~ ^sha256:$hex{64}$ ]] \
     || refuse "no digest read for $repo:$sha or its record (got '$out_image' and '$out_record')"
   [ "$out_image" = "$out_record" ] \

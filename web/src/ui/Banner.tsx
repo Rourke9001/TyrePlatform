@@ -21,12 +21,9 @@ export interface BannerProps extends Omit<HTMLAttributes<HTMLDivElement>, "title
   tone?: Tone;
   title: ReactNode;
   children?: ReactNode;
-  // One button or link, on the right.
   action?: ReactNode;
 }
 
-// Critical and warning interrupt a screen reader; info and success wait
-// their turn.
 export function Banner({
   tone = "info",
   title,

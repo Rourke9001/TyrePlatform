@@ -61,9 +61,6 @@ func TestValueAtRiskIsGatedOnViewValuation(t *testing.T) {
 	}
 }
 
-// Suite section 59d over HTTP: nine running tyres at risk, all nine AUDIT
-// inside estimated_or_audit_count, R16,537.50; one spare, R1,837.50. The
-// H.3 commercial gate is this number reaching the wire as a string.
 func TestValueAtRiskRelaysTheFixtureToTheCent(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -83,14 +80,9 @@ func TestValueAtRiskRelaysTheFixtureToTheCent(t *testing.T) {
 		require.Equal(t, "AUDIT", ty.CasingBasis)
 		require.NotNil(t, ty.CasingValue)
 	}
-	// The wire carries the decimal string, never a number: a JSON number here
-	// would have been decoded as a double by every client (FR-VAL-005).
 	require.Contains(t, rec.Body.String(), `"casingValueAtRisk":"16537.50"`)
 }
 
-// FR-TYR-017: each tyre at risk carries the age of the read behind its
-// tread, in the fleet's calendar. The fixture's reads are months back, so a
-// field left at zero or never scanned cannot pass.
 func TestValueAtRiskCarriesTreadAge(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -149,14 +141,12 @@ func TestValueAtRiskSumsAcrossTheActorsDepots(t *testing.T) {
 	require.Equal(t, "DEPOTS", b.Scope["level"])
 	require.Len(t, b.Tyres, 1)
 
-	// Two depots, one figure, summed in SQL (U25): "across your 2 depots".
 	b = read("/api/valuation/at-risk", f.Tenant.String(), both.String())
 	require.Equal(t, ptr("300.00"), b.Running.CasingValueAtRisk)
 	require.EqualValues(t, 2, b.Scope["depotCount"])
 
 	b = read("/api/valuation/at-risk?depot="+f.DepotB.String(), f.Tenant.String(), controller.String())
 	require.Equal(t, ptr("200.00"), b.Running.CasingValueAtRisk)
-	// The manager of A naming B reads nothing, not B's figure.
 	b = read("/api/valuation/at-risk?depot="+f.DepotB.String(), f.Tenant.String(), manager.String())
 	require.Equal(t, int64(0), b.Running.TyreCount)
 	require.Nil(t, b.Running.CasingValueAtRisk)
@@ -208,12 +198,10 @@ func TestEstateIsGatedOnViewValuation(t *testing.T) {
 	user := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 	rec := get(t, h, "/api/valuation/estate?level=CONTINENT", tenantID.String(), user.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	// U280: the view's OPERATING_GROUP level is served by no route yet.
 	rec = get(t, h, "/api/valuation/estate?level=OPERATING_GROUP", tenantID.String(), user.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	rec = get(t, h, "/api/valuation/estate?asAt=yesterday", tenantID.String(), user.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
-	// Year 0000 parses in Go and fails ::date with 22008 (TYRE-379).
 	rec = get(t, h, "/api/valuation/estate?asAt=0000-01-01", tenantID.String(), user.String())
 	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 	var ref refusalBody
@@ -221,9 +209,6 @@ func TestEstateIsGatedOnViewValuation(t *testing.T) {
 	require.Equal(t, refusalBody{Code: "invalid_submission", Message: "asAt must be a date as YYYY-MM-DD"}, ref)
 }
 
-// Suite section 17 over HTTP: 27 tyres, tread R20,571.00, casing
-// R49,612.50, total R70,183.50, and the three casing partitions (0, 0, 27)
-// that 59d pins as disjoint from the at-risk view's nested count (U27).
 func TestEstateRelaysAppendixEToTheCent(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -263,10 +248,6 @@ func TestEstateRelaysAppendixEToTheCent(t *testing.T) {
 	require.Equal(t, ptr("8228.40"), all(body.Rows, ptr("LINK12")).TreadValue)
 	require.Equal(t, ptr("1234.26"), all(body.Rows, ptr("LINK6")).TreadValue)
 
-	// Section 18: as at 2026-07-01, 26 of 27 valued, tread R25,096.63. As at
-	// 2026-06-01 no tyre is tread-valued yet, but the AUDIT casing fallback
-	// (000036) carries no date gate, so all 27 casings still value and the
-	// total is the casing side alone (TYRE-269, U36).
 	body = read("/api/valuation/estate?asAt=2026-07-01")
 	require.Equal(t, "2026-07-01", body.AsAt)
 	july := all(body.Rows, nil)
@@ -280,13 +261,6 @@ func TestEstateRelaysAppendixEToTheCent(t *testing.T) {
 	require.Equal(t, ptr("49612.50"), june.TotalValue)
 }
 
-// U35's drift guard: the handler's GROUP BY over app.tyre_valuation_asof
-// is a copy of app.v_estate_valuation's, and this pins the copy to the view
-// at the view's own day for the six levels the endpoint serves, so the two
-// cannot drift silently. The view's OPERATING_GROUP level is served by none
-// and not compared (U280).
-// BAC values every group on both sides, so a planted tenant carries one
-// group per null case of the total (000049, U36).
 func TestEstateAtTodayMatchesTheViewAtEveryServedLevel(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -313,8 +287,6 @@ func TestEstateAtTodayMatchesTheViewAtEveryServedLevel(t *testing.T) {
 	t.Run("null arms", func(t *testing.T) {
 		requireEstateMatchesView(t, ctx, h, admin, f.Tenant.String(), controller.String())
 
-		// Each planted state is its own TENANT group, so each arm is reached;
-		// without this a planter drift would compare three both-sided groups.
 		rec := get(t, h, "/api/valuation/estate", f.Tenant.String(), controller.String())
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var body estateBody
@@ -397,17 +369,12 @@ func TestEstateIsDepotScopedByDepotId(t *testing.T) {
 	require.Equal(t, int64(1), mine[0].TyreCount)
 	require.Equal(t, ptr("100.00"), mine[0].CasingValue)
 
-	// SIZE, BRAND and PATTERN aggregate the whole tenant in the view; the
-	// function path scopes them by depot_id before grouping (U35).
 	sizes := read("/api/valuation/estate?level=SIZE", manager.String()).Rows
 	require.Equal(t, int64(1), sizes[0].TyreCount)
 
 	named := read("/api/valuation/estate?depot="+f.DepotB.String(), controller.String()).Rows
 	require.Equal(t, ptr("200.00"), named[0].CasingValue)
 
-	// The manager of A naming B reads the same answer an empty tenant reads,
-	// which is what ADR-0011 asks for: ROLLUP emits its grand total over an
-	// empty scope, so the row is there with no tyres in it and no money.
 	outside := read("/api/valuation/estate?depot="+f.DepotB.String(), manager.String()).Rows
 	require.Len(t, outside, 1)
 	require.Equal(t, "ALL", outside[0].LocationClass)

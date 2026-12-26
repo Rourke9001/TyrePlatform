@@ -1,14 +1,6 @@
 #!/usr/bin/env node
-// TYRE-21. Asserts nothing in the lockfile is younger than the configured
-// release-age window.
-//
-// web/.npmrc's min-release-age applies only at *resolution*; `npm ci`
-// installs from the lockfile verbatim and never re-resolves, so a lockfile
-// regenerated without honouring the setting sails through CI untouched.
-// This checks the artefact rather than the tool that produced it.
-//
-// The window and exemptions are read from .npmrc itself, so npm and this
-// gate cannot disagree about policy.
+// npm applies min-release-age only when it resolves versions. npm ci installs
+// the lockfile as written, so the lockfile is checked here.
 
 import { readFileSync } from 'node:fs';
 import { argv, exit } from 'node:process';
@@ -24,9 +16,6 @@ function arg(flag, fallback) {
 const lockPath = arg('--lockfile', 'web/package-lock.json');
 const npmrcPath = arg('--npmrc', 'web/.npmrc');
 
-// npm's own config parser accepts a key repeated across lines and comma
-// separated values on one; mirror both so this agrees with npm on any .npmrc
-// a person actually writes.
 function readNpmrc(path) {
   const out = new Map();
   let text;
@@ -57,8 +46,6 @@ if (!Number.isFinite(windowDays) || windowDays <= 0) {
 const exempt = new Set(npmrc.get('min-release-age-exclude') ?? []);
 const registry = (npmrc.get('registry')?.[0] ?? 'https://registry.npmjs.org').replace(/\/+$/, '');
 
-// Lockfile paths look like node_modules/a/node_modules/@scope/b; the installed
-// package is whatever follows the *last* node_modules segment.
 function nameFromPath(p) {
   const i = p.lastIndexOf('node_modules/');
   return i === -1 ? null : p.slice(i + 'node_modules/'.length);
@@ -70,13 +57,13 @@ if (lock.lockfileVersion < 2) {
   exit(1);
 }
 
-const wanted = new Map(); // name -> Set(version)
+const wanted = new Map();
 for (const [path, entry] of Object.entries(lock.packages ?? {})) {
-  if (!path) continue;                       // the root project itself
-  if (entry.link) continue;                  // workspace symlink, not a download
+  if (!path) continue;
+  if (entry.link) continue;
   const name = entry.name ?? nameFromPath(path);
   if (!name || !entry.version) continue;
-  if (entry.resolved && !entry.resolved.startsWith(registry)) continue; // not from this registry
+  if (entry.resolved && !entry.resolved.startsWith(registry)) continue;
   if (!wanted.has(name)) wanted.set(name, new Set());
   wanted.get(name).add(entry.version);
 }
@@ -97,7 +84,6 @@ async function packumentTime(name, attempt = 0) {
       await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
       return packumentTime(name, attempt + 1);
     }
-    // A registry blip must not be reported as "everything is old enough".
     throw new Error(`${name}: ${err.message}`);
   }
 }

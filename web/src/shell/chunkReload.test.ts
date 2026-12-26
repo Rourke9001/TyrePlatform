@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { installChunkReload } from "./chunkReload";
 
-// A fake store: same get/set/throw contract as sessionStorage, without
-// touching jsdom's real one, so the "blocked storage" case can be forced.
 function fakeStorage(): Storage {
   const data = new Map<string, string>();
   return {
@@ -94,8 +92,6 @@ describe("installChunkReload", () => {
       setItem: () => {
         throw new Error("blocked");
       },
-      // The handler only ever calls getItem and setItem; the rest of the
-      // Storage interface is unused but required by the type.
       removeItem: vi.fn(),
       clear: vi.fn(),
       key: () => null,
@@ -108,11 +104,6 @@ describe("installChunkReload", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  // Chrome with all cookies blocked, or a sandboxed iframe, throws a
-  // SecurityError merely reading window.sessionStorage, not only on
-  // getItem/setItem. installChunkReload() must not throw either: it runs
-  // in main.tsx before createRoot(...).render, and an install-time throw
-  // would blank the whole app, capture flow included.
   it("never throws on install, and never reloads, when window.sessionStorage itself throws", () => {
     const original = Object.getOwnPropertyDescriptor(window, "sessionStorage");
     Object.defineProperty(window, "sessionStorage", {

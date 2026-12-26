@@ -9,20 +9,12 @@ import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-// Its own wording, not DisposeForm's: see DisposeForm.tsx's comment on why a
-// shared sentence between the two forms is wrong here. TY012 is
-// app.set_tyre_cost's "no such tyre in this fleet" (000059), spoken as sent.
 const COST_WORDING = {
   speakable: ["TY012", "TY013"],
   forbidden: "You do not have permission to record a tyre's cost.",
   fallback: "The cost could not be recorded. Try again, or call support if it keeps happening.",
 };
 
-// FR-TYR-041's costing step, discharging CFL-002's backlog. Rendered only
-// where awaitingCost is true; D5/TY013: an already-costed row must never
-// offer a second submission, not even disabled. Every re-cost/negative-price
-// rule is app.set_tyre_cost's (ADR-0013 decision 5). The confirmation lives
-// at the register (ActedOn, TyreList.tsx, NFR-USE-010).
 export function CostForm({
   tyre,
   tenantKey,
@@ -33,9 +25,6 @@ export function CostForm({
   onSuccess?: () => void;
 }) {
   const [price, setPrice] = useState("");
-  // FR-TYR-002 has three provenance values and NFR-PRO-002 makes absence never
-  // a default; app.set_tyre_cost refuses a correction once a price exists
-  // (000031), so a pre-selected INVOICE would stick.
   const [costSource, setCostSource] = useState<CostSource | "">("");
   const hintId = useId();
   const priceErrorId = useId();
@@ -43,8 +32,6 @@ export function CostForm({
   const priceBad = priceMisshapen(price);
 
   const cost = useFormMutation({
-    // Price stays a string end to end (rule 2), never Number()'d, here or
-    // in setTyreCost itself.
     mutate: (vars: { price: string; source: CostSource }) => setTyreCost(tyre.id, vars),
     invalidate: [tyresKey(tenantKey)],
     onSuccess: () => {

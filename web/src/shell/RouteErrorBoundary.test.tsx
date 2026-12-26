@@ -31,8 +31,6 @@ const MAY_BE_MISSING =
 const DEGRADED =
   "This phone is not saving reliably. Keep the app open until this inspection has been sent.";
 
-// nextAttemptAt in the future: the indicator flushes on mount, and a due
-// entry would be sent and never counted (OutboxIndicator.test.tsx).
 function queued(clientUuid: string): OutboxEntry {
   return {
     clientUuid,
@@ -54,18 +52,12 @@ function Boom(): ReactNode {
   throw new Error("render failed");
 }
 
-// Throws until the test clears the flag, so the test, not how many times
-// React renders it, decides when the page recovers.
 let pageBroken = true;
 function FlakyPage(): ReactNode {
   if (pageBroken) throw new Error("render failed");
   return <p>Page resumed</p>;
 }
 
-// The shell as App.tsx composes it, with test routes in place of AppRoutes.
-// The nav and the outbox indicator both render nothing by default, so the
-// actor holds capabilities and a queued entry is seeded: otherwise "stays
-// mounted" would pass over two empty slots.
 function renderAt(
   path: string | string[],
   routes: ReactNode,
@@ -125,8 +117,6 @@ const capturePage = () => (
   <Route path="/capture/:vehicleId" element={<CaptureFlow vehicleId="v1" taskId={null} />} />
 );
 
-// GET by path, the query string aside, so v1's read at now and over a
-// draft's window get one answer; a path not listed reads as no signal.
 function serveReads(byPath: Record<string, unknown>) {
   const api = vi.fn((input: RequestInfo | URL) => {
     const path = requestedUrl(input).split("?")[0];
@@ -138,8 +128,6 @@ function serveReads(byPath: Record<string, unknown>) {
   return api;
 }
 
-// A real draft, then a patch written under it: the shapes in the tests below
-// are ones storage can hold and a real component throws on (spec, Tests).
 async function seedDraft(
   options: { driverSubject?: string; startedAt?: string; patch?: Record<string, unknown> } = {},
 ) {
@@ -154,7 +142,6 @@ async function seedDraft(
   if (patch) await db.drafts.toCollection().modify((row) => void Object.assign(row.draft, patch));
 }
 
-// Found by its lead: the capture page's banners are alerts too.
 async function errorScreen(): Promise<HTMLElement> {
   const lead = await screen.findByText(/^This page (could not|still cannot) be shown.$/);
   const shown = lead.closest<HTMLElement>('[role="alert"]');
@@ -170,7 +157,7 @@ async function expectShellMounted() {
   expect(await screen.findByText("1 inspection waiting to send")).toBeInTheDocument();
 }
 
-describe("RouteErrorBoundary (U54)", () => {
+describe("RouteErrorBoundary", () => {
   it("shows the message in the shell when a page throws while rendering", async () => {
     const { onCaughtError } = renderAt("/fleet", <Route path="/fleet" element={<Boom />} />);
 
@@ -190,8 +177,6 @@ describe("RouteErrorBoundary (U54)", () => {
     expect(onCaughtError).toHaveBeenCalledTimes(1);
   });
 
-  // React.lazy caches the rejection, so on a lazy route the retry is a
-  // reload, never a re-render.
   it("reloads the page from its button off the driver's routes", async () => {
     const { reload } = renderAt("/fleet", <Route path="/fleet" element={<Boom />} />);
 
@@ -199,8 +184,6 @@ describe("RouteErrorBoundary (U54)", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  // The in-place arm, for the driver's static routes (RouteErrorBoundary's
-  // retry, U54).
   it.each([
     ["/capture/v-1", "/capture/:vehicleId"],
     ["/my", "/my"],
@@ -274,8 +257,6 @@ describe("the capture error screen and the storage faults (TYRE-339)", () => {
     expect(await errorScreen()).not.toHaveTextContent(/readings/i);
   });
 
-  // CaptureReview maps draft.warnings and the walk-around never reads it, so
-  // this draft resumes and throws at review.
   it("does not say readings are kept after a failed write, and keeps the banner through Try again", async () => {
     const user = userEvent.setup();
     serveReads({ "/api/capture/vehicles/v1": captureContext() });
@@ -300,8 +281,6 @@ describe("the capture error screen and the storage faults (TYRE-339)", () => {
 const readsOf = (api: ReturnType<typeof serveReads>) =>
   api.mock.calls.map(([input]) => requestedUrl(input));
 
-// rigPositions spreads positions, so the real capture page throws on this
-// cached copy on every mount until a fetch replaces it.
 const throwingContext = { ...captureContext(), positions: null } as unknown as CaptureContext;
 const atNow = captureContextQuery("v1").queryKey;
 const vehicle = "/api/capture/vehicles/v1";
@@ -312,7 +291,6 @@ function cachedThrowing(): QueryClient {
   return client;
 }
 
-// One read held open until the test answers it.
 function holdReads() {
   let release: (body: unknown) => void = () => undefined;
   const held = new Promise<Response>((resolve) => {
@@ -362,7 +340,6 @@ describe("the second failure in a row (TYRE-340)", () => {
     expect(await errorScreen()).toHaveTextContent("This page still cannot be shown.");
   });
 
-  // A wait on the paused fetch would run past waitFor's 5 s to the 10 s bound.
   it("does not hold the retry on a fetch that pauses offline", async () => {
     const user = userEvent.setup();
     serveReads({ [vehicle]: captureContext() });
@@ -380,8 +357,6 @@ describe("the second failure in a row (TYRE-340)", () => {
     }
   });
 
-  // What the driver sees while the retry waits. A second tap's guard is not
-  // observable here: the library hands a second call the fetch in flight.
   it("holds Try again busy while the fetch is open, and recovers once when it lands", async () => {
     const user = userEvent.setup();
     const { answer } = holdReads();
@@ -427,16 +402,12 @@ describe("the second failure in a row (TYRE-340)", () => {
     pageBroken = false;
     answer(captureContext());
     await waitFor(() => expect(client.getQueryData(atNow)).not.toBe(throwingContext));
-    // Past the data landing the retry is promise callbacks only, which all
-    // run before the next timer fires.
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
     expect(screen.getByText("This page could not be shown.")).toBeInTheDocument();
     expect(screen.queryByText("Page resumed")).toBeNull();
   });
 
-  // Spec 4: U148 and U182 hold a draft's windowed copy; this is the fetch a
-  // cold reload of the same draft makes, for the same window.
   it("fetches a draft's windowed copy that was seeded and never fetched", async () => {
     const user = userEvent.setup();
     const startedAt = new Date(Date.now() - 3_600_000).toISOString();
@@ -456,7 +427,6 @@ describe("the second failure in a row (TYRE-340)", () => {
     expect(readsOf(api)).toEqual([`${vehicle}?startedAt=${encodeURIComponent(startedAt)}`]);
   });
 
-  // homeView spreads trip.trailers, so this cached trip throws in the real page.
   it("fetches the task list and the trip again on /my", async () => {
     const user = userEvent.setup();
     const client = testQueryClient();
@@ -483,8 +453,6 @@ describe("the second failure in a row (TYRE-340)", () => {
 const outboxEntry = () => outbox().get("u-1");
 
 describe("the discard on the capture error screen (TYRE-333)", () => {
-  // absentCells maps draft.absentSpares, so this draft throws on every resume,
-  // and counting it for the confirmation throws too.
   it("offers the discard from the second failure, and lands on the start screen with the outbox untouched", async () => {
     const user = userEvent.setup();
     serveReads({ [vehicle]: captureContext() });
@@ -498,9 +466,6 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     ).toBeNull();
     await tryAgain(user);
     const trigger = await screen.findByRole("button", { name: "Discard this inspection" });
-    // Two mounts of the page and the discard's own read at the second
-    // failure. A discard mounted at the first failure would have read too,
-    // before the retry's render, which flushes its pending effects.
     expect(read).toHaveBeenCalledTimes(3);
     await user.click(trigger);
     const confirm = screen.getByRole("group", { name: "Discard the inspection of BAC039SP?" });
@@ -549,8 +514,6 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     ).toHaveTextContent("1 captured position will be lost.");
   });
 
-  // TYRE-487 F2: a draft with no fleet number can be any vehicle's, so the question
-  // does not say "this vehicle" as if it were the one on screen.
   it("asks about the inspection, not a vehicle, when the draft holds no fleet number", async () => {
     const user = userEvent.setup();
     const startedAt = new Date(Date.now() - 3_600_000).toISOString();
@@ -574,8 +537,6 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     renderAt("/capture/v1", capturePage(), { client: cachedThrowing() });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
-    // Two mounts of the page read the draft, then the discard's own read;
-    // once all three have answered, the discard has decided.
     await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
     await act(async () => {
       await Promise.allSettled(read.mock.results.map((r): unknown => r.value));
@@ -604,7 +565,6 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
   });
 });
 
-// Takes focus in its own commit, as a page reopening its own sheet would.
 function FocusingPage(): ReactNode {
   if (pageBroken) throw new Error("render failed");
   return <input aria-label="Odometer" ref={(input) => input?.focus()} />;

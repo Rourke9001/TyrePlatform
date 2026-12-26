@@ -6,14 +6,10 @@ import { Icon } from "./Icon";
 import { ArrowDownIcon } from "./icons/ArrowDown";
 import "./TreadReadings.css";
 
-// The pressure cell sits in the treads' row, so the whole position is on
-// screen at once (IR-UI-013). Every word in it is the caller's.
 export interface TreadPressure {
   value: string;
   caption: string;
   unitText?: string;
-  // Names the cell when it is a button (onSelect given), defaulting to the
-  // caption. A static pressure cell has no accessible name of its own.
   ariaLabel?: string;
   active?: boolean;
   onSelect?: () => void;
@@ -23,39 +19,18 @@ export interface TreadReadingsProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   "children" | "onSelect"
 > {
-  // CR-011: every width-wise reading, caller-formatted, in the order the
-  // driver enters them. An empty string is a reading not yet taken.
   readings: readonly string[];
-  // The caller names the governing reading; this never computes a MIN()
-  // (rule 4: the database owns that rule).
   governingIndex: number | null;
   activeIndex?: number;
-  // Makes each cell a button named by cellLabel. Without it the cells are
-  // divs with no accessible name, read as their text.
   onSelect?: (index: number) => void;
   cellLabel?: (index: number, count: number) => string;
-  // FR-CFG-021: the unit under each tread value, from the caller.
   unitText?: string;
   pressure?: TreadPressure;
-  // FR-INS-029a and U145: a driver's cells are numbered. Named cells
-  // (outer, centre, inner from the side, CHG-010) are for manager screens,
-  // and only where orientation_known is true. A pre-convention capture
-  // stays numbered.
   naming?: "numbered" | "named";
   side?: "left" | "right";
-  // Colours the governing mark; the caller judges it against the tenant's
-  // thresholds (rule 5).
   condition?: Condition;
-  // Words on the governing mark. Without them the mark is an aria-hidden
-  // glyph, so a manager screen passes words here. On a button cell the
-  // whole mark is aria-hidden, so cellLabel carries any spoken word.
   governingText?: string;
   size?: "md" | "lg";
-  // TYRE-491, the owner's answer 2: the box a Next could not leave, marked
-  // by more than colour (NFR-USE-009). index counts the tread cells then the
-  // pressure cell, as EntryState.field does. beat changes on each stay and
-  // its parity picks one of two shakes, because a CSS animation replays only
-  // when its name changes.
   needsReading?: { index: number; beat: number };
 }
 
@@ -214,9 +189,6 @@ export function TreadReadings({
           />
         ) : null}
       </div>
-      {/* Always rendered, empty until a stay, so the first message is an
-          update and is spoken. Polite and role-less: the sheet's warnings
-          already hold role="alert". */}
       {onSelect ? (
         <p className="tr-vh" aria-live="polite">
           {needsName === null ? null : <span key={needsReading?.beat}>{needsName} is empty.</span>}

@@ -1,7 +1,3 @@
-// A ref callback for a layer drawn over the whole screen. What is outside it
-// when it mounts goes inert, up to <body>, so nothing it covers takes focus
-// (WCAG 2.4.11); an element mounted later is left alone. On unmount it clears
-// only what it set.
 export function inertOutside(layer: HTMLElement | null): (() => void) | undefined {
   if (layer === null) return undefined;
   const marked: Element[] = [];

@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Usage: check-comment-style.mjs [--since <ref>] [--list] [file ...]
-// The whole tree gets RULES. A comment touched since <ref> also gets TOUCHED.
-// --list prints those touched comments for a reader to judge.
 
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -11,7 +8,6 @@ const SLASH = new Set(['.go', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.bi
 const HASH = new Set(['.py', '.sh', '.bash', '.yml', '.yaml', '.toml', '.dockerfile']);
 const HASH_NAMES = new Set(['Makefile', 'Dockerfile', '.gitignore', '.gitattributes', '.dockerignore', '.editorconfig', '.npmrc']);
 
-// Built from code points so this file passes its own check.
 const EM_DASH = String.fromCharCode(0x2014);
 const EN_DASH = String.fromCharCode(0x2013);
 const CURLY = String.fromCharCode(0x2018, 0x2019, 0x201c, 0x201d);
@@ -50,12 +46,8 @@ const RULES = [
   },
 ];
 
-// A quoted ID is program data, such as the exception code 'FR-EXC-020'.
-// An owner ruling has two or three digits and a spec decision one or two, so
-// "round 2 decimals" or "Q4" in prose is not an ID.
 const ID = /\b(?:N?FR-[A-Z]{3}-\d+[a-z]?|[IB]R-[A-Z]+-\d+|DR-\d+[a-z]?|C(?:R|HG|FL)-\d+|OI-\d+|PD-[A-Z]?\d+|TYRE-\d+|U\d{2,3}|D\d{1,2}|[Ll]ead's call \d+)\b/;
 const unquoted = (s) => s.replace(/(["'`])[^"'`\n]{1,40}\1/g, ' ');
-// The ticket a to-do line names is the one ID a comment may carry.
 const withoutTodoTicket = (s) => s.replace(/\b(?:TODO|FIXME|HACK|XXX)\b[^.]*?\bTYRE-\d+|\bTYRE-\d+\b(?=[^.]*?\b(?:TODO|FIXME|HACK|XXX)\b)/g, ' ');
 
 const TOUCHED = [
@@ -80,9 +72,6 @@ function markersFor(path) {
   return null;
 }
 
-// Where MARKER starts outside a string, or -1; after a colon it is a URL.
-// Shell and YAML track no quotes. Quotes are read per line, so a quote in a
-// regex or JSX text can hide a later comment.
 function find(code, marker, quotes, escapes = true) {
   let quote = null;
   for (let i = 0; i < code.length; i++) {
@@ -113,7 +102,6 @@ function split(line, markers, state) {
     text += ' ' + code.slice(start + 2, state.open ? undefined : end);
     code = code.slice(0, start) + (state.open ? '' : code.slice(end + 2));
   }
-  // SQL doubles a quote to escape it, so a backslash ends nothing there.
   const at = markers.line ? find(code, markers.line, markers.block, markers.line !== '--') : -1;
   if (at !== -1) {
     text += ' ' + code.slice(at + markers.line.length);
@@ -122,7 +110,6 @@ function split(line, markers, state) {
   return { text, code };
 }
 
-// Neighbouring lines that hold only a comment are one comment.
 function read(path) {
   const markers = markersFor(path);
   const norm = path.replace(/\\/g, '/');
@@ -136,7 +123,6 @@ function read(path) {
   const state = { open: false };
   const blocks = [];
   const lines = source.map((raw, i) => {
-    // A shebang is an instruction to the system, not a comment.
     const { text, code } = i === 0 && raw.startsWith('#!') ? { text: '', code: raw } : split(raw, markers, state);
     const alone = code.replace(/[{}\s]/g, '') === '';
     const clean = text.replace(/^[\s*/!#-]+/, '').trim();
@@ -165,7 +151,7 @@ function addedLines(ref, files) {
   }
   const added = new Map();
   let path = null;
-  for (const l of git('diff', '-U0', '-M', '--no-color', '--no-ext-diff', '--dst-prefix=b/', base, '--', ...files).split('\n')) {
+  for (const l of git('diff', '--unified=0', '-M', '--no-color', '--no-ext-diff', '--dst-prefix=b/', base, '--', ...files).split('\n')) {
     if (l.startsWith('+++ ')) path = l.slice(6);
     const m = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(l);
     if (!m) continue;
@@ -181,7 +167,6 @@ const list = args.includes('--list');
 const at = args.indexOf('--since');
 const ref = at === -1 ? null : args[at + 1];
 if (at !== -1 && !ref) throw new Error('--since needs a ref');
-// Git names files from the repo's root, so the paths are read from there.
 let top = process.cwd();
 try {
   top = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();

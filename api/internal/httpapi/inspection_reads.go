@@ -1,9 +1,3 @@
-// The manager's reads of a unit's inspections (TYRE-325, spec section 2): the
-// list, and one inspection as it concerns the unit, voided ones included
-// (U248). Both relay app.v_unit_inspection, app.v_inspection_reading and
-// app.v_unit_inspection_warning (000065) and compute nothing (api/CLAUDE.md,
-// Analytics reads). A unit outside the actor's scope, or an inspection that
-// does not concern the unit, answers 404, never 403 (ADR-0011).
 package httpapi
 
 import (
@@ -27,48 +21,38 @@ type inspectionDriverJSON struct {
 	DisplayName string    `json:"displayName"`
 }
 
-// addressedUnitJSON is the unit the capture was addressed to, whose odometer
-// the inspection holds (FR-INS-064, U249). Its id is null when that unit is
-// outside the actor's scope.
 type addressedUnitJSON struct {
 	FleetNumber string     `json:"fleetNumber"`
 	VehicleID   *uuid.UUID `json:"vehicleId"`
 }
 
 type unitInspectionJSON struct {
-	InspectionID uuid.UUID `json:"inspectionId"`
-	FleetNumber  string    `json:"fleetNumber"`
-	State        string    `json:"state"`
-	Latest       bool      `json:"latest"`
-	VoidReason   *string   `json:"voidReason"`
-	// A display name, never a user id (spec section 1).
-	VoidedBy    *string `json:"voidedBy"`
-	VoidedAt    *string `json:"voidedAt"`
-	StartedAt   string  `json:"startedAt"`
-	SubmittedAt string  `json:"submittedAt"`
-	ReceivedAt  string  `json:"receivedAt"`
-	// FR-TYR-017: days since SubmittedAt in the tenant's calendar
-	// (app.tenant_days_since, rule 6).
-	AgeDays       int                  `json:"ageDays"`
-	Driver        inspectionDriverJSON `json:"driver"`
-	AddressedHere bool                 `json:"addressedHere"`
-	AddressedUnit addressedUnitJSON    `json:"addressedUnit"`
-	// The addressed unit's reading and whether its timeline took it (DR-020),
-	// null with the unit's id when that unit is out of the actor's scope.
-	OdometerKm       *int64  `json:"odometerKm"`
-	OdometerOnRecord *bool   `json:"odometerOnRecord"`
-	Comment          *string `json:"comment"`
-	DefectReport     *string `json:"defectReport"`
-	PositionsRead    int     `json:"positionsRead"`
-	WarningCount     int     `json:"warningCount"`
+	InspectionID     uuid.UUID            `json:"inspectionId"`
+	FleetNumber      string               `json:"fleetNumber"`
+	State            string               `json:"state"`
+	Latest           bool                 `json:"latest"`
+	VoidReason       *string              `json:"voidReason"`
+	VoidedBy         *string              `json:"voidedBy"`
+	VoidedAt         *string              `json:"voidedAt"`
+	StartedAt        string               `json:"startedAt"`
+	SubmittedAt      string               `json:"submittedAt"`
+	ReceivedAt       string               `json:"receivedAt"`
+	AgeDays          int                  `json:"ageDays"`
+	Driver           inspectionDriverJSON `json:"driver"`
+	AddressedHere    bool                 `json:"addressedHere"`
+	AddressedUnit    addressedUnitJSON    `json:"addressedUnit"`
+	OdometerKm       *int64               `json:"odometerKm"`
+	OdometerOnRecord *bool                `json:"odometerOnRecord"`
+	Comment          *string              `json:"comment"`
+	DefectReport     *string              `json:"defectReport"`
+	PositionsRead    int                  `json:"positionsRead"`
+	WarningCount     int                  `json:"warningCount"`
 }
 
 type unitInspectionPageJSON struct {
-	Inspections []unitInspectionJSON `json:"inspections"`
-	NextAfter   *uuid.UUID           `json:"nextAfter"`
-	// app.v_latest_unit_inspection's answer, whatever page holds it, so a
-	// client never takes the latest from a page (TYRE-325).
-	LatestInspectionID *uuid.UUID `json:"latestInspectionId"`
+	Inspections        []unitInspectionJSON `json:"inspections"`
+	NextAfter          *uuid.UUID           `json:"nextAfter"`
+	LatestInspectionID *uuid.UUID           `json:"latestInspectionId"`
 }
 
 type inspectionUnitJSON struct {
@@ -78,39 +62,32 @@ type inspectionUnitJSON struct {
 	Addressed   bool       `json:"addressed"`
 }
 
-// Millimetres travel as JSON numbers (exceptions.go). GoverningIndex is
-// zero-based and found in SQL: it locates the stored minimum and computes
-// none (rule 4, CR-011).
 type inspectionReadingJSON struct {
-	ReadingID        uuid.UUID  `json:"readingId"`
-	PositionID       uuid.UUID  `json:"positionId"`
-	PositionCode     string     `json:"positionCode"`
-	Sequence         int        `json:"sequence"`
-	AxleNumber       *int       `json:"axleNumber"`
-	AxleClass        string     `json:"axleClass"`
-	Side             *string    `json:"side"`
-	Slot             *string    `json:"slot"`
-	IsSpare          bool       `json:"isSpare"`
-	TyreID           *uuid.UUID `json:"tyreId"`
-	DisplayCode      *string    `json:"displayCode"`
-	GoverningTreadMm *float64   `json:"governingTreadMm"`
-	TreadsMm         []float64  `json:"treadsMm"`
-	TreadAnatomy     []string   `json:"treadAnatomy"`
-	OrientationKnown *bool      `json:"orientationKnown"`
-	GoverningIndex   *int       `json:"governingIndex"`
-	PressureKpa      *int       `json:"pressureKpa"`
-	PressureBasis    string     `json:"pressureBasis"`
-	// The tenant's target on the inspection's day; nothing here judges the
-	// pressure against it (TYRE-325 Lead's call 11).
-	TargetKpa   *int    `json:"targetKpa"`
-	DamageFlag  bool    `json:"damageFlag"`
-	DamageType  *string `json:"damageType"`
-	WearPattern *string `json:"wearPattern"`
-	Note        *string `json:"note"`
-	// The reading's photographs, never their bytes (spec D5).
-	Photos []photoRefJSON `json:"photos"`
-	// The phone asked for a photograph of this tyre (FR-INS-039, TYRE-448).
-	PhotoAsked bool `json:"photoAsked"`
+	ReadingID        uuid.UUID      `json:"readingId"`
+	PositionID       uuid.UUID      `json:"positionId"`
+	PositionCode     string         `json:"positionCode"`
+	Sequence         int            `json:"sequence"`
+	AxleNumber       *int           `json:"axleNumber"`
+	AxleClass        string         `json:"axleClass"`
+	Side             *string        `json:"side"`
+	Slot             *string        `json:"slot"`
+	IsSpare          bool           `json:"isSpare"`
+	TyreID           *uuid.UUID     `json:"tyreId"`
+	DisplayCode      *string        `json:"displayCode"`
+	GoverningTreadMm *float64       `json:"governingTreadMm"`
+	TreadsMm         []float64      `json:"treadsMm"`
+	TreadAnatomy     []string       `json:"treadAnatomy"`
+	OrientationKnown *bool          `json:"orientationKnown"`
+	GoverningIndex   *int           `json:"governingIndex"`
+	PressureKpa      *int           `json:"pressureKpa"`
+	PressureBasis    string         `json:"pressureBasis"`
+	TargetKpa        *int           `json:"targetKpa"`
+	DamageFlag       bool           `json:"damageFlag"`
+	DamageType       *string        `json:"damageType"`
+	WearPattern      *string        `json:"wearPattern"`
+	Note             *string        `json:"note"`
+	Photos           []photoRefJSON `json:"photos"`
+	PhotoAsked       bool           `json:"photoAsked"`
 }
 
 type absentSpareJSON struct {
@@ -135,10 +112,6 @@ type inspectionDetailJSON struct {
 	Warnings     []inspectionWarningJSON `json:"warnings"`
 }
 
-// unitInspectionSelect is one row of app.v_unit_inspection with the addressed
-// unit's id and odometer kept only when that unit is in the actor's scope, so
-// a depot manager reads another depot's horse by fleet number alone (spec
-// section 2, U249). The scope test is a join in the query.
 func unitInspectionSelect(a auth.Actor) string {
 	return `
 		SELECT ui.inspection_id, ui.fleet_number, ui.state::text, ui.is_latest,
@@ -189,9 +162,6 @@ func requireUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID 
 	return nil
 }
 
-// listUnitInspections pages a unit's inspections newest first, in
-// app.v_latest_unit_inspection's order (000045), on a keyset cursor: an
-// offset would repeat a row when a capture lands between two pages.
 func listUnitInspections(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -275,10 +245,6 @@ func listUnitInspections(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// getUnitInspection answers one inspection as it concerns the unit in the
-// path: its row, every unit it concerns, and this unit's readings, spares
-// reported absent and warnings. Position codes order by length then text so
-// '10' follows '9' (NFR-USE-012).
 func getUnitInspection(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -389,9 +355,6 @@ func loadInspectionReadings(ctx context.Context, tx pgx.Tx, vehicleID, inspectio
 	return attachReadingPhotos(ctx, tx, vehicleID, inspectionID, out)
 }
 
-// attachReadingPhotos lists the unit's own readings' photographs: the view's
-// vehicle_id is the unit that owns the position (FR-INS-061), so a trailer's
-// photograph never lands on the horse's page.
 func attachReadingPhotos(ctx context.Context, tx pgx.Tx, vehicleID, inspectionID uuid.UUID, readings []inspectionReadingJSON) ([]inspectionReadingJSON, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT reading_id, photo_id, captured_at, size_bytes

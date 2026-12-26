@@ -1,10 +1,3 @@
--- Rows that name the pilot client, across app.tenant and every app table
--- with a tenant_id (U92: the demonstration tenant's readings must never read
--- as findings about BAC's vehicles; TYRE-374). Runs as postgres. Case
--- sensitive on purpose, because ids are lowercase hex.
---
--- Variable: expect, "some" for the control (the local fixture does name
--- BAC) or "none" for the demonstration database.
 \set ON_ERROR_STOP on
 \o /dev/null
 SELECT set_config('provision.expect', :'expect', false);

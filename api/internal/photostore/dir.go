@@ -13,14 +13,10 @@ import (
 	"strings"
 )
 
-// Dir keeps photographs as files under one root. It is compiled only into
-// devheader builds, so a production binary cannot be pointed at a disk
-// (TYRE-152, Lead's call 16).
 type Dir struct {
 	root string
 }
 
-// NewDir makes root if it is missing.
 func NewDir(root string) (*Dir, error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, fmt.Errorf("photo directory %s: %w", root, err)
@@ -37,8 +33,6 @@ func (d *Dir) path(name string) (string, error) {
 	return filepath.Join(d.root, clean), nil
 }
 
-// Put creates the file only if it is not there, as the Azure store's
-// If-None-Match: * does.
 func (d *Dir) Put(_ context.Context, name string, body []byte) (bool, int64, error) {
 	p, err := d.path(name)
 	if err != nil {
@@ -65,7 +59,6 @@ func (d *Dir) Put(_ context.Context, name string, body []byte) (bool, int64, err
 	return false, int64(len(body)), f.Close()
 }
 
-// Get opens the file under name.
 func (d *Dir) Get(_ context.Context, name string) (io.ReadCloser, int64, error) {
 	p, err := d.path(name)
 	if err != nil {

@@ -7,18 +7,12 @@ import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
 import { unitTasksKey } from "./queryKeys";
 
-// app.nominate_for_task's own refusals (TY018) and the not-visible read
-// (TY012), the only two codes a nomination can reach.
 const NOMINATE_WORDING = {
   speakable: ["TY018", "TY012"],
   forbidden: "You do not have permission to nominate a driver.",
   fallback: "The driver could not be nominated. Retry.",
 };
 
-// A driver for one outstanding task (FR-INS-051 as amended), from the task
-// list and from the trip start form's due inspections alike. unitId is the
-// task's own unit, whose list it invalidates. A nomination leaves what holds
-// a trip start alone: app.trip_start_blockers reads none (U148).
 export function NominateControl({
   taskId,
   unitId,

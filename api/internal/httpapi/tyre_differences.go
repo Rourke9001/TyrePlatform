@@ -1,9 +1,3 @@
-// The driver's tyre reports (TYRE-448, FR-INS-027 and FR-EXC-029 as revised
-// by E-59): a controller reads the reports still standing and dismisses one
-// with a reason. What is pending, and what may be dismissed, are
-// app.v_tyre_difference's and app.dismiss_tyre_difference's alone (000076);
-// this file gates the capability, narrows by depot and projects the row
-// (ADR-0013 decision 5).
 package httpapi
 
 import (
@@ -31,7 +25,6 @@ type tyreDifferenceRefJSON struct {
 }
 
 type tyreDifferenceJSON struct {
-	// The listed report's warning id, the one a dismissal names.
 	ID           string                 `json:"id"`
 	InspectionID string                 `json:"inspectionId"`
 	StartedAt    string                 `json:"startedAt"`
@@ -40,17 +33,12 @@ type tyreDifferenceJSON struct {
 	Unit         tyreDifferenceUnitJSON `json:"unit"`
 	Position     tyreDifferenceRefJSON  `json:"position"`
 	Tyre         tyreDifferenceRefJSON  `json:"tyre"`
-	// The inspections that flagged this tyre here since the matter was last
-	// settled (spec, Lead's call 20).
-	Reports int64 `json:"reports"`
+	Reports      int64                  `json:"reports"`
 }
 
-// listTyreDifferences narrows by the reading's unit, the unit the tyre is on
-// (spec D2). Newest capture first, as the rig reports are.
 func listTyreDifferences(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		// Initialised, not nil. See listAxleConfigurations (admin.go).
 		out := []tyreDifferenceJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ViewFleet); err != nil {
@@ -88,9 +76,6 @@ func listTyreDifferences(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// dismissTyreDifference is gated on ManageAssets, since the other way a
-// report leaves the list is a fitment change, which that capability gates
-// (spec, Lead's call 6). 204, as the rig report's dismissal answers.
 func dismissTyreDifference(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -102,9 +87,6 @@ func dismissTyreDifference(s *store.Store) http.HandlerFunc {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		// The note is required, and that rule is the function's: a blank one
-		// answers TY022 "a dismissal carries a reason". text() only bounds
-		// and trims it.
 		note, err := text("note", body.Note)
 		if refuseInvalid(w, r, err) {
 			return
@@ -130,9 +112,6 @@ func dismissTyreDifference(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// reachableTyreDifference is FR-AUT-008's narrowing for a depot actor: the
-// report's unit is the reading's, and an unknown report is the same 404 as
-// one out of depot (ADR-0011).
 func reachableTyreDifference(ctx context.Context, tx pgx.Tx, a auth.Actor, warningID uuid.UUID) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil

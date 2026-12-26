@@ -56,7 +56,6 @@ function onTrip(trailers = [T1, T2]) {
 
 type Answer = { status: number; body: unknown } | "pending";
 
-// Routed by URL, so neither query's order decides the answer.
 function stub(tasks: Answer, trip: Answer) {
   vi.stubGlobal(
     "fetch",
@@ -88,8 +87,6 @@ afterEach(() => {
 });
 
 describe("the driver's home", () => {
-  // The trip's units in rig order, each with its due links; a
-  // unit with nothing due is named, not linked.
   it("lists the truck then each trailer of the trip, with their due inspections", async () => {
     stub(
       ok([
@@ -110,7 +107,6 @@ describe("the driver's home", () => {
     expect(within(items[0]).getByRole("link").getAttribute("href")).toBe("/capture/h1?taskId=k1");
     expect(within(items[1]).queryByRole("link")).toBeNull();
     expect(screen.queryByText("Nothing due.")).toBeNull();
-    // CR-010/OR-LEG-001 (TYRE-207): the driver's home is a driver screen.
     expectNothingForbiddenSpoken(container, /overdue/);
   });
 
@@ -137,8 +133,6 @@ describe("the driver's home", () => {
     expectNothingForbiddenSpoken(container, /nominated inspections/);
   });
 
-  // A solo trailer capture would lose the rig, so a coupled
-  // trailer's task opens its motive's capture, naming the trailer's task.
   it("links each task to the unit it is captured through", async () => {
     stub(
       ok([
@@ -155,7 +149,6 @@ describe("the driver's home", () => {
     expect(hrefOf(/^T1,/)).toBe("/capture/h1?taskId=kt1");
     expect(hrefOf(/^N1,/)).toBe("/capture/m1?taskId=kn");
     expect(hrefOf(/^S1,/)).toBe("/capture/s1?taskId=ks");
-    // An API older than the web sends no captureVehicleId.
     expect(hrefOf(/^O1,/)).toBe("/capture/o1?taskId=ko");
   });
 
@@ -194,7 +187,6 @@ describe("the driver's home", () => {
     expectNothingForbiddenSpoken(container, /not on a trip/);
   });
 
-  // The one tap to a task is never held behind the second read.
   it("links the tasks as soon as they load, while the trip is still loading", async () => {
     stub(ok([task({ id: "k1", vehicleId: "h1", fleetNumber: "H1" })]), "pending");
     renderHome();
@@ -228,7 +220,6 @@ describe("the driver's home", () => {
         .getAllByRole("listitem")
         .map((li) => li.textContent),
     ).toEqual(["H1", "T1", "T2"]);
-    // Nothing is known to be due, so nothing says so.
     expect(screen.queryByText("Nothing due.")).toBeNull();
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
     expectNothingForbiddenSpoken(container, /could not load your inspections/);
@@ -243,7 +234,6 @@ describe("the driver's home", () => {
   });
 });
 
-// TYRE-334: a list in hand outlives a failed refresh, which says it may be stale.
 describe("a refresh that fails with the list in hand", () => {
   it("keeps the task links and says the list may be out of date", async () => {
     const client = testQueryClient();
@@ -281,8 +271,6 @@ describe("a refresh that fails with the list in hand", () => {
   });
 });
 
-// TYRE-154, spec section 4 (U243): the hint is the screen's last block, and it
-// never shows while the phone holds an inspection.
 describe("the install hint (TYRE-154)", () => {
   let stopOffer: () => void;
   let read: MockInstance<typeof outbox.readHeldWork>;
@@ -327,7 +315,6 @@ describe("the install hint (TYRE-154)", () => {
     expect(screen.queryByRole("status", { name: BUTTON })).toBeNull();
   };
 
-  // The lists have answered, so InstallHint has mounted.
   async function settle() {
     await screen.findByRole("link", { name: /^H1,/ });
     await act(() => Promise.resolve());
@@ -341,8 +328,6 @@ describe("the install hint (TYRE-154)", () => {
     await act(() => Promise.resolve());
   }
 
-  // Throws for the hint's key alone; the actor's and the token store's reads
-  // in the same tree are untouched.
   function hintKey(method: "getItem" | "setItem") {
     const real: unknown = Reflect.get(Storage.prototype, method);
     vi.spyOn(Storage.prototype, method).mockImplementation(function (
@@ -583,9 +568,6 @@ describe("the install hint (TYRE-154)", () => {
   });
 });
 
-// TYRE-319 (the owner's answer 1): an inspection held on the phone is one tap
-// from Today, whether or not its task is still listed; TYRE-448 (spec D7,
-// U287 item 1) makes that tap Continue, below what is open on this phone.
 describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
   const DRIVER = "oid-driver-1";
   const AT = "2026-11-20T06:00:00.000Z";
@@ -674,7 +656,7 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
     expect(screen.queryByRole("link", { name: /^Continue/ })).toBeNull();
   });
 
-  it("a rejected draft read shows the task rows without the held draft (Lead's call 14)", async () => {
+  it("a rejected draft read shows the task rows without the held draft", async () => {
     vi.spyOn(outbox, "readHeldDraft").mockRejectedValue(new Error("idb"));
     lists();
     renderHome();
@@ -703,7 +685,7 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
     expect(screen.getByRole("link", { name: `H1, due ${DUE_TEXT}` })).toBeInTheDocument();
   });
 
-  it("reads a draft from before the slice as a count (Review Focus 2)", async () => {
+  it("reads a draft from before the slice as a count", async () => {
     await hold();
     lists();
     renderHome();
@@ -728,10 +710,6 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
   });
 });
 
-// TYRE-448 (spec D7; Review Focus 5): the day and the greeting are the
-// tenant's. The clock is set after the Dexie work under real timers, and
-// only Date is faked, since faking every timer stalls IndexedDB (lessons,
-// 2026-08-26).
 describe("Today's heading", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -754,8 +732,6 @@ describe("Today's heading", () => {
     expectNothingForbiddenSpoken(container, /morning, sipho/);
   });
 
-  // CR-10: a page left open overnight is read again when the driver comes
-  // back to it, not when it was first opened.
   it("reads the day and the greeting again when the driver comes back to the page", async () => {
     stub(ok([]), ok({ trip: null }));
     vi.useFakeTimers({ toFake: ["Date"] });

@@ -1,6 +1,3 @@
-/* Tread's figure tile (ADR-0020). Every colour is a token from
-   src/theme/tokens.ts. */
-
 .tr-metric {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -49,8 +46,6 @@
   letter-spacing: var(--tracking-hero);
 }
 
-/* 640px is breakpoint.phone (src/theme/tokens.ts): a hero rand figure at
-   56px is wider than a phone's tile, so it takes the display size there. */
 @media (max-width: 640px) {
   .tr-metric--hero .tr-metric__value {
     font-size: var(--type-display-size);

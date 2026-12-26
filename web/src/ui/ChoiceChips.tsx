@@ -6,10 +6,8 @@ import { CheckIcon } from "./icons/Check";
 import "./ChoiceChips.css";
 
 export interface ChoiceChipsProps extends Omit<HTMLAttributes<HTMLDivElement>, "onChange"> {
-  // The group's accessible name.
   label: string;
   options: readonly { value: string; label: string }[];
-  // Null until the driver chooses.
   value: string | null;
   onChange: (value: string) => void;
   size?: "md" | "glove";
@@ -21,9 +19,6 @@ function step(key: string): number {
   return 0;
 }
 
-// One choice from more options than a segmented control fits on a line.
-// A radio group, so it is one tab stop and the arrows move the choice
-// (WAI-ARIA radio group); before a choice the first chip holds the stop.
 export function ChoiceChips({
   label,
   options,
@@ -37,7 +32,6 @@ export function ChoiceChips({
   const selected = options.findIndex((o) => o.value === value);
   const stop = selected === -1 ? 0 : selected;
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    // A modified arrow is the browser's, as SegmentedControl's comment says.
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const d = step(event.key);
     if (d === 0) return;

@@ -1,7 +1,3 @@
--- What 000060's data step leaves of 000060_before.sql's tenant, read as
--- postgres at head (TYRE-326, scripts/provision-tenant.test.sh step 16). The
--- tenant is bound because user_could_capture reads it, and a check against an
--- unbound tenant would read empty and pass (lesson 2026-09-19).
 DO $$
 DECLARE
   mr    constant uuid := md5('mr')::uuid;
@@ -12,13 +8,6 @@ DECLARE
 BEGIN
   PERFORM set_config('app.tenant_id', mr::text, true);
 
-  -- Open rows on the tenant's today become trips, newest from_date first,
-  -- each skipped when its motive or driver already holds one; trailer rows,
-  -- a future row and an ended one do not (spec, vehicle_driver becomes
-  -- history). Nor do rows on a retired motive or for a deactivated driver,
-  -- which app.start_trip would refuse, so neither can win a conflict: MR
-  -- Driver Two's newer rows on MR-MD and MR-MI leave them on MR-M1, and MR
-  -- Driver Gone's row leaves MR-M3 with nobody.
   SELECT string_agg(concat_ws('/', u.display_name, v.fleet_number, vd.label,
                               CASE WHEN t.started_at = (src.from_date::timestamp AT TIME ZONE 'Africa/Johannesburg')
                                    THEN 'local midnight' ELSE t.started_at::text END,
@@ -47,8 +36,6 @@ BEGIN
   IF got IS DISTINCT FROM want THEN
     RAISE EXCEPTION 'FAIL 1: the migrated trips read [%], not [%]', got, want;
   END IF;
-  -- The two trips start at their own row's day: vdB's ten days back, vdC's
-  -- twenty.
   IF NOT EXISTS (SELECT 1 FROM app.trip WHERE migrated_from_assignment_id = md5('mr-vdB')::uuid
                     AND started_at = ((today - 10)::timestamp AT TIME ZONE 'Africa/Johannesburg'))
      OR NOT EXISTS (SELECT 1 FROM app.trip WHERE migrated_from_assignment_id = md5('mr-vdC')::uuid
@@ -59,16 +46,6 @@ BEGIN
   SELECT count(*) INTO n FROM app.vehicle_driver WHERE tenant_id = mr;
   IF n <> 14 THEN RAISE EXCEPTION 'FAIL 3: % of the 14 assignment rows remain as history', n; END IF;
 
-  -- Each outstanding task's assignee is a nomination at its creation by
-  -- whoever asked for it, and no other task has one. k11's assignee is
-  -- deactivated, which app.nominate_for_task would refuse, so it has none.
-  -- k12's trailer rode in MR-M4's rig and was free at the migration, so it
-  -- gains a row where that tow ended, and k15's, towed twice, one where each
-  -- tow ended; the others' units were never covered or are covered now, and
-  -- gain none. k13 and k14 were created a
-  -- day ahead, so each copy is dated at the migration, never ahead of it;
-  -- k14's trailer is covered now and k13's never was. Part D's UPDATE of the
-  -- escalated k05 stamped its updated_at with the migration's now().
   mig := (SELECT updated_at FROM app.inspection_task WHERE id = md5('mr-k5')::uuid);
   tow_end := (SELECT effective_to FROM app.combination WHERE id = md5('mr-rig4')::uuid);
   r5_end := (SELECT effective_to FROM app.combination WHERE id = md5('mr-rig5')::uuid);
@@ -111,21 +88,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL 5: a task is still ESCALATED';
   END IF;
 
-  -- A closed task closed at its last write; an open one has no close.
   SELECT count(*) INTO n FROM app.inspection_task
    WHERE tenant_id = mr
      AND closed_at IS DISTINCT FROM (CASE WHEN id IN (md5('mr-k7')::uuid, md5('mr-k8')::uuid)
                                           THEN timestamptz '2026-09-02T08:00:00Z' END);
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL 6: % tasks carry the wrong closed_at', n; END IF;
 
-  -- Who holds each outstanding task now. k2 changed hands, because its
-  -- assignee lost the conflict on m2 (spec); k10 changed hands, because it
-  -- reached t1, a trailer that now sits in another driver's rig (spec); k6
-  -- and k9 gained a driver, on a trailer and on a motive, because the trip
-  -- now covers their units (FR-INS-053's chain reaches them); k11 lost its
-  -- deactivated assignee. k12 and k15 stay with their assignees, though
-  -- trips towed their trailers and let them go after the tasks were made.
-  -- Every other answer is the old assignee or nobody.
   SELECT string_agg(k.label || ':' || COALESCE(u.display_name, 'nobody'), ',' ORDER BY k.label) INTO got
     FROM (VALUES (md5('mr-k1')::uuid, 'k01'), (md5('mr-k2')::uuid, 'k02'), (md5('mr-k3')::uuid, 'k03'),
                  (md5('mr-k4')::uuid, 'k04'), (md5('mr-k5')::uuid, 'k05'), (md5('mr-k6')::uuid, 'k06'),
@@ -138,10 +106,6 @@ BEGIN
   IF got IS DISTINCT FROM want THEN
     RAISE EXCEPTION 'FAIL 7: the responsible drivers read [%], not [%]', got, want;
   END IF;
-  -- k12 over its life: its assignee from its creation 48 days back until
-  -- MR-T3 joined MR-M4's rig, the trip through the rig from 45 to 40 days
-  -- back, and its assignee again from the instant the tow ended. The two
-  -- '[)' spans meet there, so the last microsecond of the tow is the trip's.
   SELECT string_agg(COALESCE((SELECT u.display_name || '/' || r.via
                                 FROM app.task_responsibility_at(md5('mr-k12')::uuid, x.at) r
                                 JOIN app.app_user u ON u.id = r.user_id), 'nobody'),
@@ -155,15 +119,10 @@ BEGIN
     RAISE EXCEPTION 'FAIL 7: k12 at 46 and 42 days back, either side of the tow''s end, 20 days back and now is held by [%], not [%]',
       got, want;
   END IF;
-  -- A capture the assignee queued between the tow and the migration passes.
   IF NOT app.user_could_capture(md5('mr-d5')::uuid, md5('mr-t3')::uuid,
                                 now() - interval '20 days', now() - interval '20 days') THEN
     RAISE EXCEPTION 'FAIL 7: k12''s assignee cannot capture MR-T3 between the tow and the migration';
   END IF;
-  -- k15 over its life: its assignee until MR-T4 joined MR-M5's rig, Six's
-  -- trip through it, its assignee in the gap, Seven's trip through MR-M6's
-  -- rig, and its assignee again from that tow's end. Its assignee's
-  -- captures in the gap and after both tows pass.
   SELECT string_agg(COALESCE((SELECT u.display_name || '/' || r.via
                                 FROM app.task_responsibility_at(md5('mr-k15')::uuid, x.at) r
                                 JOIN app.app_user u ON u.id = r.user_id), 'nobody'),
@@ -185,8 +144,6 @@ BEGIN
     RAISE EXCEPTION 'FAIL 7: k15''s assignee cannot capture MR-T4 between the tows or after them';
   END IF;
 
-  -- The conflict's loser cannot capture the unit: a queued capture of theirs
-  -- is refused (spec). The winner can, which is the control.
   IF app.user_could_capture(md5('mr-d4')::uuid, md5('mr-m2')::uuid, now() - interval '1 hour', now()) THEN
     RAISE EXCEPTION 'FAIL 8: the conflict''s loser can still capture MR-M2';
   END IF;

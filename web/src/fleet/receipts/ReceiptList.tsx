@@ -10,7 +10,6 @@ import {
   type MoveResult,
   type OpenReceipt,
 } from "../../api/receipts";
-import { useCan } from "../../auth/actorContext";
 import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -28,18 +27,15 @@ import { InvoiceForm } from "./InvoiceForm";
 import { moveMessage, RECEIPT_WORDING } from "./receiptWords";
 import "../fleet.css";
 
-// One open receipt and the moves its state allows (000059): an invoice from
-// either, the list price on an unpriced one, and keeping the estimate on an
-// estimated one, which is final and so asks first.
 function ReceiptRow({
   receipt,
   tenantKey,
-  canSeeMoney,
+  moneyVisible,
   onMoved,
 }: {
   receipt: OpenReceipt;
   tenantKey: string;
-  canSeeMoney: boolean;
+  moneyVisible: boolean;
   onMoved: (message: string) => void;
 }) {
   const asDate = useTenantDate();
@@ -63,8 +59,6 @@ function ReceiptRow({
     },
   });
 
-  // Escape, Close and the backdrop leave it open while the write is pending;
-  // Cancel is disabled then.
   const closeKeeping = () => {
     if (!keep.isPending) setKeeping(false);
   };
@@ -86,7 +80,7 @@ function ReceiptRow({
       <td>{receipt.patternName}</td>
       <td>{quantity}</td>
       <td data-align="right" data-mono="true">
-        {moneyText(receipt.unitPrice ?? null, canSeeMoney, currency)}
+        {moneyText(receipt.unitPrice, moneyVisible, currency)}
       </td>
       <td>{receiptStateLabel(receipt.priceState)}</td>
       <td>
@@ -138,19 +132,13 @@ function ReceiptRow({
   );
 }
 
-// FR-CFG-041: the receipts still waiting for their price, priced a whole
-// set at a time. Gated as Receive tyres is (ManageAssets, routes.tsx).
 export function ReceiptList() {
   const tenantKey = getDevTenantId() ?? "default";
-  const canSeeMoney = useCan("ViewValuation");
-  // Held here, not in the row: a moved receipt leaves the list on the
-  // refetch, and a confirmation inside it would leave with it (NFR-USE-010).
   const [moved, setMoved] = useState<string | null>(null);
   const receipts = useQuery({ queryKey: openReceiptsKey(tenantKey), queryFn: fetchOpenReceipts });
 
   return (
     <section aria-labelledby="receipts-heading" className="fleet-page tr-stack">
-      {/* Heading id: see PageHeader's title prop. */}
       <PageHeader
         title={<span id="receipts-heading">Receipts</span>}
         back={{ label: "Back to register", to: "/fleet/tyres" }}
@@ -170,11 +158,11 @@ export function ReceiptList() {
         </Banner>
       )}
 
-      {receipts.isSuccess && receipts.data.length === 0 && (
+      {receipts.isSuccess && receipts.data.receipts.length === 0 && (
         <p className="fleet-note">No receipts are waiting for their price.</p>
       )}
 
-      {receipts.isSuccess && receipts.data.length > 0 && (
+      {receipts.isSuccess && receipts.data.receipts.length > 0 && (
         <Card padding="none">
           <TableScroll label="Receipts table">
             <table className="fleet-table">
@@ -195,12 +183,12 @@ export function ReceiptList() {
                 </tr>
               </thead>
               <tbody>
-                {receipts.data.map((r) => (
+                {receipts.data.receipts.map((r) => (
                   <ReceiptRow
                     key={r.id}
                     receipt={r}
                     tenantKey={tenantKey}
-                    canSeeMoney={canSeeMoney}
+                    moneyVisible={receipts.data.moneyVisible}
                     onMoved={setMoved}
                   />
                 ))}

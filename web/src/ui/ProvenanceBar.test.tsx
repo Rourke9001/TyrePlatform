@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import { ProvenanceBar } from "./ProvenanceBar";
 
 describe("ProvenanceBar", () => {
-  // NFR-PRO-002: the bar's name carries every label and count in words, so
-  // the legend is hidden and each is heard once.
   it("names the bar with every segment and hides the legend", () => {
     render(
       <ProvenanceBar
@@ -23,7 +21,6 @@ describe("ProvenanceBar", () => {
       name: "How the value at risk was valued: actual 0, audit 9, estimated 1,200, not valued 2",
     });
     expect(bar.closest("figure")).toHaveAttribute("data-testid", "split");
-    // A zero segment draws nothing but keeps its legend entry.
     const drawn = Array.from(bar.children, (s) => s.getAttribute("data-segment"));
     expect(drawn).toEqual(["audit", "estimated", "unvalued"]);
     expect(bar.querySelector("[data-segment='estimated']")).toHaveStyle({ flexGrow: "1200" });

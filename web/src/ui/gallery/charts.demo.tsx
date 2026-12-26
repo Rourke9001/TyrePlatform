@@ -2,8 +2,6 @@ import { bandRangeLabel } from "../../domain/vocabulary";
 import { BandChart, type Band } from "../BandChart";
 import { ProvenanceBar } from "../ProvenanceBar";
 
-// Invented counts, none taken from a fixture or a fleet. The labels are
-// written from sample bounds the way the dashboard writes them (U40).
 function sample(bounds: number[], counts: number[]): Band[] {
   const total = counts.reduce((sum, n) => sum + n, 0);
   return bounds.map((lower, i) => ({
@@ -15,7 +13,6 @@ function sample(bounds: number[], counts: number[]): Band[] {
 
 const five = sample([0, 5, 8, 11, 14], [8, 6, 5, 3, 2]);
 
-// Seven, so the blend above five (U56) can be seen beside the five.
 const seven = sample([0, 3, 5, 7, 9, 11, 14], [9, 8, 7, 6, 5, 4, 3]);
 
 export function ChartSamples() {

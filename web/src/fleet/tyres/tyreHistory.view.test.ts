@@ -14,7 +14,6 @@ const f: HistoryFormat = {
 
 type EntryOverrides = Partial<TyreHistoryEntry> & { kind: string };
 
-// One entry's item, read from a record holding it alone.
 function itemFor(o: EntryOverrides, record: Partial<TyreHistoryRecord> = {}) {
   const items = historyItems(
     tyreHistoryRecord({ ...record, entries: [tyreHistoryEntry({ entryId: "e1", ...o })] }),
@@ -183,7 +182,6 @@ describe("historyItems", () => {
     expect(item.backdate).toBe("Why it was recorded late: late");
   });
 
-  // U286 answer 5: a transfer reads from its origin to its destination.
   it("6a. a transfer names both depots and its back-date reason", () => {
     const item = itemFor({
       kind: "TRANSFERRED",

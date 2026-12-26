@@ -72,7 +72,6 @@ describe("one tyre's history", () => {
       "/fleet/tyres",
     );
     expect(fetch).toHaveBeenCalledTimes(1);
-    // TYRE-457: the title never names a tyre the page says is not there.
     await waitFor(() => expect(document.title).toBe(`Tyre, ${TEST_TENANT}`));
   });
 

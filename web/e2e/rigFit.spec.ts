@@ -3,9 +3,6 @@ import { expect, test } from "@playwright/test";
 import { startInspection } from "./captureSteps";
 import { actAsDriver, assignedVehicle, standingTask } from "./driver";
 
-// A whole rig's tiles stay glove-sized with no sideways scroll on the
-// smallest supported phone (NFR-USE-004, TYRE-220). Read-only on BAC, as
-// sheetFit.spec.ts is: it starts an inspection and submits nothing.
 test.skip(({ isMobile }) => !isMobile, "the rig is judged at phone width");
 
 test.beforeEach(async ({ page }) => {
@@ -14,7 +11,6 @@ test.beforeEach(async ({ page }) => {
 
 const PHONE = { width: 360, height: 780 };
 
-// The capture tiles sit at 56 to 64px for gloves, above NFR-USE-004's 44px.
 const GLOVE_PX = 56;
 
 test("every tile of the whole HORSE rig is glove-sized on a 360px phone", async ({
@@ -27,7 +23,6 @@ test("every tile of the whole HORSE rig is glove-sized on a 360px phone", async 
   await startInspection(page, { vehicleId: horse.id, taskId: task.id, rig: "whole" });
   const tiles = page.locator("[data-position-id]");
   await expect(tiles.first()).toBeVisible();
-  // Atkinson's metrics, not a fallback face's, decide whether a tile spills.
   await page.evaluate(() => document.fonts.ready);
 
   expect(await page.evaluate(() => window.innerWidth)).toBe(PHONE.width);

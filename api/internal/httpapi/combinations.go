@@ -1,13 +1,3 @@
-// The rig surface (TYRE-72): a controller sets a dated combination and ends
-// one. A combination is one motive unit and its towed units in walk order.
-// What may be coupled to what, which day a rig may start on, and that a unit
-// is in at most one open rig are app.create_combination's and
-// app.end_combination's alone (000037); this file validates shape, gates the
-// capability, applies depot scope and projects the row (ADR-0013 decision 5).
-// It decides nothing about rigs. Depot scope (FR-AUT-008) is the motive's for
-// a write, as the 7 Sep ruling homes a rig where its horse is, and any
-// member's for a read, so a depot manager's own trailer keeps its
-// out-of-depot horse on every screen (U149).
 package httpapi
 
 import (
@@ -26,10 +16,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// combinationMemberJSON is one unit in the rig. UnitKind is nullable because
-// app.vehicle.unit_kind still is for the rows 000011's backfill could not
-// derive; a rig created through this surface never contains one, since
-// app.create_combination refuses a unit without a kind.
 type combinationMemberJSON struct {
 	VehicleID   string  `json:"vehicleId"`
 	FleetNumber string  `json:"fleetNumber"`
@@ -55,30 +41,14 @@ type towedRequest struct {
 type createCombinationRequest struct {
 	MotiveVehicleID string         `json:"motiveVehicleId"`
 	Towed           []towedRequest `json:"towed"`
-	// Omitted means the tenant's today, resolved by app.tenant_day_instant
-	// (000037); a Go clock's today is the runner's day, not the fleet's
-	// (rule 6, lessons 2026-09-03).
-	EffectiveOn *string `json:"effectiveOn"`
+	EffectiveOn     *string        `json:"effectiveOn"`
 }
 
 type endCombinationRequest struct {
 	EndedOn *string `json:"endedOn"`
 }
 
-// loadCombinations answers the rigs the actor may read, in D3's order: open
-// first, then most recently started. For a depot-scoped actor that is a rig
-// with any member in their depots, and the members query is not narrowed, so
-// a listed rig comes back whole (U149). The motive is member 1 (U7), so one
-// EXISTS over the members covers "motive or any member". Both filters are bound
-// parameters rather than SQL assembled per call. A nil id is every rig and
-// openOnly narrows to the open ones, so there is one statement to read and no
-// string ever reaches the planner from a request.
-//
-// Two round trips, never one per rig: the members of every rig just read come
-// back in a second query and are folded in by combination id.
 func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUID, openOnly bool) ([]combinationJSON, error) {
-	// Same reasoning as listAxleConfigurations (admin.go): initialised, not
-	// nil, so writeJSON never answers `null` for an empty list.
 	rigs := []combinationJSON{}
 	ids := []uuid.UUID{}
 	at := map[uuid.UUID]int{}
@@ -157,9 +127,6 @@ func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUI
 	return rigs, nil
 }
 
-// combinationByID is the projection both writes answer with, shared with the
-// list so one shape has one implementation. pgx.ErrNoRows for a rig the
-// session cannot see, which is what a caller that just wrote one never meets.
 func combinationByID(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID) (combinationJSON, error) {
 	rigs, err := loadCombinations(ctx, tx, a, &id, false)
 	if err != nil {
@@ -171,9 +138,6 @@ func combinationByID(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID)
 	return rigs[0], nil
 }
 
-// listCombinations is the register the Rigs screen reads (D3). ?open=true is
-// the only narrowing: an ended rig is history a controller still needs, so the
-// default is everything.
 func listCombinations(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -197,12 +161,6 @@ func listCombinations(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// payload builds app.create_combination's jsonb argument, translating the
-// wire's camelCase to the snake_case keys 000037 reads. An absent towed key is
-// refused here rather than sent as an empty array: "a rig has at least one
-// towed unit" is the function's rule (U10) and it is not restated, but "the
-// request said nothing about what is being towed" is a shape problem this side
-// owns, and a form needs the field named.
 func (b createCombinationRequest) payload() ([]map[string]any, error) {
 	if b.Towed == nil {
 		return nil, invalid("towed", "is required")
@@ -225,10 +183,6 @@ func (b createCombinationRequest) payload() ([]map[string]any, error) {
 	return towed, nil
 }
 
-// createCombination is FR-VEH-030's write. The rig it answers with is read
-// back through combinationByID rather than assembled from the request, so the
-// caller sees the row as stored, including the start instant the tenant's own
-// zone resolved and the member sequence the function assigned.
 func createCombination(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -250,8 +204,6 @@ func createCombination(s *store.Store) http.HandlerFunc {
 		}
 		raw, err := json.Marshal(towed)
 		if err != nil {
-			// Unreachable in practice, since every value above is a string or
-			// nil, but a handler never panics (api/CLAUDE.md).
 			slog.ErrorContext(ctx, "marshalling rig payload", "err", err)
 			writeError(ctx, w, http.StatusInternalServerError, codeInternal, msgInternal)
 			return
@@ -262,20 +214,12 @@ func createCombination(s *store.Store) http.HandlerFunc {
 			if err := require(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			// Depot scope by the motive (FR-AUT-008). app.create_combination
-			// locks every member FOR UPDATE in id order (000044), so no unit
-			// lock is taken ahead of it; the scope is checked before the write
-			// and again after it, under the locks the write took.
 			const notFound = "no such unit in this fleet"
 			if a.Scope() != auth.ScopeTenant {
 				if err := checkUnitInScope(ctx, tx, a, motive, notFound); err != nil {
 					return err
 				}
 			}
-			// tenant_id is never bound here: app.create_combination reads it
-			// from app.current_tenant_id() inside this session's transaction
-			// (rule 1, ADR-0013 decision 2). TY012 and TY017 arrive through
-			// refusalForPgError with their messages intact.
 			var rigID uuid.UUID
 			if err := tx.QueryRow(ctx,
 				`SELECT app.create_combination($1, $2::jsonb, $3::date)`,
@@ -301,11 +245,6 @@ func createCombination(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// endCombination closes a rig (D4). It answers 200 with the rig rather than
-// 204 because the end instant is the tenant's own zone's, resolved in SQL, and
-// the screen has nowhere else to read it. A rig already ended, an end before
-// the start and a rig this tenant cannot see are all app.end_combination's
-// refusals.
 func endCombination(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -348,11 +287,6 @@ func endCombination(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// scopeRigEnd is depot scope for ending a rig, by its motive (FR-AUT-008). A
-// rig with no member in the actor's depots does not exist for them, 404
-// (ADR-0011); one the register has just shown them, through a member of
-// theirs, but headed elsewhere is 403, since 404 would contradict the screen.
-// An in-scope motive is held FOR SHARE (lockUnitInScope).
 func scopeRigEnd(ctx context.Context, tx pgx.Tx, a auth.Actor, rigID uuid.UUID) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil

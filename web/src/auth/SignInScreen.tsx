@@ -5,8 +5,8 @@ import { signInDidNotFinish } from "./callback";
 import { SignInButton } from "./SignInButton";
 import "./auth.css";
 
-// Set only before the U104 undo signs someone out. Read in the initialiser and
-// cleared in an effect, because StrictMode runs an initialiser twice.
+// React StrictMode runs a state initialiser twice, so the marker is read here
+// and removed in an effect.
 function readMarker(): boolean {
   try {
     return window.sessionStorage.getItem(OTHER_DRIVER_KEY) === "1";
@@ -15,15 +15,13 @@ function readMarker(): boolean {
   }
 }
 
-// No waiting count here. The outbox band above the gate carries the one count,
-// beside the Remove action for each refused inspection (U107).
 export function SignInScreen() {
   const [otherDriver] = useState(readMarker);
   useEffect(() => {
     try {
       window.sessionStorage.removeItem(OTHER_DRIVER_KEY);
     } catch {
-      // Best effort.
+      // The other-driver line may show once more.
     }
   }, []);
 

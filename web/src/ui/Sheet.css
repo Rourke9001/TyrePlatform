@@ -1,6 +1,3 @@
-/* Tread's sheet (ADR-0020). Every colour is a token from
-   src/theme/tokens.ts, motion from the --motion-* tokens. */
-
 .tr-overlay {
   position: fixed;
   inset: 0;
@@ -53,8 +50,6 @@
   animation: tr-sheet-rise var(--motion-medium) var(--motion-ease);
 }
 
-/* The panel takes focus only by script, when it opens; the ring belongs
-   to the controls inside it. */
 .tr-sheet:focus {
   outline: none;
 }
@@ -67,8 +62,6 @@
   animation-name: tr-sheet-slide;
 }
 
-/* In the caller's layer, opened once per position on capture, so it does
-   not rise each time. */
 .tr-sheet--docked {
   max-height: none;
   animation: none;
@@ -126,8 +119,6 @@
   color: var(--ink-secondary);
 }
 
-/* NFR-USE-004: the bottom sheet is the phone's, so its close is a glove
-   target; the desk's side sheet keeps the 44px floor. */
 .tr-sheet__close {
   flex: none;
   display: inline-grid;
@@ -159,7 +150,6 @@
   flex: 1;
   overflow-y: auto;
   display: grid;
-  /* minmax(0, 1fr) for the reason .tr-stack gives (base.css). */
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-4);
@@ -182,7 +172,6 @@
   justify-content: flex-end;
 }
 
-/* The capture keypad fills the foot edge to edge. */
 .tr-sheet__foot > .tr-keypad {
   flex: 1;
 }

@@ -58,7 +58,6 @@ describe("the void dialog", () => {
     vi.unstubAllGlobals();
   });
 
-  // IR-UI-009: a destructive action names what it affects.
   it("names the inspection and every unit it read, and says what a void does and does not do", () => {
     renderDialog();
     const dialog = screen.getByRole("dialog");
@@ -83,8 +82,6 @@ describe("the void dialog", () => {
     await user.click(screen.getByRole("button", { name: "Void inspection" }));
 
     expect(screen.getByText("Give a reason for the void.")).toBeInTheDocument();
-    // The error is read with the field it names (web-design-guidelines,
-    // Forms: focus the first error on submit).
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveFocus();
     expect(voids()).toBe(0);
   });
@@ -96,7 +93,6 @@ describe("the void dialog", () => {
     expect(reason).toHaveAttribute("autocomplete", "off");
   });
 
-  // U248, Lead's call 22: the server's 200 bytes stay the authority.
   it("stops the reason at 200 characters", () => {
     renderDialog();
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveAttribute("maxLength", "200");
@@ -151,8 +147,6 @@ describe("the void dialog", () => {
     expect(onVoided).not.toHaveBeenCalled();
   });
 
-  // TY019 says the inspection may already stand voided, so every read a void
-  // changes is stale; any other refusal leaves the reads alone.
   it("marks every read a void changes stale on a TY019 refusal, and none on another", async () => {
     let answer = respond(422, { code: "TY019", message: "this inspection is already voided" });
     vi.mocked(fetch).mockImplementation(() => Promise.resolve(answer));
@@ -188,7 +182,6 @@ describe("the void dialog", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  // Under 200 characters, over 200 bytes.
   it("sends a reason the form allows and shows the server's refusal of its length", async () => {
     vi.mocked(fetch).mockImplementation(() =>
       Promise.resolve(respond(422, { code: "invalid_submission", message: "reason is too long" })),

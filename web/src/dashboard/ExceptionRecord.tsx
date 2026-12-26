@@ -29,9 +29,6 @@ import {
 import { ExceptionSeverity } from "./ExceptionSeverity";
 import "./analytics.css";
 
-// The server's own refusals, each shown as it reads: TY030 (a move the
-// state does not allow, or a closed record), TY031 (an assignee who cannot
-// take it), TY012 and not_found (gone, or outside the actor's depots).
 const WORDING: RefusalWording = {
   speakable: ["TY030", "TY031", "TY012", "not_found"],
   forbidden: "Only a controller, depot manager or org admin can act on an exception.",
@@ -40,11 +37,8 @@ const WORDING: RefusalWording = {
 
 const BACK = { label: "Exceptions", to: "/exceptions" };
 
-// One exception record (TYRE-243 D9): what it is and where, its moves for a
-// holder of ManageExceptions, how it closed, and its timeline.
 export default function ExceptionRecord({ exceptionId }: { exceptionId: string }) {
   const read = useExceptionRecord(exceptionId);
-  // A 404 answers the same next time, so it stands over a copy in hand.
   const gone = read.error instanceof ApiError && read.error.status === 404;
   useRecordTitle(!gone && read.data !== undefined ? recordHeading(read.data) : null);
 
@@ -86,7 +80,6 @@ export default function ExceptionRecord({ exceptionId }: { exceptionId: string }
 type Opened = "action" | "close" | "assign" | null;
 type Moved = "acknowledge" | "action" | "close" | "assign";
 
-// NFR-USE-010: what the status line says once the server accepts a move.
 const SAID: Record<Moved, string> = {
   acknowledge: "Acknowledged.",
   action: "Marked actioned.",
@@ -97,13 +90,10 @@ const SAID: Record<Moved, string> = {
 function RecordBodyView({ record }: { record: RecordBody }) {
   const formatInstant = useTenantInstant();
   const [opened, setOpened] = useState<Opened>(null);
-  // Each opening is a fresh dialog, so a note or a refusal from the last
-  // one is not carried into the next.
   const [openings, setOpenings] = useState(0);
   const [said, setSaid] = useState("");
   const last = useRef<Moved>("acknowledge");
   const moved = useRef(false);
-  // The record as it stood when the move was sent.
   const sentFrom = useRef<{ state: string; assigneeId: string | null } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const move = useExceptionMove(record.exception.id, () => {
@@ -117,9 +107,6 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     sentFrom.current = { state: e.state, assigneeId: e.assigneeId };
     setSaid("");
   };
-  // WCAG 2.4.3: a move removes the button it was made from, or the one a
-  // dialog hands focus back to, when the record reloads after the move
-  // lands. Focus left on nothing then goes to the heading.
   useEffect(() => {
     if (!moved.current || opened !== null) return;
     const from = sentFrom.current;
@@ -133,15 +120,11 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     setOpened(which);
   };
   const closure = closureText(record, formatInstant);
-  // TYRE-152 (spec D8, Lead's call 3): each photograph named by its position
-  // and dated by its inspection, the raising one or a later one that saw it.
   const photos = (record.photos ?? []).map((p) => ({
     id: p.id,
     caption: `Position ${p.positionCode}`,
     meta: formatInstant(p.inspectionAt),
   }));
-  // TYRE-448 (spec D2): an asked-for photograph not yet arrived, judged on
-  // the inspection the record was last seen on.
   const owed = record.photoOwed ?? [];
 
   return (

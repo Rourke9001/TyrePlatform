@@ -30,8 +30,6 @@ export const NOTHING_TYPED: TakeOffTyped = {
   why: "",
 };
 
-// What the rules read. The page passes these each time it draws, never out of
-// state, so a rule reads the truck as it stands.
 export interface TakeOffFacts {
   truck: Unit;
   position: string;
@@ -40,8 +38,6 @@ export interface TakeOffFacts {
   units: UnitLabels;
 }
 
-// app.remove_tyre's own sentences (000067). TY012 and TY014 each carry several
-// reasons, so the code alone cannot say which one this is.
 const ALREADY_OFF = "this fitment is already closed";
 const LATE_WITHOUT_WHY = "a movement recorded for an earlier day records why";
 
@@ -63,7 +59,6 @@ export const takeOff = ({
     }
     const odometer = readOdometer(truck.hasOdometer ? typed.odometer : "");
     if (!odometer.ok) return { fault: odometerRefusal(units), at: "odometer" };
-    // CR-012: the distance this tyre ran is the difference between the two.
     const fitted = tyre.fittedOdometer;
     if (
       odometer.value !== undefined &&

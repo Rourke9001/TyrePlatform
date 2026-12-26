@@ -50,8 +50,6 @@ export function DashboardPanels({ body, depot, depotFiltered }: DashboardPanelsP
 
   return (
     <>
-      {/* FR-DSH-007: across the full width, since seven columns of per-band
-          figures do not fit half a row. */}
       <Card title="Inflation compliance" description={inflation.judged} className="overview-wide">
         {inflation.unavailable !== undefined ? (
           <p className="clock-note">{inflation.unavailable}</p>
@@ -69,14 +67,10 @@ export function DashboardPanels({ body, depot, depotFiltered }: DashboardPanelsP
         )}
       </Card>
 
-      {/* FR-DSH-008: the one chart, labelled from the bands' bounds (U40). */}
       <Card title="Tread depth" description={tread.judged}>
         <BandChart title="Tread depth across running positions" bands={tread.bands} />
       </Card>
-      {/* FR-DSH-009 and 016, read with the chart, so they stack beside it. */}
       <div className="tile-stack">
-        {/* The forecast list is a report (TYRE-6), so this tile has no
-            link. */}
         <Metric
           label="Replacement window opens"
           value={forecast.value}
@@ -96,8 +90,6 @@ export function DashboardPanels({ body, depot, depotFiltered }: DashboardPanelsP
         </Metric>
       </div>
 
-      {/* FR-DSH-019: the spares list, never on a tread-ranked panel, on its
-          own clock (U9) and its own query (U51). */}
       <Card
         title="Spares"
         description={spares.data ? judgedAtLabel(spares.data.judgedAt) : undefined}

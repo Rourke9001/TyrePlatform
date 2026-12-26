@@ -21,7 +21,6 @@ import { sentBody } from "../test/fixtures";
 import { bearerSession } from "../test/bearerSession";
 import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 
-// A 401 whose body never arrives, and whether send() let go of it.
 function unreadBody(status: number) {
   const state = { cancelled: false };
   vi.stubGlobal(
@@ -50,8 +49,6 @@ function stubFetch(status: number, body: unknown, ok = false) {
         ok,
         status,
         json: () => (body instanceof Error ? Promise.reject(body) : Promise.resolve(body)),
-        // send() reads a refusal as text: a SyntaxError stands for a body
-        // that arrived and does not parse, any other Error for one lost.
         text: () =>
           body instanceof SyntaxError
             ? Promise.resolve("<html>")
@@ -93,8 +90,6 @@ describe("the refusal envelope", () => {
     expect(err.code).toBe("conflict");
   });
 
-  // A proxy or gateway refusal carries no envelope. An error path that throws
-  // while reporting an error is the one failure the outbox cannot absorb.
   it("reads a body with no envelope as a null code", async () => {
     stubFetch(502, { nothing: "useful" });
 
@@ -104,8 +99,6 @@ describe("the refusal envelope", () => {
     expect(err.code).toBeNull();
   });
 
-  // A refusal's code decides whether the outbox retries it (outbox.ts
-  // classify), so a body lost in transit is offline, not the bare status.
   it("rejects as offline when a refusal's body is lost in transit", async () => {
     stubFetch(403, new TypeError("network error"));
 
@@ -115,8 +108,6 @@ describe("the refusal envelope", () => {
     expect(err).not.toBeInstanceOf(ApiError);
   });
 
-  // Nothing reads a 401's code (failureOf, classify), so its body is not
-  // waited for: "Sign in to send" shows on this attempt, not the next.
   it("reads a 401 whose body is lost as a 401", async () => {
     stubFetch(401, new TypeError("network error"));
 
@@ -126,7 +117,6 @@ describe("the refusal envelope", () => {
     expect(err.status).toBe(401);
   });
 
-  // An unread body still holds its connection, past the bound too.
   it("cancels a 401's body, which it never reads", async () => {
     const body = unreadBody(401);
 
@@ -181,7 +171,6 @@ describe("the refusal envelope", () => {
     expect((error as ApiError).message).toContain("502");
   });
 
-  // Pins apiPost's 204 handling. See client.ts's own comment for why.
   it("resolves with nothing on a 204, without trying to parse an empty body", async () => {
     vi.stubGlobal("fetch", vi.fn());
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
@@ -198,9 +187,6 @@ describe("apiPatch", () => {
     clearDevActorId();
   });
 
-  // The unit PATCH answers with the same body the unit read does (D6), so
-  // this pins method, body and the dev actor/tenant headers apiGet and
-  // apiPost already carry. That is the one thing genuinely new about apiPatch.
   it("sends PATCH with the JSON body and the dev headers", async () => {
     const devTenantId = "11111111-1111-1111-1111-111111111111";
     const devActorId = "b85aef08-6081-80db-9d4d-dad38ae40545";
@@ -225,9 +211,6 @@ describe("apiPatch", () => {
     expect(result).toEqual({ id: "v1" });
   });
 
-  // Mirrors apiPost's 204 handling (client.ts's own comment): the descriptive
-  // edit is not the only write behind apiPatch forever, and a future no-body
-  // 204 must not turn into a thrown SyntaxError either.
   it("resolves with nothing on a 204, without trying to parse an empty body", async () => {
     vi.stubGlobal("fetch", vi.fn());
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
@@ -256,14 +239,11 @@ describe("the bearer path", () => {
     window.localStorage.clear();
   });
 
-  // Signed in on an earlier load: the library holds the user, and this page
-  // obtained no token, so a 401 on it is not a fresh one.
   function signedIn() {
     plantSession({ accessToken: "at-1", subject: "oid-a" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   }
 
-  // The latch is module state (token.ts), so each case loads its own graph.
   async function freshClient() {
     vi.resetModules();
     return { ...(await import("./client")), token: await import("./token") };
@@ -284,7 +264,6 @@ describe("the bearer path", () => {
     expect(headers.get("X-User-ID")).toBeNull();
   });
 
-  // U104: the outbox sends under the credential it compared the stamp against.
   it("sends apiPostAs under the given token, not the stored one's", async () => {
     const { apiPostAs: post } = await freshClient();
     signedIn();
@@ -297,8 +276,6 @@ describe("the bearer path", () => {
     expect(headers.get("Authorization")).toBe("Bearer at-other");
   });
 
-  // TYRE-471 spec, A fresh token refused: a latch set after the caller took
-  // its credential must still stop the send.
   it("refuses apiPostAs without fetching once the store has latched", async () => {
     const { apiGet: get, apiPostAs: post, token } = await freshClient();
     signedIn();
@@ -332,8 +309,6 @@ describe("the bearer path", () => {
     expect(token.lastKnownSubject()).toBe("oid-a");
   });
 
-  // TYRE-471 spec, A fresh token refused: a misconfigured API must read "unavailable", never send
-  // the driver to a sign-in that cannot help.
   it("turns a 401 on a token obtained seconds ago into 503, and then stops calling the API", async () => {
     const { apiGet: get, token } = await freshClient();
     signedIn();
@@ -364,14 +339,11 @@ describe("the bearer path", () => {
   });
 });
 
-// TYRE-389: a request that stalls, in its headers or its body, reads as
-// offline once the bound passes, so the outbox holds the entry and retries it.
 describe("the request bound", () => {
   const PENDING = Symbol("pending");
 
   beforeEach(() => {
     vi.unstubAllGlobals();
-    // Only the timer the bound uses: nothing here touches IndexedDB.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   });
   afterEach(() => {
@@ -408,8 +380,6 @@ describe("the request bound", () => {
     expect(result).not.toBeInstanceOf(ApiError);
   });
 
-  // A refusal's code decides whether the outbox retries (outbox.ts classify),
-  // so a refusal whose body stalls is not read as the bare status.
   it("rejects as offline when a refusal's body never arrives", async () => {
     stallingBody(403);
 
@@ -503,8 +473,6 @@ describe("bytes up and a blob down", () => {
 
     const blob = await apiGetBlob("/api/photos/p");
 
-    // Response.blob() answers undici's Blob, which jsdom's Blob global does
-    // not recognise, so the shape is checked rather than the class.
     expect(blob.type).toBe("image/jpeg");
     expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });

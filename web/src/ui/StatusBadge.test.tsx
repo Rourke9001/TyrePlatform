@@ -5,8 +5,6 @@ import type { Condition } from "./condition";
 import { StatusBadge } from "./StatusBadge";
 
 describe("StatusBadge", () => {
-  // Rule 5: the badge names a condition it is given in the caller's words,
-  // so capture keeps its own.
   it("StatusBadge renders the given label", () => {
     const { container } = render(<StatusBadge status="near" label="Check" />);
     expect(screen.getByText("Check")).toHaveClass("tr-badge", "tr-badge--warn");

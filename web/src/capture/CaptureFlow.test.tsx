@@ -33,28 +33,17 @@ import { readStorageFaults, writeFailed } from "./storageFaults";
 
 const DRIVER = "oid-driver-1";
 
-// CaptureFlow uses useCaptureContext -> useQuery, so an unwrapped render
-// throws before any assertion runs. retry:false matters too: the default
-// three retries would make the "refuses to start" test wait them out.
 function renderFlow() {
   return renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
 }
 
-// One position, so the flow reaches review in a handful of clicks. Copy the
-// full shape from captureContext.test.ts; only the parts the flow reads are
-// spelled out here.
 const context: CaptureContext = captureContext();
 
-// The active-cell assertion below is vacuous on a one-position rig: "no other
-// cell is marked" needs another cell to exist.
 const twoPositions: CaptureContext = {
   ...context,
   positions: [context.positions[0], { ...context.positions[0], id: "p2", code: "2", sequence: 2 }],
 };
 
-// A rig: what a CONTROLLER coupled up, pre-ticked for the driver to confirm
-// (FR-INS-062). The trailer's two positions are what make the completeness
-// denominator below distinguishable from the motive unit's own count.
 const rigMotive: CaptureContext = {
   ...context,
   combination: {
@@ -74,20 +63,15 @@ const trailer: CaptureContext = {
   lastOdometerKm: null,
   lastOdometerAt: null,
   combination: null,
-  // The SAME position ids as the motive unit, deliberately. app.position rows
-  // belong to an axle configuration and not to a vehicle, so two like units on
-  // one rig share every id. The register cannot produce the distinct-id shape,
-  // and a fixture that used one would let a collision between units pass
-  // unseen while looking like better coverage.
+  // Positions belong to an axle configuration, not a vehicle, so like units on
+  // one rig share position ids. The trailer repeats the motive unit's p1 and p2
+  // for that reason.
   positions: [
     { ...context.positions[0], vehicleId: "v2", code: "1", sequence: 1 },
     { ...context.positions[0], id: "p2", vehicleId: "v2", code: "2", sequence: 2 },
   ],
 };
 
-// TYRE-155: one running position plus one spare, so the flow's own advance
-// lands the driver on the spare sheet the moment the running position is
-// done. The "no spare" tap is then the one action left before review.
 const withSpare: CaptureContext = {
   ...context,
   positions: [
@@ -106,9 +90,6 @@ const withSpare: CaptureContext = {
   ],
 };
 
-// One position, and it is the spare, so a draft on this unit can hold an
-// absent-spare mark with nothing captured at all, which is exactly the case
-// lostWords has to name rather than read as empty (TYRE-146).
 const spareOnly: CaptureContext = {
   ...context,
   positions: [
@@ -126,11 +107,6 @@ const spareOnly: CaptureContext = {
   ],
 };
 
-// GET the context of whichever unit was asked for, POST the inspection. Routed
-// on method and on the vehicle in the path, so neither the order the component
-// calls in nor which unit it asks for first decides whether the test passes.
-// GET /api/my/tasks is answered from myTasks: "pending" never settles and
-// "failed" rejects as a dead network does.
 function stubApi(
   submitStatus = 201,
   served: CaptureContext[] = [context],
@@ -170,23 +146,17 @@ function stubApi(
   return api;
 }
 
-// Every capture context GET the flow made, in order.
 function contextReads(api: ReturnType<typeof stubApi>): string[] {
   return api.mock.calls
     .filter(([url, init]) => init?.method !== "POST" && url.startsWith("/api/capture/vehicles/"))
     .map(([url]) => url);
 }
 
-// Real timers throughout: CaptureFlow writes to IndexedDB on every keystroke
-// (FR-OFF-005) and Dexie completes on a real setTimeout, so fake timers
-// deadlock every write (docs/lessons.md, "Fake timers deadlock IndexedDB").
-// Each step waits for the settle's own effect (aria-current), not a tick count.
 async function capturePosition(user: UserEvent) {
   await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
   await enterReadings(user);
 }
 
-// Into the sheet that is open.
 async function enterTreads(user: UserEvent) {
   const treads = [
     ["1", "3"],
@@ -209,9 +179,6 @@ async function enterReadings(user: UserEvent) {
   for (const d of ["8", "0", "0"]) {
     await user.click(screen.getByRole("button", { name: d }));
   }
-  // A position with nothing to flag finishes off the pressure field; a
-  // warned one waits for the FR-INS-040 response tap. Either way the open
-  // sheet must go: next outstanding, or back to the diagram.
   const answer = screen.queryByRole("button", { name: /seen it ›/i });
   if (answer) await user.click(answer);
   await waitFor(() =>
@@ -222,8 +189,6 @@ async function enterReadings(user: UserEvent) {
 beforeEach(async () => {
   await db.open();
   await clearDraft();
-  // A permanently refused entry is left in the queue on purpose (FR-OFF-013),
-  // so without this the 409 test's own leftover decides the next test's count.
   await db.table("outbox").clear();
   setDevActorId(DRIVER);
 });
@@ -231,8 +196,6 @@ beforeEach(async () => {
 afterEach(async () => {
   clearDevActorId();
   vi.unstubAllGlobals();
-  // The storage-failure tests spy on Dexie's own methods; a leaked spy would
-  // fail the next block somewhere with no connection to its cause.
   vi.restoreAllMocks();
   await clearDraft();
   await db.table("outbox").clear();
@@ -242,21 +205,15 @@ afterEach(async () => {
 const newUser = () => userEvent.setup();
 
 describe("CaptureFlow", () => {
-  // NFR-AVL-002: starting requires the server. A driver must not start
-  // against reference data that never arrived, or every threshold is
-  // missing and every warning silently never fires.
   it("refuses to start when the reference data has not loaded", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     renderFlow();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/connect|signal|load/i);
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
-    // The storage alert's own retry can render at the same time (see the
-    // stacked test below), so this one has to name its own action.
     expect(screen.getByRole("button", { name: /reload vehicle/i })).toBeInTheDocument();
   });
 
-  // WCAG 2.4.2, TYRE-457: the tab names the vehicle being inspected.
   it("names the vehicle being inspected in the document title", async () => {
     const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
     stubApi(201);
@@ -273,7 +230,6 @@ describe("CaptureFlow", () => {
     );
   });
 
-  // NFR-USE-010: success is stated, not implied.
   it("confirms a submitted inspection in words", async () => {
     const user = newUser();
     stubApi(201);
@@ -287,9 +243,6 @@ describe("CaptureFlow", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/sent|recorded/i);
   });
 
-  // TYRE-152: Send acknowledges the inspection through attemptSend, so the
-  // flow sends its photographs after it, and the Done screen never waits on
-  // them.
   it("sends the inspection, then its photographs, without waiting on them", async () => {
     const user = newUser();
     const api = stubApi(201);
@@ -340,8 +293,6 @@ describe("CaptureFlow", () => {
     await vi.waitFor(async () => expect(await photoTable().count()).toBe(0));
   });
 
-  // FR-OFF-013 and FR-OFF-014 together: a permanent refusal is presented with
-  // something to act on, and the readings are still on the device.
   it("presents a duplicate-window refusal without losing the inspection", async () => {
     const user = newUser();
     stubApi(409, [context], "TY003");
@@ -356,9 +307,6 @@ describe("CaptureFlow", () => {
     expect(await db.table("outbox").count()).toBe(1);
   });
 
-  // FR-INS-038's window is the one refusal a driver resolves by naming that
-  // vehicle to the office; naming the wrong one sends them to argue about an
-  // inspection that never happened (NFR-USE-005).
   it("does not blame the duplicate window for an unrelated conflict", async () => {
     const user = newUser();
     stubApi(409, [context], "conflict");
@@ -375,9 +323,6 @@ describe("CaptureFlow", () => {
     expect(await db.table("outbox").count()).toBe(1);
   });
 
-  // NFR-USE-011/FR-OFF-006: a remount is a reload and finds the work with
-  // its numbers, not just its progress. This one stays on the diagram since
-  // its one position is already complete.
   it("resumes an in-progress inspection after a remount", async () => {
     const user = newUser();
     stubApi();
@@ -392,9 +337,6 @@ describe("CaptureFlow", () => {
     expect(within(screen.getByLabelText(/Tread reading 1 of 3/)).getByText("13")).toBeVisible();
   });
 
-  // U148: a resumed draft reads its units through the window its submit is
-  // judged over, so a trip that ended while it sat on the phone does not
-  // strand it. Every read waits for the draft load, so none goes at now.
   it("reads a resumed draft's units through the draft's own startedAt", async () => {
     const startedAt = "2026-10-22T06:00:00.000Z";
     await startDraft({
@@ -418,9 +360,6 @@ describe("CaptureFlow", () => {
     for (const u of reads) expect(u).toContain(`?startedAt=${encodeURIComponent(startedAt)}`);
   });
 
-  // FR-OFF-001, rule 7: a remount reads through the draft's startedAt, a key
-  // the first mount never cached. Offline the query pauses, so without a seed
-  // from the at-now entry the capture sticks on "Loading…" until signal.
   it.each([
     ["a solo unit", [context], /^Position 1,/],
     ["a rig", [rigMotive, trailer], /, BAC711TR, /],
@@ -471,9 +410,6 @@ describe("CaptureFlow", () => {
     expect(contextReads(api)).toEqual(["/api/capture/vehicles/v1"]);
   });
 
-  // FR-OFF-001: the signal can go once the context has loaded, and
-  // capture.spec.ts cuts it at exactly this point. Start must not change
-  // the read's key, or the capture screen waits on a fetch that cannot land.
   it("makes no further read after Start, and captures with the network gone", async () => {
     const user = newUser();
     const api = stubApi();
@@ -488,8 +424,6 @@ describe("CaptureFlow", () => {
     expect(contextReads(api)).toEqual(["/api/capture/vehicles/v1"]);
   });
 
-  // TYRE-148, the other half: resume put the driver on the diagram (one tap
-  // to reopen) even when the draft says exactly which sheet they were in.
   it("resumes straight into the position that was half-entered", async () => {
     const user = newUser();
     stubApi(201, [twoPositions]);
@@ -507,7 +441,6 @@ describe("CaptureFlow", () => {
     expect(screen.getByLabelText(/Tread reading 2 of 3/)).toHaveAttribute("aria-current", "true");
   });
 
-  // Spec D5: a review row opens its tyre's sheet on the capture screen.
   it("opens a tyre from its review row", async () => {
     const user = newUser();
     stubObjectUrls();
@@ -528,9 +461,6 @@ describe("CaptureFlow", () => {
     expect(await screen.findByRole("region", { name: "Position 2" })).toBeInTheDocument();
   });
 
-  // CR-3: the review's two boxes are the draft's, so a way into a tyre or
-  // back to the vehicle and out again finds them as typed, and Send carries
-  // them.
   it("keeps the review's comment and defect report through a tyre opened from its row", async () => {
     const user = newUser();
     stubObjectUrls();
@@ -570,9 +500,6 @@ describe("CaptureFlow", () => {
     });
   }, 15000);
 
-  // The diagram's active mark is the driver's place-keeper. Marking every
-  // cell satisfies "the open one is marked" as well as marking one, so the
-  // assertion is on the whole set.
   it("marks the open position on the diagram and no other", async () => {
     const user = newUser();
     stubApi(201, [twoPositions]);
@@ -588,14 +515,9 @@ describe("CaptureFlow", () => {
     ).toEqual(["p1"]);
   });
 
-  // WCAG 2.4.11: the sheet's layer is opaque over the whole screen, so
-  // nothing it covers may take focus while a position is open. jsdom and
-  // user-event ignore inert, so this pins the attribute; e2e/sheetFit.spec.ts
-  // presses Shift+Tab in a browser.
   it("leaves nothing the open sheet covers able to take focus, and frees it on close", async () => {
     const user = newUser();
     stubApi();
-    // Stands in for the shell's bar, which CaptureFlow does not render.
     const shellBar = document.body.appendChild(document.createElement("button"));
     shellBar.textContent = "Back";
     try {
@@ -622,10 +544,6 @@ describe("CaptureFlow", () => {
     }
   });
 
-  // app.inspection.completeness_pct defaults to 100 (NFR-PRO-003), so a
-  // submit without it is recorded complete. The denominator is every
-  // position on every confirmed unit (FR-INS-065), a rig not the motive
-  // unit alone.
   it("counts every unit on the rig in the completeness it reports", async () => {
     const user = newUser();
     const api = stubApi(201, [rigMotive, trailer]);
@@ -633,10 +551,6 @@ describe("CaptureFlow", () => {
 
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
     await capturePosition(user);
-    // Two positions are still outstanding, so finishing the first opened the
-    // next one over the diagram (.cap-sheet-layer covers it). Review is
-    // reachable only from the diagram, which is where a driver who stops
-    // short of a full rig has to close the sheet to get to.
     await user.click(screen.getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
     expect(screen.getByText(/1 of 3 positions done/)).toBeInTheDocument();
@@ -652,14 +566,10 @@ describe("CaptureFlow", () => {
     };
     expect(body.readings).toHaveLength(1);
     expect(body.completeness_pct).toBe(33);
-    // FR-INS-062/063: the composition the driver confirmed, motive unit
-    // included, travels as an observation for a controller to reconcile.
     expect(body.combination_id).toBe("c1");
     expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
   });
 
-  // TYRE-501 #289 M1: a draft written by a staging build can list its members
-  // without its own unit, and must still walk and submit it.
   it.each([
     { served: "the draft's rig", motive: rigMotive },
     { served: "no rig", motive: { ...rigMotive, combination: null } },
@@ -687,18 +597,12 @@ describe("CaptureFlow", () => {
       await user.click(screen.getByRole("button", { name: /review and submit/i }));
       await user.click(screen.getByRole("button", { name: /submit inspection/i }));
       expect(await screen.findByText("Inspection sent")).toBeInTheDocument();
-      // The list sent is the units walked, or the server records a rig
-      // without its motive (FR-INS-063).
       const posted = api.mock.calls.find(([, init]) => init?.method === "POST")?.[1];
       const body = JSON.parse(String(posted?.body)) as { observed_member_vehicle_ids: string[] };
       expect(body.observed_member_vehicle_ids).toEqual(["v1", "v2"]);
     },
   );
 
-  // NFR-USE-001a: finishing a position opens the next outstanding one so the
-  // driver pays one tap per walk, not one plus a re-orientation. Both rig
-  // units carry ids p1/p2 (BR-VEH-003, draft.cellKey), so "next outstanding"
-  // must ask by cell.
   it("opens the next outstanding position on the next unit rather than stepping over it", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer]);
@@ -712,9 +616,6 @@ describe("CaptureFlow", () => {
     expect(screen.getByLabelText("Pressure")).toHaveTextContent("–");
   });
 
-  // Swept at every stage, not once at the end: start and capture unmount
-  // before review renders, so a single end-of-test sweep would look like it
-  // guarded all four screens while guarding one.
   it("never says legal, roadworthy, statutory or minimum to a driver, on any screen", async () => {
     const user = newUser();
     stubApi(201);
@@ -730,8 +631,6 @@ describe("CaptureFlow", () => {
     await capturePosition(user);
     expectNothingForbiddenSpoken(container, /review and submit/);
 
-    // The entry sheet, reopened. FR-INS-029a's whole risk lives in these
-    // labels, and they exist only as aria-labels.
     await user.click(screen.getByRole("button", { name: /^Position 1,/ }));
     expectNothingForbiddenSpoken(container, /tread reading 1 of 3/);
     await user.click(screen.getByRole("button", { name: "Close" }));
@@ -744,9 +643,6 @@ describe("CaptureFlow", () => {
     expectNothingForbiddenSpoken(container, /inspection sent/);
   });
 
-  // FR-OFF-014/NFR-USE-005: IndexedDB can throw outright (private window,
-  // MDM policy). The driver's Start button can never work, so the alert must
-  // sit above the screen switch, not inside one branch.
   it("refuses to start when the device cannot store anything, and names a way out", async () => {
     stubApi(201);
     vi.spyOn(db.drafts, "get").mockRejectedValue(new Error("storage blocked"));
@@ -754,19 +650,11 @@ describe("CaptureFlow", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/cannot be started/i);
-    // The mid-inspection sentence is the one thing this screen must NOT say:
-    // there is no inspection to keep open, so it is an instruction that
-    // cannot be followed, which NFR-USE-005 rates below saying nothing.
     expect(alert).not.toHaveTextContent(/keep the app open/i);
     expect(screen.getByRole("button", { name: /recheck storage/i })).toBeInTheDocument();
-    // The read starts once the draft load has answered (U148), so the
-    // button follows the alert.
     expect(await screen.findByRole("button", { name: /start inspection/i })).toBeDisabled();
   });
 
-  // The retry has to re-attempt, not just clear the message. A device policy
-  // or a private window is changed by a person, and this is the tap that picks
-  // the change up (FR-OFF-013's supported recovery action).
   it("starts working again when storage returns and the driver retries", async () => {
     const user = newUser();
     stubApi(201);
@@ -783,8 +671,6 @@ describe("CaptureFlow", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  // Proves the retry re-attempts rather than clearing the message: the
-  // banner stays up through a recheck, so the read count is the proof.
   it("says so again when a retry finds the device still refusing", async () => {
     const user = newUser();
     stubApi(201);
@@ -796,14 +682,10 @@ describe("CaptureFlow", () => {
     await user.click(screen.getByRole("button", { name: /recheck storage/i }));
 
     await waitFor(() => expect(blocked).toHaveBeenCalledTimes(2));
-    // The recheck shows "Loading…" until the read answers, so Start is
-    // found again rather than read straight away.
     expect(await screen.findByRole("button", { name: /start inspection/i })).toBeDisabled();
     expect(screen.getByRole("alert")).toHaveTextContent(/cannot be started/i);
   });
 
-  // The other pre-start route to the same standing refusal: the read
-  // succeeded, so nothing warned, and the write is what the device blocks.
   it("refuses to start when the draft itself cannot be written", async () => {
     const user = newUser();
     stubApi(201);
@@ -816,11 +698,8 @@ describe("CaptureFlow", () => {
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeDisabled();
   });
 
-  // The storage alert (hoisted) and the context-fetch failure (inside the
-  // switch) can both render at once; asserts the two retry names differ,
-  // not just that two buttons exist.
   it("names each retry by what it retries when storage and the context fetch both fail", async () => {
-    stubApi(201, []); // nothing served: every GET 404s, so motive.isError becomes true
+    stubApi(201, []);
     vi.spyOn(db.drafts, "get").mockRejectedValue(new Error("storage blocked"));
     renderFlow();
 
@@ -829,9 +708,6 @@ describe("CaptureFlow", () => {
     expect(reloadVehicle.textContent).not.toBe(recheckStorage.textContent);
   });
 
-  // The same alert on the other screen that could not show it. A submit that
-  // throws re-enables the button and leaves the driver on review, so without
-  // this they tap the most important control in the app and observe nothing.
   it("says so on the review screen when the submit cannot be written", async () => {
     const user = newUser();
     stubApi(201);
@@ -841,26 +717,18 @@ describe("CaptureFlow", () => {
     await capturePosition(user);
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
 
-    // Installed only now: the capture above has to reach the draft normally.
     vi.spyOn(db.drafts, "put").mockRejectedValue(new Error("storage blocked"));
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
 
-    // The mid-inspection wording, not the standing refusal: the readings are
-    // on screen and the submit path may still work, so this must not tell the
-    // driver the inspection cannot be started.
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/keep the app open/i);
     expect(alert).not.toHaveTextContent(/cannot be started/i);
     expect(screen.queryByRole("button", { name: /recheck storage/i })).toBeNull();
-    // Still on review, with the readings on screen and the button live again.
     expect(screen.getByRole("button", { name: /submit inspection/i })).toBeEnabled();
     expect(screen.getByRole("textbox", { name: /anything else wrong/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /back to the vehicle/i })).toBeEnabled();
   });
 
-  // The defect: a position with treads read and no pressure was banded
-  // "Not done" (000023 accepts NULL pressure), hiding FR-INS-036 on a cell
-  // the app had every number for.
   it("bands a tread-complete position with no pressure, and counts it done", async () => {
     const user = newUser();
     stubApi(201);
@@ -869,8 +737,6 @@ describe("CaptureFlow", () => {
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
     await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
 
-    // 3mm does not settle the field, another digit still fits under 35mm, so
-    // the go key is what moves it on; 4mm does.
     for (const d of ["3", "3"]) {
       await user.click(screen.getByRole("button", { name: d }));
       await user.click(screen.getByRole("button", { name: /next ›/i }));
@@ -888,8 +754,6 @@ describe("CaptureFlow", () => {
     expect(screen.getByRole("heading", { name: "1 of 1 done" })).toBeInTheDocument();
   });
 
-  // FR-OFF-014: the outbox is not a place work goes to be forgotten. A queued
-  // entry that the server has not taken is still the driver's inspection.
   it("keeps a refused inspection queued rather than discarding it", async () => {
     const user = newUser();
     stubApi(409);
@@ -907,9 +771,6 @@ describe("CaptureFlow", () => {
     expect(entry.payload.readings[0].treads).toEqual([13, 13, 14]);
   });
 
-  // TYRE-146 (Critical): a driver who Starts the wrong truck and captures
-  // nothing had no exit. The discard is that exit, and it names what is
-  // lost.
   it("lets a driver discard the other vehicle's inspection and start this one", async () => {
     const user = newUser();
     stubApi();
@@ -946,7 +807,6 @@ describe("CaptureFlow", () => {
     const panel = screen.getByRole("group", { name: /BAC039SP/ });
     expect(panel).toHaveTextContent(/1 captured position\b/);
 
-    // Keep it: nothing moves, the draft is intact.
     await user.click(screen.getByRole("button", { name: "Keep it" }));
     expect((await loadDraft())?.vehicleId).toBe("v1");
     expect(screen.getByRole("heading", { name: /1 of 1 done/ })).toBeInTheDocument();
@@ -957,9 +817,6 @@ describe("CaptureFlow", () => {
     expect(await loadDraft()).toBeUndefined();
   });
 
-  // TYRE-146: a draft whose only observation is "No spare on this unit" had
-  // zero captured positions, so the old wording read it as empty right
-  // before clearDraft discarded the mark too.
   it("names a lost absent-spare mark when the draft has no captured positions", async () => {
     const user = newUser();
     stubApi(201, [spareOnly]);
@@ -979,16 +836,13 @@ describe("CaptureFlow", () => {
     expect(panel).not.toHaveTextContent(/captured position/);
   });
 
-  // TYRE-155 end to end on the flow: the spare cell leaves the count, the
-  // review reads all done, the payload carries the observation, and the
-  // driver paid one tap, the same one they paid to close the sheet before.
   it("reports a unit done when its spare is marked absent, and sends the observation", async () => {
     const user = newUser();
     const api = stubApi(201, [withSpare]);
     const { container } = renderFlow();
 
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
-    await capturePosition(user); // opens the spare next, by the flow's own advance
+    await capturePosition(user);
     await user.click(await screen.findByRole("button", { name: /no spare on this unit/i }));
 
     expect(await screen.findByRole("heading", { name: /1 of 1 done/ })).toBeInTheDocument();
@@ -1006,8 +860,6 @@ describe("CaptureFlow", () => {
     expect(body.absent_spares).toEqual([{ vehicle_id: "v1", position_id: "s1" }]);
   });
 
-  // CR-4: a mark or a tap that holds no reading leaves the "No spare" mark
-  // where the screen shows it, so the observation is sent.
   it("keeps a spare's absent mark through a tap on the tyre toggle", async () => {
     const user = newUser();
     const api = stubApi(201, [withSpare]);
@@ -1044,7 +896,6 @@ describe("CaptureFlow", () => {
 });
 
 describe("sign-in inside capture", () => {
-  // "No subject, no draft" (U104).
   it("refuses to start without a known driver and asks for a sign-in", async () => {
     clearDevActorId();
     stubApi();
@@ -1074,9 +925,6 @@ describe("sign-in inside capture", () => {
     expect(screen.queryByText(/Find signal/)).toBeNull();
   });
 
-  // U104: callback.ts lets a sign-in through when the stamp read fails, so the
-  // draft itself must not resume under anyone else. Nothing is discarded,
-  // because that is an explicit act (FR-OFF-014).
   it("does not resume a draft another driver started, and discards nothing", async () => {
     await startDraft({
       driverSubject: "oid-other",
@@ -1091,24 +939,18 @@ describe("sign-in inside capture", () => {
       await screen.findByText(/Another driver has an inspection open on this phone/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /start inspection|discard/i })).toBeNull();
-    // A way off the screen for whoever holds the phone.
     expect(screen.getByRole("link", { name: "My inspections" })).toHaveAttribute("href", "/my");
     expect((await loadDraft())?.driverSubject).toBe("oid-other");
   });
 });
 
-// TYRE-329, NFR-USE-005: a refusal answers the same on every reload, so it
-// says what happened and who can change it, and offers no reload. Only a
-// fault that signal can clear keeps the signal line and its button.
 describe("a vehicle that does not load", () => {
-  // A real Response: the client reads a refusal's body as text (TYRE-389).
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), {
       status,
       headers: { "Content-Type": "application/json" },
     });
 
-  // Every GET fails with this status, or, given a motive, every GET but v1's.
   function answer(status: number, code: string, motive?: CaptureContext) {
     const fetch = vi.fn((url: string) =>
       Promise.resolve(
@@ -1138,8 +980,6 @@ describe("a vehicle that does not load", () => {
     expect(screen.getByRole("link", { name: "My inspections" })).toHaveAttribute("href", "/my");
   });
 
-  // The member units load on the start screen, whose own branch comes
-  // first, so one that fails is told after Start, beside the saved draft.
   it("says why a rig member's 403 refuses it, not signal", async () => {
     answer(403, "forbidden", rigMotive);
     renderFlow();
@@ -1165,10 +1005,7 @@ describe("a vehicle that does not load", () => {
     expect(screen.getByRole("button", { name: "Reload rig" })).toBeInTheDocument();
   });
 
-  // Loading waits only on a copy that is renewing. A member still loading
-  // for the first time does not hold the start screen back.
   it("shows the start screen while a rig member first loads", async () => {
-    // The member's GET never answers, so it stays on its first load.
     const hang = new Promise<Response>((resolve) => void resolve);
     vi.stubGlobal(
       "fetch",
@@ -1181,8 +1018,6 @@ describe("a vehicle that does not load", () => {
     expect(await screen.findByRole("button", { name: /start inspection/i })).toBeInTheDocument();
   });
 
-  // A failed query is fetched again only by a mount, focus or reconnect, so
-  // the screen that says try again offers the try.
   it("reloads a rig member that failed with a 500", async () => {
     const user = newUser();
     const fetch = answer(500, "internal", rigMotive);
@@ -1217,9 +1052,6 @@ describe("a vehicle that does not load", () => {
     expect(screen.getByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
   });
 
-  // A 503 auth_unavailable is the token store's latch, which only a page
-  // reload clears (apiError.ts), so a Reload that refetches into it is no way
-  // out, and signal is not the cause.
   it("says sign-in is unavailable, with a page reload, for a latched store", async () => {
     answer(503, "auth_unavailable");
     renderFlow();
@@ -1257,16 +1089,12 @@ const cachedAt = (
 };
 const dayAgo = () => Date.now() - 86_400_000;
 
-// A renewal the walk-around must not show (U186): another fleet number, and a
-// 20mm removal threshold, which a 13mm tread is at or below.
 const renewed: CaptureContext = {
   ...context,
   fleetNumber: "RENEWED",
   config: { ...context.config, removalThresholdMm: 20 },
 };
 
-// Waits for a renewal to land in the cache, so an assertion on the screen
-// after it cannot pass by racing it.
 const landed = (client: QueryClient, id: string, check: (c: CaptureContext) => boolean) =>
   waitFor(() => {
     const cached = client.getQueryData<CaptureContext>(captureContextQuery(id).queryKey);
@@ -1279,8 +1107,6 @@ const heldOnScreen = () => {
   expect(screen.queryAllByText(/RENEWED/)).toHaveLength(0);
 };
 
-// Answers each unit's GET at once, except the one held open until the test
-// answers it, so a screen can be asserted while that renewal is in flight.
 function serveOpen(open: string, answered: CaptureContext[] = []) {
   let answer: (c: CaptureContext) => void = () => undefined;
   const pending = new Promise<CaptureContext>((resolve) => (answer = resolve));
@@ -1295,7 +1121,6 @@ function serveOpen(open: string, answered: CaptureContext[] = []) {
   );
   return (c: CaptureContext) => answer(c);
 }
-// Types digits on the open sheet and waits for the field they move it to.
 async function typeInto(user: UserEvent, digits: string[], next: string) {
   for (const d of digits) await user.click(screen.getByRole("button", { name: d }));
   await waitFor(() => expect(screen.getByLabelText(next)).toHaveAttribute("aria-current", "true"));
@@ -1305,10 +1130,6 @@ const inFlight = (client: QueryClient, id: string) =>
     expect(client.getQueryState(captureContextQuery(id).queryKey)?.fetchStatus).toBe("fetching"),
   );
 
-// Rule 6: a context read at now counts its days to the tenant's day it was
-// fetched on, and a draft's windowed read counts to the tenant day of its
-// start, or of now if the start is later (U187). The cache never
-// garbage-collects either (gcTime, captureContextQuery).
 describe("a vehicle loaded on an earlier day", () => {
   const askedForV1 = (api: ReturnType<typeof stubApi>) =>
     api.mock.calls.some(([url]) => url.split("?")[0].endsWith("/vehicles/v1"));
@@ -1333,7 +1154,6 @@ describe("a vehicle loaded on an earlier day", () => {
     expect(askedForV1(api)).toBe(false);
   });
 
-  // FR-OFF-001: offline it is the only copy there is.
   it("is kept offline", async () => {
     stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
     onlineManager.setOnline(false);
@@ -1347,9 +1167,6 @@ describe("a vehicle loaded on an earlier day", () => {
     }
   });
 
-  // U179 (TYRE-334): a renewal that fails keeps the copy, so the start
-  // screen shows it rather than "Could not load". A phone with bars and no
-  // data reads as online.
   it("keeps the earlier day's copy when the renewal fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
@@ -1360,8 +1177,6 @@ describe("a vehicle loaded on an earlier day", () => {
     expect(screen.queryByText(/Could not load/)).toBeNull();
   });
 
-  // A resumed draft keys on its own window, seeded from the copy (U148),
-  // which nothing may empty while signal is weak.
   it("carries a resumed draft on the copy when the fetch fails", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -1378,8 +1193,6 @@ describe("a vehicle loaded on an earlier day", () => {
     expect(screen.queryByText(/Could not load/)).toBeNull();
   });
 
-  // A start screen left open overnight renews on the next focus, which an
-  // unlocked phone fires, not only when a capture opens.
   it("is loaded again on focus once the day has turned", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -1413,9 +1226,6 @@ describe("a vehicle loaded on an earlier day", () => {
       return (method === undefined || method === "GET") && String(url).includes("/vehicles/v1");
     }).length;
 
-  // U186: past Start the walk-around reads the context held at Start. While
-  // the renewal is open no Loading covers the sheet, and once it lands the
-  // sheet keeps its field and its threshold.
   it("keeps a fresh capture's walk-around through a focus once the day has turned", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
@@ -1448,8 +1258,6 @@ describe("a vehicle loaded on an earlier day", () => {
     }
   });
 
-  // The same after a failed start-screen renewal, whose copy stays stale, so
-  // a focus past Start renews it.
   it("keeps the walk-around on the copy after a failed start-screen renewal", async () => {
     try {
       const user = newUser();
@@ -1482,8 +1290,6 @@ describe("a vehicle loaded on an earlier day", () => {
     }
   });
 
-  // A renewal with a copy in hand tries once: every retry holds the start
-  // screen on Loading, up to 10s each on a phone with bars and no data.
   it("tries a renewal once when a copy is in hand", async () => {
     const api = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
     vi.stubGlobal("fetch", api);
@@ -1495,8 +1301,6 @@ describe("a vehicle loaded on an earlier day", () => {
     expect(api).toHaveBeenCalledTimes(1);
   });
 
-  // U182: a draft's window is held once loaded, and a read with nothing
-  // loaded tries again when signal returns.
   it("loads a resumed draft's failed read when signal returns", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -1518,15 +1322,10 @@ describe("a vehicle loaded on an earlier day", () => {
   });
 });
 
-// U186: past Start the walk-around and the review read held contexts. A
-// renewal of a held unit that starts or resumes after Start reaches the cache
-// only.
 describe("the contexts held at Start", () => {
   const mount = (client: QueryClient) =>
     renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
 
-  // The screen leaves Start once the draft is written, so a renewal that
-  // lands during that write must not be what the walk-around reads.
   it("holds the contexts at the tap, before the draft write leaves the start screen", async () => {
     const user = newUser();
     stubApi();
@@ -1547,8 +1346,6 @@ describe("the contexts held at Start", () => {
     heldOnScreen();
   });
 
-  // FR-OFF-001, U186: offline, the start screen's renewal pauses, and the
-  // library resumes it when signal returns, after Start.
   it("keeps the walk-around on its context when a renewal paused before Start lands", async () => {
     const user = newUser();
     stubApi(201, [renewed]);
@@ -1592,8 +1389,6 @@ describe("the contexts held at Start", () => {
     }
   });
 
-  // The member list is read from the held motive, so a combination changed
-  // at the office does not drop a unit from the open walk-around.
   it("keeps every unit on the walk-around when a renewal after Start drops the combination", async () => {
     const user = newUser();
     stubApi(201, [{ ...rigMotive, combination: null }, trailer]);
@@ -1613,8 +1408,6 @@ describe("the contexts held at Start", () => {
     }
   });
 
-  // U179: a member with a copy has not failed, so the reload asks only for
-  // the one that has none.
   it("reloads only the rig member that has no copy", async () => {
     const user = newUser();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
@@ -1629,8 +1422,6 @@ describe("the contexts held at Start", () => {
     heldOnScreen();
   });
 
-  // A client-level call reaches the query whatever its refetch flags say, so
-  // the walk-around must not read the query past Start.
   it.each([
     ["an invalidate", (c: QueryClient) => c.invalidateQueries({ queryKey: ["capture-context"] })],
     ["a refetch", (c: QueryClient) => c.refetchQueries({ queryKey: ["capture-context"] })],
@@ -1652,7 +1443,6 @@ describe("the contexts held at Start", () => {
     expect(screen.getByLabelText("Tread reading 1 of 3")).toHaveTextContent("13");
   });
 
-  // A reset empties the query, so the screen must not wait on its refetch.
   it("keeps the walk-around on its context while a reset of the key refetches", async () => {
     const user = newUser();
     const api = stubApi();
@@ -1673,8 +1463,6 @@ describe("the contexts held at Start", () => {
     expect(screen.getByLabelText("Tread reading 1 of 3")).toHaveTextContent("13");
   });
 
-  // A reset whose refetch fails leaves the query with no data, which past
-  // Start is not a failure to load a held unit.
   it("keeps a rig's walk-around when a reset of the key fails to refetch", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer]);
@@ -1694,9 +1482,6 @@ describe("the contexts held at Start", () => {
     heldOnScreen();
   });
 
-  // U186 holds to Done. A remount in the same tab resumes through the
-  // draft's window, which a renewal of the at-now read after Start does not
-  // reach.
   it("resumes a same-tab remount on the contexts held at Start", async () => {
     const user = newUser();
     stubApi(201, [renewed]);
@@ -1719,9 +1504,6 @@ describe("the contexts held at Start", () => {
   });
 });
 
-// U186: a cold reload holds no copy, so when the draft's read serves a rig
-// other than the one the draft was started on, the walk-around is the list
-// the draft was resumed with.
 describe("a cold reload of a rig draft after the office changed the rig", () => {
   const unit = (vehicleId: string, fleetNumber: string): CaptureContext => ({
     ...trailer,
@@ -1749,12 +1531,8 @@ describe("a cold reload of a rig draft after the office changed the rig", () => 
     contextReads(api)
       .map((u) => u.split("?")[0].split("/").pop())
       .sort();
-  // Each test asserts on the screen Loading gives way to, so a wrong screen
-  // fails on what it shows rather than on the test's timeout.
   const settled = () => waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
 
-  // The office ended the rig with a date before the start, so the read
-  // serves no rig.
   it("walks every unit the draft observed when the read serves no rig", async () => {
     await stamped(["v1", "v2"]);
     const api = stubApi(201, [{ ...rigMotive, combination: null }, trailer]);
@@ -1766,8 +1544,6 @@ describe("a cold reload of a rig draft after the office changed the rig", () => 
     expect(unitsRead(api)).toEqual(["v1", "v2"]);
   });
 
-  // The rig was replaced before Start while the phone's copy still showed
-  // the old one, so the read serves a rig that lacks v2 and adds v3.
   it("walks the draft's units in the draft's order when the read serves another rig", async () => {
     await stamped(["v1", "v2", "v4"]);
     const api = stubApi(201, [
@@ -1796,8 +1572,6 @@ describe("a cold reload of a rig draft after the office changed the rig", () => 
     expect(unitsRead(api)).toEqual(["v1", "v2", "v4"]);
   });
 
-  // FR-AUT-005: a driver who held v2 only through a rig that ended before
-  // the start is refused it over the draft's window.
   it("says a unit of the draft the read refuses is refused", async () => {
     await stamped(["v1", "v2"]);
     const json = (status: number, body: unknown) =>
@@ -1825,7 +1599,6 @@ describe("a cold reload of a rig draft after the office changed the rig", () => 
 });
 
 describe("a held 401 inside capture", () => {
-  // Passing null for lastStatus would leave the signal wording here.
   it("tells the driver to sign in to send it when the submit is refused with 401", async () => {
     const user = newUser();
     stubApi(401, [context], "unauthorized");
@@ -1843,8 +1616,6 @@ describe("a held 401 inside capture", () => {
 });
 
 describe("what the done screen says a queued submit waits on", () => {
-  // U104: a sign-in in another tab can leave another driver's credential
-  // here, and sendEntry then refuses the stamp without recording anything.
   it("names the capturing driver's sign-in when the credential is another driver's", async () => {
     const user = newUser();
     const api = stubApi(201);
@@ -1885,8 +1656,6 @@ describe("what the done screen says a queued submit waits on", () => {
     expect(await db.table("outbox").count()).toBe(1);
   });
 
-  // TYRE-487 F4: the entry is queued once queueDraft resolves, so a send that fails
-  // after it leaves nothing for the driver to retry from Review.
   it("lands on the saved screen, and raises nothing, when the send fails after the queue write", async () => {
     const user = newUser();
     stubApi(201);
@@ -1895,7 +1664,6 @@ describe("what the done screen says a queued submit waits on", () => {
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
     await capturePosition(user);
     await user.click(screen.getByRole("button", { name: /review and submit/i }));
-    // queueDraft only puts, so reading the entry back is what fails.
     vi.spyOn(db.table("outbox"), "get").mockRejectedValue(new Error("blocked"));
     await user.click(screen.getByRole("button", { name: /submit inspection/i }));
 
@@ -1910,9 +1678,6 @@ describe("what the done screen says a queued submit waits on", () => {
     expect(await db.table("outbox").count()).toBe(1);
   });
 
-  // TYRE-487 R2: a send that landed before the queue read failed is known
-  // once the queue is read again, so the screen says what happened to it,
-  // not that it will send.
   it.each([
     { status: 201, heading: "Inspection sent", held: 0 },
     { status: 422, heading: "This one needs the office", held: 1 },
@@ -1937,9 +1702,6 @@ describe("what the done screen says a queued submit waits on", () => {
     },
   );
 
-  // TYRE-501 #278 F2 (U312): the second read can find the entry held for a
-  // reason signal cannot clear, and the screen names that hold, as it does
-  // without a fault, instead of promising a send.
   it.each([
     {
       held: "a 401",
@@ -2002,8 +1764,6 @@ const UNAVAILABLE =
 const DEGRADED =
   "This phone is not saving reliably. Keep the app open until this inspection has been sent.";
 
-// TYRE-339: the faults live above the page, so these drive the real page and
-// read the store it reports to.
 describe("a storage fault that outlives the page", () => {
   it("clears the degraded warning when the submit's queue write resolves", async () => {
     const user = newUser();
@@ -2022,9 +1782,6 @@ describe("a storage fault that outlives the page", () => {
     expect(readStorageFaults().degraded).toBe(false);
   });
 
-  // TYRE-448: the draft is gone once the queue write resolves, so a word typed
-  // while Send waits on the network must neither reach the draft nor raise
-  // the warning over an inspection that was queued.
   it("raises no warning when a box is typed in while Send waits", async () => {
     const user = newUser();
     const api = stubApi(201);
@@ -2094,7 +1851,6 @@ describe("a storage fault that outlives the page", () => {
     stubApi();
     renderFlow();
     await user.click(await screen.findByRole("button", { name: /start inspection/i }));
-    // The capture screen arrives only once Start's draft writes have landed.
     const discard = await screen.findByRole("button", { name: /discard this inspection/i });
     act(() => writeFailed());
     expect(screen.getByText(DEGRADED)).toBeInTheDocument();
@@ -2117,8 +1873,6 @@ describe("a storage fault that outlives the page", () => {
     });
     writeFailed();
     renderFlow();
-    // The banner shows before the draft read answers, so the held screen is
-    // what to wait for.
     await user.click(await screen.findByRole("button", { name: /discard it/i }));
     expect(screen.getByText(DEGRADED)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Discard" }));
@@ -2131,8 +1885,6 @@ describe("a storage fault that outlives the page", () => {
     stubApi();
     writeFailed();
     renderFlow();
-    // The first render is synchronous and the draft read is not, so the
-    // banner shows before the read answers.
     expect(screen.getByText(DEGRADED)).toBeInTheDocument();
 
     await waitFor(() => expect(readStorageFaults().degraded).toBe(false));
@@ -2140,7 +1892,6 @@ describe("a storage fault that outlives the page", () => {
     expect(screen.queryByText(DEGRADED)).toBeNull();
   });
 
-  // A navigation unmounts the page; the read on the way back finds the draft.
   it("keeps the degraded warning across a navigation", async () => {
     const user = newUser();
     stubApi();
@@ -2203,11 +1954,7 @@ describe("a storage fault that outlives the page", () => {
   });
 });
 
-// TYRE-334, U179: a refresh that fails with a copy in hand keeps the start
-// screen and says so; a refusal of the vehicle itself stops it (owner, 19 Nov 2026).
 describe("a refresh that fails with a copy in hand", () => {
-  // Each unit's GET answered by its own reply, so the motive's and a
-  // member's refresh can differ. A unit not listed has no signal.
   function serveUnits(replies: Record<string, () => Promise<Response>>) {
     const api = vi.fn((url: string) => {
       const reply = replies[url.split("?")[0].split("/").pop() ?? ""];
@@ -2296,8 +2043,6 @@ describe("a refresh that fails with a copy in hand", () => {
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeEnabled();
   });
 
-  // A superlink, so two members can fail in different ways in one refresh
-  // and the order decides nothing (memberNoticeError).
   const refusedWords = (d: string) =>
     `You do not have permission to inspect a unit on this rig. Ask your fleet office to check you are assigned to it. Showing the copy from ${d}.`;
   const latchedWords = (d: string) =>
@@ -2406,8 +2151,6 @@ describe("a refresh that fails with a copy in hand", () => {
     },
   );
 });
-// TYRE-319: a scoped actor's capture opens only from an open task of theirs
-// on that unit, by the rows of the spec's section 2 table.
 const k1: MyTask = {
   id: "k1",
   vehicleId: "v1",
@@ -2417,7 +2160,6 @@ const k1: MyTask = {
   overdue: false,
 };
 const k2: MyTask = { ...k1, id: "k2", dueAt: "2026-11-22T21:59:59Z" };
-// A towed unit's task, captured through the motive.
 const k3: MyTask = {
   ...k1,
   id: "k3",
@@ -2425,7 +2167,6 @@ const k3: MyTask = {
   fleetNumber: "BAC711TR",
   captureVehicleId: "v1",
 };
-// An unrelated unit's task.
 const k9: MyTask = { ...k1, id: "k9", vehicleId: "v9", fleetNumber: "BAC100SP" };
 const PICK = "More than one inspection is due on this vehicle. Choose the one to start.";
 const HELD_AT = "2026-11-20T06:00:00.000Z";
@@ -2455,8 +2196,6 @@ function BrowserBack() {
   );
 }
 
-// The real route (routes.tsx CaptureRoute), so a forward is seen with the
-// remounting the route does.
 function renderRouted(at: string, client = testQueryClient()) {
   return renderWithActor(
     <>
@@ -2494,13 +2233,13 @@ const tasksAsked = (api: ReturnType<typeof stubApi>) =>
   api.mock.calls.some(([url]) => url.startsWith("/api/my/tasks"));
 
 describe("the task gate (TYRE-319)", () => {
-  it("row 1: a link to an open task shows Start", async () => {
+  it("a link to an open task shows Start", async () => {
     stubApi(201, [context], null, [k1]);
     renderScoped("k1");
     await startButton();
   });
 
-  it("row 1, cached: Start shows at once while the list's refetch is still in flight", async () => {
+  it("a cached link task shows Start at once while the list's refetch is still in flight", async () => {
     stubApi(201, [context], null, "pending");
     const client = testQueryClient();
     client.setQueryData(myTasksQuery().queryKey, [k1]);
@@ -2510,7 +2249,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
-  it("row 2c: no task of the driver's on this unit shows no form, the words and the way back", async () => {
+  it("no task of the driver's on this unit shows no form, the words and the way back", async () => {
     stubApi(201, [context], null, [k9]);
     renderScoped(null);
 
@@ -2519,7 +2258,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
   });
 
-  it("row 2c: a link task not listed, with nothing due on the unit, is nothing due", async () => {
+  it("a link task not listed, with nothing due on the unit, is nothing due", async () => {
     stubApi(201, [context], null, [k9]);
     renderScoped("k1");
 
@@ -2533,14 +2272,12 @@ describe("the task gate (TYRE-319)", () => {
     renderScoped(null, client);
 
     await landed(client, "v1", () => true);
-    // Long enough for a wrongly shown "Nothing is due" to paint, so a gate
-    // that skips the wait fails here.
     await expect(screen.findByText(NOTHING_DUE, undefined, { timeout: 500 })).rejects.toThrow();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
   });
 
-  it("row 2a: one open task shows Start with nothing else to tap, and the submit cites it", async () => {
+  it("one open task shows Start with nothing else to tap, and the submit cites it", async () => {
     const user = newUser();
     const api = stubApi(201, [context], null, [k1]);
     renderScoped(null);
@@ -2559,7 +2296,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((JSON.parse(init?.body ?? "{}") as { task_id?: string }).task_id).toBe("k1");
   });
 
-  it("row 2a: a link task that is not usable stands aside for the one open task", async () => {
+  it("a link task that is not usable stands aside for the one open task", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k1]);
     renderScoped("k9");
@@ -2569,7 +2306,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k1");
   });
 
-  it("row 2a: a towed unit's lone task, unticked, blocks Start with that unit's fleet number", async () => {
+  it("a towed unit's lone task, unticked, blocks Start with that unit's fleet number", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderScoped(null);
@@ -2587,7 +2324,7 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
-  it("row 2b: several tasks show the pick screen, and a row opens that task's Start", async () => {
+  it("several tasks show the pick screen, and a row opens that task's Start", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k2, k1]);
     renderRouted("/capture/v1");
@@ -2605,10 +2342,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k2");
   });
 
-  // TYRE-501 #289 M4, audit A-B1: Back from the motive's walk-around returns
-  // to the trailer's address, and a discarded inspection must not stay on
-  // screen under the trailer's name.
-  it("A-B1: Back from the motive's walk-around to a trailer's pick, then Discard, shows the trailer's pick", async () => {
+  it("Back from the motive's walk-around to a trailer's pick, then Discard, shows the trailer's pick", async () => {
     const user = newUser();
     const k5: MyTask = { ...k3, id: "k5", dueAt: "2026-11-23T21:59:59Z" };
     stubApi(201, [rigMotive, trailer], null, [k3, k5]);
@@ -2628,7 +2362,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("heading", { name: /^\d+ of \d+ done$/ })).toBeNull();
   });
 
-  it("row 2d: a coupled trailer's address replaces itself with the motive's, naming its task", async () => {
+  it("a coupled trailer's address replaces itself with the motive's, naming its task", async () => {
     const user = newUser();
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderRouted("/capture/v2");
@@ -2641,7 +2375,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(draft?.vehicleId).toBe("v1");
   });
 
-  it("row 2d: the same when the link names the trailer's own task", async () => {
+  it("a coupled trailer's address does the same when the link names the trailer's own task", async () => {
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderRouted("/capture/v2?taskId=k3");
 
@@ -2649,7 +2383,7 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
-  it("Review Focus 4: row 2d forwards when the trailer's own read is refused", async () => {
+  it("a coupled trailer's address forwards when the trailer's own read is refused", async () => {
     stubApi(201, [rigMotive], null, [k3]);
     renderRouted("/capture/v2");
 
@@ -2657,13 +2391,9 @@ describe("the task gate (TYRE-319)", () => {
     await startButton();
   });
 
-  // TYRE-457 R2: the units ticked on the trailer's screen must not decide the
-  // motive's walk or its name.
-  it("row 2d: a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
+  it("a forward after the driver narrowed the rig starts the motive's own, named for it", async () => {
     const user = newUser();
     const client = testQueryClient();
-    // A list read before the office coupled the trailer: its task still
-    // opens on the trailer, whose context already shows the rig.
     const ownTask: MyTask = { ...k3, id: "k4", captureVehicleId: "v2" };
     const coupled: CaptureContext = { ...trailer, combination: rigMotive.combination };
     stubApi(201, [rigMotive, coupled], null, [ownTask]);
@@ -2701,7 +2431,7 @@ describe("the task gate (TYRE-319)", () => {
     await waitFor(() => expect(document.title).toBe("Inspection of BAC039SP, Sandbox Fleet"));
   });
 
-  it("Review Focus 5: a refetch that leaves one task on the pick screen shows its Start and writes nothing", async () => {
+  it("a refetch that leaves one task on the pick screen shows its Start and writes nothing", async () => {
     const client = testQueryClient();
     stubApi(201, [context], null, [k1, k2]);
     renderRouted("/capture/v1", client);
@@ -2714,7 +2444,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(await loadDraft()).toBeUndefined();
   });
 
-  it("row 3: a failed read says so, reloads, and offers the way back", async () => {
+  it("a failed read says so, reloads, and offers the way back", async () => {
     const user = newUser();
     stubApi(201, [context], null, "failed");
     renderScoped("k1");
@@ -2740,21 +2470,21 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("button", { name: /start inspection/i })).toBeNull();
   });
 
-  it("row 4: the draft's own task resumes at once, read pending", async () => {
+  it("the draft's own task resumes at once, read pending", async () => {
     await holdDraft();
     stubApi(201, [context], null, "pending");
     renderScoped("k1");
     await walkAround();
   });
 
-  it("row 4: a link with no task resumes the draft", async () => {
+  it("a link with no task resumes the draft", async () => {
     await holdDraft();
     stubApi(201, [context], null, "pending");
     renderScoped(null);
     await walkAround();
   });
 
-  it("row 5: a different open task on a unit the draft covers offers the choice", async () => {
+  it("a different open task on a unit the draft covers offers the choice", async () => {
     await holdDraft();
     stubApi(201, [context], null, [k1, k2]);
     renderScoped("k2");
@@ -2767,7 +2497,7 @@ describe("the task gate (TYRE-319)", () => {
     expect(screen.queryByRole("heading", { name: /^\d+ of \d+ done$/ })).toBeNull();
   });
 
-  it("row 5: a towed unit's task the draft confirmed attached offers the choice", async () => {
+  it("a towed unit's task the draft confirmed attached offers the choice", async () => {
     await holdDraft(["v1", "v2"]);
     stubApi(201, [rigMotive, trailer], null, [k3]);
     renderScoped("k3");
@@ -2777,7 +2507,7 @@ describe("the task gate (TYRE-319)", () => {
   it.each([
     ["a task not open", ["v1"], [k1], "k2"],
     ["a towed unit's task the draft does not cover", ["v1"], [k3], "k3"],
-  ])("row 6: %s resumes with the draft's own task", async (_name, observed, tasks, link) => {
+  ])("%s resumes with the draft's own task", async (_name, observed, tasks, link) => {
     await holdDraft(observed);
     stubApi(201, [context], null, tasks);
     renderScoped(link);
@@ -2787,7 +2517,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k1");
   });
 
-  it("row 6: a failed read resumes", async () => {
+  it("a failed read resumes", async () => {
     await holdDraft();
     stubApi(201, [context], null, "failed");
     renderScoped("k2");
@@ -2795,7 +2525,7 @@ describe("the task gate (TYRE-319)", () => {
     expect((await loadDraft())?.taskId).toBe("k1");
   });
 
-  it("row 6: offline, a read that is paused resumes the draft at once (NFR-AVL-002)", async () => {
+  it("offline, a read that is paused resumes the draft at once (NFR-AVL-002)", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k1]);
     const client = testQueryClient();
@@ -2816,7 +2546,7 @@ describe("the task gate (TYRE-319)", () => {
     }
   });
 
-  it("row 6: a read that has failed once and is retrying resumes the draft", async () => {
+  it("a read that has failed once and is retrying resumes the draft", async () => {
     await holdDraft();
     stubApi(201, [context], null, "failed");
     const client = new QueryClient({
@@ -2832,7 +2562,7 @@ describe("the task gate (TYRE-319)", () => {
     }
   });
 
-  it("Review Focus 1: a refetch that lists the link's task after a row 6 resume keeps the walk-around", async () => {
+  it("a refetch that lists the link's task after a failed read resumed the draft keeps the walk-around", async () => {
     await holdDraft();
     stubApi(201, [context], null, "failed");
     const client = testQueryClient();
@@ -2856,7 +2586,7 @@ describe("the task gate (TYRE-319)", () => {
   });
 });
 
-describe("the choice screen (TYRE-323, B7)", () => {
+describe("the choice screen (TYRE-323)", () => {
   async function holdWithReading() {
     await holdDraft();
     await savePosition({
@@ -2887,7 +2617,6 @@ describe("the choice screen (TYRE-323, B7)", () => {
     await walkAround();
     const after = await loadDraft();
     expect(after?.taskId).toBe("k2");
-    // The walk-around writes the rig's unit summary for Today (TYRE-448).
     expect(after?.units).toEqual([{ vehicleId: "v1", fleetNumber: "BAC039SP", positions: 1 }]);
     expect({ ...after, taskId: "k1", units: null }).toEqual(before);
   });
@@ -2933,8 +2662,6 @@ describe("the choice screen (TYRE-323, B7)", () => {
   });
 });
 
-// Every save fails while this runs, and storage works again after it. Start
-// writes too, so a test waits for the walk-around before it.
 async function whileSavesFail(act: () => Promise<void>) {
   const put = vi.spyOn(db.drafts, "put").mockRejectedValue(new Error("storage blocked"));
   await act();
@@ -2992,7 +2719,6 @@ describe("a reading whose save failed (TYRE-543)", () => {
     expect(await loadDraft()).toBeUndefined();
   }, 15000);
 
-  // A second tab, or the installed app beside a browser tab, shares the storage.
   it("goes on top of what another tab saved to the same inspection", async () => {
     const user = newUser();
     const api = stubApi(201, [twoPositions]);
@@ -3024,8 +2750,6 @@ describe("a reading whose save failed (TYRE-543)", () => {
     expect(body.readings).toMatchObject([{ position_id: "p1", treads: [9, 9, 9] }]);
   }, 15000);
 
-  // CR-4: a driver who has marked "No spare" in another tab has settled that
-  // cell, and a change here that holds no reading does not reopen it.
   it("leaves another tab's No spare when a tyre here gets a note and no reading", async () => {
     const user = newUser();
     const spare = { ...withSpare.positions[1], tyreId: "t9", tyreCode: "T-0009" };
@@ -3130,8 +2854,6 @@ describe("a reading whose save failed (TYRE-543)", () => {
     expect(body.readings).toMatchObject([{ position_id: "p1", treads: [13, 13, 14] }]);
   }, 15000);
 
-  // The phone is slow, not failing: another write has the store, so the saves
-  // made here wait behind it.
   async function whileStoreIsBusy(act: () => Promise<void>) {
     let release: () => void = () => undefined;
     const free = new Promise<void>((resolve) => (release = resolve));
@@ -3170,7 +2892,6 @@ describe("a reading whose save failed (TYRE-543)", () => {
       await enterTreads(user);
       for (const d of ["8", "0", "0"]) await user.click(screen.getByRole("button", { name: d }));
       await user.click(screen.getByRole("button", { name: /no spare on this unit/i }));
-      // Past the hold that finishes a tyre by itself (PRESSURE_HOLD_MS).
       await new Promise((resolve) => setTimeout(resolve, 600));
     });
 
@@ -3223,14 +2944,11 @@ describe("a reading whose save failed (TYRE-543)", () => {
   }, 15000);
 });
 
-// Two windows on one phone share its storage, and the phone holds one
-// inspection at a time (FR-OFF-014).
 describe("an inspection sent or discarded in another window (TYRE-543)", () => {
   const ENDED =
     "The inspection you had open here was sent or discarded in another window. Anything you entered after that was not kept.";
   const OTHER = "An inspection for another vehicle is still open on this phone.";
 
-  // The other window ends the inspection on screen and starts one for v9.
   async function otherWindowStartsV9(): Promise<Draft> {
     await clearDraft();
     return startDraft({
@@ -3368,7 +3086,6 @@ describe("an inspection sent or discarded in another window (TYRE-543)", () => {
 });
 
 describe("the cited task at Start (TYRE-319, the owner's answer 3)", () => {
-  // The link's task is the towed unit's, captured through the motive.
   const kt: MyTask = { ...k3, id: "kt", dueAt: "2026-12-02T21:59:59Z" };
 
   it("case 1: the link's towed unit, ticked, is cited", async () => {
@@ -3428,13 +3145,10 @@ describe("the cited task at Start (TYRE-319, the owner's answer 3)", () => {
   });
 });
 
-// The owner's answer 2 (TYRE-323): a resumed inspection says when it began,
-// on the walk-around and the review, in the fleet's time (rule 6).
 describe("the start line on a resumed inspection", () => {
   it("a resumed inspection says when it started, in the fleet's time, on the walk-around and the review", async () => {
     const user = newUser();
     const want = `Started ${formatTenantInstant(HELD_AT, "Asia/Kolkata")}`;
-    // The zone is what is tested, so the fleet's time must differ from UTC's.
     expect(want).not.toBe(`Started ${formatTenantInstant(HELD_AT, "UTC")}`);
     await holdDraft();
     stubApi();
@@ -3461,9 +3175,6 @@ describe("the start line on a resumed inspection", () => {
   });
 });
 
-// Spec D4, "The record": the sheet is reopened from the live draft, so what
-// a close writes is judged against the entry as it was when the sheet opened,
-// and each save carries the warnings of the readings it saves.
 describe("the warnings a closed tyre sheet leaves in the draft (TYRE-448)", () => {
   const worn: CaptureContext = {
     ...context,

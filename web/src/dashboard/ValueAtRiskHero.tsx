@@ -13,7 +13,6 @@ interface ValueAtRiskHeroProps {
   depot?: string;
 }
 
-// FR-DSH-017: the one hero figure on the page (heroView says what it holds).
 export function ValueAtRiskHero({
   valueAtRisk,
   belowThreshold,
@@ -24,8 +23,6 @@ export function ValueAtRiskHero({
   const money = useMoneyText();
   return (
     <Metric
-      // A region, not Metric's article: the page's one hero figure stays a
-      // landmark a reader can jump to (FR-DSH-017).
       role="region"
       size="hero"
       headingLevel={2}

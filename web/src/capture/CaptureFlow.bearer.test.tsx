@@ -6,9 +6,6 @@ import { renderWithActor } from "../test/fixtures";
 import { CaptureFlow } from "./CaptureFlow";
 import { clearDraft, db } from "./draft";
 
-// credential() throws before any fetch without a stored session, so the
-// bearer path is faked at the token store. The subject is the one thing each
-// case varies.
 const who = vi.hoisted(() => ({ subject: null as string | null }));
 vi.mock("../api/token", async (original) => ({
   ...(await original<typeof import("../api/token")>()),
@@ -74,8 +71,6 @@ describe("CaptureFlow in bearer mode", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 
-  // Around the button, the alert would read the button's label with its
-  // message and nest the button's own failure alert inside it.
   it("puts the start refusal's alert on its message, not around the sign-in action", async () => {
     vi.stubGlobal(
       "fetch",

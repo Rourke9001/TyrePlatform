@@ -10,11 +10,6 @@ import { TabPanel } from "../TabPanel";
 import { Tabs } from "../Tabs";
 import { Routed } from "./routed";
 
-// Invented round figures in the Sandbox tenant's voice, none taken from a
-// fixture or a fleet.
-
-// A positioned, contained box: an inline overlay, a sticky bar and the
-// drawer stay inside it instead of covering the page.
 const frame: CSSProperties = {
   position: "relative",
   height: 420,

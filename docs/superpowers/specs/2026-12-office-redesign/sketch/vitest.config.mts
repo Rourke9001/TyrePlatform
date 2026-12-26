@@ -1,5 +1,3 @@
-// The sketch lives outside web/, so a package name such as "react" is looked up as if web/src/main.tsx
-// had asked for it. Nothing in web/ is changed or written to.
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,7 +25,6 @@ export default {
   cacheDir: resolve(WEB, "node_modules/.vite-sketch"),
   plugins: [packagesFromWeb, react()],
   resolve: { alias: { "@web": resolve(WEB, "src") } },
-  // Vite otherwise allows only the folder it was started from, and web/ is outside it.
   server: { fs: { strict: false } },
   define: { __APP_VERSION__: JSON.stringify("sketch") },
   test: {

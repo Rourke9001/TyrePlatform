@@ -11,14 +11,9 @@ export interface MyTask {
   dueAt: string;
   state: string;
   overdue: boolean;
-  // The unit the task is captured through: a coupled trailer's motive, so
-  // the rig is captured whole. Optional: an API older than the web sends
-  // none, and the task's own unit stands in.
   captureVehicleId?: string;
 }
 
-// The fields of GET /api/my/trip DriverHome renders; api/trips.ts says why
-// they are not imported.
 export interface TripUnit {
   vehicleId: string;
   fleetNumber: string;
@@ -40,8 +35,6 @@ export const myTripQuery = () => ({
   queryFn: () => apiGet<MyTrip>("/api/my/trip"),
 });
 
-// The route error screen's escalated retry on /my (TYRE-340): both reads the
-// page renders from.
 export async function refreshDriverHome(client: QueryClient): Promise<void> {
   await Promise.all([fetchNow(client, myTasksQuery()), fetchNow(client, myTripQuery())]);
 }

@@ -8,9 +8,6 @@ import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-// DisposeForm and CostForm refuse for different reasons (TY012 vs TY013)
-// and must say so, or the cost form ends up telling an operator their tyre
-// "could not be disposed of."
 const DISPOSE_WORDING = {
   speakable: ["TY012"],
   forbidden: "You do not have permission to dispose of a tyre.",
@@ -19,10 +16,6 @@ const DISPOSE_WORDING = {
 
 const BLANK_PROCEEDS = "Proceeds are required before a sale can be recorded.";
 
-// Every legality/reason-proceeds rule is app.dispose_tyre's alone
-// (ADR-0013 decision 5); disposalsFor (api/tyres.ts) already narrows the
-// offered menu. The confirmation lives at the register (ActedOn,
-// TyreList.tsx, NFR-USE-010).
 export function DisposeForm({
   tyre,
   tenantKey,
@@ -35,9 +28,6 @@ export function DisposeForm({
   const [disposal, setDisposal] = useState<Disposal | "">("");
   const [reason, setReason] = useState("");
   const [proceeds, setProceeds] = useState("");
-  // A refusal this form raised itself, distinct from the server's own
-  // (rendered below from dispose.error). RetreadReturnRow's `refused`
-  // pattern (RetreadQueue.tsx).
   const [refused, setRefused] = useState("");
   const offered = disposalsFor(tyre.state);
 
@@ -56,9 +46,6 @@ export function DisposeForm({
   function submit(e: FormEvent) {
     e.preventDefault();
     if (disposal === "") return;
-    // Omitted-optional-field pattern (omitIfBlank in RetreadQueue.tsx), but proceeds
-    // is not optional on a sale, so this refuses locally rather than
-    // omitting a key.
     if (disposal === "SOLD" && proceeds.trim() === "") {
       setRefused(BLANK_PROCEEDS);
       return;

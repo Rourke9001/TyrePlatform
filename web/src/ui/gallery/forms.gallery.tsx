@@ -7,8 +7,6 @@ import { TextInput } from "../TextInput";
 import { ChoiceDemo } from "./forms.demo";
 import type { GallerySection } from "./types";
 
-// Example words only, in the Sandbox tenant's voice. No unit word: a
-// screen takes those from useUnitLabels() (FR-CFG-021).
 const rules = [
   { value: "LOW_TREAD", label: "Low tread" },
   { value: "OVERDUE", label: "Inspection overdue" },

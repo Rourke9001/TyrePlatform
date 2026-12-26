@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// A short bound, so a stalled request ends in a test's time. The API client
-// takes its bound from deadline() (deadline.ts).
 vi.mock("../api/deadline", async (importOriginal) => {
   const real = await importOriginal<typeof import("../api/deadline")>();
   return { ...real, deadline: (what?: string) => real.deadline(what, 50) };
@@ -70,8 +68,6 @@ async function queueOne() {
 
 const sent = () => ({ ok: true, status: 201, json: () => Promise.resolve({}) });
 
-// Settles or not within a real wait far longer than the bound, so a red run
-// fails on its assertion instead of hanging to the test timeout.
 async function settlesWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<false>((resolve) => {
@@ -106,8 +102,6 @@ describe("a stalled send (TYRE-389)", () => {
   });
 });
 
-// TYRE-385: a credential that failed is not asked for again in the same
-// flush, since each ask can be a bounded renewal.
 describe("one renewal per flush (TYRE-385)", () => {
   beforeEach(() => {
     clearDevActorId();
@@ -137,8 +131,6 @@ describe("one renewal per flush (TYRE-385)", () => {
     ]);
   });
 
-  // The Remove dialog promises "nothing will be sent", and a forced send can
-  // wait up to the bound on its renewal while Remove is still offered.
   it("does not post an entry the driver removed while its renewal ran", async () => {
     let finish!: (tokens: { accessToken: string; expiresAt: number; subject: string }) => void;
     vi.mocked(renew).mockReturnValue(new Promise((resolve) => (finish = resolve)));

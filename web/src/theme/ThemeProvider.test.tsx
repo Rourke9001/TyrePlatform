@@ -14,8 +14,6 @@ import { me, testQueryClient } from "../test/fixtures";
 
 const BRANDING = { displayName: "Acme", primaryColor: "#123456", logoUrl: null };
 
-// Shows the fetched name, so a test can wait for the branding to land before
-// it asserts that nothing was cached.
 function Name() {
   return <p>{useBranding().branding.displayName}</p>;
 }
@@ -70,8 +68,6 @@ describe("the branding cache key", () => {
     await waitFor(() => expect(window.localStorage.getItem("tyre.branding.t-1")).not.toBeNull());
   });
 
-  // A key every tenant shares would paint one company's brand for the next
-  // person on the phone.
   it("caches nothing while the tenant is unknown", async () => {
     signedIn(null);
     mount();
@@ -79,9 +75,6 @@ describe("the branding cache key", () => {
     expect(brandingKeys()).toEqual([]);
   });
 
-  // Only the actor changes. ThemeProvider is not recreated and the tenant key
-  // stays unset, so the move can come only from ThemeProvider reading the
-  // actor (ADR-0016).
   it("moves to the tenant when /api/me answers, without a reload", async () => {
     signedIn(null);
     let setActor: (actor: ReturnType<typeof me>) => void = () => undefined;
@@ -115,8 +108,6 @@ describe("the branding cache key", () => {
   });
 });
 
-// U53: the tenant's colour reaches the page only through the four brand
-// tokens on the root; every other token is the installed stylesheet's.
 describe("the brand tokens", () => {
   it("sets the four brand tokens on the root from the tenant's colour", async () => {
     mount();

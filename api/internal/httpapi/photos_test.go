@@ -25,16 +25,12 @@ import (
 	"tyreplatform/api/internal/photostore"
 )
 
-// memStore is the photograph store in memory. hold, when set, makes each Put
-// wait after signalling entered, so a test can keep uploads inside their
-// transactions.
 type memStore struct {
 	mu      sync.Mutex
 	blobs   map[string][]byte
 	puts    []string
 	failPut bool
 	panics  bool
-	// noSize makes Get report no length, as a stream without one does.
 	noSize  bool
 	hold    chan struct{}
 	entered chan struct{}
@@ -112,7 +108,6 @@ func (m *memStore) blob(name string) []byte {
 	return m.blobs[name]
 }
 
-// jpeg is a body whose leading bytes are a JPEG's start of image.
 func jpeg(n int) []byte {
 	b := make([]byte, n)
 	copy(b, []byte{0xFF, 0xD8, 0xFF, 0xE0})
@@ -122,8 +117,6 @@ func jpeg(n int) []byte {
 	return b
 }
 
-// photoRig is a rig inspection with its client uuid and the three readings
-// plantRigInspection plants, each named by its unit and position.
 type photoRig struct {
 	twoDepotRig
 	Inspection, Client uuid.UUID
@@ -213,7 +206,6 @@ func TestPhotoUploadCreatesThenReplays(t *testing.T) {
 	require.Equal(t, jpeg(64), ms.blob(fmt.Sprintf("%s/%s/%s.jpg", f.Tenant, f.Inspection, photo)))
 }
 
-// Review focus 1: the phone sends the cell's own unit (FR-INS-061).
 func TestPhotoUploadFindsATrailerReading(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -230,8 +222,6 @@ func TestPhotoUploadFindsATrailerReading(t *testing.T) {
 	require.Equal(t, f.Trailer, unit)
 }
 
-// D4's rider: three uploads a replica inside the store write at most, a
-// fourth answered at once, and a submit not held up by them (FR-OFF-018).
 func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -274,8 +264,6 @@ func TestPhotoUploadsDoNotStarveTheSubmit(t *testing.T) {
 	}
 }
 
-// recoverPanics answers a handler's panic and the server serves on, so a
-// panic inside the store write must give its upload slot back (D4's rider).
 func TestPhotoUploadPanicReleasesItsSlot(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -310,12 +298,10 @@ func TestPhotoUploadRefusals(t *testing.T) {
 	otherDriver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
 
-	// The trailer's right reading carries two before the limit case.
 	for range 2 {
 		rec := putPhoto(t, h, f, f.Driver, uuid.New(), f.Trailer, f.RightPos, jpeg(16))
 		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	}
-	// One on the horse's reading, for the moved id.
 	taken := uuid.New()
 	rec := putPhoto(t, h, f, f.Driver, taken, f.Horse, f.LeftPos, jpeg(16))
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
@@ -383,9 +369,6 @@ func TestPhotoUploadStoreFailureLeavesNoRow(t *testing.T) {
 	requireRefusal(t, putPhoto(t, h, f, f.Driver, photo, f.Horse, f.LeftPos, jpeg(16)),
 		http.StatusServiceUnavailable, "photo_store_unavailable")
 	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
-	// A store that is down is a dependency the phone retries past, as the
-	// read path's is, so it is no line the API error alert counts
-	// (NFR-OBS-003).
 	stored := linesNamed(logLines(t, c), "writing a photograph to the store")
 	require.Len(t, stored, 1, c.String())
 	require.Equal(t, "WARN", stored[0]["level"])
@@ -398,9 +381,6 @@ func TestPhotoUploadStoreFailureLeavesNoRow(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-// A phone that gives up mid-upload cancels the store write with the request.
-// That is not a fault of this service, so it writes no line the alert counts
-// (NFR-OBS-003), and the row rolls back with the blob.
 func TestPhotoUploadWhoseClientLeftLogsNoError(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -432,10 +412,6 @@ func TestPhotoUploadWhoseClientLeftLogsNoError(t *testing.T) {
 	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
 }
 
-// The upload bounds its own transaction from the body's arrival, so a
-// database that stalls on it is a 500 the alert counts, not a client that
-// left (TYRE-507 review 1 CR-1). The stall is the reading's row lock, which
-// the new photograph's foreign key waits on.
 func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -445,7 +421,7 @@ func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer hold.Rollback(ctx) //nolint:errcheck // released below; a no-op then
+	defer hold.Rollback(ctx)
 	tag, err := hold.Exec(ctx, `SELECT 1 FROM app.reading
 		 WHERE inspection_id = $1 AND vehicle_id = $2 AND position_id = $3 FOR UPDATE`,
 		f.Inspection, f.Horse, f.LeftPos)
@@ -453,8 +429,6 @@ func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	require.Equal(t, int64(1), tag.RowsAffected())
 
 	c := captureRequestLog(t)
-	// The phone gives up well past the server's bound, and net/http tells
-	// the handler by a cancel, not a deadline.
 	phone, cancel := context.WithCancel(ctx)
 	defer time.AfterFunc(5*time.Second, cancel).Stop()
 	photo := uuid.New()
@@ -475,11 +449,6 @@ func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, photo))
 }
 
-// A database slow on an upload cannot spend the store write's own budget
-// and pass its slowness off as the store's, a 503 no alert counts (TYRE-507
-// review 2 CR-2). record_photo waits on the reading's row lock for most of
-// the bound; the store then needs longer than the bound has left, and the
-// COMMIT after it runs on its own bound (CR-3), so the photograph is kept.
 func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -515,9 +484,6 @@ func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 	require.Equal(t, 1, photoRows(t, ctx, admin, f.Tenant, photo))
 }
 
-// A commit that failed after its blob was written leaves the blob; the
-// phone's retry lands on the same name and completes the row (spec,
-// Approaches A).
 func TestPhotoUploadCompletesABlobLeftByAFailedCommit(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -582,8 +548,6 @@ func uploadedPhoto(t *testing.T, h http.Handler, f photoRig, vehicle, pos uuid.U
 	return photoIDOf(t, rec)
 }
 
-// slowGetStore is memStore whose Get stream waits before its first byte, as
-// a slow store link does, and fails when its context ends first.
 type slowGetStore struct {
 	*memStore
 	pause time.Duration
@@ -621,9 +585,6 @@ func (w *waitingReader) Read(p []byte) (int, error) {
 
 func (w *waitingReader) Close() error { return w.rc.Close() }
 
-// The server's bound covers the database's part of a read, not the bytes'
-// journey to the office: a download that outlasts it is the client's to
-// give up on (TYRE-507 review 2 CR-4).
 func TestPhotoReadOutlastingTheBoundIsStreamedWhole(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -656,8 +617,6 @@ func TestPhotoReadStreamsTheBytes(t *testing.T) {
 	require.Equal(t, "private, no-store", rec.Header().Get("Cache-Control"))
 }
 
-// A blob whose length the store does not know is sent with no
-// Content-Length, never a false 0 ahead of its bytes.
 func TestPhotoReadOfAnUnknownLengthSendsNoLength(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -705,8 +664,6 @@ func TestPhotoReadRefusesADriver(t *testing.T) {
 		http.StatusForbidden, "forbidden")
 }
 
-// A row whose blob is gone is missing evidence, never "no such photograph"
-// (spec D5).
 func TestPhotoReadOfAMissingBlobIsALogged500(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -722,8 +679,6 @@ func TestPhotoReadOfAMissingBlobIsALogged500(t *testing.T) {
 	buf := captureLog(t)
 	requireRefusal(t, get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String()),
 		http.StatusInternalServerError, "internal")
-	// A 500 also leaves its request line at ERROR (NFR-OBS-001), so the
-	// blob's own line is told apart by name.
 	lines := errorLines(t, buf)
 	require.Len(t, lines, 2, buf.String())
 	var blob, request []map[string]any
@@ -747,8 +702,6 @@ type photoRefBody struct {
 	SizeBytes  int       `json:"sizeBytes"`
 }
 
-// readingPhotos reads an inspection page's readings as raw photo lists, keyed
-// by reading id, so a null list fails where a decode into a slice would not.
 func readingPhotos(t *testing.T, h http.Handler, unit, insp, tenant, user uuid.UUID) map[uuid.UUID]json.RawMessage {
 	t.Helper()
 	rec := get(t, h, fmt.Sprintf("/api/vehicles/%s/inspections/%s", unit, insp), tenant.String(), user.String())
@@ -776,8 +729,6 @@ func readingOf(t *testing.T, ctx context.Context, admin *pgx.Conn, insp, vehicle
 	return id
 }
 
-// Review focus 1: each unit's page lists the photographs on its own
-// readings, though the two units share position ids.
 func TestInspectionReadCarriesPhotos(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -805,8 +756,6 @@ func TestInspectionReadCarriesPhotos(t *testing.T) {
 	require.JSONEq(t, `[]`, string(trailer[readingOf(t, ctx, admin, f.Inspection, f.Trailer, f.RightPos)]))
 }
 
-// Lead's call 3: the raising inspection and the latest that saw the
-// condition, nothing between; the record's unit and its position only.
 func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

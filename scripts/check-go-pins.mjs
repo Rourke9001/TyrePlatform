@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// TYRE-379. The Go toolchain is pinned in api/go.mod's go line, the
-// Makefile's GO_IMAGE, api/Dockerfile's build stage and each setup-go step in
-// ci.yml, and Renovate proposes each bump as its own PR. This refuses a tree
-// where those pins name different Go minors, or where one golang image tag
-// carries two digests.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
@@ -12,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-// Docs are left out: an ADR or a spec names the version it was written under.
 const RELEVANT = [
   /(^|\/)go\.mod$/,
   /^Makefile$/,
@@ -23,24 +17,15 @@ const RELEVANT = [
 const relevant = (rel) => RELEVANT.some((re) => re.test(rel));
 
 const GO_LINE = /^(go|toolchain)\s+(?:go)?(\d+\.\d+)\S*\s*$/gm;
-// A golang image written with a tag or a digest (golang:..., golang@...),
-// then the one form this check can compare, so a tag that names no minor
-// (golang:alpine, golang@sha256:...) is refused, not skipped. A bare
-// `golang` with neither is not read (U184).
 const IMAGE_REF = /\bgolang[:@][^\s'"`,}\])]*/g;
 const IMAGE = /^golang:(\d+\.\d+)([\w.-]*)(?:@(sha256:[0-9a-f]{64}))?$/;
 const SETUP_GO = /\buses:\s*['"]?actions\/setup-go@/g;
-// Block or flow style, so `with: { go-version: '1.27' }` is read too.
 const GO_VERSION = /(?<![\w-])go-version:\s*['"]?([^'"\s,}#]*)/g;
+const BICEP = /(?:tyre-bicep:|\/bicep\/releases\/download\/v|bicep install --version v)(\d+\.\d+\.\d+)/g;
 const MINOR = /^(\d+\.\d+)(?:\.(?:\d+|x))?$/;
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
-// A `#` at a line's start or after whitespace, even inside a quoted string or
-// a block scalar, and `//` in go.mod, start a comment that is read as nothing
-// before any match, so a note naming an old golang tag or a go-version is not
-// a pin. A Make `#` with no space before it is still read (U184). Newlines
-// stay, so a reported line is still the file's.
 const uncommented = (rel, text) =>
   /(^|\/)go\.mod$/.test(rel) ? text.replace(/\/\/.*$/gm, '') : text.replace(/(^|\s)#.*$/gm, '$1');
 
@@ -52,6 +37,7 @@ function check(files) {
   let goImage = false;
   let buildStage = false;
   let setupGo = 0;
+  const bicep = [];
   for (const [rel, raw] of files) {
     const text = uncommented(rel, raw);
     const at = (index) => `${rel}:${lineOf(text, index)}`;
@@ -62,6 +48,7 @@ function check(files) {
       }
       continue;
     }
+    for (const m of text.matchAll(BICEP)) bicep.push({ where: at(m.index), version: m[1] });
     for (const ref of text.matchAll(IMAGE_REF)) {
       const m = IMAGE.exec(ref[0]);
       if (!m) {
@@ -98,12 +85,14 @@ function check(files) {
       }
     }
   }
-  // A gate that finds no pins would report agreement it did not check
-  // (TYRE-49), so each pin the toolchain needs must be found.
   if (goLines === 0) problems.push('no go line in any go.mod');
   if (!goImage) problems.push("no golang image on the Makefile's GO_IMAGE line");
   if (!buildStage) problems.push('no Dockerfile builds FROM a golang image');
   if (setupGo === 0) problems.push('no setup-go step in .github/workflows');
+  if (bicep.length < 3 || new Set(bicep.map((b) => b.version)).size > 1) {
+    problems.push(`infra/bicep.Dockerfile, the Makefile and deploy.yml must name one Bicep version, found:`);
+    for (const b of bicep) problems.push(`  ${b.where}: ${b.version}`);
+  }
   const minors = [...new Set(pins.map((p) => p.minor))];
   if (minors.length > 1) {
     problems.push(`the Go pins name ${minors.length} minors (${minors.join(', ')}):`);
@@ -119,8 +108,6 @@ function check(files) {
 }
 
 const args = process.argv.slice(2);
-// --self-test plants each disagreement in a tree held in memory and runs the
-// same check() the repo run uses, so the gate proves it can fail (TYRE-49).
 if (args.includes('--self-test')) {
   const D1 = `sha256:${'1'.repeat(64)}`;
   const D2 = `sha256:${'2'.repeat(64)}`;
@@ -137,6 +124,9 @@ if (args.includes('--self-test')) {
       Object.entries({
         'api/go.mod': 'module x\n\ngo 1.27\n\nrequire (\n)\n',
         Makefile: `# golang:*-alpine has no C toolchain\nGO_IMAGE ?= golang:1.27-alpine@${D1}\n`,
+        'infra/bicep.Dockerfile': `ADD https://github.com/Azure/bicep/releases/download/v0.47.16/bicep-linux-x64 /b\n`,
+        'docker-compose.yml': 'image: tyre-bicep:0.47.16\n',
+        '.github/workflows/deploy.yml': 'run: az bicep install --version v0.47.16\n',
         'api/Dockerfile': `FROM golang:1.27-alpine@${D1} AS build\nFROM gcr.io/distroless/static\n`,
         '.github/workflows/ci.yml': ci("'1.27'", '"1.27"'),
         ...over,
@@ -145,6 +135,8 @@ if (args.includes('--self-test')) {
   const planted = { Makefile: `GO_IMAGE ?= golang:1.26-alpine@${D1}\n` };
   const cases = [
     ['the pins agree', {}, null],
+    ['one Bicep version moves alone', { '.github/workflows/deploy.yml': 'run: az bicep install --version v0.48.1\n' }, 'one Bicep version'],
+    ['a Bicep pin is gone', { 'infra/bicep.Dockerfile': null }, 'one Bicep version'],
     ['go.mod names a patch', { 'api/go.mod': 'module x\n\ngo 1.27.0\n' }, null],
     ['go.mod names a matching toolchain', { 'api/go.mod': 'go 1.27\ntoolchain go1.27.3\n' }, null],
     ['GO_IMAGE moves alone', planted, 'minors'],
@@ -198,7 +190,6 @@ if (args.includes('--self-test')) {
   process.exit(0);
 }
 
-// Untracked files too, as the money gate reads them.
 const files = new Map(
   [
     ...new Set(
@@ -211,7 +202,7 @@ const files = new Map(
 const { pins, problems } = check(files);
 if (problems.length > 0) {
   for (const line of problems) console.error(line);
-  console.error('Move every Go pin to one minor in one change (TYRE-379).');
+  console.error('Move every pin of one tool in one change.');
   process.exit(1);
 }
-console.log(`go pins: ${pins[0].minor} in ${pins.length} places (${pins.map((p) => p.where).join(', ')})`);
+console.log(`go pins: ${pins[0].minor} in ${pins.length} places (${pins.map((p) => p.where).join(', ')}), one Bicep version in three`);

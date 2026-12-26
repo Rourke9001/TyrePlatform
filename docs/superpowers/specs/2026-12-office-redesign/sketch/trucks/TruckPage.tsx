@@ -33,8 +33,6 @@ const truckOf = (id: string): Loadable<Unit> => ({
   queryFn: () => fetchUnit(id),
 });
 
-// Not asked again when the window comes back: the server reads the whole
-// fleet's latest inspections to answer it (U41).
 const conditionOf = (id: string): Loadable<UnitCondition> => ({
   what: "its condition",
   queryKey: unitConditionKey(id),
@@ -144,8 +142,6 @@ function Place({ truck, position }: { truck: Unit; position: UnitPosition }) {
         <p>{`Tyre ${fitment.displayCode}`}</p>
       )}
       {fitment !== null && canManage ? (
-        // Keyed by the fitting, so readings typed for one tyre never close
-        // another's (D7).
         <TakeOff
           key={fitment.fitmentId}
           truck={truck}
@@ -247,8 +243,6 @@ function TakeOffFields({
           onChange={(e) => onType({ day: e.target.value })}
         />
       </Field>
-      {/* Also after the server asks for it: a phone whose clock is behind reads
-          the server's yesterday as today (TYRE-240). */}
       {isEarlierDay(typed.day, today) ||
       typed.why !== "" ||
       why !== undefined ? (

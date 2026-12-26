@@ -6,8 +6,6 @@ import { AddDriver } from "./AddDriver";
 import adminCss from "./admin.css?raw";
 import { renderWithActor, requestedUrl, respond, sentBody } from "../test/fixtures";
 
-// Capabilities rather than a role name: the screen branches on useCan
-// (ADR-0011), so the test names what the screen reads.
 function renderScreen(capabilities: string[] = ["ManageUsers", "ManageAssignments"]) {
   return renderWithActor(<AddDriver />, { capabilities });
 }
@@ -35,8 +33,6 @@ describe("adding a driver", () => {
     vi.unstubAllGlobals();
   });
 
-  // A trip or a nomination is how a driver reaches capture (FR-AUT-005 as
-  // amended), so the create is the whole screen: no unit is read or written.
   it("creates the user and stops there, with no assign step", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(201, CREATED));
 
@@ -66,9 +62,6 @@ describe("adding a driver", () => {
     expect(alert).toHaveTextContent(/already exists/i);
   });
 
-  // TYRE-83: the server names this refusal specifically (a rehire's staff
-  // number colliding with a legitimate reuse). Without it in speakable, the
-  // admin sees only the generic fallback.
   it("shows the server's message for a staff-number collision, not the generic fallback", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(409, {
@@ -133,8 +126,6 @@ describe("adding a driver", () => {
     expect(screen.getByRole("option", { name: "Driver" })).toBeInTheDocument();
   });
 
-  // The refusal has to become an offer, or the admin's only reading is "pick
-  // another address", which for a rehire is wrong and creates a second person.
   it("offers reactivation when the email belongs to a deactivated user", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(
@@ -144,7 +135,6 @@ describe("adding a driver", () => {
             "a user with this email address was deactivated; reactivate them instead of adding a new one",
         }),
       )
-      // 200, not 201: a reactivate is an in-place update (TYRE-95).
       .mockResolvedValueOnce(respond(200, CREATED))
       .mockResolvedValueOnce(respond(200, []));
 
@@ -152,8 +142,6 @@ describe("adding a driver", () => {
     await fillAndSubmit();
 
     const again = await screen.findByRole("button", { name: /reactivate/i });
-    // The address can be wider than a phone's column, so the label wraps.
-    // jsdom lays nothing out, so the rule is read from the sheet.
     expect(again).toHaveClass("adm-reactivate");
     expect(adminCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
       /\.adm-page \.adm-reactivate \{[^}]*white-space: normal;/,
@@ -167,13 +155,7 @@ describe("adding a driver", () => {
     });
   });
 
-  // A double-click here reads as "Thandi was added" followed immediately by
-  // "already in use" for the same person, on the one screen meant to stop a
-  // rehire becoming a second one.
   it("disables the reactivate button while the reactivate request is in flight, then completes", async () => {
-    // Hold the reactivate request open so "in flight" is a state the test can
-    // inspect rather than race, then release it so the component does not
-    // tear down mid-request.
     let release!: (value: Response) => void;
     const inFlight = new Promise<Response>((resolve) => {
       release = resolve;
@@ -196,15 +178,10 @@ describe("adding a driver", () => {
     await userEvent.click(again);
 
     expect(again).toBeDisabled();
-    // See AddDriver.tsx's D10 capture of create.error before Reactivate
-    // clears it.
     expect(screen.getByRole("alert")).toHaveTextContent(/deactivated/i);
 
-    // The reactivate path answers 200 (TYRE-95).
     release(respond(200, CREATED));
 
-    // "restored", not "added": the admin brought back someone with history,
-    // and the sentence must not claim a stranger joined (TYRE-95).
     expect(await screen.findByRole("status")).toHaveTextContent(/New Driver was restored/);
     expect(screen.queryByRole("button", { name: /reactivate/i })).not.toBeInTheDocument();
   });

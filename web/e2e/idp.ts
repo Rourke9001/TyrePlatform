@@ -3,14 +3,6 @@ import { type Page } from "@playwright/test";
 import config from "../playwright.config";
 import { DRIVER_ACTOR } from "./sandbox";
 
-// The identity provider stub (web/CLAUDE.md). The identity provider cannot
-// be reached from CI, and the Go half of sign-in is proved by its own tests
-// (spec section 7). By default the stub answers idp.test,
-// web/.env.development's authority, and on /api swaps the bearer for the
-// Sandbox driver's dev headers, since `make api-run` has no AUTH_*
-// configuration to validate it. The production check hands it the
-// production authority and its own web origin, and stubs the API itself
-// (productionApi.ts).
 export interface IdpSettings {
   authority: string;
   clientId: string;
@@ -18,7 +10,7 @@ export interface IdpSettings {
   webOrigin: string;
 }
 
-export const DEV_IDP: IdpSettings = {
+const DEV_IDP: IdpSettings = {
   authority: "https://idp.test/",
   clientId: "e2e-pwa",
   apiScope: "api://e2e-api/access_as_user",
@@ -26,18 +18,13 @@ export const DEV_IDP: IdpSettings = {
 };
 
 export interface IdpStub {
-  // The oid the next token response carries.
   subject: string;
   failNextAuthorize: boolean;
   refuseSubmits: boolean;
   authorizeUrls: URL[];
   endSessionUrls: URL[];
-  // "<path> <bearer>" for each /api call; a call with no bearer is refused and
-  // listed in withoutBearer.
   apiBearers: string[];
   withoutBearer: string[];
-  // A bearer-mode call that also carried the dev actor headers. Identity must
-  // come from the token alone.
   withDevHeaders: string[];
   submitBearers: string[];
 }
@@ -95,8 +82,6 @@ export async function stubIdentityProvider(
       }),
   );
 
-  // Predicates on the href, not globs, because whether "?" in a glob is
-  // literal has changed across Playwright releases.
   await page.route(
     (url) => url.href.startsWith(`${base}/authorize?`),
     (route) => {
@@ -155,9 +140,6 @@ export async function stubIdentityProvider(
 
   if (opts.swapApi === false) return stub;
 
-  // A predicate, not the glob "**/api/**". Playwright matches a glob against
-  // the whole URL, so that glob also catches Vite's own /src/api/client.ts,
-  // token.ts and friends, and main.tsx never runs.
   await page.route(
     (url) => url.origin === origin && url.pathname.startsWith("/api/"),
     (route) => {
@@ -193,8 +175,6 @@ export async function stubIdentityProvider(
   return stub;
 }
 
-// The library's stored user as it wrote it, or null, so a test can see a
-// renewal land. The app reads that user only through getUser().
 export function storedUser(page: Page): Promise<string | null> {
   return page.evaluate(() => {
     const key = Object.keys(window.localStorage).find((k) => k.startsWith("oidc.user:"));
@@ -202,8 +182,6 @@ export function storedUser(page: Page): Promise<string | null> {
   });
 }
 
-// A lapsed session: the library's stored user gone, so the next call finds
-// nothing to renew.
 export async function lapseSession(page: Page): Promise<void> {
   await page.evaluate(() => {
     for (const key of Object.keys(window.localStorage)) {

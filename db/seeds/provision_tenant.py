@@ -1,15 +1,3 @@
-# Provision one tenant from a file into PROVISIONING under a fresh id, with
-# everything FR-TEN-006 and TYRE-387 option A require before activation
-# (TYRE-374). docs/runbooks/provision-a-tenant.md runs it; the design is
-# docs/superpowers/specs/2026-10-17-tenant-provisioning-design.md.
-#
-# Usage: python provision_tenant.py <provisioning file> <output sql>
-#
-# The generator refuses what the database would accept silently or the reader
-# would break on later: file shape, vocabulary, precision and each
-# configuration key's domain. Relationships the schema already checks
-# (warning_above_retread, target_kpa's range, a taken subdomain) are left to
-# the database, which refuses them inside the one transaction.
 import json
 import os
 import re
@@ -34,10 +22,8 @@ class Refusal(Exception):
     pass
 
 
-# app.axle_class in enum order, the order class threshold rows are written in.
 AXLE_CLASSES = ["STEER", "DRIVE", "TRAILER", "TAG", "SPARE"]
 DEPOT_TYPES = ["DEPOT", "STORE", "RETREADER", "BREAKDOWN_SUPPLIER"]
-# Adding a purpose is a code change, never file content (OR-LEG-005).
 CONSENT_PURPOSES = ["SERVICE_DELIVERY", "ANONYMISED_BENCHMARKING"]
 
 IDENTITY = [
@@ -67,11 +53,8 @@ THRESHOLD_FIELDS = [
 PRESSURE_FIELDS = ["target_kpa", *PRESSURE_TOLERANCE_PCT]
 
 SUBDOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
-# display_code_counter's CHECK (000030).
 PREFIX = re.compile(r"^[A-Z0-9]{2,8}$")
-# An IANA zone name's characters; the database checks the name itself.
 TIMEZONE = re.compile(r"^[A-Za-z0-9_+\-/]+$")
-# tenant.currency is char(3), which pads a shorter code instead of refusing it.
 CURRENCY = re.compile(r"^[A-Z]{3}$")
 
 
@@ -162,7 +145,6 @@ def _whole(value, path):
 
 
 def _tenth(value, path):
-    # numeric(4,1) rounds a finer figure silently, so it is refused instead.
     if type(value) not in (int, Decimal):
         raise Refusal(f"{path} must be a number")
     d = Decimal(value)
@@ -177,21 +159,16 @@ def _positive(value, path):
 
 
 def _granularity(value, path):
-    # reading_measurement_granularity_mm_check (000011), which every
-    # submitted measurement must meet (000041).
     if Decimal(value) not in (Decimal("1.0"), Decimal("0.5"), Decimal("0.1")):
         raise Refusal(f"{path} is {value}; it must be 1.0, 0.5 or 0.1")
 
 
 def _reading_count(value, path):
-    # app.submit_inspection refuses any other width with TY005 (000041,
-    # CR-011's anatomy map), narrower than FR-CFG-023's range.
     if value not in (1, 3):
         raise Refusal(f"{path} is {value}; capture accepts 1 or 3 readings")
 
 
 def _photo_requirement(value, path):
-    # FR-CFG-020's three values (TYRE-152, U270).
     if value not in ("optional", "on_exception", "mandatory"):
         raise Refusal(
             f"{path} is {value}; it must be optional, on_exception or mandatory"
@@ -199,14 +176,13 @@ def _photo_requirement(value, path):
 
 
 def _photo_dimension(value, path):
-    # WebKit caps a canvas at 4096 x 4096 pixels, so a longer edge cannot be
-    # drawn on an iPhone (FR-OFF-017, TYRE-152).
+    # Safari on iOS limits a canvas to 16,777,216 pixels in all, which is 4096 x
+    # 4096.
     if not 1 <= value <= 4096:
         raise Refusal(f"{path} is {value}; it must be 1 to 4096")
 
 
 def _quality(value, path):
-    # A JPEG quality is a percentage (FR-OFF-017, TYRE-152).
     if not 1 <= value <= 100:
         raise Refusal(f"{path} is {value}; it must be 1 to 100")
 
@@ -216,9 +192,6 @@ def _number(value):
 
 
 def _bands(value, path):
-    # FR-CFG-030, BR-RPT-003; app.tread_band_list casts each pair's lower bound
-    # to numeric (000073), so a bound the cast cannot read breaks every band
-    # query.
     shaped = (
         len(value) > 0
         and all(isinstance(b, list) and len(b) == 2 for b in value)
@@ -236,8 +209,6 @@ def _bands(value, path):
         raise Refusal(
             f"{path} must start at 0 with lower bounds that rise band by band"
         )
-    # No query reads a stated upper bound (000073, TYRE-270), but one outside
-    # its band still misdescribes the band to whoever reads the file.
     if any(not lo <= hi < nxt for (lo, hi), nxt in zip(value, lowers[1:])):
         raise Refusal(
             f"{path} has an upper bound below its own lower bound or at or above"
@@ -246,8 +217,6 @@ def _bands(value, path):
 
 
 def _reasons(value, path):
-    # app.remove_tyre tests `reasons ? p_reason`, which only a string element
-    # can satisfy (000039, FR-FIT-008).
     ok = (
         len(value) > 0
         and all(isinstance(r, str) and r and r == r.strip() for r in value)
@@ -261,8 +230,6 @@ def _reasons(value, path):
 
 
 def _damage_types(value, path):
-    # The driver's chips show these words, so a blank, padded or repeated one
-    # would show as a gap or a twin (FR-INS-024, E-57).
     ok = (
         len(value) > 0
         and all(isinstance(t, str) and t and t == t.strip() for t in value)
@@ -276,9 +243,6 @@ def _damage_types(value, path):
 
 
 def _band_slack(value, path):
-    # FR-ANL-004, read by app.predicted_threshold_range (000078, CHG-113): a
-    # slack of 0 makes the range a point date, and a slack that falls from
-    # one entry to the next widens the range as readings accumulate.
     if not (
         len(value) > 0
         and all(
@@ -313,8 +277,6 @@ def _band_slack(value, path):
 
 
 def _reason_labels(value, path):
-    # The register and the unit screen show these words in place of the code
-    # (FR-FIT-008, TYRE-240), so a blank or padded one would show as a gap.
     ok = len(value) > 0 and all(
         isinstance(k, str)
         and k
@@ -331,8 +293,6 @@ def _reason_labels(value, path):
         )
 
 
-# app.configuration has no CHECK and a row at -infinity governs every date, so
-# a value its reader refuses would break the tenant everywhere.
 DOMAINS = {
     "tread_capture_granularity_mm": _granularity,
     "tread_reading_count": _reading_count,
@@ -362,8 +322,6 @@ DOMAINS = {
 
 
 def _config_value(key, value, default, path):
-    # Counts, days, hours, minutes and kilometres are whole, and several are
-    # read ::int; a millimetre figure may carry a fraction.
     if isinstance(default, bool):
         ok = type(value) is bool
     elif isinstance(default, str):
@@ -424,8 +382,6 @@ def _thresholds(section):
         _threshold_fields(section.get("FLEET", {}), "policy.threshold_policy.FLEET")
     )
     rows = [(None, fleet)]
-    # A class row pins every figure for its class, so it starts from the
-    # merged fleet-wide row or a changed fleet figure would never reach it.
     for cls in AXLE_CLASSES:
         if cls not in CLASS_THRESHOLDS and cls not in section:
             continue
@@ -463,8 +419,6 @@ def _pressures(section):
             row[key] = (
                 _whole(value, where) if key == "target_kpa" else _tenth(value, where)
             )
-        # v_exception raises FR-EXC-022 and 023 below 100 minus these (000045),
-        # so at 100 or more no pressure is ever under, at every date.
         for key in ("warn_under_pct", "critical_under_pct"):
             if row[key] >= 100:
                 raise Refusal(
@@ -500,7 +454,6 @@ def _depots(value):
 
 
 def _operating_groups(value):
-    # Optional: a tenant with none is never asked for one (FR-VEH-040, U278).
     if value is None:
         return []
     if not isinstance(value, list):
@@ -547,8 +500,8 @@ def _consent(doc, platform_owned):
         notice = rec.get("notice_version")
         if not isinstance(notice, str) or not notice.strip():
             raise Refusal(
-                f"{path}.notice_version names the notice the client signed; only the"
-                " owner can fill it in"
+                f"{path}.notice_version names the notice the client signed; copy it from"
+                " the signed agreement"
             )
         out.append(
             {
@@ -594,9 +547,6 @@ def validate(doc):
         if not isinstance(doc["currency"], str) or not CURRENCY.match(doc["currency"]):
             raise Refusal("currency must be a three-letter code such as ZAR")
         tenant["currency"] = doc["currency"]
-    # Nothing converts a stored kPa or km figure yet, so a known unit other
-    # than these is refused by name; tenant_metric_units holds the same line
-    # in the database (000059, FR-CFG-021).
     if "pressure_unit" in doc:
         unit = _one_of(doc["pressure_unit"], "pressure_unit", ["KPA", "PSI", "BAR"])
         if unit != "KPA":
@@ -690,19 +640,15 @@ def provisioning_sql(p, tid, source=None):
         f"-- Tenant {tid}"
         + (f", provisioned from {re.sub(r'[^ -~]', '?', source)}" if source else "")
         + ".",
-        "-- Generated by db/seeds/provision_tenant.py (TYRE-374); run it as the",
-        "-- runbook docs/runbooks/provision-a-tenant.md says. One transaction,",
-        "-- which commits itself only when the count gate at the end passes.",
+        "-- Generated by db/seeds/provision_tenant.py. Run it as",
+        "-- docs/runbooks/provision-a-tenant.md says.",
         "\\set ON_ERROR_STOP on",
         "SET client_encoding = 'UTF8';",
         "BEGIN;",
-        # tenant_self's WITH CHECK refuses the tenant row unless its id is bound
-        # first, under a role that does not bypass RLS (rule 1).
         f"SELECT set_config('app.tenant_id', {q}, true) AS tenant;",
     ]
     tenant = p["tenant"]
     if "timezone" in tenant:
-        # A bare text column takes a typo, and every tenant date breaks later.
         tz = sql_literal(tenant["timezone"])
         L += [
             "DO $tz$",
@@ -716,9 +662,6 @@ def provisioning_sql(p, tid, source=None):
     vals = [q, *(sql_literal(v) for v in tenant.values()), "'PROVISIONING'"]
     L.append(f"INSERT INTO app.tenant ({', '.join(cols)}) VALUES ({', '.join(vals)});")
     L.append("")
-    # Every baseline row is dated -infinity, so it is in force at any date an
-    # import can carry. A first row dated now() would leave everything older
-    # unvalued for good (SRS §5.1 errata E1, docs/database-rules.md).
     for key, value in p["configuration"]:
         doc = sql_literal(json.dumps(value, default=float))
         L.append(
@@ -758,9 +701,6 @@ def provisioning_sql(p, tid, source=None):
             f" VALUES ({q}, {sql_literal(group['name'])});"
         )
     L.append("SELECT app.seed_tenant_catalogue() AS platform_catalogue_seeded;")
-    # Through the one writer the runbook and make record-consent share
-    # (000059). No actor is bound at provisioning, so actor_id and created_by
-    # stay NULL, and consent is dated now.
     for rec in p["consent"]:
         L.append(
             f"SELECT app.record_consent({sql_literal(rec['purpose'])},"
@@ -772,7 +712,6 @@ def provisioning_sql(p, tid, source=None):
     )
     L += [
         "-- count gate",
-        # A mismatch rolls the whole tenant back, so nothing is half written.
         "DO $gate$",
         "DECLARE",
         "  tid uuid := app.current_tenant_id();",
@@ -811,7 +750,6 @@ def provisioning_sql(p, tid, source=None):
 
 def main(argv):
     for stream in (sys.stdout, sys.stderr):
-        # A refusal quoting a non-ASCII value must print on a cp1252 console.
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     if len(argv) != 2:

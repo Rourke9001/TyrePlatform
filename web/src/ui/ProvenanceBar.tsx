@@ -4,9 +4,7 @@ import { formatCount } from "../format/numbers";
 import { cx } from "./cx";
 import "./ProvenanceBar.css";
 
-// The two disjoint casing partitions' names (ADR-0010, spec U27); a split
-// never receives a computed fifth.
-export type ProvenanceKey = "actual" | "audit" | "estimated" | "unvalued";
+type ProvenanceKey = "actual" | "audit" | "estimated" | "unvalued";
 
 export interface ProvenanceSegment {
   key: ProvenanceKey;
@@ -16,14 +14,10 @@ export interface ProvenanceSegment {
 
 export interface ProvenanceBarProps extends HTMLAttributes<HTMLElement> {
   segments: ProvenanceSegment[];
-  // Leads the bar's accessible name: what was valued.
   caption: string;
   empty?: ReactNode;
 }
 
-// How a figure was valued (NFR-PRO-002): certainty is darker. The widths
-// are counts over a count, the only arithmetic here; money never enters it
-// (U27, U31).
 export function ProvenanceBar({
   segments,
   caption,
@@ -54,8 +48,6 @@ export function ProvenanceBar({
             />
           ))}
       </div>
-      {/* Hidden from a screen reader: the bar's name already carries every
-          label and count in words (NFR-USE-009), so each is heard once. */}
       <ul className="tr-prov__legend" aria-hidden="true">
         {segments.map((s) => (
           <li key={s.key}>

@@ -17,11 +17,6 @@ import (
 	"tyreplatform/api/internal/httpapi"
 )
 
-// plantVoidableInspection plants one SYNCED inspection with a reading and a
-// measurement, in the single transaction TYRE-145's inspection_is_sealed
-// trigger requires (plantCaptureFixture's own comment: the trigger keys on
-// the inspection's own created_at against transaction_timestamp(), so a
-// reading appended as a later autocommit statement is refused TY020).
 func plantVoidableInspection(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID, driverID, positionID uuid.UUID) uuid.UUID {
 	t.Helper()
 	tx, err := admin.Begin(ctx)
@@ -51,8 +46,6 @@ func voidPath(inspectionID string) string {
 	return "/api/inspections/" + inspectionID + "/void"
 }
 
-// decodeRefusal reuses admin_test.go's refusalBody (ADR-0012's one envelope
-// shape) rather than redeclaring it.
 func decodeRefusal(t *testing.T, body []byte) refusalBody {
 	t.Helper()
 	var out refusalBody
@@ -60,10 +53,6 @@ func decodeRefusal(t *testing.T, body []byte) refusalBody {
 	return out
 }
 
-// TestVoidInspection covers FR-INS-012's write end to end: the capability
-// gate, the trimmed-and-mandatory reason, the audit row under the acting
-// controller, finality (a second void is TY019), and tenant isolation (a
-// foreign inspection is TY012, never a silent no-op).
 func TestVoidInspection(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -131,9 +120,6 @@ func TestVoidInspection(t *testing.T) {
 		require.Equal(t, "SYNCED", state)
 	})
 
-	// maxTextLen on reason, mirroring TestSetUnitStatusReasonIsLengthCapped
-	// and TestFitmentTextFieldsAreLengthCapped: requiredText answers presence,
-	// not size, so the cap is the handler's own check (inspections.go).
 	t.Run("reason over maxTextLen is refused before any transaction opens", func(t *testing.T) {
 		inspID := plantVoidableInspection(t, ctx, admin, tenantID, mine, driver, leftPos)
 		long := strings.Repeat("x", 201)
@@ -189,9 +175,6 @@ func TestVoidInspection(t *testing.T) {
 	})
 }
 
-// A depot manager voids an inspection that concerns a unit of their depots,
-// one unit of a two-depot rig being enough (FR-AUT-008, U248 item 3), and
-// any other answers as one that does not exist (ADR-0011).
 func TestVoidInspectionIsDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

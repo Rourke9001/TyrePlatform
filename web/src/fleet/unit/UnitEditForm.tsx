@@ -31,10 +31,6 @@ const NOTHING_CHANGED = "Nothing has changed, so nothing was saved.";
 const BLANK_KEPT =
   "A blank field is left unchanged: registration, description, body type and unit descriptor are edited here, never emptied.";
 
-// The five text columns hold three states server-side, and this form
-// reaches two: a blank is absence, not a clear (patchUnit, api/units.ts),
-// so a blanked field is not sent. The two nullable ids are the opposite:
-// "" clears them.
 function changedText(current: string, loaded: string | null): string | undefined {
   const trimmed = current.trim();
   if (trimmed === "" || trimmed === (loaded ?? "")) return undefined;
@@ -45,9 +41,6 @@ function sameTags(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((tag, i) => tag === b[i]);
 }
 
-// The snapshot after a save is what was sent, folded into what was loaded,
-// deliberately not the response's whole unit: a field this form did not
-// send could enter the snapshot without ever reaching the screen.
 function withSaved(loaded: Unit, sent: UnitPatch, groups: OperatingGroup[]): Unit {
   const next = { ...loaded };
   if (sent.fleetNumber !== undefined) next.fleetNumber = sent.fleetNumber;
@@ -55,8 +48,6 @@ function withSaved(loaded: Unit, sent: UnitPatch, groups: OperatingGroup[]): Uni
   if (sent.description !== undefined) next.description = sent.description;
   if (sent.bodyType !== undefined) next.bodyType = sent.bodyType;
   if (sent.unitDescriptor !== undefined) next.unitDescriptor = sent.unitDescriptor;
-  // "" on a nullable id is the clear, not a value (patchUnit's comment in
-  // api/units.ts), so the snapshot holds the NULL the next read will.
   if (sent.homeDepotId !== undefined) {
     next.homeDepotId = sent.homeDepotId === "" ? null : sent.homeDepotId;
   }
@@ -69,9 +60,6 @@ function withSaved(loaded: Unit, sent: UnitPatch, groups: OperatingGroup[]): Uni
   return next;
 }
 
-// FR-VEH-041's descriptive edit (D5). The axle layout is not a field and has
-// no PATCH path at all: the API's refusal is what protects it, and this only
-// shows what the unit is so nobody looks for the control (TYRE-94).
 export function UnitEditForm({ unit }: { unit: Unit }) {
   const tenantKey = getDevTenantId() ?? "default";
   const depots = useQuery({ queryKey: depotsKey(tenantKey), queryFn: () => fetchDepots() });
@@ -80,10 +68,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
     queryFn: () => fetchOperatingGroups(),
   });
 
-  // What the fields were last known to hold server-side, until the unit
-  // read refetches; the diff must be against what the person editing was
-  // shown, or a refetch carrying someone else's change reverts them on
-  // save (FR-VEH-041, D5).
   const seed = useRef(unit);
   const sentPatch = useRef<UnitPatch | null>(null);
 
@@ -94,20 +78,12 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
   const [unitDescriptor, setUnitDescriptor] = useState(unit.unitDescriptor ?? "");
   const [homeDepotId, setHomeDepotId] = useState(unit.homeDepotId ?? "");
   const [operatingGroupId, setOperatingGroupId] = useState(unit.operatingGroupId ?? "");
-  // The group last known server-side, for the options: render never reads
-  // seed.current (react-hooks/refs), so a save moves this beside it.
   const [held, setHeld] = useState({ id: unit.operatingGroupId, name: unit.operatingGroupName });
   const [tags, setTags] = useState(unit.tags.join(", "));
-  // Two slots, not one: "nothing was saved" is a refusal and belongs in an
-  // alert, while "your blank was left alone" is something to know about a
-  // save that may well have happened (NFR-USE-005/010).
   const [refusal, setRefusal] = useState("");
   const [advisory, setAdvisory] = useState("");
 
   const save = useFormMutation({
-    // Recorded here rather than at submit: useFormMutation drops a second
-    // submit while one is in flight (rule 3: a write is an event), and only
-    // a body that was actually sent may advance the snapshot.
     mutate: (body: UnitPatch) => {
       sentPatch.current = body;
       return patchUnit(unit.id, body);
@@ -144,9 +120,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       [unitDescriptor, loaded.unitDescriptor],
     ].some(([current, was]) => (current ?? "").trim() === "" && (was ?? "") !== "");
 
-    // fleet_number is NOT NULL (000001), so a blank is a request the column
-    // cannot hold, not "no change"; `required` and patchUnit's validate()
-    // (ADR-0013 decision 5) both own the rule.
     const trimmedFleet = fleetNumber.trim();
     if (trimmedFleet !== "" && trimmedFleet !== loaded.fleetNumber) {
       body.fleetNumber = trimmedFleet;
@@ -172,8 +145,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
     save.submit(body);
   }
 
-  // Not rendered while the read is pending: whether the tenant has a group
-  // is not known yet (FR-VEH-040, B24).
   const groupChoices = groups.isSuccess
     ? operatingGroupChoices(groups.data, held.id, held.name)
     : null;
@@ -250,10 +221,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
           </Banner>
         ) : (
           <Field label="Home depot">
-            {/* None stays selectable while the list loads: "" is how the API
-                clears the id, not a placeholder standing in for one
-                (patchUnit's comment in api/units.ts). The pending option is
-                disabled, so its value is never sent. */}
             <Select
               id="unit-home-depot"
               value={homeDepotId}
@@ -300,9 +267,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
           )
         )}
 
-        {/* One field, comma separated: app.vehicle_tag holds a replacement
-            list per unit (FR-VEH-041, U6), so this posts the whole list and
-            an empty one clears it. */}
         <Field label="Tags">
           <TextInput id="unit-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
         </Field>
@@ -312,9 +276,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
         </Button>
       </form>
 
-      {/* useFormMutation keeps isSuccess for the life of the form, so a later
-          click that sends nothing must not leave "The unit was saved"
-          standing beside the sentence saying it was not. */}
       {save.isSuccess && refusal === "" && <p role="status">The unit was saved.</p>}
       {advisory !== "" && <p role="status">{advisory}</p>}
       {refusal !== "" && <p role="alert">{refusal}</p>}

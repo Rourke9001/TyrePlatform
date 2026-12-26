@@ -12,22 +12,15 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// The fleet settings page is read-only: the tech team sets each of these at
-// onboarding, outside the app (U143 item 4). Every section relays a view of
-// migration 000059 or the catalogue reads, and decides nothing here.
-
 type fleetSettingsFleetJSON struct {
-	Timezone     string `json:"timezone"`
-	Currency     string `json:"currency"`
-	PressureUnit string `json:"pressureUnit"`
-	DistanceUnit string `json:"distanceUnit"`
-	// FR-TEN-021: the date live capture starts, or null for a fleet with no
-	// imported history.
+	Timezone       string  `json:"timezone"`
+	Currency       string  `json:"currency"`
+	PressureUnit   string  `json:"pressureUnit"`
+	DistanceUnit   string  `json:"distanceUnit"`
 	HistoryHorizon *string `json:"historyHorizon"`
 }
 
-// effectiveFrom is null for a scope's -infinity baseline: it is in force at
-// every instant, so it has no date to show (SRS 5.1, errata E1).
+// EffectiveFrom is null for a threshold that has always applied.
 type fleetSettingsThresholdJSON struct {
 	OperatingGroupName *string  `json:"operatingGroupName"`
 	AxleClass          *string  `json:"axleClass"`
@@ -45,8 +38,6 @@ type fleetSettingsConsentJSON struct {
 	GivenAt       string `json:"givenAt"`
 }
 
-// typicalPrice is null when money is hidden; moneyVisible tells hidden from
-// absent, as the analytics reads do (api/CLAUDE.md).
 type fleetSettingsPriceJSON struct {
 	SizeName      string  `json:"sizeName"`
 	BrandName     *string `json:"brandName"`
@@ -61,8 +52,7 @@ type fleetSettingsJSON struct {
 	PriceList    []fleetSettingsPriceJSON     `json:"priceList"`
 	Catalogue    tyreCatalogueJSON            `json:"catalogue"`
 	MoneyVisible bool                         `json:"moneyVisible"`
-	// Shown read-only beside the thresholds (spec D6).
-	Photos fleetSettingsPhotosJSON `json:"photos"`
+	Photos       fleetSettingsPhotosJSON      `json:"photos"`
 }
 
 type fleetSettingsPhotosJSON struct {
@@ -70,14 +60,9 @@ type fleetSettingsPhotosJSON struct {
 	MaxPerPosition int    `json:"maxPerPosition"`
 }
 
-// fleetSettings serves the settings page (FR-TEN-021, FR-CFG-005,
-// FR-CFG-012, FR-CFG-021, FR-CFG-022, FR-TEN-022, FR-CFG-042), gated on
-// ManageConfig. The catalogue is the receive form's own read
-// (loadTyreCatalogue), active rows only.
 func fleetSettings(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		// Initialised, not nil: an empty section is [], never null.
 		out := fleetSettingsJSON{
 			Thresholds: []fleetSettingsThresholdJSON{},
 			Consent:    []fleetSettingsConsentJSON{},
@@ -121,7 +106,6 @@ func fleetSettings(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// The fleet-wide row first, then operating groups, then axle classes.
 func loadThresholdsInForce(ctx context.Context, tx pgx.Tx) ([]fleetSettingsThresholdJSON, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT v.operating_group_name, v.axle_class::text, v.retread_threshold_mm::float8,
@@ -151,8 +135,6 @@ func loadThresholdsInForce(ctx context.Context, tx pgx.Tx) ([]fleetSettingsThres
 	return out, rows.Err()
 }
 
-// A purpose never recorded has no row here; the page names it as not
-// recorded.
 func loadConsentCurrent(ctx context.Context, tx pgx.Tx) ([]fleetSettingsConsentJSON, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT v.purpose_code, v.granted, v.notice_version, v.occurred_at

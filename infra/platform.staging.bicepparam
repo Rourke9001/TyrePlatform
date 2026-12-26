@@ -1,6 +1,3 @@
-// Staging's values for infra/platform.bicep: the template's defaults
-// (ADR-0017). The apply supplies the four environment variables, so a hand
-// run without them fails rather than sending an empty password.
 using './platform.bicep'
 
 param env = 'staging'

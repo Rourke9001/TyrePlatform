@@ -37,8 +37,6 @@ describe("parseApiOrigin", () => {
 });
 
 describe("a dev build", () => {
-  // No deploy writes config.json under vite dev, and its SPA fallback would
-  // answer the path with index.html (ADR-0019).
   it("never fetches and keeps paths relative", async () => {
     const fetchFn = answering(200, CONFIG);
     const config = createRuntimeConfig(true, fetchFn);
@@ -61,7 +59,6 @@ describe("a production build", () => {
     const [input, init] = fetchFn.mock.calls[0];
     expect(input).toBe("/config.json");
     expect(init.signal).toBeInstanceOf(AbortSignal);
-    // The preload in index.html is consumed only by a matching request.
     expect(init).not.toHaveProperty("cache");
     expect(config.apiUrl("/api/me")).toBe("https://api.example.test/api/me");
   });

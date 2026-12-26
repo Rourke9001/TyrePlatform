@@ -5,16 +5,12 @@ import (
 	"sync"
 )
 
-// sessionLimit bounds the sessions one replica remembers (spec section 3). A
-// forgotten session costs one more call, which the unique index absorbs.
 const sessionLimit = 10_000
 
-// sessionSet remembers the sessions this replica has recorded, so a session
-// start costs one write per session rather than one per request (FR-AUD-004).
 type sessionSet struct {
 	mu    sync.Mutex
 	limit int
-	order *list.List // front is the most recently used
+	order *list.List
 	byKey map[string]*list.Element
 }
 

@@ -4,9 +4,6 @@ import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
-// ADR-0022: a screen's *.view.ts is a transform, so it imports domain,
-// format and other transforms only. The type-aware parser needs a file it
-// can find, so each probe's text stands in for an existing view model's.
 const eslint = new ESLint({ cwd: fileURLToPath(new URL("..", import.meta.url)) });
 const VIEW = "src/dashboard/atRisk.view.ts";
 
@@ -32,7 +29,6 @@ describe("a view model's import bans", { timeout: 60_000 }, () => {
     expect(await restricted(probe)).toBe(6);
   });
 
-  // Without this, a config that refused every import would pass.
   it("let it import domain/, format/ and wire and component types", async () => {
     const probe = [
       'import type { TyreAtRisk } from "../api/dashboard";',

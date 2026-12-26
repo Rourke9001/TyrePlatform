@@ -8,8 +8,6 @@ import { ActorContext } from "../auth/actorContext";
 import { me, requestedUrl, respond, testQueryClient } from "../test/fixtures";
 import { ReceiveTyre } from "./ReceiveTyre";
 
-// Sizes and brands arrive in an order the form must not trust: SZ10 before
-// SZ2, Dunlop before Apollo (NFR-USE-012).
 const CATALOGUE: TyreCatalogue = {
   sizes: [
     { id: "s10", name: "SZ10", platformCatalogueId: null },
@@ -34,19 +32,11 @@ const PRICE_SHAPE_COPY =
 
 const noEstimate: Reply = () => respond(200, { estimate: null });
 
-// One price list answer (FR-CFG-041), Dunlop's own row unless brandSpecific
-// says the size's.
 function listed(price: string, from = "2026-06-01", brandSpecific = true): Reply {
   return () =>
     respond(200, { estimate: { typicalPrice: price, effectiveFrom: from, brandSpecific } });
 }
 
-// GET /api/tyre-catalogue answers `catalogue` (null: it never answers), GET
-// /api/depots answers `depots` (none: an empty list), each estimate read
-// takes the next of `estimates` and the last one keeps answering (none
-// given: no list entry; null: it never answers), and each POST /api/tyres
-// takes the next of `receives`. Anything else is a request this screen
-// should not make. A fresh Response per call, since a body reads once.
 function mockApi({
   catalogue = () => respond(200, CATALOGUE),
   depots = () => respond(200, []),
@@ -79,8 +69,6 @@ function mockApi({
   });
 }
 
-// Every POST body in order. The catalogue read is a GET on mount, so a call
-// index would count it.
 function receivedBodies(): Record<string, unknown>[] {
   return vi
     .mocked(fetch)
@@ -94,7 +82,6 @@ function receivedBodies(): Record<string, unknown>[] {
     });
 }
 
-// Every estimate read's URL, in order.
 function estimateUrls(): string[] {
   return vi
     .mocked(fetch)
@@ -123,8 +110,6 @@ function renderScreen(policy = "FREE", depots: string[] = []) {
   );
 }
 
-// Waits for the catalogue, then picks what a receive must name. An empty
-// value leaves that field alone.
 async function chooseEntries({ size = "s2", pattern = "p1", tread = "25.0" } = {}) {
   const sizeSelect = await screen.findByLabelText(/^size$/i);
   if (size !== "") await userEvent.selectOptions(sizeSelect, size);
@@ -136,9 +121,6 @@ async function submit() {
   await userEvent.click(screen.getByRole("button", { name: /receive/i }));
 }
 
-// fireEvent.submit reaches onSubmit even where jsdom's constraint
-// validation would stop a click, so this proves ReceiveTyre's own guard;
-// the flush lets a POST the guard failed to stop actually land.
 async function forceSubmit(container: HTMLElement) {
   const form = container.querySelector("form");
   if (form === null) throw new Error("expected a form element");
@@ -161,10 +143,6 @@ describe("receiving tyres into the fleet", () => {
     vi.unstubAllGlobals();
   });
 
-  // D12/AS-014: under a generated scheme the operator never types a code.
-  // One is minted server-side and must be carried to the physical tyre by
-  // hand, so the screen has to say that step out loud, not just omit the
-  // field and leave the operator guessing.
   it("hides the code field, bounds the quantity 1-200 defaulting to 1, and names the sidewall step under GENERATED", async () => {
     renderScreen("GENERATED");
 
@@ -213,8 +191,6 @@ describe("receiving tyres into the fleet", () => {
     ]);
   });
 
-  // FR-CFG-004: a received tyre is new, so the retread-only pattern is never
-  // offered; a chosen brand narrows to its own patterns and the unbranded.
   it("offers only new-tyre patterns, narrowed by a chosen brand to its own and the unbranded ones", async () => {
     renderScreen("GENERATED");
 
@@ -228,10 +204,6 @@ describe("receiving tyres into the fleet", () => {
     ]);
   });
 
-  // NFR-USE-006: a branded pattern names its brand, so it is not asked twice.
-  // The select's value cannot prove the clear: once p1 drops out of the
-  // options, React selects the first option whatever patternId holds. A
-  // forced submit can, because patternId is what the guard reads.
   it("sets the brand from a branded pattern, and clears that pattern when the brand moves to another", async () => {
     const { container } = renderScreen("GENERATED");
 
@@ -246,7 +218,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()).toHaveLength(0);
   });
 
-  // WCAG 3.3.1, TYRE-461: a failed press of Receive says why, at the field.
   it("moves focus to the misshapen tread when Receive is pressed", async () => {
     renderScreen("GENERATED");
     await chooseEntries({ tread: "abc" });
@@ -269,8 +240,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()).toHaveLength(0);
   });
 
-  // With the brand cleared and the pattern kept, the screen would show no
-  // brand while app.receive_tyres stores the pattern's (NFR-USE-006).
   it("clearing the brand clears a branded pattern, and an unbranded pattern survives a brand change", async () => {
     renderScreen("GENERATED");
 
@@ -321,8 +290,6 @@ describe("receiving tyres into the fleet", () => {
     expect(screen.getByLabelText(/^brand$/i)).toHaveValue("b1");
   });
 
-  // Object rows, not tuples: a tuple table types each argument as the union
-  // of both columns, which chooseEntries would refuse.
   it.each([
     { missing: "a size", entries: { size: "" } },
     { missing: "a pattern", entries: { pattern: "" } },
@@ -336,8 +303,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()).toHaveLength(0);
   });
 
-  // "1234" would otherwise reach the numeric(4,1) cast and come back as
-  // 22003's generic message rather than one naming the field.
   it.each(["25.55", "abc", "2 5", "1234"])(
     "refuses a new tread of %s inline, before any submit",
     async (tread) => {
@@ -359,8 +324,6 @@ describe("receiving tyres into the fleet", () => {
     await screen.findByLabelText(/^size$/i);
   });
 
-  // FR-CFG-041: the price list's figure for this size, brand and day is the
-  // estimate, offered with where it came from, and received as one.
   it("the price list estimate pre-fills and is labelled", async () => {
     mockApi({ estimates: [listed("4319.91")], receives: [minted("TYRE1")] });
     renderScreen("FREE");
@@ -388,14 +351,11 @@ describe("receiving tyres into the fleet", () => {
 
     expect(
       await screen.findByText(
-        // ICU writes September as Sep or Sept depending on its version.
         /^Price list estimate for this size, any brand, effective 01 Sept? 2026$/,
       ),
     ).toBeInTheDocument();
   });
 
-  // A typed figure, even one equal to the list's, came from somewhere else:
-  // an invoice (spec, Receive tyres).
   it("editing the price makes it an invoice price", async () => {
     mockApi({ estimates: [listed("4319.91")], receives: [minted("TYRE1")] });
     renderScreen("FREE");
@@ -418,10 +378,6 @@ describe("receiving tyres into the fleet", () => {
     });
   });
 
-  // The typed figure was for the tyres chosen before; another size, pattern
-  // or brand follows its own estimate, or the person could only retype it
-  // as an invoice price.
-  // The brand case starts unbranded, so the new brand keeps its pattern.
   it.each([
     ["size", /^size$/i, "s10", "p1"],
     ["pattern", /^pattern$/i, "p2", "p1"],
@@ -466,7 +422,6 @@ describe("receiving tyres into the fleet", () => {
     });
   });
 
-  // Decision 22: the form never sends a value the person cannot see.
   it("a cleared price drops the invoice number", async () => {
     mockApi({ receives: [minted("TYRE1")] });
     renderScreen("FREE");
@@ -484,8 +439,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()[0]).not.toHaveProperty("invoiceNumber");
   });
 
-  // A failed read is not "no list entry": submitting through it would send
-  // an unpriced receive the person never meant.
   it("a failed estimate read is shown, not read as no estimate", async () => {
     mockApi({
       estimates: [() => respond(500, { code: "internal", message: "no" })],
@@ -546,8 +499,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()[0]).not.toHaveProperty("purchasePrice");
   });
 
-  // The match is effective on the received date, so a back-dated receive
-  // asks again and the price follows the answer.
   it("a change of received date re-reads the estimate", async () => {
     mockApi({
       estimates: [listed("4319.91"), listed("3000.00", "2026-01-01", false)],
@@ -565,8 +516,6 @@ describe("receiving tyres into the fleet", () => {
     expect(estimateUrls()[1]).toContain("receivedDate=2026-03-01");
   });
 
-  // Review focus 1: a submit while the read is in flight would send an
-  // unpriced receive the person never meant.
   it("submit waits for an estimate read in flight", async () => {
     mockApi({ estimates: [null] });
     const { container } = renderScreen("FREE");
@@ -579,8 +528,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()).toHaveLength(0);
   });
 
-  // Review focus 2: the list moved between pre-fill and submit, so the
-  // receive is refused naming the new figure, and the form follows it.
   it("a refused receive re-reads the estimate", async () => {
     mockApi({
       estimates: [listed("4319.91"), listed("4500.00")],
@@ -604,8 +551,6 @@ describe("receiving tyres into the fleet", () => {
     expect(estimateUrls()).toHaveLength(2);
   });
 
-  // TYRE-418: both dates are the person's to give; a blank received date is
-  // the tenant's today, decided by the server, so none is sent.
   it("purchase and received dates are sent when given", async () => {
     mockApi({ receives: [minted("TYRE1"), minted("TYRE2")] });
     renderScreen("FREE");
@@ -632,9 +577,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()[1]).not.toHaveProperty("receivedDate");
   });
 
-  // The whole point of the money-stays-a-string rule: Number("10.50")
-  // stringifies back as "10.5", silently dropping the trailing zero.
-  // Asserted as an exact string, never re-derived with Number/parseFloat.
   it("never coerces the price or the tread to a number: the exact strings reach receiveTyres", async () => {
     mockApi({ receives: [minted("TYRE1")] });
     renderScreen("FREE");
@@ -651,8 +593,6 @@ describe("receiving tyres into the fleet", () => {
     expect(body).not.toHaveProperty("quantity");
   });
 
-  // U228: a price that is not a readable number is named at the field and
-  // never sent; the typed text is tested, never converted (rule 2).
   it.each(["4,319.91", "4319.919"])("refuses a typed price of %s in place", async (typed) => {
     mockApi({ receives: [minted("TYRE1")] });
     const { container } = renderScreen("FREE");
@@ -694,9 +634,6 @@ describe("receiving tyres into the fleet", () => {
       costSource: "INVOICE",
     });
 
-    // userEvent.type appends to whatever is already there, so a dropped
-    // setDisplayCode("") in onSuccess would send "TYRE1TYRE2" and nothing
-    // else here would catch it.
     await userEvent.type(screen.getByLabelText(/display code/i), "TYRE2");
     await chooseEntries();
     await submit();
@@ -707,9 +644,6 @@ describe("receiving tyres into the fleet", () => {
     expect(receivedBodies()[1]).not.toHaveProperty("purchasePrice");
   });
 
-  // NFR-USE-010: success is shown explicitly. A bulk GENERATED receive
-  // mints more than one code, each of which the operator still has to go
-  // mark a sidewall with.
   it("shows every issued display code explicitly and clears every field on success", async () => {
     mockApi({ receives: [minted("TP-00042", "TP-00043")] });
     renderScreen("GENERATED");
@@ -736,8 +670,6 @@ describe("receiving tyres into the fleet", () => {
     expect(screen.getByLabelText(/new tread/i)).toHaveValue("");
   });
 
-  // A typed price is the last receive's invoice; the next one follows the
-  // list again.
   it("clears a typed price on success, so the next receive follows the list", async () => {
     mockApi({ estimates: [listed("4319.91")], receives: [minted("TP-00042")] });
     renderScreen("GENERATED");
@@ -805,9 +737,6 @@ describe("receiving tyres into the fleet", () => {
     },
   );
 
-  // B39 (TYRE-450): the stock lands at a depot or store, required while the
-  // fleet has one, pre-selected when exactly one offered depot is the
-  // user's own.
   describe("the depot", () => {
     const DEPOTS = [
       { id: "d1", name: "Johannesburg", type: "DEPOT" },

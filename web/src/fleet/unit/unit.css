@@ -1,8 +1,3 @@
-/* The unit screen (TYRE-92), on Tread (TYRE-240). The cards, fields,
-   buttons and the plan draw themselves; this sheet lays them out and draws
-   what no component covers: the two native tables, the native radios, and
-   the muted and caution sentences. Custom properties only. */
-
 .unit-detail {
   max-width: 68rem;
 }
@@ -14,10 +9,6 @@
   color: var(--ink-muted);
 }
 
-/* The plan beside the picked position from 1280px, the plan taking the
-   wider share; one column below, under the 30rem cap. A dual tile must hold
-   a whole tyre code such as "SBX-00003", and beside the panel at 1024px
-   beside the shell's nav it cannot. */
 .unit-detail-cols {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -36,21 +27,16 @@
   color: var(--ink-muted);
 }
 
-/* A heading and a sentence inside a Banner take the banner's own type. */
 .unit-banner-heading,
 .unit-banner-body {
   margin: 0;
   font: inherit;
 }
 
-/* EmptyState's page-sized padding, tightened for a card's empty list. Two
-   classes, so it wins whichever stylesheet loads first (docs/lessons.md,
-   2026-10-26). */
 .unit-detail .unit-empty {
   padding: var(--space-6) var(--space-4);
 }
 
-/* The two native tables: open inspections and fitment history. */
 .unit-table {
   width: 100%;
   border-collapse: collapse;
@@ -85,23 +71,15 @@
   border-bottom: 0;
 }
 
-/* AxleDiagram fills the card; this only stops a tile growing past a size
-   that still reads as a tyre on a wide single column. */
 .unit-plan {
   max-width: 30rem;
   margin-inline: auto;
 }
 
-/* A tile here shows a tyre code, not a reading, and TyreTile never clips
-   its value, so at data size a nine-character code spills past a dual tile
-   on a 1024px screen. Two classes, so it beats TyreTile.css whichever sheet
-   loads last (docs/lessons.md, 2026-10-26). */
 .unit-plan .tr-tile__val {
   font-size: var(--type-caption-size);
 }
 
-/* breakpoint.phone (640px, src/theme/tokens.ts): a dual tile is narrower
-   than a code even at caption size, so the code wraps inside its tile. */
 @media (max-width: 640px) {
   .unit-plan .tr-tile__val {
     white-space: normal;
@@ -114,14 +92,10 @@
   color: var(--ink-muted);
 }
 
-/* KeyValue sets its own margin to 0, so this wins by specificity, never by
-   which stylesheet loads last (docs/lessons.md, 2026-10-26). */
 dl.unit-panel-facts {
   margin-bottom: var(--space-4);
 }
 
-/* A form's fields top to bottom, each sized to its content up to a
-   readable width, never stretched across a wide card. */
 .unit-form {
   display: grid;
   gap: var(--space-4);
@@ -132,8 +106,6 @@ dl.unit-panel-facts {
   width: min(100%, 24rem);
 }
 
-/* One select or two and a button on a line: the status, a nomination and
-   the trailer picker. Two classes, so it outranks .unit-form. */
 .unit-form.unit-form--row {
   display: flex;
   flex-wrap: wrap;
@@ -152,8 +124,6 @@ dl.unit-panel-facts {
   color: var(--ink-muted);
 }
 
-/* Mount orientation stays three native radios, each label the 44px target
-   (NFR-USE-004). */
 .unit-radios {
   display: flex;
   flex-wrap: wrap;
@@ -175,8 +145,6 @@ dl.unit-panel-facts {
   accent-color: var(--interactive);
 }
 
-/* Advisories, not refusals, toned with the caution colour and still read as
-   sentences, because colour never carries the meaning alone (NFR-USE-009). */
 .unit-panel-warnings {
   list-style: disc;
   margin: var(--space-2) 0 0;
@@ -185,8 +153,6 @@ dl.unit-panel-facts {
   color: var(--warn-text);
 }
 
-/* One row per item: the rotate picker's positions, the trailers to add and
-   the due inspections. */
 .unit-rows {
   display: grid;
   gap: var(--space-2);
@@ -227,8 +193,6 @@ dl.unit-panel-facts {
   color: var(--warn-text);
 }
 
-/* The rules that name no position, and the condition's own failure, under
-   the plan (TYRE-325). Words, never colour alone (NFR-USE-009). */
 .unit-plan-rules {
   margin: var(--space-3) 0 0;
   padding-left: 1.25rem;
@@ -244,7 +208,6 @@ dl.unit-panel-facts {
   color: var(--ink-muted);
 }
 
-/* The position's latest reading, under its facts. */
 .unit-latest {
   display: grid;
   gap: var(--space-2);
@@ -272,7 +235,6 @@ dl.unit-panel-facts {
   padding-left: 1.25rem;
 }
 
-/* A voided inspection's mark with who, when and why beside it. */
 .unit-inspection-status {
   display: flex;
   flex-wrap: wrap;
@@ -288,13 +250,11 @@ dl.unit-panel-facts {
   margin-top: var(--space-3);
 }
 
-/* The other units an inspection read, on its page (TYRE-325). */
 .unit-inspection-units {
   margin: 0;
   padding-left: 1.25rem;
 }
 
-/* The void's confirmation (TYRE-325): what it names, then the reason. */
 .void-dialog-line {
   margin: 0 0 var(--space-3);
 }
@@ -305,8 +265,6 @@ dl.unit-panel-facts {
   font-family: var(--font-mono);
 }
 
-/* The odometer panel: the latest reading, then the confirm step under the
-   form, its two actions on one line (FR-IMP-015). */
 .unit-odometer-latest {
   margin: 0 0 var(--space-4);
   font-variant-numeric: tabular-nums;

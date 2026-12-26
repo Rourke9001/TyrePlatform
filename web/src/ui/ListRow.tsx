@@ -9,18 +9,12 @@ import "./ListRow.css";
 export interface ListRowProps extends Omit<HTMLAttributes<HTMLElement>, "title" | "onClick"> {
   title?: ReactNode;
   meta?: ReactNode;
-  // Drawn in the tile on the left.
   icon?: ReactNode;
-  // Any node on the left, without the tile.
   leading?: ReactNode;
-  // A badge or figure on the right.
   trailing?: ReactNode;
   to?: string;
   onClick?: () => void;
-  // A row with onClick that cannot act now, greyed as a disabled Button is.
   disabled?: boolean;
-  // The row's whole text in place of title and meta, so a link's name is one
-  // string a page and its tests match whole.
   children?: ReactNode;
 }
 

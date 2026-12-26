@@ -6,20 +6,12 @@ import (
 	"strings"
 )
 
-// CORS lives here and never in Container Apps ingress corsPolicy: two
-// layers would each send Access-Control-Allow-Origin, and a browser refuses
-// a response that carries two (ADR-0019).
 const (
 	corsAllowMethods = "GET, POST, PATCH, PUT"
 	corsAllowHeaders = "Authorization, Content-Type"
-	// Chromium's cap; ADR-0019 lists each browser's and its source.
-	corsMaxAge = "7200"
+	corsMaxAge       = "7200"
 )
 
-// allowOrigins answers CORS for the web origins named. It runs ahead of
-// requireActor and every rate limiter, so a preflight is answered before
-// either and a refusal carries the origin too: client.ts then reads a 401
-// or 429 envelope, not a network error (ADR-0019).
 func allowOrigins(origins []string) func(http.Handler) http.Handler {
 	if len(origins) == 0 {
 		return func(next http.Handler) http.Handler { return next }
@@ -31,16 +23,12 @@ func allowOrigins(origins []string) func(http.Handler) http.Handler {
 				return
 			}
 			h := w.Header()
-			// So no cache serves one origin's answer to another.
 			h.Add("Vary", "Origin")
 			origin := r.Header.Get("Origin")
-			// Byte for byte, never a pattern or a reflected Origin (ADR-0019).
 			if !slices.Contains(origins, origin) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			// No Allow-Credentials: sign-in is a bearer token, not a cookie
-			// (ADR-0016).
 			h.Set("Access-Control-Allow-Origin", origin)
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				h.Set("Access-Control-Allow-Methods", corsAllowMethods)

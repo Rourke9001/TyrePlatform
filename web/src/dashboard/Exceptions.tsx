@@ -1,5 +1,3 @@
-// The Radix pickers' look; the rest of the page is Tread's.
-import "../ui/legacy/ui.css";
 import { Link, useSearchParams } from "react-router";
 
 import type { ExceptionsParams } from "../api/dashboard";
@@ -12,7 +10,6 @@ import { Checkbox } from "../ui/Checkbox";
 import { DataTable, type Column } from "../ui/DataTable";
 import { EmptyState } from "../ui/EmptyState";
 import { Field } from "../ui/Field";
-import { Select } from "../ui/legacy/Select";
 import { PageHeader } from "../ui/PageHeader";
 import { useDepotName, useExceptions } from "./dashboard.data";
 import { ExceptionSeverity } from "./ExceptionSeverity";
@@ -27,14 +24,13 @@ import {
   type ExceptionRowView,
 } from "./exceptions.view";
 import { FilterBar } from "./FilterBar";
+import { FilterSelect } from "./FilterSelect";
 import "./analytics.css";
 
 const columns: Column<ExceptionRowView>[] = [
   {
     key: "rule",
     header: "Rule",
-    // The code sits on its own line: it is what ties a row back to the
-    // specification.
     render: (r) => (
       <Link className="cell-rule" to={`/exceptions/${r.id}`}>
         {r.ruleName} <span className="rule-code">{r.ruleCode}</span>
@@ -61,16 +57,12 @@ const columns: Column<ExceptionRowView>[] = [
   { key: "assignee", header: "Assigned to", render: (r) => r.assignee },
 ];
 
-// The empty list's words for each status (U48).
 const EMPTY = {
   open: ["noOpenExceptions", "noOpenExceptionsBody"],
   closed: ["noClosedExceptions", "noClosedExceptionsBody"],
   all: ["noExceptions", "noExceptionsBody"],
 } as const;
 
-// U18: the filtered table the dashboard's tiles link to. Its filters are
-// the Severity, Rule and Status pickers and "Assigned to me": no tabs,
-// search or side sheet (TYRE-443 spec, what does not port; TYRE-243 D9).
 export default function Exceptions() {
   const [search, setSearch] = useSearchParams();
   const params = readExceptionsParams(search);
@@ -98,7 +90,7 @@ export default function Exceptions() {
       />
       <FilterBar onRefresh={() => void list.refetch()} refreshing={list.isFetching}>
         <Field label="Severity">
-          <Select
+          <FilterSelect
             id="severity"
             value={params.severity ?? ""}
             onValueChange={(v) => update({ severity: v === "" ? undefined : v })}
@@ -106,7 +98,7 @@ export default function Exceptions() {
           />
         </Field>
         <Field label="Rule">
-          <Select
+          <FilterSelect
             id="rule"
             value={params.rule ?? ""}
             onValueChange={(v) => update({ rule: v === "" ? undefined : v })}
@@ -114,7 +106,7 @@ export default function Exceptions() {
           />
         </Field>
         <Field label="Status">
-          <Select
+          <FilterSelect
             id="status"
             value={params.state ?? ""}
             onValueChange={(v) => update({ state: v === "closed" || v === "all" ? v : undefined })}
@@ -148,8 +140,6 @@ export default function Exceptions() {
           />
         </Card>
       )}
-      {/* Rule 6: every time above is the tenant's, and the zone is named
-          once, here, rather than on each row. */}
       <p className="clock-note">
         Times are {actor?.timezone ?? "UTC"}. Each row is judged at the inspection it was last seen
         on, so a row can be older than today's value at risk.

@@ -16,66 +16,42 @@ func TestRoleCapabilities(t *testing.T) {
 		cant []auth.Capability
 	}{
 		{
-			// FR-AUT-005: a driver captures, and does nothing else.
-			// FR-AUT-005a: no monetary fields either.
 			name: "driver",
 			role: auth.RoleDriver,
 			can:  []auth.Capability{auth.CaptureInspection},
 			cant: []auth.Capability{auth.ViewFleet, auth.ManageAssets, auth.LogRetread, auth.ViewValuation, auth.ManageConfig, auth.ManageUsers, auth.ManageTemplates, auth.InviteDriver, auth.VoidInspection, auth.ManageExceptions},
 		},
 		{
-			// FR-AUT-006 with §4.7: a technician reads, and has no lifecycle
-			// screens at all.
 			name: "technician",
 			role: auth.RoleTechnician,
 			can:  []auth.Capability{auth.ViewFleet},
 			cant: []auth.Capability{auth.CaptureInspection, auth.ManageAssets, auth.LogRetread, auth.ViewValuation, auth.ManageConfig, auth.ManageTemplates, auth.InviteDriver, auth.VoidInspection, auth.ManageExceptions},
 		},
 		{
-			// FR-AUT-007 with FR-FIT-018: both controller jobs are this role.
-			// FR-AUT-005a: a controller carries the commercial picture.
-			// FR-AUT-007 carries erratum D1. The cadence belongs to whoever
-			// is responsible for the drivers, and an ORG_ADMIN is not.
-			// D9: driver onboarding must not queue behind the owner.
 			name: "controller",
 			role: auth.RoleController,
 			can:  []auth.Capability{auth.ViewFleet, auth.CaptureInspection, auth.ManageAssignments, auth.ManageAssets, auth.LogRetread, auth.ViewValuation, auth.ManageConfig, auth.InviteDriver, auth.VoidInspection, auth.ManageExceptions},
 			cant: []auth.Capability{auth.ManageUsers, auth.ManageTemplates},
 		},
 		{
-			// FR-AUT-008: every CONTROLLER permission, ViewValuation included.
-			// The narrowing is by depot in the scope views, never by
-			// withholding a capability, and ManageConfig has no narrowing at
-			// all, since app.configuration is keyed by tenant (D1).
 			name: "depot manager",
 			role: auth.RoleDepotManager,
 			can:  []auth.Capability{auth.ViewFleet, auth.CaptureInspection, auth.ManageAssignments, auth.ManageAssets, auth.LogRetread, auth.ViewValuation, auth.ManageConfig, auth.InviteDriver, auth.VoidInspection, auth.ManageExceptions},
 			cant: []auth.Capability{auth.ManageUsers, auth.ManageTemplates},
 		},
 		{
-			// FR-AUT-009 with erratum D1: configuration is shared, user
-			// management is not. ManageTemplates is ORG_ADMIN's alone for a
-			// different reason than ManageUsers. See D8 and the constant.
 			name: "org admin",
 			role: auth.RoleOrgAdmin,
 			can:  []auth.Capability{auth.ViewFleet, auth.CaptureInspection, auth.ManageAssignments, auth.ManageAssets, auth.LogRetread, auth.ViewValuation, auth.ManageConfig, auth.ManageUsers, auth.ManageTemplates, auth.VoidInspection, auth.ManageExceptions},
-			// D9's finer capability is not ORG_ADMIN's: ManageUsers already
-			// creates a DRIVER along with every other role, so InviteDriver
-			// would grant nothing an ORG_ADMIN cannot already do.
 			cant: []auth.Capability{auth.InviteDriver},
 		},
 		{
-			// ADR-0011: platform admin rows carry a NULL tenant_id and are
-			// invisible in a tenant session, so it can never be the actor on
-			// a tenant-scoped request.
 			name: "platform admin",
 			role: auth.RolePlatformAdmin,
 			can:  nil,
 			cant: []auth.Capability{auth.ViewFleet, auth.CaptureInspection, auth.ViewValuation, auth.ManageUsers, auth.InviteDriver},
 		},
 		{
-			// A value the database grew and Go has not learned yet must fail
-			// closed, not open.
 			name: "unknown role",
 			role: auth.Role("NOT_A_ROLE"),
 			can:  nil,
@@ -97,10 +73,6 @@ func TestRoleCapabilities(t *testing.T) {
 	}
 }
 
-// Holds answers for an assignee, who is not the caller. TECHNICIAN is the
-// case that matters. It reads the fleet but holds no CaptureInspection, so
-// assigning it a unit is refused (refuseNonCapturer), and Holds is what
-// answers. An unknown role holds nothing, as for Can.
 func TestHoldsAnswersForARoleNotTheCaller(t *testing.T) {
 	require.False(t, auth.Holds(auth.RoleTechnician, auth.CaptureInspection))
 	require.True(t, auth.Holds(auth.RoleTechnician, auth.ViewFleet))
@@ -108,8 +80,6 @@ func TestHoldsAnswersForARoleNotTheCaller(t *testing.T) {
 	require.False(t, auth.Holds("UNKNOWN", auth.CaptureInspection))
 }
 
-// Capabilities feeds GET /api/me, so a caller mutating the returned slice
-// must not be able to grant itself something on the next request.
 func TestCapabilitiesIsACopy(t *testing.T) {
 	a := auth.Actor{Role: auth.RoleDriver}
 	got := a.Capabilities()

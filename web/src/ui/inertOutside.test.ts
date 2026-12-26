@@ -2,14 +2,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { inertOutside } from "./inertOutside";
 
-// jsdom and user-event move focus past inert, so these tests check which
-// elements carry it, and a browser test proves the Tab key.
-
 afterEach(() => {
   document.body.replaceChildren();
 });
 
-// <body><header/><main><nav/><div layer><button/></div></main><aside inert/></body>
 function page() {
   const header = document.createElement("header");
   const main = document.createElement("main");
@@ -35,7 +31,6 @@ describe("inertOutside", () => {
     expect(inside.closest("[inert]")).toBeNull();
   });
 
-  // CaptureFlow's storage alert can mount while a sheet is open, and is heard at once.
   it("leaves an element mounted after the call alone", () => {
     const { main, layer } = page();
     inertOutside(layer);

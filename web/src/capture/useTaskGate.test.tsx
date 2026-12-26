@@ -44,7 +44,6 @@ const held: Draft = {
 };
 
 beforeEach(() => {
-  // The list is served from the cache; its refetch never lands.
   vi.stubGlobal(
     "fetch",
     vi.fn(() => new Promise<never>(() => undefined)),
@@ -56,7 +55,7 @@ afterEach(() => {
 });
 
 describe("useTaskGate", () => {
-  it("decides afresh when the route's link task changes (red team M5)", () => {
+  it("decides afresh when the route's link task changes", () => {
     const client = testQueryClient();
     client.setQueryData(myTasksQuery().queryKey, [k2, k3]);
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -74,7 +73,7 @@ describe("useTaskGate", () => {
     rerender({ linkTaskId: "k3" });
     expect(result.current.gate).toEqual({ kind: "choose", task: k3 });
   });
-  it("row 2a: the one open task stands in for the link's task", () => {
+  it("the one open task stands in for the link's task", () => {
     const client = testQueryClient();
     client.setQueryData(myTasksQuery().queryKey, [k2]);
     const wrapper = ({ children }: { children: ReactNode }) => (

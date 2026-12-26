@@ -36,16 +36,9 @@ import { useUnitInspection } from "./inspections.data";
 import { VoidInspectionDialog } from "./VoidInspectionDialog";
 import "./unit.css";
 
-// One inspection as it concerns one unit (TYRE-325 spec section 4): what was
-// read, the target in force that day and the warnings the driver saw. No
-// condition is drawn here: only the latest inspection is judged, and the
-// unit screen shows that (U18).
 export function InspectionPage({ unitId, inspectionId }: { unitId: string; inspectionId: string }) {
   const read = useUnitInspection(unitId, inspectionId);
-  // NFR-USE-010: the void's success is said, held here so it outlasts the
-  // dialog and the page's own refetch.
   const [status, setStatus] = useState("");
-  // A 404 answers the same next time, so it stands over a copy in hand.
   const gone = read.error instanceof ApiError && read.error.status === 404;
   useRecordTitle(
     !gone && read.data !== undefined ? `Inspection of ${read.data.inspection.fleetNumber}` : null,
@@ -63,8 +56,6 @@ export function InspectionPage({ unitId, inspectionId }: { unitId: string; inspe
     );
   }
 
-  // Any other failed refresh keeps the copy in hand, with a notice, as the
-  // inspection list keeps its rows (web/CLAUDE.md, The network).
   if (read.data === undefined) {
     return (
       <Banner
@@ -117,21 +108,15 @@ function InspectionBody({
   onVoided: () => void;
 }) {
   const canVoid = useCan("VoidInspection");
-  // Each opening is a fresh dialog, so a reason or a refusal from the last
-  // one is not carried into the next.
   const [voiding, setVoiding] = useState(false);
   const [openings, setOpenings] = useState(0);
   const asInstant = useTenantInstant();
   const units = useUnitLabels();
   const row = detail.inspection;
   const mark = inspectionMark(row);
-  // WCAG 2.4.3: a void, ours landing or one read back after a TY019 refusal,
-  // removes the button the dialog hands focus back to, before the dialog
-  // closes or after. Once it is closed, focus left on nothing goes to the
-  // heading. So does a void read back while no dialog was opened and the
-  // button held focus: Chromium blurs a focused element when it is removed
-  // and Firefox and WebKit do not, so a blur clears the flag only once the
-  // button is shown to be still in the document.
+  // Chromium fires blur when a focused button is removed; Firefox and WebKit do
+  // not. So blur clears buttonFocused only if the button is still in the
+  // document.
   const heading = useRef<HTMLHeadingElement>(null);
   const offered = useRef(false);
   const buttonFocused = useRef(false);
@@ -144,11 +129,8 @@ function InspectionBody({
   }, [voiding, mark]);
   const when = asInstant(row.submittedAt);
   const others = detail.units.filter((u) => u.fleetNumber !== row.fleetNumber);
-  // TYRE-152 (spec D8): the readings whose photographs the manager opened.
-  // Nothing is fetched until one is, since a combination can carry 50.
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const photosId = useId();
-  // An older API sends no list at all, and the page then draws no column.
   const photosServed = detail.readings.some((r) => r.photos !== undefined);
   const toggle = (readingId: string) => {
     setShown((was) => {
@@ -167,8 +149,6 @@ function InspectionBody({
       : [],
   );
 
-  // The wire carries no warning id, and a submit stamps every warning with
-  // one instant, so a row is keyed by its place in the server's order.
   const warnings = detail.warnings.map((w, i) => ({ ...w, key: String(i) }));
   const warningColumns: Column<KeyedWarning>[] = [
     {
@@ -250,7 +230,6 @@ function InspectionBody({
             nowrap: true,
             render: (r: InspectionRow) => {
               const count = r.kind === "reading" ? (r.reading.photos ?? []).length : 0;
-              // U287 item 4(e): an asked-for photograph that has not arrived.
               if (r.kind === "reading" && count === 0 && r.reading.photoAsked === true) {
                 return photoNotReceivedLabel(null);
               }
@@ -309,8 +288,8 @@ function InspectionBody({
           ) : undefined
         }
       />
-      {/* Mounted empty so it speaks when the void lands, and hidden until
-          then so it takes no room in the stack. */}
+      {/* Mounted while empty: screen readers announce a live region when its
+          content changes, not when it arrives already filled. */}
       <p role="status" className={status === "" ? "tr-vh" : "unit-note"}>
         {status}
       </p>
@@ -331,8 +310,6 @@ function InspectionBody({
         key={openings}
         open={voiding}
         onClose={() => {
-          // A cancel disarms the heading, unless the read-back already landed
-          // while the dialog was open, which still moves focus on closing.
           if (mark !== "voided") offered.current = false;
           setVoiding(false);
         }}

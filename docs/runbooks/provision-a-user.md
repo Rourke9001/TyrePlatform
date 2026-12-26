@@ -1,17 +1,16 @@
 # Provision a person for sign-in
 
-The sign-in design's runbook
-(`docs/superpowers/specs/2026-09-30-b9-sign-in-design.md`, section 5;
-ADR-0016). Checks a, b, c and c2 on TYRE-317 passed on 2 Oct 2026 (comment
-13468), and the values they proved are written in below. Every step is an
-owner action: CI cannot reach the Entra tenant, and the app cannot write the
-link.
+How a person is given a sign-in (ADR-0016). Checks a, b, c and c2 on TYRE-317
+passed on 2 Oct 2026 (comment 13468), and the values they proved are written in
+below. Every step is an owner action: CI cannot reach the Entra tenant, and the
+app cannot write the link.
 
 ## Before any SQL
 
 - Connect as the database's owning role: `postgres` locally, the Flexible
-  Server admin `tyreadmin` in Azure. The app role cannot write
-  `app.app_user.subject` (migration 000052).
+  Server admin `tyreadmin` in Azure. `provision-a-tenant.md`, Before any SQL,
+  has the command for each. The app role cannot write `app.app_user.subject`
+  (migration 000052).
 - Run each SQL step in its own transaction that binds the tenant first:
 
   ```sql
@@ -52,14 +51,14 @@ Owner actions, recorded on Confluence page 10682399.
 - `acceptMappedClaims` set to true. Microsoft accepts it only when the
   requested audience is the app's GUID or an identifier URI on a verified
   domain; otherwise sign-in fails with `AADSTS501461`. The identifier URI is
-  `api://7804c37b-de70-4e9d-8700-f7f7a70fc988`, and check c2 signed in
-  through it without that error, so it stays. To change an `api` setting,
+  `api://7804c37b-de70-4e9d-8700-f7f7a70fc988`, and check c2 signed in through
+  it without that error, so it stays. To change an `api` setting,
   `az ad app update --set api.*` fails and changes nothing: GET the app with
   `az rest`, edit the whole `api` block, PATCH `{"api": <block>}`, and read it
-  back. If the error ever appears,
-  change the identifier URI to `https://<tenant>.onmicrosoft.com/tyre-api`,
-  change `VITE_AUTH_API_SCOPE` to match, and sign in again. That is
-  configuration, not a failure of U101.
+  back. If the error ever appears, change the identifier URI to
+  `https://<tenant>.onmicrosoft.com/tyre-api`, change `VITE_AUTH_API_SCOPE` to
+  match, and sign in again. That is configuration, not a failure of the sign-in
+  design.
 - `isFallbackPublicClient` stays false. Microsoft's how-to for mapped claims
   sets it, but it serves an app that requests tokens itself, and tyre-api
   only receives them.
@@ -86,12 +85,7 @@ Owner actions, recorded on Confluence page 10682399.
 
 - SPA redirect URIs `http://localhost:5173/` and each Static Web App's
   origin, staging's and production's, followed by `/`, and nothing else,
-  with implicit grant off (`environment-release.md`, Production bring-up
-  step 6). On
-  2 Oct 2026 the registration held `http://localhost:5173/auth` and
-  `http://localhost:5173`; both are replaced when the Static Web App's
-  origin is added for the first staging sign-in. `https://jwt.ms` and the
-  implicit grant added for checks b and c were removed the same day.
+  with implicit grant off (`environment-bring-up.md`, step 6).
 - Admin consent to tyre-api's `access_as_user`.
 
 ## Provision a person
@@ -143,7 +137,7 @@ Owner actions, recorded on Confluence page 10682399.
    ```
 
    Microsoft does not document creating this shape. It is what the passcode
-   sign-up writes (Microsoft Q&A 5592937; U113, TYRE-317 comment 13469). If
+   sign-up writes (Microsoft Q&A 5592937; TYRE-317 comment 13469). If
    the person is asked for a password at step 6, the shape has stopped
    working: stop and raise it.
 
@@ -158,7 +152,13 @@ Owner actions, recorded on Confluence page 10682399.
    az rest --method GET --url 'https://graph.microsoft.com/v1.0/users/<oid>?$select=displayName,extension_f0b6d011402f4b70b8336c088c46bd97_platformTenantId'
    ```
 
-   Expect their name and the tenant id step 1 showed.
+   Expect their name and the tenant id step 1 showed. Then go back to the
+   subscription, which the vault and the database need:
+
+   ```sh
+   az login --tenant 9688ca2b-20f0-45ba-a560-11b5cfbde338
+   az account set --subscription 5a61b832-e331-4529-95ed-ae7b07a9697d
+   ```
 3. **Keep their object id** (`oid`): the value the `POST` in step 2 printed.
 4. **Create their app user** through the app's admin screen, with the same
    email address. A tenant's first `ORG_ADMIN` has nobody to invite them and
@@ -207,26 +207,27 @@ name.
 
 Inspections the rehire left unsent on a phone under their old account stay
 blocked: each is stamped with the old `oid`, and the new account cannot send
-them (U104). The leaver step below exists so that never happens.
+them. The leaver step below exists so that never happens.
 
 ## A leaver
 
-1. **Clear their work off every phone they used.** A disabled account can
-   never send the inspections it left on a phone. The U104 stamp keeps
-   anyone else from sending those inspections, and from discarding an
-   inspection the leaver left open. While any of the leaver's work is on a
-   phone, every other driver's sign-in there is undone. So before step 2,
-   the leaver opens the app on each phone, signed in as themselves (they
-   sign in again if it asks), and works through these in order:
+1. **Clear their work off every phone they used.** A disabled account can never
+   send the inspections it left on a phone. The driver's mark on each
+   inspection keeps anyone else from sending those inspections, and from
+   discarding an inspection the leaver left open. While any of the leaver's
+   work is on a phone, every other driver's sign-in there is undone. So before
+   step 2, the leaver opens the app on each phone, signed in as themselves
+   (they sign in again if it asks), and works through these in order:
 
-   - **An inspection in progress.** They open it from the "Carry on with
-     <fleet number>, started <date and time>" row at the top of "My
-     inspections", or from "Go to it" under the sign-out refusal (TYRE-319).
-     A task for another vehicle says "An inspection for another vehicle is
-     still open on this phone", and "Go to it" opens it. Then either
-     "Review and submit ›" and "Submit inspection", or "Discard this
-     inspection" and "Discard". On the "another vehicle" screen, "Discard
-     it" and "Discard" do the same without opening it.
+   - **An inspection in progress.** They open it with the "Continue <fleet
+     number>" button at the foot of the home screen ("Continue your
+     inspection" if the phone does not know the number), or with "Go to it"
+     under the sign-out refusal. A task for another vehicle says "An
+     inspection for another vehicle is still open on this phone", and "Go to
+     it" opens it. Then either "Review and submit ›" and "Submit
+     inspection", or "Discard this inspection" and "Discard". On the
+     "another vehicle" screen, "Discard it" and "Discard" do the same
+     without opening it.
    - **"1 inspection needs the office"** (or "2 inspections need the
      office"). The office takes those readings by phone first. Then, for
      each one, the leaver taps "The office has <fleet number>" and
@@ -235,12 +236,15 @@ them (U104). The leaver step below exists so that never happens.
    - **"1 inspection waiting to send"** (or more). With signal, they tap
      "Sync now" until the line goes. If the office refuses one, its line
      changes to "needs the office". Deal with it as in the item above.
+   - **"1 photo waiting to send"** goes the same way. For "1 photo could not
+     be sent", they tap "Remove the photo of <fleet number>", or "Remove this
+     photo", and then "Remove".
 
    Then they tap "Sign out". The step passes when the app returns to its
-   "Sign in" screen with no "waiting to send" or "needs the office" line
-   above it. Sign-out is refused while the phone holds an open inspection
-   or anything in the outbox (PD-S3). The refusal starts "You can't sign out
-   yet." and says what is left (U108).
+   "Sign in" screen with no "waiting to send", "needs the office" or "could
+   not be sent" line above it. Sign-out is refused while the phone holds an
+   open inspection, or an inspection or photo that has not been sent. The
+   refusal starts "You can't sign out yet." and says what is left.
 
    That check holds only while the phone can read the app's storage. A read
    that fails counts as nothing held, so sign-out goes ahead and the lines

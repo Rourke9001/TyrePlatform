@@ -1,7 +1,3 @@
-// A cell's held photographs as the tyre sheet shows them, and the sheet's
-// add and Remove (spec D4, TYRE-448). The photograph store is the record;
-// this holds only the object URLs the thumbnails draw from.
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Photo } from "../ui/PhotoCapture";
@@ -16,8 +12,6 @@ export interface CellPhotos {
   remove: (clientUuid: string) => void;
   refusal: string | null;
   storageLow: boolean;
-  // A photograph is being kept, so the sheet stays open to show what came of
-  // it (CR-2).
   adding: boolean;
 }
 
@@ -32,8 +26,6 @@ export function useCellPhotos(
   const [refusal, setRefusal] = useState<string | null>(null);
   const [storageLow, setStorageLow] = useState(false);
   const [inFlight, setInFlight] = useState(0);
-  // Each URL holds its bytes in memory until revoked, so one is made per
-  // photograph and released when it leaves the cell or the sheet closes.
   const urls = useRef(new Map<string, string>());
   const alive = useRef(true);
   const lastTry = useRef(0);
@@ -47,7 +39,6 @@ export function useCellPhotos(
     try {
       rows = await heldPhotosAt(inspection, vehicleId, positionId);
     } catch {
-      // A failed read shows what was shown; the store still holds them.
       return;
     }
     if (!alive.current) return;
@@ -85,8 +76,6 @@ export function useCellPhotos(
       const thisTry = lastTry.current;
       void addPhoto(inspection, file, vehicleId, positionId, settings)
         .then(async (result) => {
-          // A failed photo write is the store failing, as a reading's is,
-          // whether or not the sheet is still open (TYRE-448).
           if (!result.ok && result.reason === "write_failed") writeFailed();
           if (!alive.current) return;
           if (!result.ok && result.reason === "no_draft") {
@@ -94,15 +83,11 @@ export function useCellPhotos(
             return;
           }
           if (result.ok) await load();
-          // The notice answers the last try, so an earlier one settling
-          // after it says nothing, and each outcome sets both of its halves
-          // (TYRE-448).
           if (thisTry !== lastTry.current) return;
           if (result.ok) {
             setRefusal(null);
             setStorageLow(false);
           } else if (result.reason === "no_room") {
-            // FR-OFF-008: readings are never held up for a photograph.
             setRefusal(null);
             setStorageLow(true);
           } else {
@@ -110,7 +95,6 @@ export function useCellPhotos(
             setRefusal(photoRefusalWords(result.reason));
           }
         })
-        // A store read that rejects inside addPhoto kept nothing (TYRE-448).
         .catch(() => {
           writeFailed();
           if (!alive.current || thisTry !== lastTry.current) return;
@@ -126,8 +110,6 @@ export function useCellPhotos(
 
   const remove = useCallback(
     (clientUuid: string) => {
-      // A Remove is the driver's latest act, so neither half of the notice
-      // about an earlier try stands (TYRE-448).
       setRefusal(null);
       setStorageLow(false);
       void removeHeldPhoto(clientUuid)

@@ -19,9 +19,9 @@ interface Found {
   value: string;
 }
 
-function touchActions(): Found[] {
+function touchActions(files: Record<string, string> = sheets): Found[] {
   const out: Found[] = [];
-  for (const [file, css] of Object.entries(sheets)) {
+  for (const [file, css] of Object.entries(files)) {
     for (const rule of cssRules(css)) {
       for (const d of declarations(rule.body)) {
         if (d.property === "touch-action") {
@@ -33,12 +33,33 @@ function touchActions(): Found[] {
   return out;
 }
 
-// TYRE-460: why one rule on every element is base.css's comment.
+const isBase = (found: Found) =>
+  found.file === "/src/ui/base.css" && found.selectors.join() === "*";
+
+const base = () => touchActions().filter(isBase);
+
+const keepsPinchZoom = (value: string) =>
+  /^(?:manipulation|pan-[xy] pinch-zoom|pinch-zoom pan-[xy])$/.test(value);
+
 describe("touch-action", () => {
-  it("sets touch-action once, in base.css, on every element", () => {
-    expect(touchActions()).toEqual([
-      { file: "/src/ui/base.css", selectors: ["*"], value: "manipulation" },
-    ]);
+  it("is manipulation on every element, from base.css", () => {
+    expect(base().map((found) => found.value)).toEqual(["manipulation"]);
+  });
+
+  it("is never set to a value that stops pinch zoom or brings the double-tap wait back", () => {
+    expect(touchActions().filter((found) => !keepsPinchZoom(found.value))).toEqual([]);
+  });
+
+  it.each(["none", "auto", "pan-x", "pan-y", "pinch-zoom", "manipulation !important", "inherit"])(
+    "refuses a planted %s",
+    (value) => {
+      const [planted] = touchActions({ "/src/x.css": `.x { touch-action: ${value}; }` });
+      expect(keepsPinchZoom(planted.value)).toBe(false);
+    },
+  );
+
+  it.each(["manipulation", "pan-x pinch-zoom", "pan-y pinch-zoom"])("allows %s", (value) => {
+    expect(keepsPinchZoom(value)).toBe(true);
   });
 
   const noop = vi.fn();
@@ -76,9 +97,7 @@ describe("touch-action", () => {
   ];
 
   it.each(tappables)("covers %s", (_name, mount) => {
-    const found = touchActions();
-    expect(found).toHaveLength(1);
-    const selector = found[0].selectors.join(", ");
+    const selector = base()[0].selectors.join(", ");
     const el = mount();
     expect(el.matches(selector)).toBe(true);
     const label = el.closest("label");

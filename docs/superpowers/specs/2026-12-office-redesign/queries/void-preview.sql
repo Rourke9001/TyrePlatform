@@ -1,8 +1,3 @@
--- Can the server say, before an inspection is taken out, what taking it out would change? This does it and undoes it:
--- the same function and the same pass as the save, in one transaction that is rolled back.
--- Run on the review copy only. It leaves nothing behind.
---   docker exec -i tyre-pg-review psql -U postgres -d tyre < void-preview.sql
--- The newest inspection of SBX-H16, sent on 21 December: 29 readings on the truck and its two trailers.
 \pset footer off
 BEGIN;
 SET LOCAL ROLE app_rw;

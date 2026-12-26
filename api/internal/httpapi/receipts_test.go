@@ -15,10 +15,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// receiptFixture is a GENERATED tenant ready to receive sets of tyres: a
-// catalogue, the fleet-wide 4.0 mm threshold a priced receive needs (U129),
-// and a CONTROLLER to act. GENERATED because a FREE fleet's hand-typed code
-// names one tyre, and a receipt's point is the set.
 type receiptFixture struct {
 	tenantID   uuid.UUID
 	cat        receiveCatalogue
@@ -39,8 +35,6 @@ func plantReceiptFixture(t *testing.T, ctx context.Context, s *store.Store, admi
 	return f
 }
 
-// plantPrice adds one price list row on the admin connection. brandID nil
-// is the size's price with no brand named (FR-CFG-040).
 func (f receiptFixture) plantPrice(t *testing.T, ctx context.Context, admin *pgx.Conn, brandID *uuid.UUID, price, from string) {
 	t.Helper()
 	_, err := admin.Exec(ctx,
@@ -50,8 +44,6 @@ func (f receiptFixture) plantPrice(t *testing.T, ctx context.Context, admin *pgx
 	require.NoError(t, err)
 }
 
-// receive posts one receive and answers its receipt's id, read back on the
-// admin connection.
 func (f receiptFixture) receive(t *testing.T, ctx context.Context, admin *pgx.Conn, fields map[string]any) uuid.UUID {
 	t.Helper()
 	rec := post(t, f.h, "/api/tyres", f.tenantID.String(), f.controller.String(), f.cat.body(t, fields))
@@ -65,7 +57,6 @@ func (f receiptFixture) receive(t *testing.T, ctx context.Context, admin *pgx.Co
 	return receipt
 }
 
-// state reads a receipt's price state and invoice number.
 func receiptState(t *testing.T, ctx context.Context, admin *pgx.Conn, receipt uuid.UUID) (string, *string) {
 	t.Helper()
 	var state string
@@ -81,8 +72,6 @@ type moveResultBody struct {
 	LeftFleet int `json:"leftFleet"`
 }
 
-// The estimate is money and part of receiving, so it is gated as Receive
-// tyres is (ManageAssets): a TECHNICIAN and a DRIVER are refused.
 func TestPriceEstimateIsCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -99,9 +88,6 @@ func TestPriceEstimateIsCapabilityGated(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
-// The handler relays app.price_list_estimate (FR-CFG-041): a brand row
-// beats a size-only row, a branded pattern supplies the brand, a date
-// before every row and a size with none answer null.
 func TestPriceEstimateRelaysTheMatch(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -134,8 +120,6 @@ func TestPriceEstimateRelaysTheMatch(t *testing.T) {
 	}
 }
 
-// Each parameter is read before a transaction opens and refused naming
-// itself (ADR-0013 decision 5).
 func TestPriceEstimateRefusesMalformedParams(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -162,8 +146,6 @@ func TestPriceEstimateRefusesMalformedParams(t *testing.T) {
 	}
 }
 
-// An open receipt is UNPRICED or ESTIMATED; one received with an invoice
-// is final and absent.
 func TestOpenReceiptsListsUnpricedAndEstimated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -191,10 +173,11 @@ func TestOpenReceiptsListsUnpricedAndEstimated(t *testing.T) {
 			DisplayCodes []string `json:"displayCodes"`
 			UnitPrice    *string  `json:"unitPrice"`
 		} `json:"receipts"`
+		MoneyVisible bool `json:"moneyVisible"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.True(t, body.MoneyVisible, "a controller may see values")
 	require.Len(t, body.Receipts, 2, "the invoiced receipt %s is final and not listed", invoiced)
-	// Newest received first.
 	require.Equal(t, estimated.String(), body.Receipts[0].ID)
 	require.Equal(t, "ESTIMATED", body.Receipts[0].PriceState)
 	require.NotNil(t, body.Receipts[0].UnitPrice)
@@ -210,8 +193,6 @@ func TestOpenReceiptsListsUnpricedAndEstimated(t *testing.T) {
 	require.Nil(t, body.Receipts[1].UnitPrice)
 }
 
-// FR-CFG-041, D3: one invoice prices the whole set, with its number and
-// date, and the receipt is final.
 func TestRecordReceiptInvoicePricesTheSet(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -237,8 +218,6 @@ func TestRecordReceiptInvoicePricesTheSet(t *testing.T) {
 	require.Equal(t, "INV-7", *number)
 }
 
-// An unpriced receipt takes the list price, and an estimated one keeps it
-// as final.
 func TestApplyReceiptListPriceAndKeepTheEstimate(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -260,7 +239,6 @@ func TestApplyReceiptListPriceAndKeepTheEstimate(t *testing.T) {
 	require.Equal(t, "ESTIMATE_KEPT", state)
 }
 
-// A refused move is 000059's TY026, forwarded verbatim (ADR-0012).
 func TestReceiptMoveRefusalIsTY026(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -276,10 +254,6 @@ func TestReceiptMoveRefusalIsTY026(t *testing.T) {
 	require.Equal(t, "this receipt's price is final and does not change", ref.Message)
 }
 
-// Tenant B naming tenant A's receipt meets the answer a missing id gets,
-// and A's receipt is untouched. A's receipt is unpriced with a list price
-// in force, so a leak would make each move succeed rather than merely
-// change the message.
 func TestReceiptMovesCrossTenantAreInvisible(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -310,7 +284,6 @@ func TestReceiptMovesCrossTenantAreInvisible(t *testing.T) {
 	require.Zero(t, priced)
 }
 
-// Every receipt route is gated as Receive tyres is (ManageAssets).
 func TestReceiptRoutesAreCapabilityGated(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -334,8 +307,6 @@ func TestReceiptRoutesAreCapabilityGated(t *testing.T) {
 	require.Equal(t, "UNPRICED", state)
 }
 
-// A receipt id that does not parse is a malformed request, as a tyre id is
-// (U7).
 func TestReceiptMoveMalformedIDIsBadRequest(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

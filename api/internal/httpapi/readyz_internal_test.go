@@ -10,13 +10,9 @@ import (
 	"testing"
 	"time"
 
-	// Aliased: this file shares package httpapi with httpapi.go's own
-	// capability-check function named require (ratelimit_test.go).
 	req "github.com/stretchr/testify/require"
 )
 
-// testClock is the probe's clock, moved only by the test, so nothing here
-// sleeps to cross readyFor.
 type testClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -34,9 +30,6 @@ func (c *testClock) Set(t time.Time) {
 	c.t = t
 }
 
-// countingPinger blocks every ping until release closes, so a test can hold
-// one flight open while others join it. result says what call n returns,
-// and schema what every schema read answers.
 type countingPinger struct {
 	calls   atomic.Int32
 	reads   atomic.Int32
@@ -99,7 +92,6 @@ func serveReadyz(ctx context.Context, h http.Handler) *httptest.ResponseRecorder
 	return rec
 }
 
-// waitFor fails the test rather than hanging it when a signal never comes.
 func waitFor(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
@@ -109,10 +101,6 @@ func waitFor(t *testing.T, ch <-chan struct{}, what string) {
 	}
 }
 
-// concurrentReadyz starts n requests against one probe, holds its ping open
-// until n-1 of them have provably joined the flight, and returns every
-// response once release closes. Without the join count a plain cache, with
-// no single flight, would pass: each request could ping in turn.
 func concurrentReadyz(t *testing.T, p *countingPinger, n int) []*httptest.ResponseRecorder {
 	t.Helper()
 	clock := &testClock{t: time.Date(2026, 10, 16, 8, 0, 0, 0, time.UTC)}
@@ -227,9 +215,6 @@ func TestReadyzPingOutlivesTheFirstCaller(t *testing.T) {
 	req.Same(t, pingCtx, p.capturedRead(), "the schema read shares the ping's budget, not a caller's")
 }
 
-// TYRE-434, spec 5.6: the deploy's gate holds schemaVersion to schemaHead.
-// status follows the ping alone, so an old revision on a newer schema stays
-// ready, and a failed read is a null, never error text.
 func TestReadyzReportsTheSchema(t *testing.T) {
 	head := int64(74)
 	cases := []struct {

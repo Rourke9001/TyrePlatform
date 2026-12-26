@@ -1,10 +1,3 @@
-// The unit surface (TYRE-92/TYRE-94): a manager-facing view of one unit's
-// positions and current fitments, its fitment history, the fleet-wide
-// open-fitments list the Fitments screen drives from, and the two writes that
-// edit a unit: its descriptive fields and tags, and its status. The split
-// between those two writes is the point: the descriptive edit is a plain
-// UPDATE because no rule governs it, and the status change is a call into
-// app.set_vehicle_status because rules do (D5).
 package httpapi
 
 import (
@@ -23,11 +16,6 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// openFitmentJSON is what a position's current occupant looks like. It
-// carries no money: nothing here is a monetary field, so unlike tyreJSONFor
-// there is no ViewValuation branch to gate. The place one would go, if a
-// money field is ever added, is a canSeeMoney parameter on unitByID mirroring
-// tyres.go's projection.
 type openFitmentJSON struct {
 	FitmentID        string  `json:"fitmentId"`
 	TyreID           string  `json:"tyreId"`
@@ -40,22 +28,13 @@ type openFitmentJSON struct {
 	RetreadCount     int     `json:"retreadCount"`
 	SizeName         *string `json:"sizeName"`
 	LastTreadMm      *string `json:"lastTreadMm"`
-	// READING or AUDIT, the register's tread_source vocabulary (000005, U29);
-	// nil exactly when LastTreadMm is.
-	LastTreadSource *string `json:"lastTreadSource"`
-	// FR-TYR-017: days since the measurement behind LastTreadMm, the
-	// reading's or else the fit's, in the tenant's calendar
-	// (app.tenant_days_since, rule 6); nil exactly when LastTreadMm is.
-	LastTreadAgeDays *int `json:"lastTreadAgeDays"`
-	// The width-wise set behind a READING last tread, nil for any other
-	// source: a governing figure is shown with the readings it is the
-	// minimum of (FR-RPT-015, CR-011).
-	LastReading *lastReadingJSON `json:"lastReading"`
+	// READING, or AUDIT for a tread measured outside an inspection, such as at
+	// fitting.
+	LastTreadSource  *string          `json:"lastTreadSource"`
+	LastTreadAgeDays *int             `json:"lastTreadAgeDays"`
+	LastReading      *lastReadingJSON `json:"lastReading"`
 }
 
-// lastReadingJSON is inspectionReadingJSON's set and nothing else, so the
-// web draws it with the same cells. GoverningIndex is zero-based and found
-// in SQL: it locates the stored minimum and computes none (rule 4).
 type lastReadingJSON struct {
 	InspectionID     uuid.UUID `json:"inspectionId"`
 	ReadingID        uuid.UUID `json:"readingId"`
@@ -65,9 +44,6 @@ type lastReadingJSON struct {
 	GoverningIndex   *int      `json:"governingIndex"`
 }
 
-// unitPositionJSON is one row of the unit's configuration, carrying its
-// current occupant if any. Side and Slot are NULL for a spare, mirroring
-// app.position's own spare_has_no_geometry constraint (000001).
 type unitPositionJSON struct {
 	ID         string           `json:"id"`
 	Code       string           `json:"code"`
@@ -80,47 +56,31 @@ type unitPositionJSON struct {
 	Fitment    *openFitmentJSON `json:"fitment"`
 }
 
-// unitJSON is the GET /api/vehicles/{id} body, and the unit PATCH's response.
-// Registration is a *string because app.vehicle.registration is nullable, and
-// tyres.go scans a nullable column into a pointer rather than coerce it.
 type unitJSON struct {
-	ID                string  `json:"id"`
-	FleetNumber       string  `json:"fleetNumber"`
-	Registration      *string `json:"registration"`
-	Description       *string `json:"description"`
-	BodyType          *string `json:"bodyType"`
-	UnitDescriptor    *string `json:"unitDescriptor"`
-	UnitKind          *string `json:"unitKind"`
-	Status            string  `json:"status"`
-	ConfigurationID   string  `json:"configurationId"`
-	ConfigurationName string  `json:"configurationName"`
-	HomeDepotID       *string `json:"homeDepotId"`
-	OperatingGroupID  *string `json:"operatingGroupId"`
-	// The held group's name, active or not, so a retired group still shows
-	// (TYRE-109 D2).
-	OperatingGroupName *string `json:"operatingGroupName"`
-	// Tyres fitted against positions expected, from app.v_unit_tyres_fitted;
-	// both nil for a unit that view does not count (FR-TYR-034, U277).
-	TyresFitted       *int64   `json:"tyresFitted"`
-	PositionsExpected *int64   `json:"positionsExpected"`
-	Tags              []string `json:"tags"`
-	HasHistory        bool     `json:"hasHistory"`
-	RemovalReasons    []string `json:"removalReasons"`
-	// The words for each reason code, tenant configuration beside the codes
-	// (FR-FIT-008, 000067); {} when the tenant has none.
-	RemovalReasonLabels map[string]string `json:"removalReasonLabels"`
-	HasOdometer         bool              `json:"hasOdometer"`
-	// The unit's latest odometer reading, nil when it has none (FR-IMP-015).
-	LatestOdometer *odometerReadingJSON `json:"latestOdometer"`
-	Positions      []unitPositionJSON   `json:"positions"`
+	ID                  string               `json:"id"`
+	FleetNumber         string               `json:"fleetNumber"`
+	Registration        *string              `json:"registration"`
+	Description         *string              `json:"description"`
+	BodyType            *string              `json:"bodyType"`
+	UnitDescriptor      *string              `json:"unitDescriptor"`
+	UnitKind            *string              `json:"unitKind"`
+	Status              string               `json:"status"`
+	ConfigurationID     string               `json:"configurationId"`
+	ConfigurationName   string               `json:"configurationName"`
+	HomeDepotID         *string              `json:"homeDepotId"`
+	OperatingGroupID    *string              `json:"operatingGroupId"`
+	OperatingGroupName  *string              `json:"operatingGroupName"`
+	TyresFitted         *int64               `json:"tyresFitted"`
+	PositionsExpected   *int64               `json:"positionsExpected"`
+	Tags                []string             `json:"tags"`
+	HasHistory          bool                 `json:"hasHistory"`
+	RemovalReasons      []string             `json:"removalReasons"`
+	RemovalReasonLabels map[string]string    `json:"removalReasonLabels"`
+	HasOdometer         bool                 `json:"hasOdometer"`
+	LatestOdometer      *odometerReadingJSON `json:"latestOdometer"`
+	Positions           []unitPositionJSON   `json:"positions"`
 }
 
-// fitmentHistoryJSON is one row of GET /api/vehicles/{id}/fitments: every
-// fitment the unit has ever carried, open or closed. DistanceSource is never
-// null (distance_source carries NOT NULL DEFAULT 'UNAVAILABLE', 000011);
-// DistanceKm is nil when the source is UNAVAILABLE, which is CR-012's
-// pairing: a distance is never shown without the provenance it was derived
-// under. INFERRED is written by nothing until OI-31 (000033).
 type fitmentHistoryJSON struct {
 	FitmentID        string  `json:"fitmentId"`
 	TyreID           string  `json:"tyreId"`
@@ -136,17 +96,10 @@ type fitmentHistoryJSON struct {
 	DistanceKm       *int64  `json:"distanceKm"`
 	DistanceSource   string  `json:"distanceSource"`
 	MountOrientation string  `json:"mountOrientation"`
-	// FR-TYR-017: days since the tread on and the tread off were measured,
-	// at the fit and the removal, in the tenant's calendar
-	// (app.tenant_days_since, rule 6).
-	FittedAgeDays  int  `json:"fittedAgeDays"`
-	RemovedAgeDays *int `json:"removedAgeDays"`
+	FittedAgeDays    int     `json:"fittedAgeDays"`
+	RemovedAgeDays   *int    `json:"removedAgeDays"`
 }
 
-// fleetFitmentJSON is one row of GET /api/fitments?open=true, the Fitments
-// screen. DaysFitted is computed in SQL, in the tenant's own civil calendar
-// (rule 6), never in Go from time.Now(), which would answer in the runner's
-// zone instead of the fleet's.
 type fleetFitmentJSON struct {
 	FitmentID    string `json:"fitmentId"`
 	VehicleID    string `json:"vehicleId"`
@@ -156,9 +109,7 @@ type fleetFitmentJSON struct {
 	DisplayCode  string `json:"displayCode"`
 	FittedAt     string `json:"fittedAt"`
 	DaysFitted   int    `json:"daysFitted"`
-	// The position's place in its configuration, so the web can order a
-	// unit's rows as the unit is laid out (NFR-USE-012).
-	Sequence int `json:"sequence"`
+	Sequence     int    `json:"sequence"`
 }
 
 type depotJSON struct {
@@ -172,13 +123,6 @@ type operatingGroupJSON struct {
 	Name string `json:"name"`
 }
 
-// unitByID is the one query shape for a manager-facing unit read. The unit
-// PATCH answers with this same body (D6), so it stays free of HTTP concerns
-// and returns pgx.ErrNoRows, the same value a genuinely missing id produces,
-// when RLS hides the unit, rather than a distinguishable error: whether the
-// unit is another tenant's or does not exist at all is not the caller's to
-// learn (ADR-0011). source is unitSource's choice; an out-of-scope id is
-// ErrNoRows exactly like a cross-tenant one.
 func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unitJSON, error) {
 	var u unitJSON
 	var vehID, configID uuid.UUID
@@ -186,13 +130,6 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	var odoDay, odoSource *string
 	var odoKm *int64
 
-	// hasHistory mirrors TY008's own predicate (000028's
-	// reject_configuration_change_with_history) so a unit the screen shows
-	// as "has history" is exactly one the trigger would refuse to
-	// reconfigure (D4). hasOdometer is app.unit_has_odometer, which moves
-	// with app.require_odometer_where_unit_has_one's exemption (000025).
-	// The latest odometer is capture's choice: the latest day, and on a day
-	// two sources share, the higher km (capture.go's odometer read).
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.description, v.body_type, v.unit_descriptor,
 		       v.unit_kind::text, v.status::text, v.configuration_id, ac.name,
@@ -233,7 +170,6 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		u.OperatingGroupID = &s
 	}
 
-	// FR-VEH-041: the unit's current tag set, alphabetical for a stable render.
 	u.Tags = []string{}
 	trows, err := tx.Query(ctx, `
 		SELECT vt.name FROM app.vehicle_tag_map vtm
@@ -256,11 +192,6 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		return unitJSON{}, fmt.Errorf("reading unit tags: %w", err)
 	}
 
-	// Rule 5's removal-reason vocabulary: the newest row not in the future
-	// (FR-CFG-051), the identical lookup app.remove_tyre's own SELECT performs
-	// (000033), read here so the screen can render the picker before a
-	// removal is ever opened. An absent key is absence, not a fault: the
-	// tenant simply has not configured reasons yet.
 	u.RemovalReasons = []string{}
 	var raw []byte
 	err = tx.QueryRow(ctx, `
@@ -273,7 +204,6 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 			return unitJSON{}, fmt.Errorf("decoding removal reasons: %w", err)
 		}
 	case errors.Is(err, pgx.ErrNoRows):
-		// configured nowhere yet, so leave the empty slice above.
 	default:
 		return unitJSON{}, fmt.Errorf("loading removal reasons: %w", err)
 	}
@@ -282,15 +212,6 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		return unitJSON{}, err
 	}
 
-	// One row per position with its open fitment if any, the same LEFT JOIN
-	// chain capture.go's loadCaptureContext already establishes for the
-	// driver's context, reused here for the manager's read (D4).
-	//
-	// Last tread is the fitted tyre's latest reading since this fit, else the
-	// tread it was fitted at. app.tyre.last_tread_mm holds the last tread
-	// measured outside an inspection (U29) and no reading ever writes it, so
-	// current tread derives from a reading (SRS 5.1 errata E1, TYRE-324). The
-	// source travels with the figure (NFR-PRO-001).
 	u.Positions = []unitPositionJSON{}
 	prows, err := tx.Query(ctx, `
 		SELECT p.id, p.code, p.sequence, p.axle_number, p.axle_class::text, p.side::text, p.slot::text, p.is_spare,
@@ -316,12 +237,8 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		     WHERE d.tyre_id = f.tyre_id AND d.vehicle_id = v.id
 		       AND d.submitted_at >= f.fitted_at
 		       AND d.governing_tread_mm IS NOT NULL
-		     -- Ties break as app.v_latest_unit_inspection does (000045).
 		     ORDER BY d.submitted_at DESC, i.received_at DESC, d.inspection_id, d.reading_id
 		     LIMIT 1) lr ON true
-		  -- FR-RPT-015, CR-011: the set behind that reading, from the view the
-		  -- inspection read draws from (000065), which locates the stored
-		  -- minimum and computes none.
 		  LEFT JOIN app.v_inspection_reading ir ON ir.reading_id = lr.reading_id
 		 WHERE v.id = $1
 		 ORDER BY p.sequence`, id)
@@ -398,9 +315,6 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	return u, nil
 }
 
-// loadRemovalReasonLabels reads the tenant's words for removal reason codes,
-// by the removal reasons' own lookup (FR-FIT-008, 000067). Absent is {}: a
-// screen shows a code with no words as the code.
 func loadRemovalReasonLabels(ctx context.Context, tx pgx.Tx) (map[string]string, error) {
 	labels := map[string]string{}
 	var raw []byte
@@ -417,18 +331,12 @@ func loadRemovalReasonLabels(ctx context.Context, tx pgx.Tx) (map[string]string,
 			labels = map[string]string{}
 		}
 	case errors.Is(err, pgx.ErrNoRows):
-		// configured nowhere yet, so the empty map stands.
 	default:
 		return nil, fmt.Errorf("loading removal reason labels: %w", err)
 	}
 	return labels, nil
 }
 
-// getUnit is the manager-facing unit read (D4, D6). A read answers a missing
-// or RLS-hidden unit as 404 not_found, never TY012, which is the write
-// path's own vocabulary for the identical condition (000033's fit_tyre and
-// friends); this handler writes nothing, so it composes its own refusal
-// rather than reaching for a write-surface code.
 func getUnit(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -462,12 +370,6 @@ func getUnit(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listUnitFitments is FR-FIT's history read (D6): every fitment the unit has
-// ever carried, most recent first, open and closed alike. No existence check
-// on the unit beyond its scope relation, because app.fitment carries its own
-// tenant_id, and an id outside the actor's depots (unitSource) or tenant
-// matches no rows: an empty list, not a 404. Only the single-unit read
-// composes that refusal.
 func listUnitFitments(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -539,13 +441,6 @@ func listUnitFitments(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listOpenFitments is the Fitments screen's fleet-wide read (D6). open=true
-// is required for now: an unfiltered "every fitment ever" read is not a
-// screen this slice builds, so the query parameter is refused rather than
-// silently ignored.
-//
-// Depot scope is deliberately not applied here, mirroring listTyres. TYRE-76
-// owns widening or narrowing this read, not this slice (D6).
 func listOpenFitments(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -559,12 +454,6 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 			if err := require(a, auth.ViewFleet); err != nil {
 				return err
 			}
-			// daysFitted is (today - fitted_at's day) in the tenant's own civil
-			// calendar (rule 6), both resolved through app.tenant_today so the
-			// timezone conversion happens exactly once (000015). A unit's rows
-			// run in its configuration's order; fleet numbers are sorted in
-			// natural order by the web, which holds the one comparator
-			// (TYRE-327, NFR-USE-012).
 			rows, err := tx.Query(ctx, `
 				SELECT f.id, f.vehicle_id, v.fleet_number, p.code, f.tyre_id, t.display_code, f.fitted_at,
 				       (app.tenant_today(tn.timezone) - app.tenant_today(tn.timezone, f.fitted_at))::int,
@@ -607,29 +496,16 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listDepots is the picker the dispatch, return, transfer, receive and unit
-// forms read (D6) and the dashboard's depot filter (FR-DSH-011). Only active
-// depots are returned. A retired depot is not a valid destination for a new
-// dispatch. An
-// unrecognised ?type= reaches the cast and is refused as 22P02, canned by
-// refusalForPgError (TYRE-128 decision 7): the enum lives in the database and
-// Go holds no copy of it.
 func listDepots(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		depotType := r.URL.Query().Get("type")
 		out := []depotJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
-			// FR-DSH-011, U42: the dashboard's filter is a read surface, and a
-			// TECHNICIAN holds ViewFleet and nothing else.
 			if err := require(a, auth.ViewFleet); err != nil {
 				return err
 			}
 			sql := `SELECT id, name, type::text FROM app.depot WHERE active = true`
-			// FR-AUT-023 (U90): an actor without ManageAssets is offered a read
-			// filter and reads only their own depots, so a technician never
-			// learns another depot's name; a ManageAssets holder names
-			// destinations for writes and reads every active depot.
 			if !a.Can(auth.ManageAssets) {
 				sql += ` AND id IN (SELECT depot_id FROM app.v_actor_depot)`
 			}
@@ -661,10 +537,6 @@ func listDepots(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listOperatingGroups is the unit form's group picker (FR-VEH-040,
-// TYRE-109). Active groups only, since a group is retired by its flag
-// (DR-014). A group is tenant-wide, as a depot is, so there is no depot
-// narrowing.
 func listOperatingGroups(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -695,28 +567,17 @@ func listOperatingGroups(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// patchUnitRequest is the descriptive edit (D5). Every field is a pointer:
-// absence means "leave the column alone", which is what lets a form submit
-// only what changed. The two nullable ids also take "" to clear.
-// configuration_id and unit_kind are deliberately not fields here;
-// decodeJSONStrict refuses any spelling of either, which is what keeps TY008
-// unreachable from the API (D5).
 type patchUnitRequest struct {
-	FleetNumber      *string `json:"fleetNumber"`
-	Registration     *string `json:"registration"`
-	Description      *string `json:"description"`
-	BodyType         *string `json:"bodyType"`
-	UnitDescriptor   *string `json:"unitDescriptor"`
-	HomeDepotID      *string `json:"homeDepotId"`
-	OperatingGroupID *string `json:"operatingGroupId"`
-	// FR-VEH-041, U6: nil leaves the unit's tags alone, an empty array clears
-	// them. A plain []string could not tell those two apart.
-	Tags *[]string `json:"tags"`
+	FleetNumber      *string   `json:"fleetNumber"`
+	Registration     *string   `json:"registration"`
+	Description      *string   `json:"description"`
+	BodyType         *string   `json:"bodyType"`
+	UnitDescriptor   *string   `json:"unitDescriptor"`
+	HomeDepotID      *string   `json:"homeDepotId"`
+	OperatingGroupID *string   `json:"operatingGroupId"`
+	Tags             *[]string `json:"tags"`
 }
 
-// patchUnitArgs is the validated request. The two ids are carried as text
-// rather than *uuid.UUID because one parameter has to express three states,
-// unchanged, cleared and set, and NULL is already taken by "unchanged".
 type patchUnitArgs struct {
 	fleetNumber, registration, description, bodyType, unitDescriptor *string
 	homeDepotID, operatingGroupID                                    *string
@@ -726,10 +587,6 @@ type patchUnitArgs struct {
 func (b patchUnitRequest) validate() (patchUnitArgs, error) {
 	var a patchUnitArgs
 
-	// fleet_number is NOT NULL (000001), so a blank one is asking for
-	// something the column cannot hold; answering "unchanged" would hide that
-	// from whoever typed it. The other four text fields take text()'s
-	// reading, where blank is absence. D5 gives them no clear.
 	if b.FleetNumber != nil {
 		fleetNumber := strings.TrimSpace(*b.FleetNumber)
 		if fleetNumber == "" {
@@ -770,13 +627,8 @@ func (b patchUnitRequest) validate() (patchUnitArgs, error) {
 	return a, nil
 }
 
-// patchUnit is FR-VEH-041's descriptive edit (D5, ADR-0013 decision 1): a
-// plain UPDATE, because no rule governs these columns. The UPDATE always
-// runs, even naming no column, because it doubles as the existence check
-// (RLS makes "no such unit" and "another tenant's" the same 404, ADR-0011)
-// and its row lock serialises a concurrent tag replacement. See
-// docs/architecture.md's unit-write section for the audit-log interaction
-// and the scope-vs-read-back asymmetry.
+// The UPDATE runs even when only tags change: it proves the unit exists, and its
+// row lock makes concurrent tag edits take turns.
 func patchUnit(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -798,10 +650,6 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			// TYRE-222 rule 1: moving a unit between depots is a tenant-scope
-			// act. Composed rather than raised through require(), since
-			// msgForbidden's fixed sentence would name the wrong thing
-			// (admin.go's createVehicle carries the full reasoning).
 			if a.Scope() != auth.ScopeTenant && body.HomeDepotID != nil {
 				return refusalError{refusal{
 					status:  http.StatusForbidden,
@@ -809,10 +657,6 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 					message: "a unit's home depot is changed by someone who manages the whole fleet",
 				}}
 			}
-			// COALESCE for the text columns: a nil parameter leaves the column
-			// alone. The two ids cannot use it, because NULL is a value they
-			// may legitimately be set to and COALESCE would read that as
-			// "unchanged", hence the three-way CASE.
 			tag, err := tx.Exec(ctx, `
 				UPDATE app.vehicle SET
 				       fleet_number       = COALESCE($2::text, fleet_number),
@@ -858,10 +702,6 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// replaceUnitTags writes only the difference, so each link added or removed
-// is one audit entry under the unit (ADR-0014). It may delete a link but
-// never a tag name, because 000035 grants the map's DELETE alone (FR-VEH-041,
-// U6).
 func replaceUnitTags(ctx context.Context, tx pgx.Tx, vehicleID uuid.UUID, tags []string) error {
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO app.vehicle_tag (tenant_id, name)
@@ -873,8 +713,6 @@ func replaceUnitTags(ctx context.Context, tx pgx.Tx, vehicleID uuid.UUID, tags [
 	if err != nil {
 		return fmt.Errorf("resolving tag names for unit %s: %w", vehicleID, err)
 	}
-	// Never nil: pgx sends a nil slice as NULL, and tag_id <> ALL (NULL) is
-	// NULL for every row, so clearing the set would delete nothing.
 	tagIDs, err := pgx.AppendRows(make([]uuid.UUID, 0, len(tags)), rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return fmt.Errorf("reading tag ids for unit %s: %w", vehicleID, err)
@@ -893,20 +731,11 @@ func replaceUnitTags(ctx context.Context, tx pgx.Tx, vehicleID uuid.UUID, tags [
 	return nil
 }
 
-// setUnitStatusRequest is app.set_vehicle_status's body. Reason is *string so
-// an absent one reaches the function's own DEFAULT NULL: a disposal is the
-// transition that requires it, and which transitions require what is
-// FR-VEH-005's rule, held in the function and not restated here.
 type setUnitStatusRequest struct {
 	Status string  `json:"status"`
 	Reason *string `json:"reason"`
 }
 
-// setUnitStatus is FR-VEH-005/FR-VEH-006's write. Status is not a PATCH
-// column because rules govern the move: DISPOSED is terminal, a disposal
-// needs an empty unit (INV-2) and a stated reason, and a no-op must write no
-// audit row claiming a change that did not happen. All of that is
-// app.set_vehicle_status's (000035).
 func setUnitStatus(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -922,9 +751,6 @@ func setUnitStatus(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		// Capped (maxTextLen) although app.set_vehicle_status stores no
-		// reason today: the bound is on the request, not on what the function
-		// keeps.
 		reason, err := text("reason", body.Reason)
 		if refuseInvalid(w, r, err) {
 			return
@@ -934,10 +760,9 @@ func setUnitStatus(s *store.Store) http.HandlerFunc {
 			if err := require(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			// Depot scope for the write (FR-AUT-008, TYRE-162); fitments.go's
-			// fitTyre carries why it locks. FOR UPDATE here, not FOR SHARE,
-			// because the transition runs inside app.set_vehicle_status as
-			// its own statement.
+			// FOR UPDATE, because app.set_vehicle_status takes that lock on this
+			// row next. Two requests that both upgraded a shared lock would
+			// deadlock.
 			if a.Scope() != auth.ScopeTenant {
 				var locked uuid.UUID
 				err := tx.QueryRow(ctx,
@@ -956,9 +781,6 @@ func setUnitStatus(s *store.Store) http.HandlerFunc {
 					return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
 				}
 			}
-			// TY012 and TY016 arrive via refusalForPgError with their messages
-			// intact; each names the rule that refused the transition, which
-			// is the whole reason those messages are written in SQL.
 			if _, err := tx.Exec(ctx,
 				`SELECT app.set_vehicle_status($1, $2::app.vehicle_status, $3)`,
 				vehicleID, status, reason); err != nil {
@@ -979,32 +801,18 @@ type vehicleJSON struct {
 	Registration *string `json:"registration"`
 }
 
-// fleetUnitJSON is the create's answer and the base of the management
-// list's row: the shared three fields plus the two the Rigs form filters on
-// (unit kind, status). The driver's list keeps vehicleJSON, because its
-// source view projects neither and a driver picking a unit to inspect needs
-// neither.
 type fleetUnitJSON struct {
 	vehicleJSON
 	UnitKind *string `json:"unitKind"`
 	Status   string  `json:"status"`
 }
 
-// unitListRowJSON is GET /api/vehicles' row: fleetUnitJSON with the unit's
-// tyres fitted, both nil for a unit app.v_unit_tyres_fitted does not count
-// (FR-TYR-034, TYRE-286).
 type unitListRowJSON struct {
 	fleetUnitJSON
 	TyresFitted       *int64 `json:"tyresFitted"`
 	PositionsExpected *int64 `json:"positionsExpected"`
 }
 
-// unitSource is the one place a fleet handler chooses its relation for a
-// unit, by auth.Actor.Scope and never by role name (ADR-0006):
-// app.v_depot_vehicle is the default, app.vehicle the ScopeTenant exception.
-// A role added later without a scope entry lands on the narrow default
-// (FR-AUT-006, FR-AUT-007, FR-AUT-008, TYRE-162, TYRE-226). See
-// docs/architecture.md for the full list of callers.
 func unitSource(a auth.Actor) string {
 	if a.Scope() == auth.ScopeTenant {
 		return `app.vehicle`
@@ -1012,12 +820,7 @@ func unitSource(a auth.Actor) string {
 	return `app.v_depot_vehicle`
 }
 
-// lockUnitInScope is depot scope for a write on one unit (FR-AUT-008,
-// TYRE-226): a unit outside the actor's depots answers 404 notFound, never
-// 403 (ADR-0011), and an in-scope unit is held FOR SHARE so the scope
-// authorised is the scope the write lands in; fitTyre (fitments.go) carries
-// why it is a share lock. A ScopeTenant actor reaches every unit, so it
-// takes no lock and meets the write's own refusal for an invisible id.
+// FOR SHARE keeps the unit in the actor's depots until the write commits.
 func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil
@@ -1037,21 +840,11 @@ func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uui
 	return nil
 }
 
-// The rig lock order: a route that writes a rig locks its unit rows in id
-// order, as app.create_combination_at takes them (000044), and only then
-// the rig row, so two rig writes never take the same rows in opposite
-// orders (40P01). Three known departures: app.rotate_tyres (000039) takes its
-// anchor unit, then the rig, then its other units; a capture's foreign keys
-// take the addressed unit, then the rig, then each reading's unit; and a
-// capture with an odometer takes its readings' tyres, then the unit row
-// (000080), where a rotation or fitment takes the unit, then its tyres. The
-// races they leave answer concurrent_change, 503 (refusal.go).
+// A route that writes a rig locks its units in id order, and only then the rig
+// row. Any other order could deadlock with another rig write.
 
-// checkUnitInScope is lockUnitInScope's predicate with no lock, for a write
-// whose function takes its own unit locks in id order (the rig lock order,
-// above), where a lock taken here first would invert that order and risk
-// 40P01. Such a write checks before it runs and again after, under its own
-// locks.
+// Takes no lock, because locking one unit before a function that locks several
+// in id order could deadlock. Check again after such a write.
 func checkUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
 	in, err := unitInScope(ctx, tx, a, vehicleID)
 	if err != nil {
@@ -1072,15 +865,9 @@ func unitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UU
 	return in, nil
 }
 
-// listVehicles is the management fleet list. A DRIVER does not hold ViewFleet
-// and is refused here rather than filtered. FR-AUT-005 is about what they
-// may ask for, not only about what comes back. Their route is /api/my/vehicles.
-//
-// The source relation is unitSource's choice.
 func listVehicles(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		// Initialised, not nil. See listAxleConfigurations (admin.go).
 		units := []unitListRowJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := require(a, auth.ViewFleet); err != nil {
@@ -1114,11 +901,6 @@ func listVehicles(s *store.Store) http.HandlerFunc {
 	}
 }
 
-// listMyVehicles is the driver's own list, through the single predicate that
-// defines the units they hold now, their trip's and their nominations'
-// (FR-AUT-005 as amended, app.v_driver_vehicle). A driver on no trip and
-// nominated for nothing gets an empty list: asking is legitimate, and the
-// answer is legitimately nothing.
 func listMyVehicles(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

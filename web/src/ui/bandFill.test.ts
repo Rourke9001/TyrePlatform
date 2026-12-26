@@ -5,7 +5,6 @@ import { bandBlend, bandFallback, bandFill } from "./bandFill";
 const ordinals = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 describe("bandFill", () => {
-  // U46: five bands or fewer keep the ramp's own steps, unchanged.
   it("gives five or fewer bands the ramp's stops", () => {
     expect(ordinals(5).map((k) => bandFill(k, 5))).toEqual([
       "var(--data-1)",
@@ -21,10 +20,6 @@ describe("bandFill", () => {
     ]);
   });
 
-  // U56 (TYRE-275): seven bands get seven fills, lightest first. The stops
-  // darken monotonically (tokens.test.ts), and oklab mixing is linear in
-  // lightness, so a strictly rising place along the ramp is a strictly
-  // darkening fill.
   it("gives every band above five its own fill, in ramp order", () => {
     const fills = ordinals(7).map((k) => bandFill(k, 7));
     expect(new Set(fills).size).toBe(7);
@@ -45,8 +40,6 @@ describe("bandFill", () => {
     expect(new Set(ordinals(12).map((k) => bandFill(k, 12))).size).toBe(12);
   });
 
-  // Below color-mix's browser floor a bar inherits its group's fill: the
-  // nearest stop, U46's step for the band, never black.
   it("falls back to the nearest stop for every band", () => {
     expect(ordinals(7).map((k) => bandFallback(k, 7))).toEqual([
       "var(--data-1)",

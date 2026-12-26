@@ -11,39 +11,26 @@ import { DeviceIcon } from "./icons/Device";
 import { WifiIcon } from "./icons/Wifi";
 import "./PhotoCapture.css";
 
-// saved: compressed and held on the phone. waiting: held for Wi-Fi
-// (FR-OFF-019). sending, sent, failed: the photo queue, apart from the
-// readings (FR-OFF-018).
 export type PhotoState = "saved" | "waiting" | "sending" | "sent" | "failed";
 
 export interface Photo {
   id: string;
-  // An object URL or data URL of the compressed image.
   src: string;
   state: PhotoState;
 }
 
 export interface PhotoCaptureProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
   photos: readonly Photo[];
-  // The camera's files. The caller compresses them before queueing
-  // (FR-OFF-017).
   onAdd: (files: File[]) => void;
   onRemove?: (id: string) => void;
-  // The tenant requires a photo here (FR-INS-039, configured by FR-CFG-020).
   required?: boolean;
   reason?: ReactNode;
-  // Names the position in each photo's alt text: "LINK-A position 3".
   subject: string;
-  // The tenant's cap on photos, if it sets one (rule 5).
   max?: number;
-  // FR-OFF-008: short of space, capture defers instead of blocking.
   storageLow?: boolean;
-  // Called as a button here opens the camera, before it opens, so a caller
-  // can hold itself open while the photograph is taken (TYRE-448).
   onOpen?: () => void;
 }
 
-// NFR-USE-009: each state in words, the glyph only beside them.
 const PHOTO_STATE: Record<PhotoState, { glyph: IconGlyph; label: string }> = {
   saved: { glyph: DeviceIcon, label: "On phone" },
   waiting: { glyph: WifiIcon, label: "Needs Wi-Fi" },
@@ -52,9 +39,6 @@ const PHOTO_STATE: Record<PhotoState, { glyph: IconGlyph; label: string }> = {
   failed: { glyph: CriticalIcon, label: "Not sent yet" },
 };
 
-// The hidden camera input, one definition for the strip's buttons and the
-// tyre sheet's Photo button (TYRE-448). No `multiple`: the camera takes one
-// photograph a tap, and room bounds what is handed on.
 export function PhotoInput({
   inputRef,
   room,
@@ -82,8 +66,6 @@ export function PhotoInput({
   );
 }
 
-// A driver control, so every control in it is the glove target (TYRE-152,
-// TYRE-448).
 export function PhotoCapture({
   photos,
   onAdd,
@@ -105,8 +87,6 @@ export function PhotoCapture({
   const room = max === undefined ? Infinity : Math.max(0, max - photos.length);
   const picker = <PhotoInput inputRef={input} room={room} onAdd={onAdd} />;
 
-  // No live region: this mounts with its words, which is often not read out,
-  // so the caller's status line, already on the page, speaks it (TYRE-448).
   if (storageLow && photos.length === 0) {
     return (
       <div {...rest} className={cx("tr-photos", "tr-photos--ask", className)}>
@@ -149,9 +129,6 @@ export function PhotoCapture({
         <span className="tr-photos__title">
           Photos <span className="tr-mono">{photos.length}</span>
         </span>
-        {/* FR-OFF-008: short of space for another, the photos already held
-            keep their Remove. Rendered empty, since a live region added
-            with its words is often not read out (TYRE-448). */}
         <span className="tr-photos__reason" role="status">
           {storageLow ? "Not enough space for photos" : null}
         </span>

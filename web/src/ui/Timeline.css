@@ -1,6 +1,3 @@
-/* Tread's event timeline (ADR-0020). Every colour is a token from
-   src/theme/tokens.ts. */
-
 .tr-timeline {
   display: grid;
   margin: 0;

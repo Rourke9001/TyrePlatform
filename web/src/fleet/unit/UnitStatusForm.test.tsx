@@ -32,14 +32,10 @@ describe("setting a unit's status", () => {
     vi.unstubAllGlobals();
   });
 
-  // A control named only by an aria-label is a box with nothing beside it for
-  // anyone reading the screen rather than hearing it (NFR-USE-009).
   it("names both fields on screen, not only to a screen reader", async () => {
     const user = userEvent.setup();
     renderForm();
 
-    // By the control's own id rather than by text: the section's heading is
-    // the word "Status" too, and a text match would pass on that alone.
     const status = screen.getByRole("combobox", { name: "Status" });
     expect(document.querySelector(`label[for="${status.id}"]`)?.textContent).toBe("Status");
 
@@ -63,8 +59,6 @@ describe("setting a unit's status", () => {
     }
   });
 
-  // FR-VEH-005: a disposal states why. No other transition does, so no other
-  // transition asks.
   it("asks for a reason on a disposal and on nothing else", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -93,8 +87,6 @@ describe("setting a unit's status", () => {
     expect(await screen.findByText("The status was changed.")).toBeTruthy();
   });
 
-  // Both halves of the reason rule: DISPOSED carries one, and no other
-  // transition sends the key at all.
   it("sends no reason at all for a transition that is not a disposal", async () => {
     vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 204 }));
     const user = userEvent.setup();
@@ -110,9 +102,6 @@ describe("setting a unit's status", () => {
     expect(await screen.findByText("The status was changed.")).toBeTruthy();
   });
 
-  // TY016 names the unit and counts its open fitments; a generic sentence
-  // would drop both, leaving an operator with nothing to act on
-  // (NFR-USE-005).
   it("shows the open-fitment refusal in the server's own words", async () => {
     vi.mocked(fetch).mockResolvedValue(respond(422, { code: "TY016", message: TY016_MESSAGE }));
     const user = userEvent.setup();
@@ -125,9 +114,6 @@ describe("setting a unit's status", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(TY016_MESSAGE);
   });
 
-  // Comment 13617: the selection follows the unit when another write moves
-  // its status, so "Set status" cannot write back a value nobody chose, and
-  // there is nothing to set while the selection is the unit's own status.
   it("follows the unit's status when it changes and sets nothing unchanged", async () => {
     const user = userEvent.setup();
     const client = testQueryClient();

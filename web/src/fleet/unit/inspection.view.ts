@@ -10,11 +10,6 @@ import { pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
 import { byNaturalCode } from "./naturalOrder";
 
-// The inspection list's and page's view model (TYRE-325, ADR-0022): pure
-// functions from the wire to what the screens show, tested without React.
-
-// U249: the odometer is the addressed unit's. A towed unit's row names that
-// unit beside it, and nothing here works out a distance (FR-INS-064).
 export function odometerCell(row: UnitInspection, distanceUnit: string): string {
   const refused = row.odometerOnRecord === false ? " (not on the odometer record)" : "";
   const reading =
@@ -24,20 +19,15 @@ export function odometerCell(row: UnitInspection, distanceUnit: string): string 
   return reading === null ? name : `${name}: ${reading}`;
 }
 
-// A voided inspection is never the latest (000045), and says so first.
 export function inspectionMark(row: UnitInspection): "latest" | "voided" | null {
   if (row.state === "VOIDED") return "voided";
   return row.latest ? "latest" : null;
 }
 
-// What a landed void says of a row before the server's copy does: voided,
-// not latest, with the reason as the API trims it (requiredText). Who and
-// when arrive with that copy.
 export function voidedLocally(row: UnitInspection, reason: string): UnitInspection {
   return { ...row, state: "VOIDED", latest: false, voidReason: reason.trim() };
 }
 
-// `when` is the caller's tenant-time text for voidedAt (rule 6).
 export function voidedText(row: UnitInspection, when: string | null): string {
   const who = row.voidedBy === null ? "" : ` by ${row.voidedBy}`;
   const at = when === null ? "" : ` on ${when}`;
@@ -45,7 +35,6 @@ export function voidedText(row: UnitInspection, when: string | null): string {
   return `Voided${who}${at}.${why}`;
 }
 
-// The order TreadReadings names three cells in from each side.
 const DRAWN: Record<"left" | "right", readonly string[]> = {
   left: ["OUTER", "CENTRE", "INNER"],
   right: ["INNER", "CENTRE", "OUTER"],
@@ -59,17 +48,11 @@ export interface ReadingCells {
   side?: "left" | "right";
 }
 
-// What readingCells reads: an inspection's reading, or a position's last
-// reading with the position's side beside it.
 export type ReadingSet = Pick<
   InspectionReading,
   "treadsMm" | "treadAnatomy" | "orientationKnown" | "governingIndex" | "side"
 >;
 
-// TreadReadings' own idiom: the bare figure in the cell, the unit apart,
-// one decimal with a point as formatMm writes it. Cells are named only where
-// the stored anatomy is the order TreadReadings draws for that side, so a
-// drawn name is always the stored one (CHG-010, FR-INS-029a errata).
 export function readingCells(r: ReadingSet): ReadingCells {
   const readings = r.treadsMm.map((mm) => mm.toFixed(1));
   const governingIndex = readings.length === 0 ? null : r.governingIndex;
@@ -84,8 +67,6 @@ export function readingCells(r: ReadingSet): ReadingCells {
     : { readings, unitText: "mm", governingIndex, naming: "numbered" };
 }
 
-// FR-CFG-013: the reading beside the target in force that day. No
-// percentage and no band: nothing here judges it (TYRE-325 Lead's call 11).
 export function pressureText(r: InspectionReading, pressureUnit: string): string {
   if (r.pressureKpa === null) return "Not entered";
   const basis = pressureBasisLabel(r.pressureBasis);
@@ -103,8 +84,6 @@ function codeOf(row: InspectionRow): string {
   return row.kind === "reading" ? row.reading.positionCode : row.spare.positionCode;
 }
 
-// One row per position, a spare reported absent among the readings, in
-// natural order (NFR-USE-012).
 export function inspectionRows(detail: InspectionDetail): InspectionRow[] {
   const rows: InspectionRow[] = [
     ...detail.readings.map((reading) => ({ kind: "reading" as const, reading })),
@@ -113,8 +92,6 @@ export function inspectionRows(detail: InspectionDetail): InspectionRow[] {
   return rows.sort((a, b) => byNaturalCode(codeOf(a), codeOf(b)));
 }
 
-// What each warning's entered value measures. A code not listed shows no
-// value: FR-INS-063's is a list of unit ids (spec section 4).
 const VALUE_KIND: Record<string, "mm" | "pressure" | "distance"> = {
   "FR-INS-034": "mm",
   "FR-INS-035": "mm",

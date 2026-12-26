@@ -9,8 +9,6 @@ import { stubResize } from "../test/resize";
 import { AppShell, type NavGroup } from "./AppShell";
 import shellCss from "./AppShell.css?raw";
 
-// Nested paths, so a link that matched by prefix would claim the deepest
-// page for its ancestors too.
 const nav: NavGroup[] = [
   {
     label: "Overview",
@@ -66,7 +64,6 @@ describe("AppShell", () => {
     const actor = within(banner).getByText("Production Check · CONTROLLER");
     expect(actor.childNodes).toHaveLength(1);
     expect(within(banner).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    // TYRE-242: the dev switchers never sit in the header.
     expect(banner.querySelector("select")).toBeNull();
 
     const main = screen.getByRole("main");
@@ -91,7 +88,6 @@ describe("AppShell", () => {
     expect(screen.getByRole("link", { name: "Tyres" })).toHaveAttribute("href", "/fleet/tyres");
   });
 
-  // The drawer exists below 1024px only, so these run at a narrow width.
   it("opens and closes the drawer from the menu button, Escape and a nav link", async () => {
     const restore = forceMatchMedia(true);
     try {
@@ -166,8 +162,6 @@ describe("AppShell", () => {
     },
   );
 
-  // A tablet turned to landscape and back must not bring the drawer back
-  // open over its scrim without a tap.
   it("closes the drawer when the window widens to the desk layout", async () => {
     const list = new TestMediaQueryList("", true);
     const spy = vi.spyOn(window, "matchMedia").mockReturnValue(list);
@@ -185,9 +179,6 @@ describe("AppShell", () => {
     }
   });
 
-  // jsdom applies no stylesheet, so the drawer's closed state is read from
-  // the source: visibility, not a transform alone, is what takes its links
-  // out of the tab order below the drawer width.
   it("hides the closed drawer with visibility below 1024px", () => {
     const narrow = /@media \(max-width: 1023px\) \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? "";
     expect(narrow).toMatch(/\.tr-shell__side \{[^}]*visibility: hidden;/);
@@ -202,17 +193,12 @@ describe("AppShell", () => {
     expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
     expect(screen.getByRole("banner")).toBeInTheDocument();
   });
-  // U53 keeps the ring --interactive, which nearly vanishes on a dark brand
-  // bar. A surface halo fills the ring's offset, so the ring meets the
-  // surface, the pair tokens.test.ts holds at 4.5:1. jsdom applies no CSS.
   it("haloes the focus ring on the bar, which carries the brand below 1024px", () => {
     expect(shellCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
       /\.tr-shell__top :focus-visible \{[^}]*box-shadow: 0 0 0 2px var\(--surface\);/,
     );
   });
 
-  // WCAG 2.4.11: the bar wraps on a phone past the --appbar figure base.css
-  // pads by.
   it("pads the page's scroll by the bar's height", () => {
     const layout = stubResize(117);
     const html = document.documentElement;

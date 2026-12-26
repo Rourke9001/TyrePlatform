@@ -1,12 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-// TYRE-154, spec section 4 (U243): whether "My inspections" offers to put the
-// app on the Home Screen. The decision is pure; the page's memory (Chrome's
-// kept event, this page's dismissal) lives here so it outlives a remount.
 export type InstallForm = "steps" | "button";
 
-// "unknown" while the held read is out; a failed read counts as "some", so a
-// dead store never shows the hint over work it could not see.
 export type HeldState = "unknown" | "none" | "some";
 
 export interface InstallDevice {
@@ -15,7 +10,7 @@ export interface InstallDevice {
   displayStandalone: boolean;
 }
 
-export interface InstallPromptEvent extends Event {
+interface InstallPromptEvent extends Event {
   prompt(): Promise<unknown>;
 }
 
@@ -26,7 +21,6 @@ export interface OfferState {
 
 export const INSTALL_HINT_KEY = "tyre.install-hint";
 
-// lib.dom's Navigator has no `standalone`, so the input is this narrow shape.
 export interface DeviceSource {
   readonly navigator: { readonly maxTouchPoints: number; readonly standalone?: boolean };
   matchMedia(query: string): { readonly matches: boolean };
@@ -40,22 +34,17 @@ export function deviceOf(win: DeviceSource): InstallDevice {
   };
 }
 
-// No user-agent parsing: iOS Safari is the browser that has `standalone` and
-// touch points, which a Mac's Safari lacks (spec section 4).
 export function installForm(
   device: InstallDevice,
   state: { prompt: boolean; dismissed: boolean; held: HeldState },
 ): InstallForm | null {
   if (device.standalone === true || device.displayStandalone) return null;
   if (state.dismissed || state.held !== "none") return null;
-  // The event is the browser saying it can install now, so it wins.
   if (state.prompt) return "button";
   if (device.standalone !== undefined && device.maxTouchPoints > 1) return "steps";
   return null;
 }
 
-// A store that throws (a private window, blocked site data) reads as not
-// dismissed, so the hint shows rather than hiding on a guess.
 export function readHintDismissed(storage?: Storage): boolean {
   try {
     return (storage ?? window.localStorage).getItem(INSTALL_HINT_KEY) === "dismissed";
@@ -66,8 +55,6 @@ export function readHintDismissed(storage?: Storage): boolean {
 
 const CLEARED: OfferState = { prompt: null, dismissedHere: false };
 
-// Replaced only on a change: useSyncExternalStore re-renders forever on a
-// fresh object per read (storageFaults.ts).
 let snapshot: OfferState = CLEARED;
 let kept: InstallPromptEvent | null = null;
 let prompted = false;
@@ -81,7 +68,6 @@ function publish(): void {
   });
 }
 
-// Started from main.tsx, which says why it is the entry's and not a screen's.
 export function startInstallOffer(win: Window = window): () => void {
   const onPrompt = (event: Event) => {
     event.preventDefault();
@@ -99,8 +85,6 @@ export function startInstallOffer(win: Window = window): () => void {
   return () => {
     win.removeEventListener("beforeinstallprompt", onPrompt);
     win.removeEventListener("appinstalled", onInstalled);
-    // No notify: a component still mounted at a test's teardown must not
-    // re-render outside act().
     kept = null;
     prompted = false;
     dismissedHere = false;
@@ -129,20 +113,18 @@ export function dismissInstallHint(storage?: Storage): void {
   try {
     (storage ?? window.localStorage).setItem(INSTALL_HINT_KEY, "dismissed");
   } catch {
-    // An unwritable store costs only the next load its dismissal; this page
-    // keeps it in memory.
+    // The dismissal still holds for this page.
   }
 }
 
-// prompt() runs inside the tap's user activation, and Chrome allows it once
-// per event, so the event is spent whatever the driver chooses.
+// Chrome allows prompt() only during the tap, and once per event.
 export function promptInstall(): void {
   const event = kept;
   if (event === null) return;
   try {
     event.prompt().catch(() => undefined);
   } catch {
-    // A refused prompt is the browser's answer; the hint goes either way.
+    // The browser refused, and the hint still goes.
   }
   kept = null;
   prompted = true;

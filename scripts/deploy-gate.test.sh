@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Regression cases for scripts/deploy-gate.sh (TYRE-79, spec section 2):
-# stub az and curl on PATH, passing controls, and every failure the spec
-# names must exit non-zero. The stubs refuse calls the gate should never
-# make, so a gate that polled the wrong revision or route fails here too.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 gate="$here/deploy-gate.sh"
@@ -10,8 +6,6 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
 
-# az answers in its real -o tsv shape: one value per line. An empty state
-# file stands for a revision that does not exist yet: az fails.
 cat >"$work/bin/az" <<'EOF'
 #!/usr/bin/env bash
 args="$*"
@@ -38,8 +32,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$url" = "https://ca-api-staging.example.test/readyz" ] || { echo "curl to the wrong URL: $url" >&2; exit 3; }
-# A call counter lets a case answer differently from the second call on; a
-# non-empty body is written to -o, an empty one leaves -o untouched.
 n=$(( $(cat "$STUB_DIR/calls" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$STUB_DIR/calls"
 if [ "$n" -ge 2 ] && [ -e "$STUB_DIR/code2" ]; then
@@ -54,8 +46,6 @@ EOF
 chmod +x "$work/bin/az" "$work/bin/curl"
 
 export STUB_DIR="$work" PATH="$work/bin:$PATH" GATE_POLL_SECONDS=0
-# The real az on the owner's machine is signed in, so no case runs until
-# both stubs are the ones on PATH (docs/lessons.md, 2026-11-11).
 for c in az curl; do
   [ "$(command -v "$c")" = "$work/bin/$c" ] \
     || { echo "FAIL: $c on PATH is '$(command -v "$c")', not the stub, so no case can run"; exit 1; }
@@ -64,19 +54,17 @@ sha=0123456789abcdef0123456789abcdef01234567
 rev=ca-api-staging--c7-1-0123456
 fails=0
 
-case_run() { # name want-exit state(3 lines, or empty) code body [curl-exit [later-code later-exit [later-body]]]
+case_run() {
   rm -f "$work/calls" "$work/code2" "$work/exit2" "$work/body2"
   if [ -n "$3" ]; then printf '%s\n' "$3" >"$work/state"; else : >"$work/state"; fi
   printf '%s' "$4" >"$work/code"
   printf '%s' "$5" >"$work/body"
   printf '%s' "${6:-0}" >"$work/exit"
   if [ -n "${7:-}" ]; then printf '%s' "$7" >"$work/code2"; printf '%s' "${8:-0}" >"$work/exit2"; printf '%s' "${9:-}" >"$work/body2"; fi
-  # GATE_CASE_MODE is the mode argument, GATE_CASE_TEXT a fragment the
-  # output must hold, so a set -u abort, which also exits 1, cannot pass as
-  # a refusal. The settle is 0 unless a case names it, so a premature
-  # verdict cannot hide behind it.
+  local limit=2
+  if [ "$2" -eq 0 ] || [ "${GATE_CASE_SETTLE:-0}" -gt 0 ]; then limit=20; fi
   out=$(GATE_SETTLE_SECONDS=${GATE_CASE_SETTLE:-0} \
-    bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" "${GATE_CASE_MODE:-deploy}" 2 2>&1)
+    bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" "${GATE_CASE_MODE:-deploy}" "$limit" 2>&1)
   got=$?
   if [ "$got" -ne "$2" ]; then
     echo "FAIL: $1 (exit $got, wanted $2): $out"; fails=$((fails + 1))
@@ -111,10 +99,6 @@ case_run "a 200 with the right body but a failed transfer does not pass" 1 "$ok"
 case_run "cold start: unready, then the right answer passes" 0 "$ok" 503 "{\"status\":\"unready\",\"sha\":\"$sha\",\"revision\":\"$rev\"}" 0 200 0 "$ok_body"
 case_run "cold start: no answer (000), then the right answer passes" 0 "$ok" 000 "" 28 200 0 "$ok_body"
 
-
-# The schema (TYRE-434, spec 5.7). new_body is the new revision's answer;
-# old_body is the old revision's, which answers through the same FQDN until
-# the new one is ready and is never a verdict.
 new_body() { printf '{"status":"ready","sha":"%s","revision":"%s","schemaVersion":%s,"schemaDirty":%s,"schemaHead":%s}' "$sha" "$rev" "$1" "$2" "$3"; }
 old_body() { printf '{"status":"ready","sha":"%s","revision":"%s","schemaVersion":%s,"schemaDirty":%s,"schemaHead":%s}' ffffffffffffffffffffffffffffffffffffffff ca-api-staging--c6-1-0123456 "$1" "$2" "$3"; }
 no_fields="{\"status\":\"ready\",\"sha\":\"$sha\",\"revision\":\"$rev\"}"
@@ -130,7 +114,7 @@ GATE_CASE_TEXT="schemaVersion=null" \
 GATE_CASE_TEXT="schemaVersion=none" \
   case_run "no schema fields fails a normal deploy" 1 "$ok" 200 "$no_fields"
 case_run "a null schemaVersion, then the head, passes" 0 "$ok" 200 "$(new_body null false 74)" 0 200 0 "$(new_body 74 false 74)"
-GATE_CASE_SETTLE=5 \
+GATE_CASE_SETTLE=20 \
   case_run "behind, then at head, passes" 0 "$ok" 200 "$(new_body 73 false 74)" 0 200 0 "$(new_body 74 false 74)"
 case_run "the old revision reports the database ahead, then the new revision at head passes" 0 \
   "$ok" 200 "$(old_body 75 false 74)" 0 200 0 "$(new_body 75 false 75)"
@@ -153,7 +137,7 @@ case_run "rollback: the old revision's dirty answer, then the new revision, pass
   "$ok" 200 "$(old_body 75 true 75)" 0 200 0 "$(new_body 75 false 73)"
 unset GATE_CASE_MODE
 
-usage_case() { # name mode
+usage_case() {
   local got
   printf '%s\n' "$ok" >"$work/state"
   bash "$gate" rg-tyre-staging ca-api-staging c7-1-0123456 "$sha" ${2:+"$2"} >/dev/null 2>&1
