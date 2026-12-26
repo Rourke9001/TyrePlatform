@@ -264,16 +264,6 @@ export function requestedUrl(input: RequestInfo | URL): string {
   return input;
 }
 
-export function withSentinelBandLabels(body: DashboardBody): DashboardBody {
-  return {
-    ...body,
-    treadDistribution: body.treadDistribution.map((b) => ({
-      ...b,
-      bandLabel: `wire label ${b.bandOrdinal}`,
-    })),
-  };
-}
-
 export const INFLATION_PERIOD = {
   judgedAt: "PERIOD",
   from: "2026-08-24",
@@ -467,7 +457,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 1,
-        bandLabel: "0 to under 5 mm",
         lowerMm: 0,
         upperExclusiveMm: 5,
         tyreCount: 10,
@@ -476,7 +465,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 2,
-        bandLabel: "5 to under 8 mm",
         lowerMm: 5,
         upperExclusiveMm: 8,
         tyreCount: 6,
@@ -485,7 +473,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 3,
-        bandLabel: "8 to under 11 mm",
         lowerMm: 8,
         upperExclusiveMm: 11,
         tyreCount: 2,
@@ -494,7 +481,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 4,
-        bandLabel: "11 to under 14 mm",
         lowerMm: 11,
         upperExclusiveMm: 14,
         tyreCount: 7,
@@ -503,7 +489,6 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
       {
         keyName: null,
         bandOrdinal: 5,
-        bandLabel: "14 mm and over",
         lowerMm: 14,
         upperExclusiveMm: null,
         tyreCount: 2,

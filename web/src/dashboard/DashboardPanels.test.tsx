@@ -9,7 +9,6 @@ import {
   requestedUrl,
   respond,
   spareRow,
-  withSentinelBandLabels,
 } from "../test/fixtures";
 import { DashboardPanels } from "./DashboardPanels";
 
@@ -141,15 +140,13 @@ describe("DashboardPanels", () => {
   });
 
   it("draws the tread bands from their bounds", () => {
-    renderWithActor(
-      <DashboardPanels body={withSentinelBandLabels(dashboardBody())} depotFiltered={false} />,
-      { withRouter: true },
-    );
+    renderWithActor(<DashboardPanels body={dashboardBody()} depotFiltered={false} />, {
+      withRouter: true,
+    });
     const panel = screen.getByRole("region", { name: "Tread depth" });
     expect(
       within(panel).getByRole("img", { name: "0 to under 5 mm: 10 tyres, 37%" }),
     ).toBeInTheDocument();
-    expect(within(panel).queryByText(/wire label/)).toBeNull();
   });
 
   it("renders the forecast and irregular-wear tiles with the window's date and the configured spread", () => {

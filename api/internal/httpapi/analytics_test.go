@@ -70,7 +70,6 @@ func TestAnalyticsListsAreEmptyForATenantWithNoTyres(t *testing.T) {
 type bandRow struct {
 	KeyName          *string  `json:"keyName"`
 	BandOrdinal      int      `json:"bandOrdinal"`
-	BandLabel        string   `json:"bandLabel"`
 	LowerMm          float64  `json:"lowerMm"`
 	UpperExclusiveMm *float64 `json:"upperExclusiveMm"`
 	TyreCount        int64    `json:"tyreCount"`
@@ -90,9 +89,10 @@ func TestTreadDistributionRelaysTheView(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	require.Len(t, body.Bands, 5)
+	require.NotContains(t, rec.Body.String(), "bandLabel")
 
 	rows, err := admin.Query(ctx, `
-		SELECT band_ordinal, band_label, lower_mm::float8, upper_exclusive_mm::float8, tyre_count, pct_of_group::float8
+		SELECT band_ordinal, lower_mm::float8, upper_exclusive_mm::float8, tyre_count, pct_of_group::float8
 		  FROM app.v_tread_distribution
 		 WHERE tenant_id = $1 AND level = 'TENANT' AND position_class = 'ALL'
 		 ORDER BY band_ordinal`, bacTenant)
@@ -101,7 +101,7 @@ func TestTreadDistributionRelaysTheView(t *testing.T) {
 	var want []bandRow
 	for rows.Next() {
 		var r bandRow
-		require.NoError(t, rows.Scan(&r.BandOrdinal, &r.BandLabel, &r.LowerMm, &r.UpperExclusiveMm, &r.TyreCount, &r.PctOfGroup))
+		require.NoError(t, rows.Scan(&r.BandOrdinal, &r.LowerMm, &r.UpperExclusiveMm, &r.TyreCount, &r.PctOfGroup))
 		want = append(want, r)
 	}
 	require.NoError(t, rows.Err())

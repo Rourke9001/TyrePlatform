@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Money } from "../api/money";
-import {
-  INFLATION_PERIOD,
-  dashboardBody,
-  spareRow,
-  withSentinelBandLabels,
-} from "../test/fixtures";
+import { INFLATION_PERIOD, dashboardBody, spareRow } from "../test/fixtures";
 import { dashboardLede, heroView, panelsView, spareRows, tilesView } from "./dashboard.view";
 
 const instant = (at: string) => `I(${at})`;
@@ -351,7 +346,7 @@ describe("panelsView", () => {
   });
 
   it("labels the tread bands from their bounds", () => {
-    const { tread } = panelsView(withSentinelBandLabels(dashboardBody()), undefined, false, date);
+    const { tread } = panelsView(dashboardBody(), undefined, false, date);
     expect(tread.judged).toBe("today");
     const { bands } = tread;
     expect(bands.map((b) => b.label)).toEqual([

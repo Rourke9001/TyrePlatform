@@ -18,7 +18,6 @@ import (
 type treadBandJSON struct {
 	KeyName          *string  `json:"keyName"`
 	BandOrdinal      int      `json:"bandOrdinal"`
-	BandLabel        string   `json:"bandLabel"`
 	LowerMm          float64  `json:"lowerMm"`
 	UpperExclusiveMm *float64 `json:"upperExclusiveMm"`
 	TyreCount        int64    `json:"tyreCount"`
@@ -35,7 +34,7 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 	switch level {
 	case "TENANT":
 		sql = `
-		SELECT NULL::text, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
+		SELECT NULL::text, v.band_ordinal, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       sum(v.tyre_count)::bigint,
 		       round(sum(v.tyre_count) * 100.0 / NULLIF(sum(s.tyre_count), 0), 2)::float8
 		  FROM app.v_tread_distribution v
@@ -45,18 +44,18 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 		   AND s.depot_id IS NOT DISTINCT FROM v.depot_id
 		   AND s.position_class = v.position_class
 		 WHERE v.position_class = $2` + aggregateScope(a) + `
-		 GROUP BY v.band_ordinal, v.band_label, v.lower_mm, v.upper_exclusive_mm
+		 GROUP BY v.band_ordinal, v.lower_mm, v.upper_exclusive_mm
 		 ORDER BY v.band_ordinal`
 	case "DEPOT":
 		sql = `
-		SELECT v.key_name, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
+		SELECT v.key_name, v.band_ordinal, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       v.tyre_count::bigint, v.pct_of_group::float8
 		  FROM app.v_tread_distribution v
 		 WHERE v.position_class = $2` + depotRowsScope(a) + `
 		 ORDER BY v.key_name, v.band_ordinal`
 	default:
 		sql = `
-		SELECT v.key_name, v.band_ordinal, v.band_label, v.lower_mm::float8, v.upper_exclusive_mm::float8,
+		SELECT v.key_name, v.band_ordinal, v.lower_mm::float8, v.upper_exclusive_mm::float8,
 		       v.tyre_count::bigint, v.pct_of_group::float8
 		  FROM app.v_tread_distribution v
 		 WHERE v.position_class = $2 AND v.level = 'VEHICLE'
@@ -72,7 +71,7 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 	out := []treadBandJSON{}
 	for rows.Next() {
 		var b treadBandJSON
-		if err := rows.Scan(&b.KeyName, &b.BandOrdinal, &b.BandLabel, &b.LowerMm, &b.UpperExclusiveMm, &b.TyreCount, &b.PctOfGroup); err != nil {
+		if err := rows.Scan(&b.KeyName, &b.BandOrdinal, &b.LowerMm, &b.UpperExclusiveMm, &b.TyreCount, &b.PctOfGroup); err != nil {
 			return nil, fmt.Errorf("scanning tread band: %w", err)
 		}
 		out = append(out, b)

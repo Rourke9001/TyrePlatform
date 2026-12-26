@@ -106,7 +106,6 @@ export interface TreadBand {
   tyreCount: number;
   pctOfGroup: number;
   keyName: string | null;
-  bandLabel: string;
 }
 
 export type ForecastSummary = { from: string; judgedAt: string } & (
