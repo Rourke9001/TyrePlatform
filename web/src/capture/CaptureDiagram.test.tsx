@@ -61,15 +61,15 @@ const POSITION_OF: Record<Severity, number> = {
 const SEVERITIES = (Object.keys(POSITION_OF) as Severity[]).map((severity) => ({
   id: `p${POSITION_OF[severity]}`,
   sequence: POSITION_OF[severity],
-  displayNumber: POSITION_OF[severity],
+  rigNumber: POSITION_OF[severity],
   severity,
 }));
 
 const rigPositions: RigPosition[] = SEVERITIES.map((s) => ({
   position: position({ id: s.id, sequence: s.sequence }),
   key: cellKey(context.vehicleId, s.id),
-  context,
-  displayNumber: s.displayNumber,
+  unit: context,
+  rigNumber: s.rigNumber,
 }));
 
 const severityByCell = new Map(
@@ -132,35 +132,35 @@ const unitB: CaptureContext = { ...context, vehicleId: "v-link", fleetNumber: "B
 
 const DEDUP: {
   id: string;
-  context: CaptureContext;
+  unit: CaptureContext;
   sequence: number;
   axleNumber: number | null;
-  displayNumber: number | null;
+  rigNumber: number | null;
   isSpare?: boolean;
 }[] = [
-  { id: "p1", context: unitA, sequence: 1, axleNumber: 1, displayNumber: 1 },
-  { id: "p2", context: unitA, sequence: 2, axleNumber: 1, displayNumber: 2 },
-  { id: "p3", context: unitA, sequence: 3, axleNumber: 2, displayNumber: 3 },
-  { id: "p4", context: unitA, sequence: 4, axleNumber: 2, displayNumber: 4 },
-  { id: "ps", context: unitA, sequence: 99, axleNumber: null, displayNumber: null, isSpare: true },
-  { id: "p5", context: unitB, sequence: 1, axleNumber: 1, displayNumber: 5 },
-  { id: "p6", context: unitB, sequence: 2, axleNumber: 1, displayNumber: 6 },
-  { id: "p7", context: unitB, sequence: 3, axleNumber: 2, displayNumber: 7 },
-  { id: "p8", context: unitB, sequence: 4, axleNumber: 2, displayNumber: 8 },
+  { id: "p1", unit: unitA, sequence: 1, axleNumber: 1, rigNumber: 1 },
+  { id: "p2", unit: unitA, sequence: 2, axleNumber: 1, rigNumber: 2 },
+  { id: "p3", unit: unitA, sequence: 3, axleNumber: 2, rigNumber: 3 },
+  { id: "p4", unit: unitA, sequence: 4, axleNumber: 2, rigNumber: 4 },
+  { id: "ps", unit: unitA, sequence: 99, axleNumber: null, rigNumber: null, isSpare: true },
+  { id: "p5", unit: unitB, sequence: 1, axleNumber: 1, rigNumber: 5 },
+  { id: "p6", unit: unitB, sequence: 2, axleNumber: 1, rigNumber: 6 },
+  { id: "p7", unit: unitB, sequence: 3, axleNumber: 2, rigNumber: 7 },
+  { id: "p8", unit: unitB, sequence: 4, axleNumber: 2, rigNumber: 8 },
 ];
 
 const dedupPositions: RigPosition[] = DEDUP.map((d) => ({
   position: position({
     id: d.id,
-    vehicleId: d.context.vehicleId,
+    vehicleId: d.unit.vehicleId,
     sequence: d.sequence,
     axleNumber: d.axleNumber,
     isSpare: d.isSpare ?? false,
     side: d.isSpare ? null : "LEFT",
   }),
-  key: cellKey(d.context.vehicleId, d.id),
-  context: d.context,
-  displayNumber: d.displayNumber,
+  key: cellKey(d.unit.vehicleId, d.id),
+  unit: d.unit,
+  rigNumber: d.rigNumber,
 }));
 
 const dedupGoverningOf = (cell: CellKey) => (cell === cellKey(unitA.vehicleId, "p1") ? 9 : null);
@@ -234,8 +234,8 @@ const sameConfigPositions: RigPosition[] = [
       unitLabel: "2-axle trailer",
     }),
     key: cellKey(link6.vehicleId, "l6-1"),
-    context: link6,
-    displayNumber: 1,
+    unit: link6,
+    rigNumber: 1,
   },
   {
     position: position({
@@ -245,8 +245,8 @@ const sameConfigPositions: RigPosition[] = [
       unitLabel: "2-axle trailer",
     }),
     key: cellKey(link12.vehicleId, "l12-1"),
-    context: link12,
-    displayNumber: 2,
+    unit: link12,
+    rigNumber: 2,
   },
 ];
 
@@ -284,8 +284,8 @@ const sameConfigSpares: RigPosition[] = [link6, link12].map((unit) => ({
     unitLabel: "2-axle trailer",
   }),
   key: cellKey(unit.vehicleId, "s1"),
-  context: unit,
-  displayNumber: null,
+  unit: unit,
+  rigNumber: null,
 }));
 
 describe("CaptureDiagram with a spare on each unit", () => {
@@ -316,20 +316,20 @@ describe("CaptureDiagram with a spare on each unit", () => {
 });
 
 const placed: RigPosition[] = [
-  { id: "p3", sequence: 3, axleNumber: 2, side: "LEFT" as const, displayNumber: 3 },
-  { id: "p4", sequence: 4, axleNumber: 2, side: "RIGHT" as const, displayNumber: 4 },
-  { id: "ps", sequence: 99, axleNumber: null, side: null, displayNumber: null },
+  { id: "p3", sequence: 3, axleNumber: 2, side: "LEFT" as const, rigNumber: 3 },
+  { id: "p4", sequence: 4, axleNumber: 2, side: "RIGHT" as const, rigNumber: 4 },
+  { id: "ps", sequence: 99, axleNumber: null, side: null, rigNumber: null },
 ].map((p) => ({
   position: position({
     id: p.id,
     sequence: p.sequence,
     axleNumber: p.axleNumber,
     side: p.side,
-    isSpare: p.displayNumber === null,
+    isSpare: p.rigNumber === null,
   }),
   key: cellKey(context.vehicleId, p.id),
-  context,
-  displayNumber: p.displayNumber,
+  unit: context,
+  rigNumber: p.rigNumber,
 }));
 
 describe("CaptureDiagram's place words", () => {
@@ -355,9 +355,9 @@ describe("CaptureDiagram's place words", () => {
 
   it("says inner or outer on a dual's two tiles on one side, and nothing on a single", () => {
     const dual: RigPosition[] = [
-      { id: "d1", sequence: 1, axleNumber: 1, slot: "SINGLE" as const, displayNumber: 1 },
-      { id: "d2", sequence: 2, axleNumber: 2, slot: "OUTER" as const, displayNumber: 2 },
-      { id: "d3", sequence: 3, axleNumber: 2, slot: "INNER" as const, displayNumber: 3 },
+      { id: "d1", sequence: 1, axleNumber: 1, slot: "SINGLE" as const, rigNumber: 1 },
+      { id: "d2", sequence: 2, axleNumber: 2, slot: "OUTER" as const, rigNumber: 2 },
+      { id: "d3", sequence: 3, axleNumber: 2, slot: "INNER" as const, rigNumber: 3 },
     ].map((p) => ({
       position: position({
         id: p.id,
@@ -367,8 +367,8 @@ describe("CaptureDiagram's place words", () => {
         slot: p.slot,
       }),
       key: cellKey(context.vehicleId, p.id),
-      context,
-      displayNumber: p.displayNumber,
+      unit: context,
+      rigNumber: p.rigNumber,
     }));
     const { getByRole } = render(
       <CaptureDiagram

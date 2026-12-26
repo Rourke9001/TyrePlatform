@@ -154,14 +154,20 @@ describe("gateFor", () => {
     });
   });
 
-  it("any other case resumes the draft", () => {
+  it("a link whose task is not listed resumes the draft", () => {
     expect(gateFor({ unit: "v1", linkTaskId: "k2", draft: held, tasks: [k1] })).toEqual({
       kind: "resume",
     });
+  });
+
+  it("a link to a task on a unit the draft does not cover resumes the draft", () => {
     const solo: GateDraft = { vehicleId: "v1", taskId: "k1", observedMemberVehicleIds: ["v1"] };
     expect(gateFor({ unit: "v1", linkTaskId: "k3", draft: solo, tasks: [k3] })).toEqual({
       kind: "resume",
     });
+  });
+
+  it("a failed task read resumes the draft", () => {
     expect(gateFor({ unit: "v1", linkTaskId: "k2", draft: held, tasks: "failed" })).toEqual({
       kind: "resume",
     });

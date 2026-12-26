@@ -8,7 +8,7 @@ import { bearerSession } from "../test/bearerSession";
 import { savePosition } from "../test/draftStore";
 import { heldPhoto } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, InspectionEnded, loadDraft, startDraft } from "./draft";
+import { cellKey, clearDraft, db, InspectionEnded, loadDraft, startDraft } from "./draft";
 import {
   attemptSend,
   classify,
@@ -29,7 +29,12 @@ import { backoffMs, mayCarry } from "./sendRules";
 
 const DRIVER = "oid-driver-1";
 
-const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 1 };
+const meta = {
+  granularityMm: 1.0,
+  deviceId: "device-1",
+  appVersion: "0.0.0",
+  rigCells: [cellKey("v1", "p1")],
+};
 
 beforeEach(async () => {
   await db.open();

@@ -18,7 +18,7 @@ const ctx: CaptureContext = {
 const rig = rigPositions([ctx]);
 function where(cell: string, vehicleId: string): string {
   const r = rig.find((x) => x.key === cell);
-  if (r) return `Position ${String(r.displayNumber)}`;
+  if (r) return `Position ${String(r.rigNumber)}`;
   return vehicleId === "v-gone" ? "LINK-A" : vehicleId;
 }
 

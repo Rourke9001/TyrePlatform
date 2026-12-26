@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { CaptureContext, CapturePosition } from "./captureContext";
+import type { Draft, DraftPosition } from "./draft";
 import { cellKey } from "./draft";
-import { completenessByUnit, nextOutstanding, rigPositions } from "./rig";
+import { toSubmitPayload } from "./payload";
+import { completenessByUnit, deriveProgress, nextOutstanding, rigPositions } from "./rig";
 
 const position = (
   over: Partial<CapturePosition> & { id: string; sequence: number },
@@ -63,7 +65,7 @@ const link = unit("v-link", "BAC040SP", [
   position({ id: "l1", sequence: 1, axleClass: "TRAILER" }),
 ]);
 
-const link2 = unit("v-link2", "BAC041SP", [
+const linkOfSameConfiguration = unit("v-linkOfSameConfiguration", "BAC041SP", [
   position({ id: "l1", sequence: 1, axleClass: "TRAILER" }),
   position({ id: "l2", sequence: 2, axleClass: "TRAILER" }),
 ]);
@@ -72,51 +74,63 @@ describe("rigPositions", () => {
   it("numbers running positions continuously across member units", () => {
     const rig = rigPositions([horse, link]);
     const running = rig.filter((r) => !r.position.isSpare);
-    expect(running.map((r) => r.displayNumber)).toEqual([1, 2, 3, 4]);
+    expect(running.map((r) => r.rigNumber)).toEqual([1, 2, 3, 4]);
     expect(running.map((r) => r.position.id)).toEqual(["h1", "h2", "l1", "l2"]);
   });
 
   it("renumbers when the composition order changes", () => {
     const running = rigPositions([link, horse]).filter((r) => !r.position.isSpare);
     expect(running.map((r) => r.position.id)).toEqual(["l1", "l2", "h1", "h2"]);
-    expect(running.map((r) => r.displayNumber)).toEqual([1, 2, 3, 4]);
+    expect(running.map((r) => r.rigNumber)).toEqual([1, 2, 3, 4]);
     const inOneOrder = rigPositions([horse, link]).find((r) => r.position.id === "l1");
     const inTheOther = rigPositions([link, horse]).find((r) => r.position.id === "l1");
-    expect(inOneOrder?.displayNumber).toBe(3);
-    expect(inTheOther?.displayNumber).toBe(1);
+    expect(inOneOrder?.rigNumber).toBe(3);
+    expect(inTheOther?.rigNumber).toBe(1);
   });
 
   it("gives a spare no running number", () => {
     const spare = rigPositions([horse, link]).find((r) => r.position.isSpare);
-    expect(spare?.displayNumber).toBeNull();
+    expect(spare?.rigNumber).toBeNull();
   });
 
   it("keeps each position bound to the unit that owns it", () => {
     const rig = rigPositions([horse, link]);
-    expect(rig.find((r) => r.position.id === "l1")?.context.fleetNumber).toBe("BAC040SP");
+    expect(rig.find((r) => r.position.id === "l1")?.unit.fleetNumber).toBe("BAC040SP");
     expect(rig.find((r) => r.position.id === "l1")?.position.vehicleId).toBe("v-link");
   });
 
   it("handles a solo unit without inventing a rig", () => {
     const running = rigPositions([horse]).filter((r) => !r.position.isSpare);
-    expect(running.map((r) => r.displayNumber)).toEqual([1, 2]);
-    expect(running.map((r) => r.position.id)).toEqual(["h1", "h2"]);
+    expect(running.map((r) => r.rigNumber)).toEqual([1, 2]);
+  });
+
+  it("sorts a unit's positions by sequence, not API order", () => {
+    const servedOutOfOrder = unit("v", "BAC042SP", [
+      position({ id: "third", sequence: 3 }),
+      position({ id: "first", sequence: 1 }),
+      position({ id: "second", sequence: 2 }),
+    ]);
+    expect(rigPositions([servedOutOfOrder]).map((r) => r.position.id)).toEqual([
+      "first",
+      "second",
+      "third",
+    ]);
   });
 });
 
 describe("completenessByUnit", () => {
   it("tells two units of the same configuration apart", () => {
-    const rig = rigPositions([link, link2]);
+    const rig = rigPositions([link, linkOfSameConfiguration]);
     expect(new Set(rig.map((r) => r.key)).size).toBe(rig.length);
     expect(rig.filter((r) => r.position.id === "l1").map((r) => r.key)).toEqual([
       cellKey("v-link", "l1"),
-      cellKey("v-link2", "l1"),
+      cellKey("v-linkOfSameConfiguration", "l1"),
     ]);
 
     const done = new Set([cellKey("v-link", "l1"), cellKey("v-link", "l2")]);
-    expect(completenessByUnit([link, link2], done, new Set())).toEqual([
+    expect(completenessByUnit([link, linkOfSameConfiguration], done, new Set())).toEqual([
       { vehicleId: "v-link", fleetNumber: "BAC040SP", done: 2, total: 2 },
-      { vehicleId: "v-link2", fleetNumber: "BAC041SP", done: 0, total: 2 },
+      { vehicleId: "v-linkOfSameConfiguration", fleetNumber: "BAC041SP", done: 0, total: 2 },
     ]);
   });
 
@@ -160,6 +174,74 @@ describe("spares as tenant configuration and as observations (TYRE-155)", () => 
   });
 });
 
+describe("the count on screen and the completeness sent", () => {
+  const read = (vehicleId: string, positionId: string): DraftPosition => ({
+    vehicleId,
+    positionId,
+    tyreId: null,
+    treads: [12, 12, 12],
+    pressureKpa: 800,
+    pressureTemperature: "UNKNOWN",
+    damageType: null,
+    tyreDiffers: false,
+    note: null,
+    seconds: 5,
+    warnings: [],
+  });
+
+  it.each([
+    ["a spare still to find", [], { done: 3, expected: 5 }, 60],
+    [
+      "a spare marked absent",
+      [{ vehicleId: "v-horse", positionId: "hs" }],
+      { done: 3, expected: 4 },
+      75,
+    ],
+  ])(
+    "agree with %s and a reading of a unit no longer on the rig",
+    (_, absentSpares, count, pct) => {
+      const readings = [
+        read("v-horse", "h1"),
+        read("v-horse", "h2"),
+        read("v-link", "l1"),
+        read("v-gone", "g1"),
+      ];
+      const draft: Draft = {
+        clientUuid: "u",
+        vehicleId: "v-horse",
+        fleetNumber: "BAC039SP",
+        combinationId: null,
+        observedMemberVehicleIds: ["v-horse", "v-link"],
+        taskId: null,
+        startedAt: "2026-09-06T08:00:00Z",
+        odometerKm: null,
+        comment: null,
+        defectReport: null,
+        positions: Object.fromEntries(readings.map((p) => [cellKey(p.vehicleId, p.positionId), p])),
+        warnings: [],
+        absentSpares,
+        driverSubject: "oid-driver-1",
+        legacy: false,
+        units: null,
+      };
+      const progress = deriveProgress([horse, link], draft, 0, {
+        pressure: "kPa",
+        distance: "km",
+        distanceWord: "kilometres",
+      });
+      expect({ done: progress.doneCount, expected: progress.expectedPositions }).toEqual(count);
+      const payload = toSubmitPayload(draft, {
+        submittedAt: "2026-09-06T08:05:00Z",
+        granularityMm: 1,
+        deviceId: "device-1",
+        appVersion: "0.0.0",
+        rigCells: progress.rig.map((r) => r.key),
+      });
+      expect(payload.completeness_pct).toBe(pct);
+    },
+  );
+});
+
 describe("nextOutstanding", () => {
   const rig = rigPositions([horse, link]);
   const at = (vehicleId: string, id: string) => cellKey(vehicleId, id);
@@ -184,9 +266,11 @@ describe("nextOutstanding", () => {
   });
 
   it("asks by cell, so a second unit of the same configuration is not skipped", () => {
-    const superlink = rigPositions([link, link2]);
+    const superlink = rigPositions([link, linkOfSameConfiguration]);
     const done = new Set([at("v-link", "l1"), at("v-link", "l2")]);
-    expect(nextOutstanding(superlink, done, at("v-link", "l2"))?.key).toBe(at("v-link2", "l1"));
+    expect(nextOutstanding(superlink, done, at("v-link", "l2"))?.key).toBe(
+      at("v-linkOfSameConfiguration", "l1"),
+    );
   });
 
   it("gives back nothing once every position is captured", () => {

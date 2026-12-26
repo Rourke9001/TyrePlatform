@@ -6,7 +6,7 @@ import { getDevTenantId } from "../api/devTenant";
 import { fetchNow } from "../api/fetchNow";
 import type { UnitKind } from "../api/vehicles";
 import { useActor } from "../auth/actorContext";
-import { tenantDayKey } from "../time/tenantTime";
+import { tenantDayIso } from "../time/tenantTime";
 
 export interface CapturePosition {
   id: string;
@@ -140,7 +140,7 @@ export function currentContextQuery(client: QueryClient, vehicleId: string, time
   return {
     ...contextRead(client, vehicleId),
     staleTime: (query: { state: { dataUpdatedAt: number } }) =>
-      tenantDayKey(query.state.dataUpdatedAt, timeZone) === tenantDayKey(Date.now(), timeZone)
+      tenantDayIso(query.state.dataUpdatedAt, timeZone) === tenantDayIso(Date.now(), timeZone)
         ? Infinity
         : 0,
   };

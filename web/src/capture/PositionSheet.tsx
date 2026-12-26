@@ -15,7 +15,7 @@ import type { EntryKey, EntryState } from "./entry";
 import { applyKey, newEntryState } from "./entry";
 import {
   governingTread,
-  isComplete,
+  allFieldsEntered,
   positionWarnings,
   severityFor,
   treadsRead,
@@ -109,7 +109,7 @@ export function PositionSheet({
   }
 
   const { warnings, asked } = findingsOf(state);
-  const complete = isComplete(state, count);
+  const complete = allFieldsEntered(state, count);
   const needsAcknowledging = complete && warnings.length > 0 && !acknowledged;
   const damageTypes = ctx.config.damageTypes ?? [];
   const cell = useCellPhotos(
@@ -262,10 +262,9 @@ export function PositionSheet({
   const governing = governingTread(state.treads);
   const severity = severityFor(warnings, treadsRead(state.treads));
   const place = placeWords(rig);
-  const subject =
-    rig.displayNumber === null
-      ? `the spare of ${rig.context.fleetNumber}`
-      : `${rig.context.fleetNumber} position ${rig.displayNumber}`;
+  const subject = rig.position.isSpare
+    ? `the spare of ${rig.unit.fleetNumber}`
+    : `${rig.unit.fleetNumber} position ${rig.rigNumber}`;
   const damagePanel =
     damageTypes.length > 0 && (damageOpen || stepShown) ? (
       <DamageNote
@@ -286,15 +285,13 @@ export function PositionSheet({
       modal={false}
       className="cap-sheet"
       ariaLabel={
-        rig.displayNumber === null
-          ? `Spare, ${rig.context.fleetNumber}`
-          : `Position ${rig.displayNumber}`
+        rig.position.isSpare ? `Spare, ${rig.unit.fleetNumber}` : `Position ${rig.rigNumber}`
       }
-      title={rig.displayNumber === null ? "Spare tyre" : `Position ${rig.displayNumber}`}
+      title={rig.position.isSpare ? "Spare tyre" : `Position ${rig.rigNumber}`}
       titleAs="p"
       description={
         <>
-          {rig.context.fleetNumber} · {rig.position.axleClass.toLowerCase()}
+          {rig.unit.fleetNumber} · {rig.position.axleClass.toLowerCase()}
           {place ? ` · ${place}` : ""}
           {rig.position.tyreCode ? ` · ${rig.position.tyreCode}` : ""}
         </>

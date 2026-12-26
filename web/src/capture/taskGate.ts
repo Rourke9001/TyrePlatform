@@ -19,6 +19,8 @@ export function taskPath(t: MyTask): string {
   return `/capture/${t.captureVehicleId}?taskId=${t.id}`;
 }
 
+const byDueAt = (a: MyTask, b: MyTask) => Date.parse(a.dueAt) - Date.parse(b.dueAt);
+
 export function openForUnit(
   tasks: readonly MyTask[],
   taskId: string | null,
@@ -56,10 +58,7 @@ export function gateFor(input: {
   const mine = tasks.filter((t) => t.captureVehicleId === unit || t.vehicleId === unit);
   if (mine.length === 0) return { kind: "nothing-due" };
   if (mine.length > 1) {
-    return {
-      kind: "pick",
-      tasks: [...mine].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt)),
-    };
+    return { kind: "pick", tasks: [...mine].sort(byDueAt) };
   }
   const only = mine[0];
   return only.captureVehicleId === unit
@@ -75,10 +74,8 @@ export function citedTask(input: {
 }): MyTask | undefined {
   const { preferredTask, tasks, unit, ticked } = input;
   if (preferredTask !== undefined && ticked.includes(preferredTask.vehicleId)) return preferredTask;
-  let best: MyTask | undefined;
-  for (const t of tasks) {
-    if (!ticked.includes(t.vehicleId) || t.captureVehicleId !== unit) continue;
-    if (best === undefined || Date.parse(t.dueAt) < Date.parse(best.dueAt)) best = t;
-  }
-  return best;
+  return tasks
+    .filter((t) => ticked.includes(t.vehicleId) && t.captureVehicleId === unit)
+    .sort(byDueAt)
+    .at(0);
 }

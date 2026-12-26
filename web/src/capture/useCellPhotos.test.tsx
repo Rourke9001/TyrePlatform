@@ -164,7 +164,7 @@ describe("useCellPhotos", () => {
         expect(result.current.refusal).toBe("Could not keep that photo. Take it again."),
       );
       expect(result.current.adding).toBe(false);
-      expect(readStorageFaults().degraded).toBe(true);
+      expect(readStorageFaults().unsavedWrite).toBe(true);
     } finally {
       inspectionEnded();
     }
@@ -179,7 +179,7 @@ describe("useCellPhotos", () => {
       await waitFor(() =>
         expect(result.current.refusal).toBe("Could not keep that photo. Take it again."),
       );
-      expect(readStorageFaults().degraded).toBe(true);
+      expect(readStorageFaults().unsavedWrite).toBe(true);
     } finally {
       inspectionEnded();
     }
@@ -194,7 +194,12 @@ describe("useCellPhotos", () => {
     await waitFor(() =>
       expect(result.current.refusal).toBe("This tyre has all the photos it can take."),
     );
-    expect(add).toHaveBeenCalledWith("insp-1", file, "v1", "p1", settings);
+    expect(add).toHaveBeenCalledWith(
+      "insp-1",
+      file,
+      { vehicleId: "v1", positionId: "p1" },
+      settings,
+    );
   });
 
   it("takes a refusal away once a photograph is removed", async () => {

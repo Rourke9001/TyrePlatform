@@ -240,7 +240,7 @@ describe("RouteErrorBoundary", () => {
 });
 
 describe("the capture error screen and the storage faults (TYRE-339)", () => {
-  it("says the last readings may be missing after a degraded fault", async () => {
+  it("says the last readings may be missing after an unsaved write", async () => {
     writeFailed();
     renderAt("/capture/v-1", <Route path="/capture/:vehicleId" element={<Boom />} />);
     const shown = await errorScreen();
@@ -489,7 +489,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     expect(await loadDraft()).toBeUndefined();
     expect(await outboxEntry()).toBeDefined();
     expect(await outbox().count()).toBe(1);
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 
   it("names what the discard loses when the draft can be counted", async () => {
@@ -567,7 +567,7 @@ describe("the discard on the capture error screen (TYRE-333)", () => {
     const shown = await errorScreen();
     expect(shown).toHaveTextContent("This page still cannot be shown.");
     expect(shown).toHaveTextContent(MAY_BE_MISSING);
-    expect(readStorageFaults().degraded).toBe(true);
+    expect(readStorageFaults().unsavedWrite).toBe(true);
   });
 });
 

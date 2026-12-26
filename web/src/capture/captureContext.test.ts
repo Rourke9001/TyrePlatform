@@ -203,66 +203,73 @@ describe("useCaptureContext's cache", () => {
     expect(result.current.isStale).toBe(true);
   });
 
-  it("goes out of date at the fleet's midnight and not at midnight UTC, for a truck and the trailer on its rig", async () => {
-    const ids = ["v1", "v2"];
-    const truck: CaptureContext = {
-      ...body,
-      vehicleId: "v1",
-      combination: {
-        id: "rig1",
-        members: ids.map((vehicleId, i) => ({
-          vehicleId,
-          fleetNumber: vehicleId,
-          sequence: i + 1,
-          descriptor: null,
-        })),
-      },
-    };
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-08-27T23:30:00Z"));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((url: string) =>
-        Promise.resolve(Response.json(url.endsWith("v1") ? truck : { ...body, vehicleId: "v2" })),
-      ),
-    );
-    const client = testQueryClient();
-    const signedIn = signedInAs({ timezone: "Pacific/Kiritimati" });
-    const { rerender } = renderHook(
-      () => {
-        const motive = useCaptureContext("v1").data;
-        useRigComposition(
-          motive,
-          "v1",
-          false,
-          ids,
-          vi.fn(),
-          undefined,
-          false,
-          undefined,
-          undefined,
-        );
-      },
-      {
-        wrapper: ({ children }: { children: ReactNode }) =>
-          createElement(
-            ActorContext.Provider,
-            { value: signedIn },
-            createElement(QueryClientProvider, { client }, children),
-          ),
-      },
-    );
-    const cached = (id: string) => client.getQueryCache().find({ queryKey: captureContextKey(id) });
-    await waitFor(() => expect(cached("v2")?.state.status).toBe("success"));
+  it.each([
+    ["east of UTC", "Pacific/Kiritimati", "2026-08-28T09:59:00Z", "2026-08-28T10:01:00Z"],
+    ["west of UTC", "Pacific/Midway", "2026-08-28T10:59:00Z", "2026-08-28T11:01:00Z"],
+  ])(
+    "goes out of date at the midnight of a fleet %s and not at midnight UTC, for a truck and the trailer on its rig",
+    async (_, timezone, before, after) => {
+      const ids = ["v1", "v2"];
+      const truck: CaptureContext = {
+        ...body,
+        vehicleId: "v1",
+        combination: {
+          id: "rig1",
+          members: ids.map((vehicleId, i) => ({
+            vehicleId,
+            fleetNumber: vehicleId,
+            sequence: i + 1,
+            descriptor: null,
+          })),
+        },
+      };
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-08-27T23:30:00Z"));
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string) =>
+          Promise.resolve(Response.json(url.endsWith("v1") ? truck : { ...body, vehicleId: "v2" })),
+        ),
+      );
+      const client = testQueryClient();
+      const signedIn = signedInAs({ timezone });
+      const { rerender } = renderHook(
+        () => {
+          const motive = useCaptureContext("v1").data;
+          useRigComposition({
+            motive,
+            vehicleId: "v1",
+            draftLoaded: false,
+            attachedIds: ids,
+            setAttachedIds: vi.fn(),
+            resumedStartedAt: undefined,
+            holding: false,
+            draftStartedAt: undefined,
+            draftCombinationId: undefined,
+          });
+        },
+        {
+          wrapper: ({ children }: { children: ReactNode }) =>
+            createElement(
+              ActorContext.Provider,
+              { value: signedIn },
+              createElement(QueryClientProvider, { client }, children),
+            ),
+        },
+      );
+      const cached = (id: string) =>
+        client.getQueryCache().find({ queryKey: captureContextKey(id) });
+      await waitFor(() => expect(cached("v2")?.state.status).toBe("success"));
 
-    vi.setSystemTime(new Date("2026-08-28T09:59:00Z"));
-    rerender();
-    expect(ids.map((id) => cached(id)?.isStale())).toEqual([false, false]);
+      vi.setSystemTime(new Date(before));
+      rerender();
+      expect(ids.map((id) => cached(id)?.isStale())).toEqual([false, false]);
 
-    vi.setSystemTime(new Date("2026-08-28T10:01:00Z"));
-    rerender();
-    expect(ids.map((id) => cached(id)?.isStale())).toEqual([true, true]);
-  });
+      vi.setSystemTime(new Date(after));
+      rerender();
+      expect(ids.map((id) => cached(id)?.isStale())).toEqual([true, true]);
+    },
+  );
 
   it("never goes stale through a draft's window", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });

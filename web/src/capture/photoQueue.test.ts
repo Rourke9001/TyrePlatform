@@ -30,7 +30,12 @@ import {
 import { backoffMs } from "./sendRules";
 
 const DRIVER = "oid-driver-1";
-const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 2 };
+const meta = {
+  granularityMm: 1.0,
+  deviceId: "device-1",
+  appVersion: "0.0.0",
+  rigCells: [cellKey("v1", "p1"), cellKey("v1", "p2")],
+};
 
 beforeEach(async () => {
   await db.open();
@@ -365,7 +370,7 @@ describe("addPhoto", () => {
     const insp = await draft();
     const before = Date.now();
 
-    const got = await addPhoto(insp, file, "v1", "p1", settings, ok);
+    const got = await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok);
 
     expect(got.ok).toBe(true);
     const row = got.ok ? await photoTable().get(got.clientUuid) : undefined;
@@ -387,20 +392,24 @@ describe("addPhoto", () => {
 
   it("refuses one past the limit before compressing", async () => {
     const insp = await draft();
-    await addPhoto(insp, file, "v1", "p1", settings, ok);
-    await addPhoto(insp, file, "v1", "p1", settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok);
     ok.mockClear();
 
-    expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
-      ok: false,
-      reason: "limit",
-    });
+    expect(await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok)).toEqual(
+      {
+        ok: false,
+        reason: "limit",
+      },
+    );
     expect(ok).not.toHaveBeenCalled();
     expect(await photoTable().count()).toBe(2);
   });
 
   it("refuses with no draft open", async () => {
-    expect(await addPhoto("ended", file, "v1", "p1", settings, ok)).toEqual({
+    expect(
+      await addPhoto("ended", file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+    ).toEqual({
       ok: false,
       reason: "no_draft",
     });
@@ -409,7 +418,9 @@ describe("addPhoto", () => {
   it("files nothing under an inspection that is not the one on screen", async () => {
     await draft();
     const refused = { ok: false, reason: "no_draft" };
-    expect(await addPhoto("ended", file, "v1", "p1", settings, ok)).toEqual(refused);
+    expect(
+      await addPhoto("ended", file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+    ).toEqual(refused);
     expect(ok).not.toHaveBeenCalled();
 
     const insp = (await loadDraft())?.clientUuid ?? "";
@@ -418,7 +429,9 @@ describe("addPhoto", () => {
       await draft();
       return { ok: true as const, bytes };
     });
-    expect(await addPhoto(insp, file, "v1", "p1", settings, meanwhile)).toEqual(refused);
+    expect(
+      await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, meanwhile),
+    ).toEqual(refused);
     expect(await photoTable().count()).toBe(0);
   });
 
@@ -426,7 +439,9 @@ describe("addPhoto", () => {
     const insp = await draft();
     for (const reason of ["too_large", "undecodable"] as const) {
       const fail = vi.fn(() => Promise.resolve({ ok: false as const, reason }));
-      expect(await addPhoto(insp, file, "v1", "p1", settings, fail)).toEqual({ ok: false, reason });
+      expect(
+        await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, fail),
+      ).toEqual({ ok: false, reason });
     }
     expect(await photoTable().count()).toBe(0);
   });
@@ -434,10 +449,12 @@ describe("addPhoto", () => {
   it("refuses when the phone is short of room", async () => {
     const insp = await draft();
     stubStorage({ estimate: () => Promise.resolve({ quota: 1_000_000, usage: 999_999 }) });
-    expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
-      ok: false,
-      reason: "no_room",
-    });
+    expect(await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok)).toEqual(
+      {
+        ok: false,
+        reason: "no_room",
+      },
+    );
   });
 
   it("reports a write that fails", async () => {
@@ -447,7 +464,9 @@ describe("addPhoto", () => {
     };
     photoTable().hook("creating").subscribe(fn);
     try {
-      expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
+      expect(
+        await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+      ).toEqual({
         ok: false,
         reason: "write_failed",
       });
@@ -469,7 +488,9 @@ describe("addPhoto", () => {
     };
     photoTable().hook("creating").subscribe(fn);
     try {
-      expect(await addPhoto(insp, file, "v1", "p1", settings, ok)).toEqual({
+      expect(
+        await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok),
+      ).toEqual({
         ok: false,
         reason: "no_room",
       });
@@ -481,11 +502,13 @@ describe("addPhoto", () => {
 
   it("asks once for persistent storage, and its absence is no error", async () => {
     const insp = await draft();
-    expect((await addPhoto(insp, file, "v1", "p1", settings, ok)).ok).toBe(true);
+    expect(
+      (await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok)).ok,
+    ).toBe(true);
     const persist = vi.fn(() => Promise.resolve(true));
     stubStorage({ persist, estimate: () => Promise.resolve({ quota: 10_000_000, usage: 0 }) });
-    await addPhoto(insp, file, "v1", "p2", settings, ok);
-    await addPhoto(insp, file, "v1", "p3", settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p2" }, settings, ok);
+    await addPhoto(insp, file, { vehicleId: "v1", positionId: "p3" }, settings, ok);
     expect(persist).toHaveBeenCalledTimes(1);
   });
 });

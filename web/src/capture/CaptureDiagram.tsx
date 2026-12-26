@@ -36,7 +36,7 @@ function groupRig(cells: RigPosition[]): UnitGroup[] {
     if (!unit) {
       unit = {
         vehicleId: r.position.vehicleId,
-        fleetNumber: r.context.fleetNumber,
+        fleetNumber: r.unit.fleetNumber,
         configLabel: r.position.unitLabel,
         axles: [],
       };
@@ -81,15 +81,15 @@ export function CaptureDiagram({
     const severity = severityOf(r.key);
     const governing = governingOf(r.key);
     const absent = absentCells.has(r.key);
-    const name = r.displayNumber === null ? "Spare" : `Position ${r.displayNumber}`;
+    const name = r.position.isSpare ? "Spare" : `Position ${r.rigNumber}`;
     const place = placeWords(r);
     return {
       id: r.key,
-      label: r.displayNumber === null ? "S" : String(r.displayNumber),
+      label: r.position.isSpare ? "S" : String(r.rigNumber),
       valueText: absent ? "none" : governing === null ? "—" : `${governing}mm`,
       badgeText: absent ? "No spare" : SEVERITY_LABEL[severity],
       condition: absent ? "nospare" : CONDITION[severity],
-      ariaLabel: `${name}, ${r.context.fleetNumber}${absent ? ", no spare" : `, ${SEVERITY_LABEL[severity]}`}${place ? `, ${place}` : ""}`,
+      ariaLabel: `${name}, ${r.unit.fleetNumber}${absent ? ", no spare" : `, ${SEVERITY_LABEL[severity]}`}${place ? `, ${place}` : ""}`,
       dataPositionId: r.position.id,
       active: activeKey === r.key,
       side: diagramSide(r.position.side),

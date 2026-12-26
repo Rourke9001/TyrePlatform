@@ -253,20 +253,20 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     resumedDraft,
   });
   const faults = useStorageFaults();
-  const startedAt = lifecycle.resumedStartedAt ?? undefined;
-  const motive = useCaptureContext(vehicleId, startedAt, draftLoaded);
+  const resumedStartedAt = lifecycle.resumedStartedAt ?? undefined;
+  const motive = useCaptureContext(vehicleId, resumedStartedAt, draftLoaded);
 
-  const rigComp = useRigComposition(
-    motive.data,
+  const rigComp = useRigComposition({
+    motive: motive.data,
     vehicleId,
     draftLoaded,
     attachedIds,
     setAttachedIds,
-    startedAt,
-    screen !== "start",
-    draft?.startedAt,
-    draft?.combinationId,
-  );
+    resumedStartedAt,
+    holding: screen !== "start",
+    draftStartedAt: draft?.startedAt,
+    draftCombinationId: draft?.combinationId,
+  });
   const {
     confirmedIds,
     contexts,
@@ -290,7 +290,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
 
   const labels = useUnitLabels();
   const progress = deriveProgress(contexts, draft, openedAt, labels);
-  const { doneCells, absent, units, doneCount, totalPositions, severityOf, governingOf } = progress;
+  const { doneCells, absent, units, doneCount, expectedPositions, severityOf, governingOf } =
+    progress;
   const motiveCtx = contexts?.find((c) => c.vehicleId === vehicleId);
   useRecordTitle(motiveCtx ? `Inspection of ${motiveCtx.fleetNumber}` : null);
   const active = activeKey === null ? undefined : progress.byCell.get(activeKey);
@@ -351,7 +352,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
             granularityMm: motiveCtx.config.treadGranularityMm,
             deviceId: deviceId(),
             appVersion,
-            totalPositions,
+            rigCells: progress.rig.map((r) => r.key),
           },
         );
         inspectionEnded();
@@ -493,7 +494,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         )}
         <CaptureStart
           motive={shownMotive}
-          storageBlocked={faults.unavailable}
+          storageBlocked={faults.cannotStart}
           readingAgain={(motive.isStale && motive.isFetching) || membersRefreshing}
           untickedTaskUnit={untickedTaskUnit}
           attachedIds={confirmedIds ?? [vehicleId]}
@@ -542,7 +543,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
             <p className="cap-screen-sub">Started {tenantInstant(lifecycle.resumedStartedAt)}</p>
           )}
           <h1 id="capture-heading" className="cap-screen-title">
-            {doneCount} of {totalPositions} done
+            {doneCount} of {expectedPositions} done
           </h1>
           {units.length > 1 && (
             <ul className="cap-tally">
@@ -587,7 +588,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
             <PositionSheet
               key={active.key}
               rig={active}
-              ctx={active.context}
+              ctx={active.unit}
               savedEntry={draft.positions[active.key]}
               onChange={handleChange}
               onDone={handleDone}
@@ -605,14 +606,14 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
 
   return (
     <>
-      {(faults.unavailable || faults.degraded) && (
+      {(faults.cannotStart || faults.unsavedWrite) && (
         <div role="alert" className="cap-alert cap-alert--stop cap-banner">
           <p className="cap-banner-msg">
-            {faults.unavailable
+            {faults.cannotStart
               ? "This phone is not letting the app save anything, so an inspection cannot be started. Private browsing or a work-phone setting usually causes this."
               : "This phone is not saving reliably. Keep the app open until this inspection has been sent."}
           </p>
-          {faults.unavailable && (
+          {faults.cannotStart && (
             <Button variant="secondary" size="glove" onClick={lifecycle.retryStorage}>
               Recheck storage
             </Button>

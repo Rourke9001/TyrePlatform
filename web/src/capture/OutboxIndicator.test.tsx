@@ -6,7 +6,7 @@ import { ActorContext } from "../auth/actorContext";
 import { savePosition } from "../test/draftStore";
 import { heldInspection, heldPhoto, signedInAs, signInFailed } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
-import { clearDraft, db, startDraft } from "./draft";
+import { cellKey, clearDraft, db, startDraft } from "./draft";
 import type { OutboxEntry } from "./outbox";
 import * as outboxModule from "./outbox";
 import * as photoModule from "./photoQueue";
@@ -651,7 +651,7 @@ describe("photographs in the band", () => {
       granularityMm: 1,
       deviceId: "d",
       appVersion: "0",
-      totalPositions: 1,
+      rigCells: [cellKey("v1", "p1")],
       submittedAt: "2026-12-07T06:05:00Z",
     });
 

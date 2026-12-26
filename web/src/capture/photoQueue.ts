@@ -212,8 +212,7 @@ export async function heldPhotoCounts(
 export async function addPhoto(
   inspectionClientUuid: string,
   file: Blob,
-  vehicleId: string,
-  positionId: string,
+  { vehicleId, positionId }: Pick<PhotoRow, "vehicleId" | "positionId">,
   settings: PhotoSettings,
   compress: typeof compressPhoto = compressPhoto,
 ): Promise<AddPhotoResult> {

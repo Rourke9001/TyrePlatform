@@ -14,23 +14,23 @@ describe("the storage faults (TYRE-339)", () => {
   it("holds both faults at once", () => {
     storageRefused();
     writeFailed();
-    expect(readStorageFaults()).toEqual({ unavailable: true, degraded: true });
+    expect(readStorageFaults()).toEqual({ cannotStart: true, unsavedWrite: true });
   });
 
-  it("clears unavailable on a read that succeeds, and degraded only when that read finds no draft", () => {
+  it("lets an inspection start on a read that succeeds, and forgets an unsaved write only when that read finds no draft", () => {
     storageRefused();
     writeFailed();
     draftRead(true);
-    expect(readStorageFaults()).toEqual({ unavailable: false, degraded: true });
+    expect(readStorageFaults()).toEqual({ cannotStart: false, unsavedWrite: true });
     draftRead(false);
-    expect(readStorageFaults()).toEqual({ unavailable: false, degraded: false });
+    expect(readStorageFaults()).toEqual({ cannotStart: false, unsavedWrite: false });
   });
 
-  it("clears degraded when the inspection ends, and leaves unavailable standing", () => {
+  it("forgets an unsaved write when the inspection ends, and still refuses a start", () => {
     storageRefused();
     writeFailed();
     inspectionEnded();
-    expect(readStorageFaults()).toEqual({ unavailable: true, degraded: false });
+    expect(readStorageFaults()).toEqual({ cannotStart: true, unsavedWrite: false });
   });
 
   it("keeps one snapshot while nothing changes, and renders a change", () => {
@@ -39,6 +39,6 @@ describe("the storage faults (TYRE-339)", () => {
     act(() => draftRead(false));
     expect(result.current).toBe(first);
     act(() => writeFailed());
-    expect(result.current).toEqual({ unavailable: false, degraded: true });
+    expect(result.current).toEqual({ cannotStart: false, unsavedWrite: true });
   });
 });

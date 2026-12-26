@@ -82,7 +82,7 @@ async function holdEntryStampedFor(
     granularityMm: 1,
     deviceId: "d",
     appVersion: "0",
-    totalPositions: 1,
+    rigCells: [draft.cellKey("v1", "p1")],
     submittedAt: "2026-09-30T06:05:00Z",
   });
   await draft.db

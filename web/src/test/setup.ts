@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, vi } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 
-import { draftRead } from "../capture/storageFaults";
+import { resetStorageFaults } from "../capture/storageFaults";
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -20,11 +20,11 @@ interface JestShim {
 
 afterEach(() => {
   cleanup();
-  draftRead(false);
+  resetStorageFaults();
   if (typeof window !== "undefined") window.localStorage.clear();
 });
 beforeEach(() => {
-  draftRead(false);
+  resetStorageFaults();
 });
 
 import { TestMediaQueryList } from "./media";

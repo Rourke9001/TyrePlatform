@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from "react";
 
-import { groupThousands, groupWhole } from "../format/groupThousands";
+import { groupThousands } from "../format/groupThousands";
 import { plural } from "../format/numbers";
 import { useTenantInstant } from "../time/tenantTime";
 import { Button } from "../ui/Button";
@@ -76,9 +76,7 @@ export function CaptureReview({
     for (const r of rigPositions(contexts)) {
       map.set(
         r.key,
-        r.displayNumber === null
-          ? `Spare, ${r.context.fleetNumber}`
-          : `Position ${r.displayNumber}`,
+        r.position.isSpare ? `Spare, ${r.unit.fleetNumber}` : `Position ${r.rigNumber}`,
       );
     }
     return map;
@@ -170,7 +168,7 @@ export function CaptureReview({
                 meta={WARNING_NAME[f.code]}
                 trailing={
                   f.enteredValue !== null ? (
-                    <span className="cap-flag-val">{groupWhole(f.enteredValue)}</span>
+                    <span className="cap-flag-val">{groupThousands(f.enteredValue)}</span>
                   ) : undefined
                 }
               />

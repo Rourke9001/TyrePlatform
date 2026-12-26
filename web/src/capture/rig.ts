@@ -2,7 +2,7 @@ import type { CaptureContext, CapturePosition } from "./captureContext";
 import type { CellKey, Draft } from "./draft";
 import { cellKey } from "./draft";
 import { historyWarnings } from "./history";
-import { absentCells, capturedCells } from "./payload";
+import { absentCells, capturedCells, completeness } from "./payload";
 import type { Severity } from "./warnings";
 import { governingTread, positionWarnings, severityFor, treadsRead } from "./warnings";
 import type { UnitLabels } from "../units/units";
@@ -10,8 +10,8 @@ import type { UnitLabels } from "../units/units";
 export interface RigPosition {
   position: CapturePosition;
   key: CellKey;
-  context: CaptureContext;
-  displayNumber: number | null;
+  unit: CaptureContext;
+  rigNumber: number | null;
 }
 
 export function capturedPositions(context: CaptureContext): CapturePosition[] {
@@ -20,14 +20,14 @@ export function capturedPositions(context: CaptureContext): CapturePosition[] {
 
 export function rigPositions(contexts: CaptureContext[]): RigPosition[] {
   let running = 0;
-  return contexts.flatMap((context) =>
-    [...capturedPositions(context)]
+  return contexts.flatMap((unit) =>
+    [...capturedPositions(unit)]
       .sort((a, b) => a.sequence - b.sequence)
       .map((position) => ({
         position,
         key: cellKey(position.vehicleId, position.id),
-        context,
-        displayNumber: position.isSpare ? null : ++running,
+        unit,
+        rigNumber: position.isSpare ? null : ++running,
       })),
   );
 }
@@ -37,8 +37,8 @@ export function splitSpares(positions: RigPosition[]): {
   spares: RigPosition[];
 } {
   return {
-    running: positions.filter((r) => r.displayNumber !== null),
-    spares: positions.filter((r) => r.displayNumber === null),
+    running: positions.filter((r) => !r.position.isSpare),
+    spares: positions.filter((r) => r.position.isSpare),
   };
 }
 
@@ -67,14 +67,13 @@ export function completenessByUnit(
   absentCells: ReadonlySet<CellKey>,
 ): UnitCompleteness[] {
   return contexts.map((context) => {
-    const cells = capturedPositions(context)
-      .map((p) => cellKey(p.vehicleId, p.id))
-      .filter((c) => !absentCells.has(c));
+    const cells = capturedPositions(context).map((p) => cellKey(p.vehicleId, p.id));
+    const { done, expected } = completeness(cells, doneCells, absentCells);
     return {
       vehicleId: context.vehicleId,
       fleetNumber: context.fleetNumber,
-      done: cells.filter((c) => doneCells.has(c)).length,
-      total: cells.length,
+      done,
+      total: expected,
     };
   });
 }
@@ -86,7 +85,7 @@ export interface Progress {
   absent: Set<CellKey>;
   units: UnitCompleteness[];
   doneCount: number;
-  totalPositions: number;
+  expectedPositions: number;
   severityOf: (cell: CellKey) => Severity;
   governingOf: (cell: CellKey) => number | null;
 }
@@ -103,7 +102,7 @@ export function deriveProgress(
   const absent = draft ? absentCells(draft) : new Set<CellKey>();
   const units = contexts ? completenessByUnit(contexts, doneCells, absent) : [];
   const doneCount = units.reduce((n, u) => n + u.done, 0);
-  const totalPositions = units.reduce((n, u) => n + u.total, 0);
+  const expectedPositions = units.reduce((n, u) => n + u.total, 0);
 
   function severityOf(cell: CellKey): Severity {
     const saved = draft?.positions[cell];
@@ -112,8 +111,8 @@ export function deriveProgress(
     const entry = { treads: saved.treads, pressureKpa: saved.pressureKpa };
     return severityFor(
       [
-        ...positionWarnings(entry, r.position, r.context.config, labels),
-        ...historyWarnings(entry, r.position, r.context, new Date(openedAt)),
+        ...positionWarnings(entry, r.position, r.unit.config, labels),
+        ...historyWarnings(entry, r.position, r.unit, new Date(openedAt)),
       ],
       treadsRead(saved.treads),
     );
@@ -130,7 +129,7 @@ export function deriveProgress(
     absent,
     units,
     doneCount,
-    totalPositions,
+    expectedPositions,
     severityOf,
     governingOf,
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupThousands, groupWhole } from "./groupThousands";
+import { groupThousands } from "./groupThousands";
 
 describe("groupThousands", () => {
   it("writes a comma between each three digits from the right", () => {
@@ -15,12 +15,10 @@ describe("groupThousands", () => {
   it("groups leading zeros like any other digit", () => {
     expect(groupThousands("000000")).toBe("000,000");
   });
-});
 
-describe("groupWhole", () => {
   it("groups the whole part and leaves the fraction as written", () => {
-    expect(groupWhole("1100")).toBe("1,100");
-    expect(groupWhole("3.3")).toBe("3.3");
-    expect(groupWhole("1234.5678")).toBe("1,234.5678");
+    expect(groupThousands("1100")).toBe("1,100");
+    expect(groupThousands("3.3")).toBe("3.3");
+    expect(groupThousands("1234.5678")).toBe("1,234.5678");
   });
 });

@@ -6,17 +6,27 @@ import { useActor } from "../auth/actorContext";
 import type { CaptureContext } from "./captureContext";
 import { captureContextKey, captureContextQuery, draftContextQuery } from "./captureContext";
 
-export function useRigComposition(
-  motive: CaptureContext | undefined,
-  vehicleId: string,
-  draftLoaded: boolean,
-  attachedIds: string[] | null,
-  setAttachedIds: Dispatch<SetStateAction<string[] | null>>,
-  startedAt: string | undefined,
-  holding: boolean,
-  draftStartedAt: string | undefined,
-  draftCombinationId: string | null | undefined,
-) {
+export function useRigComposition({
+  motive,
+  vehicleId,
+  draftLoaded,
+  attachedIds,
+  setAttachedIds,
+  resumedStartedAt,
+  holding,
+  draftStartedAt,
+  draftCombinationId,
+}: {
+  motive: CaptureContext | undefined;
+  vehicleId: string;
+  draftLoaded: boolean;
+  attachedIds: string[] | null;
+  setAttachedIds: Dispatch<SetStateAction<string[] | null>>;
+  resumedStartedAt: string | undefined;
+  holding: boolean;
+  draftStartedAt: string | undefined;
+  draftCombinationId: string | null | undefined;
+}) {
   const [held, setHeld] = useState<ReadonlyMap<string, CaptureContext> | null>(null);
   const units = holding ? held : null;
   const shownMotive = units?.get(vehicleId) ?? motive;
@@ -25,21 +35,23 @@ export function useRigComposition(
     ? (shownMotive.combination?.members.map((m) => m.vehicleId) ?? [shownMotive.vehicleId])
     : null;
   const tickedIds =
-    startedAt === undefined && attachedIds !== null && seededIds !== null
+    resumedStartedAt === undefined && attachedIds !== null && seededIds !== null
       ? attachedIds.filter((id) => seededIds.includes(id))
       : attachedIds;
   const confirmedIds = tickedIds ?? (draftLoaded ? seededIds : null);
 
-  const memberIds = memberOrder(
-    shownMotive,
-    confirmedIds,
-    vehicleId,
-    startedAt === undefined ? undefined : draftCombinationId,
-  );
+  const draftRigDiffers =
+    resumedStartedAt !== undefined &&
+    draftCombinationId !== undefined &&
+    shownMotive !== undefined &&
+    (shownMotive.combination?.id ?? null) !== draftCombinationId;
+  const resumedOrder = confirmedIds ?? [];
+  const order = draftRigDiffers ? resumedOrder : recordedOrder(shownMotive, resumedOrder);
+  const memberIds = confirmedIds !== null && order.length === 0 ? [vehicleId] : order;
   const client = useQueryClient();
   const timeZone = useActor()?.timezone ?? "UTC";
   const memberQueries = useQueries({
-    queries: memberIds.map((id) => captureContextQuery(client, id, timeZone, startedAt)),
+    queries: memberIds.map((id) => captureContextQuery(client, id, timeZone, resumedStartedAt)),
   });
 
   function take(base: ReadonlyMap<string, CaptureContext> | null) {
@@ -70,7 +82,7 @@ export function useRigComposition(
   }, [units, draftStartedAt, client]);
 
   const staleOnStart =
-    holding || startedAt !== undefined
+    holding || resumedStartedAt !== undefined
       ? ""
       : memberIds
           .filter((_, i) => {
@@ -139,22 +151,9 @@ export function useRigComposition(
   };
 }
 
-function memberOrder(
-  motive: CaptureContext | undefined,
-  attachedIds: string[] | null,
-  vehicleId: string,
-  draftRig: string | null | undefined,
-): string[] {
-  if (attachedIds === null) return [];
-  if (attachedIds.length === 0) return [vehicleId];
-  if (draftRig !== undefined && motive && (motive.combination?.id ?? null) !== draftRig) {
-    return attachedIds;
-  }
-  const members = motive?.combination?.members;
-  if (!members) return [vehicleId];
-  const ordered = [...members]
+function recordedOrder(motive: CaptureContext | undefined, ids: string[]): string[] {
+  return [...(motive?.combination?.members ?? [])]
     .sort((a, b) => a.sequence - b.sequence)
     .map((m) => m.vehicleId)
-    .filter((id) => attachedIds.includes(id));
-  return ordered.length > 0 ? ordered : [vehicleId];
+    .filter((id) => ids.includes(id));
 }

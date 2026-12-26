@@ -29,10 +29,10 @@ interface BoundaryState {
 }
 
 function readingsLine(storage: StorageFaults): string | null {
-  if (storage.degraded) {
+  if (storage.unsavedWrite) {
     return "This phone was not saving reliably, so the last readings you entered may be missing. Check each position after you try again.";
   }
-  return storage.unavailable ? null : "Readings already entered are kept on this phone.";
+  return storage.cannotStart ? null : "Readings already entered are kept on this phone.";
 }
 
 class Boundary extends Component<BoundaryProps, BoundaryState> {

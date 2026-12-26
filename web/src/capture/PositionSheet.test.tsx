@@ -60,8 +60,8 @@ const ctx: CaptureContext = {
 const rig: RigPosition = {
   position,
   key: cellKey(ctx.vehicleId, position.id),
-  context: ctx,
-  displayNumber: 1,
+  unit: ctx,
+  rigNumber: 1,
 };
 
 function props(overrides: {
@@ -140,7 +140,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, 1 3 then half reads 13.5", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "1" }));
@@ -153,7 +153,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half straight after the keypad moves on lands on the cell it left", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
@@ -173,7 +173,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half inside the hold gives 13.5 and one advance", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
@@ -194,7 +194,7 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, context: halves }}
+        rig={{ ...rig, unit: halves }}
         ctx={halves}
         savedEntry={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
       />,
@@ -219,7 +219,7 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, context: halves }}
+        rig={{ ...rig, unit: halves }}
         ctx={halves}
         savedEntry={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
       />,
@@ -245,7 +245,7 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, context: halves }}
+        rig={{ ...rig, unit: halves }}
         ctx={halves}
         savedEntry={{ ...acknowledged, treads: [12, 12, 12], warnings: [] }}
       />,
@@ -265,9 +265,7 @@ describe("PositionSheet", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onChange = vi.fn<(p: DraftPosition) => void>();
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(
-      <PositionSheet {...props({ onChange })} rig={{ ...rig, context: halves }} ctx={halves} />,
-    );
+    render(<PositionSheet {...props({ onChange })} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
@@ -280,7 +278,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half at 35 inside the hold leaves 35 and advances once", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "3" }));
     await user.click(screen.getByRole("button", { name: "5" }));
@@ -296,7 +294,7 @@ describe("PositionSheet", () => {
   it("at 0.5 mm, a half after the go key reaches back and nothing skips", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
 
     await user.click(screen.getByRole("button", { name: "3" }));
     await user.click(screen.getByRole("button", { name: /next ›/i }));
@@ -551,7 +549,7 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({ onDone })}
-        rig={{ ...rig, position: lastReadAt14Mm, context: slowWearingFleet }}
+        rig={{ ...rig, position: lastReadAt14Mm, unit: slowWearingFleet }}
         ctx={slowWearingFleet}
       />,
     );
@@ -566,7 +564,7 @@ describe("PositionSheet", () => {
 
   it("names a spare's sheet for the unit that owns it", () => {
     const spare = { ...position, isSpare: true };
-    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, displayNumber: null }} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, rigNumber: null }} />);
     expect(screen.getByRole("region", { name: "Spare, BAC039SP" })).toBeInTheDocument();
   });
 
@@ -577,9 +575,7 @@ describe("PositionSheet", () => {
     expect(screen.getByText("BAC039SP · steer · axle 1, right")).toBeInTheDocument();
 
     const spare = { ...position, isSpare: true, axleClass: "SPARE", axleNumber: null, side: null };
-    rerender(
-      <PositionSheet {...props({})} rig={{ ...rig, position: spare, displayNumber: null }} />,
-    );
+    rerender(<PositionSheet {...props({})} rig={{ ...rig, position: spare, rigNumber: null }} />);
     expect(screen.getByText("BAC039SP · spare")).toBeInTheDocument();
   });
 
@@ -718,7 +714,7 @@ describe("PositionSheet", () => {
     const { container } = render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), displayNumber: null }}
+        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), rigNumber: null }}
         onAbsent={onAbsent}
       />,
     );
@@ -740,7 +736,7 @@ describe("PositionSheet", () => {
     const { container } = render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), displayNumber: null }}
+        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), rigNumber: null }}
         absent
         onAbsent={onAbsent}
       />,
@@ -756,7 +752,7 @@ describe("PositionSheet", () => {
     render(
       <PositionSheet
         {...props({})}
-        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), displayNumber: null }}
+        rig={{ ...rig, position: spare, key: cellKey("v1", "s1"), rigNumber: null }}
         absent
         onAbsent={vi.fn()}
       />,
@@ -782,7 +778,7 @@ describe("PositionSheet", () => {
 
   it("shows no glyph on a spare", () => {
     const spare = { ...position, isSpare: true, axleClass: "SPARE", axleNumber: null, side: null };
-    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, displayNumber: null }} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, position: spare, rigNumber: null }} />);
     expect(screen.queryByRole("img")).toBeNull();
   });
 });
@@ -910,7 +906,7 @@ describe("Next on an empty box (TYRE-491)", () => {
   it("at 0.5 mm a half after the auto-advance and a stayed Next reaches back", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const halves: CaptureContext = { ...ctx, config: { ...ctx.config, treadGranularityMm: 0.5 } };
-    render(<PositionSheet {...props({})} rig={{ ...rig, context: halves }} ctx={halves} />);
+    render(<PositionSheet {...props({})} rig={{ ...rig, unit: halves }} ctx={halves} />);
     await user.click(screen.getByRole("button", { name: "1" }));
     await user.click(screen.getByRole("button", { name: "3" }));
     await advance(250);
@@ -976,7 +972,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     const pos = over.pos ?? fitted;
     return (
       <PositionSheet
-        rig={{ position: pos, key: cellKey(c.vehicleId, pos.id), context: c, displayNumber: 1 }}
+        rig={{ position: pos, key: cellKey(c.vehicleId, pos.id), unit: c, rigNumber: 1 }}
         ctx={c}
         savedEntry={over.savedEntry}
         onChange={over.onChange ?? vi.fn()}
@@ -1095,8 +1091,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expect(add).toHaveBeenCalledWith(
       "insp-1",
       file,
-      "v1",
-      "p1",
+      { vehicleId: "v1", positionId: "p1" },
       expect.objectContaining({ maxPerPosition: 1 }),
     );
     expect(screen.getByText("On phone")).toBeInTheDocument();
@@ -1406,7 +1401,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     const spare = { ...fitted, id: "s1", isSpare: true, axleClass: "SPARE", axleNumber: null };
     const { container } = render(
       <PositionSheet
-        rig={{ position: spare, key: cellKey(c.vehicleId, "s1"), context: c, displayNumber: null }}
+        rig={{ position: spare, key: cellKey(c.vehicleId, "s1"), unit: c, rigNumber: null }}
         ctx={c}
         onChange={vi.fn()}
         onDone={vi.fn()}

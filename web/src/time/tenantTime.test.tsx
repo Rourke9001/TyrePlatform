@@ -10,7 +10,6 @@ import {
   formatTenantDate,
   formatTenantInstant,
   INVALID_INSTANT,
-  tenantDateFormatter,
   tenantDayIso,
   useTenantDate,
   useTenantInstant,
@@ -58,24 +57,6 @@ describe("formatTenantDate", () => {
 
   it("returns the marker rather than throwing on a regex-shaped but invalid calendar date", () => {
     expect(formatTenantDate("2026-13-01", "Africa/Johannesburg")).toBe(INVALID_INSTANT);
-  });
-});
-
-describe("tenantDateFormatter", () => {
-  const instant = "2026-01-01T23:00:00Z";
-
-  it("returns the same instance for the same zone", () => {
-    expect(tenantDateFormatter("Pacific/Kiritimati")).toBe(
-      tenantDateFormatter("Pacific/Kiritimati"),
-    );
-  });
-
-  it("gives a different zone its own formatter, formatting in that zone", () => {
-    const kiritimati = tenantDateFormatter("Pacific/Kiritimati");
-    const midway = tenantDateFormatter("Pacific/Midway");
-    expect(midway).not.toBe(kiritimati);
-    expect(formatTenantDate(instant, "Pacific/Kiritimati")).toBe("02 Jan 2026");
-    expect(formatTenantDate(instant, "Pacific/Midway")).toBe("01 Jan 2026");
   });
 });
 

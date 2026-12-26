@@ -4,6 +4,25 @@ import { useActor, useActorSettled } from "../auth/actorContext";
 
 export const INVALID_INSTANT = "invalid date";
 
+function cached(
+  cache: Map<string, Intl.DateTimeFormat>,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  let formatter = cache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-ZA", { timeZone, ...options });
+    cache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function tenantDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  return cached(dateFormatters, timeZone, { year: "numeric", month: "short", day: "2-digit" });
+}
+
 export function formatTenantDate(instant: string | Date, timeZone: string): string {
   if (typeof instant === "string" && /^\d{4}-\d{2}-\d{2}$/.test(instant)) {
     const asUtcMidnight = new Date(`${instant}T00:00:00Z`);
@@ -19,59 +38,20 @@ export function formatTenantDate(instant: string | Date, timeZone: string): stri
   return tenantDateFormatter(timeZone).format(at);
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>();
-
-export function tenantDateFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = formatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-ZA", {
-      timeZone,
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-    });
-    formatters.set(timeZone, formatter);
-  }
-  return formatter;
-}
-
-export function tenantDayKey(at: number, timeZone: string): string {
-  return tenantDateFormatter(timeZone).format(at);
-}
-
 const isoDayFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export function tenantDayIso(at: number | Date, timeZone: string): string {
-  let formatter = isoDayFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-ZA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-    isoDayFormatters.set(timeZone, formatter);
-  }
-  const parts = formatter.formatToParts(at);
+  const parts = cached(isoDayFormatters, timeZone, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(at);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 const dayLongFormatters = new Map<string, Intl.DateTimeFormat>();
 const hourFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function cached(
-  cache: Map<string, Intl.DateTimeFormat>,
-  timeZone: string,
-  options: Intl.DateTimeFormatOptions,
-): Intl.DateTimeFormat {
-  let formatter = cache.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-ZA", { timeZone, ...options });
-    cache.set(timeZone, formatter);
-  }
-  return formatter;
-}
 
 export function formatTenantDayLong(at: number | Date, timeZone: string): string {
   const parts = cached(dayLongFormatters, timeZone, {
@@ -99,29 +79,19 @@ export function useTenantToday(): string {
 
 const instantFormatters = new Map<string, Intl.DateTimeFormat>();
 
-function tenantInstantFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = instantFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-ZA", {
-      timeZone,
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-    instantFormatters.set(timeZone, formatter);
-  }
-  return formatter;
-}
-
 export function formatTenantInstant(instant: string | Date, timeZone: string): string {
   const at = instant instanceof Date ? instant : new Date(instant);
   if (Number.isNaN(at.getTime())) {
     return INVALID_INSTANT;
   }
-  const parts = tenantInstantFormatter(timeZone).formatToParts(at);
+  const parts = cached(instantFormatters, timeZone, {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${part("day")} ${part("month")} ${part("year")} ${part("hour")}:${part("minute")}`;
 }

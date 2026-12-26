@@ -74,7 +74,7 @@ export function useCellPhotos(
       setInFlight((n) => n + 1);
       lastTry.current += 1;
       const thisTry = lastTry.current;
-      void addPhoto(inspection, file, vehicleId, positionId, settings)
+      void addPhoto(inspection, file, { vehicleId, positionId }, settings)
         .then(async (result) => {
           if (!result.ok && result.reason === "write_failed") writeFailed();
           if (!alive.current) return;

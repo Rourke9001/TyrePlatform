@@ -286,6 +286,7 @@ export default tseslint.config(
       "@typescript-eslint/no-explicit-any": "error",
       "no-restricted-syntax": ["error", ...appBans],
       "house/money-stays-string": "error",
+      "max-params": ["error", 5],
       "no-restricted-imports": "off",
     },
   },

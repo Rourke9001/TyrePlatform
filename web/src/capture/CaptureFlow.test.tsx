@@ -1781,7 +1781,7 @@ describe("what the done screen says a queued submit waits on", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /submit inspection/i })).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
     expect(await db.table("outbox").count()).toBe(1);
   });
 
@@ -1804,7 +1804,7 @@ describe("what the done screen says a queued submit waits on", () => {
 
       expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
       expect(screen.queryByText(/will send when the signal returns/)).toBeNull();
-      expect(readStorageFaults().degraded).toBe(false);
+      expect(readStorageFaults().unsavedWrite).toBe(false);
       expect(await db.table("outbox").count()).toBe(held);
     },
   );
@@ -1840,7 +1840,7 @@ describe("what the done screen says a queued submit waits on", () => {
     expect(await screen.findByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
     expect(screen.getByText(words)).toBeInTheDocument();
     expect(screen.queryByText(/will send when the signal returns/)).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
     expect(await db.table("outbox").count()).toBe(1);
   });
 
@@ -1862,7 +1862,7 @@ describe("what the done screen says a queued submit waits on", () => {
         "Your inspection is saved on this phone and will send when the signal returns.",
       ),
     ).toBeInTheDocument();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 });
 
@@ -1872,7 +1872,7 @@ const DEGRADED =
   "This phone is not saving reliably. Keep the app open until this inspection has been sent.";
 
 describe("a storage fault that outlives the page", () => {
-  it("clears the degraded warning when the submit's queue write resolves", async () => {
+  it("clears the unsaved-write warning when the submit's queue write resolves", async () => {
     const user = newUser();
     stubApi(201);
     renderFlow();
@@ -1886,7 +1886,7 @@ describe("a storage fault that outlives the page", () => {
 
     await screen.findByRole("status");
     expect(screen.queryByText(DEGRADED)).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 
   it("locks the review's boxes and Send while the send is in flight, and raises no storage warning", async () => {
@@ -1920,7 +1920,7 @@ describe("a storage fault that outlives the page", () => {
     releasePost();
     expect(await screen.findByRole("heading", { name: "Inspection sent" })).toBeInTheDocument();
     expect(screen.queryByText(DEGRADED)).toBeNull();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 
   it("keeps the driver on the review while Send waits", async () => {
@@ -1950,10 +1950,10 @@ describe("a storage fault that outlives the page", () => {
 
     releasePost();
     expect(await screen.findByRole("heading", { name: "Inspection sent" })).toBeInTheDocument();
-    expect(readStorageFaults().degraded).toBe(false);
+    expect(readStorageFaults().unsavedWrite).toBe(false);
   });
 
-  it("clears the degraded warning when the driver discards the inspection", async () => {
+  it("clears the unsaved-write warning when the driver discards the inspection", async () => {
     const user = newUser();
     stubApi();
     renderFlow();
@@ -1968,7 +1968,7 @@ describe("a storage fault that outlives the page", () => {
     expect(screen.queryByText(DEGRADED)).toBeNull();
   });
 
-  it("clears the degraded warning when the other vehicle's inspection is discarded", async () => {
+  it("clears the unsaved-write warning when the other vehicle's inspection is discarded", async () => {
     const user = newUser();
     stubApi();
     await startDraft({
@@ -1988,18 +1988,18 @@ describe("a storage fault that outlives the page", () => {
     expect(screen.queryByText(DEGRADED)).toBeNull();
   });
 
-  it("clears the degraded warning when the draft read finds no draft", async () => {
+  it("clears the unsaved-write warning when the draft read finds no draft", async () => {
     stubApi();
     writeFailed();
     renderFlow();
     expect(screen.getByText(DEGRADED)).toBeInTheDocument();
 
-    await waitFor(() => expect(readStorageFaults().degraded).toBe(false));
+    await waitFor(() => expect(readStorageFaults().unsavedWrite).toBe(false));
     expect(await screen.findByRole("button", { name: /start inspection/i })).toBeEnabled();
     expect(screen.queryByText(DEGRADED)).toBeNull();
   });
 
-  it("keeps the degraded warning across a navigation", async () => {
+  it("keeps the unsaved-write warning across a navigation", async () => {
     const user = newUser();
     stubApi();
     await startDraft({
@@ -2033,7 +2033,7 @@ describe("a storage fault that outlives the page", () => {
     expect(screen.getByText(DEGRADED)).toBeInTheDocument();
   });
 
-  it("shows the blocked banner over a degraded fault, and the degraded one again once a recheck finds the draft", async () => {
+  it("shows the blocked banner over an unsaved write, and the unsaved-write one again once a recheck finds the draft", async () => {
     const user = newUser();
     stubApi();
     await startDraft({

@@ -20,11 +20,16 @@ import { renew } from "../auth/oidc";
 import { bearerSession } from "../test/bearerSession";
 import { savePosition } from "../test/draftStore";
 import { plantSession } from "../test/librarySession";
-import { clearDraft, db, startDraft } from "./draft";
+import { cellKey, clearDraft, db, startDraft } from "./draft";
 import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
 
 const DRIVER = "oid-driver-1";
-const meta = { granularityMm: 1.0, deviceId: "device-1", appVersion: "0.0.0", totalPositions: 1 };
+const meta = {
+  granularityMm: 1.0,
+  deviceId: "device-1",
+  appVersion: "0.0.0",
+  rigCells: [cellKey("v1", "p1")],
+};
 
 beforeEach(async () => {
   await db.open();
