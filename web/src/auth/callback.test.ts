@@ -181,7 +181,7 @@ describe("completeRedirect", () => {
     const init = vi.mocked(fetch).mock.calls[0][1];
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer at-a");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(token.refused("at-a")).toBe(true);
+    expect(token.recordRefusal("at-a")).toBe(true);
   });
 
   it("undoes a sign-in by anyone else while another driver's work is held, before any API call", async () => {
@@ -195,7 +195,8 @@ describe("completeRedirect", () => {
 
     expect(oidc.signOut).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-    expect(token.lastKnownSubject()).not.toBe("oid-a");
+    expect(token.lastKnownSubject()).toBe("oid-b");
+    expect(window.location.search).toBe("");
     expect(window.sessionStorage.getItem("tyre.auth.other-driver")).toBe("1");
     expect(await outbox.listOutbox()).toHaveLength(1);
   });

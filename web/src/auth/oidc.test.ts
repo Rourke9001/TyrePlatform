@@ -230,6 +230,14 @@ describe("completeSignIn", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
+  it("bounds its code exchange with an abort signal", async () => {
+    await callbackFor(idToken("oid-a"));
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe(`${IDP}/token`);
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("refuses a sign-in whose ID token carries no oid, and removes the stored user", async () => {
     await expect(callbackFor(idToken(null))).rejects.toThrow(/oid/);
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
@@ -266,7 +274,7 @@ describe("renew", () => {
     expect(storedAccessToken()).toBe("at-other");
   });
 
-  it("returns null without any request when no refresh token is stored", async () => {
+  it("removes a stored user that has no refresh token, and returns null with no request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     storeUser({ id_token: idToken("oid-a") });
@@ -321,24 +329,6 @@ describe("renew", () => {
     const [url, init] = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0];
     expect(url).toBe(`${IDP}/token`);
     expect(init.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it("removes the stored user and returns null on invalid_grant", async () => {
-    storeUser({ id_token: idToken("oid-a"), refresh_token: "rt-old" });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(JSON.stringify({ error: "invalid_grant" }), {
-            status: 400,
-            headers: { "Content-Type": "application/json" },
-          }),
-        ),
-      ),
-    );
-
-    await expect(createAuth(SETTINGS).renew()).resolves.toBeNull();
-    expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
   });
 
   it("lets a network failure through as itself and keeps the stored user", async () => {

@@ -1,7 +1,7 @@
 import {
-  OTHER_DRIVER_KEY,
   bearerMode,
   forgetTenant,
+  markOtherDriver,
   recordObtained,
   rememberSubject,
 } from "../api/token";
@@ -36,11 +36,7 @@ function othersHeld(stamps: string[], subject: string): boolean {
 }
 
 async function undoSignIn(): Promise<void> {
-  try {
-    window.sessionStorage.setItem(OTHER_DRIVER_KEY, "1");
-  } catch {
-    // The sign-in screen shows its neutral line instead.
-  }
+  markOtherDriver();
   await signOut();
 }
 

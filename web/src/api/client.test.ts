@@ -14,9 +14,9 @@ import {
   apiPost,
   apiPutBytesAs,
 } from "./client";
-import { REQUEST_TIMEOUT_SECONDS } from "./deadline";
 import { clearDevActorId, clearDevTenantId, setDevActorId, setDevTenantId } from "./devTenant";
 import { SUBJECT_KEY } from "./token";
+import { BOUND_MS, PENDING, after, afterTheBound } from "../test/afterTheBound";
 import { sentBody } from "../test/fixtures";
 import { bearerSession } from "../test/bearerSession";
 import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
@@ -41,22 +41,30 @@ function unreadBody(status: number) {
   return state;
 }
 
-function stubFetch(status: number, body: unknown, ok = false) {
+function stubFetch(status: number, body: unknown) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status }))),
+  );
+}
+
+function stubLostBody(status: number) {
   vi.stubGlobal(
     "fetch",
     vi.fn(() =>
       Promise.resolve({
-        ok,
+        ok: false,
         status,
-        json: () => (body instanceof Error ? Promise.reject(body) : Promise.resolve(body)),
-        text: () =>
-          body instanceof SyntaxError
-            ? Promise.resolve("<html>")
-            : body instanceof Error
-              ? Promise.reject(body)
-              : Promise.resolve(JSON.stringify(body)),
+        text: () => Promise.reject(new TypeError("network error")),
       }),
     ),
+  );
+}
+
+function stubUnparseableBody(status: number) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response("<html>", { status }))),
   );
 }
 
@@ -100,7 +108,7 @@ describe("the refusal envelope", () => {
   });
 
   it("rejects as offline when a refusal's body is lost in transit", async () => {
-    stubFetch(403, new TypeError("network error"));
+    stubLostBody(403);
 
     const err = await apiPost("/api/inspections", {}).catch((e: unknown) => e);
 
@@ -109,7 +117,7 @@ describe("the refusal envelope", () => {
   });
 
   it("reads a 401 whose body is lost as a 401", async () => {
-    stubFetch(401, new TypeError("network error"));
+    stubLostBody(401);
 
     const err = (await apiGet("/api/me").catch((e: unknown) => e)) as ApiError;
 
@@ -127,7 +135,7 @@ describe("the refusal envelope", () => {
   });
 
   it("reads an unparseable body as a null code", async () => {
-    stubFetch(500, new SyntaxError("Unexpected token < in JSON"));
+    stubUnparseableBody(500);
 
     const err = (await apiGet("/api/me").catch((e: unknown) => e)) as ApiError;
 
@@ -233,7 +241,7 @@ describe("the bearer path", () => {
     vi.unstubAllGlobals();
     bearerSession();
   });
-  function signedIn() {
+  function signedInOnAnEarlierLoad() {
     plantSession({ accessToken: "at-1", subject: "oid-a" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
   }
@@ -245,7 +253,7 @@ describe("the bearer path", () => {
 
   it("attaches the bearer and no dev header", async () => {
     const { apiGet: get } = await freshClient();
-    signedIn();
+    signedInOnAnEarlierLoad();
     window.localStorage.setItem("tyre.dev.user-id", "dev-actor");
     vi.stubGlobal("fetch", vi.fn());
     vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
@@ -260,7 +268,7 @@ describe("the bearer path", () => {
 
   it("sends apiPostAs under the given token, not the stored one's", async () => {
     const { apiPostAs: post } = await freshClient();
-    signedIn();
+    signedInOnAnEarlierLoad();
     vi.stubGlobal("fetch", vi.fn());
     vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
 
@@ -272,7 +280,7 @@ describe("the bearer path", () => {
 
   it("refuses apiPostAs without fetching once the store has latched", async () => {
     const { apiGet: get, apiPostAs: post, token } = await freshClient();
-    signedIn();
+    signedInOnAnEarlierLoad();
     token.recordObtained("at-1");
     stubFetch(401, { code: "unauthorized", message: "x" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -292,20 +300,28 @@ describe("the bearer path", () => {
 
   it("marks an older token refused on a 401, keeps the library's user, and the refusal stays a 401", async () => {
     const { apiGet: get, ApiError: Err, token } = await freshClient();
-    signedIn();
+    signedInOnAnEarlierLoad();
     stubFetch(401, { code: "unauthorized", message: "the request does not identify a user" });
 
     const err = await get("/api/me").catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(Err);
-    expect((err as InstanceType<typeof Err>).status).toBe(401);
+    expect(err).toMatchObject({ status: 401, code: "token_refused" });
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).not.toBeNull();
     expect(token.lastKnownSubject()).toBe("oid-a");
   });
 
+  it("answers its own 401, signed_out, when nobody is signed in, and calls no API", async () => {
+    const { apiGet: get } = await freshClient();
+    vi.stubGlobal("fetch", vi.fn());
+
+    await expect(get("/api/me")).rejects.toMatchObject({ status: 401, code: "signed_out" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("turns a 401 on a token obtained seconds ago into 503, and then stops calling the API", async () => {
     const { apiGet: get, token } = await freshClient();
-    signedIn();
+    signedInOnAnEarlierLoad();
     token.recordObtained("at-1");
     stubFetch(401, { code: "unauthorized", message: "x" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -321,7 +337,7 @@ describe("the bearer path", () => {
 
   it("cancels the body of the 401 it turns into 503", async () => {
     const { apiGet: get, token } = await freshClient();
-    signedIn();
+    signedInOnAnEarlierLoad();
     token.recordObtained("at-1");
     const body = unreadBody(401);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -334,8 +350,6 @@ describe("the bearer path", () => {
 });
 
 describe("the request bound", () => {
-  const PENDING = Symbol("pending");
-
   beforeEach(() => {
     vi.unstubAllGlobals();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -343,12 +357,6 @@ describe("the request bound", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-
-  async function afterTheBound(call: Promise<unknown>): Promise<unknown> {
-    const settled = call.catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_SECONDS * 1000);
-    return Promise.race([settled, Promise.resolve(PENDING)]);
-  }
 
   function stallingBody(status: number) {
     vi.stubGlobal(
@@ -483,8 +491,6 @@ describe("bytes up and a blob down", () => {
 });
 
 describe("a request's own deadline", () => {
-  const PENDING = Symbol("pending");
-
   beforeEach(() => {
     vi.unstubAllGlobals();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -504,11 +510,6 @@ describe("a request's own deadline", () => {
     vi.useRealTimers();
   });
 
-  async function after(ms: number, call: Promise<unknown>): Promise<unknown> {
-    await vi.advanceTimersByTimeAsync(ms);
-    return Promise.race([call, Promise.resolve(PENDING)]);
-  }
-
   it("holds a photograph's upload past the default bound and ends it at its own", async () => {
     const call = apiPutBytesAs(
       "/api/x",
@@ -518,7 +519,7 @@ describe("a request's own deadline", () => {
       120_000,
     ).catch((e: unknown) => e);
 
-    expect(await after(REQUEST_TIMEOUT_SECONDS * 1000, call)).toBe(PENDING);
+    expect(await after(BOUND_MS, call)).toBe(PENDING);
     const result = await after(120_000, call);
     expect(result).toBeInstanceOf(Error);
     expect(result).not.toBeInstanceOf(ApiError);
@@ -527,7 +528,7 @@ describe("a request's own deadline", () => {
   it("keeps the default bound for every other call", async () => {
     const call = apiGet("/api/me").catch((e: unknown) => e);
 
-    const result = await after(REQUEST_TIMEOUT_SECONDS * 1000, call);
+    const result = await after(BOUND_MS, call);
     expect(result).toBeInstanceOf(Error);
   });
 });

@@ -7,7 +7,10 @@ import {
   authConfigured,
   bearerMode,
   brandingTenant,
+  clearOtherDriverMark,
   forgetTenant,
+  markOtherDriver,
+  otherDriverMarked,
   rememberSubject,
   rememberTenant,
 } from "./token";
@@ -21,7 +24,7 @@ vi.mock("../auth/oidc", async (importOriginal) => ({
 }));
 
 afterEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -79,7 +82,7 @@ describe("the branding tenant", () => {
 });
 
 describe("clearSession", () => {
-  it("clears the subject, the tenant key and what the store compares against", async () => {
+  it("clears the subject and the tenant, and no longer counts the old token as fresh", async () => {
     bearerSession();
     const { token } = await fresh();
     token.rememberSubject("oid-a");
@@ -90,19 +93,45 @@ describe("clearSession", () => {
 
     expect(window.localStorage.getItem(SUBJECT_KEY)).toBeNull();
     expect(window.localStorage.getItem(TENANT_KEY)).toBeNull();
-    expect(token.refused("at-1")).toBe(false);
+    token.recordRefusal("at-1");
+    expect(token.freshTokenWasRefused()).toBe(false);
   });
 
-  it("keeps the latch", async () => {
+  it("does not let the page call again once a fresh token was refused", async () => {
     bearerSession();
     const { token } = await fresh();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     token.recordObtained("at-1");
-    expect(token.refused("at-1")).toBe(true);
+    expect(token.recordRefusal("at-1")).toBe(true);
 
     token.clearSession();
 
-    expect(token.isLatched()).toBe(true);
+    expect(token.freshTokenWasRefused()).toBe(true);
+    await expect(token.credential()).rejects.toMatchObject({ code: "auth_unavailable" });
+  });
+});
+
+describe("the other-driver mark", () => {
+  it("reads as set until it is cleared", () => {
+    expect(otherDriverMarked()).toBe(false);
+    markOtherDriver();
+    expect(otherDriverMarked()).toBe(true);
+    clearOtherDriverMark();
+    expect(otherDriverMarked()).toBe(false);
+  });
+
+  it("reads as not set, and nothing throws, when storage refuses access", () => {
+    markOtherDriver();
+    for (const method of ["getItem", "setItem", "removeItem"] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+    }
+    expect(markOtherDriver).not.toThrow();
+    expect(clearOtherDriverMark).not.toThrow();
+    expect(otherDriverMarked()).toBe(false);
+    vi.restoreAllMocks();
+    clearOtherDriverMark();
   });
 });
 
@@ -347,7 +376,7 @@ describe("credential", () => {
   });
 });
 
-describe("refused", () => {
+describe("recordRefusal", () => {
   beforeEach(() => {
     bearerSession();
     rememberSubject("oid-a");
@@ -359,12 +388,12 @@ describe("refused", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-2" });
 
-    expect(token.refused("at-2")).toBe(true);
+    expect(token.recordRefusal("at-2")).toBe(true);
     await expect(token.credential()).rejects.toMatchObject({
       status: 503,
       code: "auth_unavailable",
     });
-    expect(token.refused("at-2")).toBe(true);
+    expect(token.recordRefusal("at-2")).toBe(true);
     expect(logged).toHaveBeenCalledTimes(1);
     expect(oidc.renew).toHaveBeenCalledTimes(1);
   });
@@ -374,8 +403,8 @@ describe("refused", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     token.recordObtained("at-1");
 
-    expect(token.refused("at-1")).toBe(true);
-    expect(token.refused("at-9")).toBe(true);
+    expect(token.recordRefusal("at-1")).toBe(true);
+    expect(token.recordRefusal("at-9")).toBe(true);
   });
 
   it("does not latch on a token whose obtained time is ahead of the clock", async () => {
@@ -385,8 +414,8 @@ describe("refused", () => {
     token.recordObtained("at-1");
     vi.setSystemTime(now - 2 * 3_600_000);
 
-    expect(token.refused("at-1")).toBe(false);
-    expect(token.isLatched()).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
+    expect(token.freshTokenWasRefused()).toBe(false);
   });
 
   it("does not latch on a token obtained more than 60 seconds earlier, and renews it on the next call", async () => {
@@ -399,7 +428,7 @@ describe("refused", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 61_000);
 
-    expect(token.refused("at-2")).toBe(false);
+    expect(token.recordRefusal("at-2")).toBe(false);
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-3" });
     expect(oidc.renew).toHaveBeenCalledTimes(2);
   });
@@ -409,7 +438,7 @@ describe("refused", () => {
     plantSession({ accessToken: "at-1", subject: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
     expect(oidc.renew).toHaveBeenCalledTimes(1);
     expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
@@ -420,7 +449,7 @@ describe("refused", () => {
     const { token, oidc } = await fresh();
     plantSession({ accessToken: "at-2", subject: "oid-a" });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
     expect(oidc.renew).not.toHaveBeenCalled();
   });
@@ -433,7 +462,7 @@ describe("refused", () => {
       return Promise.resolve(RENEWED);
     });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
 
     await vi.waitFor(() => expect(oidc.renew).toHaveBeenCalledTimes(1));
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
@@ -463,7 +492,7 @@ describe("refused", () => {
     state();
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
 
     await afterTheRead();
     expect(oidc.renew).not.toHaveBeenCalled();
@@ -474,7 +503,7 @@ describe("refused", () => {
     plantSession({ accessToken: "at-1", subject: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     token.clearSession();
 
     await afterTheRead();
@@ -484,14 +513,13 @@ describe("refused", () => {
   it("lets a renewal it starts fail without a caller seeing it, and the next call renews again", async () => {
     const { token, oidc } = await fresh();
     plantSession({ accessToken: "at-1", subject: "oid-a" });
-    let calls = 0;
-    vi.mocked(oidc.renew).mockImplementation(() =>
-      ++calls === 1 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(RENEWED),
-    );
+    vi.mocked(oidc.renew)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(RENEWED);
     const lapsed = vi.fn();
     token.onLapse(lapsed);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await vi.waitFor(() => expect(oidc.renew).toHaveBeenCalledTimes(1));
     await afterTheRead();
 
@@ -504,13 +532,12 @@ describe("refused", () => {
   it("makes a renewal it starts the store's one renewal, abandoned at its bound", async () => {
     const { token, oidc, ApiError } = await fresh();
     plantSession({ accessToken: "at-1", subject: "oid-a" });
-    let calls = 0;
-    vi.mocked(oidc.renew).mockImplementation(() =>
-      ++calls === 1 ? new Promise<never>(() => undefined) : Promise.resolve(RENEWED),
-    );
+    vi.mocked(oidc.renew)
+      .mockReturnValueOnce(new Promise<never>(() => undefined))
+      .mockResolvedValueOnce(RENEWED);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     const joined = token.credential().catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_SECONDS * 1000);
     const error = await joined;
@@ -529,7 +556,7 @@ describe("refused", () => {
     const lapsed = vi.fn();
     token.onLapse(lapsed);
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await vi.waitFor(() => expect(oidc.renew).toHaveBeenCalledTimes(1));
     await afterTheRead();
 
@@ -542,7 +569,7 @@ describe("refused", () => {
     plantSession({ accessToken: "at-1", subject: "oid-a" });
     vi.mocked(oidc.renew).mockResolvedValue({ ...RENEWED, accessToken: "at-1" });
 
-    expect(token.refused("at-1")).toBe(false);
+    expect(token.recordRefusal("at-1")).toBe(false);
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-1" });
     await expect(token.credential()).resolves.toMatchObject({ accessToken: "at-1" });
     expect(oidc.renew).toHaveBeenCalledTimes(1);

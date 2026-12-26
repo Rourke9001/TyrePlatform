@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { INavigator } from "oidc-client-ts";
 
-import { REQUEST_TIMEOUT_SECONDS } from "../api/deadline";
+import { PENDING, afterTheBound } from "../test/afterTheBound";
 import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 import { createAuth } from "./oidc";
 
@@ -92,17 +92,6 @@ function storeUser(expiresInSeconds: number) {
   });
 }
 
-const PENDING = "pending" as const;
-
-async function afterTheBound(work: Promise<unknown>): Promise<unknown> {
-  const settled = work.then(
-    () => "resolved",
-    (e: unknown) => e,
-  );
-  await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_SECONDS * 1000);
-  return Promise.race([settled, Promise.resolve(PENDING)]);
-}
-
 beforeEach(() => {
   navigated.length = 0;
   navigation = Promise.resolve();
@@ -130,7 +119,7 @@ it("signOut finishes once the bound passes, after clearing the local session", a
 
   const signingOut = createAuth(SETTINGS, navigator).signOut();
 
-  expect(await afterTheBound(signingOut)).toBe("resolved");
+  expect(await afterTheBound(signingOut)).toBeUndefined();
   expect(navigated).toEqual([]);
   expect(window.localStorage.getItem("tyre.auth.subject")).toBeNull();
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
@@ -150,7 +139,7 @@ it("signOut removes the stored user when discovery cannot be fetched at all", as
   expect(window.localStorage.getItem(LIBRARY_USER_KEY)).toBeNull();
 });
 
-it("renew rejects once the bound passes on a stalled discovery, before any token is sent", async () => {
+it("renew rejects once the bound passes on a stalled discovery, sends no token and keeps the stored user", async () => {
   storeUser(-60);
   discoveryBodyStalls();
 
@@ -171,8 +160,7 @@ it("renew answers null, with no iframe, when the stored user goes during discove
   window.localStorage.removeItem(LIBRARY_USER_KEY);
   answer();
 
-  expect(await afterTheBound(renewing)).toBe("resolved");
-  await expect(renewing).resolves.toBeNull();
+  expect(await afterTheBound(renewing)).toBeNull();
   expect(document.querySelector("iframe")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
 });

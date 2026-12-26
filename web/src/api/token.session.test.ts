@@ -88,12 +88,12 @@ function unauthorized(): Response {
   return json(401, { code: "unauthorized", message: "the token was refused" });
 }
 
-async function r1Settled(oidc: typeof import("../auth/oidc")): Promise<void> {
+async function firstRenewalSettled(oidc: typeof import("../auth/oidc")): Promise<void> {
   const r1 = vi.mocked(oidc.renew).mock.results[0]?.value as Promise<unknown> | undefined;
   await r1?.catch(() => undefined);
 }
 
-async function lateRemoval(
+async function otherDriversTokenDiscarded(
   oidc: typeof import("../auth/oidc"),
   accessToken: string,
 ): Promise<void> {
@@ -165,9 +165,9 @@ it("replaces a token refused with 401 in the library at once, so a reload after 
   const idp = identityProvider(json(200, tokens("at-2", "rt-2")));
   const { token, oidc } = await fresh();
 
-  expect(token.refused("at-1")).toBe(false);
+  expect(token.recordRefusal("at-1")).toBe(false);
   await vi.waitFor(() => expect(storedAccessToken()).toBe("at-2"));
-  await r1Settled(oidc);
+  await firstRenewalSettled(oidc);
 
   const reloaded = await fresh();
   await expect(reloaded.token.credential()).resolves.toEqual({
@@ -186,9 +186,9 @@ describe("fetchMe after a 401 from the API", () => {
   it("reaches the actor on a reload whose refused token's renewal never landed", async () => {
     const idp = identityProvider();
     const before = await fresh();
-    expect(before.token.refused("at-1")).toBe(false);
+    expect(before.token.recordRefusal("at-1")).toBe(false);
     await vi.waitFor(() => expect(before.oidc.renew).toHaveBeenCalledTimes(1));
-    await r1Settled(before.oidc);
+    await firstRenewalSettled(before.oidc);
     expect(storedAccessToken()).toBe("at-1");
 
     idp.answers.push(json(200, tokens("at-2", "rt-2")));
@@ -232,7 +232,7 @@ describe("fetchMe after a 401 from the API", () => {
     expect(error).toMatchObject({ status: 503, code: "auth_unavailable" });
     expect(failureOf(error)).toBe("unavailable");
     expect(idp.bearers).toEqual(["at-1", "at-2"]);
-    expect(token.isLatched()).toBe(true);
+    expect(token.freshTokenWasRefused()).toBe(true);
     expect(logged).toHaveBeenCalledTimes(1);
 
     await expect(fetchMe()).rejects.toMatchObject({ code: "auth_unavailable" });
@@ -274,7 +274,7 @@ describe("fetchMe after a 401 from the API", () => {
 
     const error = await fetchMe().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
-    expect(error).toMatchObject({ status: 401, code: null });
+    expect(error).toMatchObject({ status: 401, code: "token_refused" });
     expect(idp.bearers).toEqual(["at-1", "at-2"]);
   });
 
@@ -374,7 +374,7 @@ describe("a renewal past its bound", () => {
 
       r1.finish(body);
       if (status === 200) await vi.waitFor(() => expect(storedAccessToken()).toBe("at-r1"));
-      else await r1Settled(oidc);
+      else await firstRenewalSettled(oidc);
 
       expect(storedAccessToken()).toBe(live);
       await expect(token.credential()).resolves.toEqual({ accessToken: live, subject: "oid-s" });
@@ -382,25 +382,33 @@ describe("a renewal past its bound", () => {
     },
   );
 
+  function signOutInThisTab(token: typeof import("./token")): void {
+    token.clearSession();
+    window.localStorage.removeItem(LIBRARY_USER_KEY);
+  }
+
+  function signOutInAnotherTab(): void {
+    window.localStorage.removeItem(SUBJECT_KEY);
+    window.localStorage.removeItem(LIBRARY_USER_KEY);
+  }
+
   it.each([
-    ["this tab's sign-out", true, "succeeds", 200, tokens("at-r1", "rt-r1")],
-    ["this tab's sign-out", true, "is refused", 400, { error: "invalid_grant" }],
-    ["another tab's sign-out", false, "succeeds", 200, tokens("at-r1", "rt-r1")],
-    ["another tab's sign-out", false, "is refused", 400, { error: "invalid_grant" }],
+    ["this tab's sign-out", signOutInThisTab, "succeeds", 200, tokens("at-r1", "rt-r1")],
+    ["this tab's sign-out", signOutInThisTab, "is refused", 400, { error: "invalid_grant" }],
+    ["another tab's sign-out", signOutInAnotherTab, "succeeds", 200, tokens("at-r1", "rt-r1")],
+    ["another tab's sign-out", signOutInAnotherTab, "is refused", 400, { error: "invalid_grant" }],
   ])(
     "after %s, R1 that %s late leaves the store empty and the page signed out",
-    async (_, thisTab, __, status, body) => {
+    async (_, signOut, __, status, body) => {
       const r1 = stalled(status);
       const idp = identityProvider(r1.response);
       const { token, oidc, ApiError } = await fresh();
       await abandoned(token, ApiError);
-      if (thisTab) token.clearSession();
-      else window.localStorage.removeItem(SUBJECT_KEY);
-      window.localStorage.removeItem(LIBRARY_USER_KEY);
+      signOut(token);
 
       r1.finish(body);
-      if (status === 200) await lateRemoval(oidc, "at-r1");
-      else await r1Settled(oidc);
+      if (status === 200) await otherDriversTokenDiscarded(oidc, "at-r1");
+      else await firstRenewalSettled(oidc);
 
       expect(storedAccessToken()).toBeNull();
       await expect(token.credential()).rejects.toMatchObject({
@@ -420,7 +428,7 @@ describe("a renewal past its bound", () => {
     window.localStorage.setItem(SUBJECT_KEY, "oid-b");
 
     r1.finish(tokens("at-r1", "rt-r1"));
-    await lateRemoval(oidc, "at-r1");
+    await otherDriversTokenDiscarded(oidc, "at-r1");
 
     expect(storedAccessToken()).toBeNull();
     await expect(token.credential()).rejects.toMatchObject({ status: 401, code: "signed_out" });
@@ -435,7 +443,7 @@ describe("a renewal past its bound", () => {
     window.localStorage.setItem(SUBJECT_KEY, "oid-b");
 
     r1.finish({ error: "invalid_grant" });
-    await r1Settled(oidc);
+    await firstRenewalSettled(oidc);
 
     expect(storedAccessToken()).toBe("at-b");
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-b", subject: "oid-b" });

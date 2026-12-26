@@ -1,22 +1,27 @@
-const STORAGE_KEY = "tyre.dev.tenant-id";
+const TENANT_STORAGE_KEY = "tyre.dev.tenant-id";
+const ACTOR_STORAGE_KEY = "tyre.dev.user-id";
 
-export function getDevTenantId(): string | null {
-  if (!import.meta.env.DEV) return null;
+function readDevId(storageKey: string, envDefault: string | undefined): string | null {
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
+    const stored = window.localStorage.getItem(storageKey);
     if (stored) return stored;
   } catch {
     // Storage is blocked: use the default.
   }
-  return import.meta.env.VITE_DEV_TENANT_ID ?? null;
+  return envDefault ?? null;
+}
+
+export function getDevTenantId(): string | null {
+  if (!import.meta.env.DEV) return null;
+  return readDevId(TENANT_STORAGE_KEY, import.meta.env.VITE_DEV_TENANT_ID);
 }
 
 export function setDevTenantId(tenantId: string): void {
-  window.localStorage.setItem(STORAGE_KEY, tenantId);
+  window.localStorage.setItem(TENANT_STORAGE_KEY, tenantId);
 }
 
 export function clearDevTenantId(): void {
-  window.localStorage.removeItem(STORAGE_KEY);
+  window.localStorage.removeItem(TENANT_STORAGE_KEY);
 }
 
 export const DEV_TENANTS = [
@@ -25,17 +30,9 @@ export const DEV_TENANTS = [
   { id: "33333333-3333-3333-3333-333333333333", name: "Sandbox Fleet" },
 ] as const;
 
-const ACTOR_STORAGE_KEY = "tyre.dev.user-id";
-
 export function getDevActorId(): string | null {
   if (!import.meta.env.DEV) return null;
-  try {
-    const stored = window.localStorage.getItem(ACTOR_STORAGE_KEY);
-    if (stored) return stored;
-  } catch {
-    // Storage is blocked: use the default.
-  }
-  return import.meta.env.VITE_DEV_USER_ID ?? null;
+  return readDevId(ACTOR_STORAGE_KEY, import.meta.env.VITE_DEV_USER_ID);
 }
 
 export function setDevActorId(userId: string): void {

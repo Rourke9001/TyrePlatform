@@ -17,7 +17,7 @@ export interface Me {
 }
 
 function refusedByApi(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 401 && error.code === null;
+  return error instanceof ApiError && error.code === "token_refused";
 }
 
 export async function fetchMe(): Promise<Me> {

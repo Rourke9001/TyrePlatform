@@ -457,9 +457,13 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
   });
 
   it.each([
-    { legacy: true, href: "/capture/v1" },
-    { legacy: false, href: null },
-  ])("with no stamp and legacy $legacy, links to $href", async ({ legacy, href }) => {
+    {
+      draft: "links to a draft from before drafts named their driver",
+      legacy: true,
+      href: "/capture/v1",
+    },
+    { draft: "gives no link to a draft that names no driver", legacy: false, href: null },
+  ])("$draft", async ({ legacy, href }) => {
     const outbox = await import("../capture/outbox");
     vi.spyOn(outbox, "heldCount").mockResolvedValue({
       draft: {

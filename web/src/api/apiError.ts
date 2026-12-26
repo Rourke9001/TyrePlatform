@@ -1,6 +1,6 @@
 import type { RefusalCode } from "./refusalCode";
 
-export type ErrorCode = RefusalCode | "signed_out";
+export type ErrorCode = RefusalCode | "signed_out" | "token_refused";
 
 export class ApiError extends Error {
   constructor(
