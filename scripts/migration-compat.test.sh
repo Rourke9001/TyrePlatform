@@ -104,7 +104,7 @@ if [ "$#" -ne 4 ] || [ "$1" != api ] || [ "$3" != --jq ]; then
   echo "unexpected gh call: $*" >>"$STUB_DIR/bad-call"; exit 3
 fi
 printf '%s\n' "$2" >>"$STUB_DIR/gh-calls"
-f="$STUB_DIR/gh/$(printf '%s' "$2" | tr '/?&=.' '_____').json"
+f="$STUB_DIR/gh/${2//[\/?&=.]/_}.json"
 [ -f "$f" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
 jq -r "$4" <"$f" | tr -d '\r'
 EOF
@@ -113,9 +113,8 @@ export STUB_DIR="$work" PATH="$work/bin:$PATH"
 [ "$(command -v gh)" = "$work/bin/gh" ] \
   || { echo "FAIL: gh on PATH is '$(command -v gh)', not the stub, so no case can run"; exit 1; }
 
-gh_path_file() { printf '%s/gh/%s.json' "$work" "$(printf '%s' "$1" | tr '/?&=.' '_____')"; }
-gh_answer() { mkdir -p "$work/gh"; printf '%s' "$2" >"$(gh_path_file "$1")"; }
-gh_drop() { rm -f "$(gh_path_file "$1")"; }
+gh_answer() { printf '%s' "$2" >"$work/gh/${1//[\/?&=.]/_}.json"; }
+gh_drop() { rm -f "$work/gh/${1//[\/?&=.]/_}.json"; }
 
 s1=$(printf '1%.0s' $(seq 40))
 p1=$(printf 'a%.0s' $(seq 40))
@@ -132,6 +131,7 @@ job_json() {
 
 old_shas_fixture() {
   rm -rf "$work/gh" "$work/gh-calls" "$work/bad-call"
+  mkdir "$work/gh"
   gh_answer "$runs_path" "{\"workflow_runs\":[{\"id\":14,\"head_sha\":\"$p4\"},{\"id\":13,\"head_sha\":\"$p3\"},{\"id\":12,\"head_sha\":\"$p2\"},{\"id\":11,\"head_sha\":\"$p1\"}]}"
   gh_answer "$(jobs_path 14)" "$(job_json failure)"
   gh_answer "$(jobs_path 13)" "$(job_json skipped)"
@@ -203,17 +203,21 @@ done
 if [ -z "$maxtime" ] || [ "$url" != "http://localhost:18080/readyz" ]; then
   echo "unexpected curl call: url=$url max-time=$maxtime" >>"$STUB_DIR/bad-call"; exit 3
 fi
-n=$(( $(cat "$STUB_DIR/curl-calls" 2>/dev/null || echo 0) + 1 ))
+n=0
+[ ! -f "$STUB_DIR/curl-calls" ] || read -r n <"$STUB_DIR/curl-calls"
+n=$((n + 1))
 echo "$n" >"$STUB_DIR/curl-calls"
 pick() {
-  if [ -f "$STUB_DIR/readyz.$n.$1" ]; then cat "$STUB_DIR/readyz.$n.$1"
-  elif [ -f "$STUB_DIR/readyz.$1" ]; then cat "$STUB_DIR/readyz.$1"; fi
+  picked=""
+  if [ -f "$STUB_DIR/readyz.$n.$1" ]; then read -r picked <"$STUB_DIR/readyz.$n.$1"
+  elif [ -f "$STUB_DIR/readyz.$1" ]; then read -r picked <"$STUB_DIR/readyz.$1"; fi
 }
-body=$(pick body)
-[ -z "$body" ] || printf '%s' "$body" >"$out"
-printf '%s' "$(pick code)"
-ex=$(pick exit)
-exit "${ex:-0}"
+pick body
+[ -z "$picked" ] || printf '%s' "$picked" >"$out"
+pick code
+printf '%s' "$picked"
+pick exit
+exit "${picked:-0}"
 EOF
 chmod +x "$work/bin/curl"
 [ "$(command -v curl)" = "$work/bin/curl" ] \
@@ -363,26 +367,33 @@ cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_DIR/docker-calls"
 echo "docker $*" >>"$STUB_DIR/calls"
+read_or() {
+  value=$2
+  [ ! -f "$STUB_DIR/$1" ] || read -r value <"$STUB_DIR/$1"
+}
 counter() {
-  local n=$(( $(cat "$STUB_DIR/$1" 2>/dev/null || echo 0) + 1 ))
+  read_or "$1" 0
+  n=$((value + 1))
   echo "$n" >"$STUB_DIR/$1"
-  echo "$n"
 }
 case "$1" in
-  build) exit "$(cat "$STUB_DIR/build-exit" 2>/dev/null || echo 0)" ;;
+  build) read_or build-exit 0; exit "$value" ;;
   logs | rm) exit 0 ;;
   inspect)
-    n=$(cat "$STUB_DIR/api-runs" 2>/dev/null || echo 0)
-    [ ! -f "$STUB_DIR/api-$n.inspect-exit" ] || exit "$(cat "$STUB_DIR/api-$n.inspect-exit")"
-    if [ -f "$STUB_DIR/api-$n.running" ]; then cat "$STUB_DIR/api-$n.running"; else echo true; fi
+    read_or api-runs 0; n=$value
+    read_or "api-$n.inspect-exit" 0
+    [ "$value" -eq 0 ] || exit "$value"
+    read_or "api-$n.running" true
+    echo "$value"
     exit 0 ;;
   run)
     if [[ " $* " == *" -d "* ]]; then
       echo "$*" >>"$STUB_DIR/api-calls"
-      n=$(counter api-runs)
+      counter api-runs
       rm -f "$STUB_DIR/curl-calls" "$STUB_DIR/readyz.code" "$STUB_DIR/readyz.body"
-      img=$(printf '%s\n' "$@" | grep '^mc-api:' | head -1)
-      sha=${img#mc-api:}
+      for a in "$@"; do
+        case "$a" in mc-api:*) sha=${a#mc-api:} ;; esac
+      done
       if [ -f "$STUB_DIR/api-$n.code" ]; then
         cp "$STUB_DIR/api-$n.code" "$STUB_DIR/readyz.code"
         [ ! -f "$STUB_DIR/api-$n.body" ] || sed "s/@SHA@/$sha/" "$STUB_DIR/api-$n.body" >"$STUB_DIR/readyz.body"
@@ -393,14 +404,18 @@ case "$1" in
       echo "c$n"
       exit 0
     elif [[ "$*" == *"/migrations:ro"* ]]; then
-      folder=$(printf '%s\n' "$@" | grep ':/migrations:ro$' | sed 's/:\/migrations:ro$//')
+      for a in "$@"; do
+        case "$a" in *:/migrations:ro) folder=${a%:/migrations:ro} ;; esac
+      done
       echo "$folder" >>"$STUB_DIR/migrated"
-      if [ -f "$STUB_DIR/migrate-fail" ] && [[ "$folder" == *"$(cat "$STUB_DIR/migrate-fail")" ]]; then exit 1; fi
+      read_or migrate-fail ""
+      if [ -n "$value" ] && [[ "$folder" == *"$value" ]]; then exit 1; fi
       exit 0
     elif [[ " $* " == *" go test "* ]]; then
-      n=$(counter go-runs)
+      counter go-runs
       cat "$STUB_DIR/go-$n.json"
-      exit "$(cat "$STUB_DIR/go-$n.exit" 2>/dev/null || echo 0)"
+      read_or "go-$n.exit" 0
+      exit "$value"
     fi ;;
 esac
 echo "unexpected docker call: $*" >>"$STUB_DIR/bad-call"

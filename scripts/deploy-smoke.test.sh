@@ -40,46 +40,55 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$format" = '%{http_code}' ] || { echo "curl without -w %{http_code}" >>"$STUB_DIR/unexpected"; exit 3; }
-key=$(printf '%s %s %s' "$method" "$url" "$origin" | cksum | cut -d' ' -f1)
-t="$STUB_DIR/t/$key"
+t="$method $url $origin"
+t="$STUB_DIR/t/${t//[^A-Za-z0-9.-]/_}"
 [ -e "$t.code" ] || { echo "no answer for $method $url Origin=$origin" >>"$STUB_DIR/unexpected"; exit 3; }
-n=$(( $(cat "$t.calls" 2>/dev/null || echo 0) + 1 ))
+n=0
+[ ! -e "$t.calls" ] || read -r n <"$t.calls"
+n=$((n + 1))
 echo "$n" >"$t.calls"
 if [ "$n" -eq 1 ] && [ -e "$t.first.code" ]; then
-  cat "$t.first.code"
-  exit "$(cat "$t.first.exit")"
+  read -r code <"$t.first.code"
+  read -r status <"$t.first.exit"
+  printf '%s' "$code"
+  exit "$status"
 fi
-code=$(cat "$t.code")
+read -r code <"$t.code"
+read -r status <"$t.exit"
 if [ -n "$headers" ]; then
-  { printf 'HTTP/2 %s\r\n' "$code"; sed 's/$/\r/' "$t.headers"; printf '\r\n'; } >"$headers"
+  {
+    printf 'HTTP/2 %s\r\n' "$code"
+    while IFS= read -r line; do printf '%s\r\n' "$line"; done <"$t.headers"
+    printf '\r\n'
+  } >"$headers"
 fi
 src="$t.body"
 [ "$n" -ne 1 ] || [ ! -e "$t.first.body" ] || src="$t.first.body"
 [ -z "$body" ] || cat "$src" >"$body"
 printf '%s' "$code"
-exit "$(cat "$t.exit")"
+exit "$status"
 EOF
 chmod +x "$work/bin/curl"
 export STUB_DIR="$work" PATH="$work/bin:$PATH" SMOKE_TRIES=2 SMOKE_POLL_SECONDS=0
 
-key() { printf '%s %s %s' "$1" "$2" "$3" | cksum | cut -d' ' -f1; }
+slot() { t="$1 $2 $3"; t="$work/t/${t//[^A-Za-z0-9.-]/_}"; }
 
 answer() {
-  local t; t="$work/t/$(key "$1" "$2" "$3")"
-  printf '%s' "$4" >"$t.code"
-  printf '%s\n' "$5" | sed '/^$/d' >"$t.headers"
+  local t; slot "$1" "$2" "$3"
+  echo "$4" >"$t.code"
+  printf '%s\n' "${5//$'\n\n'/$'\n'}" >"$t.headers"
   printf '%s' "$6" >"$t.body"
-  printf '%s' "${7:-0}" >"$t.exit"
+  echo "${7:-0}" >"$t.exit"
 }
 
 first() {
-  local t; t="$work/t/$(key "$1" "$2" "$3")"
-  printf '%s' "$4" >"$t.first.code"
-  printf '%s' "$5" >"$t.first.exit"
+  local t; slot "$1" "$2" "$3"
+  echo "$4" >"$t.first.code"
+  echo "$5" >"$t.first.exit"
 }
 
 first_body() {
-  local t; t="$work/t/$(key "$1" "$2" "$3")"
+  local t; slot "$1" "$2" "$3"
   printf '%s' "$4" >"$t.first.body"
 }
 
@@ -96,28 +105,31 @@ referrer-policy: no-referrer
 content-security-policy: default-src 'none'; frame-ancestors 'none'"
 REFUSED='{"code":"unauthorized","message":"the request names no one"}'
 
-control() {
-  rm -rf "$work/t" "$work/unexpected"
-  mkdir "$work/t"
-  answer GET "$WEB/" "" 200 "$WEB_HEADERS" "$INDEX"
-  answer GET "$WEB/fleet/tyres?smoke=1" "" 200 "$WEB_HEADERS" "$INDEX"
-  answer GET "$WEB/assets/deploy-smoke-missing.js" "" 404 "content-type: text/html" "not found"
-  answer GET "$WEB/config.json" "" 200 "content-type: application/json
+mkdir "$work/t"
+answer GET "$WEB/" "" 200 "$WEB_HEADERS" "$INDEX"
+answer GET "$WEB/fleet/tyres?smoke=1" "" 200 "$WEB_HEADERS" "$INDEX"
+answer GET "$WEB/assets/deploy-smoke-missing.js" "" 404 "content-type: text/html" "not found"
+answer GET "$WEB/config.json" "" 200 "content-type: application/json
 Cache-Control: no-cache" "{\"apiOrigin\":\"$API\"}"
-  answer GET "$WEB/manifest.webmanifest" "" 200 "content-type: application/manifest+json" '{"name":"Tyre Track"}'
-  answer OPTIONS "$API/api/org/branding" "$WEB" 204 "$API_SECURITY
+answer GET "$WEB/manifest.webmanifest" "" 200 "content-type: application/manifest+json" '{"name":"Tyre Track"}'
+answer OPTIONS "$API/api/org/branding" "$WEB" 204 "$API_SECURITY
 access-control-allow-origin: $WEB
 access-control-allow-methods: GET, POST, PATCH
 access-control-allow-headers: Authorization, Content-Type
 access-control-max-age: 7200
 vary: Origin" ""
-  answer GET "$API/api/org/branding" "$WEB" 401 "content-type: application/json
+answer GET "$API/api/org/branding" "$WEB" 401 "content-type: application/json
 $API_SECURITY
 access-control-allow-origin: $WEB
 vary: Origin" "$REFUSED"
-  answer GET "$API/api/org/branding" "$OTHER" 401 "content-type: application/json
+answer GET "$API/api/org/branding" "$OTHER" 401 "content-type: application/json
 $API_SECURITY
 vary: Origin" "$REFUSED"
+mv "$work/t" "$work/control"
+
+control() {
+  rm -rf "$work/t" "$work/unexpected"
+  cp -r "$work/control" "$work/t"
 }
 
 fails=0

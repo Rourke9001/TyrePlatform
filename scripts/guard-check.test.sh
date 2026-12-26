@@ -101,14 +101,15 @@ patch_403() {
 set_patch() { printf '%s\n' "$1" >"$work/patch.out"; echo "$2" >"$work/patch.err"; echo "$3" >"$work/patch.rc"; }
 no_answer() { set_patch 'error connecting to api.github.com' 'dial tcp: lookup api.github.com' 1; }
 
+git -C "$repo" config core.hooksPath .githooks
+git -C "$repo" config --add credential.https://github.com.helper ""
+git -C "$repo" config --add credential.https://github.com.helper manager
+mkdir "$work/good"
+cp "$repo/.git/config" "$repo/.git/index" "$work/good/"
+
 good() {
-  git -C "$repo" config core.hooksPath .githooks
-  git -C "$repo" update-index --chmod=+x .githooks/pre-push 2>/dev/null
-  git -C "$repo" checkout -- .githooks/pre-push
-  git -C "$repo" config --unset-all credential.https://github.com.helper 2>/dev/null
-  git -C "$repo" config --add credential.https://github.com.helper ""
-  git -C "$repo" config --add credential.https://github.com.helper manager
-  git -C "$repo" remote set-url origin "$work/origin.git"
+  cp "$work/good/config" "$work/good/index" "$repo/.git/"
+  [ -e "$repo/.githooks/pre-push" ] || cp "$root/.githooks/pre-push" "$repo/.githooks/pre-push"
   echo '[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"Rourke9001/TyrePlatform","ruleset_id":21929055},{"type":"pull_request","parameters":{"required_approving_review_count":0},"ruleset_source_type":"Repository","ruleset_source":"Rourke9001/TyrePlatform","ruleset_id":21929055}]' >"$work/rules.json"
   echo '{"id":21929055,"name":"Protect develop from deletion","enforcement":"active","bypass_actors":[],"current_user_can_bypass":"never"}' >"$work/ruleset-21929055.json"
   patch_403
@@ -122,7 +123,7 @@ out=""
 fail_case() { echo "FAIL: $1 ($2)"; if [ -n "$out" ]; then printf '%s\n' "$out" | sed 's/^/    /'; fi; fails=$((fails + 1)); }
 
 check_case() {
-  local label=$1 want=$2 rows=$3 rc problems="" got n i line r section
+  local label=$1 want=$2 rows=$3 rc problems="" got="" n i line lines r section
   shift 3
   cases=$((cases + 1))
   out=$(cd "$repo" && bash "$here/guard-check.sh" "$@" 2>&1)
@@ -130,20 +131,25 @@ check_case() {
   [ -e "$work/bad-call" ] && problems="$problems unexpected call: $(cat "$work/bad-call");"
   [ "$rc" -eq "$want" ] || problems="$problems exit $rc, not $want;"
   case "$out" in *TYRE473SENTINEL*) problems="$problems the output leaks the token;" ;; esac
-  got=$(printf '%s\n' "$out" | sed -n 's/^FAIL row \([0-9]\):.*/F\1/p; s/^UNCHECKED row \([0-9]\):.*/unchecked-\1/p' | tr '\n' ' ')
+  mapfile -t lines <<<"$out"
+  for line in "${lines[@]}"; do
+    case "$line" in
+      "FAIL row "[0-9]:*) got+="F${line:9:1} " ;;
+      "UNCHECKED row "[0-9]:*) got+="unchecked-${line:14:1} " ;;
+    esac
+  done
   if [ "$rows" != - ]; then
     [ "$got" = "$rows " ] || problems="$problems rows '$got', not '$rows';"
   elif [ "$rc" -eq 0 ]; then
     n=6
     [ "${1:-}" = --cloud ] && n=3
     [ -z "$got" ] || problems="$problems rows '$got' on an exit 0;"
-    [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" -eq "$n" ] || problems="$problems not $n lines;"
-    for i in $(seq 1 "$n"); do
-      line=$(printf '%s\n' "$out" | sed -n "${i}p")
-      case "$line" in "OK row $i:"*) ;; *) problems="$problems line $i is not 'OK row $i:';" ;; esac
+    [ "${#lines[@]}" -eq "$n" ] || problems="$problems not $n lines;"
+    for ((i = 1; i <= n; i++)); do
+      case "${lines[i - 1]:-}" in "OK row $i:"*) ;; *) problems="$problems line $i is not 'OK row $i:';" ;; esac
     done
   fi
-  while IFS= read -r line; do
+  for line in "${lines[@]}"; do
     case "$line" in
       "OK row "[1-6]": "?*) ;;
       "FAIL row "[1-6]": "?*". Fix: "?*) ;;
@@ -164,7 +170,7 @@ check_case() {
         esac ;;
       *) [ "$rc" -gt 1 ] || problems="$problems a line that is not a row: '$line';" ;;
     esac
-  done <<<"$out"
+  done
   if [ -n "$problems" ]; then fail_case "$label" "$problems"; return 1; fi
   echo "PASS: $label"
 }
@@ -189,9 +195,8 @@ good; rm "$repo/.githooks/pre-push"
 check_case "H3 hook file missing" 1 F1
 good; git -C "$repo" update-index --chmod=-x .githooks/pre-push
 check_case "H4 hook committed without the executable bit" 1 F1
-good; cp "$repo/.git/index" "$work/index.bak"; printf 'not an index' >"$repo/.git/index"
+good; printf 'not an index' >"$repo/.git/index"
 check_case "H5 a corrupt index" 1 F1
-cp "$work/index.bak" "$repo/.git/index"
 
 good; export TYRE_PROMOTE=1
 check_case "P1 TYRE_PROMOTE set to 1" 1 F2
