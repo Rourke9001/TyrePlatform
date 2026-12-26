@@ -28,7 +28,7 @@
 }
 
 .tr-card--pad-none .tr-card__head {
-  padding: var(--space-5) var(--space-6) 0;
+  padding: var(--space-5) var(--space-4) 0;
 }
 
 .tr-card__eyebrow {
