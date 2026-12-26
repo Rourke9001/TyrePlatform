@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   checkOdometerReading,
   type OdometerCheck,
@@ -20,7 +20,7 @@ import { odometerRefusal, readOdometer } from "./odometer";
 import { unitKey } from "./queryKeys";
 import { odometerReadingText } from "./unit.view";
 
-const ODOMETER_WORDING = {
+const ODOMETER_WORDING: RefusalWording = {
   speakable: ["TY037"],
   forbidden: "You do not have permission to record an odometer reading.",
   fallback:

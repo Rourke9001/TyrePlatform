@@ -33,7 +33,6 @@ function gate(failure: AuthFailure, actor = null as ReturnType<typeof me> | null
 }
 
 beforeEach(async () => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
   window.localStorage.setItem("tyre.dev.auth", "bearer");
   await db.open();
@@ -145,7 +144,6 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
   }
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 

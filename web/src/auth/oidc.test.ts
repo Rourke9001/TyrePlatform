@@ -80,13 +80,11 @@ function capturing(onNavigate: () => void = () => undefined) {
 }
 
 beforeEach(() => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -116,15 +114,62 @@ describe("storedSession", () => {
   });
 });
 
-describe("discardUser", () => {
+describe("discardUserIfHolding", () => {
   it("removes the stored user only while it holds the given access token", async () => {
     plantSession({ accessToken: "at-new", subject: "oid-a" });
     const auth = createAuth(SETTINGS);
 
-    await auth.discardUser("at-old");
+    await auth.discardUserIfHolding("at-old");
     expect(storedAccessToken()).toBe("at-new");
-    await auth.discardUser("at-new");
+    await auth.discardUserIfHolding("at-new");
     expect(storedAccessToken()).toBeNull();
+  });
+});
+
+describe("the module's calls when they cannot start", () => {
+  async function outcomes() {
+    vi.resetModules();
+    const oidc = await import("./oidc");
+    const calls = {
+      signIn: () => oidc.signIn("/"),
+      completeSignIn: () => oidc.completeSignIn(`${ORIGIN}/?state=s1&code=c1`),
+      renew: () => oidc.renew(),
+      signOut: () => oidc.signOut(),
+      discard: () => oidc.discardUserIfHolding("at-a"),
+    };
+    const out: Record<string, unknown> = {};
+    for (const [name, call] of Object.entries(calls)) {
+      const answered: Promise<unknown> = call();
+      out[name] = await answered.then(
+        (value) => value,
+        () => "rejected",
+      );
+    }
+    return out;
+  }
+
+  it("reject, and never throw, when the page may not read storage", async () => {
+    bearerSession();
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    expect(await outcomes()).toEqual({
+      signIn: "rejected",
+      completeSignIn: "rejected",
+      renew: "rejected",
+      signOut: "rejected",
+      discard: undefined,
+    });
+  });
+
+  it("reject a sign-in, and still sign out on this phone, when the build names no provider", async () => {
+    expect(await outcomes()).toEqual({
+      signIn: "rejected",
+      completeSignIn: "rejected",
+      renew: null,
+      signOut: "local-only",
+      discard: undefined,
+    });
   });
 });
 

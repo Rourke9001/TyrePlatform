@@ -74,11 +74,7 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
         return;
       }
       setPhase("signing-out");
-      try {
-        await signOut();
-      } catch {
-        // Local state is already cleared.
-      }
+      await signOut();
       void queryClient.resetQueries();
     } finally {
       setPhase("idle");

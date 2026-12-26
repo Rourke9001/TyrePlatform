@@ -1,3 +1,4 @@
+import type { ErrorCode } from "../api/apiError";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { CheckIcon } from "../ui/icons/Check";
@@ -13,7 +14,11 @@ const SERVER_HOLD_DONE =
 const SAVED_ON_PHONE =
   "Your inspection is saved on this phone and will send when the signal returns.";
 
-function waitingOn(lastStatus: number | null, lastCode: string | null, stampHeld: boolean): string {
+function waitingOn(
+  lastStatus: number | null,
+  lastCode: ErrorCode | null,
+  stampHeld: boolean,
+): string {
   if (stampHeld) return STAMP_HOLD_COPY;
   const held = heldBy(lastStatus, lastCode);
   if (held === SERVER_HOLD_COPY) return SERVER_HOLD_DONE;
@@ -36,7 +41,7 @@ export function CaptureDone({
   afterFault = false,
 }: {
   state: "sent" | "queued" | "failed";
-  lastCode: string | null;
+  lastCode: ErrorCode | null;
   lastStatus: number | null;
   stampHeld?: boolean;
   afterFault?: boolean;

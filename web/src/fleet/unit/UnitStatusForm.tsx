@@ -1,8 +1,8 @@
 import { type FormEvent, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
-import { setUnitStatus, type Unit } from "../../api/units";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
+import { setUnitStatus, type StatusChange, type Unit, type VehicleStatus } from "../../api/units";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Field } from "../../ui/Field";
@@ -12,7 +12,7 @@ import { useFormMutation } from "../useFormMutation";
 import { unitKey, vehiclesKey } from "./queryKeys";
 import { UNIT_STATUSES } from "./vocabulary";
 
-const STATUS_WORDING = {
+const STATUS_WORDING: RefusalWording = {
   speakable: ["TY012", "TY016"],
   forbidden: "You do not have permission to change this unit's status.",
   fallback: "The status could not be changed. Try again, or call support if it keeps happening.",
@@ -20,16 +20,17 @@ const STATUS_WORDING = {
 
 export function UnitStatusForm({ unit }: { unit: Unit }) {
   const tenantKey = getDevTenantId() ?? "default";
-  const [status, setStatus] = useState(unit.status);
+  const [chosen, setChosen] = useState<VehicleStatus | null>(null);
   const [reason, setReason] = useState("");
   const [seenStatus, setSeenStatus] = useState(unit.status);
   if (unit.status !== seenStatus) {
     setSeenStatus(unit.status);
-    setStatus(unit.status);
+    setChosen(null);
   }
+  const status = chosen ?? unit.status;
 
   const change = useFormMutation({
-    mutate: (vars: { status: string; reason?: string }) => setUnitStatus(unit.id, vars),
+    mutate: (vars: StatusChange) => setUnitStatus(unit.id, vars),
     invalidate: [unitKey(unit.id), vehiclesKey(tenantKey)],
     onSuccess: () => {
       setReason("");
@@ -38,9 +39,10 @@ export function UnitStatusForm({ unit }: { unit: Unit }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (chosen === null) return;
     change.submit({
-      status,
-      reason: status === "DISPOSED" ? reason : undefined,
+      status: chosen,
+      reason: chosen === "DISPOSED" ? reason : undefined,
     });
   }
 
@@ -51,7 +53,9 @@ export function UnitStatusForm({ unit }: { unit: Unit }) {
           <Select
             id={`unit-status-${unit.id}`}
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) =>
+              setChosen(UNIT_STATUSES.find((s) => s.value === e.target.value)?.value ?? null)
+            }
             options={UNIT_STATUSES}
           />
         </Field>

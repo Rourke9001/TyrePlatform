@@ -9,6 +9,7 @@ import {
   type RetreadJob,
   type RetreadReturn,
 } from "../api/retreads";
+import type { RefusalWording } from "../api/refusal";
 import { useTenantDate } from "../time/tenantTime";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -26,7 +27,7 @@ import { retreadJobsKey, tyreCatalogueKey, tyresKey } from "./unit/queryKeys";
 import { useFormMutation } from "./useFormMutation";
 import "./fleet.css";
 
-const RETURN_WORDING = {
+const RETURN_WORDING: RefusalWording = {
   speakable: ["TY012", "TY014", "TY015"],
   forbidden: "You do not have permission to log a retread return.",
   fallback: "The return could not be logged. Try again, or call support if it keeps happening.",

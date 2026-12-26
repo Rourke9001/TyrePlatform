@@ -20,7 +20,6 @@ vi.mock("./oidc", async (importOriginal) => ({
 const LAPSED = "Your sign-in has run out. Sign in to carry on.";
 
 beforeEach(async () => {
-  window.localStorage.clear();
   bearerSession();
   await db.open();
   await db.table("outbox").clear();
@@ -28,9 +27,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  window.localStorage.clear();
   await db.table("outbox").clear();
   await db.table("photos").clear();
 });

@@ -69,6 +69,7 @@ export default defineConfig(({ isPreview }) => ({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    unstubEnvs: true,
     css: { include: [/\.css\?raw$/] },
     exclude: [...configDefaults.exclude, "e2e/**"],
   },

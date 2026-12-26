@@ -1,7 +1,8 @@
 import type { MoveResult } from "../../api/receipts";
+import type { RefusalWording } from "../../api/refusal";
 import { plural } from "../../format/numbers";
 
-export const RECEIPT_WORDING = {
+export const RECEIPT_WORDING: RefusalWording = {
   speakable: ["TY026", "TY012", "TY013"],
   forbidden: "You do not have permission to price receipts.",
   fallback: "The receipt could not be updated. Try again, or call support if it keeps happening.",

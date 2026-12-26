@@ -11,7 +11,7 @@ vi.mock("../auth/oidc", async (importOriginal) => ({
   signIn: vi.fn(),
   completeSignIn: vi.fn(),
   signOut: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
@@ -35,10 +35,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   clearDevActorId();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-  window.localStorage.clear();
 });
 
 async function queueOne() {

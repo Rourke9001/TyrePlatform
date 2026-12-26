@@ -40,9 +40,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   clearDevActorId();
-  vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  window.localStorage.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });

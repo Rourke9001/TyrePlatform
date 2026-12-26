@@ -57,7 +57,6 @@ const body: CaptureContext = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  window.localStorage.clear();
   window.sessionStorage.clear();
 });
 

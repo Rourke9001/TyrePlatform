@@ -7,7 +7,7 @@ vi.mock("./oidc", () => ({
   signOut: vi.fn(),
   renew: vi.fn(),
   signIn: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock("../capture/outbox", () => ({
@@ -41,7 +41,6 @@ async function afterTheBound<T>(work: Promise<T>, extraMs = 0): Promise<T | type
 }
 
 beforeEach(() => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
   bearerSession();
   window.history.replaceState(null, "", "/?code=c1&state=s1");
@@ -51,7 +50,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -86,8 +84,8 @@ it("discards a code exchange that finishes after the bound, and records nothing"
   expect(await afterTheBound(outcome)).toBe("failed");
   await vi.advanceTimersByTimeAsync(1000);
 
-  expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-  expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+  expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+  expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
 
   expect(token.lastKnownSubject()).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
@@ -99,5 +97,5 @@ it("does not discard anything when the exchange fails outright", async () => {
 
   expect(await afterTheBound(callback.completeRedirect(), 1000)).toBe("failed");
 
-  expect(oidc.discardUser).not.toHaveBeenCalled();
+  expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
 });

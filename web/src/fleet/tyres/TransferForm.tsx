@@ -4,6 +4,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { ApiError } from "../../api/apiError";
 import { transferTyre, type Tyre } from "../../api/tyres";
 import { fetchDepots } from "../../api/units";
+import type { RefusalWording } from "../../api/refusal";
 import { useTenantToday } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -14,7 +15,7 @@ import { RefusalAlert } from "../RefusalAlert";
 import { depotsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const TRANSFER_WORDING = {
+const TRANSFER_WORDING: RefusalWording = {
   speakable: ["TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to transfer a tyre.",
   fallback: "The tyre could not be transferred. Try again, or call support if it keeps happening.",

@@ -40,7 +40,6 @@ function mount() {
 }
 
 beforeEach(() => {
-  window.localStorage.clear();
   window.localStorage.setItem("tyre.dev.auth", "bearer");
 });
 

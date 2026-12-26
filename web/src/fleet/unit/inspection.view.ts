@@ -5,7 +5,7 @@ import type {
   InspectionWarning,
   UnitInspection,
 } from "../../api/inspections";
-import { diagramSide } from "../../domain/side";
+import { diagramSide, TREAD_POSITIONS, type DiagramSide } from "../../domain/side";
 import { pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
 import { byNaturalCode } from "./naturalOrder";
@@ -35,17 +35,12 @@ export function voidedText(row: UnitInspection, when: string | null): string {
   return `Voided${who}${at}.${why}`;
 }
 
-const DRAWN: Record<"left" | "right", readonly string[]> = {
-  left: ["OUTER", "CENTRE", "INNER"],
-  right: ["INNER", "CENTRE", "OUTER"],
-};
-
 export interface ReadingCells {
   readings: string[];
   unitText: "mm";
   governingIndex: number | null;
   naming: "named" | "numbered";
-  side?: "left" | "right";
+  side?: DiagramSide;
 }
 
 export type ReadingSet = Pick<
@@ -60,8 +55,8 @@ export function readingCells(r: ReadingSet): ReadingCells {
   const named =
     side !== undefined &&
     r.orientationKnown === true &&
-    r.treadAnatomy.length === 3 &&
-    DRAWN[side].every((a, i) => r.treadAnatomy[i] === a);
+    r.treadAnatomy.length === TREAD_POSITIONS[side].length &&
+    TREAD_POSITIONS[side].every((a, i) => r.treadAnatomy[i] === a);
   return named
     ? { readings, unitText: "mm", governingIndex, naming: "named", side }
     : { readings, unitText: "mm", governingIndex, naming: "numbered" };

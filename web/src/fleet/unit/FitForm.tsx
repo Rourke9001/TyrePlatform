@@ -3,7 +3,14 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
 import { fetchTyres } from "../../api/tyres";
-import { fitTyre, type NewFitment, type Unit, type UnitPosition } from "../../api/units";
+import {
+  fitTyre,
+  type MountOrientation,
+  type NewFitment,
+  type Unit,
+  type UnitPosition,
+} from "../../api/units";
+import type { RefusalWording } from "../../api/refusal";
 import { useTenantToday } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -19,9 +26,9 @@ import { byNaturalCode } from "./naturalOrder";
 import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
-import { MOUNT_ORIENTATIONS, ORIENTATION_UNKNOWN } from "./vocabulary";
+import { MOUNT_ORIENTATIONS } from "./vocabulary";
 
-const FIT_WORDING = {
+const FIT_WORDING: RefusalWording = {
   speakable: ["TY009", "TY012", "TY014", "TY040", "position_occupied", "tyre_already_fitted"],
   forbidden: "You do not have permission to fit a tyre.",
   fallback: "The tyre could not be fitted. Try again, or call support if it keeps happening.",
@@ -43,7 +50,7 @@ export function FitForm({
 
   const [tyreId, setTyreId] = useState("");
   const [fitTread, setFitTread] = useState("");
-  const [orientation, setOrientation] = useState<string>(ORIENTATION_UNKNOWN);
+  const [orientation, setOrientation] = useState<MountOrientation>("UNKNOWN");
   const [fitOdometer, setFitOdometer] = useState("");
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");

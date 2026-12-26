@@ -1,5 +1,6 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 
+import { TREAD_POSITIONS, type DiagramSide } from "../domain/side";
 import { cx } from "./cx";
 import type { Condition } from "./condition";
 import { Icon } from "./Icon";
@@ -27,7 +28,7 @@ export interface TreadReadingsProps extends Omit<
   unitText?: string;
   pressure?: TreadPressure;
   naming?: "numbered" | "named";
-  side?: "left" | "right";
+  side?: DiagramSide;
   condition?: Condition;
   governingText?: string;
   size?: "md" | "lg";
@@ -42,9 +43,11 @@ const PILL_TONE: Partial<Record<Condition, string>> = {
   limit: "critical",
 };
 
-function cellNames(count: number, naming: "numbered" | "named", side?: "left" | "right") {
-  if (naming === "named" && side && count === 3) {
-    return side === "left" ? ["Outer", "Centre", "Inner"] : ["Inner", "Centre", "Outer"];
+const TREAD_NAME = { OUTER: "Outer", CENTRE: "Centre", INNER: "Inner" } as const;
+
+function cellNames(count: number, naming: "numbered" | "named", side?: DiagramSide): string[] {
+  if (naming === "named" && side && count === TREAD_POSITIONS[side].length) {
+    return TREAD_POSITIONS[side].map((position) => TREAD_NAME[position]);
   }
   return Array.from({ length: count }, (_, i) => String(i + 1));
 }

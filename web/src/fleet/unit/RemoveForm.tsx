@@ -2,6 +2,7 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
 import { removeFitment, type Removal, type Unit, type UnitPosition } from "../../api/units";
+import type { RefusalWording } from "../../api/refusal";
 import { useTenantToday } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
@@ -18,7 +19,7 @@ import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from
 import { formatCount } from "../../format/numbers";
 import { removalReasonLabel } from "../../domain/vocabulary";
 
-const REMOVE_WORDING = {
+const REMOVE_WORDING: RefusalWording = {
   speakable: ["TY009", "TY012", "TY014", "TY040", "TY041"],
   forbidden: "You do not have permission to remove a tyre.",
   fallback: "The tyre could not be removed. Try again, or call support if it keeps happening.",

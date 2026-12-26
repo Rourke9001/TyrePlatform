@@ -1,12 +1,12 @@
-export const ORIENTATION_UNKNOWN = "UNKNOWN";
+import type { MountOrientation, VehicleStatus } from "../../api/units";
 
-export const MOUNT_ORIENTATIONS: { value: string; label: string }[] = [
+export const MOUNT_ORIENTATIONS: readonly { value: MountOrientation; label: string }[] = [
   { value: "MARK_OUTBOARD", label: "Mark outboard" },
   { value: "MARK_INBOARD", label: "Mark inboard" },
-  { value: ORIENTATION_UNKNOWN, label: "Unknown" },
+  { value: "UNKNOWN", label: "Unknown" },
 ];
 
-export const UNIT_STATUSES: { value: string; label: string }[] = [
+export const UNIT_STATUSES: readonly { value: VehicleStatus; label: string }[] = [
   { value: "ACTIVE", label: "Active" },
   { value: "WORKSHOP", label: "Workshop" },
   { value: "INACTIVE", label: "Inactive" },

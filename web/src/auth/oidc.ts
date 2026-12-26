@@ -29,13 +29,15 @@ export interface AuthSettings {
   metadata?: Partial<OidcMetadata>;
 }
 
+export type SignOutOutcome = "redirected" | "local-only";
+
 export interface Auth {
   signIn(returnTo: string): Promise<void>;
   completeSignIn(url: string): Promise<SignedIn>;
   renew(): Promise<Tokens | null>;
-  signOut(): Promise<void>;
+  signOut(): Promise<SignOutOutcome>;
   storedSession(): Promise<Tokens | null>;
-  discardUser(accessToken: string): Promise<void>;
+  discardUserIfHolding(accessToken: string): Promise<void>;
 }
 
 const TRANSIENT_CODES = new Set(["server_error", "temporarily_unavailable"]);
@@ -186,15 +188,20 @@ export function createAuth(settings: AuthSettings, redirectNavigator?: INavigato
         return null;
       }
     },
-    async discardUser(accessToken) {
+    async discardUserIfHolding(accessToken) {
       await removeIf((user) => user.access_token === accessToken);
     },
     async signOut() {
       forgetIdentity();
       const hint = (await reader.getUser().catch(() => null))?.id_token;
-      await reader.removeUser();
-      const manager = await networkManager();
-      await manager.signoutRedirect(hint === undefined ? {} : { id_token_hint: hint });
+      try {
+        await reader.removeUser();
+        const manager = await networkManager();
+        await manager.signoutRedirect(hint === undefined ? {} : { id_token_hint: hint });
+        return "redirected";
+      } catch {
+        return "local-only";
+      }
     },
   };
 }
@@ -211,19 +218,19 @@ function auth(): Auth {
   return instance;
 }
 
-export function signIn(returnTo: string): Promise<void> {
+export async function signIn(returnTo: string): Promise<void> {
   return auth().signIn(returnTo);
 }
 
-export function completeSignIn(url: string): Promise<SignedIn> {
+export async function completeSignIn(url: string): Promise<SignedIn> {
   return auth().completeSignIn(url);
 }
 
-export function renew(): Promise<Tokens | null> {
+export async function renew(): Promise<Tokens | null> {
   return auth().renew();
 }
 
-export function signOut(): Promise<void> {
+export async function signOut(): Promise<SignOutOutcome> {
   return auth().signOut();
 }
 
@@ -235,6 +242,10 @@ export async function storedSession(): Promise<Tokens | null> {
   }
 }
 
-export function discardUser(accessToken: string): Promise<void> {
-  return auth().discardUser(accessToken);
+export async function discardUserIfHolding(accessToken: string): Promise<void> {
+  try {
+    await auth().discardUserIfHolding(accessToken);
+  } catch {
+    // A user left in storage serves no call unless it is the last-known subject.
+  }
 }

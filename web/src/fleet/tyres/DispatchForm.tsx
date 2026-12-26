@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 
 import { DESTINATIONS, dispatchTyre, type Destination, type Tyre } from "../../api/tyres";
 import { fetchDepots } from "../../api/units";
+import type { RefusalWording } from "../../api/refusal";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
@@ -11,7 +12,7 @@ import { RefusalAlert } from "../RefusalAlert";
 import { depotsKey, retreadJobsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const DISPATCH_WORDING = {
+const DISPATCH_WORDING: RefusalWording = {
   speakable: ["TY012", "TY014", "TY015"],
   forbidden: "You do not have permission to dispatch a tyre.",
   fallback: "The tyre could not be dispatched. Try again, or call support if it keeps happening.",

@@ -5,13 +5,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { useFormMutation } from "./useFormMutation";
-import { ApiError } from "../api/client";
-import { refusalMessage } from "../api/refusal";
+import { ApiError, type ErrorCode } from "../api/apiError";
+import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { deferred } from "../test/deferred";
 import { testQueryClient } from "../test/fixtures";
 
-const PROBE_WORDING = {
-  speakable: ["TY999"],
+const PROBE_WORDING: RefusalWording = {
+  speakable: ["TY012"],
   forbidden: "You do not have permission to do that.",
   fallback: "That could not be saved. Try again, or call support if it keeps happening.",
 };
@@ -121,7 +121,7 @@ describe("useFormMutation", () => {
 
   it("renders a refusal through refusalMessage", async () => {
     renderProbe(() =>
-      Promise.reject(new ApiError(422, "value is not one this fleet allows", "TY999")),
+      Promise.reject(new ApiError(422, "value is not one this fleet allows", "TY012")),
     );
 
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
@@ -130,7 +130,7 @@ describe("useFormMutation", () => {
   });
 
   it("falls back to the wording's generic message for an unrecognised refusal code", async () => {
-    renderProbe(() => Promise.reject(new ApiError(500, "unrecognised", "boom")));
+    renderProbe(() => Promise.reject(new ApiError(500, "unrecognised", "boom" as ErrorCode)));
 
     await userEvent.click(screen.getByRole("button", { name: /save/i }));
 
@@ -170,7 +170,7 @@ describe("useFormMutation", () => {
     const { promise, resolve } = deferred<void>();
     const mutate = vi
       .fn<(vars: { value: string }) => Promise<void>>()
-      .mockRejectedValueOnce(new ApiError(500, "boom", "boom"))
+      .mockRejectedValueOnce(new ApiError(500, "boom", "internal"))
       .mockReturnValueOnce(promise);
     renderVoidProbe(mutate);
 

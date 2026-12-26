@@ -31,7 +31,6 @@ function chromeEvent() {
 let stop: () => void;
 
 beforeEach(() => {
-  window.localStorage.clear();
   stop = startInstallOffer(window);
 });
 

@@ -1,4 +1,5 @@
 import { apiGetBlob, apiPutBytesAs } from "./client";
+import type { RefusalCode } from "./refusalCode";
 import type { Sender } from "./token";
 
 export const PHOTO_MAX_BYTES = 1024 * 1024;
@@ -11,7 +12,7 @@ export const PHOTO_REFUSAL_CODES = [
   "TY034",
   "photo_too_large",
   "photo_not_jpeg",
-] as const;
+] as const satisfies readonly RefusalCode[];
 
 export interface PhotoUpload {
   inspectionClientUuid: string;

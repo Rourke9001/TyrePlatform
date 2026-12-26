@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import { returnTyreToStock, type Tyre } from "../../api/tyres";
+import type { RefusalWording } from "../../api/refusal";
 import { useTenantToday } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { OccurredOnFields } from "../OccurredOnFields";
@@ -9,7 +10,7 @@ import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const RETURN_WORDING = {
+const RETURN_WORDING: RefusalWording = {
   speakable: ["TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to return a tyre to stock.",
   fallback:

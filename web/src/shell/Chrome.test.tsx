@@ -134,7 +134,6 @@ describe("the shell for each audience", () => {
   });
 
   afterEach(async () => {
-    window.localStorage.clear();
     await outbox().clear();
   });
 

@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from "react";
 
 import { COST_SOURCES, setTyreCost, type CostSource, type Tyre } from "../../api/tyres";
+import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
@@ -9,7 +10,7 @@ import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const COST_WORDING = {
+const COST_WORDING: RefusalWording = {
   speakable: ["TY012", "TY013"],
   forbidden: "You do not have permission to record a tyre's cost.",
   fallback: "The cost could not be recorded. Try again, or call support if it keeps happening.",

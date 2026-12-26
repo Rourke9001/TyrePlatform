@@ -137,11 +137,13 @@ export function fetchOperatingGroups(): Promise<OperatingGroup[]> {
   return apiGet<OperatingGroup[]>("/api/operating-groups");
 }
 
+export type MountOrientation = "MARK_OUTBOARD" | "MARK_INBOARD" | "UNKNOWN";
+
 export interface NewFitment {
   tyreId: string;
   positionId: string;
   treadMm: string;
-  mountOrientation: string;
+  mountOrientation: MountOrientation;
   odometer?: number;
   occurredAt?: string;
   occurredOn?: string;
@@ -233,9 +235,14 @@ export function recordOdometerReading(
   return apiPost<void>(`/api/vehicles/${unitId}/odometer-readings`, body);
 }
 
-export function setUnitStatus(
-  id: string,
-  body: { status: string; reason?: string },
-): Promise<void> {
+export type VehicleStatus =
+  "ACTIVE" | "WORKSHOP" | "INACTIVE" | "DISPOSED" | "PARKED" | "OUT_OF_SERVICE";
+
+export interface StatusChange {
+  status: VehicleStatus;
+  reason?: string;
+}
+
+export function setUnitStatus(id: string, body: StatusChange): Promise<void> {
   return apiPost<void>(`/api/vehicles/${id}/status`, body);
 }

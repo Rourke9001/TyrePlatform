@@ -1,13 +1,14 @@
 import { type FormEvent, useState } from "react";
 
 import { markReceiptCodes, markTyreCode, type ReceivedTyre, type Tyre } from "../../api/tyres";
+import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
 import { TextInput } from "../../ui/TextInput";
 import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const MARK_WORDING = {
+const MARK_WORDING: RefusalWording = {
   speakable: ["TY012"],
   forbidden: "You do not have permission to record a code as marked.",
   fallback: "The marking could not be recorded. Try again, or call support if it keeps happening.",

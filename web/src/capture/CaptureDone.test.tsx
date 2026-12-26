@@ -33,12 +33,15 @@ describe("CaptureDone", () => {
     [503, "auth_unavailable", "Sign-in is unavailable right now. Try again shortly."],
     [403, "tenant_inactive", "This company's account is not active. Contact your fleet office."],
     [403, "not_provisioned", "Ask your fleet office to set up your account."],
-  ])("says what a %i %s hold needs instead of promising a send", (status, code, sentence) => {
-    render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
-    expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
-    expect(screen.getByText(sentence)).toBeInTheDocument();
-    expect(screen.queryByText(/open with signal/)).not.toBeInTheDocument();
-  });
+  ] as const)(
+    "says what a %i %s hold needs instead of promising a send",
+    (status, code, sentence) => {
+      render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
+      expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();
+      expect(screen.getByText(sentence)).toBeInTheDocument();
+      expect(screen.queryByText(/open with signal/)).not.toBeInTheDocument();
+    },
+  );
 
   it("says the phone clock is ahead when that is what holds it", () => {
     render(<CaptureDone state="queued" lastCode="TY021" lastStatus={422} />);
@@ -55,7 +58,7 @@ describe("CaptureDone", () => {
     [500, null],
     [429, null],
     [503, "concurrent_change"],
-  ])("says the server holds a %i %s, not signal", (status, code) => {
+  ] as const)("says the server holds a %i %s, not signal", (status, code) => {
     render(<CaptureDone state="queued" lastCode={code} lastStatus={status} />);
     expect(
       screen.getByText(

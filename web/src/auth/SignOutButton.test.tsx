@@ -15,7 +15,7 @@ import { heldPhoto, me } from "../test/fixtures";
 import authCss from "./auth.css?raw";
 
 vi.mock("./oidc", () => ({
-  signOut: vi.fn(() => Promise.resolve()),
+  signOut: vi.fn(() => Promise.resolve("redirected")),
   signIn: vi.fn(),
   completeSignIn: vi.fn(),
   renew: vi.fn(),
@@ -38,7 +38,6 @@ function renderButton() {
 }
 
 beforeEach(async () => {
-  window.localStorage.clear();
   window.localStorage.setItem("tyre.dev.auth", "bearer");
   window.localStorage.setItem("tyre.auth.subject", "oid-a");
   await db.open();
@@ -209,11 +208,11 @@ describe("SignOutButton (PD-S3)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  it("does not throw or stick when signOut rejects after the local clear", async () => {
+  it("does not stick when only the local sign-out worked", async () => {
     const oidc = await import("./oidc");
     vi.mocked(oidc.signOut).mockImplementationOnce(() => {
       window.localStorage.removeItem("tyre.auth.subject");
-      return Promise.reject(new Error("end-session metadata not loaded"));
+      return Promise.resolve("local-only");
     });
     renderButton();
     await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
@@ -337,7 +336,7 @@ describe("a sign-out the page outlives", () => {
     const oidc = await import("./oidc");
     vi.mocked(oidc.signOut).mockImplementationOnce(() => {
       window.localStorage.removeItem("tyre.auth.subject");
-      return Promise.reject(new Error("end-session metadata not loaded"));
+      return Promise.resolve("local-only");
     });
     render(
       <QueryClientProvider client={new QueryClient()}>

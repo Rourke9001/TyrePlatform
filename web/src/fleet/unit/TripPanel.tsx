@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { apiGet } from "../../api/client";
 import { fetchRigs } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   endTrip,
   fetchTripBlockers,
@@ -37,7 +37,7 @@ import {
 } from "./queryKeys";
 import { tripSummary } from "./unit.view";
 
-const TRIP_WORDING = {
+const TRIP_WORDING: RefusalWording = {
   speakable: ["TY028", "TY017", "TY012", "trip_overlaps"],
   forbidden: "You do not have permission to start or end a trip.",
   fallback: "The trip could not be changed. Retry.",

@@ -5,7 +5,7 @@ import { fetchTyreCatalogue, type TyreCatalogue, type TyrePattern } from "../api
 import { getDevTenantId } from "../api/devTenant";
 import { formatMoney, useCurrency } from "../api/money";
 import { fetchPriceEstimate } from "../api/receipts";
-import { refusalMessage } from "../api/refusal";
+import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { receiveTyres, type NewTyres, type ReceivedTyre } from "../api/tyres";
 import { fetchDepots } from "../api/units";
 import { useActor } from "../auth/actorContext";
@@ -23,7 +23,7 @@ import { byNaturalCode } from "./unit/naturalOrder";
 import { depotsKey, priceEstimateKey, tyreCatalogueKey } from "./unit/queryKeys";
 import "./fleet.css";
 
-const RECEIVE_WORDING = {
+const RECEIVE_WORDING: RefusalWording = {
   speakable: ["display_code_taken", "TY011"],
   forbidden: "You do not have permission to receive tyres.",
   fallback: "The tyres could not be received. Try again, or call support if it keeps happening.",

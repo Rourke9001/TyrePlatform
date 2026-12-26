@@ -87,7 +87,7 @@ describe("the unit and fitment API module", () => {
             removalReason: null,
             distanceKm: null,
             distanceSource: "UNAVAILABLE",
-            mountOrientation: "OUTER",
+            mountOrientation: "MARK_OUTBOARD",
           },
         ]),
       );
@@ -136,7 +136,7 @@ describe("the unit and fitment API module", () => {
         tyreId: "t1",
         positionId: "p1",
         treadMm: "12.00",
-        mountOrientation: "OUTER",
+        mountOrientation: "MARK_OUTBOARD",
       });
 
       const [url, init] = vi.mocked(fetch).mock.calls[0];
@@ -146,7 +146,7 @@ describe("the unit and fitment API module", () => {
         tyreId: "t1",
         positionId: "p1",
         treadMm: "12.00",
-        mountOrientation: "OUTER",
+        mountOrientation: "MARK_OUTBOARD",
       });
       expect(result).toEqual({ fitmentId: "f1", warnings: [] });
     });

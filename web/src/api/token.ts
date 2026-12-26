@@ -1,7 +1,7 @@
 import { ApiError } from "./apiError";
 import { bounded } from "./deadline";
 import { getDevActorId } from "./devTenant";
-import { discardUser, renew, storedSession, type Tokens } from "../auth/oidc";
+import { discardUserIfHolding, renew, storedSession, type Tokens } from "../auth/oidc";
 
 export const SUBJECT_KEY = "tyre.auth.subject";
 export const TENANT_KEY = "tyre.auth.tenant";
@@ -120,11 +120,7 @@ type Renewed = Tokens | null;
 
 async function sameDriver(tokens: Renewed): Promise<Renewed> {
   if (tokens === null || tokens.subject === lastKnownSubject()) return tokens;
-  try {
-    await discardUser(tokens.accessToken);
-  } catch {
-    // A user left in storage serves no call unless it is the last-known subject.
-  }
+  await discardUserIfHolding(tokens.accessToken);
   return null;
 }
 

@@ -1,6 +1,7 @@
 import { useState, type MouseEvent } from "react";
 
 import type { InspectionUnit, UnitInspection } from "../../api/inspections";
+import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Field } from "../../ui/Field";
@@ -11,7 +12,7 @@ import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { RefusalAlert } from "../RefusalAlert";
 import { useVoidInspection } from "./inspections.data";
 
-const VOID_WORDING = {
+const VOID_WORDING: RefusalWording = {
   speakable: ["TY019", "TY012", "not_found"],
   forbidden: "Only a controller, depot manager or org admin can void an inspection.",
   fallback: "The void did not go through. Check your connection and try again.",

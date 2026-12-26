@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "react-router";
 
-import { ApiError } from "../api/apiError";
+import { ApiError, type ErrorCode } from "../api/apiError";
 import { bearerMode, stampSubject } from "../api/token";
 import { ACCESS_COPY, failureOf, useActor } from "../auth/actorContext";
 import { SignInButton } from "../auth/SignInButton";
@@ -41,7 +41,7 @@ import "./capture.css";
 
 interface Outcome {
   state: "sent" | "queued" | "failed";
-  lastCode: string | null;
+  lastCode: ErrorCode | null;
   lastStatus: number | null;
   stampHeld: boolean;
   afterFault?: boolean;

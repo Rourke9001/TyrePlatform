@@ -1,5 +1,5 @@
 import { getDevActorId, getDevTenantId } from "./devTenant";
-import { ApiError } from "./apiError";
+import { ApiError, type ErrorCode } from "./apiError";
 import { apiUrl } from "./runtimeConfig";
 import { deadline } from "./deadline";
 import { authUnavailable, isLatched, refused, sender, type Sender } from "./token";
@@ -8,13 +8,13 @@ export { ApiError } from "./apiError";
 
 export const AUTH_HEADER = "Authorization";
 
-function refusal(text: string): { code: string | null; message: string | null } {
+function refusal(text: string): { code: ErrorCode | null; message: string | null } {
   const none = { code: null, message: null };
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body !== "object" || body === null) return none;
     return {
-      code: "code" in body && typeof body.code === "string" ? body.code : null,
+      code: "code" in body && typeof body.code === "string" ? (body.code as ErrorCode) : null,
       message: "message" in body && typeof body.message === "string" ? body.message : null,
     };
   } catch {

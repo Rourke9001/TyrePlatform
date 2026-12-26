@@ -57,7 +57,6 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  window.localStorage.clear();
   await outbox().clear();
   await photos().clear();
   await clearDraft();
@@ -136,7 +135,7 @@ describe("OutboxIndicator", () => {
     [403, "not_provisioned", "Ask your fleet office to set up your account."],
     [503, "auth_unavailable", "Sign-in is unavailable right now. Try again shortly."],
     [500, null, "The server could not take it yet. It will send by itself."],
-  ])("names what holds a %i %s entry after two days", async (status, code, sentence) => {
+  ] as const)("names what holds a %i %s entry after two days", async (status, code, sentence) => {
     await outbox().put({
       ...entry("u1", "queued"),
       queuedAt: Date.now() - 49 * 3_600_000,
@@ -316,10 +315,6 @@ describe("the sign-in line", () => {
     window.localStorage.setItem("tyre.dev.auth", "bearer");
     window.localStorage.setItem("tyre.auth.subject", "oid-driver-1");
   });
-  afterEach(() => {
-    window.localStorage.clear();
-  });
-
   it("prefixes the sign-in line for this driver's stale entry, once", async () => {
     await outbox().put({
       ...entry("u1", "queued"),
@@ -356,7 +351,7 @@ describe("the sign-in line", () => {
     [503, null],
     [422, "TY021"],
     [403, "tenant_inactive"],
-  ])(
+  ] as const)(
     "asks for the capturing driver's sign-in on another driver's stale entry held by %s %s",
     async (status, code) => {
       window.localStorage.setItem("tyre.auth.subject", "oid-driver-2");

@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 
 import { createRig, fetchRigs, type NewRig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { fetchVehicles } from "../../api/vehicles";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -16,7 +16,7 @@ import { useFormMutation } from "../useFormMutation";
 import { rigsKey, vehiclesKey } from "../unit/queryKeys";
 import "../fleet.css";
 
-const CREATE_WORDING = {
+const CREATE_WORDING: RefusalWording = {
   speakable: ["TY017", "TY012"],
   forbidden: "You do not have permission to set a rig.",
   fallback: "The rig could not be set. Retry.",

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   fetchDepots,
   fetchOperatingGroups,
@@ -21,7 +21,7 @@ import { useFormMutation } from "../useFormMutation";
 import { depotsKey, operatingGroupsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { operatingGroupChoices } from "./unit.view";
 
-const EDIT_WORDING = {
+const EDIT_WORDING: RefusalWording = {
   speakable: ["fleet_number_taken"],
   forbidden: "You do not have permission to edit this unit.",
   fallback: "The unit could not be saved. Try again, or call support if it keeps happening.",

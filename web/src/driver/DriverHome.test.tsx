@@ -279,7 +279,6 @@ describe("the install hint (TYRE-154)", () => {
     await db.open();
     await clearDraft();
     await db.table("outbox").clear();
-    window.localStorage.clear();
     stopOffer = startInstallOffer(window);
     read = vi.spyOn(outbox, "readHeldWork");
   });

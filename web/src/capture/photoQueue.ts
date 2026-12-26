@@ -1,5 +1,6 @@
 import type { Table } from "dexie";
 
+import type { ErrorCode } from "../api/apiError";
 import { ApiError } from "../api/client";
 import { PHOTO_REFUSAL_CODES, uploadPhoto } from "../api/photos";
 import { sender, type Sender } from "../api/token";
@@ -31,7 +32,7 @@ export interface PhotoRow {
   attempts: number;
   nextAttemptAt: number;
   lastStatus: number | null;
-  lastCode: string | null;
+  lastCode: ErrorCode | null;
   lastError: string | null;
 }
 

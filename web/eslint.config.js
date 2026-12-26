@@ -157,7 +157,6 @@ const rawAnchorBan = {
     "A raw anchor loads the page again, and without signal the app is gone. Use Link, or Button with a to prop.",
 };
 
-const screenBans = [...colourBans, rawAnchorBan];
 
 const dexieBan = {
   group: ["dexie"],
@@ -165,6 +164,34 @@ const dexieBan = {
   message:
     "Only capture/outbox.ts, capture/draft.ts, capture/useOutbox.ts and capture/photoQueue.ts open Dexie (ADR-0022, ADR-0009).",
 };
+
+const providerBan = {
+  group: ["oidc-client-ts"],
+  message:
+    "Only src/auth/oidc.ts imports the sign-in library, which holds the only copy of the tokens. Read them through src/api/token.ts (ADR-0016).",
+};
+
+const lastDriverBan = {
+  group: ["**/token", "**/token.*"],
+  importNames: ["rememberSubject"],
+  message:
+    "Only src/auth/callback.ts writes the last driver, once the sign-in has finished (ADR-0016).",
+};
+
+// The import bans above do not see a dynamic import or what comes out of one.
+const sessionBans = [
+  { selector: "ImportExpression[source.value='oidc-client-ts']", message: providerBan.message },
+  {
+    selector:
+      ":matches(MemberExpression[property.name='rememberSubject'], ObjectPattern > Property[key.name='rememberSubject'])",
+    message: lastDriverBan.message,
+  },
+];
+
+const everywhere = [dexieBan, providerBan, lastDriverBan];
+
+const srcBans = [...colourBans, ...sessionBans];
+const screenBans = [...srcBans, rawAnchorBan];
 
 const uiBans = {
   group: [
@@ -307,20 +334,20 @@ export default tseslint.config(
   {
     // The skip link moves within the page.
     files: ["src/ui/AppShell.tsx"],
-    rules: { "no-restricted-syntax": ["error", ...appBans, ...colourBans] },
+    rules: { "no-restricted-syntax": ["error", ...appBans, ...srcBans] },
   },
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: testFiles,
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: everywhere }],
     },
   },
   {
     files: ["src/ui/**/*.{ts,tsx}"],
     ignores: ["src/ui/gallery/**", ...testFiles],
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan, uiBans] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [...everywhere, uiBans] }],
     },
   },
   {
@@ -329,7 +356,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, pureLayerBans, pureBans, entryForbidden] },
+        { patterns: [...everywhere, pureLayerBans, pureBans, entryForbidden] },
       ],
     },
   },
@@ -339,7 +366,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, domainBans, pureBans] },
+        { patterns: [...everywhere, domainBans, pureBans] },
       ],
     },
   },
@@ -347,7 +374,7 @@ export default tseslint.config(
     files: ["src/{dashboard,fleet,admin,settings}/**/*.{ts,tsx}"],
     ignores: testFiles,
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [dexieBan] }],
+      "@typescript-eslint/no-restricted-imports": ["error", { patterns: everywhere }],
     },
   },
   {
@@ -362,14 +389,35 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, entryForbidden] },
+        { patterns: [...everywhere, entryForbidden] },
       ],
     },
   },
   {
     files: ["src/capture/{outbox,draft,useOutbox,photoQueue}.ts"],
     rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [entryForbidden] }],
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [providerBan, lastDriverBan, entryForbidden] },
+      ],
+    },
+  },
+  {
+    files: ["src/auth/oidc.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [dexieBan, lastDriverBan, entryForbidden] },
+      ],
+    },
+  },
+  {
+    files: ["src/auth/callback.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [dexieBan, providerBan, entryForbidden] },
+      ],
     },
   },
   {
@@ -378,7 +426,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, transformBans] },
+        { patterns: [...everywhere, transformBans] },
       ],
     },
   },
@@ -388,7 +436,7 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [dexieBan, entryForbidden, transformBans] },
+        { patterns: [...everywhere, entryForbidden, transformBans] },
       ],
     },
   },

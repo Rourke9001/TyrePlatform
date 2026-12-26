@@ -22,7 +22,6 @@ function rootTheme(): string | null {
 let stop: () => void = () => undefined;
 
 beforeEach(() => {
-  window.localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
 });
 

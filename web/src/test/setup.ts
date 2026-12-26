@@ -21,6 +21,7 @@ interface JestShim {
 afterEach(() => {
   cleanup();
   draftRead(false);
+  if (typeof window !== "undefined") window.localStorage.clear();
 });
 beforeEach(() => {
   draftRead(false);

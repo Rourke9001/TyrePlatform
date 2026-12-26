@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 
 import { fetchRigs } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   fetchUnit,
   rotateTyres,
@@ -26,7 +26,7 @@ import { ODOMETER_REQUIRED, odometerRefusal, readOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
 
-const ROTATE_WORDING = {
+const ROTATE_WORDING: RefusalWording = {
   speakable: ["TY009", "TY012", "TY014", "TY040"],
   forbidden: "You do not have permission to rotate tyres.",
   fallback: "The rotation could not be applied. Try again, or call support if it keeps happening.",

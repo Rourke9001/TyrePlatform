@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bearerSession } from "../test/bearerSession";
 import { heldPhoto } from "../test/fixtures";
-import { plantSession } from "../test/librarySession";
+import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 
 vi.mock("./oidc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./oidc")>()),
@@ -10,7 +10,7 @@ vi.mock("./oidc", async (importOriginal) => ({
   signOut: vi.fn(),
   renew: vi.fn(),
   signIn: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
 const SIGNED_IN = {
@@ -41,7 +41,6 @@ async function fresh() {
 }
 
 beforeEach(() => {
-  window.localStorage.clear();
   window.sessionStorage.clear();
   bearerSession();
   window.history.replaceState(null, "", "/?code=c1&state=s1");
@@ -49,7 +48,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -115,7 +113,7 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
     expect(token.lastKnownSubject()).toBeNull();
   });
 
@@ -128,11 +126,9 @@ describe("completeRedirect", () => {
     expect(stamps).not.toHaveBeenCalled();
   });
 
-  it("reports a sign-in whose exchange throws at once as not finished, and clears the URL", async () => {
+  it("reports a sign-in whose exchange is refused as not finished, and clears the URL", async () => {
     const { callback, oidc } = await fresh();
-    vi.mocked(oidc.completeSignIn).mockImplementation(() => {
-      throw new DOMException("blocked", "SecurityError");
-    });
+    vi.mocked(oidc.completeSignIn).mockRejectedValue(new DOMException("blocked", "SecurityError"));
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
@@ -216,7 +212,7 @@ describe("completeRedirect", () => {
     await draft.db.table("photos").clear();
   });
 
-  it("writes the marker before signOut, and treats a rejected signOut as signed out", async () => {
+  it("writes the marker before signOut, and undoes the sign-in when only the local sign-out worked", async () => {
     const { callback, oidc, token, outbox, draft } = await fresh();
     await holdEntryStampedFor(outbox, draft, "oid-b");
     token.rememberSubject("oid-b");
@@ -224,7 +220,7 @@ describe("completeRedirect", () => {
     let markerAtSignOut: string | null = null;
     vi.mocked(oidc.signOut).mockImplementation(() => {
       markerAtSignOut = window.sessionStorage.getItem("tyre.auth.other-driver");
-      return Promise.reject(new Error("end-session metadata unavailable"));
+      return Promise.resolve("local-only");
     });
 
     await expect(callback.completeRedirect()).resolves.toBe("undone");
@@ -290,15 +286,18 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
   });
 
   it("still reports failed when the library's user cannot be removed", async () => {
     const { callback, oidc } = await fresh();
+    plantSession({ accessToken: "at-a", subject: "oid-a" });
     vi.mocked(oidc.completeSignIn).mockResolvedValue(SIGNED_IN);
-    vi.mocked(oidc.discardUser).mockImplementation(() => {
-      throw new Error("chunk unavailable");
+    const real = await vi.importActual<typeof import("./oidc")>("./oidc");
+    vi.mocked(oidc.discardUserIfHolding).mockImplementationOnce(real.discardUserIfHolding);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation((key) => {
+      if (key === LIBRARY_USER_KEY) throw new DOMException("blocked", "SecurityError");
     });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");
@@ -306,6 +305,7 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
+    expect(remove).toHaveBeenCalledWith(LIBRARY_USER_KEY);
   });
 
   it("fails the same way when only the last-known subject cannot be written", async () => {
@@ -320,8 +320,8 @@ describe("completeRedirect", () => {
 
     await expect(callback.completeRedirect()).resolves.toBe("failed");
     expect(callback.signInDidNotFinish()).toBe(true);
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-a");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-a");
   });
 });
 

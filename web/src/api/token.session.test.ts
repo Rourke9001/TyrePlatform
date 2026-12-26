@@ -11,7 +11,7 @@ vi.mock("../auth/oidc", async (importOriginal) => {
   return {
     ...real,
     renew: vi.fn(real.renew),
-    discardUser: vi.fn(real.discardUser),
+    discardUserIfHolding: vi.fn(real.discardUserIfHolding),
     storedSession: vi.fn(real.storedSession),
   };
 });
@@ -97,8 +97,8 @@ async function lateRemoval(
   oidc: typeof import("../auth/oidc"),
   accessToken: string,
 ): Promise<void> {
-  await vi.waitFor(() => expect(oidc.discardUser).toHaveBeenCalledWith(accessToken));
-  await (vi.mocked(oidc.discardUser).mock.results[0]?.value as Promise<void> | undefined);
+  await vi.waitFor(() => expect(oidc.discardUserIfHolding).toHaveBeenCalledWith(accessToken));
+  await (vi.mocked(oidc.discardUserIfHolding).mock.results[0]?.value as Promise<void> | undefined);
 }
 
 async function fresh() {
@@ -113,14 +113,12 @@ async function fresh() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  window.localStorage.clear();
   bearerSession();
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 it("answers a live stored token with no request", async () => {

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { scheduleTask, type NewTask } from "../../api/tasks";
 import { fetchUnitTrip } from "../../api/trips";
 import type { Unit } from "../../api/units";
-import { refusalMessage } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { useTenantDate } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -14,7 +14,7 @@ import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
 import { tripBlockersPrefix, unitTasksKey, unitTripKey } from "./queryKeys";
 
-const SCHEDULE_WORDING = {
+const SCHEDULE_WORDING: RefusalWording = {
   speakable: ["TY018", "TY012"],
   forbidden: "You do not have permission to schedule an inspection.",
   fallback: "The inspection could not be scheduled. Retry.",

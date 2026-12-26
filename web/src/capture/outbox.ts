@@ -1,3 +1,4 @@
+import type { ErrorCode } from "../api/apiError";
 import { ApiError, apiPostAs } from "../api/client";
 import { sender, type Sender } from "../api/token";
 import { ACCESS_COPY } from "../auth/actorContext";
@@ -34,7 +35,7 @@ export interface OutboxEntry {
   attempts: number;
   nextAttemptAt: number;
   lastStatus: number | null;
-  lastCode: string | null;
+  lastCode: ErrorCode | null;
   lastError: string | null;
   fleetNumber: string | null;
   driverSubject: string | null;
@@ -57,7 +58,7 @@ export const NOT_ON_TASK_COPY =
 
 export const STAMP_HOLD_COPY = "The driver who captured it needs to sign in here to send it.";
 
-export function heldBy(lastStatus: number | null, lastCode: string | null): string | null {
+export function heldBy(lastStatus: number | null, lastCode: ErrorCode | null): string | null {
   if (lastStatus === 401) return "Sign in to send it.";
   if (lastCode === "auth_unavailable") return ACCESS_COPY.unavailable.body;
   if (lastCode === "tenant_inactive") return ACCESS_COPY["tenant-inactive"].body;

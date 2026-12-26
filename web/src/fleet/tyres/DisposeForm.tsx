@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import { DISPOSALS, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
+import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
@@ -8,7 +9,7 @@ import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
-const DISPOSE_WORDING = {
+const DISPOSE_WORDING: RefusalWording = {
   speakable: ["TY012"],
   forbidden: "You do not have permission to dispose of a tyre.",
   fallback: "The tyre could not be disposed of. Try again, or call support if it keeps happening.",

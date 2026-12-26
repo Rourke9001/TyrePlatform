@@ -17,15 +17,10 @@ import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
 vi.mock("../auth/oidc", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth/oidc")>()),
   renew: vi.fn(),
-  discardUser: vi.fn(() => Promise.resolve()),
+  discardUserIfHolding: vi.fn(() => Promise.resolve()),
 }));
 
-beforeEach(() => {
-  window.localStorage.clear();
-});
-
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -176,7 +171,7 @@ describe("credential", () => {
     vi.mocked(oidc.renew).mockResolvedValue(RENEWED);
 
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
-    expect(oidc.discardUser).not.toHaveBeenCalled();
+    expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
   });
 
   it("shares one renewal between three concurrent callers", async () => {
@@ -216,8 +211,8 @@ describe("credential", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as InstanceType<typeof ApiError>).status).toBe(401);
     expect((error as InstanceType<typeof ApiError>).code).toBe("signed_out");
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-2");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-2");
     expect(token.lastKnownSubject()).toBe("oid-a");
   });
 
@@ -230,18 +225,26 @@ describe("credential", () => {
     });
 
     await expect(token.credential()).rejects.toMatchObject({ status: 401, code: "signed_out" });
-    expect(oidc.discardUser).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).toHaveBeenCalledWith("at-2");
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledTimes(1);
+    expect(oidc.discardUserIfHolding).toHaveBeenCalledWith("at-2");
     expect(token.lastKnownSubject()).toBeNull();
   });
 
   it("refuses the renewal even when the stored user cannot be discarded", async () => {
     const { token, oidc } = await fresh();
     plantSession({ accessToken: "at-1", subject: "oid-a", expiresInSeconds: -60 });
-    vi.mocked(oidc.renew).mockResolvedValue({ ...RENEWED, subject: "oid-b" });
-    vi.mocked(oidc.discardUser).mockRejectedValueOnce(new Error("storage"));
+    vi.mocked(oidc.renew).mockImplementation(() => {
+      plantSession({ accessToken: "at-2", subject: "oid-b" });
+      return Promise.resolve({ ...RENEWED, subject: "oid-b" });
+    });
+    const real = await vi.importActual<typeof import("../auth/oidc")>("../auth/oidc");
+    vi.mocked(oidc.discardUserIfHolding).mockImplementationOnce(real.discardUserIfHolding);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
 
     await expect(token.credential()).rejects.toMatchObject({ status: 401, code: "signed_out" });
+    expect(remove).toHaveBeenCalledWith(LIBRARY_USER_KEY);
     expect(token.lastKnownSubject()).toBe("oid-a");
   });
 
@@ -409,7 +412,7 @@ describe("refused", () => {
     expect(token.refused("at-1")).toBe(false);
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
     expect(oidc.renew).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).not.toHaveBeenCalled();
+    expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
     expect(window.localStorage.getItem(LIBRARY_USER_KEY)).not.toBeNull();
   });
 
@@ -435,7 +438,7 @@ describe("refused", () => {
     await vi.waitFor(() => expect(oidc.renew).toHaveBeenCalledTimes(1));
     await expect(token.credential()).resolves.toEqual({ accessToken: "at-2", subject: "oid-a" });
     expect(oidc.renew).toHaveBeenCalledTimes(1);
-    expect(oidc.discardUser).not.toHaveBeenCalled();
+    expect(oidc.discardUserIfHolding).not.toHaveBeenCalled();
   });
 
   it.each([

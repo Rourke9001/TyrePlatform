@@ -49,7 +49,6 @@ function signedIn(tenantId: string | null) {
 
 beforeEach(() => {
   client = testQueryClient();
-  window.localStorage.clear();
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.resolve(new Response(JSON.stringify(BRANDING), { status: 200 }))),
@@ -58,7 +57,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 describe("the branding cache key", () => {

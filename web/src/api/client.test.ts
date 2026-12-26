@@ -231,14 +231,8 @@ describe("apiPatch", () => {
 describe("the bearer path", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
-    window.localStorage.clear();
     bearerSession();
   });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    window.localStorage.clear();
-  });
-
   function signedIn() {
     plantSession({ accessToken: "at-1", subject: "oid-a" });
     window.localStorage.setItem(SUBJECT_KEY, "oid-a");
