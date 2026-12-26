@@ -15,7 +15,8 @@ branch with a clean tree. Read `docs/how-work-runs.md`, Findings, and the sectio
 For each finding:
 
 1. **Make it happen**, with a test that fails for the finding's reason. If it passes, check
-   that it reaches the fault. If you still cannot, change nothing and say what you tried.
+   that it reaches the fault. If you still cannot, change nothing and say what you tried. For a
+   fault that only a picture shows, open the visual report's picture in place of a test.
    Check prose against what it describes.
 2. **Fix the cause**, with what the repo already has. If the fix needs a guard or a comment to
    hold it up, look for a simpler one.

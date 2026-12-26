@@ -32,28 +32,29 @@ which does the same with one subagent at a time.
 
 7. **Pull request.** On the branch, delete this job's row from
    `docs/implementation-order.md` and correct any other line there that names its keys.
-   Push, and open a draft from `.github/pull_request_template.md`, titled
-   `feat(capture): TYRE-123 what changed`. Write `Closes` for a ticket this finishes and
-   `Refs` for one with work left. In a cloud session, open it after step 9 and not as a
-   draft: a draft cannot be made ready there.
+   Push, and open a draft from `.github/pull_request_template.md`:
+   `gh pr create --draft --title "feat(capture): TYRE-123 what changed" --body-file <file>`.
+   Write `Closes` for a ticket this finishes and `Refs` for one with work left. In a cloud
+   session, open it after step 9 and not as a draft: a draft cannot be made ready there.
 
-8. **Look.** Run `make visual-needed`. If its last line says `needed`, give a fresh `visual-checker`
-   agent the key, the spec, the approved design, the report folder, an id and the merge base. Look
-   again after a fix that changes a screen.
+8. **Visual check.** Keep this job's reports in `.superpowers/sdd/<date>-<key>/` of the main checkout,
+   called `<run>` here. Run `make visual-needed`. If its last line says `needed`, give a fresh
+   `visual-checker` agent the key, the spec, the approved design, `<run>`, an id and the merge base.
+   After each fix round run `make visual-gate RUN=<run>`, and check again if it refuses.
 
 9. **Review.** You wrote the code, so you do not judge it. Do steps 2 to 4 of
    `.claude/commands/review-pr.md` in this checkout, without the worktree, and change
-   nothing while they run. Name the report folder by the ticket if there is no pull request
-   yet, and save every report there. Add the bugs from step 5 and the visual report to the raw findings. Then
-   follow the review loop. Each round's review starts from the commit before the round.
-   Record the last pass under Decisions as `Minor batch: <before>..<after>`.
+   nothing while they run. `<run>` is the report folder. Add the bugs from step 5 and the visual
+   report to the raw findings. Then follow the review loop. Each round's review starts from the
+   commit before the round. Record the last pass under Decisions as `Minor batch: <before>..<after>`.
 
-10. **Hand over** when the spec is deleted, `make visual-gate` passes and CI is green on the last
-   commit pushed.
+10. **Hand over** when the spec is deleted, `make visual-gate RUN=<run>` passes and CI is
+    green on the last commit pushed.
    - Raise a ticket for each `unrelated` Critical or Important bug that has none open. A parked
      one (`post-poc`) does not count. List `unrelated` Minors under Bugs left open.
    - Check every commit against the pull request's text. Add each mechanism that has drawn
      two fixes under Design audit candidates, with its files and those commits.
+   - If there was a visual check, make its private page as `.claude/commands/pipeline.md`, Hand
+     over 3, says.
    - Mark it ready, move the tickets to In Review and link it on each.
-   - Tell the owner what changed, what you decided, and each step owed after the merge. If there
-     was a look, add its private page, made as `.claude/commands/pipeline.md`, Hand over, says.
+   - Tell the owner what changed, what you decided, the page, and each step owed after the merge.

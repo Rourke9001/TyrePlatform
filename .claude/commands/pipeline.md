@@ -192,10 +192,9 @@ gh api repos/Rourke9001/TyrePlatform/actions/runs/<id> --jq '.status, .conclusio
 
 ## Visual check
 
-Run `make visual-needed`. Its last line decides, never you or an agent. If it says `not needed`,
-record that and go on. Otherwise start a fresh `visual-checker` with the tickets, the spec, the
-approved design, `<run>`, the `<id>` of the review that follows and the merge base. Every finding in
-its report is a raw finding of that review.
+Run `make visual-needed`. Its last line decides. If it says `not needed`, record that and go on.
+Otherwise start a fresh `visual-checker` with the tickets, the spec, the approved design, `<run>`, the
+`<id>` of the review that follows and the merge base.
 
 ## Review
 
@@ -232,13 +231,14 @@ its last pass are in `docs/how-work-runs.md`.
    first and give the fixer its report.
 2. Record `Fix <id>: from <HEAD>` and start a fixer. A later round may message the same one at its
    ID. Start a fresh one if a finding lands on something already fixed once. Give it the review
-   report, the IDs and the comments to fix, any CI log, the owner's answers on them, and the merge
-   base.
+   report, the visual report, the IDs and the comments to fix, any CI log, the owner's answers on
+   them, and the merge base.
 3. Read its report. A finding it could not make happen goes back to the verifier that kept it,
    which decides. A CI failure has no verifier: if the fixer cannot find its cause, stop. A fix
    that needs a decision is a question to you.
-4. Push. Run `make visual-needed FROM=<round's from>`, and look again if it says so, after the last
-   pass too. If the round changed more than words, or the look found something, review its commits.
+4. Push. Run `make visual-gate RUN=<run>`, after the last pass too. If it refuses, do the visual
+   check again, and have a verifier grade what it finds. If the round changed more than words,
+   review its commits.
 
 At the stop after round 2, offer one more round for the smallest fix, a new design that goes back
 to the spec, or ending the job.
@@ -253,15 +253,15 @@ to fix a finding that blocks or red CI.
    green on the full SHA of the last commit pushed, and `gh pr checks <n>` shows every row finished.
 2. The body accounts for every commit in `git log --oneline origin/develop..HEAD`. Update it
    with `gh pr edit <n> --body-file <run>/pr-body.md`.
-3. `gh pr ready <n>`. Move the tickets to In Review and comment the link on each. If `PG_DB` is
+3. If the job had a visual check, run `make visual-page RUN=<run> ID=<id>` for the last one. Publish
+   the file it prints as a private page with the `claude-artifacts` tools, or send it with
+   `SendUserFile` where there are none. Record the link. It goes to the owner only.
+4. `gh pr ready <n>`. Move the tickets to In Review and comment the link on each. If `PG_DB` is
    set, run `make db-drop`, which drops only a database that `make db-reset` made. Record
    `handed over`.
-4. If the job had a look, run `make visual-page RUN=<run> ID=<id>` for the last one, and publish the
-   folder it prints as a private page with the `claude-artifacts` tools. Its link goes to the
-   owner only.
-5. Tell the owner, for a reader who has not seen the run: what changed, what you decided, any bug
-   left open, each key dropped and why, each step owed after the merge, or none, and that the
-   review is done. The owner merges, and close-out starts by itself.
+5. Tell the owner, for a reader who has not seen the run: what changed, the visual check's page,
+   what you decided, any bug left open, each key dropped and why, each step owed after the merge, or
+   none, and that the review is done. The owner merges, and close-out starts by itself.
 
 **Ending a job early:** comment what happened and what is open on each ticket and pull request.
 Leave the branch, run `make db-drop` if `PG_DB` is set, and record `ended`.
@@ -307,7 +307,8 @@ and effort in the table, and never run `az` or `terraform`.
   Then run `git fetch origin develop`, before anything that compares with `develop`. Cut the job's
   branch from `origin/develop` as Triage says, and work only on it.
 - Use `make guard-check CLOUD=1`.
-- The session has a database to itself, so leave `PG_DB` unset.
+- The session has one database, so leave `PG_DB` unset. The visual check empties it: never run that
+  and `make check` at the same time.
 - `gh pr` is refused. Use `gh api` with `repos/Rourke9001/TyrePlatform/pulls` for every pull
   request call. `gh run list` and `gh run watch` work.
 - A draft cannot be made ready there. Run the review loop on the pushed branch first, with
@@ -334,7 +335,7 @@ and effort in the table, and never run `az` or `terraform`.
 - Red team <n>: <verdict>; Critical <n>, Important <n>, Minor <n>; settled <how>
 - PR: #<n>
 - CI: <full sha>: run <id>, attempt <n>, <conclusion>
-- Visual <id>: <not needed | findings <n>, looked at <sha>>; <report>
+- Visual <id>: <not needed | findings <n>, looked at <sha>>; <report>; page <link>
 - Review <id>: <from>..<to>; <verdict>; to fix: <finding IDs>; <report>
 - Fix <id>: from <sha> to <sha>; fixed <finding IDs>; not fixed <ID>: <why>; <report>
 - Bugs left open: <ID>, <file:line>, <what is wrong>

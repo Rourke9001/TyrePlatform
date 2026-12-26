@@ -4,9 +4,9 @@
 
 | Size | When | Steps |
 | --- | --- | --- |
-| **Small** | One clear fault or change, already decided. No new route or screen | Fix, test, look, review |
-| **Medium** | A ticket or an approved design already decides what the user gets | Short plan, build, look, review |
-| **Large** | Anything else | Spec, plan, red team, build, look, review |
+| **Small** | One clear fault or change, already decided. No new route or screen | Fix, test, visual check, review |
+| **Medium** | A ticket or an approved design already decides what the user gets | Short plan, build, visual check, review |
+| **Large** | Anything else | Spec, plan, red team, build, visual check, review |
 
 It is always large if it has a migration, or changes tenant isolation, money, records that
 never change, sign-in, the phone's outbox, or a gate that holds a merge, a push or a
@@ -54,11 +54,10 @@ at most.
 whole diff once against the spec. Then open a draft pull request. CI on the last commit
 pushed is the gate, and the pull request leaves draft only when that is green.
 
-**Look.** When `make visual-needed` says that the change can alter what somebody sees, a fresh
-`visual-checker` uses the running app in a real browser, before the code review. The script decides,
-never the author. The look's findings are raw findings of that review, and it looks again
-after a fix that changes a screen. `make visual-gate` refuses a hand-over with no report, or with one
-older than the last screen change.
+**Visual check.** When `make visual-needed` says that the change can alter what somebody sees, a
+fresh `visual-checker` uses the running app in a real browser, before the code review. The script
+decides, never the author. What it finds are raw findings of that review. `make visual-gate` refuses
+a hand-over with no report, or with one older than the last screen change.
 
 **Review.** Nothing that wrote the code reviews it. The reviewer reads the ticket, the spec
 and the Decisions in the pull request first. Documents need no review, except a
@@ -83,6 +82,9 @@ bug: the verifier lists it, and it is corrected or deleted before the merge.
 | **spec** | The branch does not do what its ticket, its spec or a requirement they name asks, and the owner has not agreed | The same |
 | **unrelated** | Older, and neither | Its own ticket if Critical or Important. A Minor one goes on the standing Minors ticket. One against rules 1 to 3 is fixed here |
 | **not a bug** | Everything else | Do it now if it is worth doing. Otherwise drop it. No ticket, no list |
+
+Where only a picture shows a fault, the picture stands for the failed test, and the next visual
+check proves the fix.
 
 Four things are always findings: a test or gate that cannot fail, a missing test for
 rules 1 to 3, a gap a user can see, and a way for stored data to go wrong. Grade each by the

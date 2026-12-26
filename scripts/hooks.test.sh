@@ -135,10 +135,16 @@ for cmd in 'gh pr create --title x' $'gh pr create \\\n --title x' 'gh api repos
   $'gh api repos/o/r/pulls \\\n -f title=x' 'gh api graphql -f query="mutation { markPullRequestReadyForReview }"'; do
   gate_case "refuses, on the branch: ${cmd//$'\n'/ }" 2 "gate  HEAD" "$cmd"
 done
+git -C "$work/gate/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m b
+git -C "$work/gate/repo" branch other "$gate_head"
+for cmd in 'gh pr create --head other --title x' 'gh pr new -H o:other' 'gh api repos/o/r/pulls -f head=other -f title=x' 'gh api repos/o/r/pulls -f "head=o:other"'; do
+  gate_case "refuses, on the branch it names: $cmd" 2 "gate  $gate_head" "$cmd"
+done
+gate_case "refuses a branch that is not here" 2 "" 'gh pr create --head gone --title x'
 gate_case "allows a pull request that passes" 0 "gate  $gate_head" 'gh pr ready 12' GATE_RC=0
 gate_case "refuses when the pull request cannot be read" 2 "" 'gh pr ready 12' PR=13
 gate_case "refuses a commit that is not here" 2 "" 'gh pr ready 12' PR_HEAD=0123456789012345678901234567890123456789
-for cmd in 'gh pr ready 12 --undo' 'gh pr create --draft --title x' $'gh pr create \\\n --draft' 'gh pr view 12' 'gh api repos/o/r/pulls' \
+for cmd in 'gh pr ready 12 --undo' 'gh pr create --draft --title x' 'gh pr create --title "A & B; c" --draft' $'gh pr create --body "one\ntwo" --draft' $'gh pr create \\\n --draft' 'gh pr view 12' 'gh api repos/o/r/pulls' \
   'gh api "repos/o/r/pulls?state=open"' 'gh api repos/o/r/pulls/12 -X PATCH -f body=x' 'gh api repos/o/r/pulls/12/comments -f body=x'; do
   gate_case "leaves alone: ${cmd//$'\n'/ }" 0 "" "$cmd"
 done
