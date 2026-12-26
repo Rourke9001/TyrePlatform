@@ -131,7 +131,7 @@ SET search_path = app, pg_temp AS $fn$
   RETURNING id;
 $fn$;
 
-CREATE FUNCTION pg_temp.at_depot(p_payload jsonb) RETURNS jsonb
+CREATE FUNCTION pg_temp.with_default_depot(p_payload jsonb) RETURNS jsonb
 LANGUAGE sql
 SET search_path = app, pg_temp AS $fn$
   SELECT CASE WHEN p_payload ? 'depot_id' THEN p_payload
@@ -142,7 +142,7 @@ SET search_path = app, pg_temp AS $fn$
                        ORDER BY d.name LIMIT 1)) END
 $fn$;
 
-CREATE FUNCTION pg_temp.retread_pattern() RETURNS uuid
+CREATE FUNCTION pg_temp.ensure_retread_pattern() RETURNS uuid
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
 DECLARE found_id uuid;
@@ -433,3 +433,35 @@ SET search_path = app, pg_temp AS $fn$
      AND pg_temp.sans_comments(p.prosrc)
          ~ ('(?<![0-9.:-])' || trunc(app.max_tread_mm())::bigint::text || '(\.0+)?(?![0-9.])');
 $fn$;
+
+CREATE FUNCTION pg_temp.other_fleets_rows() RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE tbl text; n bigint; swept int := 0; found_in text[] := '{}';
+BEGIN
+  FOR tbl IN
+    SELECT c.relname FROM pg_class c
+     WHERE c.relnamespace = 'app'::regnamespace AND c.relkind IN ('r', 'p')
+       AND EXISTS (SELECT 1 FROM pg_attribute a
+                    WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+     ORDER BY c.relname
+  LOOP
+    EXECUTE format('SELECT count(*) FROM app.%I WHERE tenant_id IS DISTINCT FROM app.current_tenant_id()', tbl) INTO n;
+    IF n > 0 THEN found_in := found_in || format('%s in app.%s', n, tbl); END IF;
+    swept := swept + 1;
+  END LOOP;
+  IF swept = 0 OR app.current_tenant_id() IS NULL THEN
+    RAISE EXCEPTION 'the sweep read % tables as fleet %', swept, app.current_tenant_id();
+  END IF;
+  RETURN NULLIF(array_to_string(found_in, ', '), '');
+END $fn$;
+
+-- With app.tenant_ts_text on both sides, its tests would prove nothing.
+CREATE FUNCTION pg_temp.fleet_time_with_offset(p_at timestamptz) RETURNS text
+LANGUAGE plpgsql
+SET search_path = app, pg_temp
+SET TimeZone = 'UTC' AS $fn$
+BEGIN
+  PERFORM set_config('TimeZone', (SELECT t.timezone FROM app.tenant t WHERE t.id = app.current_tenant_id()), true);
+  RETURN to_char(p_at, 'YYYY-MM-DD HH24:MI:SSTZH:TZM');
+END $fn$;

@@ -458,6 +458,46 @@ func TestReactivateAnInactiveUser(t *testing.T) {
 	require.Equal(t, "email_taken", errorCode(t, rec))
 }
 
+func TestCreatingAndRehiringAUserIsAudited(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenantWithVehicle(t, ctx, admin, "user-audit")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	orgAdmin := plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin)
+	email := "audited-" + uuid.NewString()[:8] + "@example.invalid"
+
+	rec := post(t, h, "/api/users", tenantID.String(), orgAdmin.String(),
+		fmt.Sprintf(`{"email":%q,"displayName":"Thandi First","role":"DRIVER"}`, email))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var person userBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &person))
+	_, err := admin.Exec(ctx, `UPDATE app.app_user SET active = false WHERE id = $1`, person.ID)
+	require.NoError(t, err)
+	rec = post(t, h, "/api/users", tenantID.String(), orgAdmin.String(),
+		fmt.Sprintf(`{"email":%q,"displayName":"Thandi Returned","role":"DRIVER","reactivate":true}`, email))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	type entry struct {
+		Action                   string
+		Actor                    *uuid.UUID
+		ActiveBefore, NameBefore *string
+		ActiveAfter, NameAfter   string
+	}
+	rows, err := admin.Query(ctx,
+		`SELECT action, actor_id, before->>'active', before->>'display_name', after->>'active', after->>'display_name'
+		   FROM app.audit_log
+		  WHERE tenant_id = $1 AND entity_type = 'app_user' AND entity_id = $2 ORDER BY id`, tenantID, person.ID)
+	require.NoError(t, err)
+	got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[entry])
+	require.NoError(t, err)
+	first, yes, no := "Thandi First", "true", "false"
+	require.Equal(t, []entry{
+		{"INSERT", &orgAdmin, nil, nil, "true", first},
+		{"UPDATE", nil, &yes, &first, "false", first},
+		{"UPDATE", &orgAdmin, &no, &first, "true", "Thandi Returned"},
+	}, got)
+}
+
 func TestReactivateCollidesWithReusedStaffNumber(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
