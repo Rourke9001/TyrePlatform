@@ -15,6 +15,7 @@ from seed_policy import (
     TARGET_KPA,
     WARNING_THRESHOLD_MM,
 )
+from sql_text import sql_literal
 from tenant_library import EXCEPTION_RULES, UNITS, build, library_lines
 
 
@@ -56,10 +57,6 @@ SUBDOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 PREFIX = re.compile(r"^[A-Z0-9]{2,8}$")
 TIMEZONE = re.compile(r"^[A-Za-z0-9_+\-/]+$")
 CURRENCY = re.compile(r"^[A-Z]{3}$")
-
-
-def sql_literal(s):
-    return "'" + s.replace("'", "''") + "'"
 
 
 def _repeats_refused(pairs):

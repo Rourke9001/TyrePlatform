@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from seed_policy import RETREAD_THRESHOLD_MM
+from sql_text import sql_literal
 
 R = {
     1: (800, [13, 13, 14]),
@@ -118,7 +119,7 @@ def fixture_body(names, others):
         branding.update(OTHER_BRANDING)
     for btid, bval in branding.items():
         L.append(
-            f"INSERT INTO app.configuration (tenant_id,key,value) VALUES ('{btid}','branding','{json.dumps(bval)}'::jsonb);"
+            f"INSERT INTO app.configuration (tenant_id,key,value) VALUES ('{btid}','branding',{sql_literal(json.dumps(bval))}::jsonb);"
         )
     L.append("")
     L.append(

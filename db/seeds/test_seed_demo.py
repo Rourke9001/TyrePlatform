@@ -1,6 +1,9 @@
+import dataclasses
 import re
 import unittest
+from unittest import mock
 
+import gen_seed_configurations
 from gen_seed_demo import demo_sql
 from gen_seed_fixture import FIXTURE, LATEST_SHEET_AT, T, fixture_body
 
@@ -14,6 +17,30 @@ SIGN_IN_VARIABLES = [
     for stem in ("admin", "driver", "controller")
     for field in ("subject", "email")
 ]
+
+
+class SeedText(unittest.TestCase):
+    def test_an_apostrophe_in_a_setting_stays_inside_its_literal(self):
+        labels = [("removal_reason_labels", {"damage": "Driver's damage"})]
+        with mock.patch.object(gen_seed_configurations, "CONFIG_DEFAULTS", labels):
+            sql = "\n".join(gen_seed_configurations.baseline_lines(T))
+        self.assertIn(
+            """'removal_reason_labels','{"damage": "Driver''s damage"}'::jsonb""", sql
+        )
+
+    def test_an_apostrophe_in_the_branding_stays_inside_its_literal(self):
+        names = dataclasses.replace(FIXTURE, branding={"displayName": "Harbour's"})
+        sql = "\n".join(fixture_body(names, False))
+        self.assertIn("""'branding','{"displayName": "Harbour''s"}'::jsonb""", sql)
+
+    def test_each_tolerance_goes_to_the_column_it_names(self):
+        turned = {"critical_over_pct": 21.0, "warn_under_pct": 11.0}
+        with mock.patch.object(
+            gen_seed_configurations, "PRESSURE_TOLERANCE_PCT", turned
+        ):
+            sql = "\n".join(gen_seed_configurations.baseline_lines(T))
+        self.assertIn("target_kpa,critical_over_pct,warn_under_pct,effective_from", sql)
+        self.assertIn(",800,21.0,11.0,", sql)
 
 
 class DemoTenant(unittest.TestCase):

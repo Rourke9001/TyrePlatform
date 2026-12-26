@@ -14,7 +14,6 @@ from provision_tenant import (
     main,
     provisioning_sql,
     row_counts,
-    sql_literal,
     validate,
 )
 from seed_policy import (
@@ -26,6 +25,7 @@ from seed_policy import (
     TARGET_KPA,
     WARNING_THRESHOLD_MM,
 )
+from sql_text import sql_literal
 from tenant_library import EXCEPTION_RULES, UNITS, build
 
 TID = "0f0e0d0c-0b0a-4908-8706-050403020100"

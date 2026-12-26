@@ -8,6 +8,7 @@ from seed_policy import (
     PRESSURE_TOLERANCE_PCT,
     CONFIG_DEFAULTS,
 )
+from sql_text import sql_literal
 from tenant_library import library_lines
 
 TENANTS = [
@@ -22,7 +23,7 @@ def baseline_lines(tid):
     L.append(f"SET LOCAL app.tenant_id = '{tid}';")
     for k, v in CONFIG_DEFAULTS:
         L.append(
-            f"INSERT INTO app.configuration (tenant_id,key,value,effective_from) VALUES ('{tid}','{k}','{json.dumps(v)}'::jsonb,'-infinity');"
+            f"INSERT INTO app.configuration (tenant_id,key,value,effective_from) VALUES ('{tid}','{k}',{sql_literal(json.dumps(v))}::jsonb,'-infinity');"
         )
     L.append("")
     L.append(
@@ -39,10 +40,11 @@ def baseline_lines(tid):
         f"  VALUES (md5('{tid}thrpol-steer')::uuid,'{tid}','STEER',{RETREAD_THRESHOLD_MM},{WARNING_THRESHOLD_MM},{MAX_RETREADS},{steer_permitted},'-infinity');"
     )
     L.append("")
+    pct_columns = ",".join(PRESSURE_TOLERANCE_PCT)
     pcts = ",".join(f"{v}" for v in PRESSURE_TOLERANCE_PCT.values())
     for cls, kpa in TARGET_KPA.items():
         L.append(
-            "INSERT INTO app.target_pressure (id,tenant_id,axle_class,target_kpa,warn_under_pct,critical_under_pct,warn_over_pct,critical_over_pct,effective_from)"
+            f"INSERT INTO app.target_pressure (id,tenant_id,axle_class,target_kpa,{pct_columns},effective_from)"
         )
         L.append(
             f"  VALUES (md5('{tid}tgtp-{cls}')::uuid,'{tid}','{cls}',{kpa},{pcts},'-infinity');"
