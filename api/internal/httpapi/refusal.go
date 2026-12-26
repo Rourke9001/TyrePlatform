@@ -84,13 +84,25 @@ const (
 	msgPhotoTaken            = "this photograph's id is already stored with different bytes"
 )
 
+const (
+	sqlstateNotNullViolation    = "23502"
+	sqlstateForeignKeyViolation = "23503"
+	sqlstateUniqueViolation     = "23505"
+	sqlstateCheckViolation      = "23514"
+	sqlstateExclusionViolation  = "23P01"
+	sqlstateDeadlockDetected    = "40P01"
+	sqlstateQueryCanceled       = "57014"
+
+	sqlstateClassDataException = "22"
+)
+
 var sqlStateStatus = map[string]int{
-	"23502": http.StatusUnprocessableEntity,
-	"23503": http.StatusUnprocessableEntity,
-	"23514": http.StatusUnprocessableEntity,
-	"23505": http.StatusConflict,
-	"23P01": http.StatusConflict,
-	"40P01": http.StatusServiceUnavailable,
+	sqlstateNotNullViolation:    http.StatusUnprocessableEntity,
+	sqlstateForeignKeyViolation: http.StatusUnprocessableEntity,
+	sqlstateCheckViolation:      http.StatusUnprocessableEntity,
+	sqlstateUniqueViolation:     http.StatusConflict,
+	sqlstateExclusionViolation:  http.StatusConflict,
+	sqlstateDeadlockDetected:    http.StatusServiceUnavailable,
 }
 
 //go:embed refusal_codes.json
@@ -173,12 +185,12 @@ func refusalForPgError(err error) (refusal, bool) {
 	switch {
 	case strings.HasPrefix(pgErr.Code, "TY"):
 		return refusal{status: status, code: pgErr.Code, message: pgErr.Message}, true
-	case pgErr.Code == "23505" || pgErr.Code == "23P01":
+	case pgErr.Code == sqlstateUniqueViolation || pgErr.Code == sqlstateExclusionViolation:
 		if code, found := conflictCodes[pgErr.ConstraintName]; found {
 			return refusal{status: status, code: code, message: conflictMessages[code]}, true
 		}
 		return refusal{status: status, code: codeConflict, message: msgConflict}, true
-	case pgErr.Code == "40P01":
+	case pgErr.Code == sqlstateDeadlockDetected:
 		return refusal{status: status, code: codeConcurrentChange, message: msgConcurrentChange}, true
 	default:
 		return refusal{status: status, code: codeInvalidSubmission, message: msgInvalidSubmission}, true
@@ -186,7 +198,7 @@ func refusalForPgError(err error) (refusal, bool) {
 }
 
 func isDataException(code string) bool {
-	return strings.HasPrefix(code, "22")
+	return strings.HasPrefix(code, sqlstateClassDataException)
 }
 
 type actorTx func(context.Context, store.ActorKey, func(pgx.Tx, auth.Actor) error) error
@@ -242,7 +254,7 @@ func writeActorTxError(ctx context.Context, w http.ResponseWriter, key store.Act
 			}
 			slog.WarnContext(ctx, "refusing a data exception", attrs...)
 		}
-		if errors.As(err, &pgErr) && pgErr.Code == "40P01" {
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateDeadlockDetected {
 			slog.WarnContext(ctx, "refusing a deadlock as a concurrent change",
 				append(actorAttrs(ctx, key), "sqlstate", pgErr.Code, "err", err, "detail", pgErr.Detail)...)
 		}
@@ -265,7 +277,7 @@ func writeFailure(ctx context.Context, w http.ResponseWriter, msg string, err er
 
 func causedByCancel(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.Is(err, context.Canceled) || (errors.As(err, &pgErr) && pgErr.Code == "57014")
+	return errors.Is(err, context.Canceled) || (errors.As(err, &pgErr) && pgErr.Code == sqlstateQueryCanceled)
 }
 
 var errForbidden = errors.New("capability not held")

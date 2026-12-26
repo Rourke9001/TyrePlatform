@@ -30,10 +30,9 @@ const (
 	maxPhotoBytes     = 1 << 20
 	photoReadDeadline = 150 * time.Second
 	photoPutTimeout   = 10 * time.Second
+	photoTxBound      = 20 * time.Second
 	photoUploadSlots  = 3
 )
-
-var photoTxBound = 20 * time.Second
 
 var jpegStart = []byte{0xFF, 0xD8, 0xFF}
 
@@ -66,7 +65,7 @@ func requiredInstant(q url.Values, name string) (time.Time, error) {
 	return at, nil
 }
 
-func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.HandlerFunc {
+func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}, txBound time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if ps == nil {
@@ -95,10 +94,7 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 			return
 		}
 
-		if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(photoReadDeadline)); err != nil &&
-			!errors.Is(err, http.ErrNotSupported) {
-			slog.WarnContext(ctx, "setting the photograph's read deadline", "err", err)
-		}
+		setBodyDeadline(w, r, photoReadDeadline)
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPhotoBytes))
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -122,7 +118,7 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 		}
 		defer func() { <-slots }()
 		unbounded := ctx
-		ctx, cancel := context.WithTimeout(ctx, photoTxBound)
+		ctx, cancel := context.WithTimeout(ctx, txBound)
 		defer cancel()
 		r = r.WithContext(ctx)
 		var id uuid.UUID
@@ -165,7 +161,7 @@ func uploadPhoto(s *store.Store, ps PhotoStore, slots chan struct{}) http.Handle
 	}
 }
 
-func readPhoto(s *store.Store, ps PhotoStore) http.HandlerFunc {
+func readPhoto(s *store.Store, ps PhotoStore, txBound time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if ps == nil {
@@ -176,7 +172,7 @@ func readPhoto(s *store.Store, ps PhotoStore) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		txCtx, cancel := context.WithTimeout(ctx, requestBound)
+		txCtx, cancel := context.WithTimeout(ctx, txBound)
 		defer cancel()
 		var name string
 		ok = withActor(w, r.WithContext(txCtx), s, func(tx pgx.Tx, a auth.Actor) error {

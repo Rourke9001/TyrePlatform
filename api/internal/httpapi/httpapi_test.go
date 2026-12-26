@@ -328,17 +328,6 @@ func plantNomination(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantI
 	return id
 }
 
-// Returns once another session waits for a lock that tx holds.
-func awaitWaiterOn(t *testing.T, ctx context.Context, tx pgx.Tx) {
-	t.Helper()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		err := tx.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`).Scan(&waiting)
-		return err == nil && waiting
-	}, 10*time.Second, 20*time.Millisecond, "nothing waited for the held lock")
-}
-
 func TestVehiclesScopedToHeaderTenant(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -371,10 +360,10 @@ func TestListVehiclesCarriesUnitKindAndStatus(t *testing.T) {
 	tenantID, fleetPlain := plantTenantWithVehicle(t, ctx, admin, "unitkind")
 	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 
-	var plainID, configID uuid.UUID
+	var configID uuid.UUID
 	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT id, configuration_id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`,
-		tenantID, fleetPlain).Scan(&plainID, &configID))
+		`SELECT configuration_id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`,
+		tenantID, fleetPlain).Scan(&configID))
 
 	fleetTrailer := "unitkind-trailer-" + uuid.NewString()[:8]
 	_, err := admin.Exec(ctx,
@@ -414,11 +403,20 @@ func TestListVehiclesCarriesUnitKindAndStatus(t *testing.T) {
 	require.NotNil(t, trailerKind)
 	require.Equal(t, "TRAILER", *trailerKind)
 	require.Equal(t, "ACTIVE", trailerStatus)
+}
 
+func TestMyVehiclesSendsThreeFieldsOfEachUnit(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, fleet := plantTenantWithVehicle(t, ctx, admin, "my-vehicles")
+	var vehicleID uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT id FROM app.vehicle WHERE tenant_id = $1 AND fleet_number = $2`, tenantID, fleet).Scan(&vehicleID))
 	driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
-	plantTrip(t, ctx, admin, tenantID, plainID, driver)
+	plantTrip(t, ctx, admin, tenantID, vehicleID, driver)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	rec = get(t, h, "/api/my/vehicles", tenantID.String(), driver.String())
+	rec := get(t, h, "/api/my/vehicles", tenantID.String(), driver.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	var mine []map[string]json.RawMessage
@@ -551,7 +549,7 @@ func TestRefusalsCarryTheEnvelope(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{"an unrouted path", nil, http.MethodGet, "/nothing-here", http.StatusNotFound, "not_found"},
+		{"a path outside /api", nil, http.MethodGet, "/nothing-here", http.StatusNotFound, "not_found"},
 		{"a wrong method on a real route", nil, http.MethodDelete, "/healthz", http.StatusMethodNotAllowed, "method_not_allowed"},
 		{"a request naming no user", httpapi.HeaderActorResolver{}, http.MethodGet, "/api/me", http.StatusUnauthorized, "unauthorized"},
 		{"no resolver configured", nil, http.MethodGet, "/api/me", http.StatusServiceUnavailable, "auth_unavailable"},
@@ -1166,6 +1164,10 @@ func TestMyTasksNameWhereToCapture(t *testing.T) {
 		}
 		return out
 	}
-	require.Equal(t, map[string]string{coupledTask.String(): f.Horse.String()}, mine(driver))
-	require.Equal(t, map[string]string{freeTask.String(): free.String()}, mine(nominee))
+	t.Run("a task on a coupled trailer is captured on its horse", func(t *testing.T) {
+		require.Equal(t, map[string]string{coupledTask.String(): f.Horse.String()}, mine(driver))
+	})
+	t.Run("a task on an uncoupled trailer is captured on the trailer", func(t *testing.T) {
+		require.Equal(t, map[string]string{freeTask.String(): free.String()}, mine(nominee))
+	})
 }

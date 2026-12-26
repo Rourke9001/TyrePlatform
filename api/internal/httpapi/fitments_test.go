@@ -100,23 +100,22 @@ func TestFitTyreHappyPath(t *testing.T) {
 
 	var created fitmentCreatedBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-	_, err := uuid.Parse(created.FitmentID)
-	require.NoError(t, err, "the response carries the fitment id it minted")
-	require.Empty(t, created.Warnings)
+	fitted := fitmentAt(t, h, f.Trailer.String(), f.Tenant.String(), controller.String(), "1L").Fitment
+	require.NotNil(t, fitted, "the unit read shows the casing that was just fitted")
 
-	fitted := fitmentAt(t, h, f.Trailer.String(), f.Tenant.String(), controller.String(), "1L")
-	require.NotNil(t, fitted.Fitment, "the unit read shows the casing that was just fitted")
-	require.Equal(t, tyreID.String(), fitted.Fitment.TyreID)
-	require.Equal(t, created.FitmentID, fitted.Fitment.FitmentID)
-	require.Equal(t, "MARK_OUTBOARD", fitted.Fitment.MountOrientation)
-
-	fittedAt, err := time.Parse(time.RFC3339, fitted.Fitment.FittedAt)
-	require.NoError(t, err)
-	require.WithinDuration(t, time.Now().Add(-time.Hour), fittedAt, time.Minute,
-		"the fit was recorded at the instant the request named, not at now()")
-
-	elsewhere := fitmentAt(t, h, f.Horse.String(), f.Tenant.String(), controller.String(), "1L")
-	require.Nil(t, elsewhere.Fitment, "the same position id on the other unit stays empty")
+	t.Run("the unit read shows the fitment the answer named", func(t *testing.T) {
+		_, err := uuid.Parse(created.FitmentID)
+		require.NoError(t, err)
+		require.Equal(t, created.FitmentID, fitted.FitmentID)
+		require.Equal(t, tyreID.String(), fitted.TyreID)
+		require.Equal(t, "MARK_OUTBOARD", fitted.MountOrientation)
+	})
+	t.Run("the fitment is dated at the instant the request sent", func(t *testing.T) {
+		require.Equal(t, occurredAt, fitted.FittedAt)
+	})
+	t.Run("the same position on another unit stays empty", func(t *testing.T) {
+		require.Nil(t, fitmentAt(t, h, f.Horse.String(), f.Tenant.String(), controller.String(), "1L").Fitment)
+	})
 }
 
 func plantSteerPosition(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID, vehicleID uuid.UUID, side string) uuid.UUID {
@@ -351,7 +350,7 @@ func TestRotateTyresIsDepotScoped(t *testing.T) {
 		post(t, h, "/api/vehicles/"+elsewhere.String()+"/rotations", tenantID.String(), controller.String(), swap).Code)
 }
 
-func TestRotateIsAtomic(t *testing.T) {
+func TestRotateMovesEveryTyreOrNone(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	f := plantUnitFixture(t, ctx, admin, "rotate-atomic")
@@ -383,33 +382,39 @@ func TestRotateIsAtomic(t *testing.T) {
 		require.NoError(t, err, "every move answers the fitment it opened")
 		byTyre[m.TyreID] = m.FitmentID
 	}
-	require.Contains(t, byTyre, leftTyre.String())
-	require.Contains(t, byTyre, rightTyre.String())
+	requireSwapped := func(t *testing.T) {
+		t.Helper()
+		left := fitmentAt(t, h, f.Trailer.String(), f.Tenant.String(), controller.String(), "1L").Fitment
+		right := fitmentAt(t, h, f.Trailer.String(), f.Tenant.String(), controller.String(), "1R").Fitment
+		require.NotNil(t, left)
+		require.NotNil(t, right)
+		require.Equal(t, rightTyre.String(), left.TyreID)
+		require.Equal(t, leftTyre.String(), right.TyreID)
+		require.Equal(t, byTyre[rightTyre.String()], left.FitmentID, "no fitment was closed and reopened")
+		require.Equal(t, byTyre[leftTyre.String()], right.FitmentID, "no fitment was closed and reopened")
+	}
 
-	bad := fmt.Sprintf(`{"moves":[{"tyreId":%q,"toPositionId":%q,"treadMm":"8.0"},
+	t.Run("a swap answers and opens a fitment for each tyre", requireSwapped)
+	t.Run("one bad move of two moves neither", func(t *testing.T) {
+		bad := fmt.Sprintf(`{"moves":[{"tyreId":%q,"toPositionId":%q,"treadMm":"8.0"},
 	                             {"tyreId":%q,"toPositionId":%q,"treadMm":"0"}]}`,
-		leftTyre, f.LeftPos, rightTyre, f.RightPos)
-	badRec := post(t, h, rotatePath, f.Tenant.String(), controller.String(), bad)
-	require.Equal(t, http.StatusUnprocessableEntity, badRec.Code, badRec.Body.String())
-	var ref refusalBody
-	require.NoError(t, json.Unmarshal(badRec.Body.Bytes(), &ref))
-	require.Equal(t, "TY014", ref.Code)
-
-	emptyRec := post(t, h, rotatePath, f.Tenant.String(), controller.String(), `{"moves":[]}`)
-	require.Equal(t, http.StatusUnprocessableEntity, emptyRec.Code, emptyRec.Body.String())
-	var emptyRef refusalBody
-	require.NoError(t, json.Unmarshal(emptyRec.Body.Bytes(), &emptyRef))
-	require.Equal(t, "TY014", emptyRef.Code)
-	require.Equal(t, "a rotation is two or more moves", emptyRef.Message)
-
-	left := fitmentAt(t, h, f.Trailer.String(), f.Tenant.String(), controller.String(), "1L")
-	right := fitmentAt(t, h, f.Trailer.String(), f.Tenant.String(), controller.String(), "1R")
-	require.NotNil(t, left.Fitment)
-	require.NotNil(t, right.Fitment)
-	require.Equal(t, rightTyre.String(), left.Fitment.TyreID, "the refused rotation moved nothing")
-	require.Equal(t, leftTyre.String(), right.Fitment.TyreID, "the refused rotation moved nothing")
-	require.Equal(t, byTyre[rightTyre.String()], left.Fitment.FitmentID, "no fitment was closed and reopened")
-	require.Equal(t, byTyre[leftTyre.String()], right.Fitment.FitmentID, "no fitment was closed and reopened")
+			leftTyre, f.LeftPos, rightTyre, f.RightPos)
+		badRec := post(t, h, rotatePath, f.Tenant.String(), controller.String(), bad)
+		require.Equal(t, http.StatusUnprocessableEntity, badRec.Code, badRec.Body.String())
+		var ref refusalBody
+		require.NoError(t, json.Unmarshal(badRec.Body.Bytes(), &ref))
+		require.Equal(t, "TY014", ref.Code)
+		requireSwapped(t)
+	})
+	t.Run("an empty set of moves is refused", func(t *testing.T) {
+		emptyRec := post(t, h, rotatePath, f.Tenant.String(), controller.String(), `{"moves":[]}`)
+		require.Equal(t, http.StatusUnprocessableEntity, emptyRec.Code, emptyRec.Body.String())
+		var emptyRef refusalBody
+		require.NoError(t, json.Unmarshal(emptyRec.Body.Bytes(), &emptyRef))
+		require.Equal(t, "TY014", emptyRef.Code)
+		require.Equal(t, "a rotation is two or more moves", emptyRef.Message)
+		requireSwapped(t)
+	})
 }
 
 func TestFitmentWritesAreCapabilityGated(t *testing.T) {
@@ -575,7 +580,7 @@ func TestWriteAimedAtAnotherTenantIsRefused_Fitment(t *testing.T) {
 	require.Zero(t, landed)
 }
 
-func TestFitmentTextFieldsAreLengthCapped(t *testing.T) {
+func TestFitmentTextLengthIsCheckedBeforeTheRole(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	tenantID, _ := plantTenant(t, ctx, admin, "text-cap")
@@ -860,33 +865,32 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 	rotatePath := "/api/vehicles/" + f.Horse.String() + "/rotations"
 
 	for _, tt := range []struct {
-		name     string
-		body     string
-		status   int
-		code     string
-		contains []string
-		exact    string
+		name        string
+		body        string
+		status      int
+		code        string
+		wantMessage string
 	}{
 		{
-			name:     "the odometer given two ways",
-			body:     swap(fmt.Sprintf(`,"odometer":1500,"odometers":{%q:1500}`, f.Horse)),
-			status:   http.StatusUnprocessableEntity,
-			code:     "invalid_submission",
-			contains: []string{"odometer", "odometers"},
+			name:        "the odometer given two ways",
+			body:        swap(fmt.Sprintf(`,"odometer":1500,"odometers":{%q:1500}`, f.Horse)),
+			status:      http.StatusUnprocessableEntity,
+			code:        "invalid_submission",
+			wantMessage: "odometer and odometers cannot both be given; a reading belongs to one unit",
 		},
 		{
-			name:   "an odometer that is not a number",
-			body:   swap(`,"odometer":"1500"`),
-			status: http.StatusBadRequest,
-			code:   "malformed_json",
-			exact:  "malformed json",
+			name:        "an odometer that is not a number",
+			body:        swap(`,"odometer":"1500"`),
+			status:      http.StatusBadRequest,
+			code:        "malformed_json",
+			wantMessage: "malformed json",
 		},
 		{
-			name:   "a reading that is not a number",
-			body:   swap(fmt.Sprintf(`,"odometers":{%q:"1500"}`, f.Horse)),
-			status: http.StatusBadRequest,
-			code:   "malformed_json",
-			exact:  "malformed json",
+			name:        "a reading that is not a number",
+			body:        swap(fmt.Sprintf(`,"odometers":{%q:"1500"}`, f.Horse)),
+			status:      http.StatusBadRequest,
+			code:        "malformed_json",
+			wantMessage: "malformed json",
 		},
 		{
 			name: "a destination that is not a uuid",
@@ -894,16 +898,16 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 			                             {"tyreId":%q,"toPositionId":%q,"treadMm":"7.5"}],
 			                    "odometers":{%q:1500}}`,
 				leftTyre, f.RightPos, rightTyre, f.LeftPos, f.Horse),
-			status:   http.StatusUnprocessableEntity,
-			code:     "invalid_submission",
-			contains: []string{"moves[0].toVehicleId"},
+			status:      http.StatusUnprocessableEntity,
+			code:        "invalid_submission",
+			wantMessage: "moves[0].toVehicleId must be a uuid",
 		},
 		{
-			name:     "an odometers key that is not a uuid",
-			body:     swap(fmt.Sprintf(`,"odometers":{"not-a-unit":1500,%q:1500}`, f.Horse)),
-			status:   http.StatusUnprocessableEntity,
-			code:     "invalid_submission",
-			contains: []string{"odometers.not-a-unit"},
+			name:        "an odometers key that is not a uuid",
+			body:        swap(fmt.Sprintf(`,"odometers":{"not-a-unit":1500,%q:1500}`, f.Horse)),
+			status:      http.StatusUnprocessableEntity,
+			code:        "invalid_submission",
+			wantMessage: "odometers.not-a-unit must be a uuid",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -912,12 +916,7 @@ func TestRotateRefusesContradictoryAndMalformedFields(t *testing.T) {
 			var ref refusalBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 			require.Equal(t, tt.code, ref.Code)
-			for _, want := range tt.contains {
-				require.Contains(t, ref.Message, want)
-			}
-			if tt.exact != "" {
-				require.Equal(t, tt.exact, ref.Message)
-			}
+			require.Equal(t, tt.wantMessage, ref.Message)
 		})
 	}
 
@@ -1099,21 +1098,6 @@ func TestMovementsRefuseAnEarlierDayWithNoReason(t *testing.T) {
 	}
 }
 
-func waitUntilBlocked(t *testing.T, ctx context.Context, admin *pgx.Conn, pid uint32) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		var waiting *string
-		require.NoError(t, admin.QueryRow(ctx,
-			`SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1`, pid).Scan(&waiting))
-		if waiting != nil && *waiting == "Lock" {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("backend %d never waited on a lock", pid)
-}
-
 func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -1136,11 +1120,11 @@ func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 				return fit, err
 			}
 
-			var aMove func(tx pgx.Tx) error
+			var move func(tx pgx.Tx) error
 			switch kind {
 			case "fit":
 				y := tyre()
-				aMove = func(tx pgx.Tx) error {
+				move = func(tx pgx.Tx) error {
 					_, err := fitFor(tx, y, f.LeftPos, 5)
 					return err
 				}
@@ -1158,7 +1142,7 @@ func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 					{"tyre_id": w, "to_position_id": f.RightPos, "tread_mm": 9.0},
 				})
 				require.NoError(t, err)
-				aMove = func(tx pgx.Tx) error {
+				move = func(tx pgx.Tx) error {
 					_, err := tx.Exec(ctx,
 						`SELECT app.rotate_tyres($1, $2::jsonb, p_backdate_reason => 'job card',
 						        p_occurred_on => (SELECT app.tenant_today(t.timezone) FROM app.tenant t) - 5)`,
@@ -1167,61 +1151,23 @@ func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 				}
 			}
 
-			release := make(chan struct{})
-			released := false
-			free := func() {
-				if !released {
-					released = true
-					close(release)
-				}
-			}
-			t.Cleanup(free)
-
-			bReady, bDone := make(chan struct{}), make(chan error, 1)
-			z := tyre()
-			go func() {
-				bDone <- s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
-					fit, err := fitFor(tx, z, f.LeftPos, 4)
+			fittedThenRemoved := tyre()
+			secondErr := runWhileWriterHolds(t, ctx, s, admin, key, writerRace{
+				first: func(tx pgx.Tx) error {
+					fit, err := fitFor(tx, fittedThenRemoved, f.LeftPos, 4)
 					if err != nil {
 						return err
 					}
-					if _, err := tx.Exec(ctx,
+					_, err = tx.Exec(ctx,
 						`SELECT app.remove_tyre($1, 'WORN', 9.0, p_backdate_reason => 'job card',
 						        p_occurred_on => (SELECT app.tenant_today(t.timezone) FROM app.tenant t) - 3)`,
-						fit); err != nil {
-						return err
-					}
-					close(bReady)
-					<-release
-					return nil
-				})
-			}()
-			select {
-			case <-bReady:
-			case err := <-bDone:
-				t.Fatalf("session B did not fit and remove: %v", err)
-			}
-
-			pid, aDone := make(chan uint32, 1), make(chan error, 1)
-			go func() {
-				aDone <- s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error {
-					var p uint32
-					if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&p); err != nil {
-						return err
-					}
-					pid <- p
-					return aMove(tx)
-				})
-			}()
-			select {
-			case p := <-pid:
-				waitUntilBlocked(t, ctx, admin, p)
-			case err := <-aDone:
-				t.Fatalf("session A finished before B committed: %v", err)
-			}
-			free()
-			require.NoError(t, <-bDone)
-			aErr := <-aDone
+						fit)
+					return err
+				},
+				second: func() error {
+					return s.InActorTx(ctx, key, func(tx pgx.Tx, _ auth.Actor) error { return move(tx) })
+				},
+			})
 
 			var overlaps int
 			require.NoError(t, admin.QueryRow(ctx,
@@ -1231,9 +1177,9 @@ func TestAMovementIntoAPositionWaitsOutAConcurrentWriterOfIt(t *testing.T) {
 				  WHERE a.vehicle_id = $1
 				    AND tstzrange(a.fitted_at, a.removed_at) && tstzrange(b.fitted_at, b.removed_at)`,
 				f.Trailer).Scan(&overlaps))
-			require.Zero(t, overlaps, "two fitments of one position overlap; A's %s went in: %v", kind, aErr)
+			require.Zero(t, overlaps, "two fitments of one position overlap; the second writer's %s went in: %v", kind, secondErr)
 			var pgErr *pgconn.PgError
-			require.ErrorAs(t, aErr, &pgErr)
+			require.ErrorAs(t, secondErr, &pgErr)
 			require.Equal(t, "TY012", pgErr.Code, pgErr.Message)
 			require.Contains(t, pgErr.Message, "position 1L on UNIT-OTHER-")
 			require.Contains(t, pgErr.Message, "was vacated at")

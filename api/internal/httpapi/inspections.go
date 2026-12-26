@@ -16,7 +16,7 @@ type voidInspectionRequest struct {
 	Reason string `json:"reason"`
 }
 
-func voidInspection(s *store.Store) http.HandlerFunc {
+func voidInspection(s *store.Store, pass exceptionPass) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		inspectionID, ok := pathID(w, r, "inspectionID")
@@ -48,7 +48,7 @@ func voidInspection(s *store.Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		runExceptionPassLoggingFailure(ctx, s, tenant)
+		pass.runLoggingFailure(ctx, tenant)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

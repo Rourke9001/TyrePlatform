@@ -346,69 +346,75 @@ func TestUnitInspectionReadsAreDepotScoped(t *testing.T) {
 		require.Nil(t, row.OdometerOnRecord)
 	})
 
-	t.Run("the trailer's manager reads the trailer's readings, warnings and spares, and no horse id", func(t *testing.T) {
+	t.Run("the trailer's manager on the trailer's page", func(t *testing.T) {
 		rec := get(t, h, inspectionPath(f.Trailer, insp), f.Tenant.String(), f.TrailerManager.String())
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var d inspectionDetailBody
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &d))
 
-		require.Len(t, d.Units, 2)
-		require.Equal(t, f.HorseFleet, d.Units[0].FleetNumber)
-		require.Nil(t, d.Units[0].VehicleID)
-		require.False(t, d.Units[0].InScope)
-		require.True(t, d.Units[0].Addressed)
-		require.Equal(t, f.TrailerFleet, d.Units[1].FleetNumber)
-		require.NotNil(t, d.Units[1].VehicleID)
-		require.Equal(t, f.Trailer.String(), *d.Units[1].VehicleID)
-		require.True(t, d.Units[1].InScope)
-
-		require.Len(t, d.Warnings, 1)
-		require.Equal(t, "FR-INS-037", d.Warnings[0].Code)
-		require.NotNil(t, d.Warnings[0].PositionCode)
-		require.Equal(t, "1L", *d.Warnings[0].PositionCode)
-		require.NotNil(t, d.Warnings[0].EnteredValue)
-		require.Equal(t, "640", *d.Warnings[0].EnteredValue)
-		require.NotNil(t, d.Warnings[0].Response)
-		require.Equal(t, "ACKNOWLEDGED", *d.Warnings[0].Response)
-
-		require.Len(t, d.Readings, 2)
-		var trailerReadings []string
-		rows, err := admin.Query(ctx,
-			`SELECT id::text FROM app.reading WHERE inspection_id = $1 AND vehicle_id = $2 ORDER BY position_id = $3 DESC`,
-			insp, f.Trailer, f.LeftPos)
-		require.NoError(t, err)
-		for rows.Next() {
-			var id string
-			require.NoError(t, rows.Scan(&id))
-			trailerReadings = append(trailerReadings, id)
-		}
-		require.NoError(t, rows.Err())
-		left, right := d.Readings[0], d.Readings[1]
-		require.Equal(t, "1L", left.PositionCode)
-		require.Equal(t, "1R", right.PositionCode)
-		require.Equal(t, trailerReadings, []string{left.ReadingID, right.ReadingID}, "the trailer's own readings, not the horse's 1L")
-		require.NotNil(t, left.GoverningIndex)
-		require.Equal(t, 1, *left.GoverningIndex)
-		require.NotNil(t, left.TargetKpa)
-		require.Equal(t, 800, *left.TargetKpa)
-		require.Equal(t, "COLD", left.PressureBasis)
-		require.Equal(t, []string{"OUTER", "CENTRE", "INNER"}, left.TreadAnatomy)
-
-		var raw struct {
-			Readings []map[string]json.RawMessage `json:"readings"`
-		}
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
-		require.Equal(t, "[]", string(raw.Readings[1]["treadsMm"]))
-		require.Equal(t, "null", string(raw.Readings[1]["governingTreadMm"]))
-		require.Equal(t, "null", string(raw.Readings[1]["governingIndex"]))
-		require.Equal(t, "null", string(raw.Readings[1]["orientationKnown"]))
-
-		require.Len(t, d.AbsentSpares, 1)
-		require.Equal(t, f.SparePos.String(), d.AbsentSpares[0].PositionID)
-		require.Equal(t, "SP1", d.AbsentSpares[0].PositionCode)
+		t.Run("reads no horse id", func(t *testing.T) {
+			require.Len(t, d.Units, 2)
+			require.Equal(t, f.HorseFleet, d.Units[0].FleetNumber)
+			require.Nil(t, d.Units[0].VehicleID)
+			require.False(t, d.Units[0].InScope)
+			require.True(t, d.Units[0].Addressed)
+			require.Equal(t, f.TrailerFleet, d.Units[1].FleetNumber)
+			require.NotNil(t, d.Units[1].VehicleID)
+			require.Equal(t, f.Trailer.String(), *d.Units[1].VehicleID)
+			require.True(t, d.Units[1].InScope)
+		})
+		t.Run("reads the trailer's warning", func(t *testing.T) {
+			require.Len(t, d.Warnings, 1)
+			require.Equal(t, "FR-INS-037", d.Warnings[0].Code)
+			require.NotNil(t, d.Warnings[0].PositionCode)
+			require.Equal(t, "1L", *d.Warnings[0].PositionCode)
+			require.NotNil(t, d.Warnings[0].EnteredValue)
+			require.Equal(t, "640", *d.Warnings[0].EnteredValue)
+			require.NotNil(t, d.Warnings[0].Response)
+			require.Equal(t, "ACKNOWLEDGED", *d.Warnings[0].Response)
+		})
+		t.Run("reads the trailer's readings and not the horse's", func(t *testing.T) {
+			require.Len(t, d.Readings, 2)
+			var trailerReadings []string
+			rows, err := admin.Query(ctx,
+				`SELECT id::text FROM app.reading WHERE inspection_id = $1 AND vehicle_id = $2 ORDER BY position_id = $3 DESC`,
+				insp, f.Trailer, f.LeftPos)
+			require.NoError(t, err)
+			for rows.Next() {
+				var id string
+				require.NoError(t, rows.Scan(&id))
+				trailerReadings = append(trailerReadings, id)
+			}
+			require.NoError(t, rows.Err())
+			left, right := d.Readings[0], d.Readings[1]
+			require.Equal(t, "1L", left.PositionCode)
+			require.Equal(t, "1R", right.PositionCode)
+			require.Equal(t, trailerReadings, []string{left.ReadingID, right.ReadingID})
+			require.NotNil(t, left.GoverningIndex)
+			require.Equal(t, 1, *left.GoverningIndex)
+			require.NotNil(t, left.TargetKpa)
+			require.Equal(t, 800, *left.TargetKpa)
+			require.Equal(t, "COLD", left.PressureBasis)
+			require.Equal(t, []string{"OUTER", "CENTRE", "INNER"}, left.TreadAnatomy)
+		})
+		t.Run("reads a reading with no tread as no measurement and no lowest", func(t *testing.T) {
+			var raw struct {
+				Readings []map[string]json.RawMessage `json:"readings"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+			require.Equal(t, "[]", string(raw.Readings[1]["treadsMm"]))
+			require.Equal(t, "null", string(raw.Readings[1]["governingTreadMm"]))
+			require.Equal(t, "null", string(raw.Readings[1]["governingIndex"]))
+			require.Equal(t, "null", string(raw.Readings[1]["orientationKnown"]))
+		})
+		t.Run("reads the spare that was absent", func(t *testing.T) {
+			require.Len(t, d.AbsentSpares, 1)
+			require.Equal(t, f.SparePos.String(), d.AbsentSpares[0].PositionID)
+			require.Equal(t, "SP1", d.AbsentSpares[0].PositionCode)
+		})
 	})
 
-	t.Run("the horse's manager reads the inspection-level warnings, and no ids in the rig report", func(t *testing.T) {
+	t.Run("the horse's manager reads the inspection's warnings without the rig report's unit ids", func(t *testing.T) {
 		d := getUnitInspectionAs(t, h, f.Horse, insp, f.Tenant, f.HorseManager)
 		require.Len(t, d.Warnings, 2)
 		byCode := map[string]*string{}
@@ -421,7 +427,10 @@ func TestUnitInspectionReadsAreDepotScoped(t *testing.T) {
 		require.Equal(t, "412300", *byCode["FR-INS-033"])
 		require.Contains(t, byCode, "FR-INS-063")
 		require.Nil(t, byCode["FR-INS-063"], "the rig report's unit ids never reach the wire")
+	})
 
+	t.Run("the horse's manager reads the trailer by fleet number only", func(t *testing.T) {
+		d := getUnitInspectionAs(t, h, f.Horse, insp, f.Tenant, f.HorseManager)
 		require.Len(t, d.Units, 2)
 		require.Equal(t, f.TrailerFleet, d.Units[1].FleetNumber)
 		require.Nil(t, d.Units[1].VehicleID)

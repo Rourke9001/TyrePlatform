@@ -125,7 +125,7 @@ function selfTest() {
     'web/src/api/photos.ts': 'export const PHOTO_MAX_BYTES = 1024 * 1024;\nconst PHOTO_UPLOAD_TIMEOUT_MS = 120_000;\n',
     'web/src/theme/tokens.ts': 'export const PLATFORM_BRAND = "#14586e";\n',
     'api/internal/httpapi/httpapi.go':
-      'var requestBound = 8 * time.Second\n\nconst requestBodyDeadline = 15 * time.Second\n\nctx := f(requestBound)\n',
+      'const requestBound = 8 * time.Second\n\nconst requestBodyDeadline = 15 * time.Second\n\nctx := f(requestBound)\n',
     'api/internal/httpapi/evaluate.go': 'const evaluateDeadline = 3 * time.Second\n',
     'api/internal/httpapi/photos.go': 'const (\n\tmaxPhotoBytes     = 1 << 20\n\tphotoReadDeadline = 150 * time.Second\n)\n',
     'api/internal/httpapi/readyz.go': 'const readyTimeout = 2 * time.Second\n',

@@ -24,6 +24,9 @@ type options struct {
 	schemaHead       *int64
 	allowedOrigins   []string
 	photoStore       PhotoStore
+	requestBound     time.Duration
+	photoTxBound     time.Duration
+	evaluateSQL      string
 }
 
 func WithTrustedProxyHops(n int) Option {
@@ -51,11 +54,18 @@ func WithPhotoStore(ps PhotoStore) Option {
 }
 
 func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
-	o := options{trustedProxyHops: 1, buildSHA: "dev"}
+	o := options{
+		trustedProxyHops: 1,
+		buildSHA:         "dev",
+		requestBound:     requestBound,
+		photoTxBound:     photoTxBound,
+		evaluateSQL:      evaluateSQL,
+	}
 	for _, opt := range opts {
 		opt(&o)
 	}
 	uploadSlots := make(chan struct{}, photoUploadSlots)
+	pass := exceptionPass{store: s, sql: o.evaluateSQL}
 
 	r := chi.NewRouter()
 	r.Use(logRequests)
@@ -77,17 +87,17 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 		r.With(submitRateLimit(
 			newRateLimiter(accountPhotosPerMinute),
 			newRateLimiter(addressPhotosPerMinute),
-		)).Put("/inspections/{clientUUID}/photos/{photoUUID}", uploadPhoto(s, o.photoStore, uploadSlots))
-		r.Get("/photos/{photoID}", readPhoto(s, o.photoStore))
+		)).Put("/inspections/{clientUUID}/photos/{photoUUID}", uploadPhoto(s, o.photoStore, uploadSlots, o.photoTxBound))
+		r.Get("/photos/{photoID}", readPhoto(s, o.photoStore, o.requestBound))
 		r.With(
 			submitRateLimit(
 				newRateLimiter(accountSubmitsPerMinute),
 				newRateLimiter(addressSubmitsPerMinute),
 			),
-			boundRequests(maxSubmitBytes),
-		).Post("/inspections", submitInspection(s))
+			boundRequests(maxSubmitBytes, o.requestBound),
+		).Post("/inspections", submitInspection(s, pass))
 		r.Group(func(r chi.Router) {
-			r.Use(boundRequests(maxWriteBytes))
+			r.Use(boundRequests(maxWriteBytes, o.requestBound))
 			r.Get("/me", me(s))
 			r.Get("/vehicles", listVehicles(s))
 			r.Post("/vehicles", createVehicle(s))
@@ -110,7 +120,7 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 			r.Get("/my/tasks", listMyTasks(s))
 			r.Get("/my/trip", getMyTrip(s))
 			r.Get("/capture/vehicles/{vehicleID}", captureContext(s))
-			r.Post("/inspections/{inspectionID}/void", voidInspection(s))
+			r.Post("/inspections/{inspectionID}/void", voidInspection(s, pass))
 			r.Get("/org/branding", orgBranding(s))
 			r.Get("/axle-configurations", listAxleConfigurations(s))
 			r.Get("/tyre-catalogue", listTyreCatalogue(s))
@@ -148,8 +158,8 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 			r.Post("/vehicles/{vehicleID}/fitments", fitTyre(s))
 			r.Post("/vehicles/{vehicleID}/odometer-readings/check", checkOdometerReading(s))
 			r.Post("/vehicles/{vehicleID}/odometer-readings", recordOdometerReading(s))
-			r.Post("/fitments/{fitmentID}/remove", removeFitment(s))
-			r.Post("/vehicles/{vehicleID}/rotations", rotateTyres(s))
+			r.Post("/fitments/{fitmentID}/remove", removeFitment(s, pass))
+			r.Post("/vehicles/{vehicleID}/rotations", rotateTyres(s, pass))
 			r.Post("/exceptions/{exceptionID}/acknowledge", acknowledgeException(s))
 			r.Post("/exceptions/{exceptionID}/action", markExceptionActioned(s))
 			r.Post("/exceptions/{exceptionID}/close", closeException(s))
@@ -171,18 +181,15 @@ func New(s *store.Store, resolver ActorResolver, opts ...Option) http.Handler {
 	return r
 }
 
-var requestBound = 8 * time.Second
+const requestBound = 8 * time.Second
 
 const requestBodyDeadline = 15 * time.Second
 
-func boundRequests(limit int64) func(http.Handler) http.Handler {
+func boundRequests(limit int64, bound time.Duration) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Body != nil && r.Body != http.NoBody {
-				if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(requestBodyDeadline)); err != nil &&
-					!errors.Is(err, http.ErrNotSupported) {
-					slog.WarnContext(r.Context(), "setting the body's read deadline", "err", err)
-				}
+				setBodyDeadline(w, r, requestBodyDeadline)
 				raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 				if err != nil {
 					writeError(r.Context(), w, http.StatusBadRequest, codeBadRequest, "body too large or unreadable")
@@ -190,10 +197,17 @@ func boundRequests(limit int64) func(http.Handler) http.Handler {
 				}
 				r.Body = io.NopCloser(bytes.NewReader(raw))
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), requestBound)
+			ctx, cancel := context.WithTimeout(r.Context(), bound)
 			defer cancel()
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
+	}
+}
+
+func setBodyDeadline(w http.ResponseWriter, r *http.Request, d time.Duration) {
+	err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(d))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.WarnContext(r.Context(), "setting the body's read deadline", "err", err)
 	}
 }
 

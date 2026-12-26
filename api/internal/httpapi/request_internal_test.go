@@ -46,6 +46,37 @@ func TestDecodingRefusesAValueItCannotStoreAndNamesNoField(t *testing.T) {
 	}
 }
 
+func TestDecodeJSONStrictRefusesAnythingAfterTheBody(t *testing.T) {
+	for _, body := range []string{`{"odometer":1} x`, `{"odometer":1}}`, `{"odometer":1}{"odometer":2}`, `null`, ` null `, ``} {
+		t.Run(body, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			var into probeBody
+			require.False(t, decodeJSONStrict(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), &into))
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			require.JSONEq(t, `{"code":"malformed_json","message":"malformed json"}`, rec.Body.String())
+		})
+	}
+	t.Run("a control: space around one value is accepted", func(t *testing.T) {
+		var into probeBody
+		rec := httptest.NewRecorder()
+		require.True(t, decodeJSONStrict(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(" {\"odometer\":1}\n")), &into))
+		require.Equal(t, 1, *into.Odometer)
+	})
+}
+
+func TestDecodeJSONStrictClipsAnUnknownFieldBetweenLetters(t *testing.T) {
+	name := "k" + strings.Repeat("\u00e9", maxEchoedBytes)
+	body, err := json.Marshal(map[string]int{name: 1})
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	var into probeBody
+	require.False(t, decodeJSONStrict(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))), &into))
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	var refusal errorBody
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &refusal))
+	require.Equal(t, "k"+strings.Repeat("\u00e9", maxEchoedBytes/2-1)+" is not a field of this request", refusal.Message)
+}
+
 func TestPostgresReadsUUIDAgreesWithTheCast(t *testing.T) {
 	appURL := testdb.App(t)
 	ctx := context.Background()

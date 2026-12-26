@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
@@ -221,8 +220,7 @@ func TestAFailedPassLeavesTheSubmitStored(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantDepotFixture(t, ctx, admin, "pass-fails")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
-	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-	t.Cleanup(httpapi.SetEvaluateSQL("SELECT 1/0"))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithEvaluateSQL("SELECT 1/0"))
 	buf := captureLog(t)
 
 	rec := submitOnUnitA(t, ctx, admin, h, f, controller, false)
@@ -250,8 +248,7 @@ func TestATimedOutPassLeavesTheSubmitStored(t *testing.T) {
 	held, err := admin.Begin(ctx)
 	require.NoError(t, err)
 	defer held.Rollback(ctx)
-	_, err = held.Exec(ctx, `SELECT pg_advisory_xact_lock(243, hashtext($1::text))`, f.Tenant.String())
-	require.NoError(t, err)
+	holdExceptionPass(t, ctx, held, f.Tenant)
 
 	start := time.Now()
 	rec := submitOnUnitA(t, ctx, admin, h, f, controller, false)
@@ -305,7 +302,7 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	require.NoError(t, err)
 
 	wait := goJoined(t, func() { httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant) })
-	require.Eventually(t, func() bool { return blocksAnother(ctx, closing) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the manager's close")
+	awaitWaiterOn(t, ctx, admin, closing)
 	require.NoError(t, closing.Commit(ctx))
 	wait()
 
@@ -313,20 +310,6 @@ func TestPassSkipsARecordClosedWhileItWaited(t *testing.T) {
 	require.Equal(t, record.ID, r.ID)
 	require.Equal(t, "BY_HAND", *r.ClosedBecause)
 	require.Empty(t, errorLines(t, buf), buf.String())
-}
-
-type connOrTx interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func blocksAnother(ctx context.Context, q connOrTx) bool {
-	var blocks bool
-	if err := q.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`).Scan(&blocks); err != nil {
-		return false
-	}
-	return blocks
 }
 
 func goJoined(t testing.TB, run func()) (wait func()) {
@@ -369,7 +352,7 @@ func passBesideARacingWrite(t *testing.T, ctx context.Context, s *store.Store, a
 	race(tx)
 
 	wait := goJoined(t, func() { httpapi.RunExceptionPassLoggingFailure(ctx, s, f.Tenant) })
-	require.Eventually(t, func() bool { return blocksAnother(ctx, tx) }, 5*time.Second, 20*time.Millisecond, "the pass never waited on the racing transaction")
+	awaitWaiterOn(t, ctx, admin, tx)
 	require.NoError(t, tx.Commit(ctx))
 	wait()
 }
@@ -465,46 +448,54 @@ func TestPassClosesBesideAVoidCommittedWhileItRan(t *testing.T) {
 	require.NotEqual(t, record.ID, again.ID)
 	require.Equal(t, "RAISED", again.State)
 	require.Equal(t, record.RaisedInspection, again.Inspection)
+	var open int
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT count(*) FROM app.exception e JOIN app.exception_rule er ON er.id = e.rule_id
+		  WHERE e.tenant_id = $1 AND e.tyre_id = $2 AND er.code = 'FR-EXC-020' AND e.state <> 'CLOSED'`,
+		f.Tenant, f.TyreA).Scan(&open))
+	require.Equal(t, 1, open, "the tyre has one open record of the rule")
 }
 
-func TestBlocksAnotherCountsOnlyWaitsOnThisTransaction(t *testing.T) {
+func TestBlocksAnotherCountsOnlyWaitsOnTheHolder(t *testing.T) {
 	ctx := context.Background()
 	_, admin := testStore(t, ctx)
 	tenant, _ := plantTenant(t, ctx, admin, "blocks-another")
-	connect := func() *pgx.Conn {
-		t.Helper()
-		conn, err := pgx.Connect(ctx, testdb.Admin(t))
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = conn.Close(context.Background()) })
-		return conn
-	}
+	adminURL := testdb.Admin(t)
 	lockRow := `SELECT 1 FROM app.tenant WHERE id = $1 FOR UPDATE`
+	blocks := func(holder pgx.Tx) bool {
+		t.Helper()
+		got, err := blocksAnother(ctx, admin, holder)
+		require.NoError(t, err)
+		return got
+	}
 
-	a, err := admin.Begin(ctx)
+	holder, err := admin.Begin(ctx)
 	require.NoError(t, err)
-	defer a.Rollback(ctx)
-	_, err = a.Exec(ctx, lockRow, tenant)
+	defer holder.Rollback(ctx)
+	_, err = holder.Exec(ctx, lockRow, tenant)
 	require.NoError(t, err)
-	c, err := connect().Begin(ctx)
+	idleConn, err := pgx.Connect(ctx, adminURL)
 	require.NoError(t, err)
-	defer c.Rollback(ctx)
-	require.False(t, blocksAnother(ctx, a), "nothing waits yet")
+	defer idleConn.Close(ctx)
+	idle, err := idleConn.Begin(ctx)
+	require.NoError(t, err)
+	require.False(t, blocks(holder), "nothing waits yet")
 
-	bConn := connect()
-	released := goJoined(t, func() {
-		b, err := bConn.Begin(ctx)
+	var waiterErr error
+	joinWaiter := goJoined(t, func() {
+		conn, err := pgx.Connect(ctx, adminURL)
 		if err != nil {
+			waiterErr = err
 			return
 		}
-		defer b.Rollback(ctx)
-		_, _ = b.Exec(ctx, lockRow, tenant)
+		defer conn.Close(ctx)
+		_, waiterErr = conn.Exec(ctx, lockRow, tenant)
 	})
-	require.Eventually(t, func() bool { return blocksAnother(ctx, a) }, 5*time.Second, 20*time.Millisecond,
-		"B never waited on A")
-
-	require.False(t, blocksAnother(ctx, c), "C holds nothing, so no session waits on it")
-	require.NoError(t, a.Rollback(ctx))
-	released()
+	awaitWaiterOn(t, ctx, admin, holder)
+	require.False(t, blocks(idle), "it holds nothing, so no session waits on it")
+	require.NoError(t, holder.Rollback(ctx))
+	joinWaiter()
+	require.NoError(t, waiterErr)
 }
 
 type cleanupRecorder struct {

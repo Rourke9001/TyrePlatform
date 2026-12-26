@@ -298,14 +298,6 @@ func TestPhotoUploadRefusals(t *testing.T) {
 	otherDriver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
 	technician := plantUser(t, ctx, admin, f.Tenant, auth.RoleTechnician)
 
-	for range 2 {
-		rec := putPhoto(t, h, f, f.Driver, uuid.New(), f.Trailer, f.RightPos, jpeg(16))
-		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-	}
-	taken := uuid.New()
-	rec := putPhoto(t, h, f, f.Driver, taken, f.Horse, f.LeftPos, jpeg(16))
-	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
-
 	at := "2026-12-07T08:00:00Z"
 	for _, tc := range []struct {
 		name   string
@@ -319,7 +311,6 @@ func TestPhotoUploadRefusals(t *testing.T) {
 		{"an unknown inspection", func(p uuid.UUID) string { return photoPath(uuid.New(), p, f.Horse, f.LeftPos, at) }, f.Driver, jpeg(16), 404, "TY032"},
 		{"another driver's inspection", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Horse, f.LeftPos, at) }, otherDriver, jpeg(16), 404, "TY032"},
 		{"a technician", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Horse, f.LeftPos, at) }, technician, jpeg(16), 403, "forbidden"},
-		{"past the limit", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.RightPos, at) }, f.Driver, jpeg(16), 422, "TY034"},
 		{"over the cap", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.LeftPos, at) }, f.Driver, jpeg(1<<20 + 1), 413, "photo_too_large"},
 		{"an empty body", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.LeftPos, at) }, f.Driver, nil, 415, "photo_not_jpeg"},
 		{"a GIF", func(p uuid.UUID) string { return photoPath(f.Client, p, f.Trailer, f.LeftPos, at) }, f.Driver, []byte("GIF89a....."), 415, "photo_not_jpeg"},
@@ -345,7 +336,19 @@ func TestPhotoUploadRefusals(t *testing.T) {
 		rec := putRaw(t, h, photoPath(f.Client, uuid.New(), uuid.Nil, f.LeftPos, at), f.Tenant, f.Driver, jpeg(16))
 		require.Contains(t, rec.Body.String(), "vehicleId")
 	})
+	t.Run("a third photograph of a reading that may have two", func(t *testing.T) {
+		for range 2 {
+			rec := putPhoto(t, h, f, f.Driver, uuid.New(), f.Trailer, f.RightPos, jpeg(16))
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		}
+		third := uuid.New()
+		requireRefusal(t, putPhoto(t, h, f, f.Driver, third, f.Trailer, f.RightPos, jpeg(16)),
+			http.StatusUnprocessableEntity, "TY034")
+		require.Equal(t, 0, photoRows(t, ctx, admin, f.Tenant, third))
+	})
 	t.Run("the same id on another reading", func(t *testing.T) {
+		taken := uuid.New()
+		require.Equal(t, http.StatusCreated, putPhoto(t, h, f, f.Driver, taken, f.Horse, f.LeftPos, jpeg(16)).Code)
 		rec := putPhoto(t, h, f, f.Driver, taken, f.Trailer, f.LeftPos, jpeg(16))
 		requireRefusal(t, rec, http.StatusConflict, "TY033")
 		require.Equal(t, 1, photoRows(t, ctx, admin, f.Tenant, taken))
@@ -416,8 +419,8 @@ func TestPhotoUploadTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-stall")
-	defer httpapi.SetPhotoTxBound(300 * time.Millisecond)()
-	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(newMemStore()))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(newMemStore()),
+		httpapi.WithPhotoTxBound(300*time.Millisecond))
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
@@ -453,7 +456,6 @@ func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-slowdb")
-	defer httpapi.SetPhotoTxBound(600 * time.Millisecond)()
 	ms := newMemStore()
 	ms.entered = make(chan struct{}, 1)
 	ms.releasePut = make(chan struct{})
@@ -462,7 +464,7 @@ func TestPhotoUploadADatabaseSlowOnIsNotFiledAsAStoreFailure(t *testing.T) {
 		time.Sleep(400 * time.Millisecond)
 		close(ms.releasePut)
 	}()
-	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms), httpapi.WithPhotoTxBound(600*time.Millisecond))
 
 	hold, err := admin.Begin(ctx)
 	require.NoError(t, err)
@@ -590,9 +592,8 @@ func TestPhotoReadOutlastingTheBoundIsStreamedWhole(t *testing.T) {
 	s, admin := testStore(t, ctx)
 	f := plantPhotoRig(t, ctx, admin, "photo-slowread")
 	ms := slowGetStore{memStore: newMemStore(), pause: 600 * time.Millisecond}
-	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms))
+	h := httpapi.New(s, httpapi.HeaderActorResolver{}, httpapi.WithPhotoStore(ms), httpapi.WithRequestBound(300*time.Millisecond))
 	id := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(80))
-	defer httpapi.SetRequestBound(300 * time.Millisecond)()
 
 	c := captureRequestLog(t)
 	rec := get(t, h, "/api/photos/"+id.String(), f.Tenant.String(), f.Controller.String())
@@ -738,22 +739,32 @@ func TestInspectionReadCarriesPhotos(t *testing.T) {
 	h2 := uploadedPhoto(t, h, f, f.Horse, f.LeftPos, jpeg(24))
 	t1 := uploadedPhoto(t, h, f, f.Trailer, f.LeftPos, jpeg(32))
 
-	horse := readingPhotos(t, h, f.Horse, f.Inspection, f.Tenant, f.Controller)
-	var got []photoRefBody
-	require.NoError(t, json.Unmarshal(horse[readingOf(t, ctx, admin, f.Inspection, f.Horse, f.LeftPos)], &got))
-	ids := []uuid.UUID{}
-	for _, p := range got {
-		ids = append(ids, p.ID)
-		require.NotEmpty(t, p.CapturedAt)
+	photosOf := func(t *testing.T, unit, pos uuid.UUID) []photoRefBody {
+		t.Helper()
+		raw := readingPhotos(t, h, unit, f.Inspection, f.Tenant, f.Controller)[readingOf(t, ctx, admin, f.Inspection, unit, pos)]
+		var got []photoRefBody
+		require.NoError(t, json.Unmarshal(raw, &got))
+		require.NotNil(t, got, "a reading with no photograph sends [], not null")
+		return got
 	}
-	require.ElementsMatch(t, []uuid.UUID{h1, h2}, ids)
 
-	trailer := readingPhotos(t, h, f.Trailer, f.Inspection, f.Tenant, f.Controller)
-	require.NoError(t, json.Unmarshal(trailer[readingOf(t, ctx, admin, f.Inspection, f.Trailer, f.LeftPos)], &got))
-	require.Len(t, got, 1)
-	require.Equal(t, t1, got[0].ID)
-	require.Equal(t, 32, got[0].SizeBytes)
-	require.JSONEq(t, `[]`, string(trailer[readingOf(t, ctx, admin, f.Inspection, f.Trailer, f.RightPos)]))
+	t.Run("a reading with two carries both", func(t *testing.T) {
+		ids := []uuid.UUID{}
+		for _, p := range photosOf(t, f.Horse, f.LeftPos) {
+			ids = append(ids, p.ID)
+			require.NotEmpty(t, p.CapturedAt)
+		}
+		require.ElementsMatch(t, []uuid.UUID{h1, h2}, ids)
+	})
+	t.Run("the trailer's page carries the trailer's own", func(t *testing.T) {
+		got := photosOf(t, f.Trailer, f.LeftPos)
+		require.Len(t, got, 1)
+		require.Equal(t, t1, got[0].ID)
+		require.Equal(t, 32, got[0].SizeBytes)
+	})
+	t.Run("a reading with none carries an empty list", func(t *testing.T) {
+		require.Empty(t, photosOf(t, f.Trailer, f.RightPos))
+	})
 }
 
 func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
@@ -809,9 +820,11 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 	}
 	raised := upload(rec.RaisedInspection, f.VehicleA, pos1)
 	last := upload(latest, f.VehicleA, pos1)
-	upload(between, f.VehicleA, pos1)
-	upload(latest, f.VehicleA, pos2)
-	upload(latest, f.VehicleB, pos1)
+	leftOut := map[string]uuid.UUID{
+		"an inspection between the two":     upload(between, f.VehicleA, pos1),
+		"another position of the unit":      upload(latest, f.VehicleA, pos2),
+		"the same position of another unit": upload(latest, f.VehicleB, pos1),
+	}
 
 	got := get(t, h, "/api/exceptions/"+rec.ID.String(), f.Tenant.String(), controller.String())
 	require.Equal(t, http.StatusOK, got.Code, got.Body.String())
@@ -826,15 +839,24 @@ func TestExceptionReadCarriesPhotosFromBothInspections(t *testing.T) {
 		} `json:"photos"`
 	}
 	require.NoError(t, json.Unmarshal(got.Body.Bytes(), &body))
-	require.Len(t, body.Photos, 2, got.Body.String())
-	require.Equal(t, raised, body.Photos[0].ID)
-	require.Equal(t, rec.RaisedInspection, body.Photos[0].InspectionID)
-	require.Equal(t, last, body.Photos[1].ID)
-	require.Equal(t, latest, body.Photos[1].InspectionID)
-	for _, p := range body.Photos {
-		require.Equal(t, "1", p.PositionCode)
-		require.NotEmpty(t, p.InspectionAt)
-		require.Equal(t, 16, p.SizeBytes)
+	t.Run("the raising inspection's photograph comes first, then the latest's", func(t *testing.T) {
+		require.Len(t, body.Photos, 2, got.Body.String())
+		require.Equal(t, raised, body.Photos[0].ID)
+		require.Equal(t, rec.RaisedInspection, body.Photos[0].InspectionID)
+		require.Equal(t, last, body.Photos[1].ID)
+		require.Equal(t, latest, body.Photos[1].InspectionID)
+		for _, p := range body.Photos {
+			require.Equal(t, "1", p.PositionCode)
+			require.NotEmpty(t, p.InspectionAt)
+			require.Equal(t, 16, p.SizeBytes)
+		}
+	})
+	for of, photo := range leftOut {
+		t.Run("a photograph of "+of+" is left out", func(t *testing.T) {
+			for _, p := range body.Photos {
+				require.NotEqual(t, photo, p.ID)
+			}
+		})
 	}
 }
 

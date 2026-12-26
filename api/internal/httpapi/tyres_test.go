@@ -1906,7 +1906,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 		setup       func(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID uuid.UUID) (tyreID uuid.UUID, body string)
 		wantCode    string
 		wantMessage string
-		exact       bool
 		checkAfter  func(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID)
 	}{
 		{
@@ -1919,7 +1918,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			},
 			wantCode:    "TY012",
 			wantMessage: "this tyre is IN_STOCK; a dispatch is from REMOVED only",
-			exact:       true,
 			checkAfter: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID) {
 				var jobs int
 				require.NoError(t, admin.QueryRow(ctx,
@@ -1938,7 +1936,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			wantCode: "TY015",
 			wantMessage: "this casing has been retreaded 0 time(s), at a cap of 0; " +
 				"at its cap it is a purchase, not a retread candidate",
-			exact: true,
 			checkAfter: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID) {
 				var state string
 				require.NoError(t, admin.QueryRow(ctx,
@@ -1955,7 +1952,7 @@ func TestDispatchTyreRefusals(t *testing.T) {
 				return tyreID, fmt.Sprintf(`{"destination":"AT_RETREADER","depotId":%q,"sentOn":"yesterday"}`, retreader)
 			},
 			wantCode:    "invalid_submission",
-			wantMessage: "sentOn",
+			wantMessage: "sentOn must be a date as YYYY-MM-DD",
 			checkAfter: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID) {
 				var state string
 				require.NoError(t, admin.QueryRow(ctx,
@@ -1973,7 +1970,6 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			},
 			wantCode:    "TY012",
 			wantMessage: "a dispatch is to the retreader or to the breakdown supplier",
-			exact:       true,
 			checkAfter: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID) {
 				var state string
 				require.NoError(t, admin.QueryRow(ctx,
@@ -1989,7 +1985,8 @@ func TestDispatchTyreRefusals(t *testing.T) {
 				tyreID := plantRemovedTyre(t, ctx, admin, tenantID, "DEST2-"+uuid.NewString()[:8])
 				return tyreID, fmt.Sprintf(`{"destination":"THE MOON","depotId":%q}`, retreader)
 			},
-			wantCode: "invalid_submission",
+			wantCode:    "invalid_submission",
+			wantMessage: "the submission was refused as invalid",
 			checkAfter: func(t *testing.T, ctx context.Context, admin *pgx.Conn, tyreID uuid.UUID) {
 				var state string
 				require.NoError(t, admin.QueryRow(ctx,
@@ -2011,13 +2008,7 @@ func TestDispatchTyreRefusals(t *testing.T) {
 			var ref refusalBody
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 			require.Equal(t, tc.wantCode, ref.Code)
-			if tc.wantMessage != "" {
-				if tc.exact {
-					require.Equal(t, tc.wantMessage, ref.Message)
-				} else {
-					require.Contains(t, ref.Message, tc.wantMessage)
-				}
-			}
+			require.Equal(t, tc.wantMessage, ref.Message)
 			tc.checkAfter(t, ctx, admin, tyreID)
 		})
 	}

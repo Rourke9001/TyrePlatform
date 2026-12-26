@@ -303,7 +303,7 @@ func checkVehicleIDCasts(submission []byte) error {
 
 const maxSubmitBytes = 1 << 20
 
-func submitInspection(s *store.Store) http.HandlerFunc {
+func submitInspection(s *store.Store, pass exceptionPass) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSubmitBytes))
 		if err != nil {
@@ -350,7 +350,7 @@ func submitInspection(s *store.Store) http.HandlerFunc {
 		}
 		status := http.StatusOK
 		if created {
-			runExceptionPassLoggingFailure(r.Context(), s, tenant)
+			pass.runLoggingFailure(r.Context(), tenant)
 			status = http.StatusCreated
 		}
 		writeStatus(r.Context(), w, status, map[string]string{"inspectionId": id.String()})

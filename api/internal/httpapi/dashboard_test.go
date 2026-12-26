@@ -330,7 +330,9 @@ func TestDashboardCountsReportedDifferences(t *testing.T) {
 
 	motive, _, configID := plantMotive(t, ctx, admin, f.Tenant)
 	trailer, _ := plantTrailer(t, ctx, admin, f.Tenant, configID)
-	plantReport(t, ctx, admin, f.Tenant, motive, driver, []uuid.UUID{motive}, trailer)
+	plantReport(t, ctx, admin, plantedReport{
+		tenant: f.Tenant, motive: motive, driver: driver, trailers: []uuid.UUID{trailer}, observed: []uuid.UUID{motive},
+	})
 	warning := plantTyreReport(t, ctx, admin, f, driver)
 
 	tn, ctl := f.Tenant.String(), controller.String()
@@ -386,7 +388,9 @@ func plantTilesFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, label
 
 		motive, _, configID := plantMotive(t, ctx, admin, f.Tenant, unit.depot)
 		trailer, _ := plantTrailer(t, ctx, admin, f.Tenant, configID, unit.depot)
-		plantReport(t, ctx, admin, f.Tenant, motive, driver, []uuid.UUID{motive}, trailer)
+		plantReport(t, ctx, admin, plantedReport{
+			tenant: f.Tenant, motive: motive, driver: driver, trailers: []uuid.UUID{trailer}, observed: []uuid.UUID{motive},
+		})
 	}
 	plantTyreReport(t, ctx, admin, f, driver)
 	evaluateFor(t, ctx, admin, f.Tenant)
@@ -563,7 +567,7 @@ func TestDashboardReadsEveryTileAtOneInstant(t *testing.T) {
 
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- get(t, h, "/api/dashboard", f.Tenant.String(), controller.String()) }()
-	awaitWaiterOn(t, ctx, between)
+	awaitWaiterOn(t, ctx, admin, between)
 	require.NoError(t, between.Commit(ctx))
 
 	rec := <-done

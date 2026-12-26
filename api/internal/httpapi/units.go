@@ -821,7 +821,8 @@ func unitSource(a auth.Actor) string {
 	return `app.v_depot_vehicle`
 }
 
-// FOR SHARE keeps the unit in the actor's depots until the write commits.
+// FOR SHARE keeps the unit in the actor's depots until the write commits. FOR UPDATE
+// could deadlock with a write that locks a tyre before its unit.
 func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil
@@ -840,9 +841,6 @@ func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uui
 	}
 	return nil
 }
-
-// A route that writes a rig locks its units in id order, and only then the rig
-// row. Any other order could deadlock with another rig write.
 
 // For a write that locks several units in id order, where locking one of them
 // first could deadlock. The second check runs under the write's own locks, so a

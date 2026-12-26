@@ -163,14 +163,15 @@ func TestOneInspectionSentTwiceAtOnceIsStoredOnce(t *testing.T) {
 	var first uuid.UUID
 	var created bool
 	var rec *httptest.ResponseRecorder
-	require.NoError(t, odometerRace(t, ctx, s, admin, store.ActorKey{TenantID: f.Tenant, UserID: user},
-		func(tx pgx.Tx) error {
+	require.NoError(t, runWhileWriterHolds(t, ctx, s, admin, store.ActorKey{TenantID: f.Tenant, UserID: user}, writerRace{
+		first: func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, `SELECT inspection_id, created FROM app.submit_inspection($1::jsonb)`, body).Scan(&first, &created)
-		}, nil,
-		func() error {
+		},
+		second: func() error {
 			rec = post(t, h, "/api/inspections", f.Tenant.String(), user.String(), body)
 			return nil
-		}))
+		},
+	}))
 	require.True(t, created)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), first.String())

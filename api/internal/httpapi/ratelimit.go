@@ -14,11 +14,11 @@ import (
 	"tyreplatform/api/internal/store"
 )
 
-// Drivers at one depot often share one public address, so an address gets ten
-// times an account's limit.
+const accountsSharingOneDepotAddress = 10
+
 const (
 	accountSubmitsPerMinute = 60
-	addressSubmitsPerMinute = 10 * accountSubmitsPerMinute
+	addressSubmitsPerMinute = accountsSharingOneDepotAddress * accountSubmitsPerMinute
 	rateLimitWindow         = time.Minute
 )
 
@@ -26,7 +26,7 @@ const (
 // pass doubles that.
 const (
 	accountPhotosPerMinute = 120
-	addressPhotosPerMinute = 10 * accountPhotosPerMinute
+	addressPhotosPerMinute = accountsSharingOneDepotAddress * accountPhotosPerMinute
 )
 
 // Counts live in this replica, so each running replica allows the full limit.

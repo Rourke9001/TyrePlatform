@@ -3,8 +3,9 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -83,37 +84,47 @@ func TestTyresFittedOnTheUnitListAndRead(t *testing.T) {
 	f := plantOnboardingFixture(t, ctx, s, admin, "tyres-fitted")
 	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
-
 	rows := listRows(t, h, f.Tenant.String(), controller.String())
 	require.Len(t, rows, 3)
-	require.JSONEq(t, `2`, string(rows[f.Horse.String()]["tyresFitted"]))
-	require.JSONEq(t, `3`, string(rows[f.Horse.String()]["positionsExpected"]))
-	require.JSONEq(t, `0`, string(rows[f.Third.String()]["tyresFitted"]))
-	require.JSONEq(t, `3`, string(rows[f.Third.String()]["positionsExpected"]))
-	require.JSONEq(t, `null`, string(rows[f.Trailer.String()]["tyresFitted"]), "a retired unit is not counted")
-	require.JSONEq(t, `null`, string(rows[f.Trailer.String()]["positionsExpected"]))
 
-	mine := unitRead(t, h, f.Horse.String(), f.Tenant.String(), controller.String())
-	require.NotNil(t, mine.TyresFitted)
-	require.NotNil(t, mine.PositionsExpected)
-	require.Equal(t, int64(2), *mine.TyresFitted)
-	require.Equal(t, int64(3), *mine.PositionsExpected)
-	other := unitRead(t, h, f.Trailer.String(), f.Tenant.String(), controller.String())
-	require.Nil(t, other.TyresFitted)
-	require.Nil(t, other.PositionsExpected)
+	for _, tc := range []struct {
+		name                        string
+		unit                        uuid.UUID
+		wantFitted, wantOfPositions *int64
+	}{
+		{"a unit with tyres", f.Horse, int64Ptr(2), int64Ptr(3)},
+		{"a unit with none", f.Third, int64Ptr(0), int64Ptr(3)},
+		{"a retired unit is not counted", f.Trailer, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listed := struct{ TyresFitted, PositionsExpected *int64 }{}
+			require.Contains(t, rows[tc.unit.String()], "tyresFitted")
+			require.Contains(t, rows[tc.unit.String()], "positionsExpected")
+			require.NoError(t, json.Unmarshal(rows[tc.unit.String()]["tyresFitted"], &listed.TyresFitted))
+			require.NoError(t, json.Unmarshal(rows[tc.unit.String()]["positionsExpected"], &listed.PositionsExpected))
+			require.Equal(t, tc.wantFitted, listed.TyresFitted)
+			require.Equal(t, tc.wantOfPositions, listed.PositionsExpected)
 
+			read := unitRead(t, h, tc.unit.String(), f.Tenant.String(), controller.String())
+			require.Equal(t, tc.wantFitted, read.TyresFitted)
+			require.Equal(t, tc.wantOfPositions, read.PositionsExpected)
+		})
+	}
+}
+
+func TestACreatedUnitAnswersWithItsOwnFiveFields(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantOnboardingFixture(t, ctx, s, admin, "created-fields")
 	orgAdmin := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 	rec := post(t, h, "/api/vehicles", f.Tenant.String(), orgAdmin.String(),
 		`{"fleetNumber":"ONB-NEW","registration":"CA 1","configurationId":"`+f.Config.String()+`","unitKind":"HORSE"}`)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
-	keys := []string{}
-	for k := range created {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	require.Equal(t, []string{"fleetNumber", "id", "registration", "status", "unitKind"}, keys)
+	require.ElementsMatch(t, []string{"fleetNumber", "id", "registration", "status", "unitKind"},
+		slices.Collect(maps.Keys(created)))
 }
 
 func TestOnboardingProgressSumsTheUnitsTheViewerSees(t *testing.T) {

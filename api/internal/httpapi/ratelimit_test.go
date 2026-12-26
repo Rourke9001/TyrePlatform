@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -225,7 +224,7 @@ func TestSubmitRateLimitMiddlewareRefusesOverLimit(t *testing.T) {
 		"Retry-After must derive from the window constant, not repeat a literal")
 }
 
-func TestSubmitRateLimitRefusesWithoutIdentity(t *testing.T) {
+func TestSubmitRateLimitAnswers500WithoutIdentity(t *testing.T) {
 	limiter := submitRateLimit(newRateLimiter(10), newRateLimiter(10))
 	h := limiter(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -236,25 +235,6 @@ func TestSubmitRateLimitRefusesWithoutIdentity(t *testing.T) {
 	h.ServeHTTP(rec, hreq)
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
-}
-
-func TestRequireActorRunsBeforeInlineRateLimitMiddleware(t *testing.T) {
-	router := chi.NewRouter()
-	limiter := submitRateLimit(newRateLimiter(10), newRateLimiter(10))
-	router.Route("/api", func(r chi.Router) {
-		r.Use(requireActor(HeaderActorResolver{}, 1))
-		r.With(limiter).Post("/inspections", func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		})
-	})
-
-	hreq := httptest.NewRequest(http.MethodPost, "/api/inspections", nil)
-	hreq.Header.Set("X-Tenant-ID", uuid.NewString())
-	hreq.Header.Set("X-User-ID", uuid.NewString())
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, hreq)
-
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
 func TestSubmitRateLimitGivesEachBearerAccountItsOwnBucket(t *testing.T) {

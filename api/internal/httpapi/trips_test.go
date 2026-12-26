@@ -375,7 +375,7 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 			go func() {
 				done <- post(t, h, tt.path, tenantID.String(), manager.String(), tt.body(horse, trailer, driver))
 			}()
-			awaitWaiterOn(t, ctx, move)
+			awaitWaiterOn(t, ctx, admin, move)
 			require.NoError(t, move.Commit(ctx))
 
 			rec := <-done

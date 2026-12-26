@@ -92,29 +92,31 @@ func decodeJSONStrict(w http.ResponseWriter, r *http.Request, into any) bool {
 		writeError(r.Context(), w, http.StatusBadRequest, codeBadRequest, "body too large or unreadable")
 		return false
 	}
+	if !json.Valid(raw) || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
+		return false
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(into); err != nil {
 		if field, found := unknownJSONField(err); found {
-			if len(field) > maxTextLen {
-				field = strings.ToValidUTF8(field[:maxTextLen], "")
-			}
 			writeError(r.Context(), w, http.StatusUnprocessableEntity, codeInvalidSubmission,
-				field+" is not a field of this request")
+				clipCallerText(field)+" is not a field of this request")
 			return false
 		}
 		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
 		return false
 	}
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
-		return false
-	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		writeError(r.Context(), w, http.StatusBadRequest, codeMalformedJSON, "malformed json")
-		return false
-	}
 	return true
+}
+
+const maxEchoedBytes = 200
+
+func clipCallerText(s string) string {
+	if len(s) <= maxEchoedBytes {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxEchoedBytes], "")
 }
 
 const unknownFieldPrefix = `json: unknown field `

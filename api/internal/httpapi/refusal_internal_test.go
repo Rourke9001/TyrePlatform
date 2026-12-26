@@ -579,7 +579,7 @@ func TestConflictConstraintsTranslateToTheirOwnCode(t *testing.T) {
 	}
 }
 
-func TestConflictCodesNameLiveSchemaObjects(t *testing.T) {
+func TestConflictCodesNameLiveIndexes(t *testing.T) {
 	ctx := context.Background()
 	adminURL := testdb.Admin(t)
 	conn, err := pgx.Connect(ctx, adminURL)
@@ -589,11 +589,11 @@ func TestConflictCodesNameLiveSchemaObjects(t *testing.T) {
 	for name := range conflictCodes {
 		var exists bool
 		require.NoError(t, conn.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = $1)
-			     OR EXISTS (SELECT 1 FROM pg_class WHERE relname = $1 AND relkind = 'i')`,
+			`SELECT EXISTS (SELECT 1 FROM pg_class
+			                 WHERE relname = $1 AND relkind = 'i' AND relnamespace = 'app'::regnamespace)`,
 			name).Scan(&exists))
 		require.True(t, exists,
-			"conflictCodes names %q, which no constraint or index in the schema carries; its refusal can never fire", name)
+			"conflictCodes names %q, which is no index in schema app; its refusal can never fire", name)
 	}
 }
 
