@@ -13,7 +13,7 @@ opens_api="gh[[:space:]]${end}api[[:space:]]${end}/pulls([[:space:]\"']${end})?"
 sends='(^|[[:space:]])(-f|-F|--field|--raw-field|--input|(-X|--method)[= ]*["'"'"']?POST)'
 head=HEAD
 if [[ "$cmd" =~ $opens || "$cmd" =~ $readies ]]; then
-  [ "$(grep -oE '(^|[[:space:]])pr[[:space:]]+(create|new|ready)([[:space:]]|$)' <<<"$cmd" | wc -l)" -le 1 ] ||
+  [ "$(grep -oE '(^|[[:space:]])pr[[:space:]]+(create|new|ready)([^[:alnum:]_-]|$)|markPullRequestReadyForReview' <<<"$cmd" | wc -l)" -le 1 ] ||
     refuse "Write one gh pr create or gh pr ready in a command, and the text of a pull request in a file."
 fi
 if [[ "$cmd" =~ $opens ]]; then

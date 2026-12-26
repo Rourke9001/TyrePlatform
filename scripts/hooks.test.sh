@@ -140,6 +140,8 @@ done
 for cmd in 'gh pr create --title x' 'gh pr new' $'gh pr create \\\n --title x' 'gh pr create --title x && git branch -d old' 'gh pr create --title x --body "no --draft here"' \
   'gh pr create --draft=false' 'gh pr create --title x --draft' 'gh pr ready' 'gh pr ready -R o/r 12' 'gh pr ready "$n"' \
   'gh pr create --draft --title x && gh pr ready 12' $'gh pr create --draft --title x\ngh pr ready 12' 'gh pr ready 12 --undo && gh pr ready 12' \
+  'gh pr create --draft --title x && gh pr ready; echo done' '(gh pr create --draft --title x && gh pr ready)' \
+  'gh pr create --draft --title x && gh api graphql -f query="mutation { markPullRequestReadyForReview }"' \
   'gh pr create --title x --body "Opened with gh pr create --draft first"'; do
   gate_case "asks for the one form: ${cmd//$'\n'/ }" 2 "" "$cmd" GATE_RC=0
 done
