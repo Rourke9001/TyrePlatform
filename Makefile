@@ -316,6 +316,14 @@ deploy-migrate-test: ## Test the deploy's migration job, with stub az and migrat
 migration-compat-test: ## Test the check that the serving release still works on the new schema, with stubs
 	bash scripts/migration-compat.test.sh
 
+.PHONY: migrate-failure-test
+migrate-failure-test: ## Test that a migration which fails at its end leaves nothing, in a Postgres of its own
+ifeq ($(CLOUD_SWITCH),)
+	bash scripts/migrate-failure.test.sh
+else
+	@echo "$(call cloud_skip,migrate-failure-test,it starts Postgres and migrate from Docker images,Infrastructure and workflows,Script and hook cases)"
+endif
+
 .PHONY: web-bundle
 web-bundle: ## Check the driver's first download: its size budget, its sign-in code and its build values
 	node scripts/check-capture-bundle.mjs --self-test
@@ -445,6 +453,8 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and 
 	node scripts/check-go-pins.mjs
 	node scripts/check-money-types.mjs --self-test
 	node scripts/check-money-types.mjs
+	node scripts/check-migration-statements.mjs --self-test
+	node scripts/check-migration-statements.mjs
 	node scripts/check-job-log-contract.mjs --self-test
 	node scripts/check-job-log-contract.mjs
 	node scripts/check-api-alert-contract.mjs --self-test
@@ -458,7 +468,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 # starts programs no faster past six at a time.
 TOOLS_TESTS := migration-compat-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
   hooks-test deploy-smoke-test check-changed-test cloud-path-test deploy-migrate-test deploy-guard-test ci-changes-test \
-  pipeline-wait-test pipeline-launch-test pipeline-usage-test
+  migrate-failure-test pipeline-wait-test pipeline-launch-test pipeline-usage-test
 
 .PHONY: tools-test
 tools-test: ## Run the tests of our own scripts, hooks and workflows, side by side

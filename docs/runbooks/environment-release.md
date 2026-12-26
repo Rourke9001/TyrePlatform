@@ -258,15 +258,12 @@ Nothing retries by itself. **Do not force a version until you know what the fail
    If the version is clean, no file failed. The job could not start, or could not take the lock
    because another execution held it. Re-run the failed jobs once that one has ended.
 
-2. **Find what the failed file left.** Look in the database for what the file makes and changes,
-   whatever the log shows. A file normally runs as one transaction, so its own SQL error leaves
-   nothing. One that holds a `COMMIT`, or a statement that cannot run in a transaction, can leave
-   part of its work.
-   - **None of it is there:** force the version back by one.
-   - **All of it is there:** force to the file's own number.
-   - **Part of it is there:** force nothing. Work out the repair with a session.
-
-   A cancelled deploy does not stop the job. It runs until it ends, or for 30 minutes at most.
+2. **Find what the failed file left.** A cancelled deploy does not stop the job, so wait until it
+   ends, 30 minutes at most. A file runs as one transaction and leaves all of its work or none.
+   - **The log shows the file's own SQL error:** it left nothing. Force the version back by one.
+   - **The run was killed, timed out or lost its connection, or the log shows no error, as on
+     production:** look in the database for something the file makes or changes. If it is not
+     there, force the version back by one. If it is, force to the file's own number.
 
 3. **Put it right.**
    - **On staging**, no environment has applied the file. One pull request deletes it and adds

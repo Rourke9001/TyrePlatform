@@ -156,7 +156,7 @@ jobs:
         run: cd web && npm ci --ignore-scripts
       - name: Bicep and workflow lint
         run: make infra-lint
-      - name: Script, hook and workflow cases
+      - name: Script and hook cases
         run: make -k tools-test
 
   api:
@@ -272,6 +272,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: No migration ends or leaves its own transaction
+        run: |
+          node scripts/check-migration-statements.mjs --self-test
+          node scripts/check-migration-statements.mjs
       - name: List the migrations this PR adds
         id: added
         env:
