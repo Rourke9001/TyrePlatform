@@ -3,11 +3,8 @@ SET ROLE :"role";
 
 BEGIN;
 SELECT set_config('app.tenant_id', :'tenant', true) AS tenant \g /dev/null
-UPDATE app.tenant
-   SET state = 'ACTIVE',
-       history_horizon = app.tenant_today(timezone)
- WHERE id = app.current_tenant_id() AND state = 'PROVISIONING'
-RETURNING id, name, state, history_horizon \gset activated_
+-- the runbook's activation
+\gset activated_
 SELECT set_config('provision.returned', :'activated_id' || ' ' || :'activated_state' || ' ' || :'activated_history_horizon', true) \g /dev/null
 DO $$
 DECLARE
@@ -23,19 +20,14 @@ COMMIT;
 
 BEGIN;
 SELECT set_config('app.tenant_id', :'tenant', true) AS tenant \g /dev/null
+WITH again AS (
+-- the runbook's activation
+)
+SELECT set_config('provision.again', count(*)::text, true) FROM again \g /dev/null
 DO $$
-DECLARE
-  n int;
 BEGIN
-  WITH again AS (
-    UPDATE app.tenant
-       SET state = 'ACTIVE',
-           history_horizon = app.tenant_today(timezone)
-     WHERE id = app.current_tenant_id() AND state = 'PROVISIONING'
-    RETURNING id)
-  SELECT count(*) INTO n FROM again;
-  IF n <> 0 THEN
-    RAISE EXCEPTION 'FAIL A2: a second activation touched % rows', n;
+  IF current_setting('provision.again') <> '0' THEN
+    RAISE EXCEPTION 'FAIL A2: a second activation touched % rows', current_setting('provision.again');
   END IF;
 END $$;
 ROLLBACK;

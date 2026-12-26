@@ -181,11 +181,21 @@ run "$provision" postgres db/tests/provision/fixture-counts.sql >"$work/counts-m
 diff "$work/counts-before.txt" "$work/counts-mistaken.txt" || fail 12b "a mistaken demonstration load moved the fixture's row counts"
 ok 12b "the demonstration file leaves a fixture tenant under its id alone"
 
-must_run 13 "$provision" postgres db/tests/provision/activated.sql \
+runbook=docs/runbooks/provision-a-tenant.md
+awk '/^## /{ on = /^## 5\. Activate/ } on && /^UPDATE app\.tenant$/{ found = 1 } found { sub(/;$/, ""); print } found && /^RETURNING /{ exit }' \
+  "$runbook" >"$work/activate.sql"
+[[ $(<"$work/activate.sql") == "UPDATE app.tenant"*"RETURNING id, name, state, history_horizon" ]] ||
+  fail 13 "step 5 of $runbook holds no activation UPDATE that returns id, name, state, history_horizon"
+sed "/^-- the runbook's activation$/{
+r $work/activate.sql
+d
+}" db/tests/provision/activated.sql >"$work/activated.sql"
+[ "$(grep -c '^UPDATE app.tenant$' "$work/activated.sql")" = 2 ] || fail 13 "the runbook's activation did not go in twice"
+must_run 13 "$provision" postgres "$work/activated.sql" \
   -v tenant="$G" -v role=postgres -v ahead=
-must_run 13 "$provision" "$owner" db/tests/provision/activated.sql \
+must_run 13 "$provision" "$owner" "$work/activated.sql" \
   -v tenant="$F" -v role="$owner" -v ahead="$G"
-ok 13 "both tenants activated, each with today where its fleet is"
+ok 13 "both tenants activated by the runbook's own statement, each with today where its fleet is"
 
 must_run 14 "$provision" postgres db/tests/provision/bac-strings.sql -v expect=some
 ok 14 "the probe finds BAC in the local fixture"

@@ -16,6 +16,7 @@ SLOW="database api web e2e"
 
 is_doc() {
   case $1 in
+    docs/runbooks/provision-a-tenant.md) return 1 ;;
     docs/*) return 0 ;;
     web/* | db/routines/*) return 1 ;;
     *.md) return 0 ;;
