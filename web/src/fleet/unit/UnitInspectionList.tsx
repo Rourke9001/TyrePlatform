@@ -24,7 +24,6 @@ export function UnitInspectionList({ unitId }: { unitId: string }) {
     {
       key: "when",
       header: "When",
-      rowHeader: true,
       nowrap: true,
       render: (row) => <Link to={pathOf(row)}>{asInstant(row.submittedAt)}</Link>,
     },
@@ -89,6 +88,7 @@ export function UnitInspectionList({ unitId }: { unitId: string }) {
             columns={columns}
             rows={list.data.pages.flatMap((page) => page.inspections)}
             rowKey={(row) => row.inspectionId}
+            rowHeaderKey="when"
             empty={<EmptyState className="unit-empty" title="No inspections yet." />}
           />
           {list.hasNextPage && (

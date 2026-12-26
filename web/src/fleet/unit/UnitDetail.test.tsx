@@ -12,7 +12,7 @@ import type { Rig } from "../../api/combinations";
 import type { Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
-import { forceMatchMedia } from "../../test/media";
+import { forceNarrow } from "../../test/media";
 import { expectNoLegalClaim } from "../../test/spoken";
 import {
   dashboardBody,
@@ -570,7 +570,7 @@ describe("the unit screen", () => {
     });
 
     it("draws a card per inspection on a phone", async () => {
-      const restore = forceMatchMedia(true);
+      const restore = forceNarrow();
       try {
         stubFetch([], listOf(LIST));
         renderScreen(["ViewFleet"]);

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InspectionPage } from "./InspectionPage";
 import { unitInspectionKey } from "./queryKeys";
 import type { InspectionDetail } from "../../api/inspections";
-import { forceMatchMedia } from "../../test/media";
+import { forceNarrow } from "../../test/media";
 import { TEST_TENANT, withTitle } from "../../test/routeTitle";
 import {
   inspectionDetail,
@@ -257,7 +257,7 @@ describe("the inspection page", () => {
   });
 
   it("draws the readings as cards on a phone", async () => {
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       serve(() => Promise.resolve(respond(200, DETAIL)));
       renderPage();

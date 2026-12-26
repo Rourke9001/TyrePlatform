@@ -27,7 +27,7 @@ export function Chrome({ children }: { children: ReactNode }) {
 
   const actorLine = actor ? `${actor.displayName} · ${roleLabel(actor.role)}` : undefined;
   const mark = { name: branding.displayName, logoUrl: branding.logoUrl, onBrand: true };
-  const status = <OutboxIndicator />;
+  const outbox = <OutboxIndicator />;
 
   if (settled && manager) {
     return (
@@ -36,7 +36,7 @@ export function Chrome({ children }: { children: ReactNode }) {
         brand={<BrandMark {...mark} subtitle={PLATFORM} />}
         actor={actorLine}
         signOut={<SignOutButton />}
-        status={status}
+        outbox={outbox}
         signIn={<SignInLine />}
         devBar={<DevBar />}
       >
@@ -55,7 +55,7 @@ export function Chrome({ children }: { children: ReactNode }) {
       actor={actorLine}
       signOut={<SignOutButton size="glove" />}
       nav={driverNav}
-      status={status}
+      outbox={outbox}
       signIn={<SignInLine />}
       devBar={<DevBar />}
     >

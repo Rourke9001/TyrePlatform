@@ -145,6 +145,13 @@ describe("AxleDiagram", () => {
     expect(two).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("draws toggles with none pressed when nothing is picked yet", () => {
+    render(<AxleDiagram units={rig.slice(0, 1)} selectedId={null} onSelect={vi.fn()} />);
+    const tiles = screen.getAllByRole("button");
+    expect(tiles.length).toBeGreaterThan(0);
+    for (const tile of tiles) expect(tile).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("draws static tiles without onSelect and passes unknown props to its root", () => {
     const { container } = render(<AxleDiagram units={rig.slice(0, 1)} data-testid="rig" />);
     expect(container.firstElementChild).toHaveAttribute("data-testid", "rig");

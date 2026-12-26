@@ -19,10 +19,6 @@
   background: var(--canvas);
 }
 
-.tr-shell__top :focus-visible {
-  box-shadow: 0 0 0 2px var(--surface);
-}
-
 .tr-shell__skip {
   position: absolute;
   top: calc((var(--appbar) - var(--target-min)) / 2);
@@ -76,7 +72,6 @@
   min-width: 0;
 }
 
-.tr-shell__scope,
 .tr-shell__actor {
   margin: 0;
   font-size: var(--type-small-size);
@@ -87,13 +82,6 @@
 
 .tr-shell__spacer {
   flex: 1;
-}
-
-.tr-shell__tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
 }
 
 .tr-shell__frame {
@@ -274,7 +262,6 @@
     color: var(--on-brand);
   }
 
-  .tr-shell__scope,
   .tr-shell__actor {
     color: inherit;
   }

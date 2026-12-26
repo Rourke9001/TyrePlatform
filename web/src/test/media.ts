@@ -19,9 +19,9 @@ export class TestMediaQueryList extends EventTarget implements MediaQueryList {
   }
 }
 
-export function forceMatchMedia(matches: boolean): () => void {
+export function forceNarrow(): () => void {
   const spy = vi
     .spyOn(window, "matchMedia")
-    .mockImplementation((query) => new TestMediaQueryList(query, matches));
+    .mockImplementation((query) => new TestMediaQueryList(query, query.includes("(max-width:")));
   return () => spy.mockRestore();
 }

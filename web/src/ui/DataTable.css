@@ -69,9 +69,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tr-table td[data-basis="true"],
-.tr-table tbody th[data-basis="true"],
-.tr-tcards__item dd[data-basis="true"] {
+.tr-table td[data-footnote="true"],
+.tr-table tbody th[data-footnote="true"],
+.tr-tcards__item dd[data-footnote="true"] {
   font-size: var(--type-small-size);
   line-height: var(--type-small-line);
   color: var(--ink-secondary);

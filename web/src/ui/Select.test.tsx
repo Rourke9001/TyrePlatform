@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cssRules, declarations } from "../test/cssRules";
 import { Select } from "./Select";
 import selectCss from "./Select.css?raw";
+import inputCss from "./TextInput.css?raw";
 
 const options = [
   { value: "CRITICAL", label: "Critical" },
@@ -70,12 +71,20 @@ describe("Select", () => {
     if (chevron === null) return;
     expect(chevron.parentElement).toBe(select.parentElement);
     expect(declared(chevron)).toMatchObject({ position: "absolute", "pointer-events": "none" });
-    expect(declared(select.parentElement!)).toMatchObject({ position: "relative" });
-    const pad = cssRules(selectCss).find(
-      (r) =>
-        r.selectors.some((s) => select.matches(s)) &&
-        declarations(r.body).some((d) => d.property === "padding-right"),
-    );
-    expect(pad?.selectors.find((s) => select.matches(s))?.match(/\.[\w-]+/g)?.length).toBe(2);
+    expect(declared(select.parentElement!)).toMatchObject({
+      position: "relative",
+      "--tr-input-pad-end": "calc(2 * var(--space-3) + 18px)",
+    });
+  });
+
+  it("ends its text where the frame's end padding says", () => {
+    const { container } = render(<Select aria-label="Rule" options={options} />);
+    const padding = cssRules(inputCss)
+      .filter((rule) => rule.selectors.some((s) => container.querySelector("select")?.matches(s)))
+      .flatMap((rule) => declarations(rule.body))
+      .filter((d) => d.property === "padding");
+    expect(padding.map((d) => d.value)).toEqual([
+      "0 var(--tr-input-pad-end, var(--space-3)) 0 var(--space-3)",
+    ]);
   });
 });

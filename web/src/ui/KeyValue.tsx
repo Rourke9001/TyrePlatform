@@ -11,14 +11,14 @@ interface KeyValueItem {
 
 export interface KeyValueProps extends HTMLAttributes<HTMLDListElement> {
   items: KeyValueItem[];
-  columns?: 1 | 2 | 3 | 4;
+  maxColumns?: 1 | 2 | 3 | 4;
 }
 
-export function KeyValue({ items, columns = 2, className, style, ...rest }: KeyValueProps) {
+export function KeyValue({ items, maxColumns = 2, className, style, ...rest }: KeyValueProps) {
   return (
     <dl
       className={cx("tr-kv", className)}
-      style={{ "--tr-kv-cols": columns, ...style } as CSSProperties}
+      style={{ "--tr-kv-max-cols": maxColumns, ...style } as CSSProperties}
       {...rest}
     >
       {items.map((item, i) => (

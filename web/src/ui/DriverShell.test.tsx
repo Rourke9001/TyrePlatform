@@ -5,9 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { stubResize } from "../test/resize";
 import { DriverShell } from "./DriverShell";
+import baseCss from "./base.css?raw";
 import driverCss from "./DriverShell.css?raw";
 
-async function tabStops(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
+async function tabOrderFromTop(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
   const stops: string[] = [];
   for (let i = 0; i < 20; i++) {
     await user.tab();
@@ -26,7 +27,7 @@ describe("DriverShell", () => {
         brand={<span>Sandbox Fleet</span>}
         actor="Sandbox Driver · DRIVER"
         signOut={<button type="button">Sign out</button>}
-        status={<p role="status">1 inspection waiting to send</p>}
+        outbox={<p role="status">1 inspection waiting to send</p>}
         signIn={<p>Sign in to send 1 inspection</p>}
         devBar={
           <details>
@@ -55,7 +56,7 @@ describe("DriverShell", () => {
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(banner.parentElement).toHaveAttribute("data-route", "today");
 
-    expect(await tabStops(user)).toEqual([
+    expect(await tabOrderFromTop(user)).toEqual([
       "Sign out",
       "PC-T1, due 27 Oct",
       "Dev: tenant and actor",
@@ -70,7 +71,7 @@ describe("DriverShell", () => {
         <DriverShell
           signOut={<button type="button">Sign out</button>}
           nav={[{ to: "/my", label: "My inspections" }]}
-          status={<button type="button">Retry</button>}
+          outbox={<button type="button">Retry</button>}
         >
           <p>body</p>
         </DriverShell>
@@ -82,7 +83,7 @@ describe("DriverShell", () => {
       "/my",
     );
     expect(within(screen.getByRole("banner")).queryByRole("link")).toBeNull();
-    expect(await tabStops(user)).toEqual(["Sign out", "My inspections", "Retry"]);
+    expect(await tabOrderFromTop(user)).toEqual(["Sign out", "My inspections", "Retry"]);
     expect(driverCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
       /\.tr-driver__nav-link \{[^}]*min-height: var\(--target-glove\);/,
     );
@@ -117,8 +118,10 @@ describe("DriverShell", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
   it("haloes the focus ring on the bar, which carries the brand", () => {
-    expect(driverCss.replace(/\/\*[\s\S]*?\*\//g, "")).toMatch(
-      /\.tr-driver__bar :focus-visible \{[^}]*box-shadow: 0 0 0 2px var\(--surface\);/,
+    render(<DriverShell barTitle="TRK-01" />);
+    expect(screen.getByRole("banner")).toHaveClass("tr-focus-halo");
+    expect(baseCss).toMatch(
+      /\.tr-focus-halo :focus-visible \{[^}]*box-shadow: 0 0 0 2px var\(--surface\);/,
     );
   });
 

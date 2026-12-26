@@ -9,6 +9,7 @@ import {
 
 import { cx } from "./cx";
 import { useFocusTrap } from "./focusTrap";
+import { hasModifier } from "./hasModifier";
 import { Icon } from "./Icon";
 import { ChevronLeftIcon } from "./icons/ChevronLeft";
 import { ChevronRightIcon } from "./icons/ChevronRight";
@@ -33,21 +34,16 @@ export function PhotoGallery({
   className,
   ...rest
 }: PhotoGalleryProps) {
-  const [open, setOpen] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const count = photos.length;
-  const at = open === null ? -1 : photos.findIndex((p) => p.id === open);
-  if (open !== null && at === -1) setOpen(null);
+  const at = openId === null ? -1 : photos.findIndex((p) => p.id === openId);
+  if (openId !== null && at === -1) setOpenId(null);
   const current = at === -1 ? null : photos[at];
 
   const viewer = useRef<HTMLDivElement | null>(null);
-  const closeButton = useRef<HTMLButtonElement | null>(null);
   const isOpen = current !== null;
-  useFocusTrap(viewer, isOpen, () => setOpen(null), opener);
-
-  useEffect(() => {
-    if (isOpen) closeButton.current?.focus();
-  }, [isOpen]);
+  useFocusTrap(viewer, isOpen, () => setOpenId(null), opener);
 
   const list = useRef<HTMLUListElement | null>(null);
   useEffect(() => {
@@ -61,10 +57,10 @@ export function PhotoGallery({
   }, [at]);
 
   const step = (by: number) => {
-    if (at !== -1) setOpen(photos[(at + by + count) % count].id);
+    if (at !== -1) setOpenId(photos[(at + by + count) % count].id);
   };
   const onArrow = useEffectEvent((e: KeyboardEvent) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (hasModifier(e)) return;
     if (e.key === "ArrowRight") step(1);
     else if (e.key === "ArrowLeft") step(-1);
   });
@@ -83,7 +79,7 @@ export function PhotoGallery({
     );
   }
 
-  const close = () => setOpen(null);
+  const close = () => setOpenId(null);
 
   return (
     <>
@@ -96,7 +92,7 @@ export function PhotoGallery({
               aria-label={`Open photo: ${p.caption}`}
               onClick={(e) => {
                 opener.current = e.currentTarget;
-                setOpen(p.id);
+                setOpenId(p.id);
               }}
             >
               <img src={p.src} alt="" />
@@ -150,7 +146,7 @@ export function PhotoGallery({
                 className="tr-viewer__btn"
                 aria-label="Close"
                 onClick={close}
-                ref={closeButton}
+                autoFocus
               >
                 <Icon icon={CloseIcon} />
               </button>

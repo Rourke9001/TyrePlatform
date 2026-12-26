@@ -34,7 +34,6 @@ export interface TyreTileProps extends Omit<HTMLAttributes<HTMLElement>, "childr
   ariaLabel?: string;
   selected?: boolean;
   active?: boolean;
-  empty?: boolean;
   onClick?: () => void;
 }
 
@@ -46,19 +45,18 @@ export function TyreTile({
   ariaLabel,
   selected,
   active,
-  empty,
   onClick,
   className,
   ...rest
 }: TyreTileProps) {
-  const tone = empty ? "empty" : condition ? TONE[condition] : "neutral";
+  const tone = condition ? TONE[condition] : "neutral";
   const name = ariaLabel ?? rest["aria-label"];
   const hidden = name ? true : undefined;
   const content = (
     <>
       <span className="tr-tile__top" aria-hidden={hidden}>
         <span>{numberText}</span>
-        {condition && !empty ? <Icon icon={GLYPH[condition]} size={16} /> : null}
+        {condition ? <Icon icon={GLYPH[condition]} size={16} /> : null}
       </span>
       {valueText ? (
         <span className="tr-tile__val" aria-hidden={hidden}>
@@ -78,7 +76,7 @@ export function TyreTile({
     "aria-label": name,
     "data-active": active ? "true" : undefined,
   };
-  if (!onClick || empty) {
+  if (!onClick) {
     return (
       <div {...shared} role={rest.role ?? (name ? "img" : undefined)} data-static="true">
         {content}

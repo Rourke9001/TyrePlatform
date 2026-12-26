@@ -18,7 +18,6 @@ export interface DiagramPosition {
   ariaLabel?: string;
   dataPositionId?: string;
   condition?: Condition;
-  empty?: boolean;
   active?: boolean;
   side?: "left" | "right";
 }
@@ -47,7 +46,7 @@ export interface AxleDiagramProps extends Omit<
   "children" | "onSelect"
 > {
   units: readonly DiagramUnit[];
-  selectedId?: string;
+  selectedId?: string | null;
   onSelect?: (position: DiagramPosition, unit: DiagramUnit) => void;
   frontLabel?: string;
   sideLabels?: { left: string; right: string };
@@ -85,7 +84,6 @@ export function AxleDiagram({
       badgeText={p.badgeText}
       condition={p.condition}
       ariaLabel={p.ariaLabel}
-      empty={p.empty}
       active={p.active}
       selected={selectedId !== undefined ? selectedId === p.id : undefined}
       onClick={onSelect ? () => onSelect(p, u) : undefined}

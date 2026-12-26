@@ -38,7 +38,7 @@ const spareColumns: Column<SpareRowView>[] = [
   },
   { key: "position", header: "Position", mono: true, render: (s) => s.position },
   { key: "tread", header: "Tread", align: "right", mono: true, render: (s) => s.tread },
-  { key: "source", header: "Source", basis: true, render: (s) => s.source },
+  { key: "source", header: "Source", footnote: true, render: (s) => s.source },
   { key: "measured", header: "Last measured", render: (s) => s.measured },
   { key: "age", header: "Age (days)", align: "right", mono: true, render: (s) => s.age },
 ];

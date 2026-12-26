@@ -6,17 +6,21 @@ import { Icon } from "./Icon";
 import { ChevronRightIcon } from "./icons/ChevronRight";
 import "./ListRow.css";
 
-export interface ListRowProps extends Omit<HTMLAttributes<HTMLElement>, "title" | "onClick"> {
-  title?: ReactNode;
-  meta?: ReactNode;
+type RowText =
+  | { children: ReactNode; title?: never; meta?: never }
+  | { title: ReactNode; meta?: ReactNode; children?: never };
+
+type RowTarget =
+  | { to: string; onClick?: never; disabled?: never }
+  | { onClick: () => void; disabled?: boolean; to?: never }
+  | { to?: never; onClick?: never; disabled?: never };
+
+export type ListRowProps = Omit<HTMLAttributes<HTMLElement>, "title" | "onClick" | "children"> & {
   icon?: ReactNode;
   leading?: ReactNode;
   trailing?: ReactNode;
-  to?: string;
-  onClick?: () => void;
-  disabled?: boolean;
-  children?: ReactNode;
-}
+} & RowText &
+  RowTarget;
 
 export function ListRow({
   title,

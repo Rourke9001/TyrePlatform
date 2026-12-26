@@ -41,7 +41,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  padding: 0 var(--space-3);
+  padding: 0 var(--tr-input-pad-end, var(--space-3)) 0 var(--space-3);
   appearance: none;
 }
 

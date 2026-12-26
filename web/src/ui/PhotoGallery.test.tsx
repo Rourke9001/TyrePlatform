@@ -131,13 +131,16 @@ describe("PhotoGallery", () => {
     screen.getByRole("button", { name: "Open photo: LINK-A position 3" }).focus();
     await user.tab();
     expect(screen.getByRole("button", { name: "After the gallery" })).toHaveFocus();
+  });
 
-    rerender(
-      <>
-        <PhotoGallery photos={[two[0], photos[2]]} />
-        <button type="button">After the gallery</button>
-      </>,
-    );
+  it("does not reopen the viewer when another photo arrives", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PhotoGallery photos={photos.slice(0, 2)} />);
+    await user.click(screen.getByRole("button", { name: "Open photo: LINK-A position 4" }));
+    rerender(<PhotoGallery photos={[photos[0]]} />);
+    rerender(<PhotoGallery photos={[photos[0], photos[2]]} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender(<PhotoGallery photos={photos} />);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

@@ -33,6 +33,10 @@ body {
   outline-offset: 2px;
 }
 
+.tr-focus-halo :focus-visible {
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
 html {
   scroll-padding-top: calc(var(--appbar) + var(--space-2));
 }

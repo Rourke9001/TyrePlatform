@@ -41,7 +41,7 @@ export default function AtRisk() {
       mono: true,
       render: (t) => t.tread,
     },
-    { key: "source", header: "Tread source", basis: true, render: (t) => t.source },
+    { key: "source", header: "Tread source", footnote: true, render: (t) => t.source },
     { key: "read", header: "Read at", render: (t) => t.read },
     {
       key: "value",
@@ -50,7 +50,7 @@ export default function AtRisk() {
       mono: true,
       render: (t) => money.figure(t.value),
     },
-    { key: "basis", header: "Basis", basis: true, render: (t) => t.basis },
+    { key: "basis", header: "Basis", footnote: true, render: (t) => t.basis },
   ];
 
   const running = list.data ? atRiskClassView(list.data.running) : undefined;

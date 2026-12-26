@@ -14,7 +14,6 @@ export interface KeypadProps extends Omit<HTMLAttributes<HTMLDivElement>, "child
   altKey?: "delete" | "half";
   goTone?: "primary" | "warn";
   goDisabled?: boolean;
-  ariaLabel?: string;
 }
 
 const DIGITS: readonly KeypadDigit[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -25,17 +24,14 @@ export function Keypad({
   altKey = "delete",
   goTone = "primary",
   goDisabled,
-  ariaLabel,
   className,
   ...rest
 }: KeypadProps) {
-  const name = ariaLabel ?? rest["aria-label"];
   return (
     <div
       {...rest}
       className={cx("tr-keypad", className)}
-      role={rest.role ?? (name ? "group" : undefined)}
-      aria-label={name}
+      role={rest.role ?? (rest["aria-label"] ? "group" : undefined)}
     >
       {DIGITS.map((d) => (
         <button key={d} type="button" className="tr-key" onClick={() => onKey(d)}>

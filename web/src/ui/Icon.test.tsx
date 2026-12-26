@@ -2,12 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Icon, type IconGlyph } from "./Icon";
+import iconSource from "./Icon.tsx?raw";
 import { AlertIcon } from "./icons/Alert";
 import { CheckIcon } from "./icons/Check";
-
-const iconSource = Object.values(
-  import.meta.glob<string>("./Icon.tsx", { query: "?raw", import: "default", eager: true }),
-)[0];
 
 const glyphs = import.meta.glob<Record<string, IconGlyph>>("./icons/*.tsx", { eager: true });
 
@@ -19,7 +16,10 @@ describe("Icon", () => {
     const shapes = svg?.querySelectorAll("path, circle, rect, ellipse") ?? [];
     expect(shapes).toHaveLength(1);
     expect(shapes[0]).toHaveAttribute("d", "M5 12.5l4.5 4.5L19 7.5");
-    expect(iconSource).toBeDefined();
+  });
+
+  it("does not import any glyph module itself", () => {
+    expect(iconSource).toContain("export function Icon");
     expect(iconSource).not.toMatch(/from\s+["']\.\/icons\//);
   });
 

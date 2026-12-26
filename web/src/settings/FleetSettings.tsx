@@ -41,7 +41,7 @@ function Fleet({ body }: { body: FleetSettingsBody }) {
   return (
     <Card title="Fleet">
       <KeyValue
-        columns={3}
+        maxColumns={3}
         items={[
           { label: "Timezone", value: body.fleet.timezone },
           { label: "Currency", value: currencyName(body.fleet.currency) },
@@ -116,7 +116,7 @@ function Photos({ body }: { body: FleetSettingsBody }) {
   return (
     <Card title="Photographs">
       <KeyValue
-        columns={2}
+        maxColumns={2}
         items={[
           {
             label: "Requirement",

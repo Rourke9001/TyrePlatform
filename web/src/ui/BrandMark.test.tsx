@@ -47,7 +47,7 @@ describe("BrandMark", () => {
     );
   });
 
-  it("takes whole characters for the monogram", () => {
+  it("does not cut a two-unit UTF-16 character in half in the monogram", () => {
     const { container, rerender } = render(<BrandMark name="𝒜cme Logistics" logoUrl={null} />);
     expect(container.querySelector(".tr-brandmark__tile")).toHaveTextContent(/^𝒜L$/);
     rerender(<BrandMark name="𝒜cme" logoUrl={null} />);

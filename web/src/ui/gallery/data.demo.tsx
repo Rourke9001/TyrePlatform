@@ -63,7 +63,7 @@ const columns: Column<SampleRow>[] = [
   { key: "position", header: "Position", align: "right", render: (r) => r.position },
   { key: "tread", header: "Tread", align: "right", mono: true, render: (r) => r.tread },
   { key: "value", header: "Casing value", align: "right", mono: true, render: (r) => r.value },
-  { key: "basis", header: "Basis", basis: true, render: (r) => r.basis },
+  { key: "basis", header: "Basis", footnote: true, render: (r) => r.basis },
 ];
 
 function TableSample() {
@@ -152,7 +152,7 @@ export function DataSamples() {
         </Card>
         <Card title="Sample tyre" level={3}>
           <KeyValue
-            columns={3}
+            maxColumns={3}
             items={[
               { label: "Code", value: "T-104", mono: true },
               { label: "Size", value: "315/80R22.5", mono: true },

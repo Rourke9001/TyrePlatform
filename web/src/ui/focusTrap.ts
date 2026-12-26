@@ -11,20 +11,20 @@ const FOCUSABLE = [
   "[contenteditable='true']",
 ].join(",");
 
-function tabbable(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+type Focusable = HTMLElement | SVGElement;
+
+function tabbable(root: HTMLElement): Focusable[] {
+  return Array.from(root.querySelectorAll<Focusable>(FOCUSABLE)).filter(
     (el) => el.getAttribute("tabindex") !== "-1" && el.closest("[hidden], [inert]") === null,
   );
 }
 
-type Opener = HTMLElement | SVGElement;
-
-function focused(): Opener | null {
+function focused(): Focusable | null {
   const el = document.activeElement;
   return el instanceof HTMLElement || el instanceof SVGElement ? el : null;
 }
 
-const open: HTMLElement[] = [];
+const openTraps: HTMLElement[] = [];
 
 // Safari does not focus a button on click, so a caller that knows its opener
 // passes returnTo.
@@ -32,11 +32,11 @@ export function useFocusTrap(
   ref: RefObject<HTMLElement | null>,
   active: boolean,
   onEscape: () => void,
-  returnTo?: RefObject<Opener | null>,
+  returnTo?: RefObject<Focusable | null>,
 ): void {
   const escape = useEffectEvent(onEscape);
   const returnTarget = useEffectEvent(() => returnTo?.current ?? null);
-  const opener = useRef<Opener | null>(null);
+  const opener = useRef<Focusable | null>(null);
   useInsertionEffect(() => {
     if (!active) return;
     opener.current = focused();
@@ -49,9 +49,9 @@ export function useFocusTrap(
       const now = focused();
       if (now !== null && now !== document.body && !root.contains(now)) back = now;
     }
-    open.push(root);
+    openTraps.push(root);
     if (!root.contains(document.activeElement)) root.focus();
-    const innermost = () => open[open.length - 1] === root;
+    const innermost = () => openTraps[openTraps.length - 1] === root;
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!innermost()) return;
@@ -69,8 +69,7 @@ export function useFocusTrap(
         return;
       }
       const n = stops.length;
-      const at =
-        document.activeElement instanceof HTMLElement ? stops.indexOf(document.activeElement) : -1;
+      const at = stops.findIndex((stop) => stop === document.activeElement);
       const step = event.shiftKey ? -1 : 1;
       let next = at === -1 ? (event.shiftKey ? n - 1 : 0) : (at + step + n) % n;
       for (let tried = 0; tried < n; tried++) {
@@ -90,7 +89,7 @@ export function useFocusTrap(
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
-      open.splice(open.indexOf(root), 1);
+      openTraps.splice(openTraps.indexOf(root), 1);
       opener.current = null;
       if (back?.isConnected) back.focus();
     };

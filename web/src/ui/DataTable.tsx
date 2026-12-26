@@ -17,9 +17,8 @@ export interface Column<T> {
   header: string;
   align?: "left" | "right";
   mono?: boolean;
-  basis?: boolean;
+  footnote?: boolean;
   nowrap?: boolean;
-  rowHeader?: boolean;
   width?: string;
   render: (row: T) => ReactNode;
 }
@@ -30,6 +29,7 @@ export interface DataTableProps<T> extends HTMLAttributes<HTMLDivElement> {
   columns: Column<T>[];
   rows: readonly T[];
   rowKey: (row: T) => string;
+  rowHeaderKey?: string;
   onRowClick?: (row: T) => void;
   selectedKey?: string;
   rowTone?: (row: T) => "critical" | undefined;
@@ -52,7 +52,9 @@ const SKELETON_ROWS = [0, 1, 2, 3];
 
 const CONTROL = "a, button, input, select, textarea, label, summary, [role='button'], [tabindex]";
 
-function fromControl(event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>): boolean {
+function startedInNestedControl(
+  event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
+): boolean {
   if (!(event.target instanceof Element)) return false;
   const control = event.target.closest(CONTROL);
   return (
@@ -64,7 +66,7 @@ function cellData<T>(column: Column<T>) {
   return {
     "data-align": column.align,
     "data-mono": column.mono ? "true" : undefined,
-    "data-basis": column.basis ? "true" : undefined,
+    "data-footnote": column.footnote ? "true" : undefined,
     "data-nowrap": column.nowrap ? "true" : undefined,
   };
 }
@@ -75,6 +77,7 @@ export function DataTable<T>({
   columns,
   rows,
   rowKey,
+  rowHeaderKey,
   onRowClick,
   selectedKey,
   rowTone,
@@ -178,14 +181,13 @@ export function DataTable<T>({
     );
   }
 
-  const headerKey = columns.find((c) => c.rowHeader)?.key;
   const openOnKey = (row: T) => (event: KeyboardEvent<HTMLTableRowElement>) => {
-    if ((event.key !== "Enter" && event.key !== " ") || fromControl(event)) return;
+    if ((event.key !== "Enter" && event.key !== " ") || startedInNestedControl(event)) return;
     event.preventDefault();
     onRowClick?.(row);
   };
   const openOnClick = (row: T) => (event: MouseEvent<HTMLTableRowElement>) => {
-    if (!fromControl(event)) onRowClick?.(row);
+    if (!startedInNestedControl(event)) onRowClick?.(row);
   };
   return frame(
     <table className="tr-table" aria-busy={loading === true ? true : undefined}>
@@ -228,7 +230,7 @@ export function DataTable<T>({
                   onKeyDown={onRowClick ? openOnKey(row) : undefined}
                 >
                   {columns.map((c, i) => {
-                    const Cell = c.key === headerKey ? "th" : "td";
+                    const Cell = c.key === rowHeaderKey ? "th" : "td";
                     return (
                       <Cell key={c.key} scope={Cell === "th" ? "row" : undefined} {...cellData(c)}>
                         {c.render(row)}

@@ -10,7 +10,7 @@ import {
   requestedUrl,
   respond,
 } from "../test/fixtures";
-import { forceMatchMedia } from "../test/media";
+import { forceNarrow } from "../test/media";
 import { expectNoLegalClaim } from "../test/spoken";
 import AtRisk from "./AtRisk";
 
@@ -233,7 +233,7 @@ describe("AtRisk", () => {
     let restore: () => void;
 
     beforeEach(() => {
-      restore = forceMatchMedia(true);
+      restore = forceNarrow();
     });
 
     afterEach(() => {

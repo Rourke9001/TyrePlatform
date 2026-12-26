@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { forceMatchMedia } from "../test/media";
+import { forceNarrow } from "../test/media";
 import { BandChart, type Band } from "./BandChart";
 
 const bands: Band[] = [
@@ -85,7 +85,7 @@ describe("BandChart", () => {
   });
 
   it("renders one row per band below 640px, each still named", () => {
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       render(<BandChart title={TITLE} bands={bands} />);
       const chart = screen.getByRole("figure", { name: TITLE });

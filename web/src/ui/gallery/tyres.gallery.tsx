@@ -108,7 +108,7 @@ export const section: GallerySection = {
         unitText={MM}
         pressure={pressure("", false)}
       />
-      <Keypad onKey={ignore} goLabel="Next ›" ariaLabel="Number keypad" />
+      <Keypad onKey={ignore} goLabel="Next ›" aria-label="Number keypad" />
       <TreadReadings
         readings={["13", "12", "14"]}
         governingIndex={null}
@@ -148,9 +148,7 @@ export const section: GallerySection = {
             />
           </div>
         ))}
-        <div style={{ width: "72px" }}>
-          <TyreTile numberText="7" empty ariaLabel="Position 7, no tyre fitted" />
-        </div>
+        <div style={{ width: "72px" }}></div>
       </div>
       <AxleDiagram
         units={RIG}

@@ -104,6 +104,27 @@ describe("useFocusTrap", () => {
     expect(before).toHaveFocus();
   });
 
+  it("goes on from a focused SVG control, both ways", async () => {
+    const user = userEvent.setup();
+    render(
+      <Trap name="Plan" onEscape={() => undefined}>
+        <button type="button">First</button>
+        <svg>
+          <g role="button" tabIndex={0} aria-label="Position 3" />
+        </svg>
+        <button type="button">Second</button>
+        <button type="button">Third</button>
+      </Trap>,
+    );
+    const position = screen.getByRole("button", { name: "Position 3" });
+    position.focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Second" })).toHaveFocus();
+    position.focus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "First" })).toHaveFocus();
+  });
+
   it("returns focus to an SVG opener", async () => {
     const user = userEvent.setup();
     function Diagram() {

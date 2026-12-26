@@ -137,7 +137,6 @@ export function LayoutSamples() {
           <AppShell
             nav={nav}
             brand={<strong>Sandbox Fleet</strong>}
-            scope="All depots"
             actor="Sandbox Manager · Controller"
             signOut={<button type="button">Sign out</button>}
             devBar={<p>Dev bar</p>}
@@ -153,7 +152,7 @@ export function LayoutSamples() {
             barTitle="Sandbox Fleet"
             actor="Sandbox Driver · Driver"
             signOut={<button type="button">Sign out</button>}
-            status={
+            outbox={
               <p style={{ margin: 0, padding: "var(--space-2) var(--space-4)" }}>
                 Nothing waiting to send
               </p>

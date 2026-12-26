@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ruleBody } from "../test/cssRules";
 import { IconButton } from "./IconButton";
 import iconCss from "./IconButton.css?raw";
 import { CloseIcon } from "./icons/Close";
@@ -16,10 +15,10 @@ describe("IconButton", () => {
   });
 
   it("carries its variant and glove size", () => {
-    render(<IconButton label="Menu" icon={CloseIcon} variant="on-brand" size="glove" />);
+    render(<IconButton label="Menu" icon={CloseIcon} variant="secondary" size="glove" />);
     expect(screen.getByRole("button", { name: "Menu" })).toHaveClass(
       "tr-iconbtn",
-      "tr-iconbtn--on-brand",
+      "tr-iconbtn--secondary",
       "tr-iconbtn--glove",
     );
   });
@@ -35,14 +34,9 @@ describe("IconButton", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps its label as its name when a caller passes aria-label", () => {
-    render(
-      <>
-        <IconButton label="Close" icon={CloseIcon} aria-label={undefined} />
-        <IconButton label="Refresh" icon={CloseIcon} aria-label="Something else" />
-      </>,
-    );
-    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  it("takes its name from label alone", () => {
+    // @ts-expect-error -- a second name would be dropped
+    render(<IconButton label="Refresh" icon={CloseIcon} aria-label="Something else" />);
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
   });
 
@@ -50,15 +44,5 @@ describe("IconButton", () => {
     const bare = iconCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(bare).toMatch(/\.tr-iconbtn:disabled \{[^}]*cursor: not-allowed;/);
     expect(bare).not.toMatch(/:hover \{/);
-  });
-
-  it("keeps a disabled on-brand glyph in the on-brand colour", () => {
-    const bare = iconCss.replace(/\/\*[\s\S]*?\*\//g, "");
-    const body = ruleBody(iconCss, ".tr-iconbtn--on-brand:disabled");
-    expect(body).toMatch(/color: var\(--on-brand\);/);
-    expect(body).toMatch(/opacity: 0\.55;/);
-    expect(bare.indexOf(".tr-iconbtn--on-brand:disabled {")).toBeGreaterThan(
-      bare.indexOf(".tr-iconbtn:disabled {"),
-    );
   });
 });

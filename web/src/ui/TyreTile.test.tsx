@@ -86,15 +86,9 @@ describe("TyreTile", () => {
   });
 
   it("is a named image, not a button, when it cannot be tapped", () => {
-    const { rerender } = render(
-      <TyreTile numberText="2" valueText="11mm" ariaLabel="Position 2, 11mm" />,
-    );
+    render(<TyreTile numberText="2" valueText="11mm" ariaLabel="Position 2, 11mm" />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("img", { name: "Position 2, 11mm" })).toBeInTheDocument();
-
-    rerender(<TyreTile numberText="2" empty ariaLabel="Position 2, no tyre" onClick={vi.fn()} />);
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("img", { name: "Position 2, no tyre" })).toHaveClass("tr-tile--empty");
   });
 
   it("marks selection with aria-pressed and the open tile with data-active, and keeps the caller's class", () => {

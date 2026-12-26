@@ -47,7 +47,7 @@ export function Banner({
         <div className="tr-banner__title">{title}</div>
         {children ? <div className="tr-banner__body">{children}</div> : null}
       </div>
-      {action ? <div className="tr-banner__action">{action}</div> : <span />}
+      {action ? <div className="tr-banner__action">{action}</div> : null}
     </div>
   );
 }

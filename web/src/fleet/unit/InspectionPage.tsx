@@ -152,7 +152,6 @@ function InspectionBody({
     {
       key: "warning",
       header: "Warning",
-      rowHeader: true,
       render: (w) => inspectionWarningLabel(w.code),
     },
     {
@@ -173,7 +172,6 @@ function InspectionBody({
     {
       key: "position",
       header: "Position",
-      rowHeader: true,
       nowrap: true,
       render: (r) => (r.kind === "reading" ? r.reading.positionCode : r.spare.positionCode),
     },
@@ -324,7 +322,7 @@ function InspectionBody({
 
       <Card padding="md">
         <KeyValue
-          columns={3}
+          maxColumns={3}
           items={[
             { label: "When", value: inspectedAtText },
             { label: "Driver", value: row.driver.displayName },
@@ -337,7 +335,7 @@ function InspectionBody({
       {(row.comment !== null || row.defectReport !== null) && (
         <Card title="Driver's notes" padding="md">
           <KeyValue
-            columns={2}
+            maxColumns={2}
             items={[
               ...(row.comment === null ? [] : [{ label: "Comment", value: row.comment }]),
               ...(row.defectReport === null
@@ -373,6 +371,7 @@ function InspectionBody({
           columns={warningColumns}
           rows={warnings}
           rowKey={(w) => w.key}
+          rowHeaderKey="warning"
           empty={<EmptyState className="unit-empty" title="No warnings were recorded." />}
         />
       </Card>
@@ -383,6 +382,7 @@ function InspectionBody({
           columns={readingColumns}
           rows={inspectionRows(detail)}
           rowKey={(r) => (r.kind === "reading" ? r.reading.positionId : r.spare.positionId)}
+          rowHeaderKey="position"
           empty={<EmptyState className="unit-empty" title="No positions were read on this unit." />}
         />
       </Card>

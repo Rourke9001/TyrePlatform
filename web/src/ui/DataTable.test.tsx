@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { forceMatchMedia } from "../test/media";
+import { forceNarrow } from "../test/media";
 import { DataTable, type Column } from "./DataTable";
 import tableCss from "./DataTable.css?raw";
 
@@ -17,7 +17,7 @@ interface Row {
 const columns: Column<Row>[] = [
   { key: "unit", header: "Unit", render: (r) => r.unit, nowrap: true },
   { key: "tread", header: "Tread", align: "right", mono: true, render: (r) => r.tread },
-  { key: "basis", header: "Basis", basis: true, render: (r) => r.basis },
+  { key: "basis", header: "Basis", footnote: true, render: (r) => r.basis },
 ];
 
 const rows: Row[] = [
@@ -81,7 +81,7 @@ describe("DataTable", () => {
     expect(tread).toHaveAttribute("data-align", "right");
     expect(tread).toHaveAttribute("data-mono", "true");
     expect(within(table).getByRole("cell", { name: "audit valuation" })).toHaveAttribute(
-      "data-basis",
+      "data-footnote",
       "true",
     );
     expect(screen.getByTestId("at-risk")).toContainElement(table);
@@ -89,7 +89,7 @@ describe("DataTable", () => {
     expect(screen.queryByRole("list")).toBeNull();
     unmount();
 
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       render(<DataTable {...base} rows={rows} empty={<p>none</p>} />);
       expect(screen.queryByRole("table")).toBeNull();
@@ -171,7 +171,7 @@ describe("DataTable", () => {
   });
 
   it("opens a row from its card title on a phone", async () => {
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       const user = userEvent.setup();
       const onRowClick = vi.fn();
@@ -203,7 +203,7 @@ describe("DataTable", () => {
     expect(screen.queryByRole("region")).toBeNull();
     clickable.unmount();
 
-    const restore = forceMatchMedia(true);
+    const restore = forceNarrow();
     try {
       render(<DataTable {...base} rows={rows} />);
       expect(screen.queryByRole("region")).toBeNull();
@@ -227,9 +227,8 @@ describe("DataTable", () => {
     expect(screen.queryByText("none")).toBeNull();
   });
 
-  it("a rowHeader column renders th scope=row on desktop", () => {
-    const cols = columns.map((c) => ({ ...c, rowHeader: c.key === "unit" || c.key === "tread" }));
-    render(<DataTable {...base} columns={cols} rows={rows} />);
+  it("makes the named column's cell the row's header on desktop", () => {
+    render(<DataTable {...base} rowHeaderKey="unit" rows={rows} />);
     const header = screen.getByRole("rowheader", { name: "TRK-01" });
     expect(header.tagName).toBe("TH");
     expect(header).toHaveAttribute("scope", "row");
@@ -265,7 +264,7 @@ describe("DataTable", () => {
   describe("on a phone", () => {
     let restore: () => void;
     beforeEach(() => {
-      restore = forceMatchMedia(true);
+      restore = forceNarrow();
     });
     afterEach(() => {
       restore();
