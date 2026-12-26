@@ -6,7 +6,7 @@ AS $function$
 DECLARE
   pol   app.display_code_policy;
   tz    text;
-  qty   int  := COALESCE((payload->>'quantity')::int, 1);
+  qty   int  := CASE WHEN payload->>'quantity' IS NULL THEN 1 ELSE app.config_whole_number(payload->'quantity') END;
   hand  text := NULLIF(btrim(COALESCE(payload->>'display_code','')), '');
   raw   numeric := (payload->>'purchase_price')::numeric;
   -- Postgres ignores the precision on a parameter, so the cents are rounded by this
@@ -41,7 +41,7 @@ BEGIN
   -- instant is held to now().
   stamp := least(rcv::timestamptz, now());
 
-  IF qty < 1 OR qty > 200 THEN
+  IF qty IS NULL OR qty < 1 OR qty > 200 THEN
     RAISE EXCEPTION USING ERRCODE = 'TY011',
       MESSAGE = 'a receive is between 1 and 200 tyres';
   END IF;

@@ -151,6 +151,34 @@ func captureFixture(t *testing.T, ctx context.Context, admin *pgx.Conn, tenantID
 	return string(raw)
 }
 
+func TestOneInspectionSentTwiceAtOnceIsStoredOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	f := plantCaptureFixture(t, ctx, admin, "sent-twice")
+	user := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	body := captureFixture(t, ctx, admin, f.Tenant, f.Horse)
+
+	var first uuid.UUID
+	var created bool
+	var rec *httptest.ResponseRecorder
+	require.NoError(t, odometerRace(t, ctx, s, admin, store.ActorKey{TenantID: f.Tenant, UserID: user},
+		func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT inspection_id, created FROM app.submit_inspection($1::jsonb)`, body).Scan(&first, &created)
+		}, nil,
+		func() error {
+			rec = post(t, h, "/api/inspections", f.Tenant.String(), user.String(), body)
+			return nil
+		}))
+	require.True(t, created)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), first.String())
+	var stored int
+	require.NoError(t, admin.QueryRow(ctx, `SELECT count(*) FROM app.inspection WHERE client_uuid = ($1::jsonb->>'client_uuid')::uuid`, body).Scan(&stored))
+	require.Equal(t, 1, stored)
+}
+
 func TestSubmitReplayContract(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
@@ -444,11 +472,11 @@ func TestSubmitUnretryableShapesAreClientErrors(t *testing.T) {
 		{"a NUL in a note", func(b map[string]any) {
 			b["note"] = "a\x00b"
 		}, "invalid_submission", "refused as invalid", false},
-		{"a tread outside FR-INS-030's range", func(b map[string]any) {
-			firstReading(b)["treads"] = []float64{8.0, 40.0, 8.2}
+		{"a tread just past FR-INS-030's range", func(b map[string]any) {
+			firstReading(b)["treads"] = []float64{8.0, 35.1, 8.2}
 		}, "TY005", "is outside the accepted range of 0 to", false},
-		{"a pressure outside FR-INS-031's range", func(b map[string]any) {
-			firstReading(b)["pressure_kpa"] = 5000
+		{"a pressure just past FR-INS-031's range", func(b map[string]any) {
+			firstReading(b)["pressure_kpa"] = 1201
 		}, "TY005", "kPa is outside the accepted range", false},
 		{"a null inside treads", func(b map[string]any) {
 			firstReading(b)["treads"] = []any{8.0, nil, 8.2}

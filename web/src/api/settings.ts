@@ -45,8 +45,8 @@ export interface FleetSettingsBody {
 }
 
 interface FleetSettingsPhotos {
-  requirement: string;
-  maxPerPosition: number;
+  requirement: string | null;
+  maxPerPosition: number | null;
 }
 
 export function fetchFleetSettings(): Promise<FleetSettingsBody> {

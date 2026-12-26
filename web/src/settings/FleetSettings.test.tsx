@@ -236,6 +236,13 @@ describe("fleet settings' photographs", () => {
     expect(within(photos).getByText("2 per tyre")).toBeInTheDocument();
   });
 
+  it("says Not set for a value the fleet does not have", async () => {
+    stub({ ...bare(), photos: { requirement: null, maxPerPosition: null } });
+    renderScreen();
+    const photos = await section("Photographs");
+    expect(within(photos).getAllByText("Not set")).toHaveLength(2);
+  });
+
   it("names a requirement it does not know by its code", async () => {
     stub({ ...bare(), photos: { requirement: "sometimes", maxPerPosition: 1 } });
     renderScreen();

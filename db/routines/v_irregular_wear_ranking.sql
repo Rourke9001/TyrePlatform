@@ -19,7 +19,8 @@ SELECT f.tenant_id,
             rd.measurements,
             rd.orientation_known
            FROM app.v_reading_detail rd
+             JOIN app.inspection i ON i.id = rd.inspection_id
           WHERE rd.tyre_id = f.tyre_id
-          ORDER BY rd.submitted_at DESC
+          ORDER BY i.submitted_at DESC, i.received_at DESC, i.id
          LIMIT 1) lr ON true
   WHERE lr.width_spread_mm IS NOT NULL;

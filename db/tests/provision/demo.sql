@@ -296,7 +296,7 @@ DECLARE
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
   SELECT id INTO STRICT driver FROM app.app_user WHERE subject = current_setting('demo.driver_subject')::uuid;
-  SELECT count(*) FILTER (WHERE app.task_driver_at(id, now()) = driver) INTO n FROM app.inspection_task;
+  SELECT count(*) FILTER (WHERE driver = (SELECT r.user_id FROM app.task_responsibility_at(id, now()) r)) INTO n FROM app.inspection_task;
   IF n <> 3 THEN
     RAISE EXCEPTION 'FAIL D10: Demo Driver holds % of the tasks, expected 3', n;
   END IF;

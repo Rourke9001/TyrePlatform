@@ -27,7 +27,7 @@ BEGIN
   END IF;
   NEW.slot := (SELECT count(*) FROM app.photo p
                 WHERE p.tenant_id = NEW.tenant_id AND p.reading_id = NEW.reading_id) + 1;
-  lim := (app.photo_settings(NEW.tenant_id, now()) ->> 'maxPerPosition')::int;
+  lim := (app.required_setting(NEW.tenant_id, 'photo_max_per_position', now()) #>> '{}')::int;
   IF NEW.slot > lim THEN
     RAISE EXCEPTION USING ERRCODE = 'TY034',
       MESSAGE = 'this reading already carries as many photographs as the fleet allows on one tyre';

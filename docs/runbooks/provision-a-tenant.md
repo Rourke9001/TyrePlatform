@@ -210,8 +210,7 @@ Expect one row with the fleet's name. Then:
 
 ```sql
 SELECT app.record_consent('<PURPOSE>', <true|false>, '<notice version>',
-  '<YYYY-MM-DD>'::date::timestamp AT TIME ZONE
-    (SELECT timezone FROM app.tenant WHERE id = app.current_tenant_id()));
+  p_given_on => '<YYYY-MM-DD>');
 SELECT purpose_code, granted, notice_version, occurred_at
   FROM app.v_tenant_consent_current
  WHERE tenant_id = app.current_tenant_id();

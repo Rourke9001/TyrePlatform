@@ -112,13 +112,20 @@ function Thresholds({ body }: { body: FleetSettingsBody }) {
 }
 
 function Photos({ body }: { body: FleetSettingsBody }) {
+  const { requirement, maxPerPosition } = body.photos;
   return (
     <Card title="Photographs">
       <KeyValue
         columns={2}
         items={[
-          { label: "Requirement", value: photoRequirementLabel(body.photos.requirement) },
-          { label: "Most per tyre", value: `${formatCount(body.photos.maxPerPosition)} per tyre` },
+          {
+            label: "Requirement",
+            value: requirement === null ? "Not set" : photoRequirementLabel(requirement),
+          },
+          {
+            label: "Most per tyre",
+            value: maxPerPosition === null ? "Not set" : `${formatCount(maxPerPosition)} per tyre`,
+          },
         ]}
       />
     </Card>

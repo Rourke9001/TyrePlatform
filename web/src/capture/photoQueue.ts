@@ -96,10 +96,10 @@ export function photoSettings(config: CaptureConfig): PhotoSettings | null {
   const { photoRequirement, photoMaxPerPosition, photoMaxDimensionPx, photoJpegQualityPct } =
     config;
   if (
-    photoRequirement === undefined ||
-    photoMaxPerPosition === undefined ||
-    photoMaxDimensionPx === undefined ||
-    photoJpegQualityPct === undefined
+    photoRequirement == null ||
+    photoMaxPerPosition == null ||
+    photoMaxDimensionPx == null ||
+    photoJpegQualityPct == null
   ) {
     return null;
   }

@@ -48,10 +48,6 @@ BEGIN
     IF NOT FOUND THEN
       RAISE EXCEPTION USING ERRCODE = 'TY012', MESSAGE = 'no such unit in this fleet';
     END IF;
-    IF veh.unit_kind IS NULL THEN
-      RAISE EXCEPTION USING ERRCODE = 'TY017',
-        MESSAGE = format('%s has no unit kind recorded; set it before it joins a rig', veh.fleet_number);
-    END IF;
     IF m.is_motive AND veh.unit_kind = 'TRAILER' THEN
       RAISE EXCEPTION USING ERRCODE = 'TY017',
         MESSAGE = format('a rig is headed by a horse, rigid or light vehicle; %s is a trailer', veh.fleet_number);

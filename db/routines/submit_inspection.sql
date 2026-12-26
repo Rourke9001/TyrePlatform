@@ -25,7 +25,6 @@ DECLARE
   v_gran       numeric;
   v_rg         numeric;
   v_press      int;
-  v_constraint text;
   v_tz         text;
   a            jsonb;
   r            jsonb;
@@ -58,7 +57,7 @@ BEGIN
   IF FOUND THEN
     inspection_id := v_found; created := false; RETURN NEXT; RETURN;
   END IF;
-  PERFORM app.capture_window(p_payload);
+  PERFORM app.capture_start_ok(p_payload);
   v_hours := (app.required_setting(v_tenant, 'duplicate_inspection_min_hours', now()) #>> '{}')::int;
   -- Both times come from the phone, because a capture can wait there for days. Captures
   -- can also arrive out of order, so the window looks both ways.
@@ -81,33 +80,28 @@ BEGIN
     RAISE EXCEPTION 'vehicle not visible' USING ERRCODE = 'TY007';
   END IF;
 
-  -- Two sends of one capture can both pass the lookup above. The later one fails on the
-  -- unique key, and READ COMMITTED then lets it read the stored row.
-  BEGIN
-    INSERT INTO app.inspection (
-      tenant_id, vehicle_id, combination_id, user_id, client_uuid,
-      started_at, submitted_at, odometer, duration_seconds,
-      comment, defect_report, device_id, app_version, completeness_pct, state)
-    VALUES (
-      v_tenant, v_vehicle, v_combination, v_actor, v_cu,
-      (p_payload ->> 'started_at')::timestamptz, (p_payload ->> 'submitted_at')::timestamptz,
-      (p_payload ->> 'odometer_km')::bigint, (p_payload ->> 'duration_seconds')::int,
-      p_payload ->> 'comment', p_payload ->> 'defect_report',
-      p_payload ->> 'device_id', p_payload ->> 'app_version',
-      (p_payload ->> 'completeness_pct')::numeric, 'SYNCED')
-    RETURNING id INTO v_insp;
-  EXCEPTION WHEN unique_violation THEN
-    GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
-    IF v_constraint IS DISTINCT FROM 'inspection_tenant_id_client_uuid_key' THEN
-      RAISE;
-    END IF;
+  INSERT INTO app.inspection (
+    tenant_id, vehicle_id, combination_id, user_id, client_uuid,
+    started_at, submitted_at, odometer, duration_seconds,
+    comment, defect_report, device_id, app_version, completeness_pct, state)
+  VALUES (
+    v_tenant, v_vehicle, v_combination, v_actor, v_cu,
+    (p_payload ->> 'started_at')::timestamptz, (p_payload ->> 'submitted_at')::timestamptz,
+    (p_payload ->> 'odometer_km')::bigint, (p_payload ->> 'duration_seconds')::int,
+    p_payload ->> 'comment', p_payload ->> 'defect_report',
+    p_payload ->> 'device_id', p_payload ->> 'app_version',
+    (p_payload ->> 'completeness_pct')::numeric, 'SYNCED')
+  ON CONFLICT (tenant_id, client_uuid) DO NOTHING
+  RETURNING id INTO v_insp;
+  IF v_insp IS NULL THEN
     SELECT i.id INTO v_found FROM app.inspection i
      WHERE i.tenant_id = v_tenant AND i.client_uuid = v_cu;
     IF NOT FOUND THEN
-      RAISE;
+      RAISE unique_violation USING CONSTRAINT = 'inspection_tenant_id_client_uuid_key',
+        MESSAGE = 'this capture is already stored and cannot be read back';
     END IF;
     inspection_id := v_found; created := false; RETURN NEXT; RETURN;
-  END;
+  END IF;
   IF v_combination IS NOT NULL AND jsonb_array_length(
        COALESCE(p_payload -> 'observed_member_vehicle_ids', '[]'::jsonb)) > 0 THEN
     -- Narrowed before the join, or the members of every other rig would read as
@@ -170,17 +164,13 @@ BEGIN
       RAISE EXCEPTION 'position % carried % tread readings, the tenant configures %',
         r ->> 'position_id', v_n, v_want USING ERRCODE = 'TY005';
     END IF;
-    IF v_n < 1 THEN
-      RAISE EXCEPTION 'position % carried no tread readings', r ->> 'position_id'
-        USING ERRCODE = 'TY005';
-    END IF;
     v_press := (r ->> 'pressure_kpa')::int;
-    IF v_press IS NOT NULL AND (v_press < 0 OR v_press > 1200) THEN
+    IF v_press IS NOT NULL AND (v_press < 0 OR v_press > app.max_pressure_kpa()) THEN
       RAISE EXCEPTION 'position %''s pressure of % kPa is outside the accepted range',
         r ->> 'position_id', v_press USING ERRCODE = 'TY005';
     END IF;
     v_rg := COALESCE((r ->> 'granularity_mm')::numeric, v_gran);
-    IF v_rg IS NULL OR v_rg NOT IN (1.0, 0.5, 0.1) THEN
+    IF app.gauge_step_ok(v_rg) IS NOT TRUE THEN
       RAISE EXCEPTION 'position % claims a gauge granularity of %, which is not 1.0, 0.5 or 0.1',
         r ->> 'position_id', COALESCE(v_rg::text, 'nothing') USING ERRCODE = 'TY005';
     END IF;
@@ -276,10 +266,6 @@ BEGIN
     INSERT INTO app.inspection_absent_spare (tenant_id, inspection_id, vehicle_id, position_id)
     VALUES (v_tenant, v_insp, (a ->> 'vehicle_id')::uuid, (a ->> 'position_id')::uuid);
   END LOOP;
-
-  -- This constraint waits for COMMIT, where the API could only answer 500. Checked
-  -- here, it gives the phone a refusal.
-  SET CONSTRAINTS ALL IMMEDIATE;
 
   FOR w IN SELECT * FROM jsonb_array_elements(COALESCE(p_payload -> 'warnings', '[]'::jsonb)) LOOP
     INSERT INTO app.inspection_warning (

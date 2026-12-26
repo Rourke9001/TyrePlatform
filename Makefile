@@ -195,7 +195,7 @@ record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenan
 	printf '%s\n' \
 	  "SELECT set_config('app.tenant_id', :'tenant', true) AS tenant;" \
 	  "SELECT name AS fleet FROM app.tenant WHERE id = app.current_tenant_id();" \
-	  "SELECT app.record_consent(:'purpose', :'granted'::boolean, :'notice', COALESCE(NULLIF(:'on', '')::date::timestamp AT TIME ZONE (SELECT t.timezone FROM app.tenant t WHERE t.id = app.current_tenant_id()), now())) AS consent;" \
+	  "SELECT app.record_consent(:'purpose', :'granted'::boolean, :'notice', p_given_on => NULLIF(:'on', '')::date) AS consent;" \
 	  "SELECT purpose_code, granted, notice_version, occurred_at FROM app.v_tenant_consent_current WHERE tenant_id = app.current_tenant_id();" \
 	| $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 -v tenant="$$T" -v purpose="$$P" -v granted="$$G" -v notice="$$N" -v on="$$ON"
 

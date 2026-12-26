@@ -5,9 +5,7 @@ CREATE OR REPLACE FUNCTION app.capture_window(p_payload jsonb)
  SET search_path TO 'app', 'pg_temp'
 AS $function$
 BEGIN
-  IF (p_payload ->> 'started_at') IS NULL THEN
-    RAISE EXCEPTION 'the payload carries no started_at' USING ERRCODE = 'TY005';
-  END IF;
+  PERFORM app.capture_start_ok(p_payload);
   IF (p_payload ->> 'submitted_at') IS NULL THEN
     RAISE EXCEPTION 'the payload carries no submitted_at' USING ERRCODE = 'TY005';
   END IF;

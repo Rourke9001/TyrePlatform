@@ -399,15 +399,29 @@ SQL
     || fail 17 "000072 did not drop inspection.tyres_created once no row held a count"
 }
 
+refuse_83_over() {
+  local rows=$1 broken
+  shift
+  if $MIGRATE -database "postgres://$standin_admin:standin@$PG_HOSTPORT/$standin?sslmode=disable" goto 83 >"$work/migrate-83.log" 2>&1; then
+    fail 17 "000083 ran over $rows"
+  fi
+  for broken in "$@"; do
+    grep -qF "$broken" "$work/migrate-83.log" || {
+      cat "$work/migrate-83.log" >&2
+      fail 17 "000083 did not count: $broken"
+    }
+  done
+  standin_migrate force 82
+}
+
 refuse_rows_that_break_a_new_rule() {
-  local broken
   standin_migrate goto 82
   must_run 17 "$standin" postgres db/tests/migration/000083_before.sql
-  if $MIGRATE -database "postgres://$standin_admin:standin@$PG_HOSTPORT/$standin?sslmode=disable" goto 83 >"$work/migrate-83.log" 2>&1; then
-    fail 17 "000083 ran over rows that break its rules"
-  fi
-  for broken in \
+  refuse_83_over 'rows that break its rules' \
     '1 rows of app.tyre_price_list hold NaN in typical_price' \
+    '1 rows of app.fitment hold NaN in fitted_tread_mm' \
+    '1 rows of app.fitment hold a distance and a source that disagree' \
+    '1 rows of app.exception name another kind of subject' \
     '1 rows of app.tyre are fitted and also held at a depot' \
     '2 rows of app.tyre hold a price with no source, or a source with no price' \
     '1 rows of app.retread_job are an accepted casing with no value' \
@@ -415,15 +429,13 @@ refuse_rows_that_break_a_new_rule() {
     '1 rows of app.tyre_event hold an actor_id' \
     '1 rows of app.combination_member hold a descriptor over 200 characters' \
     '1 rows of app.app_user hold a sign-in subject and no fleet' \
-    '2 rows of app.tenant_consent share their fleet, purpose and instant with another'; do
-    grep -qF "$broken" "$work/migrate-83.log" || {
-      cat "$work/migrate-83.log" >&2
-      fail 17 "000083 did not count: $broken"
-    }
-  done
-  standin_migrate force 82
+    '2 rows of app.tenant_consent share their fleet, purpose and instant with another'
   $PSQL -d "$standin" -v ON_ERROR_STOP=1 -q \
     -c "DELETE FROM app.tenant WHERE id = md5('m83-broken')::uuid" -c "DELETE FROM app.app_user WHERE subject = md5('m83-subject')::uuid"
+  refuse_83_over 'settings with no value today' \
+    '1 fleets have none for capture_spares' \
+    '1 fleets have none for inspection_max_duration_hours'
+  $PSQL -d "$standin" -v ON_ERROR_STOP=1 -q -c "DELETE FROM app.tenant WHERE id = md5('m83-unset')::uuid"
   standin_migrate goto 83
   must_run 17 "$standin" postgres db/tests/migration/000083_after.sql
 }
@@ -445,7 +457,7 @@ migrate_as_the_standin() {
   must_run 17 "$standin" postgres "$work/standin.sql"
   cat db/tests/helpers.sql db/tests/migration/000063_standin.sql >"$work/standin63.sql"
   must_run 17 "$standin" postgres "$work/standin63.sql"
-  ok 17 "every migration up as $standin_admin, the data steps of 000067, 000070, 000076, 000078, 000081 and 000083, 000072 refused over a held count and a raced one, 000083 over rows that break each new rule, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - started))s"
+  ok 17 "every migration up as $standin_admin, the data steps of 000067, 000070, 000076, 000078, 000081 and 000083, 000072 refused over a held count and a raced one, 000083 over rows that break each kind of new rule and over settings with no value today, the write-list functions run as app_writer, and app_job lists every ACTIVE tenant, in $((SECONDS - started))s"
 }
 
 run_unit_tests

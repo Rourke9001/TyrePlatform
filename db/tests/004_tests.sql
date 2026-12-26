@@ -206,6 +206,11 @@ BEGIN
   END LOOP;
   IF fails > 0 THEN RAISE EXCEPTION 'FAIL: % valuation rows did not reproduce', fails; END IF;
   RAISE NOTICE 'PASS  all 15 Appendix E valuations reproduce to the cent';
+  IF COALESCE(app.tread_value(NULL, 4, 135.42), app.tread_value(8, NULL, 135.42), app.tread_value(8, 4, NULL)) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL: with no tread, threshold or rate the value reads %, % and %', app.tread_value(NULL, 4, 135.42),
+      app.tread_value(8, NULL, 135.42), app.tread_value(8, 4, NULL);
+  END IF;
+  RAISE NOTICE 'PASS  a tyre with no tread, threshold or rate has no value, not a value of zero';
   IF app.rand_per_mm(4319.91, 25.0, 4) IS DISTINCT FROM 205.7100 THEN
     RAISE EXCEPTION 'FAIL: rand_per_mm derivation wrong, got %', app.rand_per_mm(4319.91,25.0,4);
   END IF;
@@ -2260,7 +2265,7 @@ BEGIN
   IF n <> 0 THEN
     RAISE EXCEPTION 'FAIL: the generator wrote % tasks that are not OPEN', n; END IF;
   SELECT u.display_name INTO got
-    FROM app.inspection_task t JOIN app.app_user u ON u.id = app.task_driver_at(t.id, now())
+    FROM app.inspection_task t JOIN app.app_user u ON u.id = (SELECT r.user_id FROM app.task_responsibility_at(t.id, now()) r)
    WHERE t.schedule_id = md5('t2sched1')::uuid AND t.state = 'OPEN';
   IF got IS DISTINCT FROM 'Thabo' THEN
     RAISE EXCEPTION 'FAIL: the trip-covered task goes to [%], expected Thabo', got; END IF;
@@ -2826,17 +2831,18 @@ BEGIN
        'TY006 governing_tread_mm is derived and must not be submitted'),
       ('a null tread', jsonb_set(good, '{readings,0,treads}', '[7.0, null, 7.0]'),
        format('TY005 position %s, tread reading 2, is not a number', here)),
-      ('a tread of 40 mm', jsonb_set(good, '{readings,0,treads}', '[7.0, 40.0, 7.0]'),
-       format('TY005 position %s, tread reading 2 of 40.0 mm, is outside the accepted range of 0 to %s mm', here, trunc(app.max_tread_mm()))),
-      ('a pressure of 5000 kPa', jsonb_set(good, '{readings,0,pressure_kpa}', '5000'),
-       format('TY005 position %s''s pressure of 5000 kPa is outside the accepted range', here)),
+      ('a tread just past the limit', jsonb_set(good, '{readings,0,treads}', '[7.0, 35.1, 7.0]'),
+       format('TY005 position %s, tread reading 2 of 35.1 mm, is outside the accepted range of 0 to %s mm', here, trunc(app.max_tread_mm()))),
+      ('a pressure just past the limit', jsonb_set(good, '{readings,0,pressure_kpa}', '1201'),
+       format('TY005 position %s''s pressure of 1201 kPa is outside the accepted range', here)),
       ('a gauge of 0.25 mm', jsonb_set(good, '{readings,0,granularity_mm}', '0.25'),
        format('TY005 position %s claims a gauge granularity of 0.25, which is not 1.0, 0.5 or 0.1', here))
     ) v(what, payload, want) LOOP
     PERFORM pg_temp.expect_answer('31f a payload with ' || c.what, format('SELECT app.submit_inspection(%L)', c.payload), c.want);
   END LOOP;
-  PERFORM pg_temp.expect_answer('31f the same payload with nothing wrong', format('SELECT app.submit_inspection(%L)', good), 'ok');
-  RAISE NOTICE 'PASS  31f every payload that can only fail is refused by its own rule, and the good one is then stored';
+  PERFORM pg_temp.expect_answer('31f the same payload with nothing wrong, at both limits', format('SELECT app.submit_inspection(%L)',
+    jsonb_set(jsonb_set(good, '{readings,0,treads}', '[7.0, 35.0, 7.0]'), '{readings,0,pressure_kpa}', '1200')), 'ok');
+  RAISE NOTICE 'PASS  31f every payload that can only fail is refused by its own rule, and the good one, at 35.0 mm and 1200 kPa, is then stored';
 END $$;
 ROLLBACK;
 
@@ -2850,16 +2856,16 @@ BEGIN
   SELECT r.id INTO STRICT rd FROM app.reading r WHERE r.inspection_id = insp;
   got := pg_temp.try_constraint(format(
     'INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, tread_mm, position, granularity_mm, orientation_known)
-     VALUES (app.current_tenant_id(), %L, 4, 40.0, ''CENTRE'', 1.0, true)', rd));
+     VALUES (app.current_tenant_id(), %L, 4, 35.1, ''CENTRE'', 1.0, true)', rd));
   IF got IS DISTINCT FROM '23514 reading_measurement_tread_mm_check' THEN
-    RAISE EXCEPTION 'FAIL 31g: a raw tread of 40 mm was answered %', got;
+    RAISE EXCEPTION 'FAIL 31g: a raw tread of 35.1 mm was answered %', got;
   END IF;
   got := pg_temp.try_constraint(format(
     'INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, pressure_kpa)
-     SELECT r.tenant_id, r.inspection_id, r.vehicle_id, %L, 5000 FROM app.reading r WHERE r.id = %L',
+     SELECT r.tenant_id, r.inspection_id, r.vehicle_id, %L, 1201 FROM app.reading r WHERE r.id = %L',
     pg_temp.horse_position('2'), rd));
   IF got IS DISTINCT FROM '23514 reading_pressure_kpa_check' THEN
-    RAISE EXCEPTION 'FAIL 31g: a raw pressure of 5000 kPa was answered %', got;
+    RAISE EXCEPTION 'FAIL 31g: a raw pressure of 1201 kPa was answered %', got;
   END IF;
   RAISE NOTICE 'PASS  31g the tables hold the physical limits themselves';
 END $$;
@@ -3989,7 +3995,7 @@ BEGIN
     PERFORM app.remove_tyre(fitu, 'damage', 9.0, 300500, now() - interval '2 hours');
     RAISE EXCEPTION 'FAIL 41u: a removal predating its own fitment, with no to_state event to catch it, was accepted';
   EXCEPTION WHEN sqlstate 'TY012' THEN
-    IF SQLERRM <> format('this tyre was fitted at %s+02:00; a removal cannot predate its own fitment',
+    IF SQLERRM <> format('this tyre''s last recorded movement is %s+02:00; this one cannot predate it',
                          (SELECT to_char(f.fitted_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI:SS')
                             FROM app.fitment f WHERE f.id = fitu)) THEN
       RAISE EXCEPTION 'FAIL 41u: wrong TY012 message: %', SQLERRM;
@@ -4008,10 +4014,10 @@ BEGIN
       jsonb_build_object(vh::text, 310000), now() - interval '2 hours');
     RAISE EXCEPTION 'FAIL 41v: a rotation predating one moved tyre''s own fitment was accepted';
   EXCEPTION WHEN sqlstate 'TY012' THEN
-    IF SQLERRM <> format('tyre %s was fitted at %s+02:00; a rotation cannot predate its own fitment',
-                         ty9, (SELECT to_char(f.fitted_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI:SS')
-                                 FROM app.fitment f WHERE f.id = fitu)) THEN
-      RAISE EXCEPTION 'FAIL 41v: the refusal does not name the tyre and instant in BAC''s time: %', SQLERRM;
+    IF SQLERRM <> format('this tyre''s last recorded movement is %s+02:00; this one cannot predate it',
+                         (SELECT to_char(f.fitted_at AT TIME ZONE tz, 'YYYY-MM-DD HH24:MI:SS')
+                            FROM app.fitment f WHERE f.id = fitu)) THEN
+      RAISE EXCEPTION 'FAIL 41v: the refusal does not name the instant in BAC''s time: %', SQLERRM;
     END IF;
     RAISE NOTICE 'PASS  41v a rotation cannot predate any moved tyre''s own fitment';
   END;
@@ -10889,6 +10895,12 @@ BEGIN
     ('no time',
      $q$SELECT app.record_consent('SERVICE_DELIVERY', true, 'T75 MSA v1', NULL)$q$,
      'TY027 a consent record states when consent was given'),
+    ('a day and an instant',
+     $q$SELECT app.record_consent('SERVICE_DELIVERY', true, 'T75 MSA v1', now() - interval '1 day', current_date - 1)$q$,
+     'TY027 a consent record names a day or an instant, not both'),
+    ('a future day',
+     $q$SELECT app.record_consent('SERVICE_DELIVERY', true, 'T75 MSA v1', p_given_on => current_date + 2)$q$,
+     'TY027 consent is recorded as given now or earlier, never at a future time'),
     ('a future time',
      $q$SELECT app.record_consent('SERVICE_DELIVERY', true, 'T75 MSA v1', now() + interval '1 minute')$q$,
      'TY027 consent is recorded as given now or earlier, never at a future time'),
@@ -10904,6 +10916,12 @@ BEGIN
       RAISE EXCEPTION 'FAIL 75a: % was answered %', e.what, got;
     END IF;
   END LOOP;
+
+  cid := app.record_consent('SERVICE_DELIVERY', false, 'T75 MSA v2', p_given_on => '2026-10-05');
+  IF (SELECT c.occurred_at FROM app.tenant_consent c WHERE c.id = cid) IS DISTINCT FROM '2026-10-04T22:00:00Z'::timestamptz THEN
+    RAISE EXCEPTION 'FAIL 75a: a session in Auckland dated consent given on 2026-10-05 in Johannesburg at %',
+      (SELECT c.occurred_at AT TIME ZONE 'UTC' FROM app.tenant_consent c WHERE c.id = cid);
+  END IF;
 
   got := pg_temp.try_sql($q$INSERT INTO app.tenant_consent (tenant_id, purpose_code, granted, notice_version)
                            VALUES ('22222222-2222-2222-2222-222222222222', 'MARKETING', true, 'T75 MSA v1')$q$);
@@ -17112,7 +17130,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== 86f. each fixture tenant holds the four photograph keys once, at -infinity, at the defaults app.photo_settings falls back to'
+\echo '== 86f. each fixture tenant holds the four photograph keys once, at -infinity, and app.photo_settings has no value of its own to give (rule 5)'
 BEGIN;
 DO $$
 DECLARE t uuid; k text; n int; v jsonb;
@@ -17129,12 +17147,16 @@ BEGIN
         RAISE EXCEPTION 'FAIL 86f: tenant % key % holds % rows at -infinity reading %, not one row reading %', t, k, n, v, want -> k;
       END IF;
     END LOOP;
-    IF app.photo_settings(t, '-infinity') IS DISTINCT FROM app.photo_settings(t, now()) THEN
-      RAISE EXCEPTION 'FAIL 86f: tenant % app.photo_settings defaults read %, the seeded rows %', t,
-        app.photo_settings(t, '-infinity'), app.photo_settings(t, now());
+    IF app.photo_settings(t, '-infinity') IS DISTINCT FROM
+       '{"requirement": null, "maxPerPosition": null, "maxDimensionPx": null, "jpegQualityPct": null}' THEN
+      RAISE EXCEPTION 'FAIL 86f: before tenant % holds a row, app.photo_settings reads %', t, app.photo_settings(t, '-infinity');
+    END IF;
+    IF app.photo_settings(t, now()) IS DISTINCT FROM
+       '{"requirement": "optional", "maxPerPosition": 2, "maxDimensionPx": 1600, "jpegQualityPct": 70}' THEN
+      RAISE EXCEPTION 'FAIL 86f: tenant % app.photo_settings reads %', t, app.photo_settings(t, now());
     END IF;
   END LOOP;
-  RAISE NOTICE 'PASS  86f each fixture tenant holds the four keys once at -infinity, at app.photo_settings''s defaults';
+  RAISE NOTICE 'PASS  86f each fixture tenant holds the four keys once at -infinity, and a fleet with no row reads none';
 END $$;
 ROLLBACK;
 
@@ -18989,7 +19011,7 @@ DROP FUNCTION pg_temp.t92_tyre(text);
 \echo '== 93a. app.v_exception is built over an exact set of relations, app.v_dual_mate_difference not among them (TYRE-503)'
 DO $$
 DECLARE got text;
-        want constant text := 'app.exception_rule,app.fitment,app.inspection,app.position,app.reading,'
+        want constant text := 'app.exception_rule,app.fitment,app.inspection,app.position,'
           'app.target_pressure,app.threshold_policy,app.tyre,app.v_latest_reading,app.v_latest_unit_inspection,'
           'app.v_pressure_uniformity_anomaly,app.vehicle';
 BEGIN
@@ -20212,28 +20234,29 @@ DROP FUNCTION pg_temp.t96_unit(text);
 
 \echo '== 97. TYRE-556: what a table refuses by itself, and the words a refusal is given'
 
-\echo '== 97a. no money column takes NaN, which passes a check of zero or more (FR-VAL-006)'
+\echo '== 97a. no column of money, tread or a pressure band takes NaN, which passes a check of zero or more (FR-VAL-006)'
 DO $$
 DECLARE c record; got text; n int := 0;
 BEGIN
   FOR c IN SELECT k.relname AS tbl, a.attname AS col
              FROM pg_attribute a JOIN pg_class k ON k.oid = a.attrelid
             WHERE k.relnamespace = 'app'::regnamespace AND k.relkind IN ('r', 'p') AND a.attnum > 0
-              AND format_type(a.atttypid, a.atttypmod) LIKE 'numeric(12,%' LOOP
+              AND format_type(a.atttypid, a.atttypmod) ~ '^numeric\((12|4),' LOOP
     n := n + 1;
     EXECUTE format('CREATE TEMP TABLE t97 (LIKE app.%I INCLUDING CONSTRAINTS)', c.tbl);
     EXECUTE (SELECT format('ALTER TABLE t97 %s', string_agg(format('ALTER COLUMN %I DROP NOT NULL', a.attname), ', '))
                FROM pg_attribute a WHERE a.attrelid = 't97'::regclass AND a.attnum > 0 AND a.attnotnull);
     got := pg_temp.try_constraint(format('INSERT INTO t97 (%I) VALUES (''NaN'')', c.col));
-    IF got IS DISTINCT FROM format('23514 %s_%s_not_nan', c.tbl, c.col) THEN
+    IF got IS DISTINCT FROM format('23514 %s_%s_%s', c.tbl, c.col,
+                                   CASE c.tbl WHEN 'reading_measurement' THEN 'check' ELSE 'not_nan' END) THEN
       RAISE EXCEPTION 'FAIL 97a: NaN in %.% was answered %', c.tbl, c.col, got;
     END IF;
     DROP TABLE t97;
   END LOOP;
-  IF n < 12 THEN
-    RAISE EXCEPTION 'FAIL 97a: only % money columns were found', n;
+  IF n < 27 THEN
+    RAISE EXCEPTION 'FAIL 97a: only % columns were found', n;
   END IF;
-  RAISE NOTICE 'PASS  97a % money columns each refuse NaN', n;
+  RAISE NOTICE 'PASS  97a % columns each refuse NaN', n;
 END $$;
 
 \echo '== 97b. a fitment has no distance exactly when its source is UNAVAILABLE (FR-FIT-014; as BAC, rolled back)'
@@ -20607,6 +20630,88 @@ BEGIN
     END IF;
   END LOOP;
   RAISE NOTICE 'PASS  99d the mate is read as at the fit, and a tie has one answer';
+END $$;
+ROLLBACK;
+
+\echo '== 99e. of two inspections at one instant, every list reads the one received last, as the valuation does (FR-VAL-006; as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  bac constant uuid := '11111111-1111-1111-1111-111111111111';
+  s   constant timestamptz := now() - interval '1 hour';
+  unit uuid; tyres uuid[]; tyre uuid; insp uuid; last_in uuid; kind record; sheet record; pos record; got text; want text;
+BEGIN
+  PERFORM set_config('app.tenant_id', bac::text, true);
+  PERFORM set_config('app.actor_id', md5('driver1')::text, true);
+  FOR kind IN SELECT * FROM (VALUES ('FIRST', '[20, 10]'::jsonb), ('LAST', '[10, 20]')) k(stored, minutes) LOOP
+    unit := pg_temp.planted_unit('T99-E-' || kind.stored);
+    tyres := '{}';
+    FOR pos IN SELECT p.id, p.code FROM app.position p WHERE p.id IN (pg_temp.horse_position('3'), pg_temp.horse_position('4'),
+        (SELECT q.id FROM app.position q WHERE q.is_spare AND q.configuration_id = (SELECT v.configuration_id FROM app.vehicle v WHERE v.id = unit)))
+        ORDER BY p.sequence LOOP
+      INSERT INTO app.tyre (tenant_id, display_code, state) VALUES (bac, 'T99-E-' || kind.stored || pos.code, 'IN_STOCK') RETURNING id INTO tyre;
+      PERFORM app.fit_tyre(tyre, unit, pos.id, 15.0, 'MARK_OUTBOARD', 100000, now() - interval '2 hours');
+      tyres := tyres || tyre;
+    END LOOP;
+    FOR sheet IN SELECT (e.value #>> '{}')::int AS minute, e.n FROM jsonb_array_elements(kind.minutes) WITH ORDINALITY e(value, n) ORDER BY e.n LOOP
+      INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, received_at)
+      VALUES (bac, unit, md5('driver1')::uuid, gen_random_uuid(), s, s, s + make_interval(mins => sheet.minute)) RETURNING id INTO insp;
+      IF sheet.minute = 20 THEN last_in := insp; END IF;
+      WITH rd AS (INSERT INTO app.reading (tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
+                  SELECT bac, insp, unit, f.position_id, f.tyre_id, 800 FROM app.fitment f WHERE f.tyre_id = ANY (tyres)
+                  RETURNING id, tyre_id)
+      INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known)
+      SELECT bac, rd.id, 1, 'OUTER'::app.tread_position, CASE sheet.minute WHEN 20 THEN 10 ELSE 14 END + array_position(tyres, rd.tyre_id), true FROM rd
+      UNION ALL
+      SELECT bac, rd.id, 2, 'INNER', 20, true FROM rd;
+    END LOOP;
+    SELECT string_agg(tv.current_tread_mm::text, ' ' ORDER BY array_position(tyres, tv.tyre_id)) INTO want
+      FROM app.v_tyre_valuation tv WHERE tv.tyre_id = ANY (tyres);
+    IF want IS DISTINCT FROM '11.0 12.0 13.0' THEN
+      RAISE EXCEPTION 'FAIL 99e: stored % the valuation reads %', kind.stored, want;
+    END IF;
+    SELECT string_agg(ft.current_tread_mm::text, ' ' ORDER BY array_position(tyres, ft.tyre_id)) INTO got
+      FROM app.v_fitted_tread ft WHERE ft.tyre_id = ANY (tyres);
+    IF got IS DISTINCT FROM want THEN
+      RAISE EXCEPTION 'FAIL 99e: stored %, v_fitted_tread reads % and the valuation %', kind.stored, got, want;
+    END IF;
+    SELECT sp.current_tread_mm::text INTO STRICT got FROM app.v_spare_tyre_age sp WHERE sp.tyre_id = ANY (tyres);
+    IF got IS DISTINCT FROM (SELECT tv.current_tread_mm::text FROM app.v_tyre_valuation tv
+                              WHERE tv.tyre_id = (SELECT sp.tyre_id FROM app.v_spare_tyre_age sp WHERE sp.tyre_id = ANY (tyres))) THEN
+      RAISE EXCEPTION 'FAIL 99e: stored %, v_spare_tyre_age reads %', kind.stored, got;
+    END IF;
+    SELECT string_agg(DISTINCT w.inspection_id::text, ' ') INTO got FROM app.v_irregular_wear_ranking w WHERE w.tyre_id = ANY (tyres);
+    IF got IS DISTINCT FROM last_in::text THEN
+      RAISE EXCEPTION 'FAIL 99e: stored %, v_irregular_wear_ranking reads inspection %, not %', kind.stored, got, last_in;
+    END IF;
+    SELECT string_agg(d.inspection_id::text, ' ') INTO got FROM app.v_dual_mate_ranking d WHERE d.vehicle_id = unit;
+    IF got IS DISTINCT FROM last_in::text THEN
+      RAISE EXCEPTION 'FAIL 99e: stored %, v_dual_mate_ranking reads inspection %, not %', kind.stored, got, last_in;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  99e the tread, spare, wear and dual mate lists read what the valuation reads';
+END $$;
+ROLLBACK;
+
+\echo '== 99f. a receipt of anything but 1 to 200 whole tyres is refused in its own words (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE q record; base jsonb; got text; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1')::text, true);
+  base := pg_temp.at_depot(jsonb_build_object('size_id', md5('sz1')::uuid, 'pattern_id', md5('pt1')::uuid, 'new_tread_mm', '20.0'));
+  FOR q IN SELECT * FROM (VALUES ('3000000000'::jsonb), ('1.5'), ('"abc"'), ('""'), ('0'), ('201')) v(sent) LOOP
+    PERFORM pg_temp.expect_answer('99f a quantity of ' || q.sent::text,
+      format('SELECT app.receive_tyres(%L)', base || jsonb_build_object('quantity', q.sent)), 'TY011 a receive is between 1 and 200 tyres');
+  END LOOP;
+  FOR q IN SELECT * FROM (VALUES ('200'::jsonb, 200), ('null', 1)) v(sent, made) LOOP
+    SELECT count(*) INTO n FROM app.receive_tyres(base || jsonb_build_object('quantity', q.sent));
+    IF n <> q.made THEN
+      RAISE EXCEPTION 'FAIL 99f: a quantity of % made % tyres, not %', q.sent, n, q.made;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS  99f a quantity is a whole number from 1 to 200, and 1 when it is not given';
 END $$;
 ROLLBACK;
 

@@ -48,10 +48,10 @@ export interface CaptureConfig {
   wearRateAlertMultiple: number;
   removalThresholdMm: number;
   captureSpares: boolean;
-  photoRequirement?: string;
-  photoMaxPerPosition?: number;
-  photoMaxDimensionPx?: number;
-  photoJpegQualityPct?: number;
+  photoRequirement?: string | null;
+  photoMaxPerPosition?: number | null;
+  photoMaxDimensionPx?: number | null;
+  photoJpegQualityPct?: number | null;
   damageTypes?: string[];
 }
 

@@ -27,6 +27,7 @@ WITH lr AS (
             d.pressure_temperature,
             d.size_id,
             d.depot_id,
+            d.damage_type,
             (thr.p).retread_threshold_mm AS retread_threshold_mm,
             (thr.p).warning_threshold_mm AS warning_threshold_mm,
             (tgt.p).target_kpa AS target_kpa,
@@ -202,9 +203,8 @@ WITH lr AS (
             NULL::numeric,
             NULL::numeric,
             NULL::numeric,
-            jsonb_build_object('damage_type', rd.damage_type, 'note', l.note) AS jsonb_build_object
+            jsonb_build_object('damage_type', l.damage_type, 'note', l.note) AS jsonb_build_object
            FROM lr l
-             JOIN app.reading rd ON rd.id = l.reading_id
           WHERE l.tyre_id IS NOT NULL AND l.damage_flag
         UNION ALL
          SELECT o.tenant_id,

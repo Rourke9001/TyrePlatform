@@ -86,10 +86,7 @@ func loadCatalogueEntries(ctx context.Context, tx pgx.Tx, what, sql string) ([]c
 func loadCataloguePatterns(ctx context.Context, tx pgx.Tx) ([]cataloguePatternJSON, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT p.id, p.name, p.brand_id, p.applies_to, p.platform_catalogue_id
-		  FROM app.tyre_pattern p
-		 WHERE p.active
-		   AND (p.brand_id IS NULL
-		        OR EXISTS (SELECT 1 FROM app.tyre_brand b WHERE b.id = p.brand_id AND b.active))
+		  FROM app.v_active_tyre_pattern p
 		 ORDER BY length(p.name), p.name`)
 	if err != nil {
 		return nil, fmt.Errorf("listing tyre patterns: %w", err)

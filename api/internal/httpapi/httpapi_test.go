@@ -60,6 +60,10 @@ func plantTenant(t *testing.T, ctx context.Context, admin *pgx.Conn, label strin
 		"inspection_max_duration_hours":    "12",
 		"due_inspection_blocks_trip":       "true",
 		"capture_spares":                   "true",
+		"photo_requirement":                `"optional"`,
+		"photo_max_per_position":           "2",
+		"photo_max_dimension_px":           "1600",
+		"photo_jpeg_quality_pct":           "70",
 	})
 	return tenantID, name
 }

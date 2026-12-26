@@ -55,9 +55,10 @@ type fleetSettingsJSON struct {
 	Photos       fleetSettingsPhotosJSON      `json:"photos"`
 }
 
+// Each is null while the fleet has no value for it.
 type fleetSettingsPhotosJSON struct {
-	Requirement    string `json:"requirement"`
-	MaxPerPosition int    `json:"maxPerPosition"`
+	Requirement    *string `json:"requirement"`
+	MaxPerPosition *int    `json:"maxPerPosition"`
 }
 
 func fleetSettings(s *store.Store) http.HandlerFunc {

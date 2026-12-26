@@ -847,7 +847,10 @@ func TestCaptureContextCarriesThePhotoSettings(t *testing.T) {
 		plant map[string]string
 		want  map[string]any
 	}{
-		{"no keys", nil, map[string]any{"photoRequirement": "optional", "photoMaxPerPosition": 2.0, "photoMaxDimensionPx": 1600.0, "photoJpegQualityPct": 70.0}},
+		{"not set", map[string]string{
+			"photo_requirement": "null", "photo_max_per_position": "null",
+			"photo_max_dimension_px": "null", "photo_jpeg_quality_pct": "null",
+		}, map[string]any{"photoRequirement": nil, "photoMaxPerPosition": nil, "photoMaxDimensionPx": nil, "photoJpegQualityPct": nil}},
 		{"planted", map[string]string{
 			"photo_requirement": `"mandatory"`, "photo_max_per_position": "3",
 			"photo_max_dimension_px": "1200", "photo_jpeg_quality_pct": "60",
@@ -855,12 +858,7 @@ func TestCaptureContextCarriesThePhotoSettings(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := plantCaptureFixture(t, ctx, admin, "photo-capture-"+strings.ReplaceAll(tc.name, " ", "-"))
-			for k, v := range tc.plant {
-				_, err := admin.Exec(ctx,
-					`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
-					f.Tenant, k, v)
-				require.NoError(t, err)
-			}
+			plantSettings(t, ctx, admin, f.Tenant, tc.plant)
 			user := plantUser(t, ctx, admin, f.Tenant, auth.RoleOrgAdmin)
 			rec := get(t, h, "/api/capture/vehicles/"+f.Horse.String(), f.Tenant.String(), user.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -869,6 +867,7 @@ func TestCaptureContextCarriesThePhotoSettings(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 			for k, v := range tc.want {
+				require.Contains(t, body.Config, k)
 				require.Equal(t, v, body.Config[k], k)
 			}
 		})
@@ -884,18 +883,14 @@ func TestFleetSettingsCarriesThePhotoSettings(t *testing.T) {
 		plant map[string]string
 		want  string
 	}{
-		{"no keys", nil, `{"requirement":"optional","maxPerPosition":2}`},
+		{"not set", map[string]string{"photo_requirement": "null", "photo_max_per_position": "null"},
+			`{"requirement":null,"maxPerPosition":null}`},
 		{"planted", map[string]string{"photo_requirement": `"on_exception"`, "photo_max_per_position": "1"},
 			`{"requirement":"on_exception","maxPerPosition":1}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tenantID, _ := plantTenant(t, ctx, admin, "photo-settings-"+strings.ReplaceAll(tc.name, " ", "-"))
-			for k, v := range tc.plant {
-				_, err := admin.Exec(ctx,
-					`INSERT INTO app.configuration (tenant_id, key, value, effective_from) VALUES ($1, $2, $3::jsonb, '-infinity')`,
-					tenantID, k, v)
-				require.NoError(t, err)
-			}
+			plantSettings(t, ctx, admin, tenantID, tc.plant)
 			controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
 			rec := get(t, h, "/api/fleet-settings", tenantID.String(), controller.String())
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

@@ -3543,12 +3543,12 @@ BEGIN
 END $$;
 ROLLBACK;
 
-\echo '== P56. TYRE-556: a fleet that lacks a setting is told which one before a capture is judged or a trip starts (rule 5; as BAC, rolled back) (staged here: configured keys removed)'
+\echo '== P56. TYRE-556: a fleet that lacks a setting is told which one before a capture is judged, a trip starts or a photograph is kept (rule 5; as BAC, rolled back) (staged here: configured keys removed)'
 BEGIN;
 DELETE FROM app.configuration
  WHERE tenant_id = '11111111-1111-1111-1111-111111111111'
    AND key IN ('submitted_at_future_skew_minutes', 'duplicate_inspection_min_hours', 'inspection_max_duration_hours',
-               'due_inspection_blocks_trip');
+               'due_inspection_blocks_trip', 'photo_max_per_position');
 SET LOCAL ROLE app_login;
 DO $$
 DECLARE
@@ -3567,7 +3567,14 @@ BEGIN
     'SELECT app.capture_window_between(now() - interval ''1 hour'', now())', format(words, 'inspection_max_duration_hours'));
   PERFORM pg_temp.expect_answer('P56 the start of a trip',
     format('SELECT app.trip_start_blockers(%L)', md5('veh1')::uuid), format(words, 'due_inspection_blocks_trip'));
-  FOREACH k IN ARRAY ARRAY['submitted_at_future_skew_minutes', 'inspection_max_duration_hours', 'duplicate_inspection_min_hours'] LOOP
+  PERFORM pg_temp.expect_answer('P56 the check of who may submit',
+    format('SELECT app.actor_could_capture(%L::jsonb)',
+           pg_temp.t76_capture(ARRAY[md5('veh1')::uuid], now() - interval '5 minutes', now())),
+    format(words, 'inspection_max_duration_hours'));
+  PERFORM pg_temp.expect_answer('P56 a photograph',
+    format('SELECT app.record_photo(%L, r.vehicle_id, r.position_id, gen_random_uuid(), now(), 1000) FROM app.reading r WHERE r.id = %L',
+           md5('cli1')::uuid, md5('rd1')::uuid), format(words, 'photo_max_per_position'));
+  FOREACH k IN ARRAY ARRAY['submitted_at_future_skew_minutes', 'duplicate_inspection_min_hours'] LOOP
     PERFORM pg_temp.expect_answer('P56 a submit with no ' || k,
       format('SELECT app.submit_inspection(%L::jsonb)',
              pg_temp.t76_capture(ARRAY[md5('veh1')::uuid], now() - interval '5 minutes', now())), format(words, k));

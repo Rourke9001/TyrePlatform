@@ -39,8 +39,7 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'TY014',
       MESSAGE = format('a casing returns on or after the day it was sent (%s)', job.sent_at);
   END IF;
-  stamp := app.tenant_day_instant(p_returned_on);
-  IF stamp IS NULL THEN
+  IF p_returned_on > app.tenant_today((SELECT t.timezone FROM app.tenant t WHERE t.id = app.current_tenant_id())) THEN
     RAISE EXCEPTION USING ERRCODE = 'TY014',
       MESSAGE = 'a casing returns on or before today, never on a future date';
   END IF;
@@ -104,22 +103,14 @@ BEGIN
                          cost, tread - thr);
     END IF;
     cap := pol.max_retreads;
-    IF cap IS NULL THEN
-      RAISE EXCEPTION USING ERRCODE = 'TY015',
-        MESSAGE = format('no retread policy is configured for this fleet on %s', p_returned_on),
-        HINT    = 'set max_retreads on the fleet-wide threshold policy (FR-CFG-044)';
-    END IF;
     IF ty.retread_count >= cap THEN
       RAISE EXCEPTION USING ERRCODE = 'TY015',
         MESSAGE = format('this casing has been retreaded %s time(s), at a cap of %s; at its cap it is a purchase, not a retread candidate',
                          ty.retread_count, cap);
     END IF;
     IF p_new_pattern_id IS NOT NULL THEN
-      SELECT p.applies_to INTO pt_use FROM app.tyre_pattern p
-       WHERE p.id = p_new_pattern_id AND p.tenant_id = app.current_tenant_id() AND p.active
-         AND (p.brand_id IS NULL
-              OR EXISTS (SELECT 1 FROM app.tyre_brand b
-                          WHERE b.tenant_id = app.current_tenant_id() AND b.id = p.brand_id AND b.active));
+      SELECT p.applies_to INTO pt_use FROM app.v_active_tyre_pattern p
+       WHERE p.id = p_new_pattern_id AND p.tenant_id = app.current_tenant_id();
       IF NOT FOUND THEN
         RAISE EXCEPTION USING ERRCODE = 'TY014',
           MESSAGE = 'that pattern is not in this fleet''s active catalogue; choose another, or ask an administrator to add it';
@@ -128,20 +119,11 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = 'TY014',
           MESSAGE = 'that pattern is for new tyres only; a retreaded casing comes back on a retread pattern';
       END IF;
-    ELSIF NOT EXISTS (SELECT 1 FROM app.tyre_pattern p
-                       WHERE p.id = ty.pattern_id AND p.tenant_id = app.current_tenant_id() AND p.active
-                         AND p.applies_to IN ('RETREAD', 'BOTH')
-                         AND (p.brand_id IS NULL
-                              OR EXISTS (SELECT 1 FROM app.tyre_brand b
-                                          WHERE b.tenant_id = app.current_tenant_id() AND b.id = p.brand_id
-                                            AND b.active))) THEN
-      IF EXISTS (SELECT 1 FROM app.tyre_pattern p
-                  WHERE p.tenant_id = app.current_tenant_id() AND p.active
-                    AND p.applies_to IN ('RETREAD', 'BOTH')
-                    AND (p.brand_id IS NULL
-                         OR EXISTS (SELECT 1 FROM app.tyre_brand b
-                                     WHERE b.tenant_id = app.current_tenant_id() AND b.id = p.brand_id
-                                       AND b.active))) THEN
+    ELSIF NOT EXISTS (SELECT 1 FROM app.v_active_tyre_pattern p
+                       WHERE p.id = ty.pattern_id AND p.tenant_id = app.current_tenant_id()
+                         AND p.applies_to IN ('RETREAD', 'BOTH')) THEN
+      IF EXISTS (SELECT 1 FROM app.v_active_tyre_pattern p
+                  WHERE p.tenant_id = app.current_tenant_id() AND p.applies_to IN ('RETREAD', 'BOTH')) THEN
         RAISE EXCEPTION USING ERRCODE = 'TY014',
           MESSAGE = 'choose the retread pattern this casing came back on; the pattern it went out on is not an active retread pattern';
       END IF;

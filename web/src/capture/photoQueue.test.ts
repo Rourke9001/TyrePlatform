@@ -303,6 +303,7 @@ describe("photoSettings", () => {
       "photoJpegQualityPct",
     ] as const) {
       expect(photoSettings({ ...base, ...all, [k]: undefined }), k).toBeNull();
+      expect(photoSettings({ ...base, ...all, [k]: null }), k).toBeNull();
     }
   });
 });

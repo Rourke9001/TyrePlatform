@@ -30,17 +30,13 @@ $fn$;
 CREATE FUNCTION pg_temp.t76_who(p_task uuid, p_at timestamptz) RETURNS text
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
-DECLARE n int; u uuid; via text; d uuid;
+DECLARE n int; u uuid; via text;
 BEGIN
   SELECT count(*) INTO n FROM app.task_responsibility_at(p_task, p_at);
   IF n > 1 THEN
     RAISE EXCEPTION 'FAIL 76: task_responsibility_at(%, %) returned % rows, not at most one', p_task, p_at, n;
   END IF;
   SELECT r.user_id, r.via INTO u, via FROM app.task_responsibility_at(p_task, p_at) r;
-  d := app.task_driver_at(p_task, p_at);
-  IF d IS DISTINCT FROM u THEN
-    RAISE EXCEPTION 'FAIL 76: task_driver_at(%, %) is % but task_responsibility_at names %', p_task, p_at, d, u;
-  END IF;
   IF u IS NULL THEN
     RETURN 'nobody/-';
   END IF;
