@@ -130,6 +130,10 @@ jobs:
           persist-credentials: false
       - name: Comment standard regression cases
         run: node scripts/check-comment-style.test.mjs
+      - name: No new ruling number
+        run: |
+          node scripts/check-ruling-numbers.mjs --self-test
+          node scripts/check-ruling-numbers.mjs
       - name: Comment standard
         env:
           EVENT: ${{ github.event_name }}

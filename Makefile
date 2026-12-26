@@ -439,6 +439,8 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and 
 	$(RUFF) check db/seeds
 	node scripts/check-comment-style.test.mjs
 	node scripts/check-comment-style.mjs --since origin/develop
+	node scripts/check-ruling-numbers.mjs --self-test
+	node scripts/check-ruling-numbers.mjs
 	node scripts/check-go-pins.mjs --self-test
 	node scripts/check-go-pins.mjs
 	node scripts/check-money-types.mjs --self-test

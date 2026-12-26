@@ -147,6 +147,8 @@ calls() {
 }
 calls database 'node scripts/routines.test.mjs'
 calls database 'node scripts/routines.mjs check'
+calls comments 'node scripts/check-ruling-numbers.mjs --self-test'
+calls comments 'node scripts/check-ruling-numbers.mjs'
 
 if [ "$fails" -gt 0 ]; then
   echo "$fails case(s) failed"
