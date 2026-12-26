@@ -73,22 +73,20 @@ type plantedReport struct {
 	tenant, motive, driver uuid.UUID
 	trailers               []uuid.UUID
 	observed               []uuid.UUID
-	// The warning's text, in place of observed.
-	entered string
-	// The unit the inspection was sent for, when it is not the motive.
-	addressed uuid.UUID
-	source    string
+	warningText            string
+	sentFor                uuid.UUID
+	source                 string
 }
 
 func plantReport(t *testing.T, ctx context.Context, admin *pgx.Conn, r plantedReport) (warningID, rigID, inspectionID uuid.UUID) {
 	t.Helper()
-	if r.entered == "" {
+	if r.warningText == "" {
 		raw, err := json.Marshal(r.observed)
 		require.NoError(t, err)
-		r.entered = string(raw)
+		r.warningText = string(raw)
 	}
-	if r.addressed == uuid.Nil {
-		r.addressed = r.motive
+	if r.sentFor == uuid.Nil {
+		r.sentFor = r.motive
 	}
 	if r.source == "" {
 		r.source = "SERVER"
@@ -114,13 +112,13 @@ func plantReport(t *testing.T, ctx context.Context, admin *pgx.Conn, r plantedRe
 		    started_at, submitted_at, state)
 		 VALUES ($1, $2, $3, $4, $5, now() - interval '1 hour', now() - interval '55 minutes', 'SYNCED')
 		 RETURNING id`,
-		r.tenant, r.addressed, rigID, r.driver, uuid.New()).Scan(&inspectionID))
+		r.tenant, r.sentFor, rigID, r.driver, uuid.New()).Scan(&inspectionID))
 
 	require.NoError(t, tx.QueryRow(ctx,
 		`INSERT INTO app.inspection_warning
 		   (tenant_id, inspection_id, warning_code, entered_value, source)
 		 VALUES ($1, $2, 'FR-INS-063', $3, $4::app.warning_source) RETURNING id`,
-		r.tenant, inspectionID, r.entered, r.source).Scan(&warningID))
+		r.tenant, inspectionID, r.warningText, r.source).Scan(&warningID))
 	require.NoError(t, tx.Commit(ctx))
 	return warningID, rigID, inspectionID
 }
@@ -171,7 +169,6 @@ func plantReportFixture(t *testing.T, ctx context.Context, slug string) (reportF
 	}, admin
 }
 
-// The rig is offered with two trailers and seen with the first alone.
 func (f reportFixture) plantDroppedTrailer(t *testing.T, ctx context.Context, admin *pgx.Conn) (warning, rig, inspection uuid.UUID) {
 	t.Helper()
 	motive, _, config := plantMotive(t, ctx, admin, f.tenant)
@@ -413,7 +410,7 @@ func TestObservationSurfaceHomesTheRigOnItsMotive(t *testing.T) {
 	trailer, _ := plantTrailer(t, ctx, admin, tenantID, horse.Config, trailerDepot)
 
 	warning, rig, _ := plantReport(t, ctx, admin, plantedReport{
-		tenant: tenantID, motive: motive, addressed: trailer, driver: driver,
+		tenant: tenantID, motive: motive, sentFor: trailer, driver: driver,
 		trailers: []uuid.UUID{trailer}, observed: []uuid.UUID{motive},
 	})
 
@@ -459,7 +456,7 @@ func TestObservationListRendersANullObservedID(t *testing.T) {
 	nullMotive, nullMotiveFleet, nullConfig := plantMotive(t, ctx, admin, tenantID)
 	nullTrailer, nullTrailerFleet := plantTrailer(t, ctx, admin, tenantID, nullConfig)
 	broken, _, _ := plantReport(t, ctx, admin, plantedReport{
-		tenant: tenantID, motive: nullMotive, driver: driver, trailers: []uuid.UUID{nullTrailer}, entered: `[null]`,
+		tenant: tenantID, motive: nullMotive, driver: driver, trailers: []uuid.UUID{nullTrailer}, warningText: `[null]`,
 	})
 
 	tn, ctl := tenantID.String(), controller.String()
@@ -507,7 +504,7 @@ func TestObservationSurfaceIgnoresAClientNamedReport(t *testing.T) {
 	clientTrailer, _ := plantTrailer(t, ctx, admin, tenantID, clientConfig)
 	client, clientRig, _ := plantReport(t, ctx, admin, plantedReport{
 		tenant: tenantID, motive: clientMotive, driver: driver, trailers: []uuid.UUID{clientTrailer},
-		entered: `not json`, source: "CLIENT",
+		warningText: `not json`, source: "CLIENT",
 	})
 
 	tn, ctl := tenantID.String(), controller.String()
@@ -535,9 +532,7 @@ type settling struct {
 	action                       string
 }
 
-// Settles a report while another session holds one of its trailers. rigLocked is the error of a
-// NOWAIT lock on the rig, tried while the request waits for that trailer.
-func settleWhileATrailerIsHeld(t *testing.T, ctx context.Context, h http.Handler, admin *pgx.Conn, by settling) (rec *httptest.ResponseRecorder, rigLocked error) {
+func settleWhileATrailerIsHeld(t *testing.T, ctx context.Context, h http.Handler, admin *pgx.Conn, by settling) (rec *httptest.ResponseRecorder, rigLockErr error) {
 	t.Helper()
 	motive, _, configID := plantMotive(t, ctx, admin, by.tenant, by.depot)
 	kept, _ := plantTrailer(t, ctx, admin, by.tenant, configID)
@@ -577,12 +572,12 @@ func settleWhileATrailerIsHeld(t *testing.T, ctx context.Context, h http.Handler
 
 	probe, err := prober.Begin(ctx)
 	require.NoError(t, err)
-	_, rigLocked = probe.Exec(ctx, `SELECT 1 FROM app.combination WHERE id = $1 FOR UPDATE NOWAIT`, rig)
+	_, rigLockErr = probe.Exec(ctx, `SELECT 1 FROM app.combination WHERE id = $1 FOR UPDATE NOWAIT`, rig)
 	require.NoError(t, probe.Rollback(ctx))
 	release()
 	select {
 	case rec = <-done:
-		return rec, rigLocked
+		return rec, rigLockErr
 	case <-time.After(15 * time.Second):
 		t.Fatalf("the %s did not finish once the trailer was released", by.action)
 		return nil, nil
@@ -611,9 +606,9 @@ func TestSettlingAReportLocksTheUnitsBeforeTheRig(t *testing.T) {
 		{"dismiss", "a depot manager", manager, http.StatusNoContent},
 	} {
 		t.Run(tc.action+" by "+tc.by, func(t *testing.T) {
-			rec, rigLocked := settleWhileATrailerIsHeld(t, ctx, h, admin,
+			rec, rigLockErr := settleWhileATrailerIsHeld(t, ctx, h, admin,
 				settling{tenant: tenantID, depot: depot, driver: driver, actor: tc.actor, action: tc.action})
-			require.NoError(t, rigLocked, "the rig was locked while the request waited on a unit")
+			require.NoError(t, rigLockErr, "the rig was locked while the request waited on a unit")
 			require.Equal(t, tc.want, rec.Code, rec.Body.String())
 		})
 	}

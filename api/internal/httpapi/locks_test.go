@@ -49,8 +49,6 @@ type writerRace struct {
 	second          func() error
 }
 
-// Runs second while first's transaction is open, commits first once second waits for it,
-// and returns second's error.
 func runWhileWriterHolds(t *testing.T, ctx context.Context, s *store.Store, admin *pgx.Conn, key store.ActorKey, race writerRace) error {
 	t.Helper()
 	holding, release := make(chan pgx.Tx, 1), make(chan struct{})

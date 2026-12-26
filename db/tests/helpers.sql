@@ -383,7 +383,6 @@ LANGUAGE sql IMMUTABLE AS $fn$
   SELECT regexp_replace(regexp_replace(body, '/\*.*?\*/', '', 'g'), '--[^\n]*', '', 'g')
 $fn$;
 
--- One row for each RAISE EXCEPTION in schema app, up to the semicolon that ends it.
 CREATE FUNCTION pg_temp.raises() RETURNS TABLE(routine text, statement text)
 LANGUAGE sql STABLE
 SET search_path = app, pg_temp AS $fn$
