@@ -129,7 +129,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
     queryKey: vehiclesKey(tenantKey),
     queryFn: () => apiGet<Vehicle[]>("/api/vehicles"),
   });
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const [driverId, setDriverId] = useState("");
   const [pick, setPick] = useState("");
   const [added, setAdded] = useState<string[]>([]);

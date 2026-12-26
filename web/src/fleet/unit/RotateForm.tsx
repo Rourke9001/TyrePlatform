@@ -58,7 +58,7 @@ export function RotateForm({ unit }: { unit: Unit }) {
   const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.id),
   );

@@ -31,7 +31,7 @@ interface TowedRow {
 export function RigForm() {
   const tenantKey = getDevTenantId() ?? "default";
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const vehicles = useQuery({ queryKey: vehiclesKey(tenantKey), queryFn: fetchVehicles });
 
   const [motiveId, setMotiveId] = useState("");

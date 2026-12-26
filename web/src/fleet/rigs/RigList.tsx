@@ -42,7 +42,7 @@ export function RigList() {
   const tenantKey = getDevTenantId() ?? "default";
   const canEnd = useCan("ManageAssignments");
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
 
   const end = useFormMutation({
     mutate: (rigId: string) => endRig(rigId, {}),

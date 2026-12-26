@@ -36,7 +36,7 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
 
   const unit = useQuery({ queryKey: unitKey(unitId), queryFn: () => fetchUnit(unitId) });
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: () => fetchRigs() });
+  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
   const fitments = useQuery({
     queryKey: unitFitmentsKey(unitId),
     queryFn: () => fetchUnitFitments(unitId),

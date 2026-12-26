@@ -33,18 +33,10 @@ describe("the rigs API module", () => {
   });
 
   describe("fetchRigs", () => {
-    it("narrows to open rigs with ?open=true", async () => {
+    it("reads every rig in one GET", async () => {
       vi.mocked(fetch).mockResolvedValue(respond(200, [rig()]));
 
-      await fetchRigs({ open: true });
-
-      expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/combinations?open=true");
-    });
-
-    it("builds no query string when no options are given", async () => {
-      vi.mocked(fetch).mockResolvedValue(respond(200, [rig()]));
-
-      await fetchRigs();
+      expect(await fetchRigs()).toEqual([rig()]);
 
       expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/combinations");
     });

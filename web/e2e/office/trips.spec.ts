@@ -68,11 +68,12 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
     panel.getByRole("button", { name: "End trip", exact: true }).click(),
   ]);
   await expect(panel.getByText("Not on a trip.")).toBeVisible();
-  const open = (await apiGet(page, "/api/combinations?open=true")) as {
+  const rigs = (await apiGet(page, "/api/combinations")) as {
     motiveVehicleId: string;
+    effectiveTo: string | null;
     members: { vehicleId: string }[];
   }[];
-  const rig = open.find((r) => r.motiveVehicleId === horseId);
+  const rig = rigs.find((r) => r.motiveVehicleId === horseId && r.effectiveTo === null);
   expect(rig?.members.map((m) => m.vehicleId)).toContain(trailerId);
 
   await driverPage.reload();

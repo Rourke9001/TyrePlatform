@@ -46,7 +46,7 @@ type endCombinationRequest struct {
 	EndedOn *string `json:"endedOn"`
 }
 
-func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUID, openOnly bool) ([]combinationJSON, error) {
+func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUID) ([]combinationJSON, error) {
 	rigs := []combinationJSON{}
 	ids := []uuid.UUID{}
 	at := map[uuid.UUID]int{}
@@ -62,9 +62,8 @@ func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUI
 		  FROM app.combination c
 		  JOIN app.vehicle mv ON mv.id = c.motive_vehicle_id
 		 WHERE ($1::uuid IS NULL OR c.id = $1)
-		   AND (NOT $2::boolean OR c.effective_to IS NULL)
 		   `+scope+`
-		 ORDER BY c.effective_to IS NULL DESC, c.effective_from DESC`, id, openOnly)
+		 ORDER BY c.effective_to IS NULL DESC, c.effective_from DESC`, id)
 	if err != nil {
 		return nil, fmt.Errorf("listing rigs: %w", err)
 	}
@@ -126,7 +125,7 @@ func loadCombinations(ctx context.Context, tx pgx.Tx, a auth.Actor, id *uuid.UUI
 }
 
 func combinationByID(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID) (combinationJSON, error) {
-	rigs, err := loadCombinations(ctx, tx, a, &id, false)
+	rigs, err := loadCombinations(ctx, tx, a, &id)
 	if err != nil {
 		return combinationJSON{}, err
 	}
@@ -139,13 +138,12 @@ func combinationByID(ctx context.Context, tx pgx.Tx, a auth.Actor, id uuid.UUID)
 func listCombinations(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		openOnly := r.URL.Query().Get("open") == "true"
 		rigs := []combinationJSON{}
 		ok := withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := requireCapability(a, auth.ViewFleet); err != nil {
 				return err
 			}
-			loaded, err := loadCombinations(ctx, tx, a, nil, openOnly)
+			loaded, err := loadCombinations(ctx, tx, a, nil)
 			if err != nil {
 				return err
 			}

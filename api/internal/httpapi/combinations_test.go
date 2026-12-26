@@ -435,14 +435,6 @@ func TestListCombinationsOrdersOpenFirst(t *testing.T) {
 		`{"endedOn":"2020-01-08"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	rec = get(t, h, "/api/combinations?open=true", tenantID.String(), controller.String())
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var openOnly []rigBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &openOnly))
-	require.Len(t, openOnly, 1)
-	require.Equal(t, open.ID, openOnly[0].ID)
-	require.Nil(t, openOnly[0].EffectiveTo)
-
 	rec = get(t, h, "/api/combinations", tenantID.String(), controller.String())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var all []rigBody
