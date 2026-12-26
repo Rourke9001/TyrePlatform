@@ -95,15 +95,3 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
-
-.auth-goto {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target-glove);
-  font-weight: 700;
-  color: var(--interactive);
-}
-
-.auth-goto:hover {
-  text-decoration-thickness: 2px;
-}

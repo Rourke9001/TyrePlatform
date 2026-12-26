@@ -33,8 +33,11 @@ import { readStorageFaults, writeFailed } from "./storageFaults";
 
 const DRIVER = "oid-driver-1";
 
-function renderFlow() {
-  return renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+function renderFlow(options: Parameters<typeof renderWithActor>[1] = {}) {
+  return renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    withRouter: true,
+    ...options,
+  });
 }
 
 const context: CaptureContext = captureContext();
@@ -369,7 +372,7 @@ describe("CaptureFlow", () => {
       const user = newUser();
       stubApi(201, served);
       const client = testQueryClient();
-      const mount = () => renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+      const mount = () => renderFlow({ client });
 
       const first = mount();
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
@@ -696,6 +699,36 @@ describe("CaptureFlow", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/cannot be started/i);
     expect(screen.getByRole("button", { name: /start inspection/i })).toBeDisabled();
+  });
+
+  it("writes the odometer with the inspection, so no later failure can part them", async () => {
+    const user = newUser();
+    stubApi(201);
+    const put = db.drafts.put.bind(db.drafts);
+    vi.spyOn(db.drafts, "put")
+      .mockImplementationOnce(put)
+      .mockRejectedValue(new Error("storage blocked"));
+    renderFlow();
+
+    for (const digit of "412200") {
+      await user.click(await screen.findByRole("button", { name: digit }));
+    }
+    await user.click(screen.getByRole("button", { name: /start inspection/i }));
+
+    expect(await screen.findByRole("heading", { name: "0 of 1 done" })).toBeInTheDocument();
+    expect((await loadDraft())?.odometerKm).toBe(412200);
+  }, 15000);
+
+  it("leaves no inspection behind when the write at Start fails", async () => {
+    const user = newUser();
+    stubApi(201);
+    vi.spyOn(db.drafts, "put").mockRejectedValueOnce(new Error("storage blocked"));
+    renderFlow();
+
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/cannot be started/i);
+    expect(await loadDraft()).toBeUndefined();
   });
 
   it("names each retry by what it retries when storage and the context fetch both fail", async () => {
@@ -1136,7 +1169,7 @@ describe("a vehicle loaded on an earlier day", () => {
 
   it("is loaded again when a capture opens on a later day", async () => {
     const api = stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1146,7 +1179,7 @@ describe("a vehicle loaded on an earlier day", () => {
 
   it("is read from the cache on the day it was loaded", async () => {
     const api = stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now()),
     });
 
@@ -1158,7 +1191,7 @@ describe("a vehicle loaded on an earlier day", () => {
     stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
     onlineManager.setOnline(false);
     try {
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+      renderFlow({
         client: cachedAt(Date.now() - 86_400_000),
       });
       expect(await screen.findByText("Last reading 412,180 km, 1 day ago")).toBeInTheDocument();
@@ -1169,7 +1202,7 @@ describe("a vehicle loaded on an earlier day", () => {
 
   it("keeps the earlier day's copy when the renewal fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1185,7 +1218,7 @@ describe("a vehicle loaded on an earlier day", () => {
       startedAt: new Date(Date.now() - 86_400_000).toISOString(),
     });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1197,7 +1230,7 @@ describe("a vehicle loaded on an earlier day", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       stubApi(201, [{ ...context, lastOdometerAgeDays: 2 }]);
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+      renderFlow({
         client: cachedAt(Date.now()),
       });
       expect(await screen.findByText("Last reading 412,180 km, 1 day ago")).toBeInTheDocument();
@@ -1232,7 +1265,7 @@ describe("a vehicle loaded on an earlier day", () => {
       const user = newUser();
       stubApi();
       const client = cachedAt(Date.now());
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+      renderFlow({ client });
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
       await user.click(screen.getByRole("button", { name: "1" }));
@@ -1264,7 +1297,7 @@ describe("a vehicle loaded on an earlier day", () => {
       const api = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
       vi.stubGlobal("fetch", api);
       const client = cachedAt(dayAgo());
-      renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+      renderFlow({ client });
       const start = await screen.findByRole("button", { name: /start inspection/i });
       expect(reads(api)).toBeGreaterThan(0);
       await user.click(start);
@@ -1293,7 +1326,7 @@ describe("a vehicle loaded on an earlier day", () => {
   it("tries a renewal once when a copy is in hand", async () => {
     const api = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
     vi.stubGlobal("fetch", api);
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       client: cachedAt(Date.now() - 86_400_000),
     });
 
@@ -1323,8 +1356,7 @@ describe("a vehicle loaded on an earlier day", () => {
 });
 
 describe("the contexts held at Start", () => {
-  const mount = (client: QueryClient) =>
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+  const mount = (client: QueryClient) => renderFlow({ client });
 
   it("holds the contexts at the tap, before the draft write leaves the start screen", async () => {
     const user = newUser();
@@ -1969,8 +2001,7 @@ describe("a refresh that fails with a copy in hand", () => {
   const offline = () => Promise.reject(new TypeError("Failed to fetch"));
   const reads = (api: ReturnType<typeof serveUnits>) => api.mock.calls.map(([url]) => url);
   const copyDate = (at: number) => formatTenantDate(new Date(at), "Africa/Johannesburg");
-  const mount = (client: QueryClient) =>
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { client });
+  const mount = (client: QueryClient) => renderFlow({ client });
 
   it("keeps the start screen, says so with the copy's date, and starts", async () => {
     const user = newUser();
@@ -2176,6 +2207,7 @@ const CHOICE = /The task you opened is a different one/;
 
 function renderScoped(linkTaskId: string | null, client = testQueryClient()) {
   return renderWithActor(<CaptureFlow vehicleId="v1" taskId={linkTaskId} />, {
+    withRouter: true,
     client,
     actor: { role: "DRIVER", scope: "DEPOT" },
   });
@@ -3143,6 +3175,57 @@ describe("the cited task at Start (TYRE-319, the owner's answer 3)", () => {
       "/capture/v9?taskId=k9",
     );
   });
+
+  it("reads the vehicle again when it is opened after an inspection was sent", async () => {
+    const user = newUser();
+    stubApi(201);
+    renderWithActor(
+      <Routes>
+        <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
+        <Route path="/my" element={<Link to="/capture/v1">Open it again</Link>} />
+      </Routes>,
+      {
+        capabilities: ["CaptureInspection"],
+        withRouter: true,
+        initialEntries: ["/capture/v1"],
+      },
+    );
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await capturePosition(user);
+    await user.click(screen.getByRole("button", { name: /review and submit/i }));
+    await user.click(screen.getByRole("button", { name: /submit inspection/i }));
+    await screen.findByRole("heading", { name: "Inspection sent" });
+
+    stubApi(201, [{ ...context, lastOdometerKm: 412999 }]);
+    await user.click(screen.getByRole("link", { name: "My inspections" }));
+    await user.click(screen.getByRole("link", { name: "Open it again" }));
+    expect(await screen.findByText("Last reading 412,999 km")).toBeInTheDocument();
+  }, 15000);
+
+  it("the other vehicle's Go to it opens that draft inside the app, with no page load", async () => {
+    const user = newUser();
+    await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v2",
+      taskId: null,
+      startedAt: HELD_AT,
+      fleetNumber: "BAC711TR",
+    });
+    stubApi(201, [context, trailer]);
+    renderWithActor(
+      <Routes>
+        <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
+      </Routes>,
+      {
+        capabilities: ["CaptureInspection"],
+        withRouter: true,
+        initialEntries: ["/capture/v1"],
+      },
+    );
+
+    await user.click(await screen.findByRole("link", { name: "Go to it" }));
+    expect(await screen.findByRole("heading", { name: "0 of 2 done" })).toBeInTheDocument();
+  });
 });
 
 describe("the start line on a resumed inspection", () => {
@@ -3152,7 +3235,7 @@ describe("the start line on a resumed inspection", () => {
     expect(want).not.toBe(`Started ${formatTenantInstant(HELD_AT, "UTC")}`);
     await holdDraft();
     stubApi();
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, {
+    renderFlow({
       actor: { timezone: "Asia/Kolkata" },
     });
 

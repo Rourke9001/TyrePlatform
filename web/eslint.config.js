@@ -151,6 +151,14 @@ const colourBans = [
   },
 ];
 
+const rawAnchorBan = {
+  selector: "JSXOpeningElement[name.name='a']",
+  message:
+    "A raw anchor loads the page again, and without signal the app is gone. Use Link, or Button with a to prop.",
+};
+
+const screenBans = [...colourBans, rawAnchorBan];
+
 const dexieBan = {
   group: ["dexie"],
   allowTypeImports: true,
@@ -271,7 +279,7 @@ export default tseslint.config(
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: colourExempt,
-    rules: { "no-restricted-syntax": ["error", ...appBans, ...colourBans] },
+    rules: { "no-restricted-syntax": ["error", ...appBans, ...screenBans] },
   },
   {
     files: ["src/time/**/*.{ts,tsx}"],
@@ -280,7 +288,7 @@ export default tseslint.config(
   {
     files: ["src/time/**/*.{ts,tsx}"],
     ignores: colourExempt,
-    rules: { "no-restricted-syntax": ["error", ...timeBans, ...colourBans] },
+    rules: { "no-restricted-syntax": ["error", ...timeBans, ...screenBans] },
   },
   {
     files: ["src/shell/RouteErrorBoundary.tsx"],
@@ -288,9 +296,14 @@ export default tseslint.config(
       "no-restricted-syntax": [
         "error",
         ...appBans.filter((ban) => ban !== classComponentBan),
-        ...colourBans,
+        ...screenBans,
       ],
     },
+  },
+  {
+    // The skip link moves within the page.
+    files: ["src/ui/AppShell.tsx"],
+    rules: { "no-restricted-syntax": ["error", ...appBans, ...colourBans] },
   },
   {
     files: ["src/**/*.{ts,tsx}"],

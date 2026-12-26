@@ -1,11 +1,28 @@
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
 
+import { renderWithActor } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { CaptureDone } from "./CaptureDone";
 import { NOT_ON_TASK_COPY, STAMP_HOLD_COPY } from "./outbox";
 
+const render = (ui: ReactElement) => renderWithActor(ui, { withRouter: true });
+
 describe("CaptureDone", () => {
+  it("goes back to My inspections inside the app, with no page load", async () => {
+    render(
+      <Routes>
+        <Route path="/" element={<CaptureDone state="sent" lastCode={null} lastStatus={null} />} />
+        <Route path="/my" element={<p>the driver's list</p>} />
+      </Routes>,
+    );
+    await userEvent.setup().click(screen.getByRole("link", { name: "My inspections" }));
+    expect(screen.getByText("the driver's list")).toBeInTheDocument();
+  });
+
   it("says the inspection is saved and asks for a sign-in when a 401 is holding it", () => {
     render(<CaptureDone state="queued" lastCode={null} lastStatus={401} />);
     expect(screen.getByRole("heading", { name: "Inspection saved" })).toBeInTheDocument();

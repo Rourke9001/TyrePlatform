@@ -149,7 +149,7 @@ const WORDS_TSX = [
   'const label = "Red tyre";',
   'const k = "green-ish";',
   'const band = { label: "Green" };',
-  'const link = <a href="#add-driver">Add</a>;',
+  'const link = <Link to="#add-driver">Add</Link>;',
   "const shade = color(1);",
   'const grad = <path fill="url(#fade)" />;',
 ].join("\n");
@@ -237,7 +237,7 @@ const TICKET_TSX = lines(
   String.raw`const re = /https?:\/\//; const c = { color: "#fff" };`,
   'const t = { color: on ? "red" : "blue" };',
   'const order = "Order #1234";',
-  'const l = <a href="/vehicles#cafe">x</a>;',
+  'const l = <Link to="/vehicles#cafe">x</Link>;',
 );
 
 const TSX_SHAPES_REFUSED = lines(
@@ -250,7 +250,7 @@ const TSX_SHAPES_REFUSED = lines(
   '{ const fill: "white" = x; }',
   'function f(color = "red") { return color; }',
   'class K { fill = "red"; }',
-  'const p10 = <a href="#add">x</a>;',
+  'const p10 = <Link to="#add">x</Link>;',
   'const p11 = { color: "#FFF", stroke: "RED" };',
   "const p12 = { color: `${tone} red` };",
   'const { color: c2 = "red" } = props;',

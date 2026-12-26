@@ -52,7 +52,7 @@ describe("CaptureFlow in bearer mode", () => {
         }),
       ),
     );
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { withRouter: true });
 
     expect(await screen.findByText("Sign in to load this vehicle.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
@@ -64,7 +64,7 @@ describe("CaptureFlow in bearer mode", () => {
       "fetch",
       vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(unit) })),
     );
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { withRouter: true });
     await userEvent.setup().click(await screen.findByRole("button", { name: /start inspection/i }));
 
     expect(await screen.findByText("Sign in before you start an inspection.")).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe("CaptureFlow in bearer mode", () => {
       "fetch",
       vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(unit) })),
     );
-    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />);
+    renderWithActor(<CaptureFlow vehicleId="v1" taskId={null} />, { withRouter: true });
     await userEvent.setup().click(await screen.findByRole("button", { name: /start inspection/i }));
 
     const message = await screen.findByText("Sign in before you start an inspection.");

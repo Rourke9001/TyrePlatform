@@ -246,40 +246,6 @@
   margin-top: 2px;
 }
 
-.cap-primary,
-.cap-secondary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--target-glove);
-  padding: 0 var(--space-6);
-  border: 2px solid transparent;
-  border-radius: var(--radius-md);
-  font-size: var(--type-body-lg-size);
-  font-weight: 700;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.cap-primary {
-  background: var(--brand);
-  color: var(--on-brand);
-}
-
-.cap-primary:active {
-  background: var(--brand-pressed);
-}
-
-.cap-secondary {
-  border-color: var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.cap-secondary:active {
-  background: var(--surface-muted);
-}
-
 .cap-storage {
   display: flex;
   flex-direction: column;
@@ -448,10 +414,6 @@
   margin: 0;
   max-width: 24rem;
   color: var(--ink-secondary);
-}
-
-.cap-done > .cap-secondary {
-  align-self: stretch;
 }
 
 .cap-discard {

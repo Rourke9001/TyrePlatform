@@ -1,3 +1,4 @@
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { CheckIcon } from "../ui/icons/Check";
 import { CriticalIcon } from "../ui/icons/Critical";
@@ -19,11 +20,11 @@ function waitingOn(lastStatus: number | null, lastCode: string | null, stampHeld
   return held ?? SIGNAL_HOLD_DONE;
 }
 
-export function BackToWork() {
+export function BackToWork({ block = true }: { block?: boolean }) {
   return (
-    <a className="cap-secondary" href="/my">
+    <Button to="/my" size="glove" block={block}>
       My inspections
-    </a>
+    </Button>
   );
 }
 

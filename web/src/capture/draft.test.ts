@@ -46,6 +46,22 @@ describe("the draft buffer", () => {
     expect(reloaded?.clientUuid).toBe(draft.clientUuid);
   });
 
+  it("keeps the odometer and the warnings given at the start", async () => {
+    const warnings: Draft["warnings"] = [
+      { code: "FR-INS-033", enteredValue: "500000", response: "CONFIRMED" },
+    ];
+    const started = await startDraft({
+      driverSubject: DRIVER,
+      vehicleId: "v1",
+      taskId: null,
+      startedAt: "2026-08-25T06:00:00Z",
+      odometerKm: 500000,
+      warnings,
+    });
+    expect(started).toMatchObject({ odometerKm: 500000, warnings });
+    expect(await loadDraft()).toEqual(started);
+  });
+
   it("persists a position the moment it is entered", async () => {
     await startDraft({
       driverSubject: DRIVER,
@@ -108,9 +124,9 @@ describe("the draft buffer", () => {
       vehicleId: "v1",
       taskId: null,
       startedAt: "2026-08-25T06:00:00Z",
+      odometerKm: 412500,
     });
     await saveHeader(clientUuid, {
-      odometerKm: 412500,
       comment: "7/8 need replacing",
       defectReport: null,
     });
@@ -525,6 +541,8 @@ describe("the draft buffer", () => {
       startedAt: "2026-11-20T06:00:00.000Z",
       fleetNumber: "BAC039SP",
       observedMemberVehicleIds: ["v1", "v2"],
+      odometerKm: 1,
+      warnings: [{ code: "FR-INS-037", enteredValue: "1", response: "CONFIRMED" }],
     });
     await savePosition({
       positionId: "p1",
@@ -541,10 +559,6 @@ describe("the draft buffer", () => {
       warnings: [],
     });
     await markSpareAbsent("v2", "s1");
-    await saveHeader(clientUuid, {
-      odometerKm: 1,
-      warnings: [{ code: "FR-INS-037", enteredValue: "1", response: "CONFIRMED" }],
-    });
     const before = await loadDraft();
 
     await repointTask(clientUuid, "k2");

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "react-router";
 
 import { ApiError } from "../api/apiError";
@@ -16,7 +17,7 @@ import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { RecordedWarning } from "./draft";
 import { draftPath, InspectionEnded, saveHeader } from "./draft";
-import { useCaptureContext } from "./captureContext";
+import { markCaptureContextsStale, useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -112,7 +113,7 @@ function AnswerControls({
   emphasis: "primary" | "secondary";
 }) {
   const block = emphasis === "primary";
-  if (answer.kind === "refused") return <BackToWork />;
+  if (answer.kind === "refused") return <BackToWork block={block} />;
   if (answer.kind === "unavailable") {
     return (
       <Button
@@ -228,6 +229,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   const [submitting, setSubmitting] = useState(false);
   const [openedAt] = useState(() => Date.now());
 
+  const client = useQueryClient();
   const lifecycle = useDraftLifecycle(vehicleId, setActiveKey, setAttachedIds);
   const tenantInstant = useTenantInstant();
   const { draft, setDraft, resumed, held, screen, setScreen } = lifecycle;
@@ -342,6 +344,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         );
         inspectionEnded();
         queued = entry.clientUuid;
+        markCaptureContextsStale(client);
         await attemptSend(entry.clientUuid);
         void flushPhotos();
         setOutcome(await queueOutcome(entry.clientUuid));
@@ -396,9 +399,9 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         <p role="alert" className="cap-alert cap-alert--stop">
           An inspection for another vehicle is still open on this phone. Finish that one first.
         </p>
-        <a className="cap-primary" href={draftPath(held)}>
+        <Button to={draftPath(held)} variant="primary" size="glove" block>
           Go to it
-        </a>
+        </Button>
         <ConfirmDiscard
           trigger="Discard it"
           question={`Discard the inspection of ${heldName}?`}

@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import type { CaptureContext } from "./captureContext";
 import type { Draft, RecordedWarning } from "./draft";
-import { InspectionEnded, loadDraft, repointTask, saveHeader, startDraft } from "./draft";
+import { InspectionEnded, loadDraft, repointTask, startDraft } from "./draft";
 import { stampSubject } from "../api/token";
 import { discardDraft } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -79,7 +79,7 @@ export function useDraftLifecycle(
     }
     setSignInNeeded(false);
     try {
-      const { clientUuid } = await startDraft({
+      const started = await startDraft({
         driverSubject,
         vehicleId,
         taskId: init.taskId,
@@ -87,9 +87,10 @@ export function useDraftLifecycle(
         fleetNumber: ctx.fleetNumber,
         combinationId: ctx.combination?.id ?? null,
         observedMemberVehicleIds: init.observedMemberVehicleIds,
+        odometerKm: init.odometerKm,
+        warnings: init.warnings,
       });
-      await saveHeader(clientUuid, { odometerKm: init.odometerKm, warnings: init.warnings });
-      setDraft((await loadDraft()) ?? null);
+      setDraft(started);
       setEndedElsewhere(false);
       setScreen("capture");
     } catch {

@@ -8,8 +8,14 @@
   color: var(--ink);
 }
 
-.cap-outbox-lines {
+.cap-outbox-body {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.cap-outbox-lines {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

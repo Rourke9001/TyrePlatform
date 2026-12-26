@@ -135,6 +135,8 @@ export async function startDraft(init: {
   fleetNumber?: string | null;
   combinationId?: string | null;
   observedMemberVehicleIds?: string[];
+  odometerKm?: number | null;
+  warnings?: RecordedWarning[];
 }): Promise<Draft> {
   if (init.driverSubject === "") throw new Error("No driver is signed in on this phone.");
   const existing = await loadDraft();
@@ -149,11 +151,11 @@ export async function startDraft(init: {
     observedMemberVehicleIds: init.observedMemberVehicleIds ?? [],
     taskId: init.taskId,
     startedAt: init.startedAt,
-    odometerKm: null,
+    odometerKm: init.odometerKm ?? null,
     comment: null,
     defectReport: null,
     positions: {},
-    warnings: [],
+    warnings: init.warnings ?? [],
     absentSpares: [],
     driverSubject: init.driverSubject,
     legacy: false,
@@ -277,12 +279,8 @@ export async function saveScreen(work: ScreenWork): Promise<void> {
 export async function saveHeader(
   clientUuid: string,
   patch: {
-    odometerKm?: number | null;
     comment?: string | null;
     defectReport?: string | null;
-    combinationId?: string | null;
-    observedMemberVehicleIds?: string[];
-    warnings?: RecordedWarning[];
   },
 ): Promise<void> {
   await mutate(clientUuid, (draft) => ({ ...draft, ...patch }));

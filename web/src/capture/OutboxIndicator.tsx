@@ -18,13 +18,18 @@ import {
 } from "./outbox";
 import { discardPhoto } from "./photoQueue";
 import { mayCarry } from "./sendRules";
-import { holdsForSignIn, useOutbox, usePhotoQueue, useSignInToSend } from "./useOutbox";
+import { holdsForSignIn, UNREADABLE, useOutbox, usePhotoQueue, useSignInToSend } from "./useOutbox";
 import "./outbox.css";
 
+const UNREADABLE_COPY = "This phone's saved inspections cannot be read.";
+
 export function OutboxIndicator() {
-  const entries = useOutbox();
-  const photos = usePhotoQueue();
-  const needSignIn = useSignInToSend(entries, photos);
+  const queue = useOutbox();
+  const photoQueue = usePhotoQueue();
+  const unreadable = queue === UNREADABLE || photoQueue === UNREADABLE;
+  const entries = queue === UNREADABLE ? [] : queue;
+  const photos = photoQueue === UNREADABLE ? { waiting: 0, failed: [] } : photoQueue;
+  const needSignIn = useSignInToSend(queue, photoQueue);
   const signInFor = [
     ...(needSignIn.inspections > 0
       ? [`${needSignIn.inspections}\u00a0inspection${needSignIn.inspections === 1 ? "" : "s"}`]
@@ -56,7 +61,9 @@ export function OutboxIndicator() {
     };
   }, []);
 
-  if (entries.length === 0 && photos.waiting === 0 && photos.failed.length === 0) return null;
+  if (!unreadable && entries.length === 0 && photos.waiting === 0 && photos.failed.length === 0) {
+    return null;
+  }
   const waiting = entries.filter((e) => e.state !== "failed");
   const blocked = entries.filter((e) => e.state === "failed");
   const stale = waiting.filter((e) => isStale(e));
@@ -75,22 +82,59 @@ export function OutboxIndicator() {
 
   return (
     <div className="cap-outbox">
-      <div className="cap-outbox-lines" role="status">
-        {waiting.length > 0 && (
-          <span className="cap-outbox-line">
-            {waiting.length} inspection{waiting.length === 1 ? "" : "s"} waiting to send
-          </span>
-        )}
-        {photos.waiting > 0 && (
-          <span className="cap-outbox-line">
-            {photos.waiting} photo{photos.waiting === 1 ? "" : "s"} waiting to send
-          </span>
-        )}
-        {blocked.length > 0 && (
-          <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
-            {blocked.length} inspection{blocked.length === 1 ? " needs" : "s need"} the office
-          </span>
-        )}
+      <div className="cap-outbox-body">
+        <div className="cap-outbox-lines" role="status">
+          {unreadable && (
+            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              {UNREADABLE_COPY}
+            </span>
+          )}
+          {waiting.length > 0 && (
+            <span className="cap-outbox-line">
+              {waiting.length} inspection{waiting.length === 1 ? "" : "s"} waiting to send
+            </span>
+          )}
+          {photos.waiting > 0 && (
+            <span className="cap-outbox-line">
+              {photos.waiting} photo{photos.waiting === 1 ? "" : "s"} waiting to send
+            </span>
+          )}
+          {blocked.length > 0 && (
+            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              {blocked.length} inspection{blocked.length === 1 ? " needs" : "s need"} the office
+            </span>
+          )}
+          {photos.failed.length > 0 && (
+            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              {photos.failed.length} photo{photos.failed.length === 1 ? "" : "s"} could not be sent
+            </span>
+          )}
+          {waiting.some(onClock) && (
+            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              {staleClock && "Waiting over two days. "}
+              {CLOCK_AHEAD_COPY}
+            </span>
+          )}
+          {signInFor.length > 0 && (
+            <span
+              className={staleSignIn ? "cap-outbox-line cap-outbox-line--stop" : "cap-outbox-line"}
+              role={staleSignIn ? "alert" : undefined}
+            >
+              {staleSignIn && "Waiting over two days. "}
+              Sign in to send {signInFor.join(" and ")}
+            </span>
+          )}
+          {staleOnSignal && (
+            <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              Waiting over two days. Please find signal and sync.
+            </span>
+          )}
+          {staleCauses.map((cause) => (
+            <span key={cause} className="cap-outbox-line cap-outbox-line--stop" role="alert">
+              Waiting over two days. {cause}
+            </span>
+          ))}
+        </div>
         {blocked.map((e) => (
           <div key={e.clientUuid} className="cap-outbox-line cap-outbox-line--stop">
             <ConfirmDiscard
@@ -108,11 +152,6 @@ export function OutboxIndicator() {
             )}
           </div>
         ))}
-        {photos.failed.length > 0 && (
-          <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
-            {photos.failed.length} photo{photos.failed.length === 1 ? "" : "s"} could not be sent
-          </span>
-        )}
         {photos.failed.map((p) => (
           <div key={p.clientUuid} className="cap-outbox-line cap-outbox-line--stop">
             <ConfirmDiscard
@@ -126,31 +165,6 @@ export function OutboxIndicator() {
               <span role="alert">Could not remove it. Try again.</span>
             )}
           </div>
-        ))}
-        {waiting.some(onClock) && (
-          <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
-            {staleClock && "Waiting over two days. "}
-            {CLOCK_AHEAD_COPY}
-          </span>
-        )}
-        {signInFor.length > 0 && (
-          <span
-            className={staleSignIn ? "cap-outbox-line cap-outbox-line--stop" : "cap-outbox-line"}
-            role={staleSignIn ? "alert" : undefined}
-          >
-            {staleSignIn && "Waiting over two days. "}
-            Sign in to send {signInFor.join(" and ")}
-          </span>
-        )}
-        {staleOnSignal && (
-          <span className="cap-outbox-line cap-outbox-line--stop" role="alert">
-            Waiting over two days. Please find signal and sync.
-          </span>
-        )}
-        {staleCauses.map((cause) => (
-          <span key={cause} className="cap-outbox-line cap-outbox-line--stop" role="alert">
-            Waiting over two days. {cause}
-          </span>
         ))}
       </div>
       {signInFor.length > 0 && <SignInButton label="Sign in" />}

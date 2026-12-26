@@ -100,9 +100,14 @@ export function SignOutButton({ size = "md" }: { size?: "md" | "glove" }) {
         {held !== null ? stillHeld(held, whoseDraft(held.draft, stampSubject())) : ""}
       </p>
       {held?.draft && mayCarry(held.draft, stampSubject()) && (
-        <a className="auth-goto" href={draftPath(held.draft)}>
+        <Button
+          to={draftPath(held.draft)}
+          variant="ghost"
+          size="glove"
+          onClick={() => setHeld(null)}
+        >
           Go to it
-        </a>
+        </Button>
       )}
     </div>
   );

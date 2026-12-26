@@ -422,6 +422,42 @@ describe("the sign-in line", () => {
     expect(status).not.toContainElement(failure);
   });
 
+  it("keeps both Remove questions and their failure lines outside the band's live region", async () => {
+    const user = userEvent.setup();
+    await outbox().put(entry("u1", "failed", "BAC 101"));
+    await photos().put(heldPhoto({ state: "failed", fleetNumber: "T1", nextAttemptAt: 0 }));
+    const inspectionKept = vi.spyOn(outbox(), "delete").mockRejectedValueOnce(new Error("blocked"));
+    render(<OutboxIndicator />);
+    const status = await screen.findByRole("status");
+    try {
+      await user.click(await screen.findByRole("button", { name: "The office has BAC 101" }));
+      const question = screen.getByRole("group", { name: /remove this inspection/i });
+      expect(status).not.toContainElement(question);
+      await user.click(screen.getByRole("button", { name: "Remove" }));
+      const line = await screen.findByText("Could not remove it. Try again.");
+      expect(line).toHaveAttribute("role", "alert");
+      expect(status).not.toContainElement(line);
+      await user.click(screen.getByRole("button", { name: "Keep it" }));
+    } finally {
+      inspectionKept.mockRestore();
+    }
+
+    const photoKept = vi.spyOn(photos(), "delete").mockRejectedValueOnce(new Error("blocked"));
+    try {
+      await user.click(await screen.findByRole("button", { name: "Remove the photo of T1" }));
+      const question = screen.getByRole("group", { name: /remove this photo/i });
+      expect(status).not.toContainElement(question);
+      await user.click(screen.getByRole("button", { name: "Remove" }));
+      const line = await screen.findByText("Could not remove it. Try again.");
+      expect(line).toHaveAttribute("role", "alert");
+      expect(status).not.toContainElement(line);
+    } finally {
+      photoKept.mockRestore();
+    }
+    expect(status).toHaveTextContent("1 inspection needs the office");
+    expect(status).toHaveTextContent("1 photo could not be sent");
+  });
+
   it("asks this driver to sign in to send a photograph a 401 is holding", async () => {
     await photos().put(heldPhoto({ state: "queued", lastStatus: 401 }));
     render(<OutboxIndicator />);
@@ -486,6 +522,52 @@ describe("the sign-in line", () => {
       </ActorContext.Provider>,
     );
     expect(await screen.findByText("Sign in to send 1 inspection")).toBeInTheDocument();
+  });
+});
+
+describe("a queue the phone cannot read", () => {
+  const UNREADABLE = "This phone's saved inspections cannot be read.";
+
+  it.each([
+    ["the inspections", outbox],
+    ["the photographs", photos],
+  ])("says so when %s cannot be read", async (_, table) => {
+    const read = vi.spyOn(table(), "toArray").mockRejectedValue(new Error("blocked"));
+    const index = vi.spyOn(table(), "where").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    try {
+      render(<OutboxIndicator />);
+      expect(await screen.findByText(UNREADABLE)).toHaveAttribute("role", "alert");
+    } finally {
+      read.mockRestore();
+      index.mockRestore();
+    }
+  });
+
+  it("says so when the phone will not open its storage at all", async () => {
+    db.close();
+    try {
+      render(<OutboxIndicator />);
+      expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+    } finally {
+      await db.open();
+    }
+  });
+
+  it("reads again by itself, and the words go once the queue can be read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const read = vi.spyOn(outbox(), "toArray").mockRejectedValue(new Error("blocked"));
+    try {
+      const { container } = render(<OutboxIndicator />);
+      await screen.findByText(UNREADABLE);
+      read.mockRestore();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await waitFor(() => expect(container).toBeEmptyDOMElement());
+    } finally {
+      read.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

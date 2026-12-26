@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router";
 
 import { ActorProvider } from "./ActorProvider";
 import { AuthGate } from "./AuthGate";
@@ -25,7 +26,13 @@ function renderButton() {
   const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <SignOutButton />
+      <MemoryRouter>
+        <SignOutButton />
+        <Routes>
+          <Route path="/" element={null} />
+          <Route path="/capture/:vehicleId" element={<p>the open inspection</p>} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -379,6 +386,18 @@ describe("the way back from a refused sign-out (TYRE-319)", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/still open on this phone/);
     expect(status).not.toContainElement(link);
+  });
+
+  it("opens the held inspection inside the app, and takes the refusal down", async () => {
+    await openDraft();
+    renderButton();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(await screen.findByRole("link", { name: "Go to it" }));
+
+    expect(screen.getByText("the open inspection")).toBeInTheDocument();
+    expect(screen.queryByText(/still open on this phone/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Go to it" })).toBeNull();
   });
 
   it("offers no link to a draft stamped for another driver", async () => {
