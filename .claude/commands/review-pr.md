@@ -42,8 +42,8 @@ any of the code, stop and say so.
 3. **Run the auditors** whose description matches what the range changes: `rls-auditor`,
    `append-only-auditor`, `valuation-verifier`. In a fix round, a change to words alone does
    not count. Run one at a time, each with the range. If it changes `db/`, first run
-   `COMPOSE_PROJECT_NAME=tyreplatform make db-reset` in the worktree. That replaces the one
-   local database, so ask the owner first if a pipeline is unfinished.
+   `COMPOSE_PROJECT_NAME=tyreplatform PG_DB=review_<n> make db-reset` in the worktree, and tell
+   each auditor and the verifier that database's name.
 
 4. **Verify.** Give the `verifier` agent every raw finding, the range, the merge base, the
    tickets, the spec, the owner's answers and any earlier report. Ask for the whole report in
@@ -67,5 +67,5 @@ open bugs and candidates to it and raise the missing tickets.
 
 However it ended, run `git worktree remove ../tp-review-<n>` from the main checkout, never
 with `--force`. If git refuses, delete the test files this review made and try again. If you
-loaded the database, say that the main checkout needs `make db-reset`. After fixes, the next
-review is `/review-pr <n> from <the commit you reviewed>` in a new session.
+made a database, run `PG_DB=review_<n> make db-drop`. After fixes, the next review is
+`/review-pr <n> from <the commit you reviewed>` in a new session.

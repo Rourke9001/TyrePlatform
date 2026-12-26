@@ -16,7 +16,7 @@ request body and the run directory's files. You never write code, the plan or a 
    finished stage starts `handed over` or `ended`.
    - Unfinished, and its `Keys:` line is exactly these keys: go to **Resume**.
    - Unfinished with any other keys: stop and name it. One job runs at a time, because every
-     job shares this checkout and its database.
+     job shares this checkout.
    - Finished, with one of these keys that is not under its `Dropped:`, and its pull request
      is still open: stop. A late finding is fixed by hand with `/ticket`.
 3. `git status --porcelain` must print nothing. If it does, stop and show the owner: it is
@@ -43,6 +43,9 @@ Then make the run directory, `.superpowers/sdd/<date>-pipeline-<first key>/` (ad
 exists), called `<run>` below, and its `state.md` from the template at the end. Move the
 tickets to In Progress and cut the branch:
 `git checkout --no-track -b <first key>-<short-description> origin/develop`.
+
+`make pipeline` set `PG_DB`, so every `make` target and agent here uses the run's own database,
+which the first `make db-reset` makes.
 
 Tell the owner the job, its size and why, who uses it and what it starts from today. Go on
 without waiting, unless that message asked something.
@@ -136,8 +139,8 @@ Tell every implementer:
 > Work in this checkout, on this branch. You are its only writer. Commit each task with its
 > tests, and in a bundle one commit per key. Do what `CLAUDE.md` asks before each commit. Run
 > gates in the foreground, one at a time, with a 600000 ms timeout. If one is moved to the
-> background, wait for it to end and read its result before you start another: they share one
-> database. In a commit of its own, remove this job's rows from
+> background, wait for it to end and read its result before you start another: they share the
+> run's database. In a commit of its own, remove this job's rows from
 > `docs/implementation-order.md` and correct any other line there that names its keys. Then
 > read the whole diff once against the spec or ticket, and every comment you added against
 > `docs/comments.md`, and fix what is wrong. Leave a clean tree and do not push. Report what
@@ -242,14 +245,15 @@ to fix a finding that blocks or red CI.
    last commit pushed, and `gh pr checks <n>` shows every row finished.
 2. The body accounts for every commit in `git log --oneline origin/develop..HEAD`. Update it
    with `gh pr edit <n> --body-file <run>/pr-body.md`.
-3. `gh pr ready <n>`. Move the tickets to In Review and comment the link on each. Record
+3. `gh pr ready <n>`. Move the tickets to In Review and comment the link on each. If `PG_DB` is
+   set, run `make db-drop`, which drops only a database that `make db-reset` made. Record
    `handed over`.
 4. Tell the owner, for a reader who has not seen the run: what changed, what you decided, any bug
    left open, each key dropped and why, each step owed after the merge, or none, and that the
    review is done. The owner merges, and close-out starts by itself.
 
 **Ending a job early:** comment what happened and what is open on each ticket and pull request.
-Leave the branch, and record `ended`.
+Leave the branch, run `make db-drop` if `PG_DB` is set, and record `ended`.
 
 ## Stops
 
@@ -292,6 +296,7 @@ and effort in the table, and never run `az` or `terraform`.
   Then run `git fetch origin develop`, before anything that compares with `develop`. Cut the job's
   branch from `origin/develop` as Triage says, and work only on it.
 - Use `make guard-check CLOUD=1`.
+- The session has a database to itself, so leave `PG_DB` unset.
 - `gh pr` is refused. Use `gh api` with `repos/Rourke9001/TyrePlatform/pulls` for every pull
   request call. `gh run list` and `gh run watch` work.
 - A draft cannot be made ready there. Run the review loop on the pushed branch first, with

@@ -28,9 +28,9 @@ on its list. Check the rest:
 7. **Migrations.** A data change in a migration runs with full rights. Does it rewrite past
    rows?
 
-To prove one, run `docker exec -i tyre-pg psql -U app_login -d tyre` with a script that starts
-with `BEGIN;` and ends with `ROLLBACK;`. Never reset or load that shared database. If it does
-not hold this branch's schema, say so and argue from the code.
+To prove one, run `docker exec -i tyre-pg psql -U app_login -d "${PG_DB:-tyre}"` with a script
+that starts with `BEGIN;` and ends with `ROLLBACK;`. Never reset or load that database. If it
+does not hold this branch's schema, say so and argue from the code.
 
 Report one line for each item, `PASS` or `FAIL` with `file:line` and the record that could
 change. Say what you could not check, and invent nothing. End with a verdict.

@@ -9,6 +9,7 @@ paths:
 **To run them:** `make api-run` in one terminal, then `make e2e` in another. It reseeds first,
 and it must. Start the API again before every `make e2e`: the reseed breaks the open database
 connections of an API that has already answered, and then specs the branch never touched fail.
+Both need the same `PG_DB`, and `make e2e` refuses an API on another database.
 CI runs them on every pull request, in Chromium and WebKit.
 
 - **They drive the real API and database and never mock.** Two places stub, because the real

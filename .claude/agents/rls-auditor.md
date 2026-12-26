@@ -29,9 +29,9 @@ CI's database suite already fails on a table without forced row security, a view
 7. **No tenant set.** A new view or function must return no rows.
 
 To prove a leak, run
-`docker exec -i tyre-pg psql -U app_login -d tyre` with a script that starts with `BEGIN;` and
-ends with `ROLLBACK;`. Never reset or load that shared database. If it does not hold this
-branch's schema, say so and argue from the code.
+`docker exec -i tyre-pg psql -U app_login -d "${PG_DB:-tyre}"` with a script that starts with
+`BEGIN;` and ends with `ROLLBACK;`. Never reset or load that database. If it does not hold
+this branch's schema, say so and argue from the code.
 
 Report one line for each item, `PASS` or `FAIL` with `file:line` and what a tenant would see.
 Say what you could not check, and invent nothing. End with a verdict.
