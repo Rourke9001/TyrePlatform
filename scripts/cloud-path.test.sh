@@ -73,7 +73,7 @@ mkdir -p "$work/probe"
 printf 'SHELL := /bin/bash\nprobe:\n\t@bash -c %s\n' "'command -v \$(TOOL)'" >"$work/probe/Makefile"
 probe() {
   local got
-  got=$(env "${cleared[@]}" PATH="$1:$PATH" timeout 10 "$real_make" -s -C "$work/probe" probe TOOL="$2" 2>&1 | tr -d '\r')
+  got=$(env "${cleared[@]}" PATH="$1:$PATH" timeout 60 "$real_make" -s -C "$work/probe" probe TOOL="$2" 2>&1 | tr -d '\r')
   [[ "$got" == */"${1##*/}/$2" ]]
 }
 
@@ -92,31 +92,39 @@ chmod +x "$work/stub-go/go"
 printf '#!%s\nexit 0\n' "$BASH" >"$work/goroot/bin/gofmt"
 chmod +x "$work/goroot/bin/gofmt"
 
-base=$(dry -- check)
+# make -n does not follow check into its script, so these cases read the
+# targets the script runs.
+whole=(hooks-install fmt lint test tools-test)
+base=$(dry -- "${whole[@]}")
 for v in CLAUDE_CODE_REMOTE=false CLAUDE_CODE_REMOTE=1 CLAUDE_CODE_REMOTE=; do
-  [ "$(dry "$v" -- check)" = "$base" ]; ok "S1 $v is local mode"
+  [ "$(dry "$v" -- "${whole[@]}")" = "$base" ]; ok "S1 $v is local mode"
 done
 for v in CLOUD=0 CLOUD=true CLOUD=; do
-  [ "$(dry -- check "$v")" = "$base" ]; ok "S1 make check $v is local mode"
+  [ "$(dry -- "${whole[@]}" "$v")" = "$base" ]; ok "S1 make check $v is local mode"
 done
 lacks "S2 local mode announces nothing" "$base" 'Cloud mode ('
 lacks "S2 local mode runs no cloud check" "$base" 'cloud-preflight.sh'
-[ "$(MAKEFLAGS=' -- CLOUD=1' CLAUDE_CODE_REMOTE=true PSQL_SUPER=psql dry -- check)" = "$base" ]; ok "L1 the caller's make state and cloud environment do not reach a local case"
-[ "$(PG_PORT=5499 PG_CONTAINER=other-pg PG_DB=other dry -- check)" = "$base" ] &&
-  [ "$(PG_PORT=5499 PG_CONTAINER=other-pg PG_DB=other dry -- check CLOUD=1)" = "$(dry -- check CLOUD=1)" ]
+[ "$(MAKEFLAGS=' -- CLOUD=1' CLAUDE_CODE_REMOTE=true PSQL_SUPER=psql dry -- "${whole[@]}")" = "$base" ]; ok "L1 the caller's make state and cloud environment do not reach a local case"
+[ "$(PG_PORT=5499 PG_CONTAINER=other-pg PG_DB=other dry -- "${whole[@]}")" = "$base" ] &&
+  [ "$(PG_PORT=5499 PG_CONTAINER=other-pg PG_DB=other dry -- "${whole[@]}" CLOUD=1)" = "$(dry -- "${whole[@]}" CLOUD=1)" ]
 ok "L2 the caller's PG_PORT, PG_CONTAINER and PG_DB do not reach a case"
 
 out=$(dry -- check CLOUD=1)
 [ "$(nth "$out" 1)" = 'git config core.hooksPath .githooks' ]; ok "A1 hooks-install runs first"
 [[ "$(nth "$out" 2)" == 'echo "Cloud mode (CLOUD=1): '* ]]; ok "A1 the announcement names CLOUD=1"
 [ "$(nth "$out" 3)" = 'bash scripts/cloud-preflight.sh go' ]; ok "A1 the Go check follows it"
-[ "$(count_of "$out" 'Cloud mode (')" -eq 1 ]; ok "A1 make check announces once"
+[ "$(count_of "$out" 'Cloud mode (')" -eq 1 ] && [ "$(count_of "$(dry MAKELEVEL=1 -- lint CLOUD=1)" 'Cloud mode (')" -eq 0 ]
+ok "A1 make check announces once"
+[ "$(tail -n 1 <<<"$out")" = "CHECK_CLOUD='CLOUD=1' bash scripts/check-changed.sh all" ]; ok "A1 make check hands every target and the cloud switch to the script"
 out=$(dry CLAUDE_CODE_REMOTE=true -- check)
 [[ "$(nth "$out" 2)" == 'echo "Cloud mode (CLAUDE_CODE_REMOTE=true): '* ]]; ok "A2 the announcement names CLAUDE_CODE_REMOTE=true"
 out=$(dry CLAUDE_CODE_REMOTE=true -- check CLOUD=1)
 [[ "$(nth "$out" 2)" == 'echo "Cloud mode (CLOUD=1 CLAUDE_CODE_REMOTE=true): '* ]]; ok "A3 the announcement names both switches"
 out=$(dry CLOUD=1 -- check)
 [[ "$(nth "$out" 2)" == 'echo "Cloud mode (CLOUD=1): '* ]]; ok "A4 CLOUD=1 from the environment is cloud mode"
+out=$(dry -- check-changed)
+[ "$(nth "$out" 1)" = 'git config core.hooksPath .githooks' ] && [ "$(tail -n 1 <<<"$out")" = "CHECK_CLOUD='' bash scripts/check-changed.sh" ]
+ok "A4 make check-changed installs the hook first and lets the script choose"
 for t in fmt lint test; do
   out=$(dry -- "$t" CLOUD=1)
   [[ "$(nth "$out" 1)" == 'echo "Cloud mode (CLOUD=1): '* ]]; ok "A5 make $t announces first"
@@ -394,9 +402,9 @@ ok "D11 local db-up still runs docker"
 
 for v in 'check CLOUD=1' 'CLOUD=1 check' 'CLAUDE_CODE_REMOTE=true check'; do
   case $v in
-    'check CLOUD=1') out=$(dry -- check CLOUD=1) ;;
-    'CLOUD=1 check') out=$(dry CLOUD=1 -- check) ;;
-    *) out=$(dry CLAUDE_CODE_REMOTE=true -- check) ;;
+    'check CLOUD=1') out=$(dry -- "${whole[@]}" CLOUD=1) ;;
+    'CLOUD=1 check') out=$(dry CLOUD=1 -- "${whole[@]}") ;;
+    *) out=$(dry CLAUDE_CODE_REMOTE=true -- "${whole[@]}") ;;
   esac
   st=$?
   rest=$(grep -v -e '^echo "SKIPPED in a cloud session: ' -e '^echo "Cloud mode (' <<<"$out")
@@ -426,7 +434,7 @@ else
 fi
 
 env_migrate='/root/go/bin/migrate -path=db/migrations -database postgres://postgres@localhost:5433/tyre?sslmode=disable'
-out=$(dry MIGRATE="$env_migrate" -- check CLOUD=1)
+out=$(dry MIGRATE="$env_migrate" -- "${whole[@]}" CLOUD=1)
 has "M1 the environment's migrate binary reaches the provisioning test" "$out" 'MIGRATE="/root/go/bin/migrate -path=db/migrations"'
 lacks "M1 the provisioning test never takes a bare migrate" "$out" 'MIGRATE="migrate '
 in_order "M2 the provisioning test checks MIGRATE before it runs" "$(dry -- db-provision-test CLOUD=1)" \

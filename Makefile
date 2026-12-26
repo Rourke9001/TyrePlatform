@@ -27,7 +27,7 @@ CLOUD_PRE :=
 CLOUD_TEST_PRE :=
 CLOUD_API_PRE :=
 else
-CLOUD_PRE := cloud-mode
+CLOUD_PRE := $(if $(filter 0,$(MAKELEVEL)),cloud-mode)
 CLOUD_TEST_PRE := cloud-mode cloud-env-check
 CLOUD_API_PRE := cloud-env-check
 endif
@@ -44,18 +44,23 @@ PG_CONTAINER ?= tyre-pg
 PG_PORT      ?= 5433
 PG_DB        ?= tyre
 
+# A container outlives a docker run that is ended, so a stopped check finds its
+# own by this label.
+CHECK_LABEL = $(if $(CHECK_RUN),--label check-run=$(CHECK_RUN))
+DOCKER_RUN = MSYS_NO_PATHCONV=1 docker run --rm $(CHECK_LABEL)
+
 ifeq ($(CLOUD_SWITCH),)
 PSQL_SUPER ?= docker exec -i $(PG_CONTAINER) psql -U postgres -d $(PG_DB)
 PSQL_APP   ?= docker exec -i $(PG_CONTAINER) psql -U app_login -d $(PG_DB)
 
-MIGRATE ?= MSYS_NO_PATHCONV=1 docker compose run --rm migrate \
+MIGRATE ?= MSYS_NO_PATHCONV=1 docker compose run --rm $(CHECK_LABEL) migrate \
              -path=/migrations \
              -database "postgres://postgres:postgres@postgres:5432/$(PG_DB)?sslmode=disable"
 endif
 
 # python3 on stock Windows is a Microsoft Store stub, so it is run, not just
 # looked up.
-PYTHON ?= $(shell python3 -c "print()" >/dev/null 2>&1 && echo python3 || echo python)
+PYTHON ?= $(eval PYTHON := $(shell python3 -c "print()" >/dev/null 2>&1 && echo python3 || echo python))$(PYTHON)
 
 RUFF_VERSION ?= 0.16.8
 RUFF ?= $(PYTHON) -m ruff
@@ -118,7 +123,7 @@ db-test-privileged: ## Negative controls that need a superuser to STAGE (db/test
 
 ifeq ($(CLOUD_SWITCH),)
 PROVISION_PSQL = docker exec -i $(PG_CONTAINER) psql -U postgres
-PROVISION_MIGRATE = docker compose run --rm migrate -path=/migrations
+PROVISION_MIGRATE = docker compose run --rm $(CHECK_LABEL) migrate -path=/migrations
 PROVISION_HOSTPORT = postgres:5432
 else
 PROVISION_PSQL = psql -h localhost -p $(PG_PORT) -U postgres
@@ -197,8 +202,8 @@ record-consent: db-up ## Record or withdraw a tenant's consent locally (T=<tenan
 	| $(PSQL_APP) -v ON_ERROR_STOP=1 -q -1 -v tenant="$$T" -v purpose="$$P" -v granted="$$G" -v notice="$$N" -v on="$$ON"
 
 GO_IMAGE ?= golang:1.27-alpine@sha256:d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb
-GO_RUN   = MSYS_NO_PATHCONV=1 docker run --rm \
-  -v "$(CURDIR)/api:/app" -w /app -v tyre-gomodcache:/go/pkg/mod
+GO_RUN   = $(DOCKER_RUN) \
+  -v "$(CURDIR)/api:/app" -w /app -v tyre-gomodcache:/go/pkg/mod -v tyre-gocache:/root/.cache
 GO_DOCKER = $(GO_RUN) --network tyreplatform_default \
   -e TEST_DATABASE_URL="postgres://app_login:dev@tyre-pg:5432/tyre?sslmode=disable" \
   -e TEST_ADMIN_DATABASE_URL="postgres://postgres:postgres@tyre-pg:5432/tyre?sslmode=disable" \
@@ -217,7 +222,7 @@ endif
 api-test: $(CLOUD_API_PRE) ## Run the Go tests; the integration tests need db-up
 	echo "ALTER ROLE app_login PASSWORD 'dev'; ALTER ROLE app_job PASSWORD 'dev';" | $(PSQL_SUPER) -q
 ifeq ($(CLOUD_SWITCH),)
-	$(GO_DOCKER) go test -tags devheader ./...
+	$(GO_DOCKER) go test -count=1 -tags devheader ./...
 else
 	cd api && go test -count=1 -tags devheader ./...
 endif
@@ -238,7 +243,7 @@ endif
 
 BICEP_IMAGE ?= tyre-bicep:0.47.16
 ACTIONLINT_IMAGE ?= rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-BICEP_RUN = MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
+BICEP_RUN = $(DOCKER_RUN) -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE)
 
 .PHONY: infra-lint
 infra-lint: ## Lint the Bicep templates, and check the workflows' limits, token and deploy order
@@ -250,13 +255,13 @@ ifeq ($(CLOUD_SWITCH),)
 	  if grep -q "Warning" <<<"$$out"; then echo "bicep lint $$f: a warning fails the gate"; exit 1; fi; \
 	done
 	@for p in app.staging app.prod platform.staging platform.prod migrate.staging migrate.prod; do \
-	  MSYS_NO_PATHCONV=1 docker run --rm -e API_IMAGE=lint.example/tyre-api:lint -e REVISION_SUFFIX=lint -e MIGRATE_IMAGE=lint.example/tyre-migrate:lint \
+	  $(DOCKER_RUN) -e API_IMAGE=lint.example/tyre-api:lint -e REVISION_SUFFIX=lint -e MIGRATE_IMAGE=lint.example/tyre-migrate:lint \
 	    -e PG_ADMIN_PASSWORD=lint -e DEPLOYER_OBJECT_ID=00000000-0000-0000-0000-000000000000 -e DEV_MACHINE_IP=192.0.2.1 \
 	    -e OWNER_ALERT_EMAIL=owner@example.invalid \
 	    -v "$(CURDIR)/infra:/src" $(BICEP_IMAGE) build-params $$p.bicepparam --stdout >/dev/null \
 	    || { echo "bicep build-params $$p.bicepparam failed"; exit 1; }; \
 	done
-	MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR):/repo" -w /repo $(ACTIONLINT_IMAGE) -color
+	$(DOCKER_RUN) -v "$(CURDIR):/repo" -w /repo $(ACTIONLINT_IMAGE) -color
 else
 	@echo "$(call cloud_skip,Bicep lint and build-params,the Bicep CLI runs from a Docker image,Infrastructure and workflows,Bicep and workflow lint)"
 	@echo "$(call cloud_skip,actionlint,actionlint runs from a Docker image,Infrastructure and workflows,Bicep and workflow lint)"
@@ -438,11 +443,18 @@ lint: $(CLOUD_PRE) py-tools-check npm-release-age-check ## Run every format and 
 .PHONY: test
 test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-provision-test api-test web-test web-production ## Run the product's tests: database, Go and web
 
+# The longest come first, so that none is left to run alone at the end. Windows
+# starts programs no faster past six at a time.
+TOOLS_TESTS := migration-compat-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
+  hooks-test deploy-smoke-test check-changed-test cloud-path-test deploy-migrate-test deploy-guard-test ci-changes-test \
+  pipeline-wait-test pipeline-launch-test pipeline-usage-test
+
 .PHONY: tools-test
-tools-test: deploy-gate-test deploy-guard-test deploy-smoke-test deploy-roles-test deploy-migrate-test migration-compat-test pipeline-launch-test pipeline-review-test pipeline-wait-test pipeline-usage-test hooks-test guard-check-test cloud-path-test ci-changes-test check-changed-test ## Run the tests of our own scripts, hooks and workflows
+tools-test: ## Run the tests of our own scripts, hooks and workflows, side by side
+	@cpus=$$(nproc); $(MAKE) --no-print-directory -k -j"$$((cpus < 6 ? cpus : 6))" --output-sync=target $(TOOLS_TESTS)
 
 .PHONY: check-changed
-check-changed: fmt ## Lint, then run every test of each folder this branch touches
+check-changed: hooks-install fmt ## Lint, and run every test of each folder this branch touches
 	CHECK_CLOUD='$(CLOUD_SWITCH)' bash scripts/check-changed.sh
 
 .PHONY: check-changed-test
@@ -450,4 +462,5 @@ check-changed-test: ## Test which targets check-changed runs, with a stub make
 	bash scripts/check-changed.test.sh
 
 .PHONY: check
-check: hooks-install fmt lint test tools-test ## Run what CI runs, or in a cloud session what needs no Docker
+check: hooks-install fmt ## Run what CI runs, or in a cloud session what needs no Docker
+	CHECK_CLOUD='$(CLOUD_SWITCH)' bash scripts/check-changed.sh all
