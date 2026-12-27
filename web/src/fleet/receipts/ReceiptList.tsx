@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
-import { moneyText, useCurrency } from "../../api/money";
+import { formatMoney, moneyText, useCurrency } from "../../api/money";
 import {
   applyReceiptListPrice,
   fetchOpenReceipts,
@@ -14,9 +14,7 @@ import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { Dialog } from "../../ui/Dialog";
-import { IconButton } from "../../ui/IconButton";
-import { CloseIcon } from "../../ui/icons/Close";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { PageHeader } from "../../ui/PageHeader";
 import { TableScroll } from "../../ui/DataTable";
 import { receiptStateLabel } from "../../domain/vocabulary";
@@ -42,6 +40,7 @@ function ReceiptRow({
   const currency = useCurrency();
   const [invoicing, setInvoicing] = useState(false);
   const [keeping, setKeeping] = useState(false);
+  const keepButton = useRef<HTMLButtonElement>(null);
   const invalidate = [openReceiptsKey(tenantKey), tyresKey(tenantKey)];
   const estimated = receipt.priceState === "ESTIMATED";
 
@@ -58,10 +57,6 @@ function ReceiptRow({
       onMoved("Estimate kept. This receipt's price is final.");
     },
   });
-
-  const closeKeeping = () => {
-    if (!keep.isPending) setKeeping(false);
-  };
 
   const codes = receipt.displayCodes.join(", ");
   const quantity =
@@ -93,7 +88,17 @@ function ReceiptRow({
               Apply list price
             </Button>
           )}
-          {estimated && <Button onClick={() => setKeeping(true)}>Keep the estimate</Button>}
+          {estimated && (
+            <Button
+              ref={keepButton}
+              onClick={() => {
+                keep.reset();
+                setKeeping(true);
+              }}
+            >
+              Keep the estimate
+            </Button>
+          )}
         </div>
         {invoicing && (
           <InvoiceForm
@@ -103,30 +108,25 @@ function ReceiptRow({
           />
         )}
         <RefusalAlert error={listPrice.error} wording={RECEIPT_WORDING} />
-        <Dialog
+        <ConfirmDialog
           open={keeping}
-          onClose={closeKeeping}
-          dismissOnBackdrop
-          title="Keep the estimate as final?"
-          description="No invoice can be recorded for this receipt afterwards."
-          actions={
-            <>
-              <Button
-                variant="primary"
-                disabled={keep.isPending}
-                onClick={() => keep.submit(undefined)}
-              >
-                Keep the estimate
-              </Button>
-              <Button variant="ghost" disabled={keep.isPending} onClick={() => setKeeping(false)}>
-                Cancel
-              </Button>
-              <IconButton label="Close" icon={CloseIcon} onClick={closeKeeping} />
-            </>
-          }
+          title={`Keep the estimate for the delivery of ${asDate(receipt.receivedDate)}?`}
+          action="Keep the estimate"
+          keep="Go back"
+          busy={keep.isPending}
+          refusal={<RefusalAlert error={keep.error} wording={RECEIPT_WORDING} />}
+          onConfirm={() => keep.submit(undefined)}
+          onClose={() => setKeeping(false)}
+          returnTo={keepButton}
         >
-          {keep.error !== null && <RefusalAlert error={keep.error} wording={RECEIPT_WORDING} />}
-        </Dialog>
+          {moneyVisible && receipt.unitPrice !== null && (
+            <p>
+              The price stays at {formatMoney(receipt.unitPrice, currency)}
+              {receipt.quantity > 1 && " for each tyre"}.
+            </p>
+          )}
+          <p>No invoice can be recorded for it afterwards. This cannot be undone.</p>
+        </ConfirmDialog>
       </td>
     </tr>
   );

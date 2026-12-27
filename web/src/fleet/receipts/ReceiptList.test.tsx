@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { OpenReceipt } from "../../api/receipts";
 import type { Money } from "../../api/money";
-import { renderWithActor, requestedUrl, respond, respondNoContent } from "../../test/fixtures";
+import { type Answer, fakeServer, held, noContent, ok, refuse } from "../../test/fakeServer";
+import { renderWithActor } from "../../test/fixtures";
 import { ReceiptList } from "./ReceiptList";
 
 function receipt(overrides: Partial<OpenReceipt> & { id: string }): OpenReceipt {
@@ -35,45 +36,18 @@ const OPEN: OpenReceipt[] = [
   }),
 ];
 
-type Reply = () => Response | Promise<Response>;
+const KEEP_QUESTION = "Keep the estimate for the delivery of 01 Oct 2026?";
 
 const PRICE_SHAPE_COPY =
   "Enter the price as digits with a point before the cents, for example 4319.91. Leave out spaces, commas and the currency sign.";
 
-function mockApi({
-  open = OPEN,
-  moves = [],
-  moneyVisible = true,
-}: { open?: OpenReceipt[]; moves?: Reply[]; moneyVisible?: boolean } = {}) {
-  const queue = [...moves];
-  vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-    const url = requestedUrl(input);
-    if (url === "/api/tyre-receipts/open" && init?.method !== "POST") {
-      return Promise.resolve(respond(200, { receipts: open, moneyVisible }));
-    }
-    const reply = queue.shift();
-    if (init?.method === "POST" && reply !== undefined) return Promise.resolve(reply());
-    return Promise.reject(new Error(`unexpected request to ${url}`));
-  });
-}
+const READ = "GET /api/tyre-receipts/open";
+const INVOICE = "POST /api/tyre-receipts/r1/invoice";
+const LIST_PRICE = "POST /api/tyre-receipts/r1/list-price";
+const KEEP = "POST /api/tyre-receipts/r2/keep-estimate";
 
-function posts(): { url: string; body: unknown }[] {
-  return vi
-    .mocked(fetch)
-    .mock.calls.filter(([, init]) => init?.method === "POST")
-    .map(([input, init]) => ({
-      url: requestedUrl(input),
-      body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined,
-    }));
-}
-
-function openReads(): number {
-  return vi
-    .mocked(fetch)
-    .mock.calls.filter(
-      ([input, init]) =>
-        requestedUrl(input) === "/api/tyre-receipts/open" && init?.method !== "POST",
-    ).length;
+function serve(moves: Record<string, Answer> = {}, open = OPEN, moneyVisible = true) {
+  return fakeServer({ [READ]: ok({ receipts: open, moneyVisible }), ...moves });
 }
 
 function renderScreen() {
@@ -91,15 +65,8 @@ async function rowFor(code: string): Promise<HTMLElement> {
 }
 
 describe("open receipts", () => {
-  beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it("lists open receipts with their codes and price", async () => {
-    mockApi();
+    serve();
     renderScreen();
 
     const unpriced = await rowFor("BAC-00010");
@@ -118,12 +85,12 @@ describe("open receipts", () => {
   });
 
   it("reads a hidden price as Hidden, and a price nobody has given as Not valued", async () => {
-    mockApi({ open: [receipt({ id: "r1" })], moneyVisible: false });
+    serve({}, [receipt({ id: "r1" })], false);
     const { unmount } = renderScreen();
     expect(within(await rowFor("BAC-00010")).getByRole("cell", { name: "Hidden" })).toBeVisible();
     unmount();
 
-    mockApi({ open: [receipt({ id: "r1" })] });
+    serve({}, [receipt({ id: "r1" })]);
     renderScreen();
     expect(
       within(await rowFor("BAC-00010")).getByRole("cell", { name: "Not valued" }),
@@ -131,7 +98,7 @@ describe("open receipts", () => {
   });
 
   it("the row header is the row's first cell", async () => {
-    mockApi();
+    serve();
     renderScreen();
 
     await rowFor("BAC-00010");
@@ -147,13 +114,13 @@ describe("open receipts", () => {
   });
 
   it("says so when no receipt is open", async () => {
-    mockApi({ open: [] });
+    serve({}, []);
     renderScreen();
     expect(await screen.findByText("No receipts are waiting for their price.")).toBeInTheDocument();
   });
 
   it("record invoice sends the price, number and date and confirms the set", async () => {
-    mockApi({ moves: [() => respond(200, { priced: 2, leftFleet: 0 })] });
+    const server = serve({ [INVOICE]: ok({ priced: 2, leftFleet: 0 }) });
     renderScreen();
     const row = await rowFor("BAC-00010");
 
@@ -166,19 +133,16 @@ describe("open receipts", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Invoice recorded. 2 tyres priced.",
     );
-    expect(posts()).toEqual([
-      {
-        url: "/api/tyre-receipts/r1/invoice",
-        body: { price: "4500.00", invoiceNumber: "INV-7", invoiceDate: "2026-10-02" },
-      },
+    expect(server.sent(INVOICE)).toEqual([
+      { price: "4500.00", invoiceNumber: "INV-7", invoiceDate: "2026-10-02" },
     ]);
-    await waitFor(() => expect(openReads()).toBeGreaterThan(1));
+    await waitFor(() => expect(server.sent(READ).length).toBeGreaterThan(1));
   });
 
   it.each(["4,319.91", "4319.919"])(
     "the invoice refuses a unit price of %s in place",
     async (typed) => {
-      mockApi({ moves: [() => respond(200, { priced: 2, leftFleet: 0 })] });
+      const server = serve({ [INVOICE]: ok({ priced: 2, leftFleet: 0 }) });
       renderScreen();
       const row = await rowFor("BAC-00010");
 
@@ -186,9 +150,8 @@ describe("open receipts", () => {
       const price = within(row).getByLabelText("Unit price");
       await userEvent.type(price, typed);
       await userEvent.click(within(row).getByRole("button", { name: "Save invoice" }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(posts()).toEqual([]);
+      expect(server.sent(INVOICE)).toEqual([]);
       expect(price).toHaveAttribute("aria-invalid", "true");
       expect(price).toHaveAccessibleDescription(expect.stringContaining(PRICE_SHAPE_COPY));
       expect(price).toHaveFocus();
@@ -196,7 +159,7 @@ describe("open receipts", () => {
   );
 
   it.each(["4319.91", "0"])("the invoice sends a unit price of %s as typed", async (typed) => {
-    mockApi({ moves: [() => respond(200, { priced: 2, leftFleet: 0 })] });
+    const server = serve({ [INVOICE]: ok({ priced: 2, leftFleet: 0 }) });
     renderScreen();
     const row = await rowFor("BAC-00010");
 
@@ -204,13 +167,11 @@ describe("open receipts", () => {
     await userEvent.type(within(row).getByLabelText("Unit price"), typed);
     await userEvent.click(within(row).getByRole("button", { name: "Save invoice" }));
 
-    await waitFor(() =>
-      expect(posts()).toEqual([{ url: "/api/tyre-receipts/r1/invoice", body: { price: typed } }]),
-    );
+    await waitFor(() => expect(server.sent(INVOICE)).toEqual([{ price: typed }]));
   });
 
   it("apply list price is offered only for an unpriced receipt", async () => {
-    mockApi({ moves: [() => respond(200, { priced: 1, leftFleet: 1 })] });
+    const server = serve({ [LIST_PRICE]: ok({ priced: 1, leftFleet: 1 }) });
     renderScreen();
     const estimated = await rowFor("BAC-00012");
     expect(
@@ -223,11 +184,11 @@ describe("open receipts", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "List price applied. 1 tyre priced. 1 tyre has left the fleet and keeps what it had.",
     );
-    expect(posts()).toEqual([{ url: "/api/tyre-receipts/r1/list-price", body: {} }]);
+    expect(server.sent(LIST_PRICE)).toEqual([{}]);
   });
 
-  it("keeping the estimate asks first", async () => {
-    mockApi({ moves: [() => respondNoContent()] });
+  it("IR-UI-009 keeping the estimate asks first, by the day of the delivery", async () => {
+    const server = serve({ [KEEP]: noContent });
     renderScreen();
     const unpriced = await rowFor("BAC-00010");
     expect(
@@ -236,18 +197,36 @@ describe("open receipts", () => {
     const estimated = await rowFor("BAC-00012");
 
     await userEvent.click(within(estimated).getByRole("button", { name: "Keep the estimate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Keep the estimate as final?" });
-    expect(dialog).toHaveAccessibleDescription(
-      "No invoice can be recorded for this receipt afterwards.",
+    const dialog = screen.getByRole("dialog", { name: KEEP_QUESTION });
+    expect(dialog).toHaveTextContent("The price stays at R4,319.91.");
+    expect(dialog).toHaveTextContent(
+      "No invoice can be recorded for it afterwards. This cannot be undone.",
     );
-    expect(posts()).toHaveLength(0);
+    expect(server.sent(KEEP)).toEqual([]);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Keep the estimate" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Estimate kept. This receipt's price is final.",
     );
-    expect(posts()).toEqual([{ url: "/api/tyre-receipts/r2/keep-estimate", body: {} }]);
+    expect(server.sent(KEEP)).toEqual([{}]);
+  });
+
+  it.each([
+    [
+      "says the price is for each tyre of several",
+      true,
+      "The price stays at R4,319.91 for each tyre.",
+    ],
+    ["says nothing of a price that is hidden", false, null],
+  ])("the question to keep an estimate %s", async (_, moneyVisible, said) => {
+    const several = receipt({ id: "r2", priceState: "ESTIMATED", unitPrice: "4319.91" as Money });
+    serve({}, [several], moneyVisible);
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Keep the estimate" }));
+
+    const price = within(screen.getByRole("dialog")).queryByText(/The price stays/);
+    expect(price?.textContent ?? null).toBe(said);
   });
 
   describe("the keep dialog", () => {
@@ -255,29 +234,16 @@ describe("open receipts", () => {
       const estimated = await rowFor("BAC-00012");
       const opener = within(estimated).getByRole("button", { name: "Keep the estimate" });
       await userEvent.click(opener);
-      const dialog = await screen.findByRole("dialog", { name: "Keep the estimate as final?" });
+      const dialog = screen.getByRole("dialog", { name: KEEP_QUESTION });
       return { opener, dialog };
     }
-    const scrim = (dialog: HTMLElement) => {
-      const el = dialog.parentElement;
-      if (el === null) throw new Error("no scrim");
-      return el;
-    };
-
-    it("closes on a backdrop click", async () => {
-      mockApi();
-      renderScreen();
-      const { opener, dialog } = await openKeep();
-      await userEvent.click(scrim(dialog));
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(opener).toHaveFocus();
-    });
 
     it.each([
       ["Escape", () => userEvent.keyboard("{Escape}")],
-      ["the Close button", () => userEvent.click(screen.getByRole("button", { name: "Close" }))],
+      ["Close", () => userEvent.click(screen.getByRole("button", { name: "Close" }))],
+      ["Go back", () => userEvent.click(screen.getByRole("button", { name: "Go back" }))],
     ])("closes on %s and returns focus to its opener", async (_name, dismiss) => {
-      mockApi();
+      serve();
       renderScreen();
       const { opener } = await openKeep();
       await dismiss();
@@ -285,31 +251,40 @@ describe("open receipts", () => {
       expect(opener).toHaveFocus();
     });
 
-    it("stays open on Escape, Close and the backdrop while the write is pending", async () => {
-      let release: (r: Response) => void = () => undefined;
-      const pending = new Promise<Response>((res) => {
-        release = res;
-      });
-      mockApi({ moves: [() => pending] });
+    it("says a refusal inside itself, and opens without it the next time", async () => {
+      serve({ [KEEP]: refuse(422, "TY026", "this receipt's price is final") });
+      renderScreen();
+      const { opener, dialog } = await openKeep();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Keep the estimate" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "this receipt's price is final",
+      );
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Go back" }));
+      await userEvent.click(opener);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("stays open while the write is pending", async () => {
+      const reply = held();
+      const server = serve({ [KEEP]: reply.answer });
       renderScreen();
       const { dialog } = await openKeep();
       await userEvent.click(within(dialog).getByRole("button", { name: "Keep the estimate" }));
-      await waitFor(() => {
-        expect(posts()).toHaveLength(1);
-      });
+      await waitFor(() => expect(server.sent(KEEP)).toHaveLength(1));
 
       await userEvent.keyboard("{Escape}");
-      await userEvent.click(screen.getByRole("button", { name: "Close" }));
-      await userEvent.click(scrim(dialog));
       expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-      release(respondNoContent());
+      reply.settle(noContent);
       expect(await screen.findByRole("status")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
   });
 
   it("a move that priced no tyre says so", async () => {
-    mockApi({ moves: [() => respond(200, { priced: 0, leftFleet: 1 })] });
+    serve({ "POST /api/tyre-receipts/r2/invoice": ok({ priced: 0, leftFleet: 1 }) });
     renderScreen();
     const row = await rowFor("BAC-00012");
 
@@ -323,14 +298,12 @@ describe("open receipts", () => {
   });
 
   it("a refusal is spoken", async () => {
-    mockApi({
-      moves: [
-        () =>
-          respond(422, {
-            code: "TY026",
-            message: "this receipt's price is final and does not change",
-          }),
-      ],
+    serve({
+      "POST /api/tyre-receipts/r2/invoice": refuse(
+        422,
+        "TY026",
+        "this receipt's price is final and does not change",
+      ),
     });
     renderScreen();
     const row = await rowFor("BAC-00012");

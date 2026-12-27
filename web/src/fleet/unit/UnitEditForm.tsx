@@ -14,10 +14,8 @@ import {
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { Dialog } from "../../ui/Dialog";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
-import { IconButton } from "../../ui/IconButton";
-import { CloseIcon } from "../../ui/icons/Close";
 import { KeyValue } from "../../ui/KeyValue";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
@@ -75,6 +73,7 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
 
   const seed = useRef(unit);
   const sentPatch = useRef<UnitPatch | null>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
 
   const [fleetNumber, setFleetNumber] = useState(unit.fleetNumber);
   const [fleetNumberMissing, setFleetNumberMissing] = useState(false);
@@ -107,10 +106,6 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
     },
   });
   const asking = question !== null && !save.isSuccess;
-
-  function closeQuestion() {
-    if (!save.isPending) setQuestion(null);
-  }
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -300,7 +295,7 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
           <TextInput id="unit-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
         </Field>
 
-        <Button variant="primary" type="submit" disabled={save.isPending}>
+        <Button ref={saveButton} variant="primary" type="submit" disabled={save.isPending}>
           {save.isPending ? "Saving…" : "Save changes"}
         </Button>
       </form>
@@ -310,30 +305,20 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       {!asking && <RefusalAlert error={save.error} wording={EDIT_WORDING} />}
 
       {question !== null && (
-        <Dialog
+        <ConfirmDialog
           open={asking}
-          onClose={closeQuestion}
           title={`Remove details from ${unit.fleetNumber}?`}
-          description="These boxes are empty now. Saving removes what they held:"
-          actions={
-            <>
-              <Button
-                variant="primary"
-                loading={save.isPending}
-                onClick={() => save.submit(question.body)}
-              >
-                Remove and save
-              </Button>
-              <Button variant="ghost" disabled={save.isPending} onClick={closeQuestion}>
-                Cancel
-              </Button>
-              <IconButton label="Close" icon={CloseIcon} onClick={closeQuestion} />
-            </>
-          }
+          action="Remove and save"
+          keep="Go back"
+          busy={save.isPending}
+          refusal={<RefusalAlert error={save.error} wording={EDIT_WORDING} />}
+          onConfirm={() => save.submit(question.body)}
+          onClose={() => setQuestion(null)}
+          returnTo={saveButton}
         >
+          <p>These boxes are empty now. Saving removes what they held:</p>
           <KeyValue items={question.removed} />
-          <RefusalAlert error={save.error} wording={EDIT_WORDING} />
-        </Dialog>
+        </ConfirmDialog>
       )}
     </Card>
   );

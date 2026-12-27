@@ -255,12 +255,7 @@ dl.unit-panel-facts {
   padding-left: 1.25rem;
 }
 
-.void-dialog-line {
-  margin: 0 0 var(--space-3);
-}
-
 .void-dialog-units {
-  margin: 0 0 var(--space-3);
   padding-left: 1.25rem;
   font-family: var(--font-mono);
 }

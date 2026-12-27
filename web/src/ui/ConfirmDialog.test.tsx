@@ -47,6 +47,12 @@ describe("ConfirmDialog", () => {
     expect(dialog).toHaveAccessibleDescription("TRL-01 stays coupled to it.");
   });
 
+  it("starts with its title and shows red only on the act that destroys something", () => {
+    const { dialog } = question({ tone: "danger" });
+    expect(dialog.firstElementChild).toBe(screen.getByRole("heading"));
+    expect(button("End trip")).toHaveClass("tr-btn--danger");
+  });
+
   it.each([...WAYS_OUT, ["the backdrop", pressBackdrop] as const])(
     "does nothing on %s while it is busy",
     async (_, leave) => {

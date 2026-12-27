@@ -1,17 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { ExceptionRecord as Record } from "../api/exceptions";
-import {
-  exceptionRecord,
-  jpegResponse,
-  renderWithActor,
-  requestedUrl,
-  respond,
-  sentBody,
-  stubObjectUrls,
-} from "../test/fixtures";
+import { fakeServer, held, ok, refuse } from "../test/fakeServer";
+import { exceptionRecord, jpegResponse, renderWithActor, stubObjectUrls } from "../test/fixtures";
 import ExceptionRecord from "./ExceptionRecord";
 
 const MANAGE = ["ViewFleet", "ManageExceptions"];
@@ -23,52 +16,19 @@ const OPEN = exceptionRecord({
   ],
 });
 
-function stub(
-  reads: { status: number; body: unknown }[],
-  move?: { status: number; body: unknown },
-) {
-  let n = 0;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = requestedUrl(input);
-      if (init?.method === "POST" && move) return Promise.resolve(respond(move.status, move.body));
-      if (url === "/api/exceptions/r1") {
-        const r = reads[Math.min(n, reads.length - 1)];
-        n += 1;
-        return Promise.resolve(respond(r.status, r.body));
-      }
-      return Promise.resolve(respond(404, { code: "not_found", message: "no" }));
-    }),
-  );
-}
-
-function reads(): string[] {
-  return vi
-    .mocked(fetch)
-    .mock.calls.filter((c) => c[1]?.method !== "POST")
-    .map((c) => requestedUrl(c[0]));
-}
-
-function posts(): [string, unknown][] {
-  return vi
-    .mocked(fetch)
-    .mock.calls.flatMap((c, i): [string, unknown][] =>
-      c[1]?.method === "POST" ? [[requestedUrl(c[0]), sentBody(i)]] : [],
-    );
-}
+const READ = "GET /api/exceptions/r1";
+const ACKNOWLEDGE = "POST /api/exceptions/r1/acknowledge";
+const ACTION = "POST /api/exceptions/r1/action";
+const CLOSE = "POST /api/exceptions/r1/close";
+const ASSIGN = "POST /api/exceptions/r1/assignee";
 
 function render(capabilities: string[]) {
   return renderWithActor(<ExceptionRecord exceptionId="r1" />, { capabilities, withRouter: true });
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe("ExceptionRecord", () => {
   it("shows the record with no actions to a reader without ManageExceptions", async () => {
-    stub([{ status: 200, body: { ...OPEN, moves: [], assignees: null } }]);
+    fakeServer({ [READ]: ok({ ...OPEN, moves: [], assignees: null }) });
     render(["ViewFleet"]);
     expect(
       await screen.findByRole("heading", {
@@ -85,7 +45,7 @@ describe("ExceptionRecord", () => {
   });
 
   it("offers the moves the server allows to a holder of ManageExceptions", async () => {
-    stub([{ status: 200, body: OPEN }]);
+    fakeServer({ [READ]: ok(OPEN) });
     render(MANAGE);
     expect(await screen.findByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mark actioned" })).toBeInTheDocument();
@@ -101,53 +61,55 @@ describe("ExceptionRecord", () => {
       closedByName: "T. Mokoena",
       resolutionNote: "replaced",
     });
-    stub([{ status: 200, body: OPEN }], { status: 200, body: closed });
+    const server = fakeServer({ [READ]: ok(OPEN), [CLOSE]: ok(closed) });
     render(MANAGE);
     await user.click(await screen.findByRole("button", { name: "Close" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
     expect(within(dialog).getByText("Say what was done.")).toBeInTheDocument();
     expect(within(dialog).getByRole("textbox", { name: "What was done" })).toHaveFocus();
-    expect(posts()).toEqual([]);
+    expect(server.sent(CLOSE)).toEqual([]);
     await user.type(within(dialog).getByRole("textbox", { name: "What was done" }), "  replaced  ");
+    expect(within(dialog).queryByText("Say what was done.")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
     await waitFor(() => {
-      expect(posts()).toEqual([["/api/exceptions/r1/close", { note: "replaced" }]]);
+      expect(server.sent(CLOSE)).toEqual([{ note: "replaced" }]);
     });
   });
 
   it("sends null for an empty action note", async () => {
     const user = userEvent.setup();
-    stub([{ status: 200, body: OPEN }], { status: 200, body: OPEN });
+    const server = fakeServer({ [READ]: ok(OPEN), [ACTION]: ok(OPEN) });
     render(MANAGE);
     await user.click(await screen.findByRole("button", { name: "Mark actioned" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Mark actioned" }));
     await waitFor(() => {
-      expect(posts()).toEqual([["/api/exceptions/r1/action", { note: null }]]);
+      expect(server.sent(ACTION)).toEqual([{ note: null }]);
     });
   });
 
   it("shows a TY030 refusal and reads the record again", async () => {
     const user = userEvent.setup();
-    stub([{ status: 200, body: OPEN }], {
-      status: 422,
-      body: {
-        code: "TY030",
-        message: "this exception is acknowledged; only a raised exception is acknowledged",
-      },
+    const server = fakeServer({
+      [READ]: ok(OPEN),
+      [ACKNOWLEDGE]: refuse(
+        422,
+        "TY030",
+        "this exception is acknowledged; only a raised exception is acknowledged",
+      ),
     });
     render(MANAGE);
     await user.click(await screen.findByRole("button", { name: "Acknowledge" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "this exception is acknowledged; only a raised exception is acknowledged",
     );
-    await waitFor(() => expect(reads().filter((u) => u === "/api/exceptions/r1")).toHaveLength(2));
+    await waitFor(() => expect(server.sent(READ)).toHaveLength(2));
   });
 
   it("assigns through Change, Nobody first", async () => {
     const user = userEvent.setup();
-    stub([{ status: 200, body: OPEN }], { status: 200, body: OPEN });
+    const server = fakeServer({ [READ]: ok(OPEN), [ASSIGN]: ok(OPEN) });
     render(MANAGE);
     await user.click(await screen.findByRole("button", { name: "Change" }));
     const picker = screen.getByRole("combobox", { name: "Assign to" });
@@ -158,7 +120,7 @@ describe("ExceptionRecord", () => {
     ).toEqual(["Nobody", "T. Mokoena", "Sandbox Controller"]);
     await user.selectOptions(picker, "u2");
     await waitFor(() => {
-      expect(posts()).toEqual([["/api/exceptions/r1/assignee", { userId: "u2" }]]);
+      expect(server.sent(ASSIGN)).toEqual([{ userId: "u2" }]);
     });
   });
 
@@ -169,13 +131,7 @@ describe("ExceptionRecord", () => {
       moves: ["action", "close", "assign"],
       assignees: OPEN.assignees,
     });
-    stub(
-      [
-        { status: 200, body: OPEN },
-        { status: 200, body: acked },
-      ],
-      { status: 200, body: acked },
-    );
+    fakeServer({ [READ]: [ok(OPEN), ok(acked)], [ACKNOWLEDGE]: ok(acked) });
     render(MANAGE);
     await user.click(await screen.findByRole("button", { name: "Acknowledge" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Acknowledged.");
@@ -211,13 +167,7 @@ describe("ExceptionRecord", () => {
     "moves focus to the heading after $button through the dialog",
     async ({ button, confirm, after }) => {
       const user = userEvent.setup();
-      stub(
-        [
-          { status: 200, body: OPEN },
-          { status: 200, body: after },
-        ],
-        { status: 200, body: after },
-      );
+      fakeServer({ [READ]: [ok(OPEN), ok(after)], [ACTION]: ok(after), [CLOSE]: ok(after) });
       render(MANAGE);
       await user.click(await screen.findByRole("button", { name: button }));
       const dialog = await screen.findByRole("dialog");
@@ -232,14 +182,82 @@ describe("ExceptionRecord", () => {
     },
   );
 
+  it.each([
+    ["the tyre", { displayCode: "2102BAC7" }, "tyre 2102BAC7"],
+    ["the truck, where there is no tyre", { displayCode: null }, "HORSE"],
+  ])("IR-UI-009 names %s in both questions", async (_, exception, thing) => {
+    const user = userEvent.setup();
+    fakeServer({ [READ]: ok({ ...OPEN, exception: { ...OPEN.exception, ...exception } }) });
+    render(MANAGE);
+
+    await user.click(await screen.findByRole("button", { name: "Mark actioned" }));
+    expect(
+      screen.getByRole("dialog", { name: `Mark the exception on ${thing} as actioned?` }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Go back" }));
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(
+      screen.getByRole("dialog", { name: `Close the exception on ${thing}?` }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    { opens: "Mark actioned", action: "Mark actioned", line: ACTION },
+    { opens: "Close", action: "Close exception", line: CLOSE },
+  ])(
+    "$action takes no more words while it saves, and takes them again after a refusal",
+    async ({ opens, action, line }) => {
+      const user = userEvent.setup();
+      const reply = held();
+      const server = fakeServer({ [READ]: ok(OPEN), [line]: reply.answer });
+      render(MANAGE);
+      await user.click(await screen.findByRole("button", { name: opens }));
+      const question = screen.getByRole("dialog");
+      const note = within(question).getByRole("textbox", { name: /What was done/ });
+      await user.type(note, "replaced");
+      await user.click(within(question).getByRole("button", { name: action }));
+      await waitFor(() => expect(server.sent(line)).toHaveLength(1));
+      await user.type(note, " with T-200");
+      expect(note).toHaveValue("replaced");
+
+      reply.settle(refuse(422, "TY030", "try once more"));
+      await within(question).findByRole("alert");
+      await user.type(note, " with T-200");
+      expect(note).toHaveValue("replaced with T-200");
+      expect(server.sent(line)).toEqual([{ note: "replaced" }]);
+    },
+  );
+
+  it("opens the question without the note and the refusal of the time before", async () => {
+    const user = userEvent.setup();
+    fakeServer({
+      [READ]: ok(OPEN),
+      [CLOSE]: refuse(422, "TY030", "this exception is closed"),
+    });
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Close" }));
+    await user.type(screen.getByRole("textbox", { name: "What was done" }), "replaced");
+    await user.click(screen.getByRole("button", { name: "Close exception" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "this exception is closed",
+    );
+    await user.click(screen.getByRole("button", { name: "Keep it open" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("textbox", { name: "What was done" })).toHaveValue("");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("clears an assignee the picker does not offer", async () => {
     const user = userEvent.setup();
-    const held = exceptionRecord({
+    const assigned = exceptionRecord({
       exception: { state: "ACKNOWLEDGED", assigneeId: "u9", assigneeName: "Gone User" },
       moves: ["action", "close", "assign"],
       assignees: OPEN.assignees,
     });
-    stub([{ status: 200, body: held }], { status: 200, body: held });
+    const server = fakeServer({ [READ]: ok(assigned), [ASSIGN]: ok(assigned) });
     render(MANAGE);
     expect(await screen.findByText(/Assigned to Gone User/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Change" }));
@@ -247,7 +265,7 @@ describe("ExceptionRecord", () => {
     expect(picker).toHaveDisplayValue("Gone User");
     await user.selectOptions(picker, "");
     await waitFor(() => {
-      expect(posts()).toEqual([["/api/exceptions/r1/assignee", { userId: null }]]);
+      expect(server.sent(ASSIGN)).toEqual([{ userId: null }]);
     });
   });
 
@@ -258,7 +276,7 @@ describe("ExceptionRecord", () => {
       closedByName: "T. Mokoena",
       resolutionNote: "replaced",
     });
-    stub([{ status: 200, body: closed }]);
+    fakeServer({ [READ]: ok(closed) });
     render(MANAGE);
     expect(
       await screen.findByText("Closed by T. Mokoena on 06 Dec 2026 13:00: replaced"),
@@ -268,9 +286,7 @@ describe("ExceptionRecord", () => {
   });
 
   it("says there is no such exception on a 404, with the way back", async () => {
-    stub([
-      { status: 404, body: { code: "not_found", message: "no such exception in this fleet" } },
-    ]);
+    fakeServer({ [READ]: refuse(404, "not_found", "no such exception in this fleet") });
     render(MANAGE);
     expect(
       await screen.findByRole("heading", { name: "No such exception in this fleet." }),
@@ -283,40 +299,32 @@ describe("ExceptionRecord", () => {
 });
 
 describe("ExceptionRecord's photographs", () => {
-  function servePhotos(body: unknown) {
-    stubObjectUrls();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL) => {
-        const url = requestedUrl(input);
-        if (url === "/api/exceptions/r1") return Promise.resolve(respond(200, body));
-        if (url.startsWith("/api/photos/")) return Promise.resolve(jpegResponse());
-        return Promise.resolve(respond(404, { code: "not_found", message: "no" }));
-      }),
-    );
-  }
-
   it("shows a Photographs card, each captioned by position with its inspection's time", async () => {
-    servePhotos({
-      ...OPEN,
-      photos: [
-        {
-          id: "ph1",
-          capturedAt: "2026-07-23T05:40:00Z",
-          sizeBytes: 400_000,
-          inspectionId: "i1",
-          inspectionAt: "2026-07-23T05:46:30Z",
-          positionCode: "3",
-        },
-        {
-          id: "ph2",
-          capturedAt: "2026-08-02T06:10:00Z",
-          sizeBytes: 380_000,
-          inspectionId: "i2",
-          inspectionAt: "2026-08-02T06:15:00Z",
-          positionCode: "3",
-        },
-      ],
+    stubObjectUrls();
+    fakeServer({
+      [READ]: ok({
+        ...OPEN,
+        photos: [
+          {
+            id: "ph1",
+            capturedAt: "2026-07-23T05:40:00Z",
+            sizeBytes: 400_000,
+            inspectionId: "i1",
+            inspectionAt: "2026-07-23T05:46:30Z",
+            positionCode: "3",
+          },
+          {
+            id: "ph2",
+            capturedAt: "2026-08-02T06:10:00Z",
+            sizeBytes: 380_000,
+            inspectionId: "i2",
+            inspectionAt: "2026-08-02T06:15:00Z",
+            positionCode: "3",
+          },
+        ],
+      }),
+      "GET /api/photos/ph1": jpegResponse,
+      "GET /api/photos/ph2": jpegResponse,
     });
     render(["ViewFleet"]);
 
@@ -329,7 +337,7 @@ describe("ExceptionRecord's photographs", () => {
   });
 
   it("shows no card for a record with none", async () => {
-    servePhotos(OPEN);
+    fakeServer({ [READ]: ok(OPEN) });
     render(["ViewFleet"]);
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByRole("region", { name: "Photographs" })).toBeNull();
@@ -337,32 +345,21 @@ describe("ExceptionRecord's photographs", () => {
 });
 
 describe("ExceptionRecord's owed photograph", () => {
-  function serve(body: unknown) {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn((input: RequestInfo | URL) =>
-        Promise.resolve(
-          requestedUrl(input) === "/api/exceptions/r1"
-            ? respond(200, body)
-            : respond(404, { code: "not_found", message: "no" }),
-        ),
-      ),
-    );
-  }
-
   it("says the photograph has not arrived", async () => {
-    serve({ ...OPEN, photos: [], photoOwed: ["5"] });
+    fakeServer({ [READ]: ok({ ...OPEN, photos: [], photoOwed: ["5"] }) });
     render(["ViewFleet"]);
     const card = await screen.findByRole("region", { name: "Photographs" });
     expect(card).toHaveTextContent("Photo asked for, not received");
   });
 
   it("names the position on a record that spans two", async () => {
-    serve({
-      ...OPEN,
-      exception: { ...OPEN.exception, positionCode: "5", positionCode2: "6" },
-      photos: [],
-      photoOwed: ["5"],
+    fakeServer({
+      [READ]: ok({
+        ...OPEN,
+        exception: { ...OPEN.exception, positionCode: "5", positionCode2: "6" },
+        photos: [],
+        photoOwed: ["5"],
+      }),
     });
     render(["ViewFleet"]);
     const card = await screen.findByRole("region", { name: "Photographs" });
@@ -370,13 +367,15 @@ describe("ExceptionRecord's owed photograph", () => {
   });
 
   it("shows the damage type in place of a measure", async () => {
-    serve({
-      ...OPEN,
-      exception: {
-        ...OPEN.exception,
-        ruleCode: "FR-EXC-028",
-        detail: { damage_type: "Cut", note: "deep" },
-      },
+    fakeServer({
+      [READ]: ok({
+        ...OPEN,
+        exception: {
+          ...OPEN.exception,
+          ruleCode: "FR-EXC-028",
+          detail: { damage_type: "Cut", note: "deep" },
+        },
+      }),
     });
     render(["ViewFleet"]);
     expect(await screen.findByText(/^Damage: Cut\. Note: deep\. Last seen/)).toBeInTheDocument();

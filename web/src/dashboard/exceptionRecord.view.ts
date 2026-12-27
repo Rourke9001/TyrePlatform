@@ -25,6 +25,11 @@ export function recordSubject(r: ExceptionRecord): string {
   return parts.join(", ");
 }
 
+export function recordThing(r: ExceptionRecord): string {
+  const { displayCode, fleetNumber } = r.exception;
+  return displayCode === null ? fleetNumber : `tyre ${displayCode}`;
+}
+
 export function recordMeasureLine(r: ExceptionRecord, formatInstant: Instant): string {
   const e = r.exception;
   const what =

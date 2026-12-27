@@ -1,33 +1,30 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { UnitEditForm } from "./UnitEditForm";
 import { ActorContext } from "../../auth/actorContext";
 import { operatingGroupsKey } from "./queryKeys";
 import { getDevTenantId } from "../../api/devTenant";
 import type { OperatingGroup, Unit } from "../../api/units";
-import {
-  requestedUrl,
-  respond,
-  sentBody,
-  signedInAs,
-  testQueryClient,
-  unit,
-} from "../../test/fixtures";
+import { type FakeServer, fakeServer, held, ok, refuse } from "../../test/fakeServer";
+import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
 
 const DEPOTS = [
   { id: "d1", name: "Alrode", type: "WORKSHOP" },
   { id: "d2", name: "Isando", type: "WORKSHOP" },
 ];
 
-function stubFetch(groups: OperatingGroup[] = []) {
-  vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
-    const url = requestedUrl(input);
-    if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, DEPOTS));
-    if (url === "/api/operating-groups") return Promise.resolve(respond(200, groups));
-    return Promise.resolve(respond(200, unit()));
+const READ_DEPOTS = "GET /api/depots";
+const READ_GROUPS = "GET /api/operating-groups";
+const SAVE = "PATCH /api/vehicles/u9";
+
+function serve(groups: OperatingGroup[] = []): FakeServer {
+  return fakeServer({
+    [READ_DEPOTS]: ok(DEPOTS),
+    [READ_GROUPS]: ok(groups),
+    [SAVE]: ok(unit()),
   });
 }
 
@@ -50,12 +47,9 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
 }
 
 describe("editing a unit's description", () => {
+  let server: FakeServer;
   beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-    stubFetch();
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
+    server = serve();
   });
 
   it("shows the axle layout as text and never as a field", async () => {
@@ -88,11 +82,8 @@ describe("editing a unit's description", () => {
     await user.type(registration, "SBX999GP");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ registration: "SBX999GP" });
-    expect(await screen.findByText("The unit was saved.")).toBeTruthy();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ registration: "SBX999GP" }]);
   });
 
   it.each([
@@ -113,14 +104,14 @@ describe("editing a unit's description", () => {
     await waitFor(() => expect(fleetNumber).toHaveFocus());
     expect(fleetNumber).toHaveAccessibleDescription("Enter the fleet number.");
     expect(fleetNumber).toBeInvalid();
-    expect(vi.mocked(fetch).mock.calls.every(([, init]) => init?.method !== "PATCH")).toBe(true);
+    expect(server.sent(SAVE)).toEqual([]);
 
     await user.clear(fleetNumber);
     await user.type(fleetNumber, "HORSE-2");
     expect(fleetNumber).toBeValid();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("The unit was saved.")).toBeInTheDocument();
-    expect(sentBody(2)).toEqual({ fleetNumber: "HORSE-2", registration: "SBX999GP" });
+    expect(server.sent(SAVE)).toEqual([{ fleetNumber: "HORSE-2", registration: "SBX999GP" }]);
   });
 
   it("drops the standing confirmation when the next save sends nothing", async () => {
@@ -153,10 +144,12 @@ describe("editing a unit's description", () => {
     await user.type(description, "Long haul");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(4);
-    });
-    expect(sentBody(3)).toEqual({ description: "Long haul" });
+    await waitFor(() =>
+      expect(server.sent(SAVE)).toEqual([
+        { description: "Short haul" },
+        { description: "Long haul" },
+      ]),
+    );
   });
 
   it("sends an empty string to clear the home depot, which is how the API clears an id", async () => {
@@ -165,10 +158,8 @@ describe("editing a unit's description", () => {
     await user.selectOptions(await screen.findByRole("combobox", { name: "Home depot" }), "");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ homeDepotId: "" });
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ homeDepotId: "" }]);
   });
 
   it("splits tags on commas and sends the whole replacement list", async () => {
@@ -180,10 +171,8 @@ describe("editing a unit's description", () => {
     await user.type(tags, "Reefer, Long haul ");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ tags: ["Reefer", "Long haul"] });
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ tags: ["Reefer", "Long haul"] }]);
   });
 
   it("never sends a field it was not edited in, even after the read moved on", async () => {
@@ -207,14 +196,12 @@ describe("editing a unit's description", () => {
     await user.type(description, "Short haul");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ description: "Short haul" });
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ description: "Short haul" }]);
   });
 
   it("says the depot list is loading, and offers a retry when it failed", async () => {
-    vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
+    server.now(READ_DEPOTS, held().answer);
     const { unmount } = renderForm();
     const picker = await screen.findByRole("combobox", { name: "Home depot" });
     expect(within(picker).getByRole("option", { name: "None" }).hasAttribute("disabled")).toBe(
@@ -225,7 +212,7 @@ describe("editing a unit's description", () => {
     );
     unmount();
 
-    vi.mocked(fetch).mockResolvedValue(respond(500, { code: "internal", message: "boom" }));
+    server.now(READ_DEPOTS, refuse(500, "internal", "boom"));
     renderForm();
     expect(await screen.findByRole("heading", { name: "Depots didn't load" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
@@ -237,23 +224,19 @@ describe("editing a unit's description", () => {
     await screen.findByRole("textbox", { name: "Fleet number" });
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(vi.mocked(fetch).mock.calls.length).toBe(2);
+    expect(server.sent(SAVE)).toEqual([]);
     expect(screen.getByRole("alert").textContent).toContain("Nothing has changed");
   });
 });
 
 describe("a save that empties a box", () => {
+  let server: FakeServer;
   beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-    stubFetch();
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
+    server = serve();
   });
 
   const box = (name: string) => screen.getByRole("textbox", { name });
-  const saves = () =>
-    vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "PATCH").length;
+  const saves = () => server.sent(SAVE).length;
 
   async function emptied(user: ReturnType<typeof userEvent.setup>, ...names: string[]) {
     await screen.findByRole("option", { name: "Alrode" });
@@ -295,7 +278,7 @@ describe("a save that empties a box", () => {
 
     expect(await screen.findByText("The unit was saved.")).toBeTruthy();
     expect(saves()).toBe(1);
-    expect(sentBody(2)).toEqual({ registration: "SBX999GP", description: "" });
+    expect(server.sent(SAVE)).toEqual([{ registration: "SBX999GP", description: "" }]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save changes" }));
 
@@ -304,7 +287,7 @@ describe("a save that empties a box", () => {
     expect(saves()).toBe(1);
   });
 
-  it.each(["Cancel", "Close", "Escape"])(
+  it.each(["Go back", "Close", "Escape"])(
     "sends nothing and keeps what was typed on %s",
     async (way) => {
       const user = userEvent.setup();
@@ -344,20 +327,12 @@ describe("a save that empties a box", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByText("The unit was saved.")).toBeTruthy();
-    expect(sentBody(2)).toEqual({ registration: "SBX999GP" });
+    expect(server.sent(SAVE)).toEqual([{ registration: "SBX999GP" }]);
   });
 
   it("stays open while it saves, and says in the dialog that the save failed", async () => {
-    let answer: (response: Response) => void = () => undefined;
-    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "PATCH") {
-        return new Promise((resolve) => {
-          answer = resolve;
-        });
-      }
-      const depots = requestedUrl(input).startsWith("/api/depots");
-      return Promise.resolve(respond(200, depots ? DEPOTS : []));
-    });
+    const reply = held();
+    server.now(SAVE, reply.answer);
     const user = userEvent.setup();
     renderForm();
     await emptied(user, "Description");
@@ -370,12 +345,12 @@ describe("a save that empties a box", () => {
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(saves()).toBe(1);
 
-    answer(respond(500, { code: "internal", message: "boom" }));
+    reply.settle(refuse(500, "internal", "boom"));
     const said = await screen.findByRole("alert");
     expect(dialog.contains(said)).toBe(true);
     expect(said.textContent).toContain("The unit could not be saved");
 
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(within(dialog).getByRole("button", { name: "Go back" }));
     expect(box("Description")).toHaveProperty("value", "");
     expect(screen.getByRole("alert").textContent).toContain("The unit could not be saved");
   });
@@ -387,15 +362,8 @@ describe("the operating group", () => {
     { id: "g2", name: "Northern" },
   ];
 
-  beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it("shows no group field when the tenant has no group and the unit holds none", async () => {
-    stubFetch([]);
+    serve([]);
     const client = testQueryClient();
     renderForm({ operatingGroupId: null, operatingGroupName: null }, client);
     await waitFor(() => {
@@ -411,7 +379,7 @@ describe("the operating group", () => {
   });
 
   it("shows the unit's group selected among None and the tenant's groups", async () => {
-    stubFetch(GROUPS);
+    serve(GROUPS);
     renderForm({ operatingGroupId: "g2", operatingGroupName: "Northern" });
     const picker = await screen.findByRole("combobox", { name: "Operating group" });
     expect((picker as HTMLSelectElement).value).toBe("g2");
@@ -424,7 +392,7 @@ describe("the operating group", () => {
 
   it("sends the group picked", async () => {
     const user = userEvent.setup();
-    stubFetch(GROUPS);
+    const server = serve(GROUPS);
     renderForm({ operatingGroupId: "g2", operatingGroupName: "Northern" });
     await user.selectOptions(
       await screen.findByRole("combobox", { name: "Operating group" }),
@@ -432,28 +400,24 @@ describe("the operating group", () => {
     );
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ operatingGroupId: "g1" });
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "g1" }]);
   });
 
   it("sends an empty string to clear the group", async () => {
     const user = userEvent.setup();
-    stubFetch(GROUPS);
+    const server = serve(GROUPS);
     renderForm({ operatingGroupId: "g2", operatingGroupName: "Northern" });
     await user.selectOptions(await screen.findByRole("combobox", { name: "Operating group" }), "");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ operatingGroupId: "" });
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "" }]);
   });
 
   it("keeps a retired group selected and sends nothing for it when another field changes", async () => {
     const user = userEvent.setup();
-    stubFetch([GROUPS[0]]);
+    const server = serve([GROUPS[0]]);
     renderForm({ operatingGroupId: "g0", operatingGroupName: "Old routes" });
     const picker = await screen.findByRole("combobox", { name: "Operating group" });
     expect((picker as HTMLSelectElement).value).toBe("g0");
@@ -464,14 +428,12 @@ describe("the operating group", () => {
     await user.type(description, "Short haul");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(3);
-    });
-    expect(sentBody(2)).toEqual({ description: "Short haul" });
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ description: "Short haul" }]);
   });
 
   it("shows the field for a retired group when the tenant has no active one", async () => {
-    stubFetch([]);
+    serve([]);
     renderForm({ operatingGroupId: "g0", operatingGroupName: "Old routes" });
     const picker = await screen.findByRole("combobox", { name: "Operating group" });
     expect(
@@ -483,7 +445,7 @@ describe("the operating group", () => {
 
   it("sends only the next change after a group was saved", async () => {
     const user = userEvent.setup();
-    stubFetch(GROUPS);
+    const server = serve(GROUPS);
     renderForm({ operatingGroupId: "g2", operatingGroupName: "Northern" });
     await user.selectOptions(
       await screen.findByRole("combobox", { name: "Operating group" }),
@@ -497,18 +459,13 @@ describe("the operating group", () => {
     await user.type(registration, "SBX999GP");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(4);
-    });
-    expect(sentBody(3)).toEqual({ registration: "SBX999GP" });
+    await waitFor(() =>
+      expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "g1" }, { registration: "SBX999GP" }]),
+    );
   });
 
   it("shows no group field while the groups load", async () => {
-    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
-      const url = requestedUrl(input);
-      if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, DEPOTS));
-      return new Promise(() => undefined);
-    });
+    serve().now(READ_GROUPS, held().answer);
     renderForm({ operatingGroupId: "g2", operatingGroupName: "Northern" });
     const depot = await screen.findByRole("combobox", { name: "Home depot" });
     await within(depot).findByRole("option", { name: "Alrode" });
@@ -516,11 +473,7 @@ describe("the operating group", () => {
   });
 
   it("offers its own retry when the groups fail to load, and keeps the depot field", async () => {
-    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
-      const url = requestedUrl(input);
-      if (url.startsWith("/api/depots")) return Promise.resolve(respond(200, DEPOTS));
-      return Promise.resolve(respond(500, { code: "internal", message: "boom" }));
-    });
+    serve().now(READ_GROUPS, refuse(500, "internal", "boom"));
     renderForm();
     expect(
       await screen.findByRole("heading", { name: "Operating groups didn't load" }),

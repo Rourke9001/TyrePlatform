@@ -1,13 +1,10 @@
-import { useState, type MouseEvent } from "react";
+import { useRef, useState } from "react";
 
 import type { InspectionUnit, UnitInspection } from "../../api/inspections";
 import type { RefusalWording } from "../../api/refusal";
 import { MAX_NOTE_LENGTH } from "../../api/textLimits";
-import { Button } from "../../ui/Button";
-import { Dialog } from "../../ui/Dialog";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
-import { IconButton } from "../../ui/IconButton";
-import { CloseIcon } from "../../ui/icons/Close";
 import { TextArea } from "../../ui/TextArea";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { RefusalAlert } from "../RefusalAlert";
@@ -34,63 +31,56 @@ export function VoidInspectionDialog({
 }) {
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const focusInvalid = useFocusInvalid();
   const write = useVoidInspection(inspection.inspectionId, onVoided);
 
-  const close = () => {
-    if (!write.isPending) onClose();
-  };
-  const confirm = (e: MouseEvent<HTMLElement>) => {
+  const confirm = () => {
     if (reason.trim() === "") {
       setMissing(true);
-      focusInvalid(e.currentTarget);
+      if (field.current !== null) focusInvalid(field.current);
       return;
     }
-    setMissing(false);
     write.submit(reason);
   };
 
   return (
-    <Dialog
+    <ConfirmDialog
       open
-      onClose={close}
+      title={`Void the inspection of ${inspection.fleetNumber}?`}
+      action="Void inspection"
+      keep="Keep it"
       tone="danger"
-      title="Void this inspection?"
-      actions={
-        <>
-          <Button variant="danger" disabled={write.isPending} onClick={confirm}>
-            Void inspection
-          </Button>
-          <Button variant="ghost" disabled={write.isPending} onClick={close}>
-            Keep it
-          </Button>
-          <IconButton label="Close" icon={CloseIcon} onClick={close} />
-        </>
-      }
+      busy={write.isPending}
+      refusal={<RefusalAlert error={write.error} wording={VOID_WORDING} />}
+      onConfirm={confirm}
+      onClose={onClose}
     >
-      <p className="void-dialog-line">{`The inspection of ${inspectedAtText} by ${inspection.driver.displayName}, which read:`}</p>
+      <p>{`The inspection of ${inspectedAtText} by ${inspection.driver.displayName}, which read:`}</p>
       <ul className="void-dialog-units">
         {units.map((u) => (
           <li key={u.fleetNumber}>{u.fleetNumber}</li>
         ))}
       </ul>
-      <p className="void-dialog-line">
+      <p>
         It stays on record, marked voided. Its readings stop counting toward condition, exceptions,
         wear rates and values for every unit listed. This cannot be undone, and it does not ask for
         a new inspection: schedule one from the unit&apos;s page if one is needed.
       </p>
       <Field label="Reason" error={missing ? "Give a reason for the void." : undefined}>
         <TextArea
+          ref={field}
           name="reason"
           autoComplete="off"
+          readOnly={write.isPending}
           value={reason}
           maxLength={MAX_NOTE_LENGTH}
           onChange={(e) => {
             setReason(e.target.value);
+            setMissing(false);
           }}
         />
       </Field>
-      <RefusalAlert error={write.error} wording={VOID_WORDING} />
-    </Dialog>
+    </ConfirmDialog>
   );
 }

@@ -7,10 +7,6 @@
   text-wrap: balance;
 }
 
-.tr-confirm .tr-dialog__icon + .tr-dialog__title {
-  padding-right: 0;
-}
-
 .tr-confirm .tr-dialog__body {
   display: grid;
   gap: var(--space-3);

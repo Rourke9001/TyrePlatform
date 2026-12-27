@@ -1,19 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { VoidInspectionDialog } from "./VoidInspectionDialog";
 import { getDevTenantId } from "../../api/devTenant";
 import type { InspectionUnit } from "../../api/inspections";
-import {
-  renderWithActor,
-  requestedUrl,
-  respond,
-  respondNoContent,
-  sentBody,
-  testQueryClient,
-  unitInspection,
-} from "../../test/fixtures";
+import { fakeServer, held, noContent, refuse } from "../../test/fakeServer";
+import { renderWithActor, testQueryClient, unitInspection } from "../../test/fixtures";
 
 const TENANT = getDevTenantId() ?? "default";
 
@@ -23,8 +16,12 @@ const UNITS: InspectionUnit[] = [
   { fleetNumber: "LINK12", vehicleId: null, inScope: false, addressed: false },
 ];
 
+const VOID = "POST /api/inspections/i1/void";
+const ALREADY = refuse(422, "TY019", "this inspection is already voided");
+
 const INSPECTION = unitInspection({
   inspectionId: "i1",
+  fleetNumber: "HORSE",
   driver: { id: "d1", displayName: "Melusi" },
 });
 
@@ -44,23 +41,10 @@ function renderDialog(client = testQueryClient()) {
   return { ...view, onClose, onVoided, client };
 }
 
-function voids(): number {
-  return vi
-    .mocked(fetch)
-    .mock.calls.filter(([input]) => requestedUrl(input) === "/api/inspections/i1/void").length;
-}
-
 describe("the void dialog", () => {
-  beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("names the inspection and every unit it read, and says what a void does and does not do", () => {
+  it("IR-UI-009 names the inspection and every unit it read, and says what a void does and does not do", () => {
     renderDialog();
-    const dialog = screen.getByRole("dialog");
+    const dialog = screen.getByRole("dialog", { name: "Void the inspection of HORSE?" });
 
     expect(dialog).toHaveTextContent("20 Nov 2026 10:03");
     expect(dialog).toHaveTextContent("Melusi");
@@ -75,6 +59,7 @@ describe("the void dialog", () => {
   });
 
   it("asks for a reason and sends nothing without one", async () => {
+    const server = fakeServer({ [VOID]: noContent });
     const user = userEvent.setup();
     renderDialog();
 
@@ -83,7 +68,10 @@ describe("the void dialog", () => {
 
     expect(screen.getByText("Give a reason for the void.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveFocus();
-    expect(voids()).toBe(0);
+    expect(server.sent(VOID)).toEqual([]);
+
+    await user.keyboard("wrong rig");
+    expect(screen.queryByText("Give a reason for the void.")).toBeNull();
   });
 
   it("names the reason field and keeps the browser's autofill off it", () => {
@@ -99,7 +87,7 @@ describe("the void dialog", () => {
   });
 
   it("posts the reason, reports the void and marks every read it changes stale", async () => {
-    vi.mocked(fetch).mockImplementation(() => Promise.resolve(respondNoContent()));
+    const server = fakeServer({ [VOID]: noContent });
     const client = testQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const user = userEvent.setup();
@@ -111,7 +99,7 @@ describe("the void dialog", () => {
     await waitFor(() => {
       expect(onVoided).toHaveBeenCalledOnce();
     });
-    expect(sentBody(0)).toEqual({ reason: "wrong rig" });
+    expect(server.sent(VOID)).toEqual([{ reason: "wrong rig" }]);
     const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
     expect(keys).toEqual(
       expect.arrayContaining([
@@ -129,11 +117,7 @@ describe("the void dialog", () => {
   });
 
   it("shows a refusal in the dialog and stays open", async () => {
-    vi.mocked(fetch).mockImplementation(() =>
-      Promise.resolve(
-        respond(422, { code: "TY019", message: "this inspection is already voided" }),
-      ),
-    );
+    fakeServer({ [VOID]: ALREADY });
     const user = userEvent.setup();
     const { onClose, onVoided } = renderDialog();
 
@@ -148,8 +132,7 @@ describe("the void dialog", () => {
   });
 
   it("marks every read a void changes stale on a TY019 refusal, and none on another", async () => {
-    let answer = respond(422, { code: "TY019", message: "this inspection is already voided" });
-    vi.mocked(fetch).mockImplementation(() => Promise.resolve(answer));
+    fakeServer({ [VOID]: [ALREADY, refuse(404, "not_found", "no such inspection")] });
     const client = testQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const user = userEvent.setup();
@@ -176,18 +159,13 @@ describe("the void dialog", () => {
     expect(onVoided).not.toHaveBeenCalled();
 
     invalidate.mockClear();
-    answer = respond(404, { code: "not_found", message: "no such inspection" });
     await user.click(screen.getByRole("button", { name: "Void inspection" }));
     await screen.findByText("no such inspection");
     expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("sends the whole of the longest accented reason the form allows, and shows a refusal", async () => {
-    vi.mocked(fetch).mockImplementation(() =>
-      Promise.resolve(
-        respond(422, { code: "TY019", message: "this inspection is already voided" }),
-      ),
-    );
+    const server = fakeServer({ [VOID]: ALREADY });
     const user = userEvent.setup();
     renderDialog();
 
@@ -197,11 +175,30 @@ describe("the void dialog", () => {
     await user.click(screen.getByRole("button", { name: "Void inspection" }));
 
     expect(await screen.findByText("this inspection is already voided")).toBeInTheDocument();
-    expect(sentBody(0)).toEqual({ reason });
+    expect(server.sent(VOID)).toEqual([{ reason }]);
+  });
+
+  it("takes no more words while it saves, and takes them again after a refusal", async () => {
+    const reply = held();
+    const server = fakeServer({ [VOID]: reply.answer });
+    const user = userEvent.setup();
+    renderDialog();
+    const reason = screen.getByRole("textbox", { name: "Reason" });
+    await user.type(reason, "wrong");
+    await user.click(screen.getByRole("button", { name: "Void inspection" }));
+    await waitFor(() => expect(server.sent(VOID)).toHaveLength(1));
+    await user.type(reason, " rig");
+    expect(reason).toHaveValue("wrong");
+
+    reply.settle(refuse(404, "not_found", "no such inspection"));
+    await screen.findByRole("alert");
+    await user.type(reason, " rig");
+    expect(reason).toHaveValue("wrong rig");
+    expect(server.sent(VOID)).toEqual([{ reason: "wrong" }]);
   });
 
   it("holds the dialog open while the void is pending, and sends one", async () => {
-    vi.mocked(fetch).mockImplementation(() => new Promise<Response>(() => undefined));
+    const server = fakeServer({ [VOID]: held().answer });
     const user = userEvent.setup();
     const { onClose } = renderDialog();
 
@@ -210,7 +207,7 @@ describe("the void dialog", () => {
     await user.click(confirm);
 
     await waitFor(() => {
-      expect(confirm).toBeDisabled();
+      expect(confirm).toHaveAttribute("aria-busy", "true");
     });
     expect(screen.getByRole("button", { name: "Keep it" })).toBeDisabled();
     await user.keyboard("{Escape}");
@@ -218,6 +215,6 @@ describe("the void dialog", () => {
     await user.click(confirm);
 
     expect(onClose).not.toHaveBeenCalled();
-    expect(voids()).toBe(1);
+    expect(server.sent(VOID)).toHaveLength(1);
   });
 });

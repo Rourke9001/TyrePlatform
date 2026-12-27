@@ -10,10 +10,6 @@
   animation: tr-dialog-fade var(--motion-medium) var(--motion-ease);
 }
 
-.tr-dialog__scrim--contained {
-  position: absolute;
-}
-
 @keyframes tr-dialog-fade {
   from {
     opacity: 0;
@@ -44,18 +40,6 @@
 
 .tr-dialog:focus {
   outline: none;
-}
-
-.tr-dialog__icon {
-  flex: none;
-  align-self: flex-start;
-  display: grid;
-  place-items: center;
-  width: var(--target-min);
-  height: var(--target-min);
-  border-radius: 50%;
-  background: var(--critical-soft);
-  color: var(--critical-text);
 }
 
 .tr-dialog__title {

@@ -24,6 +24,7 @@ import {
   recordHeading,
   recordMeasureLine,
   recordSubject,
+  recordThing,
   timelineRows,
 } from "./exceptionRecord.view";
 import { ExceptionSeverity } from "./ExceptionSeverity";
@@ -90,7 +91,6 @@ const SAID: Record<Moved, string> = {
 function RecordBodyView({ record }: { record: RecordBody }) {
   const formatInstant = useTenantInstant();
   const [opened, setOpened] = useState<Opened>(null);
-  const [openings, setOpenings] = useState(0);
   const [said, setSaid] = useState("");
   const last = useRef<Moved>("acknowledge");
   const moved = useRef(false);
@@ -115,9 +115,12 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     const active = document.activeElement;
     if (active === null || active === document.body) heading.current?.focus();
   }, [opened, e.state, e.assigneeId]);
-  const open = (which: Opened) => {
-    setOpenings((n) => n + 1);
+  const ask = (which: "action" | "close") => {
+    move[which].reset();
     setOpened(which);
+  };
+  const keep = () => {
+    setOpened(null);
   };
   const closure = closureText(record, formatInstant);
   const photos = record.photos.map((p) => ({
@@ -150,7 +153,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
               <Button
                 variant="ghost"
                 onClick={() => {
-                  open("assign");
+                  setOpened("assign");
                 }}
               >
                 Change
@@ -195,7 +198,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           {can(record, "action") ? (
             <Button
               onClick={() => {
-                open("action");
+                ask("action");
               }}
             >
               Mark actioned
@@ -204,7 +207,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           {can(record, "close") ? (
             <Button
               onClick={() => {
-                open("close");
+                ask("close");
               }}
             >
               Close
@@ -217,40 +220,38 @@ function RecordBodyView({ record }: { record: RecordBody }) {
         <RefusalAlert error={move.acknowledge.error} wording={WORDING} />
         <RefusalAlert error={move.assign.error} wording={WORDING} />
       </Card>
-      <ExceptionNoteDialog
-        key={`action-${String(openings)}`}
-        open={opened === "action"}
-        title="Mark this exception actioned?"
-        confirm="Mark actioned"
-        required={false}
-        pending={move.action.isPending}
-        error={move.action.error}
-        wording={WORDING}
-        onClose={() => {
-          setOpened(null);
-        }}
-        onSubmit={(note) => {
-          send("action");
-          move.action.submit(note);
-        }}
-      />
-      <ExceptionNoteDialog
-        key={`close-${String(openings)}`}
-        open={opened === "close"}
-        title="Close this exception?"
-        confirm="Close exception"
-        required
-        pending={move.close.isPending}
-        error={move.close.error}
-        wording={WORDING}
-        onClose={() => {
-          setOpened(null);
-        }}
-        onSubmit={(note) => {
-          send("close");
-          move.close.submit(note ?? "");
-        }}
-      />
+      {opened === "action" && (
+        <ExceptionNoteDialog
+          title={`Mark the exception on ${recordThing(record)} as actioned?`}
+          action="Mark actioned"
+          keep="Go back"
+          required={false}
+          busy={move.action.isPending}
+          error={move.action.error}
+          wording={WORDING}
+          onClose={keep}
+          onSubmit={(note) => {
+            send("action");
+            move.action.submit(note);
+          }}
+        />
+      )}
+      {opened === "close" && (
+        <ExceptionNoteDialog
+          title={`Close the exception on ${recordThing(record)}?`}
+          action="Close exception"
+          keep="Keep it open"
+          required
+          busy={move.close.isPending}
+          error={move.close.error}
+          wording={WORDING}
+          onClose={keep}
+          onSubmit={(note) => {
+            send("close");
+            move.close.submit(note ?? "");
+          }}
+        />
+      )}
       {(photos.length > 0 || owed.length > 0) && (
         <Card title="Photographs">
           {owed.map((code) => (

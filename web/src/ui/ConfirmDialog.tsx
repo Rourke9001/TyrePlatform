@@ -46,7 +46,6 @@ export function ConfirmDialog({
       open={open}
       onClose={close}
       title={title}
-      tone={tone}
       returnTo={returnTo}
       className="tr-confirm"
       actions={
