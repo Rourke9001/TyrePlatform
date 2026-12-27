@@ -1,7 +1,7 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { TripPanel } from "./TripPanel";
 import {
@@ -10,20 +10,23 @@ import {
   tripBlockersPrefix,
   unitTasksPrefix,
   unitTripsPrefix,
+  vehiclesKey,
 } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
-import type { Driver, Trip, TripBlocker, UnitTrip } from "../../api/trips";
+import type { Driver, Trip, TripBlocker, TripUnit, UnitTrip } from "../../api/trips";
 import type { FleetUnit } from "../../api/vehicles";
 import {
-  requestedUrl,
-  respond,
-  sentBody,
-  signedInAs,
-  testQueryClient,
-  unit,
-} from "../../test/fixtures";
+  type Answer,
+  dropped,
+  type FakeServer,
+  fakeServer,
+  held,
+  ok,
+  refuse,
+} from "../../test/fakeServer";
+import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
 
 const TENANT = getDevTenantId() ?? "default";
 const HORSE = unit({ id: "u9", fleetNumber: "HORSE-1", unitKind: "HORSE" });
@@ -98,32 +101,29 @@ const RIGS: Rig[] = [
   },
 ];
 
-interface Stub {
-  trip: () => UnitTrip;
-  blockers?: (url: string) => Response | Promise<Response>;
-  rigs?: () => Response | Promise<Response>;
-  start?: () => Response;
-  end?: () => Response;
-  nominate?: () => Response;
+const READ_TRIP = "GET /api/vehicles/u9/trip";
+const READ_VEHICLES = "GET /api/vehicles";
+const READ_RIGS = "GET /api/combinations";
+const DUE = "GET /api/vehicles/u9/trip-blockers";
+const START = "POST /api/trips";
+const END = "POST /api/trips/tr1/end";
+
+const ON_TRIP: UnitTrip = { trip: TRIP, pulledBy: null };
+const OFF_TRIP: UnitTrip = { trip: null, pulledBy: null };
+
+function serve(state: UnitTrip, more: Record<string, Answer | Answer[]> = {}): FakeServer {
+  return fakeServer({
+    [READ_TRIP]: ok(state),
+    [READ_VEHICLES]: ok(VEHICLES),
+    [READ_RIGS]: ok(RIGS),
+    [DUE]: ok([]),
+    "GET /api/drivers": ok(DRIVERS),
+    ...more,
+  });
 }
 
-function stub(s: Stub) {
-  vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-    const url = requestedUrl(input);
-    const post = init?.method === "POST";
-    if (url === "/api/vehicles/u9/trip" || url === "/api/vehicles/u5/trip")
-      return Promise.resolve(respond(200, s.trip()));
-    if (url === "/api/drivers") return Promise.resolve(respond(200, DRIVERS));
-    if (url === "/api/vehicles") return Promise.resolve(respond(200, VEHICLES));
-    if (url === "/api/combinations") return Promise.resolve(s.rigs ? s.rigs() : respond(200, RIGS));
-    if (url.startsWith("/api/vehicles/u9/trip-blockers"))
-      return Promise.resolve(s.blockers ? s.blockers(url) : respond(200, []));
-    if (url === "/api/trips" && post && s.start) return Promise.resolve(s.start());
-    if (url === "/api/trips/tr1/end" && post && s.end) return Promise.resolve(s.end());
-    if (url.startsWith("/api/inspection-tasks/") && post && s.nominate)
-      return Promise.resolve(s.nominate());
-    throw new Error(`unstubbed ${url}`);
-  });
+function dueInspection({ vehicleId, fleetNumber }: TripUnit, dueAt: string): TripBlocker {
+  return { taskId: `due-${fleetNumber}`, vehicleId, fleetNumber, dueAt };
 }
 
 function renderPanel(
@@ -141,12 +141,6 @@ function renderPanel(
   return client;
 }
 
-function callTo(path: string, method = "POST"): number {
-  return vi
-    .mocked(fetch)
-    .mock.calls.findIndex((c) => requestedUrl(c[0]) === path && (c[1]?.method ?? "GET") === method);
-}
-
 function expectInvalidated(calls: readonly (readonly unknown[])[]) {
   const keys = calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
   for (const key of [
@@ -161,38 +155,131 @@ function expectInvalidated(calls: readonly (readonly unknown[])[]) {
 }
 
 describe("the trip panel", () => {
-  beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("names a motive's trip, its driver, its start and what it tows, and ends it", async () => {
-    let ended = false;
-    stub({
-      trip: () => (ended ? { trip: null, pulledBy: null } : { trip: TRIP, pulledBy: null }),
-      end: () => {
-        ended = true;
-        return respond(200, { ...TRIP, endedAt: "2026-09-02T06:00:00Z" });
-      },
-    });
-    const client = renderPanel();
-    const spy = vi.spyOn(client, "invalidateQueries");
+  it("names a motive's trip, its driver, its start and what it tows", async () => {
+    serve(ON_TRIP);
+    renderPanel();
 
     expect(await screen.findByRole("heading", { name: "Trip" })).toBeInTheDocument();
     expect(await screen.findByText("Driver: Melusi")).toBeInTheDocument();
     expect(screen.getByText(/^Started 01 Sept? 2026 08:00 by Nomsa$/)).toBeInTheDocument();
     expect(screen.getByText("Towing LINK-5, LINK-6")).toBeInTheDocument();
+  });
 
-    await userEvent.click(screen.getByRole("button", { name: "End trip" }));
+  async function askToEnd(): Promise<HTMLElement> {
+    await userEvent.click(await screen.findByRole("button", { name: "End trip" }));
+    return screen.getByRole("dialog", { name: "End the trip of HORSE-1?" });
+  }
+
+  function answerEnd(question: HTMLElement) {
+    return userEvent.click(within(question).getByRole("button", { name: "End trip" }));
+  }
+
+  it("IR-UI-009 the first press on End trip sends nothing and asks about the truck by number", async () => {
+    const server = serve(ON_TRIP, { [READ_TRIP]: [ok(ON_TRIP), ok(OFF_TRIP)], [END]: ok(TRIP) });
+    const client = renderPanel();
+    const spy = vi.spyOn(client, "invalidateQueries");
+
+    const question = await askToEnd();
+    expect(question).toHaveTextContent(
+      "Melusi comes off HORSE-1 now. An ended trip cannot be opened again.",
+    );
+    expect(server.sent(END)).toEqual([]);
+
+    await answerEnd(question);
     expect(await screen.findByText("Not on a trip.")).toBeInTheDocument();
-    expect(callTo("/api/trips/tr1/end")).toBeGreaterThanOrEqual(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.sent(END)).toEqual([{}]);
     expectInvalidated(spy.mock.calls);
   });
 
+  it.each([
+    ["two trailers stay", TRIP.trailers, "LINK-5 and LINK-6 stay coupled to it."],
+    ["one trailer stays", TRIP.trailers.slice(0, 1), "LINK-5 stays coupled to it."],
+    ["nothing of a trailer when there is none", [], null],
+  ])("the question says that %s", async (_, trailers, said) => {
+    serve({ trip: { ...TRIP, trailers }, pulledBy: null });
+    renderPanel();
+    const question = await askToEnd();
+    expect(within(question).queryByText(/coupled to it/)?.textContent ?? null).toBe(said);
+  });
+
+  it.each([
+    [
+      "the truck's own inspection",
+      [dueInspection(TRIP.motive, "2026-09-04T22:30:00Z")],
+      "HORSE-1 cannot start another trip until its inspection, due 05 Sept 2026, is done.",
+    ],
+    [
+      "a trailer's inspection",
+      [dueInspection(TRIP.trailers[1], "2026-09-04T22:30:00Z")],
+      "HORSE-1 cannot start another trip until the inspection of LINK-6, due 05 Sept 2026, is done.",
+    ],
+    [
+      "every inspection when several are due",
+      [
+        dueInspection(TRIP.motive, "2026-09-04T22:30:00Z"),
+        dueInspection(TRIP.trailers[1], "2026-09-06T06:00:00Z"),
+      ],
+      "HORSE-1 cannot start another trip until these inspections are done: HORSE-1 (due 05 Sept 2026) and LINK-6 (due 06 Sept 2026).",
+    ],
+  ])("the question names %s that holds the next trip", async (_, due, said) => {
+    serve(ON_TRIP, { [DUE]: ok(due) });
+    renderPanel();
+    const question = await askToEnd();
+    expect(await within(question).findByText(said)).toBeInTheDocument();
+  });
+
+  it("the question says nothing of the next trip when no inspection is due", async () => {
+    const reply = held();
+    serve(ON_TRIP, { [DUE]: reply.answer });
+    renderPanel();
+    const question = await askToEnd();
+    expect(within(question).getByText("Checking for due inspections…")).toBeInTheDocument();
+
+    reply.settle(ok([]));
+    await waitFor(() =>
+      expect(within(question).queryByText("Checking for due inspections…")).toBeNull(),
+    );
+    expect(question).not.toHaveTextContent("another trip");
+  });
+
+  it.each([
+    ["is still running", held().answer, "Checking for due inspections…"],
+    ["failed", dropped, "The due inspections could not be checked."],
+  ])("a trip can be ended while the check %s", async (_, answer, said) => {
+    const server = serve(ON_TRIP, { [DUE]: answer, [END]: ok(TRIP) });
+    renderPanel();
+    const question = await askToEnd();
+    expect(await within(question).findByText(said)).toBeInTheDocument();
+    await answerEnd(question);
+    await waitFor(() => expect(server.sent(END)).toEqual([{}]));
+  });
+
+  it("sends one end for a double press, and keeps the trip on Keep it going", async () => {
+    const server = serve(ON_TRIP, { [END]: held().answer });
+    renderPanel();
+    const kept = await askToEnd();
+    await userEvent.click(within(kept).getByRole("button", { name: "Keep it going" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "End trip" })).toHaveFocus();
+    expect(server.sent(END)).toEqual([]);
+
+    await userEvent.dblClick(within(await askToEnd()).getByRole("button", { name: "End trip" }));
+    expect(server.sent(END)).toEqual([{}]);
+  });
+
+  it("does not ask about one trip with the question of another", async () => {
+    serve(ON_TRIP, {
+      [READ_TRIP]: [ok(ON_TRIP), ok({ trip: { ...TRIP, id: "tr2" }, pulledBy: null })],
+    });
+    const client = renderPanel();
+    await askToEnd();
+    await client.invalidateQueries({ queryKey: unitTripsPrefix() });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("names no starter when none is recorded, says it tows nothing, and offers a reader no End trip", async () => {
-    stub({ trip: () => ({ trip: { ...TRIP, startedBy: null, trailers: [] }, pulledBy: null }) });
+    serve({ trip: { ...TRIP, startedBy: null, trailers: [] }, pulledBy: null });
     renderPanel(["ViewFleet"]);
 
     expect(await screen.findByText("Driver: Melusi")).toBeInTheDocument();
@@ -202,7 +289,7 @@ describe("the trip panel", () => {
   });
 
   it("shows a reader Not on a trip with no start form", async () => {
-    stub({ trip: () => ({ trip: null, pulledBy: null }) });
+    serve(OFF_TRIP);
     renderPanel(["ViewFleet"]);
 
     expect(await screen.findByText("Not on a trip.")).toBeInTheDocument();
@@ -210,9 +297,12 @@ describe("the trip panel", () => {
   });
 
   it("starts a trip with a driver and free trailers in the order added", async () => {
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      start: () => respond(201, TRIP),
+    const server = serve(OFF_TRIP, {
+      [START]: ok(TRIP),
+      [`${DUE}?addTrailers=u7`]: ok([]),
+      [`${DUE}?addTrailers=u7,u6`]: ok([]),
+      [`${DUE}?addTrailers=u6`]: ok([]),
+      [`${DUE}?addTrailers=u6,u7`]: ok([]),
     });
     const client = renderPanel();
     const spy = vi.spyOn(client, "invalidateQueries");
@@ -254,38 +344,36 @@ describe("the trip panel", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Start trip" })).toBeEnabled());
     await userEvent.click(screen.getByRole("button", { name: "Start trip" }));
-    await waitFor(() => expect(callTo("/api/trips")).toBeGreaterThanOrEqual(0));
-    expect(sentBody(callTo("/api/trips"))).toStrictEqual({
-      motiveVehicleId: "u9",
-      driverUserId: "d2",
-      addTrailers: ["u6", "u7"],
-    });
+    await waitFor(() =>
+      expect(server.sent(START)).toEqual([
+        { motiveVehicleId: "u9", driverUserId: "d2", addTrailers: ["u6", "u7"] },
+      ]),
+    );
     await waitFor(() => expectInvalidated(spy.mock.calls));
   });
 
   it("names each due inspection that holds the start, disables Start, and offers its nomination", async () => {
+    const NOMINATE = "POST /api/inspection-tasks/k1/nominations";
     const BLOCK: TripBlocker = {
       taskId: "k1",
       vehicleId: "u7",
       fleetNumber: "LINK-7",
       dueAt: "2026-09-04T22:30:00Z",
     };
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      blockers: (url) => respond(200, url.includes("addTrailers=u7") ? [BLOCK] : []),
-      nominate: () =>
-        respond(201, {
-          id: "k1",
-          vehicleId: "u7",
-          fleetNumber: "LINK-7",
-          dueAt: BLOCK.dueAt,
-          state: "OPEN",
-          overdue: false,
-          escalated: false,
-          responsibleUserId: "d1",
-          responsibleDisplayName: "Melusi",
-          responsibleVia: "NOMINATION",
-        }),
+    const server = serve(OFF_TRIP, {
+      [`${DUE}?addTrailers=u7`]: ok([BLOCK]),
+      [NOMINATE]: ok({
+        id: "k1",
+        vehicleId: "u7",
+        fleetNumber: "LINK-7",
+        dueAt: BLOCK.dueAt,
+        state: "OPEN",
+        overdue: false,
+        escalated: false,
+        responsibleUserId: "d1",
+        responsibleDisplayName: "Melusi",
+        responsibleVia: "NOMINATION",
+      }),
     });
     renderPanel();
     await screen.findByText("Not on a trip.");
@@ -307,68 +395,47 @@ describe("the trip panel", () => {
     await within(block).findByRole("option", { name: "Sipho, on the trip with HORSE-8" });
     await userEvent.selectOptions(within(block).getByRole("combobox"), "d1");
     await userEvent.click(within(block).getByRole("button", { name: "Nominate" }));
-    await waitFor(() =>
-      expect(callTo("/api/inspection-tasks/k1/nominations")).toBeGreaterThanOrEqual(0),
-    );
+    await waitFor(() => expect(server.sent(NOMINATE)).toEqual([{ userId: "d1" }]));
   });
 
-  async function vehiclesSettled() {
-    await waitFor(() => expect(callTo("/api/vehicles", "GET")).toBeGreaterThanOrEqual(0));
-    await vi.mocked(fetch).mock.results[callTo("/api/vehicles", "GET")].value;
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
+  function trailersOffered(): HTMLElement[] {
+    return within(screen.getByLabelText("Add a trailer")).getAllByRole("option");
   }
 
   it("offers no trailer, and says why, while the rigs are loading", async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((r) => (release = r));
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      rigs: () => gate.then(() => respond(200, RIGS)),
-    });
-    renderPanel();
+    const reply = held();
+    serve(OFF_TRIP, { [READ_RIGS]: reply.answer });
+    const client = renderPanel();
     await screen.findByText("Not on a trip.");
-    await vehiclesSettled();
+    await waitFor(() => expect(client.getQueryData(vehiclesKey(TENANT))).toBeDefined());
 
-    const add = screen.getByLabelText("Add a trailer");
-    expect(within(add).getAllByRole("option")).toHaveLength(1);
+    expect(trailersOffered()).toHaveLength(1);
     expect(screen.getByText("Trailers show once the rigs load.")).toBeInTheDocument();
 
-    release();
-    expect(await within(add).findByRole("option", { name: "LINK-7" })).toBeInTheDocument();
+    reply.settle(ok(RIGS));
+    expect(await screen.findByRole("option", { name: "LINK-7" })).toBeInTheDocument();
     expect(screen.queryByText("Trailers show once the rigs load.")).toBeNull();
   });
 
   it("offers no trailer, and a Retry, when the rigs read fails", async () => {
-    let fail = true;
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      rigs: () => (fail ? respond(500, { code: "boom", message: "down" }) : respond(200, RIGS)),
-    });
-    renderPanel();
+    serve(OFF_TRIP, { [READ_RIGS]: [refuse(500, "boom", "down"), ok(RIGS)] });
+    const client = renderPanel();
     await screen.findByText("Not on a trip.");
-    await vehiclesSettled();
+    await waitFor(() => expect(client.getQueryData(vehiclesKey(TENANT))).toBeDefined());
 
     expect(
       await screen.findByText("The rigs could not be loaded. Trailers show once they load."),
     ).toBeInTheDocument();
-    const add = screen.getByLabelText("Add a trailer");
-    expect(within(add).getAllByRole("option")).toHaveLength(1);
+    expect(trailersOffered()).toHaveLength(1);
 
-    fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry loading rigs" }));
-    expect(await within(add).findByRole("option", { name: "LINK-7" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "LINK-7" })).toBeInTheDocument();
     expect(screen.queryByText(/The rigs could not be loaded/)).toBeNull();
   });
 
   it("holds Start, and says it is checking, while the due inspections are loading", async () => {
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((r) => (release = r));
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      blockers: () => gate.then(() => respond(200, [])),
-    });
+    const reply = held();
+    serve(OFF_TRIP, { [DUE]: reply.answer });
     renderPanel();
     await screen.findByText("Not on a trip.");
     await within(screen.getByLabelText("Driver")).findByRole("option", { name: "Melusi" });
@@ -377,17 +444,13 @@ describe("the trip panel", () => {
     expect(screen.getByText("Checking due inspections…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start trip" })).toBeDisabled();
 
-    release();
+    reply.settle(ok([]));
     await waitFor(() => expect(screen.getByRole("button", { name: "Start trip" })).toBeEnabled());
     expect(screen.queryByText("Checking due inspections…")).toBeNull();
   });
 
   it("holds Start, and offers a Retry, when the due inspections cannot be checked", async () => {
-    let fail = true;
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      blockers: () => (fail ? respond(500, { code: "boom", message: "down" }) : respond(200, [])),
-    });
+    serve(OFF_TRIP, { [DUE]: [refuse(500, "boom", "down"), ok([])] });
     renderPanel();
     await screen.findByText("Not on a trip.");
     await within(screen.getByLabelText("Driver")).findByRole("option", { name: "Melusi" });
@@ -398,7 +461,6 @@ describe("the trip panel", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start trip" })).toBeDisabled();
 
-    fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry checking due inspections" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Start trip" })).toBeEnabled());
     expect(screen.queryByText("The due inspections could not be checked.")).toBeNull();
@@ -407,10 +469,7 @@ describe("the trip panel", () => {
   it("says which setting stops the check, and keeps the start closed", async () => {
     const words =
       "the setting due_inspection_blocks_trip has no value for this fleet; call support to have it set";
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      blockers: () => respond(422, { code: "TY005", message: words }),
-    });
+    serve(OFF_TRIP, { [DUE]: refuse(422, "TY005", words) });
     renderPanel();
     await within(await screen.findByLabelText("Driver")).findByRole("option", { name: "Melusi" });
     await userEvent.selectOptions(screen.getByLabelText("Driver"), "d1");
@@ -438,10 +497,7 @@ describe("the trip panel", () => {
     ["forbidden", "no", "You do not have permission to start or end a trip."],
     ["boom", "down", "The trip could not be changed. Retry."],
   ])("speaks a %s refusal of a start", async (code, message, shown) => {
-    stub({
-      trip: () => ({ trip: null, pulledBy: null }),
-      start: () => respond(code === "forbidden" ? 403 : 422, { code, message }),
-    });
+    serve(OFF_TRIP, { [START]: refuse(code === "forbidden" ? 403 : 422, code, message) });
     renderPanel();
     await screen.findByText("Not on a trip.");
     await within(screen.getByLabelText("Driver")).findByRole("option", { name: "Melusi" });
@@ -452,21 +508,17 @@ describe("the trip panel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(shown);
   });
 
-  it("speaks a TY028 refusal of an end verbatim", async () => {
-    stub({
-      trip: () => ({ trip: TRIP, pulledBy: null }),
-      end: () =>
-        respond(422, {
-          code: "TY028",
-          message: "this trip has already ended; refresh to see who is on the truck now",
-        }),
-    });
+  it("speaks a TY028 refusal of an end verbatim inside the question, and only once", async () => {
+    const words = "this trip has already ended; refresh to see who is on the truck now";
+    serve(ON_TRIP, { [END]: refuse(422, "TY028", words) });
     renderPanel();
-    await userEvent.click(await screen.findByRole("button", { name: "End trip" }));
+    const question = await askToEnd();
+    await answerEnd(question);
+    expect(await within(question).findByRole("alert")).toHaveTextContent(words);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "this trip has already ended; refresh to see who is on the truck now",
-    );
+    await userEvent.click(within(question).getByRole("button", { name: "Keep it going" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(await askToEnd()).queryByRole("alert")).toBeNull();
   });
 
   it.each<[string, UnitTrip, string]>([
@@ -482,7 +534,7 @@ describe("the trip panel", () => {
     ],
     ["free", { trip: null, pulledBy: null }, "Free."],
   ])("names a trailer %s, with no controls for anyone", async (_name, state, words) => {
-    stub({ trip: () => state });
+    serve(state, { "GET /api/vehicles/u5/trip": ok(state) });
     renderPanel(["ViewFleet", "ManageAssignments"], TRAILER);
 
     expect(await screen.findByText(words)).toBeInTheDocument();

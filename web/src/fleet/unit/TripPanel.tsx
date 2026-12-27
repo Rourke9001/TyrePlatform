@@ -1,5 +1,5 @@
 import { useQuery, type QueryKey } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { apiGet } from "../../api/client";
 import { fetchRigs } from "../../api/combinations";
@@ -12,6 +12,7 @@ import {
   startTrip,
   type NewTrip,
   type Trip,
+  type TripUnit,
 } from "../../api/trips";
 import type { Unit } from "../../api/units";
 import type { Vehicle } from "../../api/vehicles";
@@ -19,8 +20,10 @@ import { useCan } from "../../auth/actorContext";
 import { useTenantDate, useTenantInstant } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
+import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
 import { NominateControl } from "./NominateControl";
@@ -35,7 +38,7 @@ import {
   unitTripsPrefix,
   vehiclesKey,
 } from "./queryKeys";
-import { tripSummary } from "./unit.view";
+import { nextTripWaitsFor, staysCoupled, tripSummary } from "./unit.view";
 import { isRetired } from "./vocabulary";
 
 const TRIP_WORDING: RefusalWording = {
@@ -79,7 +82,7 @@ export function TripPanel({ unit }: { unit: Unit }) {
       {trip.isSuccess &&
         unit.unitKind !== "TRAILER" &&
         (trip.data.trip !== null ? (
-          <OnTrip trip={trip.data.trip} />
+          <OnTrip key={trip.data.trip.id} trip={trip.data.trip} />
         ) : (
           <StartTripFormFor unit={unit} />
         ))}
@@ -91,9 +94,12 @@ function OnTrip({ trip }: { trip: Trip }) {
   const canAssign = useCan("ManageAssignments");
   const asInstant = useTenantInstant();
   const tenantKey = getDevTenantId() ?? "default";
+  const [asking, setAsking] = useState(false);
+  const endButton = useRef<HTMLButtonElement>(null);
   const end = useFormMutation({
     mutate: () => endTrip(trip.id),
     invalidate: tripWriteKeys(tenantKey),
+    onSuccess: () => setAsking(false),
   });
 
   return (
@@ -108,12 +114,51 @@ function OnTrip({ trip }: { trip: Trip }) {
           : "Towing nothing."}
       </p>
       {canAssign && (
-        <Button variant="primary" disabled={end.isPending} onClick={() => end.submit(undefined)}>
-          {end.isPending ? "Ending…" : "End trip"}
+        <Button
+          ref={endButton}
+          variant="primary"
+          onClick={() => {
+            end.reset();
+            setAsking(true);
+          }}
+        >
+          End trip
         </Button>
       )}
-      {end.error !== null && <p role="alert">{refusalMessage(end.error, TRIP_WORDING)}</p>}
+      <ConfirmDialog
+        open={asking}
+        title={`End the trip of ${trip.motive.fleetNumber}?`}
+        action="End trip"
+        keep="Keep it going"
+        busy={end.isPending}
+        refusal={<RefusalAlert error={end.error} wording={TRIP_WORDING} />}
+        onConfirm={() => end.submit(undefined)}
+        onClose={() => setAsking(false)}
+        returnTo={endButton}
+      >
+        <p>
+          {trip.driver.displayName} comes off {trip.motive.fleetNumber} now. An ended trip cannot be
+          opened again.
+        </p>
+        {trip.trailers.length > 0 && <p>{staysCoupled(trip.trailers)}</p>}
+        <NextTrip motive={trip.motive} />
+      </ConfirmDialog>
     </>
+  );
+}
+
+function NextTrip({ motive }: { motive: TripUnit }) {
+  const asDate = useTenantDate();
+  const due = useQuery({
+    queryKey: tripBlockersKey(motive.vehicleId, []),
+    queryFn: () => fetchTripBlockers(motive.vehicleId, []),
+  });
+  return (
+    <p aria-live="polite">
+      {due.isPending && "Checking for due inspections…"}
+      {due.isError && refusalMessage(due.error, CHECK_WORDING)}
+      {due.isSuccess && nextTripWaitsFor(motive, due.data, asDate)}
+    </p>
   );
 }
 

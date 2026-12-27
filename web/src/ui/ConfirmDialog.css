@@ -16,6 +16,10 @@
   margin: 0;
 }
 
+.tr-confirm .tr-dialog__body > :empty {
+  display: none;
+}
+
 .tr-confirm__close {
   position: absolute;
   top: var(--space-3);

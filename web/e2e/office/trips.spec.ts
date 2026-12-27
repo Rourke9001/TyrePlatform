@@ -63,9 +63,12 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
   }[];
   expect(vehicles.map((v) => v.id).sort()).toEqual([horseId, trailerId].sort());
 
+  await panel.getByRole("button", { name: "End trip", exact: true }).click();
+  const question = page.getByRole("dialog", { name: `End the trip of ${HORSE_FLEET}?` });
+  await expect(question).toContainText(`${TRAILER_FLEET} stays coupled to it.`);
   await Promise.all([
     postSucceeded(page, /^\/api\/trips\/[^/]+\/end$/),
-    panel.getByRole("button", { name: "End trip", exact: true }).click(),
+    question.getByRole("button", { name: "End trip", exact: true }).click(),
   ]);
   await expect(panel.getByText("Not on a trip.")).toBeVisible();
   const rigs = (await apiGet(page, "/api/combinations")) as {
