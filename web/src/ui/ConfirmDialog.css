@@ -1,0 +1,41 @@
+.tr-confirm {
+  position: relative;
+}
+
+.tr-confirm .tr-dialog__title {
+  padding-right: calc(var(--target-min) - var(--space-3));
+  text-wrap: balance;
+}
+
+.tr-confirm .tr-dialog__icon + .tr-dialog__title {
+  padding-right: 0;
+}
+
+.tr-confirm .tr-dialog__body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.tr-confirm .tr-dialog__body > :is(p, ul) {
+  margin: 0;
+}
+
+.tr-confirm__close {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+}
+
+.tr-confirm__refusal {
+  flex: 1 0 100%;
+  font-weight: 700;
+  color: var(--critical-text);
+}
+
+.tr-confirm__refusal:empty {
+  display: none;
+}
+
+.tr-confirm__refusal > p {
+  margin: 0;
+}

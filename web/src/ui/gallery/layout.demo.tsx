@@ -1,7 +1,8 @@
-import { useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
 import { AppShell, type NavGroup } from "../AppShell";
-import { Dialog } from "../Dialog";
+import { Button } from "../Button";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { DriverShell } from "../DriverShell";
 import { ListRow } from "../ListRow";
 import { PageHeader } from "../PageHeader";
@@ -54,7 +55,6 @@ function TabsSample() {
 
 function OverlaySamples() {
   const [sheet, setSheet] = useState<"bottom" | "right" | null>(null);
-  const [dialog, setDialog] = useState(false);
   return (
     <div style={frame}>
       <div className="tr-cluster" style={{ padding: "var(--space-4)" }}>
@@ -63,9 +63,6 @@ function OverlaySamples() {
         </button>
         <button type="button" onClick={() => setSheet("right")}>
           Open the side sheet
-        </button>
-        <button type="button" onClick={() => setDialog(true)}>
-          Open the dialog
         </button>
       </div>
       <Sheet
@@ -84,25 +81,93 @@ function OverlaySamples() {
       >
         <p>Tab stays inside the sheet; Escape closes it and focus goes back.</p>
       </Sheet>
-      <Dialog
-        contained
-        open={dialog}
-        onClose={() => setDialog(false)}
-        tone="danger"
-        title="Discard this inspection?"
-        description="The readings on this phone are deleted. Nothing has been sent."
-        actions={
-          <>
-            <button type="button" onClick={() => setDialog(false)}>
-              Keep it
-            </button>
-            <button type="button" onClick={() => setDialog(false)}>
-              Discard
-            </button>
-          </>
-        }
-      />
     </div>
+  );
+}
+
+interface Question {
+  opens: string;
+  title: string;
+  lines: string[];
+  action: string;
+  keep: string;
+  tone?: "danger";
+  refused?: string;
+}
+
+const questions: Question[] = [
+  {
+    opens: "End trip",
+    title: "End the trip of TRK-01?",
+    lines: [
+      "Sipho Dlamini comes off TRK-01 now. An ended trip cannot be opened again.",
+      "TRL-01 and TRL-02 stay coupled to it.",
+      "TRK-01 cannot start another trip until the inspection of TRL-02, due 25 Dec 2026, is done.",
+    ],
+    action: "End trip",
+    keep: "Keep it going",
+  },
+  {
+    opens: "Log a rejected casing",
+    title: "Scrap T-104?",
+    lines: ["It leaves the fleet and cannot be fitted again. This cannot be undone."],
+    action: "Reject and scrap",
+    keep: "Keep it at the retreader",
+    tone: "danger",
+  },
+  {
+    opens: "End rig, refused",
+    title: "End the rig of TRK-01?",
+    lines: ["TRL-01 is uncoupled from it now, and is then inspected on its own."],
+    action: "End rig",
+    keep: "Keep it coupled",
+    refused: "This rig ended on 20 Dec 2026 14:30.",
+  },
+];
+
+const ANSWER_MS = 1200;
+
+function QuestionSample({ question }: { question: Question }) {
+  const { opens, title, lines, action, keep, tone, refused } = question;
+  const opener = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState<"asking" | "busy" | "refused">("asking");
+  useEffect(() => {
+    if (phase !== "busy") return;
+    const answer = setTimeout(() => {
+      setPhase(refused === undefined ? "asking" : "refused");
+      setOpen(refused !== undefined);
+    }, ANSWER_MS);
+    return () => clearTimeout(answer);
+  }, [phase, refused]);
+  return (
+    <>
+      <Button
+        ref={opener}
+        onClick={() => {
+          setPhase("asking");
+          setOpen(true);
+        }}
+      >
+        {opens}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        title={title}
+        action={action}
+        keep={keep}
+        tone={tone}
+        busy={phase === "busy"}
+        refusal={phase === "refused" ? <p role="alert">{refused}</p> : null}
+        onConfirm={() => setPhase("busy")}
+        onClose={() => setOpen(false)}
+        returnTo={opener}
+      >
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -130,8 +195,16 @@ export function LayoutSamples() {
         >
           <p>The keypad and tread cells sit here.</p>
         </Sheet>
-        <p style={label}>Sheets and dialog, modal</p>
+        <p style={label}>Sheets, modal</p>
         <OverlaySamples />
+        <p style={label}>Questions before an act that cannot be undone</p>
+        <div style={{ ...frame, height: 520 }}>
+          <div className="tr-cluster" style={{ padding: "var(--space-4)" }}>
+            {questions.map((q) => (
+              <QuestionSample key={q.opens} question={q} />
+            ))}
+          </div>
+        </div>
         <p style={label}>Manager shell</p>
         <div style={frame}>
           <AppShell

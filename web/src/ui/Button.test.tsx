@@ -71,6 +71,16 @@ describe("Button", () => {
     expect(container.querySelector("svg")).toBeNull();
   });
 
+  it("keeps the icon after its words while loading", () => {
+    const { container } = render(
+      <Button iconEnd={PlusIcon} loading>
+        Send
+      </Button>,
+    );
+    expect(container.querySelector(".tr-btn__spinner")).not.toBeNull();
+    expect(container.querySelector("svg")).not.toBeNull();
+  });
+
   it("keeps focus when it starts loading, and does not fire on click or Enter", async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();
