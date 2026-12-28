@@ -38,6 +38,38 @@ for (const { name, width, height } of SHORT_WINDOWS) {
       expect(await scrollTop(page), "a new page starts at its top").toBe(0);
     });
 
+    test("a double press on Menu opens it and chooses nothing", async ({ page }) => {
+      const { button, items } = await openMenu(page);
+      const box = await button.boundingBox();
+      if (box === null) throw new Error("Menu has no box on screen");
+      const [x, y] = [box.x + box.width / 2, box.y + box.height - 4];
+      const under = await items[0].boundingBox();
+      expect(under?.y, "the first item lies under the button").toBeLessThan(y);
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(page.getByRole("heading", { level: 1, name: "Fleet settings" })).toBeVisible();
+      await page.mouse.click(x, y);
+      await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    });
+
+    test("Back closes it, and it stays closed on Forward", async ({ page }) => {
+      const { button, panel } = await openMenu(page);
+      await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+      await expect(panel).toBeHidden();
+      await openMenu(page);
+      await page.goBack();
+      await expect(page.getByRole("heading", { level: 1, name: "Fleet settings" })).toBeVisible();
+      await expect(panel).toBeHidden();
+      await expect(button).toBeFocused();
+      await expect.poll(() => scrollTop(page)).toBe(300);
+      await page.goForward();
+      await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+
     test("it opens at its first item, and closing it gives the focus back and leaves the page alone", async ({
       page,
     }) => {

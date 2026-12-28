@@ -1,9 +1,10 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { lazy, Suspense, type ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
+import { deferred } from "../test/deferred";
 import { forceNarrow, TestMediaQueryList } from "../test/media";
 import { stubResize } from "../test/resize";
 import { AppShell, type NavGroup } from "./AppShell";
@@ -29,12 +30,12 @@ const nav: NavGroup[] = [
 ];
 
 function renderShell(
-  path = "/fleet/tyres/retreads",
+  path: string | string[] = "/fleet/tyres/retreads",
   groups: NavGroup[] = nav,
   page: ReactNode = null,
 ) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={typeof path === "string" ? [path] : path}>
       <AppShell
         nav={groups}
         brand={<span>Sandbox Fleet</span>}
@@ -54,6 +55,15 @@ function renderShell(
         {page}
       </AppShell>
     </MemoryRouter>,
+  );
+}
+
+function Back() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(-1)}>
+      Back
+    </button>
   );
 }
 
@@ -125,6 +135,75 @@ describe("AppShell", () => {
       await user.click(screen.getByRole("link", { name: "Units" }));
       expect(menu).toHaveAttribute("aria-expanded", "false");
       expect(screen.getByRole("link", { name: "Units", current: "page" })).toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it.each([
+    ["another page", "/fleet"],
+    ["the same page without its filter", "/"],
+  ])("closes the drawer when Back leads to %s", async (_, before) => {
+    const restore = forceNarrow();
+    try {
+      const user = userEvent.setup();
+      renderShell([before, "/?band=low"], nav, <Back />);
+      const menu = screen.getByRole("button", { name: "Menu" });
+      await user.click(menu);
+      expect(menu).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+      expect(menu).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+
+  it("closes the drawer at once when the chosen page is slow, and leaves it alone when the page comes", async () => {
+    const restore = forceNarrow();
+    const code = deferred<{ default: () => ReactNode }>();
+    const Units = lazy(() => code.promise);
+    try {
+      const user = userEvent.setup();
+      renderShell(
+        "/",
+        nav,
+        <Suspense fallback={<p>Loading.</p>}>
+          <Routes>
+            <Route path="/" element={<p>The dashboard</p>} />
+            <Route path="/fleet" element={<Units />} />
+          </Routes>
+        </Suspense>,
+      );
+      const menu = screen.getByRole("button", { name: "Menu" });
+      await user.click(menu);
+      await user.click(screen.getByRole("link", { name: "Units" }));
+      expect(screen.getByText("The dashboard")).toBeVisible();
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+
+      await user.click(menu);
+      code.resolve({ default: () => <p>The units</p> });
+      expect(await screen.findByText("The units")).toBeVisible();
+      expect(menu).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      restore();
+    }
+  });
+
+  it("chooses nothing on the second press of a double press", async () => {
+    const restore = forceNarrow();
+    try {
+      const user = userEvent.setup();
+      renderShell("/exceptions");
+      const menu = screen.getByRole("button", { name: "Menu" });
+      await user.click(menu);
+      const dashboard = screen.getByRole("link", { name: "Dashboard" });
+      fireEvent.click(dashboard, { detail: 2 });
+      expect(menu).toHaveAttribute("aria-expanded", "true");
+      expect(dashboard).not.toHaveAttribute("aria-current");
+      fireEvent.click(dashboard, { detail: 1 });
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+      expect(dashboard).toHaveAttribute("aria-current", "page");
     } finally {
       restore();
     }

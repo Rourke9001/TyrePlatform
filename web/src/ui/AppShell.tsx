@@ -1,19 +1,11 @@
-import {
-  useId,
-  useRef,
-  useState,
-  type HTMLAttributes,
-  type MouseEvent,
-  type ReactNode,
-} from "react";
-import { NavLink } from "react-router";
+import { useId, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { NavigationType, NavLink, useLocation, useNavigationType } from "react-router";
 
 import { formatCount } from "../format/numbers";
 import { breakpoint } from "../theme/tokens";
 import { cx } from "./cx";
 import { focusRegion } from "./focusRegion";
 import { useFocusTrap } from "./focusTrap";
-import { hasModifier } from "./hasModifier";
 import { useMediaQuery } from "./useMediaQuery";
 import { useScrollLock } from "./useScrollLock";
 import { useScrollPadding } from "./useScrollPadding";
@@ -73,14 +65,16 @@ export function AppShell({
   const groups = nav.filter((g) => g.items.length > 0);
   const narrow = useMediaQuery(DRAWER_QUERY);
   if (open && !narrow) setOpen(false);
+  const { key } = useLocation();
+  const type = useNavigationType();
+  const [lastKey, setLastKey] = useState(key);
+  if (key !== lastKey) {
+    setLastKey(key);
+    if (type === NavigationType.Pop) setOpen(false);
+  }
   const covers = open && narrow;
   useScrollLock(covers);
   useFocusTrap(drawer, covers, () => setOpen(false), menu, { preventScroll: true });
-
-  function followItem(event: MouseEvent) {
-    if (covers && !hasModifier(event)) document.documentElement.scrollTop = 0;
-    setOpen(false);
-  }
 
   return (
     <div className={cx("tr-shell", className)} data-open={open ? "true" : undefined} {...rest}>
@@ -139,7 +133,16 @@ export function AppShell({
                       >
                         {group.items.map((item) => (
                           <li key={item.to}>
-                            <NavLink className="tr-nav" to={item.to} end onClick={followItem}>
+                            <NavLink
+                              className="tr-nav"
+                              to={item.to}
+                              end
+                              onClick={(event) => {
+                                const secondPress = event.detail > 1;
+                                if (secondPress) event.preventDefault();
+                                else setOpen(false);
+                              }}
+                            >
                               {item.icon ? (
                                 <span className="tr-nav__icon" aria-hidden="true">
                                   {item.icon}

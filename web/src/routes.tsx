@@ -7,6 +7,7 @@ import { CaptureFlow } from "./capture/CaptureFlow";
 import { DriverHome } from "./driver/DriverHome";
 import { NotFound } from "./shell/NotFound";
 import { RouteTitle } from "./shell/RouteTitle";
+import { useTopOfNewPage } from "./shell/useTopOfNewPage";
 
 const AddDriver = lazy(() => import("./admin/AddDriver").then((m) => ({ default: m.AddDriver })));
 const AddUnit = lazy(() => import("./admin/AddUnit").then((m) => ({ default: m.AddUnit })));
@@ -122,6 +123,7 @@ export function FreshPageRoutes({ children }: { children: ReactNode }) {
 }
 
 export function AppRoutes() {
+  useTopOfNewPage();
   return (
     <Suspense fallback={<p role="status">Loading.</p>}>
       <FreshPageRoutes>
