@@ -29,7 +29,6 @@ come early. The owner can change the order, but not what the last column says.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 58 | `make pipeline T=TYRE-518` | slice 2, the first job | web | none |
 | 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, eight small fixes | web, API | none |
 | 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection | web, capture | none |
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
@@ -113,19 +112,19 @@ For the owner to place: TYRE-499 (High), 559 (Medium), and 540, 541, 542, 558, 5
 
 ## The pilot plan
 
-**The launch date is the owner's to choose, and is open.** Rows 58 down to 63 are the same for
+**The launch date is the owner's to choose, and is open.** Rows 59 down to 63 are the same for
 all three choices, so work can start before it is chosen.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
-| Every row under Before BAC starts | about 46 | week of 8 Mar 2027 | about 15 Mar |
-| **The same, without the three parts that can wait. Recommended** | about 43 | week of 1 Mar | **about 8 Mar** |
-| Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 23 to 26 | week of 8 Feb | about 15 Feb |
+| Every row under Before BAC starts | about 45 | week of 8 Mar 2027 | about 15 Mar |
+| **The same, without the three parts that can wait. Recommended** | about 42 | week of 1 Mar | **about 8 Mar** |
+| Rows 59 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 22 to 25 | week of 8 Feb | about 15 Feb |
 
 The dates assume full-time work from Mon 4 Jan 2027 at the pace of 5 to 11 December, when 15
 smaller rows merged. There is no slack in them, and each week later moves them a week.
 
-- **How to know in time.** If rows 58, 59, 75, 79, 86 and 85 have merged by the evening of
+- **How to know in time.** If rows 59, 75, 79, 86 and 85 have merged by the evening of
   12 Jan, 8 March holds. If not, rows 34 and 44 go out first, because they change only the
   database's own tests, and the date is set again.
 - **What waits until BAC has started,** each with a Must: TYRE-441 with 455 (FR-FIT-025), 76
@@ -167,7 +166,7 @@ its comment of 24 Dec 2026 is the wider scope and wins over the description.
 | Slice | What it gives | Ticket | Row |
 |---|---|---|---|
 | 1 | The rules settled on paper | TYRE-517 | none |
-| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | 58, 59 |
+| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | 59 |
 | 3 | One way to read | TYRE-531 | 60 |
 | 4 | One way to save | TYRE-514 | 57 |
 | 5 | Plain names and a shorter menu | TYRE-521 | 61 |

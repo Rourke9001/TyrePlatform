@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 
 import { fetchTyreCatalogue, type TyrePattern } from "../api/catalogue";
 import { getDevTenantId } from "../api/devTenant";
@@ -14,6 +14,7 @@ import { useTenantDate } from "../time/tenantTime";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Field } from "../ui/Field";
 import { PageHeader } from "../ui/PageHeader";
 import { Select } from "../ui/Select";
@@ -68,6 +69,8 @@ function RetreadReturnRow({
   const [postTreadMm, setPostTreadMm] = useState("");
   const [casingValue, setCasingValue] = useState("");
   const [refused, setRefused] = useState("");
+  const [asked, setAsked] = useState<RetreadReturn | null>(null);
+  const logButton = useRef<HTMLButtonElement>(null);
   const focusInvalid = useFocusInvalid();
   const costBad = priceMisshapen(retreadCost);
   const treadBad = treadMisshapen(postTreadMm);
@@ -77,6 +80,7 @@ function RetreadReturnRow({
     mutate: (vars) => logRetreadReturn(job.id, vars),
     invalidate: [retreadJobsKey(tenantKey), tyresKey(tenantKey)],
     onSuccess: () => {
+      setAsked(null);
       setOutcome("");
       setPatternChoice(null);
       setReturnedOn("");
@@ -123,7 +127,8 @@ function RetreadReturnRow({
         ...(patternId === job.patternId ? {} : { newPatternId: patternId }),
       });
     } else {
-      logReturn.submit({
+      logReturn.reset();
+      setAsked({
         returnedOn,
         casingAccepted: false,
         reportReference: reference,
@@ -263,13 +268,35 @@ function RetreadReturnRow({
             </>
           )}
 
-          <Button type="submit" disabled={outcome === "" || patternBlocked || logReturn.isPending}>
+          <Button
+            ref={logButton}
+            type="submit"
+            disabled={outcome === "" || patternBlocked || logReturn.isPending}
+          >
             {logReturn.isPending ? "Logging…" : "Log return"}
           </Button>
         </form>
 
         <RefusalAlert message={refused} />
-        <RefusalAlert error={logReturn.error} wording={RETURN_WORDING} />
+        {asked === null && <RefusalAlert error={logReturn.error} wording={RETURN_WORDING} />}
+
+        {asked !== null && (
+          <ConfirmDialog
+            open
+            title={`Scrap ${job.displayCode}?`}
+            action="Reject and scrap"
+            keep="Keep it at the retreader"
+            tone="danger"
+            busy={logReturn.isPending}
+            refusal={<RefusalAlert error={logReturn.error} wording={RETURN_WORDING} />}
+            onConfirm={() => logReturn.submit(asked)}
+            onClose={() => setAsked(null)}
+            returnTo={logButton}
+          >
+            <p>The retreader rejected the casing, so the tyre is scrapped.</p>
+            <p>It leaves the fleet and cannot be fitted again. This cannot be undone.</p>
+          </ConfirmDialog>
+        )}
       </td>
     </tr>
   );
