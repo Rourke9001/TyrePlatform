@@ -18,9 +18,11 @@ export interface OpenFitment {
   lastReading: LastReading | null;
 }
 
-interface LastReading {
+export interface LastReading {
   inspectionId: string;
   readingId: string;
+  submittedAt: string;
+  judged: boolean;
   treadsMm: number[];
   treadAnatomy: string[];
   orientationKnown: boolean | null;

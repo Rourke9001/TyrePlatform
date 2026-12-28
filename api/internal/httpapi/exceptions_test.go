@@ -23,8 +23,12 @@ type exceptionsBody struct {
 		Severity     string          `json:"severity"`
 		Urgent       bool            `json:"urgent"`
 		SubjectType  string          `json:"subjectType"`
+		VehicleID    uuid.UUID       `json:"vehicleId"`
 		FleetNumber  string          `json:"fleetNumber"`
 		PositionCode *string         `json:"positionCode"`
+		TyreID       *uuid.UUID      `json:"tyreId"`
+		PositionTwo  *string         `json:"positionCode2"`
+		TyreTwo      *uuid.UUID      `json:"tyreId2"`
 		ThresholdMm  *float64        `json:"thresholdMm"`
 		Detail       json.RawMessage `json:"detail"`
 		State        string          `json:"state"`
@@ -110,6 +114,24 @@ func TestListExceptionsRelaysTheAppendixJFixture(t *testing.T) {
 			require.Equal(t, "FR-EXC-020", e.RuleCode)
 			require.NotNil(t, e.ThresholdMm)
 			require.Equal(t, 4.0, *e.ThresholdMm)
+		}
+	})
+
+	t.Run("a pair names both its tyres, and one tyre's problem names one", func(t *testing.T) {
+		pairs := list(t, "?rule=FR-EXC-036").Exceptions
+		require.Len(t, pairs, 1)
+		on := func(code *string) (tyre uuid.UUID) {
+			require.NoError(t, admin.QueryRow(ctx,
+				`SELECT f.tyre_id FROM app.fitment f JOIN app.position p ON p.id = f.position_id
+				  WHERE f.vehicle_id = $1 AND p.code = $2 AND f.removed_at IS NULL`,
+				pairs[0].VehicleID, code).Scan(&tyre))
+			return tyre
+		}
+		require.Equal(t, on(pairs[0].PositionCode), *pairs[0].TyreID)
+		require.NotNil(t, pairs[0].TyreTwo)
+		require.Equal(t, on(pairs[0].PositionTwo), *pairs[0].TyreTwo)
+		for _, e := range list(t, "?rule=FR-EXC-020").Exceptions {
+			require.Nil(t, e.TyreTwo)
 		}
 	})
 

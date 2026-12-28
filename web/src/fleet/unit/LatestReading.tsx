@@ -20,49 +20,42 @@ export function LatestReading({
   const units = useUnitLabels();
   if (state === undefined || state.why === "empty") return null;
 
-  const link =
-    latest === null ? null : (
-      <Link to={`/fleet/units/${unitId}/inspections/${latest.inspectionId}`}>
-        Open the inspection
-      </Link>
-    );
+  const { exceptions, note, reading } = state;
 
   return (
     <div className="unit-latest">
       <h3 className="unit-latest-heading">Latest inspection</h3>
-      {state.why === "never" && <p className="unit-note">No inspection has read this unit yet.</p>}
-      {state.why === "not-read" && <p className="unit-note">Not read at the latest inspection.</p>}
-      {state.why === "absent" && (
-        <p className="unit-note">Reported absent at the latest inspection.</p>
+      {latest === null && <p className="unit-note">No inspection has read this unit yet.</p>}
+      {note !== null && <p className="unit-note">{note}</p>}
+      {reading !== null &&
+        (reading.treadsMm.length === 0 ? (
+          <p className="unit-note">No tread entered.</p>
+        ) : (
+          <TreadReadings {...readingCells(reading)} governingText="Lowest" />
+        ))}
+      {reading !== null && (
+        <p className="unit-latest-line">{pressureText(reading, units.pressure)}</p>
       )}
-      {state.why === "other-tyre" && (
-        <p className="unit-note">This tyre has not been read since it was fitted.</p>
+      {reading !== null && latest !== null && (
+        <p className="unit-latest-line">Read {formatTreadAge(latest.ageDays)}</p>
       )}
-      {state.why === "read" && state.reading !== null && (
-        <>
-          {state.reading.treadsMm.length === 0 ? (
-            <p className="unit-note">No tread entered.</p>
-          ) : (
-            <TreadReadings {...readingCells(state.reading)} governingText="Lowest" />
-          )}
-          <p className="unit-latest-line">{pressureText(state.reading, units.pressure)}</p>
-          {latest !== null && (
-            <p className="unit-latest-line">Read {formatTreadAge(latest.ageDays)}</p>
-          )}
-          {state.exceptions.length === 0 ? (
-            <p className="unit-note">No open exceptions on this position.</p>
-          ) : (
-            <ul className="unit-latest-rules" aria-label="Open exceptions">
-              {state.exceptions.map((row) => (
-                <li key={`${row.ruleCode}-${row.subjectId}`}>
-                  {`${row.ruleName}: ${severityLabel(row.severity)}`}
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
+      {exceptions.length > 0 && (
+        <ul className="unit-latest-rules" aria-label="Open exceptions">
+          {exceptions.map((row) => (
+            <li key={`${row.ruleCode}-${row.subjectId}`}>
+              {`${row.ruleName}: ${severityLabel(row.severity)}`}
+            </li>
+          ))}
+        </ul>
       )}
-      {state.why !== "never" && state.why !== "other-tyre" && link}
+      {exceptions.length === 0 && state.condition === "ok" && (
+        <p className="unit-note">No open exceptions on this position.</p>
+      )}
+      {latest !== null && state.why !== "fitted-since" && (
+        <Link to={`/fleet/units/${unitId}/inspections/${latest.inspectionId}`}>
+          Open the inspection
+        </Link>
+      )}
     </div>
   );
 }

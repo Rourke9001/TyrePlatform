@@ -68,6 +68,12 @@ function acrossVehicle(position: UnitPosition): number {
   return position.side === "RIGHT" ? depth : -depth;
 }
 
+function tileWords(state: PositionState, word: string): string {
+  if (state.why === "read") return word;
+  const own = conditionLabel(state.why === "absent" ? "nospare" : "unread");
+  return word === own ? word : `${word}\n${own}`;
+}
+
 function tile(position: UnitPosition, state?: PositionState): DiagramPosition {
   const occupant = occupantOf(position);
   const base = {
@@ -83,8 +89,8 @@ function tile(position: UnitPosition, state?: PositionState): DiagramPosition {
   return {
     ...base,
     condition: state.condition,
-    badgeText: word,
-    ariaLabel: `${base.ariaLabel}, ${word}`,
+    badgeText: tileWords(state, word),
+    ariaLabel: [`${base.ariaLabel}, ${word}`, state.note].filter(Boolean).join(". "),
   };
 }
 

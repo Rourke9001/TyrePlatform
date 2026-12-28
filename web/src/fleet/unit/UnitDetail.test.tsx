@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { UnitDetail } from "./UnitDetail";
-import { rigsKey } from "./queryKeys";
+import { rigsKey, unitKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
@@ -13,6 +13,7 @@ import type { Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
 import { forceNarrow } from "../../test/media";
+import { TEST_TENANT, withTitle } from "../../test/routeTitle";
 import { expectNoLegalClaim } from "../../test/spoken";
 import {
   dashboardBody,
@@ -20,6 +21,7 @@ import {
   fitmentRow,
   inspectionDetail,
   inspectionReading,
+  lastReading,
   openFitment,
   requestedUrl,
   respond,
@@ -145,9 +147,7 @@ function renderScreen(
     ...render(
       <ActorContext.Provider value={signedInAs({ capabilities })}>
         <QueryClientProvider client={client}>
-          <MemoryRouter>
-            <UnitDetail unitId="u9" />
-          </MemoryRouter>
+          <MemoryRouter>{withTitle("Unit", <UnitDetail unitId="u9" />)}</MemoryRouter>
         </QueryClientProvider>
       </ActorContext.Provider>,
     ),
@@ -319,6 +319,38 @@ describe("the unit screen", () => {
     expect(screen.getByRole("button", { name: "Position POS1: empty" })).toBeTruthy();
   });
 
+  it("keeps a critical tyre red when the latest inspection skips it, and says both of the tenant's days", async () => {
+    const row = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" });
+    const latest = unitInspection({ inspectionId: "i1", submittedAt: "2026-12-21T22:30:00Z" });
+    const fitment = openFitment({
+      displayCode: "TY100",
+      lastTreadMm: "2.0",
+      lastReading: lastReading({
+        submittedAt: "2026-12-17T23:00:00Z",
+        treadsMm: [3, 2.5, 2],
+      }),
+    });
+    stubFetch(
+      [],
+      {
+        ...readAtPos2([row]),
+        detail: () => Promise.resolve(respond(200, inspectionDetail({ inspection: latest }))),
+      },
+      { ...UNIT, positions: [{ ...UNIT.positions[1], fitment }] },
+    );
+    const user = userEvent.setup();
+    renderScreen(["ViewFleet"]);
+
+    const note = "Not read on 22 Dec 2026. Last read on 18 Dec 2026, 2.0 mm.";
+    const tile = await screen.findByRole("button", {
+      name: `Position POS2: TY100, Critical. ${note}`,
+    });
+    expect(within(tile).getByText("Critical Not read")).toBeInTheDocument();
+    await user.click(tile);
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
+  });
+
   it("lists a rule that names no position beside the plan, in words", async () => {
     stubFetch(
       [],
@@ -426,6 +458,62 @@ describe("the unit screen", () => {
     expect(screen.queryByText("Condition could not be loaded.")).toBeNull();
     act(() => {
       focusManager.setFocused(undefined);
+    });
+  });
+
+  describe("when the unit cannot be read again", () => {
+    async function typeThenRefresh(answer: Response) {
+      const user = userEvent.setup();
+      const unitReads = vi.fn<() => Response | Promise<Response>>(() => respond(200, UNIT));
+      const server = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation((input, init) =>
+        requestedUrl(input) === "/api/vehicles/u9"
+          ? Promise.resolve(unitReads())
+          : server(input, init),
+      );
+      const { client } = renderScreen();
+      const box = await screen.findByRole("textbox", { name: "Description" });
+      await user.type(box, "Bull bar");
+      unitReads.mockReturnValue(answer);
+      await act(() => client.refetchQueries({ queryKey: unitKey("u9") }));
+      return { user, box, unitReads };
+    }
+
+    it("keeps the page and what was typed, says so, and reads it again on Retry", async () => {
+      const { user, box, unitReads } = await typeThenRefresh(respond(500, {}));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("This unit couldn't be refreshed");
+      expect(screen.getByRole("heading", { name: "HORSE-1" })).toBeInTheDocument();
+      await waitFor(() => expect(document.title).toBe(`Unit HORSE-1, ${TEST_TENANT}`));
+      expect(box).toBeInTheDocument();
+      expect(box).toHaveValue("Bull bar");
+
+      unitReads.mockReturnValue(respond(200, UNIT));
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(screen.getByRole("heading", { name: "HORSE-1" })).toHaveFocus();
+      expect(box).toHaveValue("Bull bar");
+    });
+
+    it("leaves the cursor where somebody types while the unit is read again", async () => {
+      const { user, box, unitReads } = await typeThenRefresh(respond(500, {}));
+      let land!: (answer: Response) => void;
+      unitReads.mockReturnValue(new Promise<Response>((resolve) => (land = resolve)));
+      await user.click(await screen.findByRole("button", { name: "Retry" }));
+      await user.type(box, " fitted");
+      land(respond(200, UNIT));
+
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(box).toHaveFocus();
+      expect(box).toHaveValue("Bull bar fitted");
+    });
+
+    it.each([403, 404])("shows nothing of a unit that is refused with %d", async (status) => {
+      await typeThenRefresh(respond(status, { code: "not_found" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Unit didn't load");
+      expect(screen.queryByRole("heading", { name: "HORSE-1" })).toBeNull();
+      await waitFor(() => expect(document.title).toBe(`Unit, ${TEST_TENANT}`));
     });
   });
 

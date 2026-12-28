@@ -80,6 +80,10 @@
   font-size: var(--type-caption-size);
 }
 
+.unit-plan .tr-tile__sub {
+  white-space: pre-line;
+}
+
 @media (max-width: 640px) {
   .unit-plan .tr-tile__val {
     white-space: normal;

@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  positionStates,
+  positionStates as statesOf,
   severityCondition,
   unitLevelExceptions,
   type PositionState,
 } from "./condition.view";
 import type { UnitCondition } from "../../api/inspections";
+import type { OpenFitment, Unit } from "../../api/units";
 import {
   exceptionRow,
   inspectionDetail,
   inspectionReading,
+  lastReading,
   openFitment,
   unit,
   unitPosition,
@@ -37,6 +39,14 @@ function at(state: Map<string, PositionState>, id: string): PositionState {
   return s;
 }
 
+const positionStates = (of: Unit, is: UnitCondition) =>
+  statesOf(
+    of,
+    is,
+    (moment) => String(moment).slice(0, 10),
+    (moment) => String(moment).slice(0, 16),
+  );
+
 describe("severityCondition", () => {
   it("maps a severity to a tile's condition, and nothing else", () => {
     expect(severityCondition("CRITICAL")).toBe("limit");
@@ -46,20 +56,6 @@ describe("severityCondition", () => {
 });
 
 describe("positionStates", () => {
-  it("a spare the latest inspection reported absent is nospare, even with a tyre fitted", () => {
-    const s = at(
-      positionStates(
-        UNIT,
-        condition({
-          latest: inspectionDetail({ absentSpares: [{ positionId: "p1", positionCode: "1" }] }),
-        }),
-      ),
-      "p1",
-    );
-    expect(s.condition).toBe("nospare");
-    expect(s.why).toBe("absent");
-  });
-
   it("a position with no tyre fitted carries no condition", () => {
     const empty = unit({ id: "u9", positions: [unitPosition({ id: "p1", code: "1" })] });
     const s = at(positionStates(empty, condition()), "p1");
@@ -67,23 +63,129 @@ describe("positionStates", () => {
     expect(s.why).toBe("empty");
   });
 
-  it("no latest inspection, one that did not read it, or another tyre read, is unread", () => {
-    expect(at(positionStates(UNIT, condition({ latest: null })), "p1")).toMatchObject({
-      condition: "unread",
-      why: "never",
+  describe("a tyre that the latest inspection did not read", () => {
+    const CRITICAL = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "1" });
+    const SKIPPED = inspectionDetail();
+    const ANOTHER = inspectionDetail({ readings: [{ ...READ, tyreId: "t9" }] });
+    const UNNAMED = inspectionDetail({ readings: [{ ...READ, tyreId: null }] });
+    const MISSING = inspectionDetail({ absentSpares: [{ positionId: "p1", positionCode: "1" }] });
+
+    const last = (
+      latest: UnitCondition["latest"],
+      fitment: Partial<OpenFitment> | null,
+      exceptions: UnitCondition["exceptions"] = [],
+    ) => {
+      const position = unitPosition({
+        id: "p1",
+        code: "1",
+        fitment: fitment && openFitment({ tyreId: "t1", lastTreadMm: "5.0", ...fitment }),
+      });
+      const {
+        condition,
+        why,
+        note,
+        reading,
+        exceptions: rows,
+      } = at(
+        positionStates(unit({ id: "u9", positions: [position] }), { latest, exceptions }),
+        "p1",
+      );
+      expect(reading).toBeNull();
+      expect(rows).toEqual(fitment === null ? [] : exceptions);
+      return { condition, why, note };
+    };
+
+    const LAST = { lastReading: lastReading() };
+    const NEVER_READ = { lastReading: null, lastTreadMm: null };
+    const FITTED_SINCE = { ...NEVER_READ, fittedAt: "2026-11-21T06:00:00Z" };
+    const ON = "2026-11-20";
+    const LAST_READ = "Last read on 2026-11-16, 5.0 mm.";
+    const SINCE_FITTED = "It has not been read since it was fitted.";
+
+    it.each([
+      ["left out", SKIPPED, "not-read", `Not read on ${ON}. ${LAST_READ}`],
+      [
+        "another tyre named there",
+        ANOTHER,
+        "other-tyre",
+        `Not read on ${ON}: the reading here does not name this tyre. ${LAST_READ}`,
+      ],
+      [
+        "no tyre named there",
+        UNNAMED,
+        "other-tyre",
+        `Not read on ${ON}: the reading here does not name this tyre. ${LAST_READ}`,
+      ],
+      ["a spare reported absent", MISSING, "absent", `Reported absent on ${ON}. ${LAST_READ}`],
+    ])("keeps its open problem, and says both days: %s", (_, latest, why, note) => {
+      expect(last(latest, LAST, [CRITICAL])).toEqual({ condition: "limit", why, note });
+      expect(last(latest, LAST, [{ ...CRITICAL, severity: "WARNING" }]).condition).toBe("near");
     });
-    expect(at(positionStates(UNIT, condition({ latest: inspectionDetail() })), "p1")).toMatchObject(
-      { condition: "unread", why: "not-read" },
-    );
-    const other = inspectionDetail({ readings: [{ ...READ, tyreId: "t9" }] });
-    expect(at(positionStates(UNIT, condition({ latest: other })), "p1")).toMatchObject({
-      condition: "unread",
-      why: "other-tyre",
+
+    it("has the colour of its last reading when nothing is open", () => {
+      const note = `Not read on ${ON}. ${LAST_READ}`;
+      expect(last(SKIPPED, LAST)).toEqual({ condition: "ok", why: "not-read", note });
+      expect(last(ANOTHER, LAST).condition).toBe("ok");
+      expect(last(SKIPPED, LAST, [{ ...CRITICAL, severity: "INFO" }]).condition).toBe("ok");
     });
-    const none = inspectionDetail({ readings: [{ ...READ, tyreId: null }] });
-    expect(at(positionStates(UNIT, condition({ latest: none })), "p1")).toMatchObject({
-      condition: "unread",
-      why: "other-tyre",
+
+    it("has no colour when the rules' answer about its last reading does not stand", () => {
+      const unjudged = { lastReading: lastReading({ judged: false }) };
+      const note = `Not read on ${ON}. ${LAST_READ}`;
+      expect(last(SKIPPED, unjudged)).toEqual({ condition: "unread", why: "not-read", note });
+      expect(last(ANOTHER, unjudged).condition).toBe("unread");
+    });
+
+    it("has no colour when it was never read", () => {
+      expect(last(SKIPPED, NEVER_READ)).toEqual({
+        condition: "unread",
+        why: "not-read",
+        note: `Not read on ${ON}. ${SINCE_FITTED}`,
+      });
+    });
+
+    it("says that it was read at another wheel, when the register moved it there later", () => {
+      const elsewhere = { lastReading: lastReading({ inspectionId: "i1", judged: false }) };
+      expect(last(ANOTHER, elsewhere)).toEqual({
+        condition: "unread",
+        why: "other-tyre",
+        note: `Read at another position on ${ON}, 5.0 mm.`,
+      });
+      expect(last(MISSING, elsewhere).note).toMatch(/^Reported absent on /);
+    });
+
+    it("shows the times when both inspections were on one day", () => {
+      const sameDay = { lastReading: lastReading({ submittedAt: "2026-11-20T05:00:00Z" }) };
+      expect(last(SKIPPED, sameDay).note).toBe(
+        "Not read on 2026-11-20T08:03. Last read on 2026-11-20T05:00, 5.0 mm.",
+      );
+    });
+
+    it.each([
+      ["left out", SKIPPED],
+      ["the tyre before it read there", ANOTHER],
+      ["the same tyre read before it came off", inspectionDetail({ readings: [READ] })],
+      ["the spare before it reported absent", MISSING],
+    ])("is unread when it went on after the inspection: %s", (_, latest) => {
+      expect(last(latest, FITTED_SINCE)).toEqual({
+        condition: "unread",
+        why: "fitted-since",
+        note: "This tyre has not been read since it was fitted.",
+      });
+    });
+
+    it("is unread while no inspection stands, and still keeps an open problem", () => {
+      expect(last(null, NEVER_READ)).toEqual({ condition: "unread", why: "never", note: null });
+      expect(last(null, NEVER_READ, [CRITICAL]).condition).toBe("limit");
+    });
+
+    it("is a missing spare with nothing open, with or without a tyre on record", () => {
+      expect(last(MISSING, LAST).condition).toBe("nospare");
+      expect(last(MISSING, null)).toEqual({
+        condition: "nospare",
+        why: "absent",
+        note: `Reported absent on ${ON}.`,
+      });
     });
   });
 
@@ -111,6 +213,19 @@ describe("positionStates", () => {
     expect(at(positionStates(UNIT, condition({ exceptions: [row] })), "p1").condition).toBe("near");
   });
 
+  it("finds a position by its code when the unit's layout has a new version since the inspection", () => {
+    const reading = { ...READ, positionId: "p1-before" };
+    const read = positionStates(
+      UNIT,
+      condition({ latest: inspectionDetail({ readings: [reading] }) }),
+    );
+    expect(at(read, "p1")).toMatchObject({ why: "read", reading });
+
+    const absentSpares = [{ positionId: "p1-before", positionCode: "1" }];
+    const absent = positionStates(UNIT, condition({ latest: inspectionDetail({ absentSpares }) }));
+    expect(at(absent, "p1").why).toBe("absent");
+  });
+
   it("no row, or only an INFO row, is ok, the INFO row still listed", () => {
     expect(at(positionStates(UNIT, condition()), "p1").condition).toBe("ok");
     const info = exceptionRow({
@@ -133,6 +248,7 @@ describe("positionStates", () => {
       positionCode: "7",
       positionCode2: "8",
       tyreId: "t7",
+      tyreId2: "t8",
     });
 
     it("marks both positions it names", () => {
@@ -166,6 +282,19 @@ describe("positionStates", () => {
       expect(at(after, "p7").exceptions).toEqual([]);
       expect(at(after, "p8").exceptions).toEqual([]);
     });
+
+    it("leaves the inner position once the inner tyre is replaced", () => {
+      const replaced = unit({
+        id: "u9",
+        positions: [
+          unitPosition({ id: "p7", code: "7", fitment: openFitment({ tyreId: "t7" }) }),
+          unitPosition({ id: "p8", code: "8", fitment: openFitment({ tyreId: "t9" }) }),
+        ],
+      });
+      const after = positionStates(replaced, { latest: null, exceptions: [row] });
+      expect(at(after, "p7").exceptions).toEqual([row]);
+      expect(at(after, "p8").exceptions).toEqual([]);
+    });
   });
 
   it("does not judge a replacement tyre by the departed tyre's open record", () => {
@@ -187,15 +316,18 @@ describe("positionStates", () => {
     expect(s.exceptions).toEqual([]);
   });
 
-  it("keeps a row that names no tyre at its position", () => {
-    const row = exceptionRow({
-      subjectId: "t1",
-      tyreId: null,
-      vehicleId: "u9",
-      positionCode: "1",
-      severity: "WARNING",
+  it("does not carry a rotated tyre's open record to its new wheel, nor leave it at the old one", () => {
+    const rotated = unit({
+      id: "u9",
+      positions: [
+        unitPosition({ id: "p1", code: "1", fitment: openFitment({ tyreId: "t2" }) }),
+        unitPosition({ id: "p2", code: "2", fitment: openFitment({ tyreId: "t1" }) }),
+      ],
     });
-    expect(at(positionStates(UNIT, condition({ exceptions: [row] })), "p1").condition).toBe("near");
+    const row = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "1" });
+    const states = positionStates(rotated, { latest: inspectionDetail(), exceptions: [row] });
+    expect(at(states, "p1").exceptions).toEqual([]);
+    expect(at(states, "p2").exceptions).toEqual([]);
   });
 
   it("matches positions within the unit, so another unit's row at the same code never reaches it", () => {

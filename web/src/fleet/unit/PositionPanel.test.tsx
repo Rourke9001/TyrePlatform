@@ -8,10 +8,12 @@ import { PositionPanel } from "./PositionPanel";
 import { onboardingProgressKey, openFitmentsKey, vehiclesKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
-import type { Unit, UnitPosition } from "../../api/units";
+import type { UnitInspection } from "../../api/inspections";
+import type { LastReading, Unit, UnitPosition } from "../../api/units";
 import {
   exceptionRow,
   inspectionReading,
+  lastReading,
   openFitment,
   registerTyre,
   renderWithActor,
@@ -714,10 +716,21 @@ describe("a position panel's latest reading", () => {
     fitment: openFitment({ tyreId: "t1" }),
   });
 
-  function renderLatest(position: UnitPosition, state: PositionState) {
+  const READING = inspectionReading({ positionId: "p2", positionCode: "POS2" });
+
+  function renderLatest(
+    position: UnitPosition,
+    state: Partial<PositionState> & Pick<PositionState, "condition" | "why">,
+    latest: UnitInspection | null = LATEST,
+  ) {
     const u = unit({ id: "u9", positions: [position] });
     return renderWithActor(
-      <PositionPanel unit={u} position={position} state={state} latest={LATEST} />,
+      <PositionPanel
+        unit={u}
+        position={position}
+        state={{ note: null, reading: null, exceptions: [], ...state }}
+        latest={latest}
+      />,
       { capabilities: ["ViewFleet"], withRouter: true },
     );
   }
@@ -735,7 +748,7 @@ describe("a position panel's latest reading", () => {
     const { container } = renderLatest(FITTED, {
       condition: "limit",
       why: "read",
-      reading: inspectionReading({ positionId: "p2", positionCode: "POS2" }),
+      reading: READING,
       exceptions: [pressureRow],
     });
 
@@ -749,20 +762,13 @@ describe("a position panel's latest reading", () => {
     );
   });
 
-  const LAST = {
-    inspectionId: "i0",
-    readingId: "r-p2",
-    treadsMm: [6, 5.5, 5],
-    treadAnatomy: ["OUTER", "CENTRE", "INNER"],
-    orientationKnown: true,
-    governingIndex: 2,
-  };
+  const LAST = lastReading({ readingId: "r-p2" });
 
-  function lastRead(lastReading: typeof LAST | null) {
+  function lastRead(reading: LastReading | null) {
     return unitPosition({
       id: "p2",
       code: "POS2",
-      fitment: openFitment({ tyreId: "t1", lastReading }),
+      fitment: openFitment({ tyreId: "t1", lastReading: reading }),
     });
   }
 
@@ -770,94 +776,95 @@ describe("a position panel's latest reading", () => {
     renderLatest(lastRead(LAST), {
       condition: "ok",
       why: "read",
-      reading: inspectionReading({ positionId: "p2", positionCode: "POS2" }),
-      exceptions: [],
+      reading: READING,
     });
     expect(await screen.findAllByText("Lowest")).toHaveLength(1);
   });
 
-  it("draws the last tread's set when the latest inspection did not read the position", async () => {
-    renderLatest(lastRead(LAST), {
+  const SKIPPED = "Not read on 20 Nov 2026. Last read on 16 Nov 2026, 5.0 mm.";
+
+  it("keeps a skipped tyre's open problem, with the whole set of its last reading", async () => {
+    const { container } = renderLatest(lastRead(LAST), {
+      condition: "limit",
+      why: "not-read",
+      note: SKIPPED,
+      exceptions: [exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" })],
+    });
+    expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
+    expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Last tread readings" })).toBeInTheDocument();
+    expect(screen.getAllByText("Lowest")).toHaveLength(1);
+    expect(container.querySelectorAll(".unit-latest")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Open the inspection" })).toBeInTheDocument();
+  });
+
+  it("says that nothing is open only where the rules' answer stands", async () => {
+    const none = "No open exceptions on this position.";
+    const judged = renderLatest(lastRead(LAST), {
+      condition: "ok",
+      why: "not-read",
+      note: SKIPPED,
+    });
+    expect(await screen.findByText(none)).toBeInTheDocument();
+    judged.unmount();
+
+    renderLatest(lastRead({ ...LAST, judged: false }), {
       condition: "unread",
       why: "not-read",
-      reading: null,
-      exceptions: [],
+      note: SKIPPED,
     });
-    expect(await screen.findAllByText("Lowest")).toHaveLength(1);
-    expect(screen.getByText("Not read at the latest inspection.")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Last tread readings" })).toBeInTheDocument();
+    expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
+    expect(screen.queryByText(none)).toBeNull();
   });
 
   it("draws no set for a last tread that is not a reading", async () => {
-    renderLatest(lastRead(null), {
-      condition: "unread",
-      why: "not-read",
-      reading: null,
-      exceptions: [],
-    });
-    expect(await screen.findByText("Not read at the latest inspection.")).toBeInTheDocument();
+    renderLatest(lastRead(null), { condition: "unread", why: "not-read", note: SKIPPED });
+    expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
     expect(screen.queryAllByText("Lowest")).toHaveLength(0);
   });
 
   it("names the last tread's cells only where orientation is known", async () => {
-    const notRead = {
-      condition: "unread",
-      why: "not-read",
-      reading: null,
-      exceptions: [],
-    } as const;
-    const known = renderLatest(lastRead(LAST), { ...notRead, exceptions: [] });
+    const notRead = { condition: "ok", why: "not-read" } as const;
+    const known = renderLatest(lastRead(LAST), notRead);
     expect(await screen.findByText("Outer")).toBeInTheDocument();
     known.unmount();
 
-    renderLatest(lastRead({ ...LAST, orientationKnown: false }), { ...notRead, exceptions: [] });
+    renderLatest(lastRead({ ...LAST, orientationKnown: false }), notRead);
     expect(await screen.findAllByText("Lowest")).toHaveLength(1);
     expect(screen.queryByText("Outer")).toBeNull();
   });
 
-  it("says a tyre fitted since the latest inspection has not been read, and draws no reading", async () => {
-    renderLatest(FITTED, {
-      condition: "unread",
-      why: "other-tyre",
-      reading: null,
-      exceptions: [],
-    });
+  it("offers no inspection for a tyre that went on after it", async () => {
+    const note = "This tyre has not been read since it was fitted.";
+    renderLatest(FITTED, { condition: "unread", why: "fitted-since", note });
 
-    expect(
-      await screen.findByText("This tyre has not been read since it was fitted."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(note)).toBeInTheDocument();
     expect(screen.queryByText("Lowest")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open the inspection" })).toBeNull();
   });
 
-  it("says why there is no reading: never read, not read last time, or a spare reported absent", async () => {
-    const never = renderLatest(FITTED, {
-      condition: "unread",
-      why: "never",
-      reading: null,
-      exceptions: [],
-    });
+  it("says that no inspection has read the unit, and still lists an open problem", async () => {
+    renderLatest(
+      FITTED,
+      {
+        condition: "limit",
+        why: "never",
+        exceptions: [exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" })],
+      },
+      null,
+    );
     expect(await screen.findByText("No inspection has read this unit yet.")).toBeInTheDocument();
-    never.unmount();
+    expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
+  });
 
-    const notRead = renderLatest(FITTED, {
-      condition: "unread",
-      why: "not-read",
-      reading: null,
-      exceptions: [],
-    });
-    expect(await screen.findByText("Not read at the latest inspection.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open the inspection" })).toBeInTheDocument();
-    notRead.unmount();
-
+  it("says that a spare with no tyre on record was reported absent", async () => {
+    const note = "Reported absent on 20 Nov 2026.";
     renderLatest(unitPosition({ id: "s1", code: "S", isSpare: true }), {
       condition: "nospare",
       why: "absent",
-      reading: null,
-      exceptions: [],
+      note,
     });
-    expect(
-      await screen.findByText("Reported absent at the latest inspection."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(note)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the inspection" })).toBeInTheDocument();
   });
 
@@ -881,7 +888,6 @@ describe("a position panel's latest reading", () => {
           side: null,
           targetKpa: null,
         }),
-        exceptions: [],
       },
     );
 

@@ -6,7 +6,7 @@ import { vi } from "vitest";
 
 import { ActorContext, type ActorState, type AuthFailure } from "../auth/actorContext";
 import type { Me } from "../auth/me";
-import type { FitmentHistoryRow, OpenFitment, Unit, UnitPosition } from "../api/units";
+import type { FitmentHistoryRow, LastReading, OpenFitment, Unit, UnitPosition } from "../api/units";
 import type {
   DashboardBody,
   ExceptionRow,
@@ -125,6 +125,20 @@ export function openFitment(overrides: Partial<OpenFitment> = {}): OpenFitment {
     lastTreadSource: "READING",
     lastTreadAgeDays: 3,
     lastReading: null,
+    ...overrides,
+  };
+}
+
+export function lastReading(overrides: Partial<LastReading> = {}): LastReading {
+  return {
+    inspectionId: "i0",
+    readingId: "r0",
+    submittedAt: "2026-11-16T08:00:00Z",
+    judged: true,
+    treadsMm: [6, 5.5, 5],
+    treadAnatomy: ["OUTER", "CENTRE", "INNER"],
+    orientationKnown: true,
+    governingIndex: 2,
     ...overrides,
   };
 }
@@ -536,6 +550,7 @@ export function exceptionRow(
     positionCode2: null,
     isSpare: false,
     tyreId: "t1",
+    tyreId2: null,
     displayCode: "2102BAC7",
     inspectionId: "i1",
     observedAt: "2026-07-23T05:46:30Z",

@@ -167,6 +167,8 @@ type unitPositionBody struct {
 		LastReading      *struct {
 			InspectionID     string    `json:"inspectionId"`
 			ReadingID        string    `json:"readingId"`
+			SubmittedAt      string    `json:"submittedAt"`
+			Judged           bool      `json:"judged"`
 			TreadsMm         []float64 `json:"treadsMm"`
 			TreadAnatomy     []string  `json:"treadAnatomy"`
 			OrientationKnown *bool     `json:"orientationKnown"`
@@ -371,6 +373,141 @@ func TestGetUnitLastTreadIsTheLatestReadingSinceTheFit(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Nil(t, byCode["SP1"].Fitment)
+}
+
+func TestGetUnitLastReadingSaysWhenItWasTakenAndWhetherTheRulesAnswerForItStands(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	const voidTheRecordsInspection = `SELECT app.void_inspection(e.inspection_id, 'Wrong unit') FROM app.exception e WHERE e.tyre_id = $1`
+	type truck struct {
+		unitFixture
+		tyre   uuid.UUID
+		reads  func(t *testing.T, daysAgo int, mm string)
+		skips  func(t *testing.T, daysAgo int)
+		refits func(t *testing.T, daysAgo int, position uuid.UUID)
+		as     func(t *testing.T, sql string, args ...any)
+	}
+	tests := []struct {
+		name   string
+		when   func(t *testing.T, k truck)
+		judged bool
+	}{
+		{"the latest inspection read it", func(t *testing.T, k truck) {
+			k.reads(t, 6, "12.0")
+		}, true},
+		{"a later inspection skipped it", func(t *testing.T, k truck) {
+			k.reads(t, 6, "12.0")
+			k.skips(t, 2)
+		}, true},
+		{"its problem was closed by hand", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.as(t, `SELECT app.close_exception(id, 'Seen by the workshop') FROM app.exception WHERE tyre_id = $1`, k.tyre)
+			k.skips(t, 2)
+		}, true},
+		{"it arrived after a later inspection", func(t *testing.T, k truck) {
+			k.skips(t, 2)
+			k.reads(t, 6, "3.0")
+		}, false},
+		{"another inspection was voided and took its problem away", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.reads(t, 4, "3.0")
+			k.skips(t, 2)
+			k.as(t, voidTheRecordsInspection, k.tyre)
+		}, false},
+		{"it was taken at another wheel", func(t *testing.T, k truck) {
+			k.reads(t, 6, "12.0")
+			k.refits(t, 8, k.SparePos)
+		}, false},
+		{"it came off and went back, recorded late, which closed its problem", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.refits(t, 8, k.LeftPos)
+			k.skips(t, 2)
+		}, false},
+		{"an earlier inspection skipped it", func(t *testing.T, k truck) {
+			k.skips(t, 8)
+			k.reads(t, 6, "12.0")
+		}, true},
+		{"a voided inspection's problem was about an earlier day", func(t *testing.T, k truck) {
+			k.reads(t, 8, "3.0")
+			k.as(t, voidTheRecordsInspection, k.tyre)
+			k.reads(t, 6, "12.0")
+			k.skips(t, 2)
+		}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := truck{unitFixture: plantUnitFixture(t, ctx, admin, "unit-judged")}
+			plantRemovalReasons(t, ctx, admin, k.Tenant, "WORN")
+			for _, sql := range []string{
+				`INSERT INTO app.threshold_policy (tenant_id, retread_threshold_mm, warning_threshold_mm, max_retreads, effective_from)
+				 VALUES ($1, 4.0, 6.0, 2, '-infinity')`,
+				`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity, cleared_by)
+				 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING')`,
+			} {
+				_, err := admin.Exec(ctx, sql, k.Tenant)
+				require.NoError(t, err)
+			}
+			controller := plantUser(t, ctx, admin, k.Tenant, auth.RoleController)
+			driver := plantUser(t, ctx, admin, k.Tenant, auth.RoleDriver)
+			k.tyre = plantTyre(t, ctx, admin, k.Tenant, "JUDGED", nil)
+			other := plantTyre(t, ctx, admin, k.Tenant, "JUDGED-OTHER", nil)
+			fitted := new(tenantDaysAgo(t, ctx, admin, k.Tenant, 10))
+			fitment := fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, k.tyre, k.Horse, k.LeftPos, "14.0", "MARK_OUTBOARD", int64Ptr(40000), fitted, "Recorded late")
+			fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, other, k.Horse, k.RightPos, "14.0", "MARK_OUTBOARD", int64Ptr(40000), fitted, "Recorded late")
+
+			sheet := func(t *testing.T, daysAgo int, r plantedReading) {
+				t.Helper()
+				plantSheetAt(t, ctx, admin, k.Tenant, k.Horse, driver,
+					tenantDaysAgo(t, ctx, admin, k.Tenant, daysAgo).Add(12*time.Hour), 40100, r)
+				evaluateFor(t, ctx, admin, k.Tenant)
+			}
+			k.reads = func(t *testing.T, daysAgo int, mm string) {
+				t.Helper()
+				sheet(t, daysAgo, plantedReading{k.LeftPos, k.tyre, [3]string{mm, mm, mm}})
+			}
+			k.skips = func(t *testing.T, daysAgo int) {
+				t.Helper()
+				sheet(t, daysAgo, plantedReading{k.RightPos, other, [3]string{"12.0", "12.0", "12.0"}})
+			}
+			k.as = func(t *testing.T, sql string, args ...any) {
+				t.Helper()
+				require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: k.Tenant, UserID: controller}, func(tx pgx.Tx, _ auth.Actor) error {
+					tag, err := tx.Exec(ctx, sql, args...)
+					require.EqualValues(t, 1, tag.RowsAffected())
+					return err
+				}))
+				evaluateFor(t, ctx, admin, k.Tenant)
+			}
+			k.refits = func(t *testing.T, daysAgo int, position uuid.UUID) {
+				t.Helper()
+				off := tenantDaysAgo(t, ctx, admin, k.Tenant, daysAgo)
+				k.as(t, `SELECT app.remove_tyre($1, 'WORN', 3.0, 40000, $2, 'Recorded late')`, fitment, off)
+				k.as(t, `SELECT app.return_tyre_to_stock($1, NULL, $2, 'Recorded late')`, k.tyre, off.Add(time.Hour))
+				fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, k.tyre, k.Horse, position, "3.0", "MARK_OUTBOARD",
+					int64Ptr(40000), new(off.Add(2*time.Hour)), "Recorded late")
+			}
+			tt.when(t, k)
+
+			rec := get(t, h, "/api/vehicles/"+k.Horse.String(), k.Tenant.String(), controller.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body unitBody
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			found := false
+			for _, p := range body.Positions {
+				if p.Fitment == nil || p.Fitment.TyreID != k.tyre.String() {
+					continue
+				}
+				found = true
+				require.NotNil(t, p.Fitment.LastReading)
+				require.Equal(t, tenantDaysAgo(t, ctx, admin, k.Tenant, 6).Add(12*time.Hour).UTC().Format(time.RFC3339),
+					p.Fitment.LastReading.SubmittedAt)
+				require.Equal(t, tt.judged, p.Fitment.LastReading.Judged)
+			}
+			require.True(t, found, "the tyre is on the unit")
+		})
+	}
 }
 
 func TestGetUnitIsTenantScoped(t *testing.T) {

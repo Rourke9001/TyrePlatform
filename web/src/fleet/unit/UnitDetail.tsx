@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 
+import { ApiError } from "../../api/apiError";
 import { fetchRigs } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
 import { fetchUnit, fetchUnitFitments } from "../../api/units";
 import { useCan } from "../../auth/actorContext";
 import { severityLabel } from "../../domain/vocabulary";
 import { useRecordTitle } from "../../shell/pageTitle";
+import { useTenantDate, useTenantInstant } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -33,6 +35,9 @@ export function UnitDetail({ unitId }: { unitId: string }) {
   const canManage = useCan("ManageAssets");
   const canAssign = useCan("ManageAssignments");
   const tenantKey = getDevTenantId() ?? "default";
+  const asDate = useTenantDate();
+  const asInstant = useTenantInstant();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
 
   const unit = useQuery({ queryKey: unitKey(unitId), queryFn: () => fetchUnit(unitId) });
@@ -42,11 +47,13 @@ export function UnitDetail({ unitId }: { unitId: string }) {
     queryFn: () => fetchUnitFitments(unitId),
   });
   const condition = useUnitCondition(unitId);
-  useRecordTitle(unit.isSuccess ? `Unit ${unit.data.fleetNumber}` : null);
+  const refused =
+    unit.error instanceof ApiError && (unit.error.status === 403 || unit.error.status === 404);
+  useRecordTitle(!refused && unit.data !== undefined ? `Unit ${unit.data.fleetNumber}` : null);
 
   if (unit.isPending) return <p className="unit-note">Loading…</p>;
 
-  if (unit.isError) {
+  if (refused || unit.data === undefined) {
     return (
       <Banner
         tone="critical"
@@ -64,8 +71,13 @@ export function UnitDetail({ unitId }: { unitId: string }) {
     );
   }
 
+  const retryUnit = async (button: HTMLElement) => {
+    const { isSuccess } = await unit.refetch();
+    const focused = document.activeElement;
+    if (isSuccess && (focused === button || focused === document.body)) heading.current?.focus();
+  };
   const selected = unit.data.positions.find((p) => p.id === selectedPositionId) ?? null;
-  const states = condition.data && positionStates(unit.data, condition.data);
+  const states = condition.data && positionStates(unit.data, condition.data, asDate, asInstant);
   const unitRules = condition.data ? unitLevelExceptions(condition.data) : [];
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.data.id),
@@ -78,12 +90,26 @@ export function UnitDetail({ unitId }: { unitId: string }) {
       <PageHeader
         title={unit.data.fleetNumber}
         headingId="unit-heading"
+        headingRef={heading}
         description={[
           unit.data.registration ?? "No registration",
           unit.data.configurationName,
           ...(unit.data.operatingGroupName !== null ? [unit.data.operatingGroupName] : []),
         ].join(" · ")}
       />
+      {unit.isError && (
+        <Banner
+          tone="warning"
+          title="This unit couldn't be refreshed"
+          action={
+            <Button variant="secondary" onClick={(e) => void retryUnit(e.currentTarget)}>
+              Retry
+            </Button>
+          }
+        >
+          What&apos;s shown may be out of date. Check your connection, then retry.
+        </Banner>
+      )}
       {tyresFitted !== null && <p className="unit-detail-fitted">{tyresFitted}</p>}
       {siblings.length > 0 && (
         <p className="unit-detail-rig">

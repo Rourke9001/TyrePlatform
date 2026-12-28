@@ -135,7 +135,7 @@ describe("the diagram with condition per position", () => {
 
   it("sets a judged tile's condition, its badge and the word in its name", () => {
     const states = new Map<string, PositionState>([
-      ["l-out", { condition: "limit", why: "read", reading: null, exceptions: [] }],
+      ["l-out", { condition: "limit", why: "read", note: null, reading: null, exceptions: [] }],
     ]);
     expect(tileOf(states, "l-out")).toMatchObject({
       condition: "limit",
@@ -144,9 +144,32 @@ describe("the diagram with condition per position", () => {
     });
   });
 
+  it.each([
+    ["limit", "not-read", "Critical\nNot read", "Critical"],
+    ["ok", "other-tyre", "No exception\nNot read", "No exception"],
+    ["near", "absent", "Warning\nNo spare", "Warning"],
+    ["limit", "never", "Critical\nNot read", "Critical"],
+    ["unread", "not-read", "Not read", "Not read"],
+    ["unread", "fitted-since", "Not read", "Not read"],
+    ["nospare", "absent", "No spare", "No spare"],
+  ] as const)(
+    "a tile %s that is %s says %s, and why in its name",
+    (condition, why, badge, word) => {
+      const note = "Not read on 20 Nov 2026.";
+      const states = new Map<string, PositionState>([
+        ["l-out", { condition, why, note, reading: null, exceptions: [] }],
+      ]);
+      expect(tileOf(states, "l-out")).toMatchObject({
+        condition,
+        badgeText: badge,
+        ariaLabel: `Position 5: TY100, ${word}. ${note}`,
+      });
+    },
+  );
+
   it("leaves an empty position's tile as it was", () => {
     const states = new Map<string, PositionState>([
-      ["l-in", { condition: null, why: "empty", reading: null, exceptions: [] }],
+      ["l-in", { condition: null, why: "empty", note: null, reading: null, exceptions: [] }],
     ]);
     const tile = tileOf(states, "l-in");
     expect(tile?.condition).toBeUndefined();
