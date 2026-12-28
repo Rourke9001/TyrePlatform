@@ -1,13 +1,15 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage, type RefusalWording } from "../../api/refusal";
+import type { RefusalWording } from "../../api/refusal";
 import { setUnitStatus, type StatusChange, type Unit, type VehicleStatus } from "../../api/units";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { unitKey, vehiclesKey } from "./queryKeys";
 import { UNIT_STATUSES } from "./vocabulary";
@@ -23,6 +25,11 @@ interface Entry {
   reason: string;
 }
 
+interface StatusSave {
+  change: StatusChange;
+  typedReason: string;
+}
+
 export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number }) {
   const tenantKey = getDevTenantId() ?? "default";
   const [entry, setEntry] = useState<Entry>({ chosen: null, reason: "" });
@@ -34,14 +41,17 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
     setSavedSinceRead(null);
     if (chosen === unit.status) setEntry({ chosen: null, reason });
   }
+  const [asked, setAsked] = useState<StatusSave | null>(null);
+  const setButton = useRef<HTMLButtonElement>(null);
   const current = savedSinceRead ?? unit.status;
   const status = chosen ?? current;
 
   const save = useFormMutation({
-    mutate: ({ change, typedReason }: { change: StatusChange; typedReason: string }) =>
+    mutate: ({ change, typedReason }: StatusSave) =>
       setUnitStatus(unit.id, change).then(() => ({ status: change.status, typedReason })),
     invalidate: [unitKey(unit.id), vehiclesKey(tenantKey)],
     onSuccess: (sent) => {
+      setAsked(null);
       setSavedSinceRead(sent.status);
       setEntry((now) => {
         const reasonIsDone = sent.status === "DISPOSED" || now.chosen !== "DISPOSED";
@@ -56,10 +66,12 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
   function submit(e: FormEvent) {
     e.preventDefault();
     if (chosen === null) return;
-    save.submit({
-      change: { status: chosen, reason: chosen === "DISPOSED" ? reason : undefined },
-      typedReason: reason,
-    });
+    if (chosen === "DISPOSED") {
+      save.reset();
+      setAsked({ change: { status: chosen, reason }, typedReason: reason });
+      return;
+    }
+    save.submit({ change: { status: chosen }, typedReason: reason });
   }
 
   return (
@@ -90,13 +102,43 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
           </Field>
         )}
 
-        <Button variant="primary" type="submit" disabled={save.isPending || status === current}>
+        <Button
+          ref={setButton}
+          variant="primary"
+          type="submit"
+          disabled={save.isPending || status === current}
+        >
           {save.isPending ? "Setting…" : "Set status"}
         </Button>
       </form>
 
       {save.isSuccess && <p role="status">The status was changed.</p>}
-      {save.error !== null && <p role="alert">{refusalMessage(save.error, STATUS_WORDING)}</p>}
+      {asked === null && <RefusalAlert error={save.error} wording={STATUS_WORDING} />}
+
+      {asked !== null && (
+        <ConfirmDialog
+          open
+          title={`Set ${unit.fleetNumber} to Disposed?`}
+          action="Set to Disposed"
+          keep="Keep it"
+          tone="danger"
+          busy={save.isPending}
+          refusal={<RefusalAlert error={save.error} wording={STATUS_WORDING} />}
+          onConfirm={() => save.submit(asked)}
+          onClose={() => setAsked(null)}
+          returnTo={setButton}
+        >
+          <p>Reason: {asked.typedReason.trim()}</p>
+          <p>
+            Its record ends here. No tyre can be fitted to it and it cannot go on a trip. This
+            cannot be undone.
+          </p>
+          <p>
+            If it comes back, it is added as a new{" "}
+            {unit.unitKind === "TRAILER" ? "trailer" : "truck"} with another number.
+          </p>
+        </ConfirmDialog>
+      )}
     </Card>
   );
 }

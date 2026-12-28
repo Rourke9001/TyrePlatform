@@ -1,22 +1,15 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { UnitStatusForm } from "./UnitStatusForm";
 import { ActorContext } from "../../auth/actorContext";
 import type { Unit } from "../../api/units";
-import { deferred } from "../../test/deferred";
-import {
-  requestedUrl,
-  respond,
-  respondNoContent,
-  sentBody,
-  signedInAs,
-  testQueryClient,
-  unit,
-} from "../../test/fixtures";
+import { fakeServer, held, noContent, refuse } from "../../test/fakeServer";
+import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
 
+const SET = "POST /api/vehicles/u9/status";
 const TY016_MESSAGE = "Unit HORSE-1 still carries 6 fitted tyres and cannot be disposed of.";
 
 let readsLanded = 0;
@@ -36,13 +29,6 @@ function renderForm(overrides: Partial<Unit> = {}) {
 }
 
 describe("setting a unit's status", () => {
-  beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it("names both fields on screen, not only to a screen reader", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -81,48 +67,101 @@ describe("setting a unit's status", () => {
     expect(screen.getByRole("textbox", { name: "Reason" })).toBeTruthy();
   });
 
-  it("sends the status and its reason", async () => {
-    vi.mocked(fetch).mockResolvedValue(respondNoContent());
-    const user = userEvent.setup();
+  async function askToDispose(reason = "Sold at auction"): Promise<HTMLElement> {
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "DISPOSED");
+    await userEvent.type(screen.getByRole("textbox", { name: "Reason" }), reason);
+    await userEvent.click(screen.getByRole("button", { name: "Set status" }));
+    return screen.getByRole("dialog", { name: "Set HORSE-1 to Disposed?" });
+  }
+
+  it.each([
+    ["HORSE", "If it comes back, it is added as a new truck with another number."],
+    ["TRAILER", "If it comes back, it is added as a new trailer with another number."],
+  ] as const)(
+    "IR-UI-009 the first press on Set status sends no disposal of a %s and asks about it by number",
+    async (unitKind, comesBack) => {
+      const server = fakeServer({ [SET]: noContent });
+      renderForm({ unitKind, fleetNumber: "HORSE-1" });
+
+      const question = await askToDispose();
+      for (const line of [
+        "Reason: Sold at auction",
+        "Its record ends here. No tyre can be fitted to it and it cannot go on a trip. This cannot be undone.",
+        comesBack,
+      ]) {
+        expect(within(question).getByText(line)).toBeInTheDocument();
+      }
+      expect(server.sent(SET)).toEqual([]);
+
+      await userEvent.click(within(question).getByRole("button", { name: "Set to Disposed" }));
+      expect(await screen.findByText("The status was changed.")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(server.sent(SET)).toEqual([{ status: "DISPOSED", reason: "Sold at auction" }]);
+    },
+  );
+
+  it("keeps the unit, the choice and the reason on Keep it", async () => {
+    const server = fakeServer({ [SET]: noContent });
     renderForm();
+    const question = await askToDispose();
+    await userEvent.click(within(question).getByRole("button", { name: "Keep it" }));
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "DISPOSED");
-    await user.type(screen.getByRole("textbox", { name: "Reason" }), "Sold at auction");
-    await user.click(screen.getByRole("button", { name: "Set status" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("DISPOSED");
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("Sold at auction");
+    expect(screen.getByRole("button", { name: "Set status" })).toHaveFocus();
+    expect(server.sent(SET)).toEqual([]);
+  });
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(1);
-    });
-    expect(requestedUrl(vi.mocked(fetch).mock.calls[0][0])).toBe("/api/vehicles/u9/status");
-    expect(sentBody(0)).toEqual({ status: "DISPOSED", reason: "Sold at auction" });
-    expect(await screen.findByText("The status was changed.")).toBeTruthy();
+  it("sends one disposal for a double press, and stays open while it saves", async () => {
+    const server = fakeServer({ [SET]: held().answer });
+    renderForm();
+    const question = await askToDispose();
+    await userEvent.dblClick(within(question).getByRole("button", { name: "Set to Disposed" }));
+    await userEvent.keyboard("{Escape}");
+    expect(question).toBeInTheDocument();
+    expect(server.sent(SET)).toHaveLength(1);
   });
 
   it("sends no reason at all for a transition that is not a disposal", async () => {
-    vi.mocked(fetch).mockResolvedValue(respondNoContent());
+    const server = fakeServer({ [SET]: noContent });
     const user = userEvent.setup();
     renderForm();
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "WORKSHOP");
     await user.click(screen.getByRole("button", { name: "Set status" }));
 
-    await waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.length).toBe(1);
-    });
-    expect(sentBody(0)).toEqual({ status: "WORKSHOP" });
     expect(await screen.findByText("The status was changed.")).toBeTruthy();
+    expect(server.sent(SET)).toEqual([{ status: "WORKSHOP" }]);
   });
 
-  it("shows the open-fitment refusal in the server's own words", async () => {
-    vi.mocked(fetch).mockResolvedValue(respond(422, { code: "TY016", message: TY016_MESSAGE }));
-    const user = userEvent.setup();
+  it("shows the open-fitment refusal in the server's own words, in the question and then beside the form", async () => {
+    fakeServer({ [SET]: refuse(422, "TY016", TY016_MESSAGE) });
     renderForm();
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "DISPOSED");
-    await user.type(screen.getByRole("textbox", { name: "Reason" }), "Sold at auction");
-    await user.click(screen.getByRole("button", { name: "Set status" }));
+    const question = await askToDispose();
+    await userEvent.click(within(question).getByRole("button", { name: "Set to Disposed" }));
+    expect(await within(question).findByRole("alert")).toHaveTextContent(TY016_MESSAGE);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
 
-    expect((await screen.findByRole("alert")).textContent).toBe(TY016_MESSAGE);
+    await userEvent.click(within(question).getByRole("button", { name: "Keep it" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(TY016_MESSAGE);
+
+    await userEvent.click(screen.getByRole("button", { name: "Set status" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the refusal of a status that asks nothing beside the form", async () => {
+    fakeServer({ [SET]: refuse(403, "forbidden", "no") });
+    renderForm();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "PARKED");
+    await userEvent.click(screen.getByRole("button", { name: "Set status" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You do not have permission to change this unit's status.",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("follows the unit's status when it changes and sets nothing unchanged", async () => {
@@ -150,7 +189,7 @@ describe("setting a unit's status", () => {
     const button = () => screen.getByRole("button", { name: "Set status" });
 
     it("is kept with its reason when the read lands", async () => {
-      vi.mocked(fetch).mockResolvedValue(respondNoContent());
+      fakeServer({ [SET]: noContent });
       const user = userEvent.setup();
       const client = testQueryClient();
       const { rerender } = render(tree(unit({ id: "u9", status: "ACTIVE" }), client));
@@ -171,7 +210,7 @@ describe("setting a unit's status", () => {
     });
 
     it("may be the status the unit had before", async () => {
-      vi.mocked(fetch).mockImplementation(() => Promise.resolve(respondNoContent()));
+      const server = fakeServer({ [SET]: noContent });
       const user = userEvent.setup();
       const client = testQueryClient();
       const { rerender } = render(tree(unit({ id: "u9", status: "ACTIVE" }), client));
@@ -184,13 +223,14 @@ describe("setting a unit's status", () => {
 
       expect(picker().value).toBe("ACTIVE");
       await user.click(button());
-      await waitFor(() => expect(vi.mocked(fetch).mock.calls).toHaveLength(2));
-      expect(sentBody(1)).toEqual({ status: "ACTIVE" });
+      await waitFor(() =>
+        expect(server.sent(SET)).toEqual([{ status: "PARKED" }, { status: "ACTIVE" }]),
+      );
     });
   });
 
   it("clears the reason of a disposal that was given up, once another status is saved", async () => {
-    vi.mocked(fetch).mockResolvedValue(respondNoContent());
+    const server = fakeServer({ [SET]: noContent });
     const user = userEvent.setup();
     renderForm({ status: "ACTIVE" });
     const picker = screen.getByRole("combobox", { name: "Status" });
@@ -200,15 +240,15 @@ describe("setting a unit's status", () => {
     await user.selectOptions(picker, "PARKED");
     await user.click(screen.getByRole("button", { name: "Set status" }));
     await screen.findByText("The status was changed.");
-    expect(sentBody(0)).toEqual({ status: "PARKED" });
+    expect(server.sent(SET)).toEqual([{ status: "PARKED" }]);
     await user.selectOptions(picker, "DISPOSED");
 
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
   });
 
   it("keeps a reason typed before the save, when Disposed is chosen again while it runs", async () => {
-    const answer = deferred<Response>();
-    vi.mocked(fetch).mockReturnValue(answer.promise);
+    const reply = held();
+    const server = fakeServer({ [SET]: reply.answer });
     const user = userEvent.setup();
     renderForm({ status: "ACTIVE" });
     const picker = screen.getByRole("combobox", { name: "Status" });
@@ -218,17 +258,17 @@ describe("setting a unit's status", () => {
     await user.selectOptions(picker, "PARKED");
     await user.click(screen.getByRole("button", { name: "Set status" }));
     await user.selectOptions(picker, "DISPOSED");
-    answer.resolve(respondNoContent());
+    reply.settle(noContent);
 
     await screen.findByText("The status was changed.");
-    expect(sentBody(0)).toEqual({ status: "PARKED" });
+    expect(server.sent(SET)).toEqual([{ status: "PARKED" }]);
     expect(picker).toHaveValue("DISPOSED");
     expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("Sold at auction");
   });
 
   it("keeps a choice and a reason entered while the save before them runs", async () => {
-    const answer = deferred<Response>();
-    vi.mocked(fetch).mockReturnValue(answer.promise);
+    const reply = held();
+    fakeServer({ [SET]: reply.answer });
     const user = userEvent.setup();
     renderForm({ status: "ACTIVE" });
     const picker = screen.getByRole("combobox", { name: "Status" });
@@ -237,7 +277,7 @@ describe("setting a unit's status", () => {
     await user.click(screen.getByRole("button", { name: "Set status" }));
     await user.selectOptions(picker, "DISPOSED");
     await user.type(screen.getByRole("textbox", { name: "Reason" }), "Sold at auction");
-    answer.resolve(respondNoContent());
+    reply.settle(noContent);
 
     await screen.findByText("The status was changed.");
     expect(picker).toHaveValue("DISPOSED");

@@ -445,13 +445,16 @@ test("a horse is parked, and is disposed only once its last tyre is off", async 
   await test.step("the disposal is refused while a tyre is fitted", async () => {
     await statusForm.getByRole("combobox", { name: "Status" }).selectOption("DISPOSED");
     await statusForm.getByLabel("Reason").fill("sold at auction");
+    await statusForm.getByRole("button", { name: "Set status" }).click();
+    const question = page.getByRole("dialog", { name: `Set ${HORSE_FLEET} to Disposed?` });
     await Promise.all([
       postedRefusal(page, new RegExp(`^/api/vehicles/${horseId}/status$`)),
-      statusForm.getByRole("button", { name: "Set status" }).click(),
+      question.getByRole("button", { name: "Set to Disposed" }).click(),
     ]);
-    await expect(statusForm.getByRole("alert")).toHaveText(
+    await expect(question.getByRole("alert")).toHaveText(
       "this unit still has fitted tyres (1); they come off before it is disposed",
     );
+    await question.getByRole("button", { name: "Keep it" }).click();
   });
 
   await test.step("the last tyre comes off", async () => {
@@ -471,9 +474,13 @@ test("a horse is parked, and is disposed only once its last tyre is off", async 
 
   await test.step("the disposal goes through", async () => {
     await expect(statusForm.getByRole("combobox", { name: "Status" })).toHaveValue("DISPOSED");
+    await statusForm.getByRole("button", { name: "Set status" }).click();
     await Promise.all([
       postSucceeded(page, new RegExp(`^/api/vehicles/${horseId}/status$`)),
-      statusForm.getByRole("button", { name: "Set status" }).click(),
+      page
+        .getByRole("dialog", { name: `Set ${HORSE_FLEET} to Disposed?` })
+        .getByRole("button", { name: "Set to Disposed" })
+        .click(),
     ]);
     await expect(statusForm.getByText("The status was changed.", { exact: true })).toBeVisible();
     await expect(statusForm.getByRole("alert")).toHaveCount(0);
