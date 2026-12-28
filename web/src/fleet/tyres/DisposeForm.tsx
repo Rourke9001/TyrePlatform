@@ -1,8 +1,10 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 
+import { formatMoney, useCurrency, type Money } from "../../api/money";
 import { DISPOSALS, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
 import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FieldError } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
@@ -20,6 +22,18 @@ const DISPOSE_WORDING: RefusalWording = {
 
 const BLANK_PROCEEDS = "Proceeds are required before a sale can be recorded.";
 
+interface DisposalBody {
+  disposal: Disposal;
+  reason?: string;
+  proceeds?: string;
+}
+
+const QUESTIONS: Record<Disposal, { title: (code: string) => string; action: string }> = {
+  SCRAPPED: { title: (code) => `Scrap ${code}?`, action: "Scrap tyre" },
+  SOLD: { title: (code) => `Record ${code} as sold?`, action: "Record as sold" },
+  LOST: { title: (code) => `Record ${code} as lost?`, action: "Record as lost" },
+};
+
 export function DisposeForm({
   tyre,
   tenantKey,
@@ -33,16 +47,19 @@ export function DisposeForm({
   const [reason, setReason] = useState("");
   const [proceeds, setProceeds] = useState("");
   const [refused, setRefused] = useState("");
+  const [asked, setAsked] = useState<DisposalBody | null>(null);
+  const disposeButton = useRef<HTMLButtonElement>(null);
+  const currency = useCurrency();
   const proceedsErrorId = useId();
   const proceedsBad = priceMisshapen(proceeds);
   const focusInvalid = useFocusInvalid();
   const offered = DISPOSALS.filter((d) => tyre.disposals.includes(d.value));
 
   const dispose = useFormMutation({
-    mutate: (vars: { disposal: Disposal; reason?: string; proceeds?: string }) =>
-      disposeTyre(tyre.id, vars),
+    mutate: (body: DisposalBody) => disposeTyre(tyre.id, body),
     invalidate: [tyresKey(tenantKey)],
     onSuccess: () => {
+      setAsked(null);
       setDisposal("");
       setReason("");
       setProceeds("");
@@ -62,7 +79,8 @@ export function DisposeForm({
       focusInvalid(e.currentTarget);
       return;
     }
-    dispose.submit({
+    dispose.reset();
+    setAsked({
       disposal,
       reason: disposal === "SCRAPPED" ? reason : undefined,
       proceeds: disposal === "SOLD" ? proceeds.trim() : undefined,
@@ -70,47 +88,68 @@ export function DisposeForm({
   }
 
   return (
-    <form onSubmit={submit} className="fleet-row-form">
-      <Select
-        aria-label={`Disposal for ${tyre.displayCode}`}
-        value={disposal}
-        onChange={(e) => setDisposal(e.target.value as Disposal | "")}
-        options={[{ value: "", label: "Choose…" }, ...offered]}
-      />
-
-      {disposal === "SCRAPPED" && (
-        <TextInput
-          aria-label={`Reason for ${tyre.displayCode}`}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          required
+    <>
+      <form onSubmit={submit} className="fleet-row-form">
+        <Select
+          aria-label={`Disposal for ${tyre.displayCode}`}
+          value={disposal}
+          onChange={(e) => setDisposal(e.target.value as Disposal | "")}
+          options={[{ value: "", label: "Choose…" }, ...offered]}
         />
-      )}
 
-      {disposal === "SOLD" && (
-        <>
+        {disposal === "SCRAPPED" && (
           <TextInput
-            aria-label={`Proceeds for ${tyre.displayCode}`}
-            mono
-            value={proceeds}
-            onChange={(e) => setProceeds(e.target.value)}
-            inputMode="decimal"
+            aria-label={`Reason for ${tyre.displayCode}`}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
             required
-            aria-invalid={proceedsBad}
-            aria-describedby={proceedsBad ? proceedsErrorId : undefined}
           />
-          {proceedsBad && (
-            <FieldError id={proceedsErrorId}>{priceShapeError("proceeds")}</FieldError>
+        )}
+
+        {disposal === "SOLD" && (
+          <>
+            <TextInput
+              aria-label={`Proceeds for ${tyre.displayCode}`}
+              mono
+              value={proceeds}
+              onChange={(e) => setProceeds(e.target.value)}
+              inputMode="decimal"
+              required
+              aria-invalid={proceedsBad}
+              aria-describedby={proceedsBad ? proceedsErrorId : undefined}
+            />
+            {proceedsBad && (
+              <FieldError id={proceedsErrorId}>{priceShapeError("proceeds")}</FieldError>
+            )}
+          </>
+        )}
+
+        <Button ref={disposeButton} type="submit" disabled={disposal === ""}>
+          Dispose
+        </Button>
+
+        <RefusalAlert message={refused} />
+      </form>
+      {asked !== null && (
+        <ConfirmDialog
+          open
+          title={QUESTIONS[asked.disposal].title(tyre.displayCode)}
+          action={QUESTIONS[asked.disposal].action}
+          keep="Keep it"
+          tone="danger"
+          busy={dispose.isPending}
+          refusal={<RefusalAlert error={dispose.error} wording={DISPOSE_WORDING} />}
+          onConfirm={() => dispose.submit(asked)}
+          onClose={() => setAsked(null)}
+          returnTo={disposeButton}
+        >
+          {asked.reason !== undefined && <p>Reason: {asked.reason.trim()}</p>}
+          {asked.proceeds !== undefined && (
+            <p>Sold for {formatMoney(asked.proceeds as Money, currency)}.</p>
           )}
-        </>
+          <p>It leaves the fleet and cannot be fitted again. This cannot be undone.</p>
+        </ConfirmDialog>
       )}
-
-      <Button type="submit" disabled={disposal === "" || dispose.isPending}>
-        {dispose.isPending ? "Disposing…" : "Dispose"}
-      </Button>
-
-      <RefusalAlert message={refused} />
-      <RefusalAlert error={dispose.error} wording={DISPOSE_WORDING} />
-    </form>
+    </>
   );
 }

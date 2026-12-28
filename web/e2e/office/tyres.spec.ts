@@ -52,13 +52,17 @@ test("an admin receives a tyre, prices its receipt and scraps it on Sandbox", as
 
   await row.getByRole("combobox", { name: `Disposal for ${displayCode}` }).selectOption("SCRAPPED");
   await row.getByLabel(`Reason for ${displayCode}`).fill("worn beyond removal threshold");
+  await row.getByRole("button", { name: /^dispose$/i }).click();
   await Promise.all([
     page.waitForResponse(
       (res) =>
         /\/api\/tyres\/.+\/dispose$/.test(new URL(res.url()).pathname) &&
         res.request().method() === "POST",
     ),
-    row.getByRole("button", { name: /^dispose$/i }).click(),
+    page
+      .getByRole("dialog", { name: `Scrap ${displayCode}?` })
+      .getByRole("button", { name: "Scrap tyre" })
+      .click(),
   ]);
 
   await expect(row.getByText("Scrapped", { exact: true })).toBeVisible();
