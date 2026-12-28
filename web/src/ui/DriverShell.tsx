@@ -98,7 +98,7 @@ export function DriverShell({
       </main>
       {devBar}
       {footer ? (
-        <div ref={foot} className="tr-driver__foot">
+        <div ref={foot} className="tr-driver__foot tr-foot">
           {footer}
         </div>
       ) : null}

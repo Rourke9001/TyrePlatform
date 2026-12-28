@@ -190,25 +190,6 @@ describe("AppShell", () => {
     }
   });
 
-  it("chooses nothing on the second press of a double press", async () => {
-    const restore = forceNarrow();
-    try {
-      const user = userEvent.setup();
-      renderShell("/exceptions");
-      const menu = screen.getByRole("button", { name: "Menu" });
-      await user.click(menu);
-      const dashboard = screen.getByRole("link", { name: "Dashboard" });
-      fireEvent.click(dashboard, { detail: 2 });
-      expect(menu).toHaveAttribute("aria-expanded", "true");
-      expect(dashboard).not.toHaveAttribute("aria-current");
-      fireEvent.click(dashboard, { detail: 1 });
-      expect(menu).toHaveAttribute("aria-expanded", "false");
-      expect(dashboard).toHaveAttribute("aria-current", "page");
-    } finally {
-      restore();
-    }
-  });
-
   it("holds focus in the open drawer and hands it back to Menu on Escape", async () => {
     const restore = forceNarrow();
     try {
@@ -323,11 +304,9 @@ describe("AppShell", () => {
     try {
       const { unmount } = renderShell();
       act(() => layout.resize());
-      expect(html.style.getPropertyValue("scroll-padding-top")).toBe(
-        "calc(117px + var(--space-2))",
-      );
+      expect(html.style.getPropertyValue("--covered-top")).toBe("calc(117px + var(--space-2))");
       unmount();
-      expect(html.style.getPropertyValue("scroll-padding-top")).toBe("");
+      expect(html.style.getPropertyValue("--covered-top")).toBe("");
     } finally {
       layout.restore();
     }

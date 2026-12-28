@@ -8,6 +8,7 @@ import { mayCarry } from "../capture/sendRules";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { ListRow } from "../ui/ListRow";
+import { useScrollPadding } from "../ui/useScrollPadding";
 import { formatTenantDayLong, tenantHour } from "../time/tenantTime";
 import { useMyTasks, useMyTrip } from "./driver.data";
 import { greeting, homeView, openOnPhone } from "./driver.view";
@@ -62,6 +63,8 @@ export function DriverHome() {
   const reading = held === "reading";
   const carry = !reading && held !== null && mayCarry(held, stampSubject()) ? held : null;
   const open = carry === null ? null : openOnPhone(carry);
+  const foot = useRef<HTMLDivElement>(null);
+  useScrollPadding(foot, "bottom", open !== null);
 
   return (
     <section className="tr-stack driver-home" aria-labelledby="today-heading">
@@ -146,7 +149,7 @@ export function DriverHome() {
       {!tasks.isPending && !trip.isPending && !reading && <InstallHint focusAfter={heading} />}
 
       {carry && open && (
-        <div className="driver-home__foot">
+        <div ref={foot} className="driver-home__foot tr-foot">
           <Button to={resumeCapturePath(carry)} variant="primary" size="glove" block>
             {open.continueLabel}
           </Button>

@@ -10,7 +10,18 @@ export interface Menu {
 
 export const scrollTop = (page: Page) => page.evaluate(() => window.scrollY);
 
-// Playwright's own click brings a button in the bar into view first, which moves the page.
+export async function scrollTo(page: Page, y: number): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate((top) => {
+        window.scrollTo(0, top);
+        return window.scrollY;
+      }, y),
+    )
+    .toBe(y);
+}
+
+// In WebKit, Playwright's own click scrolls a button in the bar into view first, which moves the page.
 export async function pressAt(page: Page, target: Locator): Promise<void> {
   const box = await target.boundingBox();
   if (box === null) throw new Error("it has no box on screen");
@@ -31,6 +42,5 @@ export async function openSettings(page: Page, scrolledTo: number): Promise<void
   await actAsSandboxOrgAdmin(page);
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Tread thresholds" })).toBeVisible();
-  await page.evaluate((y) => window.scrollTo(0, y), scrolledTo);
-  expect(await scrollTop(page)).toBe(scrolledTo);
+  await scrollTo(page, scrolledTo);
 }

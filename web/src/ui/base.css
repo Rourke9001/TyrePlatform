@@ -38,7 +38,18 @@ body {
 }
 
 html {
-  scroll-padding-top: calc(var(--appbar) + var(--space-2));
+  --covered-top: calc(var(--appbar) + var(--space-2));
+  --covered-bottom: 0px;
+  scroll-padding-block: var(--covered-top) var(--covered-bottom);
+}
+
+/* Browsers count a sticky bar's own controls as covered by it: https://github.com/w3c/csswg-drafts/issues/7931 */
+.tr-focus-halo * {
+  scroll-margin-block: calc(-1 * var(--covered-top)) var(--covered-top);
+}
+
+.tr-foot * {
+  scroll-margin-block: var(--covered-bottom) calc(-1 * var(--covered-bottom));
 }
 
 a {

@@ -7,10 +7,10 @@ import { cx } from "./cx";
 import { focusRegion } from "./focusRegion";
 import { useFocusTrap } from "./focusTrap";
 import { useMediaQuery } from "./useMediaQuery";
-import { useScrollLock } from "./useScrollLock";
 import { useScrollPadding } from "./useScrollPadding";
 import { Icon } from "./Icon";
 import { MenuIcon } from "./icons/Menu";
+import { MENU_CHOICE } from "./menuChoice";
 import "./AppShell.css";
 
 const DRAWER_QUERY = `(max-width: ${breakpoint.drawer}px)`;
@@ -73,8 +73,7 @@ export function AppShell({
     if (type === NavigationType.Pop) setOpen(false);
   }
   const covers = open && narrow;
-  useScrollLock(covers);
-  useFocusTrap(drawer, covers, () => setOpen(false), menu, { preventScroll: true });
+  useFocusTrap(drawer, covers, () => setOpen(false), menu);
 
   return (
     <div className={cx("tr-shell", className)} data-open={open ? "true" : undefined} {...rest}>
@@ -136,12 +135,9 @@ export function AppShell({
                             <NavLink
                               className="tr-nav"
                               to={item.to}
+                              state={MENU_CHOICE}
                               end
-                              onClick={(event) => {
-                                const secondPress = event.detail > 1;
-                                if (secondPress) event.preventDefault();
-                                else setOpen(false);
-                              }}
+                              onClick={() => setOpen(false)}
                             >
                               {item.icon ? (
                                 <span className="tr-nav__icon" aria-hidden="true">

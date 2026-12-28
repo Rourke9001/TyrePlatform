@@ -104,6 +104,7 @@
   align-self: start;
   height: calc(100vh - var(--appbar));
   overflow-y: auto;
+  scroll-padding-block: var(--space-2);
   padding: var(--space-4) var(--space-3);
   background: var(--surface);
   border-right: 1px solid var(--line);
@@ -231,8 +232,8 @@
     z-index: 20;
     width: min(var(--sidebar), 86vw);
     height: auto;
-    scroll-padding-block: var(--space-2);
-    /* On an iPhone a page that is locked still scrolls once the browser's bars have collapsed. */
+    padding-top: var(--appbar);
+    /* Before Safari 26.4 a page that is locked still scrolls once the browser's bars have collapsed. */
     overscroll-behavior: contain;
     box-shadow: var(--shadow-overlay);
     transform: translateX(-102%);

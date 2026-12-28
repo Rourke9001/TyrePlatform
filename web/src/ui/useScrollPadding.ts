@@ -9,7 +9,7 @@ export function useScrollPadding(
     const el = ref.current;
     if (!active || el === null || typeof ResizeObserver === "undefined") return;
     const html = document.documentElement;
-    const property = `scroll-padding-${edge}`;
+    const property = `--covered-${edge}`;
     const observer = new ResizeObserver(() => {
       const height = el.getBoundingClientRect().height;
       html.style.setProperty(property, `calc(${height}px + var(--space-2))`);

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { actAsSandboxUser } from "../admin";
+import { scrollTop } from "../menu";
 import {
   apiGet,
   configFor,
@@ -29,6 +30,14 @@ async function placeOf(target: Locator) {
   if (box === null) throw new Error("it has no box on screen");
   return box;
 }
+
+const placeAfterTheWheel = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.scrollY)));
+      }),
+  );
 
 test.beforeEach(async ({ page }) => {
   await actAsSandboxUser(page, SANDBOX_CONTROLLER);
@@ -80,6 +89,26 @@ for (const width of WIDTHS) {
       await page.keyboard.press("Escape");
       await expect(question).toHaveCount(0);
     }
+  });
+}
+
+for (const [layer, opens] of [
+  ["a question", "End trip"],
+  ["a sheet", "Open the bottom sheet"],
+  ["a photo", "Open photo: LINK-A position 3"],
+]) {
+  test(`the page stays still behind ${layer}`, async ({ page }) => {
+    await page.goto("/dev/design");
+    const dialog = await open(page, opens);
+    const place = await scrollTop(page);
+    await page.mouse.move(400, 360);
+    await page.mouse.wheel(0, -300);
+    expect(await placeAfterTheWheel(page), "while it is open").toBe(place);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    const back = await scrollTop(page);
+    await page.mouse.wheel(0, -300);
+    expect(await placeAfterTheWheel(page), "once it is closed").toBe(back - 300);
   });
 }
 

@@ -15,9 +15,9 @@ describe("the input frame's focus", () => {
   });
 
   it("keeps a focused control clear of the sticky bar", () => {
-    expect(ruleBody(baseCss, "html")).toMatch(
-      /scroll-padding-top:\s*calc\(var\(--appbar\) \+ var\(--space-2\)\)/,
-    );
+    const page = ruleBody(baseCss, "html");
+    expect(page).toMatch(/--covered-top:\s*calc\(var\(--appbar\) \+ var\(--space-2\)\)/);
+    expect(page).toMatch(/scroll-padding-block:\s*var\(--covered-top\) var\(--covered-bottom\)/);
   });
 });
 

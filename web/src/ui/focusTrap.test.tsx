@@ -70,6 +70,18 @@ describe("useFocusTrap", () => {
     expect(screen.queryByRole("dialog", { name: "Outer" })).toBeNull();
   });
 
+  it("keeps the page from scrolling until the last trap is gone", async () => {
+    const user = userEvent.setup();
+    const page = document.documentElement.style;
+    render(<Nested />);
+    expect(page.overflow).toBe("hidden");
+    await user.click(screen.getByRole("button", { name: "Open inner" }));
+    await user.keyboard("{Escape}");
+    expect(page.overflow).toBe("hidden");
+    await user.keyboard("{Escape}");
+    expect(page.overflow).toBe("");
+  });
+
   it("holds focus on the panel when nothing inside it can take focus", async () => {
     const user = userEvent.setup();
     render(
