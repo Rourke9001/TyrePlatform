@@ -5,7 +5,13 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import type { PositionState } from "./condition.view";
 import { PositionPanel } from "./PositionPanel";
-import { onboardingProgressKey, openFitmentsKey, vehiclesKey } from "./queryKeys";
+import {
+  exceptionsKey,
+  onboardingProgressKey,
+  openFitmentsKey,
+  unitConditionKey,
+  vehiclesKey,
+} from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { UnitInspection } from "../../api/inspections";
@@ -431,11 +437,16 @@ describe("a position panel", () => {
     });
   });
 
-  it("marks the unit list and its fleet figure stale on a fit and on a removal", async () => {
+  it("marks the unit list, the wheels' condition and the exceptions stale on a fit and on a removal", async () => {
     stubFetch();
     const user = userEvent.setup();
     const tenantKey = getDevTenantId() ?? "default";
-    const keys = [vehiclesKey(tenantKey), onboardingProgressKey(tenantKey)];
+    const keys = [
+      vehiclesKey(tenantKey),
+      onboardingProgressKey(tenantKey),
+      unitConditionKey("u9"),
+      exceptionsKey(tenantKey),
+    ];
     const seeded = () => {
       const client = testQueryClient();
       for (const key of keys) client.setQueryData(key, []);
@@ -445,7 +456,12 @@ describe("a position panel", () => {
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
           <PositionPanel
-            unit={unit({ hasOdometer: false, removalReasons: ["Worn out"], positions: [position] })}
+            unit={unit({
+              id: "u9",
+              hasOdometer: false,
+              removalReasons: ["Worn out"],
+              positions: [position],
+            })}
             position={position}
           />
         </QueryClientProvider>

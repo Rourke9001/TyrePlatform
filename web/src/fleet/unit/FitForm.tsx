@@ -27,7 +27,7 @@ import type { ActedSummary } from "./PositionPanel";
 import { byNaturalCode } from "../../format/naturalOrder";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { fitmentRefreshKeys, tyresKey } from "./queryKeys";
 import { MOUNT_ORIENTATIONS } from "./vocabulary";
 
 const FIT_WORDING: RefusalWording = {
@@ -66,17 +66,9 @@ export function FitForm({
     queryFn: () => fetchTyres(),
   });
 
-  const invalidate = [
-    unitKey(unit.id),
-    unitFitmentsKey(unit.id),
-    tyresKey(tenantKey),
-    openFitmentsKey(tenantKey),
-    vehiclesKey(tenantKey),
-  ];
-
   const fit = useFormMutation({
     mutate: (vars: NewFitment) => fitTyre(unit.id, vars),
-    invalidate,
+    invalidate: fitmentRefreshKeys(tenantKey, [unit.id]),
     onSuccess: (result) => {
       onActed({
         kind: "fit",

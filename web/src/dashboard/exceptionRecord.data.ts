@@ -14,6 +14,7 @@ import {
   dashboardRefreshKeys,
   exceptionRecordKey,
   unitConditionPrefix,
+  unitPrefix,
 } from "../fleet/unit/queryKeys";
 import { useFormMutation } from "../fleet/useFormMutation";
 
@@ -36,6 +37,7 @@ export function useExceptionMove(id: string, onDone: () => void) {
     exceptionRecordKey(tenantKey(), id),
     ...dashboardRefreshKeys(tenantKey()),
     unitConditionPrefix(),
+    unitPrefix(),
   ];
   function guarded<TVars>(call: (vars: TVars) => Promise<ExceptionRecord>) {
     return async (vars: TVars) => {

@@ -370,6 +370,57 @@ describe("the unit screen", () => {
     expect(within(tile).getByText("Critical Not read")).toBeInTheDocument();
   });
 
+  it("drops a problem that the server closed once its tyre was rotated away and back", async () => {
+    const wheel = (code: string, id: string, tyreId: string, displayCode: string) =>
+      unitPosition({ id, code, fitment: openFitment({ tyreId, displayCode }) });
+    const home = [wheel("POS1", "p1", "t1", "TY100"), wheel("POS2", "p2", "t2", "TY200")];
+    const away = [wheel("POS1", "p1", "t2", "TY200"), wheel("POS2", "p2", "t1", "TY100")];
+    let positions = home;
+    let open = [exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS1" })];
+    stubFetch(
+      [],
+      {
+        ...readAtPos2([]),
+        detail: () => Promise.resolve(respond(200, inspectionDetail())),
+        exceptions: () => Promise.resolve(respond(200, exceptionsBody(open))),
+      },
+      UNIT,
+    );
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      const url = requestedUrl(input);
+      if (url === "/api/vehicles/u9/rotations") {
+        positions = positions === home ? away : home;
+        open = [];
+        return Promise.resolve(respond(200, { moves: [] }));
+      }
+      if (url === "/api/vehicles/u9")
+        return Promise.resolve(respond(200, { ...UNIT, hasOdometer: false, positions }));
+      return answer(input, init);
+    });
+    const user = userEvent.setup();
+    const swap = async () => {
+      await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+      await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
+      await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS1" }), "p2");
+      await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS2" }), "p1");
+      await user.type(screen.getByRole("textbox", { name: "Tread for POS1" }), "11.0");
+      await user.type(screen.getByRole("textbox", { name: "Tread for POS2" }), "12.5");
+      await user.click(screen.getByRole("button", { name: "Rotate" }));
+    };
+    renderScreen();
+
+    expect(
+      await screen.findByRole("button", { name: /^Position POS1: TY100, Critical/ }),
+    ).toBeInTheDocument();
+    await swap();
+    await screen.findByRole("button", { name: /^Position POS2: TY100, Not read/ });
+    await swap();
+    expect(
+      await screen.findByRole("button", { name: /^Position POS1: TY100, Not read/ }),
+    ).toBeInTheDocument();
+  });
+
   it("lists a rule that names no position beside the plan, in words", async () => {
     stubFetch(
       [],

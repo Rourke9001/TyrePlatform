@@ -17,7 +17,7 @@ import { useFormMutation } from "../useFormMutation";
 import type { ActedSummary } from "./PositionPanel";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { fitmentRefreshKeys } from "./queryKeys";
 import { formatCount } from "../../format/numbers";
 import { removalReasonLabel } from "../../domain/vocabulary";
 
@@ -55,18 +55,10 @@ export function RemoveForm({
   const today = useTenantToday();
   const submitted = useRef<{ code: string; fitmentId: string } | null>(null);
 
-  const invalidate = [
-    unitKey(unit.id),
-    unitFitmentsKey(unit.id),
-    tyresKey(tenantKey),
-    openFitmentsKey(tenantKey),
-    vehiclesKey(tenantKey),
-  ];
-
   const remove = useFormMutation({
     mutate: (vars: { fitmentId: string; body: Removal }) =>
       removeFitment(vars.fitmentId, vars.body),
-    invalidate,
+    invalidate: fitmentRefreshKeys(tenantKey, [unit.id]),
     onSuccess: () => {
       if (submitted.current !== null) {
         onActed({ kind: "remove", ...submitted.current });

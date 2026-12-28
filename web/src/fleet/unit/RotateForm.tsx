@@ -26,7 +26,7 @@ import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { fitmentRefreshKeys, rigsKey, unitKey } from "./queryKeys";
 
 const ROTATE_WORDING: RefusalWording = {
   speakable: ["TY009", "TY012", "TY014", "TY040"],
@@ -89,11 +89,10 @@ export function RotateForm({ unit }: { unit: Unit }) {
 
   const rotate = useFormMutation({
     mutate: (vars: Rotation) => rotateTyres(unit.id, vars),
-    invalidate: [
-      ...rigUnits.flatMap((u) => [unitKey(u.id), unitFitmentsKey(u.id)]),
-      openFitmentsKey(tenantKey),
-      vehiclesKey(tenantKey),
-    ],
+    invalidate: fitmentRefreshKeys(
+      tenantKey,
+      rigUnits.map((u) => u.id),
+    ),
     onSuccess: () => {
       setPicked({});
       setDestinations({});

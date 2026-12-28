@@ -18,7 +18,19 @@ import {
   stubObjectUrls,
   testQueryClient,
 } from "../test/fixtures";
-import { dashboardRefreshKeys } from "../fleet/unit/queryKeys";
+import {
+  dashboardRefreshKeys,
+  exceptionRecordKey,
+  observationsKey,
+  tripBlockersKey,
+  tyreDifferencesKey,
+  tyreHistoryKey,
+  unitConditionKey,
+  unitInspectionKey,
+  unitInspectionsKey,
+  unitKey,
+  unitTasksKey,
+} from "../fleet/unit/queryKeys";
 import { markSpareAbsent, savePosition } from "../test/draftStore";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { Chrome } from "../shell/Chrome";
@@ -3843,17 +3855,27 @@ describe("after an inspection is submitted", () => {
     expect(await screen.findByRole("link", { name: /^BAC100SP, due / })).toBeInTheDocument();
   }, 15000);
 
-  it("the dashboard's figures are read again after a send", async () => {
+  it("every office read that an inspection changes is read again after a send", async () => {
     const user = newUser();
     stubApi(201, [context], null, [k1, notYetDue]);
     const client = renderApp(undefined);
-    const keys = dashboardRefreshKeys("default");
+    const keys = [
+      ...dashboardRefreshKeys("default"),
+      unitKey("v1"),
+      unitConditionKey("v1"),
+      unitInspectionsKey("v1"),
+      unitInspectionKey("v1", "i1"),
+      unitTasksKey("v1"),
+      tripBlockersKey("v1", []),
+      exceptionRecordKey("default", "x1"),
+      tyreHistoryKey("default", "t1"),
+      observationsKey("default"),
+      tyreDifferencesKey("default"),
+    ];
     for (const key of keys) client.setQueryData(key, {});
     await submitIt(user);
     await screen.findByRole("heading", { name: "Inspection sent" });
-    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(
-      keys.map(() => true),
-    );
+    expect(keys.filter((key) => client.getQueryState(key)?.isInvalidated !== true)).toEqual([]);
   }, 15000);
 
   it("a dashboard on screen reads its figures again after a send", async () => {

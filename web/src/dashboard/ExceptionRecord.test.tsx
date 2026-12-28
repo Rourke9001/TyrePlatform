@@ -4,7 +4,14 @@ import { describe, expect, it } from "vitest";
 
 import type { ExceptionRecord as Record } from "../api/exceptions";
 import { fakeServer, held, ok, refuse } from "../test/fakeServer";
-import { exceptionRecord, jpegResponse, renderWithActor, stubObjectUrls } from "../test/fixtures";
+import { unitKey } from "../fleet/unit/queryKeys";
+import {
+  exceptionRecord,
+  jpegResponse,
+  renderWithActor,
+  stubObjectUrls,
+  testQueryClient,
+} from "../test/fixtures";
 import { keptWhole } from "../test/keptWhole";
 import { said } from "../test/said";
 import ExceptionRecord from "./ExceptionRecord";
@@ -77,6 +84,24 @@ describe("ExceptionRecord", () => {
     await waitFor(() => {
       expect(server.sent(CLOSE)).toEqual([{ note: "replaced" }]);
     });
+  });
+
+  it("reads the trucks again after a close, because a wheel says what was closed by hand", async () => {
+    const user = userEvent.setup();
+    const server = fakeServer({ [READ]: ok(OPEN), [CLOSE]: ok(OPEN) });
+    const client = testQueryClient();
+    client.setQueryData(unitKey("u9"), {});
+    renderWithActor(<ExceptionRecord exceptionId="r1" />, {
+      capabilities: MANAGE,
+      withRouter: true,
+      client,
+    });
+    await user.click(await screen.findByRole("button", { name: "Close" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox", { name: "What was done" }), "replaced");
+    await user.click(within(dialog).getByRole("button", { name: "Close exception" }));
+    await waitFor(() => expect(server.sent(READ)).toHaveLength(2));
+    expect(client.getQueryState(unitKey("u9"))?.isInvalidated).toBe(true);
   });
 
   it("sends null for an empty action note", async () => {
