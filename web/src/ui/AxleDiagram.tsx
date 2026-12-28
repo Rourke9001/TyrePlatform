@@ -18,6 +18,7 @@ export interface DiagramPosition {
   ariaLabel?: string;
   dataPositionId?: string;
   condition?: Condition;
+  stale?: boolean;
   active?: boolean;
   side?: "left" | "right";
 }
@@ -83,6 +84,7 @@ export function AxleDiagram({
       valueText={p.valueText}
       badgeText={p.badgeText}
       condition={p.condition}
+      stale={p.stale}
       ariaLabel={p.ariaLabel}
       active={p.active}
       selected={selectedId !== undefined ? selectedId === p.id : undefined}

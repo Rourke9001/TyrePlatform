@@ -305,15 +305,17 @@ check_case "A1 an unknown argument" 2 - --bogus && { line_has 'usage: make guard
 mk_last() { env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u CLOUD make -s -n -C "$root" "$@" | tr -d '\r' | sed -E 's/[[:space:]]+$//' | tail -n 1; }
 runbook=docs/runbooks/github-access.md
 named=$(grep -oE "$runbook, [^\"]+" "$here/guard-check.sh" | sed "s|^$runbook, ||" | sort -u)
+heading() { grep -qE "^## ([0-9]+\. )?$1"$'\r'"?\$" "$root/$runbook"; }
 missing=""
 while IFS= read -r section; do
-  tr -d '\r' <"$root/$runbook" | grep -qE "^## ([0-9]+\. )?$section\$" || missing="$missing '$section'"
+  heading "$section" || missing="$missing '$section'"
 done <<<"$named"
 if [ "$(wc -l <<<"$named")" -eq 4 ] && [ -z "$missing" ]; then
   echo "PASS: S1 every section the script names is a heading of the runbook"
 else
   fail_case S1 "no heading for:${missing:- none, but the sections named were '$named'}"
 fi
+if heading "The rule"; then fail_case S2 "'The rule' passed"; else echo "PASS: S2 a section that is only the start of a heading is refused"; fi
 
 out=""
 got=$(mk_last guard-check CLOUD=1)

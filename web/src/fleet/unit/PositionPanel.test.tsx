@@ -21,6 +21,7 @@ import {
   inspectionReading,
   lastReading,
   openFitment,
+  readingFinding,
   registerTyre,
   renderWithActor,
   requestedUrl,
@@ -744,7 +745,7 @@ describe("a position panel's latest reading", () => {
       <PositionPanel
         unit={u}
         position={position}
-        state={{ note: null, reading: null, exceptions: [], ...state }}
+        state={{ note: null, reading: null, exceptions: [], marks: [], ...state }}
         latest={latest}
       />,
       { capabilities: ["ViewFleet"], withRouter: true },
@@ -819,6 +820,58 @@ describe("a position panel's latest reading", () => {
   it("says that nothing is open on a skipped tyre whose last reading was fine", async () => {
     renderLatest(lastRead(LAST), { condition: "ok", why: "not-read", note: SKIPPED });
     expect(await screen.findByText(NOTHING_OPEN)).toBeInTheDocument();
+  });
+
+  const LAST_READING_COLOURS =
+    "No open exceptions on this position. This tyre has the colour of its last reading:";
+  const ALSO_SHOWS = "The last reading also shows:";
+  const TREAD_ROW = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" });
+
+  it.each([
+    {
+      name: "closed by hand",
+      marks: [readingFinding({ closedByHand: true })],
+      exceptions: [],
+      lead: LAST_READING_COLOURS,
+      line: "Tread below removal threshold: Critical, closed by hand",
+    },
+    {
+      name: "with no exception open",
+      marks: [readingFinding()],
+      exceptions: [],
+      lead: LAST_READING_COLOURS,
+      line: "Tread below removal threshold: Critical, no exception open",
+    },
+    {
+      name: "open with the severity that the rule had before",
+      marks: [readingFinding()],
+      exceptions: [{ ...TREAD_ROW, severity: "WARNING" }],
+      lead: ALSO_SHOWS,
+      line: "Tread below removal threshold: Critical, open as Warning",
+    },
+    {
+      name: "beside another rule that is open",
+      marks: [readingFinding({ ruleCode: "FR-EXC-022", ruleName: "Under-inflated" })],
+      exceptions: [TREAD_ROW],
+      lead: ALSO_SHOWS,
+      line: "Under-inflated: Critical, no exception open",
+    },
+  ])("says why the wheel has its colour: $name", async ({ marks, exceptions, lead, line }) => {
+    renderLatest(lastRead(LAST), {
+      condition: "limit",
+      why: "not-read",
+      note: SKIPPED,
+      marks,
+      exceptions,
+    });
+    expect(await screen.findByText(lead)).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "From the last reading" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([line]);
+    expect(screen.queryByText(NOTHING_OPEN)).toBeNull();
   });
 
   it("draws no set for a last tread that is not a reading, and does not call the tyre fine", async () => {

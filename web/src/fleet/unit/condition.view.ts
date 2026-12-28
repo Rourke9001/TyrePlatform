@@ -1,6 +1,6 @@
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, InspectionReading, UnitCondition } from "../../api/inspections";
-import type { LastReading, OpenFitment, Unit, UnitPosition } from "../../api/units";
+import type { LastReading, OpenFitment, ReadingFinding, Unit, UnitPosition } from "../../api/units";
 import { formatMm } from "../../format/numbers";
 import type { Condition } from "../../ui/condition";
 
@@ -11,7 +11,15 @@ export function severityCondition(severity: string | null): Condition | null {
 }
 
 type PositionWhy =
-  "absent" | "empty" | "fitted-since" | "never" | "not-read" | "other-tyre" | "read";
+  | "absent"
+  | "empty"
+  | "fitted-since"
+  | "never"
+  | "no-code"
+  | "not-read"
+  | "other-tyre"
+  | "read"
+  | "read-elsewhere";
 
 export interface PositionState {
   condition: Condition | null;
@@ -19,6 +27,7 @@ export interface PositionState {
   note: string | null;
   reading: InspectionReading | null;
   exceptions: ExceptionRow[];
+  marks: ReadingFinding[];
 }
 
 type FormatMoment = (moment: string) => string;
@@ -53,8 +62,10 @@ function whyOf(position: UnitPosition, latest: InspectionDetail | null): Positio
   if (fitment === null) return "empty";
   if (latest === null) return "never";
   const reading = readingAt(position, latest);
+  if (reading?.tyreId === fitment.tyreId) return "read";
+  if (fitment.lastReading?.inspectionId === latest.inspection.inspectionId) return "read-elsewhere";
   if (reading === null) return "not-read";
-  return reading.tyreId === fitment.tyreId ? "read" : "other-tyre";
+  return reading.tyreId === null ? "no-code" : "other-tyre";
 }
 
 function conditionOf(
@@ -70,6 +81,14 @@ function conditionOf(
   return why === "read" || last?.findings !== undefined ? "ok" : "unread";
 }
 
+function marksWithoutARow(last: LastReading | null, rows: ExceptionRow[]): ReadingFinding[] {
+  return (last?.findings ?? []).filter(
+    (f) =>
+      severityCondition(f.severity) !== null &&
+      !rows.some((r) => r.ruleCode === f.ruleCode && r.severity === f.severity),
+  );
+}
+
 function noteOf(
   why: PositionWhy,
   fitment: OpenFitment | null,
@@ -80,13 +99,13 @@ function noteOf(
   if (why === "fitted-since") return "This tyre has not been read since it was fitted.";
   if (latest === null || why === "never" || why === "empty" || why === "read") return null;
 
-  const { inspectionId, submittedAt } = latest.inspection;
+  const { submittedAt } = latest.inspection;
   if (fitment === null) return `Reported absent on ${asDate(submittedAt)}.`;
 
   const last = fitment.lastReading;
   const readAt = last?.submittedAt;
-  const tread = formatMm(Number(fitment.lastTreadMm));
-  if (why !== "absent" && last?.inspectionId === inspectionId)
+  const tread = formatMm(Number(fitment.lastTreadMm)).replace(" ", "\u00a0");
+  if (why === "read-elsewhere")
     return `Read at another position on ${asDate(submittedAt)}, ${tread}.`;
 
   const sameDay = readAt !== undefined && asDate(readAt) === asDate(submittedAt);
@@ -94,7 +113,8 @@ function noteOf(
   const missed = {
     absent: `Reported absent on ${when(submittedAt)}.`,
     "not-read": `Not read on ${when(submittedAt)}.`,
-    "other-tyre": `Not read on ${when(submittedAt)}: the reading here does not name this tyre.`,
+    "other-tyre": `Not read on ${when(submittedAt)}: another tyre was read here.`,
+    "no-code": `Not read on ${when(submittedAt)}: the reading here has no tyre code.`,
   }[why];
   if (last === null) return `${missed} It has not been read since it was fitted.`;
   return readAt === undefined ? missed : `${missed} Last read on ${when(readAt)}, ${tread}.`;
@@ -112,14 +132,16 @@ export function positionStates(
       const { fitment } = position;
       const why = whyOf(position, latest);
       const rows = rowsAt(unit, position.code, exceptions);
+      const last = fitment?.lastReading ?? null;
       return [
         position.id,
         {
-          condition: conditionOf(why, rows, fitment?.lastReading ?? null),
+          condition: conditionOf(why, rows, last),
           why,
           note: noteOf(why, fitment, latest, asDate, asInstant),
           reading: why === "read" ? readingAt(position, latest) : null,
           exceptions: rows,
+          marks: marksWithoutARow(last, rows),
         },
       ];
     }),

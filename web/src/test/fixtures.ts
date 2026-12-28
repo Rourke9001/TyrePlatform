@@ -6,7 +6,14 @@ import { vi } from "vitest";
 
 import { ActorContext, type ActorState, type AuthFailure } from "../auth/actorContext";
 import type { Me } from "../auth/me";
-import type { FitmentHistoryRow, LastReading, OpenFitment, Unit, UnitPosition } from "../api/units";
+import type {
+  FitmentHistoryRow,
+  LastReading,
+  OpenFitment,
+  ReadingFinding,
+  Unit,
+  UnitPosition,
+} from "../api/units";
 import type {
   DashboardBody,
   ExceptionRow,
@@ -140,6 +147,16 @@ export function lastReading(overrides: Partial<LastReading> = {}): LastReading {
     treadAnatomy: ["OUTER", "CENTRE", "INNER"],
     orientationKnown: true,
     governingIndex: 2,
+    ...overrides,
+  };
+}
+
+export function readingFinding(overrides: Partial<ReadingFinding> = {}): ReadingFinding {
+  return {
+    ruleCode: "FR-EXC-020",
+    ruleName: "Tread below removal threshold",
+    severity: "CRITICAL",
+    closedByHand: false,
     ...overrides,
   };
 }

@@ -1,12 +1,20 @@
 import { Link } from "react-router";
 
+import type { ExceptionRow } from "../../api/dashboard";
 import type { UnitInspection } from "../../api/inspections";
-import { severityLabel } from "../../domain/vocabulary";
+import type { ReadingFinding } from "../../api/units";
+import { exceptionClosureLabel, severityLabel } from "../../domain/vocabulary";
 import { formatTreadAge } from "../../format/treadAge";
 import { TreadReadings } from "../../ui/TreadReadings";
 import { useUnitLabels } from "../../units/units";
 import type { PositionState } from "./condition.view";
 import { pressureText, readingCells } from "./inspection.view";
+
+function markStatus(mark: ReadingFinding, open: ExceptionRow[]): string {
+  const raised = open.find((row) => row.ruleCode === mark.ruleCode);
+  if (raised !== undefined) return `open as ${severityLabel(raised.severity)}`;
+  return mark.closedByHand ? exceptionClosureLabel("BY_HAND") : "no exception open";
+}
 
 export function LatestReading({
   unitId,
@@ -20,7 +28,7 @@ export function LatestReading({
   const units = useUnitLabels();
   if (state === undefined || state.why === "empty") return null;
 
-  const { exceptions, note, reading } = state;
+  const { exceptions, marks, note, reading } = state;
 
   return (
     <div className="unit-latest">
@@ -47,6 +55,22 @@ export function LatestReading({
             </li>
           ))}
         </ul>
+      )}
+      {marks.length > 0 && (
+        <>
+          <p className="unit-note">
+            {exceptions.length > 0
+              ? "The last reading also shows:"
+              : "No open exceptions on this position. This tyre has the colour of its last reading:"}
+          </p>
+          <ul className="unit-latest-rules" aria-label="From the last reading">
+            {marks.map((mark) => (
+              <li key={mark.ruleCode}>
+                {`${mark.ruleName}: ${severityLabel(mark.severity)}, ${markStatus(mark, exceptions)}`}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {exceptions.length === 0 && state.condition === "ok" && (
         <p className="unit-note">No open exceptions on this position.</p>

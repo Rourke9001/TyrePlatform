@@ -341,13 +341,13 @@ describe("the unit screen", () => {
     const user = userEvent.setup();
     renderScreen(["ViewFleet"]);
 
-    const note = "Not read on 22 Dec 2026. Last read on 18 Dec 2026, 2.0 mm.";
+    const note = "Not read on 22 Dec 2026. Last read on 18 Dec 2026, 2.0\u00a0mm.";
     const tile = await screen.findByRole("button", {
       name: `Position POS2: TY100, Critical. ${note}`,
     });
     expect(within(tile).getByText("Critical Not read")).toBeInTheDocument();
     await user.click(tile);
-    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect((await screen.findByText(/^Not read on 22 Dec 2026\./)).textContent).toBe(note);
     expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
   });
 

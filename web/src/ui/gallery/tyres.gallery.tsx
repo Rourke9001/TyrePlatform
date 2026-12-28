@@ -19,13 +19,15 @@ const pressure = (value: string, active: boolean): TreadPressure => ({
   onSelect: ignore,
 });
 
-const TILES: { condition?: Condition; value: string; badge?: string }[] = [
+const TILES: { condition?: Condition; value: string; badge?: string; stale?: boolean }[] = [
   { condition: "ok", value: "13mm", badge: "OK" },
   { condition: "near", value: "6mm", badge: "Check" },
   { condition: "limit", value: "3mm", badge: "Report" },
   { condition: "unread", value: "—", badge: "Not done" },
   { condition: "nospare", value: "none", badge: "No spare" },
   { value: "11" },
+  { condition: "limit", value: "2mm", badge: "Critical", stale: true },
+  { condition: "ok", value: "12mm", badge: "OK", stale: true },
 ];
 
 const axle = (unit: string, id: string, label: string, numbers: number[]): DiagramAxle => ({
@@ -143,6 +145,7 @@ export const section: GallerySection = {
               valueText={t.value}
               badgeText={t.badge}
               condition={t.condition}
+              stale={t.stale}
               selected={i === 0}
               onClick={ignore}
             />

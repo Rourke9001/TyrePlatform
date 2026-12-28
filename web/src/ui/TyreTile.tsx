@@ -31,6 +31,7 @@ export interface TyreTileProps extends Omit<HTMLAttributes<HTMLElement>, "childr
   valueText?: string;
   badgeText?: string;
   condition?: Condition;
+  stale?: boolean;
   ariaLabel?: string;
   selected?: boolean;
   active?: boolean;
@@ -42,6 +43,7 @@ export function TyreTile({
   valueText,
   badgeText,
   condition,
+  stale,
   ariaLabel,
   selected,
   active,
@@ -72,7 +74,7 @@ export function TyreTile({
   );
   const shared = {
     ...rest,
-    className: cx("tr-tile", `tr-tile--${tone}`, className),
+    className: cx("tr-tile", `tr-tile--${tone}`, stale && "tr-tile--stale", className),
     "aria-label": name,
     "data-active": active ? "true" : undefined,
   };

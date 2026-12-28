@@ -6,14 +6,16 @@ import {
   unitLevelExceptions,
   type PositionState,
 } from "./condition.view";
+import type { ExceptionRow } from "../../api/dashboard";
 import type { UnitCondition } from "../../api/inspections";
-import type { LastReading, OpenFitment, Unit } from "../../api/units";
+import type { LastReading, OpenFitment, ReadingFinding, Unit } from "../../api/units";
 import {
   exceptionRow,
   inspectionDetail,
   inspectionReading,
   lastReading,
   openFitment,
+  readingFinding,
   unit,
   unitPosition,
 } from "../../test/fixtures";
@@ -100,7 +102,7 @@ describe("positionStates", () => {
     const NEVER_READ = { lastReading: null, lastTreadMm: null };
     const FITTED_SINCE = { ...NEVER_READ, fittedAt: "2026-11-21T06:00:00Z" };
     const ON = "2026-11-20";
-    const LAST_READ = "Last read on 2026-11-16, 5.0 mm.";
+    const LAST_READ = "Last read on 2026-11-16, 5.0\u00a0mm.";
     const SINCE_FITTED = "It has not been read since it was fitted.";
 
     it.each([
@@ -109,13 +111,13 @@ describe("positionStates", () => {
         "another tyre named there",
         ANOTHER,
         "other-tyre",
-        `Not read on ${ON}: the reading here does not name this tyre. ${LAST_READ}`,
+        `Not read on ${ON}: another tyre was read here. ${LAST_READ}`,
       ],
       [
         "no tyre named there",
         UNNAMED,
-        "other-tyre",
-        `Not read on ${ON}: the reading here does not name this tyre. ${LAST_READ}`,
+        "no-code",
+        `Not read on ${ON}: the reading here has no tyre code. ${LAST_READ}`,
       ],
       ["a spare reported absent", MISSING, "absent", `Reported absent on ${ON}. ${LAST_READ}`],
     ])("keeps its open problem, and says both days: %s", (_, latest, why, note) => {
@@ -138,20 +140,41 @@ describe("positionStates", () => {
       });
     });
 
-    it("says that it was read at another wheel, when the register moved it there later", () => {
+    it.each([
+      ["another tyre read here", ANOTHER],
+      ["read here without a code", UNNAMED],
+      ["this wheel left out", SKIPPED],
+    ])(
+      "says that it was read at another wheel, with the colour of that reading: %s",
+      (_, latest) => {
+        const elsewhere = (severity: string | null) => ({
+          lastReading: lastReading({ inspectionId: "i1", severity }),
+        });
+        const note = `Read at another position on ${ON}, 5.0\u00a0mm.`;
+        expect(last(latest, elsewhere(null))).toEqual({
+          condition: "ok",
+          why: "read-elsewhere",
+          note,
+        });
+        expect(last(latest, elsewhere("CRITICAL"))).toEqual({
+          condition: "limit",
+          why: "read-elsewhere",
+          note,
+        });
+      },
+    );
+
+    it("is reported absent, even when that inspection read it at another wheel", () => {
       const elsewhere = { lastReading: lastReading({ inspectionId: "i1" }) };
-      expect(last(ANOTHER, elsewhere)).toEqual({
-        condition: "ok",
-        why: "other-tyre",
-        note: `Read at another position on ${ON}, 5.0 mm.`,
-      });
-      expect(last(MISSING, elsewhere).note).toMatch(/^Reported absent on /);
+      const absent = last(MISSING, elsewhere);
+      expect(absent.why).toBe("absent");
+      expect(absent.note).toMatch(/^Reported absent on /);
     });
 
     it("shows the times when both inspections were on one day", () => {
       const sameDay = { lastReading: lastReading({ submittedAt: "2026-11-20T05:00:00Z" }) };
       expect(last(SKIPPED, sameDay).note).toBe(
-        "Not read on 2026-11-20T08:03. Last read on 2026-11-20T05:00, 5.0 mm.",
+        "Not read on 2026-11-20T08:03. Last read on 2026-11-20T05:00, 5.0\u00a0mm.",
       );
     });
 
@@ -214,6 +237,35 @@ describe("positionStates", () => {
     it("has the worse colour of that reading and of what is open", () => {
       expect(wheel(HERE, { severity: "CRITICAL" }, [WARNING]).condition).toBe("limit");
       expect(wheel(HERE, { severity: "WARNING" }, [CRITICAL]).condition).toBe("limit");
+    });
+
+    describe("names the findings that no open problem explains", () => {
+      const TREAD = readingFinding();
+      const PRESSURE = readingFinding({ ruleCode: "FR-EXC-022", ruleName: "Under-inflated" });
+      const marks = (findings: ReadingFinding[], open: ExceptionRow[]) =>
+        wheel(SKIPPED, { severity: "CRITICAL", findings }, open).marks;
+
+      it("closed by hand, with nothing open", () => {
+        const closed = { ...TREAD, closedByHand: true };
+        expect(marks([closed], [])).toEqual([closed]);
+      });
+
+      it("one rule open and another closed", () => {
+        const closed = { ...PRESSURE, closedByHand: true };
+        expect(marks([TREAD, closed], [CRITICAL])).toEqual([closed]);
+      });
+
+      it("the same rule open with the same severity: none", () => {
+        expect(marks([TREAD], [CRITICAL])).toEqual([]);
+      });
+
+      it("the same rule open as a warning, and critical now", () => {
+        expect(marks([TREAD], [WARNING])).toEqual([TREAD]);
+      });
+
+      it("a finding that gives no colour: none", () => {
+        expect(marks([{ ...TREAD, severity: "INFO" }], [])).toEqual([]);
+      });
     });
 
     it("is ok when it was read here with no tread, so no reading counts as its last", () => {

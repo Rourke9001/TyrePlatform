@@ -76,8 +76,20 @@
   margin-inline: auto;
 }
 
+.unit-plan .tr-axle,
+.unit-plan .tr-spares {
+  align-items: stretch;
+}
+
+.unit-plan .tr-tile {
+  grid-template-rows: auto auto 1fr;
+}
+
 .unit-plan .tr-tile__val {
+  align-self: start;
   font-size: var(--type-caption-size);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .unit-plan .tr-tile__sub {
@@ -85,9 +97,8 @@
 }
 
 @media (max-width: 640px) {
-  .unit-plan .tr-tile__val {
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .unit-plan .tr-tile {
+    padding-inline: 2px;
   }
 }
 

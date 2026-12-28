@@ -79,6 +79,22 @@ describe("TyreTile", () => {
     }
   });
 
+  it("draws a dashed edge, clear of the tone, round a condition that is no longer new", () => {
+    const { rerender } = render(<TyreTile numberText="1" condition="limit" ariaLabel="tile" />);
+    const tile = () => screen.getByRole("img", { name: "tile" });
+    expect(tile()).not.toHaveClass("tr-tile--stale");
+    rerender(<TyreTile numberText="1" condition="limit" ariaLabel="tile" stale />);
+    expect(tile()).toHaveClass("tr-tile--critical", "tr-tile--stale");
+
+    const rule = ruleBody(tileCss, ".tr-tile--stale");
+    expect(rule).toMatch(/border: 2px dashed var\(--unmeasured\);/);
+    expect(rule).toMatch(/background-clip: padding-box;/);
+    for (const tone of ["ok", "warn", "critical"])
+      expect(tileCss.indexOf(".tr-tile--stale")).toBeGreaterThan(
+        tileCss.indexOf(`.tr-tile--${tone} {`),
+      );
+  });
+
   it("without an ariaLabel, its words are its name", () => {
     render(<TyreTile numberText="4" badgeText="Not done" onClick={vi.fn()} />);
     expect(screen.getByRole("button")).toHaveTextContent("4Not done");

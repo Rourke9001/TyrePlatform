@@ -44,7 +44,7 @@ come early. The owner can change the order, but not what the last column says.
 | 62 | `make pipeline T=TYRE-525` | slice 7, Today; 363 | database, API, web | **BAC's answer: will it use depot managers and technicians?** If it will, row 67 comes before the launch too. A large run |
 | 29 | `make pipeline T=TYRE-464` | slice 11a | web, capture | a note on the Confluence prototype page is in its definition of done |
 | 63 | `make pipeline T=TYRE-533` | slice 11b | web, capture | none |
-| 64 | `make pipeline T=TYRE-358` | slice 8, tyre problems; the write functions of `app.exception` (ADR-0024); TYRE-501's #287 M2 | database, API, web | none. A large run |
+| 64 | `make pipeline T=TYRE-358` | slice 8, tyre problems; the write functions of `app.exception` (ADR-0024); TYRE-501's #287 M2; TYRE-565 rides with it | database, API, web | none. A large run |
 | 26 | `make pipeline T=TYRE-459` | its sites of the lock-mode change (comment 14643) | database, API | none. It and TYRE-105 in row 33 both restate `app.set_vehicle_status`; the second one rebases |
 | 21 | `make pipeline T=TYRE-133` | slice 9, inspections and asking for them | database, API, web | row 26, which it builds on. A large run |
 | 43 | `make pipeline T=TYRE-496` | the write functions of `app.fitment` (ADR-0024); its sites of the lock-mode change and the lock order comment (comment 14644); TYRE-515 | database, API | none. If it adds a constraint, the owner checks staging's and production's rows against it before the migration reaches them |

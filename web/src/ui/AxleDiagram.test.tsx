@@ -58,6 +58,27 @@ const givenOrder = rig.flatMap((u) => [
 ]);
 
 describe("AxleDiagram", () => {
+  it("marks the tiles whose condition is no longer new, and no other", () => {
+    const [first, second] = [1, 2].map((n) => pos("BAC039SP", n));
+    render(
+      <AxleDiagram
+        units={[
+          {
+            id: "horse",
+            unitHeading: "BAC039SP",
+            axles: [
+              { id: "a1", positions: [{ ...first, condition: "limit", stale: true }, second] },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "Position 1, BAC039SP" })).toHaveClass("tr-tile--stale");
+    expect(screen.getByRole("img", { name: "Position 2, BAC039SP" })).not.toHaveClass(
+      "tr-tile--stale",
+    );
+  });
+
   it("AxleDiagram renders a 27-position, three-unit rig in the given order with each unitHeading", () => {
     const { container } = render(<AxleDiagram units={rig} onSelect={vi.fn()} />);
     const tiles = Array.from(container.querySelectorAll("[data-position-id]"));
