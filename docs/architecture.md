@@ -79,7 +79,8 @@ code, its status and what it means.
 
 ## Exceptions
 
-`app.v_exception` holds the rules. What a manager works on is a stored record of each of its rows
+`app.reading_findings` holds the rules about a tyre, and `app.v_exception` lists what they find in
+each unit's newest inspection. What a manager works on is a stored record of each of its rows
 (ADR-0027). `app.evaluate_exceptions()` closes, refreshes and raises the records, after each submit,
 void, removal and rotation, and once a day for every fleet. A pass that fails is logged and leaves
 its records to the next one.

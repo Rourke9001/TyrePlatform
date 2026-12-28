@@ -92,7 +92,7 @@ SELECT p.fleet_number, app.tenant_today('Africa/Johannesburg', p.due_at) AS due,
 \o
 \echo 5. What was looked at: trucks, tyres read, tyres not read
 \o /dev/null
-\set part5 'SELECT (SELECT count(*) FROM app.vehicle v WHERE v.status = $q$ACTIVE$q$ AND v.unit_kind <> $q$TRAILER$q$) AS trucks, count(*) FILTER (WHERE r.reading_id IS NOT NULL) AS tyres_read, count(*) FILTER (WHERE r.reading_id IS NULL) AS tyres_not_read FROM app.fitment f JOIN app.position p ON p.id = f.position_id LEFT JOIN app.v_latest_reading r ON r.vehicle_id = f.vehicle_id AND r.position_code = p.code AND r.tyre_id = f.tyre_id WHERE f.removed_at IS NULL'
+\set part5 'SELECT (SELECT count(*) FROM app.vehicle v WHERE v.status = $q$ACTIVE$q$ AND v.unit_kind <> $q$TRAILER$q$) AS trucks, count(*) FILTER (WHERE r.id IS NOT NULL) AS tyres_read, count(*) FILTER (WHERE r.id IS NULL) AS tyres_not_read FROM app.fitment f LEFT JOIN app.v_latest_unit_inspection l ON l.vehicle_id = f.vehicle_id LEFT JOIN app.reading r ON r.inspection_id = l.inspection_id AND r.vehicle_id = f.vehicle_id AND r.position_id = f.position_id AND r.tyre_id = f.tyre_id WHERE f.removed_at IS NULL'
 :part5;
 :part5;
 :part5;

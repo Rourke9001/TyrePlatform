@@ -34,7 +34,7 @@ paths:
 - A control on a driver's screen takes `--target-glove`, a keypad key `--target-key`. 44 px is for
   desks only.
 - `warnings.ts` works out its own warnings from the tenant's settings, because it cannot wait
-  for the network. It repeats some of the rules in `app.v_exception`, so change the two
+  for the network. It repeats some of the rules in `app.reading_findings`, so change the two
   together.
 
 ## Without signal

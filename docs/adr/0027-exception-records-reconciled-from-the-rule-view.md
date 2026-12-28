@@ -5,10 +5,14 @@
 
 ## Decision
 
-`app.v_exception` is the one implementation of the exception rules.
-`app.evaluate_exceptions()` makes the stored records agree with it: it closes
-what is resolved, refreshes what persists and raises what is new. It can be
-run again at any time.
+`app.reading_findings` is the one implementation of the rules about a tyre. It
+says what one reading breaks, by the settings of the moment it was sent.
+`app.v_exception` asks it of each unit's newest inspection, and adds the one
+rule about a whole inspection. `app.v_wheel_now` asks it of each fitted tyre's
+own last reading, for the colour of a wheel. `app.evaluate_exceptions()` makes
+the stored records agree with `app.v_exception`: it closes what is resolved,
+refreshes what persists and raises what is new. It can be run again at any
+time.
 
 - The API runs it after a submit, a void, a removal and a rotation, once the
   event has committed, with a limit of three seconds. The daily job runs it
@@ -33,6 +37,8 @@ missed one would never be repaired.
 
 ## What this rules out
 
+- A second copy of a rule's condition in a view, in Go or on an office page, and
+  a page that works out from the records whether a reading was fine.
 - Evaluating inside the submit's transaction.
 - A migration, handler or trigger that raises a record, or closes one for the
   system. A person closes one by hand through `app.close_exception`.

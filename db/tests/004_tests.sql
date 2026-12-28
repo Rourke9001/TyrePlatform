@@ -8417,13 +8417,13 @@ DECLARE
   t1      constant uuid := '11111111-1111-1111-1111-111111111111';
   veh     constant uuid := md5('veh1')::uuid;
   s       constant timestamptz := date_trunc('minute', now()) - interval '1 hour';
-  first_in constant uuid := md5('t348-a')::uuid;
+  first_in constant uuid := '00000000-0000-0000-0000-000000000001';
   tie_b   constant uuid := md5('t348-b')::uuid;
   tie_c   constant uuid := md5('t348-c')::uuid;
   winner  uuid := least(tie_b, tie_c);
   loser   uuid := greatest(tie_b, tie_c);
   pos1 uuid; pos2 uuid; tyre1 uuid; tyre2 uuid;
-  picked uuid; judged numeric; valued numeric;
+  picked uuid; judged_in uuid; judged numeric; drawn numeric; valued numeric;
   insp uuid; tyre uuid; expected numeric;
   n int := 0;
 BEGIN
@@ -8449,7 +8449,7 @@ BEGIN
     INSERT INTO app.reading (id, tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
     VALUES (md5('t348-1-' || insp)::uuid, t1, insp, veh, pos1, tyre1, 800);
     INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known, granularity_mm)
-    VALUES (t1, md5('t348-1-' || insp)::uuid, 1, 'OUTER', 5.0 + 2 * n, false, 1.0);
+    VALUES (t1, md5('t348-1-' || insp)::uuid, 1, 'OUTER', 1.0 + 0.5 * n, false, 0.5);
   END LOOP;
   n := 0;
   FOREACH insp IN ARRAY ARRAY[loser, first_in, winner] LOOP
@@ -8457,7 +8457,7 @@ BEGIN
     INSERT INTO app.reading (id, tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa)
     VALUES (md5('t348-2-' || insp)::uuid, t1, insp, veh, pos2, tyre2, 800);
     INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known, granularity_mm)
-    VALUES (t1, md5('t348-2-' || insp)::uuid, 1, 'OUTER', 14.0 - 2 * n, false, 1.0);
+    VALUES (t1, md5('t348-2-' || insp)::uuid, 1, 'OUTER', 3.5 - 0.5 * n, false, 0.5);
   END LOOP;
 
   SELECT u.inspection_id INTO STRICT picked
@@ -8467,13 +8467,18 @@ BEGIN
   END IF;
   FOR i IN 1..2 LOOP
     tyre := (ARRAY[tyre1, tyre2])[i];
-    expected := (ARRAY[7.0, 8.0])[i];
-    SELECT lr.governing_tread_mm INTO STRICT judged
-      FROM app.v_latest_reading lr WHERE lr.vehicle_id = veh AND lr.tyre_id = tyre;
+    expected := (ARRAY[1.5, 2.0])[i];
+    SELECT x.inspection_id, x.measure_mm INTO STRICT judged_in, judged
+      FROM app.v_exception x WHERE x.vehicle_id = veh AND x.tyre_id = tyre AND x.rule_code = 'FR-EXC-020';
+    SELECT w.governing_tread_mm INTO STRICT drawn
+      FROM app.v_wheel_now w WHERE w.vehicle_id = veh AND w.tyre_id = tyre;
     SELECT tv.current_tread_mm INTO STRICT valued
       FROM app.tyre_valuation_asof((now() AT TIME ZONE 'UTC')::date) tv WHERE tv.tyre_id = tyre;
-    IF judged IS DISTINCT FROM expected THEN
-      RAISE EXCEPTION 'FAIL 66a: v_latest_reading judges tyre % on % mm, not the winner''s %', tyre, judged, expected;
+    IF judged_in IS DISTINCT FROM winner OR judged IS DISTINCT FROM expected THEN
+      RAISE EXCEPTION 'FAIL 66a: v_exception judges tyre % on % mm of inspection %, not the winner''s % mm', tyre, judged, judged_in, expected;
+    END IF;
+    IF drawn IS DISTINCT FROM judged THEN
+      RAISE EXCEPTION 'FAIL 66a: v_wheel_now reads tyre % on % mm but v_exception judges it on % mm', tyre, drawn, judged;
     END IF;
     IF valued IS DISTINCT FROM judged THEN
       RAISE EXCEPTION 'FAIL 66a: the register values tyre % on % mm but v_exception judges it on % mm', tyre, valued, judged;
@@ -19013,26 +19018,43 @@ DROP FUNCTION pg_temp.t92_tyre(text);
 
 \echo '== 93. TYRE-503: the dual-mate rule pairs tyres from each unit''s latest readings, and raises the pairs app.v_dual_mate_difference gives for them (FR-EXC-036, FR-EXC-001, rules 1 and 5; as BAC, 93f also as Second Fleet, staged cases rolled back)'
 
-\echo '== 93a. app.v_exception is built over an exact set of relations, app.v_dual_mate_difference not among them (TYRE-503)'
-DO $$
-DECLARE got text;
-        want constant text := 'app.exception_rule,app.fitment,app.inspection,app.position,'
-          'app.target_pressure,app.threshold_policy,app.tyre,app.v_latest_reading,app.v_latest_unit_inspection,'
-          'app.v_pressure_uniformity_anomaly,app.vehicle';
-BEGIN
-  SELECT string_agg(DISTINCT n.nspname || '.' || c.relname, ',' ORDER BY n.nspname || '.' || c.relname) INTO got
+\echo '== 93a. app.v_exception and the rules it asks are built over an exact set of relations and functions, app.v_dual_mate_difference not among them'
+CREATE FUNCTION pg_temp.t93_built_over(p_view regclass) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT string_agg(DISTINCT x.name, ',' ORDER BY x.name)
     FROM pg_rewrite r
     JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
-    JOIN pg_class c ON c.oid = d.refobjid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-   WHERE r.ev_class = 'app.v_exception'::regclass
-     AND d.refclassid = 'pg_class'::regclass
-     AND d.refobjid <> 'app.v_exception'::regclass;
-  IF got IS DISTINCT FROM want THEN
-    RAISE EXCEPTION 'FAIL 93a: app.v_exception is built over %, not %', got, want;
+   CROSS JOIN LATERAL (
+         SELECT c.relnamespace::regnamespace || '.' || c.relname FROM pg_class c
+          WHERE d.refclassid = 'pg_class'::regclass AND c.oid = d.refobjid AND c.oid <> p_view
+         UNION ALL
+         SELECT p.pronamespace::regnamespace || '.' || p.proname || '()' FROM pg_proc p
+          WHERE d.refclassid = 'pg_proc'::regclass AND p.oid = d.refobjid) x(name)
+   WHERE r.ev_class = p_view;
+$fn$;
+DO $$
+DECLARE got text;
+        the_view constant text := 'app.exception_rule,app.fitment,app.inspection,app.position,app.reading,app.reading_findings(),'
+          'app.tyre,app.v_latest_unit_inspection,app.v_pressure_uniformity_anomaly,app.vehicle';
+        the_rules constant text := 'app.config_for(),app.inspection,app.position,app.reading,app.reading_measurement,'
+          'app.target_pressure,app.target_pressure_for(),app.threshold_policy,app.threshold_policy_for(),app.tyre';
+BEGIN
+  got := pg_temp.t93_built_over('app.v_exception');
+  IF got IS DISTINCT FROM the_view THEN
+    RAISE EXCEPTION 'FAIL 93a: app.v_exception is built over %, not %', got, the_view;
   END IF;
-  RAISE NOTICE 'PASS  93a app.v_exception is built over its twelve relations and not over app.v_dual_mate_difference';
+  -- Postgres records what a view reads and not what a function reads, so the body is made a view.
+  EXECUTE (SELECT format('CREATE TEMP VIEW t93_rules AS SELECT 1 AS one FROM (%s) x', replace(p.prosrc, 'p_reading', 'NULL::uuid'))
+             FROM pg_proc p WHERE p.oid = 'app.reading_findings(uuid)'::regprocedure);
+  got := pg_temp.t93_built_over('pg_temp.t93_rules');
+  IF got IS DISTINCT FROM the_rules THEN
+    RAISE EXCEPTION 'FAIL 93a: app.reading_findings is built over %, not %', got, the_rules;
+  END IF;
+  DROP VIEW pg_temp.t93_rules;
+  RAISE NOTICE 'PASS  93a app.v_exception and app.reading_findings are built over exactly the relations and functions they need, and not over app.v_dual_mate_difference';
 END $$;
+DROP FUNCTION pg_temp.t93_built_over(regclass);
 
 CREATE FUNCTION pg_temp.t93_raised(p_unit uuid) RETURNS text
 LANGUAGE sql
@@ -19180,10 +19202,10 @@ BEGIN
     'client_uuid', gen_random_uuid(), 'vehicle_id', v_u,
     'started_at', at - interval '2 minutes', 'submitted_at', at,
     'readings', (SELECT jsonb_agg(jsonb_build_object(
-                          'vehicle_id', v_u, 'position_id', p.id, 'tyre_id', x.tyre, 'pressure_kpa', 800,
+                          'vehicle_id', v_u, 'position_id', p.id, 'tyre_id', x.tyre, 'pressure_kpa', x.kpa,
                           'treads', jsonb_build_array(x.tread, x.tread, x.tread)))
-                   FROM (VALUES (cfg_v1, '3', t_v1, 12), (cfg_v2, '3', t_v2, 15),
-                                (cfg_v1, '4', t_inner, 8)) x(cfg, code, tyre, tread)
+                   FROM (VALUES (cfg_v1, '3', t_v1, 12, 800), (cfg_v2, '3', t_v2, 15, 800),
+                                (cfg_v1, '4', t_inner, 8, 200)) x(cfg, code, tyre, tread, kpa)
                    JOIN app.position p ON p.configuration_id = x.cfg AND p.code = x.code)));
   SELECT string_agg(r.outer_tyre || ' ' || r.pair, ',' ORDER BY r.outer_tyre, r.pair) INTO got
     FROM (SELECT CASE e.tyre_id WHEN t_v1 THEN 'v1' WHEN t_v2 THEN 'v2'
@@ -19194,6 +19216,11 @@ BEGIN
            WHERE e.rule_code = 'FR-EXC-036' AND e.vehicle_id = v_u) r;
   IF got IS DISTINCT FROM want THEN
     RAISE EXCEPTION 'FAIL 93e: position 3 read on two configuration versions raises %, not %', got, want;
+  END IF;
+  SELECT string_agg(e.position_code || ' ' || e.rule_code, ',') INTO got
+    FROM app.v_exception e WHERE e.vehicle_id = v_u AND e.rule_code <> 'FR-EXC-036';
+  IF got IS DISTINCT FROM '4 FR-EXC-022' THEN
+    RAISE EXCEPTION 'FAIL 93e: the soft inner tyre, read once beside two outers, raises %, not 4 FR-EXC-022 once', got;
   END IF;
   RAISE NOTICE 'PASS  93e position 3 read on two configuration versions raises one row per outer tyre, each with its own figure';
 END $$;
@@ -19409,7 +19436,7 @@ BEGIN
   RAISE NOTICE 'PASS  94c a fleet with no horizon gets one file-level problem, and no bound fleet raises TY038';
 END $$;
 
-\echo '== 94d to 94f. a manual odometer reading is checked against the unit's history, each refusal names what it clashes with, and the grants hold the table (FR-IMP-015, DR-020, rules 1 and 3; as BAC, rolled back)'
+\echo '== 94d to 94f. a manual odometer reading is checked against the unit''s history, each refusal names what it clashes with, and the grants hold the table (FR-IMP-015, DR-020, rules 1 and 3; as BAC, rolled back)'
 BEGIN;
 DO $$
 DECLARE
@@ -20709,6 +20736,234 @@ BEGIN
   RAISE NOTICE 'PASS  99f a quantity is a whole number from 1 to 200, and 1 when it is not given';
 END $$;
 ROLLBACK;
+
+\echo '== 100. FR-EXC-001 each fitted tyre is judged on its own last reading, by the conditions that app.v_exception raises its problems with (rules 1 and 5; as BAC, staged cases rolled back)'
+
+CREATE FUNCTION pg_temp.t100_sheet(p_ago interval, p_reads jsonb) RETURNS uuid
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE v_i uuid; v_r uuid; x record;
+BEGIN
+  INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, received_at, state)
+  VALUES (app.current_tenant_id(), md5('veh1')::uuid, app.current_actor_id(), gen_random_uuid(),
+          now() - p_ago - interval '2 minutes', now() - p_ago, now() - p_ago, 'SYNCED')
+  RETURNING id INTO v_i;
+  FOR x IN SELECT COALESCE(q.id, gen_random_uuid()) AS id, p.id AS position_id, COALESCE(q.tyre, f.tyre_id) AS tyre_id, q.tread, q.known
+             FROM jsonb_to_recordset(p_reads) AS q(code text, tread numeric, known boolean, tyre uuid, id uuid)
+             JOIN app.vehicle v ON v.id = md5('veh1')::uuid
+             JOIN app.position p ON p.configuration_id = v.configuration_id AND p.code = q.code
+             JOIN app.fitment f ON f.position_id = p.id AND f.vehicle_id = v.id AND f.removed_at IS NULL LOOP
+    INSERT INTO app.reading (id, tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa, pressure_temperature)
+    VALUES (x.id, app.current_tenant_id(), v_i, md5('veh1')::uuid, x.position_id,
+            CASE WHEN COALESCE(x.known, true) THEN x.tyre_id END, 800, 'COLD')
+    RETURNING id INTO v_r;
+    INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known, granularity_mm)
+    SELECT app.current_tenant_id(), v_r, o.n, o.at, x.tread, true, 1.0
+      FROM unnest(ARRAY['OUTER', 'CENTRE', 'INNER']::app.tread_position[]) WITH ORDINALITY o(at, n)
+     WHERE x.tread IS NOT NULL;
+  END LOOP;
+  RETURN v_i;
+END $fn$;
+
+CREATE FUNCTION pg_temp.t100_wheel(p_code text, p_unit uuid DEFAULT md5('veh1')::uuid) RETURNS text
+LANGUAGE sql
+SET search_path = app, pg_temp AS $fn$
+  SELECT concat_ws(' ', COALESCE(w.governing_tread_mm::text, 'unread'), COALESCE(w.severity::text, 'none'),
+                   (SELECT string_agg((x ->> 'ruleCode') || CASE WHEN (x ->> 'closedByHand')::boolean THEN ' by hand' ELSE '' END,
+                                      ', ' ORDER BY n)
+                      FROM jsonb_array_elements(w.findings) WITH ORDINALITY q(x, n)))
+    FROM app.v_wheel_now w JOIN app.position p ON p.id = w.position_id
+   WHERE w.vehicle_id = p_unit AND p.code = p_code;
+$fn$;
+
+CREATE FUNCTION pg_temp.t100_is(p_case text, p_code text, p_want text, p_unit uuid DEFAULT md5('veh1')::uuid) RETURNS void
+LANGUAGE plpgsql
+SET search_path = app, pg_temp AS $fn$
+DECLARE got text := pg_temp.t100_wheel(p_code, p_unit);
+BEGIN
+  IF got IS DISTINCT FROM p_want THEN
+    RAISE EXCEPTION 'FAIL %: wheel % is "%", not "%"', p_case, p_code, got, p_want;
+  END IF;
+END $fn$;
+
+\echo '== 100a. on the fixture, every wheel that its unit''s latest inspection read has the problems that app.v_exception raises there, and no other (as BAC)'
+DO $$
+DECLARE wheels int; problems int; surplus text; missing text;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  WITH drawn AS MATERIALIZED (
+    SELECT w.vehicle_id, p.code, x ->> 'ruleCode' AS rule, x ->> 'severity' AS severity
+      FROM app.v_wheel_now w
+      JOIN app.position p ON p.id = w.position_id
+      JOIN app.v_latest_unit_inspection l ON l.vehicle_id = w.vehicle_id AND l.inspection_id = w.inspection_id
+     CROSS JOIN LATERAL jsonb_array_elements(w.findings) x),
+  rows AS MATERIALIZED (SELECT * FROM app.v_exception WHERE NOT resolved_by_fitment AND tyre_id IS NOT NULL),
+  raised AS (
+    SELECT vehicle_id, position_code, rule_code, severity::text FROM rows
+    UNION ALL SELECT vehicle_id, position_code_2, rule_code, severity::text FROM rows WHERE position_code_2 IS NOT NULL)
+  SELECT (SELECT count(*) FROM app.v_wheel_now WHERE reading_id IS NOT NULL), (SELECT count(*) FROM raised),
+         (SELECT string_agg(x::text, ' ') FROM (TABLE drawn EXCEPT ALL TABLE raised) x),
+         (SELECT string_agg(x::text, ' ') FROM (TABLE raised EXCEPT ALL TABLE drawn) x)
+    INTO wheels, problems, surplus, missing;
+  IF surplus IS NOT NULL OR missing IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL 100a: the wheels have % that app.v_exception does not raise, and lack %',
+      COALESCE(surplus, 'nothing'), COALESCE(missing, 'nothing');
+  END IF;
+  IF problems < 19 THEN
+    RAISE EXCEPTION 'FAIL 100a: only % problems on % wheels compared', problems, wheels;
+  END IF;
+  RAISE NOTICE 'PASS  100a a wheel and app.v_exception agree on every tyre that the latest inspection read';
+END $$;
+
+\echo '== 100b. a tyre keeps the mark of its own last reading when a later inspection skips it, whatever became of the record (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  one constant jsonb := '[{"code": "1", "tread": 12}]';
+  good uuid; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  PERFORM pg_temp.t100_sheet('9 hours', '[{"code": "2", "tread": 3}, {"code": "3", "tread": 12}, {"code": "4", "tread": 5}, {"code": "10", "tread": 12}]');
+  PERFORM app.evaluate_exceptions();
+  PERFORM pg_temp.t100_sheet('8 hours', one);
+  PERFORM app.evaluate_exceptions();
+  PERFORM pg_temp.t100_is('100b skipped, open', '2', '3.0 CRITICAL FR-EXC-020');
+  PERFORM pg_temp.t100_is('100b skipped, the outer of a pair', '3', '12.0 WARNING FR-EXC-036');
+  PERFORM pg_temp.t100_is('100b skipped, the inner of a pair', '4', '5.0 WARNING FR-EXC-021, FR-EXC-036');
+  PERFORM pg_temp.t100_is('100b skipped, nothing wrong', '10', '12.0 none');
+
+  PERFORM app.close_exception(e.id, 'Tyre ordered') FROM app.exception e
+    JOIN app.exception_rule er ON er.id = e.rule_id
+   WHERE e.vehicle_id = md5('veh1')::uuid AND e.state <> 'CLOSED' AND er.code IN ('FR-EXC-020', 'FR-EXC-036')
+     AND e.subject_id IN (SELECT tyre_id FROM app.v_wheel_now w JOIN app.position p ON p.id = w.position_id
+                           WHERE w.vehicle_id = e.vehicle_id AND p.code IN ('2', '3', '7'));
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 3 THEN RAISE EXCEPTION 'FAIL 100b: % records closed by hand, not 3', n; END IF;
+  PERFORM app.evaluate_exceptions();
+  PERFORM pg_temp.t100_is('100b closed by hand', '2', '3.0 CRITICAL FR-EXC-020 by hand');
+  PERFORM pg_temp.t100_is('100b one of two rules closed by hand', '7', '1.0 CRITICAL FR-EXC-020 by hand, FR-EXC-035');
+  PERFORM pg_temp.t100_is('100b another tyre of that inspection', '1', '4.0 CRITICAL FR-EXC-020', md5('veh2')::uuid);
+  PERFORM pg_temp.t100_is('100b closed by hand, the outer', '3', '12.0 WARNING FR-EXC-036 by hand');
+  PERFORM pg_temp.t100_is('100b closed by hand, the inner', '4', '5.0 WARNING FR-EXC-021, FR-EXC-036 by hand');
+
+  good := pg_temp.t100_sheet('7 hours', '[{"code": "2", "tread": 12}]');
+  PERFORM app.evaluate_exceptions();
+  PERFORM pg_temp.t100_is('100b read again and fine', '2', '12.0 none');
+  PERFORM pg_temp.t100_sheet('6 hours', one);
+  PERFORM app.evaluate_exceptions();
+  PERFORM app.void_inspection(good, '100b void');
+  PERFORM app.evaluate_exceptions();
+  PERFORM pg_temp.t100_is('100b the later reading voided', '2', '3.0 CRITICAL FR-EXC-020 by hand');
+  PERFORM pg_temp.t100_sheet('5 hours', '[{"code": "2", "tread": 3}]');
+  PERFORM pg_temp.t100_is('100b bad again in a later inspection', '2', '3.0 CRITICAL FR-EXC-020');
+  RAISE NOTICE 'PASS  100b a skipped tyre keeps the mark of its own last standing reading';
+END $$;
+ROLLBACK;
+
+\echo '== 100c. a pair marks a wheel only while both tyres it names stand where they were read, and never the inner tyre of an outer that was read without its code (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE outer_fit uuid; inner_fit uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  PERFORM pg_temp.t100_sheet('9 hours', '[{"code": "3", "tread": 13}, {"code": "4", "tread": 9}, {"code": "6", "tread": 13, "known": false}, {"code": "5", "tread": 9}, {"code": "10", "tread": 13}, {"code": "9", "tread": 9, "known": false}, {"code": "7", "tread": 13}, {"code": "8", "tread": 9}]');
+  PERFORM pg_temp.t100_is('100c both named, the outer', '3', '13.0 WARNING FR-EXC-036');
+  PERFORM pg_temp.t100_is('100c both named, the inner', '4', '9.0 WARNING FR-EXC-036');
+  PERFORM pg_temp.t100_is('100c the outer has no code, the inner', '5', '9.0 none');
+  PERFORM pg_temp.t100_is('100c the inner has no code, the outer', '10', '13.0 WARNING FR-EXC-036');
+  SELECT f.id INTO STRICT outer_fit FROM app.fitment f JOIN app.position p ON p.id = f.position_id
+   WHERE f.vehicle_id = md5('veh1')::uuid AND f.removed_at IS NULL AND p.code = '3';
+  PERFORM app.remove_tyre(outer_fit, 'damage', 13.0, 410000, now() - interval '1 hour', 'Recorded late');
+  PERFORM pg_temp.t100_is('100c the outer came off, the inner', '4', '9.0 none');
+  SELECT f.id INTO STRICT inner_fit FROM app.fitment f JOIN app.position p ON p.id = f.position_id
+   WHERE f.vehicle_id = md5('veh1')::uuid AND f.removed_at IS NULL AND p.code = '8';
+  PERFORM pg_temp.t100_is('100c before the inner came off, the outer', '7', '13.0 WARNING FR-EXC-036');
+  PERFORM app.remove_tyre(inner_fit, 'damage', 9.0, 410000, now() - interval '1 hour', 'Recorded late');
+  PERFORM pg_temp.t100_is('100c the inner came off, the outer', '7', '13.0 none');
+  RAISE NOTICE 'PASS  100c a pair marks the wheels of the two tyres it was read on';
+END $$;
+ROLLBACK;
+
+\echo '== 100d. a rule that is off gives no mark (as BAC, rolled back)'
+BEGIN;
+DO $$
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  PERFORM pg_temp.t100_is('100d control', '7', '1.0 CRITICAL FR-EXC-020, FR-EXC-035');
+  UPDATE app.exception_rule SET enabled = false WHERE code = 'FR-EXC-020';
+  PERFORM pg_temp.t100_is('100d the rule is off', '7', '1.0 WARNING FR-EXC-035');
+  RAISE NOTICE 'PASS  100d a rule that is off marks no wheel';
+END $$;
+ROLLBACK;
+
+\echo '== 100e. no fleet bound, or another one, gets no wheel and no finding (rule 1; as BAC, then Second Fleet, then nobody)'
+DO $$
+DECLARE rd uuid; n int;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  SELECT w.reading_id INTO STRICT rd FROM app.v_wheel_now w JOIN app.position p ON p.id = w.position_id
+   WHERE w.vehicle_id = md5('veh1')::uuid AND p.code = '7';
+  SELECT count(*) INTO n FROM app.reading_findings(rd);
+  IF n = 0 THEN RAISE EXCEPTION 'FAIL 100e: the control reading has no finding in its own fleet'; END IF;
+  FOR i IN 1..2 LOOP
+    PERFORM set_config('app.tenant_id', (ARRAY['22222222-2222-2222-2222-222222222222', ''])[i], true);
+    SELECT (SELECT count(*) FROM app.reading_findings(rd)) + (SELECT count(*) FROM app.v_wheel_now WHERE vehicle_id = md5('veh1')::uuid) INTO n;
+    IF n <> 0 THEN RAISE EXCEPTION 'FAIL 100e: % row(s) of BAC''s reach %', n, (ARRAY['Second Fleet', 'a session with no fleet'])[i]; END IF;
+  END LOOP;
+  SELECT count(*) INTO n FROM app.v_wheel_now;
+  IF n <> 0 THEN RAISE EXCEPTION 'FAIL 100e: a session with no fleet sees % wheel(s)', n; END IF;
+  RAISE NOTICE 'PASS  100e a wheel and its findings stay in their own fleet';
+END $$;
+
+\echo '== 100f. a wheel takes a reading of its own tyre from its own unit, taken since the tyre was fitted, and its own wheel''s where one inspection names the tyre at two (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE at_1 uuid; at_7 uuid; at_8 uuid; pos_7 uuid; pos_8 uuid; linked uuid; before text; n int;
+        horse constant uuid := md5('veh1')::uuid; link constant uuid := md5('veh2')::uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  SELECT max(w.tyre_id::text) FILTER (WHERE w.vehicle_id = horse AND p.code = '1'),
+         max(w.tyre_id::text) FILTER (WHERE w.vehicle_id = horse AND p.code = '7'),
+         max(w.tyre_id::text) FILTER (WHERE w.vehicle_id = horse AND p.code = '8'),
+         max(w.tyre_id::text) FILTER (WHERE w.vehicle_id = link AND p.code = '1'),
+         max(p.id::text) FILTER (WHERE w.vehicle_id = horse AND p.code = '7'),
+         max(p.id::text) FILTER (WHERE w.vehicle_id = horse AND p.code = '8')
+    INTO at_1, at_7, at_8, linked, pos_7, pos_8
+    FROM app.v_wheel_now w JOIN app.position p ON p.id = w.position_id;
+  before := pg_temp.t100_wheel('1', link);
+  IF before IS NULL OR before LIKE '3.0 %' THEN RAISE EXCEPTION 'FAIL 100f: the control wheel of the link is "%"', before; END IF;
+
+  PERFORM pg_temp.t100_sheet('9 hours', jsonb_build_array(
+    jsonb_build_object('code', '1', 'tread', 3, 'id', 'ffffffff-0000-4000-8000-000000000001'),
+    jsonb_build_object('code', '2', 'tread', 12, 'tyre', at_1, 'id', '00000000-0000-4000-8000-000000000001'),
+    jsonb_build_object('code', '9', 'tread', 3, 'tyre', linked),
+    jsonb_build_object('code', '7', 'tread', 12), jsonb_build_object('code', '8', 'tread', 12)));
+  PERFORM pg_temp.t100_is('100f one tyre named at two wheels', '1', '3.0 CRITICAL FR-EXC-020');
+  IF pg_temp.t100_wheel('1', link) IS DISTINCT FROM before THEN
+    RAISE EXCEPTION 'FAIL 100f a tyre named on another unit''s sheet: its wheel is "%", not "%"', pg_temp.t100_wheel('1', link), before;
+  END IF;
+
+  PERFORM pg_temp.t100_sheet('8 hours', '[{"code": "1"}]');
+  PERFORM pg_temp.t100_is('100f a later reading with no tread', '1', '3.0 CRITICAL FR-EXC-020');
+
+  PERFORM pg_temp.t100_is('100f before the rotation', '7', '12.0 none');
+  SELECT count(*) INTO n FROM app.rotate_tyres(horse, jsonb_build_array(
+    jsonb_build_object('tyre_id', at_7, 'to_position_id', pos_8, 'tread_mm', 12.0),
+    jsonb_build_object('tyre_id', at_8, 'to_position_id', pos_7, 'tread_mm', 12.0)), jsonb_build_object(horse::text, 410000));
+  IF n <> 2 THEN RAISE EXCEPTION 'FAIL 100f: the rotation moved % tyres, not 2', n; END IF;
+  PERFORM pg_temp.t100_is('100f fitted since it was read', '7', 'unread none');
+  SELECT count(*) INTO n FROM app.v_wheel_now w WHERE w.vehicle_id = horse AND w.position_id = pos_7;
+  IF n <> 1 THEN RAISE EXCEPTION 'FAIL 100f: wheel 7 is there % times after the rotation, not once', n; END IF;
+  RAISE NOTICE 'PASS  100f a wheel takes only a reading of its own tyre, there and since it was fitted';
+END $$;
+ROLLBACK;
+DROP FUNCTION pg_temp.t100_is(text, text, text, uuid);
+DROP FUNCTION pg_temp.t100_wheel(text, uuid);
+DROP FUNCTION pg_temp.t100_sheet(interval, jsonb);
 
 \echo ''
 \echo '================  ALL CHECKS PASSED  ================'
