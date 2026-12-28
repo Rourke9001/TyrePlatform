@@ -35,7 +35,9 @@ SELECT e.id, e.rule_code, e.rule_name, e.severity::text, e.urgent, e.state::text
   FROM app.v_exception_record e
  WHERE e.open
    AND EXISTS (SELECT 1 FROM app.vehicle sv WHERE sv.id = e.vehicle_id)
- ORDER BY e.fleet_number, length(e.position_code), e.position_code, e.rule_code, e.raised_at DESC;
+ ORDER BY e.open DESC, e.closed_at DESC, e.urgent DESC, e.raised_at,
+          regexp_replace(regexp_replace(e.fleet_number, '(\d+)', '00000000000000000000\1', 'g'), '\d*(\d{20})', '\1', 'g'), e.fleet_number,
+          e.position_code IS NULL, e.is_spare, length(e.position_code), e.position_code, e.id;
 \echo '== tyres at risk'
 EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM app.v_tyre_at_risk;
 \echo '== unit inspection status'

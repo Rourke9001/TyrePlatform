@@ -161,7 +161,8 @@ func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFil
 		   AND ($4::uuid IS NULL OR e.vehicle_id = $4)
 		   AND CASE $5::text WHEN 'open' THEN e.open WHEN 'closed' THEN NOT e.open ELSE true END
 		   AND ($6::uuid IS NULL OR e.assignee_id = $6)`+unitScope(a, "e.vehicle_id")+`
-		 ORDER BY e.fleet_number, length(e.position_code), e.position_code, e.rule_code, e.raised_at DESC`,
+		 ORDER BY e.open DESC, e.closed_at DESC, e.urgent DESC, e.raised_at,
+		          `+byFleetNumber("e.fleet_number")+`, `+byPosition("e")+`, e.id`,
 		f.depot, f.severity, f.rule, f.vehicle, f.state, assignee)
 	if err != nil {
 		return nil, fmt.Errorf("listing exceptions: %w", err)

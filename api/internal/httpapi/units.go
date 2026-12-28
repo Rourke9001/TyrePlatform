@@ -450,7 +450,7 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 				  JOIN app.position p ON p.id = f.position_id
 				  JOIN app.tyre t     ON t.id = f.tyre_id
 				 WHERE f.removed_at IS NULL
-				 ORDER BY v.fleet_number, p.sequence`)
+				 ORDER BY `+byFleetNumber("v.fleet_number")+`, p.sequence`)
 			if err != nil {
 				return fmt.Errorf("listing open fitments: %w", err)
 			}
@@ -743,7 +743,7 @@ func listVehicles(s *store.Store) http.HandlerFunc {
 				        t.tyres_fitted, t.positions_expected
 				   FROM `+source+` v
 				   LEFT JOIN app.v_unit_tyres_fitted t ON t.vehicle_id = v.id
-				  ORDER BY v.fleet_number`)
+				  ORDER BY `+byFleetNumber("v.fleet_number"))
 			if err != nil {
 				return err
 			}
@@ -775,8 +775,8 @@ func listMyVehicles(s *store.Store) http.HandlerFunc {
 			}
 			var err error
 			vehicles, err = scanVehicles(ctx, tx,
-				`SELECT DISTINCT vehicle_id, fleet_number, registration
-				   FROM app.v_driver_vehicle ORDER BY fleet_number`)
+				`SELECT vehicle_id, fleet_number, registration
+				   FROM app.v_driver_vehicle ORDER BY `+byFleetNumber("fleet_number"))
 			return err
 		})
 		if !ok {

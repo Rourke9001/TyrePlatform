@@ -91,7 +91,7 @@ func loadTyresAtRisk(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.U
 		       app.tenant_days_since(r.read_at), r.casing_value::text, r.casing_basis
 		  FROM app.v_tyre_at_risk r
 		 WHERE true`+unitScope(a, "r.vehicle_id")+`
-		 ORDER BY r.fleet_number, length(r.position_code), r.position_code`, depot)
+		 ORDER BY r.removal_threshold_mm - r.current_tread_mm DESC, `+byFleetNumber("r.fleet_number")+`, `+byPosition("r"), depot)
 	if err != nil {
 		return nil, fmt.Errorf("listing tyres at risk: %w", err)
 	}
@@ -168,7 +168,7 @@ func loadEstate(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *uuid.UUID, 
 		       unvalued_count, casing_unvalued_count, casing_actual_count, casing_estimated_count,
 		       casing_audit_count, tread_value::text, casing_value::text, total_value::text
 		  FROM app.estate_valuation(COALESCE($1::date, (now() AT TIME ZONE 'UTC')::date), $2, $3, $4)
-		 ORDER BY key_name NULLS FIRST, location_class`,
+		 ORDER BY key_name IS NOT NULL, `+byFleetNumber("key_name")+`, location_class`,
 		asAt, level, depot, a.Scope() != auth.ScopeTenant)
 	if err != nil {
 		return nil, fmt.Errorf("aggregating the estate: %w", err)

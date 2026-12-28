@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -262,6 +264,110 @@ func TestGetExceptionReadsOneRecord(t *testing.T) {
 		require.Contains(t, ids, controller)
 		require.NotContains(t, ids, spare)
 	})
+}
+
+func TestListExceptionsPutsTheWorstFirst(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "exceptions-order")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+
+	ids := make([]uuid.UUID, 6)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	tx, err := admin.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `SET LOCAL session_replication_role = replica`)
+	require.NoError(t, err)
+	for _, e := range []struct {
+		id             uuid.UUID
+		name, severity string
+		raisedDay      int
+		closedDay      *int
+		vehicle        uuid.UUID
+		position       string
+	}{
+		{ids[0], "critical, the same moment, unit B position 1", "CRITICAL", 5, nil, f.VehicleB, "1"},
+		{ids[1], "critical, the same moment, unit A position 10", "CRITICAL", 5, nil, f.VehicleA, "10"},
+		{ids[3], "critical, the same moment, unit A position 2, higher id", "CRITICAL", 5, nil, f.VehicleA, "2"},
+		{uuid.New(), "warning, open longest of all", "WARNING", 1, nil, f.VehicleA, "1"},
+		{ids[2], "critical, the same moment, unit A position 2, lower id", "CRITICAL", 5, nil, f.VehicleA, "2"},
+		{uuid.New(), "closed first, critical", "CRITICAL", 2, new(10), f.VehicleA, "1"},
+		{uuid.New(), "warning, open shortest", "WARNING", 9, nil, f.VehicleA, "1"},
+		{ids[4], "closed last, position 10", "WARNING", 4, new(12), f.VehicleB, "10"},
+		{ids[5], "closed last, position 2", "WARNING", 4, new(12), f.VehicleB, "2"},
+		{uuid.New(), "critical, the same moment, unit A, the whole truck", "CRITICAL", 5, nil, f.VehicleA, ""},
+		{uuid.New(), "critical, the same moment, unit A, the spare", "CRITICAL", 5, nil, f.VehicleA, "S"},
+		{uuid.New(), "critical, open longest", "CRITICAL", 3, nil, f.VehicleB, "1"},
+		{uuid.New(), "information, open in between", "INFO", 6, nil, f.VehicleA, "1"},
+		{uuid.New(), "closed in between, raised last", "WARNING", 8, new(11), f.VehicleA, "1"},
+	} {
+		_, err := tx.Exec(ctx,
+			`INSERT INTO app.exception
+			   (id, tenant_id, rule_id, subject_type, subject_id, detail, severity, vehicle_id, position_code, is_spare,
+			    raised_inspection_id, inspection_id, observed_at, raised_at, state, closed_at, closed_because, resolution_note)
+			 SELECT $1, i.tenant_id, r.id, 'TYRE', $1, jsonb_build_object('case', $3::text), $4::app.severity, i.vehicle_id, NULLIF($8::text, ''), $8::text = 'S',
+			        i.id, i.id, i.submitted_at, d.first + make_interval(days => $5),
+			        CASE WHEN $6::int IS NULL THEN 'RAISED' ELSE 'CLOSED' END::app.exception_state,
+			        d.first + make_interval(days => $6),
+			        CASE WHEN $6::int IS NOT NULL THEN 'BY_HAND' END::app.exception_closure, 'dealt with'
+			   FROM app.inspection i
+			   JOIN app.exception_rule r ON r.tenant_id = i.tenant_id,
+			        (VALUES (timestamptz '2026-01-01T08:00Z')) d(first)
+			  WHERE i.tenant_id = $2 AND i.vehicle_id = $7`,
+			e.id, f.Tenant, e.name, e.severity, e.raisedDay, e.closedDay, e.vehicle, e.position)
+		require.NoError(t, err)
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM app.exception WHERE tenant_id = $1 AND NOT detail ? 'case'`, f.Tenant)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+
+	open := []string{
+		"critical, open longest",
+		"critical, the same moment, unit A position 2, lower id",
+		"critical, the same moment, unit A position 2, higher id",
+		"critical, the same moment, unit A position 10",
+		"critical, the same moment, unit A, the spare",
+		"critical, the same moment, unit A, the whole truck",
+		"critical, the same moment, unit B position 1",
+		"warning, open longest of all",
+		"information, open in between",
+		"warning, open shortest",
+	}
+	closed := []string{
+		"closed last, position 2",
+		"closed last, position 10",
+		"closed in between, raised last",
+		"closed first, critical",
+	}
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		{"", open},
+		{"?state=closed", closed},
+		{"?state=all", append(append([]string{}, open...), closed...)},
+	} {
+		t.Run("the list with "+c.query, func(t *testing.T) {
+			rec := get(t, h, "/api/exceptions"+c.query, f.Tenant.String(), controller.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body struct {
+				Exceptions []struct {
+					Detail struct{ Case string } `json:"detail"`
+				} `json:"exceptions"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			got := []string{}
+			for _, e := range body.Exceptions {
+				got = append(got, e.Detail.Case)
+			}
+			require.Equal(t, c.want, got)
+		})
+	}
 }
 
 func TestListExceptionsCarriesObservedAge(t *testing.T) {

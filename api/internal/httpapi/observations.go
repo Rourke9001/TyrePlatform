@@ -62,7 +62,7 @@ func listObservations(s *store.Store) http.HandlerFunc {
 				          FROM app.combination_member cm
 				          JOIN app.vehicle v ON v.id = cm.vehicle_id
 				         WHERE cm.combination_id = c.id),
-				       (SELECT coalesce(array_agg(coalesce(v.fleet_number, o.id) ORDER BY coalesce(v.fleet_number, o.id))
+				       (SELECT coalesce(array_agg(coalesce(v.fleet_number, o.id) ORDER BY `+byFleetNumber("coalesce(v.fleet_number, o.id)")+`)
 				                        FILTER (WHERE o.id IS NOT NULL), '{}')
 				          FROM jsonb_array_elements_text(w.entered_value::jsonb) o(id)
 				          LEFT JOIN app.vehicle v ON v.id = o.id::uuid),
