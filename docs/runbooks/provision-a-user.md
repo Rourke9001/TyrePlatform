@@ -286,7 +286,7 @@ them. The leaver step below exists so that never happens.
 
 **If their work turns up on a phone later,** nothing needs wiping. An admin
 reactivates them under "Add a user" with the same email, name and role. The
-app offers "Reactivate <email>", and the user keeps their subject, as for a
+app offers "Bring <email> back", and the user keeps their subject, as for a
 rehire above. Re-enable their Entra account. The leaver then signs in on
 that phone, clears the work as in step 1 and signs out. Then deactivate them
 again (step 2) and disable their Entra account (step 3).

@@ -68,10 +68,10 @@ const (
 	msgClientClosedRequest = "the client closed the request before it was answered"
 
 	msgFleetNumberTaken    = "a unit with that fleet number already exists"
-	msgEmailTaken          = "a user with that email address already exists in this tenant"
-	msgEmailInactive       = "that email address belongs to somebody whose access was stopped; bring them back instead of adding a new user"
+	msgEmailTaken          = "Somebody uses this address already."
+	msgEmailInactive       = "This address belongs to somebody whose access was stopped."
 	msgNothingToReactivate = "no deactivated user holds that email address any more; refresh and add them as a new user if that is still the intent"
-	msgReactivateForbidden = "that email address belongs to somebody whose access was stopped; ask an organisation admin to bring them back"
+	msgReactivateForbidden = "This address belongs to somebody whose access was stopped. Ask an organisation admin to bring them back."
 	msgTripOverlaps        = "that unit or driver went on another trip at the same moment; refresh and try again"
 	msgStaffNumberTaken    = "another active user already has that staff number; give this one a different number"
 	msgDisplayCodeTaken    = "an active tyre already carries that display code; two active tyres may never share one"

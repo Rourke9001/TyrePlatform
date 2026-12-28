@@ -10,6 +10,17 @@
   transition: border-color var(--motion-fast) var(--motion-ease);
 }
 
+.tr-input:has(> [readonly]),
+.tr-input--select:has(> :disabled) {
+  border-color: var(--line);
+  background: var(--surface-muted);
+  color: var(--ink-secondary);
+}
+
+.tr-input select:disabled {
+  opacity: 1;
+}
+
 .tr-input:focus-within {
   border-color: var(--interactive);
   box-shadow: 0 0 0 2px var(--interactive-soft);

@@ -77,6 +77,15 @@ describe("Select", () => {
     });
   });
 
+  it("offers the hand only while it can be opened", () => {
+    const { rerender } = render(<Select aria-label="Rule" options={options} />);
+    const select = screen.getByRole("combobox", { name: "Rule" });
+    expect(declared(select)).toMatchObject({ cursor: "pointer" });
+
+    rerender(<Select aria-label="Rule" options={options} disabled />);
+    expect(declared(select)).toMatchObject({ cursor: "not-allowed" });
+  });
+
   it("ends its text where the frame's end padding says", () => {
     const { container } = render(<Select aria-label="Rule" options={options} />);
     const padding = cssRules(inputCss)

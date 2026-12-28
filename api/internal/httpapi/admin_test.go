@@ -444,6 +444,7 @@ func TestOnlySomebodyWhoManagesUsersBringsAPersonBack(t *testing.T) {
 						rec := send(t, actor, spelling.typed(email), reactivate)
 						require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 						require.Equal(t, "reactivate_forbidden", errorCode(t, rec))
+						require.Contains(t, rec.Body.String(), "Ask an organisation admin to bring them back.")
 						require.Equal(t, before, read(t, id))
 					})
 				}

@@ -29,6 +29,12 @@ export const section: GallerySection = {
       <Field label="Rule">
         <Select options={rules} placeholder="Any rule" defaultValue="" />
       </Field>
+      <Field label="Name, while it saves">
+        <TextInput readOnly defaultValue="New Driver" />
+      </Field>
+      <Field label="Role, while it saves">
+        <Select disabled options={[{ value: "DRIVER", label: "Driver" }]} />
+      </Field>
       <SearchInput label="Find a tyre" placeholder="Serial or fleet number" />
       <Field label="Notes" optional>
         <TextArea placeholder="What the driver saw" />

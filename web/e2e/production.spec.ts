@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loadEnv } from "vite";
 
 import config from "../playwright.production.config";
@@ -107,10 +107,7 @@ test("a driver's capture runs under its CSP, from the task list to a reading", a
   expect(violations).toEqual([]);
 });
 
-test("a long address in the Reactivate button makes no sideways scroll at 360 px", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 360, height: 780 });
+async function refuseAsStopped(page: Page, address: string): Promise<Locator> {
   await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
   await stubProductionApi(page, TEST_API_ORIGIN, webOrigin, "admin");
   await page.route(`${TEST_API_ORIGIN}/api/users`, (route) =>
@@ -118,7 +115,10 @@ test("a long address in the Reactivate button makes no sideways scroll at 360 px
       ? route.fulfill({
           status: 409,
           headers: { "Access-Control-Allow-Origin": webOrigin },
-          json: { code: "email_inactive", message: "That address was deactivated." },
+          json: {
+            code: "email_inactive",
+            message: "This address belongs to somebody whose access was stopped.",
+          },
         })
       : route.fallback(),
   );
@@ -127,15 +127,54 @@ test("a long address in the Reactivate button makes no sideways scroll at 360 px
   await page.getByRole("button", { name: "Email me a sign-in code" }).click();
   await expect(page.getByText("Production Check · Organisation admin")).toBeAttached();
   await page.goto("/admin/users/new");
-  const address = `${"a".repeat(60)}@${"b".repeat(60)}.invalid`;
   await page.getByLabel("Email address").fill(address);
-  await page.getByLabel("Name", { exact: true }).fill("Long Address");
+  await page.getByLabel("Name", { exact: true }).fill("Lerato Dube-Smit");
   await page.getByRole("button", { name: "Add user" }).click();
 
-  const reactivate = page.getByRole("button", { name: `Reactivate ${address}` });
-  await expect(reactivate).toBeVisible();
+  const bringBack = page.getByRole("button", { name: `Bring ${address} back` });
+  await expect(bringBack).toBeVisible();
+  return bringBack;
+}
+
+for (const [width, height] of [
+  [390, 844],
+  [1280, 800],
+]) {
+  test(`the button that brings somebody back is in view as soon as it is offered, ${width} by ${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const bringBack = await refuseAsStopped(page, "lerato.dube@example.invalid");
+    await expect(bringBack).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("Add user keeps the keyboard focus while it saves and after the answer", async ({ page }) => {
+  const bringBack = await refuseAsStopped(page, "lerato.dube@example.invalid");
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`${TEST_API_ORIGIN}/api/users`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const pressed = page.getByRole("button", { name: /^Add/ });
+
+  await pressed.press("Enter");
+  await expect(pressed).toHaveText("Adding…");
+  await expect(pressed).toBeFocused();
+  answer();
+  await expect(bringBack).toBeVisible();
+  await expect(pressed).toHaveText("Add user");
+  await expect(pressed).toBeFocused();
+});
+
+test("a long address makes no sideways scroll at 360 px in the button that brings somebody back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const bringBack = await refuseAsStopped(page, `${"a".repeat(60)}@${"b".repeat(60)}.invalid`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  expect(await reactivate.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await bringBack.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test("an API origin the CSP does not list is blocked", async ({ page }) => {
