@@ -263,9 +263,12 @@ func TestCreateUser(t *testing.T) {
 		require.Equal(t, "DRIVER", created.Role)
 		require.True(t, created.Active, "a created user is active; leaving is active=false and is not built here")
 		var landedTenant string
+		var mayNotSignInYet bool
 		require.NoError(t, admin.QueryRow(ctx,
-			`SELECT tenant_id FROM app.app_user WHERE id = $1`, created.ID).Scan(&landedTenant))
+			`SELECT tenant_id, subject IS NULL FROM app.app_user WHERE id = $1`, created.ID).
+			Scan(&landedTenant, &mayNotSignInYet))
 		require.Equal(t, tenantID.String(), landedTenant)
+		require.True(t, mayNotSignInYet, "the web says so: nobody has linked their sign-in")
 	})
 
 	t.Run("an email in use is a conflict", func(t *testing.T) {

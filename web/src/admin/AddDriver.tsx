@@ -190,7 +190,8 @@ export function AddDriver() {
         </div>
       )}
       <p role="status">
-        {add.isSuccess && `${add.data.displayName} was added.`}
+        {add.isSuccess &&
+          `${add.data.displayName} is added. They cannot sign in yet. We link their sign-in by hand first, and tell you when it is done.`}
         {back.isSuccess && `${back.data.displayName} was brought back.`}
       </p>
     </section>

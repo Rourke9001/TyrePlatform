@@ -185,6 +185,8 @@ Owner actions, recorded on Confluence page 10682399.
 6. **Check the link.** Have the person sign in once before their first
    field day and confirm the app greets them by name. A linking mistake then
    shows before any inspection exists (PD-S1).
+7. **Tell whoever added them in the app** that they can sign in now. The "Add a
+   user" screen said that we would.
 
 ## A rehire with a new Entra account
 

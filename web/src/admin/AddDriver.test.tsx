@@ -19,6 +19,9 @@ const CREATED = {
   active: true,
 };
 
+const ADDED =
+  "New Driver is added. They cannot sign in yet. We link their sign-in by hand first, and tell you when it is done.";
+
 const STOPPED = {
   code: "email_inactive",
   message: "This address belongs to somebody whose access was stopped.",
@@ -61,7 +64,7 @@ describe("adding a driver", () => {
     renderScreen();
     await fillAndSubmit();
 
-    expect(await screen.findByText("New Driver was added.")).toHaveRole("status");
+    expect(await screen.findByText(ADDED)).toHaveRole("status");
     expect(screen.queryByRole("heading", { name: "Assign to a unit" })).toBeNull();
     expect(screen.queryByLabelText(/^unit$/i)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -152,7 +155,7 @@ describe("adding a driver", () => {
 
     renderScreen();
     await fillAndSubmit();
-    await screen.findByText("New Driver was added.");
+    await screen.findByText(ADDED);
     await fillAndSubmit();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(STOPPED.message);
@@ -170,11 +173,32 @@ describe("adding a driver", () => {
     expect(line).toBeEmptyDOMElement();
 
     await fillAndSubmit();
-    expect(await screen.findByText("New Driver was added.")).toBe(line);
+    expect(await screen.findByText(ADDED)).toBe(line);
 
     await fillAndSubmit();
     await userEvent.click(await screen.findByRole("button", { name: /^Bring / }));
     expect(await screen.findByText("New Driver was brought back.")).toBe(line);
+  });
+
+  it("says that somebody who was added cannot sign in yet, and nothing of the kind about somebody who was brought back", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(respond(201, { ...CREATED, displayName: "Sipho Dube" }))
+      .mockResolvedValueOnce(respond(409, STOPPED))
+      .mockResolvedValueOnce(respond(200, { ...CREATED, displayName: "Lerato Dube" }));
+
+    renderScreen();
+    await fillAndSubmit();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /^Sipho Dube is added\. They cannot sign in yet\. We link their sign-in by hand first, and tell you when it is done\.$/,
+      ),
+    );
+
+    await fillAndSubmit();
+    await userEvent.click(await screen.findByRole("button", { name: /^Bring / }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/^Lerato Dube was brought back\.$/),
+    );
   });
 
   it("clears the create form once a user has been added", async () => {
@@ -183,7 +207,7 @@ describe("adding a driver", () => {
     renderScreen();
     await fillAndSubmit();
 
-    await screen.findByText("New Driver was added.");
+    await screen.findByText(ADDED);
     expect(screen.getByLabelText(/email/i)).toHaveValue("");
     expect(screen.getByLabelText(/name/i)).toHaveValue("");
   });
@@ -200,7 +224,7 @@ describe("adding a driver", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Bring / }));
     await screen.findByText("New Driver was brought back.");
     await fillAndSubmit();
-    await screen.findByText("New Driver was added.");
+    await screen.findByText(ADDED);
 
     expect(sentBody(1)).toHaveProperty("role", "ORG_ADMIN");
     expect(sentBody(2)).toHaveProperty("role", "DRIVER");
@@ -301,11 +325,11 @@ describe("adding a driver", () => {
 
     renderScreen();
     await fillAndSubmit();
-    const line = await screen.findByText("New Driver was added.");
+    const line = await screen.findByText(ADDED);
 
     await userEvent.type(screen.getByLabelText("Email address"), "next@example.invalid");
 
-    expect(line).toHaveTextContent("New Driver was added.");
+    expect(line).toHaveTextContent(ADDED);
   });
 
   it("takes no other address while one is on its way, so the refusal is about the one on the page", async () => {
@@ -339,7 +363,7 @@ describe("adding a driver", () => {
     expect(screen.getByLabelText("Role")).toHaveValue("DRIVER");
 
     answer(respond(201, CREATED));
-    await screen.findByText("New Driver was added.");
+    await screen.findByText(ADDED);
     await userEvent.type(screen.getByLabelText("Name"), "Next Driver");
     expect(screen.getByLabelText("Name")).toHaveValue("Next Driver");
   });
