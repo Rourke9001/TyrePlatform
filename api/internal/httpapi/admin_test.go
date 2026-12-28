@@ -382,34 +382,89 @@ func TestTieredInvite(t *testing.T) {
 	}
 }
 
-func TestInviteDriverReactivateDemotesAnOrgAdmin(t *testing.T) {
+func TestOnlySomebodyWhoManagesUsersBringsAPersonBack(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
-	tenantID, _ := plantTenant(t, ctx, admin, "demote")
+	tenantID, _ := plantTenant(t, ctx, admin, "bring-back")
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	email := "demote-" + uuid.NewString()[:8] + "@example.invalid"
-	var former uuid.UUID
-	require.NoError(t, admin.QueryRow(ctx,
-		`INSERT INTO app.app_user (tenant_id, email, display_name, role, active)
-		 VALUES ($1, $2, 'Former Admin', 'ORG_ADMIN', false) RETURNING id`,
-		tenantID, email).Scan(&former))
+	plantStopped := func(t *testing.T, role auth.Role) (uuid.UUID, string) {
+		t.Helper()
+		suffix := uuid.NewString()[:8]
+		email := "stopped-" + suffix + "@example.invalid"
+		var id uuid.UUID
+		require.NoError(t, admin.QueryRow(ctx,
+			`INSERT INTO app.app_user (tenant_id, email, display_name, staff_number, role, active, subject)
+			 VALUES ($1, $2, 'Thandi Left', $3, $4::app.user_role, false, gen_random_uuid()) RETURNING id`,
+			tenantID, email, "SBX-"+suffix, string(role)).Scan(&id))
+		return id, email
+	}
+	type person struct {
+		DisplayName, Role, Subject string
+		Active                     bool
+		WholeRow                   string
+		Changes, PeopleInTenant    int
+	}
+	read := func(t *testing.T, id uuid.UUID) person {
+		t.Helper()
+		rows, err := admin.Query(ctx,
+			`SELECT u.display_name, u.role::text, u.subject::text, u.active, to_jsonb(u)::text,
+			        (SELECT count(*) FROM app.audit_log a WHERE a.entity_id = u.id),
+			        (SELECT count(*) FROM app.app_user p WHERE p.tenant_id = u.tenant_id)
+			   FROM app.app_user u WHERE u.id = $1`, id)
+		require.NoError(t, err)
+		found, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[person])
+		require.NoError(t, err)
+		return found
+	}
+	send := func(t *testing.T, actor uuid.UUID, email string, reactivate bool) *httptest.ResponseRecorder {
+		t.Helper()
+		return post(t, h, "/api/users", tenantID.String(), actor.String(), fmt.Sprintf(
+			`{"email":%q,"displayName":"Somebody Else","role":"DRIVER","staffNumber":"","reactivate":%t}`,
+			email, reactivate))
+	}
 
-	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
-	rec := post(t, h, "/api/users", tenantID.String(), controller.String(),
-		fmt.Sprintf(`{"email":%q,"displayName":"Former Admin","role":"DRIVER","reactivate":true}`, email))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var again userBody
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &again))
-	require.Equal(t, former.String(), again.ID, "a rehire is the same person, not a new row")
+	spellings := []struct {
+		name  string
+		typed func(string) string
+	}{
+		{"as it is stored", func(email string) string { return email }},
+		{"in capitals", strings.ToUpper},
+		{"with spaces round it", func(email string) string { return "  " + email + " \n" }},
+	}
+	for _, inviter := range []auth.Role{auth.RoleController, auth.RoleDepotManager} {
+		actor := plantUser(t, ctx, admin, tenantID, inviter)
+		for _, former := range []auth.Role{auth.RoleDriver, auth.RoleOrgAdmin} {
+			for _, spelling := range spellings {
+				for _, reactivate := range []bool{false, true} {
+					t.Run(fmt.Sprintf("FR-AUT-010 a %s may not bring back a %s, email %s, reactivate %t",
+						inviter, former, spelling.name, reactivate), func(t *testing.T) {
+						id, email := plantStopped(t, former)
+						before := read(t, id)
+						rec := send(t, actor, spelling.typed(email), reactivate)
+						require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+						require.Equal(t, "reactivate_forbidden", errorCode(t, rec))
+						require.Equal(t, before, read(t, id))
+					})
+				}
+			}
+		}
+	}
 
-	var landedRole string
-	var landedActive bool
-	require.NoError(t, admin.QueryRow(ctx,
-		`SELECT role::text, active FROM app.app_user WHERE id = $1`, former).
-		Scan(&landedRole, &landedActive))
-	require.Equal(t, "DRIVER", landedRole)
-	require.True(t, landedActive)
+	t.Run("FR-AUT-010 an organisation admin brings the same person back, with the name and role they send", func(t *testing.T) {
+		id, email := plantStopped(t, auth.RoleOrgAdmin)
+		before := read(t, id)
+		rec := send(t, plantUser(t, ctx, admin, tenantID, auth.RoleOrgAdmin), email, true)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var answer userBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &answer))
+		require.Equal(t, id.String(), answer.ID)
+		after := read(t, id)
+		require.True(t, after.Active)
+		require.Equal(t, "Somebody Else", after.DisplayName)
+		require.Equal(t, "DRIVER", after.Role)
+		require.Equal(t, before.Subject, after.Subject)
+	})
 }
 
 func TestReactivateAnInactiveUser(t *testing.T) {

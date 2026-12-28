@@ -258,6 +258,8 @@ func createUser(s *store.Store) http.HandlerFunc {
 			switch {
 			case lookup == nil && existingActive:
 				return refusalError{refusal{http.StatusConflict, codeEmailTaken, msgEmailTaken}}
+			case lookup == nil && !a.Can(auth.ManageUsers):
+				return refusalError{refusal{http.StatusForbidden, codeReactivateForbidden, msgReactivateForbidden}}
 			case lookup == nil && !ins.reactivate:
 				return refusalError{refusal{http.StatusConflict, codeEmailInactive, msgEmailInactive}}
 			case lookup == nil:

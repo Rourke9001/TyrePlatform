@@ -39,6 +39,7 @@ const (
 	codeEmailTaken          = "email_taken"
 	codeEmailInactive       = "email_inactive"
 	codeNothingToReactivate = "nothing_to_reactivate"
+	codeReactivateForbidden = "reactivate_forbidden"
 	codeTripOverlaps        = "trip_overlaps"
 	codeStaffNumberTaken    = "staff_number_taken"
 	codeDisplayCodeTaken    = "display_code_taken"
@@ -68,8 +69,9 @@ const (
 
 	msgFleetNumberTaken    = "a unit with that fleet number already exists"
 	msgEmailTaken          = "a user with that email address already exists in this tenant"
-	msgEmailInactive       = "a user with this email address was deactivated; reactivate them instead of adding a new one"
+	msgEmailInactive       = "that email address belongs to somebody whose access was stopped; bring them back instead of adding a new user"
 	msgNothingToReactivate = "no deactivated user holds that email address any more; refresh and add them as a new user if that is still the intent"
+	msgReactivateForbidden = "that email address belongs to somebody whose access was stopped; ask an organisation admin to bring them back"
 	msgTripOverlaps        = "that unit or driver went on another trip at the same moment; refresh and try again"
 	msgStaffNumberTaken    = "another active user already has that staff number; give this one a different number"
 	msgDisplayCodeTaken    = "an active tyre already carries that display code; two active tyres may never share one"

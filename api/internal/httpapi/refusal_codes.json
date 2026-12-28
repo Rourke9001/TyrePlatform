@@ -98,7 +98,12 @@
   "email_inactive": {
     "source": "go",
     "httpStatus": 409,
-    "meaning": "a user with this email address was deactivated; reactivate them instead of adding a new one"
+    "meaning": "the email address belongs to a user whose access was stopped, and the caller manages users: the same request with reactivate brings that user back"
+  },
+  "reactivate_forbidden": {
+    "source": "go",
+    "httpStatus": 403,
+    "meaning": "the email address belongs to a user whose access was stopped, and the caller may add drivers but not manage users: only somebody who manages users brings them back (FR-AUT-010)"
   },
   "nothing_to_reactivate": {
     "source": "go",
