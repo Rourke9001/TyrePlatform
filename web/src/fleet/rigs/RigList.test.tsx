@@ -1,14 +1,14 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { RigList } from "./RigList";
 import type { Rig } from "../../api/combinations";
-import {
-  LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG,
-  renderWithActor,
-  respond,
-} from "../../test/fixtures";
+import { fakeServer, held, ok, refuse } from "../../test/fakeServer";
+import { LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG, renderWithActor } from "../../test/fixtures";
+
+const READ = "GET /api/combinations";
+const END = "POST /api/combinations/r1/end";
 
 function rig(overrides: Partial<Rig> & { id: string }): Rig {
   return {
@@ -42,15 +42,8 @@ function renderList(capabilities: string[] = ["ViewFleet"]) {
 }
 
 describe("the rigs list", () => {
-  beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it("links the motive to its unit and reads the composition in walk order", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, [rig({ id: "r1" })]));
+    fakeServer({ [READ]: ok([rig({ id: "r1" })]) });
     renderList();
 
     const link = await screen.findByRole("link", { name: "HORSE-1" });
@@ -63,9 +56,7 @@ describe("the rigs list", () => {
 
   it("shows Since as the tenant's day, not the UTC day", async () => {
     const { instant, tenantDay } = LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG;
-    vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, [rig({ id: "r1", effectiveFrom: instant })]),
-    );
+    fakeServer({ [READ]: ok([rig({ id: "r1", effectiveFrom: instant })]) });
     renderList();
 
     const row = (await screen.findByRole("link", { name: "HORSE-1" })).closest("tr");
@@ -74,8 +65,8 @@ describe("the rigs list", () => {
   });
 
   it("lists an ended rig under Ended rigs, with Since and Until", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      respond(200, [
+    fakeServer({
+      [READ]: ok([
         rig({
           id: "r1",
           motiveFleetNumber: "HORSE-2",
@@ -83,7 +74,7 @@ describe("the rigs list", () => {
           effectiveTo: "2026-07-20T06:00:00Z",
         }),
       ]),
-    );
+    });
     renderList();
 
     expect(await screen.findByRole("heading", { name: "Ended rigs" })).toBeInTheDocument();
@@ -95,54 +86,115 @@ describe("the rigs list", () => {
   });
 
   it("hides End rig for ViewFleet alone", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, [rig({ id: "r1" })]));
+    fakeServer({ [READ]: ok([rig({ id: "r1" })]) });
     renderList(["ViewFleet"]);
     await screen.findByRole("link", { name: "HORSE-1" });
     expect(screen.queryByRole("button", { name: "End rig" })).not.toBeInTheDocument();
   });
 
-  it("shows End rig for ManageAssignments, ends the rig, and moves the row to Ended", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, [rig({ id: "r1" })]));
+  const ENDED = rig({ id: "r1", effectiveTo: "2026-09-03T06:00:00Z" });
+
+  async function askToEnd(): Promise<HTMLElement> {
+    await userEvent.click(await screen.findByRole("button", { name: "End rig" }));
+    return screen.getByRole("dialog", { name: "End the rig of HORSE-1?" });
+  }
+
+  function answerEnd(question: HTMLElement) {
+    return userEvent.click(within(question).getByRole("button", { name: "End rig" }));
+  }
+
+  it("IR-UI-009 the first press on End rig sends nothing and asks about the truck by number", async () => {
+    const server = fakeServer({ [READ]: [ok([rig({ id: "r1" })]), ok([ENDED])], [END]: ok(ENDED) });
     renderList(["ViewFleet", "ManageAssignments"]);
-    await screen.findByRole("link", { name: "HORSE-1" });
 
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(respond(200, rig({ id: "r1", effectiveTo: "2026-09-03T06:00:00Z" })))
-      .mockResolvedValueOnce(
-        respond(200, [rig({ id: "r1", effectiveTo: "2026-09-03T06:00:00Z" })]),
-      );
+    const question = await askToEnd();
+    expect(server.sent(END)).toEqual([]);
 
-    await userEvent.click(screen.getByRole("button", { name: "End rig" }));
-
-    expect(fetch).toHaveBeenCalledWith(
-      "/api/combinations/r1/end",
-      expect.objectContaining({ method: "POST" }),
-    );
-    await screen.findByRole("heading", { name: "Ended rigs" });
-    expect(await screen.findByText(/03 Sept 2026/)).toBeInTheDocument();
+    await answerEnd(question);
     expect(await screen.findByRole("status")).toHaveTextContent("Rig ended for HORSE-1.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.sent(END)).toEqual([{}]);
+    expect(await screen.findByText(/03 Sept 2026/)).toBeInTheDocument();
     expect(
       await screen.findByText(/no open rigs\. a unit not in a rig is inspected on its own\./i),
     ).toBeInTheDocument();
   });
 
-  it("speaks a TY017 refusal in role=alert", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, [rig({ id: "r1" })]));
+  it.each([
+    [
+      "two trailers, in walk order",
+      [0, 2, 1],
+      [
+        "LINK-A and LINK-B are uncoupled from it now. Each is then inspected on its own.",
+        "If HORSE-1 is on a trip, the trip goes on without them.",
+      ],
+      "Keep them coupled",
+    ],
+    [
+      "one trailer",
+      [0, 1],
+      [
+        "LINK-A is uncoupled from it now, and is then inspected on its own.",
+        "If HORSE-1 is on a trip, the trip goes on without it.",
+      ],
+      "Keep it coupled",
+    ],
+  ])("the question says what happens to %s", async (_, order, said, keep) => {
+    const members = order.map((i) => rig({ id: "r1" }).members[i]);
+    const server = fakeServer({ [READ]: ok([rig({ id: "r1", members })]), [END]: ok(ENDED) });
     renderList(["ViewFleet", "ManageAssignments"]);
-    await screen.findByRole("link", { name: "HORSE-1" });
 
-    vi.mocked(fetch).mockResolvedValueOnce(
-      respond(422, { code: "TY017", message: "this rig ended on 2026-07-20 14:30" }),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "End rig" }));
+    const question = await askToEnd();
+    for (const line of [...said, "An ended rig cannot be opened again."]) {
+      expect(within(question).getByText(line)).toBeInTheDocument();
+    }
+    await userEvent.click(within(question).getByRole("button", { name: keep }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "End rig" })).toHaveFocus();
+    expect(server.sent(END)).toEqual([]);
+  });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "this rig ended on 2026-07-20 14:30",
-    );
+  it("asks about the rig of the row that was pressed, and ends that one", async () => {
+    const other = rig({ id: "r2", motiveVehicleId: "u9", motiveFleetNumber: "HORSE-9" });
+    const server = fakeServer({
+      [READ]: ok([rig({ id: "r1" }), other]),
+      "POST /api/combinations/r2/end": ok({ ...other, effectiveTo: "2026-09-03T06:00:00Z" }),
+    });
+    renderList(["ViewFleet", "ManageAssignments"]);
+    const row = (await screen.findByRole("link", { name: "HORSE-9" })).closest("tr");
+    if (!row) throw new Error("row not found");
+    await userEvent.click(within(row).getByRole("button", { name: "End rig" }));
+
+    await answerEnd(screen.getByRole("dialog", { name: "End the rig of HORSE-9?" }));
+    await waitFor(() => expect(server.sent("POST /api/combinations/r2/end")).toEqual([{}]));
+  });
+
+  it("stays open and locked while the rig ends", async () => {
+    const server = fakeServer({ [READ]: ok([rig({ id: "r1" })]), [END]: held().answer });
+    renderList(["ViewFleet", "ManageAssignments"]);
+    const question = await askToEnd();
+    await userEvent.dblClick(within(question).getByRole("button", { name: "End rig" }));
+    await userEvent.keyboard("{Escape}");
+    expect(question).toBeInTheDocument();
+    expect(server.sent(END)).toEqual([{}]);
+  });
+
+  it("speaks a TY017 refusal inside the question, and only once", async () => {
+    const words = "this rig ended on 2026-07-20 14:30";
+    fakeServer({ [READ]: ok([rig({ id: "r1" })]), [END]: refuse(422, "TY017", words) });
+    renderList(["ViewFleet", "ManageAssignments"]);
+
+    const question = await askToEnd();
+    await answerEnd(question);
+    expect(await within(question).findByRole("alert")).toHaveTextContent(words);
+
+    await userEvent.click(within(question).getByRole("button", { name: "Keep them coupled" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(await askToEnd()).queryByRole("alert")).toBeNull();
   });
 
   it("shows the empty states when there are no rigs", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(respond(200, []));
+    fakeServer({ [READ]: ok([]) });
     renderList();
 
     expect(

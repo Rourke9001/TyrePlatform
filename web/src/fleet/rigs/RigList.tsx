@@ -1,15 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { endRig, fetchRigs, type Rig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
-import { refusalMessage, type RefusalWording } from "../../api/refusal";
+import type { RefusalWording } from "../../api/refusal";
 import { useCan } from "../../auth/actorContext";
+import { andList } from "../../format/list";
 import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TableScroll } from "../../ui/DataTable";
+import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { rigsKey, vehiclesKey } from "../unit/queryKeys";
 import "../fleet.css";
@@ -20,12 +24,15 @@ const END_WORDING: RefusalWording = {
   fallback: "The rig could not be ended. Retry.",
 };
 
+function towedBy(rig: Rig): Rig["members"] {
+  return rig.members.filter((m) => m.sequence > 1).sort((a, b) => a.sequence - b.sequence);
+}
+
 function TrainCell({ rig }: { rig: Rig }) {
-  const towed = rig.members.filter((m) => m.sequence > 1).sort((a, b) => a.sequence - b.sequence);
   return (
     <td>
       {rig.motiveFleetNumber}
-      {towed.map((m) => (
+      {towedBy(rig).map((m) => (
         <span key={m.vehicleId}>
           {" › "}
           <span className="rigs-towed">
@@ -37,6 +44,25 @@ function TrainCell({ rig }: { rig: Rig }) {
   );
 }
 
+function WhatEnds({ rig }: { rig: Rig }) {
+  const trailers = towedBy(rig).map((m) => m.fleetNumber);
+  const one = trailers.length === 1;
+  return (
+    <>
+      <p>
+        {andList(trailers)}
+        {one
+          ? " is uncoupled from it now, and is then inspected on its own."
+          : " are uncoupled from it now. Each is then inspected on its own."}
+      </p>
+      <p>
+        If {rig.motiveFleetNumber} is on a trip, the trip goes on without {one ? "it" : "them"}.
+      </p>
+      <p>An ended rig cannot be opened again.</p>
+    </>
+  );
+}
+
 export function RigList() {
   const asDate = useTenantDate();
   const tenantKey = getDevTenantId() ?? "default";
@@ -44,9 +70,13 @@ export function RigList() {
 
   const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
 
+  const [asked, setAsked] = useState<Rig | null>(null);
+  const pressed = useRef<HTMLButtonElement>(null);
+
   const end = useFormMutation({
     mutate: (rigId: string) => endRig(rigId, {}),
     invalidate: [rigsKey(tenantKey), vehiclesKey(tenantKey)],
+    onSuccess: () => setAsked(null),
   });
 
   return (
@@ -66,8 +96,20 @@ export function RigList() {
       {end.isSuccess && end.result && (
         <p role="status">Rig ended for {end.result.motiveFleetNumber}.</p>
       )}
-      {end.error !== null && (
-        <Banner tone="critical" title={refusalMessage(end.error, END_WORDING)} />
+      {asked !== null && (
+        <ConfirmDialog
+          open
+          title={`End the rig of ${asked.motiveFleetNumber}?`}
+          action="End rig"
+          keep={towedBy(asked).length === 1 ? "Keep it coupled" : "Keep them coupled"}
+          busy={end.isPending}
+          refusal={<RefusalAlert error={end.error} wording={END_WORDING} />}
+          onConfirm={() => end.submit(asked.id)}
+          onClose={() => setAsked(null)}
+          returnTo={pressed}
+        >
+          <WhatEnds rig={asked} />
+        </ConfirmDialog>
       )}
 
       {rigs.isSuccess && (
@@ -103,7 +145,13 @@ export function RigList() {
                           <td data-nowrap="true">{asDate(rig.effectiveFrom)}</td>
                           {canEnd && (
                             <td>
-                              <Button disabled={end.isPending} onClick={() => end.submit(rig.id)}>
+                              <Button
+                                onClick={(e) => {
+                                  pressed.current = e.currentTarget;
+                                  end.reset();
+                                  setAsked(rig);
+                                }}
+                              >
                                 End rig
                               </Button>
                             </td>

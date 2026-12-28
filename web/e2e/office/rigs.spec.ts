@@ -89,9 +89,11 @@ test("a controller sets a rig on Sandbox and the driver is offered it", async ({
   await expect(yourRig.getByRole("checkbox", { name: TRAILER_FLEET })).toBeChecked();
   await driverPage.close();
 
+  await openRow.getByRole("button", { name: "End rig", exact: true }).click();
+  const question = page.getByRole("dialog", { name: `End the rig of ${HORSE_FLEET}?` });
   await Promise.all([
     postSucceeded(page, /^\/api\/combinations\/[^/]+\/end$/),
-    openRow.getByRole("button", { name: "End rig", exact: true }).click(),
+    question.getByRole("button", { name: "End rig", exact: true }).click(),
   ]);
   await expect(
     page.getByRole("status").filter({ hasText: `Rig ended for ${HORSE_FLEET}.` }),
