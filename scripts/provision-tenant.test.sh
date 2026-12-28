@@ -98,7 +98,7 @@ fixture_counts() { run_sql_as "$provision" postgres db/tests/provision/fixture-c
 
 run_unit_tests() {
   if [ "${PROVISION_TEST_DB_ONLY:-}" != 1 ]; then
-    (cd db/seeds && $PYTHON -m unittest -q test_provision_tenant test_seed_demo) ||
+    (cd db/seeds && $PYTHON -m unittest -q test_provision_tenant test_seed_demo test_seed_volume) ||
       fail 1 "the generator's unit tests"
     ok 1 "unit tests"
   fi
