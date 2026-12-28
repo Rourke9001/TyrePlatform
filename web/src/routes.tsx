@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ReactNode } from "react";
-import { Navigate, Route, Routes, useParams, useSearchParams } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router";
 
 import { useActorSettled, useCan, useCanAny } from "./auth/actorContext";
 import { RequireCapability } from "./auth/RequireCapability";
@@ -69,7 +69,7 @@ export function CaptureRoute() {
   if (!settled) return null;
   if (!can) return <p role="alert">You do not have permission to capture inspections.</p>;
   if (!vehicleId) return <NotFound />;
-  return <CaptureFlow key={vehicleId} vehicleId={vehicleId} taskId={params.get("taskId")} />;
+  return <CaptureFlow vehicleId={vehicleId} taskId={params.get("taskId")} />;
 }
 
 function UnitRoute() {
@@ -81,21 +81,19 @@ function UnitRoute() {
 function InspectionRoute() {
   const { unitId, inspectionId } = useParams();
   if (!unitId || !inspectionId) return <NotFound />;
-  return (
-    <InspectionPage key={`${unitId}/${inspectionId}`} unitId={unitId} inspectionId={inspectionId} />
-  );
+  return <InspectionPage unitId={unitId} inspectionId={inspectionId} />;
 }
 
 function ExceptionRoute() {
   const { exceptionId } = useParams();
   if (!exceptionId) return <NotFound />;
-  return <ExceptionRecord key={exceptionId} exceptionId={exceptionId} />;
+  return <ExceptionRecord exceptionId={exceptionId} />;
 }
 
 function TyreHistoryRoute() {
   const { tyreId } = useParams();
   if (!tyreId) return <NotFound />;
-  return <TyreHistoryPage key={tyreId} tyreId={tyreId} />;
+  return <TyreHistoryPage tyreId={tyreId} />;
 }
 
 function AdminRoute({
@@ -118,10 +116,15 @@ const galleries = import.meta.env.DEV
     }
   : null;
 
+export function FreshPageRoutes({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <Routes key={pathname}>{children}</Routes>;
+}
+
 export function AppRoutes() {
   return (
     <Suspense fallback={<p role="status">Loading.</p>}>
-      <Routes>
+      <FreshPageRoutes>
         <Route path="/" element={<Landing />} />
         <Route
           path="/fleet"
@@ -317,7 +320,7 @@ export function AppRoutes() {
             </RouteTitle>
           }
         />
-      </Routes>
+      </FreshPageRoutes>
     </Suspense>
   );
 }

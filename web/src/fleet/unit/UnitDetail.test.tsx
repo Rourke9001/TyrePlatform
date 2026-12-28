@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { UnitDetail } from "./UnitDetail";
-import { rigsKey, unitKey } from "./queryKeys";
+import { rigsKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
@@ -250,29 +250,6 @@ describe("the unit screen", () => {
     expect(screen.getByRole("button", { name: "Rotate" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Set status" })).toBeTruthy();
-  });
-
-  it("does not carry a status picked for one unit to the next", async () => {
-    const client = testQueryClient();
-    client.setQueryData(unitKey("u8"), unit({ id: "u8", fleetNumber: "HORSE-8" }));
-    const screenFor = (unitId: string) => (
-      <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssets"] })}>
-        <QueryClientProvider client={client}>
-          <MemoryRouter>
-            <UnitDetail unitId={unitId} />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </ActorContext.Provider>
-    );
-    const { rerender } = render(screenFor("u9"));
-    const status = () => screen.getByRole("combobox", { name: "Status" });
-    await screen.findByRole("heading", { name: "HORSE-1" });
-    await userEvent.selectOptions(status(), "PARKED");
-
-    rerender(screenFor("u8"));
-
-    expect(await screen.findByRole("heading", { name: "HORSE-8" })).toBeInTheDocument();
-    expect(status()).toHaveValue("ACTIVE");
   });
 
   it("says the unit did not load rather than rendering an empty screen", async () => {

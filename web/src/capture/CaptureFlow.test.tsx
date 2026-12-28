@@ -26,7 +26,7 @@ import { RouteTitle } from "../shell/RouteTitle";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
-import { CaptureRoute } from "../routes";
+import { CaptureRoute, FreshPageRoutes } from "../routes";
 import { CaptureFlow } from "./CaptureFlow";
 import type { CaptureContext } from "./captureContext";
 import { captureContextKey } from "./captureContext";
@@ -2328,10 +2328,10 @@ function BrowserBack() {
 function renderRouted(at: string, client = testQueryClient()) {
   return renderWithActor(
     <>
-      <Routes>
+      <FreshPageRoutes>
         <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
         <Route path="/my" element={<p>My page</p>} />
-      </Routes>
+      </FreshPageRoutes>
       <Where />
       <BrowserBack />
     </>,
@@ -2544,9 +2544,9 @@ describe("the task gate (TYRE-319)", () => {
     renderWithActor(
       <ThemeContext value={sandboxTheme}>
         <RouteTitle page="Inspection">
-          <Routes>
+          <FreshPageRoutes>
             <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
-          </Routes>
+          </FreshPageRoutes>
           <Where />
         </RouteTitle>
       </ThemeContext>,
@@ -2972,9 +2972,9 @@ describe("a reading whose save failed (TYRE-543)", () => {
     renderWithActor(
       <>
         <Link to="/capture/v1?taskId=k2">Open the other task</Link>
-        <Routes>
+        <FreshPageRoutes>
           <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
-        </Routes>
+        </FreshPageRoutes>
       </>,
       {
         capabilities: ["CaptureInspection"],
@@ -3322,9 +3322,9 @@ describe("the cited task at Start (TYRE-319, the owner's answer 3)", () => {
     });
     stubApi(201, [context, trailer]);
     renderWithActor(
-      <Routes>
+      <FreshPageRoutes>
         <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
-      </Routes>,
+      </FreshPageRoutes>,
       {
         capabilities: ["CaptureInspection"],
         withRouter: true,
@@ -3467,7 +3467,7 @@ describe("after an inspection is submitted", () => {
     renderWithActor(
       <ThemeContext value={sandboxTheme}>
         <Chrome>
-          <Routes>
+          <FreshPageRoutes>
             <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
             <Route
               path="/my"
@@ -3478,7 +3478,7 @@ describe("after an inspection is submitted", () => {
                 </>
               }
             />
-          </Routes>
+          </FreshPageRoutes>
         </Chrome>
       </ThemeContext>,
       {
