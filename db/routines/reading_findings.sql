@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION app.reading_findings(p_reading uuid)
+CREATE OR REPLACE FUNCTION app.reading_findings(p_reading uuid, p_wheel uuid DEFAULT NULL::uuid)
  RETURNS TABLE(rule_code text, tyre_id uuid, position_code text, tyre_id_2 uuid, position_code_2 text, measure_mm numeric, measure_pct numeric, threshold_mm numeric, threshold_pct numeric, detail jsonb)
  LANGUAGE sql
  STABLE
@@ -21,7 +21,7 @@ WITH sheet AS (
                         WHERE x.tenant_id = r.tenant_id AND x.id = r.inspection_id AND x.state <> 'VOIDED'
                         OFFSET 0) i
    CROSS JOIN LATERAL (SELECT x.* FROM app.position x
-                        WHERE x.tenant_id = r.tenant_id AND x.id = r.position_id OFFSET 0) p
+                        WHERE x.tenant_id = r.tenant_id AND x.id = COALESCE(p_wheel, r.position_id) OFFSET 0) p
    CROSS JOIN LATERAL (SELECT x.size_id FROM app.tyre x
                         WHERE x.tenant_id = r.tenant_id AND x.id = r.tyre_id OFFSET 0) t
    CROSS JOIN LATERAL (SELECT max(x.tread_mm) - min(x.tread_mm) AS width_spread_mm,

@@ -351,6 +351,25 @@ describe("the unit screen", () => {
     expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
   });
 
+  it("keeps a skipped tyre red when its last reading was critical and nothing is open", async () => {
+    const fitment = openFitment({
+      displayCode: "TY100",
+      lastReading: lastReading({ severity: "CRITICAL" }),
+    });
+    stubFetch(
+      [],
+      {
+        ...readAtPos2([]),
+        detail: () => Promise.resolve(respond(200, inspectionDetail())),
+      },
+      { ...UNIT, positions: [{ ...UNIT.positions[1], fitment }] },
+    );
+    renderScreen(["ViewFleet"]);
+
+    const tile = await screen.findByRole("button", { name: /^Position POS2: TY100, Critical\./ });
+    expect(within(tile).getByText("Critical Not read")).toBeInTheDocument();
+  });
+
   it("lists a rule that names no position beside the plan, in words", async () => {
     stubFetch(
       [],

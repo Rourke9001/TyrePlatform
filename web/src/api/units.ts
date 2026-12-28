@@ -18,11 +18,20 @@ export interface OpenFitment {
   lastReading: LastReading | null;
 }
 
+export interface ReadingFinding {
+  ruleCode: string;
+  ruleName: string;
+  severity: string;
+  closedByHand: boolean;
+}
+
 export interface LastReading {
   inspectionId: string;
   readingId: string;
-  submittedAt: string;
-  judged: boolean;
+  // Optional because an older API does not send them.
+  submittedAt?: string;
+  severity?: string | null;
+  findings?: ReadingFinding[];
   treadsMm: number[];
   treadAnatomy: string[];
   orientationKnown: boolean | null;

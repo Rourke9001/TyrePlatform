@@ -36,16 +36,15 @@ type openFitmentJSON struct {
 }
 
 type lastReadingJSON struct {
-	InspectionID uuid.UUID `json:"inspectionId"`
-	ReadingID    uuid.UUID `json:"readingId"`
-	SubmittedAt  string    `json:"submittedAt"`
-	// Whether the exception rules judged this reading at this position and their
-	// answer still stands. When false, no open exception does not mean no problem.
-	Judged           bool      `json:"judged"`
-	TreadsMm         []float64 `json:"treadsMm"`
-	TreadAnatomy     []string  `json:"treadAnatomy"`
-	OrientationKnown *bool     `json:"orientationKnown"`
-	GoverningIndex   *int      `json:"governingIndex"`
+	InspectionID     uuid.UUID       `json:"inspectionId"`
+	ReadingID        uuid.UUID       `json:"readingId"`
+	SubmittedAt      string          `json:"submittedAt"`
+	Severity         *string         `json:"severity"`
+	Findings         json.RawMessage `json:"findings"`
+	TreadsMm         []float64       `json:"treadsMm"`
+	TreadAnatomy     []string        `json:"treadAnatomy"`
+	OrientationKnown *bool           `json:"orientationKnown"`
+	GoverningIndex   *int            `json:"governingIndex"`
 }
 
 type unitPositionJSON struct {
@@ -212,17 +211,7 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		            WHEN f.fitted_tread_mm IS NOT NULL THEN 'AUDIT' END,
 		       CASE WHEN lr.governing_tread_mm IS NOT NULL THEN app.tenant_days_since(lr.submitted_at)
 		            WHEN f.fitted_tread_mm IS NOT NULL THEN app.tenant_days_since(f.fitted_at) END,
-		       lr.inspection_id, lr.reading_id, lr.submitted_at,
-		       lr.position_code = p.code
-		       AND NOT EXISTS (
-		         SELECT FROM app.v_unit_inspection later
-		          WHERE later.vehicle_id = v.id AND later.submitted_at > lr.submitted_at
-		            AND later.received_at < lr.received_at)
-		       AND NOT EXISTS (
-		         SELECT FROM app.v_exception_record e
-		          WHERE e.vehicle_id = v.id AND e.tyre_id = f.tyre_id
-		            AND lr.submitted_at BETWEEN e.raised_inspection_at AND e.observed_at
-		            AND e.closed_because IN ('TYRE_LEFT', 'INSPECTION_VOIDED')),
+		       lr.inspection_id, lr.reading_id, lr.submitted_at, lr.severity::text, lr.findings,
 		       COALESCE(ir.measurements::float8[], '{}'), COALESCE(ir.anatomy::text[], '{}'),
 		       ir.orientation_known, ir.governing_ordinal - 1
 		  FROM app.vehicle v
@@ -230,15 +219,8 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		  LEFT JOIN app.fitment f ON f.position_id = p.id AND f.vehicle_id = v.id AND f.removed_at IS NULL
 		  LEFT JOIN app.tyre t ON t.id = f.tyre_id
 		  LEFT JOIN app.tyre_size s ON s.id = t.size_id
-		  LEFT JOIN LATERAL (
-		    SELECT d.governing_tread_mm, d.submitted_at, d.inspection_id, d.reading_id, d.position_code, i.received_at
-		      FROM app.v_reading_detail d
-		      JOIN app.inspection i ON i.id = d.inspection_id
-		     WHERE d.tyre_id = f.tyre_id AND d.vehicle_id = v.id
-		       AND d.submitted_at >= f.fitted_at
-		       AND d.governing_tread_mm IS NOT NULL
-		     ORDER BY d.submitted_at DESC, i.received_at DESC, d.inspection_id, d.reading_id
-		     LIMIT 1) lr ON true
+		  -- Without OFFSET 0, Postgres can judge the whole fleet again for each wheel.
+		  LEFT JOIN LATERAL (SELECT * FROM app.v_wheel_now w WHERE w.fitment_id = f.id OFFSET 0) lr ON true
 		  LEFT JOIN app.v_inspection_reading ir ON ir.reading_id = lr.reading_id
 		 WHERE v.id = $1
 		 ORDER BY p.sequence`, id)
@@ -264,7 +246,8 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 			retreadCount                              *int
 			inspectionID, readingID                   *uuid.UUID
 			submittedAt                               *time.Time
-			judged                                    *bool
+			severity                                  *string
+			findings                                  json.RawMessage
 			treadsMm                                  []float64
 			treadAnatomy                              []string
 			orientationKnown                          *bool
@@ -273,8 +256,8 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		if err := prows.Scan(&posID, &code, &sequence, &axleNumber, &axleClass, &side, &slot, &isSpare,
 			&fitmentID, &tyreID, &displayCode, &fittedAt, &fittedOdometer, &fittedTreadMm,
 			&mountOrientation, &tyreStatus, &retreadCount, &sizeName, &lastTreadMm, &lastTreadSource,
-			&lastTreadAgeDays, &inspectionID, &readingID, &submittedAt, &judged, &treadsMm, &treadAnatomy,
-			&orientationKnown, &governingIndex); err != nil {
+			&lastTreadAgeDays, &inspectionID, &readingID, &submittedAt, &severity, &findings, &treadsMm,
+			&treadAnatomy, &orientationKnown, &governingIndex); err != nil {
 			return unitJSON{}, fmt.Errorf("scanning unit position: %w", err)
 		}
 		pos := unitPositionJSON{
@@ -302,7 +285,8 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 					InspectionID:     *inspectionID,
 					ReadingID:        *readingID,
 					SubmittedAt:      instant(*submittedAt),
-					Judged:           *judged,
+					Severity:         severity,
+					Findings:         findings,
 					TreadsMm:         treadsMm,
 					TreadAnatomy:     treadAnatomy,
 					OrientationKnown: orientationKnown,

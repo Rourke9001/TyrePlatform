@@ -8,11 +8,13 @@
 `app.reading_findings` is the one implementation of the rules about a tyre. It
 says what one reading breaks, by the settings of the moment it was sent.
 `app.v_exception` asks it of each unit's newest inspection, and adds the one
-rule about a whole inspection. `app.v_wheel_now` asks it of each fitted tyre's
-own last reading, for the colour of a wheel. `app.evaluate_exceptions()` makes
-the stored records agree with `app.v_exception`: it closes what is resolved,
-refreshes what persists and raises what is new. It can be run again at any
-time.
+rule about a whole inspection. For the colour of a wheel, `app.v_wheel_now`
+asks it of the newest standing reading of the wheel's tyre on this unit since
+the tyre was fitted, by the rules of the wheel where the tyre is now, and
+counts a pair only for a reading taken at this wheel.
+`app.evaluate_exceptions()` makes the stored records agree with
+`app.v_exception`: it closes what is resolved, refreshes what persists and
+raises what is new. It can be run again at any time.
 
 - The API runs it after a submit, a void, a removal and a rotation, once the
   event has committed, with a limit of three seconds. The daily job runs it

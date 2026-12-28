@@ -7,7 +7,7 @@ import {
   type PositionState,
 } from "./condition.view";
 import type { UnitCondition } from "../../api/inspections";
-import type { OpenFitment, Unit } from "../../api/units";
+import type { LastReading, OpenFitment, Unit } from "../../api/units";
 import {
   exceptionRow,
   inspectionDetail,
@@ -24,6 +24,12 @@ const UNIT = unit({
 });
 
 const READ = inspectionReading({ positionId: "p1", positionCode: "1", tyreId: "t1" });
+const SKIPPED = inspectionDetail();
+const ANOTHER = inspectionDetail({ readings: [{ ...READ, tyreId: "t9" }] });
+const UNNAMED = inspectionDetail({ readings: [{ ...READ, tyreId: null }] });
+const MISSING = inspectionDetail({ absentSpares: [{ positionId: "p1", positionCode: "1" }] });
+const CRITICAL = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "1" });
+const WARNING = { ...CRITICAL, severity: "WARNING" };
 
 function condition(overrides: Partial<UnitCondition> = {}): UnitCondition {
   return {
@@ -52,6 +58,7 @@ describe("severityCondition", () => {
     expect(severityCondition("CRITICAL")).toBe("limit");
     expect(severityCondition("WARNING")).toBe("near");
     expect(severityCondition("INFO")).toBeNull();
+    expect(severityCondition(null)).toBeNull();
   });
 });
 
@@ -64,12 +71,6 @@ describe("positionStates", () => {
   });
 
   describe("a tyre that the latest inspection did not read", () => {
-    const CRITICAL = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "1" });
-    const SKIPPED = inspectionDetail();
-    const ANOTHER = inspectionDetail({ readings: [{ ...READ, tyreId: "t9" }] });
-    const UNNAMED = inspectionDetail({ readings: [{ ...READ, tyreId: null }] });
-    const MISSING = inspectionDetail({ absentSpares: [{ positionId: "p1", positionCode: "1" }] });
-
     const last = (
       latest: UnitCondition["latest"],
       fitment: Partial<OpenFitment> | null,
@@ -119,21 +120,14 @@ describe("positionStates", () => {
       ["a spare reported absent", MISSING, "absent", `Reported absent on ${ON}. ${LAST_READ}`],
     ])("keeps its open problem, and says both days: %s", (_, latest, why, note) => {
       expect(last(latest, LAST, [CRITICAL])).toEqual({ condition: "limit", why, note });
-      expect(last(latest, LAST, [{ ...CRITICAL, severity: "WARNING" }]).condition).toBe("near");
+      expect(last(latest, LAST, [WARNING]).condition).toBe("near");
     });
 
-    it("has the colour of its last reading when nothing is open", () => {
+    it("is ok when nothing is open and its last reading was fine", () => {
       const note = `Not read on ${ON}. ${LAST_READ}`;
       expect(last(SKIPPED, LAST)).toEqual({ condition: "ok", why: "not-read", note });
       expect(last(ANOTHER, LAST).condition).toBe("ok");
       expect(last(SKIPPED, LAST, [{ ...CRITICAL, severity: "INFO" }]).condition).toBe("ok");
-    });
-
-    it("has no colour when the rules' answer about its last reading does not stand", () => {
-      const unjudged = { lastReading: lastReading({ judged: false }) };
-      const note = `Not read on ${ON}. ${LAST_READ}`;
-      expect(last(SKIPPED, unjudged)).toEqual({ condition: "unread", why: "not-read", note });
-      expect(last(ANOTHER, unjudged).condition).toBe("unread");
     });
 
     it("has no colour when it was never read", () => {
@@ -145,9 +139,9 @@ describe("positionStates", () => {
     });
 
     it("says that it was read at another wheel, when the register moved it there later", () => {
-      const elsewhere = { lastReading: lastReading({ inspectionId: "i1", judged: false }) };
+      const elsewhere = { lastReading: lastReading({ inspectionId: "i1" }) };
       expect(last(ANOTHER, elsewhere)).toEqual({
-        condition: "unread",
+        condition: "ok",
         why: "other-tyre",
         note: `Read at another position on ${ON}, 5.0 mm.`,
       });
@@ -186,6 +180,55 @@ describe("positionStates", () => {
         why: "absent",
         note: `Reported absent on ${ON}.`,
       });
+    });
+  });
+
+  describe("a tyre whose last reading the rules have judged", () => {
+    const wheel = (
+      latest: UnitCondition["latest"],
+      last: Partial<LastReading> | null,
+      exceptions: UnitCondition["exceptions"] = [],
+    ) => {
+      const fitment = openFitment({ tyreId: "t1", lastReading: last && lastReading(last) });
+      const position = unitPosition({ id: "p1", code: "1", fitment });
+      return at(
+        positionStates(unit({ id: "u9", positions: [position] }), { latest, exceptions }),
+        "p1",
+      );
+    };
+    const HERE = inspectionDetail({ readings: [READ] });
+
+    it.each([
+      ["read here", HERE, "ok"],
+      ["left out", SKIPPED, "ok"],
+      ["another tyre read here", ANOTHER, "ok"],
+      ["read here without a code", UNNAMED, "ok"],
+      ["reported absent", MISSING, "nospare"],
+    ])("has the colour of that reading with nothing open: %s", (_, latest, fine) => {
+      expect(wheel(latest, { severity: "CRITICAL" }).condition).toBe("limit");
+      expect(wheel(latest, { severity: "WARNING" }).condition).toBe("near");
+      expect(wheel(latest, { severity: "INFO" }).condition).toBe(fine);
+      expect(wheel(latest, { severity: null }).condition).toBe(fine);
+    });
+
+    it("has the worse colour of that reading and of what is open", () => {
+      expect(wheel(HERE, { severity: "CRITICAL" }, [WARNING]).condition).toBe("limit");
+      expect(wheel(HERE, { severity: "WARNING" }, [CRITICAL]).condition).toBe("limit");
+    });
+
+    it("is ok when it was read here with no tread, so no reading counts as its last", () => {
+      expect(wheel(HERE, null).condition).toBe("ok");
+    });
+
+    it("is not called fine when an older API sends no answer about that reading", () => {
+      const older = { submittedAt: undefined, severity: undefined, findings: undefined };
+      const skipped = wheel(SKIPPED, older);
+      expect(skipped.condition).toBe("unread");
+      expect(skipped.note).toBe("Not read on 2026-11-20.");
+      const missing = wheel(MISSING, older);
+      expect(missing.condition).toBe("nospare");
+      expect(missing.note).toBe("Reported absent on 2026-11-20.");
+      expect(wheel(HERE, older).condition).toBe("ok");
     });
   });
 

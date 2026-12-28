@@ -798,29 +798,18 @@ describe("a position panel's latest reading", () => {
     expect(screen.getByRole("link", { name: "Open the inspection" })).toBeInTheDocument();
   });
 
-  it("says that nothing is open only where the rules' answer stands", async () => {
-    const none = "No open exceptions on this position.";
-    const judged = renderLatest(lastRead(LAST), {
-      condition: "ok",
-      why: "not-read",
-      note: SKIPPED,
-    });
-    expect(await screen.findByText(none)).toBeInTheDocument();
-    judged.unmount();
+  const NOTHING_OPEN = "No open exceptions on this position.";
 
-    renderLatest(lastRead({ ...LAST, judged: false }), {
-      condition: "unread",
-      why: "not-read",
-      note: SKIPPED,
-    });
-    expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
-    expect(screen.queryByText(none)).toBeNull();
+  it("says that nothing is open on a skipped tyre whose last reading was fine", async () => {
+    renderLatest(lastRead(LAST), { condition: "ok", why: "not-read", note: SKIPPED });
+    expect(await screen.findByText(NOTHING_OPEN)).toBeInTheDocument();
   });
 
-  it("draws no set for a last tread that is not a reading", async () => {
+  it("draws no set for a last tread that is not a reading, and does not call the tyre fine", async () => {
     renderLatest(lastRead(null), { condition: "unread", why: "not-read", note: SKIPPED });
     expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
     expect(screen.queryAllByText("Lowest")).toHaveLength(0);
+    expect(screen.queryByText(NOTHING_OPEN)).toBeNull();
   });
 
   it("names the last tread's cells only where orientation is known", async () => {

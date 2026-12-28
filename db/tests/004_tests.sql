@@ -19045,8 +19045,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL 93a: app.v_exception is built over %, not %', got, the_view;
   END IF;
   -- Postgres records what a view reads and not what a function reads, so the body is made a view.
-  EXECUTE (SELECT format('CREATE TEMP VIEW t93_rules AS SELECT 1 AS one FROM (%s) x', replace(p.prosrc, 'p_reading', 'NULL::uuid'))
-             FROM pg_proc p WHERE p.oid = 'app.reading_findings(uuid)'::regprocedure);
+  EXECUTE (SELECT format('CREATE TEMP VIEW t93_rules AS SELECT 1 AS one FROM (%s) x', regexp_replace(p.prosrc, '\mp_(reading|wheel)\M', 'NULL::uuid', 'g'))
+             FROM pg_proc p WHERE p.oid = 'app.reading_findings(uuid,uuid)'::regprocedure);
   got := pg_temp.t93_built_over('pg_temp.t93_rules');
   IF got IS DISTINCT FROM the_rules THEN
     RAISE EXCEPTION 'FAIL 93a: app.reading_findings is built over %, not %', got, the_rules;
@@ -20739,7 +20739,7 @@ ROLLBACK;
 
 \echo '== 100. FR-EXC-001 each fitted tyre is judged on its own last reading, by the conditions that app.v_exception raises its problems with (rules 1 and 5; as BAC, staged cases rolled back)'
 
-CREATE FUNCTION pg_temp.t100_sheet(p_ago interval, p_reads jsonb) RETURNS uuid
+CREATE FUNCTION pg_temp.t100_sheet(p_ago interval, p_reads jsonb, p_layout uuid DEFAULT NULL) RETURNS uuid
 LANGUAGE plpgsql
 SET search_path = app, pg_temp AS $fn$
 DECLARE v_i uuid; v_r uuid; x record;
@@ -20748,14 +20748,16 @@ BEGIN
   VALUES (app.current_tenant_id(), md5('veh1')::uuid, app.current_actor_id(), gen_random_uuid(),
           now() - p_ago - interval '2 minutes', now() - p_ago, now() - p_ago, 'SYNCED')
   RETURNING id INTO v_i;
-  FOR x IN SELECT COALESCE(q.id, gen_random_uuid()) AS id, p.id AS position_id, COALESCE(q.tyre, f.tyre_id) AS tyre_id, q.tread, q.known
-             FROM jsonb_to_recordset(p_reads) AS q(code text, tread numeric, known boolean, tyre uuid, id uuid)
+  FOR x IN SELECT COALESCE(q.id, gen_random_uuid()) AS id, p.id AS position_id, COALESCE(q.tyre, f.tyre_id) AS tyre_id,
+                  q.tread, COALESCE(q.kpa, 800) AS kpa, q.known
+             FROM jsonb_to_recordset(p_reads) AS q(code text, tread numeric, kpa int, known boolean, tyre uuid, id uuid)
              JOIN app.vehicle v ON v.id = md5('veh1')::uuid
-             JOIN app.position p ON p.configuration_id = v.configuration_id AND p.code = q.code
-             JOIN app.fitment f ON f.position_id = p.id AND f.vehicle_id = v.id AND f.removed_at IS NULL LOOP
+             JOIN app.position here ON here.configuration_id = v.configuration_id AND here.code = q.code
+             JOIN app.position p ON p.configuration_id = COALESCE(p_layout, v.configuration_id) AND p.code = q.code
+             JOIN app.fitment f ON f.position_id = here.id AND f.vehicle_id = v.id AND f.removed_at IS NULL LOOP
     INSERT INTO app.reading (id, tenant_id, inspection_id, vehicle_id, position_id, tyre_id, pressure_kpa, pressure_temperature)
     VALUES (x.id, app.current_tenant_id(), v_i, md5('veh1')::uuid, x.position_id,
-            CASE WHEN COALESCE(x.known, true) THEN x.tyre_id END, 800, 'COLD')
+            CASE WHEN COALESCE(x.known, true) THEN x.tyre_id END, x.kpa, 'COLD')
     RETURNING id INTO v_r;
     INSERT INTO app.reading_measurement (tenant_id, reading_id, ordinal, position, tread_mm, orientation_known, granularity_mm)
     SELECT app.current_tenant_id(), v_r, o.n, o.at, x.tread, true, 1.0
@@ -20961,9 +20963,70 @@ BEGIN
   RAISE NOTICE 'PASS  100f a wheel takes only a reading of its own tyre, there and since it was fitted';
 END $$;
 ROLLBACK;
+
+\echo '== 100g. a reading taken at another wheel is judged by the rules of the wheel where its tyre is now, and brings no pair with it (as BAC, rolled back)'
+BEGIN;
+DO $$
+DECLARE
+  horse constant uuid := md5('veh1')::uuid;
+  spare constant uuid := md5('t100spare')::uuid;
+  at jsonb; tyre jsonb; n int; layout uuid;
+BEGIN
+  PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
+  PERFORM set_config('app.actor_id', md5('controller1'), true);
+  SELECT jsonb_object_agg(p.code, p.id) INTO at
+    FROM app.vehicle v JOIN app.position p ON p.configuration_id = v.configuration_id WHERE v.id = horse;
+  INSERT INTO app.tyre (id, tenant_id, display_code, size_id, pattern_id, status, retread_count, state, current_depot_id)
+  VALUES (spare, app.current_tenant_id(), 'T100-SPARE', md5('sz1')::uuid, md5('pt1')::uuid, 'NEW', 0, 'IN_STOCK', md5('depot1')::uuid);
+  PERFORM app.fit_tyre(spare, horse, (at ->> 'S')::uuid, 12.0, 'MARK_OUTBOARD', 410000, now() - interval '20 hours', 'Recorded late');
+  SELECT jsonb_object_agg(p.code, w.tyre_id) INTO tyre
+    FROM app.v_wheel_now w JOIN app.position p ON p.id = w.position_id WHERE w.vehicle_id = horse;
+
+  SELECT count(*) INTO n FROM app.rotate_tyres(horse, jsonb_build_array(
+    jsonb_build_object('tyre_id', spare, 'to_position_id', at ->> '5', 'tread_mm', 12.0),
+    jsonb_build_object('tyre_id', tyre ->> '5', 'to_position_id', at ->> 'S', 'tread_mm', 12.0),
+    jsonb_build_object('tyre_id', tyre ->> '3', 'to_position_id', at ->> '10', 'tread_mm', 12.0),
+    jsonb_build_object('tyre_id', tyre ->> '10', 'to_position_id', at ->> '3', 'tread_mm', 12.0)),
+    jsonb_build_object(horse::text, 410000), now() - interval '10 hours', 'Recorded late');
+  IF n <> 4 THEN RAISE EXCEPTION 'FAIL 100g: the rotation moved % tyres, not 4', n; END IF;
+
+  PERFORM pg_temp.t100_sheet('9 hours', jsonb_build_array(
+    jsonb_build_object('code', 'S', 'tyre', spare, 'tread', 5, 'kpa', 300),
+    jsonb_build_object('code', '5', 'tyre', tyre ->> '5', 'tread', 5, 'kpa', 300),
+    jsonb_build_object('code', '3', 'tyre', tyre ->> '3', 'tread', 13),
+    jsonb_build_object('code', '4', 'tread', 9),
+    jsonb_build_object('code', '10', 'tyre', tyre ->> '10', 'tread', 13),
+    jsonb_build_object('code', '9', 'tread', 9)));
+  PERFORM pg_temp.t100_is('100g read as the spare, now on a running wheel', '5', '5.0 CRITICAL FR-EXC-022, FR-EXC-021');
+  PERFORM pg_temp.t100_is('100g read on a running wheel, now the spare', 'S', '5.0 none');
+  PERFORM pg_temp.t100_is('100g the outer of a pair, read at another wheel', '10', '13.0 none');
+  PERFORM pg_temp.t100_is('100g the inner that it stands beside now', '9', '9.0 none');
+  PERFORM pg_temp.t100_is('100g the inner that it was read beside', '4', '9.0 none');
+
+  PERFORM pg_temp.t100_sheet('8 hours', jsonb_build_array(
+    jsonb_build_object('code', 'S', 'tyre', spare, 'tread', 3), jsonb_build_object('code', '5', 'tyre', tyre ->> '5', 'tread', 3)));
+  PERFORM pg_temp.t100_is('100g worn, read as the spare', '5', '3.0 CRITICAL FR-EXC-020');
+  PERFORM pg_temp.t100_is('100g worn, now the spare', 'S', '3.0 CRITICAL FR-EXC-038');
+  RAISE NOTICE 'PASS  100g a wheel judges the last reading of its tyre by its own rules';
+
+  INSERT INTO app.axle_configuration (tenant_id, code, name, version, axle_count, default_spare_count)
+  SELECT ac.tenant_id, ac.code, ac.name, ac.version + 1, ac.axle_count, ac.default_spare_count
+    FROM app.axle_configuration ac JOIN app.vehicle v ON v.configuration_id = ac.id WHERE v.id = horse
+  RETURNING id INTO layout;
+  INSERT INTO app.position (tenant_id, configuration_id, code, sequence, axle_number, axle_class, side, slot, is_spare, unit_label, axle_type, spare_ordinal)
+  SELECT p.tenant_id, layout, p.code, p.sequence, p.axle_number, p.axle_class, p.side, p.slot, p.is_spare, p.unit_label, p.axle_type, p.spare_ordinal
+    FROM app.vehicle v JOIN app.position p ON p.configuration_id = v.configuration_id WHERE v.id = horse;
+  PERFORM pg_temp.t100_sheet('7 hours', jsonb_build_array(
+    jsonb_build_object('code', '6', 'tread', 13, 'id', 'ffffffff-0000-4000-8000-000000000002'),
+    jsonb_build_object('code', '5', 'tread', 9),
+    jsonb_build_object('code', '2', 'tyre', tyre ->> '6', 'tread', 3, 'id', '00000000-0000-4000-8000-000000000002')), layout);
+  PERFORM pg_temp.t100_is('100g read at its own wheel, on another version of the layout', '6', '13.0 WARNING FR-EXC-036');
+  RAISE NOTICE 'PASS  100g a wheel is the same wheel on every version of its unit''s layout';
+END $$;
+ROLLBACK;
 DROP FUNCTION pg_temp.t100_is(text, text, text, uuid);
 DROP FUNCTION pg_temp.t100_wheel(text, uuid);
-DROP FUNCTION pg_temp.t100_sheet(interval, jsonb);
+DROP FUNCTION pg_temp.t100_sheet(interval, jsonb, uuid);
 
 \echo ''
 \echo '================  ALL CHECKS PASSED  ================'

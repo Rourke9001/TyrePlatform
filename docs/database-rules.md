@@ -84,8 +84,10 @@ fired it. An inspection or a void that commits while the pass runs cannot refuse
 close. The racing write's own pass sees it next. The guard does not run the rule view: a condition
 that still holds comes back at the next pass as a new record.
 
-A wheel has the worst colour of its open records and of `app.v_wheel_now`, which says what the rules
-find in the tyre's own last reading. So a problem that a person closed leaves the wheel its colour.
+A wheel has the worst colour of its open records and of `app.v_wheel_now`, so a problem that a person
+closed leaves the wheel its colour. That view judges the newest standing reading of the wheel's tyre on
+this unit since the tyre was fitted, by the rules of the wheel where the tyre is now, and counts a pair
+only for a reading taken at this wheel.
 
 A record's timeline is its rows in `app.audit_log`.
 

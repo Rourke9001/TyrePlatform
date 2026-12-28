@@ -165,10 +165,16 @@ type unitPositionBody struct {
 		LastTreadSource  *string `json:"lastTreadSource"`
 		LastTreadAgeDays *int    `json:"lastTreadAgeDays"`
 		LastReading      *struct {
-			InspectionID     string    `json:"inspectionId"`
-			ReadingID        string    `json:"readingId"`
-			SubmittedAt      string    `json:"submittedAt"`
-			Judged           bool      `json:"judged"`
+			InspectionID string  `json:"inspectionId"`
+			ReadingID    string  `json:"readingId"`
+			SubmittedAt  string  `json:"submittedAt"`
+			Severity     *string `json:"severity"`
+			Findings     []struct {
+				RuleCode     string `json:"ruleCode"`
+				RuleName     string `json:"ruleName"`
+				Severity     string `json:"severity"`
+				ClosedByHand bool   `json:"closedByHand"`
+			} `json:"findings"`
 			TreadsMm         []float64 `json:"treadsMm"`
 			TreadAnatomy     []string  `json:"treadAnatomy"`
 			OrientationKnown *bool     `json:"orientationKnown"`
@@ -375,12 +381,11 @@ func TestGetUnitLastTreadIsTheLatestReadingSinceTheFit(t *testing.T) {
 	require.Nil(t, byCode["SP1"].Fitment)
 }
 
-func TestGetUnitLastReadingSaysWhenItWasTakenAndWhetherTheRulesAnswerForItStands(t *testing.T) {
+func TestGetUnitLastReadingCarriesWhatTheRulesSayAboutIt(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)
 	h := httpapi.New(s, httpapi.HeaderActorResolver{})
 
-	const voidTheRecordsInspection = `SELECT app.void_inspection(e.inspection_id, 'Wrong unit') FROM app.exception e WHERE e.tyre_id = $1`
 	type truck struct {
 		unitFixture
 		tyre   uuid.UUID
@@ -390,69 +395,66 @@ func TestGetUnitLastReadingSaysWhenItWasTakenAndWhetherTheRulesAnswerForItStands
 		as     func(t *testing.T, sql string, args ...any)
 	}
 	tests := []struct {
-		name   string
-		when   func(t *testing.T, k truck)
-		judged bool
+		name string
+		when func(t *testing.T, k truck)
+		want string
 	}{
 		{"the latest inspection read it", func(t *testing.T, k truck) {
 			k.reads(t, 6, "12.0")
-		}, true},
+		}, "none"},
 		{"a later inspection skipped it", func(t *testing.T, k truck) {
 			k.reads(t, 6, "12.0")
 			k.skips(t, 2)
-		}, true},
-		{"its problem was closed by hand", func(t *testing.T, k truck) {
+		}, "none"},
+		{"its problem was closed by hand, then a later inspection skipped it", func(t *testing.T, k truck) {
 			k.reads(t, 6, "3.0")
 			k.as(t, `SELECT app.close_exception(id, 'Seen by the workshop') FROM app.exception WHERE tyre_id = $1`, k.tyre)
 			k.skips(t, 2)
-		}, true},
+		}, "CRITICAL FR-EXC-020 by hand"},
 		{"it arrived after a later inspection", func(t *testing.T, k truck) {
 			k.skips(t, 2)
 			k.reads(t, 6, "3.0")
-		}, false},
+		}, "CRITICAL FR-EXC-020"},
 		{"another inspection was voided and took its problem away", func(t *testing.T, k truck) {
 			k.reads(t, 6, "3.0")
 			k.reads(t, 4, "3.0")
 			k.skips(t, 2)
-			k.as(t, voidTheRecordsInspection, k.tyre)
-		}, false},
-		{"it was taken at another wheel", func(t *testing.T, k truck) {
-			k.reads(t, 6, "12.0")
+			k.as(t, `SELECT app.void_inspection(inspection_id, 'Wrong unit') FROM app.exception WHERE tyre_id = $1`, k.tyre)
+		}, "CRITICAL FR-EXC-020"},
+		{"its problem was cleared by a reading that was voided after a third inspection skipped it", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.reads(t, 4, "12.0")
+			k.skips(t, 2)
+			k.as(t, `SELECT app.void_inspection(resolving_inspection_id, 'Wrong unit') FROM app.exception WHERE tyre_id = $1`, k.tyre)
+		}, "CRITICAL FR-EXC-020"},
+		{"it was taken on a running wheel, and the tyre is the spare now", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
 			k.refits(t, 8, k.SparePos)
-		}, false},
+		}, "CRITICAL FR-EXC-038"},
 		{"it came off and went back, recorded late, which closed its problem", func(t *testing.T, k truck) {
 			k.reads(t, 6, "3.0")
 			k.refits(t, 8, k.LeftPos)
 			k.skips(t, 2)
-		}, false},
-		{"an earlier inspection skipped it", func(t *testing.T, k truck) {
-			k.skips(t, 8)
-			k.reads(t, 6, "12.0")
-		}, true},
-		{"a voided inspection's problem was about an earlier day", func(t *testing.T, k truck) {
-			k.reads(t, 8, "3.0")
-			k.as(t, voidTheRecordsInspection, k.tyre)
-			k.reads(t, 6, "12.0")
-			k.skips(t, 2)
-		}, true},
+		}, "CRITICAL FR-EXC-020"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			k := truck{unitFixture: plantUnitFixture(t, ctx, admin, "unit-judged")}
+			k := truck{unitFixture: plantUnitFixture(t, ctx, admin, "unit-findings")}
 			plantRemovalReasons(t, ctx, admin, k.Tenant, "WORN")
 			for _, sql := range []string{
 				`INSERT INTO app.threshold_policy (tenant_id, retread_threshold_mm, warning_threshold_mm, max_retreads, effective_from)
 				 VALUES ($1, 4.0, 6.0, 2, '-infinity')`,
 				`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity, cleared_by)
-				 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING')`,
+				 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING'),
+				        ($1, 'FR-EXC-038', 'Spare below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING')`,
 			} {
 				_, err := admin.Exec(ctx, sql, k.Tenant)
 				require.NoError(t, err)
 			}
 			controller := plantUser(t, ctx, admin, k.Tenant, auth.RoleController)
 			driver := plantUser(t, ctx, admin, k.Tenant, auth.RoleDriver)
-			k.tyre = plantTyre(t, ctx, admin, k.Tenant, "JUDGED", nil)
-			other := plantTyre(t, ctx, admin, k.Tenant, "JUDGED-OTHER", nil)
+			k.tyre = plantTyre(t, ctx, admin, k.Tenant, "FOUND", nil)
+			other := plantTyre(t, ctx, admin, k.Tenant, "FOUND-OTHER", nil)
 			fitted := new(tenantDaysAgo(t, ctx, admin, k.Tenant, 10))
 			fitment := fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, k.tyre, k.Horse, k.LeftPos, "14.0", "MARK_OUTBOARD", int64Ptr(40000), fitted, "Recorded late")
 			fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, other, k.Horse, k.RightPos, "14.0", "MARK_OUTBOARD", int64Ptr(40000), fitted, "Recorded late")
@@ -503,7 +505,23 @@ func TestGetUnitLastReadingSaysWhenItWasTakenAndWhetherTheRulesAnswerForItStands
 				require.NotNil(t, p.Fitment.LastReading)
 				require.Equal(t, tenantDaysAgo(t, ctx, admin, k.Tenant, 6).Add(12*time.Hour).UTC().Format(time.RFC3339),
 					p.Fitment.LastReading.SubmittedAt)
-				require.Equal(t, tt.judged, p.Fitment.LastReading.Judged)
+				got := "none"
+				if p.Fitment.LastReading.Severity != nil {
+					got = *p.Fitment.LastReading.Severity
+				}
+				require.NotNil(t, p.Fitment.LastReading.Findings)
+				for _, f := range p.Fitment.LastReading.Findings {
+					require.Equal(t, map[string]string{
+						"FR-EXC-020": "Tread below removal threshold",
+						"FR-EXC-038": "Spare below removal threshold",
+					}[f.RuleCode], f.RuleName)
+					require.Equal(t, "CRITICAL", f.Severity)
+					got += " " + f.RuleCode
+					if f.ClosedByHand {
+						got += " by hand"
+					}
+				}
+				require.Equal(t, tt.want, got)
 			}
 			require.True(t, found, "the tyre is on the unit")
 		})

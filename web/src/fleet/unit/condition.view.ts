@@ -1,10 +1,10 @@
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, InspectionReading, UnitCondition } from "../../api/inspections";
-import type { OpenFitment, Unit, UnitPosition } from "../../api/units";
+import type { LastReading, OpenFitment, Unit, UnitPosition } from "../../api/units";
 import { formatMm } from "../../format/numbers";
 import type { Condition } from "../../ui/condition";
 
-export function severityCondition(severity: string): Condition | null {
+export function severityCondition(severity: string | null): Condition | null {
   if (severity === "CRITICAL") return "limit";
   if (severity === "WARNING") return "near";
   return null;
@@ -60,25 +60,14 @@ function whyOf(position: UnitPosition, latest: InspectionDetail | null): Positio
 function conditionOf(
   why: PositionWhy,
   rows: ExceptionRow[],
-  fitment: OpenFitment | null,
+  last: LastReading | null,
 ): Condition | null {
-  const open = rows.map((r) => severityCondition(r.severity));
-  if (open.includes("limit")) return "limit";
-  if (open.includes("near")) return "near";
-  switch (why) {
-    case "empty":
-      return null;
-    case "absent":
-      return "nospare";
-    case "read":
-      return "ok";
-    case "not-read":
-    case "other-tyre":
-      return fitment?.lastReading?.judged ? "ok" : "unread";
-    case "fitted-since":
-    case "never":
-      return "unread";
-  }
+  const colours = [...rows.map((r) => r.severity), last?.severity ?? null].map(severityCondition);
+  if (colours.includes("limit")) return "limit";
+  if (colours.includes("near")) return "near";
+  if (why === "empty") return null;
+  if (why === "absent") return "nospare";
+  return why === "read" || last?.findings !== undefined ? "ok" : "unread";
 }
 
 function noteOf(
@@ -95,20 +84,20 @@ function noteOf(
   if (fitment === null) return `Reported absent on ${asDate(submittedAt)}.`;
 
   const last = fitment.lastReading;
+  const readAt = last?.submittedAt;
   const tread = formatMm(Number(fitment.lastTreadMm));
   if (why !== "absent" && last?.inspectionId === inspectionId)
     return `Read at another position on ${asDate(submittedAt)}, ${tread}.`;
 
-  const sameDay = last !== null && asDate(last.submittedAt) === asDate(submittedAt);
+  const sameDay = readAt !== undefined && asDate(readAt) === asDate(submittedAt);
   const when = sameDay ? asInstant : asDate;
   const missed = {
     absent: `Reported absent on ${when(submittedAt)}.`,
     "not-read": `Not read on ${when(submittedAt)}.`,
     "other-tyre": `Not read on ${when(submittedAt)}: the reading here does not name this tyre.`,
   }[why];
-  return last === null
-    ? `${missed} It has not been read since it was fitted.`
-    : `${missed} Last read on ${when(last.submittedAt)}, ${tread}.`;
+  if (last === null) return `${missed} It has not been read since it was fitted.`;
+  return readAt === undefined ? missed : `${missed} Last read on ${when(readAt)}, ${tread}.`;
 }
 
 export function positionStates(
@@ -126,7 +115,7 @@ export function positionStates(
       return [
         position.id,
         {
-          condition: conditionOf(why, rows, fitment),
+          condition: conditionOf(why, rows, fitment?.lastReading ?? null),
           why,
           note: noteOf(why, fitment, latest, asDate, asInstant),
           reading: why === "read" ? readingAt(position, latest) : null,
