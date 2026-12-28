@@ -17,6 +17,7 @@ SELECT f.tenant_id, f.id AS fitment_id, f.vehicle_id, f.position_id, f.tyre_id,
        SELECT max(er.severity) AS severity,
               COALESCE(jsonb_agg(jsonb_build_object(
                 'ruleCode', er.code, 'ruleName', er.name, 'severity', er.severity,
+                'measureMm', x.measure_mm, 'measurePct', x.measure_pct,
                 'closedByHand', EXISTS (
                   SELECT 1 FROM app.exception e
                    WHERE e.tenant_id = er.tenant_id AND e.rule_id = er.id AND e.subject_id = x.tyre_id

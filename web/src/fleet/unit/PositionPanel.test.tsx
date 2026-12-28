@@ -17,11 +17,9 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { UnitInspection } from "../../api/inspections";
 import type { LastReading, Unit, UnitPosition } from "../../api/units";
 import {
-  exceptionRow,
   inspectionReading,
   lastReading,
   openFitment,
-  readingFinding,
   registerTyre,
   renderWithActor,
   requestedUrl,
@@ -745,7 +743,13 @@ describe("a position panel's latest reading", () => {
       <PositionPanel
         unit={u}
         position={position}
-        state={{ note: null, reading: null, exceptions: [], marks: [], ...state }}
+        state={{
+          note: null,
+          reading: null,
+          openProblems: [],
+          lastReadingProblems: [],
+          ...state,
+        }}
         latest={latest}
       />,
       { capabilities: ["ViewFleet"], withRouter: true },
@@ -753,20 +757,11 @@ describe("a position panel's latest reading", () => {
   }
 
   it("draws the readings with the lowest marked, the pressure against its target, the age, the rules and a link", async () => {
-    const pressureRow = exceptionRow({
-      subjectId: "t1",
-      vehicleId: "u9",
-      ruleCode: "FR-EXC-022",
-      ruleName: "Dangerously under-inflated",
-      severity: "CRITICAL",
-      positionCode: "POS2",
-      inspectionId: "i1",
-    });
     const { container } = renderLatest(FITTED, {
       condition: "limit",
       why: "read",
       reading: READING,
-      exceptions: [pressureRow],
+      openProblems: ["Dangerously under-inflated: Critical"],
     });
 
     expect(await screen.findByText("Lowest")).toBeInTheDocument();
@@ -799,16 +794,17 @@ describe("a position panel's latest reading", () => {
   });
 
   const SKIPPED = "Not read on 20 Nov 2026. Last read on 16 Nov 2026, 5.0 mm.";
+  const TREAD_LINE = "Tread below removal threshold: Critical, 5.0 mm on 16 Nov 2026";
 
   it("keeps a skipped tyre's open problem, with the whole set of its last reading", async () => {
     const { container } = renderLatest(lastRead(LAST), {
       condition: "limit",
       why: "not-read",
       note: SKIPPED,
-      exceptions: [exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" })],
+      openProblems: [TREAD_LINE],
     });
     expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
-    expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
+    expect(screen.getByText(TREAD_LINE)).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Last tread readings" })).toBeInTheDocument();
     expect(screen.getAllByText("Lowest")).toHaveLength(1);
     expect(container.querySelectorAll(".unit-latest")).toHaveLength(2);
@@ -825,52 +821,25 @@ describe("a position panel's latest reading", () => {
   const LAST_READING_COLOURS =
     "No open exceptions on this position. This tyre has the colour of its last reading:";
   const ALSO_SHOWS = "The last reading also shows:";
-  const TREAD_ROW = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" });
 
   it.each([
-    {
-      name: "closed by hand",
-      marks: [readingFinding({ closedByHand: true })],
-      exceptions: [],
-      lead: LAST_READING_COLOURS,
-      line: "Tread below removal threshold: Critical, closed by hand",
-    },
-    {
-      name: "with no exception open",
-      marks: [readingFinding()],
-      exceptions: [],
-      lead: LAST_READING_COLOURS,
-      line: "Tread below removal threshold: Critical, no exception open",
-    },
-    {
-      name: "open with the severity that the rule had before",
-      marks: [readingFinding()],
-      exceptions: [{ ...TREAD_ROW, severity: "WARNING" }],
-      lead: ALSO_SHOWS,
-      line: "Tread below removal threshold: Critical, open as Warning",
-    },
-    {
-      name: "beside another rule that is open",
-      marks: [readingFinding({ ruleCode: "FR-EXC-022", ruleName: "Under-inflated" })],
-      exceptions: [TREAD_ROW],
-      lead: ALSO_SHOWS,
-      line: "Under-inflated: Critical, no exception open",
-    },
-  ])("says why the wheel has its colour: $name", async ({ marks, exceptions, lead, line }) => {
+    { name: "nothing open", openProblems: [], lead: LAST_READING_COLOURS },
+    { name: "another problem open", openProblems: [TREAD_LINE], lead: ALSO_SHOWS },
+  ])("says why the wheel has its colour: $name", async ({ openProblems, lead }) => {
+    const line =
+      "Pressure dangerously under: Critical, 40% of target on 16 Nov 2026, closed by hand";
     renderLatest(lastRead(LAST), {
       condition: "limit",
       why: "not-read",
       note: SKIPPED,
-      marks,
-      exceptions,
+      openProblems,
+      lastReadingProblems: [line],
     });
     expect(await screen.findByText(lead)).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: "From the last reading" });
-    expect(
-      within(list)
-        .getAllByRole("listitem")
-        .map((li) => li.textContent),
-    ).toEqual([line]);
+    const listed = (name: string) =>
+      screen.queryAllByRole("list", { name }).map((list) => list.textContent);
+    expect(listed("From the last reading")).toEqual([line]);
+    expect(listed("Open exceptions")).toEqual(openProblems);
     expect(screen.queryByText(NOTHING_OPEN)).toBeNull();
   });
 
@@ -907,12 +876,12 @@ describe("a position panel's latest reading", () => {
       {
         condition: "limit",
         why: "never",
-        exceptions: [exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" })],
+        openProblems: [TREAD_LINE],
       },
       null,
     );
     expect(await screen.findByText("No inspection has read this unit yet.")).toBeInTheDocument();
-    expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
+    expect(screen.getByText(TREAD_LINE)).toBeInTheDocument();
   });
 
   it("says that a spare with no tyre on record was reported absent", async () => {

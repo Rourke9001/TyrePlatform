@@ -9,7 +9,7 @@ import { rigsKey, unitKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
-import type { Unit } from "../../api/units";
+import type { LastReading, Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
 import { forceNarrow } from "../../test/media";
@@ -320,12 +320,20 @@ describe("the unit screen", () => {
   });
 
   it("keeps a critical tyre red when the latest inspection skips it, and says both of the tenant's days", async () => {
-    const row = exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS2" });
+    const row = exceptionRow({
+      subjectId: "t1",
+      vehicleId: "u9",
+      positionCode: "POS2",
+      inspectionId: "i0",
+      observedAt: "2026-12-17T23:00:00Z",
+      measureMm: 2,
+    });
     const latest = unitInspection({ inspectionId: "i1", submittedAt: "2026-12-21T22:30:00Z" });
     const fitment = openFitment({
       displayCode: "TY100",
       lastTreadMm: "2.0",
       lastReading: lastReading({
+        inspectionId: "i0",
         submittedAt: "2026-12-17T23:00:00Z",
         treadsMm: [3, 2.5, 2],
       }),
@@ -341,14 +349,116 @@ describe("the unit screen", () => {
     const user = userEvent.setup();
     renderScreen(["ViewFleet"]);
 
-    const note = "Not read on 22 Dec 2026. Last read on 18 Dec 2026, 2.0\u00a0mm.";
+    const note =
+      "Not read on 22\u00a0Dec\u00a02026. Last read on 18\u00a0Dec\u00a02026, 2.0\u00a0mm.";
     const tile = await screen.findByRole("button", {
       name: `Position POS2: TY100, Critical. ${note}`,
     });
     expect(within(tile).getByText("Critical Not read")).toBeInTheDocument();
     await user.click(tile);
     expect((await screen.findByText(/^Not read on 22 Dec 2026\./)).textContent).toBe(note);
-    expect(screen.getByText("Tread below removal threshold: Critical")).toBeInTheDocument();
+    expect(
+      screen.getByText("Tread below removal threshold: Critical, 2.0 mm on 18 Dec 2026"),
+    ).toBeInTheDocument();
+  });
+
+  describe("a problem says its own figure, what it is a figure of, and when it was read", () => {
+    const NOON = "2026-12-27T10:00:00Z";
+    const LATEST = unitInspection({ inspectionId: "i1", submittedAt: "2026-12-28T10:00:00Z" });
+    const LAST = lastReading({ inspectionId: "i0", submittedAt: NOON, treadsMm: [13, 12, 13] });
+    const SOFT = {
+      ruleCode: "FR-EXC-022",
+      ruleName: "Pressure dangerously under",
+      severity: "CRITICAL",
+      measureMm: null,
+      measurePct: 40,
+    };
+    const open = (row: Partial<ExceptionRow>) =>
+      exceptionRow({
+        subjectId: "t1",
+        vehicleId: "u9",
+        positionCode: "POS2",
+        inspectionId: "i0",
+        observedAt: NOON,
+        ...row,
+      });
+
+    async function panel(
+      rows: ExceptionRow[],
+      last: LastReading,
+      readings: InspectionDetail["readings"] = [],
+    ) {
+      const fitment = openFitment({ displayCode: "TY100", lastTreadMm: "12.0", lastReading: last });
+      const detail = inspectionDetail({ inspection: LATEST, readings });
+      stubFetch(
+        [],
+        { ...readAtPos2(rows), detail: () => Promise.resolve(respond(200, detail)) },
+        { ...UNIT, positions: [{ ...UNIT.positions[1], fitment }] },
+      );
+      const user = userEvent.setup();
+      renderScreen(["ViewFleet"]);
+      await user.click(
+        await screen.findByRole("button", { name: /^Position POS2: TY100, (Critical|Warning)/ }),
+      );
+      await screen.findByRole("heading", { name: "Latest inspection" });
+      const lines = (name: string) => {
+        const list = screen.queryByRole("list", { name });
+        return (
+          list &&
+          within(list)
+            .getAllByRole("listitem")
+            .map((li) => li.textContent)
+        );
+      };
+      return {
+        note: screen.queryByText(/^Not read on /)?.textContent,
+        open: lines("Open exceptions"),
+        last: lines("From the last reading"),
+      };
+    }
+
+    it("a pair's difference is not a tread, beside the tyre that was read again", async () => {
+      const pair = open({
+        ruleCode: "FR-EXC-036",
+        ruleName: "Dual-mate mismatch",
+        severity: "WARNING",
+        measureMm: 10,
+        positionCode2: "POS3",
+        tyreId2: "t3",
+      });
+      const again = inspectionReading({ positionId: "p2", positionCode: "POS2", tyreId: "t1" });
+      const last = { ...LAST, inspectionId: "i1", submittedAt: LATEST.submittedAt };
+      expect((await panel([pair], last, [again])).open).toEqual([
+        "Dual-mate mismatch: Warning, 10.0\u00a0mm apart on 27\u00a0Dec\u00a02026",
+      ]);
+    });
+
+    it("a soft tyre says its pressure, when only the tread of its last reading is shown", async () => {
+      expect(await panel([open(SOFT)], LAST)).toEqual({
+        note: "Not read on 28\u00a0Dec\u00a02026. Last read on 27\u00a0Dec\u00a02026, 12.0\u00a0mm.",
+        open: ["Pressure dangerously under: Critical, 40% of target on 27\u00a0Dec\u00a02026"],
+        last: null,
+      });
+    });
+
+    it("a soft tyre with nothing open says its pressure too", async () => {
+      const findings = [{ ...SOFT, closedByHand: false }];
+      const last = { ...LAST, severity: "CRITICAL", findings };
+      expect((await panel([], last)).last).toEqual([
+        "Pressure dangerously under: Critical, 40% of target on 27\u00a0Dec\u00a02026, no exception open",
+      ]);
+    });
+
+    it("two readings on one day say their times, in every line", async () => {
+      const last = { ...LAST, inspectionId: "i2", submittedAt: "2026-12-27T16:00:00Z" };
+      expect(await panel([open({ measureMm: 2 })], last)).toEqual({
+        note: "Not read on 28\u00a0Dec\u00a02026\u00a012:00. Last read on 27\u00a0Dec\u00a02026\u00a018:00, 12.0\u00a0mm.",
+        open: [
+          "Tread below removal threshold: Critical, 2.0\u00a0mm on 27\u00a0Dec\u00a02026\u00a012:00",
+        ],
+        last: null,
+      });
+    });
   });
 
   it("keeps a skipped tyre red when its last reading was critical and nothing is open", async () => {

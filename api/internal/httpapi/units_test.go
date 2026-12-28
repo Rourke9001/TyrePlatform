@@ -170,10 +170,12 @@ type unitPositionBody struct {
 			SubmittedAt  string  `json:"submittedAt"`
 			Severity     *string `json:"severity"`
 			Findings     []struct {
-				RuleCode     string `json:"ruleCode"`
-				RuleName     string `json:"ruleName"`
-				Severity     string `json:"severity"`
-				ClosedByHand bool   `json:"closedByHand"`
+				RuleCode     string   `json:"ruleCode"`
+				RuleName     string   `json:"ruleName"`
+				Severity     string   `json:"severity"`
+				MeasureMm    *float64 `json:"measureMm"`
+				MeasurePct   *float64 `json:"measurePct"`
+				ClosedByHand bool     `json:"closedByHand"`
 			} `json:"findings"`
 			TreadsMm         []float64 `json:"treadsMm"`
 			TreadAnatomy     []string  `json:"treadAnatomy"`
@@ -516,6 +518,8 @@ func TestGetUnitLastReadingCarriesWhatTheRulesSayAboutIt(t *testing.T) {
 						"FR-EXC-038": "Spare below removal threshold",
 					}[f.RuleCode], f.RuleName)
 					require.Equal(t, "CRITICAL", f.Severity)
+					require.Equal(t, new(3.0), f.MeasureMm)
+					require.Nil(t, f.MeasurePct)
 					got += " " + f.RuleCode
 					if f.ClosedByHand {
 						got += " by hand"

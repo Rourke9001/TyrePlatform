@@ -128,6 +128,7 @@ describe("the vehicle screen's diagram", () => {
 });
 
 describe("the diagram with condition per position", () => {
+  const STATE = { note: null, reading: null, openProblems: [], lastReadingProblems: [] };
   const tileOf = (states: Map<string, PositionState>, id: string) =>
     diagramUnit(UNIT, states)
       .axles.flatMap((a) => a.positions)
@@ -135,10 +136,7 @@ describe("the diagram with condition per position", () => {
 
   it("sets a judged tile's condition, its badge and the word in its name", () => {
     const states = new Map<string, PositionState>([
-      [
-        "l-out",
-        { condition: "limit", why: "read", note: null, reading: null, exceptions: [], marks: [] },
-      ],
+      ["l-out", { ...STATE, condition: "limit", why: "read" }],
     ]);
     expect(tileOf(states, "l-out")).toMatchObject({
       condition: "limit",
@@ -162,7 +160,7 @@ describe("the diagram with condition per position", () => {
     (condition, why, badge, word, stale) => {
       const note = "Not read on 20 Nov 2026.";
       const states = new Map<string, PositionState>([
-        ["l-out", { condition, why, note, reading: null, exceptions: [], marks: [] }],
+        ["l-out", { ...STATE, condition, why, note }],
       ]);
       expect(tileOf(states, "l-out")).toMatchObject({
         condition,
@@ -175,10 +173,7 @@ describe("the diagram with condition per position", () => {
 
   it("leaves an empty position's tile as it was", () => {
     const states = new Map<string, PositionState>([
-      [
-        "l-in",
-        { condition: null, why: "empty", note: null, reading: null, exceptions: [], marks: [] },
-      ],
+      ["l-in", { ...STATE, condition: null, why: "empty" }],
     ]);
     const tile = tileOf(states, "l-in");
     expect(tile?.condition).toBeUndefined();

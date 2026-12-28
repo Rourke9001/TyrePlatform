@@ -156,6 +156,8 @@ export function readingFinding(overrides: Partial<ReadingFinding> = {}): Reading
     ruleCode: "FR-EXC-020",
     ruleName: "Tread below removal threshold",
     severity: "CRITICAL",
+    measureMm: 5,
+    measurePct: null,
     closedByHand: false,
     ...overrides,
   };

@@ -20788,33 +20788,35 @@ BEGIN
   END IF;
 END $fn$;
 
-\echo '== 100a. on the fixture, every wheel that its unit''s latest inspection read has the problems that app.v_exception raises there, and no other (as BAC)'
+\echo '== 100a. on the fixture, every wheel that its unit''s latest inspection read has the problems that app.v_exception raises there, each with its own figure, and no other (as BAC)'
 DO $$
-DECLARE wheels int; problems int; surplus text; missing text;
+DECLARE wheels int; problems int; lengths int; shares int; surplus text; missing text;
 BEGIN
   PERFORM set_config('app.tenant_id', '11111111-1111-1111-1111-111111111111', true);
   WITH drawn AS MATERIALIZED (
-    SELECT w.vehicle_id, p.code, x ->> 'ruleCode' AS rule, x ->> 'severity' AS severity
+    SELECT w.vehicle_id, p.code, x ->> 'ruleCode' AS rule, x ->> 'severity' AS severity,
+           (x ->> 'measureMm')::numeric AS mm, (x ->> 'measurePct')::numeric AS pct
       FROM app.v_wheel_now w
       JOIN app.position p ON p.id = w.position_id
       JOIN app.v_latest_unit_inspection l ON l.vehicle_id = w.vehicle_id AND l.inspection_id = w.inspection_id
      CROSS JOIN LATERAL jsonb_array_elements(w.findings) x),
   rows AS MATERIALIZED (SELECT * FROM app.v_exception WHERE NOT resolved_by_fitment AND tyre_id IS NOT NULL),
   raised AS (
-    SELECT vehicle_id, position_code, rule_code, severity::text FROM rows
-    UNION ALL SELECT vehicle_id, position_code_2, rule_code, severity::text FROM rows WHERE position_code_2 IS NOT NULL)
+    SELECT vehicle_id, position_code, rule_code, severity::text, measure_mm, measure_pct FROM rows
+    UNION ALL SELECT vehicle_id, position_code_2, rule_code, severity::text, measure_mm, measure_pct FROM rows WHERE position_code_2 IS NOT NULL)
   SELECT (SELECT count(*) FROM app.v_wheel_now WHERE reading_id IS NOT NULL), (SELECT count(*) FROM raised),
          (SELECT string_agg(x::text, ' ') FROM (TABLE drawn EXCEPT ALL TABLE raised) x),
-         (SELECT string_agg(x::text, ' ') FROM (TABLE raised EXCEPT ALL TABLE drawn) x)
-    INTO wheels, problems, surplus, missing;
+         (SELECT string_agg(x::text, ' ') FROM (TABLE raised EXCEPT ALL TABLE drawn) x),
+         (SELECT count(measure_mm) FROM raised), (SELECT count(measure_pct) FROM raised)
+    INTO wheels, problems, surplus, missing, lengths, shares;
   IF surplus IS NOT NULL OR missing IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL 100a: the wheels have % that app.v_exception does not raise, and lack %',
       COALESCE(surplus, 'nothing'), COALESCE(missing, 'nothing');
   END IF;
-  IF problems < 19 THEN
-    RAISE EXCEPTION 'FAIL 100a: only % problems on % wheels compared', problems, wheels;
+  IF problems < 19 OR lengths = 0 OR shares = 0 THEN
+    RAISE EXCEPTION 'FAIL 100a: only % problems on % wheels compared, % with a figure in mm and % with one in percent', problems, wheels, lengths, shares;
   END IF;
-  RAISE NOTICE 'PASS  100a a wheel and app.v_exception agree on every tyre that the latest inspection read';
+  RAISE NOTICE 'PASS  100a a wheel and app.v_exception agree on every tyre that the latest inspection read, and on every figure';
 END $$;
 
 \echo '== 100b. a tyre keeps the mark of its own last reading when a later inspection skips it, whatever became of the record (as BAC, rolled back)'

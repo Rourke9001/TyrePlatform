@@ -22,6 +22,8 @@ export interface ReadingFinding {
   ruleCode: string;
   ruleName: string;
   severity: string;
+  measureMm: number | null;
+  measurePct: number | null;
   closedByHand: boolean;
 }
 

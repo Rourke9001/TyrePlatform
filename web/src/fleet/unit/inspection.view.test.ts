@@ -232,7 +232,7 @@ describe("warningValueText", () => {
 
   it("formats a tread, a pressure and an odometer it can read as one", () => {
     expect(warningValueText(warning("FR-INS-036", "4"), UNITS)).toBe("4.0 mm");
-    expect(warningValueText(warning("FR-INS-041", "4"), UNITS)).toBe("4.0 mm");
+    expect(warningValueText(warning("FR-INS-041", "7"), UNITS)).toBe("7.0 mm difference");
     expect(warningValueText(warning("FR-INS-037", "640"), UNITS)).toBe("640 kPa");
     expect(warningValueText(warning("FR-INS-033", "412300"), UNITS)).toBe("412,300 km");
     expect(warningValueText(warning("DR-020", "412300"), UNITS)).toBe("412,300 km");

@@ -6,7 +6,7 @@ import type {
   UnitInspection,
 } from "../../api/inspections";
 import { diagramSide, TREAD_POSITIONS, type DiagramSide } from "../../domain/side";
-import { pressureBasisLabel } from "../../domain/vocabulary";
+import { differenceLabel, pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
 import { byNaturalCode } from "../../format/naturalOrder";
 
@@ -106,6 +106,6 @@ export function warningValueText(
   if (kind === undefined || w.enteredValue === null || w.enteredValue.trim() === "") return null;
   const n = Number(w.enteredValue);
   if (!Number.isFinite(n)) return null;
-  if (kind === "mm") return formatMm(n);
+  if (kind === "mm") return [formatMm(n), differenceLabel(w.code)].filter(Boolean).join(" ");
   return `${formatCount(n)} ${kind === "pressure" ? units.pressure : units.distance}`;
 }

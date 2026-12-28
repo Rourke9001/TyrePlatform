@@ -3670,5 +3670,27 @@ BEGIN
 END $$;
 ROLLBACK;
 
+\echo '== P59. FR-TEN-003 a reading is judged at no wheel of another fleet, whatever wheel the caller names (rule 1; as postgres, which row security does not bind)'
+DO $$
+DECLARE own int; other int; fleets int;
+BEGIN
+  IF NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'FAIL P59: row security hides other fleets from %, so this proves nothing', current_user;
+  END IF;
+  SELECT count(*) FILTER (WHERE p.id = r.position_id), count(*) FILTER (WHERE p.tenant_id <> r.tenant_id)
+    INTO own, other
+    FROM app.reading r CROSS JOIN app.position p CROSS JOIN LATERAL app.reading_findings(r.id, p.id) x
+   WHERE p.id = r.position_id OR p.tenant_id <> r.tenant_id;
+  SELECT count(DISTINCT p.tenant_id) INTO fleets
+    FROM app.position p WHERE p.tenant_id NOT IN (SELECT tenant_id FROM app.reading);
+  IF own = 0 OR fleets = 0 THEN
+    RAISE EXCEPTION 'FAIL P59: % finding(s) at the readings'' own wheels and % other fleet(s) with wheels, so this proves nothing', own, fleets;
+  END IF;
+  IF other <> 0 THEN
+    RAISE EXCEPTION 'FAIL P59: % finding(s) of a reading at another fleet''s wheel', other;
+  END IF;
+  RAISE NOTICE 'PASS  P59 a reading gives no finding at another fleet''s wheel';
+END $$;
+
 \echo ''
 \echo '================  PRIVILEGED CONTROLS PASSED  ================'

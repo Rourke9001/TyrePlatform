@@ -1,7 +1,8 @@
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, InspectionReading, UnitCondition } from "../../api/inspections";
 import type { LastReading, OpenFitment, ReadingFinding, Unit, UnitPosition } from "../../api/units";
-import { formatMm } from "../../format/numbers";
+import { differenceLabel, exceptionClosureLabel, severityLabel } from "../../domain/vocabulary";
+import { formatMm, formatPct } from "../../format/numbers";
 import type { Condition } from "../../ui/condition";
 
 export function severityCondition(severity: string | null): Condition | null {
@@ -26,10 +27,11 @@ export interface PositionState {
   why: PositionWhy;
   note: string | null;
   reading: InspectionReading | null;
-  exceptions: ExceptionRow[];
-  marks: ReadingFinding[];
+  openProblems: string[];
+  lastReadingProblems: string[];
 }
 
+type Problem = Omit<ReadingFinding, "closedByHand">;
 type FormatMoment = (moment: string) => string;
 
 function rowsAt(unit: Unit, code: string, rows: ExceptionRow[]): ExceptionRow[] {
@@ -81,35 +83,69 @@ function conditionOf(
   return why === "read" || last?.findings !== undefined ? "ok" : "unread";
 }
 
-function marksWithoutARow(last: LastReading | null, rows: ExceptionRow[]): ReadingFinding[] {
+function findingsWithoutARow(last: LastReading | null, rows: ExceptionRow[]): ReadingFinding[] {
   return (last?.findings ?? []).filter(
     (f) =>
       severityCondition(f.severity) !== null &&
-      !rows.some((r) => r.ruleCode === f.ruleCode && r.severity === f.severity),
+      !rows.some(
+        (r) =>
+          r.ruleCode === f.ruleCode &&
+          r.severity === f.severity &&
+          r.inspectionId === last?.inspectionId,
+      ),
   );
+}
+
+const onOneLine = (text: string) => text.replaceAll(" ", "\u00a0");
+const mmOnOneLine = (mm: number) => onOneLine(formatMm(mm));
+
+function statusOf(finding: ReadingFinding, rows: ExceptionRow[]): string | null {
+  const raised = rows.find((r) => r.ruleCode === finding.ruleCode);
+  if (raised === undefined)
+    return finding.closedByHand ? exceptionClosureLabel("BY_HAND") : "no exception open";
+  return raised.severity === finding.severity ? null : `open as ${severityLabel(raised.severity)}`;
+}
+
+function figureOf({ ruleCode, measureMm, measurePct }: Problem): (string | null)[] {
+  if (measureMm !== null) return [mmOnOneLine(measureMm), differenceLabel(ruleCode)];
+  if (measurePct !== null) return [`${formatPct(measurePct)} of target`];
+  return [];
+}
+
+function problemLine(problem: Problem, readAt: string): string {
+  const reading = [...figureOf(problem), `on ${readAt}`].filter(Boolean).join(" ");
+  return `${problem.ruleName}: ${severityLabel(problem.severity)}, ${reading}`;
+}
+
+function withTimesOnOneDay(
+  moments: (string | undefined)[],
+  asDate: FormatMoment,
+  asInstant: FormatMoment,
+): FormatMoment {
+  const known = moments.filter((moment) => moment !== undefined);
+  const countOf = (format: FormatMoment) => new Set(known.map((moment) => format(moment))).size;
+  const format = countOf(asInstant) > countOf(asDate) ? asInstant : asDate;
+  return (moment) => onOneLine(format(moment));
 }
 
 function noteOf(
   why: PositionWhy,
   fitment: OpenFitment | null,
   latest: InspectionDetail | null,
-  asDate: FormatMoment,
-  asInstant: FormatMoment,
+  when: FormatMoment,
 ): string | null {
   if (why === "fitted-since") return "This tyre has not been read since it was fitted.";
   if (latest === null || why === "never" || why === "empty" || why === "read") return null;
 
   const { submittedAt } = latest.inspection;
-  if (fitment === null) return `Reported absent on ${asDate(submittedAt)}.`;
+  if (fitment === null) return `Reported absent on ${when(submittedAt)}.`;
 
   const last = fitment.lastReading;
   const readAt = last?.submittedAt;
-  const tread = formatMm(Number(fitment.lastTreadMm)).replace(" ", "\u00a0");
+  const tread = mmOnOneLine(Number(fitment.lastTreadMm));
   if (why === "read-elsewhere")
-    return `Read at another position on ${asDate(submittedAt)}, ${tread}.`;
+    return `Read at another position on ${when(submittedAt)}, ${tread}.`;
 
-  const sameDay = readAt !== undefined && asDate(readAt) === asDate(submittedAt);
-  const when = sameDay ? asInstant : asDate;
   const missed = {
     absent: `Reported absent on ${when(submittedAt)}.`,
     "not-read": `Not read on ${when(submittedAt)}.`,
@@ -133,15 +169,26 @@ export function positionStates(
       const why = whyOf(position, latest);
       const rows = rowsAt(unit, position.code, exceptions);
       const last = fitment?.lastReading ?? null;
+      const when = withTimesOnOneDay(
+        [latest?.inspection.submittedAt, last?.submittedAt, ...rows.map((r) => r.observedAt)],
+        asDate,
+        asInstant,
+      );
+      const readAt = last?.submittedAt;
       return [
         position.id,
         {
           condition: conditionOf(why, rows, last),
           why,
-          note: noteOf(why, fitment, latest, asDate, asInstant),
+          note: noteOf(why, fitment, latest, when),
           reading: why === "read" ? readingAt(position, latest) : null,
-          exceptions: rows,
-          marks: marksWithoutARow(last, rows),
+          openProblems: rows.map((r) => problemLine(r, when(r.observedAt))),
+          lastReadingProblems:
+            readAt === undefined
+              ? []
+              : findingsWithoutARow(last, rows).map((f) =>
+                  [problemLine(f, when(readAt)), statusOf(f, rows)].filter(Boolean).join(", "),
+                ),
         },
       ];
     }),

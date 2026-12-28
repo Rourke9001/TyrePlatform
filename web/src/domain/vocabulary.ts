@@ -34,6 +34,16 @@ export function exceptionClosureLabel(code: string): string {
   return EXCEPTION_CLOSURE_LABELS[code] ?? code;
 }
 
+const DIFFERENCE_LABELS: Record<string, string> = {
+  "FR-EXC-035": "difference",
+  "FR-EXC-036": "apart",
+  "FR-INS-041": "difference",
+};
+
+export function differenceLabel(ruleCode: string): string | null {
+  return DIFFERENCE_LABELS[ruleCode] ?? null;
+}
+
 export const TIMELINE_WORDS = {
   system: "System",
   raisedFrom: (when: string) => `Raised from the inspection of ${when}`,
