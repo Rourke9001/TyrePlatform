@@ -46,16 +46,16 @@
 }
 
 .tr-btn--primary {
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--interactive);
+  color: var(--on-interactive);
 }
 
 .tr-btn--primary:hover:not(:disabled) {
-  background: var(--brand-hover);
+  background: var(--interactive-hover);
 }
 
 .tr-btn--primary:active:not(:disabled) {
-  background: var(--brand-pressed);
+  background: color-mix(in srgb, var(--interactive-hover) 80%, var(--ink));
 }
 
 .tr-btn--secondary {

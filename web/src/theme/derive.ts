@@ -3,7 +3,6 @@ import { PLATFORM_BRAND, themes } from "./tokens";
 export interface BrandTheme {
   brand: string;
   brandHover: string;
-  brandPressed: string;
   onBrand: string;
 }
 
@@ -72,14 +71,11 @@ export function deriveBrandTheme(tenantColour: string): BrandTheme {
   const brand = toHex(rgb);
   const onBrand = contrastRatio(brand, WHITE) >= contrastRatio(brand, INK_HEX) ? WHITE : INK_HEX;
 
-  const towardsLight = luminance(rgb) < 0.03;
-  const target = towardsLight ? WHITE_RGB : INK;
-  const [hoverT, pressedT] = towardsLight ? [0.14, 0.26] : [0.12, 0.22];
+  const hover = luminance(rgb) < 0.03 ? mix(rgb, WHITE_RGB, 0.14) : mix(rgb, INK, 0.12);
 
   return {
     brand,
-    brandHover: toHex(mix(rgb, target, hoverT)),
-    brandPressed: toHex(mix(rgb, target, pressedT)),
+    brandHover: toHex(hover),
     onBrand,
   };
 }

@@ -68,7 +68,6 @@ fitments pages leave the menu only when the truck page does every job they do.
 
 ## Still to build
 
-- The main button and the go key still take the fleet's colour, until TYRE-528.
 - There is no page to choose the theme, so the app follows the phone, until TYRE-449.
 - If drivers in the field trial mix up capture's numbers and the truck page's, choose one way
   to number.

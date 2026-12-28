@@ -56,13 +56,13 @@
   font-size: var(--type-title-3-size);
   line-height: var(--type-title-3-line);
   white-space: nowrap;
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--interactive);
+  color: var(--on-interactive);
   box-shadow: none;
 }
 
 .tr-key--go:active:not(:disabled) {
-  background: var(--brand-pressed);
+  background: var(--interactive-hover);
 }
 
 .tr-key--go.tr-key--warn {

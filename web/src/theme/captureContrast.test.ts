@@ -98,7 +98,6 @@ const ON_FILL: { text: ColorToken; fill: ColorToken; floor: number }[] = [
   { text: "on-inverse", fill: "surface-inverse", floor: 7 },
   { text: "on-brand", fill: "brand", floor: 4.5 },
   { text: "on-brand", fill: "brand-hover", floor: 4.5 },
-  { text: "on-brand", fill: "brand-pressed", floor: 4.5 },
 ];
 
 const MARKS: ColorToken[] = [

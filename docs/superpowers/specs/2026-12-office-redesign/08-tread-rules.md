@@ -184,7 +184,7 @@ Eleven more of the 49 only look broken. Another row of this file has already cha
 | WD1, WD4 | The phone's condition words change with the office's, from one shared word file. FR-INS-036 holds no words, so the SRS stays as it is |
 | EX4 | FR-INS-030b sends a driver's note to a workshop queue that does not exist. It gains an amendment, and the phone's line "Goes to the workshop, not the tyre office" changes with it |
 | S2-3 | The server learns three steps back: a note that is no longer passed on (slice 7), a problem that is no longer marked as fixed (slice 8, with an SRS row for FR-EXC-007 and Appendix C.3), and a request with nobody on it (slice 9). Two more need nothing new in the database: a trailer that came off after a driver's report (slice 7) and a trip started by mistake (slice 10). **A change of tyres has no way back** until TYRE-214 is reopened after the pilot, so its form says so before the press (slice 10) |
-| CL1 | The fleet's colour leaves the main button, as ADR-0020 says. The list in `web/src/theme/brandConfinement.test.ts` changes with TYRE-528 |
+| CL1 | The fleet's colour stays on the frame, as ADR-0020 says. `web/src/theme/brandConfinement.test.ts` lists where it may stand |
 | WD8 | Two plainer names |
 | CM3 | Replaces the decision that a problem opens on its own page, with its photos there. A tyre's history keeps its own page |
 | OF7 | TYRE-358 grows to cover tyres and fittings |

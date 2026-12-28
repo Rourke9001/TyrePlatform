@@ -37,7 +37,6 @@ const colour = {
   "on-interactive": ["#ffffff", "#08182c"],
   brand: [PLATFORM_BRAND, PLATFORM_BRAND],
   "brand-hover": ["#145064", "#145064"],
-  "brand-pressed": ["#13495b", "#13495b"],
   "on-brand": ["#ffffff", "#ffffff"],
   ok: ["#d3eedc", "#173a27"],
   "on-ok": ["#0b4a2a", "#9fe6bb"],
@@ -75,12 +74,7 @@ export const themes: Record<ThemeName, Record<ColorToken, string>> = {
   dark: themeOf(1),
 };
 
-export const BRAND_SLOT: readonly ColorToken[] = [
-  "brand",
-  "brand-hover",
-  "brand-pressed",
-  "on-brand",
-];
+export const BRAND_SLOT: readonly ColorToken[] = ["brand", "brand-hover", "on-brand"];
 
 const shadow: Record<ThemeName, { raised: string; overlay: string; sheet: string }> = {
   light: {
@@ -223,7 +217,6 @@ export function brandVars(theme: BrandTheme): Record<string, string> {
   return {
     "--brand": theme.brand,
     "--brand-hover": theme.brandHover,
-    "--brand-pressed": theme.brandPressed,
     "--on-brand": theme.onBrand,
   };
 }

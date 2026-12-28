@@ -114,7 +114,6 @@ describe("the brand tokens", () => {
     const root = document.documentElement.style;
     await waitFor(() => expect(root.getPropertyValue("--brand")).toBe(t.brand));
     expect(root.getPropertyValue("--brand-hover")).toBe(t.brandHover);
-    expect(root.getPropertyValue("--brand-pressed")).toBe(t.brandPressed);
     expect(root.getPropertyValue("--on-brand")).toBe(t.onBrand);
   });
 });
