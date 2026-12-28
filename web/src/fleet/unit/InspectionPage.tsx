@@ -18,14 +18,14 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState } from "../../ui/EmptyState";
 import { KeyValue } from "../../ui/KeyValue";
 import { PageHeader } from "../../ui/PageHeader";
-import { TreadReadings } from "../../ui/TreadReadings";
+import { TreadText } from "../../ui/TreadText";
 import { useUnitLabels } from "../../units/units";
 import {
   inspectionMark,
   inspectionRows,
   odometerCell,
   pressureText,
-  readingCells,
+  treadText,
   voidedText,
   warningValueText,
   type InspectionRow,
@@ -188,7 +188,7 @@ function InspectionBody({
       render: (r) => {
         if (r.kind === "absent") return "Reported absent";
         if (r.reading.treadsMm.length === 0) return "No tread entered";
-        return <TreadReadings {...readingCells(r.reading)} governingText="Lowest" />;
+        return <TreadText {...treadText(r.reading)} underTreadTitle />;
       },
     },
     {

@@ -247,13 +247,26 @@ describe("the inspection page", () => {
     const rows = within(region).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
     const [first, second, spare] = rows;
-    expect(within(first).getByText("Lowest")).toBeInTheDocument();
+    expect(first).toHaveTextContent("Outer 5.0, centre 4.0 lowest, inner 4.0 mm lowest");
     expect(first).toHaveTextContent("4.0 mm");
     expect(first).toHaveTextContent("780 of 800 kPa, cold");
     expect(first).toHaveTextContent("Sidewall cut");
     expect(first).toHaveTextContent("check again");
     expect(second).toHaveTextContent("No tread entered");
     expect(spare).toHaveTextContent("Reported absent");
+  });
+
+  it("numbers the readings of a position whose side was not recorded", async () => {
+    const [first, ...others] = DETAIL.readings;
+    const readings = [{ ...first, orientationKnown: false }, ...others];
+    serve(() => Promise.resolve(respond(200, { ...DETAIL, readings })));
+    renderPage();
+
+    const region = await screen.findByRole("region", { name: "Readings" });
+    const [, cell] = within(region).getAllByRole("cell");
+    expect(cell).toHaveTextContent(
+      /^Reading 1: 5.0, Reading 2: 4.0 lowest, Reading 3: 4.0 mm lowest$/,
+    );
   });
 
   it("draws the readings as cards on a phone", async () => {

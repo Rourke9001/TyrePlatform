@@ -230,10 +230,6 @@ dl.unit-panel-facts {
   margin-bottom: var(--space-4);
 }
 
-.unit-latest > .tr-tread {
-  width: min(100%, 24rem);
-}
-
 .unit-latest-heading {
   margin: 0;
   font-size: var(--type-small-size);

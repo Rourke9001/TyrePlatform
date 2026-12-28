@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Link } from "react-router";
 
 import { ApiError } from "../../api/apiError";
@@ -13,6 +14,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { Timeline } from "../../ui/Timeline";
+import { TreadText } from "../../ui/TreadText";
 import { useUnitLabels } from "../../units/units";
 import { useTyreHistory } from "./tyreHistory.data";
 import {
@@ -111,7 +113,16 @@ function HistoryView({ record }: { record: TyreHistoryRecord }) {
 function Detail({ item }: { item: HistoryItem }) {
   return (
     <>
-      {item.facts.length > 0 ? <div>{item.facts.join(" · ")}</div> : null}
+      {item.facts.length > 0 ? (
+        <div>
+          {item.facts.map((fact, i) => (
+            <Fragment key={i}>
+              {i > 0 && " · "}
+              {typeof fact === "string" ? fact : <TreadText {...fact} />}
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
       {item.voided === null ? null : (
         <div>
           <Badge>{inspectionMarkLabel("voided")}</Badge> {item.voided}

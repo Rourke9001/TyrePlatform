@@ -9,13 +9,14 @@ import {
   distanceSourceLabel,
   pressureBasisLabel,
   removalReasonLabel,
-  treadPositionLabel,
   tyreHistoryKindLabel,
   tyreStateLabel,
   tyreStatusLabel,
 } from "../../domain/vocabulary";
 import { formatCount, formatMm, plural } from "../../format/numbers";
+import type { TreadTextProps } from "../../ui/TreadText";
 import type { UnitLabels } from "../../units/units";
+import { treadText } from "../unit/inspection.view";
 import { orientationLabel } from "../unit/vocabulary";
 
 export interface HistoryFormat {
@@ -29,7 +30,7 @@ export interface HistoryItem {
   id: string;
   when: string;
   title: string;
-  facts: string[];
+  facts: (string | TreadTextProps)[];
   recordedBy: string | null;
   backdate: string | null;
   voided: string | null;
@@ -68,14 +69,14 @@ function labelled(label: string, value: string | null): Fact {
   return value === null ? null : `${label}: ${value}`;
 }
 
-function readingTread(e: HistoryEntryOf<"READING">): string {
+function readingTread(e: HistoryEntryOf<"READING">): string | TreadTextProps {
   if (e.treadMm === null) return "No tread entered";
   if (e.treadsMm.length === 0) return formatMm(e.treadMm);
-  const named = e.orientationKnown === true && e.treadAnatomy.length === e.treadsMm.length;
-  const parts = e.treadsMm.map((mm, i) =>
-    named ? `${treadPositionLabel(e.treadAnatomy[i])} ${mm.toFixed(1)}` : mm.toFixed(1),
-  );
-  return `${formatMm(e.treadMm)} (${parts.join(" / ")})`;
+  return treadText({
+    ...e,
+    side: e.treadAnatomy[0] === "INNER" ? "RIGHT" : "LEFT",
+    governingIndex: e.treadsMm.indexOf(e.treadMm),
+  });
 }
 
 function pressure(e: HistoryEntryOf<"READING">, f: HistoryFormat): string {
@@ -84,7 +85,11 @@ function pressure(e: HistoryEntryOf<"READING">, f: HistoryFormat): string {
   return `${formatCount(e.pressureKpa)} ${f.units.pressure}${basis === null ? "" : `, ${basis}`}`;
 }
 
-function factsOf(e: TyreHistoryEntry, h: TyreHistoryRecord, f: HistoryFormat): Fact[] {
+function factsOf(
+  e: TyreHistoryEntry,
+  h: TyreHistoryRecord,
+  f: HistoryFormat,
+): (Fact | TreadTextProps)[] {
   switch (e.kind) {
     case "RECEIVED":
       return [e.depotName && `At ${e.depotName}`, e.invoiceNumber && `Invoice ${e.invoiceNumber}`];
@@ -183,7 +188,7 @@ export function historyItems(h: TyreHistoryRecord, f: HistoryFormat): HistoryIte
       id: e.entryId,
       when: f.day(e.occurredAt),
       title: tyreHistoryKindLabel(e.kind),
-      facts: factsOf(e, h, f).filter((x): x is string => x !== null && x !== ""),
+      facts: factsOf(e, h, f).filter((x): x is string | TreadTextProps => x !== null && x !== ""),
       recordedBy: e.recordedBy === null ? null : `Recorded by ${e.recordedBy}`,
       backdate: e.backdateReason === null ? null : `Why it was recorded late: ${e.backdateReason}`,
       voided,

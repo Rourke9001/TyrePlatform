@@ -5,10 +5,11 @@ import type {
   InspectionWarning,
   UnitInspection,
 } from "../../api/inspections";
-import { diagramSide, TREAD_POSITIONS, type DiagramSide } from "../../domain/side";
+import { diagramSide, TREAD_POSITIONS } from "../../domain/side";
 import { differenceLabel, pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
 import { byNaturalCode } from "../../format/naturalOrder";
+import type { TreadTextProps } from "../../ui/TreadText";
 
 export function odometerCell(row: UnitInspection, distanceUnit: string): string {
   const refused = row.odometerOnRecord === false ? " (not on the odometer record)" : "";
@@ -35,31 +36,23 @@ export function voidedText(row: UnitInspection, voidedAtText: string | null): st
   return `Voided${who}${at}.${why}`;
 }
 
-export interface ReadingCells {
-  readings: string[];
-  unitText: "mm";
-  governingIndex: number | null;
-  naming: "named" | "numbered";
-  side?: DiagramSide;
-}
-
-export type ReadingSet = Pick<
+type ReadingSet = Pick<
   InspectionReading,
   "treadsMm" | "treadAnatomy" | "orientationKnown" | "governingIndex" | "side"
 >;
 
-export function readingCells(r: ReadingSet): ReadingCells {
-  const readings = r.treadsMm.map((mm) => mm.toFixed(1));
-  const governingIndex = readings.length === 0 ? null : r.governingIndex;
+export function treadText(r: ReadingSet): TreadTextProps {
   const side = diagramSide(r.side);
   const named =
     side !== undefined &&
     r.orientationKnown === true &&
     r.treadAnatomy.length === TREAD_POSITIONS[side].length &&
     TREAD_POSITIONS[side].every((a, i) => r.treadAnatomy[i] === a);
-  return named
-    ? { readings, unitText: "mm", governingIndex, naming: "named", side }
-    : { readings, unitText: "mm", governingIndex, naming: "numbered" };
+  return {
+    treadsMm: r.treadsMm,
+    governingIndex: r.governingIndex,
+    side: named ? side : undefined,
+  };
 }
 
 export function pressureText(r: InspectionReading, pressureUnit: string): string {

@@ -389,16 +389,6 @@ export function tyreHistoryKindLabel(kind: string): string {
   return TYRE_HISTORY_KIND_LABELS[kind] ?? `Other event (${kind})`;
 }
 
-const TREAD_POSITION_LABELS: Record<string, string> = {
-  OUTER: "outer",
-  CENTRE: "centre",
-  INNER: "inner",
-};
-
-export function treadPositionLabel(code: string): string {
-  return TREAD_POSITION_LABELS[code] ?? code;
-}
-
 export function tyreStatusLabel(status: string, retreadCount: number): string {
   if (status === "NEW") return "New";
   if (status === "RETREAD")

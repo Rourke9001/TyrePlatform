@@ -6,11 +6,11 @@ import { useCan } from "../../auth/actorContext";
 import { useTenantDate } from "../../time/tenantTime";
 import { Card } from "../../ui/Card";
 import { KeyValue } from "../../ui/KeyValue";
-import { TreadReadings } from "../../ui/TreadReadings";
+import { TreadText } from "../../ui/TreadText";
 import { RefusalAlert } from "../RefusalAlert";
 import type { PositionState } from "./condition.view";
 import { FitForm } from "./FitForm";
-import { readingCells } from "./inspection.view";
+import { treadText } from "./inspection.view";
 import { LatestReading } from "./LatestReading";
 import { orientationLabel } from "./vocabulary";
 import { RemoveForm } from "./RemoveForm";
@@ -87,10 +87,9 @@ export function PositionPanel({
           <h3 className="unit-latest-heading" id={lastReadingHeading}>
             Last tread readings
           </h3>
-          <TreadReadings
-            {...readingCells({ ...lastReading, side: position.side })}
-            governingText="Lowest"
-          />
+          <p className="unit-latest-line">
+            <TreadText {...treadText({ ...lastReading, side: position.side })} underTreadTitle />
+          </p>
         </div>
       )}
 

@@ -756,7 +756,9 @@ describe("a position panel's latest reading", () => {
     );
   }
 
-  it("draws the readings with the lowest marked, the pressure against its target, the age, the rules and a link", async () => {
+  const lastSet = () => screen.queryByRole("group", { name: "Last tread readings" });
+
+  it("writes the readings with the lowest marked, the pressure against its target, the age, the rules and a link", async () => {
     const { container } = renderLatest(FITTED, {
       condition: "limit",
       why: "read",
@@ -764,9 +766,8 @@ describe("a position panel's latest reading", () => {
       openProblems: ["Dangerously under-inflated: Critical"],
     });
 
-    expect(await screen.findByText("Lowest")).toBeInTheDocument();
-    expect(container.querySelector(".tr-tread__low--critical")).toBeNull();
-    expect(screen.getByText("780 of 800 kPa, cold")).toBeInTheDocument();
+    expect(await screen.findByText("780 of 800 kPa, cold")).toBeInTheDocument();
+    expect(container).toHaveTextContent("Outer 5.0, centre 4.0 lowest, inner 4.0 mm lowest");
     expect(screen.getByText("Read 3 days ago")).toBeInTheDocument();
     expect(screen.getByText("Dangerously under-inflated: Critical")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the inspection" }).getAttribute("href")).toBe(
@@ -784,13 +785,15 @@ describe("a position panel's latest reading", () => {
     });
   }
 
-  it("draws the last tread's set once when the latest inspection read it", async () => {
-    renderLatest(lastRead(LAST), {
+  it("writes the last tread's set once when the latest inspection read it", async () => {
+    const { container } = renderLatest(lastRead(LAST), {
       condition: "ok",
       why: "read",
       reading: READING,
     });
-    expect(await screen.findAllByText("Lowest")).toHaveLength(1);
+    expect(await screen.findByText("Read 3 days ago")).toBeInTheDocument();
+    expect(container).toHaveTextContent("Outer 5.0, centre 4.0 lowest, inner 4.0 mm lowest");
+    expect(lastSet()).toBeNull();
   });
 
   const SKIPPED = "Not read on 20 Nov 2026. Last read on 16 Nov 2026, 5.0 mm.";
@@ -805,8 +808,7 @@ describe("a position panel's latest reading", () => {
     });
     expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
     expect(screen.getByText(TREAD_LINE)).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Last tread readings" })).toBeInTheDocument();
-    expect(screen.getAllByText("Lowest")).toHaveLength(1);
+    expect(lastSet()).toHaveTextContent("Outer 6.0, centre 5.5, inner 5.0 mm lowest");
     expect(container.querySelectorAll(".unit-latest")).toHaveLength(2);
     expect(screen.getByRole("link", { name: "Open the inspection" })).toBeInTheDocument();
   });
@@ -843,30 +845,41 @@ describe("a position panel's latest reading", () => {
     expect(screen.queryByText(NOTHING_OPEN)).toBeNull();
   });
 
-  it("draws no set for a last tread that is not a reading, and does not call the tyre fine", async () => {
+  it("writes no set for a last tread that is not a reading, and does not call the tyre fine", async () => {
     renderLatest(lastRead(null), { condition: "unread", why: "not-read", note: SKIPPED });
     expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
-    expect(screen.queryAllByText("Lowest")).toHaveLength(0);
+    expect(lastSet()).toBeNull();
     expect(screen.queryByText(NOTHING_OPEN)).toBeNull();
   });
 
-  it("names the last tread's cells only where orientation is known", async () => {
-    const notRead = { condition: "ok", why: "not-read" } as const;
-    const known = renderLatest(lastRead(LAST), notRead);
-    expect(await screen.findByText("Outer")).toBeInTheDocument();
-    known.unmount();
+  it("says that numbered figures of the latest inspection are the tread", async () => {
+    const { container } = renderLatest(FITTED, {
+      condition: "ok",
+      why: "read",
+      reading: { ...READING, orientationKnown: false },
+    });
+    expect(await screen.findByText("Read 3 days ago")).toBeInTheDocument();
+    expect(container).toHaveTextContent(
+      "Tread Reading 1: 5.0, Reading 2: 4.0 lowest, Reading 3: 4.0 mm lowest",
+    );
+  });
 
-    renderLatest(lastRead({ ...LAST, orientationKnown: false }), notRead);
-    expect(await screen.findAllByText("Lowest")).toHaveLength(1);
-    expect(screen.queryByText("Outer")).toBeNull();
+  it("numbers the last tread's set where the side was not recorded", async () => {
+    renderLatest(lastRead({ ...LAST, orientationKnown: false }), {
+      condition: "ok",
+      why: "not-read",
+    });
+    expect(await screen.findByRole("group", { name: "Last tread readings" })).toHaveTextContent(
+      /^Last tread readingsReading 1: 6.0, Reading 2: 5.5, Reading 3: 5.0 mm lowest$/,
+    );
   });
 
   it("offers no inspection for a tyre that went on after it", async () => {
     const note = "This tyre has not been read since it was fitted.";
-    renderLatest(FITTED, { condition: "unread", why: "fitted-since", note });
+    const { container } = renderLatest(FITTED, { condition: "unread", why: "fitted-since", note });
 
     expect(await screen.findByText(note)).toBeInTheDocument();
-    expect(screen.queryByText("Lowest")).toBeNull();
+    expect(container).not.toHaveTextContent("lowest");
     expect(screen.queryByRole("link", { name: "Open the inspection" })).toBeNull();
   });
 

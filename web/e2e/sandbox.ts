@@ -110,6 +110,7 @@ export interface AxleConfiguration {
 export interface Position {
   id: string;
   code: string;
+  side: string | null;
   isSpare: boolean;
 }
 

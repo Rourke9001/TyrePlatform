@@ -2,10 +2,10 @@ import { Link } from "react-router";
 
 import type { UnitInspection } from "../../api/inspections";
 import { formatTreadAge } from "../../format/treadAge";
-import { TreadReadings } from "../../ui/TreadReadings";
+import { TreadText } from "../../ui/TreadText";
 import { useUnitLabels } from "../../units/units";
 import type { PositionState } from "./condition.view";
-import { pressureText, readingCells } from "./inspection.view";
+import { pressureText, treadText } from "./inspection.view";
 
 function ProblemList({ name, lines }: { name: string; lines: string[] }) {
   return (
@@ -40,7 +40,9 @@ export function LatestReading({
         (reading.treadsMm.length === 0 ? (
           <p className="unit-note">No tread entered.</p>
         ) : (
-          <TreadReadings {...readingCells(reading)} governingText="Lowest" />
+          <p className="unit-latest-line">
+            <TreadText {...treadText(reading)} />
+          </p>
         ))}
       {reading !== null && (
         <p className="unit-latest-line">{pressureText(reading, units.pressure)}</p>

@@ -363,7 +363,6 @@ export function PositionSheet({
 
       <TreadReadings
         readings={state.treads.map((t) => (t === null ? "" : String(t)))}
-        governingIndex={null}
         activeIndex={state.field < count ? state.field : undefined}
         needsReading={emptyBoxPrompt ?? undefined}
         onSelect={(i) => {

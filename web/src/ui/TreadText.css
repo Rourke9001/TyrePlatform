@@ -1,0 +1,8 @@
+.tr-tread-text {
+  font-variant-numeric: tabular-nums;
+}
+
+.tr-tread-text__figure {
+  position: relative;
+  white-space: nowrap;
+}

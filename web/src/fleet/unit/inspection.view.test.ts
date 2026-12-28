@@ -5,7 +5,7 @@ import {
   inspectionRows,
   odometerCell,
   pressureText,
-  readingCells,
+  treadText,
   voidedText,
   warningValueText,
 } from "./inspection.view";
@@ -75,77 +75,32 @@ describe("inspectionMark and voidedText", () => {
   });
 });
 
-describe("readingCells", () => {
-  it("names the cells when the stored anatomy is the order the side draws", () => {
-    const left = inspectionReading({
-      positionId: "p1",
-      side: "LEFT",
-      treadsMm: [5, 4, 3],
-      treadAnatomy: ["OUTER", "CENTRE", "INNER"],
-      orientationKnown: true,
-      governingIndex: 2,
-    });
-    expect(readingCells(left)).toEqual({
-      readings: ["5.0", "4.0", "3.0"],
-      unitText: "mm",
-      governingIndex: 2,
-      naming: "named",
-      side: "left",
-    });
-    const right = { ...left, side: "RIGHT", treadAnatomy: ["INNER", "CENTRE", "OUTER"] };
-    expect(readingCells(right)).toMatchObject({ naming: "named", side: "right" });
+describe("treadText", () => {
+  const LEFT = inspectionReading({
+    positionId: "p1",
+    side: "LEFT",
+    treadsMm: [5, 4, 3],
+    treadAnatomy: ["OUTER", "CENTRE", "INNER"],
+    orientationKnown: true,
+    governingIndex: 2,
   });
 
-  it("marks the one the server chose when two positions tie for the lowest", () => {
-    const tied = inspectionReading({
-      positionId: "p1",
-      side: "LEFT",
-      treadsMm: [5, 4, 4],
-      treadAnatomy: ["OUTER", "CENTRE", "INNER"],
-      orientationKnown: true,
-      governingIndex: 1,
-    });
-    expect(readingCells(tied)).toMatchObject({
-      readings: ["5.0", "4.0", "4.0"],
-      governingIndex: 1,
-    });
+  it("gives the side when the stored anatomy is the order that side is read in", () => {
+    expect(treadText(LEFT)).toEqual({ treadsMm: [5, 4, 3], governingIndex: 2, side: "left" });
+    const right = { ...LEFT, side: "RIGHT", treadAnatomy: ["INNER", "CENTRE", "OUTER"] };
+    expect(treadText(right).side).toBe("right");
   });
 
-  it("numbers the cells when a name could not be the stored one", () => {
-    const base = inspectionReading({
-      positionId: "p1",
-      side: "LEFT",
-      treadsMm: [5, 4, 4],
-      treadAnatomy: ["OUTER", "CENTRE", "INNER"],
-      orientationKnown: true,
-      governingIndex: 1,
-    });
-    expect(readingCells({ ...base, treadAnatomy: ["INNER", "CENTRE", "OUTER"] }).naming).toBe(
-      "numbered",
-    );
-    expect(readingCells({ ...base, orientationKnown: false }).naming).toBe("numbered");
-    const spare: InspectionReading = { ...base, side: null, isSpare: true };
-    expect(readingCells(spare).naming).toBe("numbered");
-    expect(
-      readingCells({
-        ...base,
-        treadsMm: [5, 4],
-        treadAnatomy: ["OUTER", "INNER"],
-        governingIndex: 1,
-      }).naming,
-    ).toBe("numbered");
-  });
-
-  it("gives no cells and no governing index for a reading with no tread", () => {
-    const none = inspectionReading({
-      positionId: "p1",
-      treadsMm: [],
-      treadAnatomy: [],
-      governingTreadMm: null,
-      governingIndex: null,
-      orientationKnown: null,
-    });
-    expect(readingCells(none)).toMatchObject({ readings: [], governingIndex: null });
+  it.each<[string, Partial<InspectionReading>]>([
+    ["the anatomy is the other side's", { treadAnatomy: ["INNER", "CENTRE", "OUTER"] }],
+    ["the side was not recorded", { orientationKnown: false }],
+    ["the tyre is a spare", { side: null, isSpare: true }],
+    [
+      "the tyre was not read in three places",
+      { treadsMm: [5, 4], treadAnatomy: ["OUTER", "INNER"] },
+    ],
+  ])("gives no side when %s", (_, reading) => {
+    expect(treadText({ ...LEFT, ...reading }).side).toBeUndefined();
   });
 });
 

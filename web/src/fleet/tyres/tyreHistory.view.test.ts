@@ -25,7 +25,7 @@ function itemFor(o: HistoryEntryOverrides, record: Partial<TyreHistoryRecord> = 
   return items[0];
 }
 
-function factsFor(o: HistoryEntryOverrides, record: Partial<TyreHistoryRecord> = {}): string[] {
+function factsFor(o: HistoryEntryOverrides, record: Partial<TyreHistoryRecord> = {}) {
   return itemFor(o, record).facts;
 }
 
@@ -240,7 +240,7 @@ describe("historyItems", () => {
   it("8a. a return with no outgoing pattern names the one it came back on, and an unrecorded cost is no fact", () => {
     const facts = factsFor({ ...retreadReturn, previousPatternName: null, retreadCost: null });
     expect(facts).toContain("Pattern B");
-    expect(facts.some((x) => x.startsWith("Retread cost"))).toBe(false);
+    expect(facts).not.toContainEqual(expect.stringMatching(/^Retread cost/));
   });
 
   it("8b. hidden money reads Hidden", () => {
@@ -308,11 +308,11 @@ describe("historyItems", () => {
     note: "check",
   };
 
-  it("12. a reading shows the governing depth beside its measurements, the pressure and its basis", () => {
+  it("12. a reading gives its whole tread with the lowest marked, the pressure and its basis", () => {
     const item = itemFor(reading);
     expect(item.facts).toStrictEqual([
       "T87-H position 1",
-      "19.5 mm (outer 20.0 / centre 19.5 / inner 20.5)",
+      { treadsMm: [20, 19.5, 20.5], governingIndex: 1, side: "left" },
       "820 kPa, cold",
       "Damage: cut",
       "Wear: shoulder",
@@ -321,10 +321,22 @@ describe("historyItems", () => {
     expect(item.tone).toBe("neutral");
   });
 
-  it("12a. a reading taken before the convention numbers its measurements without anatomy", () => {
-    expect(factsFor({ ...reading, orientationKnown: false })).toContain(
-      "19.5 mm (20.0 / 19.5 / 20.5)",
-    );
+  it.each<[string, HistoryEntryOverrides<"READING">, string | undefined]>([
+    ["left", reading, "left"],
+    ["right", { ...reading, treadAnatomy: ["INNER", "CENTRE", "OUTER"] }, "right"],
+    ["none before the convention", { ...reading, orientationKnown: false }, undefined],
+    ["none without the anatomy", { ...reading, treadAnatomy: [] }, undefined],
+    [
+      "none for an anatomy of no wheel",
+      { ...reading, treadAnatomy: ["INNER", "OUTER", "CENTRE"] },
+      undefined,
+    ],
+  ])("12a. the side of a reading comes from its stored anatomy: %s", (_, entry, side) => {
+    expect(factsFor(entry)).toContainEqual({
+      treadsMm: [20, 19.5, 20.5],
+      governingIndex: 1,
+      side,
+    });
   });
 
   it("12b. a damage flag with no type is noted, and a missing pressure is said", () => {
@@ -336,7 +348,7 @@ describe("historyItems", () => {
   it("12c. a reading with no measurement says no tread was entered, never 0.0 mm", () => {
     const facts = factsFor({ ...reading, treadsMm: [], treadMm: null });
     expect(facts).toContain("No tread entered");
-    expect(facts.some((x) => x.includes("0.0 mm"))).toBe(false);
+    expect(facts).not.toContainEqual(expect.stringContaining("0.0 mm"));
   });
 
   it("12d. a voided reading says who voided it, when and why, in the warn tone", () => {

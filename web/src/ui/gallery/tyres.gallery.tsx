@@ -1,6 +1,7 @@
 import { AxleDiagram, type DiagramAxle, type DiagramUnit } from "../AxleDiagram";
 import { Keypad } from "../Keypad";
 import { TreadReadings, type TreadPressure } from "../TreadReadings";
+import { TreadText } from "../TreadText";
 import type { Condition } from "../condition";
 import { TyreTile } from "../TyreTile";
 import type { GallerySection } from "./types";
@@ -90,12 +91,11 @@ const RIG: DiagramUnit[] = [
 
 export const section: GallerySection = {
   id: "tyres",
-  title: "Keypad, tread cells, tyre tiles and the rig",
+  title: "Keypad, tread cells, tread as text, tyre tiles and the rig",
   render: () => (
     <div className="tr-stack">
       <TreadReadings
         readings={["13", "13", ""]}
-        governingIndex={null}
         activeIndex={2}
         onSelect={ignore}
         unitText={MM}
@@ -103,7 +103,6 @@ export const section: GallerySection = {
       />
       <TreadReadings
         readings={["13", "", ""]}
-        governingIndex={null}
         activeIndex={1}
         needsReading={{ index: 1, replayCount: 0 }}
         onSelect={ignore}
@@ -113,30 +112,16 @@ export const section: GallerySection = {
       <Keypad onKey={ignore} goLabel="Next ›" aria-label="Number keypad" />
       <TreadReadings
         readings={["13", "12", "14"]}
-        governingIndex={null}
         onSelect={ignore}
         unitText={MM}
         pressure={pressure("8", true)}
       />
       <Keypad onKey={ignore} altKey="half" goLabel="Seen it ›" goTone="warn" />
       <Keypad onKey={ignore} goLabel="Done ›" goDisabled />
-      <TreadReadings
-        readings={["12", "9", "14"]}
-        governingIndex={1}
-        governingText="Lowest"
-        condition="near"
-        unitText={MM}
-      />
-      <TreadReadings
-        readings={["12", "9", "14"]}
-        governingIndex={1}
-        governingText="Lowest"
-        condition="limit"
-        naming="named"
-        side="left"
-        unitText={MM}
-      />
-      <TreadReadings readings={["11", "10", "", "9", "12"]} governingIndex={3} unitText={MM} />
+      <TreadText treadsMm={[12.5, 9, 10.5]} governingIndex={1} side="left" />
+      <TreadText treadsMm={[12.5, 10.5, 9]} governingIndex={2} />
+      <TreadText treadsMm={[12.5, 10.5, 9]} governingIndex={2} underTreadTitle />
+      <TreadText treadsMm={[11, 11, 11]} governingIndex={0} side="right" />
       <div className="tr-cluster">
         {TILES.map((t, i) => (
           <div key={i} style={{ width: "72px" }}>
