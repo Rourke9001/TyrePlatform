@@ -9,6 +9,12 @@ A rule that belongs beside the code it is about goes there. When a check comes t
 or its cause is gone, delete the entry in the same commit, and point what cites its date or its
 title (`rg --hidden`) at where the rule now lives.
 
+## 2026-12-28 - Reading `.claude/settings.local.json` prints the GitHub token (TYRE-518)
+
+`cat` or the Read tool on it puts `GH_TOKEN` in the session's transcript, and `env` does the
+same. To see what is set, run `jq '.env |= map_values("set")' .claude/settings.local.json`. To test
+the token, run `make guard-check`. If the token was printed, tell the owner, who replaces it.
+
 ## 2026-12-25 - The migrate tool goes back without undoing anything (TYRE-555)
 
 With no down file, `migrate goto` to a lower number (v4.20.1) exits 0 and
