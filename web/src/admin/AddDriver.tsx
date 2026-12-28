@@ -41,6 +41,7 @@ export function AddDriver() {
 
   const create = useMutation({
     mutationFn: createUser,
+    networkMode: "always",
     onSuccess: (user, variables) => {
       setCreated(user);
       setRestored(variables.reactivate === true);

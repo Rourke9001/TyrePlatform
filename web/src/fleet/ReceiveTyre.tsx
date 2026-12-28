@@ -80,6 +80,7 @@ export function ReceiveTyre() {
 
   const receive = useMutation({
     mutationFn: receiveTyres,
+    networkMode: "always",
     onSuccess: (tyres) => {
       setReceived(tyres);
       setDepotChoice(null);

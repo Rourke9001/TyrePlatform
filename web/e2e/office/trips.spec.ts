@@ -63,9 +63,25 @@ test("a controller starts and ends a trip, and the driver's phone follows it", a
   }[];
   expect(vehicles.map((v) => v.id).sort()).toEqual([horseId, trailerId].sort());
 
+  const ends: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/trips\/[^/]+\/end$/.test(request.url())) ends.push(request.url());
+  });
   await panel.getByRole("button", { name: "End trip", exact: true }).click();
   const question = page.getByRole("dialog", { name: `End the trip of ${HORSE_FLEET}?` });
   await expect(question).toContainText(`${TRAILER_FLEET} stays coupled to it.`);
+
+  await page.context().setOffline(true);
+  await question.getByRole("button", { name: "End trip", exact: true }).click();
+  await expect(question.getByRole("alert")).toHaveText("The trip could not be changed. Retry.");
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  await page.context().setOffline(false);
+  await panel.getByRole("button", { name: "End trip", exact: true }).click();
+  await expect(question).toContainText(`${TRAILER_FLEET} stays coupled to it.`);
+  expect(ends, "ends sent once the network is back").toHaveLength(1);
+  const { trip } = (await apiGet(page, `/api/vehicles/${horseId}/trip`)) as { trip: unknown };
+  expect(trip, "the trip still runs").not.toBeNull();
   await Promise.all([
     postSucceeded(page, /^\/api\/trips\/[^/]+\/end$/),
     question.getByRole("button", { name: "End trip", exact: true }).click(),

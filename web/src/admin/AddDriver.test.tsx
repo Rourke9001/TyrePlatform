@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { AddDriver } from "./AddDriver";
 import { renderWithActor, requestedUrl, respond, sentBody } from "../test/fixtures";
+import { withoutSignal } from "../test/withoutSignal";
 
 function renderScreen(capabilities: string[] = ["ManageUsers", "ManageAssignments"]) {
   return renderWithActor(<AddDriver />, { capabilities });
@@ -44,6 +45,20 @@ describe("adding a driver", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     const urls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
     expect(urls.some((u) => u.endsWith("/drivers"))).toBe(false);
+  });
+
+  it("says so at once without signal, and adds nobody when the signal returns", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    renderScreen();
+    await withoutSignal(async () => {
+      await fillAndSubmit();
+      expect(await screen.findByRole("alert")).toHaveTextContent(/could not add a user/i);
+    });
+
+    await userEvent.type(screen.getByLabelText(/staff number/i), "7");
+    expect(screen.getByRole("button", { name: /add user/i })).toBeEnabled();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("names an active collision as an address already in use", async () => {

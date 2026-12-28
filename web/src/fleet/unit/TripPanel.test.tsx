@@ -27,6 +27,7 @@ import {
   refuse,
 } from "../../test/fakeServer";
 import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
+import { withoutSignal } from "../../test/withoutSignal";
 
 const TENANT = getDevTenantId() ?? "default";
 const HORSE = unit({ id: "u9", fleetNumber: "HORSE-1", unitKind: "HORSE" });
@@ -266,6 +267,25 @@ describe("the trip panel", () => {
 
     await userEvent.dblClick(within(await askToEnd()).getByRole("button", { name: "End trip" }));
     expect(server.sent(END)).toEqual([{}]);
+  });
+
+  it("says so at once without signal, can be closed, and ends nothing when the signal returns", async () => {
+    const server = serve(ON_TRIP, { [END]: dropped });
+    renderPanel();
+    const question = await askToEnd();
+
+    await withoutSignal(async () => {
+      await answerEnd(question);
+      expect(await within(question).findByRole("alert")).toHaveTextContent(
+        "The trip could not be changed. Retry.",
+      );
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    await askToEnd();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(server.sent(END)).toHaveLength(1);
   });
 
   it("does not ask about one trip with the question of another", async () => {

@@ -22,6 +22,7 @@ export function useFormMutation<TVars, TResult>(
 
   const mutation = useMutation({
     mutationFn: options.mutate,
+    networkMode: "always",
     onSuccess: (result) => {
       for (const key of options.invalidate) {
         void queryClient.invalidateQueries({ queryKey: key });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TyreCatalogue } from "../api/catalogue";
 import { ActorContext } from "../auth/actorContext";
 import { me, requestedUrl, respond, signedInAs, testQueryClient } from "../test/fixtures";
+import { withoutSignal } from "../test/withoutSignal";
 import { ReceiveTyre } from "./ReceiveTyre";
 
 const CATALOGUE: TyreCatalogue = {
@@ -174,6 +175,28 @@ describe("receiving tyres into the fleet", () => {
     await forceSubmit(container);
 
     expect(receivedBodies()).toHaveLength(0);
+  });
+
+  it("says so at once without signal, and receives nothing when the signal returns", async () => {
+    mockApi({
+      receives: [
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+      ],
+    });
+    renderScreen("GENERATED");
+    await chooseEntries();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Receive" })).toBeEnabled());
+
+    await withoutSignal(async () => {
+      await submit();
+      expect(await screen.findByRole("alert")).toHaveTextContent(/could not be received/i);
+    });
+
+    await userEvent.type(screen.getByLabelText(/new tread/i), "0");
+    expect(screen.getByRole("button", { name: "Receive" })).toBeEnabled();
+    expect(receivedBodies()).toHaveLength(1);
   });
 
   it("lists sizes and brands in natural order whatever order the server sends", async () => {

@@ -42,6 +42,7 @@ export function AddUnit() {
 
   const create = useMutation({
     mutationFn: createUnit,
+    networkMode: "always",
     onSuccess: (unit) => {
       setAdded(unit);
       setFleetNumber("");

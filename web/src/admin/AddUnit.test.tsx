@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { AddUnit } from "./AddUnit";
 import { renderWithActor, respond } from "../test/fixtures";
+import { withoutSignal } from "../test/withoutSignal";
 
 function renderScreen() {
   return renderWithActor(<AddUnit />);
@@ -31,6 +32,28 @@ describe("adding a unit", () => {
     await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(/H99/);
+  });
+
+  it("says so at once without signal, and adds nothing when the signal returns", async () => {
+    vi.mocked(fetch).mockImplementation((_, init) =>
+      init?.method === "POST"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : Promise.resolve(respond(200, CONFIGS)),
+    );
+
+    renderScreen();
+    await screen.findByRole("option", { name: /Horse 6x4/ });
+    await userEvent.type(screen.getByLabelText(/fleet number/i), "H99");
+    await userEvent.selectOptions(screen.getByLabelText(/unit kind/i), "HORSE");
+    await withoutSignal(async () => {
+      await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/the unit could not be added/i);
+    });
+
+    await userEvent.type(screen.getByLabelText(/fleet number/i), "9");
+    expect(screen.getByRole("button", { name: /add unit/i })).toBeEnabled();
+    const sent = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(sent).toHaveLength(1);
   });
 
   it("says which conflict happened when the fleet number is taken", async () => {

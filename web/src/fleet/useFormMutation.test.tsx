@@ -9,6 +9,7 @@ import { ApiError, type ErrorCode } from "../api/apiError";
 import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { deferred } from "../test/deferred";
 import { testQueryClient } from "../test/fixtures";
+import { withoutSignal } from "../test/withoutSignal";
 
 const PROBE_WORDING: RefusalWording = {
   speakable: ["TY012"],
@@ -155,6 +156,22 @@ describe("useFormMutation", () => {
     await screen.findByText(/saved p1/i);
 
     expect(mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails at once without signal, and sends nothing when the signal returns", async () => {
+    const mutate = vi.fn(() => Promise.reject<{ id: string }>(new TypeError("Failed to fetch")));
+    renderProbe(mutate);
+
+    await withoutSignal(async () => {
+      await userEvent.click(screen.getByRole("button", { name: /save/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/could not be saved/i);
+    });
+    expect(mutate).toHaveBeenCalledTimes(1);
+
+    mutate.mockResolvedValue({ id: "p1" });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/saved p1/i);
+    expect(mutate).toHaveBeenCalledTimes(2);
   });
 
   it("marks isSuccess true and keeps result null for a void mutation", async () => {
