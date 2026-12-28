@@ -33,9 +33,11 @@ export function useFocusTrap(
   active: boolean,
   onEscape: () => void,
   returnTo?: RefObject<Focusable | null>,
+  returnOptions?: FocusOptions,
 ): void {
   const escape = useEffectEvent(onEscape);
   const returnTarget = useEffectEvent(() => returnTo?.current ?? null);
+  const howToReturn = useEffectEvent(() => returnOptions);
   const opener = useRef<Focusable | null>(null);
   useInsertionEffect(() => {
     if (!active) return;
@@ -49,6 +51,7 @@ export function useFocusTrap(
       const now = focused();
       if (now !== null && now !== document.body && !root.contains(now)) back = now;
     }
+    const options = howToReturn();
     openTraps.push(root);
     if (!root.contains(document.activeElement)) root.focus();
     const innermost = () => openTraps[openTraps.length - 1] === root;
@@ -91,7 +94,7 @@ export function useFocusTrap(
       document.removeEventListener("focusin", onFocusIn);
       openTraps.splice(openTraps.indexOf(root), 1);
       opener.current = null;
-      if (back?.isConnected) back.focus();
+      if (back?.isConnected) back.focus(options);
     };
   }, [active, ref]);
 }

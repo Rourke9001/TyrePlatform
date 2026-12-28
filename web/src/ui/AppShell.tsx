@@ -1,4 +1,11 @@
-import { useId, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { NavLink } from "react-router";
 
 import { formatCount } from "../format/numbers";
@@ -6,7 +13,9 @@ import { breakpoint } from "../theme/tokens";
 import { cx } from "./cx";
 import { focusRegion } from "./focusRegion";
 import { useFocusTrap } from "./focusTrap";
+import { hasModifier } from "./hasModifier";
 import { useMediaQuery } from "./useMediaQuery";
+import { useScrollLock } from "./useScrollLock";
 import { useScrollPadding } from "./useScrollPadding";
 import { Icon } from "./Icon";
 import { MenuIcon } from "./icons/Menu";
@@ -64,7 +73,14 @@ export function AppShell({
   const groups = nav.filter((g) => g.items.length > 0);
   const narrow = useMediaQuery(DRAWER_QUERY);
   if (open && !narrow) setOpen(false);
-  useFocusTrap(drawer, open && narrow, () => setOpen(false), menu);
+  const covers = open && narrow;
+  useScrollLock(covers);
+  useFocusTrap(drawer, covers, () => setOpen(false), menu, { preventScroll: true });
+
+  function followItem(event: MouseEvent) {
+    if (covers && !hasModifier(event)) document.documentElement.scrollTop = 0;
+    setOpen(false);
+  }
 
   return (
     <div className={cx("tr-shell", className)} data-open={open ? "true" : undefined} {...rest}>
@@ -87,7 +103,10 @@ export function AppShell({
             aria-label={menuLabel}
             aria-expanded={open}
             aria-controls={drawerId}
-            onClick={() => setOpen((was) => !was)}
+            onClick={() => {
+              if (drawer.current) drawer.current.scrollTop = 0;
+              setOpen((was) => !was);
+            }}
           >
             <Icon icon={MenuIcon} size={24} />
           </button>
@@ -120,12 +139,7 @@ export function AppShell({
                       >
                         {group.items.map((item) => (
                           <li key={item.to}>
-                            <NavLink
-                              className="tr-nav"
-                              to={item.to}
-                              end
-                              onClick={() => setOpen(false)}
-                            >
+                            <NavLink className="tr-nav" to={item.to} end onClick={followItem}>
                               {item.icon ? (
                                 <span className="tr-nav__icon" aria-hidden="true">
                                   {item.icon}

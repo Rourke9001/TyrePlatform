@@ -29,7 +29,7 @@ come early. The owner can change the order, but not what the last column says.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 59 | `make pipeline T="TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, four small fixes | web, API | none |
+| 59 | `make pipeline T="TYRE-526 TYRE-527 TYRE-528"` | slice 2, three small fixes | web, API | none |
 | 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection | web, capture | none |
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
 | 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow | process | none |

@@ -196,6 +196,26 @@ describe("AppShell", () => {
     }
   });
 
+  it("keeps the page behind the open drawer from scrolling, and as wide as with its scrollbar", async () => {
+    const restore = forceNarrow();
+    const html = document.documentElement;
+    const width = vi
+      .spyOn(html, "clientWidth", "get")
+      .mockImplementation(() => (html.style.overflow === "hidden" ? 640 : 625));
+    try {
+      const user = userEvent.setup();
+      renderShell("/");
+      await user.click(screen.getByRole("button", { name: "Menu" }));
+      expect(html).toHaveStyle({ overflow: "hidden", paddingRight: "15px" });
+      await user.keyboard("{Escape}");
+      expect(html.style.overflow).toBe("");
+      expect(html.style.paddingRight).toBe("");
+    } finally {
+      width.mockRestore();
+      restore();
+    }
+  });
+
   it("hides the closed drawer with visibility below 1024px", () => {
     const narrow = /@media \(max-width: 1023px\) \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? "";
     expect(narrow).toMatch(/\.tr-shell__side \{[^}]*visibility: hidden;/);
